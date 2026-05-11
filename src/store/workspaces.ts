@@ -7,6 +7,7 @@ export type Workspace = {
   name: string;
   folder: string;
   agentId: AgentId;
+  remoteHost?: string;
   createdAt: number;
 };
 
@@ -39,7 +40,7 @@ type State = {
   loaded: boolean;
 
   load: () => Promise<void>;
-  create: (input: { name: string; folder: string; agentId: AgentId }) => Promise<string>;
+  create: (input: { name: string; folder: string; agentId: AgentId; remoteHost?: string }) => Promise<string>;
   rename: (id: string, name: string) => Promise<void>;
   remove: (id: string) => Promise<void>;
 
@@ -68,9 +69,9 @@ export const useWorkspaces = create<State>((set, get) => ({
     set({ workspaces: list, loaded: true });
   },
 
-  create: async ({ name, folder, agentId }) => {
+  create: async ({ name, folder, agentId, remoteHost }) => {
     const id = crypto.randomUUID();
-    const ws: Workspace = { id, name, folder, agentId, createdAt: Date.now() };
+    const ws: Workspace = { id, name, folder, agentId, remoteHost, createdAt: Date.now() };
     const next = [...get().workspaces, ws];
     set({ workspaces: next });
     await persist(next);

@@ -28,7 +28,7 @@ flowchart LR
     Reader -- emit pty-data {id, data} --> Term
 ```
 
-## Current scope (1.2.0)
+## Current scope (1.3.0)
 
 A single-machine desktop app with a **workspaces** model. Each workspace holds an ordered list of terminal sessions arranged in a horizontal or vertical split. Sessions can be added (Ctrl+Shift+T or the `+` button), closed, and reordered by drag-and-drop. Switching workspaces is a visibility flip — all PTYs and xterm state survive in the background. The workspace list is persisted to disk; runtime state (sessions, split direction, scrollback) is not.
 
@@ -40,11 +40,12 @@ A single-machine desktop app with a **workspaces** model. Each workspace holds a
 | --- | --- |
 | `App.tsx` | Top-level shell. Sidebar + content layout; renders one `Terminal` per opened workspace, stacked absolutely with the active one visible. Loads the workspace list on mount. |
 | `components/Sidebar.tsx` | Workspace list with active state + running indicator. "+ New" button opens the dialog. Hover row reveals rename / delete. |
-| `components/NewWorkspaceDialog.tsx` | Folder picker (Tauri dialog), agent select, name field (auto-fills from folder basename). |
+| `components/NewWorkspaceDialog.tsx` | Machine selector (local + SSH hosts from `read_ssh_hosts`), folder picker (native Tauri dialog for local; `RemoteFolderPicker` for remote), agent select, name. |
+| `components/RemoteFolderPicker.tsx` | Editable path bar + directory list via `remote_ls`; loading/error states; `..` navigation. |
 | `components/SessionPane.tsx` | Single pane: slim header (drag handle, `#N` label, close button) + `Terminal`. Participates in `@dnd-kit/sortable` for drag-to-reorder. |
 | `components/Terminal.tsx` | xterm.js host scoped to a `sessionId`. Filters `pty-data` / `pty-exit` events by id; sends `pty_write`, `pty_resize`, `pty_kill` with id. Accepts an `onShortcut` prop wired to `attachCustomKeyEventHandler`. |
 | `store/workspaces.ts` | Zustand store: persisted workspace list, `activeId`, in-memory `layouts` map (workspaceId → `{ sessions[], direction, activeSessionId }`). Persists workspace list to `workspaces.json` via `tauri-plugin-store`. |
-| `lib/agents.ts` | The `AGENTS` map: id → label + command + args. |
+| `lib/agents.ts` | The `AGENTS` map + `buildCommand(agentId, folder, remoteHost?)` — returns `{ command, args, cwd? }`. Remote workspaces produce `ssh -t <host> "cd … && claude"`. |
 | `components/ui/*` | shadcn primitives. |
 | `lib/utils.ts` | `cn` helper. |
 

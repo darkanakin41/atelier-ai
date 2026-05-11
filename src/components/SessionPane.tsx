@@ -12,7 +12,7 @@ type Props = {
   workspaceId: string;
   command: string;
   args: string[];
-  cwd: string;
+  cwd?: string;
   onFocus: () => void;
   onClose: () => void;
   onExit: () => void;

@@ -17,7 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Sidebar } from "@/components/Sidebar";
 import { NewWorkspaceDialog } from "@/components/NewWorkspaceDialog";
 import { SessionPane } from "@/components/SessionPane";
-import { AGENTS } from "@/lib/agents";
+import { buildCommand } from "@/lib/agents";
 import { useWorkspaces } from "@/store/workspaces";
 
 function App() {
@@ -151,7 +151,7 @@ function App() {
                   {activeLayout.sessions.map((session, index) => {
                     const ws = workspaces.find((w) => w.id === activeId);
                     if (!ws) return null;
-                    const cfg = AGENTS[ws.agentId];
+                    const cmd = buildCommand(ws.agentId, ws.folder, ws.remoteHost);
                     return (
                       <SessionPane
                         key={session.sessionId}
@@ -159,9 +159,9 @@ function App() {
                         index={index}
                         isActive={session.sessionId === activeLayout.activeSessionId}
                         workspaceId={activeId!}
-                        command={cfg.command}
-                        args={cfg.args}
-                        cwd={ws.folder}
+                        command={cmd.command}
+                        args={cmd.args}
+                        cwd={cmd.cwd}
                         onFocus={() => focusSession(activeId!, session.sessionId)}
                         onClose={() => closeSession(activeId!, session.sessionId)}
                         onExit={() => markExited(activeId!, session.sessionId)}
@@ -180,7 +180,7 @@ function App() {
             .map(([wsId, layout]) => {
               const ws = workspaces.find((w) => w.id === wsId);
               if (!ws) return null;
-              const cfg = AGENTS[ws.agentId];
+              const cmd = buildCommand(ws.agentId, ws.folder, ws.remoteHost);
               return layout.sessions.map((session) => (
                 <div
                   key={session.sessionId}
@@ -192,9 +192,9 @@ function App() {
                     index={0}
                     isActive={false}
                     workspaceId={wsId}
-                    command={cfg.command}
-                    args={cfg.args}
-                    cwd={ws.folder}
+                    command={cmd.command}
+                    args={cmd.args}
+                    cwd={cmd.cwd}
                     onFocus={() => {}}
                     onClose={() => closeSession(wsId, session.sessionId)}
                     onExit={() => markExited(wsId, session.sessionId)}
