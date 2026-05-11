@@ -40,9 +40,15 @@ function App() {
     load();
   }, [load]);
 
-  const [drawerScript, setDrawerScript] = useState<DrawerScript | null>(null);
+  const [drawerScripts, setDrawerScripts] = useState<Record<string, DrawerScript>>({});
 
-  useEffect(() => { setDrawerScript(null); }, [activeId]);
+  const closeDrawer = useCallback((wsId: string) => {
+    setDrawerScripts((prev) => {
+      const next = { ...prev };
+      delete next[wsId];
+      return next;
+    });
+  }, []);
 
   const activeWorkspace = workspaces.find((w) => w.id === activeId);
   const activeLayout = activeId ? layouts[activeId] : undefined;
@@ -86,9 +92,13 @@ function App() {
         <WorkspacePanel
           folder={activeWorkspace.folder}
           isRemote={!!activeWorkspace.remoteHost}
-          onRunScript={(spec) =>
-            setDrawerScript({ ...spec, sessionId: crypto.randomUUID() })
-          }
+          onRunScript={(spec) => {
+            if (!activeId) return;
+            setDrawerScripts((prev) => ({
+              ...prev,
+              [activeId]: { ...spec, sessionId: crypto.randomUUID() },
+            }));
+          }}
         />
       )}
 
@@ -205,12 +215,24 @@ function App() {
           )}
         </div>
 
-          {drawerScript && (
-            <ScriptDrawer
-              script={drawerScript}
-              onClose={() => setDrawerScript(null)}
-            />
-          )}
+          {Object.keys(drawerScripts).length > 0 && (() => {
+            const activeDrawer = activeId ? drawerScripts[activeId] : undefined;
+            return (
+              <div className={`relative h-56 shrink-0 ${!activeDrawer ? "invisible" : ""}`}>
+                {Object.entries(drawerScripts).map(([wsId, script]) => (
+                  <div
+                    key={wsId}
+                    className={`absolute inset-0 flex flex-col ${wsId !== activeId ? "invisible pointer-events-none" : ""}`}
+                  >
+                    <ScriptDrawer
+                      script={script}
+                      onClose={() => closeDrawer(wsId)}
+                    />
+                  </div>
+                ))}
+              </div>
+            );
+          })()}
         </div>
       </section>
     </main>

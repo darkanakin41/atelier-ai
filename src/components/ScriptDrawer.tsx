@@ -21,7 +21,7 @@ export function ScriptDrawer({ script, onClose }: Props) {
   const [status, setStatus] = useState<Status>("running");
 
   return (
-    <div className="flex h-56 shrink-0 flex-col border-t border-border bg-[#050811]">
+    <div className="flex h-full flex-col border-t border-border bg-[#050811]">
       {/* Header */}
       <div className="flex h-7 shrink-0 items-center gap-2 border-b border-border bg-card/60 px-3">
         <span
