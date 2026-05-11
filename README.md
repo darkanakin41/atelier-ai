@@ -52,6 +52,7 @@ src-tauri/
   Cargo.toml      Rust dependencies
   capabilities/   Tauri permission grants
 docs/
+  project-plan.md Vision, goals, non-goals, roadmap, open questions
   architecture.md How the pieces fit, PTY lifecycle, agent invocation
   development.md  Dev loop, gotchas, how to add agents / commands / plugins
 ```
@@ -60,5 +61,6 @@ docs/
 
 See `docs/` for in-depth references:
 
+- [`docs/project-plan.md`](docs/project-plan.md) — vision, roadmap, and open questions
 - [`docs/architecture.md`](docs/architecture.md) — system architecture and runtime flow
 - [`docs/development.md`](docs/development.md) — local setup, dev loop, gotchas, how-to recipes

@@ -85,4 +85,4 @@ On Windows we host the agent inside `pwsh` so PATH resolution finds `.cmd` shims
 
 ## Future phases
 
-See `01 - Project/Atelier/PROJECT_PLAN.md` in the Obsidian vault for the roadmap. Phase 2 splits the runtime into a Kubernetes service so the same backend can be driven from multiple clients.
+See [`project-plan.md`](project-plan.md) for the full roadmap, goals, and open questions. Phase 2 splits the runtime into a Kubernetes service so the same backend can be driven from multiple clients.

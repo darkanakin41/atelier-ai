@@ -6,6 +6,7 @@ Atelier is a Tauri 2 + React desktop app — a self-hosted Agent Development Env
 
 Project documentation lives in `docs/`:
 
+- `docs/project-plan.md` — vision, goals, non-goals, roadmap, open questions
 - `docs/architecture.md` — components, PTY lifecycle, state flow, agent invocation
 - `docs/development.md` — prereqs, dev loop, gotchas, how to add agents / commands / components / plugins
 
