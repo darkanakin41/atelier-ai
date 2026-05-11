@@ -1,4 +1,4 @@
-import { useEffect, useCallback } from "react";
+import { useEffect, useCallback, useState } from "react";
 import {
   DndContext,
   PointerSensor,
@@ -15,6 +15,8 @@ import {
 import { Plus, Columns2, Rows2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sidebar } from "@/components/Sidebar";
+import { WorkspacePanel } from "@/components/WorkspacePanel";
+import { ScriptDrawer, type DrawerScript } from "@/components/ScriptDrawer";
 import { NewWorkspacePage } from "@/components/NewWorkspacePage";
 import { SessionPane } from "@/components/SessionPane";
 import { buildCommand } from "@/lib/agents";
@@ -37,6 +39,8 @@ function App() {
   useEffect(() => {
     load();
   }, [load]);
+
+  const [drawerScript, setDrawerScript] = useState<DrawerScript | null>(null);
 
   const activeWorkspace = workspaces.find((w) => w.id === activeId);
   const activeLayout = activeId ? layouts[activeId] : undefined;
@@ -75,6 +79,16 @@ function App() {
   return (
     <main className="flex h-screen bg-background">
       <Sidebar onNewWorkspace={deactivate} />
+
+      {activeWorkspace && (
+        <WorkspacePanel
+          folder={activeWorkspace.folder}
+          isRemote={!!activeWorkspace.remoteHost}
+          onRunScript={(spec) =>
+            setDrawerScript({ ...spec, sessionId: crypto.randomUUID() })
+          }
+        />
+      )}
 
       <section className="flex flex-1 flex-col overflow-hidden">
         {/* workspace header */}
@@ -126,7 +140,8 @@ function App() {
           )}
         </header>
 
-        {/* terminal area */}
+        {/* terminal area + script drawer */}
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <div className="relative flex min-h-0 flex-1 overflow-hidden bg-[#050811]">
           {!loaded ? (
             <div className="flex h-full w-full items-center justify-center font-mono text-xs text-muted-foreground/30 tracking-widest">
@@ -185,6 +200,14 @@ function App() {
                 );
               })}
             </>
+          )}
+        </div>
+
+          {drawerScript && (
+            <ScriptDrawer
+              script={drawerScript}
+              onClose={() => setDrawerScript(null)}
+            />
           )}
         </div>
       </section>

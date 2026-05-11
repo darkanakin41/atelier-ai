@@ -148,6 +148,74 @@ fn pty_kill(state: State<'_, PtyMap>, id: String) {
     state.0.lock().unwrap().remove(&id);
 }
 
+// ── Workspace tools ──────────────────────────────────────────────────────────
+
+#[derive(Serialize)]
+struct NpmScript {
+    name: String,
+    command: String,
+}
+
+#[derive(Serialize)]
+struct WorkspaceTools {
+    package_manager: String,
+    npm_scripts: Vec<NpmScript>,
+    /// Shell executable used to run scripts (e.g. "pwsh.exe" or "sh")
+    run_command: String,
+    /// Args that precede the script invocation string
+    run_args_prefix: Vec<String>,
+}
+
+#[tauri::command]
+fn read_workspace_tools(folder: String) -> WorkspaceTools {
+    let path = Path::new(&folder);
+
+    let package_manager = if path.join("pnpm-lock.yaml").exists() {
+        "pnpm"
+    } else if path.join("yarn.lock").exists() {
+        "yarn"
+    } else {
+        "npm"
+    }
+    .to_string();
+
+    let npm_scripts = std::fs::read_to_string(path.join("package.json"))
+        .ok()
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+        .and_then(|v| v.get("scripts").and_then(|s| s.as_object()).cloned())
+        .map(|scripts| {
+            let mut list: Vec<NpmScript> = scripts
+                .iter()
+                .map(|(name, cmd)| NpmScript {
+                    name: name.clone(),
+                    command: cmd.as_str().unwrap_or("").to_string(),
+                })
+                .collect();
+            list.sort_by(|a, b| a.name.cmp(&b.name));
+            list
+        })
+        .unwrap_or_default();
+
+    #[cfg(target_os = "windows")]
+    let (run_command, run_args_prefix) = (
+        "pwsh.exe".to_string(),
+        vec![
+            "-NoLogo".to_string(),
+            "-NoProfile".to_string(),
+            "-Command".to_string(),
+        ],
+    );
+    #[cfg(not(target_os = "windows"))]
+    let (run_command, run_args_prefix) = ("sh".to_string(), vec!["-c".to_string()]);
+
+    WorkspaceTools {
+        package_manager,
+        npm_scripts,
+        run_command,
+        run_args_prefix,
+    }
+}
+
 // ── SSH helpers ──────────────────────────────────────────────────────────────
 
 #[derive(Serialize)]
@@ -264,7 +332,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             pty_start, pty_write, pty_resize, pty_kill,
-            read_ssh_hosts, remote_ls
+            read_ssh_hosts, remote_ls,
+            read_workspace_tools
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

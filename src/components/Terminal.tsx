@@ -71,7 +71,12 @@ export function Terminal({ sessionId, command, args, cwd, onExit, onShortcut }: 
 
     const unicodeAddon = new UnicodeGraphemesAddon();
     term.loadAddon(unicodeAddon);
-    term.unicode.activeVersion = "15";
+    try {
+      // UnicodeGraphemesAddon registers as "15-graphemes" (grapheme support on by default)
+      term.unicode.activeVersion = "15-graphemes";
+    } catch {
+      // fall back to whatever version is available
+    }
 
     try {
       term.loadAddon(new WebglAddon());
@@ -143,12 +148,12 @@ export function Terminal({ sessionId, command, args, cwd, onExit, onShortcut }: 
       invoke("pty_resize", { id: sessionId, rows, cols }).catch(() => {});
     });
 
-    const handleResize = () => fitAddon.fit();
-    window.addEventListener("resize", handleResize);
+    const observer = new ResizeObserver(() => fitAddon.fit());
+    observer.observe(containerRef.current);
 
     return () => {
       disposed = true;
-      window.removeEventListener("resize", handleResize);
+      observer.disconnect();
       writeDisposable.dispose();
       resizeDisposable.dispose();
       unlistenData?.();
