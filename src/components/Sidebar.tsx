@@ -141,12 +141,12 @@ function WorkspaceRow({ workspace, active, sessionCount, style, onOpen }: RowPro
   }
 
   return (
-    <li className="animate-slide-up" style={style}>
+    <li className="animate-slide-up group relative" style={style}>
       <button
         type="button"
         onClick={onOpen}
         className={cn(
-          "group relative flex w-full items-center gap-2 border-l-2 px-3 py-2 text-left text-xs transition-colors",
+          "flex w-full items-center gap-2 border-l-2 px-3 py-2 pr-14 text-left text-xs transition-colors",
           active
             ? "border-l-amber bg-amber/5 text-foreground"
             : "border-l-transparent text-muted-foreground hover:bg-muted/60 hover:text-foreground",
@@ -171,27 +171,27 @@ function WorkspaceRow({ workspace, active, sessionCount, style, onOpen }: RowPro
             {sessionCount}
           </span>
         )}
-
-        {/* Hover actions */}
-        <span className="ml-auto flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            onClick={startEdit}
-            title="Rename"
-          >
-            <Pencil className="size-2.5" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            onClick={handleDelete}
-            title="Delete"
-          >
-            <Trash2 className="size-2.5" />
-          </Button>
-        </span>
       </button>
+
+      {/* Hover actions — outside the button to avoid nested interactive elements */}
+      <span className="absolute right-1.5 top-1/2 flex -translate-y-1/2 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          onClick={startEdit}
+          title="Rename"
+        >
+          <Pencil className="size-2.5" />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          onClick={handleDelete}
+          title="Delete"
+        >
+          <Trash2 className="size-2.5" />
+        </Button>
+      </span>
     </li>
   );
 }

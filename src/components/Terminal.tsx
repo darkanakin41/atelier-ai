@@ -1,11 +1,14 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState, useCallback } from "react";
 import { Terminal as XTerm } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { WebLinksAddon } from "@xterm/addon-web-links";
+import { SearchAddon } from "@xterm/addon-search";
+import { UnicodeGraphemesAddon } from "@xterm/addon-unicode-graphemes";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { ChevronUp, ChevronDown, X } from "lucide-react";
 import "@xterm/xterm/css/xterm.css";
 
 type Props = {
@@ -24,11 +27,30 @@ type PtyExitPayload = { id: string };
 export function Terminal({ sessionId, command, args, cwd, onExit, onShortcut }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const fitRef = useRef<FitAddon | null>(null);
+  const searchRef = useRef<SearchAddon | null>(null);
+
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+
+  const closeSearch = useCallback(() => {
+    setSearchOpen(false);
+    setSearchQuery("");
+    searchRef.current?.clearDecorations();
+  }, []);
+
+  const findNext = useCallback(() => {
+    if (searchQuery) searchRef.current?.findNext(searchQuery, { incremental: false });
+  }, [searchQuery]);
+
+  const findPrev = useCallback(() => {
+    if (searchQuery) searchRef.current?.findPrevious(searchQuery, { incremental: false });
+  }, [searchQuery]);
 
   useEffect(() => {
     if (!containerRef.current) return;
 
     const term = new XTerm({
+      allowProposedApi: true,
       cursorBlink: true,
       fontFamily: "'Geist Mono', ui-monospace, monospace",
       fontSize: 14,
@@ -40,8 +62,16 @@ export function Terminal({ sessionId, command, args, cwd, onExit, onShortcut }: 
 
     const fitAddon = new FitAddon();
     fitRef.current = fitAddon;
+    const searchAddon = new SearchAddon();
+    searchRef.current = searchAddon;
+
     term.loadAddon(fitAddon);
+    term.loadAddon(searchAddon);
     term.loadAddon(new WebLinksAddon((_, url) => openUrl(url)));
+
+    const unicodeAddon = new UnicodeGraphemesAddon();
+    term.loadAddon(unicodeAddon);
+    term.unicode.activeVersion = "15";
 
     try {
       term.loadAddon(new WebglAddon());
@@ -52,12 +82,25 @@ export function Terminal({ sessionId, command, args, cwd, onExit, onShortcut }: 
     term.open(containerRef.current);
     fitAddon.fit();
 
-    if (onShortcut) {
-      term.attachCustomKeyEventHandler((e) => {
-        if (e.type === "keydown" && onShortcut(e)) return false;
-        return true;
-      });
-    }
+    term.attachCustomKeyEventHandler((e) => {
+      if (e.type !== "keydown") return true;
+      if (e.ctrlKey && e.key === "f") {
+        setSearchOpen(true);
+        return false;
+      }
+      if (e.key === "Escape") {
+        setSearchOpen((open) => {
+          if (open) {
+            searchAddon.clearDecorations();
+            setSearchQuery("");
+            return false;
+          }
+          return false;
+        });
+      }
+      if (onShortcut?.(e)) return false;
+      return true;
+    });
 
     let unlistenData: UnlistenFn | undefined;
     let unlistenExit: UnlistenFn | undefined;
@@ -113,8 +156,65 @@ export function Terminal({ sessionId, command, args, cwd, onExit, onShortcut }: 
       invoke("pty_kill", { id: sessionId }).catch(() => {});
       term.dispose();
       fitRef.current = null;
+      searchRef.current = null;
     };
   }, [sessionId]);
 
-  return <div ref={containerRef} className="h-full w-full" />;
+  useEffect(() => {
+    if (searchQuery) {
+      searchRef.current?.findNext(searchQuery, { incremental: true });
+    } else {
+      searchRef.current?.clearDecorations();
+    }
+  }, [searchQuery]);
+
+  return (
+    <div className="relative h-full w-full">
+      <div ref={containerRef} className="h-full w-full" />
+
+      {searchOpen && (
+        <div
+          className="absolute right-3 top-2 z-20 flex items-center gap-1 rounded border border-border bg-card/95 px-2 py-1 shadow-lg backdrop-blur-sm"
+          style={{ minWidth: "220px" }}
+        >
+          <input
+            autoFocus
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") e.shiftKey ? findPrev() : findNext();
+              if (e.key === "Escape") closeSearch();
+            }}
+            placeholder="Search…"
+            className="min-w-0 flex-1 bg-transparent font-mono text-xs text-foreground outline-none placeholder:text-muted-foreground/40"
+          />
+          <button
+            type="button"
+            onClick={findPrev}
+            title="Previous (Shift+Enter)"
+            className="rounded p-0.5 text-muted-foreground/50 hover:text-foreground"
+          >
+            <ChevronUp className="size-3" />
+          </button>
+          <button
+            type="button"
+            onClick={findNext}
+            title="Next (Enter)"
+            className="rounded p-0.5 text-muted-foreground/50 hover:text-foreground"
+          >
+            <ChevronDown className="size-3" />
+          </button>
+          <button
+            type="button"
+            onClick={closeSearch}
+            title="Close (Escape)"
+            className="rounded p-0.5 text-muted-foreground/50 hover:text-foreground"
+          >
+            <X className="size-3" />
+          </button>
+        </div>
+      )}
+    </div>
+  );
 }
