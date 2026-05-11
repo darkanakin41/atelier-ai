@@ -55,21 +55,17 @@ If `pnpm tauri dev` fails with `failed to run command cargo metadata ... program
 
 Tauri pins the dev server to port 1420 with `strictPort: true`. Running two `pnpm tauri dev` processes at once gives `Port 1420 is already in use` — the second one will exit. Kill the existing dev process first.
 
-### shadcn CLI prompts even with `-y`
+### shadcn CLI
 
-`pnpm dlx shadcn@latest init` and `add` open interactive prompts (preset choice, "reinstall existing components?") that `-y` does not skip. The flag combination that works for our setup is:
+`pnpm dlx shadcn@latest add <component> -y` works for adding new components — it skips prompts and silently skips files that already exist. The `--no-reinstall` flag mentioned in older notes is gone in current versions.
 
-```sh
-pnpm dlx shadcn@latest add <component> --no-reinstall
-```
-
-For `init`, we used `-t vite -b radix -p nova -y -f --no-reinstall` once at scaffold time — see `components.json`.
+For `init`, we used `-t vite -b radix -p nova -y -f` once at scaffold time — see `components.json`.
 
 ## Adding things
 
 ### A new agent
 
-Edit `src/store/session.ts` and add an entry to the `AGENTS` map:
+Edit `src/lib/agents.ts` and add an entry to the `AGENTS` map:
 
 ```ts
 export const AGENTS = {
@@ -82,7 +78,7 @@ export const AGENTS = {
 };
 ```
 
-The `AgentId` union and the dropdown in `SessionBar` pick up the new entry automatically. Wrap the command with `pwsh -Command <agent>` on Windows so PATH/`.cmd` resolution works.
+The `AgentId` union and the agent dropdown in `NewWorkspaceDialog` pick up the new entry automatically. Wrap the command with `pwsh -Command <agent>` on Windows so PATH/`.cmd` resolution works.
 
 ### A new Tauri command
 

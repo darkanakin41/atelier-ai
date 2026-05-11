@@ -2,9 +2,9 @@
 
 A self-hosted Agent Development Environment.
 
-Atelier is a desktop app for driving Claude Code (and later other agents) the same way from any machine. Phase 1 is a single-machine local app: pick a folder, pick an agent, launch it in an embedded terminal. Future phases extract the runtime to a Kubernetes backend so state and tooling sync across multiple computers.
+Atelier is a desktop app for driving Claude Code (and later other agents) the same way from any machine. 1.x is a single-machine local app: pick a folder, pick an agent, launch it in an embedded terminal. Future versions extract the runtime to a Kubernetes backend so state and tooling sync across multiple computers.
 
-> Status: Phase 1 (local app). Phase 2 (k8s backend split) not started.
+> Status: 1.1.0 shipped (workspaces). 2.0.0 (k8s backend split) not started.
 
 ## Stack
 
@@ -52,7 +52,8 @@ src-tauri/
   Cargo.toml      Rust dependencies
   capabilities/   Tauri permission grants
 docs/
-  project-plan.md Vision, goals, non-goals, roadmap, open questions
+  project-plan.md Vision, goals, non-goals, cross-cutting questions, roadmap index
+  phases/         One file per phase (scope, status, checklist, open questions)
   architecture.md How the pieces fit, PTY lifecycle, agent invocation
   development.md  Dev loop, gotchas, how to add agents / commands / plugins
 ```
@@ -61,6 +62,7 @@ docs/
 
 See `docs/` for in-depth references:
 
-- [`docs/project-plan.md`](docs/project-plan.md) — vision, roadmap, and open questions
+- [`docs/project-plan.md`](docs/project-plan.md) — vision and roadmap index
+- [`docs/phases/`](docs/phases) — per-phase scope, status, and open questions
 - [`docs/architecture.md`](docs/architecture.md) — system architecture and runtime flow
 - [`docs/development.md`](docs/development.md) — local setup, dev loop, gotchas, how-to recipes

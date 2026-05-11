@@ -1,35 +1,210 @@
-import { SessionBar } from "@/components/SessionBar";
-import { Terminal } from "@/components/Terminal";
-import { AGENTS, useSession } from "@/store/session";
+import { useEffect, useCallback, useState } from "react";
+import {
+  DndContext,
+  PointerSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from "@dnd-kit/core";
+import {
+  SortableContext,
+  horizontalListSortingStrategy,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
+import { Plus, Columns2, Rows2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Sidebar } from "@/components/Sidebar";
+import { NewWorkspaceDialog } from "@/components/NewWorkspaceDialog";
+import { SessionPane } from "@/components/SessionPane";
+import { AGENTS } from "@/lib/agents";
+import { useWorkspaces } from "@/store/workspaces";
 
 function App() {
-  const { folder, agent, sessionKey } = useSession();
-  const cfg = AGENTS[agent];
-  const ready = sessionKey > 0 && folder;
+  const workspaces = useWorkspaces((s) => s.workspaces);
+  const activeId = useWorkspaces((s) => s.activeId);
+  const layouts = useWorkspaces((s) => s.layouts);
+  const loaded = useWorkspaces((s) => s.loaded);
+  const load = useWorkspaces((s) => s.load);
+  const addSession = useWorkspaces((s) => s.addSession);
+  const closeSession = useWorkspaces((s) => s.closeSession);
+  const focusSession = useWorkspaces((s) => s.focusSession);
+  const setDirection = useWorkspaces((s) => s.setDirection);
+  const reorderSessions = useWorkspaces((s) => s.reorderSessions);
+  const markExited = useWorkspaces((s) => s.markExited);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const [newWorkspaceOpen, setNewWorkspaceOpen] = useState(false);
+
+  const activeWorkspace = workspaces.find((w) => w.id === activeId);
+  const activeLayout = activeId ? layouts[activeId] : undefined;
+
+  const handleShortcut = useCallback(
+    (e: KeyboardEvent) => {
+      if (e.ctrlKey && e.shiftKey && e.key === "T") {
+        if (activeId) addSession(activeId);
+        return true;
+      }
+      if (e.ctrlKey && e.shiftKey && e.key === "N") {
+        setNewWorkspaceOpen(true);
+        return true;
+      }
+      return false;
+    },
+    [activeId, addSession],
+  );
+
+  // Catch shortcuts when focus is outside any terminal
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => handleShortcut(e);
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [handleShortcut]);
+
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
+
+  function handleDragEnd(event: DragEndEvent) {
+    const { active, over } = event;
+    if (!over || active.id === over.id || !activeId) return;
+    reorderSessions(activeId, String(active.id), String(over.id));
+  }
+
+  const isHorizontal = activeLayout?.direction === "horizontal";
 
   return (
-    <main className="flex h-screen flex-col bg-background p-4">
-      <header className="mb-3 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <h1 className="text-lg font-semibold">Atelier</h1>
-          <span className="text-xs text-muted-foreground">phase 1</span>
-        </div>
-        <SessionBar />
-      </header>
-      <div className="flex-1 overflow-hidden rounded-lg border border-border bg-[#0a0a0a] p-2">
-        {ready ? (
-          <Terminal
-            key={sessionKey}
-            command={cfg.command}
-            args={cfg.args}
-            cwd={folder}
-          />
-        ) : (
-          <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
-            Pick a folder and click Launch.
+    <main className="flex h-screen bg-background">
+      <Sidebar onNewWorkspace={() => setNewWorkspaceOpen(true)} />
+      <NewWorkspaceDialog open={newWorkspaceOpen} onOpenChange={setNewWorkspaceOpen} />
+
+      <section className="flex flex-1 flex-col overflow-hidden">
+        {/* workspace header */}
+        <header className="flex items-center justify-between border-b border-border px-4 py-2">
+          <div className="flex items-center gap-3">
+            <h1 className="text-sm font-semibold">Atelier</h1>
+            {activeWorkspace ? (
+              <>
+                <span className="text-sm text-foreground">{activeWorkspace.name}</span>
+                <span className="font-mono text-xs text-muted-foreground">
+                  {activeWorkspace.folder}
+                </span>
+              </>
+            ) : (
+              <span className="text-xs text-muted-foreground">No workspace open</span>
+            )}
           </div>
-        )}
-      </div>
+
+          {activeLayout && (
+            <div className="flex items-center gap-1">
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                title={`Switch to ${isHorizontal ? "vertical" : "horizontal"} split`}
+                onClick={() =>
+                  activeId &&
+                  setDirection(activeId, isHorizontal ? "vertical" : "horizontal")
+                }
+              >
+                {isHorizontal ? (
+                  <Rows2 className="size-4" />
+                ) : (
+                  <Columns2 className="size-4" />
+                )}
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                title="New session (Ctrl+Shift+T)"
+                onClick={() => activeId && addSession(activeId)}
+              >
+                <Plus className="size-4" />
+              </Button>
+            </div>
+          )}
+        </header>
+
+        {/* terminal area */}
+        <div className="relative flex min-h-0 flex-1 overflow-hidden bg-[#0a0a0a]">
+          {!activeLayout ? (
+            <div className="flex h-full w-full items-center justify-center text-sm text-muted-foreground">
+              {loaded ? "Create or open a workspace to get started." : "Loading…"}
+            </div>
+          ) : (
+            <DndContext
+              sensors={sensors}
+              collisionDetection={closestCenter}
+              onDragEnd={handleDragEnd}
+            >
+              <SortableContext
+                items={activeLayout.sessions.map((s) => s.sessionId)}
+                strategy={
+                  isHorizontal
+                    ? horizontalListSortingStrategy
+                    : verticalListSortingStrategy
+                }
+              >
+                <div
+                  className={`flex h-full w-full gap-1 p-1 ${isHorizontal ? "flex-row" : "flex-col"}`}
+                >
+                  {activeLayout.sessions.map((session, index) => {
+                    const ws = workspaces.find((w) => w.id === activeId);
+                    if (!ws) return null;
+                    const cfg = AGENTS[ws.agentId];
+                    return (
+                      <SessionPane
+                        key={session.sessionId}
+                        session={session}
+                        index={index}
+                        isActive={session.sessionId === activeLayout.activeSessionId}
+                        workspaceId={activeId!}
+                        command={cfg.command}
+                        args={cfg.args}
+                        cwd={ws.folder}
+                        onFocus={() => focusSession(activeId!, session.sessionId)}
+                        onClose={() => closeSession(activeId!, session.sessionId)}
+                        onExit={() => markExited(activeId!, session.sessionId)}
+                        onShortcut={handleShortcut}
+                      />
+                    );
+                  })}
+                </div>
+              </SortableContext>
+            </DndContext>
+          )}
+
+          {/* background workspace terminals (keep PTYs alive while not active) */}
+          {Object.entries(layouts)
+            .filter(([wsId]) => wsId !== activeId)
+            .map(([wsId, layout]) => {
+              const ws = workspaces.find((w) => w.id === wsId);
+              if (!ws) return null;
+              const cfg = AGENTS[ws.agentId];
+              return layout.sessions.map((session) => (
+                <div
+                  key={session.sessionId}
+                  style={{ position: "absolute", visibility: "hidden", pointerEvents: "none", inset: 0 }}
+                  aria-hidden
+                >
+                  <SessionPane
+                    session={session}
+                    index={0}
+                    isActive={false}
+                    workspaceId={wsId}
+                    command={cfg.command}
+                    args={cfg.args}
+                    cwd={ws.folder}
+                    onFocus={() => {}}
+                    onClose={() => closeSession(wsId, session.sessionId)}
+                    onExit={() => markExited(wsId, session.sessionId)}
+                    onShortcut={() => false}
+                  />
+                </div>
+              ));
+            })}
+        </div>
+      </section>
     </main>
   );
 }

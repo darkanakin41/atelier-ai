@@ -1,4 +1,6 @@
-> Status: Phase 1 complete · Phase 2 not started
+# Project plan
+
+> Status: 1.2.0 complete · 2.0.0 not started
 
 ## Vision
 
@@ -18,65 +20,38 @@ Claude Code today is a per-machine experience: state, history, MCP servers, and 
 
 ## Non-goals (initial scope)
 
-- Public/internet exposure — locked to my 3 machines
+- Public / internet exposure — locked to my 3 machines
 - Mobile or browser-from-anywhere access
 - Multi-user / team collaboration
 
-## Architecture (proposed)
+## Target architecture
 
 - **Backend** — service on the k8s homelab. Holds conversation store, memory, MCP server registry, hook configs, agent runtime
 - **Clients** — one per machine; talks to the backend over the homelab network
 - **Provider layer** — abstraction so Claude Code is swappable for other agent backends later
-
-## Tech stack (Phase 1)
-
-Inspired by [terax-ai](https://github.com/crynta/terax-ai). Goal: light bundle, modern UI, easy auto-updates.
-
-| Layer | Pick | Why |
-| --- | --- | --- |
-| Shell | Tauri 2 | ~10 MB bundle, native webview, built-in updater |
-| Backend | Rust (thin) | Required by Tauri; Phase 1 only wraps the PTY |
-| Frontend | React + TypeScript + Vite | Large ecosystem, fast dev loop |
-| UI | shadcn/ui + Tailwind v4 | Polished components, full control |
-| Terminal | xterm.js + WebGL addon | De-facto web terminal (VS Code, Hyper) |
-| PTY | `portable-pty` (Rust) | Cross-platform, spawns the `claude` process |
-| State | Zustand | Tiny, no boilerplate |
-| Package mgr | pnpm | Fast, disk-efficient |
-
-**Tradeoff:** Rust is new to me. Phase 1 surface is small (spawn PTY, pipe bytes), but worth tracking as a learning cost.
 
 ## Repository
 
 - **Local path:** `G:\projects\node\atelier-ai`
 - **Remote:** https://gitlab.local.darkanakin41.com/project/atelier-ai
 
-## Getting started (Phase 1)
+## Roadmap
 
-- [x] Init the repo at `G:\projects\node\atelier-ai`, push to GitLab
-- [x] Scaffold Tauri with the React + TypeScript template (`pnpm create tauri-app`); verify the default window opens
-- [x] Add Tailwind v4 + shadcn/ui; render one button to confirm the design system is wired
-- [x] Drop xterm.js into a React component; first just echo typed input (no PTY)
-- [x] Add `portable-pty` on the Rust side; expose a Tauri command that spawns `pwsh`, pipes stdout to the frontend, accepts stdin from xterm — full working terminal
-- [x] Folder picker (Tauri dialog API) + agent dropdown (hardcoded `["Claude Code"]`); store selection in Zustand
-- [x] Wire the launch: spawn `claude` (via `pwsh -Command claude`) with `cwd` set to the chosen folder
+Phases use semver names (major bump = architectural shift, minor bump = sub-milestone). Each one has its own file under [`phases/`](phases/) with scope, status, checklists, and phase-specific open questions.
 
-## Open questions
+| Version | Title | Status | Doc |
+| --- | --- | --- | --- |
+| 1.0.0 | Local UI | complete | [`phases/1.0.0.md`](phases/1.0.0.md) |
+| 1.1.0 | Workspaces | complete | [`phases/1.1.0.md`](phases/1.1.0.md) |
+| 1.2.0 | Multi-session workspaces | complete | [`phases/1.2.0.md`](phases/1.2.0.md) |
+| 2.0.0 | Backend split | not started | [`phases/2.0.0.md`](phases/2.0.0.md) |
+| 3.0.0 | Multi-machine | not started | [`phases/3.0.0.md`](phases/3.0.0.md) |
+| 4.0.0 | Tooling parity | not started | [`phases/4.0.0.md`](phases/4.0.0.md) |
+| 5.0.0 | Provider abstraction | not started | [`phases/5.0.0.md`](phases/5.0.0.md) |
 
-- Form factor for the client: web app, native desktop, terminal, or mix?
-- How to bridge the `claude` CLI runtime into a headless k8s service
-- Storage: Postgres? SQLite + replication? Object storage for transcripts?
-- Auth between clients and backend (mTLS / Tailscale / homelab-internal only?)
-- How to handle filesystem-bound agent work (the agent edits files — whose filesystem?)
+## Cross-cutting open questions
 
-## Roadmap (rough)
+Phase-specific questions live in each phase doc. These span multiple phases.
 
-1. **Phase 1 — Local UI** — a UI running on a single machine, driving Claude Code locally. No backend, no sync, no remote execution.
-   - Open a new terminal tab inside the UI
-   - Pick a working folder
-   - Pick the agent to use (Claude Code only for now)
-   - Launch the selected agent in that folder with the chosen configuration
-   - Goal: replace the Warp / Claude Desktop split with one interface I actually like using.
-2. **Phase 2 — Backend split** — extract state and agent runtime into a service on the k8s homelab; the local UI becomes a client.
-3. **Phase 3 — Multi-machine** — bring the other 2 computers in as clients, shared state.
-4. **Phase 4 — Tooling parity** — MCP servers, hooks, skills managed centrally.
-5. **Phase 5 — Provider abstraction** — second backend (e.g., another LLM) behind the same UI.
+- **Client form factor.** Native desktop is the 1.0.0 choice. Worth revisiting before 2.0.0 / 3.0.0 — does a web client make sense for the remote machine, or do we stick with native everywhere?
+- **Naming and identity.** As soon as we have a backend, we have a single source-of-truth identity for "my workspaces" / "my agent runs" / "my tools." Need a consistent model that doesn't have to be re-thought at every phase boundary.

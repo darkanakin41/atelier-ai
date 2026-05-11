@@ -7,21 +7,21 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import "@xterm/xterm/css/xterm.css";
 
 type Props = {
+  sessionId: string;
   command: string;
   args: string[];
   cwd: string;
+  onExit?: () => void;
+  /** Return true to intercept the key (prevents PTY forwarding). */
+  onShortcut?: (e: KeyboardEvent) => boolean;
 };
 
-type PtyStartArgs = {
-  command: string;
-  args: string[];
-  cwd?: string;
-  rows: number;
-  cols: number;
-};
+type PtyDataPayload = { id: string; data: string };
+type PtyExitPayload = { id: string };
 
-export function Terminal({ command, args, cwd }: Props) {
+export function Terminal({ sessionId, command, args, cwd, onExit, onShortcut }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const fitRef = useRef<FitAddon | null>(null);
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -37,6 +37,7 @@ export function Terminal({ command, args, cwd }: Props) {
     });
 
     const fitAddon = new FitAddon();
+    fitRef.current = fitAddon;
     term.loadAddon(fitAddon);
 
     try {
@@ -48,41 +49,52 @@ export function Terminal({ command, args, cwd }: Props) {
     term.open(containerRef.current);
     fitAddon.fit();
 
+    if (onShortcut) {
+      term.attachCustomKeyEventHandler((e) => {
+        if (e.type === "keydown" && onShortcut(e)) return false;
+        return true;
+      });
+    }
+
     let unlistenData: UnlistenFn | undefined;
     let unlistenExit: UnlistenFn | undefined;
     let disposed = false;
 
     (async () => {
-      unlistenData = await listen<string>("pty-data", (event) => {
-        term.write(event.payload);
+      unlistenData = await listen<PtyDataPayload>("pty-data", (event) => {
+        if (event.payload.id !== sessionId) return;
+        term.write(event.payload.data);
       });
-      unlistenExit = await listen("pty-exit", () => {
+      unlistenExit = await listen<PtyExitPayload>("pty-exit", (event) => {
+        if (event.payload.id !== sessionId) return;
         term.writeln("\r\n[process exited]");
+        onExit?.();
       });
 
       if (disposed) return;
 
-      const startArgs: PtyStartArgs = {
-        command,
-        args,
-        cwd,
-        rows: term.rows,
-        cols: term.cols,
-      };
-
       try {
-        await invoke("pty_start", { args: startArgs });
+        await invoke("pty_start", {
+          args: {
+            id: sessionId,
+            command,
+            args,
+            cwd,
+            rows: term.rows,
+            cols: term.cols,
+          },
+        });
       } catch (err) {
         term.writeln(`\r\n[failed to start pty: ${String(err)}]`);
       }
     })();
 
     const writeDisposable = term.onData((data) => {
-      invoke("pty_write", { data }).catch(() => {});
+      invoke("pty_write", { id: sessionId, data }).catch(() => {});
     });
 
     const resizeDisposable = term.onResize(({ rows, cols }) => {
-      invoke("pty_resize", { rows, cols }).catch(() => {});
+      invoke("pty_resize", { id: sessionId, rows, cols }).catch(() => {});
     });
 
     const handleResize = () => fitAddon.fit();
@@ -95,10 +107,11 @@ export function Terminal({ command, args, cwd }: Props) {
       resizeDisposable.dispose();
       unlistenData?.();
       unlistenExit?.();
-      invoke("pty_kill").catch(() => {});
+      invoke("pty_kill", { id: sessionId }).catch(() => {});
       term.dispose();
+      fitRef.current = null;
     };
-  }, [command, args, cwd]);
+  }, [sessionId]);
 
   return <div ref={containerRef} className="h-full w-full" />;
 }
