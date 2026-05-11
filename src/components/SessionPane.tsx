@@ -34,48 +34,61 @@ export function SessionPane({
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
     useSortable({ id: session.sessionId });
 
+  const exited = session.status === "exited";
+
   return (
     <div
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition }}
       onClick={onFocus}
       className={cn(
-        "flex min-w-0 flex-1 flex-col overflow-hidden rounded-md border",
-        isActive ? "border-ring/60" : "border-border/40",
-        isDragging && "opacity-50",
+        "relative flex min-w-0 flex-1 flex-col overflow-hidden rounded border transition-colors",
+        isActive ? "border-border/60" : "border-border/20",
+        isDragging && "opacity-40",
       )}
     >
-      {/* pane header */}
+      {/* Active top-glow line */}
+      {isActive && (
+        <div
+          className="absolute inset-x-0 top-0 z-10 h-px"
+          style={{ background: "var(--amber)", boxShadow: "0 0 8px var(--amber-glow)" }}
+        />
+      )}
+
+      {/* Header */}
       <div
         className={cn(
           "flex h-7 shrink-0 items-center gap-1 px-1.5",
-          isActive ? "bg-muted/60" : "bg-muted/20",
+          isActive ? "bg-muted/50" : "bg-muted/15",
         )}
       >
         <button
           type="button"
-          className="cursor-grab touch-none text-muted-foreground/50 hover:text-muted-foreground active:cursor-grabbing"
+          className="cursor-grab touch-none text-muted-foreground/25 hover:text-muted-foreground/60 active:cursor-grabbing"
           {...attributes}
           {...listeners}
           tabIndex={-1}
         >
-          <GripVertical className="size-3.5" />
+          <GripVertical className="size-3" />
         </button>
 
-        <span className="flex-1 select-none font-mono text-xs text-muted-foreground">
-          #{index + 1}
-          {session.status === "exited" && (
-            <span className="ml-1.5 text-muted-foreground/50">[exited]</span>
-          )}
+        <span
+          className="select-none font-mono text-[10px] font-medium tracking-wider"
+          style={{ color: isActive ? "var(--amber)" : undefined }}
+        >
+          #{String(index + 1).padStart(2, "0")}
         </span>
+
+        {exited && (
+          <span className="font-mono text-[9px] tracking-wide text-muted-foreground/30">
+            EXITED
+          </span>
+        )}
 
         <button
           type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onClose();
-          }}
-          className="rounded p-0.5 text-muted-foreground/50 hover:bg-destructive/20 hover:text-destructive"
+          onClick={(e) => { e.stopPropagation(); onClose(); }}
+          className="ml-auto rounded p-0.5 text-muted-foreground/25 transition-colors hover:bg-destructive/15 hover:text-destructive/60"
           tabIndex={-1}
           title="Close session"
         >
@@ -83,8 +96,8 @@ export function SessionPane({
         </button>
       </div>
 
-      {/* terminal */}
-      <div className="min-h-0 flex-1 bg-[#0a0a0a] p-1">
+      {/* Terminal */}
+      <div className="min-h-0 flex-1 bg-[#050811] p-0.5">
         <Terminal
           sessionId={session.sessionId}
           command={command}

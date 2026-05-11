@@ -76,21 +76,18 @@ export function RemoteFolderPicker({ host, value, onChange }: Props) {
         </Button>
       </div>
 
-      <div className="h-48 overflow-y-auto rounded-md border border-border bg-muted/20">
+      <div className="h-44 overflow-y-auto rounded border border-border bg-muted/20">
         {state.status === "loading" && (
-          <div className="flex h-full items-center justify-center gap-2 text-xs text-muted-foreground">
-            <Loader2 className="size-3.5 animate-spin" />
-            Listing {browsePath}…
+          <div className="flex h-full items-center justify-center gap-2 font-mono text-[10px] text-muted-foreground/50">
+            <Loader2 className="size-3 animate-spin" />
+            listing {browsePath}…
           </div>
         )}
 
         {state.status === "error" && (
           <div className="flex h-full flex-col items-center justify-center gap-1.5 px-4 text-center">
-            <AlertCircle className="size-4 text-destructive" />
-            <p className="text-xs text-destructive">{state.message}</p>
-            <p className="text-xs text-muted-foreground">
-              Check SSH access or type the path manually above.
-            </p>
+            <AlertCircle className="size-3.5 text-destructive/70" />
+            <p className="font-mono text-[10px] text-destructive/70">{state.message}</p>
           </div>
         )}
 
@@ -100,8 +97,8 @@ export function RemoteFolderPicker({ host, value, onChange }: Props) {
               <DirEntry name=".." onNavigate={() => navigate("..")} />
             )}
             {state.dirs.length === 0 && (
-              <li className="px-2 py-1.5 text-xs text-muted-foreground">
-                No subdirectories
+              <li className="px-2 py-1.5 font-mono text-[10px] text-muted-foreground/40">
+                no subdirectories
               </li>
             )}
             {state.dirs.map((dir) => (
@@ -112,9 +109,9 @@ export function RemoteFolderPicker({ host, value, onChange }: Props) {
       </div>
 
       {value && (
-        <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <FolderOpen className="size-3.5 shrink-0 text-emerald-500" />
-          <span className="truncate font-mono">{value}</span>
+        <div className="flex items-center gap-1.5">
+          <FolderOpen className="size-3 shrink-0" style={{ color: "var(--pulse)" }} />
+          <span className="truncate font-mono text-[10px] text-muted-foreground/60">{value}</span>
         </div>
       )}
     </div>
@@ -128,13 +125,13 @@ function DirEntry({ name, onNavigate }: { name: string; onNavigate: () => void }
         type="button"
         onClick={onNavigate}
         className={cn(
-          "group flex w-full items-center gap-2 rounded px-2 py-1 text-left text-xs hover:bg-accent",
-          name === ".." && "text-muted-foreground",
+          "group flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-muted/60",
+          name === ".." && "text-muted-foreground/50",
         )}
       >
-        <Folder className="size-3.5 shrink-0 text-muted-foreground group-hover:text-foreground" />
-        <span className="flex-1 truncate font-mono">{name}</span>
-        {name !== ".." && <ChevronRight className="size-3 shrink-0 text-muted-foreground/50" />}
+        <Folder className="size-3 shrink-0 text-muted-foreground/40 group-hover:text-muted-foreground" />
+        <span className="flex-1 truncate font-mono text-[10px]">{name}</span>
+        {name !== ".." && <ChevronRight className="size-2.5 shrink-0 text-muted-foreground/30" />}
       </button>
     </li>
   );

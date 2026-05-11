@@ -28,9 +28,11 @@ flowchart LR
     Reader -- emit pty-data {id, data} --> Term
 ```
 
-## Current scope (1.3.0)
+## Current scope (1.4.0)
 
 A single-machine desktop app with a **workspaces** model. Each workspace holds an ordered list of terminal sessions arranged in a horizontal or vertical split. Sessions can be added (Ctrl+Shift+T or the `+` button), closed, and reordered by drag-and-drop. Switching workspaces is a visibility flip — all PTYs and xterm state survive in the background. The workspace list is persisted to disk; runtime state (sessions, split direction, scrollback) is not.
+
+When no workspace is active, a **launcher page** is shown: the creation form on the left and recently opened workspaces on the right.
 
 ## Components
 
@@ -38,9 +40,9 @@ A single-machine desktop app with a **workspaces** model. Each workspace holds a
 
 | File | Role |
 | --- | --- |
-| `App.tsx` | Top-level shell. Sidebar + content layout; renders one `Terminal` per opened workspace, stacked absolutely with the active one visible. Loads the workspace list on mount. |
-| `components/Sidebar.tsx` | Workspace list with active state + running indicator. "+ New" button opens the dialog. Hover row reveals rename / delete. |
-| `components/NewWorkspaceDialog.tsx` | Machine selector (local + SSH hosts from `read_ssh_hosts`), folder picker (native Tauri dialog for local; `RemoteFolderPicker` for remote), agent select, name. |
+| `App.tsx` | Top-level shell. Sidebar + content layout; renders `NewWorkspacePage` when no workspace is active, otherwise renders session panes. Loads the workspace list on mount. |
+| `components/Sidebar.tsx` | Workspace list with active state + running indicator. "+ New" button calls `deactivate()` to show the launcher. Hover row reveals rename / delete. |
+| `components/NewWorkspacePage.tsx` | Launcher page: creation form (left) + recent workspaces list (right). Shown when `activeId` is undefined. |
 | `components/RemoteFolderPicker.tsx` | Editable path bar + directory list via `remote_ls`; loading/error states; `..` navigation. |
 | `components/SessionPane.tsx` | Single pane: slim header (drag handle, `#N` label, close button) + `Terminal`. Participates in `@dnd-kit/sortable` for drag-to-reorder. |
 | `components/Terminal.tsx` | xterm.js host scoped to a `sessionId`. Filters `pty-data` / `pty-exit` events by id; sends `pty_write`, `pty_resize`, `pty_kill` with id. Accepts an `onShortcut` prop wired to `attachCustomKeyEventHandler`. |

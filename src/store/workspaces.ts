@@ -9,6 +9,7 @@ export type Workspace = {
   agentId: AgentId;
   remoteHost?: string;
   createdAt: number;
+  lastOpenedAt?: number;
 };
 
 export type Session = {
@@ -24,8 +25,19 @@ export type WorkspaceLayout = {
   activeSessionId: string;
 };
 
+export type WorkspaceSnapshot = {
+  id: string;
+  name: string;
+  folder: string;
+  agentId: AgentId;
+  remoteHost?: string;
+  lastOpenedAt: number;
+};
+
 const STORE_FILE = "workspaces.json";
 const KEY = "workspaces";
+const HISTORY_KEY = "workspace-history";
+const HISTORY_LIMIT = 20;
 
 const store = new LazyStore(STORE_FILE);
 
@@ -35,6 +47,7 @@ function makeSession(): Session {
 
 type State = {
   workspaces: Workspace[];
+  history: WorkspaceSnapshot[];
   activeId?: string;
   layouts: Record<string, WorkspaceLayout>;
   loaded: boolean;
@@ -45,6 +58,7 @@ type State = {
   remove: (id: string) => Promise<void>;
 
   open: (id: string) => void;
+  deactivate: () => void;
   addSession: (workspaceId: string) => void;
   closeSession: (workspaceId: string, sessionId: string) => void;
   focusSession: (workspaceId: string, sessionId: string) => void;
@@ -58,15 +72,42 @@ async function persist(workspaces: Workspace[]) {
   await store.save();
 }
 
+async function persistHistory(history: WorkspaceSnapshot[]) {
+  await store.set(HISTORY_KEY, history);
+  await store.save();
+}
+
+function upsertHistory(history: WorkspaceSnapshot[], ws: Workspace): WorkspaceSnapshot[] {
+  const snapshot: WorkspaceSnapshot = {
+    id: ws.id,
+    name: ws.name,
+    folder: ws.folder,
+    agentId: ws.agentId,
+    remoteHost: ws.remoteHost,
+    lastOpenedAt: Date.now(),
+  };
+  const filtered = history.filter(
+    (h) =>
+      h.id !== ws.id &&
+      !(h.folder === ws.folder &&
+        h.name === ws.name &&
+        h.agentId === ws.agentId &&
+        (h.remoteHost ?? null) === (ws.remoteHost ?? null)),
+  );
+  return [snapshot, ...filtered].slice(0, HISTORY_LIMIT);
+}
+
 export const useWorkspaces = create<State>((set, get) => ({
   workspaces: [],
+  history: [],
   activeId: undefined,
   layouts: {},
   loaded: false,
 
   load: async () => {
     const list = (await store.get<Workspace[]>(KEY)) ?? [];
-    set({ workspaces: list, loaded: true });
+    const history = (await store.get<WorkspaceSnapshot[]>(HISTORY_KEY)) ?? [];
+    set({ workspaces: list, history, loaded: true });
   },
 
   create: async ({ name, folder, agentId, remoteHost }) => {
@@ -80,8 +121,10 @@ export const useWorkspaces = create<State>((set, get) => ({
 
   rename: async (id, name) => {
     const next = get().workspaces.map((w) => (w.id === id ? { ...w, name } : w));
-    set({ workspaces: next });
+    const history = get().history.map((h) => (h.id === id ? { ...h, name } : h));
+    set({ workspaces: next, history });
     await persist(next);
+    await persistHistory(history);
   },
 
   remove: async (id) => {
@@ -94,16 +137,27 @@ export const useWorkspaces = create<State>((set, get) => ({
 
   open: (id) => {
     set((s) => {
-      if (s.layouts[id]) return { activeId: id };
+      const ws = s.workspaces.find((w) => w.id === id);
+      if (!ws) return s;
+      const now = Date.now();
+      const workspaces = s.workspaces.map((w) =>
+        w.id === id ? { ...w, lastOpenedAt: now } : w,
+      );
+      const history = upsertHistory(s.history, { ...ws, lastOpenedAt: now });
+      persist(workspaces);
+      persistHistory(history);
+      if (s.layouts[id]) return { activeId: id, workspaces, history };
       const session = makeSession();
       const layout: WorkspaceLayout = {
         sessions: [session],
         direction: "horizontal",
         activeSessionId: session.sessionId,
       };
-      return { activeId: id, layouts: { ...s.layouts, [id]: layout } };
+      return { activeId: id, workspaces, history, layouts: { ...s.layouts, [id]: layout } };
     });
   },
+
+  deactivate: () => set({ activeId: undefined }),
 
   addSession: (workspaceId) => {
     set((s) => {

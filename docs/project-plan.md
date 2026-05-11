@@ -1,6 +1,6 @@
 # Project plan
 
-> Status: 1.3.0 complete · 2.0.0 not started
+> Status: 1.5.0 complete · 2.0.0 not started
 
 ## Vision
 
@@ -45,6 +45,8 @@ Phases use semver names (major bump = architectural shift, minor bump = sub-mile
 | 1.1.0 | Workspaces | complete | [`phases/1.1.0.md`](phases/1.1.0.md) |
 | 1.2.0 | Multi-session workspaces | complete | [`phases/1.2.0.md`](phases/1.2.0.md) |
 | 1.3.0 | Remote machines (SSH) | complete | [`phases/1.3.0.md`](phases/1.3.0.md) |
+| 1.4.0 | Workspace launcher page | complete | [`phases/1.4.0.md`](phases/1.4.0.md) |
+| 1.5.0 | Phosphor command UI | complete | [`phases/1.5.0.md`](phases/1.5.0.md) |
 | 2.0.0 | Backend split | not started | [`phases/2.0.0.md`](phases/2.0.0.md) |
 | 3.0.0 | Multi-machine | not started | [`phases/3.0.0.md`](phases/3.0.0.md) |
 | 4.0.0 | Tooling parity | not started | [`phases/4.0.0.md`](phases/4.0.0.md) |

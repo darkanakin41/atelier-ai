@@ -1,4 +1,4 @@
-import { useEffect, useCallback, useState } from "react";
+import { useEffect, useCallback } from "react";
 import {
   DndContext,
   PointerSensor,
@@ -15,7 +15,7 @@ import {
 import { Plus, Columns2, Rows2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sidebar } from "@/components/Sidebar";
-import { NewWorkspaceDialog } from "@/components/NewWorkspaceDialog";
+import { NewWorkspacePage } from "@/components/NewWorkspacePage";
 import { SessionPane } from "@/components/SessionPane";
 import { buildCommand } from "@/lib/agents";
 import { useWorkspaces } from "@/store/workspaces";
@@ -32,12 +32,11 @@ function App() {
   const setDirection = useWorkspaces((s) => s.setDirection);
   const reorderSessions = useWorkspaces((s) => s.reorderSessions);
   const markExited = useWorkspaces((s) => s.markExited);
+  const deactivate = useWorkspaces((s) => s.deactivate);
 
   useEffect(() => {
     load();
   }, [load]);
-
-  const [newWorkspaceOpen, setNewWorkspaceOpen] = useState(false);
 
   const activeWorkspace = workspaces.find((w) => w.id === activeId);
   const activeLayout = activeId ? layouts[activeId] : undefined;
@@ -49,12 +48,12 @@ function App() {
         return true;
       }
       if (e.ctrlKey && e.shiftKey && e.key === "N") {
-        setNewWorkspaceOpen(true);
+        deactivate();
         return true;
       }
       return false;
     },
-    [activeId, addSession],
+    [activeId, addSession, deactivate],
   );
 
   // Catch shortcuts when focus is outside any terminal
@@ -76,23 +75,26 @@ function App() {
 
   return (
     <main className="flex h-screen bg-background">
-      <Sidebar onNewWorkspace={() => setNewWorkspaceOpen(true)} />
-      <NewWorkspaceDialog open={newWorkspaceOpen} onOpenChange={setNewWorkspaceOpen} />
+      <Sidebar onNewWorkspace={deactivate} />
 
       <section className="flex flex-1 flex-col overflow-hidden">
         {/* workspace header */}
-        <header className="flex items-center justify-between border-b border-border px-4 py-2">
+        <header className="flex items-center justify-between border-b border-border bg-card/60 px-4 py-2">
           <div className="flex items-center gap-3">
-            <h1 className="text-sm font-semibold">Atelier</h1>
             {activeWorkspace ? (
               <>
-                <span className="text-sm text-foreground">{activeWorkspace.name}</span>
-                <span className="font-mono text-xs text-muted-foreground">
+                <span className="font-mono text-xs font-semibold">{activeWorkspace.name}</span>
+                <span className="hidden font-mono text-[10px] text-muted-foreground/50 sm:block">
                   {activeWorkspace.folder}
                 </span>
               </>
             ) : (
-              <span className="text-xs text-muted-foreground">No workspace open</span>
+              <span
+                className="font-mono text-[10px] font-semibold tracking-[0.25em] uppercase"
+                style={{ color: "var(--amber-dim)" }}
+              >
+                ATELIER
+              </span>
             )}
           </div>
 
@@ -126,11 +128,13 @@ function App() {
         </header>
 
         {/* terminal area */}
-        <div className="relative flex min-h-0 flex-1 overflow-hidden bg-[#0a0a0a]">
+        <div className="relative flex min-h-0 flex-1 overflow-hidden bg-[#050811]">
           {!activeLayout ? (
-            <div className="flex h-full w-full items-center justify-center text-sm text-muted-foreground">
-              {loaded ? "Create or open a workspace to get started." : "Loading…"}
-            </div>
+            loaded ? <NewWorkspacePage /> : (
+              <div className="flex h-full w-full items-center justify-center font-mono text-xs text-muted-foreground/30 tracking-widest">
+                LOADING…
+              </div>
+            )
           ) : (
             <DndContext
               sensors={sensors}
