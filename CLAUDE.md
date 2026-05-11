@@ -27,8 +27,10 @@ Project documentation lives in `docs/`:
 
 | Concern | Path |
 | --- | --- |
-| React components | `src/components/` |
-| shadcn primitives | `src/components/ui/` |
+| Atoms (primitives, ShadCN wrappers) | `src/components/atoms/` |
+| Molecules (small atom compositions) | `src/components/molecules/` |
+| Organisms (self-contained UI blocks) | `src/components/organisms/` |
+| Templates (page-level layouts) | `src/components/templates/` |
 | Zustand stores | `src/store/` |
 | Utility helpers (cn, etc.) | `src/lib/` |
 | Tauri commands + plugin registration | `src-tauri/src/lib.rs` |
@@ -52,6 +54,63 @@ Use the `@/*` path alias for `src/*` imports.
 - Prefer editing existing files over creating new ones. Don't introduce premature abstractions — three similar lines beats a half-baked helper.
 - For Tauri commands: keep them as plain functions in `src-tauri/src/lib.rs` unless the file gets long enough to justify a module split. Expose them via `tauri::generate_handler![...]`.
 - For new agents: add an entry to `AGENTS` in `src/lib/agents.ts`. On Windows, host the agent under `pwsh.exe -NoLogo -NoProfile -Command <agent>` so `.cmd` shims resolve.
+
+### Accessibility
+
+Every native form field (`<input>`, `<textarea>`, `<select>`) must have:
+- An `id` or `name` attribute.
+- An associated label — either a `<label htmlFor="…">` or an `aria-label` / `aria-labelledby` attribute.
+
+### D.R.Y. — extract duplication immediately
+
+When the same logic, data shape, or visual pattern appears in two or more places, extract it rather than duplicating it — whether that's a utility function, a hook, a Rust helper, or a UI component.
+
+- Before writing new code, search the codebase for something that already does the same thing — reuse it.
+- If two callsites share the same logic or shape, extract a shared abstraction on the spot rather than deferring it.
+- **This rule overrides the default "rule of three" guidance: in this project, duplication = extract immediately.**
+
+### UI: Atomic Design
+
+All UI components are organised by Atomic Design level:
+
+```
+src/components/atoms/       # Smallest indivisible UI primitives — ShadCN primitives (badge, button, card, …),
+                            #   StatusDot, GlowCard, PulseDot, BrandIcons
+src/components/molecules/   # Small compositions of atoms — ActivityPill, SessionStatusBadge,
+                            #   StatCard, PermissionList
+src/components/organisms/   # Larger self-contained sections — SessionRow, ClaudeMdEditor,
+                            #   CommandPalette, Header, Sidebar, PermissionGate, charts/*
+src/components/templates/   # Page-level layouts with named slots — AppShell
+```
+
+There are no `src/components/ui/`, `src/components/layout/`, `src/components/charts/`, or `src/components/icons/` folders — everything has been migrated.
+
+Decision guide:
+- Renders raw HTML / a single visual element with no internal composition → **atom**
+- Combines 2–3 atoms into a small reusable unit → **molecule**
+- A complete UI block with its own state or significant layout (rows, cards, lists, alerts, charts) → **organism**
+- Reusable page skeleton with named slots → **template**
+
+Component-specific types and variant definitions live in the same file as their component. Pure data utilities (formatters, constants, mappers) go under `src/lib/`, not in the component tree.
+
+### UI: one component per file
+
+Each `.tsx` file must export exactly one React component. Do not define multiple named components (`function Foo`, `const Foo = …`) in the same file.
+
+- Extract every secondary component to its own file in the appropriate Atomic Design folder.
+- Tiny render helpers that are purely presentational (< 5 lines, no props interface, never reused) may be written as plain functions inside the same file — but if in doubt, extract.
+- **Exception:** ShadCN compound-component files (`Card`, `Table`, `Select`, `Tabs`, `Tooltip`, `Skeleton`, etc.) follow ShadCN's own conventions and may keep their sub-parts together.
+
+When adding a new component that lives alongside an existing one in a page file, move it out before committing.
+
+### Parallelising work with subagents
+
+When a task decomposes into independent subtasks (different files, different features, no shared state), spawn parallel subagents rather than working sequentially. Each subagent should receive a self-contained prompt with full context. Collect all results before moving on to dependent work.
+
+Example pattern:
+> Sequential: plan → subagent A (page X) + subagent B (page Y) running in parallel → verify both → commit
+
+Do not spawn subagents for tasks that share state mid-flight (e.g. two agents editing the same file), or for trivial single-file changes.
 
 ## Quirks worth knowing
 

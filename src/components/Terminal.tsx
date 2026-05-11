@@ -178,6 +178,8 @@ export function Terminal({ sessionId, command, args, cwd, onExit, onShortcut }: 
           style={{ minWidth: "220px" }}
         >
           <input
+            id="terminal-search"
+            aria-label="Search terminal"
             autoFocus
             type="text"
             value={searchQuery}
