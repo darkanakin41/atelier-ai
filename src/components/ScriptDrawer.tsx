@@ -1,4 +1,5 @@
-import { X } from "lucide-react";
+import { useState } from "react";
+import { X, Loader, CheckCircle, XCircle } from "lucide-react";
 import { Terminal } from "@/components/Terminal";
 
 export type DrawerScript = {
@@ -9,12 +10,16 @@ export type DrawerScript = {
   cwd: string;
 };
 
+type Status = "running" | "done" | "failed";
+
 type Props = {
   script: DrawerScript;
   onClose: () => void;
 };
 
 export function ScriptDrawer({ script, onClose }: Props) {
+  const [status, setStatus] = useState<Status>("running");
+
   return (
     <div className="flex h-56 shrink-0 flex-col border-t border-border bg-[#050811]">
       {/* Header */}
@@ -28,6 +33,28 @@ export function ScriptDrawer({ script, onClose }: Props) {
         <span className="font-mono text-[10px] text-muted-foreground">
           {script.name}
         </span>
+
+        <span className="ml-2 flex items-center gap-1">
+          {status === "running" && (
+            <>
+              <Loader className="size-2.5 animate-spin text-muted-foreground/50" />
+              <span className="font-mono text-[9px] text-muted-foreground/40">running</span>
+            </>
+          )}
+          {status === "done" && (
+            <>
+              <CheckCircle className="size-2.5" style={{ color: "var(--pulse)" }} />
+              <span className="font-mono text-[9px]" style={{ color: "var(--pulse)" }}>done</span>
+            </>
+          )}
+          {status === "failed" && (
+            <>
+              <XCircle className="size-2.5 text-destructive" />
+              <span className="font-mono text-[9px] text-destructive">failed</span>
+            </>
+          )}
+        </span>
+
         <button
           type="button"
           onClick={onClose}
@@ -46,6 +73,7 @@ export function ScriptDrawer({ script, onClose }: Props) {
           command={script.command}
           args={script.args}
           cwd={script.cwd}
+          onExit={(exitCode) => setStatus(exitCode === 0 ? "done" : "failed")}
         />
       </div>
     </div>

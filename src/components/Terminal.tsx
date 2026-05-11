@@ -16,13 +16,13 @@ type Props = {
   command: string;
   args: string[];
   cwd?: string;
-  onExit?: () => void;
+  onExit?: (exitCode: number) => void;
   /** Return true to intercept the key (prevents PTY forwarding). */
   onShortcut?: (e: KeyboardEvent) => boolean;
 };
 
 type PtyDataPayload = { id: string; data: string };
-type PtyExitPayload = { id: string };
+type PtyExitPayload = { id: string; exit_code: number | null };
 
 export function Terminal({ sessionId, command, args, cwd, onExit, onShortcut }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -118,8 +118,9 @@ export function Terminal({ sessionId, command, args, cwd, onExit, onShortcut }: 
       });
       unlistenExit = await listen<PtyExitPayload>("pty-exit", (event) => {
         if (event.payload.id !== sessionId) return;
-        term.writeln("\r\n[process exited]");
-        onExit?.();
+        const code = event.payload.exit_code ?? 0;
+        term.writeln(`\r\n[process exited with code ${code}]`);
+        onExit?.(code);
       });
 
       if (disposed) return;

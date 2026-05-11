@@ -35,6 +35,7 @@ struct PtyDataPayload {
 #[derive(Serialize, Clone)]
 struct PtyExitPayload {
     id: String,
+    exit_code: Option<i64>,
 }
 
 #[tauri::command]
@@ -67,7 +68,7 @@ fn pty_start(
             cmd.cwd(cwd);
         }
 
-        let _child = pair.slave.spawn_command(cmd).map_err(|e| e.to_string())?;
+        let mut child = pair.slave.spawn_command(cmd).map_err(|e| e.to_string())?;
         drop(pair.slave);
 
         let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
@@ -101,7 +102,14 @@ fn pty_start(
                     Err(_) => break,
                 }
             }
-            let _ = app_handle.emit("pty-exit", PtyExitPayload { id: id.clone() });
+            let exit_code = child.wait().map(|s| s.exit_code() as i64).ok();
+            let _ = app_handle.emit(
+                "pty-exit",
+                PtyExitPayload {
+                    id: id.clone(),
+                    exit_code,
+                },
+            );
         });
     }
 
