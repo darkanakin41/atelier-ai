@@ -2,6 +2,12 @@ import { useState } from "react";
 import { Plus, Pencil, Trash2, Check, X, Server } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuTrigger,
+} from "@/components/ui/context-menu";
 import { StatusDot } from "@/components/atoms/StatusDot";
 import { cn } from "@/lib/utils";
 import { useWorkspaces, type Workspace } from "@/store/workspaces";
@@ -141,57 +147,54 @@ function WorkspaceRow({ workspace, active, sessionCount, style, onOpen }: RowPro
   }
 
   return (
-    <li className="animate-slide-up group relative" style={style}>
-      <button
-        type="button"
-        onClick={onOpen}
-        className={cn(
-          "flex w-full items-center gap-2 border-l-2 px-3 py-2 pr-14 text-left text-xs transition-colors",
-          active
-            ? "border-l-amber bg-amber/5 text-foreground"
-            : "border-l-transparent text-muted-foreground hover:bg-muted/60 hover:text-foreground",
-        )}
-        style={active ? { borderLeftColor: "var(--amber)" } : undefined}
-      >
-        <StatusDot status={running ? "running" : "idle"} />
-
-        <span className="flex-1 truncate font-mono">{workspace.name}</span>
-
-        {workspace.remoteHost && (
-          <span title={workspace.remoteHost}>
-            <Server className="size-2.5 text-muted-foreground/40" />
-          </span>
-        )}
-
-        {sessionCount > 1 && (
-          <span
-            className="rounded px-1 font-mono text-[9px]"
-            style={{ background: "var(--amber-glow)", color: "var(--amber)" }}
+    <li className="animate-slide-up" style={style}>
+      <ContextMenu>
+        <ContextMenuTrigger asChild>
+          <button
+            type="button"
+            onClick={onOpen}
+            className={cn(
+              "flex w-full items-center gap-2 border-l-2 px-3 py-2 text-left text-xs transition-colors",
+              active
+                ? "border-l-amber bg-amber/5 text-foreground"
+                : "border-l-transparent text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+            )}
+            style={active ? { borderLeftColor: "var(--amber)" } : undefined}
           >
-            {sessionCount}
-          </span>
-        )}
-      </button>
+            <StatusDot status={running ? "running" : "idle"} />
 
-      {/* Hover actions — outside the button to avoid nested interactive elements */}
-      <span className="absolute right-1.5 top-1/2 flex -translate-y-1/2 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          onClick={startEdit}
-          title="Rename"
-        >
-          <Pencil className="size-2.5" />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          onClick={handleDelete}
-          title="Delete"
-        >
-          <Trash2 className="size-2.5" />
-        </Button>
-      </span>
+            <span className="flex-1 truncate font-mono">{workspace.name}</span>
+
+            {workspace.remoteHost && (
+              <span title={workspace.remoteHost}>
+                <Server className="size-2.5 text-muted-foreground/40" />
+              </span>
+            )}
+
+            {sessionCount > 1 && (
+              <span
+                className="rounded px-1 font-mono text-[9px]"
+                style={{ background: "var(--amber-glow)", color: "var(--amber)" }}
+              >
+                {sessionCount}
+              </span>
+            )}
+          </button>
+        </ContextMenuTrigger>
+        <ContextMenuContent>
+          <ContextMenuItem onClick={startEdit}>
+            <Pencil className="size-3" />
+            Rename
+          </ContextMenuItem>
+          <ContextMenuItem
+            onClick={handleDelete}
+            className="text-destructive focus:text-destructive"
+          >
+            <Trash2 className="size-3" />
+            Delete
+          </ContextMenuItem>
+        </ContextMenuContent>
+      </ContextMenu>
     </li>
   );
 }
