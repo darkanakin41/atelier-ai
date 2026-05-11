@@ -20,11 +20,21 @@ export function Sidebar({ onNewWorkspace }: SidebarProps) {
     <aside className="flex h-full w-52 shrink-0 flex-col border-r border-border bg-card">
       {/* Wordmark */}
       <div className="flex items-center justify-between px-4 pt-4 pb-3">
-        <span
-          className="font-mono text-[11px] font-semibold tracking-[0.3em] uppercase"
-          style={{ color: "var(--amber)" }}
-        >
-          ATELIER
+        <span className="flex items-center gap-2">
+          <span
+            className="font-mono text-[11px] font-semibold tracking-[0.3em] uppercase"
+            style={{ color: "var(--amber)" }}
+          >
+            ATELIER
+          </span>
+          {import.meta.env.DEV && (
+            <span
+              className="rounded px-1 font-mono text-[8px] font-semibold tracking-[0.15em] uppercase"
+              style={{ background: "var(--amber-glow)", color: "var(--amber)" }}
+            >
+              DEV
+            </span>
+          )}
         </span>
         <Button
           variant="ghost"

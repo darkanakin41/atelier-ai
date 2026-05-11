@@ -158,6 +158,17 @@
     background-size: 24px 24px;
 }
 
+/* ── Dev mode — amber accent instead of crimson ────────────────────────── */
+.dev {
+    --primary:             oklch(0.78  0.17  75);   /* amber */
+    --primary-foreground:  oklch(0.10  0.02  75);
+    --destructive:         oklch(0.78  0.17  75);
+    --ring:                oklch(0.78  0.17  75 / 45%);
+    --amber:               oklch(0.78  0.17  75);
+    --amber-dim:           oklch(0.62  0.14  75);
+    --amber-glow:          oklch(0.78  0.17  75 / 20%);
+}
+
 /* Horizontal scanline effect for terminal headers */
 .scanlines::after {
     content: "";
