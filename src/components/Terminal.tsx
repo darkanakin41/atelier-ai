@@ -10,7 +10,7 @@ type Props = {
   sessionId: string;
   command: string;
   args: string[];
-  cwd: string;
+  cwd?: string;
   onExit?: () => void;
   /** Return true to intercept the key (prevents PTY forwarding). */
   onShortcut?: (e: KeyboardEvent) => boolean;

@@ -3,7 +3,8 @@
     "allow": [
       "PowerShell(pnpm *)",
       "PowerShell(cargo *)",
-      "PowerShell(git *)"
+      "Bash(git *)",
+      "mcp__GitLab__*"
     ]
   }
 }

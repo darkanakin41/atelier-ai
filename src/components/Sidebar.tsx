@@ -133,6 +133,11 @@ function WorkspaceRow({ workspace, active, sessionCount, onOpen }: RowProps) {
           aria-label={running ? "running" : "idle"}
         />
         <span className="flex-1 truncate">{workspace.name}</span>
+        {workspace.remoteHost && (
+          <span className="font-mono text-[10px] text-muted-foreground/60" title={workspace.remoteHost}>
+            {workspace.remoteHost}
+          </span>
+        )}
         {sessionCount > 1 && (
           <span className="mr-1 rounded bg-muted px-1 font-mono text-[10px] text-muted-foreground">
             {sessionCount}
