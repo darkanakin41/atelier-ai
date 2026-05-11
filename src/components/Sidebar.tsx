@@ -173,7 +173,7 @@ function WorkspaceRow({ workspace, active, sessionCount, style, onOpen }: RowPro
         )}
 
         {/* Hover actions */}
-        <span className="ml-auto hidden items-center gap-0.5 group-hover:flex">
+        <span className="ml-auto flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
           <Button
             variant="ghost"
             size="icon-xs"
