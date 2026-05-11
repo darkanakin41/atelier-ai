@@ -42,6 +42,8 @@ function App() {
 
   const [drawerScript, setDrawerScript] = useState<DrawerScript | null>(null);
 
+  useEffect(() => { setDrawerScript(null); }, [activeId]);
+
   const activeWorkspace = workspaces.find((w) => w.id === activeId);
   const activeLayout = activeId ? layouts[activeId] : undefined;
   const isHorizontal = activeLayout?.direction === "horizontal";
