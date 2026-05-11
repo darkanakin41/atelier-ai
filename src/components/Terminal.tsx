@@ -2,7 +2,9 @@ import { useEffect, useRef } from "react";
 import { Terminal as XTerm } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebglAddon } from "@xterm/addon-webgl";
+import { WebLinksAddon } from "@xterm/addon-web-links";
 import { invoke } from "@tauri-apps/api/core";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import "@xterm/xterm/css/xterm.css";
 
@@ -39,6 +41,7 @@ export function Terminal({ sessionId, command, args, cwd, onExit, onShortcut }: 
     const fitAddon = new FitAddon();
     fitRef.current = fitAddon;
     term.loadAddon(fitAddon);
+    term.loadAddon(new WebLinksAddon((_, url) => openUrl(url)));
 
     try {
       term.loadAddon(new WebglAddon());
