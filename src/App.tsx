@@ -40,6 +40,7 @@ function App() {
 
   const activeWorkspace = workspaces.find((w) => w.id === activeId);
   const activeLayout = activeId ? layouts[activeId] : undefined;
+  const isHorizontal = activeLayout?.direction === "horizontal";
 
   const handleShortcut = useCallback(
     (e: KeyboardEvent) => {
@@ -70,8 +71,6 @@ function App() {
     if (!over || active.id === over.id || !activeId) return;
     reorderSessions(activeId, String(active.id), String(over.id));
   }
-
-  const isHorizontal = activeLayout?.direction === "horizontal";
 
   return (
     <main className="flex h-screen bg-background">
@@ -129,84 +128,64 @@ function App() {
 
         {/* terminal area */}
         <div className="relative flex min-h-0 flex-1 overflow-hidden bg-[#050811]">
-          {!activeLayout ? (
-            loaded ? <NewWorkspacePage /> : (
-              <div className="flex h-full w-full items-center justify-center font-mono text-xs text-muted-foreground/30 tracking-widest">
-                LOADING…
-              </div>
-            )
+          {!loaded ? (
+            <div className="flex h-full w-full items-center justify-center font-mono text-xs text-muted-foreground/30 tracking-widest">
+              LOADING…
+            </div>
           ) : (
-            <DndContext
-              sensors={sensors}
-              collisionDetection={closestCenter}
-              onDragEnd={handleDragEnd}
-            >
-              <SortableContext
-                items={activeLayout.sessions.map((s) => s.sessionId)}
-                strategy={
-                  isHorizontal
-                    ? horizontalListSortingStrategy
-                    : verticalListSortingStrategy
-                }
-              >
-                <div
-                  className={`flex h-full w-full gap-1 p-1 ${isHorizontal ? "flex-row" : "flex-col"}`}
-                >
-                  {activeLayout.sessions.map((session, index) => {
-                    const ws = workspaces.find((w) => w.id === activeId);
-                    if (!ws) return null;
-                    const cmd = buildCommand(ws.agentId, ws.folder, ws.remoteHost);
-                    return (
-                      <SessionPane
-                        key={session.sessionId}
-                        session={session}
-                        index={index}
-                        isActive={session.sessionId === activeLayout.activeSessionId}
-                        workspaceId={activeId!}
-                        command={cmd.command}
-                        args={cmd.args}
-                        cwd={cmd.cwd}
-                        onFocus={() => focusSession(activeId!, session.sessionId)}
-                        onClose={() => closeSession(activeId!, session.sessionId)}
-                        onExit={() => markExited(activeId!, session.sessionId)}
-                        onShortcut={handleShortcut}
-                      />
-                    );
-                  })}
-                </div>
-              </SortableContext>
-            </DndContext>
-          )}
+            <>
+              {/* Launcher — shown when no workspace is active */}
+              {!activeId && <NewWorkspacePage />}
 
-          {/* background workspace terminals (keep PTYs alive while not active) */}
-          {Object.entries(layouts)
-            .filter(([wsId]) => wsId !== activeId)
-            .map(([wsId, layout]) => {
-              const ws = workspaces.find((w) => w.id === wsId);
-              if (!ws) return null;
-              const cmd = buildCommand(ws.agentId, ws.folder, ws.remoteHost);
-              return layout.sessions.map((session) => (
-                <div
-                  key={session.sessionId}
-                  style={{ position: "absolute", visibility: "hidden", pointerEvents: "none", inset: 0 }}
-                  aria-hidden
-                >
-                  <SessionPane
-                    session={session}
-                    index={0}
-                    isActive={false}
-                    workspaceId={wsId}
-                    command={cmd.command}
-                    args={cmd.args}
-                    cwd={cmd.cwd}
-                    onFocus={() => {}}
-                    onClose={() => closeSession(wsId, session.sessionId)}
-                    onExit={() => markExited(wsId, session.sessionId)}
-                    onShortcut={() => false}
-                  />
-                </div>
-              ));
-            })}
+              {/*
+               * All workspace sessions are rendered here always.
+               * Active workspace is visible; others use visibility:hidden so
+               * their DOM/PTY stays alive without unmounting between switches.
+               */}
+              {Object.entries(layouts).map(([wsId, layout]) => {
+                const isActiveWs = wsId === activeId;
+                const ws = workspaces.find((w) => w.id === wsId);
+                if (!ws) return null;
+                const cmd = buildCommand(ws.agentId, ws.folder, ws.remoteHost);
+                const horiz = layout.direction === "horizontal";
+                return (
+                  <DndContext
+                    key={wsId}
+                    sensors={sensors}
+                    collisionDetection={closestCenter}
+                    onDragEnd={isActiveWs ? handleDragEnd : () => {}}
+                  >
+                    <SortableContext
+                      items={layout.sessions.map((s) => s.sessionId)}
+                      strategy={horiz ? horizontalListSortingStrategy : verticalListSortingStrategy}
+                    >
+                      <div
+                        className={`absolute inset-0 gap-1 p-1 ${horiz ? "flex-row" : "flex-col"} ${isActiveWs ? "flex" : "invisible pointer-events-none flex"}`}
+                        aria-hidden={!isActiveWs}
+                      >
+                        {layout.sessions.map((session, index) => (
+                          <SessionPane
+                            key={session.sessionId}
+                            session={session}
+                            index={index}
+                            isActive={session.sessionId === layout.activeSessionId && isActiveWs}
+                            workspaceId={wsId}
+                            command={cmd.command}
+                            args={cmd.args}
+                            cwd={cmd.cwd}
+                            onFocus={() => isActiveWs && focusSession(wsId, session.sessionId)}
+                            onClose={() => closeSession(wsId, session.sessionId)}
+                            onExit={() => markExited(wsId, session.sessionId)}
+                            onShortcut={isActiveWs ? handleShortcut : () => false}
+                          />
+                        ))}
+                      </div>
+                    </SortableContext>
+                  </DndContext>
+                );
+              })}
+            </>
+          )}
         </div>
       </section>
     </main>

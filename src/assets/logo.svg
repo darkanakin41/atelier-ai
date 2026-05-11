@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 560">
+  <!-- A legs -->
+  <polyline
+    points="62,508 280,92 498,508"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="34"
+    stroke-linejoin="miter"
+    stroke-miterlimit="6"
+  />
+
+  <!-- Inner arch -->
+  <path
+    d="M150,382 C150,292 410,292 410,382"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="28"
+    stroke-linecap="round"
+  />
+
+  <!-- Circuit connectors -->
+  <line x1="280" y1="112" x2="280" y2="257" stroke="currentColor" stroke-width="16" stroke-linecap="round"/>
+  <line x1="252" y1="316" x2="118" y2="446" stroke="currentColor" stroke-width="16" stroke-linecap="round"/>
+  <line x1="308" y1="316" x2="442" y2="446" stroke="currentColor" stroke-width="16" stroke-linecap="round"/>
+
+  <!-- Top hex nut (even-odd = solid ring with inner cutout) -->
+  <path
+    fill="currentColor"
+    fill-rule="evenodd"
+    d="M280,66 L299,77 L299,99 L280,110 L261,99 L261,77 Z
+       M280,74 L292,81 L292,95 L280,102 L268,95 L268,81 Z"
+  />
+
+  <!-- Center hex ring -->
+  <polygon
+    points="280,257 313,276 313,314 280,333 247,314 247,276"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="16"
+  />
+
+  <!-- Bottom-left solid hex -->
+  <polygon fill="currentColor" points="112,444 135,457 135,483 112,496 89,483 89,457"/>
+
+  <!-- Bottom-right solid hex -->
+  <polygon fill="currentColor" points="448,444 471,457 471,483 448,496 425,483 425,457"/>
+</svg>
