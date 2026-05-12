@@ -163,21 +163,7 @@ export function Sidebar({ onNewWorkspace, width, collapsed, onToggleCollapse }: 
         ) : visibleWorkspaces.length === 0 ? (
           <p className="px-3 py-2 font-mono text-[10px] text-muted-foreground/30">No matches.</p>
         ) : (
-          <ul
-            className="flex flex-col"
-            onKeyDown={(e) => {
-              if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-              e.preventDefault();
-              const items = Array.from(
-                e.currentTarget.querySelectorAll<HTMLButtonElement>("[data-ws-btn]"),
-              );
-              const idx = items.indexOf(document.activeElement as HTMLButtonElement);
-              const next = e.key === "ArrowDown"
-                ? items[(idx + 1) % items.length]
-                : items[(idx - 1 + items.length) % items.length];
-              next?.focus();
-            }}
-          >
+          <ul className="flex flex-col">
             {visibleWorkspaces.map((ws, i) => (
               <WorkspaceRow
                 key={ws.id}
@@ -263,6 +249,18 @@ function WorkspaceRow({ workspace, active, sessionCount, style, onOpen }: RowPro
             type="button"
             onClick={onOpen}
             data-ws-btn
+            onKeyDown={(e) => {
+              if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+              e.preventDefault();
+              const list = e.currentTarget.closest("ul");
+              if (!list) return;
+              const items = Array.from(list.querySelectorAll<HTMLButtonElement>("[data-ws-btn]"));
+              const idx = items.indexOf(e.currentTarget);
+              const next = e.key === "ArrowDown"
+                ? items[(idx + 1) % items.length]
+                : items[(idx - 1 + items.length) % items.length];
+              next?.focus();
+            }}
             className={cn(
               "flex w-full items-center gap-2 border-l-2 px-3 py-2 text-left text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
               active
