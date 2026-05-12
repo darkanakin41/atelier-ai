@@ -5,13 +5,15 @@ import { WebglAddon } from "@xterm/addon-webgl";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { SearchAddon } from "@xterm/addon-search";
 import { UnicodeGraphemesAddon } from "@xterm/addon-unicode-graphemes";
-import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { ChevronUp, ChevronDown, X } from "lucide-react";
+import { usePtySession } from "@/lib/usePtySession";
 import "@xterm/xterm/css/xterm.css";
 
-export type TerminalHandle = { exportBuffer: () => string };
+export type TerminalHandle = {
+  exportBuffer: () => string;
+  focus: () => void;
+};
 
 type Props = {
   sessionId: string;
@@ -24,9 +26,6 @@ type Props = {
   /** Return true to intercept the key (prevents PTY forwarding). */
   onShortcut?: (e: KeyboardEvent) => boolean;
 };
-
-type PtyDataPayload = { id: string; data: string };
-type PtyExitPayload = { id: string; exit_code: number | null };
 
 export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
   { sessionId, command, args, cwd, env, fontSize, onExit, onShortcut },
@@ -49,6 +48,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       while (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
       return lines.join("\n");
     },
+    focus: () => { xtermRef.current?.focus(); },
   }), []);
 
   const [searchOpen, setSearchOpen] = useState(false);
@@ -130,66 +130,23 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       return true;
     });
 
-    let unlistenData: UnlistenFn | undefined;
-    let unlistenExit: UnlistenFn | undefined;
-    let disposed = false;
-
-    (async () => {
-      unlistenData = await listen<PtyDataPayload>("pty-data", (event) => {
-        if (event.payload.id !== sessionId) return;
-        term.write(event.payload.data);
-      });
-      unlistenExit = await listen<PtyExitPayload>("pty-exit", (event) => {
-        if (event.payload.id !== sessionId) return;
-        const code = event.payload.exit_code ?? 0;
-        term.writeln(`\r\n[process exited with code ${code}]`);
-        onExit?.(code);
-      });
-
-      if (disposed) return;
-
-      try {
-        await invoke("pty_start", {
-          args: {
-            id: sessionId,
-            command,
-            args,
-            cwd,
-            env: env ?? {},
-            rows: term.rows,
-            cols: term.cols,
-          },
-        });
-      } catch (err) {
-        term.writeln(`\r\n[failed to start pty: ${String(err)}]`);
-      }
-    })();
-
-    const writeDisposable = term.onData((data) => {
-      invoke("pty_write", { id: sessionId, data }).catch(() => {});
-    });
-
-    const resizeDisposable = term.onResize(({ rows, cols }) => {
-      invoke("pty_resize", { id: sessionId, rows, cols }).catch(() => {});
-    });
-
     const observer = new ResizeObserver(() => fitAddon.fit());
     observer.observe(containerRef.current);
 
+    const focusHandler = () => term.focus();
+    window.addEventListener(`focus-terminal:${sessionId}`, focusHandler);
+
     return () => {
-      disposed = true;
       observer.disconnect();
-      writeDisposable.dispose();
-      resizeDisposable.dispose();
-      unlistenData?.();
-      unlistenExit?.();
-      invoke("pty_kill", { id: sessionId }).catch(() => {});
+      window.removeEventListener(`focus-terminal:${sessionId}`, focusHandler);
       term.dispose();
       xtermRef.current = null;
       fitRef.current = null;
       searchRef.current = null;
     };
   }, [sessionId]);
+
+  usePtySession(sessionId, xtermRef, { command, args, cwd, env, onExit });
 
   useEffect(() => {
     if (searchQuery) {
@@ -201,7 +158,12 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
 
   return (
     <div className="relative h-full w-full">
-      <div ref={containerRef} className="h-full w-full" />
+      <div
+        ref={containerRef}
+        className="h-full w-full focus-visible:outline-none"
+        tabIndex={0}
+        onFocus={() => xtermRef.current?.focus()}
+      />
 
       {searchOpen && (
         <div
