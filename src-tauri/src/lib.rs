@@ -8,6 +8,16 @@ use std::sync::Mutex;
 use std::thread;
 use tauri::{AppHandle, Emitter, Manager, State};
 
+fn ssh_command() -> Command {
+    let mut cmd = Command::new("ssh");
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+    cmd
+}
+
 struct PtySession {
     writer: Box<dyn Write + Send>,
     master: Box<dyn MasterPty + Send>,
@@ -245,7 +255,7 @@ fn collect_remote_makefile_targets(
             continue;
         }
         let safe = path.replace('\'', "'\\''");
-        let Ok(out) = Command::new("ssh")
+        let Ok(out) = ssh_command()
             .args(["-o", "ConnectTimeout=5", "-o", "BatchMode=no",
                    "-o", "StrictHostKeyChecking=accept-new", host,
                    &format!("cat '{}' 2>/dev/null", safe)])
@@ -323,7 +333,7 @@ fn read_remote_workspace_tools_blocking(host: &str, folder: &str) -> Result<Work
         f = safe_folder
     );
 
-    let output = Command::new("ssh")
+    let output = ssh_command()
         .args([
             "-o", "ConnectTimeout=5",
             "-o", "BatchMode=no",
@@ -465,7 +475,7 @@ fn remote_ls(host: String, path: String) -> Result<Vec<String>, String> {
         path.replace('\'', "'\\''")
     );
 
-    let output = Command::new("ssh")
+    let output = ssh_command()
         .args([
             "-o", "ConnectTimeout=5",
             "-o", "BatchMode=no",
