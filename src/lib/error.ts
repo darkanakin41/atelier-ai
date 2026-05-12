@@ -1,0 +1,7 @@
+export function parseError(e: unknown): string {
+  if (e !== null && typeof e === "object" && "message" in e) {
+    const msg = (e as { message: unknown }).message;
+    if (typeof msg === "string") return msg;
+  }
+  return String(e);
+}

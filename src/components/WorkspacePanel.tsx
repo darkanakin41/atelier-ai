@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { Search } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { parseError } from "@/lib/error";
 import { JetBrainsIcon } from "@/components/atoms/JetBrainsIcon";
 import { ToolItem } from "@/components/atoms/ToolItem";
 import { ToolSection } from "@/components/molecules/ToolSection";
@@ -70,7 +71,7 @@ export function WorkspacePanel({ workspaceId, folder, remoteHost, width, env, on
       : (["read_npm_scripts", { folder }] as const);
     invoke<NpmScriptsData>(cmd, args)
       .then((data) => setNpmSection({ status: "done", data, error: null }))
-      .catch((e) => setNpmSection({ status: "error", data: null, error: String(e) }));
+      .catch((e) => setNpmSection({ status: "error", data: null, error: parseError(e) }));
   }, [folder, remoteHost]);
 
   const fetchMake = useCallback(() => {
@@ -80,7 +81,7 @@ export function WorkspacePanel({ workspaceId, folder, remoteHost, width, env, on
       : (["read_make_targets", { folder }] as const);
     invoke<string[]>(cmd, args)
       .then((data) => setMakeSection({ status: "done", data, error: null }))
-      .catch((e) => setMakeSection({ status: "error", data: null, error: String(e) }));
+      .catch((e) => setMakeSection({ status: "error", data: null, error: parseError(e) }));
   }, [folder, remoteHost]);
 
   const fetchGit = useCallback(() => {
@@ -90,7 +91,7 @@ export function WorkspacePanel({ workspaceId, folder, remoteHost, width, env, on
       : (["read_git_diff", { folder }] as const);
     invoke<string>(cmd, args)
       .then((data) => setGitSection({ status: "done", data: data || null, error: null }))
-      .catch((e) => setGitSection({ status: "error", data: null, error: String(e) }));
+      .catch((e) => setGitSection({ status: "error", data: null, error: parseError(e) }));
   }, [folder, remoteHost]);
 
   const fetchGitStatus = useCallback(() => {
@@ -158,7 +159,7 @@ export function WorkspacePanel({ workspaceId, folder, remoteHost, width, env, on
         setTimeout(() => setJbHint(false), 6000);
       }
     } catch (e) {
-      setJbError(String(e));
+      setJbError(parseError(e));
       setTimeout(() => setJbError(null), 4000);
     }
   };

@@ -1,4 +1,5 @@
 use crate::commands::ssh::ssh_command;
+use crate::AppError;
 use serde::Serialize;
 use std::collections::HashSet;
 use std::path::Path;
@@ -171,7 +172,7 @@ pub async fn read_make_targets(folder: String) -> Vec<String> {
     .unwrap_or_default()
 }
 
-fn read_remote_npm_scripts_blocking(host: &str, folder: &str) -> Result<NpmScriptsResult, String> {
+fn read_remote_npm_scripts_blocking(host: &str, folder: &str) -> Result<NpmScriptsResult, AppError> {
     let safe = folder.replace('\'', "'\\''");
     let cmd = format!(
         "pm=npm; [ -f '{f}/pnpm-lock.yaml' ] && pm=pnpm; [ -f '{f}/yarn.lock' ] && pm=yarn; echo \"$pm\"; cat '{f}/package.json' 2>/dev/null || echo '{{}}'",
@@ -181,13 +182,13 @@ fn read_remote_npm_scripts_blocking(host: &str, folder: &str) -> Result<NpmScrip
         .args(["-o", "ConnectTimeout=5", "-o", "BatchMode=no",
                "-o", "StrictHostKeyChecking=accept-new", host, &cmd])
         .output()
-        .map_err(|e| e.to_string())?;
+        .map_err(AppError::io)?;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        return Err(if stderr.is_empty() {
+        return Err(AppError::ssh(if stderr.is_empty() {
             format!("ssh exited with status {}", output.status)
-        } else { stderr });
+        } else { stderr }));
     }
 
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -214,26 +215,26 @@ fn read_remote_npm_scripts_blocking(host: &str, folder: &str) -> Result<NpmScrip
 }
 
 #[tauri::command]
-pub async fn read_remote_npm_scripts(host: String, folder: String) -> Result<NpmScriptsResult, String> {
+pub async fn read_remote_npm_scripts(host: String, folder: String) -> Result<NpmScriptsResult, AppError> {
     tauri::async_runtime::spawn_blocking(move || read_remote_npm_scripts_blocking(&host, &folder))
         .await
-        .map_err(|e| e.to_string())?
+        .map_err(AppError::io)?
 }
 
-fn read_remote_make_targets_blocking(host: &str, folder: &str) -> Result<Vec<String>, String> {
+fn read_remote_make_targets_blocking(host: &str, folder: &str) -> Result<Vec<String>, AppError> {
     let safe = folder.replace('\'', "'\\''");
     let output = ssh_command()
         .args(["-o", "ConnectTimeout=5", "-o", "BatchMode=no",
                "-o", "StrictHostKeyChecking=accept-new",
                host, &format!("cat '{}/Makefile' 2>/dev/null", safe)])
         .output()
-        .map_err(|e| e.to_string())?;
+        .map_err(AppError::io)?;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        return Err(if stderr.is_empty() {
+        return Err(AppError::ssh(if stderr.is_empty() {
             format!("ssh exited with status {}", output.status)
-        } else { stderr });
+        } else { stderr }));
     }
 
     let content = String::from_utf8_lossy(&output.stdout);
@@ -246,10 +247,10 @@ fn read_remote_make_targets_blocking(host: &str, folder: &str) -> Result<Vec<Str
 }
 
 #[tauri::command]
-pub async fn read_remote_make_targets(host: String, folder: String) -> Result<Vec<String>, String> {
+pub async fn read_remote_make_targets(host: String, folder: String) -> Result<Vec<String>, AppError> {
     tauri::async_runtime::spawn_blocking(move || read_remote_make_targets_blocking(&host, &folder))
         .await
-        .map_err(|e| e.to_string())?
+        .map_err(AppError::io)?
 }
 
 fn read_git_diff_blocking(folder: &str) -> String {
@@ -268,7 +269,7 @@ pub async fn read_git_diff(folder: String) -> String {
         .unwrap_or_default()
 }
 
-fn read_remote_git_diff_inner(host: &str, folder: &str) -> Result<String, String> {
+fn read_remote_git_diff_inner(host: &str, folder: &str) -> Result<String, AppError> {
     let safe = folder.replace('\'', "'\\''");
     let output = ssh_command()
         .args([
@@ -279,15 +280,15 @@ fn read_remote_git_diff_inner(host: &str, folder: &str) -> Result<String, String
             &format!("git -C '{}' diff HEAD 2>/dev/null", safe),
         ])
         .output()
-        .map_err(|e| e.to_string())?;
+        .map_err(AppError::io)?;
     Ok(String::from_utf8_lossy(&output.stdout).to_string())
 }
 
 #[tauri::command]
-pub async fn read_remote_git_diff(host: String, folder: String) -> Result<String, String> {
+pub async fn read_remote_git_diff(host: String, folder: String) -> Result<String, AppError> {
     tauri::async_runtime::spawn_blocking(move || read_remote_git_diff_inner(&host, &folder))
         .await
-        .map_err(|e| e.to_string())?
+        .map_err(AppError::io)?
 }
 
 fn parse_git_status(output: &[u8]) -> std::collections::HashMap<String, String> {
@@ -297,7 +298,6 @@ fn parse_git_status(output: &[u8]) -> std::collections::HashMap<String, String> 
         let x = &line[0..1];
         let y = &line[1..2];
         let path = line[3..].trim();
-        // For renamed files "old -> new", take the new path
         let file_path = if let Some(pos) = path.find(" -> ") {
             path[pos + 4..].to_string()
         } else {
@@ -325,7 +325,7 @@ pub async fn read_git_status(folder: String) -> std::collections::HashMap<String
         .unwrap_or_default()
 }
 
-fn read_remote_git_status_inner(host: &str, folder: &str) -> Result<std::collections::HashMap<String, String>, String> {
+fn read_remote_git_status_inner(host: &str, folder: &str) -> Result<std::collections::HashMap<String, String>, AppError> {
     let safe = folder.replace('\'', "'\\''");
     let output = ssh_command()
         .args([
@@ -336,13 +336,13 @@ fn read_remote_git_status_inner(host: &str, folder: &str) -> Result<std::collect
             &format!("git -C '{}' status --porcelain 2>/dev/null", safe),
         ])
         .output()
-        .map_err(|e| e.to_string())?;
+        .map_err(AppError::io)?;
     Ok(parse_git_status(&output.stdout))
 }
 
 #[tauri::command]
-pub async fn read_remote_git_status(host: String, folder: String) -> Result<std::collections::HashMap<String, String>, String> {
+pub async fn read_remote_git_status(host: String, folder: String) -> Result<std::collections::HashMap<String, String>, AppError> {
     tauri::async_runtime::spawn_blocking(move || read_remote_git_status_inner(&host, &folder))
         .await
-        .map_err(|e| e.to_string())?
+        .map_err(AppError::io)?
 }

@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { X } from "lucide-react";
 import { marked } from "marked";
 import { getHljs } from "@/lib/highlight";
+import { parseError } from "@/lib/error";
 
 const EXT_LANG: Record<string, string> = {
   ts: "typescript", tsx: "typescript",
@@ -85,7 +86,7 @@ export function CodeViewer({ filename, path, remoteHost, onClose }: Props) {
         setLoading(false);
       })
       .catch((e) => {
-        if (!cancelled) { setError(String(e)); setLoading(false); }
+        if (!cancelled) { setError(parseError(e)); setLoading(false); }
       });
 
     return () => { cancelled = true; };

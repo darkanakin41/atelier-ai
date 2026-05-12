@@ -1,4 +1,6 @@
 mod commands;
+mod error;
+pub use error::AppError;
 
 use tauri::Manager;
 
