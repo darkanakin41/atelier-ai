@@ -14,16 +14,17 @@ import { useWorkspaces, type Workspace } from "@/store/workspaces";
 
 type SidebarProps = {
   onNewWorkspace: () => void;
+  width: number;
 };
 
-export function Sidebar({ onNewWorkspace }: SidebarProps) {
+export function Sidebar({ onNewWorkspace, width }: SidebarProps) {
   const workspaces = useWorkspaces((s) => s.workspaces);
   const activeId = useWorkspaces((s) => s.activeId);
   const layouts = useWorkspaces((s) => s.layouts);
   const openWorkspace = useWorkspaces((s) => s.open);
 
   return (
-    <aside className="flex h-full w-52 shrink-0 flex-col border-r border-border bg-card">
+    <aside className="flex h-full shrink-0 flex-col bg-card" style={{ width }}>
       {/* Wordmark */}
       <div className="flex items-center justify-between px-4 pt-4 pb-3">
         <span className="flex items-center gap-2">

@@ -16,6 +16,7 @@ import { Plus, Columns2, Rows2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sidebar } from "@/components/Sidebar";
 import { WorkspacePanel } from "@/components/WorkspacePanel";
+import { ResizeHandle } from "@/components/atoms/ResizeHandle";
 import { ScriptDrawer, type DrawerScript } from "@/components/ScriptDrawer";
 import { NewWorkspacePage } from "@/components/NewWorkspacePage";
 import { SessionPane } from "@/components/SessionPane";
@@ -48,6 +49,17 @@ function App() {
       delete next[wsId];
       return next;
     });
+  }, []);
+
+  const [sidebarWidth, setSidebarWidth] = useState(208);
+  const [panelWidth, setPanelWidth] = useState(176);
+
+  const handleSidebarResize = useCallback((delta: number) => {
+    setSidebarWidth((w) => Math.max(140, Math.min(400, w + delta)));
+  }, []);
+
+  const handlePanelResize = useCallback((delta: number) => {
+    setPanelWidth((w) => Math.max(120, Math.min(400, w - delta)));
   }, []);
 
   const activeWorkspace = workspaces.find((w) => w.id === activeId);
@@ -86,21 +98,8 @@ function App() {
 
   return (
     <main className="flex h-screen bg-background">
-      <Sidebar onNewWorkspace={deactivate} />
-
-      {activeWorkspace && (
-        <WorkspacePanel
-          folder={activeWorkspace.folder}
-          isRemote={!!activeWorkspace.remoteHost}
-          onRunScript={(spec) => {
-            if (!activeId) return;
-            setDrawerScripts((prev) => ({
-              ...prev,
-              [activeId]: { ...spec, sessionId: crypto.randomUUID() },
-            }));
-          }}
-        />
-      )}
+      <Sidebar onNewWorkspace={deactivate} width={sidebarWidth} />
+      <ResizeHandle onResize={handleSidebarResize} />
 
       <section className="flex flex-1 flex-col overflow-hidden">
         {/* workspace header */}
@@ -235,6 +234,24 @@ function App() {
           })()}
         </div>
       </section>
+
+      {activeWorkspace && (
+        <>
+          <ResizeHandle onResize={handlePanelResize} />
+          <WorkspacePanel
+            folder={activeWorkspace.folder}
+            remoteHost={activeWorkspace.remoteHost}
+            width={panelWidth}
+            onRunScript={(spec) => {
+            if (!activeId) return;
+            setDrawerScripts((prev) => ({
+              ...prev,
+              [activeId]: { ...spec, sessionId: crypto.randomUUID() },
+            }));
+          }}
+          />
+        </>
+      )}
     </main>
   );
 }
