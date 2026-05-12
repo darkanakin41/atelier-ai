@@ -259,7 +259,6 @@ type ContextMenuProps = {
 
 function WorkspaceContextMenu({ workspace, onRename, onDelete }: ContextMenuProps) {
   const updateAgent = useWorkspaces((s) => s.updateAgent);
-  const agentCount = Object.keys(AGENTS).length;
 
   return (
     <ContextMenuContent>
@@ -270,25 +269,23 @@ function WorkspaceContextMenu({ workspace, onRename, onDelete }: ContextMenuProp
         </ContextMenuItem>
       )}
 
-      {agentCount > 1 && (
-        <ContextMenuSub>
-          <ContextMenuSubTrigger>
-            <Bot className="size-3" />
-            Agent
-          </ContextMenuSubTrigger>
-          <ContextMenuSubContent>
-            {Object.entries(AGENTS).map(([id, def]) => (
-              <ContextMenuItem
-                key={id}
-                onClick={() => void updateAgent(workspace.id, id as AgentId)}
-              >
-                {id === workspace.agentId && <Check className="size-3" />}
-                <span className={id !== workspace.agentId ? "pl-[15px]" : ""}>{def.label}</span>
-              </ContextMenuItem>
-            ))}
-          </ContextMenuSubContent>
-        </ContextMenuSub>
-      )}
+      <ContextMenuSub>
+        <ContextMenuSubTrigger>
+          <Bot className="size-3" />
+          Agent
+        </ContextMenuSubTrigger>
+        <ContextMenuSubContent>
+          {Object.entries(AGENTS).map(([id, def]) => (
+            <ContextMenuItem
+              key={id}
+              onClick={() => void updateAgent(workspace.id, id as AgentId)}
+            >
+              {id === workspace.agentId && <Check className="size-3" />}
+              <span className={id !== workspace.agentId ? "pl-[15px]" : ""}>{def.label}</span>
+            </ContextMenuItem>
+          ))}
+        </ContextMenuSubContent>
+      </ContextMenuSub>
 
       {onDelete && (
         <>
