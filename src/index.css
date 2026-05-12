@@ -169,6 +169,25 @@
     --amber-glow:          oklch(0.78  0.17  75 / 20%);
 }
 
+/* ── Custom scrollbars ─────────────────────────────────────────────────── */
+::-webkit-scrollbar {
+    width: 4px;
+    height: 4px;
+}
+::-webkit-scrollbar-track {
+    background: transparent;
+}
+::-webkit-scrollbar-thumb {
+    background: oklch(1 0 0 / 12%);
+    border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+    background: oklch(1 0 0 / 22%);
+}
+::-webkit-scrollbar-corner {
+    background: transparent;
+}
+
 /* Horizontal scanline effect for terminal headers */
 .scanlines::after {
     content: "";
