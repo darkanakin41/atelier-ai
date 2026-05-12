@@ -49,7 +49,7 @@ export function WorkspacePanel({ workspaceId, folder, remoteHost, width, env, on
   const [filesCurrentPath, setFilesCurrentPath] = useState<string[]>([]);
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set(["make"]));
 
-  const recentFiles = useRecentFiles((s) => s.files[workspaceId] ?? []);
+  const recentFiles = useRecentFiles((s) => s.files[workspaceId]) ?? [];
   const addRecentFile = useRecentFiles((s) => s.add);
 
   const [runConfig, setRunConfig] = useState<RunConfig | null>(null);
