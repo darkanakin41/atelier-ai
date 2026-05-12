@@ -8,7 +8,7 @@ import {
   ContextMenuItem,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
-import { StatusDot } from "@/components/atoms/StatusDot";
+import { WorkspaceAvatar } from "@/components/atoms/WorkspaceAvatar";
 import { cn } from "@/lib/utils";
 import { useWorkspaces, type Workspace } from "@/store/workspaces";
 
@@ -162,7 +162,7 @@ function WorkspaceRow({ workspace, active, sessionCount, style, onOpen }: RowPro
             )}
             style={active ? { borderLeftColor: "var(--amber)" } : undefined}
           >
-            <StatusDot status={running ? "running" : "idle"} />
+            <WorkspaceAvatar name={workspace.name} running={running} />
 
             <span className="flex-1 truncate font-mono">{workspace.name}</span>
 

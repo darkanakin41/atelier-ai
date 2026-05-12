@@ -1,7 +1,7 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { GripVertical, Download, X } from "lucide-react";
-import { useState, useRef } from "react";
+import { useState, useRef, memo } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
 import { cn } from "@/lib/utils";
@@ -25,7 +25,7 @@ type Props = {
   onRename?: (name: string) => void;
 };
 
-export function SessionPane({
+export const SessionPane = memo(function SessionPane({
   session,
   index,
   isActive,
@@ -173,4 +173,13 @@ export function SessionPane({
       </div>
     </div>
   );
-}
+},
+(prev, next) =>
+  prev.session === next.session &&
+  prev.isActive === next.isActive &&
+  prev.command === next.command &&
+  prev.env === next.env &&
+  prev.fontSize === next.fontSize,
+);
+
+SessionPane.displayName = "SessionPane";
