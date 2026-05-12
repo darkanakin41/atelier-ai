@@ -1,4 +1,4 @@
-use crate::ssh::ssh_command;
+use crate::commands::ssh::ssh_command;
 use serde::Serialize;
 use std::collections::HashSet;
 use std::path::Path;

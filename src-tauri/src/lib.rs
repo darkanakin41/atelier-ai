@@ -1,7 +1,4 @@
-mod jetbrains;
-mod pty;
-mod ssh;
-mod workspace_tools;
+mod commands;
 
 use tauri::Manager;
 
@@ -12,19 +9,19 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_store::Builder::default().build())
         .setup(|app| {
-            app.manage(pty::PtyMap::default());
+            app.manage(commands::pty::PtyMap::default());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            pty::pty_start,
-            pty::pty_write,
-            pty::pty_resize,
-            pty::pty_kill,
-            ssh::read_ssh_hosts,
-            ssh::remote_ls,
-            workspace_tools::read_workspace_tools,
-            workspace_tools::read_remote_workspace_tools,
-            jetbrains::open_in_jetbrains,
+            commands::pty::pty_start,
+            commands::pty::pty_write,
+            commands::pty::pty_resize,
+            commands::pty::pty_kill,
+            commands::ssh::read_ssh_hosts,
+            commands::ssh::remote_ls,
+            commands::workspace_tools::read_workspace_tools,
+            commands::workspace_tools::read_remote_workspace_tools,
+            commands::jetbrains::open_in_jetbrains,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
