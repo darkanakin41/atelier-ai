@@ -1,37 +1,131 @@
-image: node:22
-
 stages:
-  - test
+  - lint
+  - build
+  - release
 
-variables:
-  PNPM_VERSION: "11"
+include:
+  - component: $CI_SERVER_FQDN/components/semantic-release/release@~latest
+    rules:
+      - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+        when: always
+      - when: never
 
-cache:
-  key:
-    files:
-      - pnpm-lock.yaml
-  paths:
-    - .pnpm-store/
+# ── Anchors ────────────────────────────────────────────────────────────────
 
-before_script:
-  - corepack enable
-  - corepack prepare pnpm@$PNPM_VERSION --activate
-  - pnpm config set store-dir .pnpm-store
-  - pnpm install --frozen-lockfile
+.node_base: &node_base
+  image: harbor.local.darkanakin41.com/docker-hub/library/node:22-alpine
+  interruptible: true
+  variables:
+    GIT_STRATEGY: clone
+    PNPM_STORE: $CI_PROJECT_DIR/.pnpm-store
+  before_script:
+    - corepack enable
+    - corepack prepare pnpm@latest --activate
+    - pnpm config set store-dir $PNPM_STORE
+  cache: &pnpm_cache
+    key:
+      files:
+        - pnpm-lock.yaml
+    paths:
+      - .pnpm-store
+
+# ── Lint ───────────────────────────────────────────────────────────────────
 
 typecheck:
-  stage: test
+  <<: *node_base
+  stage: lint
   script:
+    - pnpm install --frozen-lockfile
     - pnpm typecheck
-  rules:
-    - if: $CI_COMMIT_BRANCH == "main"
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
 
 e2e:
-  stage: test
+  <<: *node_base
+  stage: lint
+  image: harbor.local.darkanakin41.com/docker-hub/library/node:22-bookworm
   script:
+    - pnpm install --frozen-lockfile
     - pnpm playwright install --with-deps chromium
     - pnpm test:e2e
+
+# ── Build (tag-only — Tauri needs Rust + webkit2gtk) ──────────────────────
+
+tauri:build:linux:
+  stage: build
+  image: harbor.local.darkanakin41.com/docker-hub/library/node:22-bookworm
   rules:
-    - if: $CI_COMMIT_BRANCH == "main"
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_TAG
+  interruptible: false
+  variables:
+    DEBIAN_FRONTEND: noninteractive
+    PNPM_STORE: $CI_PROJECT_DIR/.pnpm-store
+    CARGO_HOME: $CI_PROJECT_DIR/.cargo
+    RUSTUP_HOME: $CI_PROJECT_DIR/.rustup
+  before_script:
+    - apt-get update -qq
+    - apt-get install -y -qq --no-install-recommends
+        build-essential pkg-config libssl-dev
+        libwebkit2gtk-4.1-dev libgtk-3-dev
+        libayatana-appindicator3-dev librsvg2-dev
+        patchelf file curl
+    - curl https://sh.rustup.rs -sSf | sh -s -- -y --no-modify-path
+    - export PATH="$CARGO_HOME/bin:$PATH"
+    - corepack enable
+    - corepack prepare pnpm@latest --activate
+    - pnpm config set store-dir $PNPM_STORE
+  cache:
+    key:
+      files:
+        - pnpm-lock.yaml
+        - src-tauri/Cargo.lock
+    paths:
+      - .pnpm-store
+      - .cargo/registry
+      - .cargo/git
+      - src-tauri/target
+  script:
+    - export PATH="$CARGO_HOME/bin:$PATH"
+    - pnpm install --frozen-lockfile
+    - pnpm tauri build --bundles deb,appimage
+  artifacts:
+    name: "atelier-$CI_COMMIT_TAG-linux-x86_64"
+    paths:
+      - src-tauri/target/release/bundle/appimage/*.AppImage
+      - src-tauri/target/release/bundle/deb/*.deb
+    expire_in: 4 weeks
+
+# ── Release (tag-only — upload binaries and attach to release) ─────────────
+
+release:upload:
+  stage: release
+  image: harbor.local.darkanakin41.com/docker-hub/library/alpine:latest
+  rules:
+    - if: $CI_COMMIT_TAG
+  needs:
+    - tauri:build:linux
+  script:
+    - apk add --no-cache curl
+    - |
+      for f in \
+        src-tauri/target/release/bundle/appimage/*.AppImage \
+        src-tauri/target/release/bundle/deb/*.deb; do
+        [ -f "$f" ] || continue
+        name=$(basename "$f")
+
+        echo "==> Uploading $name to package registry..."
+        curl --fail --silent --show-error \
+          --header "JOB-TOKEN: $CI_JOB_TOKEN" \
+          --upload-file "$f" \
+          "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/atelier/${CI_COMMIT_TAG}/${name}"
+
+        echo "==> Attaching $name to release ${CI_COMMIT_TAG}..."
+        curl --fail --silent --show-error \
+          --request POST \
+          --header "JOB-TOKEN: $CI_JOB_TOKEN" \
+          --header "Content-Type: application/json" \
+          --data "{
+            \"name\": \"${name}\",
+            \"url\": \"${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/atelier/${CI_COMMIT_TAG}/${name}\",
+            \"link_type\": \"package\"
+          }" \
+          "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/releases/${CI_COMMIT_TAG}/assets/links"
+      done
