@@ -83,7 +83,7 @@ export function CodeViewer({ filename, path, remoteHost, onClose }: Props) {
   const lines = content !== null ? highlight(content, filename).split("\n") : [];
 
   return (
-    <div className="flex h-full flex-col overflow-hidden">
+    <div className="flex h-full w-full flex-col overflow-hidden">
       <div className="flex shrink-0 items-center gap-1.5 border-b border-border px-2 py-1.5">
         <span
           className="min-w-0 flex-1 truncate font-mono text-[9px] text-muted-foreground/60"
