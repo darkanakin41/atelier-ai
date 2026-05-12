@@ -12,8 +12,8 @@ import yaml from "highlight.js/lib/languages/yaml";
 import toml from "highlight.js/lib/languages/ini";
 import css from "highlight.js/lib/languages/css";
 import xml from "highlight.js/lib/languages/xml";
-import markdown from "highlight.js/lib/languages/markdown";
 import go from "highlight.js/lib/languages/go";
+import { marked } from "marked";
 
 hljs.registerLanguage("typescript", typescript);
 hljs.registerLanguage("javascript", javascript);
@@ -25,8 +25,19 @@ hljs.registerLanguage("yaml", yaml);
 hljs.registerLanguage("toml", toml);
 hljs.registerLanguage("css", css);
 hljs.registerLanguage("xml", xml);
-hljs.registerLanguage("markdown", markdown);
 hljs.registerLanguage("go", go);
+
+marked.use({
+  renderer: {
+    code({ text, lang }) {
+      const language = lang && hljs.getLanguage(lang) ? lang : undefined;
+      const body = language
+        ? hljs.highlight(text, { language }).value
+        : text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      return `<pre><code class="hljs">${body}</code></pre>`;
+    },
+  },
+});
 
 const EXT_LANG: Record<string, string> = {
   ts: "typescript", tsx: "typescript",
@@ -39,11 +50,10 @@ const EXT_LANG: Record<string, string> = {
   toml: "toml",
   css: "css", scss: "css",
   html: "xml", htm: "xml", xml: "xml", svg: "xml",
-  md: "markdown", mdx: "markdown",
   go: "go",
 };
 
-function highlight(content: string, filename: string): string {
+function highlightCode(content: string, filename: string): string {
   const ext = filename.split(".").pop()?.toLowerCase() ?? "";
   const lang = EXT_LANG[ext];
   try {
@@ -52,6 +62,11 @@ function highlight(content: string, filename: string): string {
   } catch {
     return content.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   }
+}
+
+function isMarkdown(filename: string): boolean {
+  const ext = filename.split(".").pop()?.toLowerCase() ?? "";
+  return ext === "md" || ext === "mdx";
 }
 
 type Props = {
@@ -80,7 +95,9 @@ export function CodeViewer({ filename, path, remoteHost, onClose }: Props) {
       .catch((e) => { setError(String(e)); setLoading(false); });
   }, [path, remoteHost]);
 
-  const lines = content !== null ? highlight(content, filename).split("\n") : [];
+  const md = isMarkdown(filename);
+  const lines = !md && content !== null ? highlightCode(content, filename).split("\n") : [];
+  const mdHtml = md && content !== null ? String(marked.parse(content)) : null;
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden">
@@ -112,6 +129,11 @@ export function CodeViewer({ filename, path, remoteHost, onClose }: Props) {
         <p className="px-3 py-2 font-mono text-[10px] text-destructive/60" title={error}>
           {error}
         </p>
+      ) : mdHtml !== null ? (
+        <div
+          className="md-preview flex-1 overflow-auto px-4 py-3 text-sm"
+          dangerouslySetInnerHTML={{ __html: mdHtml }}
+        />
       ) : (
         <div className="flex-1 overflow-auto">
           <table className="w-full border-collapse">
@@ -123,7 +145,7 @@ export function CodeViewer({ filename, path, remoteHost, onClose }: Props) {
                   </td>
                   <td
                     className="py-0 pr-4 font-mono text-[10px] leading-5 whitespace-pre"
-                    dangerouslySetInnerHTML={{ __html: line || " " }}
+                    dangerouslySetInnerHTML={{ __html: line || " " }}
                   />
                 </tr>
               ))}
