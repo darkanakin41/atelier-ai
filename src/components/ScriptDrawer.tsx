@@ -7,7 +7,7 @@ export type DrawerScript = {
   name: string;
   command: string;
   args: string[];
-  cwd: string;
+  cwd: string | undefined;
 };
 
 type Status = "running" | "done" | "failed";
