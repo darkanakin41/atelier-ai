@@ -25,6 +25,7 @@ import { NewWorkspacePage } from "@/components/NewWorkspacePage";
 import { SessionPane } from "@/components/SessionPane";
 import { SettingsModal } from "@/components/organisms/SettingsModal";
 import { CommandPalette } from "@/components/organisms/CommandPalette";
+import { ShortcutsModal } from "@/components/organisms/ShortcutsModal";
 import { buildCommand, buildTerminalCommand } from "@/lib/agents";
 import { getHljs } from "@/lib/highlight";
 import { useWorkspaces, useActiveWorkspace, useActiveLayout } from "@/store/workspaces";
@@ -55,6 +56,7 @@ function App() {
   const terminalFontSize = useSettings((s) => s.terminalFontSize);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
   useEffect(() => {
@@ -92,6 +94,10 @@ function App() {
 
   const handleShortcut = useCallback(
     (e: KeyboardEvent) => {
+      if (e.key === "?" && !e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey) {
+        setShortcutsOpen(true);
+        return true;
+      }
       if (e.ctrlKey && !e.shiftKey && e.key === "k") {
         setPaletteOpen(true);
         return true;
@@ -309,6 +315,7 @@ function App() {
         onNewWorkspace={() => { deactivate(); setPaletteOpen(false); }}
       />
       <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
       <Toaster position="bottom-right" />
 
       {activeWorkspace && (
@@ -316,6 +323,7 @@ function App() {
           <ResizeHandle onResize={handlePanelResize} />
           <ErrorBoundary label="Panel error">
             <WorkspacePanel
+              workspaceId={activeWorkspace.id}
               folder={activeWorkspace.folder}
               remoteHost={activeWorkspace.remoteHost}
               width={panelWidth}

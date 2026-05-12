@@ -7,13 +7,22 @@ type FsEntry = { name: string; is_dir: boolean };
 type Props = {
   folder: string;
   remoteHost?: string;
+  currentPath: string[];
+  onNavigate: (path: string[]) => void;
   onFileSelect?: (file: { name: string; path: string }) => void;
   selectedPath?: string;
   gitStatus?: Record<string, string>;
 };
 
-export function FileExplorer({ folder, remoteHost, onFileSelect, selectedPath, gitStatus }: Props) {
-  const [currentPath, setCurrentPath] = useState<string[]>([]);
+export function FileExplorer({
+  folder,
+  remoteHost,
+  currentPath,
+  onNavigate,
+  onFileSelect,
+  selectedPath,
+  gitStatus,
+}: Props) {
   const [entries, setEntries] = useState<FsEntry[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -34,8 +43,8 @@ export function FileExplorer({ folder, remoteHost, onFileSelect, selectedPath, g
       .catch((e) => { setError(String(e)); setLoading(false); });
   }, [folder, remoteHost, currentPath]);
 
-  const navigateUp = () => setCurrentPath((p) => p.slice(0, -1));
-  const navigateInto = (name: string) => setCurrentPath((p) => [...p, name]);
+  const navigateUp = () => onNavigate(currentPath.slice(0, -1));
+  const navigateInto = (name: string) => onNavigate([...currentPath, name]);
 
   const handleFileClick = (name: string) => {
     if (!onFileSelect) return;
