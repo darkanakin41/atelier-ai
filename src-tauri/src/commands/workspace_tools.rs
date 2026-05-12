@@ -123,9 +123,8 @@ pub fn read_run_config() -> RunConfig {
     }; }
 }
 
-#[tauri::command]
-pub fn read_npm_scripts(folder: String) -> NpmScriptsResult {
-    let path = Path::new(&folder);
+fn read_npm_scripts_blocking(folder: &str) -> NpmScriptsResult {
+    let path = Path::new(folder);
     let package_manager = if path.join("pnpm-lock.yaml").exists() { "pnpm" }
         else if path.join("yarn.lock").exists() { "yarn" }
         else { "npm" }.to_string();
@@ -150,15 +149,26 @@ pub fn read_npm_scripts(folder: String) -> NpmScriptsResult {
 }
 
 #[tauri::command]
-pub fn read_make_targets(folder: String) -> Vec<String> {
-    let mut visited = HashSet::new();
-    let mut targets = collect_local_makefile_targets(
-        &Path::new(&folder).join("Makefile"),
-        &mut visited,
-    );
-    targets.sort();
-    targets.dedup();
-    targets
+pub async fn read_npm_scripts(folder: String) -> NpmScriptsResult {
+    tauri::async_runtime::spawn_blocking(move || read_npm_scripts_blocking(&folder))
+        .await
+        .unwrap_or_else(|_| NpmScriptsResult { package_manager: "npm".to_string(), scripts: vec![] })
+}
+
+#[tauri::command]
+pub async fn read_make_targets(folder: String) -> Vec<String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut visited = HashSet::new();
+        let mut targets = collect_local_makefile_targets(
+            &Path::new(&folder).join("Makefile"),
+            &mut visited,
+        );
+        targets.sort();
+        targets.dedup();
+        targets
+    })
+    .await
+    .unwrap_or_default()
 }
 
 fn read_remote_npm_scripts_blocking(host: &str, folder: &str) -> Result<NpmScriptsResult, String> {
@@ -252,8 +262,10 @@ fn read_git_diff_blocking(folder: &str) -> String {
 }
 
 #[tauri::command]
-pub fn read_git_diff(folder: String) -> String {
-    read_git_diff_blocking(&folder)
+pub async fn read_git_diff(folder: String) -> String {
+    tauri::async_runtime::spawn_blocking(move || read_git_diff_blocking(&folder))
+        .await
+        .unwrap_or_default()
 }
 
 fn read_remote_git_diff_inner(host: &str, folder: &str) -> Result<String, String> {
@@ -297,13 +309,19 @@ fn parse_git_status(output: &[u8]) -> std::collections::HashMap<String, String> 
     map
 }
 
-#[tauri::command]
-pub fn read_git_status(folder: String) -> std::collections::HashMap<String, String> {
+fn read_git_status_blocking(folder: &str) -> std::collections::HashMap<String, String> {
     std::process::Command::new("git")
-        .args(["-C", &folder, "status", "--porcelain"])
+        .args(["-C", folder, "status", "--porcelain"])
         .output()
         .ok()
         .map(|o| parse_git_status(&o.stdout))
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+pub async fn read_git_status(folder: String) -> std::collections::HashMap<String, String> {
+    tauri::async_runtime::spawn_blocking(move || read_git_status_blocking(&folder))
+        .await
         .unwrap_or_default()
 }
 
