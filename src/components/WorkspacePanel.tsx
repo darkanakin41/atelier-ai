@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Play, Search } from "lucide-react";
+import { ChevronDown, ChevronRight, Play, Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { JetBrainsIcon } from "@/components/atoms/JetBrainsIcon";
 import { FileExplorer } from "@/components/organisms/FileExplorer";
@@ -36,10 +36,18 @@ export function WorkspacePanel({ folder, remoteHost, width, onRunScript }: Props
   const [jbError, setJbError] = useState<string | null>(null);
   const [jbHint, setJbHint] = useState(false);
   const [selectedFile, setSelectedFile] = useState<{ name: string; path: string } | null>(null);
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     setSelectedFile(null);
   }, [folder, remoteHost]);
+
+  useEffect(() => {
+    if (!tools) return;
+    const hasScripts = tools.npm_scripts.length > 0;
+    const hasTargets = tools.make_targets.length > 0;
+    setCollapsedGroups(hasScripts && hasTargets ? new Set(["make"]) : new Set());
+  }, [tools]);
 
   useEffect(() => {
     setTools(null);
@@ -193,58 +201,86 @@ export function WorkspacePanel({ folder, remoteHost, width, onRunScript }: Props
               No matches.
             </p>
           ) : (
-            <div className="flex flex-col gap-3 px-2 pt-3">
+            <div className="flex flex-col px-2 pt-2">
               {filteredScripts.length > 0 && (
                 <div>
-                  <div className="px-2 pb-1">
+                  <button
+                    type="button"
+                    onClick={() => setCollapsedGroups((prev) => {
+                      const next = new Set(prev);
+                      next.has("npm") ? next.delete("npm") : next.add("npm");
+                      return next;
+                    })}
+                    className="flex w-full items-center gap-1.5 rounded px-2 py-1 text-left hover:bg-muted/40"
+                  >
+                    {collapsedGroups.has("npm") && !filter
+                      ? <ChevronRight className="size-2.5 shrink-0 text-muted-foreground/40" />
+                      : <ChevronDown className="size-2.5 shrink-0 text-muted-foreground/40" />
+                    }
                     <span className="text-[9px] font-medium uppercase tracking-[0.2em] text-muted-foreground/50">
                       {tools?.package_manager} scripts
                     </span>
-                  </div>
-                  <ul className="flex flex-col gap-0.5">
-                    {filteredScripts.map((script) => (
-                      <li key={script.name}>
-                        <button
-                          type="button"
-                          onClick={() => handleRun("npm", script.name)}
-                          title={script.command}
-                          className="group flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
-                        >
-                          <Play
-                            className="size-2.5 shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
-                            style={{ color: "var(--amber)" }}
-                          />
-                          <span className="flex-1 truncate font-mono">{script.name}</span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
+                  </button>
+                  {(!collapsedGroups.has("npm") || !!filter) && (
+                    <ul className="mb-1 flex flex-col gap-0.5">
+                      {filteredScripts.map((script) => (
+                        <li key={script.name}>
+                          <button
+                            type="button"
+                            onClick={() => handleRun("npm", script.name)}
+                            title={script.command}
+                            className="group flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+                          >
+                            <Play
+                              className="size-2.5 shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
+                              style={{ color: "var(--amber)" }}
+                            />
+                            <span className="flex-1 truncate font-mono">{script.name}</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
               )}
               {filteredTargets.length > 0 && (
                 <div>
-                  <div className="px-2 pb-1">
+                  <button
+                    type="button"
+                    onClick={() => setCollapsedGroups((prev) => {
+                      const next = new Set(prev);
+                      next.has("make") ? next.delete("make") : next.add("make");
+                      return next;
+                    })}
+                    className="flex w-full items-center gap-1.5 rounded px-2 py-1 text-left hover:bg-muted/40"
+                  >
+                    {collapsedGroups.has("make") && !filter
+                      ? <ChevronRight className="size-2.5 shrink-0 text-muted-foreground/40" />
+                      : <ChevronDown className="size-2.5 shrink-0 text-muted-foreground/40" />
+                    }
                     <span className="text-[9px] font-medium uppercase tracking-[0.2em] text-muted-foreground/50">
                       make targets
                     </span>
-                  </div>
-                  <ul className="flex flex-col gap-0.5">
-                    {filteredTargets.map((target) => (
-                      <li key={target}>
-                        <button
-                          type="button"
-                          onClick={() => handleRun("make", target)}
-                          className="group flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
-                        >
-                          <Play
-                            className="size-2.5 shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
-                            style={{ color: "var(--amber)" }}
-                          />
-                          <span className="flex-1 truncate font-mono">{target}</span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
+                  </button>
+                  {(!collapsedGroups.has("make") || !!filter) && (
+                    <ul className="mb-1 flex flex-col gap-0.5">
+                      {filteredTargets.map((target) => (
+                        <li key={target}>
+                          <button
+                            type="button"
+                            onClick={() => handleRun("make", target)}
+                            className="group flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+                          >
+                            <Play
+                              className="size-2.5 shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
+                              style={{ color: "var(--amber)" }}
+                            />
+                            <span className="flex-1 truncate font-mono">{target}</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
               )}
             </div>
