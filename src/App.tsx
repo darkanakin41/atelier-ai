@@ -25,6 +25,7 @@ import { SessionPane } from "@/components/SessionPane";
 import { SettingsModal } from "@/components/organisms/SettingsModal";
 import { CommandPalette } from "@/components/organisms/CommandPalette";
 import { buildCommand, buildTerminalCommand } from "@/lib/agents";
+import { getHljs } from "@/lib/highlight";
 import { useWorkspaces } from "@/store/workspaces";
 import { useSettings } from "@/store/settings";
 
@@ -54,6 +55,9 @@ function App() {
   useEffect(() => {
     load();
     loadSettings();
+    // Warm up highlight.js in the background so first file open is instant
+    const t = setTimeout(() => { getHljs().catch(() => {}); }, 1500);
+    return () => clearTimeout(t);
   }, [load, loadSettings]);
 
   const [drawerScripts, setDrawerScripts] = useState<Record<string, DrawerScript>>({});

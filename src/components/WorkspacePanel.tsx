@@ -100,8 +100,10 @@ export function WorkspacePanel({ folder, remoteHost, width, env, onRunScript, on
     setMakeSection(idle());
     setGitSection(idle());
     setGitStatus({});
-    fetchGitStatus();
     fetchNpm();
+    // Defer git status so it doesn't compete with the initial render
+    const t = setTimeout(fetchGitStatus, 300);
+    return () => clearTimeout(t);
   }, [fetchNpm, fetchGitStatus]);
 
   const handleToggleSection = (section: "npm" | "make") => {
