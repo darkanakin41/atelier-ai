@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Play, Search } from "lucide-react";
 import { JetBrainsIcon } from "@/components/atoms/JetBrainsIcon";
+import { FileExplorer } from "@/components/organisms/FileExplorer";
 
 type NpmScript = { name: string; command: string };
 
@@ -205,6 +206,13 @@ export function WorkspacePanel({ folder, remoteHost, width, onRunScript }: Props
             )}
           </div>
         )}
+
+        <div className="mx-3 h-px bg-border" />
+        <FileExplorer
+          key={`${folder}:${remoteHost ?? ""}`}
+          folder={folder}
+          remoteHost={remoteHost}
+        />
       </div>
     </aside>
   );
