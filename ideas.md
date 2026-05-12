@@ -6,20 +6,13 @@ Scratch space for next-step ideas — no commitment, no priority order.
 
 ## UI / UX
 
-- **Session search / filter** — filter sidebar sessions by name or status; useful once workspaces accumulate many sessions
 - **Split-pane terminal** — two terminals side by side in one workspace (deferred in 1.1.0)
+
 - **Keyboard-first navigation** — focus management so the whole app is operable without a mouse (workspace switch, session switch, launch, terminal focus)
-
-## Developer experience
-
-- **Workspace import/export** — serialize a workspace config (folder, agent, env vars) to JSON for sharing or backup
 
 ## Code quality
 
-- **E2E smoke tests** — a single Playwright/WebdriverIO test that launches the app and asserts the workspace page renders; CI gate
 - **Storybook (or equivalent)** — isolated component playground for atoms/molecules
-- **Virtualize `FileExplorer`** — renders all visible nodes as DOM elements; heavy in large repos; `@tanstack/virtual` would fix it
-- **Structured error reporting** — Tauri commands return raw `String` errors; a typed `{ code, message }` shape would let the frontend show friendlier messages
 
 ## 2.0.0 pre-work (local, no k8s yet)
 

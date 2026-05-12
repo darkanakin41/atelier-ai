@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Plus, Pencil, Trash2, Check, X, Server, PanelLeftClose, PanelLeftOpen, Bot, Upload, Download } from "lucide-react";
+import { Plus, Pencil, Trash2, Check, X, Server, PanelLeftClose, PanelLeftOpen, Bot, Upload, Download, Search } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
 import { save, open as openDialog } from "@tauri-apps/plugin-dialog";
 import { Button } from "@/components/ui/button";
@@ -17,6 +17,7 @@ import {
 import { WorkspaceAvatar } from "@/components/atoms/WorkspaceAvatar";
 import { cn } from "@/lib/utils";
 import { AGENTS, type AgentId } from "@/lib/agents";
+import { formatRelativeTime } from "@/lib/time";
 import { useWorkspaces, type Workspace } from "@/store/workspaces";
 
 const WORKSPACE_FILE_FILTER = { name: "Atelier Workspace", extensions: ["json"] };
@@ -33,6 +34,15 @@ export function Sidebar({ onNewWorkspace, width, collapsed, onToggleCollapse }: 
   const activeId = useWorkspaces((s) => s.activeId);
   const layouts = useWorkspaces((s) => s.layouts);
   const openWorkspace = useWorkspaces((s) => s.open);
+  const [filter, setFilter] = useState("");
+
+  const sortedWorkspaces = [...workspaces].sort(
+    (a, b) => (b.lastOpenedAt ?? b.createdAt) - (a.lastOpenedAt ?? a.createdAt),
+  );
+  const q = filter.toLowerCase();
+  const visibleWorkspaces = q
+    ? sortedWorkspaces.filter((ws) => ws.name.toLowerCase().includes(q))
+    : sortedWorkspaces;
 
   if (collapsed) {
     return (
@@ -60,7 +70,7 @@ export function Sidebar({ onNewWorkspace, width, collapsed, onToggleCollapse }: 
           <Plus className="size-3.5" />
         </button>
 
-        {workspaces.map((ws) => {
+        {sortedWorkspaces.map((ws) => {
           const running = (layouts[ws.id]?.sessions.length ?? 0) > 0;
           const active = ws.id === activeId;
           return (
@@ -126,15 +136,35 @@ export function Sidebar({ onNewWorkspace, width, collapsed, onToggleCollapse }: 
         </span>
       </div>
 
+      {/* Filter — shown once there are enough workspaces to warrant it */}
+      {workspaces.length > 3 && (
+        <div className="px-3 pb-1">
+          <div className="flex items-center gap-1.5 rounded border border-border bg-muted/20 px-2 py-1">
+            <Search className="size-2.5 shrink-0 text-muted-foreground/30" />
+            <input
+              id="workspace-filter"
+              aria-label="Filter workspaces"
+              type="text"
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+              placeholder="Filter…"
+              className="min-w-0 flex-1 bg-transparent font-mono text-[10px] text-foreground outline-none placeholder:text-muted-foreground/30"
+            />
+          </div>
+        </div>
+      )}
+
       {/* List */}
       <div className="flex-1 overflow-y-auto px-2 pb-3">
         {workspaces.length === 0 ? (
           <p className="px-3 py-2 text-xs text-muted-foreground/50">
             No workspaces yet.
           </p>
+        ) : visibleWorkspaces.length === 0 ? (
+          <p className="px-3 py-2 font-mono text-[10px] text-muted-foreground/30">No matches.</p>
         ) : (
           <ul className="flex flex-col">
-            {workspaces.map((ws, i) => (
+            {visibleWorkspaces.map((ws, i) => (
               <WorkspaceRow
                 key={ws.id}
                 workspace={ws}
@@ -228,7 +258,13 @@ function WorkspaceRow({ workspace, active, sessionCount, style, onOpen }: RowPro
           >
             <WorkspaceAvatar name={workspace.name} running={running} />
 
-            <span className="flex-1 truncate font-mono">{workspace.name}</span>
+            <div className="flex min-w-0 flex-1 flex-col">
+              <span className="truncate font-mono text-[13px]">{workspace.name}</span>
+              <span className="truncate font-mono text-[8px] text-muted-foreground/30">
+                {AGENTS[workspace.agentId]?.label ?? workspace.agentId}
+                {workspace.lastOpenedAt ? ` · ${formatRelativeTime(workspace.lastOpenedAt)}` : ""}
+              </span>
+            </div>
 
             {workspace.remoteHost && (
               <span title={workspace.remoteHost}>
