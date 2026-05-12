@@ -7,6 +7,7 @@ import { ToolItem } from "@/components/atoms/ToolItem";
 import { ToolSection } from "@/components/molecules/ToolSection";
 import { FileExplorer } from "@/components/organisms/FileExplorer";
 import { CodeViewer } from "@/components/organisms/CodeViewer";
+import { GitDiffViewer } from "@/components/organisms/GitDiffViewer";
 
 type NpmScript = { name: string; command: string };
 type NpmScriptsData = { package_manager: string; scripts: NpmScript[] };
@@ -20,8 +21,8 @@ type SectionState<T> = {
 
 const idle = <T,>(): SectionState<T> => ({ status: "idle", data: null, error: null });
 
-type Tab = "tools" | "files";
-const TABS: Tab[] = ["tools", "files"];
+type Tab = "tools" | "files" | "git";
+const TABS: Tab[] = ["tools", "files", "git"];
 
 type Props = {
   folder: string;
@@ -41,6 +42,7 @@ export function WorkspacePanel({ folder, remoteHost, width, onRunScript }: Props
   const [runConfig, setRunConfig] = useState<RunConfig | null>(null);
   const [npmSection, setNpmSection] = useState<SectionState<NpmScriptsData>>(idle);
   const [makeSection, setMakeSection] = useState<SectionState<string[]>>(idle);
+  const [gitSection, setGitSection] = useState<SectionState<string>>(idle);
 
   // Fetch OS run-config once — it's a pure constant on the Rust side
   useEffect(() => {
@@ -67,12 +69,23 @@ export function WorkspacePanel({ folder, remoteHost, width, onRunScript }: Props
       .catch((e) => setMakeSection({ status: "error", data: null, error: String(e) }));
   }, [folder, remoteHost]);
 
+  const fetchGit = useCallback(() => {
+    setGitSection({ status: "loading", data: null, error: null });
+    const [cmd, args] = remoteHost
+      ? (["read_remote_git_diff", { host: remoteHost, folder }] as const)
+      : (["read_git_diff", { folder }] as const);
+    invoke<string>(cmd, args)
+      .then((data) => setGitSection({ status: "done", data: data || null, error: null }))
+      .catch((e) => setGitSection({ status: "error", data: null, error: String(e) }));
+  }, [folder, remoteHost]);
+
   // On workspace change: reset everything and auto-fetch npm (it starts expanded)
   useEffect(() => {
     setFilter("");
     setSelectedFile(null);
     setCollapsedGroups(new Set(["make"]));
     setMakeSection(idle());
+    setGitSection(idle());
     fetchNpm();
   }, [fetchNpm]);
 
@@ -146,7 +159,10 @@ export function WorkspacePanel({ folder, remoteHost, width, onRunScript }: Props
           <button
             key={tab}
             type="button"
-            onClick={() => setActiveTab(tab)}
+            onClick={() => {
+              setActiveTab(tab);
+              if (tab === "git" && gitSection.status === "idle") fetchGit();
+            }}
             className={cn(
               "px-3 py-2.5 font-mono text-[9px] font-medium tracking-[0.15em] uppercase transition-colors",
               activeTab !== tab && "text-muted-foreground/40 hover:text-muted-foreground/70",
@@ -248,6 +264,16 @@ export function WorkspacePanel({ folder, remoteHost, width, onRunScript }: Props
             </div>
           )}
         </div>
+      </div>
+
+      {/* Git tab */}
+      <div className={cn("flex min-h-0 flex-1 overflow-hidden", activeTab !== "git" && "hidden")}>
+        <GitDiffViewer
+          status={gitSection.status}
+          diff={gitSection.data}
+          error={gitSection.error}
+          onRefresh={fetchGit}
+        />
       </div>
 
       {/* Files tab — kept mounted so navigation state survives tab switches */}

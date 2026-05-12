@@ -241,3 +241,39 @@ pub async fn read_remote_make_targets(host: String, folder: String) -> Result<Ve
         .await
         .map_err(|e| e.to_string())?
 }
+
+fn read_git_diff_blocking(folder: &str) -> String {
+    std::process::Command::new("git")
+        .args(["-C", folder, "diff", "HEAD"])
+        .output()
+        .ok()
+        .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+pub fn read_git_diff(folder: String) -> String {
+    read_git_diff_blocking(&folder)
+}
+
+fn read_remote_git_diff_inner(host: &str, folder: &str) -> Result<String, String> {
+    let safe = folder.replace('\'', "'\\''");
+    let output = ssh_command()
+        .args([
+            "-o", "ConnectTimeout=5",
+            "-o", "BatchMode=no",
+            "-o", "StrictHostKeyChecking=accept-new",
+            host,
+            &format!("git -C '{}' diff HEAD 2>/dev/null", safe),
+        ])
+        .output()
+        .map_err(|e| e.to_string())?;
+    Ok(String::from_utf8_lossy(&output.stdout).to_string())
+}
+
+#[tauri::command]
+pub async fn read_remote_git_diff(host: String, folder: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || read_remote_git_diff_inner(&host, &folder))
+        .await
+        .map_err(|e| e.to_string())?
+}
