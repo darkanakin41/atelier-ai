@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Play, Search } from "lucide-react";
+import { JetBrainsIcon } from "@/components/atoms/JetBrainsIcon";
 
 type NpmScript = { name: string; command: string };
 
@@ -24,6 +25,8 @@ export function WorkspacePanel({ folder, remoteHost, width, onRunScript }: Props
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
+  const [jbError, setJbError] = useState<string | null>(null);
+  const [jbHint, setJbHint] = useState(false);
 
   useEffect(() => {
     setTools(null);
@@ -41,6 +44,19 @@ export function WorkspacePanel({ folder, remoteHost, width, onRunScript }: Props
         .catch(() => setTools(null));
     }
   }, [folder, remoteHost]);
+
+  const handleOpenJetBrains = async () => {
+    try {
+      await invoke("open_in_jetbrains", { folder, remoteHost: remoteHost ?? null });
+      if (remoteHost) {
+        setJbHint(true);
+        setTimeout(() => setJbHint(false), 6000);
+      }
+    } catch (e) {
+      setJbError(String(e));
+      setTimeout(() => setJbError(null), 4000);
+    }
+  };
 
   const handleRun = (type: "npm" | "make", name: string) => {
     if (!tools) return;
@@ -74,11 +90,34 @@ export function WorkspacePanel({ folder, remoteHost, width, onRunScript }: Props
 
   return (
     <aside className="flex h-full shrink-0 flex-col overflow-hidden bg-card/40" style={{ width }}>
-      <div className="px-4 pb-3 pt-4">
+      <div className="flex items-center justify-between px-4 pb-3 pt-4">
         <span className="font-mono text-[9px] font-medium tracking-[0.2em] text-muted-foreground/50 uppercase">
           Tools
         </span>
+        <button
+          type="button"
+          onClick={handleOpenJetBrains}
+          title={remoteHost ? `Open in JetBrains Gateway (${remoteHost})` : "Open in JetBrains"}
+          className="rounded p-0.5 text-muted-foreground/40 transition-colors hover:bg-muted/60 hover:text-foreground"
+        >
+          <JetBrainsIcon className="size-3.5" />
+        </button>
       </div>
+      {jbError && (
+        <p className="px-4 pb-2 font-mono text-[10px] text-destructive/60" title={jbError}>
+          JetBrains not found.
+        </p>
+      )}
+      {jbHint && (
+        <div className="mx-3 mb-2 rounded border border-border bg-muted/20 px-2 py-1.5">
+          <p className="font-mono text-[9px] text-muted-foreground/60 leading-relaxed">
+            Gateway opened. New Connection → SSH:<br />
+            <span className="text-foreground/70">{remoteHost}</span>
+            <br />
+            <span className="text-foreground/70">{folder}</span>
+          </p>
+        </div>
+      )}
 
       <div className="mx-3 h-px bg-border" />
 
