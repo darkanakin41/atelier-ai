@@ -59,7 +59,7 @@ function App() {
   }, []);
 
   const handlePanelResize = useCallback((delta: number) => {
-    setPanelWidth((w) => Math.max(120, Math.min(400, w - delta)));
+    setPanelWidth((w) => Math.max(120, Math.min(Math.floor(window.innerWidth / 2), w - delta)));
   }, []);
 
   const activeWorkspace = workspaces.find((w) => w.id === activeId);
