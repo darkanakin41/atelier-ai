@@ -13,6 +13,7 @@ type Props = {
   command: string;
   args: string[];
   cwd?: string;
+  fontSize?: number;
   onFocus: () => void;
   onClose: () => void;
   onExit: () => void;
@@ -26,6 +27,7 @@ export function SessionPane({
   command,
   args,
   cwd,
+  fontSize,
   onFocus,
   onClose,
   onExit,
@@ -103,6 +105,7 @@ export function SessionPane({
           command={command}
           args={args}
           cwd={cwd}
+          fontSize={fontSize}
           onExit={onExit}
           onShortcut={onShortcut}
         />

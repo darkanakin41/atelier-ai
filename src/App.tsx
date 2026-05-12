@@ -12,7 +12,7 @@ import {
   horizontalListSortingStrategy,
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
-import { Plus, Columns2, Rows2, SquareTerminal } from "lucide-react";
+import { Plus, Columns2, Rows2, SquareTerminal, Settings } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sidebar } from "@/components/Sidebar";
 import { WorkspacePanel } from "@/components/WorkspacePanel";
@@ -20,8 +20,10 @@ import { ResizeHandle } from "@/components/atoms/ResizeHandle";
 import { ScriptDrawer, type DrawerScript } from "@/components/ScriptDrawer";
 import { NewWorkspacePage } from "@/components/NewWorkspacePage";
 import { SessionPane } from "@/components/SessionPane";
+import { SettingsModal } from "@/components/organisms/SettingsModal";
 import { buildCommand, buildTerminalCommand } from "@/lib/agents";
 import { useWorkspaces } from "@/store/workspaces";
+import { useSettings } from "@/store/settings";
 
 function App() {
   const workspaces = useWorkspaces((s) => s.workspaces);
@@ -38,9 +40,14 @@ function App() {
   const markExited = useWorkspaces((s) => s.markExited);
   const deactivate = useWorkspaces((s) => s.deactivate);
 
+  const loadSettings = useSettings((s) => s.load);
+  const terminalFontSize = useSettings((s) => s.terminalFontSize);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
   useEffect(() => {
     load();
-  }, [load]);
+    loadSettings();
+  }, [load, loadSettings]);
 
   const [drawerScripts, setDrawerScripts] = useState<Record<string, DrawerScript>>({});
 
@@ -127,41 +134,51 @@ function App() {
             )}
           </div>
 
-          {activeLayout && (
-            <div className="flex items-center gap-1">
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                title={`Switch to ${isHorizontal ? "vertical" : "horizontal"} split`}
-                onClick={() =>
-                  activeId &&
-                  setDirection(activeId, isHorizontal ? "vertical" : "horizontal")
-                }
-              >
-                {isHorizontal ? (
-                  <Rows2 className="size-4" />
-                ) : (
-                  <Columns2 className="size-4" />
-                )}
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                title="New terminal (Ctrl+Shift+S)"
-                onClick={() => activeId && addTerminalSession(activeId)}
-              >
-                <SquareTerminal className="size-4" />
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                title="New session (Ctrl+Shift+T)"
-                onClick={() => activeId && addSession(activeId)}
-              >
-                <Plus className="size-4" />
-              </Button>
-            </div>
-          )}
+          <div className="flex items-center gap-1">
+            {activeLayout && (
+              <>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  title={`Switch to ${isHorizontal ? "vertical" : "horizontal"} split`}
+                  onClick={() =>
+                    activeId &&
+                    setDirection(activeId, isHorizontal ? "vertical" : "horizontal")
+                  }
+                >
+                  {isHorizontal ? (
+                    <Rows2 className="size-4" />
+                  ) : (
+                    <Columns2 className="size-4" />
+                  )}
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  title="New terminal (Ctrl+Shift+S)"
+                  onClick={() => activeId && addTerminalSession(activeId)}
+                >
+                  <SquareTerminal className="size-4" />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  title="New session (Ctrl+Shift+T)"
+                  onClick={() => activeId && addSession(activeId)}
+                >
+                  <Plus className="size-4" />
+                </Button>
+              </>
+            )}
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              title="Settings"
+              onClick={() => setSettingsOpen(true)}
+            >
+              <Settings className="size-4" />
+            </Button>
+          </div>
         </header>
 
         {/* terminal area + script drawer */}
@@ -216,6 +233,7 @@ function App() {
                               command={cmd.command}
                               args={cmd.args}
                               cwd={cmd.cwd}
+                              fontSize={terminalFontSize}
                               onFocus={() => isActiveWs && focusSession(wsId, session.sessionId)}
                               onClose={() => closeSession(wsId, session.sessionId)}
                               onExit={() => markExited(wsId, session.sessionId)}
@@ -252,6 +270,8 @@ function App() {
           })()}
         </div>
       </section>
+
+      <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
 
       {activeWorkspace && (
         <>

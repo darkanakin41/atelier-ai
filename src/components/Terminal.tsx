@@ -16,6 +16,7 @@ type Props = {
   command: string;
   args: string[];
   cwd?: string;
+  fontSize?: number;
   onExit?: (exitCode: number) => void;
   /** Return true to intercept the key (prevents PTY forwarding). */
   onShortcut?: (e: KeyboardEvent) => boolean;
@@ -24,7 +25,7 @@ type Props = {
 type PtyDataPayload = { id: string; data: string };
 type PtyExitPayload = { id: string; exit_code: number | null };
 
-export function Terminal({ sessionId, command, args, cwd, onExit, onShortcut }: Props) {
+export function Terminal({ sessionId, command, args, cwd, fontSize, onExit, onShortcut }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const fitRef = useRef<FitAddon | null>(null);
   const searchRef = useRef<SearchAddon | null>(null);
@@ -53,7 +54,7 @@ export function Terminal({ sessionId, command, args, cwd, onExit, onShortcut }: 
       allowProposedApi: true,
       cursorBlink: true,
       fontFamily: "'Geist Mono', ui-monospace, monospace",
-      fontSize: 14,
+      fontSize: fontSize ?? 14,
       theme: {
         background: "#0a0a0a",
         foreground: "#e5e5e5",

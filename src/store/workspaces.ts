@@ -38,6 +38,7 @@ export type WorkspaceSnapshot = {
 const STORE_FILE = "workspaces.json";
 const KEY = "workspaces";
 const HISTORY_KEY = "workspace-history";
+const LAYOUTS_KEY = "workspace-layouts";
 const HISTORY_LIMIT = 20;
 
 const store = new LazyStore(STORE_FILE);
@@ -79,6 +80,11 @@ async function persistHistory(history: WorkspaceSnapshot[]) {
   await store.save();
 }
 
+async function persistLayouts(layouts: Record<string, WorkspaceLayout>) {
+  await store.set(LAYOUTS_KEY, layouts);
+  await store.save();
+}
+
 function upsertHistory(history: WorkspaceSnapshot[], ws: Workspace): WorkspaceSnapshot[] {
   const snapshot: WorkspaceSnapshot = {
     id: ws.id,
@@ -109,7 +115,23 @@ export const useWorkspaces = create<State>((set, get) => ({
   load: async () => {
     const list = (await store.get<Workspace[]>(KEY)) ?? [];
     const history = (await store.get<WorkspaceSnapshot[]>(HISTORY_KEY)) ?? [];
-    set({ workspaces: list, history, loaded: true });
+    const savedLayouts = (await store.get<Record<string, WorkspaceLayout>>(LAYOUTS_KEY)) ?? {};
+
+    // Restore a single fresh session per previously-open workspace.
+    // Sessions can't survive a restart (PTY is gone), so we create new ones.
+    const layouts: Record<string, WorkspaceLayout> = {};
+    for (const [id, layout] of Object.entries(savedLayouts)) {
+      if (list.some((w) => w.id === id)) {
+        const session = makeSession();
+        layouts[id] = {
+          sessions: [session],
+          direction: layout.direction,
+          activeSessionId: session.sessionId,
+        };
+      }
+    }
+
+    set({ workspaces: list, history, layouts, loaded: true });
   },
 
   create: async ({ name, folder, agentId, remoteHost }) => {
@@ -135,6 +157,7 @@ export const useWorkspaces = create<State>((set, get) => ({
     const activeId = get().activeId === id ? undefined : get().activeId;
     set({ workspaces: next, layouts: remainingLayouts, activeId });
     await persist(next);
+    await persistLayouts(remainingLayouts);
   },
 
   open: (id) => {
@@ -157,6 +180,7 @@ export const useWorkspaces = create<State>((set, get) => ({
       };
       return { activeId: id, workspaces, history, layouts: { ...s.layouts, [id]: layout } };
     });
+    void persistLayouts(get().layouts);
   },
 
   deactivate: () => set({ activeId: undefined }),
@@ -177,6 +201,7 @@ export const useWorkspaces = create<State>((set, get) => ({
         },
       };
     });
+    void persistLayouts(get().layouts);
   },
 
   addTerminalSession: (workspaceId) => {
@@ -195,6 +220,7 @@ export const useWorkspaces = create<State>((set, get) => ({
         },
       };
     });
+    void persistLayouts(get().layouts);
   },
 
   closeSession: (workspaceId, sessionId) => {
@@ -217,6 +243,7 @@ export const useWorkspaces = create<State>((set, get) => ({
         },
       };
     });
+    void persistLayouts(get().layouts);
   },
 
   focusSession: (workspaceId, sessionId) => {

@@ -43,6 +43,7 @@ export function WorkspacePanel({ folder, remoteHost, width, onRunScript }: Props
   const [npmSection, setNpmSection] = useState<SectionState<NpmScriptsData>>(idle);
   const [makeSection, setMakeSection] = useState<SectionState<string[]>>(idle);
   const [gitSection, setGitSection] = useState<SectionState<string>>(idle);
+  const [gitStatus, setGitStatus] = useState<Record<string, string>>({});
 
   // Fetch OS run-config once — it's a pure constant on the Rust side
   useEffect(() => {
@@ -79,6 +80,15 @@ export function WorkspacePanel({ folder, remoteHost, width, onRunScript }: Props
       .catch((e) => setGitSection({ status: "error", data: null, error: String(e) }));
   }, [folder, remoteHost]);
 
+  const fetchGitStatus = useCallback(() => {
+    const [cmd, args] = remoteHost
+      ? (["read_remote_git_status", { host: remoteHost, folder }] as const)
+      : (["read_git_status", { folder }] as const);
+    invoke<Record<string, string>>(cmd, args)
+      .then(setGitStatus)
+      .catch(() => setGitStatus({}));
+  }, [folder, remoteHost]);
+
   // On workspace change: reset everything and auto-fetch npm (it starts expanded)
   useEffect(() => {
     setFilter("");
@@ -86,8 +96,10 @@ export function WorkspacePanel({ folder, remoteHost, width, onRunScript }: Props
     setCollapsedGroups(new Set(["make"]));
     setMakeSection(idle());
     setGitSection(idle());
+    setGitStatus({});
+    fetchGitStatus();
     fetchNpm();
-  }, [fetchNpm]);
+  }, [fetchNpm, fetchGitStatus]);
 
   const handleToggleSection = (section: "npm" | "make") => {
     const wasCollapsed = collapsedGroups.has(section);
@@ -285,6 +297,7 @@ export function WorkspacePanel({ folder, remoteHost, width, onRunScript }: Props
             remoteHost={remoteHost}
             onFileSelect={setSelectedFile}
             selectedPath={selectedFile?.path}
+            gitStatus={gitStatus}
           />
         </div>
         {selectedFile && (

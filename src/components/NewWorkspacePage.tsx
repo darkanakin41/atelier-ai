@@ -16,6 +16,7 @@ import { RemoteFolderPicker } from "@/components/RemoteFolderPicker";
 import { StatusDot } from "@/components/atoms/StatusDot";
 import { AGENTS, type AgentId, type SshHost } from "@/lib/agents";
 import { useWorkspaces, type WorkspaceSnapshot } from "@/store/workspaces";
+import { useSettings } from "@/store/settings";
 import { cn } from "@/lib/utils";
 
 const LOCAL = "__local__";
@@ -33,11 +34,13 @@ export function NewWorkspacePage() {
   const create = useWorkspaces((s) => s.create);
   const openWorkspace = useWorkspaces((s) => s.open);
 
+  const defaultAgentId = useSettings((s) => s.defaultAgentId);
+
   const [sshHosts, setSshHosts] = useState<SshHost[]>([]);
   const [machine, setMachine] = useState<string>(LOCAL);
   const [folder, setFolder] = useState<string>("");
   const [name, setName] = useState<string>("");
-  const [agentId, setAgentId] = useState<AgentId>("claude");
+  const [agentId, setAgentId] = useState<AgentId>(defaultAgentId);
   const [nameTouched, setNameTouched] = useState(false);
 
   useEffect(() => {

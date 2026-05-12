@@ -9,9 +9,10 @@ type Props = {
   remoteHost?: string;
   onFileSelect?: (file: { name: string; path: string }) => void;
   selectedPath?: string;
+  gitStatus?: Record<string, string>;
 };
 
-export function FileExplorer({ folder, remoteHost, onFileSelect, selectedPath }: Props) {
+export function FileExplorer({ folder, remoteHost, onFileSelect, selectedPath, gitStatus }: Props) {
   const [currentPath, setCurrentPath] = useState<string[]>([]);
   const [entries, setEntries] = useState<FsEntry[]>([]);
   const [loading, setLoading] = useState(false);
@@ -110,6 +111,24 @@ export function FileExplorer({ folder, remoteHost, onFileSelect, selectedPath }:
                   }`}
                 >
                   <File className="size-3 shrink-0" />
+                  {(() => {
+                    const relPath = [...currentPath, entry.name].join("/");
+                    const fileStatus = gitStatus?.[relPath];
+                    return fileStatus ? (
+                      <span
+                        className="shrink-0 font-mono text-[9px] font-bold leading-none"
+                        style={{
+                          color:
+                            fileStatus === "A" ? "oklch(0.72 0.19 148)" :
+                            fileStatus === "D" ? "var(--destructive)" :
+                            fileStatus === "?" ? "var(--muted-foreground)" :
+                            "var(--amber)",
+                        }}
+                      >
+                        {fileStatus}
+                      </span>
+                    ) : null;
+                  })()}
                   <span className="min-w-0 flex-1 truncate font-mono text-[10px]">{entry.name}</span>
                 </button>
               </li>

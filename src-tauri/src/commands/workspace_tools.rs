@@ -277,3 +277,54 @@ pub async fn read_remote_git_diff(host: String, folder: String) -> Result<String
         .await
         .map_err(|e| e.to_string())?
 }
+
+fn parse_git_status(output: &[u8]) -> std::collections::HashMap<String, String> {
+    let mut map = std::collections::HashMap::new();
+    for line in String::from_utf8_lossy(output).lines() {
+        if line.len() < 4 { continue; }
+        let x = &line[0..1];
+        let y = &line[1..2];
+        let path = line[3..].trim();
+        // For renamed files "old -> new", take the new path
+        let file_path = if let Some(pos) = path.find(" -> ") {
+            path[pos + 4..].to_string()
+        } else {
+            path.to_string()
+        };
+        let status = if x != " " { x } else { y };
+        map.insert(file_path, status.to_string());
+    }
+    map
+}
+
+#[tauri::command]
+pub fn read_git_status(folder: String) -> std::collections::HashMap<String, String> {
+    std::process::Command::new("git")
+        .args(["-C", &folder, "status", "--porcelain"])
+        .output()
+        .ok()
+        .map(|o| parse_git_status(&o.stdout))
+        .unwrap_or_default()
+}
+
+fn read_remote_git_status_inner(host: &str, folder: &str) -> Result<std::collections::HashMap<String, String>, String> {
+    let safe = folder.replace('\'', "'\\''");
+    let output = ssh_command()
+        .args([
+            "-o", "ConnectTimeout=5",
+            "-o", "BatchMode=no",
+            "-o", "StrictHostKeyChecking=accept-new",
+            host,
+            &format!("git -C '{}' status --porcelain 2>/dev/null", safe),
+        ])
+        .output()
+        .map_err(|e| e.to_string())?;
+    Ok(parse_git_status(&output.stdout))
+}
+
+#[tauri::command]
+pub async fn read_remote_git_status(host: String, folder: String) -> Result<std::collections::HashMap<String, String>, String> {
+    tauri::async_runtime::spawn_blocking(move || read_remote_git_status_inner(&host, &folder))
+        .await
+        .map_err(|e| e.to_string())?
+}
