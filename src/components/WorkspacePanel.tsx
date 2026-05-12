@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { Clock, Search } from "lucide-react";
+import { Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { JetBrainsIcon } from "@/components/atoms/JetBrainsIcon";
 import { ToolItem } from "@/components/atoms/ToolItem";
@@ -337,58 +337,34 @@ export function WorkspacePanel({ workspaceId, folder, remoteHost, width, env, on
       </div>
 
       {/* Files tab — kept mounted so navigation state survives tab switches */}
-      <div className={cn("flex min-h-0 flex-1 flex-col overflow-hidden", activeTab !== "files" && "hidden")}>
-        {recentFiles.length > 0 && (
-          <div className="shrink-0 border-b border-border px-2 py-1.5">
-            <div className="mb-1 flex items-center gap-1 px-1">
-              <Clock className="size-2.5 text-muted-foreground/30" />
-              <span className="font-mono text-[8px] tracking-[0.15em] text-muted-foreground/30 uppercase">Recent</span>
-            </div>
-            <div className="flex flex-col gap-0.5">
-              {recentFiles.map((f) => (
-                <button
-                  key={f.path}
-                  type="button"
-                  onClick={() => setSelectedFile(f)}
-                  className={cn(
-                    "flex w-full items-center gap-1.5 rounded px-1.5 py-0.5 text-left transition-colors hover:bg-muted/60",
-                    selectedFile?.path === f.path ? "bg-muted/40 text-foreground" : "text-muted-foreground/50",
-                  )}
-                >
-                  <span className="min-w-0 flex-1 truncate font-mono text-[10px]">{f.name}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-        <div className={cn("flex min-h-0 flex-1 overflow-hidden")}>
-          <div className={cn("overflow-hidden", selectedFile ? "w-36 shrink-0 border-r border-border" : "flex-1")}>
-            <ErrorBoundary label="Explorer error">
-              <FileExplorer
-                key={`${folder}:${remoteHost ?? ""}`}
-                folder={folder}
+      <div className={cn("flex min-h-0 flex-1 overflow-hidden", activeTab !== "files" && "hidden")}>
+        <div className={cn("overflow-hidden", selectedFile ? "w-36 shrink-0 border-r border-border" : "flex-1")}>
+          <ErrorBoundary label="Explorer error">
+            <FileExplorer
+              key={`${folder}:${remoteHost ?? ""}`}
+              folder={folder}
+              remoteHost={remoteHost}
+              currentPath={filesCurrentPath}
+              onNavigate={setFilesCurrentPath}
+              onFileSelect={(f) => { setSelectedFile(f); addRecentFile(workspaceId, f); }}
+              selectedPath={selectedFile?.path}
+              gitStatus={gitStatus}
+              recentFiles={recentFiles}
+            />
+          </ErrorBoundary>
+        </div>
+        {selectedFile && (
+          <div className="flex min-w-0 flex-1 overflow-hidden">
+            <ErrorBoundary label="File error">
+              <CodeViewer
+                filename={selectedFile.name}
+                path={selectedFile.path}
                 remoteHost={remoteHost}
-                currentPath={filesCurrentPath}
-                onNavigate={setFilesCurrentPath}
-                onFileSelect={(f) => { setSelectedFile(f); addRecentFile(workspaceId, f); }}
-                selectedPath={selectedFile?.path}
-                gitStatus={gitStatus}
+                onClose={() => setSelectedFile(null)}
               />
             </ErrorBoundary>
           </div>
-          {selectedFile && (
-            <div className="flex min-w-0 flex-1 overflow-hidden">
-              <ErrorBoundary label="File error">
-                <CodeViewer
-                  filename={selectedFile.name}
-                  path={selectedFile.path}
-                  remoteHost={remoteHost}
-                  onClose={() => setSelectedFile(null)}
-                />
-              </ErrorBoundary>
-            </div>
-          )}
-        </div>
+        )}
       </div>
     </aside>
   );

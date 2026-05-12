@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { ArrowLeft, File, Folder } from "lucide-react";
+import { ArrowLeft, Clock, File, Folder } from "lucide-react";
 
 type FsEntry = { name: string; is_dir: boolean };
+type RecentFile = { name: string; path: string };
 
 type Props = {
   folder: string;
@@ -12,6 +13,7 @@ type Props = {
   onFileSelect?: (file: { name: string; path: string }) => void;
   selectedPath?: string;
   gitStatus?: Record<string, string>;
+  recentFiles?: RecentFile[];
 };
 
 export function FileExplorer({
@@ -22,6 +24,7 @@ export function FileExplorer({
   onFileSelect,
   selectedPath,
   gitStatus,
+  recentFiles,
 }: Props) {
   const [entries, setEntries] = useState<FsEntry[]>([]);
   const [loading, setLoading] = useState(false);
@@ -96,6 +99,29 @@ export function FileExplorer({
         <p className="px-4 py-2 font-mono text-[10px] text-muted-foreground/30">Empty.</p>
       ) : (
         <ul className="flex-1 overflow-y-auto pb-3">
+          {currentPath.length === 0 && recentFiles && recentFiles.length > 0 && (
+            <>
+              <li className="flex items-center gap-1 px-4 pb-0.5 pt-1">
+                <Clock className="size-2.5 text-muted-foreground/25" />
+                <span className="font-mono text-[8px] tracking-[0.15em] uppercase text-muted-foreground/25">Recent</span>
+              </li>
+              {recentFiles.map((f) => (
+                <li key={f.path}>
+                  <button
+                    type="button"
+                    onClick={() => onFileSelect?.(f)}
+                    className={`flex w-full items-center gap-2 rounded px-4 py-1 text-left transition-colors hover:bg-muted/60 hover:text-foreground ${
+                      selectedPath === f.path ? "bg-muted/40 text-foreground" : "text-muted-foreground/40"
+                    }`}
+                  >
+                    <File className="size-3 shrink-0" />
+                    <span className="min-w-0 flex-1 truncate font-mono text-[10px]">{f.name}</span>
+                  </button>
+                </li>
+              ))}
+              <li className="mx-4 my-1 h-px bg-border/50" role="separator" />
+            </>
+          )}
           {entries.map((entry) =>
             entry.is_dir ? (
               <li key={entry.name}>
