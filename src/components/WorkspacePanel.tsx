@@ -1,23 +1,26 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { ChevronDown, ChevronRight, Play, Search } from "lucide-react";
+import { Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { JetBrainsIcon } from "@/components/atoms/JetBrainsIcon";
+import { ToolItem } from "@/components/atoms/ToolItem";
+import { ToolSection } from "@/components/molecules/ToolSection";
 import { FileExplorer } from "@/components/organisms/FileExplorer";
 import { CodeViewer } from "@/components/organisms/CodeViewer";
 
 type NpmScript = { name: string; command: string };
+type NpmScriptsData = { package_manager: string; scripts: NpmScript[] };
+type RunConfig = { run_command: string; run_args_prefix: string[] };
 
-export type WorkspaceTools = {
-  package_manager: string;
-  npm_scripts: NpmScript[];
-  make_targets: string[];
-  run_command: string;
-  run_args_prefix: string[];
+type SectionState<T> = {
+  status: "idle" | "loading" | "done" | "error";
+  data: T | null;
+  error: string | null;
 };
 
-type Tab = "tools" | "files";
+const idle = <T,>(): SectionState<T> => ({ status: "idle", data: null, error: null });
 
+type Tab = "tools" | "files";
 const TABS: Tab[] = ["tools", "files"];
 
 type Props = {
@@ -29,42 +32,62 @@ type Props = {
 
 export function WorkspacePanel({ folder, remoteHost, width, onRunScript }: Props) {
   const [activeTab, setActiveTab] = useState<Tab>("tools");
-  const [tools, setTools] = useState<WorkspaceTools | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
   const [jbError, setJbError] = useState<string | null>(null);
   const [jbHint, setJbHint] = useState(false);
   const [selectedFile, setSelectedFile] = useState<{ name: string; path: string } | null>(null);
-  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set(["make"]));
 
+  const [runConfig, setRunConfig] = useState<RunConfig | null>(null);
+  const [npmSection, setNpmSection] = useState<SectionState<NpmScriptsData>>(idle);
+  const [makeSection, setMakeSection] = useState<SectionState<string[]>>(idle);
+
+  // Fetch OS run-config once — it's a pure constant on the Rust side
   useEffect(() => {
-    setSelectedFile(null);
+    invoke<RunConfig>("read_run_config").then(setRunConfig);
+  }, []);
+
+  const fetchNpm = useCallback(() => {
+    setNpmSection({ status: "loading", data: null, error: null });
+    const [cmd, args] = remoteHost
+      ? (["read_remote_npm_scripts", { host: remoteHost, folder }] as const)
+      : (["read_npm_scripts", { folder }] as const);
+    invoke<NpmScriptsData>(cmd, args)
+      .then((data) => setNpmSection({ status: "done", data, error: null }))
+      .catch((e) => setNpmSection({ status: "error", data: null, error: String(e) }));
   }, [folder, remoteHost]);
 
-  useEffect(() => {
-    if (!tools) return;
-    const hasScripts = tools.npm_scripts.length > 0;
-    const hasTargets = tools.make_targets.length > 0;
-    setCollapsedGroups(hasScripts && hasTargets ? new Set(["make"]) : new Set());
-  }, [tools]);
+  const fetchMake = useCallback(() => {
+    setMakeSection({ status: "loading", data: null, error: null });
+    const [cmd, args] = remoteHost
+      ? (["read_remote_make_targets", { host: remoteHost, folder }] as const)
+      : (["read_make_targets", { folder }] as const);
+    invoke<string[]>(cmd, args)
+      .then((data) => setMakeSection({ status: "done", data, error: null }))
+      .catch((e) => setMakeSection({ status: "error", data: null, error: String(e) }));
+  }, [folder, remoteHost]);
 
+  // On workspace change: reset everything and auto-fetch npm (it starts expanded)
   useEffect(() => {
-    setTools(null);
-    setError(null);
     setFilter("");
+    setSelectedFile(null);
+    setCollapsedGroups(new Set(["make"]));
+    setMakeSection(idle());
+    fetchNpm();
+  }, [fetchNpm]);
 
-    if (remoteHost) {
-      setLoading(true);
-      invoke<WorkspaceTools>("read_remote_workspace_tools", { host: remoteHost, folder })
-        .then((t) => { setTools(t); setLoading(false); })
-        .catch((e) => { setError(String(e)); setLoading(false); });
-    } else {
-      invoke<WorkspaceTools>("read_workspace_tools", { folder })
-        .then(setTools)
-        .catch(() => setTools(null));
+  const handleToggleSection = (section: "npm" | "make") => {
+    const wasCollapsed = collapsedGroups.has(section);
+    setCollapsedGroups((prev) => {
+      const next = new Set(prev);
+      next.has(section) ? next.delete(section) : next.add(section);
+      return next;
+    });
+    if (wasCollapsed) {
+      if (section === "npm" && npmSection.status === "idle") fetchNpm();
+      if (section === "make" && makeSection.status === "idle") fetchMake();
     }
-  }, [folder, remoteHost]);
+  };
 
   const handleOpenJetBrains = async () => {
     try {
@@ -80,10 +103,8 @@ export function WorkspacePanel({ folder, remoteHost, width, onRunScript }: Props
   };
 
   const handleRun = (type: "npm" | "make", name: string) => {
-    if (!tools) return;
-    const invocation =
-      type === "make" ? `make ${name}` : `${tools.package_manager} run ${name}`;
-
+    const pm = npmSection.data?.package_manager ?? "npm";
+    const invocation = type === "make" ? `make ${name}` : `${pm} run ${name}`;
     if (remoteHost) {
       const safeFolder = folder.replace(/'/g, "'\\''");
       onRunScript({
@@ -93,23 +114,29 @@ export function WorkspacePanel({ folder, remoteHost, width, onRunScript }: Props
         cwd: undefined,
       });
     } else {
+      if (!runConfig) return;
       onRunScript({
         name,
-        command: tools.run_command,
-        args: [...tools.run_args_prefix, invocation],
+        command: runConfig.run_command,
+        args: [...runConfig.run_args_prefix, invocation],
         cwd: folder,
       });
     }
   };
 
   const q = filter.toLowerCase();
-  const filteredScripts =
-    tools?.npm_scripts.filter((s) => s.name.toLowerCase().includes(q)) ?? [];
-  const filteredTargets =
-    tools?.make_targets.filter((t) => t.toLowerCase().includes(q)) ?? [];
-  const hasTools =
-    !!tools && (tools.npm_scripts.length > 0 || tools.make_targets.length > 0);
-  const hasMatches = filteredScripts.length > 0 || filteredTargets.length > 0;
+  const filteredScripts = npmSection.data?.scripts.filter((s) => s.name.toLowerCase().includes(q)) ?? [];
+  const filteredTargets = makeSection.data?.filter((t) => t.toLowerCase().includes(q)) ?? [];
+
+  const hasAnyItems =
+    (npmSection.data?.scripts.length ?? 0) > 0 ||
+    (makeSection.data?.length ?? 0) > 0;
+
+  const bothDoneEmpty =
+    npmSection.status === "done" &&
+    makeSection.status === "done" &&
+    filteredScripts.length === 0 &&
+    filteredTargets.length === 0;
 
   return (
     <aside className="flex h-full shrink-0 flex-col overflow-hidden bg-card/40" style={{ width }}>
@@ -133,11 +160,7 @@ export function WorkspacePanel({ folder, remoteHost, width, onRunScript }: Props
           <button
             type="button"
             onClick={handleOpenJetBrains}
-            title={
-              remoteHost
-                ? `Open in JetBrains Gateway (${remoteHost})`
-                : "Open in JetBrains"
-            }
+            title={remoteHost ? `Open in JetBrains Gateway (${remoteHost})` : "Open in JetBrains"}
             className="rounded p-0.5 text-muted-foreground/40 transition-colors hover:bg-muted/60 hover:text-foreground"
           >
             <JetBrainsIcon className="size-3.5" />
@@ -163,7 +186,7 @@ export function WorkspacePanel({ folder, remoteHost, width, onRunScript }: Props
 
       {/* Tools tab */}
       <div className={cn("flex flex-col overflow-hidden", activeTab === "tools" ? "flex-1" : "hidden")}>
-        {hasTools && (
+        {hasAnyItems && (
           <div className="shrink-0 px-3 pb-1 pt-2">
             <div className="flex items-center gap-1.5 rounded border border-border bg-muted/20 px-2 py-1">
               <Search className="size-2.5 shrink-0 text-muted-foreground/40" />
@@ -180,109 +203,48 @@ export function WorkspacePanel({ folder, remoteHost, width, onRunScript }: Props
           </div>
         )}
         <div className="flex-1 overflow-y-auto">
-          {loading ? (
-            <div className="flex flex-col items-center gap-2 px-4 py-6 text-muted-foreground/40">
-              <svg className="size-4 animate-spin" viewBox="0 0 24 24" fill="none">
-                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="2" />
-                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
-              </svg>
-              <span className="font-mono text-[10px]">Connecting…</span>
-            </div>
-          ) : error ? (
-            <p className="px-4 py-3 font-mono text-[10px] text-destructive/60" title={error}>
-              SSH error.
-            </p>
-          ) : !hasTools ? (
+          {bothDoneEmpty ? (
             <p className="px-4 py-3 font-mono text-[10px] text-muted-foreground/30">
-              No tools found.
-            </p>
-          ) : !hasMatches ? (
-            <p className="px-4 py-3 font-mono text-[10px] text-muted-foreground/30">
-              No matches.
+              {filter ? "No matches." : "No tools found."}
             </p>
           ) : (
             <div className="flex flex-col px-2 pt-2">
-              {filteredScripts.length > 0 && (
-                <div>
-                  <button
-                    type="button"
-                    onClick={() => setCollapsedGroups((prev) => {
-                      const next = new Set(prev);
-                      next.has("npm") ? next.delete("npm") : next.add("npm");
-                      return next;
-                    })}
-                    className="flex w-full items-center gap-1.5 rounded px-2 py-1 text-left hover:bg-muted/40"
-                  >
-                    {collapsedGroups.has("npm") && !filter
-                      ? <ChevronRight className="size-2.5 shrink-0 text-muted-foreground/40" />
-                      : <ChevronDown className="size-2.5 shrink-0 text-muted-foreground/40" />
-                    }
-                    <span className="text-[9px] font-medium uppercase tracking-[0.2em] text-muted-foreground/50">
-                      {tools?.package_manager} scripts
-                    </span>
-                  </button>
-                  {(!collapsedGroups.has("npm") || !!filter) && (
-                    <ul className="mb-1 flex flex-col gap-0.5">
-                      {filteredScripts.map((script) => (
-                        <li key={script.name}>
-                          <button
-                            type="button"
-                            onClick={() => handleRun("npm", script.name)}
-                            title={script.command}
-                            className="group flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
-                          >
-                            <Play
-                              className="size-2.5 shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
-                              style={{ color: "var(--amber)" }}
-                            />
-                            <span className="flex-1 truncate font-mono">{script.name}</span>
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              )}
-              {filteredTargets.length > 0 && (
-                <div>
-                  <button
-                    type="button"
-                    onClick={() => setCollapsedGroups((prev) => {
-                      const next = new Set(prev);
-                      next.has("make") ? next.delete("make") : next.add("make");
-                      return next;
-                    })}
-                    className="flex w-full items-center gap-1.5 rounded px-2 py-1 text-left hover:bg-muted/40"
-                  >
-                    {collapsedGroups.has("make") && !filter
-                      ? <ChevronRight className="size-2.5 shrink-0 text-muted-foreground/40" />
-                      : <ChevronDown className="size-2.5 shrink-0 text-muted-foreground/40" />
-                    }
-                    <span className="text-[9px] font-medium uppercase tracking-[0.2em] text-muted-foreground/50">
-                      make targets
-                    </span>
-                  </button>
-                  {(!collapsedGroups.has("make") || !!filter) && (
-                    <ul className="mb-1 flex flex-col gap-0.5">
-                      {filteredTargets.map((target) => (
-                        <li key={target}>
-                          <button
-                            type="button"
-                            onClick={() => handleRun("make", target)}
-                            className="group flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
-                          >
-                            <Play
-                              className="size-2.5 shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
-                              style={{ color: "var(--amber)" }}
-                            />
-                            <span className="flex-1 truncate font-mono">{target}</span>
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              )}
+              <ToolSection
+                label={`${npmSection.data?.package_manager ?? "npm"} scripts`}
+                status={npmSection.status}
+                error={npmSection.error}
+                collapsed={collapsedGroups.has("npm") && !filter}
+                isEmpty={filteredScripts.length === 0}
+                emptyLabel={filter ? "No matches." : "No scripts."}
+                onToggle={() => handleToggleSection("npm")}
+              >
+                {filteredScripts.map((script) => (
+                  <ToolItem
+                    key={script.name}
+                    label={script.name}
+                    title={script.command}
+                    onClick={() => handleRun("npm", script.name)}
+                  />
+                ))}
+              </ToolSection>
+
+              <ToolSection
+                label="make targets"
+                status={makeSection.status}
+                error={makeSection.error}
+                collapsed={collapsedGroups.has("make") && !filter}
+                isEmpty={filteredTargets.length === 0}
+                emptyLabel={filter ? "No matches." : "No targets."}
+                onToggle={() => handleToggleSection("make")}
+              >
+                {filteredTargets.map((target) => (
+                  <ToolItem
+                    key={target}
+                    label={target}
+                    onClick={() => handleRun("make", target)}
+                  />
+                ))}
+              </ToolSection>
             </div>
           )}
         </div>
