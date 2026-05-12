@@ -19,6 +19,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { Sidebar } from "@/components/Sidebar";
 import { WorkspacePanel } from "@/components/WorkspacePanel";
 import { ResizeHandle } from "@/components/atoms/ResizeHandle";
+import { ErrorBoundary } from "@/components/atoms/ErrorBoundary";
 import { ScriptDrawer, type DrawerScript } from "@/components/ScriptDrawer";
 import { NewWorkspacePage } from "@/components/NewWorkspacePage";
 import { SessionPane } from "@/components/SessionPane";
@@ -26,7 +27,7 @@ import { SettingsModal } from "@/components/organisms/SettingsModal";
 import { CommandPalette } from "@/components/organisms/CommandPalette";
 import { buildCommand, buildTerminalCommand } from "@/lib/agents";
 import { getHljs } from "@/lib/highlight";
-import { useWorkspaces } from "@/store/workspaces";
+import { useWorkspaces, useActiveWorkspace, useActiveLayout } from "@/store/workspaces";
 import { useSettings } from "@/store/settings";
 
 function App() {
@@ -47,10 +48,14 @@ function App() {
   const updateEnv = useWorkspaces((s) => s.updateEnv);
   const deactivate = useWorkspaces((s) => s.deactivate);
 
+  const activeWorkspace = useActiveWorkspace();
+  const activeLayout = useActiveLayout();
+
   const loadSettings = useSettings((s) => s.load);
   const terminalFontSize = useSettings((s) => s.terminalFontSize);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
   useEffect(() => {
     load();
@@ -72,6 +77,8 @@ function App() {
 
   const [sidebarWidth, setSidebarWidth] = useState(208);
   const [panelWidth, setPanelWidth] = useState(176);
+  const COLLAPSED_SIDEBAR_WIDTH = 48;
+  const effectiveSidebarWidth = sidebarCollapsed ? COLLAPSED_SIDEBAR_WIDTH : sidebarWidth;
 
   const handleSidebarResize = useCallback((delta: number) => {
     setSidebarWidth((w) => Math.max(140, Math.min(400, w + delta)));
@@ -81,8 +88,6 @@ function App() {
     setPanelWidth((w) => Math.max(120, Math.min(Math.floor(window.innerWidth / 2), w - delta)));
   }, []);
 
-  const activeWorkspace = workspaces.find((w) => w.id === activeId);
-  const activeLayout = activeId ? layouts[activeId] : undefined;
   const isHorizontal = activeLayout?.direction === "horizontal";
 
   const handleShortcut = useCallback(
@@ -125,8 +130,13 @@ function App() {
 
   return (
     <main className="flex h-screen bg-background">
-      <Sidebar onNewWorkspace={deactivate} width={sidebarWidth} />
-      <ResizeHandle onResize={handleSidebarResize} />
+      <Sidebar
+        onNewWorkspace={deactivate}
+        width={effectiveSidebarWidth}
+        collapsed={sidebarCollapsed}
+        onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
+      />
+      {!sidebarCollapsed && <ResizeHandle onResize={handleSidebarResize} />}
 
       <section className="flex flex-1 flex-col overflow-hidden">
         {/* workspace header */}
@@ -304,20 +314,22 @@ function App() {
       {activeWorkspace && (
         <>
           <ResizeHandle onResize={handlePanelResize} />
-          <WorkspacePanel
-            folder={activeWorkspace.folder}
-            remoteHost={activeWorkspace.remoteHost}
-            width={panelWidth}
-            env={activeWorkspace.env ?? {}}
-            onUpdateEnv={(env) => updateEnv(activeWorkspace.id, env)}
-            onRunScript={(spec) => {
-            if (!activeId) return;
-            setDrawerScripts((prev) => ({
-              ...prev,
-              [activeId]: { ...spec, sessionId: crypto.randomUUID() },
-            }));
-          }}
-          />
+          <ErrorBoundary label="Panel error">
+            <WorkspacePanel
+              folder={activeWorkspace.folder}
+              remoteHost={activeWorkspace.remoteHost}
+              width={panelWidth}
+              env={activeWorkspace.env ?? {}}
+              onUpdateEnv={(env) => updateEnv(activeWorkspace.id, env)}
+              onRunScript={(spec) => {
+              if (!activeId) return;
+              setDrawerScripts((prev) => ({
+                ...prev,
+                [activeId]: { ...spec, sessionId: crypto.randomUUID() },
+              }));
+            }}
+            />
+          </ErrorBoundary>
         </>
       )}
     </main>

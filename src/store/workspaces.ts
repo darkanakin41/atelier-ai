@@ -60,6 +60,7 @@ type State = {
   create: (input: { name: string; folder: string; agentId: AgentId; remoteHost?: string }) => Promise<string>;
   rename: (id: string, name: string) => Promise<void>;
   updateEnv: (workspaceId: string, env: Record<string, string>) => Promise<void>;
+  updateAgent: (workspaceId: string, agentId: AgentId) => Promise<void>;
   remove: (id: string) => Promise<void>;
 
   open: (id: string) => void;
@@ -161,6 +162,18 @@ export const useWorkspaces = create<State>((set, get) => ({
     );
     set({ workspaces: next });
     await persist(next);
+  },
+
+  updateAgent: async (workspaceId, agentId) => {
+    const next = get().workspaces.map((w) =>
+      w.id === workspaceId ? { ...w, agentId } : w,
+    );
+    const history = get().history.map((h) =>
+      h.id === workspaceId ? { ...h, agentId } : h,
+    );
+    set({ workspaces: next, history });
+    await persist(next);
+    await persistHistory(history);
   },
 
   remove: async (id) => {
@@ -336,3 +349,9 @@ export const useWorkspaces = create<State>((set, get) => ({
     void persistLayouts(get().layouts);
   },
 }));
+
+export const useActiveWorkspace = () =>
+  useWorkspaces((s) => s.workspaces.find((w) => w.id === s.activeId));
+
+export const useActiveLayout = () =>
+  useWorkspaces((s) => (s.activeId ? s.layouts[s.activeId] : undefined));

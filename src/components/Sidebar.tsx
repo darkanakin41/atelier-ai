@@ -1,27 +1,86 @@
 import { useState } from "react";
-import { Plus, Pencil, Trash2, Check, X, Server } from "lucide-react";
+import { Plus, Pencil, Trash2, Check, X, Server, PanelLeftClose, PanelLeftOpen, Bot } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import { WorkspaceAvatar } from "@/components/atoms/WorkspaceAvatar";
 import { cn } from "@/lib/utils";
+import { AGENTS, type AgentId } from "@/lib/agents";
 import { useWorkspaces, type Workspace } from "@/store/workspaces";
 
 type SidebarProps = {
   onNewWorkspace: () => void;
   width: number;
+  collapsed: boolean;
+  onToggleCollapse: () => void;
 };
 
-export function Sidebar({ onNewWorkspace, width }: SidebarProps) {
+export function Sidebar({ onNewWorkspace, width, collapsed, onToggleCollapse }: SidebarProps) {
   const workspaces = useWorkspaces((s) => s.workspaces);
   const activeId = useWorkspaces((s) => s.activeId);
   const layouts = useWorkspaces((s) => s.layouts);
   const openWorkspace = useWorkspaces((s) => s.open);
+
+  if (collapsed) {
+    return (
+      <aside
+        className="flex h-full shrink-0 flex-col items-center gap-1 bg-card py-2"
+        style={{ width }}
+      >
+        <button
+          type="button"
+          onClick={onToggleCollapse}
+          title="Expand sidebar"
+          className="rounded p-1.5 text-muted-foreground/50 transition-colors hover:bg-muted/60 hover:text-foreground"
+        >
+          <PanelLeftOpen className="size-3.5" />
+        </button>
+
+        <div className="w-6 h-px bg-border my-0.5" />
+
+        <button
+          type="button"
+          onClick={onNewWorkspace}
+          title="New workspace (Ctrl+Shift+N)"
+          className="rounded p-1.5 text-muted-foreground/50 transition-colors hover:bg-muted/60 hover:text-foreground"
+        >
+          <Plus className="size-3.5" />
+        </button>
+
+        {workspaces.map((ws) => {
+          const running = (layouts[ws.id]?.sessions.length ?? 0) > 0;
+          const active = ws.id === activeId;
+          return (
+            <ContextMenu key={ws.id}>
+              <ContextMenuTrigger asChild>
+                <button
+                  type="button"
+                  onClick={() => openWorkspace(ws.id)}
+                  title={ws.name}
+                  className={cn(
+                    "rounded p-1 transition-colors",
+                    active ? "bg-amber/10" : "hover:bg-muted/60",
+                  )}
+                >
+                  <WorkspaceAvatar name={ws.name} running={running} />
+                </button>
+              </ContextMenuTrigger>
+              <WorkspaceContextMenu workspace={ws} />
+            </ContextMenu>
+          );
+        })}
+      </aside>
+    );
+  }
 
   return (
     <aside className="flex h-full shrink-0 flex-col bg-card" style={{ width }}>
@@ -43,14 +102,14 @@ export function Sidebar({ onNewWorkspace, width }: SidebarProps) {
             </span>
           )}
         </span>
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          onClick={onNewWorkspace}
-          title="New workspace (Ctrl+Shift+N)"
-        >
-          <Plus className="size-3" />
-        </Button>
+        <div className="flex items-center gap-0.5">
+          <Button variant="ghost" size="icon-xs" onClick={onNewWorkspace} title="New workspace (Ctrl+Shift+N)">
+            <Plus className="size-3" />
+          </Button>
+          <Button variant="ghost" size="icon-xs" onClick={onToggleCollapse} title="Collapse sidebar">
+            <PanelLeftClose className="size-3" />
+          </Button>
+        </div>
       </div>
 
       <div className="mx-3 h-px bg-border" />
@@ -97,10 +156,10 @@ type RowProps = {
 
 function WorkspaceRow({ workspace, active, sessionCount, style, onOpen }: RowProps) {
   const running = sessionCount > 0;
-  const rename = useWorkspaces((s) => s.rename);
-  const remove = useWorkspaces((s) => s.remove);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(workspace.name);
+  const rename = useWorkspaces((s) => s.rename);
+  const remove = useWorkspaces((s) => s.remove);
 
   function startEdit(e: React.MouseEvent) {
     e.stopPropagation();
@@ -132,12 +191,12 @@ function WorkspaceRow({ workspace, active, sessionCount, style, onOpen }: RowPro
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter") commit();
+            if (e.key === "Enter") void commit();
             if (e.key === "Escape") cancel();
           }}
           className="h-6 text-xs"
         />
-        <Button variant="ghost" size="icon-xs" onClick={commit} title="Save">
+        <Button variant="ghost" size="icon-xs" onClick={() => void commit()} title="Save">
           <Check className="size-3" />
         </Button>
         <Button variant="ghost" size="icon-xs" onClick={cancel} title="Cancel">
@@ -182,20 +241,67 @@ function WorkspaceRow({ workspace, active, sessionCount, style, onOpen }: RowPro
             )}
           </button>
         </ContextMenuTrigger>
-        <ContextMenuContent>
-          <ContextMenuItem onClick={startEdit}>
-            <Pencil className="size-3" />
-            Rename
-          </ContextMenuItem>
+        <WorkspaceContextMenu
+          workspace={workspace}
+          onRename={startEdit}
+          onDelete={handleDelete}
+        />
+      </ContextMenu>
+    </li>
+  );
+}
+
+type ContextMenuProps = {
+  workspace: Workspace;
+  onRename?: (e: React.MouseEvent) => void;
+  onDelete?: (e: React.MouseEvent) => void;
+};
+
+function WorkspaceContextMenu({ workspace, onRename, onDelete }: ContextMenuProps) {
+  const updateAgent = useWorkspaces((s) => s.updateAgent);
+  const agentCount = Object.keys(AGENTS).length;
+
+  return (
+    <ContextMenuContent>
+      {onRename && (
+        <ContextMenuItem onClick={onRename}>
+          <Pencil className="size-3" />
+          Rename
+        </ContextMenuItem>
+      )}
+
+      {agentCount > 1 && (
+        <ContextMenuSub>
+          <ContextMenuSubTrigger>
+            <Bot className="size-3" />
+            Agent
+          </ContextMenuSubTrigger>
+          <ContextMenuSubContent>
+            {Object.entries(AGENTS).map(([id, def]) => (
+              <ContextMenuItem
+                key={id}
+                onClick={() => void updateAgent(workspace.id, id as AgentId)}
+              >
+                {id === workspace.agentId && <Check className="size-3" />}
+                <span className={id !== workspace.agentId ? "pl-[15px]" : ""}>{def.label}</span>
+              </ContextMenuItem>
+            ))}
+          </ContextMenuSubContent>
+        </ContextMenuSub>
+      )}
+
+      {onDelete && (
+        <>
+          <ContextMenuSeparator />
           <ContextMenuItem
-            onClick={handleDelete}
+            onClick={onDelete}
             className="text-destructive focus:text-destructive"
           >
             <Trash2 className="size-3" />
             Delete
           </ContextMenuItem>
-        </ContextMenuContent>
-      </ContextMenu>
-    </li>
+        </>
+      )}
+    </ContextMenuContent>
   );
 }
