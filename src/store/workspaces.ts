@@ -16,6 +16,7 @@ export type Session = {
   sessionId: string;
   kind: "agent" | "terminal";
   status: "running" | "exited";
+  name?: string;
 };
 
 export type SplitDirection = "horizontal" | "vertical";
@@ -68,6 +69,7 @@ type State = {
   setDirection: (workspaceId: string, direction: SplitDirection) => void;
   reorderSessions: (workspaceId: string, activeId: string, overId: string) => void;
   markExited: (workspaceId: string, sessionId: string) => void;
+  renameSession: (workspaceId: string, sessionId: string, name: string) => void;
 };
 
 async function persist(workspaces: Workspace[]) {
@@ -303,5 +305,24 @@ export const useWorkspaces = create<State>((set, get) => ({
         },
       };
     });
+  },
+
+  renameSession: (workspaceId, sessionId, name) => {
+    set((s) => {
+      const layout = s.layouts[workspaceId];
+      if (!layout) return s;
+      return {
+        layouts: {
+          ...s.layouts,
+          [workspaceId]: {
+            ...layout,
+            sessions: layout.sessions.map((sess) =>
+              sess.sessionId === sessionId ? { ...sess, name: name || undefined } : sess,
+            ),
+          },
+        },
+      };
+    });
+    void persistLayouts(get().layouts);
   },
 }));

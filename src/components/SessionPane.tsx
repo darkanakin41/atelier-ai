@@ -1,6 +1,7 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { GripVertical, X } from "lucide-react";
+import { useState } from "react";
 import { cn } from "@/lib/utils";
 import { Terminal } from "@/components/Terminal";
 import type { Session } from "@/store/workspaces";
@@ -18,6 +19,7 @@ type Props = {
   onClose: () => void;
   onExit: () => void;
   onShortcut: (e: KeyboardEvent) => boolean;
+  onRename?: (name: string) => void;
 };
 
 export function SessionPane({
@@ -32,9 +34,16 @@ export function SessionPane({
   onClose,
   onExit,
   onShortcut,
+  onRename,
 }: Props) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
     useSortable({ id: session.sessionId });
+
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+
+  const defaultLabel = session.kind === "terminal" ? "SHELL" : `#${String(index + 1).padStart(2, "0")}`;
+  const label = session.name ?? defaultLabel;
 
   const exited = session.status === "exited";
 
@@ -74,12 +83,36 @@ export function SessionPane({
           <GripVertical className="size-3" />
         </button>
 
-        <span
-          className="select-none font-mono text-[10px] font-medium tracking-wider"
-          style={{ color: isActive ? "var(--amber)" : undefined }}
-        >
-          {session.kind === "terminal" ? "SHELL" : `#${String(index + 1).padStart(2, "0")}`}
-        </span>
+        {editing ? (
+          <input
+            id={`session-label-${session.sessionId}`}
+            aria-label="Session name"
+            autoFocus
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onBlur={() => {
+              const trimmed = draft.trim();
+              onRename?.(trimmed === defaultLabel ? "" : trimmed);
+              setEditing(false);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") { e.currentTarget.blur(); }
+              if (e.key === "Escape") { setEditing(false); }
+              e.stopPropagation();
+            }}
+            className="w-16 bg-transparent font-mono text-[10px] font-medium tracking-wider outline-none"
+            style={{ color: isActive ? "var(--amber)" : undefined }}
+          />
+        ) : (
+          <span
+            className="select-none font-mono text-[10px] font-medium tracking-wider"
+            style={{ color: isActive ? "var(--amber)" : undefined }}
+            onDoubleClick={() => { setDraft(label); setEditing(true); }}
+            title="Double-click to rename"
+          >
+            {label}
+          </span>
+        )}
 
         {exited && (
           <span className="font-mono text-[9px] tracking-wide text-muted-foreground/30">

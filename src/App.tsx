@@ -13,7 +13,9 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { Plus, Columns2, Rows2, SquareTerminal, Settings } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Toaster } from "@/components/ui/sonner";
 import { Sidebar } from "@/components/Sidebar";
 import { WorkspacePanel } from "@/components/WorkspacePanel";
 import { ResizeHandle } from "@/components/atoms/ResizeHandle";
@@ -40,6 +42,7 @@ function App() {
   const reorderSessions = useWorkspaces((s) => s.reorderSessions);
   const openWorkspace = useWorkspaces((s) => s.open);
   const markExited = useWorkspaces((s) => s.markExited);
+  const renameSession = useWorkspaces((s) => s.renameSession);
   const deactivate = useWorkspaces((s) => s.deactivate);
 
   const loadSettings = useSettings((s) => s.load);
@@ -243,7 +246,12 @@ function App() {
                               fontSize={terminalFontSize}
                               onFocus={() => isActiveWs && focusSession(wsId, session.sessionId)}
                               onClose={() => closeSession(wsId, session.sessionId)}
-                              onExit={() => markExited(wsId, session.sessionId)}
+                              onExit={() => {
+                                markExited(wsId, session.sessionId);
+                                const label = session.name ?? (session.kind === "terminal" ? "Shell" : `Session #${String(layout.sessions.indexOf(session) + 1).padStart(2, "0")}`);
+                                toast(`${label} exited`, { description: ws.name, duration: 4000 });
+                              }}
+                              onRename={(name) => renameSession(wsId, session.sessionId, name)}
                               onShortcut={isActiveWs ? handleShortcut : () => false}
                             />
                           );
@@ -285,6 +293,7 @@ function App() {
         onNewWorkspace={() => { deactivate(); setPaletteOpen(false); }}
       />
       <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <Toaster position="bottom-right" />
 
       {activeWorkspace && (
         <>

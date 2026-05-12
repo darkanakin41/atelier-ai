@@ -1,43 +1,53 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { X } from "lucide-react";
-import hljs from "highlight.js/lib/core";
-import typescript from "highlight.js/lib/languages/typescript";
-import javascript from "highlight.js/lib/languages/javascript";
-import rust from "highlight.js/lib/languages/rust";
-import python from "highlight.js/lib/languages/python";
-import bash from "highlight.js/lib/languages/bash";
-import json from "highlight.js/lib/languages/json";
-import yaml from "highlight.js/lib/languages/yaml";
-import toml from "highlight.js/lib/languages/ini";
-import css from "highlight.js/lib/languages/css";
-import xml from "highlight.js/lib/languages/xml";
-import go from "highlight.js/lib/languages/go";
 import { marked } from "marked";
 
-hljs.registerLanguage("typescript", typescript);
-hljs.registerLanguage("javascript", javascript);
-hljs.registerLanguage("rust", rust);
-hljs.registerLanguage("python", python);
-hljs.registerLanguage("bash", bash);
-hljs.registerLanguage("json", json);
-hljs.registerLanguage("yaml", yaml);
-hljs.registerLanguage("toml", toml);
-hljs.registerLanguage("css", css);
-hljs.registerLanguage("xml", xml);
-hljs.registerLanguage("go", go);
+let _hljs: typeof import("highlight.js/lib/core")["default"] | null = null;
 
-marked.use({
-  renderer: {
-    code({ text, lang }) {
-      const language = lang && hljs.getLanguage(lang) ? lang : undefined;
-      const body = language
-        ? hljs.highlight(text, { language }).value
-        : text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-      return `<pre><code class="hljs">${body}</code></pre>`;
+async function getHljs() {
+  if (_hljs) return _hljs;
+  const [core, ts, js, rs, py, sh, jsonLang, yamlLang, tomlLang, cssLang, xmlLang, goLang] =
+    await Promise.all([
+      import("highlight.js/lib/core"),
+      import("highlight.js/lib/languages/typescript"),
+      import("highlight.js/lib/languages/javascript"),
+      import("highlight.js/lib/languages/rust"),
+      import("highlight.js/lib/languages/python"),
+      import("highlight.js/lib/languages/bash"),
+      import("highlight.js/lib/languages/json"),
+      import("highlight.js/lib/languages/yaml"),
+      import("highlight.js/lib/languages/ini"),
+      import("highlight.js/lib/languages/css"),
+      import("highlight.js/lib/languages/xml"),
+      import("highlight.js/lib/languages/go"),
+    ]);
+  const hljs = core.default;
+  hljs.registerLanguage("typescript", ts.default);
+  hljs.registerLanguage("javascript", js.default);
+  hljs.registerLanguage("rust", rs.default);
+  hljs.registerLanguage("python", py.default);
+  hljs.registerLanguage("bash", sh.default);
+  hljs.registerLanguage("json", jsonLang.default);
+  hljs.registerLanguage("yaml", yamlLang.default);
+  hljs.registerLanguage("toml", tomlLang.default);
+  hljs.registerLanguage("css", cssLang.default);
+  hljs.registerLanguage("xml", xmlLang.default);
+  hljs.registerLanguage("go", goLang.default);
+  marked.use({
+    renderer: {
+      code({ text, lang }) {
+        const language = lang && hljs.getLanguage(lang) ? lang : undefined;
+        const body = language
+          ? hljs.highlight(text, { language }).value
+          : text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+        return `<pre><code class="hljs">${body}</code></pre>`;
+      },
     },
-  },
-});
+  });
+  _hljs = hljs;
+  return hljs;
+}
 
 const EXT_LANG: Record<string, string> = {
   ts: "typescript", tsx: "typescript",
@@ -53,7 +63,7 @@ const EXT_LANG: Record<string, string> = {
   go: "go",
 };
 
-function highlightCode(content: string, filename: string): string {
+function highlightCode(hljs: NonNullable<typeof _hljs>, content: string, filename: string): string {
   const ext = filename.split(".").pop()?.toLowerCase() ?? "";
   const lang = EXT_LANG[ext];
   try {
@@ -77,12 +87,15 @@ type Props = {
 };
 
 export function CodeViewer({ filename, path, remoteHost, onClose }: Props) {
-  const [content, setContent] = useState<string | null>(null);
+  const [highlighted, setHighlighted] = useState<string[] | null>(null);
+  const [mdHtml, setMdHtml] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    setContent(null);
+    let cancelled = false;
+    setHighlighted(null);
+    setMdHtml(null);
     setLoading(true);
     setError(null);
 
@@ -91,13 +104,23 @@ export function CodeViewer({ filename, path, remoteHost, onClose }: Props) {
       : (["local_read_file", { path }] as const);
 
     invoke<string>(cmd, args)
-      .then((c) => { setContent(c); setLoading(false); })
-      .catch((e) => { setError(String(e)); setLoading(false); });
-  }, [path, remoteHost]);
+      .then(async (c) => {
+        if (cancelled) return;
+        const hljs = await getHljs();
+        if (cancelled) return;
+        if (isMarkdown(filename)) {
+          setMdHtml(String(marked.parse(c)));
+        } else {
+          setHighlighted(highlightCode(hljs, c, filename).split("\n"));
+        }
+        setLoading(false);
+      })
+      .catch((e) => {
+        if (!cancelled) { setError(String(e)); setLoading(false); }
+      });
 
-  const md = isMarkdown(filename);
-  const lines = !md && content !== null ? highlightCode(content, filename).split("\n") : [];
-  const mdHtml = md && content !== null ? String(marked.parse(content)) : null;
+    return () => { cancelled = true; };
+  }, [path, remoteHost, filename]);
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden">
@@ -138,7 +161,7 @@ export function CodeViewer({ filename, path, remoteHost, onClose }: Props) {
         <div className="flex-1 overflow-auto">
           <table className="w-full border-collapse">
             <tbody>
-              {lines.map((line, i) => (
+              {(highlighted ?? []).map((line, i) => (
                 <tr key={i} className="hover:bg-muted/20">
                   <td className="w-8 select-none py-0 pl-2 pr-3 text-right font-mono text-[9px] leading-5 text-muted-foreground/25">
                     {i + 1}
