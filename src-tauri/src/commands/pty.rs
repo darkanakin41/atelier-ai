@@ -22,6 +22,8 @@ pub(crate) struct PtyStartArgs {
     cwd: Option<String>,
     rows: u16,
     cols: u16,
+    #[serde(default)]
+    env: HashMap<String, String>,
 }
 
 #[derive(Serialize, Clone)]
@@ -64,6 +66,9 @@ pub fn pty_start(
         }
         if let Some(cwd) = args.cwd.as_ref() {
             cmd.cwd(cwd);
+        }
+        for (k, v) in &args.env {
+            cmd.env(k, v);
         }
 
         let mut child = pair.slave.spawn_command(cmd).map_err(|e| e.to_string())?;

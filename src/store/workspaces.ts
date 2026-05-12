@@ -8,6 +8,7 @@ export type Workspace = {
   folder: string;
   agentId: AgentId;
   remoteHost?: string;
+  env?: Record<string, string>;
   createdAt: number;
   lastOpenedAt?: number;
 };
@@ -58,6 +59,7 @@ type State = {
   load: () => Promise<void>;
   create: (input: { name: string; folder: string; agentId: AgentId; remoteHost?: string }) => Promise<string>;
   rename: (id: string, name: string) => Promise<void>;
+  updateEnv: (workspaceId: string, env: Record<string, string>) => Promise<void>;
   remove: (id: string) => Promise<void>;
 
   open: (id: string) => void;
@@ -151,6 +153,14 @@ export const useWorkspaces = create<State>((set, get) => ({
     set({ workspaces: next, history });
     await persist(next);
     await persistHistory(history);
+  },
+
+  updateEnv: async (workspaceId, env) => {
+    const next = get().workspaces.map((w) =>
+      w.id === workspaceId ? { ...w, env: Object.keys(env).length ? env : undefined } : w,
+    );
+    set({ workspaces: next });
+    await persist(next);
   },
 
   remove: async (id) => {

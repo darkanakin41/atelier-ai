@@ -16,6 +16,7 @@ type Props = {
   command: string;
   args: string[];
   cwd?: string;
+  env?: Record<string, string>;
   fontSize?: number;
   onExit?: (exitCode: number) => void;
   /** Return true to intercept the key (prevents PTY forwarding). */
@@ -25,7 +26,7 @@ type Props = {
 type PtyDataPayload = { id: string; data: string };
 type PtyExitPayload = { id: string; exit_code: number | null };
 
-export function Terminal({ sessionId, command, args, cwd, fontSize, onExit, onShortcut }: Props) {
+export function Terminal({ sessionId, command, args, cwd, env, fontSize, onExit, onShortcut }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const fitRef = useRef<FitAddon | null>(null);
   const searchRef = useRef<SearchAddon | null>(null);
@@ -133,6 +134,7 @@ export function Terminal({ sessionId, command, args, cwd, fontSize, onExit, onSh
             command,
             args,
             cwd,
+            env: env ?? {},
             rows: term.rows,
             cols: term.cols,
           },

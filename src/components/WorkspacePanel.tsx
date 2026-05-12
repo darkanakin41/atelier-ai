@@ -8,6 +8,7 @@ import { ToolSection } from "@/components/molecules/ToolSection";
 import { FileExplorer } from "@/components/organisms/FileExplorer";
 import { CodeViewer } from "@/components/organisms/CodeViewer";
 import { GitDiffViewer } from "@/components/organisms/GitDiffViewer";
+import { EnvEditor } from "@/components/organisms/EnvEditor";
 
 type NpmScript = { name: string; command: string };
 type NpmScriptsData = { package_manager: string; scripts: NpmScript[] };
@@ -21,17 +22,19 @@ type SectionState<T> = {
 
 const idle = <T,>(): SectionState<T> => ({ status: "idle", data: null, error: null });
 
-type Tab = "tools" | "files" | "git";
-const TABS: Tab[] = ["tools", "files", "git"];
+type Tab = "tools" | "files" | "git" | "env";
+const TABS: Tab[] = ["tools", "files", "git", "env"];
 
 type Props = {
   folder: string;
   remoteHost?: string;
   width: number;
+  env: Record<string, string>;
   onRunScript: (spec: { name: string; command: string; args: string[]; cwd: string | undefined }) => void;
+  onUpdateEnv: (env: Record<string, string>) => void;
 };
 
-export function WorkspacePanel({ folder, remoteHost, width, onRunScript }: Props) {
+export function WorkspacePanel({ folder, remoteHost, width, env, onRunScript, onUpdateEnv }: Props) {
   const [activeTab, setActiveTab] = useState<Tab>("tools");
   const [filter, setFilter] = useState("");
   const [jbError, setJbError] = useState<string | null>(null);
@@ -286,6 +289,11 @@ export function WorkspacePanel({ folder, remoteHost, width, onRunScript }: Props
           error={gitSection.error}
           onRefresh={fetchGit}
         />
+      </div>
+
+      {/* Env tab */}
+      <div className={cn("flex min-h-0 flex-1 overflow-hidden", activeTab !== "env" && "hidden")}>
+        <EnvEditor env={env} onUpdate={onUpdateEnv} />
       </div>
 
       {/* Files tab — kept mounted so navigation state survives tab switches */}

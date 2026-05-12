@@ -43,6 +43,7 @@ function App() {
   const openWorkspace = useWorkspaces((s) => s.open);
   const markExited = useWorkspaces((s) => s.markExited);
   const renameSession = useWorkspaces((s) => s.renameSession);
+  const updateEnv = useWorkspaces((s) => s.updateEnv);
   const deactivate = useWorkspaces((s) => s.deactivate);
 
   const loadSettings = useSettings((s) => s.load);
@@ -251,6 +252,7 @@ function App() {
                                 const label = session.name ?? (session.kind === "terminal" ? "Shell" : `Session #${String(layout.sessions.indexOf(session) + 1).padStart(2, "0")}`);
                                 toast(`${label} exited`, { description: ws.name, duration: 4000 });
                               }}
+                              env={ws.env}
                               onRename={(name) => renameSession(wsId, session.sessionId, name)}
                               onShortcut={isActiveWs ? handleShortcut : () => false}
                             />
@@ -302,6 +304,8 @@ function App() {
             folder={activeWorkspace.folder}
             remoteHost={activeWorkspace.remoteHost}
             width={panelWidth}
+            env={activeWorkspace.env ?? {}}
+            onUpdateEnv={(env) => updateEnv(activeWorkspace.id, env)}
             onRunScript={(spec) => {
             if (!activeId) return;
             setDrawerScripts((prev) => ({
