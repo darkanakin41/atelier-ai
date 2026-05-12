@@ -14,9 +14,6 @@ pub fn local_read_dir(folder: String) -> Result<Vec<FsEntry>, String> {
         .filter_map(|e| e.ok())
         .filter_map(|e| {
             let name = e.file_name().to_string_lossy().to_string();
-            if name.starts_with('.') {
-                return None;
-            }
             Some(FsEntry { name, is_dir: e.path().is_dir() })
         })
         .collect();
@@ -28,7 +25,7 @@ pub fn local_read_dir(folder: String) -> Result<Vec<FsEntry>, String> {
 fn remote_read_dir_blocking(host: &str, folder: &str) -> Result<Vec<FsEntry>, String> {
     let safe = folder.replace('\'', "'\\''");
     let cmd = format!(
-        "find '{}' -maxdepth 1 -mindepth 1 ! -name '.*' -printf '%y\\t%f\\n' 2>/dev/null",
+        "find '{}' -maxdepth 1 -mindepth 1 -printf '%y\\t%f\\n' 2>/dev/null",
         safe
     );
 
