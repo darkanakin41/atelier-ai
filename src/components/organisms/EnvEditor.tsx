@@ -51,7 +51,7 @@ export function EnvEditor({ env, onUpdate }: Props) {
   }
 
   return (
-    <div className="flex h-full flex-col overflow-hidden">
+    <div className="flex h-full w-full flex-col overflow-hidden">
       <div className="flex-1 overflow-y-auto">
         {entries.length === 0 ? (
           <p className="px-4 py-3 font-mono text-[10px] text-muted-foreground/30">
