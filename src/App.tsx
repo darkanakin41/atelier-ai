@@ -12,7 +12,7 @@ import {
   horizontalListSortingStrategy,
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
-import { Plus, Columns2, Rows2 } from "lucide-react";
+import { Plus, Columns2, Rows2, SquareTerminal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sidebar } from "@/components/Sidebar";
 import { WorkspacePanel } from "@/components/WorkspacePanel";
@@ -20,7 +20,7 @@ import { ResizeHandle } from "@/components/atoms/ResizeHandle";
 import { ScriptDrawer, type DrawerScript } from "@/components/ScriptDrawer";
 import { NewWorkspacePage } from "@/components/NewWorkspacePage";
 import { SessionPane } from "@/components/SessionPane";
-import { buildCommand } from "@/lib/agents";
+import { buildCommand, buildTerminalCommand } from "@/lib/agents";
 import { useWorkspaces } from "@/store/workspaces";
 
 function App() {
@@ -30,6 +30,7 @@ function App() {
   const loaded = useWorkspaces((s) => s.loaded);
   const load = useWorkspaces((s) => s.load);
   const addSession = useWorkspaces((s) => s.addSession);
+  const addTerminalSession = useWorkspaces((s) => s.addTerminalSession);
   const closeSession = useWorkspaces((s) => s.closeSession);
   const focusSession = useWorkspaces((s) => s.focusSession);
   const setDirection = useWorkspaces((s) => s.setDirection);
@@ -72,13 +73,17 @@ function App() {
         if (activeId) addSession(activeId);
         return true;
       }
+      if (e.ctrlKey && e.shiftKey && e.key === "S") {
+        if (activeId) addTerminalSession(activeId);
+        return true;
+      }
       if (e.ctrlKey && e.shiftKey && e.key === "N") {
         deactivate();
         return true;
       }
       return false;
     },
-    [activeId, addSession, deactivate],
+    [activeId, addSession, addTerminalSession, deactivate],
   );
 
   // Catch shortcuts when focus is outside any terminal
@@ -142,6 +147,14 @@ function App() {
               <Button
                 variant="ghost"
                 size="icon-sm"
+                title="New terminal (Ctrl+Shift+S)"
+                onClick={() => activeId && addTerminalSession(activeId)}
+              >
+                <SquareTerminal className="size-4" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-sm"
                 title="New session (Ctrl+Shift+T)"
                 onClick={() => activeId && addSession(activeId)}
               >
@@ -172,7 +185,6 @@ function App() {
                 const isActiveWs = wsId === activeId;
                 const ws = workspaces.find((w) => w.id === wsId);
                 if (!ws) return null;
-                const cmd = buildCommand(ws.agentId, ws.folder, ws.remoteHost);
                 const horiz = layout.direction === "horizontal";
                 return (
                   <DndContext
@@ -189,22 +201,28 @@ function App() {
                         className={`absolute inset-0 gap-1 p-1 ${horiz ? "flex-row" : "flex-col"} ${isActiveWs ? "flex" : "invisible pointer-events-none flex"}`}
                         aria-hidden={!isActiveWs}
                       >
-                        {layout.sessions.map((session, index) => (
-                          <SessionPane
-                            key={session.sessionId}
-                            session={session}
-                            index={index}
-                            isActive={session.sessionId === layout.activeSessionId && isActiveWs}
-                            workspaceId={wsId}
-                            command={cmd.command}
-                            args={cmd.args}
-                            cwd={cmd.cwd}
-                            onFocus={() => isActiveWs && focusSession(wsId, session.sessionId)}
-                            onClose={() => closeSession(wsId, session.sessionId)}
-                            onExit={() => markExited(wsId, session.sessionId)}
-                            onShortcut={isActiveWs ? handleShortcut : () => false}
-                          />
-                        ))}
+                        {layout.sessions.map((session, index) => {
+                          const cmd =
+                            session.kind === "terminal"
+                              ? buildTerminalCommand(ws.folder, ws.remoteHost)
+                              : buildCommand(ws.agentId, ws.folder, ws.remoteHost);
+                          return (
+                            <SessionPane
+                              key={session.sessionId}
+                              session={session}
+                              index={index}
+                              isActive={session.sessionId === layout.activeSessionId && isActiveWs}
+                              workspaceId={wsId}
+                              command={cmd.command}
+                              args={cmd.args}
+                              cwd={cmd.cwd}
+                              onFocus={() => isActiveWs && focusSession(wsId, session.sessionId)}
+                              onClose={() => closeSession(wsId, session.sessionId)}
+                              onExit={() => markExited(wsId, session.sessionId)}
+                              onShortcut={isActiveWs ? handleShortcut : () => false}
+                            />
+                          );
+                        })}
                       </div>
                     </SortableContext>
                   </DndContext>

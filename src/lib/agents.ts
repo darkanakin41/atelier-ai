@@ -46,3 +46,15 @@ export function buildCommand(
   }
   return { command: agent.command, args: agent.args, cwd: folder };
 }
+
+export function buildTerminalCommand(folder: string, remoteHost?: string): CommandSpec {
+  if (remoteHost) {
+    const safeFolder = folder.replace(/'/g, "'\\''");
+    return {
+      command: "ssh",
+      args: ["-t", remoteHost, `bash -l -c "cd '${safeFolder}' && exec \\$SHELL -l"`],
+      cwd: undefined,
+    };
+  }
+  return { command: "pwsh.exe", args: ["-NoLogo", "-NoProfile"], cwd: folder };
+}

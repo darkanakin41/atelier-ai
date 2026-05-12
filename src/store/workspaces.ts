@@ -14,6 +14,7 @@ export type Workspace = {
 
 export type Session = {
   sessionId: string;
+  kind: "agent" | "terminal";
   status: "running" | "exited";
 };
 
@@ -41,8 +42,8 @@ const HISTORY_LIMIT = 20;
 
 const store = new LazyStore(STORE_FILE);
 
-function makeSession(): Session {
-  return { sessionId: crypto.randomUUID(), status: "running" };
+function makeSession(kind: "agent" | "terminal" = "agent"): Session {
+  return { sessionId: crypto.randomUUID(), kind, status: "running" };
 }
 
 type State = {
@@ -60,6 +61,7 @@ type State = {
   open: (id: string) => void;
   deactivate: () => void;
   addSession: (workspaceId: string) => void;
+  addTerminalSession: (workspaceId: string) => void;
   closeSession: (workspaceId: string, sessionId: string) => void;
   focusSession: (workspaceId: string, sessionId: string) => void;
   setDirection: (workspaceId: string, direction: SplitDirection) => void;
@@ -164,6 +166,24 @@ export const useWorkspaces = create<State>((set, get) => ({
       const layout = s.layouts[workspaceId];
       if (!layout) return s;
       const session = makeSession();
+      return {
+        layouts: {
+          ...s.layouts,
+          [workspaceId]: {
+            ...layout,
+            sessions: [...layout.sessions, session],
+            activeSessionId: session.sessionId,
+          },
+        },
+      };
+    });
+  },
+
+  addTerminalSession: (workspaceId) => {
+    set((s) => {
+      const layout = s.layouts[workspaceId];
+      if (!layout) return s;
+      const session = makeSession("terminal");
       return {
         layouts: {
           ...s.layouts,

@@ -76,7 +76,7 @@ export function SessionPane({
           className="select-none font-mono text-[10px] font-medium tracking-wider"
           style={{ color: isActive ? "var(--amber)" : undefined }}
         >
-          #{String(index + 1).padStart(2, "0")}
+          {session.kind === "terminal" ? "SHELL" : `#${String(index + 1).padStart(2, "0")}`}
         </span>
 
         {exited && (
