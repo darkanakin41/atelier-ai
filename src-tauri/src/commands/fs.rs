@@ -70,3 +70,47 @@ pub async fn remote_read_dir(host: String, folder: String) -> Result<Vec<FsEntry
         .await
         .map_err(|e| e.to_string())?
 }
+
+const MAX_FILE_BYTES: u64 = 512 * 1024;
+
+#[tauri::command]
+pub fn local_read_file(path: String) -> Result<String, String> {
+    let meta = std::fs::metadata(&path).map_err(|e| e.to_string())?;
+    if meta.len() > MAX_FILE_BYTES {
+        return Err(format!("File too large ({} KB)", meta.len() / 1024));
+    }
+    std::fs::read_to_string(&path).map_err(|e| e.to_string())
+}
+
+fn remote_read_file_blocking(host: &str, path: &str) -> Result<String, String> {
+    let safe = path.replace('\'', "'\\''");
+    let output = ssh_command()
+        .args([
+            "-o", "ConnectTimeout=5",
+            "-o", "BatchMode=no",
+            host,
+            &format!("cat '{}'", safe),
+        ])
+        .output()
+        .map_err(|e| e.to_string())?;
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(if stderr.is_empty() {
+            format!("ssh exited with status {}", output.status)
+        } else {
+            stderr
+        });
+    }
+    if output.stdout.len() as u64 > MAX_FILE_BYTES {
+        return Err(format!("File too large ({} KB)", output.stdout.len() / 1024));
+    }
+    String::from_utf8(output.stdout).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn remote_read_file(host: String, path: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || remote_read_file_blocking(&host, &path))
+        .await
+        .map_err(|e| e.to_string())?
+}

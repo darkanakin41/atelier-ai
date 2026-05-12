@@ -23,6 +23,8 @@ pub fn run() {
             commands::workspace_tools::read_remote_workspace_tools,
             commands::fs::local_read_dir,
             commands::fs::remote_read_dir,
+            commands::fs::local_read_file,
+            commands::fs::remote_read_file,
             commands::jetbrains::open_in_jetbrains,
         ])
         .run(tauri::generate_context!())

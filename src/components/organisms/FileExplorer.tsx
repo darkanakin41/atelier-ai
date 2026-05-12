@@ -7,9 +7,11 @@ type FsEntry = { name: string; is_dir: boolean };
 type Props = {
   folder: string;
   remoteHost?: string;
+  onFileSelect?: (file: { name: string; path: string }) => void;
+  selectedPath?: string;
 };
 
-export function FileExplorer({ folder, remoteHost }: Props) {
+export function FileExplorer({ folder, remoteHost, onFileSelect, selectedPath }: Props) {
   const [currentPath, setCurrentPath] = useState<string[]>([]);
   const [entries, setEntries] = useState<FsEntry[]>([]);
   const [loading, setLoading] = useState(false);
@@ -34,11 +36,17 @@ export function FileExplorer({ folder, remoteHost }: Props) {
   const navigateUp = () => setCurrentPath((p) => p.slice(0, -1));
   const navigateInto = (name: string) => setCurrentPath((p) => [...p, name]);
 
+  const handleFileClick = (name: string) => {
+    if (!onFileSelect) return;
+    const pathParts = currentPath.length === 0 ? [name] : [...currentPath, name];
+    onFileSelect({ name, path: `${folder}/${pathParts.join("/")}` });
+  };
+
   const relativePath = currentPath.join("/");
 
   return (
-    <>
-      <div className="flex items-center gap-2 px-4 pb-2 pt-3">
+    <div className="flex h-full flex-col overflow-hidden">
+      <div className="flex shrink-0 items-center gap-2 px-4 pb-2 pt-3">
         {currentPath.length > 0 ? (
           <>
             <button
@@ -57,7 +65,7 @@ export function FileExplorer({ folder, remoteHost }: Props) {
             </span>
           </>
         ) : (
-          <span className="font-mono text-[9px] font-medium tracking-[0.2em] text-muted-foreground/50 uppercase">
+          <span className="font-mono text-[9px] font-medium tracking-[0.2em] uppercase text-muted-foreground/50">
             Files
           </span>
         )}
@@ -77,7 +85,7 @@ export function FileExplorer({ folder, remoteHost }: Props) {
       ) : entries.length === 0 ? (
         <p className="px-4 py-2 font-mono text-[10px] text-muted-foreground/30">Empty.</p>
       ) : (
-        <ul className="flex flex-col pb-3">
+        <ul className="flex-1 overflow-y-auto pb-3">
           {entries.map((entry) =>
             entry.is_dir ? (
               <li key={entry.name}>
@@ -91,14 +99,24 @@ export function FileExplorer({ folder, remoteHost }: Props) {
                 </button>
               </li>
             ) : (
-              <li key={entry.name} className="flex items-center gap-2 px-4 py-1 text-muted-foreground/40">
-                <File className="size-3 shrink-0" />
-                <span className="min-w-0 flex-1 truncate font-mono text-[10px]">{entry.name}</span>
+              <li key={entry.name}>
+                <button
+                  type="button"
+                  onClick={() => handleFileClick(entry.name)}
+                  className={`flex w-full items-center gap-2 rounded px-4 py-1 text-left transition-colors hover:bg-muted/60 hover:text-foreground ${
+                    selectedPath?.endsWith(`/${entry.name}`) || selectedPath === entry.name
+                      ? "bg-muted/40 text-foreground"
+                      : "text-muted-foreground/40"
+                  }`}
+                >
+                  <File className="size-3 shrink-0" />
+                  <span className="min-w-0 flex-1 truncate font-mono text-[10px]">{entry.name}</span>
+                </button>
               </li>
             )
           )}
         </ul>
       )}
-    </>
+    </div>
   );
 }

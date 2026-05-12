@@ -4,6 +4,7 @@ import { Play, Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { JetBrainsIcon } from "@/components/atoms/JetBrainsIcon";
 import { FileExplorer } from "@/components/organisms/FileExplorer";
+import { CodeViewer } from "@/components/organisms/CodeViewer";
 
 type NpmScript = { name: string; command: string };
 
@@ -34,6 +35,11 @@ export function WorkspacePanel({ folder, remoteHost, width, onRunScript }: Props
   const [filter, setFilter] = useState("");
   const [jbError, setJbError] = useState<string | null>(null);
   const [jbHint, setJbHint] = useState(false);
+  const [selectedFile, setSelectedFile] = useState<{ name: string; path: string } | null>(null);
+
+  useEffect(() => {
+    setSelectedFile(null);
+  }, [folder, remoteHost]);
 
   useEffect(() => {
     setTools(null);
@@ -247,12 +253,26 @@ export function WorkspacePanel({ folder, remoteHost, width, onRunScript }: Props
       </div>
 
       {/* Files tab — kept mounted so navigation state survives tab switches */}
-      <div className={cn("flex-1 overflow-y-auto", activeTab !== "files" && "hidden")}>
-        <FileExplorer
-          key={`${folder}:${remoteHost ?? ""}`}
-          folder={folder}
-          remoteHost={remoteHost}
-        />
+      <div className={cn("flex min-h-0 flex-1 overflow-hidden", activeTab !== "files" && "hidden")}>
+        <div className={cn("overflow-hidden", selectedFile ? "w-36 shrink-0 border-r border-border" : "flex-1")}>
+          <FileExplorer
+            key={`${folder}:${remoteHost ?? ""}`}
+            folder={folder}
+            remoteHost={remoteHost}
+            onFileSelect={setSelectedFile}
+            selectedPath={selectedFile?.path}
+          />
+        </div>
+        {selectedFile && (
+          <div className="flex min-w-0 flex-1 overflow-hidden">
+            <CodeViewer
+              filename={selectedFile.name}
+              path={selectedFile.path}
+              remoteHost={remoteHost}
+              onClose={() => setSelectedFile(null)}
+            />
+          </div>
+        )}
       </div>
     </aside>
   );

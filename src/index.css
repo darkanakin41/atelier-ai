@@ -169,6 +169,25 @@
     --amber-glow:          oklch(0.78  0.17  75 / 20%);
 }
 
+/* ── highlight.js token colours (dark theme) ───────────────────────────── */
+.hljs-comment, .hljs-quote          { color: oklch(0.46 0.01 250); font-style: italic; }
+.hljs-keyword, .hljs-selector-tag,
+.hljs-built_in                      { color: oklch(0.70 0.14 290); }
+.hljs-string, .hljs-attr,
+.hljs-addition                      { color: oklch(0.73 0.12 145); }
+.hljs-number, .hljs-literal         { color: oklch(0.78 0.14 55);  }
+.hljs-type, .hljs-class .hljs-title,
+.hljs-title.class_                  { color: oklch(0.78 0.16 60);  }
+.hljs-title, .hljs-function,
+.hljs-title.function_               { color: oklch(0.72 0.13 225); }
+.hljs-variable, .hljs-template-variable { color: oklch(0.80 0.10 20); }
+.hljs-tag, .hljs-name               { color: oklch(0.65 0.13 17);  }
+.hljs-meta                          { color: oklch(0.60 0.10 280); }
+.hljs-deletion                      { color: oklch(0.65 0.18 17);  }
+.hljs-emphasis                      { font-style: italic; }
+.hljs-strong                        { font-weight: bold; }
+.hljs-link                          { text-decoration: underline; }
+
 /* ── Custom scrollbars ─────────────────────────────────────────────────── */
 ::-webkit-scrollbar {
     width: 4px;
