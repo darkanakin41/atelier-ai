@@ -19,7 +19,6 @@ Scratch space for next-step ideas — no commitment, no priority order.
 
 - **Custom agent per workspace** — override the global agent choice at the workspace level
 - **Session transcript export** — save the terminal output of a session to a file
-- **Quick-launch from CLI** — `atelier open <path>` deep-links into the app and opens/focuses that workspace
 - **Workspace import/export** — serialize a workspace config (folder, agent, env vars) to JSON for sharing or backup
 - **Watch-mode git status** — refresh git badges automatically when files change (Tauri `fs` watcher) instead of only on workspace open
 
