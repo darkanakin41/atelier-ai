@@ -94,7 +94,7 @@ function App() {
 
   const handleShortcut = useCallback(
     (e: KeyboardEvent) => {
-      if (e.key === "?" && !e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey) {
+      if (e.key === "?" && !e.ctrlKey && !e.altKey && !e.metaKey) {
         setShortcutsOpen(true);
         return true;
       }
