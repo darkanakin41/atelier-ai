@@ -10,6 +10,7 @@ pub fn run() {
         .plugin(tauri_plugin_store::Builder::default().build())
         .setup(|app| {
             app.manage(commands::pty::PtyMap::default());
+            app.manage(commands::watcher::WatcherMap::default());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -32,6 +33,9 @@ pub fn run() {
             commands::fs::remote_read_dir,
             commands::fs::local_read_file,
             commands::fs::remote_read_file,
+            commands::fs::write_text_file,
+            commands::watcher::start_git_watch,
+            commands::watcher::stop_git_watch,
             commands::jetbrains::open_in_jetbrains,
         ])
         .run(tauri::generate_context!())

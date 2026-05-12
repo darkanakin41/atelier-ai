@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useRef, useState, useCallback, forwardRef, useImperativeHandle } from "react";
 import { Terminal as XTerm } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebglAddon } from "@xterm/addon-webgl";
@@ -10,6 +10,8 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { ChevronUp, ChevronDown, X } from "lucide-react";
 import "@xterm/xterm/css/xterm.css";
+
+export type TerminalHandle = { exportBuffer: () => string };
 
 type Props = {
   sessionId: string;
@@ -26,10 +28,28 @@ type Props = {
 type PtyDataPayload = { id: string; data: string };
 type PtyExitPayload = { id: string; exit_code: number | null };
 
-export function Terminal({ sessionId, command, args, cwd, env, fontSize, onExit, onShortcut }: Props) {
+export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
+  { sessionId, command, args, cwd, env, fontSize, onExit, onShortcut },
+  ref,
+) {
   const containerRef = useRef<HTMLDivElement>(null);
   const fitRef = useRef<FitAddon | null>(null);
   const searchRef = useRef<SearchAddon | null>(null);
+  const xtermRef = useRef<XTerm | null>(null);
+
+  useImperativeHandle(ref, () => ({
+    exportBuffer: () => {
+      const term = xtermRef.current;
+      if (!term) return "";
+      const buf = term.buffer.active;
+      const lines: string[] = [];
+      for (let i = 0; i < buf.length; i++) {
+        lines.push(buf.getLine(i)?.translateToString(true) ?? "");
+      }
+      while (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
+      return lines.join("\n");
+    },
+  }), []);
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -87,6 +107,7 @@ export function Terminal({ sessionId, command, args, cwd, env, fontSize, onExit,
     }
 
     term.open(containerRef.current);
+    xtermRef.current = term;
     fitAddon.fit();
 
     term.attachCustomKeyEventHandler((e) => {
@@ -164,6 +185,7 @@ export function Terminal({ sessionId, command, args, cwd, env, fontSize, onExit,
       unlistenExit?.();
       invoke("pty_kill", { id: sessionId }).catch(() => {});
       term.dispose();
+      xtermRef.current = null;
       fitRef.current = null;
       searchRef.current = null;
     };
@@ -228,4 +250,4 @@ export function Terminal({ sessionId, command, args, cwd, env, fontSize, onExit,
       )}
     </div>
   );
-}
+});

@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { JetBrainsIcon } from "@/components/atoms/JetBrainsIcon";
@@ -7,6 +8,7 @@ import { ToolItem } from "@/components/atoms/ToolItem";
 import { ToolSection } from "@/components/molecules/ToolSection";
 import { FileExplorer } from "@/components/organisms/FileExplorer";
 import { CodeViewer } from "@/components/organisms/CodeViewer";
+import { ErrorBoundary } from "@/components/atoms/ErrorBoundary";
 import { GitDiffViewer } from "@/components/organisms/GitDiffViewer";
 import { EnvEditor } from "@/components/organisms/EnvEditor";
 
@@ -36,6 +38,8 @@ type Props = {
 
 export function WorkspacePanel({ folder, remoteHost, width, env, onRunScript, onUpdateEnv }: Props) {
   const [activeTab, setActiveTab] = useState<Tab>("tools");
+  const activeTabRef = useRef<Tab>("tools");
+  useEffect(() => { activeTabRef.current = activeTab; }, [activeTab]);
   const [filter, setFilter] = useState("");
   const [jbError, setJbError] = useState<string | null>(null);
   const [jbHint, setJbHint] = useState(false);
@@ -105,6 +109,26 @@ export function WorkspacePanel({ folder, remoteHost, width, env, onRunScript, on
     const t = setTimeout(fetchGitStatus, 300);
     return () => clearTimeout(t);
   }, [fetchNpm, fetchGitStatus]);
+
+  // Watch local filesystem for changes and refresh git data automatically
+  useEffect(() => {
+    if (remoteHost) return;
+    invoke("start_git_watch", { folder }).catch(() => {});
+    let debounce: ReturnType<typeof setTimeout> | null = null;
+    const unlistenPromise = listen<string>("git-changed", (event) => {
+      if (event.payload !== folder) return;
+      if (debounce) clearTimeout(debounce);
+      debounce = setTimeout(() => {
+        fetchGitStatus();
+        if (activeTabRef.current === "git") fetchGit();
+      }, 500);
+    });
+    return () => {
+      if (debounce) clearTimeout(debounce);
+      invoke("stop_git_watch", { folder }).catch(() => {});
+      unlistenPromise.then((fn) => fn());
+    };
+  }, [folder, remoteHost, fetchGitStatus, fetchGit]);
 
   const handleToggleSection = (section: "npm" | "make") => {
     const wasCollapsed = collapsedGroups.has(section);
@@ -301,23 +325,27 @@ export function WorkspacePanel({ folder, remoteHost, width, env, onRunScript, on
       {/* Files tab — kept mounted so navigation state survives tab switches */}
       <div className={cn("flex min-h-0 flex-1 overflow-hidden", activeTab !== "files" && "hidden")}>
         <div className={cn("overflow-hidden", selectedFile ? "w-36 shrink-0 border-r border-border" : "flex-1")}>
-          <FileExplorer
-            key={`${folder}:${remoteHost ?? ""}`}
-            folder={folder}
-            remoteHost={remoteHost}
-            onFileSelect={setSelectedFile}
-            selectedPath={selectedFile?.path}
-            gitStatus={gitStatus}
-          />
+          <ErrorBoundary label="Explorer error">
+            <FileExplorer
+              key={`${folder}:${remoteHost ?? ""}`}
+              folder={folder}
+              remoteHost={remoteHost}
+              onFileSelect={setSelectedFile}
+              selectedPath={selectedFile?.path}
+              gitStatus={gitStatus}
+            />
+          </ErrorBoundary>
         </div>
         {selectedFile && (
           <div className="flex min-w-0 flex-1 overflow-hidden">
-            <CodeViewer
-              filename={selectedFile.name}
-              path={selectedFile.path}
-              remoteHost={remoteHost}
-              onClose={() => setSelectedFile(null)}
-            />
+            <ErrorBoundary label="File error">
+              <CodeViewer
+                filename={selectedFile.name}
+                path={selectedFile.path}
+                remoteHost={remoteHost}
+                onClose={() => setSelectedFile(null)}
+              />
+            </ErrorBoundary>
           </div>
         )}
       </div>

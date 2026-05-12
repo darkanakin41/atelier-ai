@@ -1,9 +1,11 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { GripVertical, X } from "lucide-react";
-import { useState } from "react";
+import { GripVertical, Download, X } from "lucide-react";
+import { useState, useRef } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { save } from "@tauri-apps/plugin-dialog";
 import { cn } from "@/lib/utils";
-import { Terminal } from "@/components/Terminal";
+import { Terminal, type TerminalHandle } from "@/components/Terminal";
 import type { Session } from "@/store/workspaces";
 
 type Props = {
@@ -43,6 +45,19 @@ export function SessionPane({
 
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
+  const termRef = useRef<TerminalHandle | null>(null);
+
+  const handleExport = async () => {
+    const content = termRef.current?.exportBuffer();
+    if (!content) return;
+    const sanitized = label.replace(/[^a-z0-9_-]/gi, "_");
+    const path = await save({
+      defaultPath: `${sanitized}_transcript.txt`,
+      filters: [{ name: "Text", extensions: ["txt", "log"] }],
+    });
+    if (!path) return;
+    await invoke("write_text_file", { path, content });
+  };
 
   const defaultLabel = session.kind === "terminal" ? "SHELL" : `#${String(index + 1).padStart(2, "0")}`;
   const label = session.name ?? defaultLabel;
@@ -124,8 +139,17 @@ export function SessionPane({
 
         <button
           type="button"
+          onClick={(e) => { e.stopPropagation(); void handleExport(); }}
+          className="ml-auto rounded p-0.5 text-muted-foreground/25 transition-colors hover:bg-muted/60 hover:text-foreground"
+          tabIndex={-1}
+          title="Export transcript"
+        >
+          <Download className="size-3" />
+        </button>
+        <button
+          type="button"
           onClick={(e) => { e.stopPropagation(); onClose(); }}
-          className="ml-auto rounded p-0.5 text-muted-foreground/25 transition-colors hover:bg-destructive/15 hover:text-destructive/60"
+          className="rounded p-0.5 text-muted-foreground/25 transition-colors hover:bg-destructive/15 hover:text-destructive/60"
           tabIndex={-1}
           title="Close session"
         >
@@ -136,6 +160,7 @@ export function SessionPane({
       {/* Terminal */}
       <div className="min-h-0 flex-1 bg-[#050811] p-0.5">
         <Terminal
+          ref={termRef}
           sessionId={session.sessionId}
           command={command}
           args={args}

@@ -111,3 +111,12 @@ pub async fn remote_read_file(host: String, path: String) -> Result<String, Stri
         .await
         .map_err(|e| e.to_string())?
 }
+
+#[tauri::command]
+pub async fn write_text_file(path: String, content: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        std::fs::write(&path, content.as_bytes()).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
