@@ -155,7 +155,7 @@ function WorkspaceRow({ workspace, active, sessionCount, style, onOpen }: RowPro
             type="button"
             onClick={onOpen}
             className={cn(
-              "flex w-full items-center gap-2 border-l-2 px-3 py-2 text-left text-xs transition-colors",
+              "flex w-full items-center gap-2 border-l-2 px-3 py-2 text-left text-[13px] transition-colors",
               active
                 ? "border-l-amber bg-amber/5 text-foreground"
                 : "border-l-transparent text-muted-foreground hover:bg-muted/60 hover:text-foreground",
