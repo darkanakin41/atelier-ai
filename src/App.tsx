@@ -21,6 +21,7 @@ import { ScriptDrawer, type DrawerScript } from "@/components/ScriptDrawer";
 import { NewWorkspacePage } from "@/components/NewWorkspacePage";
 import { SessionPane } from "@/components/SessionPane";
 import { SettingsModal } from "@/components/organisms/SettingsModal";
+import { CommandPalette } from "@/components/organisms/CommandPalette";
 import { buildCommand, buildTerminalCommand } from "@/lib/agents";
 import { useWorkspaces } from "@/store/workspaces";
 import { useSettings } from "@/store/settings";
@@ -37,12 +38,14 @@ function App() {
   const focusSession = useWorkspaces((s) => s.focusSession);
   const setDirection = useWorkspaces((s) => s.setDirection);
   const reorderSessions = useWorkspaces((s) => s.reorderSessions);
+  const openWorkspace = useWorkspaces((s) => s.open);
   const markExited = useWorkspaces((s) => s.markExited);
   const deactivate = useWorkspaces((s) => s.deactivate);
 
   const loadSettings = useSettings((s) => s.load);
   const terminalFontSize = useSettings((s) => s.terminalFontSize);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
 
   useEffect(() => {
     load();
@@ -76,6 +79,10 @@ function App() {
 
   const handleShortcut = useCallback(
     (e: KeyboardEvent) => {
+      if (e.ctrlKey && !e.shiftKey && e.key === "k") {
+        setPaletteOpen(true);
+        return true;
+      }
       if (e.ctrlKey && e.shiftKey && e.key === "T") {
         if (activeId) addSession(activeId);
         return true;
@@ -271,6 +278,12 @@ function App() {
         </div>
       </section>
 
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        onSelectWorkspace={(id) => { openWorkspace(id); setPaletteOpen(false); }}
+        onNewWorkspace={() => { deactivate(); setPaletteOpen(false); }}
+      />
       <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
 
       {activeWorkspace && (
