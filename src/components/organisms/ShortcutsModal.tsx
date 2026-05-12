@@ -16,6 +16,8 @@ const SHORTCUTS: { keys: string[]; description: string }[] = [
   { keys: ["Ctrl", "Shift", "S"], description: "New terminal" },
   { keys: ["Ctrl", "Shift", "N"], description: "New workspace / launcher" },
   { keys: ["Ctrl", "F"], description: "Search terminal (focus inside terminal)" },
+  { keys: ["Esc"], description: "Focus active terminal (focus outside terminal)" },
+  { keys: ["↑", "↓"], description: "Navigate workspace list" },
   { keys: ["?"], description: "Show shortcuts (focus outside terminal)" },
   { keys: ["Double-click"], description: "Rename session label" },
 ];

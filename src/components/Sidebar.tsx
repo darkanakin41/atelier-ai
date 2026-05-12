@@ -54,7 +54,7 @@ export function Sidebar({ onNewWorkspace, width, collapsed, onToggleCollapse }: 
           type="button"
           onClick={onToggleCollapse}
           title="Expand sidebar"
-          className="rounded p-1.5 text-muted-foreground/50 transition-colors hover:bg-muted/60 hover:text-foreground"
+          className="rounded p-1.5 text-muted-foreground/50 transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
         >
           <PanelLeftOpen className="size-3.5" />
         </button>
@@ -65,7 +65,7 @@ export function Sidebar({ onNewWorkspace, width, collapsed, onToggleCollapse }: 
           type="button"
           onClick={onNewWorkspace}
           title="New workspace (Ctrl+Shift+N)"
-          className="rounded p-1.5 text-muted-foreground/50 transition-colors hover:bg-muted/60 hover:text-foreground"
+          className="rounded p-1.5 text-muted-foreground/50 transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
         >
           <Plus className="size-3.5" />
         </button>
@@ -163,7 +163,21 @@ export function Sidebar({ onNewWorkspace, width, collapsed, onToggleCollapse }: 
         ) : visibleWorkspaces.length === 0 ? (
           <p className="px-3 py-2 font-mono text-[10px] text-muted-foreground/30">No matches.</p>
         ) : (
-          <ul className="flex flex-col">
+          <ul
+            className="flex flex-col"
+            onKeyDown={(e) => {
+              if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+              e.preventDefault();
+              const items = Array.from(
+                e.currentTarget.querySelectorAll<HTMLButtonElement>("[data-ws-btn]"),
+              );
+              const idx = items.indexOf(document.activeElement as HTMLButtonElement);
+              const next = e.key === "ArrowDown"
+                ? items[(idx + 1) % items.length]
+                : items[(idx - 1 + items.length) % items.length];
+              next?.focus();
+            }}
+          >
             {visibleWorkspaces.map((ws, i) => (
               <WorkspaceRow
                 key={ws.id}
@@ -248,8 +262,9 @@ function WorkspaceRow({ workspace, active, sessionCount, style, onOpen }: RowPro
           <button
             type="button"
             onClick={onOpen}
+            data-ws-btn
             className={cn(
-              "flex w-full items-center gap-2 border-l-2 px-3 py-2 text-left text-[13px] transition-colors",
+              "flex w-full items-center gap-2 border-l-2 px-3 py-2 text-left text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
               active
                 ? "border-l-amber bg-amber/5 text-foreground"
                 : "border-l-transparent text-muted-foreground hover:bg-muted/60 hover:text-foreground",

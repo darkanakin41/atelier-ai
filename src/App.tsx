@@ -94,6 +94,10 @@ function App() {
 
   const handleShortcut = useCallback(
     (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.ctrlKey && !e.altKey && !e.metaKey && activeLayout?.activeSessionId) {
+        window.dispatchEvent(new Event(`focus-terminal:${activeLayout.activeSessionId}`));
+        return true;
+      }
       if (e.key === "?" && !e.ctrlKey && !e.altKey && !e.metaKey) {
         setShortcutsOpen(true);
         return true;
