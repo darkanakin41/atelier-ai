@@ -53,6 +53,11 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const searchOpenRef = useRef(false);
+  const onShortcutRef = useRef(onShortcut);
+
+  useEffect(() => { searchOpenRef.current = searchOpen; }, [searchOpen]);
+  useEffect(() => { onShortcutRef.current = onShortcut; }, [onShortcut]);
 
   const closeSearch = useCallback(() => {
     setSearchOpen(false);
@@ -117,16 +122,16 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
         return false;
       }
       if (e.key === "Escape") {
-        setSearchOpen((open) => {
-          if (open) {
-            searchAddon.clearDecorations();
-            setSearchQuery("");
-            return false;
-          }
+        if (searchOpenRef.current) {
+          searchAddon.clearDecorations();
+          setSearchQuery("");
+          setSearchOpen(false);
+          term.focus();
           return false;
-        });
+        }
+        return true;
       }
-      if (onShortcut?.(e)) return false;
+      if ((e.ctrlKey || e.altKey || e.metaKey) && onShortcutRef.current?.(e)) return false;
       return true;
     });
 

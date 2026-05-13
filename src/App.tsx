@@ -125,7 +125,10 @@ function App() {
 
   // Catch shortcuts when focus is outside any terminal
   useEffect(() => {
-    const handler = (e: KeyboardEvent) => handleShortcut(e);
+    const handler = (e: KeyboardEvent) => {
+      if ((document.activeElement as Element)?.classList.contains("xterm-helper-textarea")) return;
+      handleShortcut(e);
+    };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
   }, [handleShortcut]);
