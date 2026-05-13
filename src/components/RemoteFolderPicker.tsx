@@ -1,9 +1,9 @@
 import { useState, useEffect, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Folder, FolderOpen, ChevronRight, Loader2, AlertCircle } from "lucide-react";
+import { FolderOpen, Loader2, AlertCircle } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import { DirEntry } from "@/components/molecules/DirEntry";
 
 type Props = {
   host: string;
@@ -115,24 +115,5 @@ export function RemoteFolderPicker({ host, value, onChange }: Props) {
         </div>
       )}
     </div>
-  );
-}
-
-function DirEntry({ name, onNavigate }: { name: string; onNavigate: () => void }) {
-  return (
-    <li>
-      <button
-        type="button"
-        onClick={onNavigate}
-        className={cn(
-          "group flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-muted/60",
-          name === ".." && "text-muted-foreground/50",
-        )}
-      >
-        <Folder className="size-3 shrink-0 text-muted-foreground/40 group-hover:text-muted-foreground" />
-        <span className="flex-1 truncate font-mono text-[10px]">{name}</span>
-        {name !== ".." && <ChevronRight className="size-2.5 shrink-0 text-muted-foreground/30" />}
-      </button>
-    </li>
   );
 }

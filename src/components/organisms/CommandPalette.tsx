@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { Search, Server, Plus, Clock } from "lucide-react";
-import { cn } from "@/lib/utils";
-import { StatusDot } from "@/components/atoms/StatusDot";
+import { Search } from "lucide-react";
+import { EmptyState } from "@/components/atoms/EmptyState";
+import { CommandPaletteWorkspaceItem } from "@/components/molecules/CommandPaletteWorkspaceItem";
+import { CommandPaletteGhostItem } from "@/components/molecules/CommandPaletteGhostItem";
+import { CommandPaletteActionItem } from "@/components/molecules/CommandPaletteActionItem";
 import { useWorkspaces } from "@/store/workspaces";
 import type { AgentId } from "@/lib/agents";
 
@@ -137,9 +139,7 @@ export function CommandPalette({ open, onClose, onSelectWorkspace, onNewWorkspac
 
         {/* Results */}
         {items.length === 0 ? (
-          <p className="px-4 py-6 text-center font-mono text-[10px] text-muted-foreground/30">
-            No workspaces found.
-          </p>
+          <EmptyState message="No workspaces found." className="px-4 py-6 text-center" />
         ) : (
           <ul ref={listRef} className="max-h-72 overflow-y-auto py-1" role="listbox" aria-label="Workspaces">
             {wsItems.map((item, i) => {
@@ -147,33 +147,12 @@ export function CommandPalette({ open, onClose, onSelectWorkspace, onNewWorkspac
               const isActive = i === selected;
               return (
                 <li key={ws.id} role="option" aria-selected={isActive} data-index={i}>
-                  <button
-                    type="button"
-                    onClick={() => { onSelectWorkspace(ws.id); onClose(); }}
-                    onMouseEnter={() => setActiveIndex(i)}
-                    className={cn(
-                      "flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors",
-                      isActive ? "bg-muted/50" : "hover:bg-muted/20",
-                    )}
-                  >
-                    <StatusDot status={ws.running ? "running" : "idle"} />
-                    <span className="min-w-0 flex-1">
-                      <span
-                        className="block truncate font-mono text-sm font-medium"
-                        style={{ color: isActive ? "var(--amber)" : undefined }}
-                      >
-                        {ws.name}
-                      </span>
-                      <span className="block truncate font-mono text-[10px] text-muted-foreground/40">
-                        {ws.folder}
-                      </span>
-                    </span>
-                    {ws.remoteHost && (
-                      <span title={ws.remoteHost}>
-                        <Server className="size-3 shrink-0 text-muted-foreground/30" />
-                      </span>
-                    )}
-                  </button>
+                  <CommandPaletteWorkspaceItem
+                    item={ws}
+                    isActive={isActive}
+                    onActivate={() => { onSelectWorkspace(ws.id); onClose(); }}
+                    onHover={() => setActiveIndex(i)}
+                  />
                 </li>
               );
             })}
@@ -194,36 +173,15 @@ export function CommandPalette({ open, onClose, onSelectWorkspace, onNewWorkspac
               const isActive = i === selected;
               return (
                 <li key={ghost.id} role="option" aria-selected={isActive} data-index={i}>
-                  <button
-                    type="button"
-                    onClick={() => {
+                  <CommandPaletteGhostItem
+                    item={ghost}
+                    isActive={isActive}
+                    onActivate={() => {
                       create({ name: ghost.name, folder: ghost.folder, agentId: ghost.agentId as AgentId, remoteHost: ghost.remoteHost })
                         .then((id) => { openWorkspace(id); onClose(); });
                     }}
-                    onMouseEnter={() => setActiveIndex(i)}
-                    className={cn(
-                      "flex w-full items-center gap-3 px-4 py-2.5 text-left opacity-60 transition-colors",
-                      isActive ? "bg-muted/50 opacity-100" : "hover:bg-muted/20 hover:opacity-80",
-                    )}
-                  >
-                    <Clock className="size-3 shrink-0 text-muted-foreground/40" />
-                    <span className="min-w-0 flex-1">
-                      <span
-                        className="block truncate font-mono text-sm font-medium"
-                        style={{ color: isActive ? "var(--amber)" : undefined }}
-                      >
-                        {ghost.name}
-                      </span>
-                      <span className="block truncate font-mono text-[10px] text-muted-foreground/40">
-                        {ghost.folder}
-                      </span>
-                    </span>
-                    {ghost.remoteHost && (
-                      <span title={ghost.remoteHost}>
-                        <Server className="size-3 shrink-0 text-muted-foreground/30" />
-                      </span>
-                    )}
-                  </button>
+                    onHover={() => setActiveIndex(i)}
+                  />
                 </li>
               );
             })}
@@ -236,26 +194,11 @@ export function CommandPalette({ open, onClose, onSelectWorkspace, onNewWorkspac
               const isActive = i === selected;
               return (
                 <li key={act.id} role="option" aria-selected={isActive} data-index={i}>
-                  <button
-                    type="button"
-                    onClick={act.onSelect}
-                    onMouseEnter={() => setActiveIndex(i)}
-                    className={cn(
-                      "flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors",
-                      isActive ? "bg-muted/50" : "hover:bg-muted/20",
-                    )}
-                  >
-                    <Plus className="size-3 shrink-0 text-muted-foreground/40" />
-                    <span
-                      className="flex-1 font-mono text-sm"
-                      style={{ color: isActive ? "var(--amber)" : undefined }}
-                    >
-                      {act.label}
-                    </span>
-                    <kbd className="rounded border border-border px-1.5 font-mono text-[9px] text-muted-foreground/30">
-                      {act.hint}
-                    </kbd>
-                  </button>
+                  <CommandPaletteActionItem
+                    item={act}
+                    isActive={isActive}
+                    onHover={() => setActiveIndex(i)}
+                  />
                 </li>
               );
             })}

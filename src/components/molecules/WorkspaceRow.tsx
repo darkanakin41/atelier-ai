@@ -1,0 +1,135 @@
+import { useState } from "react";
+import { Check, X, Server } from "lucide-react";
+import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { WorkspaceAvatar } from "@/components/atoms/WorkspaceAvatar";
+import { WorkspaceContextMenu } from "@/components/molecules/WorkspaceContextMenu";
+import { AGENTS } from "@/lib/agents";
+import { formatRelativeTime } from "@/lib/time";
+import { useWorkspaces, type Workspace } from "@/store/workspaces";
+import { cn } from "@/lib/utils";
+
+export type RowProps = {
+  workspace: Workspace;
+  active: boolean;
+  sessionCount: number;
+  style?: React.CSSProperties;
+  onOpen: () => void;
+};
+
+export function WorkspaceRow({ workspace, active, sessionCount, style, onOpen }: RowProps) {
+  const running = sessionCount > 0;
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(workspace.name);
+  const rename = useWorkspaces((s) => s.rename);
+  const remove = useWorkspaces((s) => s.remove);
+
+  function startEdit(e: React.MouseEvent) {
+    e.stopPropagation();
+    setDraft(workspace.name);
+    setEditing(true);
+  }
+
+  async function commit() {
+    const next = draft.trim();
+    if (next && next !== workspace.name) await rename(workspace.id, next);
+    setEditing(false);
+  }
+
+  function cancel() {
+    setDraft(workspace.name);
+    setEditing(false);
+  }
+
+  async function handleDelete(e: React.MouseEvent) {
+    e.stopPropagation();
+    await remove(workspace.id);
+  }
+
+  if (editing) {
+    return (
+      <li className="flex items-center gap-1 px-1 py-0.5">
+        <Input
+          autoFocus
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") void commit();
+            if (e.key === "Escape") cancel();
+          }}
+          className="h-6 text-xs"
+        />
+        <Button variant="ghost" size="icon-xs" onClick={() => void commit()} title="Save">
+          <Check className="size-3" />
+        </Button>
+        <Button variant="ghost" size="icon-xs" onClick={cancel} title="Cancel">
+          <X className="size-3" />
+        </Button>
+      </li>
+    );
+  }
+
+  return (
+    <li className="animate-slide-up" style={style}>
+      <ContextMenu>
+        <ContextMenuTrigger asChild>
+          <button
+            type="button"
+            onClick={onOpen}
+            data-ws-btn
+            onKeyDown={(e) => {
+              if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+              e.preventDefault();
+              const list = e.currentTarget.closest("ul");
+              if (!list) return;
+              const items = Array.from(list.querySelectorAll<HTMLButtonElement>("[data-ws-btn]"));
+              const idx = items.indexOf(e.currentTarget);
+              const next = e.key === "ArrowDown"
+                ? items[(idx + 1) % items.length]
+                : items[(idx - 1 + items.length) % items.length];
+              next?.focus();
+            }}
+            className={cn(
+              "flex w-full items-center gap-2 border-l-2 px-3 py-2 text-left text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+              active
+                ? "border-l-amber bg-amber/5 text-foreground"
+                : "border-l-transparent text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+            )}
+            style={active ? { borderLeftColor: "var(--amber)" } : undefined}
+          >
+            <WorkspaceAvatar name={workspace.name} running={running} />
+
+            <div className="flex min-w-0 flex-1 flex-col">
+              <span className="truncate font-mono text-[13px]">{workspace.name}</span>
+              <span className="truncate font-mono text-[8px] text-muted-foreground/30">
+                {AGENTS[workspace.agentId]?.label ?? workspace.agentId}
+                {workspace.lastOpenedAt ? ` · ${formatRelativeTime(workspace.lastOpenedAt)}` : ""}
+              </span>
+            </div>
+
+            {workspace.remoteHost && (
+              <span title={workspace.remoteHost}>
+                <Server className="size-2.5 text-muted-foreground/40" />
+              </span>
+            )}
+
+            {sessionCount > 1 && (
+              <span
+                className="rounded px-1 font-mono text-[9px]"
+                style={{ background: "var(--amber-glow)", color: "var(--amber)" }}
+              >
+                {sessionCount}
+              </span>
+            )}
+          </button>
+        </ContextMenuTrigger>
+        <WorkspaceContextMenu
+          workspace={workspace}
+          onRename={startEdit}
+          onDelete={handleDelete}
+        />
+      </ContextMenu>
+    </li>
+  );
+}

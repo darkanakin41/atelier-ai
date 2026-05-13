@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { EmptyState } from "@/components/atoms/EmptyState";
 
 type Entry = { id: string; key: string; value: string };
 
@@ -54,9 +55,7 @@ export function EnvEditor({ env, onUpdate }: Props) {
     <div className="flex h-full w-full flex-col overflow-hidden">
       <div className="flex-1 overflow-y-auto">
         {entries.length === 0 ? (
-          <p className="px-4 py-3 font-mono text-[10px] text-muted-foreground/30">
-            No variables set.
-          </p>
+          <EmptyState message="No variables set." className="px-4 py-3" />
         ) : (
           <div className="flex flex-col gap-0.5 px-2 pt-2">
             {entries.map((entry) => (

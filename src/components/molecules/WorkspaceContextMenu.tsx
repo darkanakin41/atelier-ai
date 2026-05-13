@@ -1,0 +1,89 @@
+import { Pencil, Trash2, Check, Bot, Download } from "lucide-react";
+import { invoke } from "@tauri-apps/api/core";
+import { save } from "@tauri-apps/plugin-dialog";
+import {
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
+} from "@/components/ui/context-menu";
+import { AGENTS, type AgentId } from "@/lib/agents";
+import { useWorkspaces, type Workspace } from "@/store/workspaces";
+
+const WORKSPACE_FILE_FILTER = { name: "Atelier Workspace", extensions: ["json"] };
+
+export type ContextMenuProps = {
+  workspace: Workspace;
+  onRename?: (e: React.MouseEvent) => void;
+  onDelete?: (e: React.MouseEvent) => void;
+};
+
+export function WorkspaceContextMenu({ workspace, onRename, onDelete }: ContextMenuProps) {
+  const updateAgent = useWorkspaces((s) => s.updateAgent);
+
+  async function handleExport() {
+    const exportObj = {
+      version: 1,
+      name: workspace.name,
+      folder: workspace.folder,
+      agentId: workspace.agentId,
+      remoteHost: workspace.remoteHost ?? null,
+      env: workspace.env ?? {},
+    };
+    const path = await save({
+      defaultPath: `${workspace.name}.atelier.json`,
+      filters: [WORKSPACE_FILE_FILTER],
+    });
+    if (!path) return;
+    await invoke("write_text_file", { path, content: JSON.stringify(exportObj, null, 2) });
+  }
+
+  return (
+    <ContextMenuContent>
+      {onRename && (
+        <ContextMenuItem onClick={onRename}>
+          <Pencil className="size-3" />
+          Rename
+        </ContextMenuItem>
+      )}
+
+      <ContextMenuSub>
+        <ContextMenuSubTrigger>
+          <Bot className="size-3" />
+          Agent
+        </ContextMenuSubTrigger>
+        <ContextMenuSubContent>
+          {Object.entries(AGENTS).map(([id, def]) => (
+            <ContextMenuItem
+              key={id}
+              onClick={() => void updateAgent(workspace.id, id as AgentId)}
+            >
+              {id === workspace.agentId && <Check className="size-3" />}
+              <span className={id !== workspace.agentId ? "pl-[15px]" : ""}>{def.label}</span>
+            </ContextMenuItem>
+          ))}
+        </ContextMenuSubContent>
+      </ContextMenuSub>
+
+      <ContextMenuItem onClick={() => void handleExport()}>
+        <Download className="size-3" />
+        Export…
+      </ContextMenuItem>
+
+      {onDelete && (
+        <>
+          <ContextMenuSeparator />
+          <ContextMenuItem
+            onClick={onDelete}
+            className="text-destructive focus:text-destructive"
+          >
+            <Trash2 className="size-3" />
+            Delete
+          </ContextMenuItem>
+        </>
+      )}
+    </ContextMenuContent>
+  );
+}

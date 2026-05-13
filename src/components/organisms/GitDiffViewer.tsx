@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { RefreshCw, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { EmptyState } from "@/components/atoms/EmptyState";
 
 type Status = "idle" | "loading" | "done" | "error";
 
@@ -127,7 +128,7 @@ export function GitDiffViewer({ status, diff, error, onRefresh }: Props) {
           <p className="px-3 py-3 font-mono text-[10px] text-destructive/60">{error}</p>
         )}
         {status === "done" && files.length === 0 && (
-          <p className="px-3 py-3 font-mono text-[10px] text-muted-foreground/30">No changes.</p>
+          <EmptyState message="No changes." className="px-3 py-3" />
         )}
 
         {files.map((file) => {
