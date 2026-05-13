@@ -1,11 +1,7 @@
 import { useEffect } from "react";
 import type { RefObject } from "react";
 import type { Terminal as XTerm } from "@xterm/xterm";
-import { invoke } from "@tauri-apps/api/core";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-
-type PtyDataPayload = { id: string; data: string };
-type PtyExitPayload = { id: string; exit_code: number | null };
+import tauriTransport from "./SessionManager";
 
 type Options = {
   command: string;
@@ -22,8 +18,8 @@ export function usePtySession(
 ) {
   useEffect(() => {
     let disposed = false;
-    let unlistenData: UnlistenFn | undefined;
-    let unlistenExit: UnlistenFn | undefined;
+    let unlistenData: (() => void) | undefined;
+    let unlistenExit: (() => void) | undefined;
     let writeDisposable: { dispose: () => void } | undefined;
     let resizeDisposable: { dispose: () => void } | undefined;
 
@@ -31,13 +27,13 @@ export function usePtySession(
       const term = termRef.current;
       if (!term) return;
 
-      unlistenData = await listen<PtyDataPayload>("pty-data", (event) => {
-        if (event.payload.id !== sessionId) return;
-        term.write(event.payload.data);
+      unlistenData = tauriTransport.onData((id, data) => {
+        if (id !== sessionId) return;
+        term.write(data);
       });
-      unlistenExit = await listen<PtyExitPayload>("pty-exit", (event) => {
-        if (event.payload.id !== sessionId) return;
-        const code = event.payload.exit_code ?? 0;
+      unlistenExit = tauriTransport.onExit((id, exitCode) => {
+        if (id !== sessionId) return;
+        const code = exitCode ?? 0;
         term.writeln(`\r\n[process exited with code ${code}]`);
         options.onExit?.(code);
       });
@@ -45,23 +41,21 @@ export function usePtySession(
       if (disposed) return;
 
       writeDisposable = term.onData((data) => {
-        invoke("pty_write", { id: sessionId, data }).catch(() => {});
+        tauriTransport.write(sessionId, data);
       });
       resizeDisposable = term.onResize(({ rows, cols }) => {
-        invoke("pty_resize", { id: sessionId, rows, cols }).catch(() => {});
+        tauriTransport.resize(sessionId, rows, cols);
       });
 
       try {
-        await invoke("pty_start", {
-          args: {
-            id: sessionId,
-            command: options.command,
-            args: options.args,
-            cwd: options.cwd,
-            env: options.env ?? {},
-            rows: term.rows,
-            cols: term.cols,
-          },
+        await tauriTransport.start({
+          id: sessionId,
+          command: options.command,
+          args: options.args,
+          cwd: options.cwd,
+          env: options.env ?? {},
+          rows: term.rows,
+          cols: term.cols,
         });
       } catch (err) {
         term.writeln(`\r\n[failed to start pty: ${String(err)}]`);
@@ -74,7 +68,7 @@ export function usePtySession(
       resizeDisposable?.dispose();
       unlistenData?.();
       unlistenExit?.();
-      invoke("pty_kill", { id: sessionId }).catch(() => {});
+      tauriTransport.kill(sessionId);
     };
   }, [sessionId]); // command/args/cwd/env intentionally omitted — launch-time only
 }
