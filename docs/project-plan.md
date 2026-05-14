@@ -47,7 +47,7 @@ Phases use semver names (major bump = architectural shift, minor bump = sub-mile
 | 1.3.0 | Remote machines (SSH) | complete | [`phases/1.3.0.md`](phases/1.3.0.md) |
 | 1.4.0 | Workspace launcher page | complete | [`phases/1.4.0.md`](phases/1.4.0.md) |
 | 1.5.0 | Phosphor command UI | complete | [`phases/1.5.0.md`](phases/1.5.0.md) |
-| 2.0.0 | Backend split | not started | [`phases/2.0.0.md`](phases/2.0.0.md) |
+| 2.0.0 | Centralized storage backend | not started | [`phases/2.0.0.md`](phases/2.0.0.md) |
 | 3.0.0 | Multi-machine | not started | [`phases/3.0.0.md`](phases/3.0.0.md) |
 | 4.0.0 | Tooling parity | not started | [`phases/4.0.0.md`](phases/4.0.0.md) |
 | 5.0.0 | Provider abstraction | not started | [`phases/5.0.0.md`](phases/5.0.0.md) |
@@ -56,5 +56,5 @@ Phases use semver names (major bump = architectural shift, minor bump = sub-mile
 
 Phase-specific questions live in each phase doc. These span multiple phases.
 
-- **Client form factor.** Native desktop is the 1.0.0 choice. Worth revisiting before 2.0.0 / 3.0.0 — does a web client make sense for the remote machine, or do we stick with native everywhere?
+- **Client form factor.** Native desktop is the 1.0.0 choice. Worth revisiting before 3.0.0 — does a web client make sense for the remote machine, or do we stick with native everywhere? In 2.0.0 agents stay local so Tauri is unchanged; re-evaluate at 3.0.0.
 - **Naming and identity.** As soon as we have a backend, we have a single source-of-truth identity for "my workspaces" / "my agent runs" / "my tools." Need a consistent model that doesn't have to be re-thought at every phase boundary.

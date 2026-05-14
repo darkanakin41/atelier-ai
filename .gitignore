@@ -1,3 +1,6 @@
+# Leftover Rust build artifacts (src-tauri/ content moved to apps/desktop/src-tauri/)
+/src-tauri/
+
 # Logs
 logs
 *.log

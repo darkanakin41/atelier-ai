@@ -21,39 +21,54 @@ Project documentation lives in `docs/`:
 - xterm.js (WebGL renderer) for the terminal
 - `portable-pty` for spawning/streaming the agent process
 - Zustand for state
-- pnpm 11 for packages
+- Node.js + Fastify + Drizzle ORM on the backend (2.0.0+)
+- PostgreSQL for backend storage (2.0.0+)
+- pnpm 11 for packages (monorepo: `apps/*` + `packages/*`)
+
+## Monorepo layout
+
+| Package | Path | Role |
+| --- | --- | --- |
+| `@atelier/desktop` | `apps/desktop/` | Tauri 2 + React desktop app |
+| `@atelier/backend` | `apps/backend/` | Fastify REST + WebSocket storage service |
+| `@atelier/shared` | `packages/shared/` | TypeScript types + Zod schemas shared by desktop and backend |
 
 ## Where things live
 
 | Concern | Path |
 | --- | --- |
-| Atoms (primitives, ShadCN wrappers) | `src/components/atoms/` |
-| Molecules (small atom compositions) | `src/components/molecules/` |
-| Organisms (self-contained UI blocks) | `src/components/organisms/` |
-| Templates (page-level layouts) | `src/components/templates/` |
-| Zustand stores | `src/store/` |
-| Utility helpers (cn, etc.) | `src/lib/` |
-| Tauri commands + plugin registration | `src-tauri/src/lib.rs` |
-| Rust deps | `src-tauri/Cargo.toml` |
-| Permission grants | `src-tauri/capabilities/default.json` |
-| Agent definitions | `src/lib/agents.ts` (the `AGENTS` map) |
-| Workspace persistence | `src/store/workspaces.ts` (writes `workspaces.json` via `tauri-plugin-store`) |
+| Atoms (primitives, ShadCN wrappers) | `apps/desktop/src/components/atoms/` |
+| Molecules (small atom compositions) | `apps/desktop/src/components/molecules/` |
+| Organisms (self-contained UI blocks) | `apps/desktop/src/components/organisms/` |
+| Templates (page-level layouts) | `apps/desktop/src/components/templates/` |
+| Zustand stores | `apps/desktop/src/store/` |
+| Utility helpers (cn, etc.) | `apps/desktop/src/lib/` |
+| Tauri commands + plugin registration | `apps/desktop/src-tauri/src/lib.rs` |
+| Rust deps | `apps/desktop/src-tauri/Cargo.toml` |
+| Permission grants | `apps/desktop/src-tauri/capabilities/default.json` |
+| Agent definitions | `apps/desktop/src/lib/agents.ts` (the `AGENTS` map) |
+| Workspace persistence | `apps/desktop/src/store/workspaces.ts` |
+| Backend routes | `apps/backend/src/routes/` |
+| Backend DB schema | `apps/backend/src/db/schema.ts` |
+| Shared types + schemas | `packages/shared/src/types/` |
 
-Use the `@/*` path alias for `src/*` imports.
+Use the `@/*` path alias for `apps/desktop/src/*` imports (desktop only).
+Use `@atelier/shared` for types shared across packages.
 
 ## Development
 
-- `pnpm tauri dev` — full dev loop. Vite HMR for the frontend; Tauri rebuilds Rust on `src-tauri/**` changes.
+- `pnpm dev` (root) or `pnpm tauri:dev` (from `apps/desktop/`) — full desktop dev loop. Vite HMR for the frontend; Tauri rebuilds Rust on `src-tauri/**` changes.
 - The dev server pins port 1420 — don't start two `tauri dev` processes concurrently.
-- For UI-only work, edit `src/**` and Vite will hot-reload without recompiling Rust.
+- For UI-only work, edit `apps/desktop/src/**` and Vite will hot-reload without recompiling Rust.
+- Backend dev: `pnpm dev` from `apps/backend/` — runs `tsx watch` with auto-reload. Requires `DATABASE_URL` set (copy `.env.example` → `.env`).
 
 ## Conventions
 
 - Default to writing **no comments**. Only add a comment when the *why* is non-obvious (a workaround, a subtle invariant, a constraint that would surprise a reader). Don't explain what well-named code already says.
 - Don't add error handling, fallbacks, or validation for scenarios that can't happen. Trust internal call sites and framework guarantees. Only validate at boundaries (user input, OS calls, external IO).
 - Prefer editing existing files over creating new ones. Don't introduce premature abstractions — three similar lines beats a half-baked helper.
-- For Tauri commands: keep them as plain functions in `src-tauri/src/lib.rs` unless the file gets long enough to justify a module split. Expose them via `tauri::generate_handler![...]`.
-- For new agents: add an entry to `AGENTS` in `src/lib/agents.ts`. On Windows, host the agent under `pwsh.exe -NoLogo -NoProfile -Command <agent>` so `.cmd` shims resolve.
+- For Tauri commands: keep them as plain functions in `apps/desktop/src-tauri/src/lib.rs` unless the file gets long enough to justify a module split. Expose them via `tauri::generate_handler![...]`.
+- For new agents: add an entry to `AGENTS` in `apps/desktop/src/lib/agents.ts`. On Windows, host the agent under `pwsh.exe -NoLogo -NoProfile -Command <agent>` so `.cmd` shims resolve.
 
 ### Accessibility
 
@@ -74,13 +89,13 @@ When the same logic, data shape, or visual pattern appears in two or more places
 All UI components are organised by Atomic Design level:
 
 ```
-src/components/atoms/       # Smallest indivisible UI primitives — ShadCN primitives (badge, button, card, …),
-                            #   StatusDot, GlowCard, PulseDot, BrandIcons
-src/components/molecules/   # Small compositions of atoms — ActivityPill, SessionStatusBadge,
-                            #   StatCard, PermissionList
-src/components/organisms/   # Larger self-contained sections — SessionRow, ClaudeMdEditor,
-                            #   CommandPalette, Header, Sidebar, PermissionGate, charts/*
-src/components/templates/   # Page-level layouts with named slots — AppShell
+apps/desktop/src/components/atoms/       # Smallest indivisible UI primitives — ShadCN primitives (badge, button, card, …),
+                                         #   StatusDot, GlowCard, PulseDot, BrandIcons
+apps/desktop/src/components/molecules/   # Small compositions of atoms — ActivityPill, SessionStatusBadge,
+                                         #   StatCard, PermissionList
+apps/desktop/src/components/organisms/   # Larger self-contained sections — SessionRow, ClaudeMdEditor,
+                                         #   CommandPalette, Header, Sidebar, PermissionGate, charts/*
+apps/desktop/src/components/templates/   # Page-level layouts with named slots — AppShell
 ```
 
 There are no `src/components/ui/`, `src/components/layout/`, `src/components/charts/`, or `src/components/icons/` folders — everything has been migrated.
@@ -91,7 +106,7 @@ Decision guide:
 - A complete UI block with its own state or significant layout (rows, cards, lists, alerts, charts) → **organism**
 - Reusable page skeleton with named slots → **template**
 
-Component-specific types and variant definitions live in the same file as their component. Pure data utilities (formatters, constants, mappers) go under `src/lib/`, not in the component tree.
+Component-specific types and variant definitions live in the same file as their component. Pure data utilities (formatters, constants, mappers) go under `apps/desktop/src/lib/`, not in the component tree.
 
 ### UI: one component per file
 
