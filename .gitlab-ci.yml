@@ -44,7 +44,7 @@ e2e:
   image: harbor.local.darkanakin41.com/docker-hub/library/node:22-bookworm
   script:
     - pnpm install --frozen-lockfile
-    - pnpm playwright install --with-deps chromium
+    - pnpm --filter @atelier/desktop exec playwright install --with-deps chromium
     - pnpm test:e2e
 
 # ── Build (tag-only — Tauri needs Rust + webkit2gtk) ──────────────────────
@@ -76,21 +76,21 @@ tauri:build:linux:
     key:
       files:
         - pnpm-lock.yaml
-        - src-tauri/Cargo.lock
+        - apps/desktop/src-tauri/Cargo.lock
     paths:
       - .pnpm-store
       - .cargo/registry
       - .cargo/git
-      - src-tauri/target
+      - apps/desktop/src-tauri/target
   script:
     - export PATH="$CARGO_HOME/bin:$PATH"
     - pnpm install --frozen-lockfile
-    - pnpm tauri build --bundles deb,appimage
+    - pnpm build:desktop:linux
   artifacts:
     name: "atelier-$CI_COMMIT_TAG-linux-x86_64"
     paths:
-      - src-tauri/target/release/bundle/appimage/*.AppImage
-      - src-tauri/target/release/bundle/deb/*.deb
+      - apps/desktop/src-tauri/target/release/bundle/appimage/*.AppImage
+      - apps/desktop/src-tauri/target/release/bundle/deb/*.deb
     expire_in: 4 weeks
 
 # ── Release (tag-only — upload binaries and attach to release) ─────────────
@@ -106,8 +106,8 @@ release:upload:
     - apk add --no-cache curl
     - |
       for f in \
-        src-tauri/target/release/bundle/appimage/*.AppImage \
-        src-tauri/target/release/bundle/deb/*.deb; do
+        apps/desktop/src-tauri/target/release/bundle/appimage/*.AppImage \
+        apps/desktop/src-tauri/target/release/bundle/deb/*.deb; do
         [ -f "$f" ] || continue
         name=$(basename "$f")
 
