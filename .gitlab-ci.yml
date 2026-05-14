@@ -1,5 +1,6 @@
 stages:
   - lint
+  - test
   - build
   - release
 
@@ -38,9 +39,42 @@ typecheck:
     - pnpm install --frozen-lockfile
     - pnpm typecheck
 
+# ── Test ───────────────────────────────────────────────────────────────────
+
+unit:shared:
+  <<: *node_base
+  stage: test
+  script:
+    - pnpm install --frozen-lockfile
+    - pnpm --filter @atelier/shared test:ci
+  artifacts:
+    when: always
+    reports:
+      junit: packages/shared/test-results/junit.xml
+    expire_in: 1 week
+
+unit:desktop:
+  <<: *node_base
+  stage: test
+  script:
+    - pnpm install --frozen-lockfile
+    - pnpm --filter @atelier/desktop test:ci
+  coverage: '/All files\s*\|\s*([\d.]+)/'
+  artifacts:
+    when: always
+    expose_as: Coverage Report
+    reports:
+      junit: apps/desktop/test-results/junit.xml
+      coverage_report:
+        coverage_format: cobertura
+        path: apps/desktop/coverage/cobertura-coverage.xml
+    paths:
+      - apps/desktop/coverage/
+    expire_in: 1 week
+
 e2e:
   <<: *node_base
-  stage: lint
+  stage: test
   image: harbor.local.darkanakin41.com/docker-hub/library/node:22-bookworm
   script:
     - pnpm install --frozen-lockfile

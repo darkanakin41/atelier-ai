@@ -1,0 +1,190 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen, fireEvent } from "@testing-library/react";
+import type { Workspace, WorkspaceSnapshot } from "@/store/workspaces";
+
+const mockState = vi.hoisted(() => ({
+  workspaces: [] as Workspace[],
+  layouts: {} as Record<string, unknown>,
+  history: [] as WorkspaceSnapshot[],
+  create: vi.fn(),
+  open: vi.fn(),
+}));
+
+vi.mock("@/store/workspaces", () => ({
+  useWorkspaces: (sel: (s: typeof mockState) => unknown) => sel(mockState),
+}));
+
+import { CommandPalette } from "./CommandPalette";
+
+const DEFAULT_PROPS = {
+  open: true,
+  onClose: vi.fn(),
+  onSelectWorkspace: vi.fn(),
+  onNewWorkspace: vi.fn(),
+};
+
+function makeWorkspace(overrides: Partial<Workspace> = {}): Workspace {
+  return {
+    id: "ws-1",
+    name: "My Project",
+    folder: "/home/user/project",
+    agentId: "claude",
+    createdAt: 1000,
+    sessionCount: 0,
+    ...overrides,
+  };
+}
+
+function makeSnapshot(overrides: Partial<WorkspaceSnapshot> = {}): WorkspaceSnapshot {
+  return {
+    id: "snap-1",
+    name: "Old Project",
+    folder: "/home/user/old",
+    agentId: "claude",
+    lastOpenedAt: 1000,
+    ...overrides,
+  };
+}
+
+beforeEach(() => {
+  mockState.workspaces = [];
+  mockState.layouts = {};
+  mockState.history = [];
+  mockState.create.mockClear().mockResolvedValue("new-ws-id");
+  mockState.open.mockClear();
+  DEFAULT_PROPS.onClose.mockClear();
+  DEFAULT_PROPS.onSelectWorkspace.mockClear();
+  DEFAULT_PROPS.onNewWorkspace.mockClear();
+  // jsdom stubs
+  window.HTMLElement.prototype.scrollIntoView = vi.fn();
+  global.requestAnimationFrame = (cb) => { cb(0); return 0; };
+});
+
+describe("CommandPalette", () => {
+  it("renders nothing when closed", () => {
+    render(<CommandPalette {...DEFAULT_PROPS} open={false} />);
+    expect(screen.queryByRole("textbox", { name: "Search workspaces" })).not.toBeInTheDocument();
+  });
+
+  it("renders the search input when open", () => {
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    expect(screen.getByRole("textbox", { name: "Search workspaces" })).toBeInTheDocument();
+  });
+
+  it("shows empty state when no results match a query", () => {
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    fireEvent.change(screen.getByRole("textbox", { name: "Search workspaces" }), {
+      target: { value: "zzznomatch" },
+    });
+    expect(screen.getByText("No workspaces found.")).toBeInTheDocument();
+  });
+
+  it("shows workspace items", () => {
+    mockState.workspaces = [makeWorkspace({ name: "Alpha" })];
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    expect(screen.getByText("Alpha")).toBeInTheDocument();
+  });
+
+  it("filters workspaces by name case-insensitively", () => {
+    mockState.workspaces = [
+      makeWorkspace({ id: "ws-1", name: "Alpha Project" }),
+      makeWorkspace({ id: "ws-2", name: "Beta Project" }),
+    ];
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    fireEvent.change(screen.getByRole("textbox", { name: "Search workspaces" }), {
+      target: { value: "alpha" },
+    });
+    expect(screen.getByText("Alpha Project")).toBeInTheDocument();
+    expect(screen.queryByText("Beta Project")).not.toBeInTheDocument();
+  });
+
+  it("filters workspaces by folder path", () => {
+    mockState.workspaces = [
+      makeWorkspace({ id: "ws-1", name: "App", folder: "/home/user/frontend" }),
+      makeWorkspace({ id: "ws-2", name: "API", folder: "/home/user/backend" }),
+    ];
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    fireEvent.change(screen.getByRole("textbox", { name: "Search workspaces" }), {
+      target: { value: "frontend" },
+    });
+    expect(screen.getByText("App")).toBeInTheDocument();
+    expect(screen.queryByText("API")).not.toBeInTheDocument();
+  });
+
+  it("shows ghost items from history not present in current workspaces", () => {
+    mockState.workspaces = [makeWorkspace({ id: "ws-live" })];
+    mockState.history = [
+      makeSnapshot({ id: "ws-live", name: "Live (should be hidden)" }),
+      makeSnapshot({ id: "snap-ghost", name: "Ghost Project" }),
+    ];
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    expect(screen.queryByText("Live (should be hidden)")).not.toBeInTheDocument();
+    expect(screen.getByText("Ghost Project")).toBeInTheDocument();
+  });
+
+  it("shows the New workspace action when query is empty", () => {
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    expect(screen.getByText("New workspace")).toBeInTheDocument();
+  });
+
+  it("shows the New workspace action when query matches", () => {
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    fireEvent.change(screen.getByRole("textbox", { name: "Search workspaces" }), {
+      target: { value: "new" },
+    });
+    expect(screen.getByText("New workspace")).toBeInTheDocument();
+  });
+
+  it("hides the New workspace action when query does not match", () => {
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    fireEvent.change(screen.getByRole("textbox", { name: "Search workspaces" }), {
+      target: { value: "zzz" },
+    });
+    expect(screen.queryByText("New workspace")).not.toBeInTheDocument();
+  });
+
+  it("pressing Escape calls onClose", () => {
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Search workspaces" }), { key: "Escape" });
+    expect(DEFAULT_PROPS.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("pressing ArrowDown marks the second item as active", () => {
+    mockState.workspaces = [
+      makeWorkspace({ id: "ws-1", name: "Alpha" }),
+      makeWorkspace({ id: "ws-2", name: "Beta" }),
+    ];
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    const input = screen.getByRole("textbox", { name: "Search workspaces" });
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    const options = screen.getAllByRole("option");
+    expect(options[0]).toHaveAttribute("aria-selected", "false");
+    expect(options[1]).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("pressing ArrowUp does not go below the first item", () => {
+    mockState.workspaces = [makeWorkspace()];
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    const input = screen.getByRole("textbox", { name: "Search workspaces" });
+    fireEvent.keyDown(input, { key: "ArrowUp" });
+    const [first] = screen.getAllByRole("option");
+    expect(first).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("pressing Enter on a workspace calls onSelectWorkspace and onClose", () => {
+    mockState.workspaces = [makeWorkspace({ id: "ws-1" })];
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Search workspaces" }), { key: "Enter" });
+    expect(DEFAULT_PROPS.onSelectWorkspace).toHaveBeenCalledWith("ws-1");
+    expect(DEFAULT_PROPS.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("clicking the backdrop calls onClose", () => {
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    // The backdrop is the outermost fixed div — click on it directly
+    const backdrop = screen.getByRole("textbox", { name: "Search workspaces" })
+      .closest("[class*='fixed']") as HTMLElement;
+    fireEvent.click(backdrop!);
+    expect(DEFAULT_PROPS.onClose).toHaveBeenCalledTimes(1);
+  });
+});

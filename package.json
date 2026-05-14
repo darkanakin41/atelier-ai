@@ -4,6 +4,7 @@
   "version": "0.0.0",
   "scripts": {
     "dev": "pnpm --filter @atelier/desktop tauri:dev",
+    "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
     "storybook": "pnpm --filter @atelier/desktop storybook",
     "test:e2e": "pnpm --filter @atelier/desktop test:e2e",

@@ -9,7 +9,13 @@
   "dependencies": {
     "zod": "^3.24.4"
   },
+  "scripts": {
+    "test": "vitest run",
+    "test:ci": "vitest run --reporter=verbose --reporter=junit \"--outputFile.junit=test-results/junit.xml\"",
+    "typecheck": "tsc --noEmit"
+  },
   "devDependencies": {
-    "typescript": "~5.8.3"
+    "typescript": "~5.8.3",
+    "vitest": "^4.1.6"
   }
 }
