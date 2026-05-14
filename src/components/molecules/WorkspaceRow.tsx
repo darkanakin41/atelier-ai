@@ -105,6 +105,7 @@ export function WorkspaceRow({ workspace, active, sessionCount, style, onOpen }:
               <span className="truncate font-mono text-[8px] text-muted-foreground/30">
                 {AGENTS[workspace.agentId]?.label ?? workspace.agentId}
                 {workspace.lastOpenedAt ? ` · ${formatRelativeTime(workspace.lastOpenedAt)}` : ""}
+                {workspace.sessionCount > 0 ? ` · ${workspace.sessionCount} run${workspace.sessionCount === 1 ? "" : "s"}` : ""}
               </span>
             </div>
 

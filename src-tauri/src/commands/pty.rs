@@ -1,10 +1,11 @@
 use portable_pty::{native_pty_system, CommandBuilder, MasterPty, PtySize};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::io::{Read, Write};
+use std::fs::{self, File};
+use std::io::{BufWriter, Read, Write};
 use std::sync::Mutex;
 use std::thread;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 pub struct PtySession {
     pub writer: Box<dyn Write + Send>,
@@ -77,6 +78,14 @@ pub fn pty_start(
         let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
         let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
 
+        let log_writer: Option<BufWriter<File>> = app
+            .path()
+            .app_log_dir()
+            .ok()
+            .and_then(|dir| fs::create_dir_all(&dir).ok().map(|_| dir))
+            .and_then(|dir| File::create(dir.join(format!("{}.log", args.id))).ok())
+            .map(BufWriter::new);
+
         map.insert(
             args.id.clone(),
             PtySession {
@@ -89,11 +98,15 @@ pub fn pty_start(
         let id = args.id.clone();
         thread::spawn(move || {
             let mut buf = [0u8; 4096];
+            let mut log = log_writer;
             loop {
                 match reader.read(&mut buf) {
                     Ok(0) => break,
                     Ok(n) => {
                         let text = String::from_utf8_lossy(&buf[..n]).to_string();
+                        if let Some(ref mut w) = log {
+                            let _ = w.write_all(&buf[..n]);
+                        }
                         let _ = app_handle.emit(
                             "pty-data",
                             PtyDataPayload {
@@ -104,6 +117,9 @@ pub fn pty_start(
                     }
                     Err(_) => break,
                 }
+            }
+            if let Some(mut w) = log {
+                let _ = w.flush();
             }
             let exit_code = child.wait().map(|s| s.exit_code() as i64).ok();
             let _ = app_handle.emit(

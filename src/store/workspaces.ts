@@ -11,6 +11,7 @@ export type Workspace = {
   env?: Record<string, string>;
   createdAt: number;
   lastOpenedAt?: number;
+  sessionCount: number;
 };
 
 export type Session = {
@@ -118,7 +119,8 @@ export const useWorkspaces = create<State>((set, get) => ({
   loaded: false,
 
   load: async () => {
-    const list = (await store.get<Workspace[]>(KEY)) ?? [];
+    const raw = (await store.get<Workspace[]>(KEY)) ?? [];
+    const list = raw.map((w) => ({ ...w, sessionCount: w.sessionCount ?? 0 }));
     const history = (await store.get<WorkspaceSnapshot[]>(HISTORY_KEY)) ?? [];
     const savedLayouts = (await store.get<Record<string, WorkspaceLayout>>(LAYOUTS_KEY)) ?? {};
 
@@ -141,7 +143,7 @@ export const useWorkspaces = create<State>((set, get) => ({
 
   create: async ({ name, folder, agentId, remoteHost, env }) => {
     const id = crypto.randomUUID();
-    const ws: Workspace = { id, name, folder, agentId, remoteHost, env, createdAt: Date.now() };
+    const ws: Workspace = { id, name, folder, agentId, remoteHost, env, createdAt: Date.now(), sessionCount: 0 };
     const next = [...get().workspaces, ws];
     set({ workspaces: next });
     await persist(next);
@@ -190,19 +192,25 @@ export const useWorkspaces = create<State>((set, get) => ({
       const ws = s.workspaces.find((w) => w.id === id);
       if (!ws) return s;
       const now = Date.now();
-      const workspaces = s.workspaces.map((w) =>
-        w.id === id ? { ...w, lastOpenedAt: now } : w,
-      );
       const history = upsertHistory(s.history, { ...ws, lastOpenedAt: now });
-      persist(workspaces);
       persistHistory(history);
-      if (s.layouts[id]) return { activeId: id, workspaces, history };
+      if (s.layouts[id]) {
+        const workspaces = s.workspaces.map((w) =>
+          w.id === id ? { ...w, lastOpenedAt: now } : w,
+        );
+        persist(workspaces);
+        return { activeId: id, workspaces, history };
+      }
       const session = makeSession();
       const layout: WorkspaceLayout = {
         sessions: [session],
         direction: "horizontal",
         activeSessionId: session.sessionId,
       };
+      const workspaces = s.workspaces.map((w) =>
+        w.id === id ? { ...w, lastOpenedAt: now, sessionCount: (w.sessionCount ?? 0) + 1 } : w,
+      );
+      persist(workspaces);
       return { activeId: id, workspaces, history, layouts: { ...s.layouts, [id]: layout } };
     });
     void persistLayouts(get().layouts);
@@ -215,7 +223,12 @@ export const useWorkspaces = create<State>((set, get) => ({
       const layout = s.layouts[workspaceId];
       if (!layout) return s;
       const session = makeSession();
+      const workspaces = s.workspaces.map((w) =>
+        w.id === workspaceId ? { ...w, sessionCount: (w.sessionCount ?? 0) + 1 } : w,
+      );
+      persist(workspaces);
       return {
+        workspaces,
         layouts: {
           ...s.layouts,
           [workspaceId]: {
@@ -234,7 +247,12 @@ export const useWorkspaces = create<State>((set, get) => ({
       const layout = s.layouts[workspaceId];
       if (!layout) return s;
       const session = makeSession("terminal");
+      const workspaces = s.workspaces.map((w) =>
+        w.id === workspaceId ? { ...w, sessionCount: (w.sessionCount ?? 0) + 1 } : w,
+      );
+      persist(workspaces);
       return {
+        workspaces,
         layouts: {
           ...s.layouts,
           [workspaceId]: {
