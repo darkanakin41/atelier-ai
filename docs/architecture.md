@@ -2,86 +2,122 @@
 
 How Atelier is wired together. Update this file whenever the structure changes.
 
-## High-level
+## High-level (2.0.0+)
 
 ```mermaid
 flowchart LR
-    subgraph Frontend [React + Vite]
-        Sidebar[Sidebar / NewWorkspaceDialog] --> Store[Zustand workspaces store]
-        Store <--> Disk[(workspaces.json\nvia plugin-store)]
-        Term[Terminal per session] <--> XTerm[xterm.js]
-        Store --> Term
+    subgraph Desktop [Desktop — Tauri 2]
+        subgraph Frontend [React + Vite]
+            UI[Sidebar / Dialogs / Settings]
+            WS[useWorkspaces store]
+            SET[useSettings store]
+            BE[useBackend store]
+            Term[Terminal]
+        end
+
+        subgraph Rust [Tauri / Rust]
+            PTY[PTY commands\npty_start/write/resize/kill]
+            Map[HashMap&lt;id, PtySession&gt;]
+            Reader[reader thread per id]
+        end
     end
 
-    subgraph Backend [Tauri 2 + Rust]
-        Cmd[Tauri commands\npty_start/write/resize/kill\nkeyed by id]
-        Map[HashMap&lt;id, PtySession&gt;]
-        Reader[reader thread per id]
+    subgraph Backend [Backend — Node.js / Fastify]
+        REST[REST\n/workspaces · /sessions · /preferences]
+        WSIngest[WS\n/sessions/:id/stream]
+        DB[(PostgreSQL\nworkspaces · sessions\npty_events · preferences)]
     end
 
-    Child[Agent process\n e.g. pwsh -Command claude]
-
-    Term -- invoke {id, ...} --> Cmd
-    Cmd -- spawn --> Map
-    Map <--> Child
+    UI --> WS
+    UI --> SET
+    WS <-->|HTTP + local cache fallback| REST
+    SET <-->|GET/PUT /preferences| REST
+    BE -->|health probe| REST
+    Term -- invoke --> PTY
+    PTY --> Map
+    Map <--> Child[Agent process]
     Map --> Reader
-    Reader -- emit pty-data {id, data} --> Term
+    Reader -- pty-data event --> Term
+    Term -->|PtyStreamer WS| WSIngest
+    WSIngest --> DB
+    REST --> DB
 ```
-
-## Current scope (1.4.0)
-
-A single-machine desktop app with a **workspaces** model. Each workspace holds an ordered list of terminal sessions arranged in a horizontal or vertical split. Sessions can be added (Ctrl+Shift+T or the `+` button), closed, and reordered by drag-and-drop. Switching workspaces is a visibility flip — all PTYs and xterm state survive in the background. The workspace list is persisted to disk; runtime state (sessions, split direction, scrollback) is not.
-
-When no workspace is active, a **launcher page** is shown: the creation form on the left and recently opened workspaces on the right.
 
 ## Components
 
-### Frontend (`src/`)
+### Desktop frontend (`apps/desktop/src/`)
 
 | File | Role |
 | --- | --- |
-| `App.tsx` | Top-level shell. Sidebar + content layout; renders `NewWorkspacePage` when no workspace is active, otherwise renders session panes. Loads the workspace list on mount. |
-| `components/Sidebar.tsx` | Workspace list with active state + running indicator. "+ New" button calls `deactivate()` to show the launcher. Hover row reveals rename / delete. |
-| `components/NewWorkspacePage.tsx` | Launcher page: creation form (left) + recent workspaces list (right). Shown when `activeId` is undefined. |
-| `components/RemoteFolderPicker.tsx` | Editable path bar + directory list via `remote_ls`; loading/error states; `..` navigation. |
-| `components/SessionPane.tsx` | Single pane: slim header (drag handle, `#N` label, close button) + `Terminal`. Participates in `@dnd-kit/sortable` for drag-to-reorder. |
-| `components/Terminal.tsx` | xterm.js host scoped to a `sessionId`. Filters `pty-data` / `pty-exit` events by id; sends `pty_write`, `pty_resize`, `pty_kill` with id. Accepts an `onShortcut` prop wired to `attachCustomKeyEventHandler`. |
-| `store/workspaces.ts` | Zustand store: persisted workspace list, `activeId`, in-memory `layouts` map (workspaceId → `{ sessions[], direction, activeSessionId }`). Persists workspace list to `workspaces.json` via `tauri-plugin-store`. |
-| `lib/agents.ts` | The `AGENTS` map + `buildCommand(agentId, folder, remoteHost?)` — returns `{ command, args, cwd? }`. Remote workspaces produce `ssh -t <host> "cd … && claude"`. |
+| `App.tsx` | Top-level shell. Loads backend URL, workspace list, and settings on mount; starts 30 s connectivity probe. Renders the launcher page or active workspace panes. |
+| `components/organisms/Sidebar.tsx` | Workspace list, active-state indicator, rename/delete. |
+| `components/organisms/NewWorkspacePage.tsx` | Launcher: creation form + recent workspaces. Shown when `activeId` is undefined. |
+| `components/organisms/SettingsModal.tsx` | Settings dialog: terminal font size, default agent, backend URL input + connection status. |
+| `components/RemoteFolderPicker.tsx` | Editable path bar + directory listing via `remote_ls`. |
+| `components/SessionPane.tsx` | Single pane: slim header + `Terminal`. Participates in `@dnd-kit/sortable`. |
+| `components/Terminal.tsx` | xterm.js host scoped to a `sessionId`. Filters `pty-data`/`pty-exit` by id. Creates a `PtyStreamer` for transcript forwarding. |
+| `store/workspaces.ts` | Zustand store: workspace CRUD against the backend REST API; tauri-plugin-store as local cache; `pendingSync` queue for offline mutations. |
+| `store/backend.ts` | Backend URL (persisted in `config.json`), `online` flag, `BackendClient` instance, 30 s health probe. |
+| `store/settings.ts` | Terminal font size + default agent; loaded from tauri-plugin-store and merged with backend preferences on startup; `workspace.default_agent` synced to backend on change. |
+| `lib/backendClient.ts` | Typed HTTP client (`makeBackendClient`). All requests use `AbortSignal.timeout(5000)`; throws on non-ok; 204 → `undefined`. |
+| `lib/ptyStreaming.ts` | `PtyStreamer` class: POST session → open WS → forward PTY chunks as `{ ts, data: base64 }`; PATCH session closed on exit. All operations best-effort (no-op if offline). |
+| `lib/usePtySession.ts` | React hook: invokes `pty_start`, wires `pty-data`/`pty-exit` Tauri events, drives `PtyStreamer`. |
+| `lib/agents.ts` | `AGENTS` map + `buildCommand(agentId, folder, remoteHost?)`. |
 | `components/ui/*` | shadcn primitives. |
 | `lib/utils.ts` | `cn` helper. |
 
-### Backend (`src-tauri/`)
+### Desktop backend (`apps/desktop/src-tauri/`)
 
 | File | Role |
 | --- | --- |
-| `src/lib.rs` | Tauri builder, plugin registration (`dialog`, `opener`, `store`), PTY commands keyed by session id, reader threads. |
+| `src/lib.rs` | Tauri builder, plugin registration, PTY commands keyed by session id, reader threads. |
 | `Cargo.toml` | Rust deps. |
-| `capabilities/default.json` | Permissions granted to the main window (`core:default`, `dialog:default`, `opener:default`, `store:default`). |
+| `capabilities/default.json` | Permissions granted to the main window. |
+
+### Backend service (`apps/backend/src/`)
+
+| File | Role |
+| --- | --- |
+| `index.ts` | Fastify app entry point. Registers WebSocket plugin and all route modules. Binds on `HOST:PORT` from env. |
+| `routes/workspaces.ts` | `GET/POST /workspaces`, `PATCH/DELETE /workspaces/:id`. |
+| `routes/sessions.ts` | `POST /sessions`, `PATCH /sessions/:id/close`. |
+| `routes/preferences.ts` | `GET /preferences`, `PUT /preferences/:key`. |
+| `ws/pty-ingest.ts` | WebSocket handler at `/sessions/:id/stream`. Accepts `{ ts, data: base64 }` frames and appends to `pty_events`. |
+| `db/schema.ts` | Drizzle table definitions (`workspaces`, `sessions`, `pty_events`, `preferences`). |
+| `db/client.ts` | Drizzle + pg client initialised from `DATABASE_URL`. |
+
+### Shared (`packages/shared/src/`)
+
+| File | Role |
+| --- | --- |
+| `types/workspace.ts` | `WorkspaceSchema`, `CreateWorkspaceSchema`, `UpdateWorkspaceSchema` (Zod). |
+| `types/session.ts` | `SessionSchema`, `CreateSessionSchema`. |
 
 ## PTY lifecycle
 
 The Rust side keeps a `Mutex<HashMap<String, PtySession>>` so multiple PTYs run in parallel, each addressed by a session id minted on the frontend.
 
-1. **Open workspace.** The user clicks a workspace in the sidebar. If no runtime exists for it, the store generates a fresh `sessionId` (uuid via `crypto.randomUUID()`) and inserts a runtime entry.
-2. **Terminal mounts**, keyed on `sessionId`. It creates an xterm instance, opens it on a DOM ref, attaches the `FitAddon` and `WebglAddon`.
-3. **Listeners armed.** It calls `listen("pty-data", ...)` and `listen("pty-exit", ...)` before starting the PTY, filtering each event by `payload.id === sessionId` so events from sibling sessions don't cross over.
+1. **Open workspace.** The store generates a fresh `sessionId` (uuid) and inserts a runtime entry.
+2. **Terminal mounts**, keyed on `sessionId`. Creates xterm, attaches `FitAddon` and `WebglAddon`.
+3. **Listeners armed.** Calls `listen("pty-data", ...)` and `listen("pty-exit", ...)`, filtering by `payload.id === sessionId`.
 4. **`pty_start` invoked** with `{ id, command, args, cwd, rows, cols }`.
-5. **Rust side** opens a PTY pair via `native_pty_system().openpty(...)`, spawns the child on the slave side, takes a writer and a cloned reader from the master, inserts `{ writer, master }` into the map under `id`, and spawns a reader thread that emits `pty-data` with `{ id, data }` payloads.
-6. **Bidirectional flow.** xterm's `onData` → `invoke("pty_write", { id, data })` → Rust looks up the writer in the map. PTY output → reader thread → `emit("pty-data", { id, data })` → frontend listener (filtered by id) → `term.write(...)`.
-7. **Switch workspaces.** Setting `activeId` to another workspace in the store flips visibility on the terminal panes. No PTY is killed; both runtimes keep streaming into their xterm instances (offscreen output accumulates in the buffer).
-8. **Delete workspace / app quit.** Removing a workspace removes its runtime; the Terminal unmounts and invokes `pty_kill` with its id, which removes the entry from the map (dropping writer + master signals EOF to the reader, which exits cleanly).
-9. **Child exit.** The reader hits EOF, emits `pty-exit` with `{ id }`, and the thread exits. The terminal prints `[process exited]` and the store marks the runtime `exited`.
+5. **Rust side** opens a PTY pair, spawns the child on the slave side, inserts `{ writer, master }` into the map, and spawns a reader thread that emits `pty-data`.
+6. **`PtyStreamer.start(workspaceId)`** — POSTs a session to the backend, opens a WebSocket to `/sessions/:id/stream`.
+7. **Bidirectional flow.** xterm `onData` → `invoke("pty_write")` → Rust writer. PTY output → reader thread → `pty-data` event → xterm `write` + `PtyStreamer.forward(data)` → WS frame to backend.
+8. **Exit.** Reader hits EOF, emits `pty-exit`. `PtyStreamer.close(exitCode)` PATCHes the session. Terminal prints `[process exited]`.
+9. **Delete / quit.** Terminal unmounts → `pty_kill` → entry dropped from map (EOF → reader exits).
 
 ## State and key flow
 
-The session id minted on workspace open is the stable key. The `Terminal` component is keyed on `sessionId`, so a runtime gets exactly one xterm instance for its lifetime — switching workspaces is a visibility flip, not a remount, which preserves scrollback. Killing and starting a fresh session for a workspace means generating a new `sessionId`.
+The session id minted on workspace open is the stable key end-to-end: Tauri PTY map, xterm instance, backend session row, and WebSocket path all use it. Switching workspaces is a visibility flip, not a remount — PTY and scrollback survive in the background.
 
-The workspace list itself is persisted to `workspaces.json` (via `tauri-plugin-store`) on every mutation. The `runtimes` map is in-memory only, so quitting the app drops all running sessions and the next launch starts fresh with workspaces idle.
+Workspace list: canonical state is the backend; tauri-plugin-store is the local cache. On mutation the store updates locally first (optimistic), then calls the backend. On failure the mutation is queued in `pendingSync` and replayed on the next successful health probe (every 30 s).
+
+Settings: `terminalFontSize` is local-only. `defaultAgentId` is mirrored to `workspace.default_agent` in the backend preferences table on every change.
 
 ## Agent invocation
 
-Agents are defined in `src/lib/agents.ts` as:
+Agents are defined in `apps/desktop/src/lib/agents.ts`:
 
 ```ts
 const AGENTS = {
@@ -93,12 +129,8 @@ const AGENTS = {
 };
 ```
 
-On Windows we host the agent inside `pwsh` so PATH resolution finds `.cmd` shims (npm-installed CLIs like `claude` install as `claude.cmd`). `portable-pty`'s `CommandBuilder` uses `CreateProcess` under the hood, which doesn't search PATH for `.cmd` extensions by itself. Adding a new agent means adding a row to the map; pick the hosting shell that matches its installer.
-
-## Future layout improvements
-
-The current layout model is flat: N sessions arranged in one direction (H or V) with equal splits. To add resizable dividers, replace equal flex fractions with a `flex-basis` driven by per-session size state and wire `onMouseDown` resize handles between panes. Nested splits (tmux-style) would require a recursive tree data structure — deferred beyond 1.x.
+On Windows the agent is hosted inside `pwsh` so PATH resolution finds `.cmd` shims. `portable-pty`'s `CommandBuilder` uses `CreateProcess` which doesn't search PATH for `.cmd` extensions directly.
 
 ## Future phases
 
-See [`project-plan.md`](project-plan.md) for the full roadmap, goals, and open questions. 2.0.0 splits the runtime into a Kubernetes service so the same backend can be driven from multiple clients.
+See [`project-plan.md`](project-plan.md) for the full roadmap. 3.0.0 adds multi-machine support (auth layer, shared backend, multiple clients pointing at the same Postgres).

@@ -9,12 +9,27 @@ Local setup, the dev loop, and known gotchas. Update this file whenever a new qu
 - Rust stable, MSVC toolchain (`rustup default stable-x86_64-pc-windows-msvc`)
 - Visual Studio Build Tools 2022 with the **Desktop development with C++** workload (the Windows 11 SDK component is also required)
 - WebView2 runtime (already shipped with Windows 11)
+- PostgreSQL 15+ (local or Docker) — required for the backend
 
 ## First-time setup
 
 ```sh
 pnpm install
-pnpm tauri dev
+```
+
+For the backend, copy the env file and run migrations:
+
+```sh
+cp apps/backend/.env.example apps/backend/.env
+# Edit DATABASE_URL if your Postgres credentials differ from the defaults
+pnpm --filter @atelier/backend db:migrate
+```
+
+Then start everything:
+
+```sh
+pnpm tauri:dev          # desktop app (from apps/desktop/) — or pnpm dev from root
+pnpm --filter @atelier/backend dev   # backend (separate terminal)
 ```
 
 The first `pnpm tauri dev` downloads and compiles the full Rust dependency tree (~400 crates, a few minutes). Subsequent runs are incremental.
@@ -25,6 +40,70 @@ The first `pnpm tauri dev` downloads and compiles the full Rust dependency tree 
 - **Rust changes** (`src-tauri/**`) — Tauri watches and recompiles. The app process is killed and re-spawned; the existing window closes.
 - **Capability/permission changes** (`src-tauri/capabilities/**`) — also triggers a rebuild.
 - **Dep changes** (`package.json` / `Cargo.toml`) — `pnpm install` for JS, automatic for Rust on next build.
+- **Backend changes** (`apps/backend/src/**`) — `tsx watch` picks them up automatically.
+- **Schema changes** (`apps/backend/src/db/schema.ts`) — run `pnpm --filter @atelier/backend db:generate` then `db:migrate`.
+
+## Backend
+
+### Running locally
+
+```sh
+cd apps/backend
+cp .env.example .env   # once
+pnpm dev               # starts on http://localhost:3000
+```
+
+The backend needs `DATABASE_URL`, `PORT` (default 3000), and `HOST` (default `0.0.0.0`). A quick Postgres setup with Docker:
+
+```sh
+docker run -d --name atelier-pg \
+  -e POSTGRES_USER=atelier -e POSTGRES_PASSWORD=atelier -e POSTGRES_DB=atelier \
+  -p 5432:5432 postgres:15-alpine
+```
+
+### Pointing the desktop app at the backend
+
+Open Settings in the desktop app (gear icon in the sidebar), enter the backend URL (e.g. `http://localhost:3000`), and click Save. The URL is stored locally; `Connected` / `Disconnected` reflects the live health-check state.
+
+The default URL is `http://localhost:3000`. If you change `PORT` in the backend `.env`, update the URL in Settings to match.
+
+### Offline mode
+
+When the backend is unreachable the desktop app continues to work:
+
+- Workspace changes are cached locally in `workspaces.json` (tauri-plugin-store) and queued in `pendingSync`.
+- On reconnect (30 s probe or at startup) the queue is replayed: PATCH existing, POST if 404, skip if local is gone.
+- Preferences fall back to the last locally-saved value.
+
+### Running migrations
+
+```sh
+pnpm --filter @atelier/backend db:generate   # after changing schema.ts
+pnpm --filter @atelier/backend db:migrate    # applies pending migrations
+```
+
+Migration files live in `apps/backend/src/db/migrations/`.
+
+### Building the Docker image
+
+```sh
+# from repo root
+docker build -f apps/backend/Dockerfile -t atelier-backend:local .
+docker run -e DATABASE_URL=postgresql://... -p 3000:3000 atelier-backend:local
+```
+
+The multi-stage Dockerfile builds `packages/shared` and `apps/backend` together, then produces a minimal production image (`node:22-alpine` + compiled JS + production deps).
+
+### ArgoCD / Helm (production)
+
+The Helm chart and ArgoCD Application manifest live in the dedicated infrastructure repo. The chart expects:
+
+- `image.tag` — Docker image tag to deploy
+- `env.DATABASE_URL` injected as a Kubernetes Secret by ArgoCD (ExternalSecret or SealedSecret, depending on the cluster setup)
+
+ArgoCD syncs the `backend` Application on every chart change. Postgres is provisioned by a separate `postgres` Application in the same ArgoCD project; the `DATABASE_URL` secret is shared between them. No manual DB provisioning is needed in production.
+
+To release a new backend version: build and push the image, update `image.tag` in the Helm `values.yaml`, commit to the infra repo — ArgoCD picks it up automatically.
 
 ## Gotchas
 
@@ -102,3 +181,10 @@ Components land in `src/components/ui/`. Import via `@/components/ui/<name>`.
 2. Register it in `src-tauri/src/lib.rs` with `.plugin(tauri_plugin_something::init())`.
 3. Add `"something:default"` to `src-tauri/capabilities/default.json` permissions.
 4. Add the JS package: `pnpm add @tauri-apps/plugin-something`.
+
+### A new backend route
+
+1. Create `apps/backend/src/routes/<name>.ts` — export a Fastify plugin function.
+2. Register it in `apps/backend/src/index.ts` with `app.register(...)`.
+3. Add the corresponding typed methods to `apps/desktop/src/lib/backendClient.ts`.
+4. Add Zod schemas for request/response bodies to `packages/shared/src/types/` if shared with the frontend.

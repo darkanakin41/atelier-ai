@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -13,8 +14,11 @@ import {
 } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { StatusDot } from "@/components/atoms/StatusDot";
 import { AGENTS, type AgentId } from "@/lib/agents";
 import { useSettings } from "@/store/settings";
+import { useBackend } from "@/store/backend";
 
 type Props = {
   open: boolean;
@@ -23,6 +27,8 @@ type Props = {
 
 export function SettingsModal({ open, onClose }: Props) {
   const settings = useSettings();
+  const { url, online, setUrl } = useBackend();
+  const [urlDraft, setUrlDraft] = useState(url);
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
@@ -92,6 +98,40 @@ export function SettingsModal({ open, onClose }: Props) {
                 ))}
               </SelectContent>
             </Select>
+          </div>
+
+          {/* Backend URL */}
+          <div className="flex flex-col gap-2">
+            <Label
+              htmlFor="settings-backend-url"
+              className="font-mono text-[9px] tracking-[0.2em] text-muted-foreground/60 uppercase"
+            >
+              Backend URL
+            </Label>
+            <div className="flex gap-2">
+              <Input
+                id="settings-backend-url"
+                aria-label="Backend URL"
+                value={urlDraft}
+                onChange={(e) => setUrlDraft(e.target.value)}
+                placeholder="http://localhost:3000"
+                className="font-mono text-xs"
+              />
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setUrl(urlDraft)}
+                disabled={urlDraft === url}
+              >
+                Save
+              </Button>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <StatusDot status={online ? "running" : "idle"} />
+              <span className="font-mono text-[10px] text-muted-foreground/60">
+                {online ? "Connected" : "Disconnected"}
+              </span>
+            </div>
           </div>
         </div>
 
