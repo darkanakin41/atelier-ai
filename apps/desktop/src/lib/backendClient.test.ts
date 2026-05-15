@@ -1,0 +1,169 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { makeBackendClient } from "./backendClient";
+
+const mockFetch = vi.fn();
+vi.stubGlobal("fetch", mockFetch);
+
+function mockResponse(status: number, body?: unknown): Response {
+  return {
+    ok: status < 400,
+    status,
+    json: () => Promise.resolve(body),
+  } as unknown as Response;
+}
+
+beforeEach(() => {
+  mockFetch.mockReset();
+});
+
+const BASE = "http://localhost:3000";
+
+describe("makeBackendClient", () => {
+  describe("health()", () => {
+    it("calls GET /health and returns parsed JSON", async () => {
+      const payload = { status: "ok" };
+      mockFetch.mockResolvedValue(mockResponse(200, payload));
+
+      const client = makeBackendClient(BASE);
+      const result = await client.health();
+
+      expect(mockFetch).toHaveBeenCalledOnce();
+      const [url, init] = mockFetch.mock.calls[0];
+      expect(url).toBe(`${BASE}/health`);
+      expect(init.method).toBe("GET");
+      expect(result).toEqual(payload);
+    });
+
+    it("does not set Content-Type header", async () => {
+      mockFetch.mockResolvedValue(mockResponse(200, { status: "ok" }));
+
+      const client = makeBackendClient(BASE);
+      await client.health();
+
+      const [, init] = mockFetch.mock.calls[0];
+      expect((init.headers as Record<string, string>)["Content-Type"]).toBeUndefined();
+    });
+  });
+
+  describe("getWorkspaces()", () => {
+    it("calls GET /workspaces and returns array", async () => {
+      const workspaces = [
+        {
+          id: "1",
+          name: "Test",
+          folder: "/tmp",
+          agentId: "agent-1",
+          remoteHost: null,
+          createdAt: "2024-01-01",
+          updatedAt: "2024-01-01",
+        },
+      ];
+      mockFetch.mockResolvedValue(mockResponse(200, workspaces));
+
+      const client = makeBackendClient(BASE);
+      const result = await client.getWorkspaces();
+
+      expect(mockFetch).toHaveBeenCalledOnce();
+      const [url, init] = mockFetch.mock.calls[0];
+      expect(url).toBe(`${BASE}/workspaces`);
+      expect(init.method).toBe("GET");
+      expect(result).toEqual(workspaces);
+    });
+
+    it("throws when status >= 400", async () => {
+      mockFetch.mockResolvedValue(mockResponse(500));
+
+      const client = makeBackendClient(BASE);
+      await expect(client.getWorkspaces()).rejects.toThrow("GET /workspaces → 500");
+    });
+
+    it("does not set Content-Type header", async () => {
+      mockFetch.mockResolvedValue(mockResponse(200, []));
+
+      const client = makeBackendClient(BASE);
+      await client.getWorkspaces();
+
+      const [, init] = mockFetch.mock.calls[0];
+      expect((init.headers as Record<string, string>)["Content-Type"]).toBeUndefined();
+    });
+  });
+
+  describe("createWorkspace(body)", () => {
+    it("sends POST to /workspaces with Content-Type and JSON body", async () => {
+      const body = {
+        id: "new-1",
+        name: "New WS",
+        folder: "/home/user/project",
+        agentId: "agent-2",
+        remoteHost: null,
+      };
+      const created = { ...body, createdAt: "2024-01-01", updatedAt: "2024-01-01" };
+      mockFetch.mockResolvedValue(mockResponse(201, created));
+
+      const client = makeBackendClient(BASE);
+      const result = await client.createWorkspace(body);
+
+      expect(mockFetch).toHaveBeenCalledOnce();
+      const [url, init] = mockFetch.mock.calls[0];
+      expect(url).toBe(`${BASE}/workspaces`);
+      expect(init.method).toBe("POST");
+      expect((init.headers as Record<string, string>)["Content-Type"]).toBe("application/json");
+      expect(init.body).toBe(JSON.stringify(body));
+      expect(result).toEqual(created);
+    });
+  });
+
+  describe("updateWorkspace(id, body)", () => {
+    it("sends PATCH to /workspaces/:id with Content-Type and JSON body", async () => {
+      const id = "ws-42";
+      const body = { name: "Renamed" };
+      const updated = {
+        id,
+        name: "Renamed",
+        folder: "/tmp",
+        agentId: "agent-1",
+        remoteHost: null,
+        createdAt: "2024-01-01",
+        updatedAt: "2024-01-02",
+      };
+      mockFetch.mockResolvedValue(mockResponse(200, updated));
+
+      const client = makeBackendClient(BASE);
+      const result = await client.updateWorkspace(id, body);
+
+      expect(mockFetch).toHaveBeenCalledOnce();
+      const [url, init] = mockFetch.mock.calls[0];
+      expect(url).toBe(`${BASE}/workspaces/${id}`);
+      expect(init.method).toBe("PATCH");
+      expect((init.headers as Record<string, string>)["Content-Type"]).toBe("application/json");
+      expect(init.body).toBe(JSON.stringify(body));
+      expect(result).toEqual(updated);
+    });
+  });
+
+  describe("deleteWorkspace(id)", () => {
+    it("sends DELETE to /workspaces/:id and returns undefined for 204", async () => {
+      const id = "ws-99";
+      mockFetch.mockResolvedValue(mockResponse(204));
+
+      const client = makeBackendClient(BASE);
+      const result = await client.deleteWorkspace(id);
+
+      expect(mockFetch).toHaveBeenCalledOnce();
+      const [url, init] = mockFetch.mock.calls[0];
+      expect(url).toBe(`${BASE}/workspaces/${id}`);
+      expect(init.method).toBe("DELETE");
+      expect(result).toBeUndefined();
+    });
+
+    it("does not set Content-Type header", async () => {
+      mockFetch.mockResolvedValue(mockResponse(204));
+
+      const client = makeBackendClient(BASE);
+      await client.deleteWorkspace("ws-1");
+
+      const [, init] = mockFetch.mock.calls[0];
+      expect((init.headers as Record<string, string>)["Content-Type"]).toBeUndefined();
+    });
+  });
+});

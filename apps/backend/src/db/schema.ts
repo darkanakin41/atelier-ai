@@ -17,7 +17,7 @@ const bytea = customType<{ data: Buffer; notNull: false; default: false }>({
 export const workspaces = pgTable("workspaces", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: text("name").notNull(),
-  path: text("path").notNull(),
+  folder: text("path").notNull(),
   agentId: text("agent_id").notNull(),
   remoteHost: text("remote_host"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

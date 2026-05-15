@@ -70,6 +70,20 @@ Use `@atelier/shared` for types shared across packages.
 - For Tauri commands: keep them as plain functions in `apps/desktop/src-tauri/src/lib.rs` unless the file gets long enough to justify a module split. Expose them via `tauri::generate_handler![...]`.
 - For new agents: add an entry to `AGENTS` in `apps/desktop/src/lib/agents.ts`. On Windows, host the agent under `pwsh.exe -NoLogo -NoProfile -Command <agent>` so `.cmd` shims resolve.
 
+### Testing
+
+Every new module must be accompanied by unit tests. This is not optional.
+
+- **Pure functions and utilities** (`src/lib/`, `packages/shared/`) — test all non-trivial branches. Aim for full branch coverage.
+- **Zustand stores** — test each action: use `vi.hoisted` + class mocks for `LazyStore`, call actions via `store.getState()`, assert on state and mock call args.
+- **React components with logic** (organisms, stateful molecules) — test rendering, user interactions, and callback contracts using `@testing-library/react`. Mock store dependencies with `vi.mock` + `vi.hoisted`.
+- **Zod schemas** (`packages/shared/src/types/`) — test valid payloads, each rejection path, and nullable/optional fields.
+- **Skip** tests for: pure JSX with no branching logic, trivial re-exports, ShadCN compound components, and Tauri IPC wrappers (those need integration tests outside unit scope).
+
+When extracting a private helper out of a component to make it testable (e.g. `parseDiff` from `GitDiffViewer`), put it in `src/lib/` and import it back. Don't leave testable logic buried inside a component.
+
+Test file naming: `<module>.test.ts` / `<Component>.test.tsx` alongside the source file. Use `vi.hoisted` for any mock values referenced inside `vi.mock` factories. Use `LazyStore: class { ... }` (not arrow functions) when mocking constructors.
+
 ### Accessibility
 
 Every native form field (`<input>`, `<textarea>`, `<select>`) must have:
