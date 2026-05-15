@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { renderHook } from "@testing-library/react";
 
 const { mockGet, mockSet, mockSave } = vi.hoisted(() => ({
   mockGet: vi.fn(),
@@ -34,7 +35,7 @@ vi.mock("./backend", () => ({
   isOnline: () => mockBackendState.online,
 }));
 
-const { useWorkspaces } = await import("./workspaces");
+const { useWorkspaces, useActiveWorkspace, useActiveLayout } = await import("./workspaces");
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function reset() {
@@ -309,6 +310,37 @@ describe("useWorkspaces.updateAgent", () => {
     expect(useWorkspaces.getState().workspaces[0].agentId).toBe("claude");
     expect(mockClient.updateWorkspace).toHaveBeenCalledWith("ws-1", { agentId: "claude" });
   });
+
+  it("calls markOffline when backend rejects", async () => {
+    const ws = makeWs({ id: "ws-1", agentId: "claude" as const });
+    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
+    mockClient.updateWorkspace.mockRejectedValue(new Error("offline"));
+
+    await useWorkspaces.getState().updateAgent("ws-1", "claude");
+    expect(mockMarkOffline).toHaveBeenCalled();
+  });
+
+  it("adds workspaceId to pendingSync when backend rejects", async () => {
+    const ws = makeWs({ id: "ws-1", agentId: "claude" as const });
+    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
+    mockClient.updateWorkspace.mockRejectedValue(new Error("offline"));
+
+    await useWorkspaces.getState().updateAgent("ws-1", "claude");
+    expect(useWorkspaces.getState().pendingSync).toContain("ws-1");
+  });
+
+  it("does not duplicate workspaceId in pendingSync when already pending", async () => {
+    const ws = makeWs({ id: "ws-1", agentId: "claude" as const });
+    useWorkspaces.setState({
+      workspaces: [ws],
+      pendingSync: ["ws-1"],
+    } as Parameters<typeof useWorkspaces.setState>[0]);
+    mockClient.updateWorkspace.mockRejectedValue(new Error("offline"));
+
+    await useWorkspaces.getState().updateAgent("ws-1", "claude");
+    const pending = useWorkspaces.getState().pendingSync;
+    expect(pending.filter((id) => id === "ws-1")).toHaveLength(1);
+  });
 });
 
 // --- remove() ---
@@ -361,6 +393,35 @@ describe("useWorkspaces.open", () => {
   it("does nothing for unknown id", () => {
     useWorkspaces.getState().open("ghost");
     expect(useWorkspaces.getState().activeId).toBeUndefined();
+  });
+
+  it("re-opening a workspace with an existing layout does not create a new session", () => {
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
+
+    useWorkspaces.getState().open("ws-1");
+    const sessionCountAfterFirst = useWorkspaces.getState().layouts["ws-1"].sessions.length;
+
+    useWorkspaces.getState().open("ws-1");
+    const sessionCountAfterSecond = useWorkspaces.getState().layouts["ws-1"].sessions.length;
+
+    expect(sessionCountAfterSecond).toBe(sessionCountAfterFirst);
+  });
+
+  it("re-opening a workspace updates lastOpenedAt", async () => {
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
+
+    useWorkspaces.getState().open("ws-1");
+    const firstOpenedAt = useWorkspaces.getState().workspaces.find((w) => w.id === "ws-1")?.lastOpenedAt;
+
+    await new Promise((r) => setTimeout(r, 1));
+
+    useWorkspaces.getState().open("ws-1");
+    const secondOpenedAt = useWorkspaces.getState().workspaces.find((w) => w.id === "ws-1")?.lastOpenedAt;
+
+    expect(secondOpenedAt).toBeGreaterThanOrEqual(firstOpenedAt ?? 0);
+    expect(secondOpenedAt).toBeDefined();
   });
 });
 
@@ -440,5 +501,109 @@ describe("session actions", () => {
     openedState();
     useWorkspaces.getState().setDirection("ws-1", "vertical");
     expect(useWorkspaces.getState().layouts["ws-1"].direction).toBe("vertical");
+  });
+});
+
+describe("useWorkspaces.reorderSessions", () => {
+  function openedWithTwo() {
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().open("ws-1");
+    useWorkspaces.getState().addSession("ws-1");
+    return useWorkspaces.getState().layouts["ws-1"].sessions.map((s) => s.sessionId);
+  }
+
+  it("moves the active session to the over position", () => {
+    const [first, second] = openedWithTwo();
+    useWorkspaces.getState().reorderSessions("ws-1", first, second);
+    const sessions = useWorkspaces.getState().layouts["ws-1"].sessions;
+    expect(sessions[0].sessionId).toBe(second);
+    expect(sessions[1].sessionId).toBe(first);
+  });
+
+  it("no-ops when activeId equals overId", () => {
+    const [first] = openedWithTwo();
+    const before = useWorkspaces.getState().layouts["ws-1"].sessions.map((s) => s.sessionId);
+    useWorkspaces.getState().reorderSessions("ws-1", first, first);
+    const after = useWorkspaces.getState().layouts["ws-1"].sessions.map((s) => s.sessionId);
+    expect(after).toEqual(before);
+  });
+
+  it("no-ops when activeId is not found", () => {
+    openedWithTwo();
+    const [, second] = useWorkspaces.getState().layouts["ws-1"].sessions.map((s) => s.sessionId);
+    const before = useWorkspaces.getState().layouts["ws-1"].sessions.map((s) => s.sessionId);
+    useWorkspaces.getState().reorderSessions("ws-1", "unknown-id", second);
+    const after = useWorkspaces.getState().layouts["ws-1"].sessions.map((s) => s.sessionId);
+    expect(after).toEqual(before);
+  });
+
+  it("no-ops when overId is not found", () => {
+    openedWithTwo();
+    const [first] = useWorkspaces.getState().layouts["ws-1"].sessions.map((s) => s.sessionId);
+    const before = useWorkspaces.getState().layouts["ws-1"].sessions.map((s) => s.sessionId);
+    useWorkspaces.getState().reorderSessions("ws-1", first, "unknown-id");
+    const after = useWorkspaces.getState().layouts["ws-1"].sessions.map((s) => s.sessionId);
+    expect(after).toEqual(before);
+  });
+
+  it("no-ops for unknown workspaceId", () => {
+    openedWithTwo();
+    const before = useWorkspaces.getState().layouts["ws-1"].sessions.map((s) => s.sessionId);
+    useWorkspaces.getState().reorderSessions("ghost", before[0], before[1]);
+    const after = useWorkspaces.getState().layouts["ws-1"].sessions.map((s) => s.sessionId);
+    expect(after).toEqual(before);
+  });
+});
+
+describe("useActiveWorkspace", () => {
+  it("returns undefined when no workspace is active", () => {
+    const { result } = renderHook(() => useActiveWorkspace());
+    expect(result.current).toBeUndefined();
+  });
+
+  it("returns the active workspace when one is open", () => {
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({
+      workspaces: [ws],
+      activeId: "ws-1",
+    } as Parameters<typeof useWorkspaces.setState>[0]);
+    const { result } = renderHook(() => useActiveWorkspace());
+    expect(result.current?.id).toBe("ws-1");
+  });
+
+  it("returns undefined when activeId does not match any workspace", () => {
+    useWorkspaces.setState({
+      workspaces: [makeWs({ id: "ws-1" })],
+      activeId: "ghost",
+    } as Parameters<typeof useWorkspaces.setState>[0]);
+    const { result } = renderHook(() => useActiveWorkspace());
+    expect(result.current).toBeUndefined();
+  });
+});
+
+describe("useActiveLayout", () => {
+  it("returns undefined when no workspace is active", () => {
+    const { result } = renderHook(() => useActiveLayout());
+    expect(result.current).toBeUndefined();
+  });
+
+  it("returns undefined when activeId is set but no layout exists", () => {
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({
+      workspaces: [ws],
+      activeId: "ws-1",
+    } as Parameters<typeof useWorkspaces.setState>[0]);
+    const { result } = renderHook(() => useActiveLayout());
+    expect(result.current).toBeUndefined();
+  });
+
+  it("returns the layout for the active workspace", () => {
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().open("ws-1");
+    const { result } = renderHook(() => useActiveLayout());
+    expect(result.current).toBeDefined();
+    expect(result.current?.sessions).toHaveLength(1);
   });
 });

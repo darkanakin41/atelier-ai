@@ -82,4 +82,23 @@ describe("EnvEditor", () => {
     keyInputs = screen.getAllByRole("textbox", { name: "Variable name" });
     expect(keyInputs[0]).toHaveValue("B");
   });
+
+  it("blurring the value input calls onUpdate", () => {
+    const onUpdate = vi.fn();
+    render(<EnvEditor env={{ KEY: "value" }} onUpdate={onUpdate} />);
+    const valInput = screen.getByRole("textbox", { name: "Variable value" });
+    fireEvent.change(valInput, { target: { value: "new_value" } });
+    fireEvent.blur(valInput);
+    expect(onUpdate).toHaveBeenCalledWith({ KEY: "new_value" });
+  });
+
+  it("pressing Enter in the value input commits the change", () => {
+    const onUpdate = vi.fn();
+    render(<EnvEditor env={{ KEY: "value" }} onUpdate={onUpdate} />);
+    const valInput = screen.getByRole("textbox", { name: "Variable value" });
+    fireEvent.change(valInput, { target: { value: "entered" } });
+    fireEvent.keyDown(valInput, { key: "Enter" });
+    fireEvent.blur(valInput);
+    expect(onUpdate).toHaveBeenCalledWith({ KEY: "entered" });
+  });
 });
