@@ -52,6 +52,9 @@ export function makeBackendClient(baseUrl: string) {
       req<BackendSession>("POST", "/sessions", body),
     closeSession: (id: string, exitCode: number | null) =>
       req<BackendSession>("PATCH", `/sessions/${id}/close`, { exitCode }),
+    getPreferences: () => req<Record<string, unknown>>("GET", "/preferences"),
+    setPreference: (key: string, value: unknown) =>
+      req<{ key: string; value: string; updatedAt: string }>("PUT", `/preferences/${key}`, { value }),
   };
 }
 

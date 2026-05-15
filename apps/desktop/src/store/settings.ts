@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { LazyStore } from "@tauri-apps/plugin-store";
 import type { AgentId } from "@/lib/agents";
+import { useBackend } from "./backend";
 
 export type Settings = {
   defaultAgentId: AgentId;
@@ -28,6 +29,18 @@ export const useSettings = create<State>((set, get) => ({
   load: async () => {
     const saved = (await store.get<Partial<Settings>>(KEY)) ?? {};
     set({ ...DEFAULTS, ...saved, loaded: true });
+
+    const { client } = useBackend.getState();
+    try {
+      const prefs = await client.getPreferences();
+      const patch: Partial<Settings> = {};
+      if (typeof prefs["workspace.default_agent"] === "string") {
+        patch.defaultAgentId = prefs["workspace.default_agent"] as AgentId;
+      }
+      if (Object.keys(patch).length) set(patch);
+    } catch {
+      // backend unavailable — keep local values
+    }
   },
 
   update: async (patch) => {
@@ -38,5 +51,14 @@ export const useSettings = create<State>((set, get) => ({
       terminalFontSize: current.terminalFontSize,
     });
     await store.save();
+
+    if (patch.defaultAgentId !== undefined) {
+      const { client } = useBackend.getState();
+      try {
+        await client.setPreference("workspace.default_agent", patch.defaultAgentId);
+      } catch {
+        // best-effort
+      }
+    }
   },
 }));
