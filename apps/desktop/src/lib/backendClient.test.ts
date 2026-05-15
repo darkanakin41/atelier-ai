@@ -166,4 +166,44 @@ describe("makeBackendClient", () => {
       expect((init.headers as Record<string, string>)["Content-Type"]).toBeUndefined();
     });
   });
+
+  describe("createSession(body)", () => {
+    it("sends POST to /sessions with id and workspaceId", async () => {
+      const body = { id: "sess-1", workspaceId: "ws-1" };
+      const created = { ...body, startedAt: "2024-01-01T00:00:00Z", exitedAt: null, exitCode: null };
+      mockFetch.mockResolvedValue(mockResponse(201, created));
+
+      const client = makeBackendClient(BASE);
+      const result = await client.createSession(body);
+
+      const [url, init] = mockFetch.mock.calls[0];
+      expect(url).toBe(`${BASE}/sessions`);
+      expect(init.method).toBe("POST");
+      expect(init.body).toBe(JSON.stringify(body));
+      expect(result).toEqual(created);
+    });
+  });
+
+  describe("closeSession(id, exitCode)", () => {
+    it("sends PATCH to /sessions/:id/close with exitCode", async () => {
+      const updated = { id: "sess-1", workspaceId: "ws-1", startedAt: "2024-01-01T00:00:00Z", exitedAt: "2024-01-01T01:00:00Z", exitCode: 0 };
+      mockFetch.mockResolvedValue(mockResponse(200, updated));
+
+      const client = makeBackendClient(BASE);
+      await client.closeSession("sess-1", 0);
+
+      const [url, init] = mockFetch.mock.calls[0];
+      expect(url).toBe(`${BASE}/sessions/sess-1/close`);
+      expect(init.method).toBe("PATCH");
+      expect(JSON.parse(init.body as string)).toEqual({ exitCode: 0 });
+    });
+
+    it("accepts null exitCode", async () => {
+      mockFetch.mockResolvedValue(mockResponse(200, {}));
+      const client = makeBackendClient(BASE);
+      await client.closeSession("sess-1", null);
+      const [, init] = mockFetch.mock.calls[0];
+      expect(JSON.parse(init.body as string)).toEqual({ exitCode: null });
+    });
+  });
 });

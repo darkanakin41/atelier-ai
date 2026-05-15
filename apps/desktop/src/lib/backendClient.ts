@@ -11,6 +11,14 @@ export type BackendWorkspace = {
 export type CreateBackendWorkspace = Omit<BackendWorkspace, "createdAt" | "updatedAt">;
 export type UpdateBackendWorkspace = Partial<Omit<BackendWorkspace, "id" | "createdAt" | "updatedAt">>;
 
+export type BackendSession = {
+  id: string;
+  workspaceId: string;
+  startedAt: string;
+  exitedAt: string | null;
+  exitCode: number | null;
+};
+
 async function request<T>(
   baseUrl: string,
   method: string,
@@ -40,6 +48,10 @@ export function makeBackendClient(baseUrl: string) {
     updateWorkspace: (id: string, body: UpdateBackendWorkspace) =>
       req<BackendWorkspace>("PATCH", `/workspaces/${id}`, body),
     deleteWorkspace: (id: string) => req<void>("DELETE", `/workspaces/${id}`),
+    createSession: (body: { id: string; workspaceId: string }) =>
+      req<BackendSession>("POST", "/sessions", body),
+    closeSession: (id: string, exitCode: number | null) =>
+      req<BackendSession>("PATCH", `/sessions/${id}/close`, { exitCode }),
   };
 }
 

@@ -1,0 +1,135 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+
+const { mockClient } = vi.hoisted(() => ({
+  mockClient: {
+    createSession: vi.fn(),
+    closeSession: vi.fn(),
+  },
+}));
+
+vi.mock("@/store/backend", () => ({
+  useBackend: {
+    getState: () => ({
+      client: mockClient,
+      url: "http://localhost:3000",
+    }),
+  },
+}));
+
+// Mock WebSocket — track the last created instance so tests can inspect it
+let lastWs: MockWebSocket | null = null;
+
+class MockWebSocket {
+  static OPEN = 1;
+  static CLOSED = 3;
+  readonly url: string;
+  readyState = MockWebSocket.OPEN;
+  send = vi.fn();
+  close = vi.fn();
+  onopen: ((e: Event) => void) | null = null;
+  onerror: ((e: Event) => void) | null = null;
+
+  constructor(url: string) {
+    this.url = url;
+    lastWs = this;
+    // Auto-resolve onopen asynchronously so PtyStreamer.connect resolves
+    setTimeout(() => this.onopen?.(new Event("open")), 0);
+  }
+}
+
+vi.stubGlobal("WebSocket", Object.assign(MockWebSocket, { OPEN: 1, CLOSED: 3 }));
+
+const { PtyStreamer } = await import("./ptyStreaming");
+
+const SESSION_ID = "11111111-1111-1111-1111-111111111111";
+const WORKSPACE_ID = "22222222-2222-2222-2222-222222222222";
+
+beforeEach(() => {
+  mockClient.createSession.mockReset().mockResolvedValue({});
+  mockClient.closeSession.mockReset().mockResolvedValue({});
+  lastWs = null;
+});
+
+describe("PtyStreamer.start", () => {
+  it("creates a backend session with the correct ids", async () => {
+    const streamer = new PtyStreamer(SESSION_ID);
+    await streamer.start(WORKSPACE_ID);
+    expect(mockClient.createSession).toHaveBeenCalledWith({
+      id: SESSION_ID,
+      workspaceId: WORKSPACE_ID,
+    });
+  });
+
+  it("opens a WebSocket to the correct URL", async () => {
+    const streamer = new PtyStreamer(SESSION_ID);
+    await streamer.start(WORKSPACE_ID);
+    expect(lastWs).not.toBeNull();
+    expect(lastWs!.url).toBe(`ws://localhost:3000/sessions/${SESSION_ID}/stream`);
+  });
+
+  it("silently ignores backend errors (best-effort)", async () => {
+    mockClient.createSession.mockRejectedValue(new Error("backend down"));
+    const streamer = new PtyStreamer(SESSION_ID);
+    await expect(streamer.start(WORKSPACE_ID)).resolves.toBeUndefined();
+  });
+});
+
+describe("PtyStreamer.forward", () => {
+  it("sends a JSON message with ts and base64 data", async () => {
+    const streamer = new PtyStreamer(SESSION_ID);
+    await streamer.start(WORKSPACE_ID);
+
+    streamer.forward("hello");
+
+    const ws = lastWs!;
+    expect(ws.send).toHaveBeenCalledTimes(1);
+    const msg = JSON.parse((ws.send as ReturnType<typeof vi.fn>).mock.calls[0][0] as string);
+    expect(typeof msg.ts).toBe("number");
+    expect(typeof msg.data).toBe("string");
+    // base64 of "hello"
+    expect(atob(msg.data as string)).toBe("hello");
+  });
+
+  it("is a no-op when WebSocket is not open", () => {
+    const streamer = new PtyStreamer(SESSION_ID);
+    // Never called start() — ws is null
+    expect(() => streamer.forward("data")).not.toThrow();
+  });
+});
+
+describe("PtyStreamer.close", () => {
+  it("patches the backend session with the exit code", async () => {
+    const streamer = new PtyStreamer(SESSION_ID);
+    await streamer.start(WORKSPACE_ID);
+    await streamer.close(0);
+    expect(mockClient.closeSession).toHaveBeenCalledWith(SESSION_ID, 0);
+  });
+
+  it("closes the WebSocket", async () => {
+    const streamer = new PtyStreamer(SESSION_ID);
+    await streamer.start(WORKSPACE_ID);
+    const ws = lastWs!;
+    await streamer.close(1);
+    expect(ws.close).toHaveBeenCalledTimes(1);
+  });
+
+  it("is idempotent — second call is a no-op", async () => {
+    const streamer = new PtyStreamer(SESSION_ID);
+    await streamer.start(WORKSPACE_ID);
+    await streamer.close(0);
+    await streamer.close(0);
+    expect(mockClient.closeSession).toHaveBeenCalledTimes(1);
+  });
+
+  it("works even when start was never called (best-effort cleanup)", async () => {
+    const streamer = new PtyStreamer(SESSION_ID);
+    await expect(streamer.close(null)).resolves.toBeUndefined();
+  });
+
+  it("silently ignores backend errors on close", async () => {
+    mockClient.closeSession.mockRejectedValue(new Error("network error"));
+    const streamer = new PtyStreamer(SESSION_ID);
+    await streamer.start(WORKSPACE_ID);
+    await expect(streamer.close(0)).resolves.toBeUndefined();
+  });
+});

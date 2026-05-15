@@ -4,6 +4,7 @@ import { Terminal } from "@/components/Terminal";
 
 export type DrawerScript = {
   sessionId: string;
+  workspaceId: string;
   name: string;
   command: string;
   args: string[];
@@ -70,6 +71,7 @@ export function ScriptDrawer({ script, onClose }: Props) {
         <Terminal
           key={script.sessionId}
           sessionId={script.sessionId}
+          workspaceId={script.workspaceId}
           command={script.command}
           args={script.args}
           cwd={script.cwd}
