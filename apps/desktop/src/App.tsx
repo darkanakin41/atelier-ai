@@ -349,7 +349,7 @@ function App() {
               if (!activeId) return;
               setDrawerScripts((prev) => ({
                 ...prev,
-                [activeId]: { ...spec, sessionId: crypto.randomUUID() },
+                [activeId]: { ...spec, sessionId: crypto.randomUUID(), workspaceId: activeId },
               }));
             }}
             />

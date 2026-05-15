@@ -29,6 +29,7 @@ export const SessionPane = memo(function SessionPane({
   session,
   index,
   isActive,
+  workspaceId,
   command,
   args,
   cwd,
@@ -162,6 +163,7 @@ export const SessionPane = memo(function SessionPane({
         <Terminal
           ref={termRef}
           sessionId={session.sessionId}
+          workspaceId={workspaceId}
           command={command}
           args={args}
           cwd={cwd}

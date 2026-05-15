@@ -17,6 +17,7 @@ export type TerminalHandle = {
 
 type Props = {
   sessionId: string;
+  workspaceId?: string;
   command: string;
   args: string[];
   cwd?: string;
@@ -28,7 +29,7 @@ type Props = {
 };
 
 export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
-  { sessionId, command, args, cwd, env, fontSize, onExit, onShortcut },
+  { sessionId, workspaceId, command, args, cwd, env, fontSize, onExit, onShortcut },
   ref,
 ) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -151,7 +152,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     };
   }, [sessionId]);
 
-  usePtySession(sessionId, xtermRef, { command, args, cwd, env, onExit });
+  usePtySession(sessionId, xtermRef, { command, args, cwd, env, workspaceId, onExit });
 
   useEffect(() => {
     if (searchQuery) {
