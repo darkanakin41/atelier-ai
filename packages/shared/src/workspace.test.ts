@@ -4,7 +4,7 @@ import { WorkspaceSchema, CreateWorkspaceSchema, UpdateWorkspaceSchema } from ".
 const VALID_WORKSPACE = {
   id: "550e8400-e29b-41d4-a716-446655440000",
   name: "My Project",
-  path: "/home/user/project",
+  folder: "/home/user/project",
   agentId: "claude",
   remoteHost: null,
   createdAt: "2024-01-01T00:00:00.000Z",
@@ -34,9 +34,9 @@ describe("WorkspaceSchema", () => {
     ).toThrow();
   });
 
-  it("rejects an empty path", () => {
+  it("rejects an empty folder", () => {
     expect(() =>
-      WorkspaceSchema.parse({ ...VALID_WORKSPACE, path: "" })
+      WorkspaceSchema.parse({ ...VALID_WORKSPACE, folder: "" })
     ).toThrow();
   });
 
@@ -54,28 +54,36 @@ describe("WorkspaceSchema", () => {
 });
 
 describe("CreateWorkspaceSchema", () => {
-  it("accepts payload without id, createdAt, updatedAt", () => {
+  it("accepts a full create payload with client-generated id", () => {
     const payload = {
+      id: "550e8400-e29b-41d4-a716-446655440000",
       name: "My Project",
-      path: "/home/user/project",
+      folder: "/home/user/project",
       agentId: "claude",
       remoteHost: null,
     };
     expect(() => CreateWorkspaceSchema.parse(payload)).not.toThrow();
   });
 
-  it("rejects payload that includes id", () => {
+  it("rejects payload without id (client must mint UUID)", () => {
     const payload = {
-      id: "550e8400-e29b-41d4-a716-446655440000",
       name: "My Project",
-      path: "/home/user/project",
+      folder: "/home/user/project",
       agentId: "claude",
       remoteHost: null,
     };
-    const result = CreateWorkspaceSchema.safeParse(payload);
-    // Zod strips unknown keys by default, so extra fields are silently ignored
-    expect(result.success).toBe(true);
-    expect((result as { success: true; data: unknown } & typeof result).data).not.toHaveProperty("id");
+    expect(() => CreateWorkspaceSchema.parse(payload)).toThrow();
+  });
+
+  it("rejects an invalid UUID for id", () => {
+    const payload = {
+      id: "not-a-uuid",
+      name: "My Project",
+      folder: "/home/user/project",
+      agentId: "claude",
+      remoteHost: null,
+    };
+    expect(() => CreateWorkspaceSchema.parse(payload)).toThrow();
   });
 });
 
@@ -90,5 +98,13 @@ describe("UpdateWorkspaceSchema", () => {
 
   it("rejects empty string for name even when partial", () => {
     expect(() => UpdateWorkspaceSchema.parse({ name: "" })).toThrow();
+  });
+
+  it("does not include id (id cannot be updated)", () => {
+    const result = UpdateWorkspaceSchema.safeParse({ id: "550e8400-e29b-41d4-a716-446655440000", name: "Test" });
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data).not.toHaveProperty("id");
+    }
   });
 });

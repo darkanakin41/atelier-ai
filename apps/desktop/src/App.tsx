@@ -30,6 +30,7 @@ import { buildCommand, buildTerminalCommand } from "@/lib/agents";
 import { getHljs } from "@/lib/highlight";
 import { useWorkspaces, useActiveWorkspace, useActiveLayout } from "@/store/workspaces";
 import { useSettings } from "@/store/settings";
+import { useBackend } from "@/store/backend";
 
 function App() {
   const workspaces = useWorkspaces((s) => s.workspaces);
@@ -54,18 +55,26 @@ function App() {
 
   const loadSettings = useSettings((s) => s.load);
   const terminalFontSize = useSettings((s) => s.terminalFontSize);
+  const loadBackend = useBackend((s) => s.load);
+  const probe = useWorkspaces((s) => s.probe);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
   useEffect(() => {
-    load();
+    // Load backend config first so workspaces.load() uses the correct URL
+    loadBackend().then(() => load());
     loadSettings();
     // Warm up highlight.js in the background so first file open is instant
     const t = setTimeout(() => { getHljs().catch(() => {}); }, 1500);
-    return () => clearTimeout(t);
-  }, [load, loadSettings]);
+    // Probe backend every 30 s to detect reconnect and sync pending mutations
+    const probeInterval = setInterval(() => { probe().catch(() => {}); }, 30_000);
+    return () => {
+      clearTimeout(t);
+      clearInterval(probeInterval);
+    };
+  }, [load, loadSettings, loadBackend, probe]);
 
   const [drawerScripts, setDrawerScripts] = useState<Record<string, DrawerScript>>({});
 
