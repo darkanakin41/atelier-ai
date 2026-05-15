@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, act } from "@testing-library/react";
 import type { Workspace, WorkspaceSnapshot } from "@/store/workspaces";
 
 const mockState = vi.hoisted(() => ({
@@ -186,5 +186,36 @@ describe("CommandPalette", () => {
       .closest("[class*='fixed']") as HTMLElement;
     fireEvent.click(backdrop!);
     expect(DEFAULT_PROPS.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("clicking a ghost item calls create with the ghost's data", async () => {
+    mockState.workspaces = [];
+    mockState.history = [makeSnapshot({ id: "ghost-1", name: "Ghost Project", folder: "/old", agentId: "claude", lastOpenedAt: 1000 })];
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    await act(async () => {
+      fireEvent.click(screen.getByText("Ghost Project"));
+    });
+    expect(mockState.create).toHaveBeenCalledWith({ name: "Ghost Project", folder: "/old", agentId: "claude", remoteHost: undefined });
+  });
+
+  it("clicking a ghost item calls open with the created workspace id and closes the palette", async () => {
+    mockState.workspaces = [];
+    mockState.history = [makeSnapshot({ id: "ghost-1", name: "Ghost Project", folder: "/old", agentId: "claude", lastOpenedAt: 1000 })];
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    await act(async () => {
+      fireEvent.click(screen.getByText("Ghost Project"));
+    });
+    expect(mockState.open).toHaveBeenCalledWith("new-ws-id");
+    expect(DEFAULT_PROPS.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("hovering over the New workspace action item marks it active", () => {
+    mockState.workspaces = [];
+    mockState.history = [];
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    const option = screen.getByRole("option", { name: /new workspace/i });
+    const button = option.querySelector("button") as HTMLElement;
+    fireEvent.mouseEnter(button);
+    expect(option).toHaveAttribute("aria-selected", "true");
   });
 });

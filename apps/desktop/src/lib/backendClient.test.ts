@@ -206,4 +206,59 @@ describe("makeBackendClient", () => {
       expect(JSON.parse(init.body as string)).toEqual({ exitCode: null });
     });
   });
+
+  describe("getPreferences()", () => {
+    it("calls GET /preferences and returns the parsed JSON object", async () => {
+      const payload = { theme: "dark", language: "en" };
+      mockFetch.mockResolvedValue(mockResponse(200, payload));
+
+      const client = makeBackendClient(BASE);
+      const result = await client.getPreferences();
+
+      expect(mockFetch).toHaveBeenCalledOnce();
+      const [url, init] = mockFetch.mock.calls[0];
+      expect(url).toBe(`${BASE}/preferences`);
+      expect(init.method).toBe("GET");
+      expect(result).toEqual(payload);
+    });
+
+    it("does not set Content-Type header", async () => {
+      mockFetch.mockResolvedValue(mockResponse(200, {}));
+
+      const client = makeBackendClient(BASE);
+      await client.getPreferences();
+
+      const [, init] = mockFetch.mock.calls[0];
+      expect((init.headers as Record<string, string>)["Content-Type"]).toBeUndefined();
+    });
+  });
+
+  describe("setPreference(key, value)", () => {
+    it("calls PUT /preferences/:key with Content-Type and body { value }", async () => {
+      const key = "theme";
+      const value = "dark";
+      const responseBody = { key, value, updatedAt: "2024-01-01T00:00:00Z" };
+      mockFetch.mockResolvedValue(mockResponse(200, responseBody));
+
+      const client = makeBackendClient(BASE);
+      await client.setPreference(key, value);
+
+      expect(mockFetch).toHaveBeenCalledOnce();
+      const [url, init] = mockFetch.mock.calls[0];
+      expect(url).toBe(`${BASE}/preferences/${key}`);
+      expect(init.method).toBe("PUT");
+      expect((init.headers as Record<string, string>)["Content-Type"]).toBe("application/json");
+      expect(JSON.parse(init.body as string)).toEqual({ value });
+    });
+
+    it("returns the parsed response { key, value, updatedAt }", async () => {
+      const responseBody = { key: "language", value: "en", updatedAt: "2024-06-01T00:00:00Z" };
+      mockFetch.mockResolvedValue(mockResponse(200, responseBody));
+
+      const client = makeBackendClient(BASE);
+      const result = await client.setPreference("language", "en");
+
+      expect(result).toEqual(responseBody);
+    });
+  });
 });

@@ -72,6 +72,26 @@ describe("PtyStreamer.start", () => {
     const streamer = new PtyStreamer(SESSION_ID);
     await expect(streamer.start(WORKSPACE_ID)).resolves.toBeUndefined();
   });
+
+  it("silently swallows WebSocket onerror (best-effort)", async () => {
+    class ErrorWs {
+      static OPEN = 1;
+      static CLOSED = 3;
+      onopen: ((e: Event) => void) | null = null;
+      onerror: ((e: Event) => void) | null = null;
+      send = vi.fn();
+      close = vi.fn();
+      readyState = 3;
+      constructor() {
+        lastWs = this as unknown as MockWebSocket;
+        setTimeout(() => this.onerror?.(new Event("error")), 0);
+      }
+    }
+    vi.stubGlobal("WebSocket", Object.assign(ErrorWs, { OPEN: 1, CLOSED: 3 }));
+    const streamer = new PtyStreamer(SESSION_ID);
+    await expect(streamer.start(WORKSPACE_ID)).resolves.toBeUndefined();
+    vi.stubGlobal("WebSocket", Object.assign(MockWebSocket, { OPEN: 1, CLOSED: 3 }));
+  });
 });
 
 describe("PtyStreamer.forward", () => {

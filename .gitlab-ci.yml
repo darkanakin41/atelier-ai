@@ -47,10 +47,36 @@ unit:shared:
   script:
     - pnpm install --frozen-lockfile
     - pnpm --filter @atelier/shared test:ci
+  coverage: '/Statements\s+:\s+([\d.]+)%/'
   artifacts:
     when: always
+    expose_as: Shared Coverage Report
     reports:
       junit: packages/shared/test-results/junit.xml
+      coverage_report:
+        coverage_format: cobertura
+        path: packages/shared/coverage/cobertura-coverage.xml
+    paths:
+      - packages/shared/coverage/
+    expire_in: 1 week
+
+unit:backend:
+  <<: *node_base
+  stage: test
+  script:
+    - pnpm install --frozen-lockfile
+    - pnpm --filter @atelier/backend test:ci
+  coverage: '/Statements\s+:\s+([\d.]+)%/'
+  artifacts:
+    when: always
+    expose_as: Backend Coverage Report
+    reports:
+      junit: apps/backend/test-results/junit.xml
+      coverage_report:
+        coverage_format: cobertura
+        path: apps/backend/coverage/cobertura-coverage.xml
+    paths:
+      - apps/backend/coverage/
     expire_in: 1 week
 
 unit:desktop:
