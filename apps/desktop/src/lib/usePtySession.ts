@@ -41,16 +41,10 @@ export function usePtySession(
         term.writeln(`\r\n[process exited with code ${code}]`);
         options.onExit?.(code);
         void streamer.close(exitCode);
+        tauriTransport.kill(sessionId);
       });
 
       if (disposed) return;
-
-      writeDisposable = term.onData((data) => {
-        tauriTransport.write(sessionId, data);
-      });
-      resizeDisposable = term.onResize(({ rows, cols }) => {
-        tauriTransport.resize(sessionId, rows, cols);
-      });
 
       try {
         await tauriTransport.start({
@@ -61,6 +55,16 @@ export function usePtySession(
           env: options.env ?? {},
           rows: term.rows,
           cols: term.cols,
+        });
+        if (disposed) {
+          tauriTransport.kill(sessionId);
+          return;
+        }
+        writeDisposable = term.onData((data) => {
+          tauriTransport.write(sessionId, data);
+        });
+        resizeDisposable = term.onResize(({ rows, cols }) => {
+          tauriTransport.resize(sessionId, rows, cols);
         });
         if (options.workspaceId) {
           void streamer.start(options.workspaceId);

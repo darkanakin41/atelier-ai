@@ -138,14 +138,14 @@ pub fn pty_start(
 #[tauri::command]
 pub fn pty_write(state: State<'_, PtyMap>, id: String, data: String) -> Result<(), String> {
     let mut map = state.0.lock().unwrap();
-    if let Some(session) = map.get_mut(&id) {
-        session
-            .writer
-            .write_all(data.as_bytes())
-            .map_err(|e| e.to_string())?;
-        session.writer.flush().map_err(|e| e.to_string())?;
-    }
-    Ok(())
+    let session = map
+        .get_mut(&id)
+        .ok_or_else(|| format!("no pty session: {id}"))?;
+    session
+        .writer
+        .write_all(data.as_bytes())
+        .map_err(|e| e.to_string())?;
+    session.writer.flush().map_err(|e| e.to_string())
 }
 
 #[tauri::command]

@@ -3,6 +3,17 @@ use crate::AppError;
 use serde::Serialize;
 use std::collections::HashSet;
 use std::path::Path;
+use std::process::Command;
+
+fn git_command() -> Command {
+    let mut cmd = Command::new("git");
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+    cmd
+}
 
 #[derive(Serialize)]
 pub struct NpmScript {
@@ -254,7 +265,7 @@ pub async fn read_remote_make_targets(host: String, folder: String) -> Result<Ve
 }
 
 fn read_git_diff_blocking(folder: &str) -> String {
-    std::process::Command::new("git")
+    git_command()
         .args(["-C", folder, "diff", "HEAD"])
         .output()
         .ok()
@@ -310,7 +321,7 @@ fn parse_git_status(output: &[u8]) -> std::collections::HashMap<String, String> 
 }
 
 fn read_git_status_blocking(folder: &str) -> std::collections::HashMap<String, String> {
-    std::process::Command::new("git")
+    git_command()
         .args(["-C", folder, "status", "--porcelain"])
         .output()
         .ok()

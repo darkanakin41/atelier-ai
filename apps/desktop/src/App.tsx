@@ -1,4 +1,5 @@
 import { useEffect, useCallback, useState } from "react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   DndContext,
   PointerSensor,
@@ -52,6 +53,7 @@ function App() {
 
   const activeWorkspace = useActiveWorkspace();
   const activeLayout = useActiveLayout();
+  const activeSessionId = activeLayout?.activeSessionId;
 
   const loadSettings = useSettings((s) => s.load);
   const terminalFontSize = useSettings((s) => s.terminalFontSize);
@@ -131,6 +133,27 @@ function App() {
     },
     [activeId, addSession, addTerminalSession, deactivate],
   );
+
+  // Restore terminal focus whenever the active workspace or active session changes.
+  // Workspaces switch via CSS visibility (not unmount), so xterm loses focus silently.
+  // Also re-focus when the native window regains focus (alt-tab, OS-level switch).
+  // window.addEventListener("focus") is unreliable in WebView2 — use the Tauri API instead.
+  useEffect(() => {
+    if (!activeId || !activeSessionId) return;
+
+    const focusActiveTerminal = () => {
+      window.dispatchEvent(new Event(`focus-terminal:${activeSessionId}`));
+    };
+
+    focusActiveTerminal();
+
+    let unlisten: (() => void) | undefined;
+    getCurrentWindow()
+      .onFocusChanged(({ payload: focused }) => { if (focused) focusActiveTerminal(); })
+      .then((fn) => { unlisten = fn; });
+
+    return () => { unlisten?.(); };
+  }, [activeId, activeSessionId]);
 
   // Catch shortcuts when focus is outside any terminal
   useEffect(() => {
@@ -326,12 +349,12 @@ function App() {
 
       <CommandPalette
         open={paletteOpen}
-        onClose={() => setPaletteOpen(false)}
+        onClose={() => { setPaletteOpen(false); if (activeSessionId) window.dispatchEvent(new Event(`focus-terminal:${activeSessionId}`)); }}
         onSelectWorkspace={(id) => { openWorkspace(id); setPaletteOpen(false); }}
         onNewWorkspace={() => { deactivate(); setPaletteOpen(false); }}
       />
-      <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
-      <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+      <SettingsModal open={settingsOpen} onClose={() => { setSettingsOpen(false); if (activeSessionId) window.dispatchEvent(new Event(`focus-terminal:${activeSessionId}`)); }} />
+      <ShortcutsModal open={shortcutsOpen} onClose={() => { setShortcutsOpen(false); if (activeSessionId) window.dispatchEvent(new Event(`focus-terminal:${activeSessionId}`)); }} />
       <Toaster position="bottom-right" />
 
       {activeWorkspace && (
