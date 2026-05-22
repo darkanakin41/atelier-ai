@@ -47,9 +47,8 @@ pub fn pty_start(
 ) -> Result<(), String> {
     {
         let mut map = state.0.lock().unwrap();
-        if map.contains_key(&args.id) {
-            return Err(format!("session {} already exists", args.id));
-        }
+        // Remove any stale session with the same ID (e.g. React StrictMode double-mount).
+        map.remove(&args.id);
 
         let pty_system = native_pty_system();
         let pair = pty_system
