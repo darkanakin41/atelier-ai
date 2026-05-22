@@ -137,13 +137,21 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       return true;
     });
 
-    const observer = new ResizeObserver(() => fitAddon.fit());
+    let rafId: number | null = null;
+    const observer = new ResizeObserver(() => {
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        rafId = null;
+        fitAddon.fit();
+      });
+    });
     observer.observe(containerRef.current);
 
     const focusHandler = () => term.focus();
     window.addEventListener(`focus-terminal:${sessionId}`, focusHandler);
 
     return () => {
+      if (rafId !== null) cancelAnimationFrame(rafId);
       observer.disconnect();
       window.removeEventListener(`focus-terminal:${sessionId}`, focusHandler);
       term.dispose();

@@ -30,13 +30,15 @@ export function usePtySession(
       const term = termRef.current;
       if (!term) return;
 
+      let started = false;
+
       unlistenData = tauriTransport.onData((id, data) => {
         if (id !== sessionId) return;
         term.write(data);
         streamer.forward(data);
       });
       unlistenExit = tauriTransport.onExit((id, exitCode) => {
-        if (id !== sessionId) return;
+        if (id !== sessionId || !started) return;
         const code = exitCode ?? 0;
         term.writeln(`\r\n[process exited with code ${code}]`);
         options.onExit?.(code);
@@ -56,10 +58,8 @@ export function usePtySession(
           rows: term.rows,
           cols: term.cols,
         });
-        if (disposed) {
-          tauriTransport.kill(sessionId);
-          return;
-        }
+        if (disposed) return;
+        started = true;
         writeDisposable = term.onData((data) => {
           tauriTransport.write(sessionId, data);
         });
