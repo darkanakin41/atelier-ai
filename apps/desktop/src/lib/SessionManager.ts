@@ -31,7 +31,9 @@ class TauriPtyTransport implements PtyTransport {
   }
 
   write(id: string, data: string): void {
-    invoke("pty_write", { id, data }).catch(() => {});
+    invoke("pty_write", { id, data }).catch((err) => {
+      console.warn("[pty_write]", err);
+    });
   }
 
   resize(id: string, rows: number, cols: number): void {

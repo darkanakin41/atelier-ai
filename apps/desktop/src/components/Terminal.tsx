@@ -64,6 +64,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     setSearchOpen(false);
     setSearchQuery("");
     searchRef.current?.clearDecorations();
+    xtermRef.current?.focus();
   }, []);
 
   const findNext = useCallback(() => {
@@ -169,6 +170,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
         className="h-full w-full focus-visible:outline-none"
         tabIndex={0}
         onFocus={() => xtermRef.current?.focus()}
+        onClick={() => xtermRef.current?.focus()}
       />
 
       {searchOpen && (
