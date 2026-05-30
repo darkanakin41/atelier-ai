@@ -6,6 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
 import { cn } from "@/lib/utils";
 import { Terminal, type TerminalHandle } from "@/components/Terminal";
+import { StatusDot } from "@/components/atoms/StatusDot";
 import type { Session } from "@/store/workspaces";
 
 type Props = {
@@ -23,6 +24,8 @@ type Props = {
   onExit: () => void;
   onShortcut: (e: KeyboardEvent) => boolean;
   onRename?: (name: string) => void;
+  onWaiting?: () => void;
+  onInteract?: () => void;
 };
 
 export const SessionPane = memo(function SessionPane({
@@ -40,6 +43,8 @@ export const SessionPane = memo(function SessionPane({
   onExit,
   onShortcut,
   onRename,
+  onWaiting,
+  onInteract,
 }: Props) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
     useSortable({ id: session.sessionId });
@@ -62,8 +67,6 @@ export const SessionPane = memo(function SessionPane({
 
   const defaultLabel = session.kind === "terminal" ? "SHELL" : `#${String(index + 1).padStart(2, "0")}`;
   const label = session.name ?? defaultLabel;
-
-  const exited = session.status === "exited";
 
   return (
     <div
@@ -101,6 +104,8 @@ export const SessionPane = memo(function SessionPane({
           <GripVertical className="size-3" />
         </button>
 
+        <StatusDot status={session.status} />
+
         {editing ? (
           <input
             id={`session-label-${session.sessionId}`}
@@ -132,12 +137,6 @@ export const SessionPane = memo(function SessionPane({
           </span>
         )}
 
-        {exited && (
-          <span className="font-mono text-[9px] tracking-wide text-muted-foreground/30">
-            EXITED
-          </span>
-        )}
-
         <button
           type="button"
           onClick={(e) => { e.stopPropagation(); void handleExport(); }}
@@ -158,6 +157,24 @@ export const SessionPane = memo(function SessionPane({
         </button>
       </div>
 
+      {/* Waiting-for-input banner */}
+      {session.status === "waiting" && (
+        <div
+          className="flex shrink-0 items-center gap-1.5 px-2 py-1 font-mono text-[9px] tracking-widest"
+          style={{
+            borderBottom: "1px solid color-mix(in srgb, var(--amber) 20%, transparent)",
+            background: "color-mix(in srgb, var(--amber) 6%, transparent)",
+            color: "var(--amber)",
+          }}
+        >
+          <span
+            className="inline-block size-1.5 shrink-0 rounded-full pulse-running"
+            style={{ backgroundColor: "var(--amber)", boxShadow: "0 0 4px var(--amber-glow)" }}
+          />
+          WAITING FOR INPUT
+        </div>
+      )}
+
       {/* Terminal */}
       <div className="min-h-0 flex-1 bg-[#050811] p-0.5">
         <Terminal
@@ -170,6 +187,8 @@ export const SessionPane = memo(function SessionPane({
           env={env}
           fontSize={fontSize}
           onExit={onExit}
+          onWaiting={onWaiting}
+          onInteract={onInteract}
           onShortcut={onShortcut}
         />
       </div>

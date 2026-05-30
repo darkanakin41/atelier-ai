@@ -480,6 +480,35 @@ describe("session actions", () => {
     expect(session?.status).toBe("exited");
   });
 
+  it("markWaiting marks session status as waiting", () => {
+    const sid = openedState();
+    useWorkspaces.getState().markWaiting("ws-1", sid);
+    const session = useWorkspaces.getState().layouts["ws-1"].sessions.find(
+      (s) => s.sessionId === sid,
+    );
+    expect(session?.status).toBe("waiting");
+  });
+
+  it("markRunning resets waiting session back to running", () => {
+    const sid = openedState();
+    useWorkspaces.getState().markWaiting("ws-1", sid);
+    useWorkspaces.getState().markRunning("ws-1", sid);
+    const session = useWorkspaces.getState().layouts["ws-1"].sessions.find(
+      (s) => s.sessionId === sid,
+    );
+    expect(session?.status).toBe("running");
+  });
+
+  it("markRunning does not change an exited session", () => {
+    const sid = openedState();
+    useWorkspaces.getState().markExited("ws-1", sid);
+    useWorkspaces.getState().markRunning("ws-1", sid);
+    const session = useWorkspaces.getState().layouts["ws-1"].sessions.find(
+      (s) => s.sessionId === sid,
+    );
+    expect(session?.status).toBe("exited");
+  });
+
   it("renameSession sets the session name", () => {
     const sid = openedState();
     useWorkspaces.getState().renameSession("ws-1", sid, "my tab");

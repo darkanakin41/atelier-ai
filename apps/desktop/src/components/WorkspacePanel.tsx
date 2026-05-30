@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { Search } from "lucide-react";
@@ -10,8 +10,6 @@ import { ToolSection } from "@/components/molecules/ToolSection";
 import { FileExplorer } from "@/components/organisms/FileExplorer";
 import { CodeViewer } from "@/components/organisms/CodeViewer";
 import { ErrorBoundary } from "@/components/atoms/ErrorBoundary";
-import { GitDiffViewer } from "@/components/organisms/GitDiffViewer";
-import { EnvEditor } from "@/components/organisms/EnvEditor";
 import { useRecentFiles } from "@/store/recentFiles";
 
 type NpmScript = { name: string; command: string };
@@ -26,23 +24,19 @@ type SectionState<T> = {
 
 const idle = <T,>(): SectionState<T> => ({ status: "idle", data: null, error: null });
 
-type Tab = "tools" | "files" | "git" | "env";
-const TABS: Tab[] = ["tools", "files", "git", "env"];
+type Tab = "tools" | "files";
+const TABS: Tab[] = ["tools", "files"];
 
 type Props = {
   workspaceId: string;
   folder: string;
   remoteHost?: string;
   width: number;
-  env: Record<string, string>;
   onRunScript: (spec: { name: string; command: string; args: string[]; cwd: string | undefined }) => void;
-  onUpdateEnv: (env: Record<string, string>) => void;
 };
 
-export function WorkspacePanel({ workspaceId, folder, remoteHost, width, env, onRunScript, onUpdateEnv }: Props) {
+export function WorkspacePanel({ workspaceId, folder, remoteHost, width, onRunScript }: Props) {
   const [activeTab, setActiveTab] = useState<Tab>("tools");
-  const activeTabRef = useRef<Tab>("tools");
-  useEffect(() => { activeTabRef.current = activeTab; }, [activeTab]);
   const [filter, setFilter] = useState("");
   const [jbError, setJbError] = useState<string | null>(null);
   const [jbHint, setJbHint] = useState(false);
@@ -56,7 +50,6 @@ export function WorkspacePanel({ workspaceId, folder, remoteHost, width, env, on
   const [runConfig, setRunConfig] = useState<RunConfig | null>(null);
   const [npmSection, setNpmSection] = useState<SectionState<NpmScriptsData>>(idle);
   const [makeSection, setMakeSection] = useState<SectionState<string[]>>(idle);
-  const [gitSection, setGitSection] = useState<SectionState<string>>(idle);
   const [gitStatus, setGitStatus] = useState<Record<string, string>>({});
 
   // Fetch OS run-config once — it's a pure constant on the Rust side
@@ -84,16 +77,6 @@ export function WorkspacePanel({ workspaceId, folder, remoteHost, width, env, on
       .catch((e) => setMakeSection({ status: "error", data: null, error: parseError(e) }));
   }, [folder, remoteHost]);
 
-  const fetchGit = useCallback(() => {
-    setGitSection({ status: "loading", data: null, error: null });
-    const [cmd, args] = remoteHost
-      ? (["read_remote_git_diff", { host: remoteHost, folder }] as const)
-      : (["read_git_diff", { folder }] as const);
-    invoke<string>(cmd, args)
-      .then((data) => setGitSection({ status: "done", data: data || null, error: null }))
-      .catch((e) => setGitSection({ status: "error", data: null, error: parseError(e) }));
-  }, [folder, remoteHost]);
-
   const fetchGitStatus = useCallback(() => {
     const [cmd, args] = remoteHost
       ? (["read_remote_git_status", { host: remoteHost, folder }] as const)
@@ -110,7 +93,6 @@ export function WorkspacePanel({ workspaceId, folder, remoteHost, width, env, on
     setFilesCurrentPath([]);
     setCollapsedGroups(new Set(["make"]));
     setMakeSection(idle());
-    setGitSection(idle());
     setGitStatus({});
     fetchNpm();
     // Defer git status so it doesn't compete with the initial render
@@ -126,17 +108,14 @@ export function WorkspacePanel({ workspaceId, folder, remoteHost, width, env, on
     const unlistenPromise = listen<string>("git-changed", (event) => {
       if (event.payload !== folder) return;
       if (debounce) clearTimeout(debounce);
-      debounce = setTimeout(() => {
-        fetchGitStatus();
-        if (activeTabRef.current === "git") fetchGit();
-      }, 500);
+      debounce = setTimeout(fetchGitStatus, 500);
     });
     return () => {
       if (debounce) clearTimeout(debounce);
       invoke("stop_git_watch", { folder }).catch(() => {});
       unlistenPromise.then((fn) => fn());
     };
-  }, [folder, remoteHost, fetchGitStatus, fetchGit]);
+  }, [folder, remoteHost, fetchGitStatus]);
 
   const handleToggleSection = (section: "npm" | "make") => {
     const wasCollapsed = collapsedGroups.has(section);
@@ -210,7 +189,6 @@ export function WorkspacePanel({ workspaceId, folder, remoteHost, width, env, on
             type="button"
             onClick={() => {
               setActiveTab(tab);
-              if (tab === "git" && gitSection.status === "idle") fetchGit();
               if (tab === "files" && filesCurrentPath.length === 0) {
                 const firstModified = Object.keys(gitStatus)[0];
                 if (firstModified) {
@@ -320,21 +298,6 @@ export function WorkspacePanel({ workspaceId, folder, remoteHost, width, env, on
             </div>
           )}
         </div>
-      </div>
-
-      {/* Git tab */}
-      <div className={cn("flex min-h-0 flex-1 overflow-hidden", activeTab !== "git" && "hidden")}>
-        <GitDiffViewer
-          status={gitSection.status}
-          diff={gitSection.data}
-          error={gitSection.error}
-          onRefresh={fetchGit}
-        />
-      </div>
-
-      {/* Env tab */}
-      <div className={cn("flex min-h-0 flex-1 overflow-hidden", activeTab !== "env" && "hidden")}>
-        <EnvEditor env={env} onUpdate={onUpdateEnv} />
       </div>
 
       {/* Files tab — kept mounted so navigation state survives tab switches */}

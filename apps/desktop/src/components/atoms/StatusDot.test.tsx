@@ -47,4 +47,21 @@ describe("StatusDot", () => {
     el = screen.getByRole("generic", { name: "exited" }) as HTMLElement;
     expect(el.style.backgroundColor).toBe("");
   });
+
+  it("has aria-label 'waiting' for waiting status", () => {
+    render(<StatusDot status="waiting" />);
+    expect(screen.getByRole("generic", { name: "waiting" })).toBeInTheDocument();
+  });
+
+  it("applies pulse-running class for waiting status", () => {
+    render(<StatusDot status="waiting" />);
+    const el = screen.getByRole("generic", { name: "waiting" });
+    expect(el.className).toContain("pulse-running");
+  });
+
+  it("sets amber inline style for waiting status", () => {
+    render(<StatusDot status="waiting" />);
+    const el = screen.getByRole("generic", { name: "waiting" }) as HTMLElement;
+    expect(el.style.backgroundColor).toBeTruthy();
+  });
 });

@@ -37,6 +37,10 @@ export async function installTauriMock(page: Page): Promise<void> {
     (window as unknown as Record<string, unknown>)["__TAURI_INTERNALS__"] = {
       transformCallback,
       ipc,
+      metadata: {
+        currentWindow: { label: "main" },
+        currentWebview: { label: "main" },
+      },
     };
   });
 }
