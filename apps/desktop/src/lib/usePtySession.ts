@@ -3,6 +3,7 @@ import type { RefObject } from "react";
 import type { Terminal as XTerm } from "@xterm/xterm";
 import tauriTransport from "./SessionManager";
 import { PtyStreamer } from "./ptyStreaming";
+import { isWaitingForInput } from "./claudePatterns";
 
 type Options = {
   command: string;
@@ -11,6 +12,8 @@ type Options = {
   env?: Record<string, string>;
   workspaceId?: string;
   onExit?: (code: number) => void;
+  onWaiting?: () => void;
+  onInteract?: () => void;
 };
 
 export function usePtySession(
@@ -31,11 +34,16 @@ export function usePtySession(
       if (!term) return;
 
       let started = false;
+      let lastInteractAt = 0;
+      const INTERACT_COOLDOWN_MS = 3000;
 
       unlistenData = tauriTransport.onData((id, data) => {
         if (id !== sessionId) return;
         term.write(data);
         streamer.forward(data);
+        if (isWaitingForInput(data) && Date.now() - lastInteractAt > INTERACT_COOLDOWN_MS) {
+          options.onWaiting?.();
+        }
       });
       unlistenExit = tauriTransport.onExit((id, exitCode) => {
         if (id !== sessionId || !started) return;
@@ -62,6 +70,14 @@ export function usePtySession(
         started = true;
         writeDisposable = term.onData((data) => {
           tauriTransport.write(sessionId, data);
+          // Enter submits the response — clear cooldown so the next permission
+          // prompt is detected immediately even if it arrives within 3 seconds.
+          if (data === "\r" || data === "\r\n") {
+            lastInteractAt = 0;
+          } else {
+            lastInteractAt = Date.now();
+          }
+          options.onInteract?.();
         });
         resizeDisposable = term.onResize(({ rows, cols }) => {
           tauriTransport.resize(sessionId, rows, cols);

@@ -237,4 +237,85 @@ describe("usePtySession", () => {
       "\r\n[failed to start pty: Error: spawn failed]",
     );
   });
+
+  it("calls onWaiting when PTY data contains a [y/n] prompt", async () => {
+    const term = makeFakeTerm();
+    const ref = { current: term };
+    const onWaiting = vi.fn();
+    renderHook(() =>
+      usePtySession("s1", ref as any, { command: "pwsh", args: [], onWaiting }),
+    );
+    await act(async () => {});
+    act(() => { capturedDataHandler?.("s1", "Allow bash command? [y/n] "); });
+    expect(onWaiting).toHaveBeenCalled();
+  });
+
+  it("does not call onWaiting for plain output", async () => {
+    const term = makeFakeTerm();
+    const ref = { current: term };
+    const onWaiting = vi.fn();
+    renderHook(() =>
+      usePtySession("s1", ref as any, { command: "pwsh", args: [], onWaiting }),
+    );
+    await act(async () => {});
+    act(() => { capturedDataHandler?.("s1", "Processing files...\nDone.\n"); });
+    expect(onWaiting).not.toHaveBeenCalled();
+  });
+
+  it("calls onInteract when user types into the terminal", async () => {
+    const term = makeFakeTerm();
+    const ref = { current: term };
+    const onInteract = vi.fn();
+    renderHook(() =>
+      usePtySession("s1", ref as any, { command: "pwsh", args: [], onInteract }),
+    );
+    await act(async () => {});
+    act(() => { term._fireData("y"); });
+    expect(onInteract).toHaveBeenCalled();
+  });
+
+  it("suppresses onWaiting while user is typing (non-Enter keystrokes)", async () => {
+    const term = makeFakeTerm();
+    const ref = { current: term };
+    const onWaiting = vi.fn();
+    renderHook(() =>
+      usePtySession("s1", ref as any, { command: "pwsh", args: [], onWaiting }),
+    );
+    await act(async () => {});
+    act(() => { term._fireData("y"); });
+    act(() => { capturedDataHandler?.("s1", "❯ yes"); });
+    expect(onWaiting).not.toHaveBeenCalled();
+  });
+
+  it("clears cooldown immediately when user presses Enter", async () => {
+    const term = makeFakeTerm();
+    const ref = { current: term };
+    const onWaiting = vi.fn();
+    renderHook(() =>
+      usePtySession("s1", ref as any, { command: "pwsh", args: [], onWaiting }),
+    );
+    await act(async () => {});
+    // User types then presses Enter
+    act(() => { term._fireData("y"); });
+    act(() => { term._fireData("\r"); });
+    // Permission prompt arrives immediately after Enter
+    act(() => { capturedDataHandler?.("s1", "Allow bash? [y/n]"); });
+    expect(onWaiting).toHaveBeenCalled();
+  });
+
+  it("resumes onWaiting after cooldown expires (non-Enter path)", async () => {
+    vi.useFakeTimers();
+    const term = makeFakeTerm();
+    const ref = { current: term };
+    const onWaiting = vi.fn();
+    renderHook(() =>
+      usePtySession("s1", ref as any, { command: "pwsh", args: [], onWaiting }),
+    );
+    await act(async () => {});
+    act(() => { term._fireData("y"); });
+    vi.advanceTimersByTime(3001);
+    act(() => { capturedDataHandler?.("s1", "Allow again? [y/n]"); });
+    expect(onWaiting).toHaveBeenCalled();
+    vi.useRealTimers();
+  });
 });

@@ -29,6 +29,18 @@ describe("WorkspaceAvatar", () => {
     expect(container.querySelector(".bg-emerald-400")).not.toBeInTheDocument();
   });
 
+  it("shows amber waiting dot when waiting=true", () => {
+    const { container } = render(<WorkspaceAvatar name="test" running waiting />);
+    expect(container.querySelector(".pulse-running")).toBeInTheDocument();
+    expect(container.querySelector(".bg-emerald-400")).not.toBeInTheDocument();
+  });
+
+  it("waiting dot takes priority over running dot", () => {
+    const { container } = render(<WorkspaceAvatar name="test" running waiting />);
+    const dots = container.querySelectorAll(".absolute.-bottom-0\\.5");
+    expect(dots).toHaveLength(1);
+  });
+
   it("applies sm size classes by default", () => {
     const { container } = render(<WorkspaceAvatar name="test" />);
     const avatar = container.querySelector(".size-5");

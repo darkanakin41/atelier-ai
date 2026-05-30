@@ -14,11 +14,12 @@ export type RowProps = {
   workspace: Workspace;
   active: boolean;
   sessionCount: number;
+  waiting?: boolean;
   style?: React.CSSProperties;
   onOpen: () => void;
 };
 
-export function WorkspaceRow({ workspace, active, sessionCount, style, onOpen }: RowProps) {
+export function WorkspaceRow({ workspace, active, sessionCount, waiting = false, style, onOpen }: RowProps) {
   const running = sessionCount > 0;
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(workspace.name);
@@ -98,7 +99,7 @@ export function WorkspaceRow({ workspace, active, sessionCount, style, onOpen }:
             )}
             style={active ? { borderLeftColor: "var(--amber)" } : undefined}
           >
-            <WorkspaceAvatar name={workspace.name} running={running} />
+            <WorkspaceAvatar name={workspace.name} running={running} waiting={waiting} />
 
             <div className="flex min-w-0 flex-1 flex-col">
               <span className="truncate font-mono text-[13px]">{workspace.name}</span>
@@ -112,6 +113,15 @@ export function WorkspaceRow({ workspace, active, sessionCount, style, onOpen }:
             {workspace.remoteHost && (
               <span title={workspace.remoteHost}>
                 <Server className="size-2.5 text-muted-foreground/40" />
+              </span>
+            )}
+
+            {waiting && (
+              <span
+                className="rounded px-1 font-mono text-[9px] pulse-running"
+                style={{ background: "var(--amber-glow)", color: "var(--amber)" }}
+              >
+                !
               </span>
             )}
 

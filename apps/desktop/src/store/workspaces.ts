@@ -19,7 +19,7 @@ export type Workspace = {
 export type Session = {
   sessionId: string;
   kind: "agent" | "terminal";
-  status: "running" | "exited";
+  status: "running" | "waiting" | "exited";
   name?: string;
 };
 
@@ -78,6 +78,8 @@ type State = {
   setDirection: (workspaceId: string, direction: SplitDirection) => void;
   reorderSessions: (workspaceId: string, activeId: string, overId: string) => void;
   markExited: (workspaceId: string, sessionId: string) => void;
+  markWaiting: (workspaceId: string, sessionId: string) => void;
+  markRunning: (workspaceId: string, sessionId: string) => void;
   renameSession: (workspaceId: string, sessionId: string, name: string) => void;
 };
 
@@ -515,6 +517,46 @@ export const useWorkspaces = create<State>((set, get) => ({
             sessions: layout.sessions.map((session) =>
               session.sessionId === sessionId
                 ? { ...session, status: "exited" as const }
+                : session,
+            ),
+          },
+        },
+      };
+    });
+  },
+
+  markWaiting: (workspaceId, sessionId) => {
+    set((s) => {
+      const layout = s.layouts[workspaceId];
+      if (!layout) return s;
+      return {
+        layouts: {
+          ...s.layouts,
+          [workspaceId]: {
+            ...layout,
+            sessions: layout.sessions.map((session) =>
+              session.sessionId === sessionId
+                ? { ...session, status: "waiting" as const }
+                : session,
+            ),
+          },
+        },
+      };
+    });
+  },
+
+  markRunning: (workspaceId, sessionId) => {
+    set((s) => {
+      const layout = s.layouts[workspaceId];
+      if (!layout) return s;
+      return {
+        layouts: {
+          ...s.layouts,
+          [workspaceId]: {
+            ...layout,
+            sessions: layout.sessions.map((session) =>
+              session.sessionId === sessionId && session.status === "waiting"
+                ? { ...session, status: "running" as const }
                 : session,
             ),
           },

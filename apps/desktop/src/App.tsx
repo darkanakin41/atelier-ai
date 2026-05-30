@@ -47,8 +47,9 @@ function App() {
   const reorderSessions = useWorkspaces((s) => s.reorderSessions);
   const openWorkspace = useWorkspaces((s) => s.open);
   const markExited = useWorkspaces((s) => s.markExited);
+  const markWaiting = useWorkspaces((s) => s.markWaiting);
+  const markRunning = useWorkspaces((s) => s.markRunning);
   const renameSession = useWorkspaces((s) => s.renameSession);
-  const updateEnv = useWorkspaces((s) => s.updateEnv);
   const deactivate = useWorkspaces((s) => s.deactivate);
 
   const activeWorkspace = useActiveWorkspace();
@@ -154,6 +155,33 @@ function App() {
 
     return () => { unlisten?.(); };
   }, [activeId, activeSessionId]);
+
+  // Keep the native window title in sync with the active session.
+  useEffect(() => {
+    const win = getCurrentWindow();
+    if (!activeWorkspace || !activeLayout) {
+      void win.setTitle("Atelier");
+      return;
+    }
+    const activeSession = activeLayout.sessions.find(
+      (s) => s.sessionId === activeLayout.activeSessionId,
+    );
+    if (!activeSession) {
+      void win.setTitle(activeWorkspace.name + " — Atelier");
+      return;
+    }
+    const idx = activeLayout.sessions.indexOf(activeSession);
+    const defaultLabel =
+      activeSession.kind === "terminal" ? "SHELL" : `#${String(idx + 1).padStart(2, "0")}`;
+    const label = activeSession.name ?? defaultLabel;
+    const statusSuffix =
+      activeSession.status === "waiting"
+        ? " [!]"
+        : activeSession.status === "exited"
+        ? " [exited]"
+        : "";
+    void win.setTitle(`${label}${statusSuffix} · ${activeWorkspace.name}`);
+  }, [activeWorkspace, activeLayout]);
 
   // Catch shortcuts when focus is outside any terminal
   useEffect(() => {
@@ -311,6 +339,8 @@ function App() {
                                 const label = session.name ?? (session.kind === "terminal" ? "Shell" : `Session #${String(layout.sessions.indexOf(session) + 1).padStart(2, "0")}`);
                                 toast(`${label} exited`, { description: ws.name, duration: 4000 });
                               }}
+                              onWaiting={() => markWaiting(wsId, session.sessionId)}
+                              onInteract={() => markRunning(wsId, session.sessionId)}
                               env={ws.env}
                               onRename={(name) => renameSession(wsId, session.sessionId, name)}
                               onShortcut={isActiveWs ? handleShortcut : () => false}
@@ -366,8 +396,6 @@ function App() {
               folder={activeWorkspace.folder}
               remoteHost={activeWorkspace.remoteHost}
               width={panelWidth}
-              env={activeWorkspace.env ?? {}}
-              onUpdateEnv={(env) => updateEnv(activeWorkspace.id, env)}
               onRunScript={(spec) => {
               if (!activeId) return;
               setDrawerScripts((prev) => ({

@@ -124,6 +124,16 @@ describe("WorkspaceRow", () => {
     expect(subtitle.textContent).toContain("run");
   });
 
+  it("shows the waiting badge when waiting=true", () => {
+    render(<WorkspaceRow {...DEFAULT_PROPS} waiting />);
+    expect(screen.getByText("!")).toBeInTheDocument();
+  });
+
+  it("does not show the waiting badge when waiting=false", () => {
+    render(<WorkspaceRow {...DEFAULT_PROPS} waiting={false} />);
+    expect(screen.queryByText("!")).not.toBeInTheDocument();
+  });
+
   it("ArrowDown on the first button focuses the second button", () => {
     const ws1 = makeWorkspace({ id: "ws-1", name: "Alpha" });
     const ws2 = makeWorkspace({ id: "ws-2", name: "Beta" });

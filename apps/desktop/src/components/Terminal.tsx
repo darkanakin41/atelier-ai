@@ -24,12 +24,14 @@ type Props = {
   env?: Record<string, string>;
   fontSize?: number;
   onExit?: (exitCode: number) => void;
+  onWaiting?: () => void;
+  onInteract?: () => void;
   /** Return true to intercept the key (prevents PTY forwarding). */
   onShortcut?: (e: KeyboardEvent) => boolean;
 };
 
 export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
-  { sessionId, workspaceId, command, args, cwd, env, fontSize, onExit, onShortcut },
+  { sessionId, workspaceId, command, args, cwd, env, fontSize, onExit, onWaiting, onInteract, onShortcut },
   ref,
 ) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -161,7 +163,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     };
   }, [sessionId]);
 
-  usePtySession(sessionId, xtermRef, { command, args, cwd, env, workspaceId, onExit });
+  usePtySession(sessionId, xtermRef, { command, args, cwd, env, workspaceId, onExit, onWaiting, onInteract });
 
   useEffect(() => {
     if (searchQuery) {
