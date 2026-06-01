@@ -261,4 +261,49 @@ describe("makeBackendClient", () => {
       expect(result).toEqual(responseBody);
     });
   });
+
+  describe("getSkills()", () => {
+    it("calls GET /skills and returns array", async () => {
+      mockFetch.mockResolvedValue(mockResponse(200, []));
+
+      const client = makeBackendClient(BASE);
+      await client.getSkills();
+
+      expect(mockFetch).toHaveBeenCalledOnce();
+      const [url, init] = mockFetch.mock.calls[0];
+      expect(url).toBe(`${BASE}/skills`);
+      expect(init.method).toBe("GET");
+    });
+  });
+
+  describe("getSkill(name)", () => {
+    it("calls GET /skills/:name and returns skill tree", async () => {
+      mockFetch.mockResolvedValue(mockResponse(200, { name: "pdf-tools", files: [] }));
+
+      const client = makeBackendClient(BASE);
+      await client.getSkill("pdf-tools");
+
+      expect(mockFetch).toHaveBeenCalledOnce();
+      const [url, init] = mockFetch.mock.calls[0];
+      expect(url).toBe(`${BASE}/skills/pdf-tools`);
+      expect(init.method).toBe("GET");
+    });
+  });
+
+  describe("createSkill(body)", () => {
+    it("sends POST to /skills with Content-Type and JSON body", async () => {
+      const body = { name: "x", description: "d", files: [] };
+      mockFetch.mockResolvedValue(mockResponse(201, { name: "x" }));
+
+      const client = makeBackendClient(BASE);
+      await client.createSkill(body);
+
+      expect(mockFetch).toHaveBeenCalledOnce();
+      const [url, init] = mockFetch.mock.calls[0];
+      expect(url).toBe(`${BASE}/skills`);
+      expect(init.method).toBe("POST");
+      expect((init.headers as Record<string, string>)["Content-Type"]).toBe("application/json");
+      expect(init.body).toBe(JSON.stringify(body));
+    });
+  });
 });

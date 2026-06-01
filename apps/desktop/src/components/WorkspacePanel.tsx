@@ -11,6 +11,9 @@ import { FileExplorer } from "@/components/organisms/FileExplorer";
 import { CodeViewer } from "@/components/organisms/CodeViewer";
 import { ErrorBoundary } from "@/components/atoms/ErrorBoundary";
 import { useRecentFiles } from "@/store/recentFiles";
+import { SkillList } from "@/components/organisms/SkillList";
+import { SkillDetail } from "@/components/organisms/SkillDetail";
+import { useSkills } from "@/store/skills";
 
 type NpmScript = { name: string; command: string };
 type NpmScriptsData = { package_manager: string; scripts: NpmScript[] };
@@ -24,8 +27,8 @@ type SectionState<T> = {
 
 const idle = <T,>(): SectionState<T> => ({ status: "idle", data: null, error: null });
 
-type Tab = "tools" | "files";
-const TABS: Tab[] = ["tools", "files"];
+type Tab = "tools" | "files" | "skills";
+const TABS: Tab[] = ["tools", "files", "skills"];
 
 type Props = {
   workspaceId: string;
@@ -41,6 +44,15 @@ export function WorkspacePanel({ workspaceId, folder, remoteHost, width, onRunSc
   const [jbError, setJbError] = useState<string | null>(null);
   const [jbHint, setJbHint] = useState(false);
   const [selectedFile, setSelectedFile] = useState<{ name: string; path: string } | null>(null);
+  const [selectedSkill, setSelectedSkill] = useState<string | null>(null);
+  const skillRows = useSkills((s) => s.rows);
+  const skillStatus = useSkills((s) => s.status);
+  const skillLoadedKey = useSkills((s) => s.loadedKey);
+  const skillServerAvailable = useSkills((s) => s.serverAvailable);
+  const refreshSkills = useSkills((s) => s.refresh);
+  const installSkill = useSkills((s) => s.install);
+  const updateSkill = useSkills((s) => s.update);
+  const uploadSkill = useSkills((s) => s.upload);
   const [filesCurrentPath, setFilesCurrentPath] = useState<string[]>([]);
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set(["make"]));
 
@@ -90,6 +102,7 @@ export function WorkspacePanel({ workspaceId, folder, remoteHost, width, onRunSc
   useEffect(() => {
     setFilter("");
     setSelectedFile(null);
+    setSelectedSkill(null);
     setFilesCurrentPath([]);
     setCollapsedGroups(new Set(["make"]));
     setMakeSection(idle());
@@ -99,6 +112,13 @@ export function WorkspacePanel({ workspaceId, folder, remoteHost, width, onRunSc
     const t = setTimeout(fetchGitStatus, 300);
     return () => clearTimeout(t);
   }, [fetchNpm, fetchGitStatus]);
+
+  useEffect(() => {
+    const key = `${folder}|${remoteHost ?? ""}`;
+    if (activeTab === "skills" && skillLoadedKey !== key) {
+      refreshSkills(workspaceId, folder, remoteHost ?? null);
+    }
+  }, [activeTab, skillLoadedKey, refreshSkills, workspaceId, folder, remoteHost]);
 
   // Watch local filesystem for changes and refresh git data automatically
   useEffect(() => {
@@ -328,6 +348,27 @@ export function WorkspacePanel({ workspaceId, folder, remoteHost, width, onRunSc
               />
             </ErrorBoundary>
           </div>
+        )}
+      </div>
+      {/* Skills tab */}
+      <div className={cn("flex min-h-0 flex-1 flex-col overflow-hidden", activeTab !== "skills" && "hidden")}>
+        {selectedSkill ? (
+          (() => {
+            const skill = skillRows.find((r) => r.name === selectedSkill);
+            if (!skill) return null;
+            return (
+              <SkillDetail
+                skill={skill}
+                serverAvailable={skillServerAvailable}
+                onBack={() => setSelectedSkill(null)}
+                onInstall={(scope) => installSkill(skill.name, scope, folder, remoteHost ?? null)}
+                onUpdate={(scope) => updateSkill(skill.name, scope, folder, remoteHost ?? null)}
+                onUpload={(scope) => uploadSkill(skill.name, scope, folder, skill.description, remoteHost ?? null)}
+              />
+            );
+          })()
+        ) : (
+          <SkillList rows={skillRows} status={skillStatus} onSelect={setSelectedSkill} />
         )}
       </div>
     </aside>
