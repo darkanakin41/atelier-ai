@@ -3,54 +3,12 @@ use crate::AppError;
 use serde::Serialize;
 use std::collections::HashSet;
 use std::path::Path;
-use std::process::Command;
 
-fn git_command() -> Command {
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::process::CommandExt;
-        let mut cmd = Command::new(windows_git_path());
-        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
-        cmd
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        Command::new("git")
-    }
-}
-
-// Git for Windows puts a tiny launcher (`<root>\cmd\git.exe`, `<root>\bin\git.exe`)
-// on PATH. That launcher re-spawns the real git as a child; because we give the
-// launcher CREATE_NO_WINDOW it has no console, so Windows hands the grandchild a
-// fresh console window — a flash CREATE_NO_WINDOW can't suppress. Resolve the real
-// binary at `<root>\mingw64\bin\git.exe` and run it directly so the flag applies to
-// the only process. Falls back to the launcher (or bare `git`) when that layout is
-// absent. Resolved once: git_command() fires on every file-watch refresh.
-#[cfg(target_os = "windows")]
-fn windows_git_path() -> &'static std::path::Path {
-    use std::path::PathBuf;
-    use std::sync::OnceLock;
-    static GIT: OnceLock<PathBuf> = OnceLock::new();
-    GIT.get_or_init(|| {
-        find_on_path("git.exe")
-            .map(|launcher| real_git_for(&launcher).filter(|p| p.is_file()).unwrap_or(launcher))
-            .unwrap_or_else(|| PathBuf::from("git"))
-    })
-}
-
-#[cfg(target_os = "windows")]
-fn find_on_path(exe: &str) -> Option<std::path::PathBuf> {
-    let path = std::env::var_os("PATH")?;
-    std::env::split_paths(&path)
-        .map(|dir| dir.join(exe))
-        .find(|c| c.is_file())
-}
-
-#[cfg(target_os = "windows")]
-fn real_git_for(launcher: &Path) -> Option<std::path::PathBuf> {
-    let root = launcher.parent()?.parent()?;
-    Some(root.join("mingw64").join("bin").join("git.exe"))
-}
+// Local git status/diff run in-process via libgit2 (no `git` subprocess). On Windows
+// spawning git pops a console window — Git's PATH launcher re-spawns the real binary as
+// a grandchild that CREATE_NO_WINDOW can't reach. In-process reads sidestep that class
+// of bug entirely and don't depend on a `git` install. Remote (SSH) git stays shelled
+// out — it runs on the remote host, where the console concern doesn't apply.
 
 #[derive(Serialize)]
 pub struct NpmScript {
@@ -301,13 +259,24 @@ pub async fn read_remote_make_targets(host: String, folder: String) -> Result<Ve
         .map_err(AppError::io)?
 }
 
+// Equivalent of `git diff HEAD`: HEAD tree vs. the working directory (incl. staged).
+fn git_diff_head(folder: &str) -> Result<String, git2::Error> {
+    let repo = git2::Repository::discover(folder)?;
+    let head_tree = repo.head().ok().and_then(|h| h.peel_to_tree().ok());
+    let diff = repo.diff_tree_to_workdir_with_index(head_tree.as_ref(), None)?;
+    let mut buf = String::new();
+    diff.print(git2::DiffFormat::Patch, |_delta, _hunk, line| {
+        if matches!(line.origin(), '+' | '-' | ' ') {
+            buf.push(line.origin());
+        }
+        buf.push_str(&String::from_utf8_lossy(line.content()));
+        true
+    })?;
+    Ok(buf)
+}
+
 fn read_git_diff_blocking(folder: &str) -> String {
-    git_command()
-        .args(["-C", folder, "diff", "HEAD"])
-        .output()
-        .ok()
-        .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
-        .unwrap_or_default()
+    git_diff_head(folder).unwrap_or_default()
 }
 
 #[tauri::command]
@@ -357,13 +326,47 @@ fn parse_git_status(output: &[u8]) -> std::collections::HashMap<String, String> 
     map
 }
 
+// Collapse a libgit2 status bitset to the single porcelain-style char the UI consumes,
+// preferring the index (staged) state over the worktree state, as `git status` does.
+fn status_char(s: git2::Status) -> Option<&'static str> {
+    use git2::Status as S;
+    if s.contains(S::CONFLICTED) {
+        return Some("U");
+    }
+    let index = if s.contains(S::INDEX_NEW) { Some("A") }
+        else if s.contains(S::INDEX_MODIFIED) { Some("M") }
+        else if s.contains(S::INDEX_DELETED) { Some("D") }
+        else if s.contains(S::INDEX_RENAMED) { Some("R") }
+        else if s.contains(S::INDEX_TYPECHANGE) { Some("T") }
+        else { None };
+    index.or_else(|| {
+        if s.contains(S::WT_NEW) { Some("?") }
+        else if s.contains(S::WT_MODIFIED) { Some("M") }
+        else if s.contains(S::WT_DELETED) { Some("D") }
+        else if s.contains(S::WT_RENAMED) { Some("R") }
+        else if s.contains(S::WT_TYPECHANGE) { Some("T") }
+        else { None }
+    })
+}
+
+fn git_statuses(folder: &str) -> Result<std::collections::HashMap<String, String>, git2::Error> {
+    let repo = git2::Repository::discover(folder)?;
+    let mut opts = git2::StatusOptions::new();
+    opts.include_untracked(true)
+        .recurse_untracked_dirs(true)
+        .renames_head_to_index(true)
+        .renames_index_to_workdir(true);
+    let mut map = std::collections::HashMap::new();
+    for entry in repo.statuses(Some(&mut opts))?.iter() {
+        if let (Some(path), Some(c)) = (entry.path(), status_char(entry.status())) {
+            map.insert(path.to_string(), c.to_string());
+        }
+    }
+    Ok(map)
+}
+
 fn read_git_status_blocking(folder: &str) -> std::collections::HashMap<String, String> {
-    git_command()
-        .args(["-C", folder, "status", "--porcelain"])
-        .output()
-        .ok()
-        .map(|o| parse_git_status(&o.stdout))
-        .unwrap_or_default()
+    git_statuses(folder).unwrap_or_default()
 }
 
 #[tauri::command]
@@ -395,31 +398,44 @@ pub async fn read_remote_git_status(host: String, folder: String) -> Result<std:
         .map_err(AppError::io)?
 }
 
-#[cfg(all(test, target_os = "windows"))]
+#[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::{Path, PathBuf};
+    use git2::Status as S;
 
     #[test]
-    fn maps_cmd_launcher_to_real_binary() {
-        let launcher = Path::new(r"D:\Program Files\Git\cmd\git.exe");
-        assert_eq!(
-            real_git_for(launcher),
-            Some(PathBuf::from(r"D:\Program Files\Git\mingw64\bin\git.exe"))
-        );
+    fn untracked_maps_to_question_mark() {
+        assert_eq!(status_char(S::WT_NEW), Some("?"));
     }
 
     #[test]
-    fn maps_bin_launcher_to_real_binary() {
-        let launcher = Path::new(r"C:\Git\bin\git.exe");
-        assert_eq!(
-            real_git_for(launcher),
-            Some(PathBuf::from(r"C:\Git\mingw64\bin\git.exe"))
-        );
+    fn staged_add_maps_to_a() {
+        assert_eq!(status_char(S::INDEX_NEW), Some("A"));
     }
 
     #[test]
-    fn returns_none_without_two_ancestors() {
-        assert_eq!(real_git_for(Path::new("git.exe")), None);
+    fn worktree_modified_maps_to_m() {
+        assert_eq!(status_char(S::WT_MODIFIED), Some("M"));
+    }
+
+    #[test]
+    fn worktree_deleted_maps_to_d() {
+        assert_eq!(status_char(S::WT_DELETED), Some("D"));
+    }
+
+    #[test]
+    fn index_state_takes_precedence_over_worktree() {
+        // staged-add then modified in worktree => "A" (the index char), like porcelain.
+        assert_eq!(status_char(S::INDEX_NEW | S::WT_MODIFIED), Some("A"));
+    }
+
+    #[test]
+    fn conflict_maps_to_u() {
+        assert_eq!(status_char(S::CONFLICTED | S::WT_MODIFIED), Some("U"));
+    }
+
+    #[test]
+    fn clean_entry_maps_to_none() {
+        assert_eq!(status_char(S::CURRENT), None);
     }
 }

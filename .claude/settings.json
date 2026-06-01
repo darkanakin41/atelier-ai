@@ -1,12 +1,8 @@
 {
   "permissions": {
     "allow": [
-      "Bash(pnpm *)",
-      "PowerShell(pnpm *)",
-      "Bash(cargo *)",
-      "PowerShell(cargo *)",
-      "Bash(git *)",
-      "PowerShell(git *)",
+      "Bash(*)",
+      "PowerShell(*)",
       "mcp__GitLab__*"
     ]
   }

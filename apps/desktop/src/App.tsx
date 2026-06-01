@@ -50,6 +50,7 @@ function App() {
   const markWaiting = useWorkspaces((s) => s.markWaiting);
   const markRunning = useWorkspaces((s) => s.markRunning);
   const renameSession = useWorkspaces((s) => s.renameSession);
+  const resetSession = useWorkspaces((s) => s.resetSession);
   const deactivate = useWorkspaces((s) => s.deactivate);
 
   const activeWorkspace = useActiveWorkspace();
@@ -64,6 +65,7 @@ function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [fullscreenSessionId, setFullscreenSessionId] = useState<string | undefined>(undefined);
 
   useEffect(() => {
     // Load backend config first so workspaces.load() uses the correct URL
@@ -301,6 +303,9 @@ function App() {
                 const ws = workspaces.find((w) => w.id === wsId);
                 if (!ws) return null;
                 const horiz = layout.direction === "horizontal";
+                const fsId = layout.sessions.some((s) => s.sessionId === fullscreenSessionId)
+                  ? fullscreenSessionId
+                  : undefined;
                 return (
                   <DndContext
                     key={wsId}
@@ -323,17 +328,31 @@ function App() {
                               : buildCommand(ws.agentId, ws.folder, ws.remoteHost);
                           return (
                             <SessionPane
-                              key={session.sessionId}
+                              key={`${session.sessionId}:${session.epoch ?? 0}`}
                               session={session}
                               index={index}
                               isActive={session.sessionId === layout.activeSessionId && isActiveWs}
                               workspaceId={wsId}
+                              ptyId={`${session.sessionId}:${session.epoch ?? 0}`}
                               command={cmd.command}
                               args={cmd.args}
                               cwd={cmd.cwd}
                               fontSize={terminalFontSize}
+                              isFullscreen={session.sessionId === fsId}
+                              hidden={!!fsId && session.sessionId !== fsId}
+                              onToggleFullscreen={() =>
+                                setFullscreenSessionId((cur) =>
+                                  cur === session.sessionId ? undefined : session.sessionId,
+                                )
+                              }
+                              onReset={() => resetSession(wsId, session.sessionId)}
                               onFocus={() => isActiveWs && focusSession(wsId, session.sessionId)}
-                              onClose={() => closeSession(wsId, session.sessionId)}
+                              onClose={() => {
+                                setFullscreenSessionId((cur) =>
+                                  cur === session.sessionId ? undefined : cur,
+                                );
+                                closeSession(wsId, session.sessionId);
+                              }}
                               onExit={() => {
                                 markExited(wsId, session.sessionId);
                                 const label = session.name ?? (session.kind === "terminal" ? "Shell" : `Session #${String(layout.sessions.indexOf(session) + 1).padStart(2, "0")}`);

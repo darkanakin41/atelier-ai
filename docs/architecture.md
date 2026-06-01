@@ -54,7 +54,7 @@ flowchart LR
 | `components/organisms/NewWorkspacePage.tsx` | Launcher: creation form + recent workspaces. Shown when `activeId` is undefined. |
 | `components/organisms/SettingsModal.tsx` | Settings dialog: terminal font size, default agent, backend URL input + connection status. |
 | `components/RemoteFolderPicker.tsx` | Editable path bar + directory listing via `remote_ls`. |
-| `components/SessionPane.tsx` | Single pane: slim header + `Terminal`. Participates in `@dnd-kit/sortable`. |
+| `components/SessionPane.tsx` | Single pane: slim header (fullscreen toggle, reset-with-confirm, export, close) + `Terminal`. Participates in `@dnd-kit/sortable`. |
 | `components/Terminal.tsx` | xterm.js host scoped to a `sessionId`. Filters `pty-data`/`pty-exit` by id. Creates a `PtyStreamer` for transcript forwarding. |
 | `store/workspaces.ts` | Zustand store: workspace CRUD against the backend REST API; tauri-plugin-store as local cache; `pendingSync` queue for offline mutations. |
 | `store/backend.ts` | Backend URL (persisted in `config.json`), `online` flag, `BackendClient` instance, 30 s health probe. |
@@ -98,8 +98,8 @@ flowchart LR
 The Rust side keeps a `Mutex<HashMap<String, PtySession>>` so multiple PTYs run in parallel, each addressed by a session id minted on the frontend.
 
 1. **Open workspace.** The store generates a fresh `sessionId` (uuid) and inserts a runtime entry.
-2. **Terminal mounts**, keyed on `sessionId`. Creates xterm, attaches `FitAddon` and `WebglAddon`.
-3. **Listeners armed.** Calls `listen("pty-data", ...)` and `listen("pty-exit", ...)`, filtering by `payload.id === sessionId`.
+2. **Terminal mounts**, keyed on `ptyId` (`<sessionId>:<epoch>`). Creates xterm, attaches `FitAddon` and `WebglAddon`.
+3. **Listeners armed.** Calls `listen("pty-data", ...)` and `listen("pty-exit", ...)`, filtering by `payload.id === ptyId`.
 4. **`pty_start` invoked** with `{ id, command, args, cwd, rows, cols }`.
 5. **Rust side** opens a PTY pair, spawns the child on the slave side, inserts `{ writer, master }` into the map, and spawns a reader thread that emits `pty-data`.
 6. **`PtyStreamer.start(workspaceId)`** — POSTs a session to the backend, opens a WebSocket to `/sessions/:id/stream`.
@@ -109,7 +109,9 @@ The Rust side keeps a `Mutex<HashMap<String, PtySession>>` so multiple PTYs run 
 
 ## State and key flow
 
-The session id minted on workspace open is the stable key end-to-end: Tauri PTY map, xterm instance, backend session row, and WebSocket path all use it. Switching workspaces is a visibility flip, not a remount — PTY and scrollback survive in the background.
+The session id minted on workspace open is the stable logical identity: the store, the active-session focus events (`focus-terminal:<sessionId>`), and the pane's sortable key all use it. The **PTY id** layered on top is `<sessionId>:<epoch>` — the runtime key for the Tauri PTY map, xterm instance, backend session row, and WebSocket path. Resetting a session (`resetSession`) bumps its `epoch`, which changes the pane's React key and `ptyId`, remounting `Terminal` with a fresh PTY while the logical session id stays put. The epoch suffix isolates the new PTY from the torn-down one so stale output can't bleed into the fresh terminal. Switching workspaces is a visibility flip, not a remount — PTY and scrollback survive in the background.
+
+Fullscreen is a transient view-only state held in `App` (`fullscreenSessionId`, not persisted): when set, the sibling panes get `display:none` (the `hidden` prop) so the fullscreen pane's `flex-1` fills the area, while the siblings stay mounted — their PTYs and scrollback survive, exactly like the workspace visibility flip. Unmounting them instead would kill their PTYs. Toggling it off restores the split.
 
 Workspace list: canonical state is the backend; tauri-plugin-store is the local cache. On mutation the store updates locally first (optimistic), then calls the backend. On failure the mutation is queued in `pendingSync` and replayed on the next successful health probe (every 30 s).
 
