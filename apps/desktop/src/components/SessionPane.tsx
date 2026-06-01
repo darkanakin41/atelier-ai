@@ -1,12 +1,21 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { GripVertical, Download, X } from "lucide-react";
+import { GripVertical, Download, X, RotateCcw, Maximize2, Minimize2 } from "lucide-react";
 import { useState, useRef, memo } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
 import { cn } from "@/lib/utils";
 import { Terminal, type TerminalHandle } from "@/components/Terminal";
 import { StatusDot } from "@/components/atoms/StatusDot";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import type { Session } from "@/store/workspaces";
 
 type Props = {
@@ -14,6 +23,7 @@ type Props = {
   index: number;
   isActive: boolean;
   workspaceId: string;
+  ptyId: string;
   command: string;
   args: string[];
   cwd?: string;
@@ -22,6 +32,10 @@ type Props = {
   onFocus: () => void;
   onClose: () => void;
   onExit: () => void;
+  onReset: () => void;
+  onToggleFullscreen: () => void;
+  isFullscreen: boolean;
+  hidden: boolean;
   onShortcut: (e: KeyboardEvent) => boolean;
   onRename?: (name: string) => void;
   onWaiting?: () => void;
@@ -33,6 +47,7 @@ export const SessionPane = memo(function SessionPane({
   index,
   isActive,
   workspaceId,
+  ptyId,
   command,
   args,
   cwd,
@@ -41,6 +56,10 @@ export const SessionPane = memo(function SessionPane({
   onFocus,
   onClose,
   onExit,
+  onReset,
+  onToggleFullscreen,
+  isFullscreen,
+  hidden,
   onShortcut,
   onRename,
   onWaiting,
@@ -51,6 +70,7 @@ export const SessionPane = memo(function SessionPane({
 
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
+  const [confirmReset, setConfirmReset] = useState(false);
   const termRef = useRef<TerminalHandle | null>(null);
 
   const handleExport = async () => {
@@ -74,7 +94,8 @@ export const SessionPane = memo(function SessionPane({
       style={{ transform: CSS.Transform.toString(transform), transition }}
       onClick={onFocus}
       className={cn(
-        "relative flex min-w-0 flex-1 flex-col overflow-hidden rounded border transition-colors",
+        "relative min-w-0 flex-1 flex-col overflow-hidden rounded border transition-colors",
+        hidden ? "hidden" : "flex",
         isActive ? "border-border/60" : "border-border/20",
         isDragging && "opacity-40",
       )}
@@ -139,8 +160,26 @@ export const SessionPane = memo(function SessionPane({
 
         <button
           type="button"
-          onClick={(e) => { e.stopPropagation(); void handleExport(); }}
+          onClick={(e) => { e.stopPropagation(); onToggleFullscreen(); }}
           className="ml-auto rounded p-0.5 text-muted-foreground/25 transition-colors hover:bg-muted/60 hover:text-foreground"
+          tabIndex={-1}
+          title={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
+        >
+          {isFullscreen ? <Minimize2 className="size-3" /> : <Maximize2 className="size-3" />}
+        </button>
+        <button
+          type="button"
+          onClick={(e) => { e.stopPropagation(); setConfirmReset(true); }}
+          className="rounded p-0.5 text-muted-foreground/25 transition-colors hover:bg-muted/60 hover:text-foreground"
+          tabIndex={-1}
+          title="Reset session"
+        >
+          <RotateCcw className="size-3" />
+        </button>
+        <button
+          type="button"
+          onClick={(e) => { e.stopPropagation(); void handleExport(); }}
+          className="rounded p-0.5 text-muted-foreground/25 transition-colors hover:bg-muted/60 hover:text-foreground"
           tabIndex={-1}
           title="Export transcript"
         >
@@ -180,6 +219,7 @@ export const SessionPane = memo(function SessionPane({
         <Terminal
           ref={termRef}
           sessionId={session.sessionId}
+          ptyId={ptyId}
           workspaceId={workspaceId}
           command={command}
           args={args}
@@ -192,12 +232,37 @@ export const SessionPane = memo(function SessionPane({
           onShortcut={onShortcut}
         />
       </div>
+
+      <Dialog open={confirmReset} onOpenChange={setConfirmReset}>
+        <DialogContent onClick={(e) => e.stopPropagation()}>
+          <DialogHeader>
+            <DialogTitle>Reset session</DialogTitle>
+            <DialogDescription>
+              {`The running ${session.kind === "terminal" ? "shell" : "agent"} will be killed and relaunched. Any unsaved work in this session is lost.`}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setConfirmReset(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => { setConfirmReset(false); onReset(); }}
+            >
+              Reset
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 },
 (prev, next) =>
   prev.session === next.session &&
   prev.isActive === next.isActive &&
+  prev.isFullscreen === next.isFullscreen &&
+  prev.hidden === next.hidden &&
+  prev.ptyId === next.ptyId &&
   prev.command === next.command &&
   prev.env === next.env &&
   prev.fontSize === next.fontSize,

@@ -531,6 +531,40 @@ describe("session actions", () => {
     useWorkspaces.getState().setDirection("ws-1", "vertical");
     expect(useWorkspaces.getState().layouts["ws-1"].direction).toBe("vertical");
   });
+
+  it("resetSession bumps the session epoch and restores running status", () => {
+    const sid = openedState();
+    useWorkspaces.getState().markExited("ws-1", sid);
+    useWorkspaces.getState().resetSession("ws-1", sid);
+    const session = useWorkspaces.getState().layouts["ws-1"].sessions.find(
+      (s) => s.sessionId === sid,
+    );
+    expect(session?.epoch).toBe(1);
+    expect(session?.status).toBe("running");
+  });
+
+  it("resetSession increments the epoch on each call", () => {
+    const sid = openedState();
+    useWorkspaces.getState().resetSession("ws-1", sid);
+    useWorkspaces.getState().resetSession("ws-1", sid);
+    const session = useWorkspaces.getState().layouts["ws-1"].sessions.find(
+      (s) => s.sessionId === sid,
+    );
+    expect(session?.epoch).toBe(2);
+  });
+
+  it("resetSession only touches the target session", () => {
+    const sid = openedState();
+    useWorkspaces.getState().addSession("ws-1");
+    const other = useWorkspaces.getState().layouts["ws-1"].sessions.find(
+      (s) => s.sessionId !== sid,
+    )!;
+    useWorkspaces.getState().resetSession("ws-1", sid);
+    const otherAfter = useWorkspaces.getState().layouts["ws-1"].sessions.find(
+      (s) => s.sessionId === other.sessionId,
+    );
+    expect(otherAfter?.epoch).toBeUndefined();
+  });
 });
 
 describe("useWorkspaces.reorderSessions", () => {

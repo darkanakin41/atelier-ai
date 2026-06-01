@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, fireEvent } from "@testing-library/react";
 import { SessionPane } from "./SessionPane";
 import type { Session } from "@/store/workspaces";
 
@@ -28,12 +28,17 @@ const baseProps = {
   index: 0,
   isActive: false,
   workspaceId: "ws-1",
+  ptyId: "s1:0",
   command: "claude",
   args: [],
   onFocus: vi.fn(),
   onClose: vi.fn(),
   onExit: vi.fn(),
   onShortcut: vi.fn(() => false as boolean),
+  onReset: vi.fn(),
+  onToggleFullscreen: vi.fn(),
+  isFullscreen: false,
+  hidden: false,
 };
 
 describe("SessionPane waiting banner", () => {
@@ -50,5 +55,42 @@ describe("SessionPane waiting banner", () => {
   it("is shown when status is waiting", () => {
     render(<SessionPane {...baseProps} session={makeSession({ status: "waiting" })} />);
     expect(screen.getByText(/waiting for input/i)).toBeInTheDocument();
+  });
+});
+
+describe("SessionPane header controls", () => {
+  it("fullscreen toggle calls onToggleFullscreen", () => {
+    const onToggleFullscreen = vi.fn();
+    render(
+      <SessionPane {...baseProps} onToggleFullscreen={onToggleFullscreen} session={makeSession()} />,
+    );
+    fireEvent.click(screen.getByTitle("Fullscreen"));
+    expect(onToggleFullscreen).toHaveBeenCalledOnce();
+  });
+
+  it("shows an exit-fullscreen control when fullscreen", () => {
+    render(<SessionPane {...baseProps} isFullscreen session={makeSession()} />);
+    expect(screen.getByTitle("Exit fullscreen")).toBeInTheDocument();
+    expect(screen.queryByTitle("Fullscreen")).not.toBeInTheDocument();
+  });
+
+  it("collapses to display:none when hidden but stays mounted", () => {
+    const { container } = render(
+      <SessionPane {...baseProps} hidden session={makeSession({ name: "KEPT" })} />,
+    );
+    const root = container.firstElementChild as HTMLElement;
+    expect(root.classList.contains("hidden")).toBe(true);
+    expect(root.classList.contains("flex")).toBe(false);
+    // Still rendered (not unmounted) so its terminal/PTY survives.
+    expect(screen.getByText("KEPT")).toBeInTheDocument();
+  });
+
+  it("reset asks for confirmation before calling onReset", () => {
+    const onReset = vi.fn();
+    render(<SessionPane {...baseProps} onReset={onReset} session={makeSession()} />);
+    fireEvent.click(screen.getByTitle("Reset session"));
+    expect(onReset).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+    expect(onReset).toHaveBeenCalledOnce();
   });
 });

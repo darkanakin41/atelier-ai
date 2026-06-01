@@ -21,6 +21,7 @@ export type Session = {
   kind: "agent" | "terminal";
   status: "running" | "waiting" | "exited";
   name?: string;
+  epoch?: number;
 };
 
 export type SplitDirection = "horizontal" | "vertical";
@@ -81,6 +82,7 @@ type State = {
   markWaiting: (workspaceId: string, sessionId: string) => void;
   markRunning: (workspaceId: string, sessionId: string) => void;
   renameSession: (workspaceId: string, sessionId: string, name: string) => void;
+  resetSession: (workspaceId: string, sessionId: string) => void;
 };
 
 function fromBackend(bw: BackendWorkspace, local?: Workspace): Workspace {
@@ -582,6 +584,26 @@ export const useWorkspaces = create<State>((set, get) => ({
       };
     });
     void persistLayouts(get().layouts);
+  },
+
+  resetSession: (workspaceId, sessionId) => {
+    set((s) => {
+      const layout = s.layouts[workspaceId];
+      if (!layout) return s;
+      return {
+        layouts: {
+          ...s.layouts,
+          [workspaceId]: {
+            ...layout,
+            sessions: layout.sessions.map((sess) =>
+              sess.sessionId === sessionId
+                ? { ...sess, epoch: (sess.epoch ?? 0) + 1, status: "running" as const }
+                : sess,
+            ),
+          },
+        },
+      };
+    });
   },
 }));
 

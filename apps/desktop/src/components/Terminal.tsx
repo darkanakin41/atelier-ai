@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState, useCallback, forwardRef, useImperativeHandle } from "react";
 import { Terminal as XTerm } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
-import { WebglAddon } from "@xterm/addon-webgl";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { SearchAddon } from "@xterm/addon-search";
 import { UnicodeGraphemesAddon } from "@xterm/addon-unicode-graphemes";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ChevronUp, ChevronDown, X } from "lucide-react";
 import { usePtySession } from "@/lib/usePtySession";
+import { attachWebglRenderer } from "@/lib/webglRenderer";
 import "@xterm/xterm/css/xterm.css";
 
 export type TerminalHandle = {
@@ -17,6 +17,7 @@ export type TerminalHandle = {
 
 type Props = {
   sessionId: string;
+  ptyId: string;
   workspaceId?: string;
   command: string;
   args: string[];
@@ -31,7 +32,7 @@ type Props = {
 };
 
 export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
-  { sessionId, workspaceId, command, args, cwd, env, fontSize, onExit, onWaiting, onInteract, onShortcut },
+  { sessionId, ptyId, workspaceId, command, args, cwd, env, fontSize, onExit, onWaiting, onInteract, onShortcut },
   ref,
 ) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -109,11 +110,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       // fall back to whatever version is available
     }
 
-    try {
-      term.loadAddon(new WebglAddon());
-    } catch {
-      // WebGL unsupported; canvas fallback is fine
-    }
+    attachWebglRenderer(term);
 
     term.open(containerRef.current);
     xtermRef.current = term;
@@ -139,13 +136,14 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       return true;
     });
 
-    let rafId: number | null = null;
+    // Fit synchronously on resize. rAF-based debouncing starves the fit during
+    // a continuous drag (esp. a live OS window resize, where rAF is throttled),
+    // leaving the grid the wrong size with torn WebGL artifacts until release.
+    // Safe to run inline: the observed element is flex-sized, so resizing the
+    // inner grid can't change it back (no feedback loop), and fit() only does
+    // real work when cols/rows cross a cell boundary.
     const observer = new ResizeObserver(() => {
-      if (rafId !== null) cancelAnimationFrame(rafId);
-      rafId = requestAnimationFrame(() => {
-        rafId = null;
-        fitAddon.fit();
-      });
+      fitAddon.fit();
     });
     observer.observe(containerRef.current);
 
@@ -153,7 +151,6 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     window.addEventListener(`focus-terminal:${sessionId}`, focusHandler);
 
     return () => {
-      if (rafId !== null) cancelAnimationFrame(rafId);
       observer.disconnect();
       window.removeEventListener(`focus-terminal:${sessionId}`, focusHandler);
       term.dispose();
@@ -163,7 +160,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     };
   }, [sessionId]);
 
-  usePtySession(sessionId, xtermRef, { command, args, cwd, env, workspaceId, onExit, onWaiting, onInteract });
+  usePtySession(ptyId, xtermRef, { command, args, cwd, env, workspaceId, onExit, onWaiting, onInteract });
 
   useEffect(() => {
     if (searchQuery) {

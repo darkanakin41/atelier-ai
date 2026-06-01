@@ -16,6 +16,13 @@ dist-ssr
 storybook-static
 *.local
 
+# Test & coverage output
+coverage
+test-results
+
+# CodeGraph index
+.codegraph/
+
 # Claude Code local settings (machine-specific)
 .claude/settings.local.json
 
