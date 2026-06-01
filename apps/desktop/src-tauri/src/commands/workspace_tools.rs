@@ -6,13 +6,50 @@ use std::path::Path;
 use std::process::Command;
 
 fn git_command() -> Command {
-    let mut cmd = Command::new("git");
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt;
+        let mut cmd = Command::new(windows_git_path());
         cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+        cmd
     }
-    cmd
+    #[cfg(not(target_os = "windows"))]
+    {
+        Command::new("git")
+    }
+}
+
+// Git for Windows puts a tiny launcher (`<root>\cmd\git.exe`, `<root>\bin\git.exe`)
+// on PATH. That launcher re-spawns the real git as a child; because we give the
+// launcher CREATE_NO_WINDOW it has no console, so Windows hands the grandchild a
+// fresh console window — a flash CREATE_NO_WINDOW can't suppress. Resolve the real
+// binary at `<root>\mingw64\bin\git.exe` and run it directly so the flag applies to
+// the only process. Falls back to the launcher (or bare `git`) when that layout is
+// absent. Resolved once: git_command() fires on every file-watch refresh.
+#[cfg(target_os = "windows")]
+fn windows_git_path() -> &'static std::path::Path {
+    use std::path::PathBuf;
+    use std::sync::OnceLock;
+    static GIT: OnceLock<PathBuf> = OnceLock::new();
+    GIT.get_or_init(|| {
+        find_on_path("git.exe")
+            .map(|launcher| real_git_for(&launcher).filter(|p| p.is_file()).unwrap_or(launcher))
+            .unwrap_or_else(|| PathBuf::from("git"))
+    })
+}
+
+#[cfg(target_os = "windows")]
+fn find_on_path(exe: &str) -> Option<std::path::PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path)
+        .map(|dir| dir.join(exe))
+        .find(|c| c.is_file())
+}
+
+#[cfg(target_os = "windows")]
+fn real_git_for(launcher: &Path) -> Option<std::path::PathBuf> {
+    let root = launcher.parent()?.parent()?;
+    Some(root.join("mingw64").join("bin").join("git.exe"))
 }
 
 #[derive(Serialize)]
@@ -356,4 +393,33 @@ pub async fn read_remote_git_status(host: String, folder: String) -> Result<std:
     tauri::async_runtime::spawn_blocking(move || read_remote_git_status_inner(&host, &folder))
         .await
         .map_err(AppError::io)?
+}
+
+#[cfg(all(test, target_os = "windows"))]
+mod tests {
+    use super::*;
+    use std::path::{Path, PathBuf};
+
+    #[test]
+    fn maps_cmd_launcher_to_real_binary() {
+        let launcher = Path::new(r"D:\Program Files\Git\cmd\git.exe");
+        assert_eq!(
+            real_git_for(launcher),
+            Some(PathBuf::from(r"D:\Program Files\Git\mingw64\bin\git.exe"))
+        );
+    }
+
+    #[test]
+    fn maps_bin_launcher_to_real_binary() {
+        let launcher = Path::new(r"C:\Git\bin\git.exe");
+        assert_eq!(
+            real_git_for(launcher),
+            Some(PathBuf::from(r"C:\Git\mingw64\bin\git.exe"))
+        );
+    }
+
+    #[test]
+    fn returns_none_without_two_ancestors() {
+        assert_eq!(real_git_for(Path::new("git.exe")), None);
+    }
 }
