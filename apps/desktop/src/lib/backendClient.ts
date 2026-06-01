@@ -1,3 +1,5 @@
+import type { Skill, SkillTree, CreateSkill } from "@atelier/shared";
+
 export type BackendWorkspace = {
   id: string;
   name: string;
@@ -55,6 +57,9 @@ export function makeBackendClient(baseUrl: string) {
     getPreferences: () => req<Record<string, unknown>>("GET", "/preferences"),
     setPreference: (key: string, value: unknown) =>
       req<{ key: string; value: string; updatedAt: string }>("PUT", `/preferences/${key}`, { value }),
+    getSkills: () => req<Skill[]>("GET", "/skills"),
+    getSkill: (name: string) => req<SkillTree>("GET", `/skills/${encodeURIComponent(name)}`),
+    createSkill: (body: CreateSkill) => req<Skill>("POST", "/skills", body),
   };
 }
 

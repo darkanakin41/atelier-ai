@@ -3,6 +3,7 @@ import websocket from "@fastify/websocket";
 import { workspaceRoutes } from "./routes/workspaces.js";
 import { sessionRoutes } from "./routes/sessions.js";
 import { preferenceRoutes } from "./routes/preferences.js";
+import { skillRoutes } from "./routes/skills.js";
 import { ptyIngestRoutes } from "./ws/pty-ingest.js";
 
 const app = Fastify({ logger: true });
@@ -14,6 +15,7 @@ app.get("/health", async () => ({ status: "ok" }));
 await app.register(workspaceRoutes);
 await app.register(sessionRoutes);
 await app.register(preferenceRoutes);
+await app.register(skillRoutes);
 await app.register(ptyIngestRoutes);
 
 const port = Number(process.env.PORT ?? 3000);

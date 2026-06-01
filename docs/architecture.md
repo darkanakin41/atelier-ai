@@ -131,6 +131,17 @@ const AGENTS = {
 
 On Windows the agent is hosted inside `pwsh` so PATH resolution finds `.cmd` shims. `portable-pty`'s `CommandBuilder` uses `CreateProcess` which doesn't search PATH for `.cmd` extensions directly.
 
+## Skills (2.0.0+)
+
+Skills are Claude Code skill folders (a `SKILL.md` with `name`/`description` frontmatter plus optional supporting files) stored on the backend and installable into a workspace's Claude Code from the right drawer's `skills` tab. Requires the deployed backend.
+
+- **Backend storage.** `skills` (name, description, `content_hash`) + `skill_files` (one row per file, `rel_path` + `bytea` content) tables. Routes in `apps/backend/src/routes/skills.ts`: `GET /skills` (list), `GET /skills/:name` (full tree, base64), `POST /skills` (create, 409 on duplicate name — Upload is for server-absent skills only).
+- **Filesystem side (Rust).** `apps/desktop/src-tauri/src/commands/skills.rs` enumerates, reads, and writes skill trees under `<base>/.claude/skills/<name>/`, where `<base>` is `~` (user scope) or the workspace folder (project scope). Local commands (`read_local_skills`, `read_local_skill_tree`, `write_local_skill_tree`) and SSH equivalents (`read_remote_*`, `write_remote_skill_tree`, tar-streamed) — the machine is chosen automatically from the workspace's `remoteHost`.
+- **Content hash.** A canonical SHA-256 over each file's `u64_LE(len(relPath)) ‖ relPath ‖ u64_LE(len(content)) ‖ content` (files sorted by `relPath`, `mode` excluded). Implemented identically in `apps/backend/src/lib/skillHash.ts` and `skills.rs`; **byte-for-byte parity is enforced** by a shared fixture (`packages/shared/src/fixtures/skillHashVector.json`) asserted on both sides. The hash decides install state.
+- **Drawer merge model.** The `skills` tab merges server + local (user and project) skills by name (`apps/desktop/src/lib/mergeSkills.ts`), deriving a badge — `available` / `installed` / `update` / `local`. A list row is name + description + badge; clicking opens an in-panel detail screen (`SkillDetail`) with per-location status and contextual Install / Update (server→local) / Upload (local→server) actions. State lives in `apps/desktop/src/store/skills.ts`.
+
+Design + plan: `docs/superpowers/specs/2026-06-01-server-side-skills-design.md`, `docs/superpowers/plans/2026-06-01-server-side-skills.md`.
+
 ## Future phases
 
 See [`project-plan.md`](project-plan.md) for the full roadmap. 3.0.0 adds multi-machine support (auth layer, shared backend, multiple clients pointing at the same Postgres).

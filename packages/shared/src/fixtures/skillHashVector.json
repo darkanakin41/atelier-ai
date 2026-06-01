@@ -1,0 +1,7 @@
+{
+  "files": [
+    { "relPath": "SKILL.md", "content": "LS0tCm5hbWU6IHBkZi10b29scwotLS0KYm9keQo=" },
+    { "relPath": "references/notes.md", "content": "aGVsbG8gd29ybGQ=" }
+  ],
+  "expectedHash": "0e12aa8382dc7e956296372606d872a97d465124d4e32e8e94bae7f7f5d8cebe"
+}
