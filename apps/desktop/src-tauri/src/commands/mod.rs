@@ -1,3 +1,4 @@
+pub mod claude_account;
 pub mod fs;
 pub mod jetbrains;
 pub mod pty;

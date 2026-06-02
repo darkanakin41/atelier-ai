@@ -1,5 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+
+const invoke = vi.hoisted(() => vi.fn());
+vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 
 const { mockUpdate } = vi.hoisted(() => ({ mockUpdate: vi.fn() }));
 
@@ -129,6 +133,24 @@ describe("SettingsModal — backend URL", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: /save/i }));
     expect(mockBackendState.setUrl).toHaveBeenCalledWith("http://newserver:9000");
+  });
+});
+
+describe("SettingsModal — tabs", () => {
+  it("shows General controls by default and switches to Machines", async () => {
+    invoke.mockImplementation((cmd: string) => {
+      if (cmd === "read_ssh_hosts") return Promise.resolve([]);
+      if (cmd === "read_local_claude_account")
+        return Promise.resolve({ status: "not_logged_in", email: null, organizationName: null, displayName: null });
+      return Promise.resolve(null);
+    });
+    const user = userEvent.setup();
+    render(<SettingsModal open onClose={vi.fn()} />);
+
+    expect(screen.getByLabelText("Backend URL")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: "Machines" }));
+    expect(await screen.findByText("This machine")).toBeInTheDocument();
   });
 });
 

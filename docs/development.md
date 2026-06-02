@@ -188,3 +188,11 @@ Components land in `src/components/ui/`. Import via `@/components/ui/<name>`.
 2. Register it in `apps/backend/src/index.ts` with `app.register(...)`.
 3. Add the corresponding typed methods to `apps/desktop/src/lib/backendClient.ts`.
 4. Add Zod schemas for request/response bodies to `packages/shared/src/types/` if shared with the frontend.
+
+## Settings → Machines tab
+
+Lists this machine plus every `~/.ssh/config` host (`read_ssh_hosts`) and shows
+each one's logged-in Claude account. The `MachineAccounts` organism fans
+detection out concurrently so a slow/dead host never blocks the list; the
+Refresh button re-runs it. Indicators: green = logged in, amber = not logged
+in, grey = Claude Code not installed, red = connection failed.
