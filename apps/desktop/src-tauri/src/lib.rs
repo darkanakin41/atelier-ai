@@ -14,6 +14,7 @@ pub fn run() {
         .setup(|app| {
             app.manage(commands::pty::PtyMap::default());
             app.manage(commands::watcher::WatcherMap::default());
+            app.manage(commands::usage::UsageCache::default());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -25,6 +26,8 @@ pub fn run() {
             commands::ssh::remote_ls,
             commands::claude_account::read_local_claude_account,
             commands::claude_account::read_remote_claude_account,
+            commands::usage::read_local_usage,
+            commands::usage::read_remote_usage,
             commands::workspace_tools::read_run_config,
             commands::workspace_tools::read_npm_scripts,
             commands::workspace_tools::read_make_targets,

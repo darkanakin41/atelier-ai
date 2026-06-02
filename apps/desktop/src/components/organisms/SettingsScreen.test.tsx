@@ -148,4 +148,18 @@ describe("SettingsScreen — tabs", () => {
     await user.click(screen.getByRole("tab", { name: "Machines" }));
     expect(await screen.findByText("This machine")).toBeInTheDocument();
   });
+
+  it("switches to the Usage tab", async () => {
+    invoke.mockImplementation((cmd: string) => {
+      if (cmd === "read_ssh_hosts") return Promise.resolve([]);
+      if (cmd === "read_local_claude_account")
+        return Promise.resolve({ status: "not_logged_in", email: null, organizationName: null, displayName: null });
+      if (cmd === "read_local_usage") return Promise.resolve({ days: [] });
+      return Promise.resolve(null);
+    });
+    const user = userEvent.setup();
+    render(<SettingsScreen onClose={vi.fn()} />);
+    await user.click(screen.getByRole("tab", { name: "Usage" }));
+    expect(await screen.findByText("No usage in this window.")).toBeInTheDocument();
+  });
 });

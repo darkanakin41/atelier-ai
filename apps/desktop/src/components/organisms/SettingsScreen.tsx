@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { StatusDot } from "@/components/atoms/StatusDot";
 import { MachineAccounts } from "@/components/organisms/MachineAccounts";
+import { UsageTab } from "@/components/organisms/UsageTab";
 import { AGENTS, type AgentId } from "@/lib/agents";
 import { useSettings } from "@/store/settings";
 import { useBackend } from "@/store/backend";
@@ -46,6 +47,7 @@ export function SettingsScreen({ onClose }: { onClose: () => void }) {
           <TabsList variant="line" className="w-40 shrink-0">
             <TabsTrigger value="general">General</TabsTrigger>
             <TabsTrigger value="machines">Machines</TabsTrigger>
+            <TabsTrigger value="usage">Usage</TabsTrigger>
           </TabsList>
 
           <div className="min-h-[20rem] flex-1">
@@ -147,6 +149,10 @@ export function SettingsScreen({ onClose }: { onClose: () => void }) {
 
             <TabsContent value="machines" className="max-w-2xl">
               <MachineAccounts />
+            </TabsContent>
+
+            <TabsContent value="usage" className="max-w-2xl">
+              <UsageTab />
             </TabsContent>
           </div>
         </Tabs>

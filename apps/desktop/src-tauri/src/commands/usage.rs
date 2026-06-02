@@ -1,0 +1,503 @@
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::io::{BufRead, Write};
+use std::process::Stdio;
+use std::sync::Mutex;
+use std::time::UNIX_EPOCH;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use tauri::{AppHandle, Manager, State};
+
+use super::ssh::ssh_command;
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageTotals {
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+    pub cache_read_tokens: u64,
+    pub cache_creation_tokens: u64,
+    pub messages: u64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DayModel {
+    pub date: String,
+    pub model: String,
+    pub totals: UsageTotals,
+    pub session_ids: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct FileStats {
+    pub size: u64,
+    pub mtime: String,
+    pub days: Vec<DayModel>,
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageStats {
+    pub days: Vec<DayModel>,
+}
+
+/// Fold a `HashMap<(date,model)>` accumulator into a sorted `Vec<DayModel>`.
+fn finish(map: HashMap<(String, String), (UsageTotals, HashSet<String>)>) -> Vec<DayModel> {
+    let mut days: Vec<DayModel> = map
+        .into_iter()
+        .map(|((date, model), (totals, ids))| {
+            let mut session_ids: Vec<String> = ids.into_iter().collect();
+            session_ids.sort();
+            DayModel { date, model, totals, session_ids }
+        })
+        .collect();
+    days.sort_by(|a, b| (&a.date, &a.model).cmp(&(&b.date, &b.model)));
+    days
+}
+
+/// Parse one transcript file into day×model usage buckets. Lines without
+/// `message.usage` (user messages, summaries) are skipped. Robust to
+/// pretty-printed lines — each transcript line is itself one JSON object.
+pub fn parse_file<R: BufRead>(reader: R) -> Vec<DayModel> {
+    let mut map: HashMap<(String, String), (UsageTotals, HashSet<String>)> = HashMap::new();
+    for line in reader.lines() {
+        let Ok(line) = line else { continue };
+        if line.trim().is_empty() {
+            continue;
+        }
+        let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
+        let usage = &v["message"]["usage"];
+        if !usage.is_object() {
+            continue;
+        }
+        let ts = v["timestamp"].as_str().unwrap_or("");
+        if ts.len() < 10 {
+            continue;
+        }
+        let date = ts[..10].to_string();
+        let model = v["message"]["model"].as_str().unwrap_or("unknown").to_string();
+        let session = v["sessionId"].as_str().unwrap_or("").to_string();
+
+        let entry = map.entry((date, model)).or_default();
+        let t = &mut entry.0;
+        t.input_tokens += usage["input_tokens"].as_u64().unwrap_or(0);
+        t.output_tokens += usage["output_tokens"].as_u64().unwrap_or(0);
+        t.cache_read_tokens += usage["cache_read_input_tokens"].as_u64().unwrap_or(0);
+        t.cache_creation_tokens += usage["cache_creation_input_tokens"].as_u64().unwrap_or(0);
+        t.messages += 1;
+        if !session.is_empty() {
+            entry.1.insert(session);
+        }
+    }
+    finish(map)
+}
+
+/// One row of the remote `find -printf "%p\t%s\t%T@\n"` listing.
+#[derive(Debug, PartialEq)]
+pub struct FileListing {
+    pub path: String,
+    pub size: u64,
+    pub mtime: String,
+}
+
+/// Parse the tab-separated `find` listing. Malformed rows are skipped.
+pub fn parse_listing(stdout: &str) -> Vec<FileListing> {
+    stdout
+        .lines()
+        .filter_map(|l| {
+            let mut parts = l.splitn(3, '\t');
+            let path = parts.next()?.to_string();
+            let size = parts.next()?.parse::<u64>().ok()?;
+            let mtime = parts.next()?.to_string();
+            if path.is_empty() {
+                return None;
+            }
+            Some(FileListing { path, size, mtime })
+        })
+        .collect()
+}
+
+/// Marker emitted before each file in the remote `cat` stream. JSON transcript
+/// lines start with `{`, so this never collides with file content.
+pub const FILE_MARKER: &str = "::ATELIER_FILE::";
+
+/// Split a marker-delimited multi-file stream into `(path, content)` chunks.
+pub fn split_marked(stdout: &str) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    let mut current: Option<(String, String)> = None;
+    for line in stdout.lines() {
+        if let Some(path) = line.strip_prefix(FILE_MARKER) {
+            if let Some(prev) = current.take() {
+                out.push(prev);
+            }
+            current = Some((path.to_string(), String::new()));
+        } else if let Some((_, content)) = current.as_mut() {
+            content.push_str(line);
+            content.push('\n');
+        }
+    }
+    if let Some(prev) = current.take() {
+        out.push(prev);
+    }
+    out
+}
+
+/// Paths in `listing` that are new or whose `(size,mtime)` differs from cache.
+pub fn stale_paths(
+    listing: &[FileListing],
+    cache: &HashMap<String, FileStats>,
+) -> Vec<String> {
+    listing
+        .iter()
+        .filter(|l| match cache.get(&l.path) {
+            Some(fs) => fs.size != l.size || fs.mtime != l.mtime,
+            None => true,
+        })
+        .map(|l| l.path.clone())
+        .collect()
+}
+
+/// Merge cached per-file stats into one sorted `UsageStats`.
+pub fn merge(files: &[FileStats]) -> UsageStats {
+    let mut map: HashMap<(String, String), (UsageTotals, HashSet<String>)> = HashMap::new();
+    for f in files {
+        for d in &f.days {
+            let entry = map.entry((d.date.clone(), d.model.clone())).or_default();
+            entry.0.input_tokens += d.totals.input_tokens;
+            entry.0.output_tokens += d.totals.output_tokens;
+            entry.0.cache_read_tokens += d.totals.cache_read_tokens;
+            entry.0.cache_creation_tokens += d.totals.cache_creation_tokens;
+            entry.0.messages += d.totals.messages;
+            for s in &d.session_ids {
+                entry.1.insert(s.clone());
+            }
+        }
+    }
+    UsageStats { days: finish(map) }
+}
+
+/// host ("local" or ssh alias) -> file path -> cached stats.
+#[derive(Default)]
+pub struct UsageCache(pub Mutex<HashMap<String, HashMap<String, FileStats>>>);
+
+fn cache_file(app: &AppHandle) -> Option<std::path::PathBuf> {
+    let dir = app.path().app_data_dir().ok()?;
+    let _ = fs::create_dir_all(&dir);
+    Some(dir.join("usage-cache.json"))
+}
+
+fn load_disk(app: &AppHandle) -> HashMap<String, HashMap<String, FileStats>> {
+    cache_file(app)
+        .and_then(|p| fs::read_to_string(p).ok())
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+fn save_disk(app: &AppHandle, map: &HashMap<String, HashMap<String, FileStats>>) {
+    if let Some(p) = cache_file(app) {
+        if let Ok(s) = serde_json::to_string(map) {
+            let _ = fs::write(p, s);
+        }
+    }
+}
+
+/// Recompute one host's submap from a listing: keep unchanged entries, replace
+/// stale ones with freshly parsed stats, drop entries whose file disappeared.
+fn rebuild_submap(
+    listing: &[FileListing],
+    old: &HashMap<String, FileStats>,
+    fresh: HashMap<String, Vec<DayModel>>, // path -> parsed days for stale files
+) -> HashMap<String, FileStats> {
+    let mut next: HashMap<String, FileStats> = HashMap::new();
+    for l in listing {
+        if let Some(days) = fresh.get(&l.path) {
+            next.insert(
+                l.path.clone(),
+                FileStats { size: l.size, mtime: l.mtime.clone(), days: days.clone() },
+            );
+        } else if let Some(prev) = old.get(&l.path) {
+            next.insert(l.path.clone(), prev.clone());
+        }
+    }
+    next
+}
+
+fn local_projects_dir() -> std::path::PathBuf {
+    let home = std::env::var("USERPROFILE")
+        .or_else(|_| std::env::var("HOME"))
+        .unwrap_or_default();
+    std::path::Path::new(&home).join(".claude").join("projects")
+}
+
+fn local_listing() -> Vec<FileListing> {
+    let mut out = Vec::new();
+    let root = local_projects_dir();
+    let mut stack = vec![root];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = fs::read_dir(&dir) else { continue };
+        for e in entries.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                stack.push(p);
+            } else if p.extension().is_some_and(|x| x == "jsonl") {
+                let Ok(m) = e.metadata() else { continue };
+                let mtime = m
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                    .map(|d| d.as_nanos().to_string())
+                    .unwrap_or_default();
+                out.push(FileListing { path: p.to_string_lossy().into_owned(), size: m.len(), mtime });
+            }
+        }
+    }
+    out
+}
+
+fn local_usage_inner(old: &HashMap<String, FileStats>) -> HashMap<String, FileStats> {
+    let listing = local_listing();
+    let stale = stale_paths(&listing, old);
+    let mut fresh: HashMap<String, Vec<DayModel>> = HashMap::new();
+    for path in stale {
+        if let Ok(f) = fs::File::open(&path) {
+            fresh.insert(path, parse_file(std::io::BufReader::new(f)));
+        }
+    }
+    rebuild_submap(&listing, old, fresh)
+}
+
+#[tauri::command]
+pub async fn read_local_usage(
+    app: AppHandle,
+    cache: State<'_, UsageCache>,
+) -> Result<UsageStats, String> {
+    // Parsing ~/.claude/projects can be hundreds of MB; run it off the IPC
+    // thread so a heavy local scan never blocks the webview or delays the other
+    // machines' results.
+    let old = load_disk(&app).remove("local").unwrap_or_default();
+    let submap = tauri::async_runtime::spawn_blocking(move || local_usage_inner(&old))
+        .await
+        .map_err(|e| e.to_string())?;
+    let stats = merge(&submap.values().cloned().collect::<Vec<_>>());
+
+    let mut guard = cache.0.lock().unwrap();
+    if guard.is_empty() {
+        *guard = load_disk(&app);
+    }
+    guard.insert("local".to_string(), submap);
+    save_disk(&app, &guard);
+    Ok(stats)
+}
+
+fn ssh_capture(host: &str, remote_cmd: &str, stdin_data: Option<&str>) -> Result<String, String> {
+    let mut cmd = ssh_command();
+    cmd.args([
+        "-C",
+        "-o", "ConnectTimeout=5",
+        // Abort if the server stops responding after connecting (wedged sshd,
+        // tarpit) so a host can't hang the fetch past ~10s.
+        "-o", "ServerAliveInterval=5",
+        "-o", "ServerAliveCountMax=2",
+        "-o", "BatchMode=no",
+        "-o", "StrictHostKeyChecking=accept-new",
+        host,
+        remote_cmd,
+    ]);
+    if stdin_data.is_some() {
+        cmd.stdin(Stdio::piped());
+    }
+    cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = cmd.spawn().map_err(|e| e.to_string())?;
+    if let Some(data) = stdin_data {
+        child
+            .stdin
+            .take()
+            .ok_or("no stdin")?
+            .write_all(data.as_bytes())
+            .map_err(|e| e.to_string())?;
+    }
+    let out = child.wait_with_output().map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        return Err(if err.is_empty() { format!("ssh exited with status {}", out.status) } else { err });
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+fn remote_listing(host: &str) -> Result<Vec<FileListing>, String> {
+    let out = ssh_capture(
+        host,
+        "find ~/.claude/projects -name '*.jsonl' -printf '%p\\t%s\\t%T@\\n' 2>/dev/null || true",
+        None,
+    )?;
+    Ok(parse_listing(&out))
+}
+
+fn remote_fetch(host: &str, paths: &[String]) -> Result<HashMap<String, Vec<DayModel>>, String> {
+    if paths.is_empty() {
+        return Ok(HashMap::new());
+    }
+    // For each path on stdin, emit a marker line then the file's contents in one
+    // round trip. JSON lines start with '{', so the marker never collides.
+    let remote_cmd = format!(
+        "while IFS= read -r f; do printf '{m}%s\\n' \"$f\"; cat \"$f\" 2>/dev/null; done",
+        m = FILE_MARKER
+    );
+    let stdin = paths.join("\n");
+    let out = ssh_capture(host, &remote_cmd, Some(&stdin))?;
+    let mut fresh = HashMap::new();
+    for (path, content) in split_marked(&out) {
+        fresh.insert(path, parse_file(std::io::Cursor::new(content)));
+    }
+    Ok(fresh)
+}
+
+fn remote_usage_inner(host: &str, old: &HashMap<String, FileStats>) -> Result<HashMap<String, FileStats>, String> {
+    let listing = remote_listing(host)?;
+    let stale = stale_paths(&listing, old);
+    let fresh = remote_fetch(host, &stale)?;
+    Ok(rebuild_submap(&listing, old, fresh))
+}
+
+#[tauri::command]
+pub async fn read_remote_usage(
+    host: String,
+    app: AppHandle,
+    cache: State<'_, UsageCache>,
+) -> Result<UsageStats, String> {
+    let old = load_disk(&app).remove(&host).unwrap_or_default();
+    let h = host.clone();
+    let submap = tauri::async_runtime::spawn_blocking(move || remote_usage_inner(&h, &old))
+        .await
+        .map_err(|e| e.to_string())??;
+    let stats = merge(&submap.values().cloned().collect::<Vec<_>>());
+
+    // Re-load under the in-memory lock so concurrent hosts don't clobber each other.
+    let mut guard = cache.0.lock().unwrap();
+    if guard.is_empty() {
+        *guard = load_disk(&app);
+    }
+    guard.insert(host, submap);
+    save_disk(&app, &guard);
+    Ok(stats)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    fn line(ts: &str, model: &str, session: &str, inp: u64, out: u64) -> String {
+        format!(
+            r#"{{"timestamp":"{ts}","sessionId":"{session}","message":{{"model":"{model}","usage":{{"input_tokens":{inp},"output_tokens":{out},"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}}}}"#
+        )
+    }
+
+    #[test]
+    fn parses_single_message() {
+        let input = line("2026-05-01T10:00:00Z", "claude-opus-4-8", "s1", 100, 50);
+        let days = parse_file(Cursor::new(input));
+        assert_eq!(days.len(), 1);
+        assert_eq!(days[0].date, "2026-05-01");
+        assert_eq!(days[0].model, "claude-opus-4-8");
+        assert_eq!(days[0].totals.input_tokens, 100);
+        assert_eq!(days[0].totals.output_tokens, 50);
+        assert_eq!(days[0].totals.messages, 1);
+        assert_eq!(days[0].session_ids, vec!["s1".to_string()]);
+    }
+
+    #[test]
+    fn buckets_by_day_and_model_and_unions_sessions() {
+        let input = [
+            line("2026-05-01T10:00:00Z", "claude-opus-4-8", "s1", 10, 1),
+            line("2026-05-01T11:00:00Z", "claude-opus-4-8", "s2", 20, 2),
+            line("2026-05-02T10:00:00Z", "claude-sonnet-4-6", "s3", 30, 3),
+        ]
+        .join("\n");
+        let days = parse_file(Cursor::new(input));
+        assert_eq!(days.len(), 2);
+        let opus = days.iter().find(|d| d.model.contains("opus")).unwrap();
+        assert_eq!(opus.totals.input_tokens, 30);
+        assert_eq!(opus.totals.messages, 2);
+        assert_eq!(opus.session_ids, vec!["s1".to_string(), "s2".to_string()]);
+    }
+
+    #[test]
+    fn skips_lines_without_usage_and_blanks() {
+        let input = [
+            r#"{"type":"user","message":{"role":"user","content":"hi"}}"#.to_string(),
+            "".to_string(),
+            line("2026-05-01T10:00:00Z", "claude-haiku-4-5", "s1", 5, 5),
+        ]
+        .join("\n");
+        let days = parse_file(Cursor::new(input));
+        assert_eq!(days.len(), 1);
+        assert_eq!(days[0].totals.messages, 1);
+    }
+
+    #[test]
+    fn empty_input_is_empty() {
+        let days = parse_file(Cursor::new(String::new()));
+        assert!(days.is_empty());
+    }
+
+    fn fs_with(path_days: Vec<DayModel>, size: u64, mtime: &str) -> FileStats {
+        FileStats { size, mtime: mtime.to_string(), days: path_days }
+    }
+
+    #[test]
+    fn parse_listing_reads_tab_rows() {
+        let out = "/a/b.jsonl\t123\t1717320000.5\n/c/d.jsonl\t9\t1717320001.0\n";
+        let l = parse_listing(out);
+        assert_eq!(l.len(), 2);
+        assert_eq!(l[0], FileListing { path: "/a/b.jsonl".into(), size: 123, mtime: "1717320000.5".into() });
+    }
+
+    #[test]
+    fn split_marked_separates_files() {
+        let stream = format!(
+            "{m}/a.jsonl\n{l1}\n{m}/b.jsonl\n{l2}\n",
+            m = FILE_MARKER,
+            l1 = line("2026-05-01T10:00:00Z", "claude-opus-4-8", "s1", 1, 1),
+            l2 = line("2026-05-01T10:00:00Z", "claude-sonnet-4-6", "s2", 2, 2),
+        );
+        let chunks = split_marked(&stream);
+        assert_eq!(chunks.len(), 2);
+        assert_eq!(chunks[0].0, "/a.jsonl");
+        assert_eq!(parse_file(std::io::Cursor::new(&chunks[0].1)).len(), 1);
+    }
+
+    #[test]
+    fn stale_paths_flags_new_and_changed() {
+        let mut cache = HashMap::new();
+        cache.insert("/keep.jsonl".to_string(), fs_with(vec![], 10, "100"));
+        cache.insert("/changed.jsonl".to_string(), fs_with(vec![], 10, "100"));
+        let listing = vec![
+            FileListing { path: "/keep.jsonl".into(), size: 10, mtime: "100".into() },
+            FileListing { path: "/changed.jsonl".into(), size: 11, mtime: "100".into() },
+            FileListing { path: "/new.jsonl".into(), size: 1, mtime: "1".into() },
+        ];
+        let mut stale = stale_paths(&listing, &cache);
+        stale.sort();
+        assert_eq!(stale, vec!["/changed.jsonl".to_string(), "/new.jsonl".to_string()]);
+    }
+
+    #[test]
+    fn merge_sums_across_files_and_unions_sessions() {
+        let d = |sid: &str| DayModel {
+            date: "2026-05-01".into(),
+            model: "claude-opus-4-8".into(),
+            totals: UsageTotals { input_tokens: 10, messages: 1, ..Default::default() },
+            session_ids: vec![sid.into()],
+        };
+        let files = vec![fs_with(vec![d("s1")], 1, "1"), fs_with(vec![d("s2")], 1, "1")];
+        let merged = merge(&files);
+        assert_eq!(merged.days.len(), 1);
+        assert_eq!(merged.days[0].totals.input_tokens, 20);
+        assert_eq!(merged.days[0].totals.messages, 2);
+        assert_eq!(merged.days[0].session_ids, vec!["s1".to_string(), "s2".to_string()]);
+    }
+}

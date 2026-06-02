@@ -85,6 +85,13 @@ Account-detection commands (`src/commands/claude_account.rs`):
   `not_logged_in` / `not_installed`, or the remote command errors on connection
   failure.
 
+- `read_local_usage` / `read_remote_usage(host)` — Claude usage for a machine,
+  parsed from `~/.claude/projects/**/*.jsonl` with `serde_json` into day×model
+  token/session buckets (`commands/usage.rs`). A persisted per-file `(size,mtime)`
+  cache (`UsageCache` managed state → `app_data_dir/usage-cache.json`) means each
+  refresh only transfers/parses changed files: remote lists metadata via `find
+  -printf`, then `cat`s only stale files (marker-delimited) in one SSH round trip.
+
 ### Backend service (`apps/backend/src/`)
 
 | File | Role |
