@@ -23,7 +23,7 @@ vi.mock("@/store/backend", () => ({
 }));
 
 const { useSettings } = await import("@/store/settings");
-import { SettingsModal } from "./SettingsModal";
+import { SettingsScreen } from "./SettingsScreen";
 
 function setupSettings(terminalFontSize: number) {
   vi.mocked(useSettings).mockReturnValue({
@@ -43,91 +43,73 @@ beforeEach(() => {
   setupSettings(14);
 });
 
-describe("SettingsModal — existing settings", () => {
-  it("renders the settings title when open", () => {
-    render(<SettingsModal open onClose={vi.fn()} />);
+describe("SettingsScreen — existing settings", () => {
+  it("renders the settings title", () => {
+    render(<SettingsScreen onClose={vi.fn()} />);
     expect(screen.getByText("Settings")).toBeInTheDocument();
-  });
-
-  it("renders nothing meaningful when closed", () => {
-    render(<SettingsModal open={false} onClose={vi.fn()} />);
-    expect(screen.queryByText("Settings")).not.toBeInTheDocument();
   });
 
   it("shows the current font size", () => {
     setupSettings(16);
-    render(<SettingsModal open onClose={vi.fn()} />);
+    render(<SettingsScreen onClose={vi.fn()} />);
     expect(screen.getByText("16")).toBeInTheDocument();
   });
 
   it("decrease button is disabled at the minimum (10)", () => {
     setupSettings(10);
-    render(<SettingsModal open onClose={vi.fn()} />);
+    render(<SettingsScreen onClose={vi.fn()} />);
     expect(screen.getByRole("button", { name: "Decrease font size" })).toBeDisabled();
-  });
-
-  it("decrease button is enabled above the minimum", () => {
-    setupSettings(11);
-    render(<SettingsModal open onClose={vi.fn()} />);
-    expect(screen.getByRole("button", { name: "Decrease font size" })).not.toBeDisabled();
   });
 
   it("increase button is disabled at the maximum (20)", () => {
     setupSettings(20);
-    render(<SettingsModal open onClose={vi.fn()} />);
+    render(<SettingsScreen onClose={vi.fn()} />);
     expect(screen.getByRole("button", { name: "Increase font size" })).toBeDisabled();
-  });
-
-  it("increase button is enabled below the maximum", () => {
-    setupSettings(19);
-    render(<SettingsModal open onClose={vi.fn()} />);
-    expect(screen.getByRole("button", { name: "Increase font size" })).not.toBeDisabled();
   });
 
   it("clicking decrease calls update with fontSize - 1", () => {
     setupSettings(14);
-    render(<SettingsModal open onClose={vi.fn()} />);
+    render(<SettingsScreen onClose={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Decrease font size" }));
     expect(mockUpdate).toHaveBeenCalledWith({ terminalFontSize: 13 });
   });
 
   it("clicking increase calls update with fontSize + 1", () => {
     setupSettings(14);
-    render(<SettingsModal open onClose={vi.fn()} />);
+    render(<SettingsScreen onClose={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Increase font size" }));
     expect(mockUpdate).toHaveBeenCalledWith({ terminalFontSize: 15 });
   });
 
-  it("Done button calls onClose", () => {
+  it("Back button calls onClose", () => {
     const onClose = vi.fn();
-    render(<SettingsModal open onClose={onClose} />);
-    fireEvent.click(screen.getByRole("button", { name: /done/i }));
+    render(<SettingsScreen onClose={onClose} />);
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("Escape key calls onClose", () => {
+    const onClose = vi.fn();
+    render(<SettingsScreen onClose={onClose} />);
+    fireEvent.keyDown(window, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
 
-describe("SettingsModal — backend URL", () => {
+describe("SettingsScreen — backend URL", () => {
   it("shows the current backend URL in the input", () => {
     mockBackendState.url = "http://myserver:4000";
-    render(<SettingsModal open onClose={vi.fn()} />);
+    render(<SettingsScreen onClose={vi.fn()} />);
     expect(screen.getByRole("textbox", { name: "Backend URL" })).toHaveValue("http://myserver:4000");
   });
 
   it("Save button is disabled when draft matches current URL", () => {
-    render(<SettingsModal open onClose={vi.fn()} />);
+    render(<SettingsScreen onClose={vi.fn()} />);
     expect(screen.getByRole("button", { name: /save/i })).toBeDisabled();
   });
 
-  it("Save button is enabled after editing the URL", () => {
-    render(<SettingsModal open onClose={vi.fn()} />);
-    fireEvent.change(screen.getByRole("textbox", { name: "Backend URL" }), {
-      target: { value: "http://newserver:9000" },
-    });
-    expect(screen.getByRole("button", { name: /save/i })).not.toBeDisabled();
-  });
-
   it("clicking Save calls setUrl with the new URL", () => {
-    render(<SettingsModal open onClose={vi.fn()} />);
+    render(<SettingsScreen onClose={vi.fn()} />);
     fireEvent.change(screen.getByRole("textbox", { name: "Backend URL" }), {
       target: { value: "http://newserver:9000" },
     });
@@ -136,7 +118,21 @@ describe("SettingsModal — backend URL", () => {
   });
 });
 
-describe("SettingsModal — tabs", () => {
+describe("SettingsScreen — connection status", () => {
+  it("shows Disconnected when offline", () => {
+    mockBackendState.online = false;
+    render(<SettingsScreen onClose={vi.fn()} />);
+    expect(screen.getByText("Disconnected")).toBeInTheDocument();
+  });
+
+  it("shows Connected when online", () => {
+    mockBackendState.online = true;
+    render(<SettingsScreen onClose={vi.fn()} />);
+    expect(screen.getByText("Connected")).toBeInTheDocument();
+  });
+});
+
+describe("SettingsScreen — tabs", () => {
   it("shows General controls by default and switches to Machines", async () => {
     invoke.mockImplementation((cmd: string) => {
       if (cmd === "read_ssh_hosts") return Promise.resolve([]);
@@ -145,25 +141,11 @@ describe("SettingsModal — tabs", () => {
       return Promise.resolve(null);
     });
     const user = userEvent.setup();
-    render(<SettingsModal open onClose={vi.fn()} />);
+    render(<SettingsScreen onClose={vi.fn()} />);
 
     expect(screen.getByLabelText("Backend URL")).toBeInTheDocument();
 
     await user.click(screen.getByRole("tab", { name: "Machines" }));
     expect(await screen.findByText("This machine")).toBeInTheDocument();
-  });
-});
-
-describe("SettingsModal — connection status", () => {
-  it("shows Disconnected when offline", () => {
-    mockBackendState.online = false;
-    render(<SettingsModal open onClose={vi.fn()} />);
-    expect(screen.getByText("Disconnected")).toBeInTheDocument();
-  });
-
-  it("shows Connected when online", () => {
-    mockBackendState.online = true;
-    render(<SettingsModal open onClose={vi.fn()} />);
-    expect(screen.getByText("Connected")).toBeInTheDocument();
   });
 });

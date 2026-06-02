@@ -1,10 +1,5 @@
-import { useState } from "react";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { useEffect, useState } from "react";
+import { ArrowLeft } from "lucide-react";
 import {
   Select,
   SelectContent,
@@ -22,33 +17,39 @@ import { AGENTS, type AgentId } from "@/lib/agents";
 import { useSettings } from "@/store/settings";
 import { useBackend } from "@/store/backend";
 
-type Props = {
-  open: boolean;
-  onClose: () => void;
-};
-
-export function SettingsModal({ open, onClose }: Props) {
+export function SettingsScreen({ onClose }: { onClose: () => void }) {
   const settings = useSettings();
   const { url, online, setUrl } = useBackend();
   const [urlDraft, setUrlDraft] = useState(url);
 
-  return (
-    <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="flex max-w-3xl flex-col gap-6">
-        <DialogHeader>
-          <DialogTitle className="font-mono text-xs font-semibold tracking-[0.2em] uppercase">
-            Settings
-          </DialogTitle>
-        </DialogHeader>
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
 
-        <Tabs defaultValue="general" orientation="vertical" className="gap-6">
-          <TabsList variant="line" className="w-32 shrink-0">
+  return (
+    <div className="absolute inset-0 z-40 flex flex-col bg-background">
+      <header className="flex items-center gap-2 border-b border-border bg-card/60 px-4 py-2">
+        <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="Back">
+          <ArrowLeft className="size-4" />
+        </Button>
+        <span className="font-mono text-xs font-semibold tracking-[0.2em] uppercase">
+          Settings
+        </span>
+      </header>
+
+      <div className="flex-1 overflow-y-auto p-6">
+        <Tabs defaultValue="general" orientation="vertical" className="mx-auto max-w-4xl gap-8">
+          <TabsList variant="line" className="w-40 shrink-0">
             <TabsTrigger value="general">General</TabsTrigger>
             <TabsTrigger value="machines">Machines</TabsTrigger>
           </TabsList>
 
-          <div className="min-h-[18rem] flex-1">
-            <TabsContent value="general" className="flex flex-col gap-5">
+          <div className="min-h-[20rem] flex-1">
+            <TabsContent value="general" className="flex max-w-md flex-col gap-5">
               {/* Terminal font size */}
               <div className="flex flex-col gap-2">
                 <Label className="font-mono text-[9px] tracking-[0.2em] text-muted-foreground/60 uppercase">
@@ -144,18 +145,12 @@ export function SettingsModal({ open, onClose }: Props) {
               </div>
             </TabsContent>
 
-            <TabsContent value="machines">
+            <TabsContent value="machines" className="max-w-2xl">
               <MachineAccounts />
             </TabsContent>
           </div>
         </Tabs>
-
-        <div className="flex justify-end">
-          <Button variant="outline" size="sm" onClick={onClose}>
-            Done
-          </Button>
-        </div>
-      </DialogContent>
-    </Dialog>
+      </div>
+    </div>
   );
 }

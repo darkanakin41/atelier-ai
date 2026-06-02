@@ -24,7 +24,7 @@ import { ErrorBoundary } from "@/components/atoms/ErrorBoundary";
 import { ScriptDrawer, type DrawerScript } from "@/components/ScriptDrawer";
 import { NewWorkspacePage } from "@/components/NewWorkspacePage";
 import { SessionPane } from "@/components/SessionPane";
-import { SettingsModal } from "@/components/organisms/SettingsModal";
+import { SettingsScreen } from "@/components/organisms/SettingsScreen";
 import { CommandPalette } from "@/components/organisms/CommandPalette";
 import { ShortcutsModal } from "@/components/organisms/ShortcutsModal";
 import { buildCommand, buildTerminalCommand } from "@/lib/agents";
@@ -215,7 +215,12 @@ function App() {
       />
       {!sidebarCollapsed && <ResizeHandle onResize={handleSidebarResize} />}
 
-      <section className="flex flex-1 flex-col overflow-hidden">
+      <section className="relative flex flex-1 flex-col overflow-hidden">
+        {settingsOpen && (
+          <SettingsScreen
+            onClose={() => { setSettingsOpen(false); if (activeSessionId) window.dispatchEvent(new Event(`focus-terminal:${activeSessionId}`)); }}
+          />
+        )}
         {/* workspace header */}
         <header className="flex items-center justify-between border-b border-border bg-card/60 px-4 py-2">
           <div className="flex items-center gap-3">
@@ -420,7 +425,6 @@ function App() {
         onSelectWorkspace={(id) => { openWorkspace(id); setPaletteOpen(false); }}
         onNewWorkspace={() => { deactivate(); setPaletteOpen(false); }}
       />
-      <SettingsModal open={settingsOpen} onClose={() => { setSettingsOpen(false); if (activeSessionId) window.dispatchEvent(new Event(`focus-terminal:${activeSessionId}`)); }} />
       <ShortcutsModal open={shortcutsOpen} onClose={() => { setShortcutsOpen(false); if (activeSessionId) window.dispatchEvent(new Event(`focus-terminal:${activeSessionId}`)); }} />
       <Toaster position="bottom-right" />
 
