@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Plus, PanelLeftClose, PanelLeftOpen, Search } from "lucide-react";
+import { Plus, PanelLeftClose, PanelLeftOpen, Search, Settings } from "lucide-react";
 import {
   ContextMenu,
   ContextMenuTrigger,
@@ -10,6 +10,7 @@ import { EmptyState } from "@/components/atoms/EmptyState";
 import { ImportWorkspaceButton } from "@/components/atoms/ImportWorkspaceButton";
 import { WorkspaceRow } from "@/components/molecules/WorkspaceRow";
 import { WorkspaceContextMenu } from "@/components/molecules/WorkspaceContextMenu";
+import { BackendStatus } from "@/components/molecules/BackendStatus";
 import { cn } from "@/lib/utils";
 import { useWorkspaces } from "@/store/workspaces";
 
@@ -18,9 +19,10 @@ type SidebarProps = {
   width: number;
   collapsed: boolean;
   onToggleCollapse: () => void;
+  onOpenSettings: () => void;
 };
 
-export function Sidebar({ onNewWorkspace, width, collapsed, onToggleCollapse }: SidebarProps) {
+export function Sidebar({ onNewWorkspace, width, collapsed, onToggleCollapse, onOpenSettings }: SidebarProps) {
   const workspaces = useWorkspaces((s) => s.workspaces);
   const activeId = useWorkspaces((s) => s.activeId);
   const layouts = useWorkspaces((s) => s.layouts);
@@ -84,6 +86,18 @@ export function Sidebar({ onNewWorkspace, width, collapsed, onToggleCollapse }: 
             </ContextMenu>
           );
         })}
+
+        <div className="mt-auto flex flex-col items-center gap-1">
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            title="Settings"
+            className="rounded p-1.5 text-muted-foreground/50 transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          >
+            <Settings className="size-3.5" />
+          </button>
+          <BackendStatus collapsed onOpenSettings={onOpenSettings} />
+        </div>
       </aside>
     );
   }
@@ -163,6 +177,20 @@ export function Sidebar({ onNewWorkspace, width, collapsed, onToggleCollapse }: 
             ))}
           </ul>
         )}
+      </div>
+
+      <div className="mx-3 h-px bg-border" />
+
+      <div className="flex flex-col gap-0.5 px-3 py-2">
+        <button
+          type="button"
+          onClick={onOpenSettings}
+          className="flex items-center gap-2 rounded px-2 py-1.5 text-muted-foreground/60 transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+        >
+          <Settings className="size-3.5" />
+          <span className="font-mono text-[10px] tracking-wider">Settings</span>
+        </button>
+        <BackendStatus collapsed={false} onOpenSettings={onOpenSettings} />
       </div>
     </aside>
   );

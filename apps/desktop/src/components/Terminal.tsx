@@ -84,7 +84,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     const term = new XTerm({
       allowProposedApi: true,
       cursorBlink: true,
-      fontFamily: "'Geist Mono', ui-monospace, monospace",
+      fontFamily: "'Geist Mono Variable', 'Symbols Nerd Font Mono', ui-monospace, monospace",
       fontSize: fontSize ?? 14,
       theme: {
         background: "#0a0a0a",

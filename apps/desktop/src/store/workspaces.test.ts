@@ -381,13 +381,15 @@ describe("useWorkspaces.remove", () => {
 // --- open() + session actions ---
 
 describe("useWorkspaces.open", () => {
-  it("sets activeId and creates an initial layout", () => {
+  it("sets activeId and creates an empty layout with no session", () => {
     const ws = makeWs({ id: "ws-1" });
     useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
 
     useWorkspaces.getState().open("ws-1");
     expect(useWorkspaces.getState().activeId).toBe("ws-1");
     expect(useWorkspaces.getState().layouts["ws-1"]).toBeDefined();
+    expect(useWorkspaces.getState().layouts["ws-1"].sessions).toEqual([]);
+    expect(useWorkspaces.getState().layouts["ws-1"].activeSessionId).toBe("");
   });
 
   it("does nothing for unknown id", () => {
@@ -438,6 +440,7 @@ describe("session actions", () => {
     const ws = makeWs({ id: "ws-1" });
     useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
     useWorkspaces.getState().open("ws-1");
+    useWorkspaces.getState().addSession("ws-1");
     return useWorkspaces.getState().layouts["ws-1"].sessions[0].sessionId;
   }
 
@@ -465,10 +468,22 @@ describe("session actions", () => {
     expect(sessions.find((s) => s.sessionId === sid)).toBeUndefined();
   });
 
-  it("closeSession removes the layout when last session is closed", () => {
+  it("closeSession keeps the layout empty when last session is closed", () => {
     const sid = openedState();
     useWorkspaces.getState().closeSession("ws-1", sid);
-    expect(useWorkspaces.getState().layouts["ws-1"]).toBeUndefined();
+    const layout = useWorkspaces.getState().layouts["ws-1"];
+    expect(layout).toBeDefined();
+    expect(layout.sessions).toEqual([]);
+    expect(layout.activeSessionId).toBe("");
+  });
+
+  it("addSession works after closing the last session", () => {
+    const sid = openedState();
+    useWorkspaces.getState().closeSession("ws-1", sid);
+    useWorkspaces.getState().addSession("ws-1");
+    const layout = useWorkspaces.getState().layouts["ws-1"];
+    expect(layout.sessions).toHaveLength(1);
+    expect(layout.activeSessionId).toBe(layout.sessions[0].sessionId);
   });
 
   it("markExited marks session status as exited", () => {
@@ -573,6 +588,7 @@ describe("useWorkspaces.reorderSessions", () => {
     useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
     useWorkspaces.getState().open("ws-1");
     useWorkspaces.getState().addSession("ws-1");
+    useWorkspaces.getState().addSession("ws-1");
     return useWorkspaces.getState().layouts["ws-1"].sessions.map((s) => s.sessionId);
   }
 
@@ -667,6 +683,6 @@ describe("useActiveLayout", () => {
     useWorkspaces.getState().open("ws-1");
     const { result } = renderHook(() => useActiveLayout());
     expect(result.current).toBeDefined();
-    expect(result.current?.sessions).toHaveLength(1);
+    expect(result.current?.sessions).toHaveLength(0);
   });
 });

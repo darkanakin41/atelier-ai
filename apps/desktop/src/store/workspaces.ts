@@ -192,11 +192,10 @@ export const useWorkspaces = create<State>((set, get) => ({
     const layouts: Record<string, WorkspaceLayout> = {};
     for (const [id, layout] of Object.entries(savedLayouts)) {
       if (cached.some((w) => w.id === id)) {
-        const session = makeSession();
         layouts[id] = {
-          sessions: [session],
+          sessions: [],
           direction: layout.direction,
-          activeSessionId: session.sessionId,
+          activeSessionId: "",
         };
       }
     }
@@ -380,14 +379,13 @@ export const useWorkspaces = create<State>((set, get) => ({
         persistCache(workspaces);
         return { activeId: id, workspaces, history };
       }
-      const session = makeSession();
       const layout: WorkspaceLayout = {
-        sessions: [session],
+        sessions: [],
         direction: "horizontal",
-        activeSessionId: session.sessionId,
+        activeSessionId: "",
       };
       const workspaces = s.workspaces.map((w) =>
-        w.id === id ? { ...w, lastOpenedAt: now, sessionCount: (w.sessionCount ?? 0) + 1 } : w,
+        w.id === id ? { ...w, lastOpenedAt: now } : w,
       );
       persistCache(workspaces);
       return { activeId: id, workspaces, history, layouts: { ...s.layouts, [id]: layout } };
@@ -451,8 +449,12 @@ export const useWorkspaces = create<State>((set, get) => ({
       if (!layout) return s;
       const sessions = layout.sessions.filter((s) => s.sessionId !== sessionId);
       if (sessions.length === 0) {
-        const { [workspaceId]: _gone, ...rest } = s.layouts;
-        return { layouts: rest };
+        return {
+          layouts: {
+            ...s.layouts,
+            [workspaceId]: { ...layout, sessions: [], activeSessionId: "" },
+          },
+        };
       }
       const activeSessionId =
         layout.activeSessionId === sessionId

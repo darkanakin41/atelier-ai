@@ -196,13 +196,14 @@ export const SessionPane = memo(function SessionPane({
         </button>
       </div>
 
-      {/* Waiting-for-input banner */}
+      {/* Waiting-for-input banner — absolute overlay so toggling it never resizes
+          the terminal (a height change would trigger fit() and jump the viewport). */}
       {session.status === "waiting" && (
         <div
-          className="flex shrink-0 items-center gap-1.5 px-2 py-1 font-mono text-[9px] tracking-widest"
+          className="pointer-events-none absolute inset-x-0 top-7 z-20 flex items-center gap-1.5 px-2 py-1 font-mono text-[9px] tracking-widest"
           style={{
-            borderBottom: "1px solid color-mix(in srgb, var(--amber) 20%, transparent)",
-            background: "color-mix(in srgb, var(--amber) 6%, transparent)",
+            borderBottom: "1px solid color-mix(in srgb, var(--amber) 45%, transparent)",
+            background: "color-mix(in srgb, var(--amber) 22%, #0a0a0a)",
             color: "var(--amber)",
           }}
         >
