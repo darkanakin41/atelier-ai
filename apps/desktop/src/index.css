@@ -2,6 +2,15 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+
+/* Icon/Nerd-Font glyphs Claude Code and shell prompts emit aren't in Geist Mono
+   or the OS monospace fallback — without this fallback they render as tofu. */
+@font-face {
+  font-family: 'Symbols Nerd Font Mono';
+  src: url('/fonts/SymbolsNerdFontMono-Regular.ttf') format('truetype');
+  font-display: swap;
+}
 
 @custom-variant dark (&:is(.dark *));
 

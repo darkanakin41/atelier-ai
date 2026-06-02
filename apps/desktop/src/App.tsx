@@ -13,7 +13,7 @@ import {
   horizontalListSortingStrategy,
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
-import { Plus, Columns2, Rows2, SquareTerminal, Settings } from "lucide-react";
+import { Plus, Columns2, Rows2, SquareTerminal, PanelRightClose, PanelRightOpen } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Toaster } from "@/components/ui/sonner";
@@ -65,6 +65,7 @@ function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [panelCollapsed, setPanelCollapsed] = useState(true);
   const [fullscreenSessionId, setFullscreenSessionId] = useState<string | undefined>(undefined);
 
   useEffect(() => {
@@ -210,6 +211,7 @@ function App() {
         width={effectiveSidebarWidth}
         collapsed={sidebarCollapsed}
         onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
+        onOpenSettings={() => setSettingsOpen(true)}
       />
       {!sidebarCollapsed && <ResizeHandle onResize={handleSidebarResize} />}
 
@@ -270,14 +272,16 @@ function App() {
                 </Button>
               </>
             )}
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              title="Settings"
-              onClick={() => setSettingsOpen(true)}
-            >
-              <Settings className="size-4" />
-            </Button>
+            {activeWorkspace && (
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                title={panelCollapsed ? "Show panel" : "Hide panel"}
+                onClick={() => setPanelCollapsed((c) => !c)}
+              >
+                {panelCollapsed ? <PanelRightOpen className="size-4" /> : <PanelRightClose className="size-4" />}
+              </Button>
+            )}
           </div>
         </header>
 
@@ -321,7 +325,21 @@ function App() {
                         className={`absolute inset-0 gap-1 p-1 ${horiz ? "flex-row" : "flex-col"} ${isActiveWs ? "flex" : "invisible pointer-events-none flex"}`}
                         aria-hidden={!isActiveWs}
                       >
-                        {layout.sessions.map((session, index) => {
+                        {layout.sessions.length === 0 ? (
+                          <div className="flex h-full w-full flex-col items-center justify-center gap-4">
+                            <p className="font-mono text-xs tracking-widest text-muted-foreground/40 uppercase">
+                              No active sessions
+                            </p>
+                            <div className="flex items-center gap-2">
+                              <Button variant="outline" size="sm" onClick={() => addSession(wsId)}>
+                                <Plus className="size-3.5" /> New session
+                              </Button>
+                              <Button variant="outline" size="sm" onClick={() => addTerminalSession(wsId)}>
+                                <SquareTerminal className="size-3.5" /> New terminal
+                              </Button>
+                            </div>
+                          </div>
+                        ) : layout.sessions.map((session, index) => {
                           const cmd =
                             session.kind === "terminal"
                               ? buildTerminalCommand(ws.folder, ws.remoteHost)
@@ -406,7 +424,7 @@ function App() {
       <ShortcutsModal open={shortcutsOpen} onClose={() => { setShortcutsOpen(false); if (activeSessionId) window.dispatchEvent(new Event(`focus-terminal:${activeSessionId}`)); }} />
       <Toaster position="bottom-right" />
 
-      {activeWorkspace && (
+      {activeWorkspace && !panelCollapsed && (
         <>
           <ResizeHandle onResize={handlePanelResize} />
           <ErrorBoundary label="Panel error">
