@@ -104,6 +104,7 @@ The Rust side keeps a `Mutex<HashMap<String, PtySession>>` so multiple PTYs run 
 5. **Rust side** opens a PTY pair, spawns the child on the slave side, inserts `{ writer, master }` into the map, and spawns a reader thread that emits `pty-data`.
 6. **`PtyStreamer.start(workspaceId)`** — POSTs a session to the backend, opens a WebSocket to `/sessions/:id/stream`.
 7. **Bidirectional flow.** xterm `onData` → `invoke("pty_write")` → Rust writer. PTY output → reader thread → `pty-data` event → xterm `write` + `PtyStreamer.forward(data)` → WS frame to backend.
+   - **Input quirks (`lib/terminalInput.ts`).** Two behaviors a raw xterm doesn't give Claude Code for free, both handled in `Terminal`'s key handler and injected via `term.input(...)`: Shift+Enter sends `ESC+CR` (`\x1b\r`, the soft newline Claude's `/terminal-setup` binds for non-kitty terminals) instead of a bare CR that would submit. Ctrl+V forwards the `\x16` control byte so Claude reads the OS clipboard image itself — but only when an image is actually present: WebView2 never exposes clipboard images to the DOM `paste` event, so presence is checked via the `clipboard-manager` plugin's `readImage()` (rejects when there's no image). The handler doesn't `preventDefault`, so a text clipboard still pastes through the browser's normal path.
 8. **Exit.** Reader hits EOF, emits `pty-exit`. `PtyStreamer.close(exitCode)` PATCHes the session. Terminal prints `[process exited]`.
 9. **Delete / quit.** Terminal unmounts → `pty_kill` → entry dropped from map (EOF → reader exits).
 
