@@ -47,8 +47,8 @@ export function WorkspacePanel({ workspaceId, folder, remoteHost, width, onRunSc
   const [selectedSkill, setSelectedSkill] = useState<string | null>(null);
   const skillRows = useSkills((s) => s.rows);
   const skillStatus = useSkills((s) => s.status);
-  const skillLoadedKey = useSkills((s) => s.loadedKey);
   const skillServerAvailable = useSkills((s) => s.serverAvailable);
+  const viewSkills = useSkills((s) => s.view);
   const refreshSkills = useSkills((s) => s.refresh);
   const installSkill = useSkills((s) => s.install);
   const updateSkill = useSkills((s) => s.update);
@@ -114,11 +114,10 @@ export function WorkspacePanel({ workspaceId, folder, remoteHost, width, onRunSc
   }, [fetchNpm, fetchGitStatus]);
 
   useEffect(() => {
-    const key = `${folder}|${remoteHost ?? ""}`;
-    if (activeTab === "skills" && skillLoadedKey !== key) {
-      refreshSkills(workspaceId, folder, remoteHost ?? null);
+    if (activeTab === "skills") {
+      viewSkills(workspaceId, folder, remoteHost ?? null);
     }
-  }, [activeTab, skillLoadedKey, refreshSkills, workspaceId, folder, remoteHost]);
+  }, [activeTab, viewSkills, workspaceId, folder, remoteHost]);
 
   // Watch local filesystem for changes and refresh git data automatically
   useEffect(() => {
@@ -368,7 +367,12 @@ export function WorkspacePanel({ workspaceId, folder, remoteHost, width, onRunSc
             );
           })()
         ) : (
-          <SkillList rows={skillRows} status={skillStatus} onSelect={setSelectedSkill} />
+          <SkillList
+            rows={skillRows}
+            status={skillStatus}
+            onSelect={setSelectedSkill}
+            onRefresh={() => refreshSkills(workspaceId, folder, remoteHost ?? null)}
+          />
         )}
       </div>
     </aside>

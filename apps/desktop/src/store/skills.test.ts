@@ -17,7 +17,7 @@ import { useSkills } from "./skills";
 describe("useSkills", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    useSkills.setState({ rows: [], status: "idle", error: null, loadedKey: null, serverAvailable: true });
+    useSkills.setState({ rows: [], status: "idle", error: null, currentKey: null, serverAvailable: true, cache: {} });
   });
 
   it("refresh merges server + local lists", async () => {
@@ -28,7 +28,7 @@ describe("useSkills", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0].badge).toBe("installed");
     expect(invoke).toHaveBeenCalledWith("read_local_skills", { folder: "/proj" });
-    expect(useSkills.getState().loadedKey).toBe("/proj|");
+    expect(useSkills.getState().currentKey).toBe("/proj|");
     expect(useSkills.getState().serverAvailable).toBe(true);
   });
 
@@ -40,7 +40,7 @@ describe("useSkills", () => {
     expect(state.status).toBe("done");
     expect(state.rows).toHaveLength(1);
     expect(state.rows[0].badge).toBe("local");
-    expect(state.loadedKey).toBe("/proj|");
+    expect(state.currentKey).toBe("/proj|");
     expect(state.serverAvailable).toBe(false);
   });
 
@@ -56,6 +56,77 @@ describe("useSkills", () => {
     invoke.mockResolvedValue([]);
     await useSkills.getState().refresh("ws-1", "/proj", "ssh.example.com");
     expect(invoke).toHaveBeenCalledWith("read_remote_skills", { host: "ssh.example.com", folder: "/proj" });
+  });
+
+  it("view fetches on a cold cache, then serves a warm cache without refetching", async () => {
+    client.getSkills.mockResolvedValue([]);
+    invoke.mockResolvedValue([{ name: "a", scope: "user", description: "A", hash: "h1" }]);
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000);
+
+    await useSkills.getState().view("ws-1", "/proj", null);
+    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(useSkills.getState().rows).toHaveLength(1);
+
+    // Switch away and back within the TTL — the cached entry is served, no refetch.
+    now.mockReturnValue(1_000 + 60_000);
+    await useSkills.getState().view("ws-2", "/other", null);
+    await useSkills.getState().view("ws-1", "/proj", null);
+    expect(invoke).toHaveBeenCalledWith("read_local_skills", { folder: "/proj" });
+    expect(invoke.mock.calls.filter((c) => c[1]?.folder === "/proj")).toHaveLength(1);
+    expect(useSkills.getState().status).toBe("done");
+  });
+
+  it("view revalidates in the background once the entry is older than the TTL", async () => {
+    client.getSkills.mockResolvedValue([]);
+    invoke.mockResolvedValue([]);
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000);
+
+    await useSkills.getState().view("ws-1", "/proj", null);
+    expect(invoke).toHaveBeenCalledTimes(1);
+
+    now.mockReturnValue(1_000 + 5 * 60 * 1000 + 1);
+    await useSkills.getState().view("ws-1", "/proj", null);
+    expect(invoke.mock.calls.filter((c) => c[0] === "read_local_skills")).toHaveLength(2);
+  });
+
+  it("a stale background fetch does not clobber the view after switching workspaces", async () => {
+    client.getSkills.mockResolvedValue([]);
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000);
+    // Seed /proj warm.
+    invoke.mockResolvedValue([]);
+    await useSkills.getState().view("ws-1", "/proj", null);
+
+    // /proj is now stale; its background fetch hangs, while /other resolves fast.
+    now.mockReturnValue(1_000 + 5 * 60 * 1000 + 1);
+    let resolveProj!: (v: unknown) => void;
+    invoke.mockImplementation((cmd: string, args?: { folder?: string }) => {
+      if (cmd === "read_local_skills" && args?.folder === "/proj") return new Promise((res) => { resolveProj = res; });
+      if (cmd === "read_local_skills" && args?.folder === "/other")
+        return Promise.resolve([{ name: "a", scope: "user", description: "A", hash: "h1" }]);
+      return Promise.resolve([]);
+    });
+
+    // Revisiting stale /proj kicks off a hanging background fetch.
+    const p = useSkills.getState().view("ws-1", "/proj", null);
+    // User switches to /other (cold) before the /proj fetch resolves.
+    await useSkills.getState().view("ws-2", "/other", null);
+    expect(useSkills.getState().currentKey).toBe("/other|");
+    resolveProj([{ name: "z", scope: "user", description: "Z", hash: "hz" }]);
+    await p;
+    // View still reflects /other, not the late /proj result.
+    expect(useSkills.getState().currentKey).toBe("/other|");
+    expect(useSkills.getState().rows.map((r) => r.name)).toEqual(["a"]);
+    // But the /proj cache entry was updated for next time.
+    expect(useSkills.getState().cache["/proj|"].rows.map((r) => r.name)).toEqual(["z"]);
+  });
+
+  it("refresh bypasses the cache and refetches", async () => {
+    client.getSkills.mockResolvedValue([]);
+    invoke.mockResolvedValue([]);
+    vi.spyOn(Date, "now").mockReturnValue(1_000);
+    await useSkills.getState().view("ws-1", "/proj", null);
+    await useSkills.getState().refresh("ws-1", "/proj", null);
+    expect(invoke.mock.calls.filter((c) => c[0] === "read_local_skills")).toHaveLength(2);
   });
 
   it("install pulls the tree from the server and writes it locally, then refreshes", async () => {
