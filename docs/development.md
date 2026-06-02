@@ -134,6 +134,17 @@ If `pnpm tauri dev` fails with `failed to run command cargo metadata ... program
 
 Tauri pins the dev server to port 1420 with `strictPort: true`. Running two `pnpm tauri dev` processes at once gives `Port 1420 is already in use` — the second one will exit. Kill the existing dev process first.
 
+### WebView2 black screen on maximize
+
+Maximizing the window could black out the *entire* webview on Windows. The cause
+is Chromium's native window-occlusion calculation (WebView2) blanking the surface
+on the occlusion change — not a WebGL context loss, so the GPU/WebGL renderer can
+stay on. Fixed by appending `CalculateNativeWinOcclusion` to the disabled-features
+list in `tauri.conf.json` → `app.windows[].additionalBrowserArgs`. Note that
+setting `additionalBrowserArgs` **replaces** Tauri's default
+(`--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection`), so keep those
+when adding to it.
+
 ### shadcn CLI
 
 `pnpm dlx shadcn@latest add <component> -y` works for adding new components — it skips prompts and silently skips files that already exist. The `--no-reinstall` flag mentioned in older notes is gone in current versions.
