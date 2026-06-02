@@ -77,11 +77,13 @@ flowchart LR
 Account-detection commands (`src/commands/claude_account.rs`):
 
 - `read_local_claude_account` / `read_remote_claude_account(host)` — report the
-  logged-in Claude account for a machine by reading `oauthAccount` from
-  `~/.claude.json` (locally via serde, remotely via a single SSH `grep` that
-  extracts only email / organization / display name so the oauth token never
-  crosses the wire). Each resolves to `ok` / `not_logged_in` / `not_installed`,
-  or the remote command errors on connection failure.
+  logged-in Claude account for a machine by reading `oauthAccount`
+  (email / organization / display name) from `~/.claude.json` and parsing it with
+  `serde_json`. Local reads the file directly; remote streams it over the
+  encrypted SSH channel (`cat`) and runs the **same** parser — robust to
+  pretty-printed JSON, which a hand-rolled grep was not. Each resolves to `ok` /
+  `not_logged_in` / `not_installed`, or the remote command errors on connection
+  failure.
 
 ### Backend service (`apps/backend/src/`)
 
