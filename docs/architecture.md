@@ -74,6 +74,15 @@ flowchart LR
 | `Cargo.toml` | Rust deps. |
 | `capabilities/default.json` | Permissions granted to the main window. |
 
+Account-detection commands (`src/commands/claude_account.rs`):
+
+- `read_local_claude_account` / `read_remote_claude_account(host)` — report the
+  logged-in Claude account for a machine by reading `oauthAccount` from
+  `~/.claude.json` (locally via serde, remotely via a single SSH `grep` that
+  extracts only email / organization / display name so the oauth token never
+  crosses the wire). Each resolves to `ok` / `not_logged_in` / `not_installed`,
+  or the remote command errors on connection failure.
+
 ### Backend service (`apps/backend/src/`)
 
 | File | Role |

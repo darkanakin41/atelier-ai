@@ -23,6 +23,8 @@ pub fn run() {
             commands::pty::pty_kill,
             commands::ssh::read_ssh_hosts,
             commands::ssh::remote_ls,
+            commands::claude_account::read_local_claude_account,
+            commands::claude_account::read_remote_claude_account,
             commands::workspace_tools::read_run_config,
             commands::workspace_tools::read_npm_scripts,
             commands::workspace_tools::read_make_targets,
