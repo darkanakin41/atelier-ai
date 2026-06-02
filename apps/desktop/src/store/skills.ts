@@ -6,12 +6,18 @@ import type { SkillFile } from "@atelier/shared";
 
 type Scope = "user" | "project";
 
+const SKILLS_TTL = 5 * 60 * 1000;
+
+type CacheEntry = { rows: MergedSkill[]; serverAvailable: boolean; fetchedAt: number };
+
 type State = {
   rows: MergedSkill[];
   status: "idle" | "loading" | "done" | "error";
   error: string | null;
-  loadedKey: string | null;
+  currentKey: string | null;
   serverAvailable: boolean;
+  cache: Record<string, CacheEntry>;
+  view: (workspaceId: string, folder: string, remoteHost: string | null) => Promise<void>;
   refresh: (workspaceId: string, folder: string, remoteHost: string | null) => Promise<void>;
   install: (name: string, scope: Scope, folder: string, remoteHost: string | null) => Promise<void>;
   update: (name: string, scope: Scope, folder: string, remoteHost: string | null) => Promise<void>;
@@ -36,35 +42,68 @@ function readTree(name: string, scope: Scope, folder: string, remoteHost: string
     : invoke<SkillFile[]>("read_local_skill_tree", { folder, scope, name });
 }
 
+// Shared fetch: local enumeration targets the workspace's own machine (remote
+// host over SSH when remoteHost is set, otherwise this machine) and is the
+// essential source — a failure here is a real error. The backend store is
+// optional: when it isn't reachable (e.g. not deployed) we still show local
+// skills, and serverAvailable=false hides the server-only affordances.
+// The `currentKey` guard prevents a slow background fetch for one workspace
+// from clobbering the view after the user has switched to another.
+function fetchInto(
+  set: (partial: Partial<State> | ((s: State) => Partial<State>)) => void,
+  get: () => State,
+  key: string,
+  folder: string,
+  remoteHost: string | null,
+  background: boolean,
+): Promise<void> {
+  if (!background && get().currentKey === key) set({ status: "loading", error: null });
+  let serverAvailable = true;
+  const serverP = useBackend
+    .getState()
+    .client.getSkills()
+    .catch(() => {
+      serverAvailable = false;
+      return [];
+    });
+  return Promise.all([readLocal(folder, remoteHost), serverP])
+    .then(([local, server]) => {
+      const rows = mergeSkills(server, local);
+      const entry: CacheEntry = { rows, serverAvailable, fetchedAt: Date.now() };
+      set((s) => ({
+        cache: { ...s.cache, [key]: entry },
+        ...(s.currentKey === key ? { rows, serverAvailable, status: "done", error: null } : {}),
+      }));
+    })
+    .catch((e) => {
+      if (get().currentKey === key) set({ status: "error", error: e instanceof Error ? e.message : String(e) });
+    });
+}
+
 export const useSkills = create<State>((set, get) => ({
   rows: [],
   status: "idle",
   error: null,
-  loadedKey: null,
+  currentKey: null,
   serverAvailable: true,
+  cache: {},
+
+  view: async (_workspaceId, folder, remoteHost) => {
+    const key = `${folder}|${remoteHost ?? ""}`;
+    const entry = get().cache[key];
+    if (entry) {
+      set({ currentKey: key, rows: entry.rows, serverAvailable: entry.serverAvailable, status: "done", error: null });
+      if (Date.now() - entry.fetchedAt > SKILLS_TTL) await fetchInto(set, get, key, folder, remoteHost, true);
+      return;
+    }
+    set({ currentKey: key });
+    await fetchInto(set, get, key, folder, remoteHost, false);
+  },
 
   refresh: async (_workspaceId, folder, remoteHost) => {
     const key = `${folder}|${remoteHost ?? ""}`;
-    set({ status: "loading", error: null });
-    try {
-      // Local enumeration targets the workspace's own machine (remote host over
-      // SSH when remoteHost is set, otherwise this machine) and is the essential
-      // source — a failure here is a real error. The backend store is optional:
-      // when it isn't reachable (e.g. not deployed) we still show local skills,
-      // and serverAvailable=false hides the server-only affordances in the UI.
-      let serverAvailable = true;
-      const serverP = useBackend
-        .getState()
-        .client.getSkills()
-        .catch(() => {
-          serverAvailable = false;
-          return [];
-        });
-      const [local, server] = await Promise.all([readLocal(folder, remoteHost), serverP]);
-      set({ rows: mergeSkills(server, local), status: "done", loadedKey: key, serverAvailable });
-    } catch (e) {
-      set({ status: "error", error: e instanceof Error ? e.message : String(e) });
-    }
+    set({ currentKey: key });
+    await fetchInto(set, get, key, folder, remoteHost, false);
   },
 
   install: async (name, scope, folder, remoteHost) => {
