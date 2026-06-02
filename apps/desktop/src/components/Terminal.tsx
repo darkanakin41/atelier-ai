@@ -8,6 +8,8 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { ChevronUp, ChevronDown, X } from "lucide-react";
 import { usePtySession } from "@/lib/usePtySession";
 import { attachWebglRenderer } from "@/lib/webglRenderer";
+import { readImage } from "@tauri-apps/plugin-clipboard-manager";
+import { SOFT_NEWLINE, IMAGE_PASTE_TRIGGER, isSoftNewline, isPasteShortcut } from "@/lib/terminalInput";
 import "@xterm/xterm/css/xterm.css";
 
 export type TerminalHandle = {
@@ -118,6 +120,24 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
 
     term.attachCustomKeyEventHandler((e) => {
       if (e.type !== "keydown") return true;
+      // Shift+Enter inserts a line break instead of submitting. xterm sends a
+      // bare CR for it, which Claude treats as Enter, so emit the ESC+CR soft
+      // newline its terminal-setup expects.
+      if (isSoftNewline(e)) {
+        e.preventDefault();
+        term.input(SOFT_NEWLINE);
+        return false;
+      }
+      // Image paste: WebView2 doesn't expose clipboard images to the DOM paste
+      // event, so detect via the OS clipboard and forward Ctrl+V (\x16) — Claude
+      // reads the image itself. Not preventing default lets the browser's paste
+      // still handle text when the clipboard holds text instead.
+      if (isPasteShortcut(e)) {
+        void readImage()
+          .then(() => term.input(IMAGE_PASTE_TRIGGER))
+          .catch(() => {});
+        return false;
+      }
       if (e.ctrlKey && e.key === "f") {
         setSearchOpen(true);
         return false;
