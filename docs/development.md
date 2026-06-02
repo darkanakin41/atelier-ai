@@ -207,3 +207,9 @@ each one's logged-in Claude account. The `MachineAccounts` organism fans
 detection out concurrently so a slow/dead host never blocks the list; the
 Refresh button re-runs it. Indicators: green = logged in, amber = not logged
 in, grey = Claude Code not installed, red = connection failed.
+
+- **Settings → Usage tab.** Per-account Claude usage (tokens / est. cost /
+  sessions / model breakdown) across the same machines, grouped by account email
+  (`UsageTab` → `read_*_usage`). A window switcher (Today / 7d / 30d / All) filters
+  client-side over cached day-buckets — no re-fetch. Cost is estimated from
+  `lib/modelPricing.ts` and is meaningless on flat-rate Max plans (labeled "est.").

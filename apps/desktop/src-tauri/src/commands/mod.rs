@@ -4,5 +4,6 @@ pub mod jetbrains;
 pub mod pty;
 pub mod skills;
 pub mod ssh;
+pub mod usage;
 pub mod watcher;
 pub mod workspace_tools;
