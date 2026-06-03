@@ -5,6 +5,14 @@ stages:
   - release
   - deploy
 
+# Avoid duplicate pipelines: when a branch has an open MR, run only the merge
+# request pipeline, not a second branch pipeline for the same commit.
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_OPEN_MERGE_REQUESTS && $CI_COMMIT_BRANCH != $CI_DEFAULT_BRANCH
+      when: never
+    - when: always
+
 include:
   - component: $CI_SERVER_FQDN/components/semantic-release/release@~latest
     rules:
@@ -50,6 +58,11 @@ include:
 .node_base: &node_base
   image: harbor.local.darkanakin41.com/docker-hub/library/node:22-alpine
   interruptible: true
+  # lint/test already ran on the branch before merge — skip them on release tags
+  rules:
+    - if: $CI_COMMIT_TAG
+      when: never
+    - when: always
   variables:
     GIT_STRATEGY: clone
     PNPM_STORE: $CI_PROJECT_DIR/.pnpm-store
@@ -141,85 +154,89 @@ e2e:
     - pnpm --filter @atelier/desktop exec playwright install --with-deps chromium
     - pnpm test:e2e
 
-# ── Build (tag-only — Tauri needs Rust + webkit2gtk) ──────────────────────
-
-tauri:build:linux:
-  stage: build
-  image: harbor.local.darkanakin41.com/docker-hub/library/node:22-bookworm
-  rules:
-    - if: $CI_COMMIT_TAG
-  interruptible: false
-  variables:
-    DEBIAN_FRONTEND: noninteractive
-    PNPM_STORE: $CI_PROJECT_DIR/.pnpm-store
-    CARGO_HOME: $CI_PROJECT_DIR/.cargo
-    RUSTUP_HOME: $CI_PROJECT_DIR/.rustup
-  before_script:
-    - apt-get update -qq
-    - apt-get install -y -qq --no-install-recommends
-        build-essential pkg-config libssl-dev
-        libwebkit2gtk-4.1-dev libgtk-3-dev
-        libayatana-appindicator3-dev librsvg2-dev
-        patchelf file curl xdg-utils
-    - curl https://sh.rustup.rs -sSf | sh -s -- -y --no-modify-path
-    - export PATH="$CARGO_HOME/bin:$PATH"
-    - corepack enable
-    - corepack prepare pnpm@latest --activate
-    - pnpm config set store-dir $PNPM_STORE
-  cache:
-    key:
-      files:
-        - pnpm-lock.yaml
-        - apps/desktop/src-tauri/Cargo.lock
-    paths:
-      - .pnpm-store
-      - .cargo/registry
-      - .cargo/git
-      - apps/desktop/src-tauri/target
-  script:
-    - export PATH="$CARGO_HOME/bin:$PATH"
-    - pnpm install --frozen-lockfile
-    - pnpm build:desktop:linux
-  artifacts:
-    name: "atelier-$CI_COMMIT_TAG-linux-x86_64"
-    paths:
-      - apps/desktop/src-tauri/target/release/bundle/appimage/*.AppImage
-      - apps/desktop/src-tauri/target/release/bundle/deb/*.deb
-    expire_in: 4 weeks
-
-# ── Release (tag-only — upload binaries and attach to release) ─────────────
-
-release:upload:
-  stage: release
-  image: harbor.local.darkanakin41.com/docker-hub/library/alpine:latest
-  rules:
-    - if: $CI_COMMIT_TAG
-  needs:
-    - tauri:build:linux
-  script:
-    - apk add --no-cache curl
-    - |
-      for f in \
-        apps/desktop/src-tauri/target/release/bundle/appimage/*.AppImage \
-        apps/desktop/src-tauri/target/release/bundle/deb/*.deb; do
-        [ -f "$f" ] || continue
-        name=$(basename "$f")
-
-        echo "==> Uploading $name to package registry..."
-        curl --fail --silent --show-error \
-          --header "JOB-TOKEN: $CI_JOB_TOKEN" \
-          --upload-file "$f" \
-          "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/atelier/${CI_COMMIT_TAG}/${name}"
-
-        echo "==> Attaching $name to release ${CI_COMMIT_TAG}..."
-        curl --fail --silent --show-error \
-          --request POST \
-          --header "JOB-TOKEN: $CI_JOB_TOKEN" \
-          --header "Content-Type: application/json" \
-          --data "{
-            \"name\": \"${name}\",
-            \"url\": \"${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/atelier/${CI_COMMIT_TAG}/${name}\",
-            \"link_type\": \"package\"
-          }" \
-          "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/releases/${CI_COMMIT_TAG}/assets/links"
-      done
+# ── Desktop build + publish — TEMPORARILY DISABLED ─────────────────────────
+# The desktop app build (Tauri) and its release upload are commented out for
+# now; re-enable when the desktop release flow is needed again.
+#
+# # ── Build (tag-only — Tauri needs Rust + webkit2gtk) ──────────────────────
+#
+# tauri:build:linux:
+#   stage: build
+#   image: harbor.local.darkanakin41.com/docker-hub/library/node:22-bookworm
+#   rules:
+#     - if: $CI_COMMIT_TAG
+#   interruptible: false
+#   variables:
+#     DEBIAN_FRONTEND: noninteractive
+#     PNPM_STORE: $CI_PROJECT_DIR/.pnpm-store
+#     CARGO_HOME: $CI_PROJECT_DIR/.cargo
+#     RUSTUP_HOME: $CI_PROJECT_DIR/.rustup
+#   before_script:
+#     - apt-get update -qq
+#     - apt-get install -y -qq --no-install-recommends
+#         build-essential pkg-config libssl-dev
+#         libwebkit2gtk-4.1-dev libgtk-3-dev
+#         libayatana-appindicator3-dev librsvg2-dev
+#         patchelf file curl xdg-utils
+#     - curl https://sh.rustup.rs -sSf | sh -s -- -y --no-modify-path
+#     - export PATH="$CARGO_HOME/bin:$PATH"
+#     - corepack enable
+#     - corepack prepare pnpm@latest --activate
+#     - pnpm config set store-dir $PNPM_STORE
+#   cache:
+#     key:
+#       files:
+#         - pnpm-lock.yaml
+#         - apps/desktop/src-tauri/Cargo.lock
+#     paths:
+#       - .pnpm-store
+#       - .cargo/registry
+#       - .cargo/git
+#       - apps/desktop/src-tauri/target
+#   script:
+#     - export PATH="$CARGO_HOME/bin:$PATH"
+#     - pnpm install --frozen-lockfile
+#     - pnpm build:desktop:linux
+#   artifacts:
+#     name: "atelier-$CI_COMMIT_TAG-linux-x86_64"
+#     paths:
+#       - apps/desktop/src-tauri/target/release/bundle/appimage/*.AppImage
+#       - apps/desktop/src-tauri/target/release/bundle/deb/*.deb
+#     expire_in: 4 weeks
+#
+# # ── Release (tag-only — upload binaries and attach to release) ─────────────
+#
+# release:upload:
+#   stage: release
+#   image: harbor.local.darkanakin41.com/docker-hub/library/alpine:latest
+#   rules:
+#     - if: $CI_COMMIT_TAG
+#   needs:
+#     - tauri:build:linux
+#   script:
+#     - apk add --no-cache curl
+#     - |
+#       for f in \
+#         apps/desktop/src-tauri/target/release/bundle/appimage/*.AppImage \
+#         apps/desktop/src-tauri/target/release/bundle/deb/*.deb; do
+#         [ -f "$f" ] || continue
+#         name=$(basename "$f")
+#
+#         echo "==> Uploading $name to package registry..."
+#         curl --fail --silent --show-error \
+#           --header "JOB-TOKEN: $CI_JOB_TOKEN" \
+#           --upload-file "$f" \
+#           "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/atelier/${CI_COMMIT_TAG}/${name}"
+#
+#         echo "==> Attaching $name to release ${CI_COMMIT_TAG}..."
+#         curl --fail --silent --show-error \
+#           --request POST \
+#           --header "JOB-TOKEN: $CI_JOB_TOKEN" \
+#           --header "Content-Type: application/json" \
+#           --data "{
+#             \"name\": \"${name}\",
+#             \"url\": \"${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/atelier/${CI_COMMIT_TAG}/${name}\",
+#             \"link_type\": \"package\"
+#           }" \
+#           "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/releases/${CI_COMMIT_TAG}/assets/links"
+#       done
