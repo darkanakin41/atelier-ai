@@ -106,7 +106,7 @@ docker build -f apps/backend/Dockerfile --target prod -t atelier-backend:local .
 docker run -e DATABASE_URL=postgresql://... -p 3000:3000 atelier-backend:local
 ```
 
-The multi-stage Dockerfile builds `packages/shared` and `apps/backend` together, then produces a minimal production image (final `prod` stage: `node:22-alpine` + compiled JS + production deps). `DATABASE_URL` is **not** needed at build time — the backend reads it at runtime in `src/db/client.ts`, so inject it when the container runs.
+The backend is bundled with esbuild (`apps/backend/esbuild.mjs`, run by `pnpm build`): `src/index.ts` and `src/db/migrate.ts` are bundled into `dist/`, with the `@atelier/shared` workspace package **inlined** (it's published as raw TypeScript, so it can't be a runtime dependency) and the node_modules packages left external. The multi-stage Dockerfile then ships the bundle plus a hoisted, prod-only `node_modules` (so externals like `drizzle-orm` resolve from a single flat tree), and writes a `{"type":"module"}` package.json into `/app` so Node runs the ESM output. `DATABASE_URL` is **not** needed at build time — the backend reads it at runtime in `src/db/client.ts`, so inject it when the container runs.
 
 `docker-compose.yaml` (repo root) defines the `backend` service used by both local builds and CI. CI builds and pushes it to `harbor.local.darkanakin41.com/node-apps/atelier-ai/backend` via the `docker/build-compose` catalog component, gated to changes under `packages/**` or `apps/backend/**` (desktop-only changes don't trigger it). The image is tagged `dev` on branches and with the release tag on tagged pipelines.
 
