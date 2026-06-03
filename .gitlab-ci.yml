@@ -3,6 +3,7 @@ stages:
   - test
   - build
   - release
+  - deploy
 
 include:
   - component: $CI_SERVER_FQDN/components/semantic-release/release@~latest
@@ -26,6 +27,21 @@ include:
           - packages/**/*
           - apps/backend/**/*
           - docker-compose.yaml
+        when: always
+      - when: never
+
+  # Backend deploy — bump the image tag in the ArgoCD GitOps repo on a release
+  # tag, triggering an ArgoCD sync.
+  - component: $CI_SERVER_FQDN/components/argocd/deploy@~latest
+    inputs:
+      image_tag: $CI_COMMIT_TAG
+      access_token: $ARGOCD_ACCESS_TOKEN
+      repository_path: kubernetes/argocd-project-apps
+      deployment_name: atelier-ai-backend
+      file_to_update: my-projects/atelier-ai/backend/values.yaml
+      tag_value_field: .fastify-app.image.tag
+    rules:
+      - if: $CI_COMMIT_TAG
         when: always
       - when: never
 
