@@ -4,13 +4,9 @@ import { rmSync } from "node:fs";
 
 rmSync(fileURLToPath(new URL("dist", import.meta.url)), { recursive: true, force: true });
 
-// Bundle our own source (including the @atelier/shared workspace package, which
-// is published as raw TypeScript) into the output, while leaving node_modules
-// dependencies external — they're resolved at runtime from a hoisted install.
-const sharedEntry = fileURLToPath(
-  new URL("../../packages/shared/src/index.ts", import.meta.url),
-);
-
+// Bundle everything — our source, the @atelier/shared workspace package (raw
+// TypeScript), and all node_modules deps — into self-contained files, so the
+// runtime image needs no node_modules at all.
 await build({
   entryPoints: ["src/index.ts", "src/db/migrate.ts"],
   outdir: "dist",
@@ -19,13 +15,17 @@ await build({
   format: "esm",
   target: "node22",
   bundle: true,
-  packages: "external",
-  plugins: [
-    {
-      name: "inline-shared",
-      setup(b) {
-        b.onResolve({ filter: /^@atelier\/shared$/ }, () => ({ path: sharedEntry }));
-      },
-    },
-  ],
+  // pg's optional native / edge backends — not used; keep them out of the bundle.
+  external: ["pg-native", "cloudflare:sockets"],
+  // bundled CJS deps reference require/__dirname; provide them in the ESM output.
+  banner: {
+    js: [
+      "import { createRequire as __cr } from 'node:module';",
+      "import { fileURLToPath as __ftp } from 'node:url';",
+      "import { dirname as __dn } from 'node:path';",
+      "const require = __cr(import.meta.url);",
+      "const __filename = __ftp(import.meta.url);",
+      "const __dirname = __dn(__filename);",
+    ].join("\n"),
+  },
 });
