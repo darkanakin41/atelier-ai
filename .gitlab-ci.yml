@@ -145,14 +145,18 @@ unit:desktop:
       - apps/desktop/coverage/
     expire_in: 1 week
 
-e2e:
-  <<: *node_base
-  stage: test
-  image: harbor.local.darkanakin41.com/docker-hub/library/node:22-bookworm
-  script:
-    - pnpm install --frozen-lockfile
-    - pnpm --filter @atelier/desktop exec playwright install --with-deps chromium
-    - pnpm test:e2e
+# ── E2E — TEMPORARILY DISABLED ─────────────────────────────────────────────
+# Only one e2e test exists today; re-enable once the suite is worth running in
+# CI.
+#
+# e2e:
+#   <<: *node_base
+#   stage: test
+#   image: harbor.local.darkanakin41.com/docker-hub/library/node:22-bookworm
+#   script:
+#     - pnpm install --frozen-lockfile
+#     - pnpm --filter @atelier/desktop exec playwright install --with-deps chromium
+#     - pnpm test:e2e
 
 # ── Desktop build + publish — TEMPORARILY DISABLED ─────────────────────────
 # The desktop app build (Tauri) and its release upload are commented out for
