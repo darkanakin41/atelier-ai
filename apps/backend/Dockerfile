@@ -25,6 +25,7 @@ FROM node:22-alpine AS prod
 WORKDIR /app
 COPY --from=prod-deps /repo/node_modules ./node_modules
 COPY --from=build /repo/apps/backend/dist ./dist
+COPY --from=build /repo/apps/backend/src/db/migrations ./dist/db/migrations
 COPY --from=build /repo/packages/shared/src ./packages/shared/src
 
 ENV NODE_ENV=production

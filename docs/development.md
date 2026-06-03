@@ -79,10 +79,21 @@ When the backend is unreachable the desktop app continues to work:
 
 ```sh
 pnpm --filter @atelier/backend db:generate   # after changing schema.ts
-pnpm --filter @atelier/backend db:migrate    # applies pending migrations
+pnpm --filter @atelier/backend db:migrate    # applies pending migrations manually
 ```
 
-Migration files live in `apps/backend/src/db/migrations/`.
+Migration files live in `apps/backend/src/db/migrations/`. `db:generate` (drizzle-kit) is the way to author new migrations after editing `schema.ts`.
+
+The server does **not** migrate on boot. Migrations are applied as a **pre-deploy step**, so they run exactly once per release rather than racing across replicas (the target is multi-replica). The runtime migrator (`runMigrations` in `src/db/migrate.ts`) ships in the image and can be invoked standalone:
+
+```sh
+# inside the production image — no drizzle-kit needed
+node dist/db/migrate.js          # equivalent: pnpm db:deploy
+```
+
+`migrate.ts` resolves the migrations folder relative to itself (`dist/db/migrations`, copied in by the Dockerfile) and exits 0/1, so it works as a one-shot container command. Each migration is tracked in `__drizzle_migrations` and skipped once applied.
+
+> **Write backward-compatible (expand/contract) migrations.** During a rolling update old and new pods run simultaneously against the same DB. Add columns nullable + backfill + switch code first; drop/rename only in a *later* release. A destructive in-place change will break the still-running old pods mid-rollout — regardless of where the migration runs.
 
 ### Building the Docker image
 
@@ -107,6 +118,38 @@ The Helm chart and ArgoCD Application manifest live in the dedicated infrastruct
 - `env.DATABASE_URL` injected as a Kubernetes Secret by ArgoCD (ExternalSecret or SealedSecret, depending on the cluster setup)
 
 ArgoCD syncs the `backend` Application on every chart change. Postgres is provisioned by a separate `postgres` Application in the same ArgoCD project; the `DATABASE_URL` secret is shared between them. No manual DB provisioning is needed in production.
+
+#### Migrations: pre-deploy hook
+
+Migrations run as a one-shot Job **before** the Deployment rolls, using the same image with the `db:deploy` command. As a Helm `pre-upgrade`/`pre-install` hook (equivalently an ArgoCD `PreSync` hook), it gates the rollout: if it fails, the new pods never start. This manifest belongs in the infra repo's chart, not this repo:
+
+```yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Release.Name }}-migrate-{{ .Release.Revision }}
+  annotations:
+    "helm.sh/hook": pre-install,pre-upgrade
+    "helm.sh/hook-weight": "-5"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 1
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: migrate
+          image: harbor.local.darkanakin41.com/node-apps/atelier-ai/backend:{{ .Values.image.tag }}
+          command: ["node", "dist/db/migrate.js"]
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: backend-db
+                  key: DATABASE_URL
+```
+
+The Deployment runs the default image `CMD` (`node dist/index.js`) and no longer migrates — replicas just start serving. Combined with expand/contract migrations, this is safe at any replica count.
 
 To release a new backend version: build and push the image, update `image.tag` in the Helm `values.yaml`, commit to the infra repo — ArgoCD picks it up automatically.
 
