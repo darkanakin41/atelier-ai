@@ -87,12 +87,17 @@ Migration files live in `apps/backend/src/db/migrations/`.
 ### Building the Docker image
 
 ```sh
-# from repo root
-docker build -f apps/backend/Dockerfile -t atelier-backend:local .
+# from repo root, via compose (preferred — matches CI)
+DATABASE_URL=postgresql://... docker compose up --build
+
+# or directly
+docker build -f apps/backend/Dockerfile --target prod -t atelier-backend:local .
 docker run -e DATABASE_URL=postgresql://... -p 3000:3000 atelier-backend:local
 ```
 
-The multi-stage Dockerfile builds `packages/shared` and `apps/backend` together, then produces a minimal production image (`node:22-alpine` + compiled JS + production deps).
+The multi-stage Dockerfile builds `packages/shared` and `apps/backend` together, then produces a minimal production image (final `prod` stage: `node:22-alpine` + compiled JS + production deps). `DATABASE_URL` is **not** needed at build time — the backend reads it at runtime in `src/db/client.ts`, so inject it when the container runs.
+
+`docker-compose.yaml` (repo root) defines the `backend` service used by both local builds and CI. CI builds and pushes it to `harbor.local.darkanakin41.com/node-apps/atelier-ai/backend` via the `docker/build-compose` catalog component, gated to changes under `packages/**` or `apps/backend/**` (desktop-only changes don't trigger it). The image is tagged `dev` on branches and with the release tag on tagged pipelines.
 
 ### ArgoCD / Helm (production)
 

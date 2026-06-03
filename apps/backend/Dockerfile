@@ -21,7 +21,7 @@ COPY packages/shared/package.json ./packages/shared/
 COPY apps/backend/package.json ./apps/backend/
 RUN pnpm install --frozen-lockfile --prod
 
-FROM node:22-alpine
+FROM node:22-alpine AS prod
 WORKDIR /app
 COPY --from=prod-deps /repo/node_modules ./node_modules
 COPY --from=build /repo/apps/backend/dist ./dist

@@ -11,6 +11,24 @@ include:
         when: always
       - when: never
 
+  # Backend image — build + push to Harbor. Only when the backend or a shared
+  # package changes (desktop-only changes never trigger it). Tagged on a release
+  # tag, otherwise `dev`.
+  - component: $CI_SERVER_FQDN/components/docker/build-compose@~latest
+    inputs:
+      tag: ${CI_COMMIT_TAG:-dev}
+      target: prod
+      pull: true
+    rules:
+      - if: $CI_COMMIT_TAG
+        when: always
+      - changes:
+          - packages/**/*
+          - apps/backend/**/*
+          - docker-compose.yaml
+        when: always
+      - when: never
+
 # ── Anchors ────────────────────────────────────────────────────────────────
 
 .node_base: &node_base
