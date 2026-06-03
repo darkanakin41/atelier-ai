@@ -59,7 +59,7 @@ flowchart LR
 | `store/workspaces.ts` | Zustand store: workspace CRUD against the backend REST API; tauri-plugin-store as local cache; `pendingSync` queue for offline mutations. |
 | `store/backend.ts` | Backend URL (persisted in `config.json`), `online` flag, `BackendClient` instance, 30 s health probe. |
 | `store/settings.ts` | Terminal font size + default agent; loaded from tauri-plugin-store and merged with backend preferences on startup; `workspace.default_agent` synced to backend on change. |
-| `lib/backendClient.ts` | Typed HTTP client (`makeBackendClient`). All requests use `AbortSignal.timeout(5000)`; throws on non-ok; 204 → `undefined`. |
+| `lib/backendClient.ts` | Typed HTTP client (`makeBackendClient`). Requests go through `@tauri-apps/plugin-http` (`fetch` proxied via Rust) so the browser same-origin policy / CORS does not apply to the WebView — this is what lets the app reach a remote backend on a different origin. All requests use `AbortSignal.timeout(5000)`; throws on non-ok; 204 → `undefined`. |
 | `lib/ptyStreaming.ts` | `PtyStreamer` class: POST session → open WS → forward PTY chunks as `{ ts, data: base64 }`; PATCH session closed on exit. All operations best-effort (no-op if offline). |
 | `lib/usePtySession.ts` | React hook: invokes `pty_start`, wires `pty-data`/`pty-exit` Tauri events, drives `PtyStreamer`. |
 | `lib/agents.ts` | `AGENTS` map + `buildCommand(agentId, folder, remoteHost?)`. |
@@ -96,7 +96,7 @@ Account-detection commands (`src/commands/claude_account.rs`):
 
 | File | Role |
 | --- | --- |
-| `index.ts` | Fastify app entry point. Registers WebSocket plugin and all route modules. Binds on `HOST:PORT` from env. |
+| `index.ts` | Fastify app entry point. Registers CORS (`@fastify/cors`, `origin: true` — reflects the request origin), the WebSocket plugin, and all route modules. Binds on `HOST:PORT` from env. |
 | `routes/workspaces.ts` | `GET/POST /workspaces`, `PATCH/DELETE /workspaces/:id`. |
 | `routes/sessions.ts` | `POST /sessions`, `PATCH /sessions/:id/close`. |
 | `routes/preferences.ts` | `GET /preferences`, `PUT /preferences/:key`. |

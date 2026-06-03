@@ -1,4 +1,5 @@
 import Fastify from "fastify";
+import cors from "@fastify/cors";
 import websocket from "@fastify/websocket";
 import { workspaceRoutes } from "./routes/workspaces.js";
 import { sessionRoutes } from "./routes/sessions.js";
@@ -7,6 +8,8 @@ import { skillRoutes } from "./routes/skills.js";
 import { ptyIngestRoutes } from "./ws/pty-ingest.js";
 
 const app = Fastify({ logger: true });
+
+await app.register(cors, { origin: true });
 
 await app.register(websocket);
 

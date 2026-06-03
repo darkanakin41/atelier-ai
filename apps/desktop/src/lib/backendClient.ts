@@ -1,3 +1,4 @@
+import { fetch } from "@tauri-apps/plugin-http";
 import type { Skill, SkillTree, CreateSkill } from "@atelier/shared";
 
 export type BackendWorkspace = {

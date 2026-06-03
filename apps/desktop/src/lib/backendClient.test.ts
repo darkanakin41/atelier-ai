@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { makeBackendClient } from "./backendClient";
 
-const mockFetch = vi.fn();
-vi.stubGlobal("fetch", mockFetch);
+const mockFetch = vi.hoisted(() => vi.fn());
+vi.mock("@tauri-apps/plugin-http", () => ({ fetch: mockFetch }));
+
+const { makeBackendClient } = await import("./backendClient");
 
 function mockResponse(status: number, body?: unknown): Response {
   return {

@@ -8,6 +8,10 @@
     "opener:default",
     "dialog:default",
     "store:default",
-    "clipboard-manager:allow-read-image"
+    "clipboard-manager:allow-read-image",
+    {
+      "identifier": "http:default",
+      "allow": [{ "url": "http://*" }, { "url": "https://*" }]
+    }
   ]
 }
