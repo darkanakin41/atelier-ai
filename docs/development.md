@@ -112,44 +112,13 @@ The backend is bundled with esbuild (`apps/backend/esbuild.mjs`, run by `pnpm bu
 
 ### ArgoCD / Helm (production)
 
-The Helm chart and ArgoCD Application manifest live in the dedicated infrastructure repo. The chart expects:
+The Helm chart and ArgoCD Application live in the infra repo (`kubernetes/argocd-project-apps`), under `my-projects/atelier-ai/backend/`. The ArgoCD application is named **`atelier-ai-backend`** and wraps the shared `fastify-app` chart; `values.yaml` sets `.fastify-app.image.tag` (the image is `harbor.local.darkanakin41.com/node-apps/atelier-ai/backend`).
 
-- `image.tag` — Docker image tag to deploy
-- `env.DATABASE_URL` injected as a Kubernetes Secret by ArgoCD (ExternalSecret or SealedSecret, depending on the cluster setup)
+**Deploy is automated on a release tag.** The `deploy` stage runs the `argocd/deploy` catalog component, which bumps `.fastify-app.image.tag` in that `values.yaml` and commits — ArgoCD then syncs. It needs the `ARGOCD_ACCESS_TOKEN` CI/CD variable (token with push access to the GitOps repo).
 
-ArgoCD syncs the `backend` Application on every chart change. Postgres is provisioned by a separate `postgres` Application in the same ArgoCD project; the `DATABASE_URL` secret is shared between them. No manual DB provisioning is needed in production.
+**Migrations** run as a pre-deploy step owned by the `fastify-app` chart — `values.yaml` sets `.fastify-app.database.migration.command` to `node dist/db/migrate.js`, which the chart renders as a hook Job before the Deployment rolls. The Deployment itself runs the default image `CMD` (`node dist/index.js`) and does not migrate, so replicas just start serving.
 
-#### Migrations: pre-deploy hook
-
-Migrations run as a one-shot Job **before** the Deployment rolls, using the same image with the `db:deploy` command. As a Helm `pre-upgrade`/`pre-install` hook (equivalently an ArgoCD `PreSync` hook), it gates the rollout: if it fails, the new pods never start. This manifest belongs in the infra repo's chart, not this repo:
-
-```yaml
-apiVersion: batch/v1
-kind: Job
-metadata:
-  name: {{ .Release.Name }}-migrate-{{ .Release.Revision }}
-  annotations:
-    "helm.sh/hook": pre-install,pre-upgrade
-    "helm.sh/hook-weight": "-5"
-    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
-spec:
-  backoffLimit: 1
-  template:
-    spec:
-      restartPolicy: Never
-      containers:
-        - name: migrate
-          image: harbor.local.darkanakin41.com/node-apps/atelier-ai/backend:{{ .Values.image.tag }}
-          command: ["node", "dist/db/migrate.js"]
-          env:
-            - name: DATABASE_URL
-              valueFrom:
-                secretKeyRef:
-                  name: backend-db
-                  key: DATABASE_URL
-```
-
-The Deployment runs the default image `CMD` (`node dist/index.js`) and no longer migrates — replicas just start serving. Combined with expand/contract migrations, this is safe at any replica count.
+> Keep migrations backward-compatible (expand/contract): during a rolling update old and new pods share the DB, so add-nullable + backfill + switch code first, drop/rename in a later release.
 
 To release a new backend version: build and push the image, update `image.tag` in the Helm `values.yaml`, commit to the infra repo — ArgoCD picks it up automatically.
 
