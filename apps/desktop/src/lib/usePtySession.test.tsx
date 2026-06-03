@@ -15,12 +15,16 @@ const mockStreamerInstance = vi.hoisted(() => ({
   start: vi.fn(),
   forward: vi.fn(),
   close: vi.fn(),
+  constructedWith: undefined as string | undefined,
 }));
 vi.mock("./ptyStreaming", () => ({
   PtyStreamer: class {
     start = mockStreamerInstance.start;
     forward = mockStreamerInstance.forward;
     close = mockStreamerInstance.close;
+    constructor(id: string) {
+      mockStreamerInstance.constructedWith = id;
+    }
   },
 }));
 
@@ -50,6 +54,7 @@ describe("usePtySession", () => {
   beforeEach(async () => {
     capturedDataHandler = undefined;
     capturedExitHandler = undefined;
+    mockStreamerInstance.constructedWith = undefined;
     mockTransport.onData.mockImplementation((h) => { capturedDataHandler = h; return mockUnlistenData; });
     mockTransport.onExit.mockImplementation((h) => { capturedExitHandler = h; return mockUnlistenExit; });
     mockTransport.start.mockResolvedValue(undefined);
@@ -82,6 +87,24 @@ describe("usePtySession", () => {
       rows: 24,
       cols: 80,
     });
+  });
+
+  it("constructs PtyStreamer with a fresh UUID, not the ptyId", async () => {
+    const term = makeFakeTerm();
+    const ref = { current: term };
+    renderHook(() =>
+      usePtySession("a3b1c2d4-0000-4000-8000-000000000000:0", ref as any, {
+        command: "pwsh",
+        args: [],
+        workspaceId: "ws-42",
+      }),
+    );
+    await act(async () => {});
+    const id = mockStreamerInstance.constructedWith;
+    expect(id).not.toBe("a3b1c2d4-0000-4000-8000-000000000000:0");
+    expect(id).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+    );
   });
 
   it("calls streamer.start(workspaceId) when workspaceId is provided", async () => {

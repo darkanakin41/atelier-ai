@@ -27,7 +27,7 @@ export function usePtySession(
     let unlistenExit: (() => void) | undefined;
     let writeDisposable: { dispose: () => void } | undefined;
     let resizeDisposable: { dispose: () => void } | undefined;
-    const streamer = new PtyStreamer(sessionId);
+    const streamer = new PtyStreamer(crypto.randomUUID());
 
     (async () => {
       const term = termRef.current;
