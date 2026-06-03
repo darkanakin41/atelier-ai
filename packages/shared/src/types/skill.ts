@@ -3,7 +3,7 @@ import { z } from "zod";
 export const SkillFileSchema = z.object({
   relPath: z.string().min(1),
   content: z.string(), // base64-encoded file bytes
-  mode: z.number().int().optional(),
+  mode: z.number().int().nullish(),
 });
 
 export const SkillSchema = z.object({
