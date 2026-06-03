@@ -14,18 +14,9 @@ COPY packages/shared ./packages/shared
 COPY apps/backend ./apps/backend
 RUN pnpm --filter @atelier/backend build
 
-FROM base AS prod-deps
-WORKDIR /repo
-# hoisted layout so the runtime deps resolve from a single flat node_modules
-RUN echo "node-linker=hoisted" > .npmrc
-COPY pnpm-workspace.yaml package.json pnpm-lock.yaml ./
-COPY packages/shared/package.json ./packages/shared/
-COPY apps/backend/package.json ./apps/backend/
-RUN pnpm install --frozen-lockfile --prod
-
 FROM node:22-alpine AS prod
 WORKDIR /app
-COPY --from=prod-deps /repo/node_modules ./node_modules
+# the esbuild bundle is fully self-contained — no node_modules needed at runtime
 COPY --from=build /repo/apps/backend/dist ./dist
 COPY --from=build /repo/apps/backend/src/db/migrations ./dist/db/migrations
 # the bundle is ESM; mark the runtime dir as a module package
