@@ -28,6 +28,12 @@ pnpm --filter @atelier/backend db:migrate
 Then start everything:
 
 ```sh
+pnpm dev:all            # backend + desktop app together (from root)
+```
+
+Or run them separately:
+
+```sh
 pnpm tauri:dev          # desktop app (from apps/desktop/) — or pnpm dev from root
 pnpm --filter @atelier/backend dev   # backend (separate terminal)
 ```
