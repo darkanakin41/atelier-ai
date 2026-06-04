@@ -1,7 +1,21 @@
 import { z } from "zod";
 
+const isSafeRelPath = (relPath: string): boolean => {
+  // A Windows client can submit drive-rooted ("C:\") or backslash paths to a POSIX
+  // backend; blocking them prevents host filesystem traversal when these skill files
+  // are later materialized to disk.
+  if (relPath.startsWith("/") || relPath.startsWith("\\")) return false;
+  if (/^[a-zA-Z]:/.test(relPath)) return false;
+  return !relPath.split(/[/\\]/).includes("..");
+};
+
 export const SkillFileSchema = z.object({
-  relPath: z.string().min(1),
+  relPath: z
+    .string()
+    .min(1)
+    .refine(isSafeRelPath, {
+      message: "relPath must be relative and may not contain '..' segments",
+    }),
   content: z.string(), // base64-encoded file bytes
   mode: z.number().int().nullish(),
 });

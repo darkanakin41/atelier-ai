@@ -283,7 +283,7 @@ pub async fn read_local_usage(
         .map_err(|e| e.to_string())?;
     let stats = merge(&submap.values().cloned().collect::<Vec<_>>());
 
-    let mut guard = cache.0.lock().unwrap();
+    let mut guard = cache.0.lock().unwrap_or_else(|e| e.into_inner());
     if guard.is_empty() {
         *guard = load_disk(&app);
     }
@@ -376,7 +376,7 @@ pub async fn read_remote_usage(
     let stats = merge(&submap.values().cloned().collect::<Vec<_>>());
 
     // Re-load under the in-memory lock so concurrent hosts don't clobber each other.
-    let mut guard = cache.0.lock().unwrap();
+    let mut guard = cache.0.lock().unwrap_or_else(|e| e.into_inner());
     if guard.is_empty() {
         *guard = load_disk(&app);
     }

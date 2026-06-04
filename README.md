@@ -42,15 +42,16 @@ Output bundles land in `src-tauri/target/release/bundle/`.
 
 ## Project layout
 
+pnpm monorepo:
+
 ```
-src/
-  components/     React components (Terminal, SessionBar, ui/*)
-  store/          Zustand stores
-  lib/            Utilities (cn helper, etc.)
-src-tauri/
-  src/lib.rs      Tauri commands and plugin registration
-  Cargo.toml      Rust dependencies
-  capabilities/   Tauri permission grants
+apps/
+  desktop/        Tauri 2 + React desktop app (@atelier/desktop)
+    src/          React components (Atomic Design), Zustand stores, lib/
+    src-tauri/    Rust: Tauri commands, Cargo.toml, capabilities/
+  backend/        Fastify REST + WebSocket storage service (@atelier/backend, 2.0.0+)
+packages/
+  shared/         TypeScript types + Zod schemas shared across packages (@atelier/shared)
 docs/
   project-plan.md Vision, goals, non-goals, cross-cutting questions, roadmap index
   phases/         One file per phase (scope, status, checklist, open questions)

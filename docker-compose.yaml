@@ -1,3 +1,6 @@
+# Backend-only by design. No `postgres` service is defined here: Postgres is
+# provided separately (managed instance / cluster). Set DATABASE_URL to point
+# at it. See docs/development.md for local DB setup.
 services:
   backend:
     image: harbor.local.darkanakin41.com/node-apps/atelier-ai/backend:${IMAGE_TAG:-dev}

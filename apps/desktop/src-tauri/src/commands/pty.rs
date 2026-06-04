@@ -1,4 +1,4 @@
-use portable_pty::{native_pty_system, CommandBuilder, MasterPty, PtySize};
+use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs::{self, File};
@@ -10,10 +10,22 @@ use tauri::{AppHandle, Emitter, Manager, State};
 pub struct PtySession {
     pub writer: Box<dyn Write + Send>,
     pub master: Box<dyn MasterPty + Send>,
+    // Independent killer split off the child handle so we can terminate (and let
+    // the reader thread reap) the process even while it sits in `child.wait()`.
+    pub killer: Box<dyn ChildKiller + Send + Sync>,
 }
 
 #[derive(Default)]
 pub struct PtyMap(pub Mutex<HashMap<String, PtySession>>);
+
+/// Remove a session and signal its child to terminate. The reader thread blocked
+/// in `child.wait()` then observes the exit and reaps it; without the `kill()` a
+/// child that ignores the closed pipe (Windows ConPTY) would linger as a zombie.
+fn remove_and_kill(map: &mut HashMap<String, PtySession>, id: &str) {
+    if let Some(mut session) = map.remove(id) {
+        let _ = session.killer.kill();
+    }
+}
 
 #[derive(Deserialize)]
 pub(crate) struct PtyStartArgs {
@@ -46,9 +58,9 @@ pub fn pty_start(
     args: PtyStartArgs,
 ) -> Result<(), String> {
     {
-        let mut map = state.0.lock().unwrap();
+        let mut map = state.0.lock().unwrap_or_else(|e| e.into_inner());
         // Remove any stale session with the same ID (e.g. React StrictMode double-mount).
-        map.remove(&args.id);
+        remove_and_kill(&mut map, &args.id);
 
         let pty_system = native_pty_system();
         let pair = pty_system
@@ -74,6 +86,8 @@ pub fn pty_start(
         let mut child = pair.slave.spawn_command(cmd).map_err(|e| e.to_string())?;
         drop(pair.slave);
 
+        let killer = child.clone_killer();
+
         let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
         let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
 
@@ -90,6 +104,7 @@ pub fn pty_start(
             PtySession {
                 writer,
                 master: pair.master,
+                killer,
             },
         );
 
@@ -136,7 +151,7 @@ pub fn pty_start(
 
 #[tauri::command]
 pub fn pty_write(state: State<'_, PtyMap>, id: String, data: String) -> Result<(), String> {
-    let mut map = state.0.lock().unwrap();
+    let mut map = state.0.lock().unwrap_or_else(|e| e.into_inner());
     let session = map
         .get_mut(&id)
         .ok_or_else(|| format!("no pty session: {id}"))?;
@@ -154,7 +169,7 @@ pub fn pty_resize(
     rows: u16,
     cols: u16,
 ) -> Result<(), String> {
-    let map = state.0.lock().unwrap();
+    let map = state.0.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(session) = map.get(&id) {
         session
             .master
@@ -171,5 +186,6 @@ pub fn pty_resize(
 
 #[tauri::command]
 pub fn pty_kill(state: State<'_, PtyMap>, id: String) {
-    state.0.lock().unwrap().remove(&id);
+    let mut map = state.0.lock().unwrap_or_else(|e| e.into_inner());
+    remove_and_kill(&mut map, &id);
 }

@@ -582,6 +582,100 @@ describe("session actions", () => {
   });
 });
 
+describe("persist side effects", () => {
+  function setLastCallFor(key: string) {
+    const call = [...mockSet.mock.calls].reverse().find(([k]) => k === key);
+    return call ? call[1] : undefined;
+  }
+
+  it("open persists layouts, history, and cache", async () => {
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
+
+    useWorkspaces.getState().open("ws-1");
+    await Promise.resolve();
+
+    const keys = mockSet.mock.calls.map(([k]) => k);
+    expect(keys).toContain("workspace-layouts");
+    expect(keys).toContain("workspace-history");
+    expect(keys).toContain("workspaces");
+    expect(mockSave).toHaveBeenCalled();
+
+    const layouts = setLastCallFor("workspace-layouts");
+    expect(layouts["ws-1"]).toEqual(
+      expect.objectContaining({ sessions: [], activeSessionId: "", direction: "horizontal" }),
+    );
+
+    const history = setLastCallFor("workspace-history");
+    expect(history).toHaveLength(1);
+    expect(history[0]).toEqual(expect.objectContaining({ id: "ws-1" }));
+
+    const cache = setLastCallFor("workspaces");
+    expect(cache[0]).toEqual(expect.objectContaining({ id: "ws-1" }));
+    expect(cache[0].lastOpenedAt).toBeDefined();
+  });
+
+  it("addSession persists the updated layouts with the new agent session", () => {
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().open("ws-1");
+    mockSet.mockClear();
+
+    useWorkspaces.getState().addSession("ws-1");
+
+    expect(mockSet.mock.calls.map(([k]) => k)).toContain("workspace-layouts");
+    const layouts = setLastCallFor("workspace-layouts");
+    expect(layouts["ws-1"].sessions).toHaveLength(1);
+    expect(layouts["ws-1"].sessions[0].kind).toBe("agent");
+    expect(layouts["ws-1"].activeSessionId).toBe(layouts["ws-1"].sessions[0].sessionId);
+  });
+
+  it("addTerminalSession persists the updated layouts with the new terminal session", () => {
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().open("ws-1");
+    mockSet.mockClear();
+
+    useWorkspaces.getState().addTerminalSession("ws-1");
+
+    expect(mockSet.mock.calls.map(([k]) => k)).toContain("workspace-layouts");
+    const layouts = setLastCallFor("workspace-layouts");
+    expect(layouts["ws-1"].sessions).toHaveLength(1);
+    expect(layouts["ws-1"].sessions[0].kind).toBe("terminal");
+  });
+
+  it("closeSession persists the updated layouts without the removed session", () => {
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().open("ws-1");
+    useWorkspaces.getState().addSession("ws-1");
+    const sid = useWorkspaces.getState().layouts["ws-1"].sessions[0].sessionId;
+    mockSet.mockClear();
+
+    useWorkspaces.getState().closeSession("ws-1", sid);
+
+    expect(mockSet.mock.calls.map(([k]) => k)).toContain("workspace-layouts");
+    const layouts = setLastCallFor("workspace-layouts");
+    expect(layouts["ws-1"].sessions.find((s: { sessionId: string }) => s.sessionId === sid)).toBeUndefined();
+  });
+
+  it("renameSession persists the updated layouts with the new name", () => {
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().open("ws-1");
+    useWorkspaces.getState().addSession("ws-1");
+    const sid = useWorkspaces.getState().layouts["ws-1"].sessions[0].sessionId;
+    mockSet.mockClear();
+
+    useWorkspaces.getState().renameSession("ws-1", sid, "my tab");
+
+    expect(mockSet.mock.calls.map(([k]) => k)).toContain("workspace-layouts");
+    const layouts = setLastCallFor("workspace-layouts");
+    const renamed = layouts["ws-1"].sessions.find((s: { sessionId: string }) => s.sessionId === sid);
+    expect(renamed.name).toBe("my tab");
+  });
+});
+
 describe("useWorkspaces.reorderSessions", () => {
   function openedWithTwo() {
     const ws = makeWs({ id: "ws-1" });

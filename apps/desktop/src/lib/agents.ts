@@ -35,12 +35,12 @@ export function buildCommand(
   const agent = AGENTS[agentId];
   if (remoteHost) {
     const agentCmd = agent.args[agent.args.length - 1];
-    const safeFolder = folder.replace(/'/g, "'\\''");
-    // bash -l sources login profile (~/.profile, ~/.bash_profile) so PATH
-    // entries added by nvm/npm global installs are available.
     return {
       command: "ssh",
-      args: ["-t", remoteHost, `bash -l -c "cd '${safeFolder}' && ${agentCmd}"`],
+      // `--` terminates ssh option parsing so a host starting with `-` can't be
+      // read as an option (e.g. -oProxyCommand). The inner script is base64-encoded
+      // so folder metacharacters never reach a shell-parsed context.
+      args: ["-t", "--", remoteHost, remoteBashScript(`cd '${escapeSingleQuotes(folder)}' && ${agentCmd}`)],
       cwd: undefined,
     };
   }
@@ -49,12 +49,24 @@ export function buildCommand(
 
 export function buildTerminalCommand(folder: string, remoteHost?: string): CommandSpec {
   if (remoteHost) {
-    const safeFolder = folder.replace(/'/g, "'\\''");
     return {
       command: "ssh",
-      args: ["-t", remoteHost, `bash -l -c "cd '${safeFolder}' && exec \\$SHELL -l"`],
+      args: ["-t", "--", remoteHost, remoteBashScript(`cd '${escapeSingleQuotes(folder)}' && exec $SHELL -l`)],
       cwd: undefined,
     };
   }
   return { command: "pwsh.exe", args: ["-NoLogo", "-NoProfile"], cwd: folder };
+}
+
+function escapeSingleQuotes(value: string): string {
+  return value.replace(/'/g, "'\\''");
+}
+
+// bash -l sources the login profile (~/.profile, ~/.bash_profile) so PATH
+// entries added by nvm/npm global installs are available. The script is
+// base64-encoded so no folder metacharacter reaches the outer shell-parsed
+// double-quoted string.
+function remoteBashScript(script: string): string {
+  const encoded = btoa(String.fromCharCode(...new TextEncoder().encode(script)));
+  return `bash -l -c "$(echo ${encoded} | base64 -d)"`;
 }

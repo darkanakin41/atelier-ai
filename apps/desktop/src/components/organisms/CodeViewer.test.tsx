@@ -97,6 +97,26 @@ describe("CodeViewer", () => {
     await waitFor(() => expect(document.querySelector(".md-preview")).toBeInTheDocument());
   });
 
+  it("sanitizes hostile markdown output before rendering", async () => {
+    mockInvoke.mockResolvedValue("malicious");
+    mockMarkedParse.mockReturnValue(
+      '<p>ok</p><img src=x onerror="alert(1)"><script>alert(1)</script>',
+    );
+    render(<CodeViewer {...DEFAULT_PROPS} filename="README.md" />);
+
+    const preview = await waitFor(() => {
+      const el = document.querySelector(".md-preview");
+      expect(el).toBeInTheDocument();
+      return el!;
+    });
+
+    expect(preview.querySelector("script")).toBeNull();
+    expect(preview.querySelector("[onerror]")).toBeNull();
+    expect(preview.innerHTML).not.toContain("onerror");
+    expect(preview.innerHTML).not.toContain("<script");
+    expect(preview.textContent).toContain("ok");
+  });
+
   it("shows the error message when invoke rejects with a string", async () => {
     mockInvoke.mockRejectedValue("permission denied");
     render(<CodeViewer {...DEFAULT_PROPS} />);
