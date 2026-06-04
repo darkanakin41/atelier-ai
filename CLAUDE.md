@@ -58,6 +58,7 @@ Use `@atelier/shared` for types shared across packages.
 ## Development
 
 - `pnpm dev` (root) or `pnpm tauri:dev` (from `apps/desktop/`) — full desktop dev loop. Vite HMR for the frontend; Tauri rebuilds Rust on `src-tauri/**` changes.
+- `pnpm dev:all` (root) — runs the backend dev server and the desktop app together via `concurrently`. Requires the backend `.env` and a reachable Postgres.
 - The dev server pins port 1420 — don't start two `tauri dev` processes concurrently.
 - For UI-only work, edit `apps/desktop/src/**` and Vite will hot-reload without recompiling Rust.
 - Backend dev: `pnpm dev` from `apps/backend/` — runs `tsx watch` with auto-reload. Requires `DATABASE_URL` set (copy `.env.example` → `.env`).

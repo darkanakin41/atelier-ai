@@ -4,6 +4,7 @@
   "version": "0.0.0",
   "scripts": {
     "dev": "pnpm --filter @atelier/desktop tauri:dev",
+    "dev:all": "concurrently -k -n backend,desktop -c blue,green \"pnpm --filter @atelier/backend dev\" \"pnpm --filter @atelier/desktop tauri:dev\"",
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
     "storybook": "pnpm --filter @atelier/desktop storybook",
@@ -12,5 +13,8 @@
     "build:desktop:windows": "pnpm --filter @atelier/desktop tauri:build:windows",
     "build:desktop:windows:no-bundle": "pnpm --filter @atelier/desktop tauri:build:windows:no-bundle",
     "build:backend": "pnpm --filter @atelier/backend build"
+  },
+  "devDependencies": {
+    "concurrently": "^10.0.3"
   }
 }

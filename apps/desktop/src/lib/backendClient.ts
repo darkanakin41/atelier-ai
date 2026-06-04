@@ -28,15 +28,24 @@ async function request<T>(
   path: string,
   body?: unknown,
 ): Promise<T> {
-  const res = await fetch(`${baseUrl}${path}`, {
-    method,
-    headers: body != null ? { "Content-Type": "application/json" } : {},
-    body: body != null ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(5000),
-  });
-  if (!res.ok) throw new Error(`${method} ${path} → ${res.status}`);
-  if (res.status === 204) return undefined as T;
-  return res.json() as Promise<T>;
+  // plugin-http leaves its abort listener attached after the request settles, so a
+  // still-armed AbortSignal.timeout fires fetch_cancel on a freed resource ("resource
+  // id invalid"). Clear the timer on settle so it never fires post-completion.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  try {
+    const res = await fetch(`${baseUrl}${path}`, {
+      method,
+      headers: body != null ? { "Content-Type": "application/json" } : {},
+      body: body != null ? JSON.stringify(body) : undefined,
+      signal: controller.signal,
+    });
+    if (!res.ok) throw new Error(`${method} ${path} → ${res.status}`);
+    if (res.status === 204) return undefined as T;
+    return (await res.json()) as T;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export function makeBackendClient(baseUrl: string) {

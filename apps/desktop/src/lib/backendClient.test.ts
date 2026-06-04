@@ -291,6 +291,40 @@ describe("makeBackendClient", () => {
     });
   });
 
+  describe("request timeout handling", () => {
+    it("passes an AbortSignal to fetch", async () => {
+      mockFetch.mockResolvedValue(mockResponse(200, { status: "ok" }));
+
+      const client = makeBackendClient(BASE);
+      await client.health();
+
+      const [, init] = mockFetch.mock.calls[0];
+      expect(init.signal).toBeInstanceOf(AbortSignal);
+    });
+
+    it("clears the timeout once the request settles (no stale fetch_cancel after completion)", async () => {
+      mockFetch.mockResolvedValue(mockResponse(200, { status: "ok" }));
+      const client = makeBackendClient(BASE);
+
+      const clearSpy = vi.spyOn(globalThis, "clearTimeout");
+      await client.health();
+
+      expect(clearSpy).toHaveBeenCalled();
+      clearSpy.mockRestore();
+    });
+
+    it("clears the timeout even when the request rejects", async () => {
+      mockFetch.mockResolvedValue(mockResponse(500));
+      const client = makeBackendClient(BASE);
+
+      const clearSpy = vi.spyOn(globalThis, "clearTimeout");
+      await expect(client.health()).rejects.toThrow();
+
+      expect(clearSpy).toHaveBeenCalled();
+      clearSpy.mockRestore();
+    });
+  });
+
   describe("createSkill(body)", () => {
     it("sends POST to /skills with Content-Type and JSON body", async () => {
       const body = { name: "x", description: "d", files: [] };

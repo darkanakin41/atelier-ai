@@ -16,6 +16,11 @@ dist-ssr
 storybook-static
 *.local
 
+# Local env files (use .env.example as the template)
+.env
+.env.*
+!.env.example
+
 # Test & coverage output
 coverage
 test-results
