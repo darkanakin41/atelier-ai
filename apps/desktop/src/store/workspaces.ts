@@ -1,4 +1,4 @@
-import { create } from "zustand";
+import { create, type StoreApi } from "zustand";
 import { LazyStore } from "@tauri-apps/plugin-store";
 import type { AgentId } from "@/lib/agents";
 import { useBackend } from "./backend";
@@ -172,6 +172,34 @@ async function syncPending(
     }
   }
   return failed;
+}
+
+function addSessionOfKind(
+  set: StoreApi<State>["setState"],
+  workspaceId: string,
+  kind: Session["kind"],
+) {
+  let nextLayouts: Record<string, WorkspaceLayout> | undefined;
+  let nextWorkspaces: Workspace[] | undefined;
+  set((s) => {
+    const layout = s.layouts[workspaceId];
+    if (!layout) return s;
+    const session = makeSession(kind);
+    nextWorkspaces = s.workspaces.map((w) =>
+      w.id === workspaceId ? { ...w, sessionCount: (w.sessionCount ?? 0) + 1 } : w,
+    );
+    nextLayouts = {
+      ...s.layouts,
+      [workspaceId]: {
+        ...layout,
+        sessions: [...layout.sessions, session],
+        activeSessionId: session.sessionId,
+      },
+    };
+    return { workspaces: nextWorkspaces, layouts: nextLayouts };
+  });
+  if (nextWorkspaces) void persistCache(nextWorkspaces);
+  if (nextLayouts) void persistLayouts(nextLayouts);
 }
 
 export const useWorkspaces = create<State>((set, get) => ({
@@ -366,108 +394,60 @@ export const useWorkspaces = create<State>((set, get) => ({
   },
 
   open: (id) => {
-    set((s) => {
-      const ws = s.workspaces.find((w) => w.id === id);
-      if (!ws) return s;
-      const now = Date.now();
-      const history = upsertHistory(s.history, { ...ws, lastOpenedAt: now });
-      persistHistory(history);
-      if (s.layouts[id]) {
-        const workspaces = s.workspaces.map((w) =>
-          w.id === id ? { ...w, lastOpenedAt: now } : w,
-        );
-        persistCache(workspaces);
-        return { activeId: id, workspaces, history };
-      }
-      const layout: WorkspaceLayout = {
-        sessions: [],
-        direction: "horizontal",
-        activeSessionId: "",
-      };
-      const workspaces = s.workspaces.map((w) =>
-        w.id === id ? { ...w, lastOpenedAt: now } : w,
-      );
-      persistCache(workspaces);
-      return { activeId: id, workspaces, history, layouts: { ...s.layouts, [id]: layout } };
-    });
-    void persistLayouts(get().layouts);
+    const s = get();
+    const ws = s.workspaces.find((w) => w.id === id);
+    if (!ws) return;
+    const now = Date.now();
+    const history = upsertHistory(s.history, { ...ws, lastOpenedAt: now });
+    const workspaces = s.workspaces.map((w) =>
+      w.id === id ? { ...w, lastOpenedAt: now } : w,
+    );
+    const layouts = s.layouts[id]
+      ? s.layouts
+      : {
+          ...s.layouts,
+          [id]: {
+            sessions: [],
+            direction: "horizontal",
+            activeSessionId: "",
+          } as WorkspaceLayout,
+        };
+    set({ activeId: id, workspaces, history, layouts });
+    void persistHistory(history);
+    void persistCache(workspaces);
+    void persistLayouts(layouts);
   },
 
   deactivate: () => set({ activeId: undefined }),
 
-  addSession: (workspaceId) => {
-    set((s) => {
-      const layout = s.layouts[workspaceId];
-      if (!layout) return s;
-      const session = makeSession();
-      const workspaces = s.workspaces.map((w) =>
-        w.id === workspaceId ? { ...w, sessionCount: (w.sessionCount ?? 0) + 1 } : w,
-      );
-      persistCache(workspaces);
-      return {
-        workspaces,
-        layouts: {
-          ...s.layouts,
-          [workspaceId]: {
-            ...layout,
-            sessions: [...layout.sessions, session],
-            activeSessionId: session.sessionId,
-          },
-        },
-      };
-    });
-    void persistLayouts(get().layouts);
-  },
+  addSession: (workspaceId) => addSessionOfKind(set, workspaceId, "agent"),
 
-  addTerminalSession: (workspaceId) => {
-    set((s) => {
-      const layout = s.layouts[workspaceId];
-      if (!layout) return s;
-      const session = makeSession("terminal");
-      const workspaces = s.workspaces.map((w) =>
-        w.id === workspaceId ? { ...w, sessionCount: (w.sessionCount ?? 0) + 1 } : w,
-      );
-      persistCache(workspaces);
-      return {
-        workspaces,
-        layouts: {
-          ...s.layouts,
-          [workspaceId]: {
-            ...layout,
-            sessions: [...layout.sessions, session],
-            activeSessionId: session.sessionId,
-          },
-        },
-      };
-    });
-    void persistLayouts(get().layouts);
-  },
+  addTerminalSession: (workspaceId) => addSessionOfKind(set, workspaceId, "terminal"),
 
   closeSession: (workspaceId, sessionId) => {
+    let nextLayouts: Record<string, WorkspaceLayout> | undefined;
     set((s) => {
       const layout = s.layouts[workspaceId];
       if (!layout) return s;
       const sessions = layout.sessions.filter((s) => s.sessionId !== sessionId);
       if (sessions.length === 0) {
-        return {
-          layouts: {
-            ...s.layouts,
-            [workspaceId]: { ...layout, sessions: [], activeSessionId: "" },
-          },
+        nextLayouts = {
+          ...s.layouts,
+          [workspaceId]: { ...layout, sessions: [], activeSessionId: "" },
         };
+        return { layouts: nextLayouts };
       }
       const activeSessionId =
         layout.activeSessionId === sessionId
           ? sessions[sessions.length - 1].sessionId
           : layout.activeSessionId;
-      return {
-        layouts: {
-          ...s.layouts,
-          [workspaceId]: { ...layout, sessions, activeSessionId },
-        },
+      nextLayouts = {
+        ...s.layouts,
+        [workspaceId]: { ...layout, sessions, activeSessionId },
       };
+      return { layouts: nextLayouts };
     });
-    void persistLayouts(get().layouts);
+    if (nextLayouts) void persistLayouts(nextLayouts);
   },
 
   focusSession: (workspaceId, sessionId) => {
@@ -570,22 +550,22 @@ export const useWorkspaces = create<State>((set, get) => ({
   },
 
   renameSession: (workspaceId, sessionId, name) => {
+    let nextLayouts: Record<string, WorkspaceLayout> | undefined;
     set((s) => {
       const layout = s.layouts[workspaceId];
       if (!layout) return s;
-      return {
-        layouts: {
-          ...s.layouts,
-          [workspaceId]: {
-            ...layout,
-            sessions: layout.sessions.map((sess) =>
-              sess.sessionId === sessionId ? { ...sess, name: name || undefined } : sess,
-            ),
-          },
+      nextLayouts = {
+        ...s.layouts,
+        [workspaceId]: {
+          ...layout,
+          sessions: layout.sessions.map((sess) =>
+            sess.sessionId === sessionId ? { ...sess, name: name || undefined } : sess,
+          ),
         },
       };
+      return { layouts: nextLayouts };
     });
-    void persistLayouts(get().layouts);
+    if (nextLayouts) void persistLayouts(nextLayouts);
   },
 
   resetSession: (workspaceId, sessionId) => {

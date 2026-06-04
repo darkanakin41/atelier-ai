@@ -147,8 +147,9 @@ export function NewWorkspacePage() {
             </FormRow>
 
             {/* Name */}
-            <FormRow label="NAME">
+            <FormRow label="NAME" htmlFor="workspace-name">
               <Input
+                id="workspace-name"
                 value={name}
                 onChange={(e) => { setName(e.target.value); setNameTouched(true); }}
                 onKeyDown={(e) => { if (e.key === "Enter") submit(); }}

@@ -8,11 +8,19 @@ export const PreferenceKeySchema = z.enum([
 
 export type PreferenceKey = z.infer<typeof PreferenceKeySchema>;
 
-export const PreferenceSchema = z.object({
-  key: PreferenceKeySchema,
-  value: z.unknown(),
-  updatedAt: z.string().datetime(),
-});
+export const PreferenceSchema = z
+  .object({
+    key: PreferenceKeySchema,
+    value: z.union([z.string(), z.number(), z.boolean()]),
+    updatedAt: z.string().datetime(),
+  })
+  .and(
+    z.discriminatedUnion("key", [
+      z.object({ key: z.literal("ui.theme"), value: z.enum(["light", "dark", "system"]) }),
+      z.object({ key: z.literal("ui.sidebar_width"), value: z.number() }),
+      z.object({ key: z.literal("workspace.default_agent"), value: z.string().min(1) }),
+    ]),
+  );
 
 export type Preference = z.infer<typeof PreferenceSchema>;
 

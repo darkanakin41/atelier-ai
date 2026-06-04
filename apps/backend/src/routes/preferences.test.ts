@@ -60,6 +60,21 @@ describe("preferenceRoutes", () => {
 
       expect(res.json()).toEqual({ "ui.sidebar_width": 320 });
     });
+
+    it("skips a row with a non-JSON value instead of failing the whole endpoint", async () => {
+      const rows = [
+        { key: "ui.theme", value: "undefined", updatedAt: "2024-01-01T00:00:00.000Z" },
+        { key: "ui.sidebar_width", value: "320", updatedAt: "2024-01-01T00:00:00.000Z" },
+      ];
+      const chain = { from: vi.fn() };
+      chain.from.mockResolvedValue(rows);
+      mockDb.select.mockReturnValue(chain);
+
+      const res = await app.inject({ method: "GET", url: "/preferences" });
+
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual({ "ui.sidebar_width": 320 });
+    });
   });
 
   describe("PUT /preferences/:key", () => {
@@ -116,6 +131,42 @@ describe("preferenceRoutes", () => {
       });
 
       expect(chain.onConflictDoUpdate).toHaveBeenCalledOnce();
+    });
+
+    it("returns 400 and does not store when the body is missing value", async () => {
+      const chain = { values: vi.fn(), onConflictDoUpdate: vi.fn(), returning: vi.fn() };
+      chain.values.mockReturnValue(chain);
+      chain.onConflictDoUpdate.mockReturnValue(chain);
+      chain.returning.mockResolvedValue([]);
+      mockDb.insert.mockReturnValue(chain);
+
+      const res = await app.inject({
+        method: "PUT",
+        url: "/preferences/ui.theme",
+        headers: { "content-type": "application/json" },
+        payload: JSON.stringify({}),
+      });
+
+      expect(res.statusCode).toBe(400);
+      expect(mockDb.insert).not.toHaveBeenCalled();
+    });
+
+    it("returns 400 and does not store when value is null", async () => {
+      const chain = { values: vi.fn(), onConflictDoUpdate: vi.fn(), returning: vi.fn() };
+      chain.values.mockReturnValue(chain);
+      chain.onConflictDoUpdate.mockReturnValue(chain);
+      chain.returning.mockResolvedValue([]);
+      mockDb.insert.mockReturnValue(chain);
+
+      const res = await app.inject({
+        method: "PUT",
+        url: "/preferences/ui.theme",
+        headers: { "content-type": "application/json" },
+        payload: JSON.stringify({ value: null }),
+      });
+
+      expect(res.statusCode).toBe(400);
+      expect(mockDb.insert).not.toHaveBeenCalled();
     });
 
     it("returns 500 for an unrecognised preference key", async () => {

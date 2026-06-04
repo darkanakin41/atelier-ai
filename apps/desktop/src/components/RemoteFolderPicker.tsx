@@ -65,6 +65,8 @@ export function RemoteFolderPicker({ host, value, onChange }: Props) {
     <div className="flex flex-col gap-2">
       <div className="flex gap-1.5">
         <Input
+          id="remote-folder-path"
+          aria-label="Remote folder path"
           value={inputDraft}
           onChange={(e) => setInputDraft(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && commitInput()}

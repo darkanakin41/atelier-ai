@@ -53,6 +53,8 @@ export function WorkspaceRow({ workspace, active, sessionCount, waiting = false,
       <li className="flex items-center gap-1 px-1 py-0.5">
         <Input
           autoFocus
+          id="workspace-name-rename"
+          aria-label="Workspace name"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {

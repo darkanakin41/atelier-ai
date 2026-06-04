@@ -146,8 +146,9 @@ unit:desktop:
     expire_in: 1 week
 
 # ── E2E — TEMPORARILY DISABLED ─────────────────────────────────────────────
-# Only one e2e test exists today; re-enable once the suite is worth running in
-# CI.
+# Intentionally disabled (see commit f7e8d49). Only one e2e test exists today;
+# re-enable once the suite is worth running in CI.
+# TODO: re-enable e2e once the suite/runner is ready — needs a human decision.
 #
 # e2e:
 #   <<: *node_base

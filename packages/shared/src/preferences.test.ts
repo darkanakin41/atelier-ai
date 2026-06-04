@@ -29,12 +29,36 @@ describe("PreferenceSchema", () => {
     expect(() => PreferenceSchema.parse(BASE)).not.toThrow();
   });
 
-  it("accepts null as value (z.unknown allows anything)", () => {
-    expect(() => PreferenceSchema.parse({ ...BASE, value: null })).not.toThrow();
+  it("accepts a numeric sidebar width", () => {
+    expect(() =>
+      PreferenceSchema.parse({ ...BASE, key: "ui.sidebar_width", value: 200 }),
+    ).not.toThrow();
   });
 
-  it("accepts a numeric value", () => {
-    expect(() => PreferenceSchema.parse({ ...BASE, value: 200 })).not.toThrow();
+  it("accepts a default_agent string", () => {
+    expect(() =>
+      PreferenceSchema.parse({ ...BASE, key: "workspace.default_agent", value: "claude" }),
+    ).not.toThrow();
+  });
+
+  it("rejects null as value", () => {
+    expect(() => PreferenceSchema.parse({ ...BASE, value: null })).toThrow();
+  });
+
+  it("rejects an out-of-contract theme value", () => {
+    expect(() => PreferenceSchema.parse({ ...BASE, value: "purple" })).toThrow();
+  });
+
+  it("rejects a non-numeric sidebar width", () => {
+    expect(() =>
+      PreferenceSchema.parse({ ...BASE, key: "ui.sidebar_width", value: "abc" }),
+    ).toThrow();
+  });
+
+  it("rejects an empty default_agent", () => {
+    expect(() =>
+      PreferenceSchema.parse({ ...BASE, key: "workspace.default_agent", value: "" }),
+    ).toThrow();
   });
 
   it("rejects an invalid key", () => {

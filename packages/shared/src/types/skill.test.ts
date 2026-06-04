@@ -20,6 +20,30 @@ describe("SkillFileSchema", () => {
     expect(() => SkillFileSchema.parse({ ...base, relPath: "" })).toThrow();
   });
 
+  it("accepts a nested relative path", () => {
+    expect(SkillFileSchema.parse({ ...base, relPath: "scripts/run.sh" }).relPath).toBe(
+      "scripts/run.sh",
+    );
+  });
+
+  it("accepts a bare single-dot relPath (harmless no-op path component)", () => {
+    expect(SkillFileSchema.parse({ ...base, relPath: "." }).relPath).toBe(".");
+  });
+
+  it("rejects a relPath with '..' segments", () => {
+    expect(() => SkillFileSchema.parse({ ...base, relPath: "../../etc/passwd" })).toThrow();
+  });
+
+  it("rejects an absolute relPath (leading slash)", () => {
+    expect(() => SkillFileSchema.parse({ ...base, relPath: "/etc/passwd" })).toThrow();
+  });
+
+  it("rejects a backslash absolute / drive relPath", () => {
+    expect(() => SkillFileSchema.parse({ ...base, relPath: "\\windows\\x" })).toThrow();
+    expect(() => SkillFileSchema.parse({ ...base, relPath: "C:\\windows\\x" })).toThrow();
+    expect(() => SkillFileSchema.parse({ ...base, relPath: "a\\..\\b" })).toThrow();
+  });
+
   it("rejects a non-integer mode", () => {
     expect(() => SkillFileSchema.parse({ ...base, mode: 1.5 })).toThrow();
   });

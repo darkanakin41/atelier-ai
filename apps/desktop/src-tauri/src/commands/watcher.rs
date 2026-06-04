@@ -16,7 +16,7 @@ pub fn start_git_watch(folder: String, app: AppHandle) -> Result<(), String> {
     let state = app.state::<WatcherMap>();
     // Drop any existing watcher for this folder before creating a new one
     {
-        let mut map = state.0.lock().unwrap();
+        let mut map = state.0.lock().unwrap_or_else(|e| e.into_inner());
         map.remove(&folder);
     }
 
@@ -45,7 +45,7 @@ pub fn start_git_watch(folder: String, app: AppHandle) -> Result<(), String> {
         .watch(std::path::Path::new(&folder), RecursiveMode::Recursive)
         .map_err(|e| e.to_string())?;
 
-    let mut map = state.0.lock().unwrap();
+    let mut map = state.0.lock().unwrap_or_else(|e| e.into_inner());
     map.insert(folder, watcher);
     Ok(())
 }
@@ -53,7 +53,7 @@ pub fn start_git_watch(folder: String, app: AppHandle) -> Result<(), String> {
 #[tauri::command]
 pub fn stop_git_watch(folder: String, app: AppHandle) -> Result<(), String> {
     let state = app.state::<WatcherMap>();
-    let mut map = state.0.lock().unwrap();
+    let mut map = state.0.lock().unwrap_or_else(|e| e.into_inner());
     map.remove(&folder);
     Ok(())
 }

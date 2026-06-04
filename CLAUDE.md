@@ -113,7 +113,7 @@ apps/desktop/src/components/organisms/   # Larger self-contained sections — Se
 apps/desktop/src/components/templates/   # Page-level layouts with named slots — AppShell
 ```
 
-There are no `src/components/ui/`, `src/components/layout/`, `src/components/charts/`, or `src/components/icons/` folders — everything has been migrated.
+`apps/desktop/src/components/ui/` holds ShadCN compound primitives (button, context-menu, dialog, input, label, select, sonner, tabs); these follow ShadCN's own conventions and are exempt from the one-component-per-file rule. There are no `src/components/layout/`, `src/components/charts/`, or `src/components/icons/` folders — everything else has been migrated to Atomic Design levels.
 
 Decision guide:
 - Renders raw HTML / a single visual element with no internal composition → **atom**
