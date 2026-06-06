@@ -47,9 +47,20 @@ function reset() {
     history: [],
     activeId: undefined,
     layouts: {},
+    restorable: {},
     loaded: false,
     pendingSync: [],
   } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+}
+
+function seedStore(data: Record<string, unknown>) {
+  mockGet.mockImplementation((key: string) => Promise.resolve(data[key] ?? null));
+  mockClient.getWorkspaces.mockRejectedValue(new Error("offline"));
+}
+
+function lastSavedSessions() {
+  const call = [...mockSet.mock.calls].reverse().find(([k]) => k === "saved-sessions");
+  return call ? call[1] : undefined;
 }
 
 function makeWs(overrides = {}) {
@@ -171,6 +182,37 @@ describe("useWorkspaces.load", () => {
 
     expect(mockClient.updateWorkspace).toHaveBeenCalledWith(id, expect.any(Object));
     expect(useWorkspaces.getState().pendingSync).toHaveLength(0);
+  });
+
+  it("load() reads saved-sessions into restorable without mounting sessions", async () => {
+    seedStore({
+      workspaces: [{ id: "w1", name: "W1", folder: "/w1", agentId: "claude", createdAt: 1, sessionCount: 0 }],
+      "saved-sessions": { w1: { sessions: [{ kind: "agent", name: "build" }], direction: "vertical", activeIndex: 0 } },
+    });
+    await useWorkspaces.getState().load();
+    const s = useWorkspaces.getState();
+    expect(s.restorable.w1).toEqual({ sessions: [{ kind: "agent", name: "build" }], direction: "vertical", activeIndex: 0 });
+    expect(s.layouts.w1.sessions).toEqual([]);
+    expect(s.layouts.w1.direction).toBe("vertical");
+  });
+
+  it("load() with neither saved-sessions nor workspace-layouts yields empty restorable and layouts", async () => {
+    seedStore({
+      workspaces: [{ id: "w1", name: "W1", folder: "/w1", agentId: "claude", createdAt: 1, sessionCount: 0 }],
+    });
+    await useWorkspaces.getState().load();
+    const s = useWorkspaces.getState();
+    expect(s.restorable).toEqual({});
+    expect(s.layouts).toEqual({});
+  });
+
+  it("load() migrates a legacy workspace-layouts blueprint when saved-sessions is absent", async () => {
+    seedStore({
+      workspaces: [{ id: "w1", name: "W1", folder: "/w1", agentId: "claude", createdAt: 1, sessionCount: 0 }],
+      "workspace-layouts": { w1: { sessions: [{ sessionId: "x", kind: "agent", status: "blocked" }], direction: "horizontal", activeSessionId: "x" } },
+    });
+    await useWorkspaces.getState().load();
+    expect(useWorkspaces.getState().restorable.w1).toEqual({ sessions: [{ kind: "agent", name: undefined }], direction: "horizontal", activeIndex: 0 });
   });
 });
 
@@ -378,6 +420,64 @@ describe("useWorkspaces.remove", () => {
 
     await useWorkspaces.getState().remove("ws-1");
     expect(useWorkspaces.getState().pendingSync).toContain("ws-1");
+  });
+});
+
+// --- open() rehydrate ---
+
+describe("useWorkspaces.open rehydrate", () => {
+  it("open() rehydrates the workspace's blueprint once and consumes it", async () => {
+    seedStore({
+      workspaces: [{ id: "w1", name: "W1", folder: "/w1", agentId: "claude", createdAt: 1, sessionCount: 0 }],
+      "saved-sessions": { w1: { sessions: [{ kind: "agent", name: "build" }, { kind: "terminal" }], direction: "vertical", activeIndex: 1 } },
+    });
+    await useWorkspaces.getState().load();
+    useWorkspaces.getState().open("w1");
+    const s = useWorkspaces.getState();
+    expect(s.layouts.w1.sessions).toHaveLength(2);
+    expect(s.layouts.w1.sessions[0].status).toBe("working");
+    expect(s.layouts.w1.sessions[0].name).toBe("build");
+    expect(s.layouts.w1.direction).toBe("vertical");
+    expect(s.layouts.w1.activeSessionId).toBe(s.layouts.w1.sessions[1].sessionId);
+    expect(s.restorable.w1).toBeUndefined();
+    expect(s.workspaces.find((w) => w.id === "w1")!.sessionCount).toBe(2);
+  });
+
+  it("a second open() in the same session does not duplicate panes or re-rehydrate", async () => {
+    seedStore({
+      workspaces: [{ id: "w1", name: "W1", folder: "/w1", agentId: "claude", createdAt: 1, sessionCount: 0 }],
+      "saved-sessions": { w1: { sessions: [{ kind: "agent" }, { kind: "terminal" }], direction: "horizontal", activeIndex: 0 } },
+    });
+    await useWorkspaces.getState().load();
+
+    useWorkspaces.getState().open("w1");
+    const afterFirst = useWorkspaces.getState();
+    expect(afterFirst.restorable.w1).toBeUndefined();
+    const idsAfterFirst = afterFirst.layouts.w1.sessions.map((s) => s.sessionId);
+
+    useWorkspaces.getState().open("w1");
+    const afterSecond = useWorkspaces.getState();
+    const idsAfterSecond = afterSecond.layouts.w1.sessions.map((s) => s.sessionId);
+
+    expect(idsAfterSecond).toEqual(idsAfterFirst);
+    expect(afterSecond.restorable.w1).toBeUndefined();
+  });
+
+  it("persistSessions keeps an un-opened workspace's blueprint intact", async () => {
+    seedStore({
+      workspaces: [
+        { id: "w1", name: "W1", folder: "/w1", agentId: "claude", createdAt: 1, sessionCount: 0 },
+        { id: "w2", name: "W2", folder: "/w2", agentId: "claude", createdAt: 1, sessionCount: 0 },
+      ],
+      "saved-sessions": {
+        w1: { sessions: [{ kind: "agent" }], direction: "horizontal", activeIndex: 0 },
+        w2: { sessions: [{ kind: "agent", name: "keep" }], direction: "vertical", activeIndex: 0 },
+      },
+    });
+    await useWorkspaces.getState().load();
+    useWorkspaces.getState().open("w1");
+    const written = lastSavedSessions();
+    expect(written.w2).toEqual({ sessions: [{ kind: "agent", name: "keep" }], direction: "vertical", activeIndex: 0 });
   });
 });
 
@@ -604,14 +704,14 @@ describe("persist side effects", () => {
     await Promise.resolve();
 
     const keys = mockSet.mock.calls.map(([k]) => k);
-    expect(keys).toContain("workspace-layouts");
+    expect(keys).toContain("saved-sessions");
     expect(keys).toContain("workspace-history");
     expect(keys).toContain("workspaces");
     expect(mockSave).toHaveBeenCalled();
 
-    const layouts = setLastCallFor("workspace-layouts");
-    expect(layouts["ws-1"]).toEqual(
-      expect.objectContaining({ sessions: [], activeSessionId: "", direction: "horizontal" }),
+    const saved = setLastCallFor("saved-sessions");
+    expect(saved["ws-1"]).toEqual(
+      expect.objectContaining({ sessions: [], direction: "horizontal", activeIndex: -1 }),
     );
 
     const history = setLastCallFor("workspace-history");
@@ -631,11 +731,11 @@ describe("persist side effects", () => {
 
     useWorkspaces.getState().addSession("ws-1");
 
-    expect(mockSet.mock.calls.map(([k]) => k)).toContain("workspace-layouts");
-    const layouts = setLastCallFor("workspace-layouts");
-    expect(layouts["ws-1"].sessions).toHaveLength(1);
-    expect(layouts["ws-1"].sessions[0].kind).toBe("agent");
-    expect(layouts["ws-1"].activeSessionId).toBe(layouts["ws-1"].sessions[0].sessionId);
+    expect(mockSet.mock.calls.map(([k]) => k)).toContain("saved-sessions");
+    const saved = setLastCallFor("saved-sessions");
+    expect(saved["ws-1"].sessions).toHaveLength(1);
+    expect(saved["ws-1"].sessions[0].kind).toBe("agent");
+    expect(saved["ws-1"].activeIndex).toBe(0);
   });
 
   it("addTerminalSession persists the updated layouts with the new terminal session", () => {
@@ -646,10 +746,10 @@ describe("persist side effects", () => {
 
     useWorkspaces.getState().addTerminalSession("ws-1");
 
-    expect(mockSet.mock.calls.map(([k]) => k)).toContain("workspace-layouts");
-    const layouts = setLastCallFor("workspace-layouts");
-    expect(layouts["ws-1"].sessions).toHaveLength(1);
-    expect(layouts["ws-1"].sessions[0].kind).toBe("terminal");
+    expect(mockSet.mock.calls.map(([k]) => k)).toContain("saved-sessions");
+    const saved = setLastCallFor("saved-sessions");
+    expect(saved["ws-1"].sessions).toHaveLength(1);
+    expect(saved["ws-1"].sessions[0].kind).toBe("terminal");
   });
 
   it("closeSession persists the updated layouts without the removed session", () => {
@@ -657,14 +757,13 @@ describe("persist side effects", () => {
     useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
     useWorkspaces.getState().open("ws-1");
     useWorkspaces.getState().addSession("ws-1");
-    const sid = useWorkspaces.getState().layouts["ws-1"].sessions[0].sessionId;
     mockSet.mockClear();
 
-    useWorkspaces.getState().closeSession("ws-1", sid);
+    useWorkspaces.getState().closeSession("ws-1", useWorkspaces.getState().layouts["ws-1"].sessions[0].sessionId);
 
-    expect(mockSet.mock.calls.map(([k]) => k)).toContain("workspace-layouts");
-    const layouts = setLastCallFor("workspace-layouts");
-    expect(layouts["ws-1"].sessions.find((s: { sessionId: string }) => s.sessionId === sid)).toBeUndefined();
+    expect(mockSet.mock.calls.map(([k]) => k)).toContain("saved-sessions");
+    const saved = setLastCallFor("saved-sessions");
+    expect(saved["ws-1"].sessions).toHaveLength(0);
   });
 
   it("renameSession persists the updated layouts with the new name", () => {
@@ -677,10 +776,86 @@ describe("persist side effects", () => {
 
     useWorkspaces.getState().renameSession("ws-1", sid, "my tab");
 
-    expect(mockSet.mock.calls.map(([k]) => k)).toContain("workspace-layouts");
-    const layouts = setLastCallFor("workspace-layouts");
-    const renamed = layouts["ws-1"].sessions.find((s: { sessionId: string }) => s.sessionId === sid);
-    expect(renamed.name).toBe("my tab");
+    expect(mockSet.mock.calls.map(([k]) => k)).toContain("saved-sessions");
+    const saved = setLastCallFor("saved-sessions");
+    expect(saved["ws-1"].sessions[0].name).toBe("my tab");
+  });
+});
+
+describe("persist side effects — setDirection / reorderSessions / remove", () => {
+  function openedWithSessions() {
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().open("ws-1");
+    useWorkspaces.getState().addSession("ws-1");
+    useWorkspaces.getState().renameSession("ws-1", useWorkspaces.getState().layouts["ws-1"].sessions[0].sessionId, "first");
+    useWorkspaces.getState().addSession("ws-1");
+    useWorkspaces.getState().renameSession("ws-1", useWorkspaces.getState().layouts["ws-1"].sessions[1].sessionId, "second");
+    return useWorkspaces.getState().layouts["ws-1"].sessions.map((s) => s.sessionId);
+  }
+
+  it("setDirection persists the new direction", () => {
+    openedWithSessions();
+    mockSet.mockClear();
+
+    useWorkspaces.getState().setDirection("ws-1", "vertical");
+
+    expect(lastSavedSessions()["ws-1"].direction).toBe("vertical");
+  });
+
+  it("reorderSessions persists the new session order", () => {
+    const [first, second] = openedWithSessions();
+    mockSet.mockClear();
+
+    useWorkspaces.getState().reorderSessions("ws-1", first, second);
+
+    const saved = lastSavedSessions()["ws-1"].sessions;
+    expect(saved[0].name).toBe("second");
+    expect(saved[1].name).toBe("first");
+  });
+
+  it("remove on a never-opened workspace prunes it from saved-sessions while writing the survivor verbatim", async () => {
+    const w2Blueprint = { sessions: [{ kind: "agent", name: "keep" }], direction: "vertical", activeIndex: 0 };
+    seedStore({
+      workspaces: [
+        { id: "w1", name: "W1", folder: "/w1", agentId: "claude", createdAt: 1, sessionCount: 0 },
+        { id: "w2", name: "W2", folder: "/w2", agentId: "claude", createdAt: 1, sessionCount: 0 },
+      ],
+      "saved-sessions": {
+        w1: { sessions: [{ kind: "agent" }], direction: "horizontal", activeIndex: 0 },
+        w2: w2Blueprint,
+      },
+    });
+    await useWorkspaces.getState().load();
+    // Neither workspace was opened: both live only in `restorable`.
+    expect(useWorkspaces.getState().layouts.w1.sessions).toEqual([]);
+    expect(useWorkspaces.getState().restorable.w2).toEqual(w2Blueprint);
+    mockSet.mockClear();
+    mockClient.deleteWorkspace.mockResolvedValue(undefined);
+
+    await useWorkspaces.getState().remove("w1");
+
+    const saved = lastSavedSessions();
+    expect(saved).not.toHaveProperty("w1");
+    expect(saved.w2).toEqual(w2Blueprint);
+  });
+
+  it("remove drops the removed workspace from saved-sessions", async () => {
+    const w1 = makeWs({ id: "w1" });
+    const w2 = makeWs({ id: "w2" });
+    useWorkspaces.setState({ workspaces: [w1, w2] } as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().open("w1");
+    useWorkspaces.getState().addSession("w1");
+    useWorkspaces.getState().open("w2");
+    useWorkspaces.getState().addSession("w2");
+    mockSet.mockClear();
+    mockClient.deleteWorkspace.mockResolvedValue(undefined);
+
+    await useWorkspaces.getState().remove("w1");
+
+    const saved = lastSavedSessions();
+    expect(saved).not.toHaveProperty("w1");
+    expect(saved).toHaveProperty("w2");
   });
 });
 

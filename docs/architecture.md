@@ -136,6 +136,8 @@ Workspace list: canonical state is the backend; tauri-plugin-store is the local 
 
 Settings: `terminalFontSize` is local-only. `defaultAgentId` is mirrored to `workspace.default_agent` in the backend preferences table on every change.
 
+Session restore: a workspace's pane arrangement persists locally as a status-free **blueprint** (`{ sessions: {kind,name}[], direction, activeIndex }`) under the `saved-sessions` key. `load()` reads blueprints into an in-memory `restorable` map but mounts nothing — boot lands on the launcher, no agents start. Opening a workspace (`open`) rehydrates its blueprint once: `rehydrate()` mints fresh session ids with `status: "working"`, the panes mount, the agents relaunch, and the blueprint is consumed. `persistSessions` writes `restorable[id] ?? toBlueprint(live[id])` per workspace, so a workspace you never open keeps its stored blueprint while opened ones derive theirs from live panes. Pure helpers live in `lib/sessionRestore.ts`; a one-time migration reads the legacy `workspace-layouts` key when `saved-sessions` is absent. Restored agents start fresh — no prior conversation or scrollback (replay is a deferred follow-up).
+
 ## Agent status
 
 Each session carries a semantic status — `Session.status: SessionStatus` (`"blocked" | "working" | "done" | "idle" | "exited"`):
