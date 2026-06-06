@@ -65,10 +65,10 @@ describe("SettingsScreen — existing settings", () => {
     expect(screen.getByText("16")).toBeInTheDocument();
   });
 
-  it("renders the terminal theme selector bound to the current theme", () => {
+  it("renders the theme selector bound to the current theme", () => {
     setupSettings(14, "tokyo-night");
     render(<SettingsScreen onClose={vi.fn()} />);
-    expect(screen.getByText("Terminal theme")).toBeInTheDocument();
+    expect(screen.getByText("Theme")).toBeInTheDocument();
     expect(screen.getByText("Tokyo Night")).toBeInTheDocument();
   });
 

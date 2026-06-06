@@ -92,13 +92,13 @@ export function SettingsScreen({ onClose }: { onClose: () => void }) {
                 </div>
               </div>
 
-              {/* Terminal theme */}
+              {/* Theme — drives both the terminal palette and the app chrome */}
               <div className="flex flex-col gap-2">
                 <Label
                   htmlFor="settings-terminal-theme"
                   className="font-mono text-[9px] tracking-[0.2em] text-muted-foreground/60 uppercase"
                 >
-                  Terminal theme
+                  Theme
                 </Label>
                 <Select
                   value={settings.terminalTheme}

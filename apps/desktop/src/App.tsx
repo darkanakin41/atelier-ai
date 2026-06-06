@@ -20,6 +20,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { Sidebar } from "@/components/Sidebar";
 import { WorkspacePanel } from "@/components/WorkspacePanel";
 import { ResizeHandle } from "@/components/atoms/ResizeHandle";
+import { useThemeVars } from "@/lib/useThemeVars";
 import { normalize } from "@/lib/paneSizes";
 import { ErrorBoundary } from "@/components/atoms/ErrorBoundary";
 import { ScriptDrawer, type DrawerScript } from "@/components/ScriptDrawer";
@@ -61,6 +62,7 @@ function App() {
 
   const loadSettings = useSettings((s) => s.load);
   const terminalFontSize = useSettings((s) => s.terminalFontSize);
+  useThemeVars();
   const loadBackend = useBackend((s) => s.load);
   const probe = useWorkspaces((s) => s.probe);
   const [settingsOpen, setSettingsOpen] = useState(false);

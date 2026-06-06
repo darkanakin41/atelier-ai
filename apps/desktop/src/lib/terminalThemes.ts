@@ -4,6 +4,9 @@ export type TerminalTheme = {
   id: string;
   name: string;
   theme: ITheme;
+  // App-chrome accent for the derived app theme. Falls back to the terminal
+  // `cursor` color; set explicitly when the cursor is too pale to read as an accent.
+  accent?: string;
 };
 
 // A small curated set (not the full upstream catalogue) of well-known palettes.
@@ -58,6 +61,7 @@ export const TERMINAL_THEMES: TerminalTheme[] = [
       brightCyan: "#94e2d5",
       brightWhite: "#a6adc8",
     },
+    accent: "#89b4fa",
   },
   {
     id: "tokyo-night",
@@ -83,6 +87,7 @@ export const TERMINAL_THEMES: TerminalTheme[] = [
       brightCyan: "#7dcfff",
       brightWhite: "#c0caf5",
     },
+    accent: "#7aa2f7",
   },
   {
     id: "gruvbox-dark",
@@ -108,6 +113,7 @@ export const TERMINAL_THEMES: TerminalTheme[] = [
       brightCyan: "#8ec07c",
       brightWhite: "#ebdbb2",
     },
+    accent: "#fabd2f",
   },
   {
     id: "solarized-dark",
@@ -133,6 +139,7 @@ export const TERMINAL_THEMES: TerminalTheme[] = [
       brightCyan: "#93a1a1",
       brightWhite: "#fdf6e3",
     },
+    accent: "#268bd2",
   },
   {
     id: "cyberpunk",
@@ -288,7 +295,11 @@ export const TERMINAL_THEMES: TerminalTheme[] = [
 
 export const DEFAULT_TERMINAL_THEME = "atelier-dark";
 
-export function getTerminalTheme(id: string): ITheme {
+export function getThemeEntry(id: string): TerminalTheme {
   const fallback = TERMINAL_THEMES.find((t) => t.id === DEFAULT_TERMINAL_THEME) ?? TERMINAL_THEMES[0];
-  return (TERMINAL_THEMES.find((t) => t.id === id) ?? fallback).theme;
+  return TERMINAL_THEMES.find((t) => t.id === id) ?? fallback;
+}
+
+export function getTerminalTheme(id: string): ITheme {
+  return getThemeEntry(id).theme;
 }
