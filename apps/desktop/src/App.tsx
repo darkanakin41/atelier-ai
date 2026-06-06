@@ -363,6 +363,7 @@ function App() {
                               fontSize={terminalFontSize}
                               isFullscreen={session.sessionId === fsId}
                               hidden={!!fsId && session.sessionId !== fsId}
+                              visible={isActiveWs && (!fsId || session.sessionId === fsId)}
                               onToggleFullscreen={() =>
                                 setFullscreenSessionId((cur) =>
                                   cur === session.sessionId ? undefined : session.sessionId,

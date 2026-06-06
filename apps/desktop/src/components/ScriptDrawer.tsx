@@ -76,6 +76,7 @@ export function ScriptDrawer({ script, onClose }: Props) {
           command={script.command}
           args={script.args}
           cwd={script.cwd}
+          visible
           onExit={(exitCode) => setStatus(exitCode === 0 ? "done" : "failed")}
         />
       </div>
