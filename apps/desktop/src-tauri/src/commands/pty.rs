@@ -19,13 +19,16 @@ pub struct PtySession {
 #[derive(Default)]
 pub struct PtyMap(pub Mutex<HashMap<String, PtySession>>);
 
-/// Remove a session and signal its child to terminate. The reader thread blocked
-/// in `child.wait()` then observes the exit and reaps it; without the `kill()` a
-/// child that ignores the closed pipe (Windows ConPTY) would linger as a zombie.
-fn remove_and_kill(map: &mut HashMap<String, PtySession>, id: &str) {
-    if let Some(mut session) = map.remove(id) {
+// Kill + drop the session OFF the PtyMap lock, on a detached thread: dropping a
+// PtySession closes its ConPTY master, which on Windows calls ClosePseudoConsole
+// and can block until conhost drains — under the lock that would stall the IPC
+// thread and block other panes. kill() still fires so a child ignoring the closed
+// pipe is reaped by the reader thread blocked in child.wait().
+fn close_session_detached(mut session: PtySession) {
+    thread::spawn(move || {
         let _ = session.killer.kill();
-    }
+        drop(session);
+    });
 }
 
 #[derive(Deserialize)]
@@ -56,7 +59,11 @@ pub fn pty_start(
     {
         let mut map = state.0.lock().unwrap_or_else(|e| e.into_inner());
         // Remove any stale session with the same ID (e.g. React StrictMode double-mount).
-        remove_and_kill(&mut map, &args.id);
+        // Spawning the close thread under the lock is fine — only the cheap removal
+        // touches the map; the blocking ConPTY drop runs off-lock in the thread.
+        if let Some(stale) = map.remove(&args.id) {
+            close_session_detached(stale);
+        }
 
         let pty_system = native_pty_system();
         let pair = pty_system
@@ -178,6 +185,14 @@ pub fn pty_resize(
 
 #[tauri::command]
 pub fn pty_kill(state: State<'_, PtyMap>, id: String) {
-    let mut map = state.0.lock().unwrap_or_else(|e| e.into_inner());
-    remove_and_kill(&mut map, &id);
+    // Take the session out under the lock, then release the lock before the
+    // (potentially blocking) kill+drop so a slow ConPTY teardown can't stall
+    // other panes or the IPC worker thread.
+    let session = {
+        let mut map = state.0.lock().unwrap_or_else(|e| e.into_inner());
+        map.remove(&id)
+    };
+    if let Some(session) = session {
+        close_session_detached(session);
+    }
 }
