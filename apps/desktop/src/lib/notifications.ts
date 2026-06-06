@@ -1,0 +1,54 @@
+import type { WorkspaceLayout } from "@/store/workspaces";
+
+export type NotifyTrigger = "blocked" | "done";
+
+export type Transition = { workspaceId: string; sessionId: string; status: NotifyTrigger };
+
+export type NotificationSettings = {
+  enabled: boolean;
+  onBlocked: boolean;
+  onDone: boolean;
+  toast: boolean;
+  system: boolean;
+  systemOnlyWhenUnfocused: boolean;
+  sound: boolean;
+};
+
+const TRIGGERS: NotifyTrigger[] = ["blocked", "done"];
+
+export function diffTransitions(
+  prev: Record<string, WorkspaceLayout>,
+  next: Record<string, WorkspaceLayout>,
+): Transition[] {
+  const out: Transition[] = [];
+  for (const [workspaceId, layout] of Object.entries(next)) {
+    const before = prev[workspaceId];
+    for (const session of layout.sessions) {
+      const prevStatus = before?.sessions.find((s) => s.sessionId === session.sessionId)?.status;
+      if (prevStatus === undefined) continue;
+      if (prevStatus === session.status) continue;
+      if ((TRIGGERS as string[]).includes(session.status)) {
+        out.push({ workspaceId, sessionId: session.sessionId, status: session.status as NotifyTrigger });
+      }
+    }
+  }
+  return out;
+}
+
+export function shouldNotify(
+  trigger: NotifyTrigger,
+  isActiveWorkspace: boolean,
+  windowFocused: boolean,
+  s: NotificationSettings,
+): { toast: boolean; system: boolean; sound: boolean } {
+  const none = { toast: false, system: false, sound: false };
+  if (!s.enabled) return none;
+  if (trigger === "blocked" && !s.onBlocked) return none;
+  if (trigger === "done" && !s.onDone) return none;
+  if (isActiveWorkspace && windowFocused) return none;
+
+  const toast = s.toast && windowFocused;
+  const system = s.system && (s.systemOnlyWhenUnfocused ? !windowFocused : true);
+  const sound = s.sound && (toast || system);
+  return { toast, system, sound };
+}

@@ -29,11 +29,13 @@ import { CommandPalette } from "@/components/organisms/CommandPalette";
 import { ShortcutsModal } from "@/components/organisms/ShortcutsModal";
 import { buildCommand, buildTerminalCommand } from "@/lib/agents";
 import { getHljs } from "@/lib/highlight";
+import { useNotificationWatcher } from "@/lib/useNotificationWatcher";
 import { useWorkspaces, useActiveWorkspace, useActiveLayout } from "@/store/workspaces";
 import { useSettings } from "@/store/settings";
 import { useBackend } from "@/store/backend";
 
 function App() {
+  useNotificationWatcher();
   const workspaces = useWorkspaces((s) => s.workspaces);
   const activeId = useWorkspaces((s) => s.activeId);
   const layouts = useWorkspaces((s) => s.layouts);

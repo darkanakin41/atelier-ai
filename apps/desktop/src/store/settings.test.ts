@@ -32,8 +32,23 @@ vi.mock("./backend", () => ({
 
 const { useSettings } = await import("./settings");
 
+const DEFAULT_NOTIFICATIONS = {
+  enabled: true,
+  onBlocked: true,
+  onDone: true,
+  toast: true,
+  system: true,
+  systemOnlyWhenUnfocused: true,
+  sound: false,
+};
+
 beforeEach(() => {
-  useSettings.setState({ defaultAgentId: "claude" as const, terminalFontSize: 14, loaded: false });
+  useSettings.setState({
+    defaultAgentId: "claude" as const,
+    terminalFontSize: 14,
+    notifications: DEFAULT_NOTIFICATIONS,
+    loaded: false,
+  });
   mockGet.mockReset();
   mockSet.mockReset();
   mockSave.mockReset();
@@ -111,6 +126,7 @@ describe("useSettings.update", () => {
     expect(mockSet).toHaveBeenCalledWith("settings", {
       defaultAgentId: "claude",
       terminalFontSize: 16,
+      notifications: DEFAULT_NOTIFICATIONS,
     });
   });
 
@@ -140,5 +156,43 @@ describe("useSettings.update", () => {
     mockSave.mockResolvedValue(undefined);
     mockSetPreference.mockRejectedValue(new Error("offline"));
     await expect(useSettings.getState().update({ defaultAgentId: "claude" })).resolves.toBeUndefined();
+  });
+});
+
+describe("useSettings notifications", () => {
+  it("defaults: notifications enabled, sound off", async () => {
+    mockGet.mockResolvedValue(null);
+    await useSettings.getState().load();
+    const n = useSettings.getState().notifications;
+    expect(n.enabled).toBe(true);
+    expect(n.onBlocked).toBe(true);
+    expect(n.onDone).toBe(true);
+    expect(n.toast).toBe(true);
+    expect(n.system).toBe(true);
+    expect(n.systemOnlyWhenUnfocused).toBe(true);
+    expect(n.sound).toBe(false);
+  });
+
+  it("update persists notifications and round-trips on reload", async () => {
+    mockGet.mockResolvedValue(null);
+    mockSet.mockResolvedValue(undefined);
+    mockSave.mockResolvedValue(undefined);
+    await useSettings.getState().load();
+    const next = { ...useSettings.getState().notifications, sound: true, system: false };
+    await useSettings.getState().update({ notifications: next });
+    expect(useSettings.getState().notifications.sound).toBe(true);
+    mockGet.mockResolvedValue({ notifications: next });
+    await useSettings.getState().load();
+    expect(useSettings.getState().notifications.sound).toBe(true);
+    expect(useSettings.getState().notifications.system).toBe(false);
+  });
+
+  it("load backfills missing notification keys from defaults", async () => {
+    mockGet.mockResolvedValue({ notifications: { enabled: false } });
+    await useSettings.getState().load();
+    const n = useSettings.getState().notifications;
+    expect(n.enabled).toBe(false);
+    expect(n.sound).toBe(false);
+    expect(n.onBlocked).toBe(true);
   });
 });

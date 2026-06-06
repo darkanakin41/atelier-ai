@@ -29,6 +29,15 @@ function setupSettings(terminalFontSize: number) {
   vi.mocked(useSettings).mockReturnValue({
     defaultAgentId: "claude",
     terminalFontSize,
+    notifications: {
+      enabled: true,
+      onBlocked: true,
+      onDone: true,
+      toast: true,
+      system: true,
+      systemOnlyWhenUnfocused: true,
+      sound: false,
+    },
     loaded: true,
     load: vi.fn(),
     update: mockUpdate,
@@ -129,6 +138,115 @@ describe("SettingsScreen — connection status", () => {
     mockBackendState.online = true;
     render(<SettingsScreen onClose={vi.fn()} />);
     expect(screen.getByText("Connected")).toBeInTheDocument();
+  });
+});
+
+describe("SettingsScreen notifications tab", () => {
+  async function openNotificationsTab() {
+    const user = userEvent.setup();
+    render(<SettingsScreen onClose={vi.fn()} />);
+    await user.click(screen.getByRole("tab", { name: /notifications/i }));
+    return user;
+  }
+
+  it("clicking System notification checkbox calls update with system toggled", async () => {
+    const user = await openNotificationsTab();
+    await user.click(screen.getByLabelText("System notification"));
+    expect(mockUpdate).toHaveBeenCalledWith({
+      notifications: expect.objectContaining({ system: false }),
+    });
+  });
+
+  it("clicking Enable notifications calls update with enabled toggled", async () => {
+    const user = await openNotificationsTab();
+    await user.click(screen.getByLabelText("Enable notifications"));
+    expect(mockUpdate).toHaveBeenCalledWith({
+      notifications: expect.objectContaining({ enabled: false }),
+    });
+  });
+
+  it("clicking Agent is blocked calls update with onBlocked toggled", async () => {
+    const user = await openNotificationsTab();
+    await user.click(screen.getByLabelText("Agent is blocked"));
+    expect(mockUpdate).toHaveBeenCalledWith({
+      notifications: expect.objectContaining({ onBlocked: false }),
+    });
+  });
+
+  it("clicking Agent finishes calls update with onDone toggled", async () => {
+    const user = await openNotificationsTab();
+    await user.click(screen.getByLabelText("Agent finishes (done)"));
+    expect(mockUpdate).toHaveBeenCalledWith({
+      notifications: expect.objectContaining({ onDone: false }),
+    });
+  });
+
+  it("clicking In-app toast calls update with toast toggled", async () => {
+    const user = await openNotificationsTab();
+    await user.click(screen.getByLabelText("In-app toast"));
+    expect(mockUpdate).toHaveBeenCalledWith({
+      notifications: expect.objectContaining({ toast: false }),
+    });
+  });
+
+  it("clicking Only when window unfocused calls update with systemOnlyWhenUnfocused toggled", async () => {
+    const user = await openNotificationsTab();
+    await user.click(screen.getByLabelText("Only when window unfocused"));
+    expect(mockUpdate).toHaveBeenCalledWith({
+      notifications: expect.objectContaining({ systemOnlyWhenUnfocused: false }),
+    });
+  });
+
+  it("clicking Play sound calls update with sound toggled", async () => {
+    const user = await openNotificationsTab();
+    await user.click(screen.getByLabelText("Play sound"));
+    expect(mockUpdate).toHaveBeenCalledWith({
+      notifications: expect.objectContaining({ sound: true }),
+    });
+  });
+
+  it("child toggles are disabled when enabled is false, master toggle is not", async () => {
+    vi.mocked(useSettings).mockReturnValue({
+      defaultAgentId: "claude",
+      terminalFontSize: 14,
+      notifications: {
+        enabled: false,
+        onBlocked: true,
+        onDone: true,
+        toast: true,
+        system: true,
+        systemOnlyWhenUnfocused: true,
+        sound: false,
+      },
+      loaded: true,
+      load: vi.fn(),
+      update: mockUpdate,
+    } as ReturnType<typeof useSettings>);
+    await openNotificationsTab();
+    expect(screen.getByLabelText("Agent is blocked")).toBeDisabled();
+    expect(screen.getByLabelText("Enable notifications")).not.toBeDisabled();
+  });
+
+  it("only-when-unfocused is disabled when system is off, toast is not", async () => {
+    vi.mocked(useSettings).mockReturnValue({
+      defaultAgentId: "claude",
+      terminalFontSize: 14,
+      notifications: {
+        enabled: true,
+        onBlocked: true,
+        onDone: true,
+        toast: true,
+        system: false,
+        systemOnlyWhenUnfocused: true,
+        sound: false,
+      },
+      loaded: true,
+      load: vi.fn(),
+      update: mockUpdate,
+    } as ReturnType<typeof useSettings>);
+    await openNotificationsTab();
+    expect(screen.getByLabelText("Only when window unfocused")).toBeDisabled();
+    expect(screen.getByLabelText("In-app toast")).not.toBeDisabled();
   });
 });
 

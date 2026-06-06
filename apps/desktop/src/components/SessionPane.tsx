@@ -87,10 +87,22 @@ export const SessionPane = memo(function SessionPane({
   const defaultLabel = session.kind === "terminal" ? "SHELL" : `#${String(index + 1).padStart(2, "0")}`;
   const label = session.name ?? defaultLabel;
 
+  const ring =
+    session.status === "blocked"
+      ? { color: "var(--amber)", glow: "var(--amber-glow)" }
+      : session.status === "done"
+      ? { color: "var(--sky)", glow: "var(--sky-glow)" }
+      : null;
+
   return (
     <div
       ref={setNodeRef}
-      style={{ transform: CSS.Transform.toString(transform), transition }}
+      style={{
+        transform: CSS.Transform.toString(transform),
+        transition,
+        ...(ring ? { boxShadow: `inset 0 0 0 1px ${ring.color}, 0 0 8px ${ring.glow}` } : {}),
+      }}
+      data-status-ring={ring ? session.status : undefined}
       onClick={onFocus}
       className={cn(
         "relative min-w-0 flex-1 flex-col overflow-hidden rounded border transition-colors",
