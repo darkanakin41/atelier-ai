@@ -10,16 +10,43 @@ type Props = {
   onClose: () => void;
 };
 
-const SHORTCUTS: { keys: string[]; description: string }[] = [
-  { keys: ["Ctrl", "K"], description: "Command palette" },
-  { keys: ["Ctrl", "Shift", "T"], description: "New agent session" },
-  { keys: ["Ctrl", "Shift", "S"], description: "New terminal" },
-  { keys: ["Ctrl", "Shift", "N"], description: "New workspace / launcher" },
-  { keys: ["Ctrl", "F"], description: "Search terminal (focus inside terminal)" },
-  { keys: ["Esc"], description: "Focus active terminal (focus outside terminal)" },
-  { keys: ["↑", "↓"], description: "Navigate workspace list" },
-  { keys: ["?"], description: "Show shortcuts (focus outside terminal)" },
-  { keys: ["Double-click"], description: "Rename session label" },
+type Shortcut = { keys: string[]; description: string; sep?: "+" | "/" };
+type Group = { title: string; shortcuts: Shortcut[] };
+
+const GROUPS: Group[] = [
+  {
+    title: "Global",
+    shortcuts: [
+      { keys: ["Ctrl", "K"], description: "Command palette" },
+      { keys: ["Ctrl", "Shift", "T"], description: "New agent session" },
+      { keys: ["Ctrl", "Shift", "S"], description: "New terminal" },
+      { keys: ["Ctrl", "Shift", "N"], description: "New workspace / launcher" },
+      { keys: ["↑", "↓"], description: "Navigate workspace list (when focused)", sep: "/" },
+      { keys: ["Esc"], description: "Focus active terminal (outside terminal)" },
+      { keys: ["?"], description: "Show shortcuts (outside terminal)" },
+      { keys: ["Double-click"], description: "Rename session label" },
+    ],
+  },
+  {
+    title: "Terminal",
+    shortcuts: [
+      { keys: ["Ctrl", "F"], description: "Search terminal output" },
+      { keys: ["Shift", "Enter"], description: "Insert line break (don't submit)" },
+      { keys: ["Ctrl", "V"], description: "Paste image into the agent" },
+      { keys: ["Ctrl", "Shift", "Space"], description: "Enter copy mode" },
+    ],
+  },
+  {
+    title: "Copy mode",
+    shortcuts: [
+      { keys: ["hjkl"], description: "Move cursor (arrow keys also work)" },
+      { keys: ["v"], description: "Start / stop visual selection" },
+      { keys: ["y"], description: "Yank selection to clipboard" },
+      { keys: ["g", "G"], description: "Jump to top / bottom", sep: "/" },
+      { keys: ["0", "$"], description: "Jump to line start / end", sep: "/" },
+      { keys: ["Esc", "q"], description: "Exit copy mode", sep: "/" },
+    ],
+  },
 ];
 
 export function ShortcutsModal({ open, onClose }: Props) {
@@ -32,44 +59,43 @@ export function ShortcutsModal({ open, onClose }: Props) {
           </DialogTitle>
         </DialogHeader>
 
-        <table className="w-full border-collapse">
-          <thead>
-            <tr className="border-b border-border">
-              <th className="pb-1.5 pr-4 text-left font-mono text-[9px] tracking-[0.2em] text-muted-foreground/50 uppercase font-medium">
-                Keys
-              </th>
-              <th className="pb-1.5 text-left font-mono text-[9px] tracking-[0.2em] text-muted-foreground/50 uppercase font-medium">
-                Action
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {SHORTCUTS.map(({ keys, description }) => (
-              <tr key={description} className="border-b border-border/40 last:border-0">
-                <td className="py-2 pr-4 align-middle">
-                  <span className="flex flex-wrap items-center gap-1">
-                    {keys.map((key, i) => (
-                      <span key={i} className="flex items-center gap-1">
-                        <kbd
-                          className="border border-border bg-muted/40 rounded px-1 font-mono text-[9px]"
-                          style={{ color: "var(--amber)" }}
-                        >
-                          {key}
-                        </kbd>
-                        {i < keys.length - 1 && (
-                          <span className="font-mono text-[9px] text-muted-foreground/40">+</span>
-                        )}
-                      </span>
-                    ))}
-                  </span>
-                </td>
-                <td className="py-2 align-middle">
-                  <span className="font-mono text-[10px] text-muted-foreground">{description}</span>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <div className="flex flex-col gap-5">
+          {GROUPS.map((group) => (
+            <div key={group.title} className="flex flex-col gap-1.5">
+              <span className="font-mono text-[9px] tracking-[0.2em] text-muted-foreground/50 uppercase font-medium">
+                {group.title}
+              </span>
+              <table className="w-full border-collapse">
+                <tbody>
+                  {group.shortcuts.map(({ keys, description, sep = "+" }) => (
+                    <tr key={description} className="border-b border-border/40 last:border-0">
+                      <td className="w-1/2 py-2 pr-4 align-middle">
+                        <span className="flex flex-wrap items-center gap-1">
+                          {keys.map((key, i) => (
+                            <span key={i} className="flex items-center gap-1">
+                              <kbd
+                                className="border border-border bg-muted/40 rounded px-1 font-mono text-[9px]"
+                                style={{ color: "var(--amber)" }}
+                              >
+                                {key}
+                              </kbd>
+                              {i < keys.length - 1 && (
+                                <span className="font-mono text-[9px] text-muted-foreground/40">{sep}</span>
+                              )}
+                            </span>
+                          ))}
+                        </span>
+                      </td>
+                      <td className="py-2 align-middle">
+                        <span className="font-mono text-[10px] text-muted-foreground">{description}</span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ))}
+        </div>
       </DialogContent>
     </Dialog>
   );
