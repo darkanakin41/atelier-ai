@@ -168,6 +168,14 @@ setting `additionalBrowserArgs` **replaces** Tauri's default
 (`--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection`), so keep those
 when adding to it.
 
+### Console windows flash on Windows during a session
+
+On Windows you may see small console windows flash open and closed while a session is running, often in bursts — most noticeably when the agent runs several git commands in a row. **This is not Atelier.** Atelier's local git status/diff run in-process via libgit2 (no subprocess — see `commands/workspace_tools.rs`), and every subprocess it *does* spawn (`ssh`, JetBrains launch) sets `CREATE_NO_WINDOW`. Modifying a watched file triggers the watcher → git refresh with no window, so the file list is not the cause.
+
+The flashes come from the **agent running inside the terminal**: Claude Code's Bash/PowerShell tool spawns child processes (e.g. `git.exe`) on Windows without `windowsHide` / `CREATE_NO_WINDOW`, so the OS allocates a visible console per invocation — hence the bursts during git-heavy steps.
+
+There is no fix or setting on our side, and none in Claude Code today (the experimental `CLAUDE_CODE_USE_POWERSHELL_TOOL` has the same missing flag). Track upstream: [claude-code#58606](https://github.com/anthropics/claude-code/issues/58606) (most on-point — Bash/PowerShell conhost flash), plus [#40334](https://github.com/anthropics/claude-code/issues/40334), [#38882](https://github.com/anthropics/claude-code/issues/38882), [#28138](https://github.com/anthropics/claude-code/issues/28138). Switching git auth from HTTPS to SSH removes the Git Credential Manager spawns, trimming part of the burst.
+
 ### shadcn CLI
 
 `pnpm dlx shadcn@latest add <component> -y` works for adding new components — it skips prompts and silently skips files that already exist. The `--no-reinstall` flag mentioned in older notes is gone in current versions.
