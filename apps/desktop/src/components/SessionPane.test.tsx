@@ -39,6 +39,7 @@ const baseProps = {
   onToggleFullscreen: vi.fn(),
   isFullscreen: false,
   hidden: false,
+  visible: true,
 };
 
 describe("SessionPane waiting banner", () => {

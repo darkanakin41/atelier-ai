@@ -6,12 +6,20 @@ import { SearchAddon } from "@xterm/addon-search";
 import { UnicodeGraphemesAddon } from "@xterm/addon-unicode-graphemes";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ChevronUp, ChevronDown, X } from "lucide-react";
+import type { WebglAddon } from "@xterm/addon-webgl";
 import { usePtySession } from "@/lib/usePtySession";
 import type { SessionEvent } from "@/lib/sessionStatus";
 import { attachWebglRenderer } from "@/lib/webglRenderer";
+import { RendererPool } from "@/lib/rendererPool";
 import { readImage } from "@tauri-apps/plugin-clipboard-manager";
 import { SOFT_NEWLINE, IMAGE_PASTE_TRIGGER, isSoftNewline, isPasteShortcut } from "@/lib/terminalInput";
 import "@xterm/xterm/css/xterm.css";
+
+// Shared, process-wide budget: the cap must be enforced across ALL mounted
+// terminals (visible + hidden) to bound live WebGL contexts, so this is a
+// singleton by design. WebView2 caps simultaneous contexts (~16); hidden panes
+// release theirs. Overridable via the `rendererPool` prop for tests.
+const DEFAULT_RENDERER_POOL = new RendererPool(16);
 
 export type TerminalHandle = {
   exportBuffer: () => string;
@@ -27,6 +35,10 @@ type Props = {
   cwd?: string;
   env?: Record<string, string>;
   fontSize?: number;
+  /** Whether this pane is currently on-screen; drives WebGL renderer acquisition. */
+  visible: boolean;
+  /** Override the shared WebGL renderer pool (tests only). */
+  rendererPool?: RendererPool;
   onExit?: (exitCode: number) => void;
   onEvent?: (event: SessionEvent) => void;
   /** Return true to intercept the key (prevents PTY forwarding). */
@@ -34,7 +46,7 @@ type Props = {
 };
 
 export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
-  { sessionId, ptyId, workspaceId, command, args, cwd, env, fontSize, onExit, onEvent, onShortcut },
+  { sessionId, ptyId, workspaceId, command, args, cwd, env, fontSize, visible, rendererPool = DEFAULT_RENDERER_POOL, onExit, onEvent, onShortcut },
   ref,
 ) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -112,7 +124,24 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       // fall back to whatever version is available
     }
 
-    attachWebglRenderer(term);
+    // WebGL renderer is acquired through the pool (bounded live contexts) rather
+    // than attached unconditionally — see the `visible`-driven effect below.
+    // `ptyId` is stable for this component's lifetime: it embeds the epoch and
+    // the React key includes the epoch, so a reset remounts the whole Terminal
+    // rather than mutating ptyId in place. So the [sessionId] setup effect and
+    // the [visible, ptyId] effect always agree on the key.
+    let webglAddon: WebglAddon | null = null;
+    rendererPool.register(ptyId, {
+      onAcquire: () => {
+        if (webglAddon) return;
+        const addon = attachWebglRenderer(term);
+        webglAddon = addon;
+        // On context loss the addon self-disposes; clear our ref so the next
+        // acquire (a later show/focus) re-attaches instead of staying on DOM.
+        addon?.onContextLoss(() => { if (webglAddon === addon) webglAddon = null; });
+      },
+      onEvict: () => { webglAddon?.dispose(); webglAddon = null; },
+    });
 
     term.open(containerRef.current);
     xtermRef.current = term;
@@ -167,18 +196,27 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     });
     observer.observe(containerRef.current);
 
-    const focusHandler = () => term.focus();
+    const focusHandler = () => { term.focus(); rendererPool.touch(ptyId); };
     window.addEventListener(`focus-terminal:${sessionId}`, focusHandler);
 
     return () => {
       observer.disconnect();
       window.removeEventListener(`focus-terminal:${sessionId}`, focusHandler);
+      rendererPool.unregister(ptyId);
+      webglAddon?.dispose();
       term.dispose();
       xtermRef.current = null;
       fitRef.current = null;
       searchRef.current = null;
     };
   }, [sessionId]);
+
+  // Acquire a WebGL renderer while visible; release it (→ DOM fallback) when
+  // hidden, so background workspaces/panes don't hold live GL contexts.
+  useEffect(() => {
+    if (visible) rendererPool.acquire(ptyId);
+    else rendererPool.release(ptyId);
+  }, [visible, ptyId]);
 
   usePtySession(ptyId, xtermRef, { command, args, cwd, env, workspaceId, onExit, onEvent });
 

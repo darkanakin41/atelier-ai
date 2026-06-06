@@ -37,6 +37,7 @@ type Props = {
   onToggleFullscreen: () => void;
   isFullscreen: boolean;
   hidden: boolean;
+  visible: boolean;
   onShortcut: (e: KeyboardEvent) => boolean;
   onRename?: (name: string) => void;
   onEvent?: (event: SessionEvent) => void;
@@ -60,6 +61,7 @@ export const SessionPane = memo(function SessionPane({
   onToggleFullscreen,
   isFullscreen,
   hidden,
+  visible,
   onShortcut,
   onRename,
   onEvent,
@@ -238,6 +240,7 @@ export const SessionPane = memo(function SessionPane({
           cwd={cwd}
           env={env}
           fontSize={fontSize}
+          visible={visible}
           onExit={onExit}
           onEvent={onEvent}
           onShortcut={onShortcut}
@@ -273,6 +276,7 @@ export const SessionPane = memo(function SessionPane({
   prev.isActive === next.isActive &&
   prev.isFullscreen === next.isFullscreen &&
   prev.hidden === next.hidden &&
+  prev.visible === next.visible &&
   prev.ptyId === next.ptyId &&
   prev.command === next.command &&
   prev.env === next.env &&

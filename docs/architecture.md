@@ -62,6 +62,7 @@ flowchart LR
 | `lib/backendClient.ts` | Typed HTTP client (`makeBackendClient`). Requests go through `@tauri-apps/plugin-http` (`fetch` proxied via Rust) so the browser same-origin policy / CORS does not apply to the WebView — this is what lets the app reach a remote backend on a different origin. All requests use `AbortSignal.timeout(5000)`; throws on non-ok; 204 → `undefined`. |
 | `lib/ptyStreaming.ts` | `PtyStreamer` class: POST session → open WS → forward PTY chunks as `{ ts, data: base64 }`; PATCH session closed on exit. All operations best-effort (no-op if offline). |
 | `lib/usePtySession.ts` | React hook: invokes `pty_start` with a per-session byte `Channel` for output, wires the `pty-exit` event, drives `PtyStreamer`. |
+| `lib/rendererPool.ts` | `RendererPool`: bounds live WebGL contexts. Visible panes acquire a pooled `WebglAddon` (≤ cap, LRU by focus recency); hidden panes release theirs. Pure bookkeeping; attach/dispose injected as callbacks. |
 | `lib/agents.ts` | `AGENTS` map + `buildCommand(agentId, folder, remoteHost?)`. |
 | `components/ui/*` | shadcn primitives. |
 | `lib/utils.ts` | `cn` helper. |
@@ -116,7 +117,7 @@ Account-detection commands (`src/commands/claude_account.rs`):
 The Rust side keeps a `Mutex<HashMap<String, PtySession>>` so multiple PTYs run in parallel, each addressed by a session id minted on the frontend.
 
 1. **Open workspace.** The store generates a fresh `sessionId` (uuid) and inserts a runtime entry.
-2. **Terminal mounts**, keyed on `ptyId` (`<sessionId>:<epoch>`). Creates xterm, attaches `FitAddon` and `WebglAddon`.
+2. **Terminal mounts**, keyed on `ptyId` (`<sessionId>:<epoch>`). Creates xterm and attaches `FitAddon`. The `WebglAddon` is acquired through a bounded **renderer pool** (`lib/rendererPool.ts`, cap 16) only while the pane is visible — hidden panes (background workspace via `visibility:hidden`, fullscreen siblings via `display:none`) release their WebGL context and fall back to xterm's DOM renderer, so live GL contexts never exceed WebView2's ~16 limit regardless of pane count. The `visible` prop is computed in `App` and threaded through `SessionPane`.
 3. **Exit listener armed.** Calls `listen("pty-exit", ...)`, filtering by `payload.id === ptyId`. Output is not a global event — see step 4.
 4. **`pty_start` invoked** with `{ id, command, args, cwd, rows, cols }` plus a per-session `Channel<ArrayBuffer>`; the channel's `onmessage` writes bytes straight to xterm.
 5. **Rust side** opens a PTY pair, spawns the child on the slave side, inserts `{ writer, master }` into the map, and spawns a reader thread that forwards each `&buf[..n]` read as raw bytes over the session's channel (`InvokeResponseBody::Raw`) — no `from_utf8_lossy`, so multi-byte chars split across a read boundary stay intact for xterm's streaming decoder.
