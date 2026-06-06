@@ -180,6 +180,39 @@
     --amber-glow:          oklch(0.78  0.17  75 / 20%);
 }
 
+/* ── App-wide theme — derive every semantic token from 5 base colors ───────
+   `useThemeVars` sets --theme-* on <html> and adds .themed for non-default
+   themes. The (0,2,0) specificity of `:root.themed` beats both :root and .dev,
+   so the selected theme wins everywhere (including dev mode). */
+:root.themed {
+    --background:           var(--theme-bg);
+    --foreground:           var(--theme-fg);
+    --card:                 color-mix(in srgb, var(--theme-bg) 94%, var(--theme-fg));
+    --card-foreground:      var(--theme-fg);
+    --popover:              color-mix(in srgb, var(--theme-bg) 92%, var(--theme-fg));
+    --popover-foreground:   var(--theme-fg);
+    --primary:              var(--theme-accent);
+    --primary-foreground:   var(--theme-bg);
+    --secondary:            color-mix(in srgb, var(--theme-bg) 90%, var(--theme-fg));
+    --secondary-foreground: var(--theme-fg);
+    --muted:                color-mix(in srgb, var(--theme-bg) 92%, var(--theme-fg));
+    --muted-foreground:     color-mix(in srgb, var(--theme-fg) 55%, var(--theme-bg));
+    --accent:               color-mix(in srgb, var(--theme-bg) 86%, var(--theme-fg));
+    --accent-foreground:    var(--theme-fg);
+    --destructive:          var(--theme-accent);
+    --border:               color-mix(in srgb, var(--theme-fg) 12%, transparent);
+    --input:                color-mix(in srgb, var(--theme-fg) 12%, transparent);
+    --ring:                 color-mix(in srgb, var(--theme-accent) 45%, transparent);
+
+    --amber:                var(--theme-accent);
+    --amber-dim:            color-mix(in srgb, var(--theme-accent) 70%, var(--theme-bg));
+    --amber-glow:           color-mix(in srgb, var(--theme-accent) 20%, transparent);
+    --pulse:                var(--theme-green);
+    --pulse-glow:           color-mix(in srgb, var(--theme-green) 25%, transparent);
+    --sky:                  var(--theme-blue);
+    --sky-glow:             color-mix(in srgb, var(--theme-blue) 50%, transparent);
+}
+
 /* ── Markdown preview prose ────────────────────────────────────────────── */
 .md-preview { color: var(--foreground); line-height: 1.65; }
 .md-preview h1, .md-preview h2, .md-preview h3,
