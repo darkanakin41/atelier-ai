@@ -37,6 +37,7 @@ const LAYOUTS_KEY = "workspace-layouts";
 const SAVED_KEY = "saved-sessions";
 const PENDING_KEY = "workspace-pending";
 const HISTORY_LIMIT = 20;
+const FOCUS_PERSIST_DEBOUNCE_MS = 800;
 
 const store = new LazyStore(STORE_FILE);
 
@@ -117,6 +118,16 @@ async function persistSessions(
   }
   await store.set(SAVED_KEY, saved);
   await store.save();
+}
+
+// Focus changes fire on every pane click; coalesce them into one trailing write.
+let focusPersistTimer: ReturnType<typeof setTimeout> | undefined;
+function scheduleFocusPersist() {
+  if (focusPersistTimer) clearTimeout(focusPersistTimer);
+  focusPersistTimer = setTimeout(() => {
+    const { layouts, restorable } = useWorkspaces.getState();
+    void persistSessions(layouts, restorable);
+  }, FOCUS_PERSIST_DEBOUNCE_MS);
 }
 
 function deriveLegacyBlueprints(
@@ -472,6 +483,7 @@ export const useWorkspaces = create<State>((set, get) => ({
         },
       };
     });
+    scheduleFocusPersist();
   },
 
   setDirection: (workspaceId, direction) => {
