@@ -1,0 +1,26 @@
+import { describe, it, expect } from "vitest";
+import { render, screen } from "@testing-library/react";
+import { ShortcutsModal } from "./ShortcutsModal";
+
+describe("ShortcutsModal", () => {
+  it("renders the context groups", () => {
+    render(<ShortcutsModal open onClose={() => {}} />);
+    expect(screen.getByText("Global")).toBeInTheDocument();
+    expect(screen.getByText("Terminal")).toBeInTheDocument();
+    expect(screen.getByText("Copy mode")).toBeInTheDocument();
+  });
+
+  it("lists the recently added terminal and copy-mode shortcuts", () => {
+    render(<ShortcutsModal open onClose={() => {}} />);
+    expect(screen.getByText("Enter copy mode")).toBeInTheDocument();
+    expect(screen.getByText("Insert line break (don't submit)")).toBeInTheDocument();
+    expect(screen.getByText("Paste image into the agent")).toBeInTheDocument();
+    expect(screen.getByText("Yank selection to clipboard")).toBeInTheDocument();
+    expect(screen.getByText("Space")).toBeInTheDocument(); // Ctrl+Shift+Space key chip
+  });
+
+  it("renders nothing when closed", () => {
+    render(<ShortcutsModal open={false} onClose={() => {}} />);
+    expect(screen.queryByText("Keyboard Shortcuts")).not.toBeInTheDocument();
+  });
+});
