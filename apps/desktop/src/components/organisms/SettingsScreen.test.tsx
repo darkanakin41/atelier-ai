@@ -25,10 +25,11 @@ vi.mock("@/store/backend", () => ({
 const { useSettings } = await import("@/store/settings");
 import { SettingsScreen } from "./SettingsScreen";
 
-function setupSettings(terminalFontSize: number) {
+function setupSettings(terminalFontSize: number, terminalTheme = "atelier-dark") {
   vi.mocked(useSettings).mockReturnValue({
     defaultAgentId: "claude",
     terminalFontSize,
+    terminalTheme,
     notifications: {
       enabled: true,
       onBlocked: true,
@@ -62,6 +63,13 @@ describe("SettingsScreen — existing settings", () => {
     setupSettings(16);
     render(<SettingsScreen onClose={vi.fn()} />);
     expect(screen.getByText("16")).toBeInTheDocument();
+  });
+
+  it("renders the terminal theme selector bound to the current theme", () => {
+    setupSettings(14, "tokyo-night");
+    render(<SettingsScreen onClose={vi.fn()} />);
+    expect(screen.getByText("Terminal theme")).toBeInTheDocument();
+    expect(screen.getByText("Tokyo Night")).toBeInTheDocument();
   });
 
   it("decrease button is disabled at the minimum (10)", () => {

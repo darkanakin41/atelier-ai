@@ -63,7 +63,18 @@ describe("useSettings.load", () => {
     const state = useSettings.getState();
     expect(state.defaultAgentId).toBe("claude");
     expect(state.terminalFontSize).toBe(14);
+    expect(state.terminalTheme).toBe("atelier-dark");
     expect(state.loaded).toBe(true);
+  });
+
+  it("restores a persisted terminalTheme, and defaults when absent", async () => {
+    mockGet.mockResolvedValue({ terminalTheme: "gruvbox-dark" });
+    await useSettings.getState().load();
+    expect(useSettings.getState().terminalTheme).toBe("gruvbox-dark");
+
+    mockGet.mockResolvedValue({ terminalFontSize: 18 });
+    await useSettings.getState().load();
+    expect(useSettings.getState().terminalTheme).toBe("atelier-dark");
   });
 
   it("merges partial saved settings with defaults", async () => {
@@ -126,6 +137,7 @@ describe("useSettings.update", () => {
     expect(mockSet).toHaveBeenCalledWith("settings", {
       defaultAgentId: "claude",
       terminalFontSize: 16,
+      terminalTheme: "atelier-dark",
       notifications: DEFAULT_NOTIFICATIONS,
     });
   });
@@ -148,6 +160,14 @@ describe("useSettings.update", () => {
     mockSet.mockResolvedValue(undefined);
     mockSave.mockResolvedValue(undefined);
     await useSettings.getState().update({ terminalFontSize: 18 });
+    expect(mockSetPreference).not.toHaveBeenCalled();
+  });
+
+  it("persists terminalTheme locally without touching the backend", async () => {
+    mockSet.mockResolvedValue(undefined);
+    mockSave.mockResolvedValue(undefined);
+    await useSettings.getState().update({ terminalTheme: "tokyo-night" });
+    expect(useSettings.getState().terminalTheme).toBe("tokyo-night");
     expect(mockSetPreference).not.toHaveBeenCalled();
   });
 
