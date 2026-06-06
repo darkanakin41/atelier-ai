@@ -36,17 +36,33 @@ const mockUnlistenExit = vi.fn();
 function makeFakeTerm() {
   const onDataCbs: ((data: string) => void)[] = [];
   const onResizeCbs: ((size: { rows: number; cols: number }) => void)[] = [];
-  return {
+  let screenLines: string[] = [];
+  const term = {
     write: vi.fn(),
     writeln: vi.fn(),
     rows: 24,
     cols: 80,
+    buffer: {
+      active: {
+        baseY: 0,
+        getLine: (i: number) => ({ translateToString: () => screenLines[i] ?? "" }),
+      },
+    },
     onData: vi.fn((cb) => { onDataCbs.push(cb); return { dispose: vi.fn() }; }),
     onResize: vi.fn((cb) => { onResizeCbs.push(cb); return { dispose: vi.fn() }; }),
     _fireData: (d: string) => onDataCbs.forEach((cb) => cb(d)),
     _fireResize: (r: number, c: number) => onResizeCbs.forEach((cb) => cb({ rows: r, cols: c })),
+    _setScreen: (text: string) => { screenLines = text.split("\n"); term.rows = screenLines.length; },
   };
+  return term;
 }
+
+const IDLE_COMPOSER = "● Done.\n────────────────────────────────\n❯ \n────────────────────────────────\n";
+const WORKING_CHROME = "● Thinking…\n\nesc to interrupt\n────────────────────────────────\n❯ \n────────────────────────────────\n";
+const BLOCKED_FORM = "Apply this change?\n❯ 1. Yes\n  2. No\n────────────────────────────────\nenter to select · esc to cancel · ↑/↓ to navigate";
+
+// Exceeds the producer's 250 ms debounce; advancing past it guarantees a reclassification fires.
+const CLASSIFY_DEBOUNCE_MS = 300;
 
 describe("usePtySession", () => {
   let usePtySession: typeof import("./usePtySession").usePtySession;
@@ -212,6 +228,23 @@ describe("usePtySession", () => {
     expect(mockStreamerInstance.close).toHaveBeenCalledWith(3);
   });
 
+  it("ignores exit events that arrive before the pty has started", async () => {
+    let resolveStart: (() => void) | undefined;
+    mockTransport.start.mockReturnValue(
+      new Promise<void>((r) => { resolveStart = () => r(undefined); }),
+    );
+    const term = makeFakeTerm();
+    const ref = { current: term };
+    const onExit = vi.fn();
+    renderHook(() =>
+      usePtySession("s1", ref as any, { command: "pwsh", args: [], onExit }),
+    );
+    await act(async () => {}); // listeners registered, start still pending
+    act(() => { capturedExitHandler?.("s1", 0); });
+    expect(onExit).not.toHaveBeenCalled();
+    resolveStart?.();
+  });
+
   it("terminal onData event calls tauriTransport.write", async () => {
     const term = makeFakeTerm();
     const ref = { current: term };
@@ -261,16 +294,6 @@ describe("usePtySession", () => {
     );
   });
 
-  it("emits 'blocked' when PTY data contains a [y/n] prompt", async () => {
-    const term = makeFakeTerm();
-    const ref = { current: term };
-    const onEvent = vi.fn();
-    renderHook(() => usePtySession("s1", ref as any, { command: "pwsh", args: [], onEvent }));
-    await act(async () => {});
-    act(() => { capturedDataHandler?.("s1", "Allow bash command? [y/n] "); });
-    expect(onEvent).toHaveBeenCalledWith("blocked");
-  });
-
   it("emits 'submitted' when the user presses Enter", async () => {
     const term = makeFakeTerm();
     const ref = { current: term };
@@ -281,35 +304,110 @@ describe("usePtySession", () => {
     expect(onEvent).toHaveBeenCalledWith("submitted");
   });
 
-  it("emits 'done' after the quiescence window of silence", async () => {
+  it("emits 'blocked' when the rendered screen shows a live blocked form", async () => {
     vi.useFakeTimers();
     const term = makeFakeTerm();
     const ref = { current: term };
     const onEvent = vi.fn();
     renderHook(() => usePtySession("s1", ref as any, { command: "pwsh", args: [], onEvent }));
     await act(async () => {});
-    act(() => { capturedDataHandler?.("s1", "thinking..."); }); // ordinary output arms the timer
-    act(() => { vi.advanceTimersByTime(1300); });
-    expect(onEvent).toHaveBeenCalledWith("done");
-    vi.useRealTimers();
-  });
-
-  it("a blocked prompt cancels the pending 'done' timer", async () => {
-    vi.useFakeTimers();
-    const term = makeFakeTerm();
-    const ref = { current: term };
-    const onEvent = vi.fn();
-    renderHook(() => usePtySession("s1", ref as any, { command: "pwsh", args: [], onEvent }));
-    await act(async () => {});
-    act(() => { capturedDataHandler?.("s1", "working..."); });
-    act(() => { capturedDataHandler?.("s1", "Allow? [y/n]"); });
-    act(() => { vi.advanceTimersByTime(1300); });
-    expect(onEvent).not.toHaveBeenCalledWith("done");
+    act(() => { term._setScreen(BLOCKED_FORM); capturedDataHandler?.("s1", "redraw"); });
+    act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
     expect(onEvent).toHaveBeenCalledWith("blocked");
     vi.useRealTimers();
   });
 
-  it("clears the pending 'done' timer on unmount", async () => {
+  it("emits 'done' when the rendered screen shows the idle composer", async () => {
+    vi.useFakeTimers();
+    const term = makeFakeTerm();
+    const ref = { current: term };
+    const onEvent = vi.fn();
+    renderHook(() => usePtySession("s1", ref as any, { command: "pwsh", args: [], onEvent }));
+    await act(async () => {});
+    act(() => { term._setScreen(IDLE_COMPOSER); capturedDataHandler?.("s1", "redraw"); });
+    act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
+    expect(onEvent).toHaveBeenCalledWith("done");
+    vi.useRealTimers();
+  });
+
+  it("does not classify an idle composer (bare ❯) as blocked", async () => {
+    vi.useFakeTimers();
+    const term = makeFakeTerm();
+    const ref = { current: term };
+    const onEvent = vi.fn();
+    renderHook(() => usePtySession("s1", ref as any, { command: "pwsh", args: [], onEvent }));
+    await act(async () => {});
+    act(() => { term._setScreen(IDLE_COMPOSER); capturedDataHandler?.("s1", "redraw"); });
+    act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
+    expect(onEvent).not.toHaveBeenCalledWith("blocked");
+    vi.useRealTimers();
+  });
+
+  it("does not emit 'done' while working chrome is on screen", async () => {
+    vi.useFakeTimers();
+    const term = makeFakeTerm();
+    const ref = { current: term };
+    const onEvent = vi.fn();
+    renderHook(() => usePtySession("s1", ref as any, { command: "pwsh", args: [], onEvent }));
+    await act(async () => {});
+    act(() => { term._setScreen(WORKING_CHROME); capturedDataHandler?.("s1", "redraw"); });
+    act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
+    expect(onEvent).not.toHaveBeenCalledWith("done");
+    expect(onEvent).toHaveBeenCalledWith("started");
+    vi.useRealTimers();
+  });
+
+  it("does not classify before the debounce window elapses", async () => {
+    vi.useFakeTimers();
+    const term = makeFakeTerm();
+    const ref = { current: term };
+    const onEvent = vi.fn();
+    renderHook(() => usePtySession("s1", ref as any, { command: "pwsh", args: [], onEvent }));
+    await act(async () => {});
+    act(() => { term._setScreen(IDLE_COMPOSER); capturedDataHandler?.("s1", "redraw"); });
+    expect(onEvent).not.toHaveBeenCalled();
+    act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
+    expect(onEvent).toHaveBeenCalledWith("done");
+    vi.useRealTimers();
+  });
+
+  it("debounces rapid output into a single classification", async () => {
+    vi.useFakeTimers();
+    const term = makeFakeTerm();
+    const ref = { current: term };
+    const onEvent = vi.fn();
+    renderHook(() => usePtySession("s1", ref as any, { command: "pwsh", args: [], onEvent }));
+    await act(async () => {});
+    act(() => { term._setScreen(IDLE_COMPOSER); capturedDataHandler?.("s1", "a"); });
+    act(() => { capturedDataHandler?.("s1", "b"); });
+    act(() => { capturedDataHandler?.("s1", "c"); });
+    act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
+    const doneCalls = onEvent.mock.calls.filter((c) => c[0] === "done");
+    expect(doneCalls).toHaveLength(1);
+    vi.useRealTimers();
+  });
+
+  it("re-enters working with a single 'started' after settling to 'done'", async () => {
+    vi.useFakeTimers();
+    const term = makeFakeTerm();
+    const ref = { current: term };
+    const onEvent = vi.fn();
+    renderHook(() => usePtySession("s1", ref as any, { command: "pwsh", args: [], onEvent }));
+    await act(async () => {});
+    act(() => { term._setScreen(IDLE_COMPOSER); capturedDataHandler?.("s1", "redraw"); });
+    act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
+    expect(onEvent).toHaveBeenCalledWith("done");
+    onEvent.mockClear();
+    act(() => { term._setScreen(WORKING_CHROME); capturedDataHandler?.("s1", "more"); });
+    act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
+    act(() => { capturedDataHandler?.("s1", "even more"); });
+    act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
+    const startedCalls = onEvent.mock.calls.filter((c) => c[0] === "started");
+    expect(startedCalls).toHaveLength(1);
+    vi.useRealTimers();
+  });
+
+  it("clears the pending classify timer on unmount", async () => {
     vi.useFakeTimers();
     const term = makeFakeTerm();
     const ref = { current: term };
@@ -318,58 +416,10 @@ describe("usePtySession", () => {
       usePtySession("s1", ref as any, { command: "pwsh", args: [], onEvent }),
     );
     await act(async () => {});
-    act(() => { capturedDataHandler?.("s1", "thinking..."); }); // arm the timer
+    act(() => { term._setScreen(IDLE_COMPOSER); capturedDataHandler?.("s1", "redraw"); });
     unmount();
-    act(() => { vi.advanceTimersByTime(1300); });
+    act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
     expect(onEvent).not.toHaveBeenCalledWith("done");
-    vi.useRealTimers();
-  });
-
-  it("re-enters working with a single 'started' after a settled 'done', no storm", async () => {
-    vi.useFakeTimers();
-    const term = makeFakeTerm();
-    const ref = { current: term };
-    const onEvent = vi.fn();
-    renderHook(() => usePtySession("s1", ref as any, { command: "pwsh", args: [], onEvent }));
-    await act(async () => {});
-    // arm + fire the quiescence timer -> done
-    act(() => { capturedDataHandler?.("s1", "thinking..."); });
-    act(() => { vi.advanceTimersByTime(1300); });
-    expect(onEvent).toHaveBeenCalledWith("done");
-    onEvent.mockClear();
-    // new ordinary output after settled -> exactly one 'started'
-    act(() => { capturedDataHandler?.("s1", "more output"); });
-    act(() => { capturedDataHandler?.("s1", "even more"); });
-    const startedCalls = onEvent.mock.calls.filter((c) => c[0] === "started");
-    expect(startedCalls).toHaveLength(1);
-    vi.useRealTimers();
-  });
-
-  it("classifies an idle prompt bar as 'done' immediately, clearing the timer", async () => {
-    vi.useFakeTimers();
-    const term = makeFakeTerm();
-    const ref = { current: term };
-    const onEvent = vi.fn();
-    renderHook(() => usePtySession("s1", ref as any, { command: "pwsh", args: [], onEvent }));
-    await act(async () => {});
-    act(() => { capturedDataHandler?.("s1", "? for shortcuts"); });
-    expect(onEvent).toHaveBeenCalledWith("done");
-    onEvent.mockClear();
-    act(() => { vi.advanceTimersByTime(1300); });
-    expect(onEvent).not.toHaveBeenCalledWith("done");
-    vi.useRealTimers();
-  });
-
-  it("suppresses 'blocked' within the interaction cooldown after a keystroke", async () => {
-    vi.useFakeTimers();
-    const term = makeFakeTerm();
-    const ref = { current: term };
-    const onEvent = vi.fn();
-    renderHook(() => usePtySession("s1", ref as any, { command: "pwsh", args: [], onEvent }));
-    await act(async () => {});
-    act(() => { term._fireData("a"); }); // sets lastInteractAt
-    act(() => { capturedDataHandler?.("s1", "Allow? [y/n]"); });
-    expect(onEvent).not.toHaveBeenCalledWith("blocked");
     vi.useRealTimers();
   });
 });

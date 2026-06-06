@@ -3,10 +3,14 @@ import type { RefObject } from "react";
 import type { Terminal as XTerm } from "@xterm/xterm";
 import tauriTransport from "./SessionManager";
 import { PtyStreamer } from "./ptyStreaming";
-import { isWaitingForInput, isIdlePrompt } from "./claudePatterns";
+import { classifyScreen } from "./classifyScreen";
 import type { SessionEvent } from "./sessionStatus";
 
-const QUIESCENCE_MS = 1200;
+// Reclassify shortly after output settles. The screen itself reports whether
+// the agent is still working (interrupt chrome / spinner / "still running"), so
+// a brief, responsive debounce is safe — unlike chunk scraping, a pause no
+// longer implies "done" while working chrome is on screen.
+const CLASSIFY_DEBOUNCE_MS = 250;
 
 type Options = {
   command: string;
@@ -17,6 +21,16 @@ type Options = {
   onExit?: (code: number) => void;
   onEvent?: (event: SessionEvent) => void;
 };
+
+function readScreen(term: XTerm): string {
+  const buf = term.buffer.active;
+  const start = buf.baseY;
+  const lines: string[] = [];
+  for (let i = start; i < start + term.rows; i++) {
+    lines.push(buf.getLine(i)?.translateToString(true) ?? "");
+  }
+  return lines.join("\n");
+}
 
 export function usePtySession(
   sessionId: string,
@@ -29,7 +43,7 @@ export function usePtySession(
     let unlistenExit: (() => void) | undefined;
     let writeDisposable: { dispose: () => void } | undefined;
     let resizeDisposable: { dispose: () => void } | undefined;
-    let quiescenceTimer: ReturnType<typeof setTimeout> | undefined;
+    let classifyTimer: ReturnType<typeof setTimeout> | undefined;
     const streamer = new PtyStreamer(crypto.randomUUID());
 
     (async () => {
@@ -37,45 +51,31 @@ export function usePtySession(
       if (!term) return;
 
       let started = false;
-      let lastInteractAt = 0;
-      let settled = false; // true after we emitted 'blocked' or 'done'
-      const INTERACT_COOLDOWN_MS = 3000;
+      let lastEmitted: "working" | "blocked" | "done" | undefined;
 
-      const armQuiescence = () => {
-        if (quiescenceTimer) clearTimeout(quiescenceTimer);
-        quiescenceTimer = setTimeout(() => {
-          options.onEvent?.("done");
-          settled = true;
-        }, QUIESCENCE_MS);
+      const reclassify = () => {
+        const status = classifyScreen(readScreen(term));
+        if (status === lastEmitted) return;
+        lastEmitted = status;
+        options.onEvent?.(
+          status === "blocked" ? "blocked" : status === "done" ? "done" : "started",
+        );
+      };
+
+      const scheduleClassify = () => {
+        if (classifyTimer) clearTimeout(classifyTimer);
+        classifyTimer = setTimeout(reclassify, CLASSIFY_DEBOUNCE_MS);
       };
 
       unlistenData = tauriTransport.onData((id, data) => {
         if (id !== sessionId) return;
         term.write(data);
         streamer.forward(data);
-
-        if (isIdlePrompt(data)) {
-          if (quiescenceTimer) clearTimeout(quiescenceTimer);
-          options.onEvent?.("done");
-          settled = true;
-          return;
-        }
-        if (isWaitingForInput(data) && Date.now() - lastInteractAt > INTERACT_COOLDOWN_MS) {
-          if (quiescenceTimer) clearTimeout(quiescenceTimer);
-          options.onEvent?.("blocked");
-          settled = true;
-          return;
-        }
-        // Ordinary working output: re-enter 'working' if we had settled, then re-arm.
-        if (settled) {
-          options.onEvent?.("started");
-          settled = false;
-        }
-        armQuiescence();
+        scheduleClassify();
       });
       unlistenExit = tauriTransport.onExit((id, exitCode) => {
         if (id !== sessionId || !started) return;
-        if (quiescenceTimer) clearTimeout(quiescenceTimer);
+        if (classifyTimer) clearTimeout(classifyTimer);
         const code = exitCode ?? 0;
         term.writeln(`\r\n[process exited with code ${code}]`);
         options.onExit?.(code);
@@ -100,12 +100,9 @@ export function usePtySession(
         writeDisposable = term.onData((data) => {
           tauriTransport.write(sessionId, data);
           if (data === "\r" || data === "\r\n") {
-            lastInteractAt = Date.now();
-            settled = false;
+            lastEmitted = "working";
             options.onEvent?.("submitted");
-            armQuiescence();
-          } else {
-            lastInteractAt = Date.now();
+            scheduleClassify();
           }
         });
         resizeDisposable = term.onResize(({ rows, cols }) => {
@@ -121,7 +118,7 @@ export function usePtySession(
 
     return () => {
       disposed = true;
-      if (quiescenceTimer) clearTimeout(quiescenceTimer);
+      if (classifyTimer) clearTimeout(classifyTimer);
       writeDisposable?.dispose();
       resizeDisposable?.dispose();
       unlistenData?.();

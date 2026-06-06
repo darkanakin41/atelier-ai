@@ -1,0 +1,221 @@
+// Structural classification of Claude Code's rendered screen, ported from
+// herdr's `src/detect/agents/claude_code.rs`. We classify the layout of the
+// terminal buffer (prompt box, working chrome, blocked forms) rather than
+// scraping raw PTY chunks, which disambiguates the idle composer's `❯` from a
+// real selection cursor and keeps "working" sticky while the agent is busy.
+//
+// "done" here is herdr's `Idle` — the agent has finished and is sitting at its
+// composer waiting for input. The producer maps it onto the existing
+// SessionEvent model (see usePtySession).
+export type ScreenStatus = "working" | "blocked" | "done";
+
+export function classifyScreen(content: string): ScreenStatus {
+  const lower = content.toLowerCase();
+
+  if (content.includes("⌕ Search…")) return "done";
+  if (lower.includes("ctrl+r to toggle")) return "done";
+
+  if (hasLiveBlockedForm(content)) return "blocked";
+  if (hasWorkingChrome(content)) return "working";
+
+  const promptBox = hasPromptBox(content);
+  if (!promptBox && hasClaudeBlockedPrompt(content, lower)) return "blocked";
+  if (promptBox) return "done";
+
+  return "done";
+}
+
+// Claude Code spinner glyphs. The activity verb changes constantly
+// ("Processing…", "Pouncing…"), so we key off the glyph + trailing ellipsis.
+const SPINNER_CHARS =
+  "·✱✲✳✴✵✶✷✸✹✺✻✼✽✾✿❀❁❂❃❇❈❉❊❋✢✣✤✥✦✧✨⊛⊕⊙◉◎◍⁂⁕※⍟☼★☆";
+
+function hasWorkingChrome(content: string): boolean {
+  const above = contentAbovePromptBox(content);
+  const lower = above.toLowerCase();
+  return (
+    lower.includes("esc to interrupt") ||
+    lower.includes("ctrl+c to interrupt") ||
+    hasRunningStatusLine(above) ||
+    hasSpinnerActivity(above)
+  );
+}
+
+function hasPromptBox(content: string): boolean {
+  const lines = content.split("\n");
+  const top = promptBoxTopBorderIndex(lines);
+  if (top === null) return false;
+  for (let i = top + 1; i < lines.length; i++) {
+    if (isHorizontalRule(lines[i])) break;
+    if (lines[i].trimStart().startsWith("❯")) return true;
+  }
+  return false;
+}
+
+function hasClaudeBlockedPrompt(content: string, lower: string): boolean {
+  return (
+    hasConfirmationPrompt(lower) ||
+    lower.includes("do you want to proceed?") ||
+    lower.includes("would you like to proceed?") ||
+    lower.includes("waiting for permission") ||
+    lower.includes("do you want to allow this connection?") ||
+    lower.includes("tab to amend") ||
+    lower.includes("ctrl+e to explain") ||
+    lower.includes("review your answers") ||
+    lower.includes("skip interview and plan immediately") ||
+    (hasSelectionPrompt(content) && hasClaudeYesNoChoice(content))
+  );
+}
+
+function hasLiveBlockedForm(content: string): boolean {
+  const region = contentAfterLastHorizontalRule(content);
+  return region.split("\n").some((line) => {
+    const lower = line.toLowerCase();
+    return (
+      lower.includes("enter to select") &&
+      lower.includes("esc to cancel") &&
+      (lower.includes("tab/arrow keys to navigate") ||
+        lower.includes("arrow keys to navigate") ||
+        lower.includes("arrows to navigate") ||
+        lower.includes("↑/↓ to navigate") ||
+        lower.includes("↑↓ to navigate"))
+    );
+  });
+}
+
+function hasRunningStatusLine(above: string): boolean {
+  const line = above
+    .split("\n")
+    .reverse()
+    .find((l) => l.trim() !== "");
+  if (line === undefined) return false;
+  return isBackgroundAgentWaitLine(line) || isStillRunningStatusLine(line);
+}
+
+function isBackgroundAgentWaitLine(line: string): boolean {
+  let text = line.trim();
+  if (!text.startsWith("Waiting for ") && !text.startsWith("waiting for ")) {
+    const first = text[0];
+    if (!first) return false;
+    if (/[a-z0-9]/i.test(first)) return false;
+    text = text.slice(1).trimStart();
+  }
+  const prefix = "waiting for ";
+  const lower = text.toLowerCase();
+  if (!lower.startsWith(prefix)) return false;
+  const rest0 = lower.slice(prefix.length);
+  const sp = rest0.indexOf(" ");
+  if (sp === -1) return false;
+  const count = rest0.slice(0, sp);
+  const rest = rest0.slice(sp + 1);
+  if (!/^\d+$/.test(count) || Number(count) === 0) return false;
+  return rest === "background agent to finish" || rest === "background agents to finish";
+}
+
+function isStillRunningStatusLine(line: string): boolean {
+  const words = line.toLowerCase().split(/\s+/).filter(Boolean);
+  for (let i = 0; i < words.length; i++) {
+    if (!/^\d+$/.test(words[i]) || Number(words[i]) === 0) continue;
+    const a = words.slice(i + 1, i + 4);
+    if (
+      a.length === 3 &&
+      (a[0] === "shell" || a[0] === "shells") &&
+      a[1] === "still" &&
+      a[2] === "running"
+    ) {
+      return true;
+    }
+    const b = words.slice(i + 1, i + 5);
+    if (
+      b.length === 4 &&
+      b[0] === "local" &&
+      (b[1] === "agent" || b[1] === "agents") &&
+      b[2] === "still" &&
+      b[3] === "running"
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function hasClaudeYesNoChoice(content: string): boolean {
+  return content.split("\n").some((line) => {
+    const trimmed = line.trim().replace(/^❯+/, "").trimStart().toLowerCase();
+    return (
+      trimmed === "yes" ||
+      trimmed === "no" ||
+      trimmed.startsWith("1. yes") ||
+      trimmed.startsWith("2. no") ||
+      trimmed.startsWith("yes, and ") ||
+      trimmed.startsWith("no, and tell claude")
+    );
+  });
+}
+
+function hasSpinnerActivity(content: string): boolean {
+  for (const line of content.split("\n")) {
+    const trimmed = line.trim();
+    const first = trimmed[0];
+    if (first && SPINNER_CHARS.includes(first)) {
+      const rest = trimmed.slice(1);
+      if (rest.startsWith(" ") && rest.includes("…") && /[a-z0-9]/i.test(rest)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function hasConfirmationPrompt(lower: string): boolean {
+  let pos = lower.indexOf("do you want to");
+  if (pos === -1) pos = lower.indexOf("would you like to");
+  if (pos === -1) return false;
+  const after = lower.slice(pos);
+  return after.includes("yes") || after.includes("❯");
+}
+
+function hasSelectionPrompt(content: string): boolean {
+  return content.split("\n").some((line) => {
+    const t = line.trim();
+    return t.startsWith("❯") && /\d/.test(t) && t.includes(".");
+  });
+}
+
+// The prompt box is two ─── borders with ❯ between them.
+function contentAbovePromptBox(content: string): string {
+  const lines = content.split("\n");
+  const top = promptBoxTopBorderIndex(lines);
+  if (top === null) return content;
+  return lines.slice(0, top).join("\n");
+}
+
+function contentAfterLastHorizontalRule(content: string): string {
+  const lines = content.split("\n");
+  let lastRule = -1;
+  lines.forEach((line, i) => {
+    if (isHorizontalRule(line)) lastRule = i;
+  });
+  return lines.slice(lastRule + 1).join("\n");
+}
+
+function promptBoxTopBorderIndex(lines: string[]): number | null {
+  let count = 0;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (isHorizontalRule(lines[i])) {
+      count++;
+      if (count === 2) return i;
+    }
+  }
+  return null;
+}
+
+function isHorizontalRule(line: string): boolean {
+  const trimmed = line.trim();
+  if (!trimmed) return false;
+  let n = 0;
+  while (n < trimmed.length && trimmed[n] === "─") n++;
+  if (n === 0) return false;
+  const suffix = trimmed.slice(n).trimStart();
+  return suffix === "" || n >= 3;
+}
