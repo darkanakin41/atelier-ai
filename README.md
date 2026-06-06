@@ -67,3 +67,9 @@ See `docs/` for in-depth references:
 - [`docs/phases/`](docs/phases) — per-phase scope, status, and open questions
 - [`docs/architecture.md`](docs/architecture.md) — system architecture and runtime flow
 - [`docs/development.md`](docs/development.md) — local setup, dev loop, gotchas, how-to recipes
+
+## Competitors/references
+
+* [crynta/terax-ai](https://github.com/crynta/terax-ai)
+* [stablyai/orca](https://github.com/stablyai/orca)
+* [ogulcancelik/herdr](https://github.com/ogulcancelik/herdr)
