@@ -6,7 +6,6 @@ const mockTransport = vi.hoisted(() => ({
   write: vi.fn(),
   resize: vi.fn(),
   kill: vi.fn(),
-  onData: vi.fn(),
   onExit: vi.fn(),
 }));
 vi.mock("./SessionManager", () => ({ default: mockTransport }));
@@ -28,10 +27,12 @@ vi.mock("./ptyStreaming", () => ({
   },
 }));
 
-let capturedDataHandler: ((id: string, data: string) => void) | undefined;
+let capturedDataHandler: ((bytes: Uint8Array) => void) | undefined;
 let capturedExitHandler: ((id: string, code: number | null) => void) | undefined;
-const mockUnlistenData = vi.fn();
 const mockUnlistenExit = vi.fn();
+
+// The classifier reads term.buffer (set via _setScreen), so chunk contents don't matter.
+const BYTES = new Uint8Array([1]);
 
 function makeFakeTerm() {
   const onDataCbs: ((data: string) => void)[] = [];
@@ -71,13 +72,9 @@ describe("usePtySession", () => {
     capturedDataHandler = undefined;
     capturedExitHandler = undefined;
     mockStreamerInstance.constructedWith = undefined;
-    mockTransport.onData.mockImplementation((h) => { capturedDataHandler = h; return mockUnlistenData; });
-    mockTransport.onExit.mockImplementation((h) => { capturedExitHandler = h; return mockUnlistenExit; });
-    mockTransport.start.mockResolvedValue(undefined);
     vi.clearAllMocks();
-    mockTransport.onData.mockImplementation((h) => { capturedDataHandler = h; return mockUnlistenData; });
+    mockTransport.start.mockImplementation((_params, onData) => { capturedDataHandler = onData; return Promise.resolve(undefined); });
     mockTransport.onExit.mockImplementation((h) => { capturedExitHandler = h; return mockUnlistenExit; });
-    mockTransport.start.mockResolvedValue(undefined);
     const mod = await import("./usePtySession");
     usePtySession = mod.usePtySession;
   });
@@ -94,15 +91,18 @@ describe("usePtySession", () => {
       }),
     );
     await act(async () => {});
-    expect(mockTransport.start).toHaveBeenCalledWith({
-      id: "s1",
-      command: "pwsh",
-      args: ["-NoProfile"],
-      cwd: "/home/user",
-      env: { FOO: "bar" },
-      rows: 24,
-      cols: 80,
-    });
+    expect(mockTransport.start).toHaveBeenCalledWith(
+      {
+        id: "s1",
+        command: "pwsh",
+        args: ["-NoProfile"],
+        cwd: "/home/user",
+        env: { FOO: "bar" },
+        rows: 24,
+        cols: 80,
+      },
+      expect.any(Function),
+    );
   });
 
   it("constructs PtyStreamer with a fresh UUID, not the ptyId", async () => {
@@ -147,38 +147,28 @@ describe("usePtySession", () => {
     expect(mockStreamerInstance.start).not.toHaveBeenCalled();
   });
 
-  it("onData handler writes to terminal when id matches sessionId", async () => {
+  it("writes output bytes from the channel straight to the terminal", async () => {
     const term = makeFakeTerm();
     const ref = { current: term };
     renderHook(() =>
       usePtySession("s1", ref as any, { command: "pwsh", args: [] }),
     );
     await act(async () => {});
-    act(() => { capturedDataHandler?.("s1", "hello"); });
-    expect(term.write).toHaveBeenCalledWith("hello");
+    const bytes = new Uint8Array([0xe2, 0x9d, 0xaf]);
+    act(() => { capturedDataHandler?.(bytes); });
+    expect(term.write).toHaveBeenCalledWith(bytes);
   });
 
-  it("onData handler calls streamer.forward with matching id", async () => {
+  it("forwards output bytes to the streamer unmodified", async () => {
     const term = makeFakeTerm();
     const ref = { current: term };
     renderHook(() =>
       usePtySession("s1", ref as any, { command: "pwsh", args: [] }),
     );
     await act(async () => {});
-    act(() => { capturedDataHandler?.("s1", "chunk"); });
-    expect(mockStreamerInstance.forward).toHaveBeenCalledWith("chunk");
-  });
-
-  it("onData handler ignores events where id does not match sessionId", async () => {
-    const term = makeFakeTerm();
-    const ref = { current: term };
-    renderHook(() =>
-      usePtySession("s1", ref as any, { command: "pwsh", args: [] }),
-    );
-    await act(async () => {});
-    act(() => { capturedDataHandler?.("other", "data"); });
-    expect(term.write).not.toHaveBeenCalled();
-    expect(mockStreamerInstance.forward).not.toHaveBeenCalled();
+    const bytes = new Uint8Array([0xe2, 0x9d, 0xaf]);
+    act(() => { capturedDataHandler?.(bytes); });
+    expect(mockStreamerInstance.forward).toHaveBeenCalledWith(bytes);
   });
 
   it("onExit handler writes exit message to terminal", async () => {
@@ -267,7 +257,7 @@ describe("usePtySession", () => {
     expect(mockTransport.resize).toHaveBeenCalledWith("s1", 30, 100);
   });
 
-  it("on cleanup: kill, unlistenData, unlistenExit, and streamer.close(null) are called", async () => {
+  it("on cleanup: kill, unlistenExit, and streamer.close(null) are called", async () => {
     const term = makeFakeTerm();
     const ref = { current: term };
     const { unmount } = renderHook(() =>
@@ -276,9 +266,21 @@ describe("usePtySession", () => {
     await act(async () => {});
     unmount();
     expect(mockTransport.kill).toHaveBeenCalledWith("s1");
-    expect(mockUnlistenData).toHaveBeenCalled();
     expect(mockUnlistenExit).toHaveBeenCalled();
     expect(mockStreamerInstance.close).toHaveBeenCalledWith(null);
+  });
+
+  it("ignores channel data that arrives after unmount (in-flight message)", async () => {
+    const term = makeFakeTerm();
+    const ref = { current: term };
+    const { unmount } = renderHook(() =>
+      usePtySession("s1", ref as any, { command: "pwsh", args: [] }),
+    );
+    await act(async () => {});
+    unmount();
+    act(() => { capturedDataHandler?.(new Uint8Array([0xe2, 0x9d, 0xaf])); });
+    expect(term.write).not.toHaveBeenCalled();
+    expect(mockStreamerInstance.forward).not.toHaveBeenCalled();
   });
 
   it("when tauriTransport.start rejects, calls term.writeln with error message", async () => {
@@ -311,7 +313,7 @@ describe("usePtySession", () => {
     const onEvent = vi.fn();
     renderHook(() => usePtySession("s1", ref as any, { command: "pwsh", args: [], onEvent }));
     await act(async () => {});
-    act(() => { term._setScreen(BLOCKED_FORM); capturedDataHandler?.("s1", "redraw"); });
+    act(() => { term._setScreen(BLOCKED_FORM); capturedDataHandler?.(BYTES); });
     act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
     expect(onEvent).toHaveBeenCalledWith("blocked");
     vi.useRealTimers();
@@ -324,7 +326,7 @@ describe("usePtySession", () => {
     const onEvent = vi.fn();
     renderHook(() => usePtySession("s1", ref as any, { command: "pwsh", args: [], onEvent }));
     await act(async () => {});
-    act(() => { term._setScreen(IDLE_COMPOSER); capturedDataHandler?.("s1", "redraw"); });
+    act(() => { term._setScreen(IDLE_COMPOSER); capturedDataHandler?.(BYTES); });
     act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
     expect(onEvent).toHaveBeenCalledWith("done");
     vi.useRealTimers();
@@ -337,7 +339,7 @@ describe("usePtySession", () => {
     const onEvent = vi.fn();
     renderHook(() => usePtySession("s1", ref as any, { command: "pwsh", args: [], onEvent }));
     await act(async () => {});
-    act(() => { term._setScreen(IDLE_COMPOSER); capturedDataHandler?.("s1", "redraw"); });
+    act(() => { term._setScreen(IDLE_COMPOSER); capturedDataHandler?.(BYTES); });
     act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
     expect(onEvent).not.toHaveBeenCalledWith("blocked");
     vi.useRealTimers();
@@ -350,7 +352,7 @@ describe("usePtySession", () => {
     const onEvent = vi.fn();
     renderHook(() => usePtySession("s1", ref as any, { command: "pwsh", args: [], onEvent }));
     await act(async () => {});
-    act(() => { term._setScreen(WORKING_CHROME); capturedDataHandler?.("s1", "redraw"); });
+    act(() => { term._setScreen(WORKING_CHROME); capturedDataHandler?.(BYTES); });
     act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
     expect(onEvent).not.toHaveBeenCalledWith("done");
     expect(onEvent).toHaveBeenCalledWith("started");
@@ -364,7 +366,7 @@ describe("usePtySession", () => {
     const onEvent = vi.fn();
     renderHook(() => usePtySession("s1", ref as any, { command: "pwsh", args: [], onEvent }));
     await act(async () => {});
-    act(() => { term._setScreen(IDLE_COMPOSER); capturedDataHandler?.("s1", "redraw"); });
+    act(() => { term._setScreen(IDLE_COMPOSER); capturedDataHandler?.(BYTES); });
     expect(onEvent).not.toHaveBeenCalled();
     act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
     expect(onEvent).toHaveBeenCalledWith("done");
@@ -378,9 +380,9 @@ describe("usePtySession", () => {
     const onEvent = vi.fn();
     renderHook(() => usePtySession("s1", ref as any, { command: "pwsh", args: [], onEvent }));
     await act(async () => {});
-    act(() => { term._setScreen(IDLE_COMPOSER); capturedDataHandler?.("s1", "a"); });
-    act(() => { capturedDataHandler?.("s1", "b"); });
-    act(() => { capturedDataHandler?.("s1", "c"); });
+    act(() => { term._setScreen(IDLE_COMPOSER); capturedDataHandler?.(BYTES); });
+    act(() => { capturedDataHandler?.(BYTES); });
+    act(() => { capturedDataHandler?.(BYTES); });
     act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
     const doneCalls = onEvent.mock.calls.filter((c) => c[0] === "done");
     expect(doneCalls).toHaveLength(1);
@@ -394,13 +396,13 @@ describe("usePtySession", () => {
     const onEvent = vi.fn();
     renderHook(() => usePtySession("s1", ref as any, { command: "pwsh", args: [], onEvent }));
     await act(async () => {});
-    act(() => { term._setScreen(IDLE_COMPOSER); capturedDataHandler?.("s1", "redraw"); });
+    act(() => { term._setScreen(IDLE_COMPOSER); capturedDataHandler?.(BYTES); });
     act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
     expect(onEvent).toHaveBeenCalledWith("done");
     onEvent.mockClear();
-    act(() => { term._setScreen(WORKING_CHROME); capturedDataHandler?.("s1", "more"); });
+    act(() => { term._setScreen(WORKING_CHROME); capturedDataHandler?.(BYTES); });
     act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
-    act(() => { capturedDataHandler?.("s1", "even more"); });
+    act(() => { capturedDataHandler?.(BYTES); });
     act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
     const startedCalls = onEvent.mock.calls.filter((c) => c[0] === "started");
     expect(startedCalls).toHaveLength(1);
@@ -416,7 +418,7 @@ describe("usePtySession", () => {
       usePtySession("s1", ref as any, { command: "pwsh", args: [], onEvent }),
     );
     await act(async () => {});
-    act(() => { term._setScreen(IDLE_COMPOSER); capturedDataHandler?.("s1", "redraw"); });
+    act(() => { term._setScreen(IDLE_COMPOSER); capturedDataHandler?.(BYTES); });
     unmount();
     act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
     expect(onEvent).not.toHaveBeenCalledWith("done");

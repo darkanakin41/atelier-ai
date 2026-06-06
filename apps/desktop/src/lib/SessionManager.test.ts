@@ -1,7 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { mockInvoke } = vi.hoisted(() => ({ mockInvoke: vi.fn() }));
-vi.mock("@tauri-apps/api/core", () => ({ invoke: mockInvoke }));
+const { mockInvoke, ChannelMock } = vi.hoisted(() => {
+  class ChannelMock<T> {
+    onmessage: ((message: T) => void) | null = null;
+  }
+  return { mockInvoke: vi.fn(), ChannelMock };
+});
+vi.mock("@tauri-apps/api/core", () => ({ invoke: mockInvoke, Channel: ChannelMock }));
 
 const { mockListen } = vi.hoisted(() => ({ mockListen: vi.fn() }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: mockListen }));
@@ -15,11 +20,38 @@ describe("TauriPtyTransport", () => {
   });
 
   describe("start", () => {
-    it("calls invoke(pty_start) with args wrapping the full params", async () => {
+    const params = { id: "s1", command: "claude", args: [], rows: 24, cols: 80 };
+
+    it("calls invoke(pty_start) with the params and a per-session byte channel", async () => {
       mockInvoke.mockResolvedValue(undefined);
-      const params = { id: "s1", command: "claude", args: [], rows: 24, cols: 80 };
-      await transport.start(params);
-      expect(mockInvoke).toHaveBeenCalledWith("pty_start", { args: params });
+      await transport.start(params, vi.fn());
+      const [cmd, payload] = mockInvoke.mock.calls[0];
+      expect(cmd).toBe("pty_start");
+      expect(payload.args).toEqual(params);
+      expect(payload.onData).toBeInstanceOf(ChannelMock);
+    });
+
+    it("delivers channel messages to the handler as a Uint8Array", async () => {
+      mockInvoke.mockResolvedValue(undefined);
+      const handler = vi.fn();
+      await transport.start(params, handler);
+      const channel = mockInvoke.mock.calls[0][1].onData;
+      channel.onmessage(new Uint8Array([0xe2, 0x9d, 0xaf]).buffer);
+      expect(handler).toHaveBeenCalledTimes(1);
+      expect(handler.mock.calls[0][0]).toBeInstanceOf(Uint8Array);
+      expect(Array.from(handler.mock.calls[0][0] as Uint8Array)).toEqual([0xe2, 0x9d, 0xaf]);
+    });
+
+    it("forwards a multi-byte sequence split across reads as raw byte chunks (no corruption)", async () => {
+      mockInvoke.mockResolvedValue(undefined);
+      const handler = vi.fn();
+      await transport.start(params, handler);
+      const channel = mockInvoke.mock.calls[0][1].onData;
+      // ❯ (U+276F) = 0xE2 0x9D 0xAF, split across a read boundary.
+      channel.onmessage(new Uint8Array([0xe2]).buffer);
+      channel.onmessage(new Uint8Array([0x9d, 0xaf]).buffer);
+      expect(Array.from(handler.mock.calls[0][0] as Uint8Array)).toEqual([0xe2]);
+      expect(Array.from(handler.mock.calls[1][0] as Uint8Array)).toEqual([0x9d, 0xaf]);
     });
   });
 
@@ -65,68 +97,6 @@ describe("TauriPtyTransport", () => {
     });
   });
 
-  describe("onData", () => {
-    it("calls listen with pty-data event name", () => {
-      const mockUnlisten = vi.fn();
-      mockListen.mockResolvedValue(mockUnlisten);
-      transport.onData(vi.fn());
-      expect(mockListen).toHaveBeenCalledWith("pty-data", expect.any(Function));
-    });
-
-    it("invokes the handler with id and data from the event payload", async () => {
-      let capturedCb: ((e: { payload: unknown }) => void) | undefined;
-      const mockUnlisten = vi.fn();
-      mockListen.mockImplementation((_name, cb) => {
-        capturedCb = cb;
-        return Promise.resolve(mockUnlisten);
-      });
-      const handler = vi.fn();
-      transport.onData(handler);
-      await Promise.resolve();
-      capturedCb?.({ payload: { id: "s1", data: "hi" } });
-      expect(handler).toHaveBeenCalledWith("s1", "hi");
-    });
-
-    it("passes events for any session id through to the handler", async () => {
-      let capturedCb: ((e: { payload: unknown }) => void) | undefined;
-      const mockUnlisten = vi.fn();
-      mockListen.mockImplementation((_name, cb) => {
-        capturedCb = cb;
-        return Promise.resolve(mockUnlisten);
-      });
-      const handler = vi.fn();
-      transport.onData(handler);
-      await Promise.resolve();
-      capturedCb?.({ payload: { id: "other-session", data: "world" } });
-      expect(handler).toHaveBeenCalledWith("other-session", "world");
-    });
-
-    it("calls the listener's unlisten when returned fn is called after listen resolves", async () => {
-      let capturedCb: ((e: { payload: unknown }) => void) | undefined;
-      const mockUnlisten = vi.fn();
-      mockListen.mockImplementation((_name, cb) => {
-        capturedCb = cb;
-        return Promise.resolve(mockUnlisten);
-      });
-      const stop = transport.onData(vi.fn());
-      await Promise.resolve();
-      stop();
-      expect(mockUnlisten).toHaveBeenCalled();
-      void capturedCb;
-    });
-
-    it("immediately calls fn when unlisten is invoked before listen resolves", async () => {
-      const mockUnlisten = vi.fn();
-      let resolvePromise!: (fn: () => void) => void;
-      mockListen.mockImplementation(() => new Promise((res) => { resolvePromise = res; }));
-      const stop = transport.onData(vi.fn());
-      stop();
-      resolvePromise(mockUnlisten);
-      await Promise.resolve();
-      expect(mockUnlisten).toHaveBeenCalled();
-    });
-  });
-
   describe("onExit", () => {
     it("calls listen with pty-exit event name", () => {
       const mockUnlisten = vi.fn();
@@ -161,6 +131,17 @@ describe("TauriPtyTransport", () => {
       stop();
       expect(mockUnlisten).toHaveBeenCalled();
       void capturedCb;
+    });
+
+    it("immediately calls fn when unlisten is invoked before listen resolves", async () => {
+      const mockUnlisten = vi.fn();
+      let resolvePromise!: (fn: () => void) => void;
+      mockListen.mockImplementation(() => new Promise((res) => { resolvePromise = res; }));
+      const stop = transport.onExit(vi.fn());
+      stop();
+      resolvePromise(mockUnlisten);
+      await Promise.resolve();
+      expect(mockUnlisten).toHaveBeenCalled();
     });
   });
 });

@@ -95,11 +95,11 @@ describe("PtyStreamer.start", () => {
 });
 
 describe("PtyStreamer.forward", () => {
-  it("sends a JSON message with ts and base64 data", async () => {
+  it("sends a JSON message with ts and base64 of the raw bytes", async () => {
     const streamer = new PtyStreamer(SESSION_ID);
     await streamer.start(WORKSPACE_ID);
 
-    streamer.forward("hello");
+    streamer.forward(new Uint8Array([104, 101, 108, 108, 111])); // "hello"
 
     const ws = lastWs!;
     expect(ws.send).toHaveBeenCalledTimes(1);
@@ -110,10 +110,22 @@ describe("PtyStreamer.forward", () => {
     expect(atob(msg.data as string)).toBe("hello");
   });
 
-  it("is a no-op when WebSocket is not open", () => {
+  it("base64-encodes raw bytes losslessly, including non-UTF-8 sequences", async () => {
     const streamer = new PtyStreamer(SESSION_ID);
-    // Never called start() — ws is null
-    expect(() => streamer.forward("data")).not.toThrow();
+    await streamer.start(WORKSPACE_ID);
+
+    // A lone continuation byte (0x9d) — invalid UTF-8 that lossy decoding would mangle.
+    streamer.forward(new Uint8Array([0xe2, 0x9d, 0xaf]));
+
+    const ws = lastWs!;
+    const msg = JSON.parse((ws.send as ReturnType<typeof vi.fn>).mock.calls[0][0] as string);
+    const decoded = Uint8Array.from(atob(msg.data as string), (c) => c.charCodeAt(0));
+    expect(Array.from(decoded)).toEqual([0xe2, 0x9d, 0xaf]);
+  });
+
+  it("is a no-op when start() was never called (ws is null)", () => {
+    const streamer = new PtyStreamer(SESSION_ID);
+    expect(() => streamer.forward(new Uint8Array([1]))).not.toThrow();
   });
 });
 

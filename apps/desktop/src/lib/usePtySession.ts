@@ -39,7 +39,6 @@ export function usePtySession(
 ) {
   useEffect(() => {
     let disposed = false;
-    let unlistenData: (() => void) | undefined;
     let unlistenExit: (() => void) | undefined;
     let writeDisposable: { dispose: () => void } | undefined;
     let resizeDisposable: { dispose: () => void } | undefined;
@@ -67,12 +66,15 @@ export function usePtySession(
         classifyTimer = setTimeout(reclassify, CLASSIFY_DEBOUNCE_MS);
       };
 
-      unlistenData = tauriTransport.onData((id, data) => {
-        if (id !== sessionId) return;
-        term.write(data);
-        streamer.forward(data);
+      const onData = (bytes: Uint8Array) => {
+        // A channel message already in flight can arrive after cleanup has run
+        // (disposed = true) but before `kill` stops the source — guard against
+        // writing into an about-to-be-disposed xterm.
+        if (disposed) return;
+        term.write(bytes);
+        streamer.forward(bytes);
         scheduleClassify();
-      });
+      };
       unlistenExit = tauriTransport.onExit((id, exitCode) => {
         if (id !== sessionId || !started) return;
         if (classifyTimer) clearTimeout(classifyTimer);
@@ -86,15 +88,18 @@ export function usePtySession(
       if (disposed) return;
 
       try {
-        await tauriTransport.start({
-          id: sessionId,
-          command: options.command,
-          args: options.args,
-          cwd: options.cwd,
-          env: options.env ?? {},
-          rows: term.rows,
-          cols: term.cols,
-        });
+        await tauriTransport.start(
+          {
+            id: sessionId,
+            command: options.command,
+            args: options.args,
+            cwd: options.cwd,
+            env: options.env ?? {},
+            rows: term.rows,
+            cols: term.cols,
+          },
+          onData,
+        );
         if (disposed) return;
         started = true;
         writeDisposable = term.onData((data) => {
@@ -121,7 +126,6 @@ export function usePtySession(
       if (classifyTimer) clearTimeout(classifyTimer);
       writeDisposable?.dispose();
       resizeDisposable?.dispose();
-      unlistenData?.();
       unlistenExit?.();
       tauriTransport.kill(sessionId);
       void streamer.close(null);

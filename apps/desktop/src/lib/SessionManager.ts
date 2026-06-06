@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke, Channel } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
 export type SessionStartParams = {
@@ -12,22 +12,22 @@ export type SessionStartParams = {
 };
 
 export interface PtyTransport {
-  start(params: SessionStartParams): Promise<void>;
+  /** Start a session; raw output bytes are delivered to `onData` over a per-session channel. */
+  start(params: SessionStartParams, onData: (bytes: Uint8Array) => void): Promise<void>;
   write(id: string, data: string): void;
   resize(id: string, rows: number, cols: number): void;
   kill(id: string): void;
-  /** Subscribe to output for all sessions. Returns unsubscribe fn. */
-  onData(handler: (id: string, data: string) => void): () => void;
   /** Subscribe to exit for all sessions. Returns unsubscribe fn. */
   onExit(handler: (id: string, code: number | null) => void): () => void;
 }
 
-type PtyDataPayload = { id: string; data: string };
 type PtyExitPayload = { id: string; exit_code: number | null };
 
 class TauriPtyTransport implements PtyTransport {
-  async start(params: SessionStartParams): Promise<void> {
-    await invoke("pty_start", { args: params });
+  async start(params: SessionStartParams, onData: (bytes: Uint8Array) => void): Promise<void> {
+    const channel = new Channel<ArrayBuffer>();
+    channel.onmessage = (message) => onData(new Uint8Array(message));
+    await invoke("pty_start", { args: params, onData: channel });
   }
 
   write(id: string, data: string): void {
@@ -42,18 +42,6 @@ class TauriPtyTransport implements PtyTransport {
 
   kill(id: string): void {
     invoke("pty_kill", { id }).catch(() => {});
-  }
-
-  onData(handler: (id: string, data: string) => void): () => void {
-    let cancelled = false;
-    let unlisten: (() => void) | undefined;
-    listen<PtyDataPayload>("pty-data", (event) => {
-      handler(event.payload.id, event.payload.data);
-    }).then((fn) => {
-      if (cancelled) fn();
-      else unlisten = fn;
-    });
-    return () => { cancelled = true; unlisten?.(); };
   }
 
   onExit(handler: (id: string, code: number | null) => void): () => void {

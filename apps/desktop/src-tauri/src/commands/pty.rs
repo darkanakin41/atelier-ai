@@ -5,6 +5,7 @@ use std::fs::{self, File};
 use std::io::{BufWriter, Read, Write};
 use std::sync::Mutex;
 use std::thread;
+use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 pub struct PtySession {
@@ -40,12 +41,6 @@ pub(crate) struct PtyStartArgs {
 }
 
 #[derive(Serialize, Clone)]
-struct PtyDataPayload {
-    id: String,
-    data: String,
-}
-
-#[derive(Serialize, Clone)]
 struct PtyExitPayload {
     id: String,
     exit_code: Option<i64>,
@@ -56,6 +51,7 @@ pub fn pty_start(
     app: AppHandle,
     state: State<'_, PtyMap>,
     args: PtyStartArgs,
+    on_data: Channel<InvokeResponseBody>,
 ) -> Result<(), String> {
     {
         let mut map = state.0.lock().unwrap_or_else(|e| e.into_inner());
@@ -117,17 +113,13 @@ pub fn pty_start(
                 match reader.read(&mut buf) {
                     Ok(0) => break,
                     Ok(n) => {
-                        let text = String::from_utf8_lossy(&buf[..n]).to_string();
                         if let Some(ref mut w) = log {
                             let _ = w.write_all(&buf[..n]);
                         }
-                        let _ = app_handle.emit(
-                            "pty-data",
-                            PtyDataPayload {
-                                id: id.clone(),
-                                data: text,
-                            },
-                        );
+                        // Forward raw bytes over the per-session channel — no UTF-8
+                        // decode here, so multi-byte chars split across reads stay
+                        // intact for xterm's streaming decoder to reassemble.
+                        let _ = on_data.send(InvokeResponseBody::Raw(buf[..n].to_vec()));
                     }
                     Err(_) => break,
                 }
