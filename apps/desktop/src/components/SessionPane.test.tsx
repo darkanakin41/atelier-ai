@@ -58,6 +58,29 @@ describe("SessionPane waiting banner", () => {
   });
 });
 
+describe("SessionPane status ring", () => {
+  it("rings the pane amber when blocked", () => {
+    const { container } = render(<SessionPane {...baseProps} session={makeSession({ status: "blocked" })} />);
+    expect(container.querySelector('[data-status-ring="blocked"]')).not.toBeNull();
+  });
+  it("rings the pane blue when done", () => {
+    const { container } = render(<SessionPane {...baseProps} session={makeSession({ status: "done" })} />);
+    expect(container.querySelector('[data-status-ring="done"]')).not.toBeNull();
+  });
+  it("no ring when working", () => {
+    const { container } = render(<SessionPane {...baseProps} session={makeSession({ status: "working" })} />);
+    expect(container.querySelector("[data-status-ring]")).toBeNull();
+  });
+  it("no ring when idle", () => {
+    const { container } = render(<SessionPane {...baseProps} session={makeSession({ status: "idle" })} />);
+    expect(container.querySelector("[data-status-ring]")).toBeNull();
+  });
+  it("no ring when exited", () => {
+    const { container } = render(<SessionPane {...baseProps} session={makeSession({ status: "exited" })} />);
+    expect(container.querySelector("[data-status-ring]")).toBeNull();
+  });
+});
+
 describe("SessionPane header controls", () => {
   it("fullscreen toggle calls onToggleFullscreen", () => {
     const onToggleFullscreen = vi.fn();

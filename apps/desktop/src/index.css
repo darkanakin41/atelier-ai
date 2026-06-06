@@ -98,6 +98,8 @@
     --amber-glow:   oklch(0.63  0.23  17 / 20%);
     --pulse:        oklch(0.72  0.19  148);  /* green for running */
     --pulse-glow:   oklch(0.72  0.19  148 / 25%);
+    --sky:          rgb(56 189 248);          /* sky for done */
+    --sky-glow:     rgb(56 189 248 / 0.5);
 }
 
 /* Keep .dark in sync so shadcn sub-components that check for .dark work */

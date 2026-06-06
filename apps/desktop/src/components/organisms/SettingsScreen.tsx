@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { StatusDot } from "@/components/atoms/StatusDot";
+import { ToggleRow } from "@/components/molecules/ToggleRow";
 import { MachineAccounts } from "@/components/organisms/MachineAccounts";
 import { UsageTab } from "@/components/organisms/UsageTab";
 import { AGENTS, type AgentId } from "@/lib/agents";
@@ -20,6 +21,8 @@ import { useBackend } from "@/store/backend";
 
 export function SettingsScreen({ onClose }: { onClose: () => void }) {
   const settings = useSettings();
+  const n = settings.notifications;
+  const set = (patch: Partial<typeof n>) => settings.update({ notifications: { ...n, ...patch } });
   const { url, online, setUrl } = useBackend();
   const [urlDraft, setUrlDraft] = useState(url);
 
@@ -48,6 +51,7 @@ export function SettingsScreen({ onClose }: { onClose: () => void }) {
             <TabsTrigger value="general">General</TabsTrigger>
             <TabsTrigger value="machines">Machines</TabsTrigger>
             <TabsTrigger value="usage">Usage</TabsTrigger>
+            <TabsTrigger value="notifications">Notifications</TabsTrigger>
           </TabsList>
 
           <div className="min-h-[20rem] flex-1">
@@ -153,6 +157,22 @@ export function SettingsScreen({ onClose }: { onClose: () => void }) {
 
             <TabsContent value="usage" className="max-w-2xl">
               <UsageTab />
+            </TabsContent>
+
+            <TabsContent value="notifications" className="flex max-w-md flex-col gap-4">
+              <ToggleRow id="notif-enabled" label="Enable notifications" checked={n.enabled} onChange={(v) => set({ enabled: v })} />
+              <div className="flex flex-col gap-3 border-l border-border/40 pl-3">
+                <span className="font-mono text-[9px] tracking-[0.2em] text-muted-foreground/60 uppercase">Notify when</span>
+                <ToggleRow id="notif-blocked" label="Agent is blocked" checked={n.onBlocked} disabled={!n.enabled} onChange={(v) => set({ onBlocked: v })} />
+                <ToggleRow id="notif-done" label="Agent finishes (done)" checked={n.onDone} disabled={!n.enabled} onChange={(v) => set({ onDone: v })} />
+                <span className="mt-1 font-mono text-[9px] tracking-[0.2em] text-muted-foreground/60 uppercase">Delivery</span>
+                <ToggleRow id="notif-toast" label="In-app toast" checked={n.toast} disabled={!n.enabled} onChange={(v) => set({ toast: v })} />
+                <ToggleRow id="notif-system" label="System notification" checked={n.system} disabled={!n.enabled} onChange={(v) => set({ system: v })} />
+                <div className="pl-4">
+                  <ToggleRow id="notif-system-unfocused" label="Only when window unfocused" checked={n.systemOnlyWhenUnfocused} disabled={!n.enabled || !n.system} onChange={(v) => set({ systemOnlyWhenUnfocused: v })} />
+                </div>
+                <ToggleRow id="notif-sound" label="Play sound" checked={n.sound} disabled={!n.enabled} onChange={(v) => set({ sound: v })} />
+              </div>
             </TabsContent>
           </div>
         </Tabs>

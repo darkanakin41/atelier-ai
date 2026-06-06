@@ -10,6 +10,7 @@
     "dialog:default",
     "store:default",
     "clipboard-manager:allow-read-image",
+    "notification:default",
     {
       "identifier": "http:default",
       "allow": [

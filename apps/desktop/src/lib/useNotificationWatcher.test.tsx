@@ -1,0 +1,127 @@
+import { renderHook } from "@testing-library/react";
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { toast } from "sonner";
+import { sendNotification } from "@tauri-apps/plugin-notification";
+import { useSettings } from "@/store/settings";
+import type { NotificationSettings } from "./notifications";
+
+vi.mock("sonner", () => ({ toast: vi.fn() }));
+vi.mock("@tauri-apps/plugin-notification", () => ({
+  isPermissionGranted: vi.fn(async () => true),
+  requestPermission: vi.fn(async () => "granted"),
+  sendNotification: vi.fn(),
+}));
+
+let focusHandler: ((e: { payload: boolean }) => void) | undefined;
+const mockUnfocus = vi.fn();
+vi.mock("@tauri-apps/api/window", () => ({
+  getCurrentWindow: () => ({
+    onFocusChanged: vi.fn(async (cb: (e: { payload: boolean }) => void) => {
+      focusHandler = cb;
+      return mockUnfocus;
+    }),
+  }),
+}));
+
+const mockUnsub = vi.fn();
+let subscribeListener: ((state: any, prev: any) => void) | undefined;
+vi.mock("@/store/workspaces", () => ({
+  useWorkspaces: {
+    subscribe: vi.fn((listener: (state: any, prev: any) => void) => {
+      subscribeListener = listener;
+      return mockUnsub;
+    }),
+  },
+}));
+
+vi.mock("@/store/settings", () => ({
+  useSettings: { getState: vi.fn() },
+}));
+
+import { useNotificationWatcher } from "./useNotificationWatcher";
+
+const FULL_SETTINGS: NotificationSettings = {
+  enabled: true,
+  onBlocked: true,
+  onDone: true,
+  toast: true,
+  system: true,
+  systemOnlyWhenUnfocused: true,
+  sound: false,
+};
+
+function setSettings(overrides: Partial<NotificationSettings>) {
+  (useSettings.getState as any).mockReturnValue({
+    notifications: { ...FULL_SETTINGS, ...overrides },
+  });
+}
+
+// A session going working -> blocked in workspace "w2" (non-active; active is "w1").
+function makeTransition() {
+  const prev = {
+    layouts: { w2: { sessions: [{ sessionId: "s1", status: "working", name: "agent" }] } },
+  };
+  const state = {
+    activeId: "w1",
+    layouts: { w2: { sessions: [{ sessionId: "s1", status: "blocked", name: "agent" }] } },
+    workspaces: [{ id: "w2", name: "Workspace 2" }],
+  };
+  return { state, prev };
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  focusHandler = undefined;
+  subscribeListener = undefined;
+  setSettings({});
+});
+
+describe("useNotificationWatcher", () => {
+  it("focused transition fires a toast (and not a system notification)", async () => {
+    renderHook(() => useNotificationWatcher());
+    expect(subscribeListener).toBeDefined();
+
+    const { state, prev } = makeTransition();
+    subscribeListener!(state, prev);
+
+    expect(toast).toHaveBeenCalledTimes(1);
+    expect(toast).toHaveBeenCalledWith("Workspace 2", { description: "agent — Needs your input" });
+    expect(sendNotification).not.toHaveBeenCalled();
+  });
+
+  it("unfocused transition fires a system notification and no toast", async () => {
+    renderHook(() => useNotificationWatcher());
+    // flush the onFocusChanged promise so focusHandler is captured
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(focusHandler).toBeDefined();
+    focusHandler!({ payload: false });
+
+    const { state, prev } = makeTransition();
+    subscribeListener!(state, prev);
+    // systemNotify awaits the permission check before sendNotification
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(toast).not.toHaveBeenCalled();
+    expect(sendNotification).toHaveBeenCalledTimes(1);
+  });
+
+  it("does nothing when notifications are disabled", () => {
+    setSettings({ enabled: false });
+    renderHook(() => useNotificationWatcher());
+
+    const { state, prev } = makeTransition();
+    subscribeListener!(state, prev);
+
+    expect(toast).not.toHaveBeenCalled();
+    expect(sendNotification).not.toHaveBeenCalled();
+  });
+
+  it("unsubscribes from the store on unmount", () => {
+    const { unmount } = renderHook(() => useNotificationWatcher());
+    expect(mockUnsub).not.toHaveBeenCalled();
+    unmount();
+    expect(mockUnsub).toHaveBeenCalledTimes(1);
+  });
+});
