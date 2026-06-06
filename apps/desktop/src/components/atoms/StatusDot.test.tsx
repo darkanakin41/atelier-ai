@@ -4,8 +4,8 @@ import { StatusDot } from "./StatusDot";
 
 describe("StatusDot", () => {
   it("has aria-label matching status", () => {
-    const { rerender } = render(<StatusDot status="running" />);
-    expect(screen.getByRole("generic", { name: "running" })).toBeInTheDocument();
+    const { rerender } = render(<StatusDot status="working" />);
+    expect(screen.getByRole("generic", { name: "working" })).toBeInTheDocument();
 
     rerender(<StatusDot status="idle" />);
     expect(screen.getByRole("generic", { name: "idle" })).toBeInTheDocument();
@@ -14,9 +14,9 @@ describe("StatusDot", () => {
     expect(screen.getByRole("generic", { name: "exited" })).toBeInTheDocument();
   });
 
-  it("applies pulse-running class for running status", () => {
-    render(<StatusDot status="running" />);
-    const el = screen.getByRole("generic", { name: "running" });
+  it("applies pulse-running class for working status", () => {
+    render(<StatusDot status="working" />);
+    const el = screen.getByRole("generic", { name: "working" });
     expect(el.className).toContain("pulse-running");
   });
 
@@ -32,9 +32,9 @@ describe("StatusDot", () => {
     expect(el.className).toContain("bg-destructive");
   });
 
-  it("sets inline style for running status", () => {
-    render(<StatusDot status="running" />);
-    const el = screen.getByRole("generic", { name: "running" }) as HTMLElement;
+  it("sets inline style for working status", () => {
+    render(<StatusDot status="working" />);
+    const el = screen.getByRole("generic", { name: "working" }) as HTMLElement;
     expect(el.style.backgroundColor).toBeTruthy();
   });
 
@@ -48,20 +48,26 @@ describe("StatusDot", () => {
     expect(el.style.backgroundColor).toBe("");
   });
 
-  it("has aria-label 'waiting' for waiting status", () => {
-    render(<StatusDot status="waiting" />);
-    expect(screen.getByRole("generic", { name: "waiting" })).toBeInTheDocument();
+  it("has aria-label 'blocked' for blocked status", () => {
+    render(<StatusDot status="blocked" />);
+    expect(screen.getByRole("generic", { name: "blocked" })).toBeInTheDocument();
   });
 
-  it("applies pulse-running class for waiting status", () => {
-    render(<StatusDot status="waiting" />);
-    const el = screen.getByRole("generic", { name: "waiting" });
+  it("applies pulse-running class for blocked status", () => {
+    render(<StatusDot status="blocked" />);
+    const el = screen.getByRole("generic", { name: "blocked" });
     expect(el.className).toContain("pulse-running");
   });
 
-  it("sets amber inline style for waiting status", () => {
-    render(<StatusDot status="waiting" />);
-    const el = screen.getByRole("generic", { name: "waiting" }) as HTMLElement;
+  it("sets amber inline style for blocked status", () => {
+    render(<StatusDot status="blocked" />);
+    const el = screen.getByRole("generic", { name: "blocked" }) as HTMLElement;
     expect(el.style.backgroundColor).toBeTruthy();
+  });
+
+  it("applies sky-400 class for done status", () => {
+    render(<StatusDot status="done" />);
+    const el = screen.getByRole("generic", { name: "done" });
+    expect(el.className).toContain("bg-sky-400");
   });
 });

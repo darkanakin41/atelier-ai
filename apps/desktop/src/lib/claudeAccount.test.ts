@@ -10,8 +10,8 @@ const ok: ClaudeAccount = {
 
 describe("accountDot", () => {
   it("maps each status to a StatusDot status", () => {
-    expect(accountDot("ok")).toBe("running");
-    expect(accountDot("not_logged_in")).toBe("waiting");
+    expect(accountDot("ok")).toBe("working");
+    expect(accountDot("not_logged_in")).toBe("blocked");
     expect(accountDot("not_installed")).toBe("idle");
     expect(accountDot("error")).toBe("exited");
   });

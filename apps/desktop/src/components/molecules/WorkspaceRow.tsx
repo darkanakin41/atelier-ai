@@ -9,18 +9,18 @@ import { AGENTS } from "@/lib/agents";
 import { formatRelativeTime } from "@/lib/time";
 import { useWorkspaces, type Workspace } from "@/store/workspaces";
 import { cn } from "@/lib/utils";
+import type { SessionStatus } from "@/lib/sessionStatus";
 
 export type RowProps = {
   workspace: Workspace;
   active: boolean;
   sessionCount: number;
-  waiting?: boolean;
+  status: SessionStatus;
   style?: React.CSSProperties;
   onOpen: () => void;
 };
 
-export function WorkspaceRow({ workspace, active, sessionCount, waiting = false, style, onOpen }: RowProps) {
-  const running = sessionCount > 0;
+export function WorkspaceRow({ workspace, active, sessionCount, status, style, onOpen }: RowProps) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(workspace.name);
   const rename = useWorkspaces((s) => s.rename);
@@ -101,7 +101,7 @@ export function WorkspaceRow({ workspace, active, sessionCount, waiting = false,
             )}
             style={active ? { borderLeftColor: "var(--amber)" } : undefined}
           >
-            <WorkspaceAvatar name={workspace.name} running={running} waiting={waiting} />
+            <WorkspaceAvatar name={workspace.name} status={status} />
 
             <div className="flex min-w-0 flex-1 flex-col">
               <span className="truncate font-mono text-[13px]">{workspace.name}</span>
@@ -118,7 +118,7 @@ export function WorkspaceRow({ workspace, active, sessionCount, waiting = false,
               </span>
             )}
 
-            {waiting && (
+            {status === "blocked" && (
               <span
                 className="rounded px-1 font-mono text-[9px] pulse-running"
                 style={{ background: "var(--amber-glow)", color: "var(--amber)" }}

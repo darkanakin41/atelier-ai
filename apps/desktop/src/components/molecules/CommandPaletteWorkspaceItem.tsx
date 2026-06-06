@@ -29,7 +29,7 @@ export function CommandPaletteWorkspaceItem({ item, isActive, onActivate, onHove
         isActive ? "bg-muted/50" : "hover:bg-muted/20",
       )}
     >
-      <StatusDot status={item.running ? "running" : "idle"} />
+      <StatusDot status={item.running ? "working" : "idle"} />
       <span className="min-w-0 flex-1">
         <span
           className="block truncate font-mono text-sm font-medium"

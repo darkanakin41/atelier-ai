@@ -13,6 +13,7 @@ import { WorkspaceContextMenu } from "@/components/molecules/WorkspaceContextMen
 import { BackendStatus } from "@/components/molecules/BackendStatus";
 import { cn } from "@/lib/utils";
 import { useWorkspaces } from "@/store/workspaces";
+import { aggregateStatus } from "@/lib/sessionStatus";
 
 type SidebarProps = {
   onNewWorkspace: () => void;
@@ -64,8 +65,7 @@ export function Sidebar({ onNewWorkspace, width, collapsed, onToggleCollapse, on
         </button>
 
         {sortedWorkspaces.map((ws) => {
-          const running = (layouts[ws.id]?.sessions.length ?? 0) > 0;
-          const waiting = layouts[ws.id]?.sessions.some((s) => s.status === "waiting") ?? false;
+          const status = aggregateStatus(layouts[ws.id]?.sessions ?? []);
           const active = ws.id === activeId;
           return (
             <ContextMenu key={ws.id}>
@@ -79,7 +79,7 @@ export function Sidebar({ onNewWorkspace, width, collapsed, onToggleCollapse, on
                     active ? "bg-amber/10" : "hover:bg-muted/60",
                   )}
                 >
-                  <WorkspaceAvatar name={ws.name} running={running} waiting={waiting} />
+                  <WorkspaceAvatar name={ws.name} status={status} />
                 </button>
               </ContextMenuTrigger>
               <WorkspaceContextMenu workspace={ws} />
@@ -164,17 +164,20 @@ export function Sidebar({ onNewWorkspace, width, collapsed, onToggleCollapse, on
           <EmptyState message="No matches." />
         ) : (
           <ul className="flex flex-col">
-            {visibleWorkspaces.map((ws, i) => (
-              <WorkspaceRow
-                key={ws.id}
-                workspace={ws}
-                active={ws.id === activeId}
-                sessionCount={layouts[ws.id]?.sessions.length ?? 0}
-                waiting={layouts[ws.id]?.sessions.some((s) => s.status === "waiting") ?? false}
-                style={{ animationDelay: `${i * 30}ms` }}
-                onOpen={() => openWorkspace(ws.id)}
-              />
-            ))}
+            {visibleWorkspaces.map((ws, i) => {
+              const status = aggregateStatus(layouts[ws.id]?.sessions ?? []);
+              return (
+                <WorkspaceRow
+                  key={ws.id}
+                  workspace={ws}
+                  active={ws.id === activeId}
+                  sessionCount={layouts[ws.id]?.sessions.length ?? 0}
+                  status={status}
+                  style={{ animationDelay: `${i * 30}ms` }}
+                  onOpen={() => openWorkspace(ws.id)}
+                />
+              );
+            })}
           </ul>
         )}
       </div>

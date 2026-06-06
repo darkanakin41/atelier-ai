@@ -1,7 +1,8 @@
+import type { SessionStatus } from "@/lib/sessionStatus";
+
 type Props = {
   name: string;
-  running?: boolean;
-  waiting?: boolean;
+  status?: SessionStatus;
   size?: "sm" | "md";
 };
 
@@ -13,7 +14,7 @@ function nameToHue(name: string): number {
   return hash % 360;
 }
 
-export function WorkspaceAvatar({ name, running = false, waiting = false, size = "sm" }: Props) {
+export function WorkspaceAvatar({ name, status = "idle", size = "sm" }: Props) {
   const hue = nameToHue(name);
   const initial = (name[0] ?? "?").toUpperCase();
   const dim = size === "sm" ? "size-5 text-[9px]" : "size-6 text-[10px]";
@@ -26,12 +27,14 @@ export function WorkspaceAvatar({ name, running = false, waiting = false, size =
       >
         {initial}
       </div>
-      {waiting ? (
+      {status === "blocked" ? (
         <div
           className="absolute -bottom-0.5 -right-0.5 size-1.5 rounded-full pulse-running ring-1 ring-card"
           style={{ backgroundColor: "var(--amber)", boxShadow: "0 0 4px var(--amber-glow)" }}
         />
-      ) : running ? (
+      ) : status === "done" ? (
+        <div className="absolute -bottom-0.5 -right-0.5 size-1.5 rounded-full bg-sky-400 ring-1 ring-card" />
+      ) : status === "working" ? (
         <div className="absolute -bottom-0.5 -right-0.5 size-1.5 rounded-full bg-emerald-400 ring-1 ring-card" />
       ) : null}
     </div>
