@@ -857,6 +857,36 @@ describe("persist side effects — setDirection / reorderSessions / remove", () 
     expect(saved).not.toHaveProperty("w1");
     expect(saved).toHaveProperty("w2");
   });
+
+  it("focusSession persists the active pane after the debounce window, not synchronously", () => {
+    vi.useFakeTimers();
+    const [first] = openedWithSessions();
+    mockSet.mockClear();
+
+    useWorkspaces.getState().focusSession("ws-1", first);
+    expect(mockSet.mock.calls.filter(([k]) => k === "saved-sessions")).toHaveLength(0);
+
+    vi.advanceTimersByTime(900);
+    expect(lastSavedSessions()["ws-1"].activeIndex).toBe(0);
+    vi.useRealTimers();
+  });
+
+  it("rapid focusSession calls coalesce into a single debounced write", () => {
+    vi.useFakeTimers();
+    const [first, second] = openedWithSessions();
+    mockSet.mockClear();
+
+    useWorkspaces.getState().focusSession("ws-1", first);
+    useWorkspaces.getState().focusSession("ws-1", second);
+    useWorkspaces.getState().focusSession("ws-1", first);
+    expect(mockSet.mock.calls.filter(([k]) => k === "saved-sessions")).toHaveLength(0);
+
+    vi.advanceTimersByTime(900);
+    const writes = mockSet.mock.calls.filter(([k]) => k === "saved-sessions");
+    expect(writes).toHaveLength(1);
+    expect(lastSavedSessions()["ws-1"].activeIndex).toBe(0);
+    vi.useRealTimers();
+  });
 });
 
 describe("useWorkspaces.reorderSessions", () => {
