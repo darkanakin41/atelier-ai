@@ -4,6 +4,7 @@ import type { AgentId } from "@/lib/agents";
 import { useBackend } from "./backend";
 import type { BackendClient, BackendWorkspace } from "@/lib/backendClient";
 import { reduceStatus, type SessionStatus, type SessionEvent } from "@/lib/sessionStatus";
+import { toBlueprint, rehydrate, type RestorableLayout } from "@/lib/sessionRestore";
 
 export type Workspace = {
   id: string;
@@ -46,6 +47,7 @@ const STORE_FILE = "workspaces.json";
 const CACHE_KEY = "workspaces";
 const HISTORY_KEY = "workspace-history";
 const LAYOUTS_KEY = "workspace-layouts";
+const SAVED_KEY = "saved-sessions";
 const PENDING_KEY = "workspace-pending";
 const HISTORY_LIMIT = 20;
 
@@ -60,6 +62,7 @@ type State = {
   history: WorkspaceSnapshot[];
   activeId?: string;
   layouts: Record<string, WorkspaceLayout>;
+  restorable: Record<string, RestorableLayout>;
   loaded: boolean;
   pendingSync: string[];
 
@@ -117,9 +120,25 @@ async function persistHistory(history: WorkspaceSnapshot[]) {
   await store.save();
 }
 
-async function persistLayouts(layouts: Record<string, WorkspaceLayout>) {
-  await store.set(LAYOUTS_KEY, layouts);
+async function persistSessions(
+  layouts: Record<string, WorkspaceLayout>,
+  restorable: Record<string, RestorableLayout>,
+) {
+  const saved: Record<string, RestorableLayout> = {};
+  for (const id of new Set([...Object.keys(layouts), ...Object.keys(restorable)])) {
+    saved[id] = restorable[id] ?? toBlueprint(layouts[id]);
+  }
+  await store.set(SAVED_KEY, saved);
   await store.save();
+}
+
+function deriveLegacyBlueprints(
+  legacy: Record<string, WorkspaceLayout> | undefined,
+): Record<string, RestorableLayout> {
+  if (!legacy) return {};
+  const out: Record<string, RestorableLayout> = {};
+  for (const [id, layout] of Object.entries(legacy)) out[id] = toBlueprint(layout);
+  return out;
 }
 
 async function persistPending(pending: string[]) {
@@ -198,7 +217,7 @@ function addSessionOfKind(
     return { workspaces: nextWorkspaces, layouts: nextLayouts };
   });
   if (nextWorkspaces) void persistCache(nextWorkspaces);
-  if (nextLayouts) void persistLayouts(nextLayouts);
+  if (nextLayouts) void persistSessions(nextLayouts, useWorkspaces.getState().restorable);
 }
 
 export const useWorkspaces = create<State>((set, get) => ({
@@ -206,6 +225,7 @@ export const useWorkspaces = create<State>((set, get) => ({
   history: [],
   activeId: undefined,
   layouts: {},
+  restorable: {},
   loaded: false,
   pendingSync: [],
 
@@ -213,21 +233,22 @@ export const useWorkspaces = create<State>((set, get) => ({
     // Load local cache first for immediate display
     const cached = (await store.get<Workspace[]>(CACHE_KEY)) ?? [];
     const history = (await store.get<WorkspaceSnapshot[]>(HISTORY_KEY)) ?? [];
-    const savedLayouts = (await store.get<Record<string, WorkspaceLayout>>(LAYOUTS_KEY)) ?? {};
     const pending = (await store.get<string[]>(PENDING_KEY)) ?? [];
 
+    const savedSessions =
+      (await store.get<Record<string, RestorableLayout>>(SAVED_KEY)) ??
+      deriveLegacyBlueprints(await store.get<Record<string, WorkspaceLayout>>(LAYOUTS_KEY));
+
     const layouts: Record<string, WorkspaceLayout> = {};
-    for (const [id, layout] of Object.entries(savedLayouts)) {
+    const restorable: Record<string, RestorableLayout> = {};
+    for (const [id, bp] of Object.entries(savedSessions)) {
       if (cached.some((w) => w.id === id)) {
-        layouts[id] = {
-          sessions: [],
-          direction: layout.direction,
-          activeSessionId: "",
-        };
+        restorable[id] = bp;
+        layouts[id] = { sessions: [], direction: bp.direction, activeSessionId: "" };
       }
     }
 
-    set({ workspaces: cached, history, layouts, loaded: true, pendingSync: pending });
+    set({ workspaces: cached, history, layouts, restorable, loaded: true, pendingSync: pending });
 
     // Try backend
     const { client, markOnline, markOffline } = useBackend.getState();
@@ -371,12 +392,13 @@ export const useWorkspaces = create<State>((set, get) => ({
 
   remove: async (id) => {
     const { [id]: _layout, ...remainingLayouts } = get().layouts;
+    const { [id]: _restorable, ...remainingRestorable } = get().restorable;
     const next = get().workspaces.filter((w) => w.id !== id);
     const activeId = get().activeId === id ? undefined : get().activeId;
     const pending = get().pendingSync.filter((p) => p !== id);
-    set({ workspaces: next, layouts: remainingLayouts, activeId, pendingSync: pending });
+    set({ workspaces: next, layouts: remainingLayouts, restorable: remainingRestorable, activeId, pendingSync: pending });
     await persistCache(next);
-    await persistLayouts(remainingLayouts);
+    await persistSessions(remainingLayouts, remainingRestorable);
     await persistPending(pending);
 
     const { client, markOnline, markOffline } = useBackend.getState();
@@ -398,23 +420,26 @@ export const useWorkspaces = create<State>((set, get) => ({
     if (!ws) return;
     const now = Date.now();
     const history = upsertHistory(s.history, { ...ws, lastOpenedAt: now });
-    const workspaces = s.workspaces.map((w) =>
-      w.id === id ? { ...w, lastOpenedAt: now } : w,
-    );
-    const layouts = s.layouts[id]
-      ? s.layouts
-      : {
-          ...s.layouts,
-          [id]: {
-            sessions: [],
-            direction: "horizontal",
-            activeSessionId: "",
-          } as WorkspaceLayout,
-        };
-    set({ activeId: id, workspaces, history, layouts });
+    let workspaces = s.workspaces.map((w) => (w.id === id ? { ...w, lastOpenedAt: now } : w));
+
+    let layout: WorkspaceLayout =
+      s.layouts[id] ?? { sessions: [], direction: "horizontal", activeSessionId: "" };
+    let restorable = s.restorable;
+
+    if (s.restorable[id] && layout.sessions.length === 0) {
+      const bp = s.restorable[id];
+      const { sessions, activeSessionId } = rehydrate(bp);
+      layout = { sessions, direction: bp.direction, activeSessionId };
+      const { [id]: _consumed, ...rest } = s.restorable;
+      restorable = rest;
+      workspaces = workspaces.map((w) => (w.id === id ? { ...w, sessionCount: sessions.length } : w));
+    }
+
+    const layouts = { ...s.layouts, [id]: layout };
+    set({ activeId: id, workspaces, history, layouts, restorable });
     void persistHistory(history);
     void persistCache(workspaces);
-    void persistLayouts(layouts);
+    void persistSessions(layouts, restorable);
   },
 
   deactivate: () => set({ activeId: undefined }),
@@ -446,7 +471,7 @@ export const useWorkspaces = create<State>((set, get) => ({
       };
       return { layouts: nextLayouts };
     });
-    if (nextLayouts) void persistLayouts(nextLayouts);
+    if (nextLayouts) void persistSessions(nextLayouts, get().restorable);
   },
 
   focusSession: (workspaceId, sessionId) => {
@@ -463,16 +488,18 @@ export const useWorkspaces = create<State>((set, get) => ({
   },
 
   setDirection: (workspaceId, direction) => {
+    let nextLayouts: Record<string, WorkspaceLayout> | undefined;
     set((s) => {
       const layout = s.layouts[workspaceId];
       if (!layout) return s;
-      return {
-        layouts: { ...s.layouts, [workspaceId]: { ...layout, direction } },
-      };
+      nextLayouts = { ...s.layouts, [workspaceId]: { ...layout, direction } };
+      return { layouts: nextLayouts };
     });
+    if (nextLayouts) void persistSessions(nextLayouts, get().restorable);
   },
 
   reorderSessions: (workspaceId, activeId, overId) => {
+    let nextLayouts: Record<string, WorkspaceLayout> | undefined;
     set((s) => {
       const layout = s.layouts[workspaceId];
       if (!layout) return s;
@@ -482,10 +509,10 @@ export const useWorkspaces = create<State>((set, get) => ({
       const sessions = [...layout.sessions];
       const [moved] = sessions.splice(from, 1);
       sessions.splice(to, 0, moved);
-      return {
-        layouts: { ...s.layouts, [workspaceId]: { ...layout, sessions } },
-      };
+      nextLayouts = { ...s.layouts, [workspaceId]: { ...layout, sessions } };
+      return { layouts: nextLayouts };
     });
+    if (nextLayouts) void persistSessions(nextLayouts, get().restorable);
   },
 
   applySessionEvent: (workspaceId, sessionId, event) => {
@@ -524,7 +551,7 @@ export const useWorkspaces = create<State>((set, get) => ({
       };
       return { layouts: nextLayouts };
     });
-    if (nextLayouts) void persistLayouts(nextLayouts);
+    if (nextLayouts) void persistSessions(nextLayouts, get().restorable);
   },
 
   resetSession: (workspaceId, sessionId) => {
