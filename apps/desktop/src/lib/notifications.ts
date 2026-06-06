@@ -1,4 +1,4 @@
-import type { WorkspaceLayout } from "@/store/workspaces";
+import type { WorkspaceLayout } from "@/lib/workspaceTypes";
 
 export type NotifyTrigger = "blocked" | "done";
 

@@ -1,4 +1,4 @@
-import type { Session, WorkspaceLayout, SplitDirection } from "@/store/workspaces";
+import type { Session, WorkspaceLayout, SplitDirection } from "@/lib/workspaceTypes";
 
 export type RestorableLayout = {
   sessions: { kind: Session["kind"]; name?: string }[];

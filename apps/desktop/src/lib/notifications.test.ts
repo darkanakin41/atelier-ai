@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { diffTransitions, shouldNotify, type NotificationSettings } from "./notifications";
-import type { WorkspaceLayout } from "@/store/workspaces";
+import type { WorkspaceLayout } from "@/lib/workspaceTypes";
 
 const layout = (sessions: { sessionId: string; status: string }[]): WorkspaceLayout =>
   ({ sessions: sessions as any, direction: "horizontal", activeSessionId: "" });

@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { toBlueprint, rehydrate, type RestorableLayout } from "./sessionRestore";
-import type { WorkspaceLayout } from "@/store/workspaces";
+import type { WorkspaceLayout } from "@/lib/workspaceTypes";
 
 const layout = (sessions: { sessionId: string; kind: "agent" | "terminal"; name?: string }[], activeSessionId = "", direction: "horizontal" | "vertical" = "horizontal"): WorkspaceLayout =>
   ({ sessions: sessions.map((s) => ({ ...s, status: "working" as const })), direction, activeSessionId });
