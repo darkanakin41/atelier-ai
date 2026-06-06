@@ -3,8 +3,11 @@ import { LazyStore } from "@tauri-apps/plugin-store";
 import type { AgentId } from "@/lib/agents";
 import { useBackend } from "./backend";
 import type { BackendClient, BackendWorkspace } from "@/lib/backendClient";
-import { reduceStatus, type SessionStatus, type SessionEvent } from "@/lib/sessionStatus";
+import { reduceStatus, type SessionEvent } from "@/lib/sessionStatus";
 import { toBlueprint, rehydrate, type RestorableLayout } from "@/lib/sessionRestore";
+import type { Session, SplitDirection, WorkspaceLayout } from "@/lib/workspaceTypes";
+
+export type { Session, SplitDirection, WorkspaceLayout };
 
 export type Workspace = {
   id: string;
@@ -16,22 +19,6 @@ export type Workspace = {
   createdAt: number;
   lastOpenedAt?: number;
   sessionCount: number;
-};
-
-export type Session = {
-  sessionId: string;
-  kind: "agent" | "terminal";
-  status: SessionStatus;
-  name?: string;
-  epoch?: number;
-};
-
-export type SplitDirection = "horizontal" | "vertical";
-
-export type WorkspaceLayout = {
-  sessions: Session[];
-  direction: SplitDirection;
-  activeSessionId: string;
 };
 
 export type WorkspaceSnapshot = {
