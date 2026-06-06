@@ -1,4 +1,4 @@
-import { useEffect, useCallback, useState } from "react";
+import { useEffect, useCallback, useState, useRef, Fragment } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   DndContext,
@@ -20,6 +20,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { Sidebar } from "@/components/Sidebar";
 import { WorkspacePanel } from "@/components/WorkspacePanel";
 import { ResizeHandle } from "@/components/atoms/ResizeHandle";
+import { normalize } from "@/lib/paneSizes";
 import { ErrorBoundary } from "@/components/atoms/ErrorBoundary";
 import { ScriptDrawer, type DrawerScript } from "@/components/ScriptDrawer";
 import { NewWorkspacePage } from "@/components/NewWorkspacePage";
@@ -47,6 +48,7 @@ function App() {
   const focusSession = useWorkspaces((s) => s.focusSession);
   const setDirection = useWorkspaces((s) => s.setDirection);
   const reorderSessions = useWorkspaces((s) => s.reorderSessions);
+  const resizePane = useWorkspaces((s) => s.resizePane);
   const openWorkspace = useWorkspaces((s) => s.open);
   const applySessionEvent = useWorkspaces((s) => s.applySessionEvent);
   const renameSession = useWorkspaces((s) => s.renameSession);
@@ -67,6 +69,9 @@ function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [panelCollapsed, setPanelCollapsed] = useState(true);
   const [fullscreenSessionId, setFullscreenSessionId] = useState<string | undefined>(undefined);
+  // Active workspace's pane container, measured at drag time to convert a divider's
+  // pixel delta into a size fraction. Only the active workspace's handles are interactive.
+  const sessionContainerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     // Load backend config first so workspaces.load() uses the correct URL
@@ -312,6 +317,7 @@ function App() {
                 const ws = workspaces.find((w) => w.id === wsId);
                 if (!ws) return null;
                 const horiz = layout.direction === "horizontal";
+                const sizes = normalize(layout.sizes, layout.sessions.length);
                 const fsId = layout.sessions.some((s) => s.sessionId === fullscreenSessionId)
                   ? fullscreenSessionId
                   : undefined;
@@ -327,6 +333,7 @@ function App() {
                       strategy={horiz ? horizontalListSortingStrategy : verticalListSortingStrategy}
                     >
                       <div
+                        ref={isActiveWs ? sessionContainerRef : undefined}
                         className={`absolute inset-0 gap-1 p-1 ${horiz ? "flex-row" : "flex-col"} ${isActiveWs ? "flex" : "invisible pointer-events-none flex"}`}
                         aria-hidden={!isActiveWs}
                       >
@@ -349,11 +356,13 @@ function App() {
                             session.kind === "terminal"
                               ? buildTerminalCommand(ws.folder, ws.remoteHost)
                               : buildCommand(ws.agentId, ws.folder, ws.remoteHost);
+                          const isLast = index === layout.sessions.length - 1;
                           return (
+                            <Fragment key={`${session.sessionId}:${session.epoch ?? 0}`}>
                             <SessionPane
-                              key={`${session.sessionId}:${session.epoch ?? 0}`}
                               session={session}
                               index={index}
+                              flexGrow={sizes[index]}
                               isActive={session.sessionId === layout.activeSessionId && isActiveWs}
                               workspaceId={wsId}
                               ptyId={`${session.sessionId}:${session.epoch ?? 0}`}
@@ -391,6 +400,22 @@ function App() {
                               onRename={(name) => renameSession(wsId, session.sessionId, name)}
                               onShortcut={isActiveWs ? handleShortcut : () => false}
                             />
+                            {!isLast && (
+                              <ResizeHandle
+                                orientation={horiz ? "horizontal" : "vertical"}
+                                onResize={(delta) => {
+                                  const el = sessionContainerRef.current;
+                                  if (!el) return;
+                                  resizePane(
+                                    wsId,
+                                    index,
+                                    delta,
+                                    horiz ? el.clientWidth : el.clientHeight,
+                                  );
+                                }}
+                              />
+                            )}
+                            </Fragment>
                           );
                         })}
                       </div>

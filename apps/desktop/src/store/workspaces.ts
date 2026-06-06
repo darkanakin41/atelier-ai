@@ -6,6 +6,10 @@ import type { BackendClient, BackendWorkspace } from "@/lib/backendClient";
 import { reduceStatus, type SessionEvent } from "@/lib/sessionStatus";
 import { toBlueprint, rehydrate, type RestorableLayout } from "@/lib/sessionRestore";
 import type { Session, SplitDirection, WorkspaceLayout } from "@/lib/workspaceTypes";
+import { appendSize, removeSize, resizeAt, normalize } from "@/lib/paneSizes";
+
+// A pane can't be dragged smaller than this — keeps a terminal usable.
+const MIN_PANE_PX = 120;
 
 export type { Session, SplitDirection, WorkspaceLayout };
 
@@ -37,7 +41,7 @@ const LAYOUTS_KEY = "workspace-layouts";
 const SAVED_KEY = "saved-sessions";
 const PENDING_KEY = "workspace-pending";
 const HISTORY_LIMIT = 20;
-const FOCUS_PERSIST_DEBOUNCE_MS = 800;
+const LAYOUT_PERSIST_DEBOUNCE_MS = 800;
 
 const store = new LazyStore(STORE_FILE);
 
@@ -70,6 +74,7 @@ type State = {
   focusSession: (workspaceId: string, sessionId: string) => void;
   setDirection: (workspaceId: string, direction: SplitDirection) => void;
   reorderSessions: (workspaceId: string, activeId: string, overId: string) => void;
+  resizePane: (workspaceId: string, index: number, deltaPx: number, containerPx: number) => void;
   applySessionEvent: (workspaceId: string, sessionId: string, event: SessionEvent) => void;
   renameSession: (workspaceId: string, sessionId: string, name: string) => void;
   resetSession: (workspaceId: string, sessionId: string) => void;
@@ -120,14 +125,15 @@ async function persistSessions(
   await store.save();
 }
 
-// Focus changes fire on every pane click; coalesce them into one trailing write.
-let focusPersistTimer: ReturnType<typeof setTimeout> | undefined;
-function scheduleFocusPersist() {
-  if (focusPersistTimer) clearTimeout(focusPersistTimer);
-  focusPersistTimer = setTimeout(() => {
+// High-frequency layout writes (focus on every pane click, resize on every
+// mousemove tick) coalesce into one trailing write instead of hitting disk each event.
+let layoutPersistTimer: ReturnType<typeof setTimeout> | undefined;
+function schedulePersist() {
+  if (layoutPersistTimer) clearTimeout(layoutPersistTimer);
+  layoutPersistTimer = setTimeout(() => {
     const { layouts, restorable } = useWorkspaces.getState();
     void persistSessions(layouts, restorable);
-  }, FOCUS_PERSIST_DEBOUNCE_MS);
+  }, LAYOUT_PERSIST_DEBOUNCE_MS);
 }
 
 function deriveLegacyBlueprints(
@@ -210,6 +216,7 @@ function addSessionOfKind(
         ...layout,
         sessions: [...layout.sessions, session],
         activeSessionId: session.sessionId,
+        sizes: appendSize(normalize(layout.sizes, layout.sessions.length)),
       },
     };
     return { workspaces: nextWorkspaces, layouts: nextLayouts };
@@ -426,8 +433,8 @@ export const useWorkspaces = create<State>((set, get) => ({
 
     if (s.restorable[id] && layout.sessions.length === 0) {
       const bp = s.restorable[id];
-      const { sessions, activeSessionId } = rehydrate(bp);
-      layout = { sessions, direction: bp.direction, activeSessionId };
+      const { sessions, activeSessionId, sizes } = rehydrate(bp);
+      layout = { sessions, direction: bp.direction, activeSessionId, sizes };
       const { [id]: _consumed, ...rest } = s.restorable;
       restorable = rest;
       workspaces = workspaces.map((w) => (w.id === id ? { ...w, sessionCount: sessions.length } : w));
@@ -451,11 +458,13 @@ export const useWorkspaces = create<State>((set, get) => ({
     set((s) => {
       const layout = s.layouts[workspaceId];
       if (!layout) return s;
+      const removedIndex = layout.sessions.findIndex((s) => s.sessionId === sessionId);
+      if (removedIndex === -1) return s;
       const sessions = layout.sessions.filter((s) => s.sessionId !== sessionId);
       if (sessions.length === 0) {
         nextLayouts = {
           ...s.layouts,
-          [workspaceId]: { ...layout, sessions: [], activeSessionId: "" },
+          [workspaceId]: { ...layout, sessions: [], activeSessionId: "", sizes: [] },
         };
         return { layouts: nextLayouts };
       }
@@ -465,7 +474,12 @@ export const useWorkspaces = create<State>((set, get) => ({
           : layout.activeSessionId;
       nextLayouts = {
         ...s.layouts,
-        [workspaceId]: { ...layout, sessions, activeSessionId },
+        [workspaceId]: {
+          ...layout,
+          sessions,
+          activeSessionId,
+          sizes: removeSize(normalize(layout.sizes, layout.sessions.length), removedIndex),
+        },
       };
       return { layouts: nextLayouts };
     });
@@ -483,7 +497,7 @@ export const useWorkspaces = create<State>((set, get) => ({
         },
       };
     });
-    scheduleFocusPersist();
+    schedulePersist();
   },
 
   setDirection: (workspaceId, direction) => {
@@ -508,10 +522,30 @@ export const useWorkspaces = create<State>((set, get) => ({
       const sessions = [...layout.sessions];
       const [moved] = sessions.splice(from, 1);
       sessions.splice(to, 0, moved);
-      nextLayouts = { ...s.layouts, [workspaceId]: { ...layout, sessions } };
+      // Keep sizes positional: move the dragged pane's size the same way.
+      const sizes = normalize(layout.sizes, layout.sessions.length);
+      const [movedSize] = sizes.splice(from, 1);
+      sizes.splice(to, 0, movedSize);
+      nextLayouts = { ...s.layouts, [workspaceId]: { ...layout, sessions, sizes } };
       return { layouts: nextLayouts };
     });
     if (nextLayouts) void persistSessions(nextLayouts, get().restorable);
+  },
+
+  resizePane: (workspaceId, index, deltaPx, containerPx) => {
+    if (containerPx <= 0) return;
+    let nextLayouts: Record<string, WorkspaceLayout> | undefined;
+    set((s) => {
+      const layout = s.layouts[workspaceId];
+      if (!layout) return s;
+      const sizes = normalize(layout.sizes, layout.sessions.length);
+      const next = resizeAt(sizes, index, deltaPx / containerPx, MIN_PANE_PX / containerPx);
+      if (next === sizes) return s;
+      nextLayouts = { ...s.layouts, [workspaceId]: { ...layout, sizes: next } };
+      return { layouts: nextLayouts };
+    });
+    // Dragging fires many ticks; coalesce the writes into one trailing persist.
+    if (nextLayouts) schedulePersist();
   },
 
   applySessionEvent: (workspaceId, sessionId, event) => {
