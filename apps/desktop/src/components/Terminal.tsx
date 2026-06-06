@@ -12,8 +12,16 @@ import type { SessionEvent } from "@/lib/sessionStatus";
 import { attachWebglRenderer } from "@/lib/webglRenderer";
 import { RendererPool } from "@/lib/rendererPool";
 import { getTerminalTheme } from "@/lib/terminalThemes";
+import {
+  enterCopyMode,
+  reduceCopyMode,
+  xtermSelectArgs,
+  mapCopyKey,
+  INACTIVE,
+  type CopyModeState,
+} from "@/lib/copyMode";
 import { useSettings } from "@/store/settings";
-import { readImage } from "@tauri-apps/plugin-clipboard-manager";
+import { readImage, writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { SOFT_NEWLINE, IMAGE_PASTE_TRIGGER, isSoftNewline, isPasteShortcut } from "@/lib/terminalInput";
 import "@xterm/xterm/css/xterm.css";
 
@@ -56,6 +64,8 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
   const searchRef = useRef<SearchAddon | null>(null);
   const xtermRef = useRef<XTerm | null>(null);
   const terminalTheme = useSettings((s) => s.terminalTheme);
+  const copyRef = useRef<CopyModeState>(INACTIVE);
+  const [copyMode, setCopyMode] = useState(false);
 
   useImperativeHandle(ref, () => ({
     exportBuffer: () => {
@@ -147,8 +157,49 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     xtermRef.current = term;
     fitAddon.fit();
 
+    const renderCopySelection = (state: CopyModeState) => {
+      const { col, row, length } = xtermSelectArgs(
+        state,
+        { rows: term.rows, cols: term.cols },
+        term.buffer.active.baseY,
+      );
+      term.select(col, row, length);
+    };
+
     term.attachCustomKeyEventHandler((e) => {
       if (e.type !== "keydown") return true;
+
+      if (copyRef.current.active) {
+        const action = mapCopyKey(e.key);
+        if (action) {
+          e.preventDefault();
+          if (action === "yank") {
+            const text = term.getSelection();
+            if (text) void writeText(text).catch(() => {});
+          }
+          const { state, exit } = reduceCopyMode(copyRef.current, action, {
+            rows: term.rows,
+            cols: term.cols,
+          });
+          copyRef.current = state;
+          if (exit) {
+            term.clearSelection();
+            setCopyMode(false);
+          } else {
+            renderCopySelection(state);
+          }
+        }
+        return false; // swallow all other keys so nothing reaches the PTY
+      }
+
+      if (e.ctrlKey && e.shiftKey && (e.key === " " || e.code === "Space")) {
+        e.preventDefault();
+        const state = enterCopyMode({ rows: term.rows, cols: term.cols });
+        copyRef.current = state;
+        setCopyMode(true);
+        renderCopySelection(state);
+        return false;
+      }
       // Shift+Enter inserts a line break instead of submitting. xterm sends a
       // bare CR for it, which Claude treats as Enter, so emit the ESC+CR soft
       // newline its terminal-setup expects.
@@ -208,6 +259,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       xtermRef.current = null;
       fitRef.current = null;
       searchRef.current = null;
+      copyRef.current = INACTIVE;
     };
   }, [sessionId]);
 
@@ -243,6 +295,22 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
         onFocus={() => xtermRef.current?.focus()}
         onClick={() => xtermRef.current?.focus()}
       />
+
+      {copyMode && (
+        <div
+          className="pointer-events-none absolute left-3 top-2 z-20 flex items-center gap-1.5 rounded border bg-card/95 px-2 py-1 font-mono text-[9px] tracking-widest shadow-lg backdrop-blur-sm"
+          style={{
+            borderColor: "color-mix(in srgb, var(--amber) 45%, transparent)",
+            color: "var(--amber)",
+          }}
+        >
+          <span
+            className="inline-block size-1.5 rounded-full"
+            style={{ backgroundColor: "var(--amber)", boxShadow: "0 0 4px var(--amber-glow)" }}
+          />
+          COPY MODE · hjkl move · v select · y yank · esc exit
+        </div>
+      )}
 
       {searchOpen && (
         <div

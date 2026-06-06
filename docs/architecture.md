@@ -64,6 +64,7 @@ flowchart LR
 | `lib/ptyStreaming.ts` | `PtyStreamer` class: POST session → open WS → forward PTY chunks as `{ ts, data: base64 }`; PATCH session closed on exit. All operations best-effort (no-op if offline). |
 | `lib/usePtySession.ts` | React hook: invokes `pty_start` with a per-session byte `Channel` for output, wires the `pty-exit` event, drives `PtyStreamer`. |
 | `lib/rendererPool.ts` | `RendererPool`: bounds live WebGL contexts. Visible panes acquire a pooled `WebglAddon` (≤ cap, LRU by focus recency); hidden panes release theirs. Pure bookkeeping; attach/dispose injected as callbacks. |
+| `lib/copyMode.ts` | Pure keyboard copy-mode state machine: `enterCopyMode`, `reduceCopyMode` (hjkl/arrows, `g`/`G`, `0`/`$`, visual `v`, `y`, exit), `mapCopyKey`, `selectionRange`. `Terminal` maps the cursor cell to xterm buffer coords and renders it via `term.select()`. |
 | `lib/agents.ts` | `AGENTS` map + `buildCommand(agentId, folder, remoteHost?)`. |
 | `components/ui/*` | shadcn primitives. |
 | `lib/utils.ts` | `cn` helper. |
@@ -125,6 +126,7 @@ The Rust side keeps a `Mutex<HashMap<String, PtySession>>` so multiple PTYs run 
 6. **`PtyStreamer.start(workspaceId)`** — POSTs a session to the backend, opens a WebSocket to `/sessions/:id/stream`.
 7. **Bidirectional flow.** xterm `onData` → `invoke("pty_write")` → Rust writer. PTY output → reader thread → per-session channel (raw bytes) → xterm `write(Uint8Array)` + `PtyStreamer.forward(bytes)` → WS frame to backend.
    - **Input quirks (`lib/terminalInput.ts`).** Two behaviors a raw xterm doesn't give Claude Code for free, both handled in `Terminal`'s key handler and injected via `term.input(...)`: Shift+Enter sends `ESC+CR` (`\x1b\r`, the soft newline Claude's `/terminal-setup` binds for non-kitty terminals) instead of a bare CR that would submit. Ctrl+V forwards the `\x16` control byte so Claude reads the OS clipboard image itself — but only when an image is actually present: WebView2 never exposes clipboard images to the DOM `paste` event, so presence is checked via the `clipboard-manager` plugin's `readImage()` (rejects when there's no image). The handler doesn't `preventDefault`, so a text clipboard still pastes through the browser's normal path.
+   - **Copy mode (`lib/copyMode.ts`).** Ctrl+Shift+Space enters a keyboard copy mode: while active the key handler routes keys through the pure `reduceCopyMode` state machine (vim/arrow motion, `v` visual select, `y` yank, `Esc`/`q` exit) instead of the PTY, rendering the selection with `term.select()` and copying via the clipboard plugin on yank. Scoped to the visible viewport (scrollback navigation is a later refinement).
 8. **Exit.** Reader hits EOF, emits `pty-exit`. `PtyStreamer.close(exitCode)` PATCHes the session. Terminal prints `[process exited]`.
 9. **Delete / quit.** Terminal unmounts → `pty_kill` → entry dropped from map (EOF → reader exits).
 
