@@ -2,17 +2,20 @@ import { create } from "zustand";
 import { LazyStore } from "@tauri-apps/plugin-store";
 import type { AgentId } from "@/lib/agents";
 import type { NotificationSettings } from "@/lib/notifications";
+import { DEFAULT_TERMINAL_THEME } from "@/lib/terminalThemes";
 import { useBackend } from "./backend";
 
 export type Settings = {
   defaultAgentId: AgentId;
   terminalFontSize: number;
+  terminalTheme: string;
   notifications: NotificationSettings;
 };
 
 const DEFAULTS: Settings = {
   defaultAgentId: "claude",
   terminalFontSize: 14,
+  terminalTheme: DEFAULT_TERMINAL_THEME,
   notifications: {
     enabled: true,
     onBlocked: true,
@@ -65,6 +68,7 @@ export const useSettings = create<State>((set, get) => ({
     await store.set(KEY, {
       defaultAgentId: current.defaultAgentId,
       terminalFontSize: current.terminalFontSize,
+      terminalTheme: current.terminalTheme,
       notifications: current.notifications,
     });
     await store.save();

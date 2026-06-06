@@ -11,6 +11,8 @@ import { usePtySession } from "@/lib/usePtySession";
 import type { SessionEvent } from "@/lib/sessionStatus";
 import { attachWebglRenderer } from "@/lib/webglRenderer";
 import { RendererPool } from "@/lib/rendererPool";
+import { getTerminalTheme } from "@/lib/terminalThemes";
+import { useSettings } from "@/store/settings";
 import { readImage } from "@tauri-apps/plugin-clipboard-manager";
 import { SOFT_NEWLINE, IMAGE_PASTE_TRIGGER, isSoftNewline, isPasteShortcut } from "@/lib/terminalInput";
 import "@xterm/xterm/css/xterm.css";
@@ -53,6 +55,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
   const fitRef = useRef<FitAddon | null>(null);
   const searchRef = useRef<SearchAddon | null>(null);
   const xtermRef = useRef<XTerm | null>(null);
+  const terminalTheme = useSettings((s) => s.terminalTheme);
 
   useImperativeHandle(ref, () => ({
     exportBuffer: () => {
@@ -100,10 +103,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       cursorBlink: true,
       fontFamily: "'Geist Mono Variable', 'Symbols Nerd Font Mono', ui-monospace, monospace",
       fontSize: fontSize ?? 14,
-      theme: {
-        background: "#0a0a0a",
-        foreground: "#e5e5e5",
-      },
+      theme: getTerminalTheme(terminalTheme),
     });
 
     const fitAddon = new FitAddon();
@@ -219,6 +219,12 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
   }, [visible, ptyId]);
 
   usePtySession(ptyId, xtermRef, { command, args, cwd, env, workspaceId, onExit, onEvent });
+
+  // Live-apply theme changes to the existing terminal (no remount needed).
+  useEffect(() => {
+    const term = xtermRef.current;
+    if (term) term.options.theme = getTerminalTheme(terminalTheme);
+  }, [terminalTheme]);
 
   useEffect(() => {
     if (searchQuery) {

@@ -16,6 +16,7 @@ import { ToggleRow } from "@/components/molecules/ToggleRow";
 import { MachineAccounts } from "@/components/organisms/MachineAccounts";
 import { UsageTab } from "@/components/organisms/UsageTab";
 import { AGENTS, type AgentId } from "@/lib/agents";
+import { TERMINAL_THEMES } from "@/lib/terminalThemes";
 import { useSettings } from "@/store/settings";
 import { useBackend } from "@/store/backend";
 
@@ -89,6 +90,31 @@ export function SettingsScreen({ onClose }: { onClose: () => void }) {
                   </Button>
                   <span className="font-mono text-[10px] text-muted-foreground/50">px</span>
                 </div>
+              </div>
+
+              {/* Terminal theme */}
+              <div className="flex flex-col gap-2">
+                <Label
+                  htmlFor="settings-terminal-theme"
+                  className="font-mono text-[9px] tracking-[0.2em] text-muted-foreground/60 uppercase"
+                >
+                  Terminal theme
+                </Label>
+                <Select
+                  value={settings.terminalTheme}
+                  onValueChange={(v) => settings.update({ terminalTheme: v })}
+                >
+                  <SelectTrigger id="settings-terminal-theme" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {TERMINAL_THEMES.map((t) => (
+                      <SelectItem key={t.id} value={t.id}>
+                        {t.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
 
               {/* Default agent */}
