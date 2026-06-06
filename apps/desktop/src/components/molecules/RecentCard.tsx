@@ -31,7 +31,7 @@ export function RecentCard({ snapshot, exists, running, index, onOpen }: Props) 
         style={running ? { borderLeftColor: "var(--pulse)" } : undefined}
       >
         <div className="flex items-center gap-2">
-          <StatusDot status={running ? "running" : exists ? "idle" : "exited"} />
+          <StatusDot status={running ? "working" : exists ? "idle" : "exited"} />
           <span className={cn(
             "flex-1 truncate font-mono text-xs font-medium",
             !exists && "line-through decoration-muted-foreground/40",

@@ -7,6 +7,7 @@ import { UnicodeGraphemesAddon } from "@xterm/addon-unicode-graphemes";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ChevronUp, ChevronDown, X } from "lucide-react";
 import { usePtySession } from "@/lib/usePtySession";
+import type { SessionEvent } from "@/lib/sessionStatus";
 import { attachWebglRenderer } from "@/lib/webglRenderer";
 import { readImage } from "@tauri-apps/plugin-clipboard-manager";
 import { SOFT_NEWLINE, IMAGE_PASTE_TRIGGER, isSoftNewline, isPasteShortcut } from "@/lib/terminalInput";
@@ -27,14 +28,13 @@ type Props = {
   env?: Record<string, string>;
   fontSize?: number;
   onExit?: (exitCode: number) => void;
-  onWaiting?: () => void;
-  onInteract?: () => void;
+  onEvent?: (event: SessionEvent) => void;
   /** Return true to intercept the key (prevents PTY forwarding). */
   onShortcut?: (e: KeyboardEvent) => boolean;
 };
 
 export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
-  { sessionId, ptyId, workspaceId, command, args, cwd, env, fontSize, onExit, onWaiting, onInteract, onShortcut },
+  { sessionId, ptyId, workspaceId, command, args, cwd, env, fontSize, onExit, onEvent, onShortcut },
   ref,
 ) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -180,7 +180,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     };
   }, [sessionId]);
 
-  usePtySession(ptyId, xtermRef, { command, args, cwd, env, workspaceId, onExit, onWaiting, onInteract });
+  usePtySession(ptyId, xtermRef, { command, args, cwd, env, workspaceId, onExit, onEvent });
 
   useEffect(() => {
     if (searchQuery) {

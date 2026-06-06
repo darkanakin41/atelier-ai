@@ -139,7 +139,7 @@ export function SettingsScreen({ onClose }: { onClose: () => void }) {
                   </Button>
                 </div>
                 <div className="flex items-center gap-1.5">
-                  <StatusDot status={online ? "running" : "idle"} />
+                  <StatusDot status={online ? "working" : "idle"} />
                   <span className="font-mono text-[10px] text-muted-foreground/60">
                     {online ? "Connected" : "Disconnected"}
                   </span>

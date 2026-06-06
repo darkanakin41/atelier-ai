@@ -37,12 +37,12 @@ export function errorAccount(message: string): ClaudeAccount {
 
 export function accountDot(
   status: AccountStatus,
-): "running" | "waiting" | "idle" | "exited" {
+): "working" | "blocked" | "idle" | "exited" {
   switch (status) {
     case "ok":
-      return "running";
+      return "working";
     case "not_logged_in":
-      return "waiting";
+      return "blocked";
     case "not_installed":
       return "idle";
     case "error":

@@ -17,6 +17,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import type { Session } from "@/store/workspaces";
+import type { SessionEvent } from "@/lib/sessionStatus";
 
 type Props = {
   session: Session;
@@ -38,8 +39,7 @@ type Props = {
   hidden: boolean;
   onShortcut: (e: KeyboardEvent) => boolean;
   onRename?: (name: string) => void;
-  onWaiting?: () => void;
-  onInteract?: () => void;
+  onEvent?: (event: SessionEvent) => void;
 };
 
 export const SessionPane = memo(function SessionPane({
@@ -62,8 +62,7 @@ export const SessionPane = memo(function SessionPane({
   hidden,
   onShortcut,
   onRename,
-  onWaiting,
-  onInteract,
+  onEvent,
 }: Props) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
     useSortable({ id: session.sessionId });
@@ -198,7 +197,7 @@ export const SessionPane = memo(function SessionPane({
 
       {/* Waiting-for-input banner — absolute overlay so toggling it never resizes
           the terminal (a height change would trigger fit() and jump the viewport). */}
-      {session.status === "waiting" && (
+      {session.status === "blocked" && (
         <div
           className="pointer-events-none absolute inset-x-0 top-7 z-20 flex items-center gap-1.5 px-2 py-1 font-mono text-[9px] tracking-widest"
           style={{
@@ -228,8 +227,7 @@ export const SessionPane = memo(function SessionPane({
           env={env}
           fontSize={fontSize}
           onExit={onExit}
-          onWaiting={onWaiting}
-          onInteract={onInteract}
+          onEvent={onEvent}
           onShortcut={onShortcut}
         />
       </div>

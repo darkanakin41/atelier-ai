@@ -46,6 +46,7 @@ const DEFAULT_PROPS = {
   workspace: makeWorkspace(),
   active: false,
   sessionCount: 0,
+  status: "idle" as const,
   onOpen: vi.fn(),
 };
 
@@ -124,13 +125,13 @@ describe("WorkspaceRow", () => {
     expect(subtitle.textContent).toContain("run");
   });
 
-  it("shows the waiting badge when waiting=true", () => {
-    render(<WorkspaceRow {...DEFAULT_PROPS} waiting />);
+  it("shows the blocked badge when status=blocked", () => {
+    render(<WorkspaceRow {...DEFAULT_PROPS} status="blocked" />);
     expect(screen.getByText("!")).toBeInTheDocument();
   });
 
-  it("does not show the waiting badge when waiting=false", () => {
-    render(<WorkspaceRow {...DEFAULT_PROPS} waiting={false} />);
+  it("does not show the blocked badge when status is not blocked", () => {
+    render(<WorkspaceRow {...DEFAULT_PROPS} status="idle" />);
     expect(screen.queryByText("!")).not.toBeInTheDocument();
   });
 
@@ -139,8 +140,8 @@ describe("WorkspaceRow", () => {
     const ws2 = makeWorkspace({ id: "ws-2", name: "Beta" });
     const { container } = render(
       <ul>
-        <WorkspaceRow workspace={ws1} active={false} sessionCount={0} onOpen={vi.fn()} />
-        <WorkspaceRow workspace={ws2} active={false} sessionCount={0} onOpen={vi.fn()} />
+        <WorkspaceRow workspace={ws1} active={false} sessionCount={0} status="idle" onOpen={vi.fn()} />
+        <WorkspaceRow workspace={ws2} active={false} sessionCount={0} status="idle" onOpen={vi.fn()} />
       </ul>
     );
     const buttons = container.querySelectorAll("[data-ws-btn]");

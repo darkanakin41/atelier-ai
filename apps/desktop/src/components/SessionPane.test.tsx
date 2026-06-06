@@ -21,7 +21,7 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({ save: vi.fn() }));
 vi.mock("@/components/Terminal", () => ({ Terminal: vi.fn(() => null) }));
 
 function makeSession(overrides?: Partial<Session>): Session {
-  return { sessionId: "s1", kind: "agent", status: "running", ...overrides };
+  return { sessionId: "s1", kind: "agent", status: "working", ...overrides };
 }
 
 const baseProps = {
@@ -42,8 +42,8 @@ const baseProps = {
 };
 
 describe("SessionPane waiting banner", () => {
-  it("is hidden when status is running", () => {
-    render(<SessionPane {...baseProps} session={makeSession({ status: "running" })} />);
+  it("is hidden when status is working", () => {
+    render(<SessionPane {...baseProps} session={makeSession({ status: "working" })} />);
     expect(screen.queryByText(/waiting for input/i)).not.toBeInTheDocument();
   });
 
@@ -52,8 +52,8 @@ describe("SessionPane waiting banner", () => {
     expect(screen.queryByText(/waiting for input/i)).not.toBeInTheDocument();
   });
 
-  it("is shown when status is waiting", () => {
-    render(<SessionPane {...baseProps} session={makeSession({ status: "waiting" })} />);
+  it("is shown when status is blocked", () => {
+    render(<SessionPane {...baseProps} session={makeSession({ status: "blocked" })} />);
     expect(screen.getByText(/waiting for input/i)).toBeInTheDocument();
   });
 });

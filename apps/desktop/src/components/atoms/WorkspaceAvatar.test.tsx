@@ -18,27 +18,34 @@ describe("WorkspaceAvatar", () => {
     expect(screen.getByText("?")).toBeInTheDocument();
   });
 
-  it("shows the running dot when running=true", () => {
-    const { container } = render(<WorkspaceAvatar name="test" running />);
+  it("shows the working dot when status=working", () => {
+    const { container } = render(<WorkspaceAvatar name="test" status="working" />);
     const dot = container.querySelector(".bg-emerald-400");
     expect(dot).toBeInTheDocument();
   });
 
-  it("does not show the running dot by default", () => {
+  it("does not show any dot by default (idle)", () => {
     const { container } = render(<WorkspaceAvatar name="test" />);
     expect(container.querySelector(".bg-emerald-400")).not.toBeInTheDocument();
+    expect(container.querySelector(".pulse-running")).not.toBeInTheDocument();
+    expect(container.querySelector(".bg-sky-400")).not.toBeInTheDocument();
   });
 
-  it("shows amber waiting dot when waiting=true", () => {
-    const { container } = render(<WorkspaceAvatar name="test" running waiting />);
+  it("shows amber pulsing dot when status=blocked", () => {
+    const { container } = render(<WorkspaceAvatar name="test" status="blocked" />);
     expect(container.querySelector(".pulse-running")).toBeInTheDocument();
     expect(container.querySelector(".bg-emerald-400")).not.toBeInTheDocument();
   });
 
-  it("waiting dot takes priority over running dot", () => {
-    const { container } = render(<WorkspaceAvatar name="test" running waiting />);
+  it("shows only one dot regardless of status", () => {
+    const { container } = render(<WorkspaceAvatar name="test" status="blocked" />);
     const dots = container.querySelectorAll(".absolute.-bottom-0\\.5");
     expect(dots).toHaveLength(1);
+  });
+
+  it("shows sky-400 dot when status=done", () => {
+    const { container } = render(<WorkspaceAvatar name="test" status="done" />);
+    expect(container.querySelector(".bg-sky-400")).toBeInTheDocument();
   });
 
   it("applies sm size classes by default", () => {

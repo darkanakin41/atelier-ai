@@ -136,6 +136,19 @@ Workspace list: canonical state is the backend; tauri-plugin-store is the local 
 
 Settings: `terminalFontSize` is local-only. `defaultAgentId` is mirrored to `workspace.default_agent` in the backend preferences table on every change.
 
+## Agent status
+
+Each session carries a semantic status — `Session.status: SessionStatus` (`"blocked" | "working" | "done" | "idle" | "exited"`):
+
+- `working` — actively generating · `blocked` — awaiting input/approval · `done` — turn finished, unseen · `idle` — done and seen · `exited` — process ended.
+
+The flow is: **detect → event → reduce → render.**
+
+- **Detect (`lib/usePtySession.ts`).** The hook is the only place with side effects. It runs the matchers in `lib/claudePatterns.ts` over the PTY stream (`isWaitingForInput` → `blocked`; `isIdlePrompt` → `done`) and owns a **quiescence timer**: ~1.2 s of output silence while working emits `done` (the `isIdlePrompt` match is a best-effort fast path; the timer is the reliable trigger). Enter emits `submitted`. It reports these as a single `onEvent(event)` callback; the timer is cleared on unmount/exit. Shell sessions (`kind: "terminal"`) only ever go `working`/`exited`.
+- **Reduce (`lib/sessionStatus.ts`).** `reduceStatus(current, event, kind)` is a pure state machine — the single source of truth for transitions. `done → idle` ("seen") fires only on a `focused` event, which `App` emits when the user clicks a pane.
+- **Store.** `applySessionEvent(workspaceId, sessionId, event)` runs the reducer and writes the result; status is ephemeral (not persisted).
+- **Render.** `StatusDot` (per pane) and `WorkspaceAvatar` (Sidebar) render the five states. The Sidebar collapses a workspace's sessions to one badge via `aggregateStatus(sessions)` with priority `blocked > done > working > idle` (exited ignored unless all exited), so a blocked session is never hidden behind a working one.
+
 ## Agent invocation
 
 Agents are defined in `apps/desktop/src/lib/agents.ts`:

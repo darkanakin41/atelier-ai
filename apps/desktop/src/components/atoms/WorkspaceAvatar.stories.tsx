@@ -14,7 +14,8 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Default: Story = { args: { name: "atelier-ai", size: "sm" } };
-export const Running: Story = { args: { name: "atelier-ai", running: true, size: "sm" } };
+export const Working: Story = { args: { name: "atelier-ai", status: "working", size: "sm" } };
+export const Blocked: Story = { args: { name: "atelier-ai", status: "blocked", size: "sm" } };
 export const Medium: Story = { args: { name: "atelier-ai", size: "md" } };
-export const MediumRunning: Story = { args: { name: "atelier-ai", running: true, size: "md" } };
+export const MediumWorking: Story = { args: { name: "atelier-ai", status: "working", size: "md" } };
 export const LongName: Story = { args: { name: "my-project-workspace", size: "sm" } };

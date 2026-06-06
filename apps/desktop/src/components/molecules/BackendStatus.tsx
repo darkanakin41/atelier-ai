@@ -27,7 +27,7 @@ export function BackendStatus({ collapsed, onOpenSettings }: BackendStatusProps)
         title={online ? `Backend: Connected (${url})` : "Backend: Disconnected"}
         className="rounded p-1.5 text-muted-foreground/50 transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
       >
-        <StatusDot status={online ? "running" : "idle"} />
+        <StatusDot status={online ? "working" : "idle"} />
       </button>
     );
   }
@@ -43,7 +43,7 @@ export function BackendStatus({ collapsed, onOpenSettings }: BackendStatusProps)
         "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
       )}
     >
-      <StatusDot status={online ? "running" : "idle"} />
+      <StatusDot status={online ? "working" : "idle"} />
       <div className="flex min-w-0 flex-1 flex-col">
         <span className="font-mono text-[9px] font-medium tracking-[0.2em] uppercase">
           {online ? "Connected" : "Disconnected"}

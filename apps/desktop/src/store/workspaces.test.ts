@@ -37,6 +37,9 @@ vi.mock("./backend", () => ({
 
 const { useWorkspaces, useActiveWorkspace, useActiveLayout } = await import("./workspaces");
 
+const sessionStatusOf = (wsId: string, sid: string) =>
+  useWorkspaces.getState().layouts[wsId].sessions.find((s) => s.sessionId === sid)?.status;
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function reset() {
   useWorkspaces.setState({
@@ -486,42 +489,47 @@ describe("session actions", () => {
     expect(layout.activeSessionId).toBe(layout.sessions[0].sessionId);
   });
 
-  it("markExited marks session status as exited", () => {
+  it("applySessionEvent(exited) marks session status as exited", () => {
     const sid = openedState();
-    useWorkspaces.getState().markExited("ws-1", sid);
-    const session = useWorkspaces.getState().layouts["ws-1"].sessions.find(
-      (s) => s.sessionId === sid,
-    );
-    expect(session?.status).toBe("exited");
+    useWorkspaces.getState().applySessionEvent("ws-1", sid, "exited");
+    expect(sessionStatusOf("ws-1", sid)).toBe("exited");
   });
 
-  it("markWaiting marks session status as waiting", () => {
+  it("applySessionEvent(blocked) marks session status as blocked", () => {
     const sid = openedState();
-    useWorkspaces.getState().markWaiting("ws-1", sid);
-    const session = useWorkspaces.getState().layouts["ws-1"].sessions.find(
-      (s) => s.sessionId === sid,
-    );
-    expect(session?.status).toBe("waiting");
+    useWorkspaces.getState().applySessionEvent("ws-1", sid, "blocked");
+    expect(sessionStatusOf("ws-1", sid)).toBe("blocked");
   });
 
-  it("markRunning resets waiting session back to running", () => {
+  it("applySessionEvent(submitted) from blocked resets to working", () => {
     const sid = openedState();
-    useWorkspaces.getState().markWaiting("ws-1", sid);
-    useWorkspaces.getState().markRunning("ws-1", sid);
-    const session = useWorkspaces.getState().layouts["ws-1"].sessions.find(
-      (s) => s.sessionId === sid,
-    );
-    expect(session?.status).toBe("running");
+    useWorkspaces.getState().applySessionEvent("ws-1", sid, "blocked");
+    useWorkspaces.getState().applySessionEvent("ws-1", sid, "submitted");
+    expect(sessionStatusOf("ws-1", sid)).toBe("working");
   });
 
-  it("markRunning does not change an exited session", () => {
+  it("applySessionEvent does not change an exited session (except started)", () => {
     const sid = openedState();
-    useWorkspaces.getState().markExited("ws-1", sid);
-    useWorkspaces.getState().markRunning("ws-1", sid);
-    const session = useWorkspaces.getState().layouts["ws-1"].sessions.find(
-      (s) => s.sessionId === sid,
-    );
-    expect(session?.status).toBe("exited");
+    useWorkspaces.getState().applySessionEvent("ws-1", sid, "exited");
+    useWorkspaces.getState().applySessionEvent("ws-1", sid, "submitted");
+    expect(sessionStatusOf("ws-1", sid)).toBe("exited");
+  });
+
+  it("applySessionEvent drives status through the reducer", () => {
+    const sid = openedState();
+    const store = useWorkspaces.getState();
+
+    store.applySessionEvent("ws-1", sid, "blocked");
+    expect(sessionStatusOf("ws-1", sid)).toBe("blocked");
+
+    store.applySessionEvent("ws-1", sid, "submitted");
+    expect(sessionStatusOf("ws-1", sid)).toBe("working");
+
+    store.applySessionEvent("ws-1", sid, "done");
+    expect(sessionStatusOf("ws-1", sid)).toBe("done");
+
+    store.applySessionEvent("ws-1", sid, "focused");
+    expect(sessionStatusOf("ws-1", sid)).toBe("idle");
   });
 
   it("renameSession sets the session name", () => {
@@ -547,15 +555,15 @@ describe("session actions", () => {
     expect(useWorkspaces.getState().layouts["ws-1"].direction).toBe("vertical");
   });
 
-  it("resetSession bumps the session epoch and restores running status", () => {
+  it("resetSession bumps the session epoch and restores working status", () => {
     const sid = openedState();
-    useWorkspaces.getState().markExited("ws-1", sid);
+    useWorkspaces.getState().applySessionEvent("ws-1", sid, "exited");
     useWorkspaces.getState().resetSession("ws-1", sid);
     const session = useWorkspaces.getState().layouts["ws-1"].sessions.find(
       (s) => s.sessionId === sid,
     );
     expect(session?.epoch).toBe(1);
-    expect(session?.status).toBe("running");
+    expect(session?.status).toBe("working");
   });
 
   it("resetSession increments the epoch on each call", () => {

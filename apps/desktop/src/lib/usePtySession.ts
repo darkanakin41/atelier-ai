@@ -3,7 +3,10 @@ import type { RefObject } from "react";
 import type { Terminal as XTerm } from "@xterm/xterm";
 import tauriTransport from "./SessionManager";
 import { PtyStreamer } from "./ptyStreaming";
-import { isWaitingForInput } from "./claudePatterns";
+import { isWaitingForInput, isIdlePrompt } from "./claudePatterns";
+import type { SessionEvent } from "./sessionStatus";
+
+const QUIESCENCE_MS = 1200;
 
 type Options = {
   command: string;
@@ -12,8 +15,7 @@ type Options = {
   env?: Record<string, string>;
   workspaceId?: string;
   onExit?: (code: number) => void;
-  onWaiting?: () => void;
-  onInteract?: () => void;
+  onEvent?: (event: SessionEvent) => void;
 };
 
 export function usePtySession(
@@ -27,6 +29,7 @@ export function usePtySession(
     let unlistenExit: (() => void) | undefined;
     let writeDisposable: { dispose: () => void } | undefined;
     let resizeDisposable: { dispose: () => void } | undefined;
+    let quiescenceTimer: ReturnType<typeof setTimeout> | undefined;
     const streamer = new PtyStreamer(crypto.randomUUID());
 
     (async () => {
@@ -35,18 +38,44 @@ export function usePtySession(
 
       let started = false;
       let lastInteractAt = 0;
+      let settled = false; // true after we emitted 'blocked' or 'done'
       const INTERACT_COOLDOWN_MS = 3000;
+
+      const armQuiescence = () => {
+        if (quiescenceTimer) clearTimeout(quiescenceTimer);
+        quiescenceTimer = setTimeout(() => {
+          options.onEvent?.("done");
+          settled = true;
+        }, QUIESCENCE_MS);
+      };
 
       unlistenData = tauriTransport.onData((id, data) => {
         if (id !== sessionId) return;
         term.write(data);
         streamer.forward(data);
-        if (isWaitingForInput(data) && Date.now() - lastInteractAt > INTERACT_COOLDOWN_MS) {
-          options.onWaiting?.();
+
+        if (isIdlePrompt(data)) {
+          if (quiescenceTimer) clearTimeout(quiescenceTimer);
+          options.onEvent?.("done");
+          settled = true;
+          return;
         }
+        if (isWaitingForInput(data) && Date.now() - lastInteractAt > INTERACT_COOLDOWN_MS) {
+          if (quiescenceTimer) clearTimeout(quiescenceTimer);
+          options.onEvent?.("blocked");
+          settled = true;
+          return;
+        }
+        // Ordinary working output: re-enter 'working' if we had settled, then re-arm.
+        if (settled) {
+          options.onEvent?.("started");
+          settled = false;
+        }
+        armQuiescence();
       });
       unlistenExit = tauriTransport.onExit((id, exitCode) => {
         if (id !== sessionId || !started) return;
+        if (quiescenceTimer) clearTimeout(quiescenceTimer);
         const code = exitCode ?? 0;
         term.writeln(`\r\n[process exited with code ${code}]`);
         options.onExit?.(code);
@@ -70,14 +99,14 @@ export function usePtySession(
         started = true;
         writeDisposable = term.onData((data) => {
           tauriTransport.write(sessionId, data);
-          // Enter submits the response — clear cooldown so the next permission
-          // prompt is detected immediately even if it arrives within 3 seconds.
           if (data === "\r" || data === "\r\n") {
-            lastInteractAt = 0;
+            lastInteractAt = Date.now();
+            settled = false;
+            options.onEvent?.("submitted");
+            armQuiescence();
           } else {
             lastInteractAt = Date.now();
           }
-          options.onInteract?.();
         });
         resizeDisposable = term.onResize(({ rows, cols }) => {
           tauriTransport.resize(sessionId, rows, cols);
@@ -92,6 +121,7 @@ export function usePtySession(
 
     return () => {
       disposed = true;
+      if (quiescenceTimer) clearTimeout(quiescenceTimer);
       writeDisposable?.dispose();
       resizeDisposable?.dispose();
       unlistenData?.();

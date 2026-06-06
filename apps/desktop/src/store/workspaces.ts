@@ -3,6 +3,7 @@ import { LazyStore } from "@tauri-apps/plugin-store";
 import type { AgentId } from "@/lib/agents";
 import { useBackend } from "./backend";
 import type { BackendClient, BackendWorkspace } from "@/lib/backendClient";
+import { reduceStatus, type SessionStatus, type SessionEvent } from "@/lib/sessionStatus";
 
 export type Workspace = {
   id: string;
@@ -19,7 +20,7 @@ export type Workspace = {
 export type Session = {
   sessionId: string;
   kind: "agent" | "terminal";
-  status: "running" | "waiting" | "exited";
+  status: SessionStatus;
   name?: string;
   epoch?: number;
 };
@@ -51,7 +52,7 @@ const HISTORY_LIMIT = 20;
 const store = new LazyStore(STORE_FILE);
 
 function makeSession(kind: "agent" | "terminal" = "agent"): Session {
-  return { sessionId: crypto.randomUUID(), kind, status: "running" };
+  return { sessionId: crypto.randomUUID(), kind, status: "working" };
 }
 
 type State = {
@@ -78,9 +79,7 @@ type State = {
   focusSession: (workspaceId: string, sessionId: string) => void;
   setDirection: (workspaceId: string, direction: SplitDirection) => void;
   reorderSessions: (workspaceId: string, activeId: string, overId: string) => void;
-  markExited: (workspaceId: string, sessionId: string) => void;
-  markWaiting: (workspaceId: string, sessionId: string) => void;
-  markRunning: (workspaceId: string, sessionId: string) => void;
+  applySessionEvent: (workspaceId: string, sessionId: string, event: SessionEvent) => void;
   renameSession: (workspaceId: string, sessionId: string, name: string) => void;
   resetSession: (workspaceId: string, sessionId: string) => void;
 };
@@ -489,7 +488,7 @@ export const useWorkspaces = create<State>((set, get) => ({
     });
   },
 
-  markExited: (workspaceId, sessionId) => {
+  applySessionEvent: (workspaceId, sessionId, event) => {
     set((s) => {
       const layout = s.layouts[workspaceId];
       if (!layout) return s;
@@ -500,47 +499,7 @@ export const useWorkspaces = create<State>((set, get) => ({
             ...layout,
             sessions: layout.sessions.map((session) =>
               session.sessionId === sessionId
-                ? { ...session, status: "exited" as const }
-                : session,
-            ),
-          },
-        },
-      };
-    });
-  },
-
-  markWaiting: (workspaceId, sessionId) => {
-    set((s) => {
-      const layout = s.layouts[workspaceId];
-      if (!layout) return s;
-      return {
-        layouts: {
-          ...s.layouts,
-          [workspaceId]: {
-            ...layout,
-            sessions: layout.sessions.map((session) =>
-              session.sessionId === sessionId
-                ? { ...session, status: "waiting" as const }
-                : session,
-            ),
-          },
-        },
-      };
-    });
-  },
-
-  markRunning: (workspaceId, sessionId) => {
-    set((s) => {
-      const layout = s.layouts[workspaceId];
-      if (!layout) return s;
-      return {
-        layouts: {
-          ...s.layouts,
-          [workspaceId]: {
-            ...layout,
-            sessions: layout.sessions.map((session) =>
-              session.sessionId === sessionId && session.status === "waiting"
-                ? { ...session, status: "running" as const }
+                ? { ...session, status: reduceStatus(session.status, event, session.kind) }
                 : session,
             ),
           },
@@ -579,7 +538,7 @@ export const useWorkspaces = create<State>((set, get) => ({
             ...layout,
             sessions: layout.sessions.map((sess) =>
               sess.sessionId === sessionId
-                ? { ...sess, epoch: (sess.epoch ?? 0) + 1, status: "running" as const }
+                ? { ...sess, epoch: (sess.epoch ?? 0) + 1, status: "working" as const }
                 : sess,
             ),
           },

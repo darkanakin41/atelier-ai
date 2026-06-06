@@ -46,9 +46,7 @@ function App() {
   const setDirection = useWorkspaces((s) => s.setDirection);
   const reorderSessions = useWorkspaces((s) => s.reorderSessions);
   const openWorkspace = useWorkspaces((s) => s.open);
-  const markExited = useWorkspaces((s) => s.markExited);
-  const markWaiting = useWorkspaces((s) => s.markWaiting);
-  const markRunning = useWorkspaces((s) => s.markRunning);
+  const applySessionEvent = useWorkspaces((s) => s.applySessionEvent);
   const renameSession = useWorkspaces((s) => s.renameSession);
   const resetSession = useWorkspaces((s) => s.resetSession);
   const deactivate = useWorkspaces((s) => s.deactivate);
@@ -178,7 +176,7 @@ function App() {
       activeSession.kind === "terminal" ? "SHELL" : `#${String(idx + 1).padStart(2, "0")}`;
     const label = activeSession.name ?? defaultLabel;
     const statusSuffix =
-      activeSession.status === "waiting"
+      activeSession.status === "blocked"
         ? " [!]"
         : activeSession.status === "exited"
         ? " [exited]"
@@ -369,7 +367,11 @@ function App() {
                                 )
                               }
                               onReset={() => resetSession(wsId, session.sessionId)}
-                              onFocus={() => isActiveWs && focusSession(wsId, session.sessionId)}
+                              onFocus={() => {
+                                if (!isActiveWs) return;
+                                focusSession(wsId, session.sessionId);
+                                applySessionEvent(wsId, session.sessionId, "focused");
+                              }}
                               onClose={() => {
                                 setFullscreenSessionId((cur) =>
                                   cur === session.sessionId ? undefined : cur,
@@ -377,12 +379,11 @@ function App() {
                                 closeSession(wsId, session.sessionId);
                               }}
                               onExit={() => {
-                                markExited(wsId, session.sessionId);
+                                applySessionEvent(wsId, session.sessionId, "exited");
                                 const label = session.name ?? (session.kind === "terminal" ? "Shell" : `Session #${String(layout.sessions.indexOf(session) + 1).padStart(2, "0")}`);
                                 toast(`${label} exited`, { description: ws.name, duration: 4000 });
                               }}
-                              onWaiting={() => markWaiting(wsId, session.sessionId)}
-                              onInteract={() => markRunning(wsId, session.sessionId)}
+                              onEvent={(ev) => applySessionEvent(wsId, session.sessionId, ev)}
                               env={ws.env}
                               onRename={(name) => renameSession(wsId, session.sessionId, name)}
                               onShortcut={isActiveWs ? handleShortcut : () => false}

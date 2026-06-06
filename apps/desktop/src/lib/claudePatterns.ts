@@ -10,3 +10,12 @@ export function isWaitingForInput(chunk: string): boolean {
   const stripped = chunk.replace(ANSI_RE, "");
   return WAITING_PATTERNS.some((p) => p.test(stripped));
 }
+
+const IDLE_PATTERNS = [
+  /\?\s*for\s*shortcuts/i, // Claude Code's idle composer hint bar
+];
+
+export function isIdlePrompt(chunk: string): boolean {
+  const stripped = chunk.replace(ANSI_RE, "");
+  return IDLE_PATTERNS.some((p) => p.test(stripped));
+}
