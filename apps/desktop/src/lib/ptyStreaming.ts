@@ -1,7 +1,6 @@
 import { useBackend } from "@/store/backend";
 
-function toBase64(str: string): string {
-  const bytes = new TextEncoder().encode(str);
+function toBase64(bytes: Uint8Array): string {
   let binary = "";
   for (let i = 0; i < bytes.length; i++) {
     binary += String.fromCharCode(bytes[i]);
@@ -45,7 +44,7 @@ export class PtyStreamer {
     });
   }
 
-  forward(data: string): void {
+  forward(data: Uint8Array): void {
     if (this.ws?.readyState !== WebSocket.OPEN) return;
     this.ws.send(JSON.stringify({ ts: Date.now(), data: toBase64(data) }));
   }

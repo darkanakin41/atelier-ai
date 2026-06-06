@@ -37,7 +37,7 @@ flowchart LR
     PTY --> Map
     Map <--> Child[Agent process]
     Map --> Reader
-    Reader -- pty-data event --> Term
+    Reader -- raw bytes (per-session channel) --> Term
     Term -->|PtyStreamer WS| WSIngest
     WSIngest --> DB
     REST --> DB
@@ -55,13 +55,13 @@ flowchart LR
 | `components/organisms/SettingsModal.tsx` | Settings dialog: terminal font size, default agent, backend URL input + connection status. |
 | `components/RemoteFolderPicker.tsx` | Editable path bar + directory listing via `remote_ls`. |
 | `components/SessionPane.tsx` | Single pane: slim header (fullscreen toggle, reset-with-confirm, export, close) + `Terminal`. Participates in `@dnd-kit/sortable`. |
-| `components/Terminal.tsx` | xterm.js host scoped to a `sessionId`. Filters `pty-data`/`pty-exit` by id. Creates a `PtyStreamer` for transcript forwarding. |
+| `components/Terminal.tsx` | xterm.js host scoped to a `sessionId`. Receives raw output bytes over a per-session channel; `pty-exit` is filtered by id. Creates a `PtyStreamer` for transcript forwarding. |
 | `store/workspaces.ts` | Zustand store: workspace CRUD against the backend REST API; tauri-plugin-store as local cache; `pendingSync` queue for offline mutations. |
 | `store/backend.ts` | Backend URL (persisted in `config.json`), `online` flag, `BackendClient` instance, 30 s health probe. |
 | `store/settings.ts` | Terminal font size + default agent; loaded from tauri-plugin-store and merged with backend preferences on startup; `workspace.default_agent` synced to backend on change. |
 | `lib/backendClient.ts` | Typed HTTP client (`makeBackendClient`). Requests go through `@tauri-apps/plugin-http` (`fetch` proxied via Rust) so the browser same-origin policy / CORS does not apply to the WebView — this is what lets the app reach a remote backend on a different origin. All requests use `AbortSignal.timeout(5000)`; throws on non-ok; 204 → `undefined`. |
 | `lib/ptyStreaming.ts` | `PtyStreamer` class: POST session → open WS → forward PTY chunks as `{ ts, data: base64 }`; PATCH session closed on exit. All operations best-effort (no-op if offline). |
-| `lib/usePtySession.ts` | React hook: invokes `pty_start`, wires `pty-data`/`pty-exit` Tauri events, drives `PtyStreamer`. |
+| `lib/usePtySession.ts` | React hook: invokes `pty_start` with a per-session byte `Channel` for output, wires the `pty-exit` event, drives `PtyStreamer`. |
 | `lib/agents.ts` | `AGENTS` map + `buildCommand(agentId, folder, remoteHost?)`. |
 | `components/ui/*` | shadcn primitives. |
 | `lib/utils.ts` | `cn` helper. |
@@ -117,11 +117,11 @@ The Rust side keeps a `Mutex<HashMap<String, PtySession>>` so multiple PTYs run 
 
 1. **Open workspace.** The store generates a fresh `sessionId` (uuid) and inserts a runtime entry.
 2. **Terminal mounts**, keyed on `ptyId` (`<sessionId>:<epoch>`). Creates xterm, attaches `FitAddon` and `WebglAddon`.
-3. **Listeners armed.** Calls `listen("pty-data", ...)` and `listen("pty-exit", ...)`, filtering by `payload.id === ptyId`.
-4. **`pty_start` invoked** with `{ id, command, args, cwd, rows, cols }`.
-5. **Rust side** opens a PTY pair, spawns the child on the slave side, inserts `{ writer, master }` into the map, and spawns a reader thread that emits `pty-data`.
+3. **Exit listener armed.** Calls `listen("pty-exit", ...)`, filtering by `payload.id === ptyId`. Output is not a global event — see step 4.
+4. **`pty_start` invoked** with `{ id, command, args, cwd, rows, cols }` plus a per-session `Channel<ArrayBuffer>`; the channel's `onmessage` writes bytes straight to xterm.
+5. **Rust side** opens a PTY pair, spawns the child on the slave side, inserts `{ writer, master }` into the map, and spawns a reader thread that forwards each `&buf[..n]` read as raw bytes over the session's channel (`InvokeResponseBody::Raw`) — no `from_utf8_lossy`, so multi-byte chars split across a read boundary stay intact for xterm's streaming decoder.
 6. **`PtyStreamer.start(workspaceId)`** — POSTs a session to the backend, opens a WebSocket to `/sessions/:id/stream`.
-7. **Bidirectional flow.** xterm `onData` → `invoke("pty_write")` → Rust writer. PTY output → reader thread → `pty-data` event → xterm `write` + `PtyStreamer.forward(data)` → WS frame to backend.
+7. **Bidirectional flow.** xterm `onData` → `invoke("pty_write")` → Rust writer. PTY output → reader thread → per-session channel (raw bytes) → xterm `write(Uint8Array)` + `PtyStreamer.forward(bytes)` → WS frame to backend.
    - **Input quirks (`lib/terminalInput.ts`).** Two behaviors a raw xterm doesn't give Claude Code for free, both handled in `Terminal`'s key handler and injected via `term.input(...)`: Shift+Enter sends `ESC+CR` (`\x1b\r`, the soft newline Claude's `/terminal-setup` binds for non-kitty terminals) instead of a bare CR that would submit. Ctrl+V forwards the `\x16` control byte so Claude reads the OS clipboard image itself — but only when an image is actually present: WebView2 never exposes clipboard images to the DOM `paste` event, so presence is checked via the `clipboard-manager` plugin's `readImage()` (rejects when there's no image). The handler doesn't `preventDefault`, so a text clipboard still pastes through the browser's normal path.
 8. **Exit.** Reader hits EOF, emits `pty-exit`. `PtyStreamer.close(exitCode)` PATCHes the session. Terminal prints `[process exited]`.
 9. **Delete / quit.** Terminal unmounts → `pty_kill` → entry dropped from map (EOF → reader exits).
