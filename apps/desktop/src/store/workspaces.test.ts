@@ -993,3 +993,90 @@ describe("useActiveLayout", () => {
     expect(result.current?.sessions).toHaveLength(0);
   });
 });
+
+describe("useWorkspaces pane sizes", () => {
+  function seedLayout(count: number, sizes?: number[]) {
+    const wsId = "ws-sizes";
+    const sessions = Array.from({ length: count }, (_, i) => ({
+      sessionId: `s${i}`,
+      kind: "agent" as const,
+      status: "working" as const,
+      epoch: 0,
+    }));
+    useWorkspaces.setState({
+      workspaces: [makeWs({ id: wsId, sessionCount: count })],
+      activeId: wsId,
+      layouts: {
+        [wsId]: {
+          sessions,
+          direction: "horizontal" as const,
+          activeSessionId: sessions[0]?.sessionId ?? "",
+          sizes,
+        },
+      },
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    return wsId;
+  }
+
+  const sizesOf = (wsId: string) => useWorkspaces.getState().layouts[wsId].sizes!;
+  const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+
+  it("addSession appends an equal share and keeps the sum at 1", () => {
+    const wsId = seedLayout(2, [0.5, 0.5]);
+    useWorkspaces.getState().addSession(wsId);
+    const sizes = sizesOf(wsId);
+    expect(sizes).toHaveLength(3);
+    expect(sum(sizes)).toBeCloseTo(1);
+    sizes.forEach((s) => expect(s).toBeCloseTo(1 / 3));
+  });
+
+  it("addSession preserves existing proportions", () => {
+    const wsId = seedLayout(2, [0.8, 0.2]);
+    useWorkspaces.getState().addSession(wsId);
+    const sizes = sizesOf(wsId);
+    expect(sizes[0] / sizes[1]).toBeCloseTo(4);
+    expect(sum(sizes)).toBeCloseTo(1);
+  });
+
+  it("closeSession removes the pane's size and renormalizes the rest", () => {
+    const wsId = seedLayout(3, [0.5, 0.3, 0.2]);
+    useWorkspaces.getState().closeSession(wsId, "s1");
+    const sizes = sizesOf(wsId);
+    expect(sizes).toHaveLength(2);
+    expect(sum(sizes)).toBeCloseTo(1);
+    expect(sizes[0] / sizes[1]).toBeCloseTo(2.5); // 0.5 : 0.2
+  });
+
+  it("reorderSessions moves each size with its pane", () => {
+    const wsId = seedLayout(3, [0.5, 0.3, 0.2]);
+    useWorkspaces.getState().reorderSessions(wsId, "s0", "s2");
+    const layout = useWorkspaces.getState().layouts[wsId];
+    expect(layout.sessions.map((s) => s.sessionId)).toEqual(["s1", "s2", "s0"]);
+    expect(layout.sizes).toEqual([0.3, 0.2, 0.5]);
+  });
+
+  it("resizePane shifts space between adjacent panes, summing to 1", () => {
+    const wsId = seedLayout(2, [0.5, 0.5]);
+    useWorkspaces.getState().resizePane(wsId, 0, 100, 1000); // +0.1 fraction
+    const sizes = sizesOf(wsId);
+    expect(sizes[0]).toBeCloseTo(0.6);
+    expect(sizes[1]).toBeCloseTo(0.4);
+    expect(sum(sizes)).toBeCloseTo(1);
+  });
+
+  it("resizePane enforces a minimum pane size", () => {
+    const wsId = seedLayout(2, [0.5, 0.5]);
+    useWorkspaces.getState().resizePane(wsId, 0, 100_000, 1000); // huge drag
+    const sizes = sizesOf(wsId);
+    expect(sizes[1]).toBeCloseTo(0.12); // 120px / 1000px floor
+    expect(sizes[0]).toBeCloseTo(0.88);
+  });
+
+  it("treats a layout with no prior sizes as equal", () => {
+    const wsId = seedLayout(2, undefined);
+    useWorkspaces.getState().resizePane(wsId, 0, 100, 1000);
+    const sizes = sizesOf(wsId);
+    expect(sum(sizes)).toBeCloseTo(1);
+    expect(sizes[0]).toBeCloseTo(0.6);
+  });
+});

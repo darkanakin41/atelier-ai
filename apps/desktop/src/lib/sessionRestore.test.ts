@@ -21,6 +21,11 @@ describe("toBlueprint", () => {
   it("activeIndex is -1 when the active id is not found", () => {
     expect(toBlueprint(layout([{ sessionId: "a", kind: "agent" }], "missing")).activeIndex).toBe(-1);
   });
+  it("captures pane sizes", () => {
+    const l = layout([{ sessionId: "a", kind: "agent" }, { sessionId: "b", kind: "agent" }], "a");
+    l.sizes = [0.7, 0.3];
+    expect(toBlueprint(l).sizes).toEqual([0.7, 0.3]);
+  });
 });
 
 describe("rehydrate", () => {
@@ -53,6 +58,27 @@ describe("rehydrate", () => {
     expect(rehydrate({ sessions: [], direction: "horizontal", activeIndex: 0 })).toEqual({
       sessions: [],
       activeSessionId: "",
+      sizes: [],
     });
+  });
+  it("restores pane sizes from the blueprint", () => {
+    expect(rehydrate({ ...bp, sizes: [0.7, 0.3] }).sizes).toEqual([0.7, 0.3]);
+  });
+  it("normalizes missing or stale sizes to equal", () => {
+    expect(rehydrate(bp).sizes).toEqual([0.5, 0.5]); // bp carries no sizes
+    expect(rehydrate({ ...bp, sizes: [0.9] }).sizes).toEqual([0.5, 0.5]); // wrong length
+  });
+});
+
+describe("toBlueprint -> rehydrate round-trip", () => {
+  it("preserves pane size ratios across a persist/restore cycle", () => {
+    const l = layout(
+      [{ sessionId: "a", kind: "agent" }, { sessionId: "b", kind: "terminal" }],
+      "a",
+    );
+    l.sizes = [0.65, 0.35];
+    const restored = rehydrate(toBlueprint(l));
+    expect(restored.sizes).toEqual([0.65, 0.35]);
+    expect(restored.sessions.map((s) => s.kind)).toEqual(["agent", "terminal"]);
   });
 });
