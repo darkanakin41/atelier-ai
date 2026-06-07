@@ -113,6 +113,30 @@ describe("SessionPane header controls", () => {
     expect(screen.getByText("KEPT")).toBeInTheDocument();
   });
 
+  it("overlays the whole workspace area when fullscreen so it escapes the tile tree", () => {
+    const { container } = render(
+      <SessionPane {...baseProps} isFullscreen session={makeSession()} />,
+    );
+    const root = container.firstElementChild as HTMLElement;
+    // Promoted to an absolute overlay rather than staying a flex child trapped in
+    // its tile slot (which kept its wrapper's proportional size in the pane tree).
+    expect(root.classList.contains("absolute")).toBe(true);
+    expect(root.classList.contains("inset-0")).toBe(true);
+    // z-50 is what stacks the overlay above the sibling tiles — assert it explicitly.
+    expect(root.classList.contains("z-50")).toBe(true);
+    expect(root.classList.contains("relative")).toBe(false);
+  });
+
+  it("stays an in-flow relative tile when not fullscreen", () => {
+    const { container } = render(
+      <SessionPane {...baseProps} session={makeSession()} />,
+    );
+    const root = container.firstElementChild as HTMLElement;
+    expect(root.classList.contains("relative")).toBe(true);
+    expect(root.classList.contains("absolute")).toBe(false);
+    expect(root.classList.contains("inset-0")).toBe(false);
+  });
+
   it("reset asks for confirmation before calling onReset", () => {
     const onReset = vi.fn();
     render(<SessionPane {...baseProps} onReset={onReset} session={makeSession()} />);
