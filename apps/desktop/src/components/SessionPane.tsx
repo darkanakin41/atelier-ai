@@ -124,8 +124,11 @@ export const SessionPane = memo(function SessionPane({
       data-status-ring={ring ? session.status : undefined}
       onClick={onFocus}
       className={cn(
-        "relative min-w-0 flex-1 flex-col overflow-hidden rounded border transition-colors",
+        "min-w-0 flex-1 flex-col overflow-hidden rounded border transition-colors",
         hidden ? "hidden" : "flex",
+        // Fullscreen escapes the tile tree: nested wrappers/dividers in PaneTreeView
+        // can't be collapsed by hiding siblings, so overlay the whole workspace area.
+        isFullscreen ? "absolute inset-0 z-50" : "relative",
         isActive ? "border-border/60" : "border-border/20",
         isDragging && "opacity-40",
         droppable.isOver && "ring-1 ring-amber/60",
