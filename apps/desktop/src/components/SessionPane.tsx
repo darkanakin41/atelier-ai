@@ -33,9 +33,6 @@ type Props = {
   remoteHost?: string;
   statusPath?: string;
   fontSize?: number;
-  // Proportional size of this pane within its split (a normalized fraction); applied
-  // as inline flex-grow so dragged ratios override the equal `flex-1`.
-  flexGrow?: number;
   onFocus: () => void;
   onClose: () => void;
   onExit: () => void;
@@ -64,7 +61,6 @@ export const SessionPane = memo(function SessionPane({
   remoteHost,
   statusPath,
   fontSize,
-  flexGrow,
   onFocus,
   onClose,
   onExit,
@@ -118,7 +114,6 @@ export const SessionPane = memo(function SessionPane({
       ref={setNodeRef}
       style={{
         transform: CSS.Translate.toString(transform),
-        flexGrow,
         ...(ring ? { boxShadow: `inset 0 0 0 1px ${ring.color}, 0 0 8px ${ring.glow}` } : {}),
       }}
       data-status-ring={ring ? session.status : undefined}
@@ -325,8 +320,7 @@ export const SessionPane = memo(function SessionPane({
   prev.deterministic === next.deterministic &&
   prev.remoteHost === next.remoteHost &&
   prev.statusPath === next.statusPath &&
-  prev.fontSize === next.fontSize &&
-  prev.flexGrow === next.flexGrow,
+  prev.fontSize === next.fontSize,
 );
 
 SessionPane.displayName = "SessionPane";
