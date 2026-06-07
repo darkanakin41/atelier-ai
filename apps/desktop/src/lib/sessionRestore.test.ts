@@ -1,84 +1,80 @@
 import { describe, it, expect } from "vitest";
-import { toBlueprint, rehydrate, type RestorableLayout } from "./sessionRestore";
-import type { WorkspaceLayout } from "@/lib/workspaceTypes";
+import type { WorkspaceLayout, SplitNode, LeafNode } from "@/lib/workspaceTypes";
+import { toBlueprint, rehydrate, migrateBlueprint } from "@/lib/sessionRestore";
 
-const layout = (sessions: { sessionId: string; kind: "agent" | "terminal"; name?: string }[], activeSessionId = "", direction: "horizontal" | "vertical" = "horizontal"): WorkspaceLayout =>
-  ({ sessions: sessions.map((s) => ({ ...s, status: "working" as const })), direction, activeSessionId });
+function leaf(id: string, kind: "agent" | "terminal" = "agent", name?: string): LeafNode {
+  return { id: `n-${id}`, type: "leaf", session: { sessionId: id, kind, status: "working", name } };
+}
 
-describe("toBlueprint", () => {
-  it("captures kind/name/order, direction, and the active index", () => {
-    const l = layout(
-      [{ sessionId: "a", kind: "agent", name: "build" }, { sessionId: "b", kind: "terminal" }],
-      "b",
-      "vertical",
-    );
-    expect(toBlueprint(l)).toEqual({
-      sessions: [{ kind: "agent", name: "build" }, { kind: "terminal", name: undefined }],
-      direction: "vertical",
+describe("sessionRestore tree blueprints", () => {
+  it("round-trips a nested layout (shape, kinds, names, sizes, active)", () => {
+    const inner: SplitNode = {
+      id: "s-inner", type: "split", direction: "vertical",
+      children: [leaf("b", "terminal", "logs"), leaf("c")], sizes: [0.3, 0.7],
+    };
+    const root: SplitNode = {
+      id: "s-root", type: "split", direction: "horizontal",
+      children: [leaf("a"), inner], sizes: [0.5, 0.5],
+    };
+    const layout: WorkspaceLayout = { root, activeSessionId: "c" };
+
+    const bp = toBlueprint(layout);
+    const { root: rRoot, activeSessionId } = rehydrate(bp);
+
+    const r = rRoot as SplitNode;
+    expect(r.direction).toBe("horizontal");
+    expect(r.sizes).toEqual([0.5, 0.5]);
+    const rInner = r.children[1] as SplitNode;
+    expect(rInner.direction).toBe("vertical");
+    expect(rInner.sizes).toEqual([0.3, 0.7]);
+    const [rb, rc] = rInner.children as LeafNode[];
+    expect(rb.session.kind).toBe("terminal");
+    expect(rb.session.name).toBe("logs");
+    // ids are regenerated, active is mapped back by in-order index
+    expect(activeSessionId).toBe(rc.session.sessionId);
+  });
+
+  it("round-trips a single-leaf root", () => {
+    const layout: WorkspaceLayout = { root: leaf("a"), activeSessionId: "a" };
+    const { root, activeSessionId } = rehydrate(toBlueprint(layout));
+    expect(root?.type).toBe("leaf");
+    expect(activeSessionId).toBe((root as LeafNode).session.sessionId);
+  });
+
+  it("round-trips an empty (null) root", () => {
+    const { root, activeSessionId } = rehydrate(toBlueprint({ root: null, activeSessionId: "" }));
+    expect(root).toBeNull();
+    expect(activeSessionId).toBe("");
+  });
+
+  it("migrates a legacy flat blueprint into an N-ary split", () => {
+    const legacy = {
+      sessions: [{ kind: "agent" as const }, { kind: "terminal" as const, name: "sh" }],
+      direction: "vertical" as const,
       activeIndex: 1,
-    });
+      sizes: [0.4, 0.6],
+    };
+    const bp = migrateBlueprint(legacy);
+    expect(bp.root?.type).toBe("split");
+    const split = bp.root as { type: "split"; direction: string; sizes: number[]; children: { type: string; kind?: string; name?: string }[] };
+    expect(split.direction).toBe("vertical");
+    expect(split.sizes).toEqual([0.4, 0.6]);
+    expect(split.children.map((c) => c.kind)).toEqual(["agent", "terminal"]);
+    expect(bp.activeIndex).toBe(1);
   });
-  it("activeIndex is -1 when the active id is not found", () => {
-    expect(toBlueprint(layout([{ sessionId: "a", kind: "agent" }], "missing")).activeIndex).toBe(-1);
-  });
-  it("captures pane sizes", () => {
-    const l = layout([{ sessionId: "a", kind: "agent" }, { sessionId: "b", kind: "agent" }], "a");
-    l.sizes = [0.7, 0.3];
-    expect(toBlueprint(l).sizes).toEqual([0.7, 0.3]);
-  });
-});
 
-describe("rehydrate", () => {
-  const bp: RestorableLayout = {
-    sessions: [{ kind: "agent", name: "build" }, { kind: "terminal" }],
-    direction: "vertical",
-    activeIndex: 1,
-  };
-  it("creates fresh working sessions preserving kind/name/order", () => {
-    const { sessions } = rehydrate(bp);
-    expect(sessions.map((s) => ({ kind: s.kind, name: s.name, status: s.status, epoch: s.epoch }))).toEqual([
-      { kind: "agent", name: "build", status: "working", epoch: 0 },
-      { kind: "terminal", name: undefined, status: "working", epoch: 0 },
-    ]);
+  it("migrates a legacy single-session blueprint into a leaf", () => {
+    const bp = migrateBlueprint({ sessions: [{ kind: "agent" as const }], direction: "horizontal" as const, activeIndex: 0 });
+    expect(bp.root?.type).toBe("leaf");
   });
-  it("mints unique session ids", () => {
-    const { sessions } = rehydrate(bp);
-    expect(sessions[0].sessionId).not.toBe(sessions[1].sessionId);
-    expect(sessions[0].sessionId).toBeTruthy();
-  });
-  it("activeSessionId maps to the session at activeIndex", () => {
-    const { sessions, activeSessionId } = rehydrate(bp);
-    expect(activeSessionId).toBe(sessions[1].sessionId);
-  });
-  it("activeSessionId is empty when activeIndex is -1 or out of range", () => {
-    expect(rehydrate({ ...bp, activeIndex: -1 }).activeSessionId).toBe("");
-    expect(rehydrate({ ...bp, activeIndex: 9 }).activeSessionId).toBe("");
-  });
-  it("returns no sessions and an empty active id for an empty blueprint", () => {
-    expect(rehydrate({ sessions: [], direction: "horizontal", activeIndex: 0 })).toEqual({
-      sessions: [],
-      activeSessionId: "",
-      sizes: [],
-    });
-  });
-  it("restores pane sizes from the blueprint", () => {
-    expect(rehydrate({ ...bp, sizes: [0.7, 0.3] }).sizes).toEqual([0.7, 0.3]);
-  });
-  it("normalizes missing or stale sizes to equal", () => {
-    expect(rehydrate(bp).sizes).toEqual([0.5, 0.5]); // bp carries no sizes
-    expect(rehydrate({ ...bp, sizes: [0.9] }).sizes).toEqual([0.5, 0.5]); // wrong length
-  });
-});
 
-describe("toBlueprint -> rehydrate round-trip", () => {
-  it("preserves pane size ratios across a persist/restore cycle", () => {
-    const l = layout(
-      [{ sessionId: "a", kind: "agent" }, { sessionId: "b", kind: "terminal" }],
-      "a",
-    );
-    l.sizes = [0.65, 0.35];
-    const restored = rehydrate(toBlueprint(l));
-    expect(restored.sizes).toEqual([0.65, 0.35]);
-    expect(restored.sessions.map((s) => s.kind)).toEqual(["agent", "terminal"]);
+  it("migrates a legacy empty blueprint into null root", () => {
+    const bp = migrateBlueprint({ sessions: [], direction: "horizontal" as const, activeIndex: -1 });
+    expect(bp.root).toBeNull();
+  });
+
+  it("passes a tree blueprint through migrateBlueprint untouched", () => {
+    const treeBp = toBlueprint({ root: leaf("a"), activeSessionId: "a" });
+    expect(migrateBlueprint(treeBp)).toEqual(treeBp);
   });
 });

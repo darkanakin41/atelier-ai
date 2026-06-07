@@ -1,9 +1,18 @@
 import { describe, it, expect } from "vitest";
 import { diffTransitions, shouldNotify, type NotificationSettings } from "./notifications";
-import type { WorkspaceLayout } from "@/lib/workspaceTypes";
+import type { WorkspaceLayout, Session, PaneNode } from "@/lib/workspaceTypes";
+import { makeLeaf } from "@/lib/paneTree";
 
-const layout = (sessions: { sessionId: string; status: string }[]): WorkspaceLayout =>
-  ({ sessions: sessions as any, direction: "horizontal", activeSessionId: "" });
+const layout = (sessions: { sessionId: string; status: string }[]): WorkspaceLayout => {
+  const leaves = sessions.map((s) => makeLeaf(s as unknown as Session));
+  const root: PaneNode | null =
+    leaves.length === 0
+      ? null
+      : leaves.length === 1
+      ? leaves[0]
+      : { id: "s", type: "split", direction: "horizontal", children: leaves, sizes: leaves.map(() => 1 / leaves.length) };
+  return { root, activeSessionId: "" };
+};
 
 const ALL_ON: NotificationSettings = {
   enabled: true, onBlocked: true, onDone: true,

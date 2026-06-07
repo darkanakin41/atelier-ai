@@ -1,6 +1,6 @@
-import { useSortable } from "@dnd-kit/sortable";
+import { useDraggable, useDroppable } from "@dnd-kit/core";
 import { CSS } from "@dnd-kit/utilities";
-import { GripVertical, Download, X, RotateCcw, Maximize2, Minimize2 } from "lucide-react";
+import { GripVertical, Download, X, RotateCcw, Maximize2, Minimize2, SplitSquareHorizontal, SplitSquareVertical } from "lucide-react";
 import { useState, useRef, memo } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
@@ -16,7 +16,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import type { Session } from "@/store/workspaces";
+import type { Session, SplitDirection } from "@/store/workspaces";
 import type { SessionEvent } from "@/lib/sessionStatus";
 
 type Props = {
@@ -38,6 +38,7 @@ type Props = {
   onExit: () => void;
   onReset: () => void;
   onToggleFullscreen: () => void;
+  onSplit: (direction: SplitDirection) => void;
   isFullscreen: boolean;
   hidden: boolean;
   visible: boolean;
@@ -63,6 +64,7 @@ export const SessionPane = memo(function SessionPane({
   onExit,
   onReset,
   onToggleFullscreen,
+  onSplit,
   isFullscreen,
   hidden,
   visible,
@@ -70,8 +72,13 @@ export const SessionPane = memo(function SessionPane({
   onRename,
   onEvent,
 }: Props) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
-    useSortable({ id: session.sessionId });
+  const draggable = useDraggable({ id: session.sessionId });
+  const droppable = useDroppable({ id: session.sessionId });
+  const { attributes, listeners, transform, isDragging } = draggable;
+  const setNodeRef = (el: HTMLElement | null) => {
+    draggable.setNodeRef(el);
+    droppable.setNodeRef(el);
+  };
 
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
@@ -104,8 +111,7 @@ export const SessionPane = memo(function SessionPane({
     <div
       ref={setNodeRef}
       style={{
-        transform: CSS.Transform.toString(transform),
-        transition,
+        transform: CSS.Translate.toString(transform),
         flexGrow,
         ...(ring ? { boxShadow: `inset 0 0 0 1px ${ring.color}, 0 0 8px ${ring.glow}` } : {}),
       }}
@@ -116,6 +122,7 @@ export const SessionPane = memo(function SessionPane({
         hidden ? "hidden" : "flex",
         isActive ? "border-border/60" : "border-border/20",
         isDragging && "opacity-40",
+        droppable.isOver && "ring-1 ring-amber/60",
       )}
     >
       {/* Active top-glow line */}
@@ -178,8 +185,26 @@ export const SessionPane = memo(function SessionPane({
 
         <button
           type="button"
-          onClick={(e) => { e.stopPropagation(); onToggleFullscreen(); }}
+          onClick={(e) => { e.stopPropagation(); onSplit("horizontal"); }}
           className="ml-auto rounded p-0.5 text-muted-foreground/25 transition-colors hover:bg-muted/60 hover:text-foreground"
+          tabIndex={-1}
+          title="Split right"
+        >
+          <SplitSquareHorizontal className="size-3" />
+        </button>
+        <button
+          type="button"
+          onClick={(e) => { e.stopPropagation(); onSplit("vertical"); }}
+          className="rounded p-0.5 text-muted-foreground/25 transition-colors hover:bg-muted/60 hover:text-foreground"
+          tabIndex={-1}
+          title="Split down"
+        >
+          <SplitSquareVertical className="size-3" />
+        </button>
+        <button
+          type="button"
+          onClick={(e) => { e.stopPropagation(); onToggleFullscreen(); }}
+          className="rounded p-0.5 text-muted-foreground/25 transition-colors hover:bg-muted/60 hover:text-foreground"
           tabIndex={-1}
           title={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
         >

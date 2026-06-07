@@ -20,15 +20,6 @@ export function normalize(sizes: number[] | undefined, count: number): number[] 
   return clamped.map((s) => s / sum);
 }
 
-// Add a pane: it takes an equal 1/(n+1) share and the existing panes are scaled
-// down to keep the sum at 1.
-export function appendSize(sizes: number[]): number[] {
-  const n = sizes.length;
-  if (n === 0) return [1];
-  const scale = n / (n + 1);
-  return [...sizes.map((s) => s * scale), 1 / (n + 1)];
-}
-
 // Remove the pane at `index` and renormalize the remainder to sum 1.
 export function removeSize(sizes: number[], index: number): number[] {
   const rest = sizes.filter((_, i) => i !== index);

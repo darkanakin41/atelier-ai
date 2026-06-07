@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook } from "@testing-library/react";
+import { collectLeaves, findLeaf } from "@/lib/paneTree";
 
 const { mockGet, mockSet, mockSave } = vi.hoisted(() => ({
   mockGet: vi.fn(),
@@ -37,8 +38,10 @@ vi.mock("./backend", () => ({
 
 const { useWorkspaces, useActiveWorkspace, useActiveLayout } = await import("./workspaces");
 
+const layoutOf = (wsId: string) => useWorkspaces.getState().layouts[wsId];
+const leavesOf = (wsId: string) => collectLeaves(layoutOf(wsId).root);
 const sessionStatusOf = (wsId: string, sid: string) =>
-  useWorkspaces.getState().layouts[wsId].sessions.find((s) => s.sessionId === sid)?.status;
+  findLeaf(layoutOf(wsId).root, sid)?.session.status;
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function reset() {
@@ -187,13 +190,13 @@ describe("useWorkspaces.load", () => {
   it("load() reads saved-sessions into restorable without mounting sessions", async () => {
     seedStore({
       workspaces: [{ id: "w1", name: "W1", folder: "/w1", agentId: "claude", createdAt: 1, sessionCount: 0 }],
-      "saved-sessions": { w1: { sessions: [{ kind: "agent", name: "build" }], direction: "vertical", activeIndex: 0 } },
+      "saved-sessions": { w1: { root: { type: "leaf", kind: "agent", name: "build" }, activeIndex: 0 } },
     });
     await useWorkspaces.getState().load();
     const s = useWorkspaces.getState();
-    expect(s.restorable.w1).toEqual({ sessions: [{ kind: "agent", name: "build" }], direction: "vertical", activeIndex: 0 });
-    expect(s.layouts.w1.sessions).toEqual([]);
-    expect(s.layouts.w1.direction).toBe("vertical");
+    expect(s.restorable.w1).toEqual({ root: { type: "leaf", kind: "agent", name: "build" }, activeIndex: 0 });
+    expect(s.layouts.w1.root).toBeNull();
+    expect(s.layouts.w1.activeSessionId).toBe("");
   });
 
   it("load() with neither saved-sessions nor workspace-layouts yields empty restorable and layouts", async () => {
@@ -206,13 +209,16 @@ describe("useWorkspaces.load", () => {
     expect(s.layouts).toEqual({});
   });
 
-  it("load() migrates a legacy workspace-layouts blueprint when saved-sessions is absent", async () => {
+  it("load() migrates a legacy flat saved-sessions blueprint into a tree blueprint", async () => {
     seedStore({
       workspaces: [{ id: "w1", name: "W1", folder: "/w1", agentId: "claude", createdAt: 1, sessionCount: 0 }],
-      "workspace-layouts": { w1: { sessions: [{ sessionId: "x", kind: "agent", status: "blocked" }], direction: "horizontal", activeSessionId: "x" } },
+      "saved-sessions": { w1: { sessions: [{ kind: "agent", name: "build" }], direction: "vertical", activeIndex: 0 } },
     });
     await useWorkspaces.getState().load();
-    expect(useWorkspaces.getState().restorable.w1).toEqual({ sessions: [{ kind: "agent", name: undefined }], direction: "horizontal", activeIndex: 0 });
+    expect(useWorkspaces.getState().restorable.w1).toEqual({
+      root: { type: "leaf", kind: "agent", name: "build" },
+      activeIndex: 0,
+    });
   });
 });
 
@@ -429,16 +435,27 @@ describe("useWorkspaces.open rehydrate", () => {
   it("open() rehydrates the workspace's blueprint once and consumes it", async () => {
     seedStore({
       workspaces: [{ id: "w1", name: "W1", folder: "/w1", agentId: "claude", createdAt: 1, sessionCount: 0 }],
-      "saved-sessions": { w1: { sessions: [{ kind: "agent", name: "build" }, { kind: "terminal" }], direction: "vertical", activeIndex: 1 } },
+      "saved-sessions": {
+        w1: {
+          root: {
+            type: "split", direction: "vertical", sizes: [0.5, 0.5],
+            children: [
+              { type: "leaf", kind: "agent", name: "build" },
+              { type: "leaf", kind: "terminal" },
+            ],
+          },
+          activeIndex: 1,
+        },
+      },
     });
     await useWorkspaces.getState().load();
     useWorkspaces.getState().open("w1");
     const s = useWorkspaces.getState();
-    expect(s.layouts.w1.sessions).toHaveLength(2);
-    expect(s.layouts.w1.sessions[0].status).toBe("working");
-    expect(s.layouts.w1.sessions[0].name).toBe("build");
-    expect(s.layouts.w1.direction).toBe("vertical");
-    expect(s.layouts.w1.activeSessionId).toBe(s.layouts.w1.sessions[1].sessionId);
+    const leaves = collectLeaves(s.layouts.w1.root);
+    expect(leaves).toHaveLength(2);
+    expect(leaves[0].session.status).toBe("working");
+    expect(leaves[0].session.name).toBe("build");
+    expect(s.layouts.w1.activeSessionId).toBe(leaves[1].session.sessionId);
     expect(s.restorable.w1).toBeUndefined();
     expect(s.workspaces.find((w) => w.id === "w1")!.sessionCount).toBe(2);
   });
@@ -446,42 +463,54 @@ describe("useWorkspaces.open rehydrate", () => {
   it("a second open() in the same session does not duplicate panes or re-rehydrate", async () => {
     seedStore({
       workspaces: [{ id: "w1", name: "W1", folder: "/w1", agentId: "claude", createdAt: 1, sessionCount: 0 }],
-      "saved-sessions": { w1: { sessions: [{ kind: "agent" }, { kind: "terminal" }], direction: "horizontal", activeIndex: 0 } },
+      "saved-sessions": {
+        w1: {
+          root: {
+            type: "split", direction: "horizontal", sizes: [0.5, 0.5],
+            children: [
+              { type: "leaf", kind: "agent" },
+              { type: "leaf", kind: "terminal" },
+            ],
+          },
+          activeIndex: 0,
+        },
+      },
     });
     await useWorkspaces.getState().load();
 
     useWorkspaces.getState().open("w1");
     const afterFirst = useWorkspaces.getState();
     expect(afterFirst.restorable.w1).toBeUndefined();
-    const idsAfterFirst = afterFirst.layouts.w1.sessions.map((s) => s.sessionId);
+    const idsAfterFirst = collectLeaves(afterFirst.layouts.w1.root).map((l) => l.session.sessionId);
 
     useWorkspaces.getState().open("w1");
     const afterSecond = useWorkspaces.getState();
-    const idsAfterSecond = afterSecond.layouts.w1.sessions.map((s) => s.sessionId);
+    const idsAfterSecond = collectLeaves(afterSecond.layouts.w1.root).map((l) => l.session.sessionId);
 
     expect(idsAfterSecond).toEqual(idsAfterFirst);
     expect(afterSecond.restorable.w1).toBeUndefined();
   });
 
   it("persistSessions keeps an un-opened workspace's blueprint intact", async () => {
+    const w2Blueprint = { root: { type: "leaf", kind: "agent", name: "keep" }, activeIndex: 0 };
     seedStore({
       workspaces: [
         { id: "w1", name: "W1", folder: "/w1", agentId: "claude", createdAt: 1, sessionCount: 0 },
         { id: "w2", name: "W2", folder: "/w2", agentId: "claude", createdAt: 1, sessionCount: 0 },
       ],
       "saved-sessions": {
-        w1: { sessions: [{ kind: "agent" }], direction: "horizontal", activeIndex: 0 },
-        w2: { sessions: [{ kind: "agent", name: "keep" }], direction: "vertical", activeIndex: 0 },
+        w1: { root: { type: "leaf", kind: "agent" }, activeIndex: 0 },
+        w2: w2Blueprint,
       },
     });
     await useWorkspaces.getState().load();
     useWorkspaces.getState().open("w1");
     const written = lastSavedSessions();
-    expect(written.w2).toEqual({ sessions: [{ kind: "agent", name: "keep" }], direction: "vertical", activeIndex: 0 });
+    expect(written.w2).toEqual(w2Blueprint);
   });
 });
 
-// --- open() + session actions ---
+// --- open() basics ---
 
 describe("useWorkspaces.open", () => {
   it("sets activeId and creates an empty layout with no session", () => {
@@ -491,7 +520,7 @@ describe("useWorkspaces.open", () => {
     useWorkspaces.getState().open("ws-1");
     expect(useWorkspaces.getState().activeId).toBe("ws-1");
     expect(useWorkspaces.getState().layouts["ws-1"]).toBeDefined();
-    expect(useWorkspaces.getState().layouts["ws-1"].sessions).toEqual([]);
+    expect(useWorkspaces.getState().layouts["ws-1"].root).toBeNull();
     expect(useWorkspaces.getState().layouts["ws-1"].activeSessionId).toBe("");
   });
 
@@ -505,12 +534,12 @@ describe("useWorkspaces.open", () => {
     useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
 
     useWorkspaces.getState().open("ws-1");
-    const sessionCountAfterFirst = useWorkspaces.getState().layouts["ws-1"].sessions.length;
+    const countAfterFirst = leavesOf("ws-1").length;
 
     useWorkspaces.getState().open("ws-1");
-    const sessionCountAfterSecond = useWorkspaces.getState().layouts["ws-1"].sessions.length;
+    const countAfterSecond = leavesOf("ws-1").length;
 
-    expect(sessionCountAfterSecond).toBe(sessionCountAfterFirst);
+    expect(countAfterSecond).toBe(countAfterFirst);
   });
 
   it("re-opening a workspace updates lastOpenedAt", async () => {
@@ -538,157 +567,194 @@ describe("useWorkspaces.deactivate", () => {
   });
 });
 
-describe("session actions", () => {
-  function openedState() {
-    const ws = makeWs({ id: "ws-1" });
-    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
-    useWorkspaces.getState().open("ws-1");
-    useWorkspaces.getState().addSession("ws-1");
-    return useWorkspaces.getState().layouts["ws-1"].sessions[0].sessionId;
+// --- tree layout actions ---
+
+describe("tree layout actions", () => {
+  beforeEach(() => reset());
+
+  function seedActiveWorkspace() {
+    const ws = makeWs();
+    useWorkspaces.setState({
+      workspaces: [ws],
+      activeId: ws.id,
+      layouts: { [ws.id]: { root: null, activeSessionId: "" } },
+      loaded: true,
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    return ws.id;
   }
 
-  it("addSession adds a second session and focuses it", () => {
-    openedState();
-    useWorkspaces.getState().addSession("ws-1");
-    expect(useWorkspaces.getState().layouts["ws-1"].sessions).toHaveLength(2);
-    const layout = useWorkspaces.getState().layouts["ws-1"];
-    expect(layout.activeSessionId).toBe(layout.sessions[1].sessionId);
+  it("addSession seeds the first leaf, then splits the active leaf", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    expect(leavesOf(id)).toHaveLength(1);
+    expect(layoutOf(id).root?.type).toBe("leaf");
+
+    useWorkspaces.getState().addSession(id);
+    expect(leavesOf(id)).toHaveLength(2);
+    expect(layoutOf(id).root?.type).toBe("split");
+    // new session is focused
+    const leaves = leavesOf(id);
+    expect(layoutOf(id).activeSessionId).toBe(leaves[1].session.sessionId);
   });
 
-  it("addTerminalSession adds a terminal-kind session", () => {
-    openedState();
-    useWorkspaces.getState().addTerminalSession("ws-1");
-    const layout = useWorkspaces.getState().layouts["ws-1"];
-    const last = layout.sessions[layout.sessions.length - 1];
-    expect(last.kind).toBe("terminal");
+  it("addTerminalSession seeds a terminal-kind leaf", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addTerminalSession(id);
+    expect(leavesOf(id)[0].session.kind).toBe("terminal");
   });
 
-  it("closeSession removes the session", () => {
-    const sid = openedState();
-    useWorkspaces.getState().addSession("ws-1");
-    useWorkspaces.getState().closeSession("ws-1", sid);
-    const sessions = useWorkspaces.getState().layouts["ws-1"].sessions;
-    expect(sessions.find((s) => s.sessionId === sid)).toBeUndefined();
+  it("splitPane splits a specific pane in the requested direction and kind", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const first = leavesOf(id)[0].session.sessionId;
+    useWorkspaces.getState().splitPane(id, first, "horizontal", "terminal");
+    expect(layoutOf(id).root?.type).toBe("split");
+    const leaves = leavesOf(id);
+    expect(leaves).toHaveLength(2);
+    expect(leaves.some((l) => l.session.kind === "terminal")).toBe(true);
   });
 
-  it("closeSession keeps the layout empty when last session is closed", () => {
-    const sid = openedState();
-    useWorkspaces.getState().closeSession("ws-1", sid);
-    const layout = useWorkspaces.getState().layouts["ws-1"];
-    expect(layout).toBeDefined();
-    expect(layout.sessions).toEqual([]);
-    expect(layout.activeSessionId).toBe("");
+  it("closeSession removes a leaf and reassigns active; last close empties root", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    useWorkspaces.getState().addSession(id);
+    const [a, b] = leavesOf(id).map((l) => l.session.sessionId);
+    useWorkspaces.getState().closeSession(id, b);
+    expect(leavesOf(id).map((l) => l.session.sessionId)).toEqual([a]);
+    expect(layoutOf(id).activeSessionId).toBe(a);
+    useWorkspaces.getState().closeSession(id, a);
+    expect(layoutOf(id).root).toBeNull();
+    expect(layoutOf(id).activeSessionId).toBe("");
   });
 
-  it("addSession works after closing the last session", () => {
-    const sid = openedState();
-    useWorkspaces.getState().closeSession("ws-1", sid);
-    useWorkspaces.getState().addSession("ws-1");
-    const layout = useWorkspaces.getState().layouts["ws-1"];
-    expect(layout.sessions).toHaveLength(1);
-    expect(layout.activeSessionId).toBe(layout.sessions[0].sessionId);
+  it("closeSession collapses a nested sub-split and reassigns active at depth > 1", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id); // a (root = leaf a)
+    const a = leavesOf(id)[0].session.sessionId;
+    useWorkspaces.getState().splitPane(id, a, "vertical", "agent"); // root = split(v)[a, b]
+    const b = leavesOf(id).map((l) => l.session.sessionId).find((s) => s !== a)!;
+    // split a in a different direction → forces a nested sub-split under the root's first child
+    useWorkspaces.getState().splitPane(id, a, "horizontal", "agent"); // root = split(v)[ split(h)[a, c], b ]
+    const c = layoutOf(id).activeSessionId; // splitPane focuses the new leaf
+
+    // sanity: deep tree, root's first child is an inner split containing a and c
+    const before = layoutOf(id).root!;
+    if (before.type !== "split") throw new Error("expected split root");
+    const inner = before.children[0];
+    if (inner.type !== "split") throw new Error("expected nested inner split");
+    expect(leavesOf(id).map((l) => l.session.sessionId)).toEqual([a, c, b]);
+    expect(c).not.toBe("");
+    expect(c).not.toBe(a);
+
+    // close the active leaf inside the inner split → inner split collapses to its lone survivor
+    useWorkspaces.getState().closeSession(id, c);
+
+    const root = layoutOf(id).root!;
+    if (root.type !== "split") throw new Error("expected split root after collapse");
+    // inner sub-split is gone: root is now a flat split([a, b]), not split([split([a]), b])
+    expect(root.children.map((ch) => ch.type)).toEqual(["leaf", "leaf"]);
+    expect(leavesOf(id).map((l) => l.session.sessionId)).toEqual([a, b]);
+    expect(leavesOf(id).map((l) => l.session.sessionId)).not.toContain(c);
+    // active was the closed leaf → reassigned to a remaining leaf (the last one)
+    expect(layoutOf(id).activeSessionId).toBe(b);
   });
 
-  it("applySessionEvent(exited) marks session status as exited", () => {
-    const sid = openedState();
-    useWorkspaces.getState().applySessionEvent("ws-1", sid, "exited");
-    expect(sessionStatusOf("ws-1", sid)).toBe("exited");
-  });
-
-  it("applySessionEvent(blocked) marks session status as blocked", () => {
-    const sid = openedState();
-    useWorkspaces.getState().applySessionEvent("ws-1", sid, "blocked");
-    expect(sessionStatusOf("ws-1", sid)).toBe("blocked");
-  });
-
-  it("applySessionEvent(submitted) from blocked resets to working", () => {
-    const sid = openedState();
-    useWorkspaces.getState().applySessionEvent("ws-1", sid, "blocked");
-    useWorkspaces.getState().applySessionEvent("ws-1", sid, "submitted");
-    expect(sessionStatusOf("ws-1", sid)).toBe("working");
-  });
-
-  it("applySessionEvent does not change an exited session (except started)", () => {
-    const sid = openedState();
-    useWorkspaces.getState().applySessionEvent("ws-1", sid, "exited");
-    useWorkspaces.getState().applySessionEvent("ws-1", sid, "submitted");
-    expect(sessionStatusOf("ws-1", sid)).toBe("exited");
-  });
-
-  it("applySessionEvent drives status through the reducer", () => {
-    const sid = openedState();
-    const store = useWorkspaces.getState();
-
-    store.applySessionEvent("ws-1", sid, "blocked");
-    expect(sessionStatusOf("ws-1", sid)).toBe("blocked");
-
-    store.applySessionEvent("ws-1", sid, "submitted");
-    expect(sessionStatusOf("ws-1", sid)).toBe("working");
-
-    store.applySessionEvent("ws-1", sid, "done");
-    expect(sessionStatusOf("ws-1", sid)).toBe("done");
-
-    store.applySessionEvent("ws-1", sid, "focused");
-    expect(sessionStatusOf("ws-1", sid)).toBe("idle");
-  });
-
-  it("renameSession sets the session name", () => {
-    const sid = openedState();
-    useWorkspaces.getState().renameSession("ws-1", sid, "my tab");
-    const session = useWorkspaces.getState().layouts["ws-1"].sessions.find(
-      (s) => s.sessionId === sid,
-    );
-    expect(session?.name).toBe("my tab");
+  it("reorderSessions moves a leaf via moveLeaf", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id); // a
+    useWorkspaces.getState().addSession(id); // b (split of [a,b])
+    const [a, b] = leavesOf(id).map((l) => l.session.sessionId);
+    useWorkspaces.getState().reorderSessions(id, a, b); // move a after b
+    expect(leavesOf(id).map((l) => l.session.sessionId)).toEqual([b, a]);
   });
 
   it("focusSession updates activeSessionId", () => {
-    openedState();
-    useWorkspaces.getState().addSession("ws-1");
-    const sessions = useWorkspaces.getState().layouts["ws-1"].sessions;
-    useWorkspaces.getState().focusSession("ws-1", sessions[0].sessionId);
-    expect(useWorkspaces.getState().layouts["ws-1"].activeSessionId).toBe(sessions[0].sessionId);
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    useWorkspaces.getState().addSession(id);
+    const first = leavesOf(id)[0].session.sessionId;
+    useWorkspaces.getState().focusSession(id, first);
+    expect(layoutOf(id).activeSessionId).toBe(first);
   });
 
-  it("setDirection updates the layout direction", () => {
-    openedState();
-    useWorkspaces.getState().setDirection("ws-1", "vertical");
-    expect(useWorkspaces.getState().layouts["ws-1"].direction).toBe("vertical");
+  it("applySessionEvent updates a leaf's status in place", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    useWorkspaces.getState().applySessionEvent(id, sid, "exited");
+    expect(sessionStatusOf(id, sid)).toBe("exited");
+  });
+
+  it("applySessionEvent drives status through the reducer", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    const store = useWorkspaces.getState();
+
+    store.applySessionEvent(id, sid, "blocked");
+    expect(sessionStatusOf(id, sid)).toBe("blocked");
+
+    store.applySessionEvent(id, sid, "submitted");
+    expect(sessionStatusOf(id, sid)).toBe("working");
+
+    store.applySessionEvent(id, sid, "done");
+    expect(sessionStatusOf(id, sid)).toBe("done");
+
+    store.applySessionEvent(id, sid, "focused");
+    expect(sessionStatusOf(id, sid)).toBe("idle");
+  });
+
+  it("applySessionEvent does not change an exited session (except started)", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    useWorkspaces.getState().applySessionEvent(id, sid, "exited");
+    useWorkspaces.getState().applySessionEvent(id, sid, "submitted");
+    expect(sessionStatusOf(id, sid)).toBe("exited");
+  });
+
+  it("renameSession sets the session name", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    useWorkspaces.getState().renameSession(id, sid, "my tab");
+    expect(findLeaf(layoutOf(id).root, sid)?.session.name).toBe("my tab");
   });
 
   it("resetSession bumps the session epoch and restores working status", () => {
-    const sid = openedState();
-    useWorkspaces.getState().applySessionEvent("ws-1", sid, "exited");
-    useWorkspaces.getState().resetSession("ws-1", sid);
-    const session = useWorkspaces.getState().layouts["ws-1"].sessions.find(
-      (s) => s.sessionId === sid,
-    );
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    useWorkspaces.getState().applySessionEvent(id, sid, "exited");
+    useWorkspaces.getState().resetSession(id, sid);
+    const session = findLeaf(layoutOf(id).root, sid)?.session;
     expect(session?.epoch).toBe(1);
     expect(session?.status).toBe("working");
   });
 
-  it("resetSession increments the epoch on each call", () => {
-    const sid = openedState();
-    useWorkspaces.getState().resetSession("ws-1", sid);
-    useWorkspaces.getState().resetSession("ws-1", sid);
-    const session = useWorkspaces.getState().layouts["ws-1"].sessions.find(
-      (s) => s.sessionId === sid,
-    );
-    expect(session?.epoch).toBe(2);
+  it("resetSession only touches the target session", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    useWorkspaces.getState().addSession(id);
+    const [sid, otherId] = leavesOf(id).map((l) => l.session.sessionId);
+    useWorkspaces.getState().resetSession(id, sid);
+    expect(findLeaf(layoutOf(id).root, otherId)?.session.epoch).toBeUndefined();
   });
 
-  it("resetSession only touches the target session", () => {
-    const sid = openedState();
-    useWorkspaces.getState().addSession("ws-1");
-    const other = useWorkspaces.getState().layouts["ws-1"].sessions.find(
-      (s) => s.sessionId !== sid,
-    )!;
-    useWorkspaces.getState().resetSession("ws-1", sid);
-    const otherAfter = useWorkspaces.getState().layouts["ws-1"].sessions.find(
-      (s) => s.sessionId === other.sessionId,
-    );
-    expect(otherAfter?.epoch).toBeUndefined();
+  it("resizePane shifts space between adjacent children of a split", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    useWorkspaces.getState().addSession(id);
+    const splitId = layoutOf(id).root!.id;
+    useWorkspaces.getState().resizePane(id, splitId, 0, 100, 1000); // +0.1 fraction
+    const root = layoutOf(id).root;
+    if (root?.type !== "split") throw new Error("expected split root");
+    expect(root.sizes[0]).toBeCloseTo(0.6);
+    expect(root.sizes[1]).toBeCloseTo(0.4);
   });
 });
+
+// --- persist side effects ---
 
 describe("persist side effects", () => {
   function setLastCallFor(key: string) {
@@ -711,7 +777,7 @@ describe("persist side effects", () => {
 
     const saved = setLastCallFor("saved-sessions");
     expect(saved["ws-1"]).toEqual(
-      expect.objectContaining({ sessions: [], direction: "horizontal", activeIndex: -1 }),
+      expect.objectContaining({ root: null, activeIndex: -1 }),
     );
 
     const history = setLastCallFor("workspace-history");
@@ -733,8 +799,7 @@ describe("persist side effects", () => {
 
     expect(mockSet.mock.calls.map(([k]) => k)).toContain("saved-sessions");
     const saved = setLastCallFor("saved-sessions");
-    expect(saved["ws-1"].sessions).toHaveLength(1);
-    expect(saved["ws-1"].sessions[0].kind).toBe("agent");
+    expect(saved["ws-1"].root).toEqual(expect.objectContaining({ type: "leaf", kind: "agent" }));
     expect(saved["ws-1"].activeIndex).toBe(0);
   });
 
@@ -748,8 +813,7 @@ describe("persist side effects", () => {
 
     expect(mockSet.mock.calls.map(([k]) => k)).toContain("saved-sessions");
     const saved = setLastCallFor("saved-sessions");
-    expect(saved["ws-1"].sessions).toHaveLength(1);
-    expect(saved["ws-1"].sessions[0].kind).toBe("terminal");
+    expect(saved["ws-1"].root).toEqual(expect.objectContaining({ type: "leaf", kind: "terminal" }));
   });
 
   it("closeSession persists the updated layouts without the removed session", () => {
@@ -759,11 +823,11 @@ describe("persist side effects", () => {
     useWorkspaces.getState().addSession("ws-1");
     mockSet.mockClear();
 
-    useWorkspaces.getState().closeSession("ws-1", useWorkspaces.getState().layouts["ws-1"].sessions[0].sessionId);
+    useWorkspaces.getState().closeSession("ws-1", leavesOf("ws-1")[0].session.sessionId);
 
     expect(mockSet.mock.calls.map(([k]) => k)).toContain("saved-sessions");
     const saved = setLastCallFor("saved-sessions");
-    expect(saved["ws-1"].sessions).toHaveLength(0);
+    expect(saved["ws-1"].root).toBeNull();
   });
 
   it("renameSession persists the updated layouts with the new name", () => {
@@ -771,64 +835,47 @@ describe("persist side effects", () => {
     useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
     useWorkspaces.getState().open("ws-1");
     useWorkspaces.getState().addSession("ws-1");
-    const sid = useWorkspaces.getState().layouts["ws-1"].sessions[0].sessionId;
+    const sid = leavesOf("ws-1")[0].session.sessionId;
     mockSet.mockClear();
 
     useWorkspaces.getState().renameSession("ws-1", sid, "my tab");
 
     expect(mockSet.mock.calls.map(([k]) => k)).toContain("saved-sessions");
     const saved = setLastCallFor("saved-sessions");
-    expect(saved["ws-1"].sessions[0].name).toBe("my tab");
+    expect(saved["ws-1"].root.name).toBe("my tab");
   });
-});
 
-describe("persist side effects — setDirection / reorderSessions / remove", () => {
-  function openedWithSessions() {
+  it("reorderSessions persists the new session order", () => {
     const ws = makeWs({ id: "ws-1" });
     useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
     useWorkspaces.getState().open("ws-1");
     useWorkspaces.getState().addSession("ws-1");
-    useWorkspaces.getState().renameSession("ws-1", useWorkspaces.getState().layouts["ws-1"].sessions[0].sessionId, "first");
+    useWorkspaces.getState().renameSession("ws-1", leavesOf("ws-1")[0].session.sessionId, "first");
     useWorkspaces.getState().addSession("ws-1");
-    useWorkspaces.getState().renameSession("ws-1", useWorkspaces.getState().layouts["ws-1"].sessions[1].sessionId, "second");
-    return useWorkspaces.getState().layouts["ws-1"].sessions.map((s) => s.sessionId);
-  }
-
-  it("setDirection persists the new direction", () => {
-    openedWithSessions();
-    mockSet.mockClear();
-
-    useWorkspaces.getState().setDirection("ws-1", "vertical");
-
-    expect(lastSavedSessions()["ws-1"].direction).toBe("vertical");
-  });
-
-  it("reorderSessions persists the new session order", () => {
-    const [first, second] = openedWithSessions();
+    useWorkspaces.getState().renameSession("ws-1", leavesOf("ws-1")[1].session.sessionId, "second");
+    const [first, second] = leavesOf("ws-1").map((l) => l.session.sessionId);
     mockSet.mockClear();
 
     useWorkspaces.getState().reorderSessions("ws-1", first, second);
 
-    const saved = lastSavedSessions()["ws-1"].sessions;
-    expect(saved[0].name).toBe("second");
-    expect(saved[1].name).toBe("first");
+    const root = lastSavedSessions()["ws-1"].root;
+    expect(root.children.map((c: { name?: string }) => c.name)).toEqual(["second", "first"]);
   });
 
   it("remove on a never-opened workspace prunes it from saved-sessions while writing the survivor verbatim", async () => {
-    const w2Blueprint = { sessions: [{ kind: "agent", name: "keep" }], direction: "vertical", activeIndex: 0 };
+    const w2Blueprint = { root: { type: "leaf", kind: "agent", name: "keep" }, activeIndex: 0 };
     seedStore({
       workspaces: [
         { id: "w1", name: "W1", folder: "/w1", agentId: "claude", createdAt: 1, sessionCount: 0 },
         { id: "w2", name: "W2", folder: "/w2", agentId: "claude", createdAt: 1, sessionCount: 0 },
       ],
       "saved-sessions": {
-        w1: { sessions: [{ kind: "agent" }], direction: "horizontal", activeIndex: 0 },
+        w1: { root: { type: "leaf", kind: "agent" }, activeIndex: 0 },
         w2: w2Blueprint,
       },
     });
     await useWorkspaces.getState().load();
-    // Neither workspace was opened: both live only in `restorable`.
-    expect(useWorkspaces.getState().layouts.w1.sessions).toEqual([]);
+    expect(useWorkspaces.getState().layouts.w1.root).toBeNull();
     expect(useWorkspaces.getState().restorable.w2).toEqual(w2Blueprint);
     mockSet.mockClear();
     mockClient.deleteWorkspace.mockResolvedValue(undefined);
@@ -860,7 +907,12 @@ describe("persist side effects — setDirection / reorderSessions / remove", () 
 
   it("focusSession persists the active pane after the debounce window, not synchronously", () => {
     vi.useFakeTimers();
-    const [first] = openedWithSessions();
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().open("ws-1");
+    useWorkspaces.getState().addSession("ws-1");
+    useWorkspaces.getState().addSession("ws-1");
+    const [first] = leavesOf("ws-1").map((l) => l.session.sessionId);
     mockSet.mockClear();
 
     useWorkspaces.getState().focusSession("ws-1", first);
@@ -873,7 +925,12 @@ describe("persist side effects — setDirection / reorderSessions / remove", () 
 
   it("rapid focusSession calls coalesce into a single debounced write", () => {
     vi.useFakeTimers();
-    const [first, second] = openedWithSessions();
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().open("ws-1");
+    useWorkspaces.getState().addSession("ws-1");
+    useWorkspaces.getState().addSession("ws-1");
+    const [first, second] = leavesOf("ws-1").map((l) => l.session.sessionId);
     mockSet.mockClear();
 
     useWorkspaces.getState().focusSession("ws-1", first);
@@ -889,6 +946,8 @@ describe("persist side effects — setDirection / reorderSessions / remove", () 
   });
 });
 
+// --- reorderSessions guards ---
+
 describe("useWorkspaces.reorderSessions", () => {
   function openedWithTwo() {
     const ws = makeWs({ id: "ws-1" });
@@ -896,48 +955,48 @@ describe("useWorkspaces.reorderSessions", () => {
     useWorkspaces.getState().open("ws-1");
     useWorkspaces.getState().addSession("ws-1");
     useWorkspaces.getState().addSession("ws-1");
-    return useWorkspaces.getState().layouts["ws-1"].sessions.map((s) => s.sessionId);
+    return leavesOf("ws-1").map((l) => l.session.sessionId);
   }
 
   it("moves the active session to the over position", () => {
     const [first, second] = openedWithTwo();
     useWorkspaces.getState().reorderSessions("ws-1", first, second);
-    const sessions = useWorkspaces.getState().layouts["ws-1"].sessions;
-    expect(sessions[0].sessionId).toBe(second);
-    expect(sessions[1].sessionId).toBe(first);
+    const ids = leavesOf("ws-1").map((l) => l.session.sessionId);
+    expect(ids[0]).toBe(second);
+    expect(ids[1]).toBe(first);
   });
 
   it("no-ops when activeId equals overId", () => {
     const [first] = openedWithTwo();
-    const before = useWorkspaces.getState().layouts["ws-1"].sessions.map((s) => s.sessionId);
+    const before = leavesOf("ws-1").map((l) => l.session.sessionId);
     useWorkspaces.getState().reorderSessions("ws-1", first, first);
-    const after = useWorkspaces.getState().layouts["ws-1"].sessions.map((s) => s.sessionId);
+    const after = leavesOf("ws-1").map((l) => l.session.sessionId);
     expect(after).toEqual(before);
   });
 
   it("no-ops when activeId is not found", () => {
     openedWithTwo();
-    const [, second] = useWorkspaces.getState().layouts["ws-1"].sessions.map((s) => s.sessionId);
-    const before = useWorkspaces.getState().layouts["ws-1"].sessions.map((s) => s.sessionId);
+    const [, second] = leavesOf("ws-1").map((l) => l.session.sessionId);
+    const before = leavesOf("ws-1").map((l) => l.session.sessionId);
     useWorkspaces.getState().reorderSessions("ws-1", "unknown-id", second);
-    const after = useWorkspaces.getState().layouts["ws-1"].sessions.map((s) => s.sessionId);
+    const after = leavesOf("ws-1").map((l) => l.session.sessionId);
     expect(after).toEqual(before);
   });
 
   it("no-ops when overId is not found", () => {
     openedWithTwo();
-    const [first] = useWorkspaces.getState().layouts["ws-1"].sessions.map((s) => s.sessionId);
-    const before = useWorkspaces.getState().layouts["ws-1"].sessions.map((s) => s.sessionId);
+    const [first] = leavesOf("ws-1").map((l) => l.session.sessionId);
+    const before = leavesOf("ws-1").map((l) => l.session.sessionId);
     useWorkspaces.getState().reorderSessions("ws-1", first, "unknown-id");
-    const after = useWorkspaces.getState().layouts["ws-1"].sessions.map((s) => s.sessionId);
+    const after = leavesOf("ws-1").map((l) => l.session.sessionId);
     expect(after).toEqual(before);
   });
 
   it("no-ops for unknown workspaceId", () => {
     openedWithTwo();
-    const before = useWorkspaces.getState().layouts["ws-1"].sessions.map((s) => s.sessionId);
+    const before = leavesOf("ws-1").map((l) => l.session.sessionId);
     useWorkspaces.getState().reorderSessions("ghost", before[0], before[1]);
-    const after = useWorkspaces.getState().layouts["ws-1"].sessions.map((s) => s.sessionId);
+    const after = leavesOf("ws-1").map((l) => l.session.sessionId);
     expect(after).toEqual(before);
   });
 });
@@ -990,93 +1049,6 @@ describe("useActiveLayout", () => {
     useWorkspaces.getState().open("ws-1");
     const { result } = renderHook(() => useActiveLayout());
     expect(result.current).toBeDefined();
-    expect(result.current?.sessions).toHaveLength(0);
-  });
-});
-
-describe("useWorkspaces pane sizes", () => {
-  function seedLayout(count: number, sizes?: number[]) {
-    const wsId = "ws-sizes";
-    const sessions = Array.from({ length: count }, (_, i) => ({
-      sessionId: `s${i}`,
-      kind: "agent" as const,
-      status: "working" as const,
-      epoch: 0,
-    }));
-    useWorkspaces.setState({
-      workspaces: [makeWs({ id: wsId, sessionCount: count })],
-      activeId: wsId,
-      layouts: {
-        [wsId]: {
-          sessions,
-          direction: "horizontal" as const,
-          activeSessionId: sessions[0]?.sessionId ?? "",
-          sizes,
-        },
-      },
-    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
-    return wsId;
-  }
-
-  const sizesOf = (wsId: string) => useWorkspaces.getState().layouts[wsId].sizes!;
-  const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
-
-  it("addSession appends an equal share and keeps the sum at 1", () => {
-    const wsId = seedLayout(2, [0.5, 0.5]);
-    useWorkspaces.getState().addSession(wsId);
-    const sizes = sizesOf(wsId);
-    expect(sizes).toHaveLength(3);
-    expect(sum(sizes)).toBeCloseTo(1);
-    sizes.forEach((s) => expect(s).toBeCloseTo(1 / 3));
-  });
-
-  it("addSession preserves existing proportions", () => {
-    const wsId = seedLayout(2, [0.8, 0.2]);
-    useWorkspaces.getState().addSession(wsId);
-    const sizes = sizesOf(wsId);
-    expect(sizes[0] / sizes[1]).toBeCloseTo(4);
-    expect(sum(sizes)).toBeCloseTo(1);
-  });
-
-  it("closeSession removes the pane's size and renormalizes the rest", () => {
-    const wsId = seedLayout(3, [0.5, 0.3, 0.2]);
-    useWorkspaces.getState().closeSession(wsId, "s1");
-    const sizes = sizesOf(wsId);
-    expect(sizes).toHaveLength(2);
-    expect(sum(sizes)).toBeCloseTo(1);
-    expect(sizes[0] / sizes[1]).toBeCloseTo(2.5); // 0.5 : 0.2
-  });
-
-  it("reorderSessions moves each size with its pane", () => {
-    const wsId = seedLayout(3, [0.5, 0.3, 0.2]);
-    useWorkspaces.getState().reorderSessions(wsId, "s0", "s2");
-    const layout = useWorkspaces.getState().layouts[wsId];
-    expect(layout.sessions.map((s) => s.sessionId)).toEqual(["s1", "s2", "s0"]);
-    expect(layout.sizes).toEqual([0.3, 0.2, 0.5]);
-  });
-
-  it("resizePane shifts space between adjacent panes, summing to 1", () => {
-    const wsId = seedLayout(2, [0.5, 0.5]);
-    useWorkspaces.getState().resizePane(wsId, 0, 100, 1000); // +0.1 fraction
-    const sizes = sizesOf(wsId);
-    expect(sizes[0]).toBeCloseTo(0.6);
-    expect(sizes[1]).toBeCloseTo(0.4);
-    expect(sum(sizes)).toBeCloseTo(1);
-  });
-
-  it("resizePane enforces a minimum pane size", () => {
-    const wsId = seedLayout(2, [0.5, 0.5]);
-    useWorkspaces.getState().resizePane(wsId, 0, 100_000, 1000); // huge drag
-    const sizes = sizesOf(wsId);
-    expect(sizes[1]).toBeCloseTo(0.12); // 120px / 1000px floor
-    expect(sizes[0]).toBeCloseTo(0.88);
-  });
-
-  it("treats a layout with no prior sizes as equal", () => {
-    const wsId = seedLayout(2, undefined);
-    useWorkspaces.getState().resizePane(wsId, 0, 100, 1000);
-    const sizes = sizesOf(wsId);
-    expect(sum(sizes)).toBeCloseTo(1);
-    expect(sizes[0]).toBeCloseTo(0.6);
+    expect(result.current?.root).toBeNull();
   });
 });

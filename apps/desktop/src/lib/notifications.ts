@@ -1,4 +1,5 @@
 import type { WorkspaceLayout } from "@/lib/workspaceTypes";
+import { collectLeaves } from "@/lib/paneTree";
 
 export type NotifyTrigger = "blocked" | "done";
 
@@ -23,8 +24,9 @@ export function diffTransitions(
   const out: Transition[] = [];
   for (const [workspaceId, layout] of Object.entries(next)) {
     const before = prev[workspaceId];
-    for (const session of layout.sessions) {
-      const prevStatus = before?.sessions.find((s) => s.sessionId === session.sessionId)?.status;
+    const beforeSessions = before ? collectLeaves(before.root).map((l) => l.session) : [];
+    for (const session of collectLeaves(layout.root).map((l) => l.session)) {
+      const prevStatus = beforeSessions.find((s) => s.sessionId === session.sessionId)?.status;
       if (prevStatus === undefined) continue;
       if (prevStatus === session.status) continue;
       if ((TRIGGERS as string[]).includes(session.status)) {
