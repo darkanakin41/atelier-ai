@@ -1,6 +1,6 @@
 import { create, type StoreApi } from "zustand";
 import { LazyStore } from "@tauri-apps/plugin-store";
-import type { AgentId } from "@/lib/agents";
+import { resolveLaunchOptions, type AgentId, type LaunchOptions } from "@/lib/agents";
 import { useBackend } from "./backend";
 import type { BackendClient, BackendWorkspace } from "@/lib/backendClient";
 import { reduceStatus, type SessionEvent } from "@/lib/sessionStatus";
@@ -20,6 +20,7 @@ export type Workspace = {
   agentId: AgentId;
   remoteHost?: string;
   env?: Record<string, string>;
+  launchDefaults?: LaunchOptions;
   createdAt: number;
   lastOpenedAt?: number;
   sessionCount: number;
@@ -45,8 +46,8 @@ const LAYOUT_PERSIST_DEBOUNCE_MS = 800;
 
 const store = new LazyStore(STORE_FILE);
 
-function makeSession(kind: "agent" | "terminal" = "agent"): Session {
-  return { sessionId: crypto.randomUUID(), kind, status: "working" };
+function makeSession(kind: "agent" | "terminal" = "agent", launchOptions?: LaunchOptions): Session {
+  return { sessionId: crypto.randomUUID(), kind, status: "working", launchOptions };
 }
 
 type State = {
@@ -60,15 +61,16 @@ type State = {
 
   load: () => Promise<void>;
   probe: () => Promise<void>;
-  create: (input: { name: string; folder: string; agentId: AgentId; remoteHost?: string; env?: Record<string, string> }) => Promise<string>;
+  create: (input: { name: string; folder: string; agentId: AgentId; remoteHost?: string; env?: Record<string, string>; launchDefaults?: LaunchOptions }) => Promise<string>;
   rename: (id: string, name: string) => Promise<void>;
   updateEnv: (workspaceId: string, env: Record<string, string>) => Promise<void>;
+  updateLaunchDefaults: (workspaceId: string, launchDefaults: LaunchOptions) => Promise<void>;
   updateAgent: (workspaceId: string, agentId: AgentId) => Promise<void>;
   remove: (id: string) => Promise<void>;
 
   open: (id: string) => void;
   deactivate: () => void;
-  addSession: (workspaceId: string) => void;
+  addSession: (workspaceId: string, override?: LaunchOptions) => void;
   addTerminalSession: (workspaceId: string) => void;
   splitPane: (workspaceId: string, sessionId: string, direction: SplitDirection, kind: Session["kind"]) => void;
   closeSession: (workspaceId: string, sessionId: string) => void;
@@ -213,6 +215,7 @@ function addSessionOfKind(
   set: StoreApi<State>["setState"],
   workspaceId: string,
   kind: Session["kind"],
+  override?: LaunchOptions,
 ) {
   const direction: SplitDirection = kind === "terminal" ? "horizontal" : "vertical";
   let nextLayouts: Record<string, WorkspaceLayout> | undefined;
@@ -220,7 +223,9 @@ function addSessionOfKind(
   set((s) => {
     const layout = s.layouts[workspaceId];
     if (!layout) return s;
-    const session = makeSession(kind);
+    const ws = s.workspaces.find((w) => w.id === workspaceId);
+    const launchOptions = kind === "agent" ? resolveLaunchOptions(ws?.launchDefaults, override) : undefined;
+    const session = makeSession(kind, launchOptions);
     const root: PaneNode = splitOrSeed(layout, layout.activeSessionId, direction, session);
     nextWorkspaces = s.workspaces.map((w) =>
       w.id === workspaceId ? { ...w, sessionCount: sessionCountOf(root) } : w,
@@ -316,7 +321,7 @@ export const useWorkspaces = create<State>((set, get) => ({
     }
   },
 
-  create: async ({ name, folder, agentId, remoteHost, env }) => {
+  create: async ({ name, folder, agentId, remoteHost, env, launchDefaults }) => {
     const id = crypto.randomUUID();
     const ws: Workspace = {
       id,
@@ -325,6 +330,7 @@ export const useWorkspaces = create<State>((set, get) => ({
       agentId,
       remoteHost,
       env,
+      launchDefaults,
       createdAt: Date.now(),
       sessionCount: 0,
     };
@@ -373,6 +379,14 @@ export const useWorkspaces = create<State>((set, get) => ({
   updateEnv: async (workspaceId, env) => {
     const next = get().workspaces.map((w) =>
       w.id === workspaceId ? { ...w, env: Object.keys(env).length ? env : undefined } : w,
+    );
+    set({ workspaces: next });
+    await persistCache(next);
+  },
+
+  updateLaunchDefaults: async (workspaceId, launchDefaults) => {
+    const next = get().workspaces.map((w) =>
+      w.id === workspaceId ? { ...w, launchDefaults } : w,
     );
     set({ workspaces: next });
     await persistCache(next);
@@ -456,7 +470,7 @@ export const useWorkspaces = create<State>((set, get) => ({
 
   deactivate: () => set({ activeId: undefined }),
 
-  addSession: (workspaceId) => addSessionOfKind(set, workspaceId, "agent"),
+  addSession: (workspaceId, override) => addSessionOfKind(set, workspaceId, "agent", override),
 
   addTerminalSession: (workspaceId) => addSessionOfKind(set, workspaceId, "terminal"),
 

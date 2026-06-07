@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { StatusDot } from "@/components/atoms/StatusDot";
 import { ToggleRow } from "@/components/molecules/ToggleRow";
+import { LaunchControls } from "@/components/molecules/LaunchControls";
 import { MachineAccounts } from "@/components/organisms/MachineAccounts";
 import { UsageTab } from "@/components/organisms/UsageTab";
 import { AGENTS, type AgentId } from "@/lib/agents";
@@ -167,6 +168,16 @@ export function SettingsScreen({ onClose }: { onClose: () => void }) {
                     ))}
                   </SelectContent>
                 </Select>
+              </div>
+
+              <div className="flex flex-col gap-2">
+                <Label className="font-mono text-[9px] tracking-[0.2em] text-muted-foreground/60 uppercase">
+                  Default launch options
+                </Label>
+                <LaunchControls
+                  value={settings.defaultLaunchOptions ?? {}}
+                  onChange={(next) => settings.update({ defaultLaunchOptions: next })}
+                />
               </div>
 
               {/* Backend URL */}

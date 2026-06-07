@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import type { WorkspaceLayout, SplitNode, LeafNode } from "@/lib/workspaceTypes";
 import { toBlueprint, rehydrate, migrateBlueprint } from "@/lib/sessionRestore";
+import { makeLeaf, collectLeaves } from "@/lib/paneTree";
 
 function leaf(id: string, kind: "agent" | "terminal" = "agent", name?: string): LeafNode {
   return { id: `n-${id}`, type: "leaf", session: { sessionId: id, kind, status: "working", name } };
@@ -76,5 +77,19 @@ describe("sessionRestore tree blueprints", () => {
   it("passes a tree blueprint through migrateBlueprint untouched", () => {
     const treeBp = toBlueprint({ root: leaf("a"), activeSessionId: "a" });
     expect(migrateBlueprint(treeBp)).toEqual(treeBp);
+  });
+
+  it("round-trips launchOptions on a leaf through blueprint + rehydrate", () => {
+    const layout = {
+      root: makeLeaf({
+        sessionId: "s1", kind: "agent", status: "working",
+        launchOptions: { model: "sonnet", planMode: true },
+      }),
+      activeSessionId: "s1",
+    };
+    const bp = toBlueprint(layout);
+    const back = rehydrate(bp);
+    const leaf2 = collectLeaves(back.root)[0];
+    expect(leaf2.session.launchOptions).toEqual({ model: "sonnet", planMode: true });
   });
 });

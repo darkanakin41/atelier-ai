@@ -5,7 +5,7 @@ import { normalize } from "@/lib/paneSizes";
 import { makeLeaf, collectLeaves } from "@/lib/paneTree";
 
 export type RestorableNode =
-  | { type: "leaf"; kind: Session["kind"]; name?: string }
+  | { type: "leaf"; kind: Session["kind"]; name?: string; launchOptions?: import("@/lib/agents").LaunchOptions }
   | { type: "split"; direction: SplitDirection; sizes: number[]; children: RestorableNode[] };
 
 export type RestorableLayout = {
@@ -24,7 +24,7 @@ type LegacyRestorableLayout = {
 
 function nodeToBlueprint(node: PaneNode): RestorableNode {
   if (node.type === "leaf") {
-    return { type: "leaf", kind: node.session.kind, name: node.session.name };
+    return { type: "leaf", kind: node.session.kind, name: node.session.name, launchOptions: node.session.launchOptions };
   }
   return {
     type: "split",
@@ -44,7 +44,7 @@ export function toBlueprint(layout: WorkspaceLayout): RestorableLayout {
 
 function blueprintToNode(bp: RestorableNode): PaneNode {
   if (bp.type === "leaf") {
-    return makeLeaf({ sessionId: crypto.randomUUID(), kind: bp.kind, status: "working", name: bp.name, epoch: 0 });
+    return makeLeaf({ sessionId: crypto.randomUUID(), kind: bp.kind, status: "working", name: bp.name, epoch: 0, launchOptions: bp.launchOptions });
   }
   const children = bp.children.map(blueprintToNode);
   return {

@@ -1052,3 +1052,63 @@ describe("useActiveLayout", () => {
     expect(result.current?.root).toBeNull();
   });
 });
+
+// --- launchDefaults ---
+
+describe("useWorkspaces.launchDefaults", () => {
+  it("create stores launchDefaults and keeps them local (not in backend patch)", async () => {
+    mockClient.createWorkspace.mockResolvedValue({});
+    const id = await useWorkspaces.getState().create({
+      name: "w", folder: "/p", agentId: "claude", launchDefaults: { model: "opus" },
+    });
+    const ws = useWorkspaces.getState().workspaces.find((w) => w.id === id)!;
+    expect(ws.launchDefaults).toEqual({ model: "opus" });
+    expect(mockClient.createWorkspace).toHaveBeenCalledWith(
+      expect.not.objectContaining({ launchDefaults: expect.anything() }),
+    );
+  });
+
+  it("updateLaunchDefaults stores exactly what's passed", async () => {
+    const id = await useWorkspaces.getState().create({ name: "w", folder: "/p", agentId: "claude" });
+    await useWorkspaces.getState().updateLaunchDefaults(id, { planMode: true });
+    const ws = useWorkspaces.getState().workspaces.find((w) => w.id === id)!;
+    expect(ws.launchDefaults).toEqual({ planMode: true });
+  });
+
+  it("updateLaunchDefaults stores an empty object as-is (does not clear to undefined)", async () => {
+    const id = await useWorkspaces.getState().create({
+      name: "w", folder: "/p", agentId: "claude", launchDefaults: { model: "opus" },
+    });
+    await useWorkspaces.getState().updateLaunchDefaults(id, {});
+    const ws = useWorkspaces.getState().workspaces.find((w) => w.id === id)!;
+    expect(ws.launchDefaults).toEqual({});
+  });
+
+  it("addSession resolves a new agent pane's launchOptions from workspace defaults", async () => {
+    const ws = makeWs({ id: "ws-1", launchDefaults: { model: "opus" } });
+    useWorkspaces.setState({
+      workspaces: [ws],
+      activeId: "ws-1",
+      layouts: { "ws-1": { root: null, activeSessionId: "" } },
+      loaded: true,
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().addSession("ws-1");
+    const leaves = collectLeaves(useWorkspaces.getState().layouts["ws-1"].root);
+    const agentLeaf = leaves.find((l) => l.session.kind === "agent")!;
+    expect(agentLeaf.session.launchOptions).toEqual({ model: "opus", planMode: undefined, extraArgs: undefined });
+  });
+
+  it("addSession override beats workspace defaults", async () => {
+    const ws = makeWs({ id: "ws-1", launchDefaults: { model: "opus" } });
+    useWorkspaces.setState({
+      workspaces: [ws],
+      activeId: "ws-1",
+      layouts: { "ws-1": { root: null, activeSessionId: "" } },
+      loaded: true,
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().addSession("ws-1", { model: "sonnet" });
+    const leaves = collectLeaves(useWorkspaces.getState().layouts["ws-1"].root);
+    const agentLeaf = leaves.find((l) => l.session.kind === "agent")!;
+    expect(agentLeaf.session.launchOptions).toEqual({ model: "sonnet", planMode: undefined, extraArgs: undefined });
+  });
+});

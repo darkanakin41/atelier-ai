@@ -14,7 +14,8 @@ import {
 import { RemoteFolderPicker } from "@/components/RemoteFolderPicker";
 import { FormRow } from "@/components/molecules/FormRow";
 import { RecentCard } from "@/components/molecules/RecentCard";
-import { AGENTS, type AgentId, type SshHost } from "@/lib/agents";
+import { AGENTS, type AgentId, type SshHost, type LaunchOptions } from "@/lib/agents";
+import { LaunchControls } from "@/components/molecules/LaunchControls";
 import { useWorkspaces } from "@/store/workspaces";
 import { useSettings } from "@/store/settings";
 import { cn } from "@/lib/utils";
@@ -35,6 +36,9 @@ export function NewWorkspacePage() {
   const openWorkspace = useWorkspaces((s) => s.open);
 
   const defaultAgentId = useSettings((s) => s.defaultAgentId);
+  const defaultLaunchOptions = useSettings((s) => s.defaultLaunchOptions);
+  const [launchDefaults, setLaunchDefaults] = useState<LaunchOptions>(defaultLaunchOptions ?? {});
+  const [showLaunch, setShowLaunch] = useState(false);
 
   const [sshHosts, setSshHosts] = useState<SshHost[]>([]);
   const [machine, setMachine] = useState<string>(LOCAL);
@@ -71,7 +75,7 @@ export function NewWorkspacePage() {
   async function submit() {
     if (!folder || !name.trim()) return;
     const remoteHost = isRemote ? machine : undefined;
-    const id = await create({ name: name.trim(), folder, agentId, remoteHost });
+    const id = await create({ name: name.trim(), folder, agentId, remoteHost, launchDefaults });
     openWorkspace(id);
   }
 
@@ -172,6 +176,15 @@ export function NewWorkspacePage() {
                 </SelectContent>
               </Select>
             </FormRow>
+
+            <button
+              type="button"
+              onClick={() => setShowLaunch((v) => !v)}
+              className="text-left font-mono text-[10px] tracking-[0.2em] text-muted-foreground/60 uppercase hover:text-muted-foreground"
+            >
+              {showLaunch ? "▾" : "▸"} Launch defaults (optional)
+            </button>
+            {showLaunch && <LaunchControls value={launchDefaults} onChange={setLaunchDefaults} />}
 
             <button
               type="button"
