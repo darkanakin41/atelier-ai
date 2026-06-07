@@ -73,3 +73,4 @@ See `docs/` for in-depth references:
 * [crynta/terax-ai](https://github.com/crynta/terax-ai)
 * [stablyai/orca](https://github.com/stablyai/orca)
 * [ogulcancelik/herdr](https://github.com/ogulcancelik/herdr)
+* [Conductor](https://www.conductor.build/) — macOS app for parallel Claude Code + Codex agents, each in an isolated git worktree (built-in diff viewer, PR creation, run/preview)
