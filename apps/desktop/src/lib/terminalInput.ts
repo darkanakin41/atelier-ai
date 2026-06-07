@@ -14,3 +14,21 @@ export function isSoftNewline(e: KeyboardEvent): boolean {
 export function isPasteShortcut(e: KeyboardEvent): boolean {
   return e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey && (e.key === "v" || e.key === "V");
 }
+
+// A modifier keystroke (Ctrl/Alt/Meta) inside the terminal may be an app-level
+// shortcut. If `onShortcut` handles it, consume the event — preventDefault +
+// stopPropagation — so it cannot ALSO bubble to the window keydown listener,
+// which would otherwise run the shortcut a second time once the handler has
+// moved focus to a newly-created pane (the window guard checks activeElement and
+// no longer matches the original terminal). Returns true when consumed.
+export function consumeAppShortcut(
+  e: KeyboardEvent,
+  onShortcut: ((e: KeyboardEvent) => boolean) | undefined,
+): boolean {
+  if ((e.ctrlKey || e.altKey || e.metaKey) && onShortcut?.(e)) {
+    e.preventDefault();
+    e.stopPropagation();
+    return true;
+  }
+  return false;
+}

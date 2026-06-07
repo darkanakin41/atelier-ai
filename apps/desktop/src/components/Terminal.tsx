@@ -22,7 +22,7 @@ import {
 } from "@/lib/copyMode";
 import { useSettings } from "@/store/settings";
 import { readImage, writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { SOFT_NEWLINE, IMAGE_PASTE_TRIGGER, isSoftNewline, isPasteShortcut } from "@/lib/terminalInput";
+import { SOFT_NEWLINE, IMAGE_PASTE_TRIGGER, isSoftNewline, isPasteShortcut, consumeAppShortcut } from "@/lib/terminalInput";
 import "@xterm/xterm/css/xterm.css";
 
 // Shared, process-wide budget: the cap must be enforced across ALL mounted
@@ -235,7 +235,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
         }
         return true;
       }
-      if ((e.ctrlKey || e.altKey || e.metaKey) && onShortcutRef.current?.(e)) return false;
+      if (consumeAppShortcut(e, onShortcutRef.current)) return false;
       return true;
     });
 

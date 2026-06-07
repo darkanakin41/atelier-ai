@@ -1,5 +1,5 @@
-import { describe, it, expect } from "vitest";
-import { SOFT_NEWLINE, IMAGE_PASTE_TRIGGER, isSoftNewline, isPasteShortcut } from "./terminalInput";
+import { describe, it, expect, vi } from "vitest";
+import { SOFT_NEWLINE, IMAGE_PASTE_TRIGGER, isSoftNewline, isPasteShortcut, consumeAppShortcut } from "./terminalInput";
 
 describe("terminalInput constants", () => {
   it("SOFT_NEWLINE is ESC + CR", () => {
@@ -67,5 +67,55 @@ describe("isPasteShortcut", () => {
 
   it("rejects Ctrl + a non-V key", () => {
     expect(isPasteShortcut(key({ ctrlKey: true, key: "c" }))).toBe(false);
+  });
+});
+
+describe("consumeAppShortcut", () => {
+  const makeEvent = (over: Partial<KeyboardEvent>): KeyboardEvent =>
+    ({
+      ctrlKey: false, altKey: false, metaKey: false, shiftKey: false,
+      preventDefault: vi.fn(), stopPropagation: vi.fn(),
+      ...over,
+    }) as unknown as KeyboardEvent;
+
+  it("consumes and stops the event when a modifier shortcut is handled", () => {
+    const onShortcut = vi.fn(() => true);
+    const e = makeEvent({ ctrlKey: true, shiftKey: true, key: "T" });
+    expect(consumeAppShortcut(e, onShortcut)).toBe(true);
+    expect(onShortcut).toHaveBeenCalledOnce();
+    // Stopping propagation is what prevents the window listener from running the
+    // shortcut a SECOND time after focus shifts to the newly-created pane.
+    expect(e.stopPropagation).toHaveBeenCalledOnce();
+    expect(e.preventDefault).toHaveBeenCalledOnce();
+  });
+
+  it("consumes an Alt-modified shortcut (e.g. Ctrl+Alt+ArrowRight split)", () => {
+    const onShortcut = vi.fn(() => true);
+    const e = makeEvent({ ctrlKey: true, altKey: true, key: "ArrowRight" });
+    expect(consumeAppShortcut(e, onShortcut)).toBe(true);
+    expect(e.stopPropagation).toHaveBeenCalledOnce();
+  });
+
+  it("does not stop the event when the shortcut is not handled (passes through to PTY)", () => {
+    const onShortcut = vi.fn(() => false); // e.g. Ctrl+C — let xterm send it
+    const e = makeEvent({ ctrlKey: true, key: "c" });
+    expect(consumeAppShortcut(e, onShortcut)).toBe(false);
+    expect(onShortcut).toHaveBeenCalledOnce();
+    expect(e.stopPropagation).not.toHaveBeenCalled();
+    expect(e.preventDefault).not.toHaveBeenCalled();
+  });
+
+  it("ignores keys without a Ctrl/Alt/Meta modifier and never calls onShortcut", () => {
+    const onShortcut = vi.fn(() => true);
+    const e = makeEvent({ key: "a" });
+    expect(consumeAppShortcut(e, onShortcut)).toBe(false);
+    expect(onShortcut).not.toHaveBeenCalled();
+    expect(e.stopPropagation).not.toHaveBeenCalled();
+  });
+
+  it("is safe when onShortcut is undefined", () => {
+    const e = makeEvent({ ctrlKey: true, key: "k" });
+    expect(consumeAppShortcut(e, undefined)).toBe(false);
+    expect(e.stopPropagation).not.toHaveBeenCalled();
   });
 });
