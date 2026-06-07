@@ -38,6 +38,14 @@ export function usePtySession(
   options: Options,
 ) {
   useEffect(() => {
+    // Address the Rust PTY session by a fresh per-mount id, NOT the React `ptyId`.
+    // Under StrictMode the effect runs mount → cleanup → mount with the *same*
+    // `ptyId`, so a shared key lets the first mount's teardown race the second
+    // mount's spawn inside Tauri's unordered command pool: a late `kill`, or a
+    // concurrent `pty_start` displacing the live entry, removes the session the
+    // visible terminal is reading from — leaving it blank. Unique ids per mount
+    // never collide, so neither path can touch the other instance.
+    const ptySessionId = crypto.randomUUID();
     let disposed = false;
     let unlistenExit: (() => void) | undefined;
     let writeDisposable: { dispose: () => void } | undefined;
@@ -76,13 +84,13 @@ export function usePtySession(
         scheduleClassify();
       };
       unlistenExit = tauriTransport.onExit((id, exitCode) => {
-        if (id !== sessionId || !started) return;
+        if (id !== ptySessionId || !started) return;
         if (classifyTimer) clearTimeout(classifyTimer);
         const code = exitCode ?? 0;
         term.writeln(`\r\n[process exited with code ${code}]`);
         options.onExit?.(code);
         void streamer.close(exitCode);
-        tauriTransport.kill(sessionId);
+        tauriTransport.kill(ptySessionId);
       });
 
       if (disposed) return;
@@ -90,7 +98,7 @@ export function usePtySession(
       try {
         await tauriTransport.start(
           {
-            id: sessionId,
+            id: ptySessionId,
             command: options.command,
             args: options.args,
             cwd: options.cwd,
@@ -103,7 +111,7 @@ export function usePtySession(
         if (disposed) return;
         started = true;
         writeDisposable = term.onData((data) => {
-          tauriTransport.write(sessionId, data);
+          tauriTransport.write(ptySessionId, data);
           if (data === "\r" || data === "\r\n") {
             lastEmitted = "working";
             options.onEvent?.("submitted");
@@ -111,7 +119,7 @@ export function usePtySession(
           }
         });
         resizeDisposable = term.onResize(({ rows, cols }) => {
-          tauriTransport.resize(sessionId, rows, cols);
+          tauriTransport.resize(ptySessionId, rows, cols);
         });
         if (options.workspaceId) {
           void streamer.start(options.workspaceId);
@@ -127,8 +135,11 @@ export function usePtySession(
       writeDisposable?.dispose();
       resizeDisposable?.dispose();
       unlistenExit?.();
-      tauriTransport.kill(sessionId);
+      tauriTransport.kill(ptySessionId);
       void streamer.close(null);
     };
-  }, [sessionId]); // command/args/cwd/env intentionally omitted — launch-time only
+    // `sessionId` (the ptyId) stays in the deps as the remount trigger even
+    // though the body now addresses the PTY by `ptySessionId` — don't let an
+    // exhaustive-deps autofix drop it. command/args/cwd/env are launch-time only.
+  }, [sessionId]);
 }

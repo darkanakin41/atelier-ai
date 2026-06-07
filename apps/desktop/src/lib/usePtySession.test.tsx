@@ -1,3 +1,4 @@
+import { StrictMode } from "react";
 import { renderHook, act } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
@@ -29,6 +30,9 @@ vi.mock("./ptyStreaming", () => ({
 
 let capturedDataHandler: ((bytes: Uint8Array) => void) | undefined;
 let capturedExitHandler: ((id: string, code: number | null) => void) | undefined;
+// The hook addresses the Rust session by a per-mount id, not the ptyId arg, so
+// tests resolve the actual id from the `start` call rather than hardcoding it.
+let capturedStartId: string | undefined;
 const mockUnlistenExit = vi.fn();
 
 // The classifier reads term.buffer (set via _setScreen), so chunk contents don't matter.
@@ -71,9 +75,10 @@ describe("usePtySession", () => {
   beforeEach(async () => {
     capturedDataHandler = undefined;
     capturedExitHandler = undefined;
+    capturedStartId = undefined;
     mockStreamerInstance.constructedWith = undefined;
     vi.clearAllMocks();
-    mockTransport.start.mockImplementation((_params, onData) => { capturedDataHandler = onData; return Promise.resolve(undefined); });
+    mockTransport.start.mockImplementation((params, onData) => { capturedStartId = params.id; capturedDataHandler = onData; return Promise.resolve(undefined); });
     mockTransport.onExit.mockImplementation((h) => { capturedExitHandler = h; return mockUnlistenExit; });
     const mod = await import("./usePtySession");
     usePtySession = mod.usePtySession;
@@ -93,7 +98,11 @@ describe("usePtySession", () => {
     await act(async () => {});
     expect(mockTransport.start).toHaveBeenCalledWith(
       {
-        id: "s1",
+        // Per-mount id, decoupled from the ptyId so StrictMode's two mounts
+        // can't collide on the same Rust session key.
+        id: expect.stringMatching(
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+        ),
         command: "pwsh",
         args: ["-NoProfile"],
         cwd: "/home/user",
@@ -103,6 +112,7 @@ describe("usePtySession", () => {
       },
       expect.any(Function),
     );
+    expect(capturedStartId).not.toBe("s1");
   });
 
   it("constructs PtyStreamer with a fresh UUID, not the ptyId", async () => {
@@ -178,7 +188,7 @@ describe("usePtySession", () => {
       usePtySession("s1", ref as any, { command: "pwsh", args: [] }),
     );
     await act(async () => {});
-    act(() => { capturedExitHandler?.("s1", 1); });
+    act(() => { capturedExitHandler?.(capturedStartId!, 1); });
     expect(term.writeln).toHaveBeenCalledWith("\r\n[process exited with code 1]");
   });
 
@@ -190,7 +200,7 @@ describe("usePtySession", () => {
       usePtySession("s1", ref as any, { command: "pwsh", args: [], onExit }),
     );
     await act(async () => {});
-    act(() => { capturedExitHandler?.("s1", 42); });
+    act(() => { capturedExitHandler?.(capturedStartId!, 42); });
     expect(onExit).toHaveBeenCalledWith(42);
   });
 
@@ -202,7 +212,7 @@ describe("usePtySession", () => {
       usePtySession("s1", ref as any, { command: "pwsh", args: [], onExit }),
     );
     await act(async () => {});
-    act(() => { capturedExitHandler?.("s1", null); });
+    act(() => { capturedExitHandler?.(capturedStartId!, null); });
     expect(onExit).toHaveBeenCalledWith(0);
     expect(term.writeln).toHaveBeenCalledWith("\r\n[process exited with code 0]");
   });
@@ -214,15 +224,16 @@ describe("usePtySession", () => {
       usePtySession("s1", ref as any, { command: "pwsh", args: [] }),
     );
     await act(async () => {});
-    act(() => { capturedExitHandler?.("s1", 3); });
+    act(() => { capturedExitHandler?.(capturedStartId!, 3); });
     expect(mockStreamerInstance.close).toHaveBeenCalledWith(3);
   });
 
   it("ignores exit events that arrive before the pty has started", async () => {
     let resolveStart: (() => void) | undefined;
-    mockTransport.start.mockReturnValue(
-      new Promise<void>((r) => { resolveStart = () => r(undefined); }),
-    );
+    mockTransport.start.mockImplementation((params) => {
+      capturedStartId = params.id;
+      return new Promise<void>((r) => { resolveStart = () => r(undefined); });
+    });
     const term = makeFakeTerm();
     const ref = { current: term };
     const onExit = vi.fn();
@@ -230,9 +241,51 @@ describe("usePtySession", () => {
       usePtySession("s1", ref as any, { command: "pwsh", args: [], onExit }),
     );
     await act(async () => {}); // listeners registered, start still pending
-    act(() => { capturedExitHandler?.("s1", 0); });
+    act(() => { capturedExitHandler?.(capturedStartId!, 0); });
     expect(onExit).not.toHaveBeenCalled();
     resolveStart?.();
+  });
+
+  it("ignores exit events addressed to a different pty session id", async () => {
+    const term = makeFakeTerm();
+    const ref = { current: term };
+    const onExit = vi.fn();
+    renderHook(() =>
+      usePtySession("s1", ref as any, { command: "pwsh", args: [], onExit }),
+    );
+    await act(async () => {}); // started === true
+    act(() => { capturedExitHandler?.("a-different-session-id", 0); });
+    expect(onExit).not.toHaveBeenCalled();
+    expect(term.writeln).not.toHaveBeenCalled();
+  });
+
+  it("does not reach the started path when unmounted while start() is pending", async () => {
+    let resolveStart: (() => void) | undefined;
+    mockTransport.start.mockImplementation((params) => {
+      capturedStartId = params.id;
+      return new Promise<void>((r) => { resolveStart = () => r(undefined); });
+    });
+    const term = makeFakeTerm();
+    const ref = { current: term };
+    const { unmount } = renderHook(() =>
+      usePtySession("s1", ref as any, { command: "pwsh", args: [] }),
+    );
+    await act(async () => {}); // start dispatched, still pending
+    unmount();
+    await act(async () => { resolveStart?.(); }); // resolves after disposed
+    act(() => { term._fireData("x"); term._fireResize(40, 120); });
+    expect(mockTransport.write).not.toHaveBeenCalled();
+    expect(mockTransport.resize).not.toHaveBeenCalled();
+    expect(mockTransport.kill).toHaveBeenCalledWith(capturedStartId);
+  });
+
+  it("does not start a pty when the terminal ref is null", async () => {
+    const ref = { current: null };
+    renderHook(() =>
+      usePtySession("s1", ref as any, { command: "pwsh", args: [] }),
+    );
+    await act(async () => {});
+    expect(mockTransport.start).not.toHaveBeenCalled();
   });
 
   it("terminal onData event calls tauriTransport.write", async () => {
@@ -243,7 +296,7 @@ describe("usePtySession", () => {
     );
     await act(async () => {});
     act(() => { term._fireData("typed input"); });
-    expect(mockTransport.write).toHaveBeenCalledWith("s1", "typed input");
+    expect(mockTransport.write).toHaveBeenCalledWith(capturedStartId, "typed input");
   });
 
   it("terminal onResize event calls tauriTransport.resize", async () => {
@@ -254,7 +307,7 @@ describe("usePtySession", () => {
     );
     await act(async () => {});
     act(() => { term._fireResize(30, 100); });
-    expect(mockTransport.resize).toHaveBeenCalledWith("s1", 30, 100);
+    expect(mockTransport.resize).toHaveBeenCalledWith(capturedStartId, 30, 100);
   });
 
   it("on cleanup: kill, unlistenExit, and streamer.close(null) are called", async () => {
@@ -265,9 +318,33 @@ describe("usePtySession", () => {
     );
     await act(async () => {});
     unmount();
-    expect(mockTransport.kill).toHaveBeenCalledWith("s1");
+    expect(mockTransport.kill).toHaveBeenCalledWith(capturedStartId);
     expect(mockUnlistenExit).toHaveBeenCalled();
     expect(mockStreamerInstance.close).toHaveBeenCalledWith(null);
+  });
+
+  // Regression: StrictMode runs the effect mount → cleanup → mount with the same
+  // ptyId. If both mounts shared one Rust session key, the first mount's teardown
+  // kill could remove the second (live) session in Tauri's unordered command
+  // pool, leaving the terminal blank. Each mount must own a distinct session id,
+  // so a discarded mount's kill can never target the surviving session.
+  it("StrictMode double-mount uses distinct session ids and never kills the live one", async () => {
+    const term = makeFakeTerm();
+    const ref = { current: term };
+    renderHook(
+      () => usePtySession("s1", ref as any, { command: "pwsh", args: [] }),
+      { wrapper: StrictMode },
+    );
+    await act(async () => {});
+
+    const startIds = mockTransport.start.mock.calls.map((c) => c[0].id as string);
+    const killIds = mockTransport.kill.mock.calls.map((c) => c[0] as string);
+
+    expect(startIds.length).toBeGreaterThanOrEqual(2);
+    expect(new Set(startIds).size).toBe(startIds.length);
+
+    const liveId = startIds[startIds.length - 1];
+    expect(killIds).not.toContain(liveId);
   });
 
   it("ignores channel data that arrives after unmount (in-flight message)", async () => {
