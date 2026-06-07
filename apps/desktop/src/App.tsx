@@ -384,7 +384,6 @@ function App() {
                                 key={`${session.sessionId}:${session.epoch ?? 0}`}
                                 session={session}
                                 index={index}
-                                flexGrow={1}
                                 isActive={session.sessionId === layout.activeSessionId && isActiveWs}
                                 workspaceId={wsId}
                                 ptyId={ptyId}
