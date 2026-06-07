@@ -44,6 +44,9 @@ type Props = {
   args: string[];
   cwd?: string;
   env?: Record<string, string>;
+  deterministic?: boolean;
+  remoteHost?: string;
+  statusPath?: string;
   fontSize?: number;
   /** Whether this pane is currently on-screen; drives WebGL renderer acquisition. */
   visible: boolean;
@@ -56,7 +59,7 @@ type Props = {
 };
 
 export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
-  { sessionId, ptyId, workspaceId, command, args, cwd, env, fontSize, visible, rendererPool = DEFAULT_RENDERER_POOL, onExit, onEvent, onShortcut },
+  { sessionId, ptyId, workspaceId, command, args, cwd, env, deterministic, remoteHost, statusPath, fontSize, visible, rendererPool = DEFAULT_RENDERER_POOL, onExit, onEvent, onShortcut },
   ref,
 ) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -270,7 +273,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     else rendererPool.release(ptyId);
   }, [visible, ptyId]);
 
-  usePtySession(ptyId, xtermRef, { command, args, cwd, env, workspaceId, onExit, onEvent });
+  usePtySession(ptyId, xtermRef, { command, args, cwd, env, workspaceId, deterministic, remoteHost, statusPath, onExit, onEvent });
 
   // Live-apply theme changes to the existing terminal (no remount needed).
   useEffect(() => {

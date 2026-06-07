@@ -4,6 +4,7 @@ import type { Terminal as XTerm } from "@xterm/xterm";
 import tauriTransport from "./SessionManager";
 import { PtyStreamer } from "./ptyStreaming";
 import { classifyScreen } from "./classifyScreen";
+import { statusTransport } from "./statusTransport";
 import type { SessionEvent } from "./sessionStatus";
 
 // Reclassify shortly after output settles. The screen itself reports whether
@@ -20,6 +21,9 @@ type Options = {
   workspaceId?: string;
   onExit?: (code: number) => void;
   onEvent?: (event: SessionEvent) => void;
+  deterministic?: boolean;
+  remoteHost?: string;
+  statusPath?: string;
 };
 
 function readScreen(term: XTerm): string {
@@ -51,6 +55,8 @@ export function usePtySession(
     let writeDisposable: { dispose: () => void } | undefined;
     let resizeDisposable: { dispose: () => void } | undefined;
     let classifyTimer: ReturnType<typeof setTimeout> | undefined;
+    let localStatusFile: string | undefined;
+    let unStatus: (() => void) | undefined;
     const streamer = new PtyStreamer(crypto.randomUUID());
 
     (async () => {
@@ -81,7 +87,7 @@ export function usePtySession(
         if (disposed) return;
         term.write(bytes);
         streamer.forward(bytes);
-        scheduleClassify();
+        if (!options.deterministic) scheduleClassify();
       };
       unlistenExit = tauriTransport.onExit((id, exitCode) => {
         if (id !== ptySessionId || !started) return;
@@ -95,6 +101,16 @@ export function usePtySession(
 
       if (disposed) return;
 
+      if (options.deterministic) {
+        unStatus = statusTransport.onStatus(ptySessionId, (e) => options.onEvent?.(e as SessionEvent));
+        if (options.remoteHost) {
+          statusTransport.startRemote(ptySessionId, options.remoteHost, options.statusPath!);
+        } else {
+          localStatusFile = await statusTransport.startLocal(ptySessionId);
+          if (disposed) return;
+        }
+      }
+
       try {
         await tauriTransport.start(
           {
@@ -102,7 +118,10 @@ export function usePtySession(
             command: options.command,
             args: options.args,
             cwd: options.cwd,
-            env: options.env ?? {},
+            env: {
+              ...(options.env ?? {}),
+              ...(localStatusFile ? { ATELIER_STATUS_FILE: localStatusFile } : {}),
+            },
             rows: term.rows,
             cols: term.cols,
           },
@@ -115,7 +134,7 @@ export function usePtySession(
           if (data === "\r" || data === "\r\n") {
             lastEmitted = "working";
             options.onEvent?.("submitted");
-            scheduleClassify();
+            if (!options.deterministic) scheduleClassify();
           }
         });
         resizeDisposable = term.onResize(({ rows, cols }) => {
@@ -135,6 +154,11 @@ export function usePtySession(
       writeDisposable?.dispose();
       resizeDisposable?.dispose();
       unlistenExit?.();
+      unStatus?.();
+      if (options.deterministic) {
+        if (options.remoteHost) statusTransport.stopRemote(ptySessionId);
+        else statusTransport.stopLocal(ptySessionId);
+      }
       tauriTransport.kill(ptySessionId);
       void streamer.close(null);
     };

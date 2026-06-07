@@ -28,6 +28,24 @@ vi.mock("./ptyStreaming", () => ({
   },
 }));
 
+const mockStatus = vi.hoisted(() => ({
+  startLocal: vi.fn(),
+  stopLocal: vi.fn(),
+  startRemote: vi.fn(),
+  stopRemote: vi.fn(),
+  onStatusCb: undefined as undefined | ((event: string) => void),
+  unStatus: vi.fn(),
+}));
+vi.mock("./statusTransport", () => ({
+  statusTransport: {
+    startLocal: mockStatus.startLocal,
+    stopLocal: mockStatus.stopLocal,
+    startRemote: mockStatus.startRemote,
+    stopRemote: mockStatus.stopRemote,
+    onStatus: (_id: string, cb: (e: string) => void) => { mockStatus.onStatusCb = cb; return mockStatus.unStatus; },
+  },
+}));
+
 let capturedDataHandler: ((bytes: Uint8Array) => void) | undefined;
 let capturedExitHandler: ((id: string, code: number | null) => void) | undefined;
 // The hook addresses the Rust session by a per-mount id, not the ptyId arg, so
@@ -78,6 +96,9 @@ describe("usePtySession", () => {
     capturedStartId = undefined;
     mockStreamerInstance.constructedWith = undefined;
     vi.clearAllMocks();
+    mockStatus.startLocal.mockResolvedValue("/cache/status/x.jsonl");
+    mockStatus.startRemote.mockResolvedValue(undefined);
+    mockStatus.onStatusCb = undefined;
     mockTransport.start.mockImplementation((params, onData) => { capturedStartId = params.id; capturedDataHandler = onData; return Promise.resolve(undefined); });
     mockTransport.onExit.mockImplementation((h) => { capturedExitHandler = h; return mockUnlistenExit; });
     const mod = await import("./usePtySession");
@@ -500,5 +521,93 @@ describe("usePtySession", () => {
     act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
     expect(onEvent).not.toHaveBeenCalledWith("done");
     vi.useRealTimers();
+  });
+
+  it("starts a local status watch and injects ATELIER_STATUS_FILE when deterministic+local", async () => {
+    const term = makeFakeTerm();
+    const ref = { current: term };
+    renderHook(() =>
+      usePtySession("s1", ref as any, { command: "pwsh", args: [], deterministic: true }),
+    );
+    await act(async () => {});
+    expect(mockStatus.startLocal).toHaveBeenCalled();
+    expect(mockTransport.start.mock.calls[0][0].env.ATELIER_STATUS_FILE).toBe("/cache/status/x.jsonl");
+  });
+
+  it("uses remote watch (not local) and does not inject env when deterministic+remote", async () => {
+    const term = makeFakeTerm();
+    const ref = { current: term };
+    renderHook(() =>
+      usePtySession("s1", ref as any, {
+        command: "ssh",
+        args: [],
+        deterministic: true,
+        remoteHost: "h1",
+        statusPath: "$HOME/.atelier/status/x.jsonl",
+      }),
+    );
+    await act(async () => {});
+    expect(mockStatus.startRemote).toHaveBeenCalledWith(
+      expect.any(String),
+      "h1",
+      "$HOME/.atelier/status/x.jsonl",
+    );
+    expect(mockStatus.startLocal).not.toHaveBeenCalled();
+    expect(mockTransport.start.mock.calls[0][0].env.ATELIER_STATUS_FILE).toBeUndefined();
+  });
+
+  it("a status-event for this session drives onEvent", async () => {
+    const term = makeFakeTerm();
+    const ref = { current: term };
+    const onEvent = vi.fn();
+    renderHook(() =>
+      usePtySession("s1", ref as any, { command: "pwsh", args: [], deterministic: true, onEvent }),
+    );
+    await act(async () => {});
+    act(() => { mockStatus.onStatusCb?.("blocked"); });
+    expect(onEvent).toHaveBeenCalledWith("blocked");
+  });
+
+  it("does not classify (scrape screen) when deterministic", async () => {
+    vi.useFakeTimers();
+    const term = makeFakeTerm();
+    const ref = { current: term };
+    const onEvent = vi.fn();
+    renderHook(() =>
+      usePtySession("s1", ref as any, { command: "pwsh", args: [], deterministic: true, onEvent }),
+    );
+    await act(async () => {});
+    act(() => { term._setScreen(IDLE_COMPOSER); capturedDataHandler?.(BYTES); });
+    act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
+    expect(onEvent).not.toHaveBeenCalledWith("done");
+    vi.useRealTimers();
+  });
+
+  it("cleanup stops the local status source", async () => {
+    const term = makeFakeTerm();
+    const ref = { current: term };
+    const { unmount } = renderHook(() =>
+      usePtySession("s1", ref as any, { command: "pwsh", args: [], deterministic: true }),
+    );
+    await act(async () => {});
+    unmount();
+    expect(mockStatus.stopLocal).toHaveBeenCalled();
+    expect(mockStatus.unStatus).toHaveBeenCalled();
+  });
+
+  it("cleanup stops the remote status source", async () => {
+    const term = makeFakeTerm();
+    const ref = { current: term };
+    const { unmount } = renderHook(() =>
+      usePtySession("s1", ref as any, {
+        command: "ssh", args: [], deterministic: true,
+        remoteHost: "h1", statusPath: "$HOME/.atelier/status/s1.jsonl",
+      }),
+    );
+    await act(async () => {});
+    unmount();
+    expect(mockStatus.stopRemote).toHaveBeenCalled();
+    expect(mockStatus.stopLocal).not.toHaveBeenCalled();
+    expect(mockStatus.unStatus).toHaveBeenCalled();
   });
 });

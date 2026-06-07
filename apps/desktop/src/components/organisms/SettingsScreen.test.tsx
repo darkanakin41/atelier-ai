@@ -39,6 +39,8 @@ function setupSettings(terminalFontSize: number, terminalTheme = "atelier-dark")
       systemOnlyWhenUnfocused: true,
       sound: false,
     },
+    deterministicStatus: false,
+    statusHooks: { local: false, hosts: [] },
     loaded: true,
     load: vi.fn(),
     update: mockUpdate,

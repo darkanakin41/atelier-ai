@@ -1,5 +1,6 @@
 import { useEffect, useCallback, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { invoke } from "@tauri-apps/api/core";
 import {
   DndContext,
   PointerSensor,
@@ -26,6 +27,7 @@ import { SettingsScreen } from "@/components/organisms/SettingsScreen";
 import { CommandPalette } from "@/components/organisms/CommandPalette";
 import { ShortcutsModal } from "@/components/organisms/ShortcutsModal";
 import { buildCommand, buildTerminalCommand } from "@/lib/agents";
+import { remoteStatusFilePath } from "@/lib/statusFile";
 import { getHljs } from "@/lib/highlight";
 import { useNotificationWatcher } from "@/lib/useNotificationWatcher";
 import { useWorkspaces, useActiveWorkspace, useActiveLayout } from "@/store/workspaces";
@@ -57,6 +59,8 @@ function App() {
 
   const loadSettings = useSettings((s) => s.load);
   const terminalFontSize = useSettings((s) => s.terminalFontSize);
+  const deterministicStatus = useSettings((s) => s.deterministicStatus);
+  const statusHooks = useSettings((s) => s.statusHooks);
   useThemeVars();
   const loadBackend = useBackend((s) => s.load);
   const probe = useWorkspaces((s) => s.probe);
@@ -189,6 +193,32 @@ function App() {
         : "";
     void win.setTitle(`${label}${statusSuffix} · ${activeWorkspace.name}`);
   }, [activeWorkspace, activeLayout]);
+
+  // Lazily install status hooks on a remote host the first time its workspace is
+  // active with deterministic status enabled. Skips if already recorded.
+  useEffect(() => {
+    const host = activeWorkspace?.remoteHost;
+    if (!host) return;
+    if (!deterministicStatus || statusHooks.hosts.includes(host)) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        await invoke("install_status_hooks", { host });
+        if (cancelled) return;
+        const cur = useSettings.getState().statusHooks;
+        if (!cur.hosts.includes(host)) {
+          await useSettings
+            .getState()
+            .update({ statusHooks: { ...cur, hosts: [...cur.hosts, host] } });
+        }
+      } catch {
+        // leave host uninstalled; session falls back to classifyScreen
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeWorkspace?.id, activeWorkspace?.remoteHost, deterministicStatus, statusHooks.hosts]);
 
   // Catch shortcuts when focus is outside any terminal
   useEffect(() => {
@@ -336,10 +366,18 @@ function App() {
                           renderLeaf={(leaf) => {
                             const session = leaf.session;
                             const index = leaves.indexOf(leaf);
+                            const ptyId = `${session.sessionId}:${session.epoch ?? 0}`;
+                            const targetInstalled = ws.remoteHost
+                              ? statusHooks.hosts.includes(ws.remoteHost)
+                              : statusHooks.local;
+                            const deterministic =
+                              deterministicStatus && targetInstalled && session.kind === "agent";
+                            const remoteStatus =
+                              deterministic && ws.remoteHost ? remoteStatusFilePath(ptyId) : undefined;
                             const cmd =
                               session.kind === "terminal"
                                 ? buildTerminalCommand(ws.folder, ws.remoteHost)
-                                : buildCommand(ws.agentId, ws.folder, ws.remoteHost);
+                                : buildCommand(ws.agentId, ws.folder, ws.remoteHost, remoteStatus);
                             return (
                               <SessionPane
                                 key={`${session.sessionId}:${session.epoch ?? 0}`}
@@ -348,10 +386,13 @@ function App() {
                                 flexGrow={1}
                                 isActive={session.sessionId === layout.activeSessionId && isActiveWs}
                                 workspaceId={wsId}
-                                ptyId={`${session.sessionId}:${session.epoch ?? 0}`}
+                                ptyId={ptyId}
                                 command={cmd.command}
                                 args={cmd.args}
                                 cwd={cmd.cwd}
+                                deterministic={deterministic}
+                                remoteHost={ws.remoteHost}
+                                statusPath={remoteStatus}
                                 fontSize={terminalFontSize}
                                 isFullscreen={session.sessionId === fsId}
                                 hidden={!!fsId && session.sessionId !== fsId}

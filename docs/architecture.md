@@ -159,6 +159,19 @@ The flow is: **detect → event → reduce → render.**
 - **Store.** `applySessionEvent(workspaceId, sessionId, event)` runs the reducer and writes the result; status is ephemeral (not persisted).
 - **Render.** `StatusDot` (per pane) and `WorkspaceAvatar` (Sidebar) render the five states. The Sidebar collapses a workspace's sessions to one badge via `aggregateStatus(sessions)` with priority `blocked > done > working > idle` (exited ignored unless all exited), so a blocked session is never hidden behind a working one. `SessionPane` also rings the pane (amber for `blocked`, blue for `done`) so the waiting session stands out in a split.
 
+### Deterministic status side-channel
+
+When the "Deterministic agent status" setting is enabled, Atelier installs Claude Code lifecycle hooks into `~/.claude/settings.json` (local) or the remote host's `~/.claude/settings.json` (injected lazily on first remote launch via the SSH launch script). The hooks map agent lifecycle events to status transitions: `UserPromptSubmit → working`, `Stop → done`, `Notification(permission_prompt) → blocked`. Each hook appends a `{ ts, event }` JSONL line to a per-session file whose path Atelier supplies via `ATELIER_STATUS_FILE` (local: child environment variable; remote: exported in the SSH launch script).
+
+Atelier observes that file for changes:
+
+```
+Local:  notify watcher (commands/status_watch.rs) → status-event Tauri event → usePtySession.onEvent
+Remote: 1 s SSH poll                              → status-event Tauri event → usePtySession.onEvent
+```
+
+Both paths feed the same `onEvent → applySessionEvent → reduceStatus` pipeline already used by `classifyScreen`. When hooks are confirmed installed for a session's target, `classifyScreen` is skipped — the hook source is authoritative. If hooks are absent or the setting is off, `classifyScreen` remains the fallback.
+
 ### Notifications
 
 Status *transitions* (not just current state) are consumed by `useNotificationWatcher` (mounted once in `App`). It subscribes to `useWorkspaces`, runs `diffTransitions(prev.layouts, next.layouts)` — edge detection, so a re-fired `blocked` event never re-notifies — and for each session that entered `blocked`/`done` calls `shouldNotify(...)` (`lib/notifications.ts`, pure). The decision is workspace- and focus-aware: it suppresses the workspace you're actively viewing, sends an in-app `sonner` toast when the window is focused, and an OS notification via `tauri-plugin-notification` when it isn't (configurable). All toggles live in the local `useSettings.notifications` prefs (per-machine, not backend-synced); the optional sound is a Web Audio beep. Window focus is tracked through Tauri's `onFocusChanged`.

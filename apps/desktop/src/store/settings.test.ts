@@ -47,6 +47,8 @@ beforeEach(() => {
     defaultAgentId: "claude" as const,
     terminalFontSize: 14,
     notifications: DEFAULT_NOTIFICATIONS,
+    deterministicStatus: false,
+    statusHooks: { local: false, hosts: [] },
     loaded: false,
   });
   mockGet.mockReset();
@@ -139,6 +141,8 @@ describe("useSettings.update", () => {
       terminalFontSize: 16,
       terminalTheme: "atelier-dark",
       notifications: DEFAULT_NOTIFICATIONS,
+      deterministicStatus: false,
+      statusHooks: { local: false, hosts: [] },
     });
   });
 
@@ -214,5 +218,35 @@ describe("useSettings notifications", () => {
     expect(n.enabled).toBe(false);
     expect(n.sound).toBe(false);
     expect(n.onBlocked).toBe(true);
+  });
+});
+
+describe("useSettings deterministicStatus + statusHooks", () => {
+  it("persists deterministicStatus and statusHooks", async () => {
+    mockSet.mockResolvedValue(undefined);
+    mockSave.mockResolvedValue(undefined);
+    await useSettings.getState().update({ deterministicStatus: true, statusHooks: { local: true, hosts: ["h1"] } });
+    expect(useSettings.getState().deterministicStatus).toBe(true);
+    expect(useSettings.getState().statusHooks).toEqual({ local: true, hosts: ["h1"] });
+    expect(mockSet).toHaveBeenCalledWith(
+      "settings",
+      expect.objectContaining({
+        deterministicStatus: true,
+        statusHooks: { local: true, hosts: ["h1"] },
+      }),
+    );
+  });
+
+  it("load deep-merges partial statusHooks with defaults", async () => {
+    mockGet.mockResolvedValue({ statusHooks: { hosts: ["h2"] } });
+    await useSettings.getState().load();
+    expect(useSettings.getState().statusHooks).toEqual({ local: false, hosts: ["h2"] });
+  });
+
+  it("defaults: deterministicStatus false, statusHooks local false, no hosts", async () => {
+    mockGet.mockResolvedValue(null);
+    await useSettings.getState().load();
+    expect(useSettings.getState().deterministicStatus).toBe(false);
+    expect(useSettings.getState().statusHooks).toEqual({ local: false, hosts: [] });
   });
 });

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { ArrowLeft } from "lucide-react";
 import {
   Select,
@@ -26,6 +27,32 @@ export function SettingsScreen({ onClose }: { onClose: () => void }) {
   const set = (patch: Partial<typeof n>) => settings.update({ notifications: { ...n, ...patch } });
   const { url, online, setUrl } = useBackend();
   const [urlDraft, setUrlDraft] = useState(url);
+
+  const onToggleDeterministic = async (next: boolean) => {
+    const { statusHooks, update } = useSettings.getState();
+    if (next) {
+      try {
+        await invoke("install_status_hooks", { host: null });
+      } catch (e) {
+        console.warn("Failed to install status hooks", e);
+      }
+      await update({ deterministicStatus: true, statusHooks: { ...statusHooks, local: true } });
+    } else {
+      try {
+        await invoke("uninstall_status_hooks", { host: null });
+      } catch {
+        /* best-effort */
+      }
+      for (const h of statusHooks.hosts) {
+        try {
+          await invoke("uninstall_status_hooks", { host: h });
+        } catch {
+          /* best-effort */
+        }
+      }
+      await update({ deterministicStatus: false, statusHooks: { local: false, hosts: [] } });
+    }
+  };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -174,6 +201,20 @@ export function SettingsScreen({ onClose }: { onClose: () => void }) {
                     {online ? "Connected" : "Disconnected"}
                   </span>
                 </div>
+              </div>
+
+              {/* Deterministic agent status */}
+              <div className="flex flex-col gap-2">
+                <ToggleRow
+                  id="settings-deterministic-status"
+                  label="Deterministic agent status (Claude Code hooks)"
+                  checked={settings.deterministicStatus}
+                  onChange={onToggleDeterministic}
+                />
+                <p className="font-mono text-[10px] leading-relaxed text-muted-foreground/50">
+                  Derive agent status from Claude Code lifecycle hooks instead of screen heuristics.
+                  Installs opt-in hooks in ~/.claude/settings.json.
+                </p>
               </div>
             </TabsContent>
 
