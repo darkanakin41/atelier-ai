@@ -10,12 +10,24 @@ export type Session = {
 
 export type SplitDirection = "horizontal" | "vertical";
 
-export type WorkspaceLayout = {
-  sessions: Session[];
+export type LeafNode = {
+  id: string;
+  type: "leaf";
+  session: Session;
+};
+
+export type SplitNode = {
+  id: string;
+  type: "split";
   direction: SplitDirection;
+  // children.length >= 2; sizes is parallel to children and sums to 1.
+  children: PaneNode[];
+  sizes: number[];
+};
+
+export type PaneNode = LeafNode | SplitNode;
+
+export type WorkspaceLayout = {
+  root: PaneNode | null;
   activeSessionId: string;
-  // Per-pane size fractions (sum 1), positional and parallel to `sessions`.
-  // Optional for back-compat with layouts persisted before resizable dividers;
-  // normalize via `@/lib/paneSizes` at the point of use.
-  sizes?: number[];
 };

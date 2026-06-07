@@ -14,6 +14,7 @@ import { BackendStatus } from "@/components/molecules/BackendStatus";
 import { cn } from "@/lib/utils";
 import { useWorkspaces } from "@/store/workspaces";
 import { aggregateStatus } from "@/lib/sessionStatus";
+import { collectLeaves } from "@/lib/paneTree";
 
 type SidebarProps = {
   onNewWorkspace: () => void;
@@ -65,7 +66,7 @@ export function Sidebar({ onNewWorkspace, width, collapsed, onToggleCollapse, on
         </button>
 
         {sortedWorkspaces.map((ws) => {
-          const status = aggregateStatus(layouts[ws.id]?.sessions ?? []);
+          const status = aggregateStatus(collectLeaves(layouts[ws.id]?.root ?? null).map((l) => l.session));
           const active = ws.id === activeId;
           return (
             <ContextMenu key={ws.id}>
@@ -165,13 +166,14 @@ export function Sidebar({ onNewWorkspace, width, collapsed, onToggleCollapse, on
         ) : (
           <ul className="flex flex-col">
             {visibleWorkspaces.map((ws, i) => {
-              const status = aggregateStatus(layouts[ws.id]?.sessions ?? []);
+              const sessions = collectLeaves(layouts[ws.id]?.root ?? null).map((l) => l.session);
+              const status = aggregateStatus(sessions);
               return (
                 <WorkspaceRow
                   key={ws.id}
                   workspace={ws}
                   active={ws.id === activeId}
-                  sessionCount={layouts[ws.id]?.sessions.length ?? 0}
+                  sessionCount={sessions.length}
                   status={status}
                   style={{ animationDelay: `${i * 30}ms` }}
                   onOpen={() => openWorkspace(ws.id)}

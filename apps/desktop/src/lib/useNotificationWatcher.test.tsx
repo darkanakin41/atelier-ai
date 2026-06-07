@@ -4,6 +4,8 @@ import { toast } from "sonner";
 import { sendNotification } from "@tauri-apps/plugin-notification";
 import { useSettings } from "@/store/settings";
 import type { NotificationSettings } from "./notifications";
+import { makeLeaf } from "@/lib/paneTree";
+import type { Session } from "@/lib/workspaceTypes";
 
 vi.mock("sonner", () => ({ toast: vi.fn() }));
 vi.mock("@tauri-apps/plugin-notification", () => ({
@@ -59,11 +61,11 @@ function setSettings(overrides: Partial<NotificationSettings>) {
 // A session going working -> blocked in workspace "w2" (non-active; active is "w1").
 function makeTransition() {
   const prev = {
-    layouts: { w2: { sessions: [{ sessionId: "s1", status: "working", name: "agent" }] } },
+    layouts: { w2: { root: makeLeaf({ sessionId: "s1", status: "working", name: "agent" } as unknown as Session), activeSessionId: "s1" } },
   };
   const state = {
     activeId: "w1",
-    layouts: { w2: { sessions: [{ sessionId: "s1", status: "blocked", name: "agent" }] } },
+    layouts: { w2: { root: makeLeaf({ sessionId: "s1", status: "blocked", name: "agent" } as unknown as Session), activeSessionId: "s1" } },
     workspaces: [{ id: "w2", name: "Workspace 2" }],
   };
   return { state, prev };

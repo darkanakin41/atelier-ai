@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { equalSizes, normalize, appendSize, removeSize, resizeAt } from "./paneSizes";
+import { equalSizes, normalize, removeSize, resizeAt } from "./paneSizes";
 
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
 
@@ -49,26 +49,6 @@ describe("normalize", () => {
     expect(out2[0]).toBeCloseTo(0.75);
     const out3 = normalize([-1, 3], 2);
     expect(out3).toEqual([0, 1]);
-  });
-});
-
-describe("appendSize", () => {
-  it("yields [1] when starting empty", () => {
-    expect(appendSize([])).toEqual([1]);
-  });
-
-  it("gives the new pane 1/(n+1) and keeps the sum at 1", () => {
-    const out = appendSize([0.5, 0.5]);
-    expect(out).toHaveLength(3);
-    expect(sum(out)).toBeCloseTo(1);
-    expect(out[2]).toBeCloseTo(1 / 3);
-    expect(out[0]).toBeCloseTo(1 / 3);
-  });
-
-  it("preserves relative proportions of existing panes", () => {
-    const out = appendSize([0.75, 0.25]);
-    expect(out[0] / out[1]).toBeCloseTo(3);
-    expect(sum(out)).toBeCloseTo(1);
   });
 });
 

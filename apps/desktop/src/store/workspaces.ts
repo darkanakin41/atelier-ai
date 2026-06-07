@@ -4,9 +4,9 @@ import type { AgentId } from "@/lib/agents";
 import { useBackend } from "./backend";
 import type { BackendClient, BackendWorkspace } from "@/lib/backendClient";
 import { reduceStatus, type SessionEvent } from "@/lib/sessionStatus";
-import { toBlueprint, rehydrate, type RestorableLayout } from "@/lib/sessionRestore";
-import type { Session, SplitDirection, WorkspaceLayout } from "@/lib/workspaceTypes";
-import { appendSize, removeSize, resizeAt, normalize } from "@/lib/paneSizes";
+import { toBlueprint, rehydrate, migrateBlueprint, type RestorableLayout } from "@/lib/sessionRestore";
+import type { Session, SplitDirection, WorkspaceLayout, PaneNode } from "@/lib/workspaceTypes";
+import { collectLeaves, makeLeaf, splitLeaf, removeLeaf, moveLeaf, resizeChild, replaceSession } from "@/lib/paneTree";
 
 // A pane can't be dragged smaller than this — keeps a terminal usable.
 const MIN_PANE_PX = 120;
@@ -70,11 +70,11 @@ type State = {
   deactivate: () => void;
   addSession: (workspaceId: string) => void;
   addTerminalSession: (workspaceId: string) => void;
+  splitPane: (workspaceId: string, sessionId: string, direction: SplitDirection, kind: Session["kind"]) => void;
   closeSession: (workspaceId: string, sessionId: string) => void;
   focusSession: (workspaceId: string, sessionId: string) => void;
-  setDirection: (workspaceId: string, direction: SplitDirection) => void;
   reorderSessions: (workspaceId: string, activeId: string, overId: string) => void;
-  resizePane: (workspaceId: string, index: number, deltaPx: number, containerPx: number) => void;
+  resizePane: (workspaceId: string, splitId: string, index: number, deltaPx: number, containerPx: number) => void;
   applySessionEvent: (workspaceId: string, sessionId: string, event: SessionEvent) => void;
   renameSession: (workspaceId: string, sessionId: string, name: string) => void;
   resetSession: (workspaceId: string, sessionId: string) => void;
@@ -196,29 +196,36 @@ async function syncPending(
   return failed;
 }
 
+function sessionCountOf(root: PaneNode | null): number {
+  return collectLeaves(root).length;
+}
+
+function splitOrSeed(
+  layout: WorkspaceLayout,
+  targetSessionId: string,
+  direction: SplitDirection,
+  session: Session,
+): PaneNode {
+  return layout.root ? splitLeaf(layout.root, targetSessionId, direction, session) : makeLeaf(session);
+}
+
 function addSessionOfKind(
   set: StoreApi<State>["setState"],
   workspaceId: string,
   kind: Session["kind"],
 ) {
+  const direction: SplitDirection = kind === "terminal" ? "horizontal" : "vertical";
   let nextLayouts: Record<string, WorkspaceLayout> | undefined;
   let nextWorkspaces: Workspace[] | undefined;
   set((s) => {
     const layout = s.layouts[workspaceId];
     if (!layout) return s;
     const session = makeSession(kind);
+    const root: PaneNode = splitOrSeed(layout, layout.activeSessionId, direction, session);
     nextWorkspaces = s.workspaces.map((w) =>
-      w.id === workspaceId ? { ...w, sessionCount: (w.sessionCount ?? 0) + 1 } : w,
+      w.id === workspaceId ? { ...w, sessionCount: sessionCountOf(root) } : w,
     );
-    nextLayouts = {
-      ...s.layouts,
-      [workspaceId]: {
-        ...layout,
-        sessions: [...layout.sessions, session],
-        activeSessionId: session.sessionId,
-        sizes: appendSize(normalize(layout.sizes, layout.sessions.length)),
-      },
-    };
+    nextLayouts = { ...s.layouts, [workspaceId]: { root, activeSessionId: session.sessionId } };
     return { workspaces: nextWorkspaces, layouts: nextLayouts };
   });
   if (nextWorkspaces) void persistCache(nextWorkspaces);
@@ -246,10 +253,11 @@ export const useWorkspaces = create<State>((set, get) => ({
 
     const layouts: Record<string, WorkspaceLayout> = {};
     const restorable: Record<string, RestorableLayout> = {};
-    for (const [id, bp] of Object.entries(savedSessions)) {
+    for (const [id, raw] of Object.entries(savedSessions)) {
       if (cached.some((w) => w.id === id)) {
+        const bp = migrateBlueprint(raw as RestorableLayout);
         restorable[id] = bp;
-        layouts[id] = { sessions: [], direction: bp.direction, activeSessionId: "" };
+        layouts[id] = { root: null, activeSessionId: "" };
       }
     }
 
@@ -427,17 +435,16 @@ export const useWorkspaces = create<State>((set, get) => ({
     const history = upsertHistory(s.history, { ...ws, lastOpenedAt: now });
     let workspaces = s.workspaces.map((w) => (w.id === id ? { ...w, lastOpenedAt: now } : w));
 
-    let layout: WorkspaceLayout =
-      s.layouts[id] ?? { sessions: [], direction: "horizontal", activeSessionId: "" };
+    let layout: WorkspaceLayout = s.layouts[id] ?? { root: null, activeSessionId: "" };
     let restorable = s.restorable;
 
-    if (s.restorable[id] && layout.sessions.length === 0) {
+    if (s.restorable[id] && !layout.root) {
       const bp = s.restorable[id];
-      const { sessions, activeSessionId, sizes } = rehydrate(bp);
-      layout = { sessions, direction: bp.direction, activeSessionId, sizes };
+      const { root, activeSessionId } = rehydrate(bp);
+      layout = { root, activeSessionId };
       const { [id]: _consumed, ...rest } = s.restorable;
       restorable = rest;
-      workspaces = workspaces.map((w) => (w.id === id ? { ...w, sessionCount: sessions.length } : w));
+      workspaces = workspaces.map((w) => (w.id === id ? { ...w, sessionCount: collectLeaves(root).length } : w));
     }
 
     const layouts = { ...s.layouts, [id]: layout };
@@ -453,34 +460,38 @@ export const useWorkspaces = create<State>((set, get) => ({
 
   addTerminalSession: (workspaceId) => addSessionOfKind(set, workspaceId, "terminal"),
 
+  splitPane: (workspaceId, sessionId, direction, kind) => {
+    let nextLayouts: Record<string, WorkspaceLayout> | undefined;
+    let nextWorkspaces: Workspace[] | undefined;
+    set((s) => {
+      const layout = s.layouts[workspaceId];
+      if (!layout) return s;
+      const session = makeSession(kind);
+      const root: PaneNode = splitOrSeed(layout, sessionId, direction, session);
+      nextWorkspaces = s.workspaces.map((w) =>
+        w.id === workspaceId ? { ...w, sessionCount: sessionCountOf(root) } : w,
+      );
+      nextLayouts = { ...s.layouts, [workspaceId]: { root, activeSessionId: session.sessionId } };
+      return { workspaces: nextWorkspaces, layouts: nextLayouts };
+    });
+    if (nextWorkspaces) void persistCache(nextWorkspaces);
+    if (nextLayouts) void persistSessions(nextLayouts, get().restorable);
+  },
+
   closeSession: (workspaceId, sessionId) => {
     let nextLayouts: Record<string, WorkspaceLayout> | undefined;
     set((s) => {
       const layout = s.layouts[workspaceId];
-      if (!layout) return s;
-      const removedIndex = layout.sessions.findIndex((s) => s.sessionId === sessionId);
-      if (removedIndex === -1) return s;
-      const sessions = layout.sessions.filter((s) => s.sessionId !== sessionId);
-      if (sessions.length === 0) {
-        nextLayouts = {
-          ...s.layouts,
-          [workspaceId]: { ...layout, sessions: [], activeSessionId: "", sizes: [] },
-        };
-        return { layouts: nextLayouts };
-      }
+      if (!layout || !layout.root) return s;
+      const root = removeLeaf(layout.root, sessionId);
+      const remaining = collectLeaves(root);
       const activeSessionId =
         layout.activeSessionId === sessionId
-          ? sessions[sessions.length - 1].sessionId
+          ? remaining.length
+            ? remaining[remaining.length - 1].session.sessionId
+            : ""
           : layout.activeSessionId;
-      nextLayouts = {
-        ...s.layouts,
-        [workspaceId]: {
-          ...layout,
-          sessions,
-          activeSessionId,
-          sizes: removeSize(normalize(layout.sizes, layout.sessions.length), removedIndex),
-        },
-      };
+      nextLayouts = { ...s.layouts, [workspaceId]: { root, activeSessionId } };
       return { layouts: nextLayouts };
     });
     if (nextLayouts) void persistSessions(nextLayouts, get().restorable);
@@ -490,81 +501,48 @@ export const useWorkspaces = create<State>((set, get) => ({
     set((s) => {
       const layout = s.layouts[workspaceId];
       if (!layout) return s;
-      return {
-        layouts: {
-          ...s.layouts,
-          [workspaceId]: { ...layout, activeSessionId: sessionId },
-        },
-      };
+      return { layouts: { ...s.layouts, [workspaceId]: { ...layout, activeSessionId: sessionId } } };
     });
     schedulePersist();
-  },
-
-  setDirection: (workspaceId, direction) => {
-    let nextLayouts: Record<string, WorkspaceLayout> | undefined;
-    set((s) => {
-      const layout = s.layouts[workspaceId];
-      if (!layout) return s;
-      nextLayouts = { ...s.layouts, [workspaceId]: { ...layout, direction } };
-      return { layouts: nextLayouts };
-    });
-    if (nextLayouts) void persistSessions(nextLayouts, get().restorable);
   },
 
   reorderSessions: (workspaceId, activeId, overId) => {
     let nextLayouts: Record<string, WorkspaceLayout> | undefined;
     set((s) => {
       const layout = s.layouts[workspaceId];
-      if (!layout) return s;
-      const from = layout.sessions.findIndex((s) => s.sessionId === activeId);
-      const to = layout.sessions.findIndex((s) => s.sessionId === overId);
-      if (from === -1 || to === -1 || from === to) return s;
-      const sessions = [...layout.sessions];
-      const [moved] = sessions.splice(from, 1);
-      sessions.splice(to, 0, moved);
-      // Keep sizes positional: move the dragged pane's size the same way.
-      const sizes = normalize(layout.sizes, layout.sessions.length);
-      const [movedSize] = sizes.splice(from, 1);
-      sizes.splice(to, 0, movedSize);
-      nextLayouts = { ...s.layouts, [workspaceId]: { ...layout, sessions, sizes } };
+      if (!layout || !layout.root) return s;
+      const root = moveLeaf(layout.root, activeId, overId);
+      if (root === layout.root) return s;
+      nextLayouts = { ...s.layouts, [workspaceId]: { ...layout, root } };
       return { layouts: nextLayouts };
     });
     if (nextLayouts) void persistSessions(nextLayouts, get().restorable);
   },
 
-  resizePane: (workspaceId, index, deltaPx, containerPx) => {
+  resizePane: (workspaceId, splitId, index, deltaPx, containerPx) => {
     if (containerPx <= 0) return;
     let nextLayouts: Record<string, WorkspaceLayout> | undefined;
     set((s) => {
       const layout = s.layouts[workspaceId];
-      if (!layout) return s;
-      const sizes = normalize(layout.sizes, layout.sessions.length);
-      const next = resizeAt(sizes, index, deltaPx / containerPx, MIN_PANE_PX / containerPx);
-      if (next === sizes) return s;
-      nextLayouts = { ...s.layouts, [workspaceId]: { ...layout, sizes: next } };
+      if (!layout || !layout.root) return s;
+      const root = resizeChild(layout.root, splitId, index, deltaPx / containerPx, MIN_PANE_PX / containerPx);
+      if (root === layout.root) return s;
+      nextLayouts = { ...s.layouts, [workspaceId]: { ...layout, root } };
       return { layouts: nextLayouts };
     });
-    // Dragging fires many ticks; coalesce the writes into one trailing persist.
     if (nextLayouts) schedulePersist();
   },
 
   applySessionEvent: (workspaceId, sessionId, event) => {
     set((s) => {
       const layout = s.layouts[workspaceId];
-      if (!layout) return s;
-      return {
-        layouts: {
-          ...s.layouts,
-          [workspaceId]: {
-            ...layout,
-            sessions: layout.sessions.map((session) =>
-              session.sessionId === sessionId
-                ? { ...session, status: reduceStatus(session.status, event, session.kind) }
-                : session,
-            ),
-          },
-        },
-      };
+      if (!layout || !layout.root) return s;
+      const root = replaceSession(layout.root, sessionId, (sess) => ({
+        ...sess,
+        status: reduceStatus(sess.status, event, sess.kind),
+      }));
+      if (root === layout.root) return s;
+      return { layouts: { ...s.layouts, [workspaceId]: { ...layout, root } } };
     });
   },
 
@@ -572,16 +550,9 @@ export const useWorkspaces = create<State>((set, get) => ({
     let nextLayouts: Record<string, WorkspaceLayout> | undefined;
     set((s) => {
       const layout = s.layouts[workspaceId];
-      if (!layout) return s;
-      nextLayouts = {
-        ...s.layouts,
-        [workspaceId]: {
-          ...layout,
-          sessions: layout.sessions.map((sess) =>
-            sess.sessionId === sessionId ? { ...sess, name: name || undefined } : sess,
-          ),
-        },
-      };
+      if (!layout || !layout.root) return s;
+      const root = replaceSession(layout.root, sessionId, (sess) => ({ ...sess, name: name || undefined }));
+      nextLayouts = { ...s.layouts, [workspaceId]: { ...layout, root } };
       return { layouts: nextLayouts };
     });
     if (nextLayouts) void persistSessions(nextLayouts, get().restorable);
@@ -590,20 +561,13 @@ export const useWorkspaces = create<State>((set, get) => ({
   resetSession: (workspaceId, sessionId) => {
     set((s) => {
       const layout = s.layouts[workspaceId];
-      if (!layout) return s;
-      return {
-        layouts: {
-          ...s.layouts,
-          [workspaceId]: {
-            ...layout,
-            sessions: layout.sessions.map((sess) =>
-              sess.sessionId === sessionId
-                ? { ...sess, epoch: (sess.epoch ?? 0) + 1, status: "working" as const }
-                : sess,
-            ),
-          },
-        },
-      };
+      if (!layout || !layout.root) return s;
+      const root = replaceSession(layout.root, sessionId, (sess) => ({
+        ...sess,
+        epoch: (sess.epoch ?? 0) + 1,
+        status: "working" as const,
+      }));
+      return { layouts: { ...s.layouts, [workspaceId]: { ...layout, root } } };
     });
   },
 }));

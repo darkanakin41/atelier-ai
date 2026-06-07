@@ -1,0 +1,197 @@
+import { describe, it, expect } from "vitest";
+import type { LeafNode, SplitNode, Session } from "@/lib/workspaceTypes";
+import { makeLeaf, collectLeaves, findLeaf, replaceSession, splitLeaf, removeLeaf, moveLeaf, resizeChild } from "@/lib/paneTree";
+
+function session(id: string, kind: Session["kind"] = "agent"): Session {
+  return { sessionId: id, kind, status: "working" };
+}
+
+const leaf = (id: string): LeafNode => ({ id: `n-${id}`, type: "leaf", session: session(id) });
+
+const split = (direction: "horizontal" | "vertical", children: (LeafNode | SplitNode)[]): SplitNode => ({
+  id: `s-${children.map((c) => c.id).join("_")}`,
+  type: "split",
+  direction,
+  children,
+  sizes: children.map(() => 1 / children.length),
+});
+
+describe("paneTree traversal", () => {
+  it("makeLeaf wraps a session with a fresh id", () => {
+    const s = session("x");
+    const l = makeLeaf(s);
+    expect(l.type).toBe("leaf");
+    expect(l.session).toBe(s);
+    expect(l.id).toBeTruthy();
+  });
+
+  it("collectLeaves returns in-order leaves, null → []", () => {
+    expect(collectLeaves(null)).toEqual([]);
+    const tree = split("horizontal", [leaf("a"), split("vertical", [leaf("b"), leaf("c")])]);
+    expect(collectLeaves(tree).map((l) => l.session.sessionId)).toEqual(["a", "b", "c"]);
+  });
+
+  it("findLeaf locates by sessionId", () => {
+    const tree = split("horizontal", [leaf("a"), leaf("b")]);
+    expect(findLeaf(tree, "b")?.session.sessionId).toBe("b");
+    expect(findLeaf(tree, "zzz")).toBeUndefined();
+  });
+
+  it("replaceSession immutably updates one leaf", () => {
+    const tree = split("horizontal", [leaf("a"), leaf("b")]);
+    const next = replaceSession(tree, "a", (s) => ({ ...s, name: "renamed" }));
+    expect(findLeaf(next, "a")?.session.name).toBe("renamed");
+    expect(findLeaf(next, "b")?.session.name).toBeUndefined();
+    expect(next).not.toBe(tree);
+    expect(findLeaf(tree, "a")?.session.name).toBeUndefined(); // original untouched
+  });
+
+  it("replaceSession on a bare leaf root returns the updated leaf", () => {
+    const root = leaf("a");
+    const next = replaceSession(root, "a", (s) => ({ ...s, name: "updated" })) as LeafNode;
+    expect(next.type).toBe("leaf");
+    expect(next.session.name).toBe("updated");
+    expect(next).not.toBe(root);
+  });
+});
+
+describe("splitLeaf", () => {
+  it("wraps a root leaf in a new split (opposite/new direction)", () => {
+    const root = leaf("a");
+    const next = splitLeaf(root, "a", "horizontal", session("b"));
+    expect(next.type).toBe("split");
+    const s = next as SplitNode;
+    expect(s.direction).toBe("horizontal");
+    expect(s.children.map((c) => (c as LeafNode).session.sessionId)).toEqual(["a", "b"]);
+    expect(s.sizes).toEqual([0.5, 0.5]);
+  });
+
+  it("inserts a sibling when the parent split matches the direction", () => {
+    const root = split("horizontal", [leaf("a"), leaf("b")]); // sizes [0.5, 0.5]
+    const next = splitLeaf(root, "a", "horizontal", session("c")) as SplitNode;
+    expect(next.children.map((c) => (c as LeafNode).session.sessionId)).toEqual(["a", "c", "b"]);
+    // 'a' was 0.5 → halved to 0.25 for a and c; b untouched at 0.5
+    expect(next.sizes).toEqual([0.25, 0.25, 0.5]);
+  });
+
+  it("nests when the requested direction differs from the parent split", () => {
+    const root = split("horizontal", [leaf("a"), leaf("b")]);
+    const next = splitLeaf(root, "a", "vertical", session("c")) as SplitNode;
+    expect(next.direction).toBe("horizontal");
+    const first = next.children[0] as SplitNode;
+    expect(first.type).toBe("split");
+    expect(first.direction).toBe("vertical");
+    expect(first.children.map((c) => (c as LeafNode).session.sessionId)).toEqual(["a", "c"]);
+    expect((next.children[1] as LeafNode).session.sessionId).toBe("b");
+  });
+
+  it("returns the tree unchanged when the target is missing", () => {
+    const root = split("horizontal", [leaf("a"), leaf("b")]);
+    expect(splitLeaf(root, "zzz", "horizontal", session("c"))).toBe(root);
+  });
+
+  it("inserts as a sibling when target is nested two levels deep and direction matches parent", () => {
+    // root = horizontal [inner=vertical[a,b], c]
+    const inner = split("vertical", [leaf("a"), leaf("b")]);
+    const root = split("horizontal", [inner, leaf("c")]);
+    // split "b" vertically (same as inner's direction) → inserts next to b inside inner
+    const next = splitLeaf(root, "b", "vertical", session("d")) as SplitNode;
+    expect(next.direction).toBe("horizontal");
+    const newInner = next.children[0] as SplitNode;
+    expect(newInner.type).toBe("split");
+    expect(newInner.direction).toBe("vertical");
+    expect(newInner.children.map((c) => (c as LeafNode).session.sessionId)).toEqual(["a", "b", "d"]);
+    expect((next.children[1] as LeafNode).session.sessionId).toBe("c");
+  });
+});
+
+describe("removeLeaf", () => {
+  it("removes a sibling and renormalizes proportionally", () => {
+    const root = { ...split("horizontal", [leaf("a"), leaf("b"), leaf("c")]), sizes: [0.5, 0.25, 0.25] };
+    const next = removeLeaf(root, "a") as SplitNode;
+    expect(next.children.map((c) => (c as LeafNode).session.sessionId)).toEqual(["b", "c"]);
+    expect(next.sizes).toEqual([0.5, 0.5]); // 0.25/0.5 each
+  });
+
+  it("collapses a split left with one child", () => {
+    const inner = split("vertical", [leaf("b"), leaf("c")]);
+    const root = split("horizontal", [leaf("a"), inner]);
+    const next = removeLeaf(root, "c") as SplitNode;
+    // inner collapses to leaf 'b'; root stays a horizontal split of [a, b]
+    expect(next.children.map((c) => (c as LeafNode).session.sessionId)).toEqual(["a", "b"]);
+  });
+
+  it("returns null when the last leaf is removed", () => {
+    expect(removeLeaf(leaf("a"), "a")).toBeNull();
+  });
+
+  it("returns the tree unchanged when the target is missing", () => {
+    const root = split("horizontal", [leaf("a"), leaf("b")]);
+    expect(removeLeaf(root, "zzz")).toBe(root);
+  });
+});
+
+describe("moveLeaf", () => {
+  it("no-ops when source === target or either is missing", () => {
+    const root = split("horizontal", [leaf("a"), leaf("b")]);
+    expect(moveLeaf(root, "a", "a")).toBe(root);
+    expect(moveLeaf(root, "a", "zzz")).toBe(root);
+    expect(moveLeaf(root, "zzz", "b")).toBe(root);
+  });
+
+  it("reorders within the same parent and equalizes", () => {
+    const root = { ...split("horizontal", [leaf("a"), leaf("b"), leaf("c")]), sizes: [0.6, 0.2, 0.2] };
+    const next = moveLeaf(root, "a", "c") as SplitNode; // move a to after c
+    expect(next.children.map((c) => (c as LeafNode).session.sessionId)).toEqual(["b", "c", "a"]);
+    expect(next.sizes).toEqual([1 / 3, 1 / 3, 1 / 3]);
+  });
+
+  it("moves across branches: source split equalizes, dest split equalizes", () => {
+    // top split [a,b,c]; bottom split [d,e,f,g]; root stacks them vertically
+    const top = split("horizontal", [leaf("a"), leaf("b"), leaf("c")]);
+    const bottom = split("horizontal", [leaf("d"), leaf("e"), leaf("f"), leaf("g")]);
+    const root = split("vertical", [top, bottom]);
+    const next = moveLeaf(root, "g", "a") as SplitNode; // drag g up next to a
+    const newTop = next.children[0] as SplitNode;
+    const newBottom = next.children[1] as SplitNode;
+    expect(newTop.children.map((c) => (c as LeafNode).session.sessionId)).toEqual(["a", "g", "b", "c"]);
+    expect(newTop.sizes).toEqual([0.25, 0.25, 0.25, 0.25]);
+    expect(newBottom.children.map((c) => (c as LeafNode).session.sessionId)).toEqual(["d", "e", "f"]);
+    expect(newBottom.sizes).toEqual([1 / 3, 1 / 3, 1 / 3]);
+  });
+
+  it("collapses the source split when it drops to one child", () => {
+    const top = split("horizontal", [leaf("a"), leaf("b")]);
+    const bottom = split("horizontal", [leaf("c"), leaf("d")]);
+    const root = split("vertical", [top, bottom]);
+    const next = moveLeaf(root, "d", "a") as SplitNode; // bottom loses d → [c]; collapses to leaf c
+    const newTop = next.children[0] as SplitNode;
+    expect(newTop.children.map((c) => (c as LeafNode).session.sessionId)).toEqual(["a", "d", "b"]);
+    expect((next.children[1] as LeafNode).session.sessionId).toBe("c");
+  });
+});
+
+describe("resizeChild", () => {
+  it("resizes the two children around a divider in the named split", () => {
+    const inner = { ...split("vertical", [leaf("b"), leaf("c")]), sizes: [0.5, 0.5] };
+    const root = split("horizontal", [leaf("a"), inner]);
+    const next = resizeChild(root, inner.id, 0, 0.2, 0.05) as SplitNode;
+    const newInner = next.children[1] as SplitNode;
+    expect(newInner.sizes[0]).toBeCloseTo(0.7);
+    expect(newInner.sizes[1]).toBeCloseTo(0.3);
+    // sibling 'a' untouched
+    expect((next.children[0] as LeafNode).session.sessionId).toBe("a");
+  });
+
+  it("returns the tree unchanged when the split id is missing", () => {
+    const root = split("horizontal", [leaf("a"), leaf("b")]);
+    expect(resizeChild(root, "missing", 0, 0.1, 0.05)).toBe(root);
+  });
+
+  it("resizes the root split directly when splitId matches root id", () => {
+    const root = { ...split("horizontal", [leaf("a"), leaf("b")]), sizes: [0.5, 0.5] };
+    const next = resizeChild(root, root.id, 0, 0.2, 0.05) as SplitNode;
+    expect(next.sizes[0]).toBeCloseTo(0.7);
+    expect(next.sizes[1]).toBeCloseTo(0.3);
+  });
+});

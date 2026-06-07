@@ -5,6 +5,7 @@ import { isPermissionGranted, requestPermission, sendNotification } from "@tauri
 import { useWorkspaces } from "@/store/workspaces";
 import { useSettings } from "@/store/settings";
 import { diffTransitions, shouldNotify, type Transition } from "./notifications";
+import { collectLeaves } from "@/lib/paneTree";
 
 function beep() {
   try {
@@ -61,7 +62,7 @@ export function useNotificationWatcher() {
 
 function buildMessage(t: Transition, state: ReturnType<typeof useWorkspaces.getState>) {
   const ws = state.workspaces.find((w) => w.id === t.workspaceId);
-  const sessions = state.layouts[t.workspaceId]?.sessions ?? [];
+  const sessions = collectLeaves(state.layouts[t.workspaceId]?.root ?? null).map((l) => l.session);
   const idx = sessions.findIndex((s) => s.sessionId === t.sessionId);
   const session = sessions[idx];
   const label = session?.name ?? (sessions.length > 1 ? `#${String(idx + 1).padStart(2, "0")}` : "");

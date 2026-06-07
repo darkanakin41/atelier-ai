@@ -1,33 +1,83 @@
-import type { Session, WorkspaceLayout, SplitDirection } from "@/lib/workspaceTypes";
+import type {
+  PaneNode, Session, SplitDirection, WorkspaceLayout,
+} from "@/lib/workspaceTypes";
 import { normalize } from "@/lib/paneSizes";
+import { makeLeaf, collectLeaves } from "@/lib/paneTree";
+
+export type RestorableNode =
+  | { type: "leaf"; kind: Session["kind"]; name?: string }
+  | { type: "split"; direction: SplitDirection; sizes: number[]; children: RestorableNode[] };
 
 export type RestorableLayout = {
+  root: RestorableNode | null;
+  // Index into the in-order leaf list; -1 when there is no active session.
+  activeIndex: number;
+};
+
+// Legacy (1.2.0) flat blueprint shape, kept only for migration.
+type LegacyRestorableLayout = {
   sessions: { kind: Session["kind"]; name?: string }[];
   direction: SplitDirection;
   activeIndex: number;
   sizes?: number[];
 };
 
-export function toBlueprint(layout: WorkspaceLayout): RestorableLayout {
+function nodeToBlueprint(node: PaneNode): RestorableNode {
+  if (node.type === "leaf") {
+    return { type: "leaf", kind: node.session.kind, name: node.session.name };
+  }
   return {
-    sessions: layout.sessions.map((s) => ({ kind: s.kind, name: s.name })),
-    direction: layout.direction,
-    activeIndex: layout.sessions.findIndex((s) => s.sessionId === layout.activeSessionId),
-    sizes: layout.sizes,
+    type: "split",
+    direction: node.direction,
+    sizes: node.sizes,
+    children: node.children.map(nodeToBlueprint),
   };
 }
 
-export function rehydrate(
-  bp: RestorableLayout,
-): { sessions: Session[]; activeSessionId: string; sizes: number[] } {
-  const sessions: Session[] = bp.sessions.map((s) => ({
-    sessionId: crypto.randomUUID(),
-    kind: s.kind,
-    status: "working",
-    name: s.name,
-    epoch: 0,
-  }));
+export function toBlueprint(layout: WorkspaceLayout): RestorableLayout {
+  const leaves = collectLeaves(layout.root);
+  return {
+    root: layout.root ? nodeToBlueprint(layout.root) : null,
+    activeIndex: leaves.findIndex((l) => l.session.sessionId === layout.activeSessionId),
+  };
+}
+
+function blueprintToNode(bp: RestorableNode): PaneNode {
+  if (bp.type === "leaf") {
+    return makeLeaf({ sessionId: crypto.randomUUID(), kind: bp.kind, status: "working", name: bp.name, epoch: 0 });
+  }
+  const children = bp.children.map(blueprintToNode);
+  return {
+    id: crypto.randomUUID(),
+    type: "split",
+    direction: bp.direction,
+    children,
+    sizes: normalize(bp.sizes, children.length),
+  };
+}
+
+export function rehydrate(bp: RestorableLayout): { root: PaneNode | null; activeSessionId: string } {
+  if (!bp.root) return { root: null, activeSessionId: "" };
+  const root = blueprintToNode(bp.root);
+  const leaves = collectLeaves(root);
   const i = bp.activeIndex;
-  const activeSessionId = i >= 0 && i < sessions.length ? sessions[i].sessionId : "";
-  return { sessions, activeSessionId, sizes: normalize(bp.sizes, sessions.length) };
+  const activeSessionId = i >= 0 && i < leaves.length ? leaves[i].session.sessionId : "";
+  return { root, activeSessionId };
+}
+
+function isLegacy(bp: unknown): bp is LegacyRestorableLayout {
+  return !!bp && typeof bp === "object" && Array.isArray((bp as { sessions?: unknown }).sessions);
+}
+
+// Accept either a current tree blueprint or a legacy flat one and always return a tree blueprint.
+export function migrateBlueprint(bp: RestorableLayout | LegacyRestorableLayout): RestorableLayout {
+  if (!isLegacy(bp)) return bp;
+  const { sessions, direction, activeIndex, sizes } = bp;
+  if (sessions.length === 0) return { root: null, activeIndex: -1 };
+  const leaves: RestorableNode[] = sessions.map((s) => ({ type: "leaf", kind: s.kind, name: s.name }));
+  if (leaves.length === 1) return { root: leaves[0], activeIndex };
+  return {
+    root: { type: "split", direction, sizes: normalize(sizes, leaves.length), children: leaves },
+    activeIndex,
+  };
 }

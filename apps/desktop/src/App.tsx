@@ -1,4 +1,4 @@
-import { useEffect, useCallback, useState, useRef, Fragment } from "react";
+import { useEffect, useCallback, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   DndContext,
@@ -8,12 +8,7 @@ import {
   useSensors,
   type DragEndEvent,
 } from "@dnd-kit/core";
-import {
-  SortableContext,
-  horizontalListSortingStrategy,
-  verticalListSortingStrategy,
-} from "@dnd-kit/sortable";
-import { Plus, Columns2, Rows2, SquareTerminal, PanelRightClose, PanelRightOpen } from "lucide-react";
+import { Plus, SquareTerminal, PanelRightClose, PanelRightOpen } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Toaster } from "@/components/ui/sonner";
@@ -21,7 +16,8 @@ import { Sidebar } from "@/components/Sidebar";
 import { WorkspacePanel } from "@/components/WorkspacePanel";
 import { ResizeHandle } from "@/components/atoms/ResizeHandle";
 import { useThemeVars } from "@/lib/useThemeVars";
-import { normalize } from "@/lib/paneSizes";
+import { PaneTreeView } from "@/components/organisms/PaneTreeView";
+import { collectLeaves } from "@/lib/paneTree";
 import { ErrorBoundary } from "@/components/atoms/ErrorBoundary";
 import { ScriptDrawer, type DrawerScript } from "@/components/ScriptDrawer";
 import { NewWorkspacePage } from "@/components/NewWorkspacePage";
@@ -47,9 +43,8 @@ function App() {
   const addTerminalSession = useWorkspaces((s) => s.addTerminalSession);
   const closeSession = useWorkspaces((s) => s.closeSession);
   const focusSession = useWorkspaces((s) => s.focusSession);
-  const setDirection = useWorkspaces((s) => s.setDirection);
+  const splitPane = useWorkspaces((s) => s.splitPane);
   const reorderSessions = useWorkspaces((s) => s.reorderSessions);
-  const resizePane = useWorkspaces((s) => s.resizePane);
   const openWorkspace = useWorkspaces((s) => s.open);
   const applySessionEvent = useWorkspaces((s) => s.applySessionEvent);
   const renameSession = useWorkspaces((s) => s.renameSession);
@@ -71,9 +66,6 @@ function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [panelCollapsed, setPanelCollapsed] = useState(true);
   const [fullscreenSessionId, setFullscreenSessionId] = useState<string | undefined>(undefined);
-  // Active workspace's pane container, measured at drag time to convert a divider's
-  // pixel delta into a size fraction. Only the active workspace's handles are interactive.
-  const sessionContainerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     // Load backend config first so workspaces.load() uses the correct URL
@@ -112,8 +104,6 @@ function App() {
     setPanelWidth((w) => Math.max(120, Math.min(Math.floor(window.innerWidth / 2), w - delta)));
   }, []);
 
-  const isHorizontal = activeLayout?.direction === "horizontal";
-
   const handleShortcut = useCallback(
     (e: KeyboardEvent) => {
       if (e.key === "Escape" && !e.ctrlKey && !e.altKey && !e.metaKey && activeLayout?.activeSessionId) {
@@ -140,9 +130,16 @@ function App() {
         deactivate();
         return true;
       }
+      if (e.ctrlKey && e.altKey && (e.key === "ArrowRight" || e.key === "ArrowDown")) {
+        const sid = activeLayout?.activeSessionId;
+        if (activeId && sid) {
+          splitPane(activeId, sid, e.key === "ArrowRight" ? "horizontal" : "vertical", "agent");
+        }
+        return true;
+      }
       return false;
     },
-    [activeId, addSession, addTerminalSession, deactivate],
+    [activeId, addSession, addTerminalSession, deactivate, activeLayout, splitPane],
   );
 
   // Restore terminal focus whenever the active workspace or active session changes.
@@ -173,14 +170,14 @@ function App() {
       void win.setTitle("Atelier");
       return;
     }
-    const activeSession = activeLayout.sessions.find(
-      (s) => s.sessionId === activeLayout.activeSessionId,
-    );
-    if (!activeSession) {
+    const leaves = collectLeaves(activeLayout.root);
+    const activeLeaf = leaves.find((l) => l.session.sessionId === activeLayout.activeSessionId);
+    if (!activeLeaf) {
       void win.setTitle(activeWorkspace.name + " — Atelier");
       return;
     }
-    const idx = activeLayout.sessions.indexOf(activeSession);
+    const activeSession = activeLeaf.session;
+    const idx = leaves.indexOf(activeLeaf);
     const defaultLabel =
       activeSession.kind === "terminal" ? "SHELL" : `#${String(idx + 1).padStart(2, "0")}`;
     const label = activeSession.name ?? defaultLabel;
@@ -254,21 +251,6 @@ function App() {
                 <Button
                   variant="ghost"
                   size="icon-sm"
-                  title={`Switch to ${isHorizontal ? "vertical" : "horizontal"} split`}
-                  onClick={() =>
-                    activeId &&
-                    setDirection(activeId, isHorizontal ? "vertical" : "horizontal")
-                  }
-                >
-                  {isHorizontal ? (
-                    <Rows2 className="size-4" />
-                  ) : (
-                    <Columns2 className="size-4" />
-                  )}
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
                   title="New terminal (Ctrl+Shift+S)"
                   onClick={() => activeId && addTerminalSession(activeId)}
                 >
@@ -318,9 +300,8 @@ function App() {
                 const isActiveWs = wsId === activeId;
                 const ws = workspaces.find((w) => w.id === wsId);
                 if (!ws) return null;
-                const horiz = layout.direction === "horizontal";
-                const sizes = normalize(layout.sizes, layout.sessions.length);
-                const fsId = layout.sessions.some((s) => s.sessionId === fullscreenSessionId)
+                const leaves = collectLeaves(layout.root);
+                const fsId = leaves.some((l) => l.session.sessionId === fullscreenSessionId)
                   ? fullscreenSessionId
                   : undefined;
                 return (
@@ -330,98 +311,84 @@ function App() {
                     collisionDetection={closestCenter}
                     onDragEnd={isActiveWs ? handleDragEnd : () => {}}
                   >
-                    <SortableContext
-                      items={layout.sessions.map((s) => s.sessionId)}
-                      strategy={horiz ? horizontalListSortingStrategy : verticalListSortingStrategy}
+                    <div
+                      className={`absolute inset-0 gap-1 p-1 ${isActiveWs ? "flex" : "invisible pointer-events-none flex"}`}
+                      aria-hidden={!isActiveWs}
                     >
-                      <div
-                        ref={isActiveWs ? sessionContainerRef : undefined}
-                        className={`absolute inset-0 gap-1 p-1 ${horiz ? "flex-row" : "flex-col"} ${isActiveWs ? "flex" : "invisible pointer-events-none flex"}`}
-                        aria-hidden={!isActiveWs}
-                      >
-                        {layout.sessions.length === 0 ? (
-                          <div className="flex h-full w-full flex-col items-center justify-center gap-4">
-                            <p className="font-mono text-xs tracking-widest text-muted-foreground/40 uppercase">
-                              No active sessions
-                            </p>
-                            <div className="flex items-center gap-2">
-                              <Button variant="outline" size="sm" onClick={() => addSession(wsId)}>
-                                <Plus className="size-3.5" /> New session
-                              </Button>
-                              <Button variant="outline" size="sm" onClick={() => addTerminalSession(wsId)}>
-                                <SquareTerminal className="size-3.5" /> New terminal
-                              </Button>
-                            </div>
+                      {!layout.root ? (
+                        <div className="flex h-full w-full flex-col items-center justify-center gap-4">
+                          <p className="font-mono text-xs tracking-widest text-muted-foreground/40 uppercase">
+                            No active sessions
+                          </p>
+                          <div className="flex items-center gap-2">
+                            <Button variant="outline" size="sm" onClick={() => addSession(wsId)}>
+                              <Plus className="size-3.5" /> New session
+                            </Button>
+                            <Button variant="outline" size="sm" onClick={() => addTerminalSession(wsId)}>
+                              <SquareTerminal className="size-3.5" /> New terminal
+                            </Button>
                           </div>
-                        ) : layout.sessions.map((session, index) => {
-                          const cmd =
-                            session.kind === "terminal"
-                              ? buildTerminalCommand(ws.folder, ws.remoteHost)
-                              : buildCommand(ws.agentId, ws.folder, ws.remoteHost);
-                          const isLast = index === layout.sessions.length - 1;
-                          return (
-                            <Fragment key={`${session.sessionId}:${session.epoch ?? 0}`}>
-                            <SessionPane
-                              session={session}
-                              index={index}
-                              flexGrow={sizes[index]}
-                              isActive={session.sessionId === layout.activeSessionId && isActiveWs}
-                              workspaceId={wsId}
-                              ptyId={`${session.sessionId}:${session.epoch ?? 0}`}
-                              command={cmd.command}
-                              args={cmd.args}
-                              cwd={cmd.cwd}
-                              fontSize={terminalFontSize}
-                              isFullscreen={session.sessionId === fsId}
-                              hidden={!!fsId && session.sessionId !== fsId}
-                              visible={isActiveWs && (!fsId || session.sessionId === fsId)}
-                              onToggleFullscreen={() =>
-                                setFullscreenSessionId((cur) =>
-                                  cur === session.sessionId ? undefined : session.sessionId,
-                                )
-                              }
-                              onReset={() => resetSession(wsId, session.sessionId)}
-                              onFocus={() => {
-                                if (!isActiveWs) return;
-                                focusSession(wsId, session.sessionId);
-                                applySessionEvent(wsId, session.sessionId, "focused");
-                              }}
-                              onClose={() => {
-                                setFullscreenSessionId((cur) =>
-                                  cur === session.sessionId ? undefined : cur,
-                                );
-                                closeSession(wsId, session.sessionId);
-                              }}
-                              onExit={() => {
-                                applySessionEvent(wsId, session.sessionId, "exited");
-                                const label = session.name ?? (session.kind === "terminal" ? "Shell" : `Session #${String(layout.sessions.indexOf(session) + 1).padStart(2, "0")}`);
-                                toast(`${label} exited`, { description: ws.name, duration: 4000 });
-                              }}
-                              onEvent={(ev) => applySessionEvent(wsId, session.sessionId, ev)}
-                              env={ws.env}
-                              onRename={(name) => renameSession(wsId, session.sessionId, name)}
-                              onShortcut={isActiveWs ? handleShortcut : () => false}
-                            />
-                            {!isLast && (
-                              <ResizeHandle
-                                orientation={horiz ? "horizontal" : "vertical"}
-                                onResize={(delta) => {
-                                  const el = sessionContainerRef.current;
-                                  if (!el) return;
-                                  resizePane(
-                                    wsId,
-                                    index,
-                                    delta,
-                                    horiz ? el.clientWidth : el.clientHeight,
-                                  );
+                        </div>
+                      ) : (
+                        <PaneTreeView
+                          node={layout.root}
+                          workspaceId={wsId}
+                          renderLeaf={(leaf) => {
+                            const session = leaf.session;
+                            const index = leaves.indexOf(leaf);
+                            const cmd =
+                              session.kind === "terminal"
+                                ? buildTerminalCommand(ws.folder, ws.remoteHost)
+                                : buildCommand(ws.agentId, ws.folder, ws.remoteHost);
+                            return (
+                              <SessionPane
+                                key={`${session.sessionId}:${session.epoch ?? 0}`}
+                                session={session}
+                                index={index}
+                                flexGrow={1}
+                                isActive={session.sessionId === layout.activeSessionId && isActiveWs}
+                                workspaceId={wsId}
+                                ptyId={`${session.sessionId}:${session.epoch ?? 0}`}
+                                command={cmd.command}
+                                args={cmd.args}
+                                cwd={cmd.cwd}
+                                fontSize={terminalFontSize}
+                                isFullscreen={session.sessionId === fsId}
+                                hidden={!!fsId && session.sessionId !== fsId}
+                                visible={isActiveWs && (!fsId || session.sessionId === fsId)}
+                                onSplit={(direction) => splitPane(wsId, session.sessionId, direction, "agent")}
+                                onToggleFullscreen={() =>
+                                  setFullscreenSessionId((cur) =>
+                                    cur === session.sessionId ? undefined : session.sessionId,
+                                  )
+                                }
+                                onReset={() => resetSession(wsId, session.sessionId)}
+                                onFocus={() => {
+                                  if (!isActiveWs) return;
+                                  focusSession(wsId, session.sessionId);
+                                  applySessionEvent(wsId, session.sessionId, "focused");
                                 }}
+                                onClose={() => {
+                                  setFullscreenSessionId((cur) =>
+                                    cur === session.sessionId ? undefined : cur,
+                                  );
+                                  closeSession(wsId, session.sessionId);
+                                }}
+                                onExit={() => {
+                                  applySessionEvent(wsId, session.sessionId, "exited");
+                                  const label = session.name ?? (session.kind === "terminal" ? "Shell" : `Session #${String(index + 1).padStart(2, "0")}`);
+                                  toast(`${label} exited`, { description: ws.name, duration: 4000 });
+                                }}
+                                onEvent={(ev) => applySessionEvent(wsId, session.sessionId, ev)}
+                                env={ws.env}
+                                onRename={(name) => renameSession(wsId, session.sessionId, name)}
+                                onShortcut={isActiveWs ? handleShortcut : () => false}
                               />
-                            )}
-                            </Fragment>
-                          );
-                        })}
-                      </div>
-                    </SortableContext>
+                            );
+                          }}
+                        />
+                      )}
+                    </div>
                   </DndContext>
                 );
               })}

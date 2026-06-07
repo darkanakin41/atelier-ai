@@ -19,6 +19,13 @@ describe("ShortcutsModal", () => {
     expect(screen.getByText("Space")).toBeInTheDocument(); // Ctrl+Shift+Space key chip
   });
 
+  it("lists the pane-split shortcuts", () => {
+    render(<ShortcutsModal open onClose={() => {}} />);
+    expect(screen.getByText("Split focused pane right")).toBeInTheDocument();
+    expect(screen.getByText("Split focused pane down")).toBeInTheDocument();
+    expect(screen.getByText("→")).toBeInTheDocument(); // Ctrl+Alt+→ key chip
+  });
+
   it("renders nothing when closed", () => {
     render(<ShortcutsModal open={false} onClose={() => {}} />);
     expect(screen.queryByText("Keyboard Shortcuts")).not.toBeInTheDocument();

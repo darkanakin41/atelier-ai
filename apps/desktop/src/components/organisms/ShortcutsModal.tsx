@@ -18,8 +18,10 @@ const GROUPS: Group[] = [
     title: "Global",
     shortcuts: [
       { keys: ["Ctrl", "K"], description: "Command palette" },
-      { keys: ["Ctrl", "Shift", "T"], description: "New agent session" },
-      { keys: ["Ctrl", "Shift", "S"], description: "New terminal" },
+      { keys: ["Ctrl", "Shift", "T"], description: "New agent session (split down)" },
+      { keys: ["Ctrl", "Shift", "S"], description: "New terminal (split right)" },
+      { keys: ["Ctrl", "Alt", "→"], description: "Split focused pane right" },
+      { keys: ["Ctrl", "Alt", "↓"], description: "Split focused pane down" },
       { keys: ["Ctrl", "Shift", "N"], description: "New workspace / launcher" },
       { keys: ["↑", "↓"], description: "Navigate workspace list (when focused)", sep: "/" },
       { keys: ["Esc"], description: "Focus active terminal (outside terminal)" },

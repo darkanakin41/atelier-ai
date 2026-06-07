@@ -3,18 +3,21 @@ import { render, screen, fireEvent } from "@testing-library/react";
 import { SessionPane } from "./SessionPane";
 import type { Session } from "@/store/workspaces";
 
-vi.mock("@dnd-kit/sortable", () => ({
-  useSortable: () => ({
+vi.mock("@dnd-kit/core", () => ({
+  useDraggable: () => ({
     attributes: {},
     listeners: {},
     setNodeRef: vi.fn(),
     transform: null,
-    transition: undefined,
     isDragging: false,
+  }),
+  useDroppable: () => ({
+    setNodeRef: vi.fn(),
+    isOver: false,
   }),
 }));
 vi.mock("@dnd-kit/utilities", () => ({
-  CSS: { Transform: { toString: () => "" } },
+  CSS: { Translate: { toString: () => "" } },
 }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ save: vi.fn() }));
@@ -37,6 +40,7 @@ const baseProps = {
   onShortcut: vi.fn(() => false as boolean),
   onReset: vi.fn(),
   onToggleFullscreen: vi.fn(),
+  onSplit: vi.fn(),
   isFullscreen: false,
   hidden: false,
   visible: true,
@@ -116,5 +120,74 @@ describe("SessionPane header controls", () => {
     expect(onReset).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Reset" }));
     expect(onReset).toHaveBeenCalledOnce();
+  });
+
+  it("invokes onSplit with direction when split buttons are clicked", () => {
+    const onSplit = vi.fn();
+    render(<SessionPane {...baseProps} onSplit={onSplit} session={makeSession()} />);
+    fireEvent.click(screen.getByTitle("Split right"));
+    expect(onSplit).toHaveBeenCalledWith("horizontal");
+    fireEvent.click(screen.getByTitle("Split down"));
+    expect(onSplit).toHaveBeenCalledWith("vertical");
+  });
+});
+
+describe("SessionPane inline rename", () => {
+  it("double-clicking the label enters edit mode pre-filled with the current label", () => {
+    render(<SessionPane {...baseProps} session={makeSession({ name: "CUSTOM" })} />);
+    expect(screen.queryByLabelText("Session name")).not.toBeInTheDocument();
+    fireEvent.doubleClick(screen.getByText("CUSTOM"));
+    const input = screen.getByLabelText("Session name") as HTMLInputElement;
+    expect(input).toBeInTheDocument();
+    expect(input.value).toBe("CUSTOM");
+  });
+
+  it("blurring with a new trimmed name calls onRename and exits edit mode", () => {
+    const onRename = vi.fn();
+    render(<SessionPane {...baseProps} onRename={onRename} session={makeSession({ name: "OLD" })} />);
+    fireEvent.doubleClick(screen.getByText("OLD"));
+    const input = screen.getByLabelText("Session name");
+    fireEvent.change(input, { target: { value: "  NEW  " } });
+    fireEvent.blur(input);
+    expect(onRename).toHaveBeenCalledWith("NEW");
+    expect(screen.queryByLabelText("Session name")).not.toBeInTheDocument();
+  });
+
+  it("pressing Enter commits the rename and exits edit mode", () => {
+    const onRename = vi.fn();
+    render(<SessionPane {...baseProps} onRename={onRename} session={makeSession({ name: "OLD" })} />);
+    fireEvent.doubleClick(screen.getByText("OLD"));
+    const input = screen.getByLabelText("Session name");
+    fireEvent.change(input, { target: { value: "RENAMED" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onRename).toHaveBeenCalledWith("RENAMED");
+    expect(screen.queryByLabelText("Session name")).not.toBeInTheDocument();
+  });
+
+  it("renaming to exactly the default label clears the custom name with onRename('')", () => {
+    const onRename = vi.fn();
+    render(
+      <SessionPane
+        {...baseProps}
+        onRename={onRename}
+        session={makeSession({ kind: "terminal", name: "CUSTOM" })}
+      />,
+    );
+    fireEvent.doubleClick(screen.getByText("CUSTOM"));
+    const input = screen.getByLabelText("Session name");
+    fireEvent.change(input, { target: { value: "SHELL" } });
+    fireEvent.blur(input);
+    expect(onRename).toHaveBeenCalledWith("");
+  });
+
+  it("pressing Escape exits edit mode without calling onRename", () => {
+    const onRename = vi.fn();
+    render(<SessionPane {...baseProps} onRename={onRename} session={makeSession({ name: "OLD" })} />);
+    fireEvent.doubleClick(screen.getByText("OLD"));
+    const input = screen.getByLabelText("Session name");
+    fireEvent.change(input, { target: { value: "DISCARDED" } });
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(onRename).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText("Session name")).not.toBeInTheDocument();
   });
 });
