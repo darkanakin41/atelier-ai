@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { useEffect } from "react";
 import { render, screen, fireEvent } from "@testing-library/react";
 import type { LeafNode, SplitNode, PaneNode } from "@/lib/workspaceTypes";
 
@@ -57,15 +58,16 @@ describe("PaneTreeView", () => {
     const { container } = render(
       <PaneTreeView node={tree} workspaceId="ws1" renderLeaf={makeRenderLeaf(vi.fn())} />,
     );
-    const splitEl = container.querySelector(".flex-row") as HTMLDivElement;
-    Object.defineProperty(splitEl, "clientWidth", { value: 800, configurable: true });
-    Object.defineProperty(splitEl, "clientHeight", { value: 600, configurable: true });
+    const root = container.firstElementChild as HTMLDivElement;
+    Object.defineProperty(root, "clientWidth", { value: 800, configurable: true });
+    Object.defineProperty(root, "clientHeight", { value: 600, configurable: true });
 
     const handle = screen.getByRole("separator");
     fireEvent.mouseDown(handle, { clientX: 100, clientY: 100 });
     fireEvent.mouseMove(window, { clientX: 130, clientY: 100 });
 
-    expect(resizePane).toHaveBeenCalledWith("ws1", "s1", 0, 30, 800);
+    // Denominator is the panes' shared space: container width minus the one gap.
+    expect(resizePane).toHaveBeenCalledWith("ws1", "s1", 0, 30, 796);
   });
 
   it("routes a vertical split drag to resizePane with the container height", () => {
@@ -76,14 +78,68 @@ describe("PaneTreeView", () => {
     const { container } = render(
       <PaneTreeView node={tree} workspaceId="ws1" renderLeaf={makeRenderLeaf(vi.fn())} />,
     );
-    const splitEl = container.querySelector(".flex-col") as HTMLDivElement;
-    Object.defineProperty(splitEl, "clientWidth", { value: 800, configurable: true });
-    Object.defineProperty(splitEl, "clientHeight", { value: 600, configurable: true });
+    const root = container.firstElementChild as HTMLDivElement;
+    Object.defineProperty(root, "clientWidth", { value: 800, configurable: true });
+    Object.defineProperty(root, "clientHeight", { value: 600, configurable: true });
 
     const handle = screen.getByRole("separator");
     fireEvent.mouseDown(handle, { clientX: 100, clientY: 100 });
     fireEvent.mouseMove(window, { clientX: 100, clientY: 145 });
 
-    expect(resizePane).toHaveBeenCalledWith("ws1", "s1", 0, 45, 600);
+    // Denominator is the panes' shared space: container height minus the one gap.
+    expect(resizePane).toHaveBeenCalledWith("ws1", "s1", 0, 45, 596);
+  });
+
+  it("gives the fullscreen pane a full-size wrapper and hides the handles", () => {
+    const tree: SplitNode = {
+      id: "s1", type: "split", direction: "horizontal",
+      children: [leaf("a"), leaf("b")], sizes: [0.5, 0.5],
+    };
+    render(<PaneTreeView node={tree} workspaceId="ws1" fullscreenId="a" renderLeaf={makeRenderLeaf(vi.fn())} />);
+
+    expect(screen.queryByRole("separator")).not.toBeInTheDocument();
+    const fsWrapper = screen.getByTestId("pane-a").parentElement as HTMLElement;
+    expect(fsWrapper.style.width).toBe("100%");
+    expect(fsWrapper.style.height).toBe("100%");
+    // The non-fullscreen sibling keeps its computed geometry.
+    const sibling = screen.getByTestId("pane-b").parentElement as HTMLElement;
+    expect(sibling.style.width).toContain("calc(");
+  });
+
+  it("keeps handles when fullscreenId matches no leaf in the tree", () => {
+    const tree: SplitNode = {
+      id: "s1", type: "split", direction: "horizontal",
+      children: [leaf("a"), leaf("b")], sizes: [0.5, 0.5],
+    };
+    render(<PaneTreeView node={tree} workspaceId="ws1" fullscreenId="ghost" renderLeaf={makeRenderLeaf(vi.fn())} />);
+    expect(screen.getByRole("separator")).toBeInTheDocument();
+  });
+
+  // Regression: splitting or collapsing a pane must NOT remount the surviving
+  // pane (a remount restarts its PTY). Each leaf keeps a stable React position
+  // keyed by sessionId, so its subtree mounts exactly once.
+  it("does not remount a surviving pane across split and collapse", () => {
+    const mounts: Record<string, number> = {};
+    function Probe({ id }: { id: string }) {
+      useEffect(() => {
+        mounts[id] = (mounts[id] ?? 0) + 1;
+      }, [id]);
+      return <div data-testid={`probe-${id}`} />;
+    }
+    const renderLeaf = (l: LeafNode) => <Probe id={l.session.sessionId} />;
+
+    const split: SplitNode = {
+      id: "s1", type: "split", direction: "horizontal",
+      children: [leaf("a"), leaf("b")], sizes: [0.5, 0.5],
+    };
+
+    // Start as a single pane, split to two, then collapse back to one.
+    const { rerender } = render(
+      <PaneTreeView node={leaf("a")} workspaceId="ws1" renderLeaf={renderLeaf} />,
+    );
+    rerender(<PaneTreeView node={split} workspaceId="ws1" renderLeaf={renderLeaf} />);
+    rerender(<PaneTreeView node={leaf("a")} workspaceId="ws1" renderLeaf={renderLeaf} />);
+
+    expect(mounts["a"]).toBe(1);
   });
 });
