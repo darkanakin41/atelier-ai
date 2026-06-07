@@ -363,6 +363,7 @@ function App() {
                         <PaneTreeView
                           node={layout.root}
                           workspaceId={wsId}
+                          fullscreenId={fsId}
                           renderLeaf={(leaf) => {
                             const session = leaf.session;
                             const index = leaves.indexOf(leaf);
