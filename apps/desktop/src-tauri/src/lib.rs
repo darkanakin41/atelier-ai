@@ -17,6 +17,7 @@ pub fn run() {
             app.manage(commands::pty::PtyMap::default());
             app.manage(commands::watcher::WatcherMap::default());
             app.manage(commands::usage::UsageCache::default());
+            app.manage(commands::status_watch::StatusWatcherMap::default());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -53,6 +54,12 @@ pub fn run() {
             commands::skills::read_remote_skills,
             commands::skills::read_remote_skill_tree,
             commands::skills::write_remote_skill_tree,
+            commands::status_hooks::install_status_hooks,
+            commands::status_hooks::uninstall_status_hooks,
+            commands::status_watch::status_watch_start,
+            commands::status_watch::status_watch_stop,
+            commands::status_watch::status_watch_remote_start,
+            commands::status_watch::status_watch_remote_stop,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

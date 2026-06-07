@@ -29,6 +29,9 @@ type Props = {
   args: string[];
   cwd?: string;
   env?: Record<string, string>;
+  deterministic?: boolean;
+  remoteHost?: string;
+  statusPath?: string;
   fontSize?: number;
   // Proportional size of this pane within its split (a normalized fraction); applied
   // as inline flex-grow so dragged ratios override the equal `flex-1`.
@@ -57,6 +60,9 @@ export const SessionPane = memo(function SessionPane({
   args,
   cwd,
   env,
+  deterministic,
+  remoteHost,
+  statusPath,
   fontSize,
   flexGrow,
   onFocus,
@@ -269,6 +275,9 @@ export const SessionPane = memo(function SessionPane({
           args={args}
           cwd={cwd}
           env={env}
+          deterministic={deterministic}
+          remoteHost={remoteHost}
+          statusPath={statusPath}
           fontSize={fontSize}
           visible={visible}
           onExit={onExit}
@@ -310,6 +319,9 @@ export const SessionPane = memo(function SessionPane({
   prev.ptyId === next.ptyId &&
   prev.command === next.command &&
   prev.env === next.env &&
+  prev.deterministic === next.deterministic &&
+  prev.remoteHost === next.remoteHost &&
+  prev.statusPath === next.statusPath &&
   prev.fontSize === next.fontSize &&
   prev.flexGrow === next.flexGrow,
 );

@@ -57,6 +57,18 @@ describe("buildCommand", () => {
       expect(() => decodeRemoteScript(result.args[3])).not.toThrow();
       expect(decodeRemoteScript(result.args[3])).toContain("cd '/home/プロジェクト/café'");
     });
+
+    it("injects ATELIER_STATUS_FILE export into the remote script when statusPath given", () => {
+      const result = buildCommand("claude", "/srv/app", "myhost", "$HOME/.atelier/status/s1_0.jsonl");
+      const decoded = decodeRemoteScript(result.args[3]);
+      expect(decoded).toContain("export ATELIER_STATUS_FILE=$HOME/.atelier/status/s1_0.jsonl");
+      expect(decoded).toContain("$HOME"); // not single-quoted
+    });
+
+    it("omits the export when no statusPath", () => {
+      const decoded = decodeRemoteScript(buildCommand("claude", "/srv/app", "myhost").args[3]);
+      expect(decoded).not.toContain("ATELIER_STATUS_FILE");
+    });
   });
 });
 

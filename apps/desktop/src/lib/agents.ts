@@ -31,16 +31,22 @@ export function buildCommand(
   agentId: AgentId,
   folder: string,
   remoteHost?: string,
+  statusPath?: string,
 ): CommandSpec {
   const agent = AGENTS[agentId];
   if (remoteHost) {
     const agentCmd = agent.args[agent.args.length - 1];
+    // statusPath is a colon-sanitized $HOME-relative path with no shell
+    // metacharacters; left unquoted so $HOME expands on the remote host.
+    const prefix = statusPath
+      ? `export ATELIER_STATUS_FILE=${statusPath}; mkdir -p "$(dirname "$ATELIER_STATUS_FILE")"; `
+      : "";
     return {
       command: "ssh",
       // `--` terminates ssh option parsing so a host starting with `-` can't be
       // read as an option (e.g. -oProxyCommand). The inner script is base64-encoded
       // so folder metacharacters never reach a shell-parsed context.
-      args: ["-t", "--", remoteHost, remoteBashScript(`cd '${escapeSingleQuotes(folder)}' && ${agentCmd}`)],
+      args: ["-t", "--", remoteHost, remoteBashScript(`${prefix}cd '${escapeSingleQuotes(folder)}' && ${agentCmd}`)],
       cwd: undefined,
     };
   }

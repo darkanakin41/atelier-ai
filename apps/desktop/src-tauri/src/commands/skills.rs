@@ -158,10 +158,10 @@ pub async fn write_local_skill_tree(folder: String, scope: String, name: String,
     .map_err(AppError::io)?
 }
 
-fn ssh_run(host: &str, remote_cmd: &str) -> Result<Vec<u8>, AppError> {
+pub(crate) fn ssh_run(host: &str, remote_cmd: &str) -> Result<Vec<u8>, AppError> {
     let output = ssh_command()
         .args(["-o", "ConnectTimeout=5", "-o", "BatchMode=no",
-               "-o", "StrictHostKeyChecking=accept-new", host, remote_cmd])
+               "-o", "StrictHostKeyChecking=accept-new", "--", host, remote_cmd])
         .output()
         .map_err(AppError::io)?;
     if !output.status.success() {
@@ -264,7 +264,7 @@ pub async fn write_remote_skill_tree(host: String, folder: String, scope: String
         let remote_cmd = format!("rm -rf {dir} && mkdir -p {dir} && base64 -d | tar xf - -C {dir}", dir = dir);
         let mut child = ssh_command()
             .args(["-o", "ConnectTimeout=5", "-o", "BatchMode=no",
-                   "-o", "StrictHostKeyChecking=accept-new", &host, &remote_cmd])
+                   "-o", "StrictHostKeyChecking=accept-new", "--", &host, &remote_cmd])
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
