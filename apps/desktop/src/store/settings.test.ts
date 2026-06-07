@@ -49,6 +49,7 @@ beforeEach(() => {
     notifications: DEFAULT_NOTIFICATIONS,
     deterministicStatus: false,
     statusHooks: { local: false, hosts: [] },
+    defaultLaunchOptions: { model: "sonnet", planMode: false },
     loaded: false,
   });
   mockGet.mockReset();
@@ -143,6 +144,7 @@ describe("useSettings.update", () => {
       notifications: DEFAULT_NOTIFICATIONS,
       deterministicStatus: false,
       statusHooks: { local: false, hosts: [] },
+      defaultLaunchOptions: { model: "sonnet", planMode: false },
     });
   });
 
@@ -218,6 +220,21 @@ describe("useSettings notifications", () => {
     expect(n.enabled).toBe(false);
     expect(n.sound).toBe(false);
     expect(n.onBlocked).toBe(true);
+  });
+});
+
+describe("useSettings defaultLaunchOptions", () => {
+  it("persists and exposes defaultLaunchOptions", async () => {
+    mockSet.mockResolvedValue(undefined);
+    mockSave.mockResolvedValue(undefined);
+    await useSettings.getState().update({ defaultLaunchOptions: { model: "sonnet", planMode: true } });
+    expect(useSettings.getState().defaultLaunchOptions).toEqual({ model: "sonnet", planMode: true });
+  });
+
+  it("restores a persisted defaultLaunchOptions on load", async () => {
+    mockGet.mockResolvedValue({ defaultLaunchOptions: { model: "haiku", planMode: true } });
+    await useSettings.getState().load();
+    expect(useSettings.getState().defaultLaunchOptions).toEqual({ model: "haiku", planMode: true });
   });
 });
 

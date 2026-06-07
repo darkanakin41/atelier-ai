@@ -192,6 +192,14 @@ const AGENTS = {
 
 On Windows the agent is hosted inside `pwsh` so PATH resolution finds `.cmd` shims. `portable-pty`'s `CommandBuilder` uses `CreateProcess` which doesn't search PATH for `.cmd` extensions directly.
 
+### Launch controls
+
+Agent sessions can carry `LaunchOptions` (model / plan mode / extra flags). The cascade is
+global default (`settings.defaultLaunchOptions`) → per-workspace default (`workspace.launchDefaults`,
+local-only) → per-launch override (the "+" split-button popover). The resolved options are stored
+on the `Session` and appended to the `claude` invocation by `buildCommand` (local `pwsh -Command`
+string and the remote base64 bash script). Default launch (no options) is byte-for-byte unchanged.
+
 ## Skills (2.0.0+)
 
 Skills are Claude Code skill folders (a `SKILL.md` with `name`/`description` frontmatter plus optional supporting files) stored on the backend and installable into a workspace's Claude Code from the right drawer's `skills` tab. Requires the deployed backend.

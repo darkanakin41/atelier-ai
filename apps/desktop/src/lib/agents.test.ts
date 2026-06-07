@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildCommand, buildTerminalCommand } from "./agents";
+import { buildCommand, buildTerminalCommand, resolveLaunchOptions } from "./agents";
 
 // Decodes the base64 payload embedded in the remote ssh command so tests can
 // assert on the actual script that runs on the remote host.
@@ -68,6 +68,89 @@ describe("buildCommand", () => {
     it("omits the export when no statusPath", () => {
       const decoded = decodeRemoteScript(buildCommand("claude", "/srv/app", "myhost").args[3]);
       expect(decoded).not.toContain("ATELIER_STATUS_FILE");
+    });
+  });
+});
+
+describe("launch options", () => {
+  it("local: no options leaves args byte-for-byte unchanged", () => {
+    const result = buildCommand("claude", "/p", undefined, undefined, {});
+    expect(result.args).toEqual(["-NoLogo", "-NoProfile", "-Command", "claude"]);
+  });
+
+  it("local: model composes a single -Command string", () => {
+    const result = buildCommand("claude", "/p", undefined, undefined, { model: "sonnet" });
+    expect(result.args).toEqual(["-NoLogo", "-NoProfile", "-Command", "claude --model sonnet"]);
+  });
+
+  it("local: plan mode adds --permission-mode plan", () => {
+    const result = buildCommand("claude", "/p", undefined, undefined, { planMode: true });
+    expect(result.args[3]).toBe("claude --permission-mode plan");
+  });
+
+  it("local: extraArgs are appended raw, last, in fixed order", () => {
+    const result = buildCommand("claude", "/p", undefined, undefined, {
+      model: "opus", planMode: true, extraArgs: "--append-system-prompt foo",
+    });
+    expect(result.args[3]).toBe("claude --model opus --permission-mode plan --append-system-prompt foo");
+  });
+
+  it("local: a custom model id passes through", () => {
+    const result = buildCommand("claude", "/p", undefined, undefined, { model: "claude-opus-4-8" });
+    expect(result.args[3]).toBe("claude --model claude-opus-4-8");
+  });
+
+  it("remote: flags are appended to claude inside the decoded script", () => {
+    const result = buildCommand("claude", "/srv", "host", undefined, { model: "sonnet", planMode: true });
+    expect(decodeRemoteScript(result.args[3])).toContain("claude --model 'sonnet' --permission-mode plan");
+  });
+
+  it("remote: a custom model with metacharacters is single-quote-escaped", () => {
+    const result = buildCommand("claude", "/srv", "host", undefined, { model: "my model; rm -rf" });
+    expect(decodeRemoteScript(result.args[3])).toContain("--model 'my model; rm -rf'");
+  });
+
+  it("remote: single quotes inside a custom model are escaped", () => {
+    const result = buildCommand("claude", "/srv", "host", undefined, { model: "it's" });
+    expect(decodeRemoteScript(result.args[3])).toContain("--model 'it'\\''s'");
+  });
+
+  it("remote: no options leaves the script ending in bare claude", () => {
+    const decoded = decodeRemoteScript(buildCommand("claude", "/srv", "host", undefined, {}).args[3]);
+    expect(decoded).toMatch(/&& claude$/);
+  });
+
+  it("local: a whitespace-only model produces no --model flag", () => {
+    const result = buildCommand("claude", "/p", undefined, undefined, { model: "   " });
+    expect(result.args[3]).toBe("claude");
+  });
+
+  it("local: whitespace-only extraArgs produce no trailing token", () => {
+    const result = buildCommand("claude", "/p", undefined, undefined, { extraArgs: "\t" });
+    expect(result.args[3]).toBe("claude");
+  });
+});
+
+describe("resolveLaunchOptions", () => {
+  it("returns defaults when no override", () => {
+    expect(resolveLaunchOptions({ model: "opus", planMode: true }, undefined)).toEqual({
+      model: "opus", planMode: true, extraArgs: undefined,
+    });
+  });
+
+  it("override fields win per-field", () => {
+    expect(resolveLaunchOptions({ model: "opus", extraArgs: "-a" }, { model: "sonnet" })).toEqual({
+      model: "sonnet", planMode: undefined, extraArgs: "-a",
+    });
+  });
+
+  it("an explicit planMode:false override beats a default of true", () => {
+    expect(resolveLaunchOptions({ planMode: true }, { planMode: false }).planMode).toBe(false);
+  });
+
+  it("handles both undefined", () => {
+    expect(resolveLaunchOptions(undefined, undefined)).toEqual({
+      model: undefined, planMode: undefined, extraArgs: undefined,
     });
   });
 });

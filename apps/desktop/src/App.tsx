@@ -27,6 +27,7 @@ import { SettingsScreen } from "@/components/organisms/SettingsScreen";
 import { CommandPalette } from "@/components/organisms/CommandPalette";
 import { ShortcutsModal } from "@/components/organisms/ShortcutsModal";
 import { buildCommand, buildTerminalCommand } from "@/lib/agents";
+import { LaunchPopover } from "@/components/molecules/LaunchPopover";
 import { remoteStatusFilePath } from "@/lib/statusFile";
 import { getHljs } from "@/lib/highlight";
 import { useNotificationWatcher } from "@/lib/useNotificationWatcher";
@@ -52,6 +53,7 @@ function App() {
   const renameSession = useWorkspaces((s) => s.renameSession);
   const resetSession = useWorkspaces((s) => s.resetSession);
   const deactivate = useWorkspaces((s) => s.deactivate);
+  const updateLaunchDefaults = useWorkspaces((s) => s.updateLaunchDefaults);
 
   const activeWorkspace = useActiveWorkspace();
   const activeLayout = useActiveLayout();
@@ -294,6 +296,13 @@ function App() {
                 >
                   <Plus className="size-4" />
                 </Button>
+                {activeId && (
+                  <LaunchPopover
+                    defaults={activeWorkspace?.launchDefaults ?? {}}
+                    onLaunch={(opts) => addSession(activeId, opts)}
+                    onSaveDefault={(opts) => updateLaunchDefaults(activeId, opts)}
+                  />
+                )}
               </>
             )}
             {activeWorkspace && (
@@ -378,7 +387,7 @@ function App() {
                             const cmd =
                               session.kind === "terminal"
                                 ? buildTerminalCommand(ws.folder, ws.remoteHost)
-                                : buildCommand(ws.agentId, ws.folder, ws.remoteHost, remoteStatus);
+                                : buildCommand(ws.agentId, ws.folder, ws.remoteHost, remoteStatus, session.launchOptions);
                             return (
                               <SessionPane
                                 key={`${session.sessionId}:${session.epoch ?? 0}`}

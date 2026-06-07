@@ -1,4 +1,5 @@
 import type { SessionStatus } from "@/lib/sessionStatus";
+import type { LaunchOptions } from "@/lib/agents";
 
 export type Session = {
   sessionId: string;
@@ -6,6 +7,7 @@ export type Session = {
   status: SessionStatus;
   name?: string;
   epoch?: number;
+  launchOptions?: LaunchOptions;
 };
 
 export type SplitDirection = "horizontal" | "vertical";

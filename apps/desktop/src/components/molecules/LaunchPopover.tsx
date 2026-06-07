@@ -1,0 +1,51 @@
+import { useId, useState } from "react";
+import { ChevronDown } from "lucide-react";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Button } from "@/components/ui/button";
+import { ToggleRow } from "@/components/molecules/ToggleRow";
+import { LaunchControls } from "@/components/molecules/LaunchControls";
+import type { LaunchOptions } from "@/lib/agents";
+
+export function LaunchPopover({
+  defaults,
+  onLaunch,
+  onSaveDefault,
+}: {
+  defaults: LaunchOptions;
+  onLaunch: (options: LaunchOptions) => void;
+  onSaveDefault: (options: LaunchOptions) => void;
+}) {
+  const baseId = useId();
+  const [open, setOpen] = useState(false);
+  const [opts, setOpts] = useState<LaunchOptions>(defaults);
+  const [saveDefault, setSaveDefault] = useState(false);
+
+  function onOpenChange(next: boolean) {
+    if (next) { setOpts(defaults); setSaveDefault(false); }
+    setOpen(next);
+  }
+
+  return (
+    <Popover open={open} onOpenChange={onOpenChange}>
+      <PopoverTrigger asChild>
+        <Button variant="ghost" size="icon-sm" title="New session with options" aria-label="New session with options">
+          <ChevronDown className="size-4" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="w-72 flex flex-col gap-4" align="end">
+        <LaunchControls value={opts} onChange={setOpts} />
+        <ToggleRow id={`${baseId}-save-default`} label="Save as workspace default" checked={saveDefault} onChange={setSaveDefault} />
+        <Button
+          size="sm"
+          onClick={() => {
+            if (saveDefault) onSaveDefault(opts);
+            onLaunch(opts);
+            setOpen(false);
+          }}
+        >
+          Launch
+        </Button>
+      </PopoverContent>
+    </Popover>
+  );
+}

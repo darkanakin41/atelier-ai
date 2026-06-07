@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { LazyStore } from "@tauri-apps/plugin-store";
-import type { AgentId } from "@/lib/agents";
+import type { AgentId, LaunchOptions } from "@/lib/agents";
 import type { NotificationSettings } from "@/lib/notifications";
 import { DEFAULT_TERMINAL_THEME } from "@/lib/terminalThemes";
 import { useBackend } from "./backend";
@@ -12,6 +12,7 @@ export type Settings = {
   notifications: NotificationSettings;
   deterministicStatus: boolean;
   statusHooks: { local: boolean; hosts: string[] };
+  defaultLaunchOptions?: LaunchOptions;
 };
 
 const DEFAULTS: Settings = {
@@ -29,6 +30,7 @@ const DEFAULTS: Settings = {
   },
   deterministicStatus: false,
   statusHooks: { local: false, hosts: [] },
+  defaultLaunchOptions: undefined,
 };
 
 const KEY = "settings";
@@ -77,6 +79,7 @@ export const useSettings = create<State>((set, get) => ({
       notifications: current.notifications,
       deterministicStatus: current.deterministicStatus,
       statusHooks: current.statusHooks,
+      defaultLaunchOptions: current.defaultLaunchOptions,
     });
     await store.save();
 

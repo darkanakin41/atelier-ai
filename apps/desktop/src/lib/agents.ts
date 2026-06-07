@@ -22,6 +22,39 @@ export type CommandSpec = {
   cwd?: string;
 };
 
+export type LaunchOptions = {
+  model?: string;
+  planMode?: boolean;
+  extraArgs?: string;
+};
+
+// Ordered claude flags from launch options. extraArgs is appended raw (one
+// trailing token) so the user's own quoting survives. quoteModel single-quotes
+// the free-text model value for the remote bash path (the local pwsh -Command
+// string is re-parsed by pwsh, so it stays unquoted there).
+function buildLaunchArgs(launch?: LaunchOptions, quoteModel = false): string[] {
+  if (!launch) return [];
+  const out: string[] = [];
+  const model = launch.model?.trim();
+  if (model) out.push("--model", quoteModel ? `'${escapeSingleQuotes(model)}'` : model);
+  if (launch.planMode) out.push("--permission-mode", "plan");
+  if (launch.extraArgs?.trim()) out.push(launch.extraArgs.trim());
+  return out;
+}
+
+// Per-field reconciliation: an override field wins when present (including an
+// explicit `false`); otherwise fall back to the default.
+export function resolveLaunchOptions(
+  defaults?: LaunchOptions,
+  override?: LaunchOptions,
+): LaunchOptions {
+  return {
+    model: override?.model ?? defaults?.model,
+    planMode: override?.planMode ?? defaults?.planMode,
+    extraArgs: override?.extraArgs ?? defaults?.extraArgs,
+  };
+}
+
 /**
  * Returns the command, args, and cwd needed to start an agent session for the
  * given workspace. Remote workspaces tunnel through SSH; local ones use the
@@ -32,25 +65,34 @@ export function buildCommand(
   folder: string,
   remoteHost?: string,
   statusPath?: string,
+  launch?: LaunchOptions,
 ): CommandSpec {
   const agent = AGENTS[agentId];
+  const agentCmd = agent.args[agent.args.length - 1];
+
   if (remoteHost) {
-    const agentCmd = agent.args[agent.args.length - 1];
     // statusPath is a colon-sanitized $HOME-relative path with no shell
     // metacharacters; left unquoted so $HOME expands on the remote host.
     const prefix = statusPath
       ? `export ATELIER_STATUS_FILE=${statusPath}; mkdir -p "$(dirname "$ATELIER_STATUS_FILE")"; `
       : "";
+    // The remote model value is single-quoted (free text reaches a bash shell);
+    // local stays unquoted above since pwsh re-parses the -Command string.
+    const remoteArgs = buildLaunchArgs(launch, true);
+    const remoteLine = remoteArgs.length ? `${agentCmd} ${remoteArgs.join(" ")}` : agentCmd;
     return {
       command: "ssh",
       // `--` terminates ssh option parsing so a host starting with `-` can't be
       // read as an option (e.g. -oProxyCommand). The inner script is base64-encoded
       // so folder metacharacters never reach a shell-parsed context.
-      args: ["-t", "--", remoteHost, remoteBashScript(`${prefix}cd '${escapeSingleQuotes(folder)}' && ${agentCmd}`)],
+      args: ["-t", "--", remoteHost, remoteBashScript(`${prefix}cd '${escapeSingleQuotes(folder)}' && ${remoteLine}`)],
       cwd: undefined,
     };
   }
-  return { command: agent.command, args: agent.args, cwd: folder };
+  const launchArgs = buildLaunchArgs(launch);
+  const claudeLine = launchArgs.length ? `${agentCmd} ${launchArgs.join(" ")}` : agentCmd;
+  const args = launchArgs.length ? [...agent.args.slice(0, -1), claudeLine] : agent.args;
+  return { command: agent.command, args, cwd: folder };
 }
 
 export function buildTerminalCommand(folder: string, remoteHost?: string): CommandSpec {
