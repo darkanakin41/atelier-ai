@@ -6,12 +6,13 @@ Atelier is a Tauri 2 + React desktop app — a self-hosted Agent Development Env
 
 Project documentation lives in `docs/`:
 
-- `docs/project-plan.md` — vision, goals, non-goals, cross-cutting open questions, and the index of phases
-- `docs/phases/<semver>.md` — one file per phase, named with its semver tag (e.g. `1.0.0.md`, `1.1.0.md`, `2.0.0.md`)
+- `docs/project-plan.md` — vision, goals, non-goals, cross-cutting open questions, and the high-level roadmap
 - `docs/architecture.md` — components, PTY lifecycle, state flow, agent invocation
 - `docs/development.md` — prereqs, dev loop, gotchas, how to add agents / commands / components / plugins
 
-**Keep docs current as the project moves forward.** When a change alters how things fit together (a new Tauri command, a new agent shape, a new gotcha, a 2.0.0 piece landing), update the relevant `docs/*.md` in the same change. The README and this file are entry points; `docs/` is the source of truth for "how does this actually work."
+**Planning lives in GitLab, not in docs.** Each version is a milestone; scope, status, checklists, and open questions are issues (epics group tasks via an `epic::<slug>` label). There are no per-phase docs — `docs/project-plan.md` keeps only the high-level shape and links to the milestones.
+
+**Keep docs current as the project moves forward.** When a change alters how things fit together (a new Tauri command, a new agent shape, a new gotcha, a backend piece landing), update the relevant `docs/*.md` in the same change. The README and this file are entry points; `docs/` is the source of truth for "how does this actually work."
 
 ## Stack
 

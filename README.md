@@ -53,8 +53,7 @@ apps/
 packages/
   shared/         TypeScript types + Zod schemas shared across packages (@atelier/shared)
 docs/
-  project-plan.md Vision, goals, non-goals, cross-cutting questions, roadmap index
-  phases/         One file per phase (scope, status, checklist, open questions)
+  project-plan.md Vision, goals, non-goals, cross-cutting questions, high-level roadmap
   architecture.md How the pieces fit, PTY lifecycle, agent invocation
   development.md  Dev loop, gotchas, how to add agents / commands / plugins
 ```
@@ -63,8 +62,8 @@ docs/
 
 See `docs/` for in-depth references:
 
-- [`docs/project-plan.md`](docs/project-plan.md) — vision and roadmap index
-- [`docs/phases/`](docs/phases) — per-phase scope, status, and open questions
+- [`docs/project-plan.md`](docs/project-plan.md) — vision and high-level roadmap
+- [GitLab milestones](https://gitlab.local.darkanakin41.com/project/atelier-ai/-/milestones) — per-version scope, status, and open questions (issues)
 - [`docs/architecture.md`](docs/architecture.md) — system architecture and runtime flow
 - [`docs/development.md`](docs/development.md) — local setup, dev loop, gotchas, how-to recipes
 
