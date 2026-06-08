@@ -43,3 +43,6 @@ test-results
 *.sln
 *.sw?
 .atelier/
+
+# Superpowers brainstorm sessions
+.superpowers/
