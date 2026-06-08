@@ -30,6 +30,7 @@ import { AGENTS } from "@/lib/agents";
 function makeWorkspace(overrides: Partial<Workspace> = {}): Workspace {
   return {
     id: "ws-1",
+    type: "workbench",
     name: "My Project",
     folder: "/home/user/project",
     agentId: "claude",

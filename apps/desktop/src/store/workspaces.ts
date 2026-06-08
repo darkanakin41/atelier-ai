@@ -1,5 +1,6 @@
 import { create, type StoreApi } from "zustand";
 import { LazyStore } from "@tauri-apps/plugin-store";
+import type { BoardDescriptor } from "@atelier/shared";
 import { resolveLaunchOptions, type AgentId, type LaunchOptions } from "@/lib/agents";
 import { useBackend } from "./backend";
 import type { BackendClient, BackendWorkspace } from "@/lib/backendClient";
@@ -15,16 +16,25 @@ export type { Session, SplitDirection, WorkspaceLayout };
 
 export type Workspace = {
   id: string;
+  // "workbench" = agent/terminal panes (default); "board" = a ticket browser, no folder/PTY.
+  type: "workbench" | "board";
   name: string;
   folder: string;
   agentId: AgentId;
   remoteHost?: string;
   env?: Record<string, string>;
   launchDefaults?: LaunchOptions;
+  // Present only on board spaces.
+  board?: BoardDescriptor;
   createdAt: number;
   lastOpenedAt?: number;
   sessionCount: number;
 };
+
+// Legacy persisted workspaces predate the `type` field; treat them as workbenches.
+function migrateWorkspace(raw: Workspace): Workspace {
+  return { ...raw, type: raw.type ?? "workbench" };
+}
 
 export type WorkspaceSnapshot = {
   id: string;
@@ -62,6 +72,8 @@ type State = {
   load: () => Promise<void>;
   probe: () => Promise<void>;
   create: (input: { name: string; folder: string; agentId: AgentId; remoteHost?: string; env?: Record<string, string>; launchDefaults?: LaunchOptions }) => Promise<string>;
+  createBoard: (input: { name: string } & BoardDescriptor) => Promise<string>;
+  updateBoardQuery: (id: string, query: BoardDescriptor["query"]) => Promise<void>;
   rename: (id: string, name: string) => Promise<void>;
   updateEnv: (workspaceId: string, env: Record<string, string>) => Promise<void>;
   updateLaunchDefaults: (workspaceId: string, launchDefaults: LaunchOptions) => Promise<void>;
@@ -85,6 +97,7 @@ type State = {
 function fromBackend(bw: BackendWorkspace, local?: Workspace): Workspace {
   return {
     id: bw.id,
+    type: "workbench",
     name: bw.name,
     folder: bw.folder,
     agentId: bw.agentId as AgentId,
@@ -248,7 +261,7 @@ export const useWorkspaces = create<State>((set, get) => ({
 
   load: async () => {
     // Load local cache first for immediate display
-    const cached = (await store.get<Workspace[]>(CACHE_KEY)) ?? [];
+    const cached = ((await store.get<Workspace[]>(CACHE_KEY)) ?? []).map(migrateWorkspace);
     const history = (await store.get<WorkspaceSnapshot[]>(HISTORY_KEY)) ?? [];
     const pending = (await store.get<string[]>(PENDING_KEY)) ?? [];
 
@@ -274,10 +287,14 @@ export const useWorkspaces = create<State>((set, get) => ({
       const backendWs = await client.getWorkspaces();
       markOnline();
 
-      // One-time migration: local has workspaces but backend is empty
-      if (backendWs.length === 0 && cached.length > 0) {
+      // Board spaces are local-only; only workbenches sync to the backend.
+      const localWorkbenches = cached.filter((w) => w.type === "workbench");
+      const localBoards = cached.filter((w) => w.type === "board");
+
+      // One-time migration: local has workbenches but backend is empty
+      if (backendWs.length === 0 && localWorkbenches.length > 0) {
         await Promise.all(
-          cached.map((ws) =>
+          localWorkbenches.map((ws) =>
             client.createWorkspace({ id: ws.id, ...toBackendPatch(ws) }),
           ),
         );
@@ -286,16 +303,17 @@ export const useWorkspaces = create<State>((set, get) => ({
         return;
       }
 
-      // Sync pending mutations
+      // Sync pending mutations (boards never sync — only workbenches reach the backend)
       if (pending.length > 0) {
-        const stillPending = await syncPending(pending, cached, client);
+        const stillPending = await syncPending(pending, localWorkbenches, client);
         set({ pendingSync: stillPending });
         await persistPending(stillPending);
       }
 
-      // Merge backend data with local-only fields (env, lastOpenedAt, sessionCount)
+      // Merge backend data with local-only fields (env, lastOpenedAt, sessionCount),
+      // then re-append local-only board spaces (the backend never holds them).
       const localById = Object.fromEntries(cached.map((w) => [w.id, w]));
-      const merged = backendWs.map((bw) => fromBackend(bw, localById[bw.id]));
+      const merged = [...backendWs.map((bw) => fromBackend(bw, localById[bw.id])), ...localBoards];
       set({ workspaces: merged });
       await persistCache(merged);
     } catch {
@@ -311,7 +329,8 @@ export const useWorkspaces = create<State>((set, get) => ({
         markOnline();
         const { pendingSync, workspaces } = get();
         if (pendingSync.length > 0) {
-          const stillPending = await syncPending(pendingSync, workspaces, client);
+          const workbenches = workspaces.filter((w) => w.type === "workbench");
+          const stillPending = await syncPending(pendingSync, workbenches, client);
           set({ pendingSync: stillPending });
           await persistPending(stillPending);
         }
@@ -325,6 +344,7 @@ export const useWorkspaces = create<State>((set, get) => ({
     const id = crypto.randomUUID();
     const ws: Workspace = {
       id,
+      type: "workbench",
       name,
       folder,
       agentId,
@@ -350,6 +370,34 @@ export const useWorkspaces = create<State>((set, get) => ({
     }
 
     return id;
+  },
+
+  createBoard: async ({ name, connectionId, provider, query }) => {
+    const id = crypto.randomUUID();
+    const ws: Workspace = {
+      id,
+      type: "board",
+      name,
+      // A board never launches an agent; folder/agentId are unused placeholders.
+      folder: "",
+      agentId: "claude",
+      board: { connectionId, provider, query },
+      createdAt: Date.now(),
+      sessionCount: 0,
+    };
+    const next = [...get().workspaces, ws];
+    set({ workspaces: next });
+    await persistCache(next);
+    // Boards are local-only — no backend sync.
+    return id;
+  },
+
+  updateBoardQuery: async (id, query) => {
+    const next = get().workspaces.map((w) =>
+      w.id === id && w.board ? { ...w, board: { ...w.board, query } } : w,
+    );
+    set({ workspaces: next });
+    await persistCache(next);
   },
 
   rename: async (id, name) => {
@@ -418,6 +466,7 @@ export const useWorkspaces = create<State>((set, get) => ({
   },
 
   remove: async (id) => {
+    const isBoard = get().workspaces.find((w) => w.id === id)?.type === "board";
     const { [id]: _layout, ...remainingLayouts } = get().layouts;
     const { [id]: _restorable, ...remainingRestorable } = get().restorable;
     const next = get().workspaces.filter((w) => w.id !== id);
@@ -427,6 +476,9 @@ export const useWorkspaces = create<State>((set, get) => ({
     await persistCache(next);
     await persistSessions(remainingLayouts, remainingRestorable);
     await persistPending(pending);
+
+    // Boards are local-only — nothing to delete in the backend.
+    if (isBoard) return;
 
     const { client, markOnline, markOffline } = useBackend.getState();
     try {
@@ -446,7 +498,8 @@ export const useWorkspaces = create<State>((set, get) => ({
     const ws = s.workspaces.find((w) => w.id === id);
     if (!ws) return;
     const now = Date.now();
-    const history = upsertHistory(s.history, { ...ws, lastOpenedAt: now });
+    // Recent-history is for re-launching agent workspaces; boards (no folder/agent) are excluded.
+    const history = ws.type === "board" ? s.history : upsertHistory(s.history, { ...ws, lastOpenedAt: now });
     let workspaces = s.workspaces.map((w) => (w.id === id ? { ...w, lastOpenedAt: now } : w));
 
     let layout: WorkspaceLayout = s.layouts[id] ?? { root: null, activeSessionId: "" };
@@ -463,7 +516,7 @@ export const useWorkspaces = create<State>((set, get) => ({
 
     const layouts = { ...s.layouts, [id]: layout };
     set({ activeId: id, workspaces, history, layouts, restorable });
-    void persistHistory(history);
+    if (history !== s.history) void persistHistory(history);
     void persistCache(workspaces);
     void persistSessions(layouts, restorable);
   },
