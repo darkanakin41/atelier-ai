@@ -11,22 +11,19 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { RemoteFolderPicker } from "@/components/RemoteFolderPicker";
 import { FormRow } from "@/components/molecules/FormRow";
 import { RecentCard } from "@/components/molecules/RecentCard";
+import { BoardDraftPanel } from "@/components/organisms/BoardDraftPanel";
 import { AGENTS, type AgentId, type SshHost, type LaunchOptions } from "@/lib/agents";
 import { LaunchControls } from "@/components/molecules/LaunchControls";
 import { useWorkspaces } from "@/store/workspaces";
 import { useSettings } from "@/store/settings";
+import { basename } from "@/lib/basename";
 import { cn } from "@/lib/utils";
 
 const LOCAL = "__local__";
-
-function basename(path: string): string {
-  const normalized = path.replace(/[/\\]+$/, "");
-  const parts = normalized.split(/[/\\]/);
-  return parts[parts.length - 1] ?? "";
-}
 
 export function NewWorkspacePage() {
   const workspaces = useWorkspaces((s) => s.workspaces);
@@ -46,6 +43,8 @@ export function NewWorkspacePage() {
   const [name, setName] = useState<string>("");
   const [agentId, setAgentId] = useState<AgentId>(defaultAgentId);
   const [nameTouched, setNameTouched] = useState(false);
+
+  const [tab, setTab] = useState("workbench");
 
   useEffect(() => {
     invoke<SshHost[]>("read_ssh_hosts")
@@ -84,127 +83,140 @@ export function NewWorkspacePage() {
   return (
     <div className="flex h-full w-full items-stretch bg-background bg-grid">
       {/* ── Form panel ─────────────────────────────────────────────── */}
-      <div className="flex flex-1 flex-col items-center justify-center px-12 py-10">
-        <div className="w-full max-w-xs">
-          {/* Section label */}
-          <p
-            className="mb-1 font-mono text-[10px] font-medium tracking-[0.25em] uppercase"
-            style={{ color: "var(--amber-dim)" }}
-          >
-            New workspace
-          </p>
-          <h2 className="mb-7 text-xl font-semibold tracking-tight">
-            Configure &amp; launch
-          </h2>
+      <div className="flex min-w-0 flex-1 flex-col px-12 py-10">
+        {/* Section label */}
+        <p
+          className="mb-1 font-mono text-[10px] font-medium tracking-[0.25em] uppercase"
+          style={{ color: "var(--amber-dim)" }}
+        >
+          New workspace
+        </p>
+        <h2 className="mb-5 text-xl font-semibold tracking-tight">
+          Configure &amp; launch
+        </h2>
 
-          <div className="flex flex-col gap-4">
-            {/* Machine */}
-            <FormRow label="MACHINE">
-              <Select value={machine} onValueChange={handleMachineChange}>
-                <SelectTrigger className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={LOCAL}>
-                    <span className="flex items-center gap-2">
-                      <Monitor className="size-3.5" />
-                      This machine
-                    </span>
-                  </SelectItem>
-                  {sshHosts.map((h) => (
-                    <SelectItem key={h.alias} value={h.alias}>
-                      <span className="flex items-center gap-2">
-                        <Server className="size-3.5" />
-                        {h.alias}
-                        {h.hostname && (
-                          <span className="text-muted-foreground">({h.hostname})</span>
-                        )}
-                      </span>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </FormRow>
+        <Tabs value={tab} onValueChange={setTab} className="flex min-h-0 flex-1 flex-col">
+          <TabsList>
+            <TabsTrigger value="workbench">Workbench</TabsTrigger>
+            <TabsTrigger value="board">Board</TabsTrigger>
+          </TabsList>
 
-            {/* Folder */}
-            <FormRow label="FOLDER">
-              {isRemote ? (
-                <RemoteFolderPicker
-                  host={machine}
-                  value={folder}
-                  onChange={handleFolderChange}
-                />
-              ) : (
-                <Button
-                  variant="outline"
-                  onClick={pickLocalFolder}
-                  className="w-full justify-start gap-2"
-                >
-                  <Folder className="size-3.5 shrink-0 text-muted-foreground" />
-                  {folder ? (
-                    <span className="truncate font-mono text-xs">{folder}</span>
+          <TabsContent value="workbench" className="flex justify-center">
+            <div className="mt-5 w-full max-w-xs">
+              <div className="flex flex-col gap-4">
+                {/* Machine */}
+                <FormRow label="MACHINE">
+                  <Select value={machine} onValueChange={handleMachineChange}>
+                    <SelectTrigger className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={LOCAL}>
+                        <span className="flex items-center gap-2">
+                          <Monitor className="size-3.5" />
+                          This machine
+                        </span>
+                      </SelectItem>
+                      {sshHosts.map((h) => (
+                        <SelectItem key={h.alias} value={h.alias}>
+                          <span className="flex items-center gap-2">
+                            <Server className="size-3.5" />
+                            {h.alias}
+                            {h.hostname && (
+                              <span className="text-muted-foreground">({h.hostname})</span>
+                            )}
+                          </span>
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </FormRow>
+
+                {/* Folder */}
+                <FormRow label="FOLDER">
+                  {isRemote ? (
+                    <RemoteFolderPicker
+                      host={machine}
+                      value={folder}
+                      onChange={handleFolderChange}
+                    />
                   ) : (
-                    <span className="text-muted-foreground">Pick folder…</span>
+                    <Button
+                      variant="outline"
+                      onClick={pickLocalFolder}
+                      className="w-full justify-start gap-2"
+                    >
+                      <Folder className="size-3.5 shrink-0 text-muted-foreground" />
+                      {folder ? (
+                        <span className="truncate font-mono text-xs">{folder}</span>
+                      ) : (
+                        <span className="text-muted-foreground">Pick folder…</span>
+                      )}
+                    </Button>
                   )}
-                </Button>
-              )}
-            </FormRow>
+                </FormRow>
 
-            {/* Name */}
-            <FormRow label="NAME" htmlFor="workspace-name">
-              <Input
-                id="workspace-name"
-                value={name}
-                onChange={(e) => { setName(e.target.value); setNameTouched(true); }}
-                onKeyDown={(e) => { if (e.key === "Enter") submit(); }}
-                placeholder="Workspace name"
-              />
-            </FormRow>
+                {/* Name */}
+                <FormRow label="NAME" htmlFor="workspace-name">
+                  <Input
+                    id="workspace-name"
+                    value={name}
+                    onChange={(e) => { setName(e.target.value); setNameTouched(true); }}
+                    onKeyDown={(e) => { if (e.key === "Enter") submit(); }}
+                    placeholder="Workspace name"
+                  />
+                </FormRow>
 
-            {/* Agent */}
-            <FormRow label="AGENT">
-              <Select value={agentId} onValueChange={(v) => setAgentId(v as AgentId)}>
-                <SelectTrigger className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {Object.entries(AGENTS).map(([id, def]) => (
-                    <SelectItem key={id} value={id}>
-                      {def.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </FormRow>
+                {/* Agent */}
+                <FormRow label="AGENT">
+                  <Select value={agentId} onValueChange={(v) => setAgentId(v as AgentId)}>
+                    <SelectTrigger className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {Object.entries(AGENTS).map(([id, def]) => (
+                        <SelectItem key={id} value={id}>
+                          {def.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </FormRow>
 
-            <button
-              type="button"
-              onClick={() => setShowLaunch((v) => !v)}
-              className="text-left font-mono text-[10px] tracking-[0.2em] text-muted-foreground/60 uppercase hover:text-muted-foreground"
-            >
-              {showLaunch ? "▾" : "▸"} Launch defaults (optional)
-            </button>
-            {showLaunch && <LaunchControls value={launchDefaults} onChange={setLaunchDefaults} />}
+                <button
+                  type="button"
+                  onClick={() => setShowLaunch((v) => !v)}
+                  className="text-left font-mono text-[10px] tracking-[0.2em] text-muted-foreground/60 uppercase hover:text-muted-foreground"
+                >
+                  {showLaunch ? "▾" : "▸"} Launch defaults (optional)
+                </button>
+                {showLaunch && <LaunchControls value={launchDefaults} onChange={setLaunchDefaults} />}
 
-            <button
-              type="button"
-              disabled={!folder || !name.trim()}
-              onClick={submit}
-              className={cn(
-                "mt-2 h-9 w-full rounded border font-mono text-xs font-semibold tracking-widest uppercase transition-all",
-                "disabled:opacity-30 disabled:cursor-not-allowed",
-                "enabled:hover:brightness-110 enabled:active:translate-y-px",
-              )}
-              style={{
-                background: "var(--amber-glow)",
-                borderColor: "var(--amber-dim)",
-                color: "var(--amber)",
-              }}
-            >
-              LAUNCH
-            </button>
-          </div>
-        </div>
+                <button
+                  type="button"
+                  disabled={!folder || !name.trim()}
+                  onClick={submit}
+                  className={cn(
+                    "mt-2 h-9 w-full rounded border font-mono text-xs font-semibold tracking-widest uppercase transition-all",
+                    "disabled:opacity-30 disabled:cursor-not-allowed",
+                    "enabled:hover:brightness-110 enabled:active:translate-y-px",
+                  )}
+                  style={{
+                    background: "var(--amber-glow)",
+                    borderColor: "var(--amber-dim)",
+                    color: "var(--amber)",
+                  }}
+                >
+                  LAUNCH
+                </button>
+              </div>
+            </div>
+          </TabsContent>
+
+          <TabsContent value="board" className="flex min-h-0 flex-1 flex-col">
+            <BoardDraftPanel />
+          </TabsContent>
+        </Tabs>
       </div>
 
       {/* ── Divider ─────────────────────────────────────────────────── */}

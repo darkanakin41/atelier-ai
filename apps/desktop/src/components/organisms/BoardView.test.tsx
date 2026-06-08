@@ -23,6 +23,7 @@ const mockWorkspaces = vi.hoisted(() => ({
   state: {
     workspaces: [] as Array<{ id: string; type?: string; name?: string; board?: { connectionId: string; provider: string; query: Record<string, unknown> } }>,
     createBoard: vi.fn(),
+    open: vi.fn(),
     updateBoardQuery: vi.fn(),
     sendTicketToAgent: vi.fn(),
   },
@@ -57,7 +58,8 @@ beforeEach(() => {
   vi.useFakeTimers();
   mockClient.listTickets.mockReset().mockResolvedValue([ticket()]);
   mockClient.getTicket.mockReset().mockResolvedValue(ticket());
-  mockWorkspaces.state.createBoard.mockReset().mockResolvedValue("new-id");
+  mockWorkspaces.state.createBoard.mockReset().mockResolvedValue("new-board-id");
+  mockWorkspaces.state.open.mockReset();
   mockWorkspaces.state.updateBoardQuery.mockReset().mockResolvedValue(undefined);
   mockWorkspaces.state.sendTicketToAgent.mockReset().mockResolvedValue(undefined);
   mockWorkspaces.state.workspaces = [
@@ -128,17 +130,20 @@ describe("BoardView — saved mode", () => {
 });
 
 describe("BoardView — draft mode", () => {
-  it("saves via createBoard with name, connection and query", async () => {
+  it("saves via createBoard then opens the new board", async () => {
     render(<BoardView workspaceId="draft" mode="draft" initialConnectionId="conn9" />);
     fireEvent.change(screen.getByLabelText("Board name"), { target: { value: "My board" } });
     fireEvent.change(screen.getByLabelText("Project ID"), { target: { value: "5" } });
     fireEvent.click(screen.getByRole("button", { name: /save/i }));
+    expect(mockWorkspaces.state.createBoard).toHaveBeenCalledTimes(1);
     expect(mockWorkspaces.state.createBoard).toHaveBeenCalledWith({
       name: "My board",
       connectionId: "conn9",
       provider: "gitlab",
       query: { projectId: "5" },
     });
+    await flush();
+    expect(mockWorkspaces.state.open).toHaveBeenCalledWith("new-board-id");
   });
 
   it("disables Save when the name is empty", () => {

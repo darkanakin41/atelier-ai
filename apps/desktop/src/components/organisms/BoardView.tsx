@@ -12,20 +12,22 @@ import { SendToAgentDialog } from "@/components/organisms/SendToAgentDialog";
 import { QueryForm } from "./QueryForm";
 
 type Props = {
-  workspaceId: string;
+  workspaceId?: string;
   mode: "draft" | "saved";
   initialConnectionId?: string;
 };
 
 type Query = Record<string, unknown>;
 
-export function BoardView({ workspaceId, mode, initialConnectionId }: Props) {
+export function BoardView({ workspaceId = "", mode, initialConnectionId }: Props) {
   const client = useBackend((s) => s.client);
   const createBoard = useWorkspaces((s) => s.createBoard);
+  const openWorkspace = useWorkspaces((s) => s.open);
   const updateBoardQuery = useWorkspaces((s) => s.updateBoardQuery);
   const savedBoard = useWorkspaces((s) => s.workspaces.find((w) => w.id === workspaceId)?.board);
 
   const connectionId = mode === "saved" ? savedBoard?.connectionId : initialConnectionId;
+  // Only GitLab connections exist in v1, so the draft provider is hardcoded intentionally.
   const provider: Provider = (mode === "saved" ? savedBoard?.provider : "gitlab") ?? "gitlab";
 
   const [name, setName] = useState("");
@@ -104,7 +106,7 @@ export function BoardView({ workspaceId, mode, initialConnectionId }: Props) {
           onClick={() => {
             if (mode === "draft") {
               if (!connectionId) return;
-              void createBoard({ name, connectionId, provider, query });
+              void createBoard({ name, connectionId, provider, query }).then(openWorkspace);
             } else {
               void updateBoardQuery(workspaceId, query);
             }

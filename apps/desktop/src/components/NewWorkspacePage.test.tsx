@@ -1,0 +1,207 @@
+import { describe, it, expect, vi, beforeAll, beforeEach } from "vitest";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { Connection } from "@atelier/shared";
+
+beforeAll(() => {
+  // jsdom lacks these APIs that Radix Select/Tabs rely on for pointer interaction.
+  Element.prototype.hasPointerCapture = () => false;
+  Element.prototype.setPointerCapture = () => {};
+  Element.prototype.releasePointerCapture = () => {};
+  Element.prototype.scrollIntoView = () => {};
+});
+
+const mockClient = vi.hoisted(() => ({
+  getConnections: vi.fn(),
+  // BoardView (rendered by BoardDraftPanel on the Board tab) calls these.
+  listTickets: vi.fn(),
+  getTicket: vi.fn(),
+}));
+
+vi.mock("@/store/backend", () => ({
+  useBackend: (sel: (s: { client: typeof mockClient }) => unknown) => sel({ client: mockClient }),
+}));
+
+const mockWorkspaces = vi.hoisted(() => ({
+  state: {
+    workspaces: [] as Array<{ id: string }>,
+    history: [] as unknown[],
+    layouts: {} as Record<string, unknown>,
+    create: vi.fn(),
+    open: vi.fn(),
+    createBoard: vi.fn(),
+    updateBoardQuery: vi.fn(),
+  },
+}));
+
+vi.mock("@/store/workspaces", () => ({
+  useWorkspaces: Object.assign(
+    (sel: (s: typeof mockWorkspaces.state) => unknown) => sel(mockWorkspaces.state),
+    { getState: () => mockWorkspaces.state },
+  ),
+}));
+
+const mockSettings = vi.hoisted(() => ({
+  state: {
+    defaultAgentId: "claude-code" as string,
+    defaultLaunchOptions: {} as Record<string, unknown>,
+  },
+}));
+
+vi.mock("@/store/settings", () => ({
+  useSettings: (sel: (s: typeof mockSettings.state) => unknown) => sel(mockSettings.state),
+}));
+
+const mockOpen = vi.hoisted(() => vi.fn());
+const mockInvoke = vi.hoisted(() => vi.fn());
+vi.mock("@tauri-apps/plugin-dialog", () => ({ open: mockOpen }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: mockInvoke }));
+
+import { NewWorkspacePage } from "./NewWorkspacePage";
+
+const conn = (over: Partial<Connection> = {}): Connection => ({
+  id: "conn1",
+  name: "My GitLab",
+  provider: "gitlab",
+  baseUrl: "https://gitlab.example.com",
+  createdAt: "2024-01-01",
+  updatedAt: "2024-01-01",
+  ...over,
+});
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mockClient.getConnections.mockResolvedValue([conn()]);
+  mockClient.listTickets.mockResolvedValue([]);
+  mockClient.getTicket.mockResolvedValue(null);
+  mockWorkspaces.state.workspaces = [];
+  mockWorkspaces.state.history = [];
+  mockWorkspaces.state.layouts = {};
+  mockWorkspaces.state.create.mockResolvedValue("ws-new");
+  mockOpen.mockResolvedValue("/home/user/my-project");
+  mockInvoke.mockResolvedValue([]);
+});
+
+describe("NewWorkspacePage", () => {
+  it("shows the Workbench tab by default with its form and LAUNCH button", () => {
+    render(<NewWorkspacePage />);
+
+    // Workbench form fields are visible by default (NAME field + LAUNCH button)
+    expect(screen.getByLabelText("NAME")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "LAUNCH" })).toBeInTheDocument();
+    // The board connection picker is not in the default (Workbench) tab.
+    expect(screen.queryByLabelText(/connection/i)).not.toBeInTheDocument();
+  });
+
+  it("Board tab shows the connection picker and renders the board draft form on pick", async () => {
+    const user = userEvent.setup();
+    render(<NewWorkspacePage />);
+
+    await user.click(screen.getByRole("tab", { name: /board/i }));
+
+    await waitFor(() =>
+      expect(screen.getByLabelText(/connection/i)).toBeInTheDocument(),
+    );
+
+    await user.click(screen.getByRole("combobox"));
+    await user.click(screen.getByRole("option", { name: "My GitLab" }));
+
+    // BoardView draft renders the board name input and the Scope query rail.
+    await waitFor(() =>
+      expect(screen.getByLabelText("Board name")).toBeInTheDocument(),
+    );
+    expect(screen.getByText("Scope")).toBeInTheDocument();
+  });
+
+  it("Board tab shows the add-connection hint when there are no connections", async () => {
+    mockClient.getConnections.mockResolvedValue([]);
+    const user = userEvent.setup();
+    render(<NewWorkspacePage />);
+
+    await user.click(screen.getByRole("tab", { name: /board/i }));
+
+    await waitFor(() =>
+      expect(screen.getByText(/add one in Settings/i)).toBeInTheDocument(),
+    );
+  });
+
+  it("Workbench LAUNCH creates the workspace and opens it (happy path)", async () => {
+    const user = userEvent.setup();
+    render(<NewWorkspacePage />);
+
+    await user.click(screen.getByRole("button", { name: /pick folder/i }));
+    await waitFor(() =>
+      expect(screen.getByText("/home/user/my-project")).toBeInTheDocument(),
+    );
+
+    const nameInput = screen.getByLabelText("NAME");
+    await user.clear(nameInput);
+    await user.type(nameInput, "My Workspace");
+
+    await user.click(screen.getByRole("button", { name: "LAUNCH" }));
+
+    await waitFor(() =>
+      expect(mockWorkspaces.state.create).toHaveBeenCalledWith({
+        name: "My Workspace",
+        folder: "/home/user/my-project",
+        agentId: "claude-code",
+        remoteHost: undefined,
+        launchDefaults: {},
+      }),
+    );
+    await waitFor(() =>
+      expect(mockWorkspaces.state.open).toHaveBeenCalledWith("ws-new"),
+    );
+  });
+
+  it("LAUNCH with no folder picked does not create a workspace", async () => {
+    const user = userEvent.setup();
+    render(<NewWorkspacePage />);
+
+    const nameInput = screen.getByLabelText("NAME");
+    await user.type(nameInput, "Just a name");
+
+    const launch = screen.getByRole("button", { name: "LAUNCH" });
+    expect(launch).toBeDisabled();
+    await user.click(launch);
+
+    expect(mockWorkspaces.state.create).not.toHaveBeenCalled();
+  });
+
+  it("cancelling the folder picker (non-string result) leaves folder/name unchanged", async () => {
+    mockOpen.mockResolvedValue(null);
+    const user = userEvent.setup();
+    render(<NewWorkspacePage />);
+
+    await user.click(screen.getByRole("button", { name: /pick folder/i }));
+
+    expect(screen.getByLabelText("NAME")).toHaveValue("");
+    expect(screen.getByRole("button", { name: /pick folder/i })).toBeInTheDocument();
+    expect(mockWorkspaces.state.create).not.toHaveBeenCalled();
+  });
+
+  it("switching MACHINE clears the picked folder and name", async () => {
+    mockInvoke.mockImplementation((cmd: string) =>
+      cmd === "read_ssh_hosts"
+        ? Promise.resolve([{ alias: "prod", hostname: "10.0.0.1" }])
+        : Promise.resolve([]),
+    );
+    const user = userEvent.setup();
+    render(<NewWorkspacePage />);
+
+    await user.click(screen.getByRole("button", { name: /pick folder/i }));
+    const nameInput = screen.getByLabelText("NAME");
+    await waitFor(() => expect(nameInput).toHaveValue("my-project"));
+
+    // The MACHINE select is the first combobox in the Workbench form.
+    const machineSelect = screen.getAllByRole("combobox")[0];
+    await user.click(machineSelect);
+    await user.click(await screen.findByRole("option", { name: /prod/i }));
+
+    // Switching machine resets the picked folder: the local pick is gone and the
+    // remote picker is shown instead, so the previously derived name no longer holds.
+    expect(screen.queryByText("/home/user/my-project")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Remote folder path")).toBeInTheDocument();
+    expect(nameInput).not.toHaveValue("my-project");
+  });
+});
