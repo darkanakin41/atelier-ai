@@ -8,6 +8,8 @@ export type Session = {
   name?: string;
   epoch?: number;
   launchOptions?: LaunchOptions;
+  // Injected on first launch only; intentionally NOT persisted to the restore blueprint.
+  initialPrompt?: string;
 };
 
 export type SplitDirection = "horizontal" | "vertical";

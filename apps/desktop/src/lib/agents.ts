@@ -66,9 +66,11 @@ export function buildCommand(
   remoteHost?: string,
   statusPath?: string,
   launch?: LaunchOptions,
+  initialPrompt?: string,
 ): CommandSpec {
   const agent = AGENTS[agentId];
   const agentCmd = agent.args[agent.args.length - 1];
+  const prompt = initialPrompt?.trim();
 
   if (remoteHost) {
     // statusPath is a colon-sanitized $HOME-relative path with no shell
@@ -79,7 +81,9 @@ export function buildCommand(
     // The remote model value is single-quoted (free text reaches a bash shell);
     // local stays unquoted above since pwsh re-parses the -Command string.
     const remoteArgs = buildLaunchArgs(launch, true);
-    const remoteLine = remoteArgs.length ? `${agentCmd} ${remoteArgs.join(" ")}` : agentCmd;
+    // The prompt is a positional arg; single-quote it for the remote bash shell.
+    const promptSuffix = prompt ? ` '${escapeSingleQuotes(flatten(prompt))}'` : "";
+    const remoteLine = `${agentCmd}${remoteArgs.length ? ` ${remoteArgs.join(" ")}` : ""}${promptSuffix}`;
     return {
       command: "ssh",
       // `--` terminates ssh option parsing so a host starting with `-` can't be
@@ -90,9 +94,20 @@ export function buildCommand(
     };
   }
   const launchArgs = buildLaunchArgs(launch);
-  const claudeLine = launchArgs.length ? `${agentCmd} ${launchArgs.join(" ")}` : agentCmd;
-  const args = launchArgs.length ? [...agent.args.slice(0, -1), claudeLine] : agent.args;
+  // pwsh re-parses the -Command string, so the positional prompt is double-quoted
+  // for pwsh (backtick-escaped) rather than passed as a separate argv token.
+  const promptSuffix = prompt ? ` "${quotePwsh(flatten(prompt))}"` : "";
+  const claudeLine = `${agentCmd}${launchArgs.length ? ` ${launchArgs.join(" ")}` : ""}${promptSuffix}`;
+  const args = launchArgs.length || prompt ? [...agent.args.slice(0, -1), claudeLine] : agent.args;
   return { command: agent.command, args, cwd: folder };
+}
+
+const flatten = (value: string): string => value.replace(/\r?\n/g, " ");
+
+// Escapes a value for use inside a pwsh double-quoted string (backtick is the
+// escape char). Backtick first so the escapes we add aren't re-escaped.
+function quotePwsh(value: string): string {
+  return value.replace(/`/g, "``").replace(/"/g, '`"').replace(/\$/g, "`$");
 }
 
 export function buildTerminalCommand(folder: string, remoteHost?: string): CommandSpec {

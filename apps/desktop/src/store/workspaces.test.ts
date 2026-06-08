@@ -2,10 +2,11 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook } from "@testing-library/react";
 import { collectLeaves, findLeaf } from "@/lib/paneTree";
 
-const { mockGet, mockSet, mockSave } = vi.hoisted(() => ({
+const { mockGet, mockSet, mockSave, mockInvoke } = vi.hoisted(() => ({
   mockGet: vi.fn(),
   mockSet: vi.fn(),
   mockSave: vi.fn(),
+  mockInvoke: vi.fn(),
 }));
 
 vi.mock("@tauri-apps/plugin-store", () => ({
@@ -15,6 +16,8 @@ vi.mock("@tauri-apps/plugin-store", () => ({
     save = mockSave;
   },
 }));
+
+vi.mock("@tauri-apps/api/core", () => ({ invoke: mockInvoke }));
 
 const { mockClient, mockMarkOnline, mockMarkOffline } = vi.hoisted(() => ({
   mockClient: {
@@ -1229,5 +1232,87 @@ describe("board spaces", () => {
 
     expect(mockClient.createWorkspace).toHaveBeenCalledTimes(1);
     expect(mockClient.createWorkspace).toHaveBeenCalledWith(expect.objectContaining({ id: wbId }));
+  });
+});
+
+describe("sendTicketToAgent", () => {
+  const ticket = {
+    id: "7/1",
+    key: "PROJ-1",
+    title: "Fix",
+    description: "d",
+    status: "opened",
+    url: "https://gl/x",
+    assignee: null,
+    labels: [],
+    parent: null,
+    children: [],
+  };
+  const instruction = "Read ./.atelier/TICKET-PROJ-1.md and start working on it.";
+
+  function seed(workspaces: unknown[]) {
+    useWorkspaces.setState({
+      workspaces,
+      history: [],
+      layouts: {},
+      restorable: {},
+      loaded: true,
+      pendingSync: [],
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+  }
+
+  beforeEach(() => {
+    mockInvoke.mockReset();
+    mockInvoke.mockResolvedValue(undefined);
+  });
+
+  it("writes TICKET.md and seeds an agent session in an existing workbench", async () => {
+    seed([makeWs({ id: "wb1", folder: "/home/p" })]);
+    await useWorkspaces.getState().sendTicketToAgent({ ticket, target: { kind: "existing", workspaceId: "wb1" } });
+
+    expect(mockInvoke).toHaveBeenCalledWith(
+      "write_ticket_file",
+      expect.objectContaining({
+        folder: "/home/p",
+        relPath: ".atelier/TICKET-PROJ-1.md",
+        content: expect.stringContaining("**Key:** PROJ-1"),
+      }),
+    );
+    const leaves = collectLeaves(useWorkspaces.getState().layouts["wb1"].root);
+    expect(leaves.find((l) => l.session.kind === "agent")!.session.initialPrompt).toBe(instruction);
+    expect(useWorkspaces.getState().activeId).toBe("wb1");
+  });
+
+  it("does nothing for an unknown existing workspace id", async () => {
+    seed([]);
+    await useWorkspaces.getState().sendTicketToAgent({ ticket, target: { kind: "existing", workspaceId: "nope" } });
+    expect(mockInvoke).not.toHaveBeenCalled();
+  });
+
+  it("creates a new workbench, writes the file, and seeds the session", async () => {
+    seed([]);
+    mockClient.createWorkspace.mockResolvedValue({});
+    await useWorkspaces.getState().sendTicketToAgent({
+      ticket,
+      target: { kind: "new", name: "New", folder: "/tmp/x", agentId: "claude" },
+    });
+
+    const ws = useWorkspaces.getState().workspaces.find((w) => w.folder === "/tmp/x");
+    expect(ws).toBeDefined();
+    expect(mockInvoke).toHaveBeenCalledWith("write_ticket_file", expect.objectContaining({ folder: "/tmp/x" }));
+    const leaves = collectLeaves(useWorkspaces.getState().layouts[ws!.id].root);
+    expect(leaves.find((l) => l.session.kind === "agent")!.session.initialPrompt).toBe(instruction);
+  });
+
+  it("refuses a remote workbench (local command can't write a remote folder)", async () => {
+    seed([makeWs({ id: "wb1", folder: "/home/p", remoteHost: "host" })]);
+    await useWorkspaces.getState().sendTicketToAgent({ ticket, target: { kind: "existing", workspaceId: "wb1" } });
+    expect(mockInvoke).not.toHaveBeenCalled();
+  });
+
+  it("refuses a board space target", async () => {
+    seed([{ id: "b1", type: "board", name: "B", folder: "", agentId: "claude", board: { connectionId: "c", provider: "gitlab", query: {} }, createdAt: 1, sessionCount: 0 }]);
+    await useWorkspaces.getState().sendTicketToAgent({ ticket, target: { kind: "existing", workspaceId: "b1" } });
+    expect(mockInvoke).not.toHaveBeenCalled();
   });
 });

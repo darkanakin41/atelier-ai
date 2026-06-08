@@ -3,11 +3,13 @@ import type { Provider, Ticket, TicketRef } from "@atelier/shared";
 import { useBackend } from "@/store/backend";
 import { useWorkspaces } from "@/store/workspaces";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
+import { Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { TicketRow } from "@/components/molecules/TicketRow";
 import { TicketDetail } from "@/components/organisms/TicketDetail";
-import { GitLabBoardForm } from "./GitLabBoardForm";
+import { SendToAgentDialog } from "@/components/organisms/SendToAgentDialog";
+import { QueryForm } from "./QueryForm";
 
 type Props = {
   workspaceId: string;
@@ -16,13 +18,6 @@ type Props = {
 };
 
 type Query = Record<string, unknown>;
-
-function QueryForm({ provider, value, onChange }: { provider: Provider; value: Query; onChange: (q: Query) => void }) {
-  switch (provider) {
-    case "gitlab":
-      return <GitLabBoardForm value={value} onChange={onChange} />;
-  }
-}
 
 export function BoardView({ workspaceId, mode, initialConnectionId }: Props) {
   const client = useBackend((s) => s.client);
@@ -42,6 +37,7 @@ export function BoardView({ workspaceId, mode, initialConnectionId }: Props) {
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [listStatus, setListStatus] = useState<"idle" | "loading" | "done" | "error" | "incomplete">("idle");
   const [selected, setSelected] = useState<Ticket | null>(null);
+  const [sendTicket, setSendTicket] = useState<Ticket | null>(null);
 
   useEffect(() => {
     setSelected(null);
@@ -143,11 +139,27 @@ export function BoardView({ workspaceId, mode, initialConnectionId }: Props) {
 
       <div className="flex min-w-0 flex-1 flex-col overflow-y-auto">
         {selected ? (
-          <TicketDetail ticket={selected} onSelectRef={selectRef} />
+          <>
+            <div className="flex justify-end border-b border-border p-2">
+              <Button variant="outline" size="sm" className="gap-1.5" onClick={() => setSendTicket(selected)}>
+                <Send className="size-3.5" />
+                Send to agent
+              </Button>
+            </div>
+            <TicketDetail ticket={selected} onSelectRef={selectRef} />
+          </>
         ) : (
           <p className="px-4 py-3 font-mono text-[10px] text-muted-foreground/30">Select a ticket.</p>
         )}
       </div>
+
+      {sendTicket && (
+        <SendToAgentDialog
+          ticket={sendTicket}
+          open
+          onOpenChange={(o) => !o && setSendTicket(null)}
+        />
+      )}
     </div>
   );
 }

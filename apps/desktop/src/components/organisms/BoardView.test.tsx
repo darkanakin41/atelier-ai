@@ -1,7 +1,14 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { act } from "react";
 import type { Ticket } from "@atelier/shared";
+
+beforeAll(() => {
+  Element.prototype.hasPointerCapture = () => false;
+  Element.prototype.setPointerCapture = () => {};
+  Element.prototype.releasePointerCapture = () => {};
+  Element.prototype.scrollIntoView = () => {};
+});
 
 const mockClient = vi.hoisted(() => ({
   listTickets: vi.fn(),
@@ -14,15 +21,21 @@ vi.mock("@/store/backend", () => ({
 
 const mockWorkspaces = vi.hoisted(() => ({
   state: {
-    workspaces: [] as Array<{ id: string; board?: { connectionId: string; provider: string; query: Record<string, unknown> } }>,
+    workspaces: [] as Array<{ id: string; type?: string; name?: string; board?: { connectionId: string; provider: string; query: Record<string, unknown> } }>,
     createBoard: vi.fn(),
     updateBoardQuery: vi.fn(),
+    sendTicketToAgent: vi.fn(),
   },
 }));
 
 vi.mock("@/store/workspaces", () => ({
-  useWorkspaces: (sel: (s: typeof mockWorkspaces.state) => unknown) => sel(mockWorkspaces.state),
+  useWorkspaces: Object.assign(
+    (sel: (s: typeof mockWorkspaces.state) => unknown) => sel(mockWorkspaces.state),
+    { getState: () => mockWorkspaces.state },
+  ),
 }));
+
+vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
 
 import { BoardView } from "./BoardView";
 
@@ -46,8 +59,9 @@ beforeEach(() => {
   mockClient.getTicket.mockReset().mockResolvedValue(ticket());
   mockWorkspaces.state.createBoard.mockReset().mockResolvedValue("new-id");
   mockWorkspaces.state.updateBoardQuery.mockReset().mockResolvedValue(undefined);
+  mockWorkspaces.state.sendTicketToAgent.mockReset().mockResolvedValue(undefined);
   mockWorkspaces.state.workspaces = [
-    { id: "ws1", board: { connectionId: "conn1", provider: "gitlab", query: { projectId: "7" } } },
+    { id: "ws1", type: "board", name: "Board", board: { connectionId: "conn1", provider: "gitlab", query: { projectId: "7" } } },
   ];
 });
 
@@ -82,6 +96,15 @@ describe("BoardView — saved mode", () => {
     await flush();
     expect(screen.getByText("Detail title")).toBeInTheDocument();
     expect(mockClient.getTicket).toHaveBeenCalledWith("conn1", "1/2");
+  });
+
+  it("opens the Send to agent dialog from the detail pane", async () => {
+    render(<BoardView workspaceId="ws1" mode="saved" />);
+    await flush();
+    fireEvent.click(screen.getByText("A ticket"));
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: /send to agent/i }));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
   it("refetches when a child ref is clicked", async () => {

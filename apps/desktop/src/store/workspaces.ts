@@ -1,7 +1,9 @@
 import { create, type StoreApi } from "zustand";
 import { LazyStore } from "@tauri-apps/plugin-store";
-import type { BoardDescriptor } from "@atelier/shared";
+import { invoke } from "@tauri-apps/api/core";
+import type { BoardDescriptor, Ticket } from "@atelier/shared";
 import { resolveLaunchOptions, type AgentId, type LaunchOptions } from "@/lib/agents";
+import { composeTicketMarkdown } from "@/lib/ticketMarkdown";
 import { useBackend } from "./backend";
 import type { BackendClient, BackendWorkspace } from "@/lib/backendClient";
 import { reduceStatus, type SessionEvent } from "@/lib/sessionStatus";
@@ -56,9 +58,19 @@ const LAYOUT_PERSIST_DEBOUNCE_MS = 800;
 
 const store = new LazyStore(STORE_FILE);
 
-function makeSession(kind: "agent" | "terminal" = "agent", launchOptions?: LaunchOptions): Session {
-  return { sessionId: crypto.randomUUID(), kind, status: "working", launchOptions };
+function makeSession(
+  kind: "agent" | "terminal" = "agent",
+  launchOptions?: LaunchOptions,
+  initialPrompt?: string,
+): Session {
+  return { sessionId: crypto.randomUUID(), kind, status: "working", launchOptions, initialPrompt };
 }
+
+// A target workbench for "send to agent". Local-only for v1 — the TICKET.md is
+// written by a local Rust command, so remote workspaces are not offered.
+export type SendTarget =
+  | { kind: "existing"; workspaceId: string }
+  | { kind: "new"; name: string; folder: string; agentId: AgentId; launchDefaults?: LaunchOptions };
 
 type State = {
   workspaces: Workspace[];
@@ -74,6 +86,7 @@ type State = {
   create: (input: { name: string; folder: string; agentId: AgentId; remoteHost?: string; env?: Record<string, string>; launchDefaults?: LaunchOptions }) => Promise<string>;
   createBoard: (input: { name: string } & BoardDescriptor) => Promise<string>;
   updateBoardQuery: (id: string, query: BoardDescriptor["query"]) => Promise<void>;
+  sendTicketToAgent: (input: { ticket: Ticket; target: SendTarget }) => Promise<void>;
   rename: (id: string, name: string) => Promise<void>;
   updateEnv: (workspaceId: string, env: Record<string, string>) => Promise<void>;
   updateLaunchDefaults: (workspaceId: string, launchDefaults: LaunchOptions) => Promise<void>;
@@ -229,6 +242,7 @@ function addSessionOfKind(
   workspaceId: string,
   kind: Session["kind"],
   override?: LaunchOptions,
+  initialPrompt?: string,
 ) {
   const direction: SplitDirection = kind === "terminal" ? "horizontal" : "vertical";
   let nextLayouts: Record<string, WorkspaceLayout> | undefined;
@@ -238,7 +252,7 @@ function addSessionOfKind(
     if (!layout) return s;
     const ws = s.workspaces.find((w) => w.id === workspaceId);
     const launchOptions = kind === "agent" ? resolveLaunchOptions(ws?.launchDefaults, override) : undefined;
-    const session = makeSession(kind, launchOptions);
+    const session = makeSession(kind, launchOptions, initialPrompt);
     const root: PaneNode = splitOrSeed(layout, layout.activeSessionId, direction, session);
     nextWorkspaces = s.workspaces.map((w) =>
       w.id === workspaceId ? { ...w, sessionCount: sessionCountOf(root) } : w,
@@ -398,6 +412,27 @@ export const useWorkspaces = create<State>((set, get) => ({
     );
     set({ workspaces: next });
     await persistCache(next);
+  },
+
+  sendTicketToAgent: async ({ ticket, target }) => {
+    const { relPath, content, instruction } = composeTicketMarkdown(ticket);
+
+    let workspaceId: string;
+    let folder: string;
+    if (target.kind === "existing") {
+      const ws = get().workspaces.find((w) => w.id === target.workspaceId);
+      // Local workbenches only — a remote folder can't be written by the local command.
+      if (!ws || ws.type !== "workbench" || ws.remoteHost) return;
+      workspaceId = ws.id;
+      folder = ws.folder;
+    } else {
+      workspaceId = await get().create({ name: target.name, folder: target.folder, agentId: target.agentId, launchDefaults: target.launchDefaults });
+      folder = target.folder;
+    }
+
+    get().open(workspaceId);
+    await invoke("write_ticket_file", { folder, relPath, content });
+    addSessionOfKind(set, workspaceId, "agent", undefined, instruction);
   },
 
   rename: async (id, name) => {

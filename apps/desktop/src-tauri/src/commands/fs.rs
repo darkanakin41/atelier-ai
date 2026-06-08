@@ -121,3 +121,46 @@ pub async fn write_text_file(path: String, content: String) -> Result<(), AppErr
     .await
     .map_err(AppError::io)?
 }
+
+fn ensure_gitignore_entry(folder: &std::path::Path, entry: &str) -> std::io::Result<()> {
+    let gitignore = folder.join(".gitignore");
+    let mut existing = std::fs::read_to_string(&gitignore).unwrap_or_default();
+    if existing.lines().any(|line| line.trim() == entry) {
+        return Ok(());
+    }
+    if !existing.is_empty() && !existing.ends_with('\n') {
+        existing.push('\n');
+    }
+    existing.push_str(entry);
+    existing.push('\n');
+    std::fs::write(&gitignore, existing)
+}
+
+#[tauri::command]
+pub async fn write_ticket_file(folder: String, rel_path: String, content: String) -> Result<(), AppError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let base = std::path::Path::new(&folder);
+        let rel = std::path::Path::new(&rel_path);
+        // rel_path must stay inside the workspace folder: reject absolute paths and `..`.
+        let escapes = rel.is_absolute()
+            || rel.components().any(|c| {
+                matches!(
+                    c,
+                    std::path::Component::ParentDir
+                        | std::path::Component::RootDir
+                        | std::path::Component::Prefix(_)
+                )
+            });
+        if escapes {
+            return Err(AppError::io("rel_path must be relative and contain no '..'"));
+        }
+        let full = base.join(rel);
+        if let Some(parent) = full.parent() {
+            std::fs::create_dir_all(parent).map_err(AppError::io)?;
+        }
+        std::fs::write(&full, content.as_bytes()).map_err(AppError::io)?;
+        ensure_gitignore_entry(base, ".atelier/").map_err(AppError::io)
+    })
+    .await
+    .map_err(AppError::io)?
+}
