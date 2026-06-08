@@ -195,6 +195,27 @@ describe("BoardView — draft mode", () => {
   });
 });
 
+describe("BoardView — filters sidebar toggle", () => {
+  it("starts open with the filter form fields visible", () => {
+    render(<BoardView workspaceId="ws1" mode="saved" />);
+    expect(screen.getByLabelText("Project ID")).toBeInTheDocument();
+  });
+
+  it("collapses the sidebar when the toggle is clicked", () => {
+    render(<BoardView workspaceId="ws1" mode="saved" />);
+    fireEvent.click(screen.getByTitle("Hide filters"));
+    expect(screen.queryByLabelText("Project ID")).not.toBeInTheDocument();
+  });
+
+  it("re-expands the sidebar when the toggle is clicked again", () => {
+    render(<BoardView workspaceId="ws1" mode="saved" />);
+    fireEvent.click(screen.getByTitle("Hide filters"));
+    expect(screen.queryByLabelText("Project ID")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTitle("Show filters"));
+    expect(screen.getByLabelText("Project ID")).toBeInTheDocument();
+  });
+});
+
 describe("BoardView — list states", () => {
   it("shows the loading state while the fetch is pending", () => {
     let resolve!: (rows: Ticket[]) => void;

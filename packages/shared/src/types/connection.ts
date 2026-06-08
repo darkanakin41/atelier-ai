@@ -7,6 +7,7 @@ export const ConnectionSchema = z.object({
   name: z.string().min(1),
   provider: ProviderSchema,
   baseUrl: z.string().url(),
+  email: z.string().email().optional(),
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
 });
@@ -18,7 +19,6 @@ export const CreateConnectionSchema = ConnectionSchema.omit({
   updatedAt: true,
 }).extend({
   token: z.string().min(1),
-  email: z.string().email().optional(),
 });
 
 export const UpdateConnectionSchema = CreateConnectionSchema.omit({ id: true }).partial();

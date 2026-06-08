@@ -184,6 +184,35 @@ describe("connectionRoutes", () => {
       expect(testConnection).toHaveBeenCalledWith({ baseUrl: rowWithToken.baseUrl, token: "glpat-secret" });
     });
 
+    it("forwards email from the DB row into the ConnectionContext", async () => {
+      mockSelectReturns([{ ...rowWithToken, email: "user@example.com" }]);
+      const testConnection = vi.fn().mockResolvedValue(undefined);
+      getConnector.mockReturnValue({ testConnection });
+
+      const res = await app.inject({ method: "POST", url: `/connections/${ID}/test` });
+
+      expect(res.statusCode).toBe(200);
+      expect(testConnection).toHaveBeenCalledWith({
+        baseUrl: rowWithToken.baseUrl,
+        token: "glpat-secret",
+        email: "user@example.com",
+      });
+    });
+
+    it("coerces a null email to undefined in the ConnectionContext", async () => {
+      mockSelectReturns([{ ...rowWithToken, email: null }]);
+      const testConnection = vi.fn().mockResolvedValue(undefined);
+      getConnector.mockReturnValue({ testConnection });
+
+      const res = await app.inject({ method: "POST", url: `/connections/${ID}/test` });
+
+      expect(res.statusCode).toBe(200);
+      const ctx = testConnection.mock.calls[0][0];
+      expect(ctx).toEqual({ baseUrl: rowWithToken.baseUrl, token: "glpat-secret", email: undefined });
+      expect(ctx.email).toBeUndefined();
+      expect(ctx.email).not.toBeNull();
+    });
+
     it("returns { ok: false, message } when the connector throws", async () => {
       mockSelectReturns([rowWithToken]);
       getConnector.mockReturnValue({

@@ -119,6 +119,20 @@ describe("CreateConnectionSchema", () => {
     const { id: _omit, ...withoutId } = base;
     expect(() => CreateConnectionSchema.parse(withoutId)).toThrow();
   });
+
+  it("accepts a valid email", () => {
+    expect(CreateConnectionSchema.parse({ ...base, email: "user@example.com" }).email).toBe(
+      "user@example.com",
+    );
+  });
+
+  it("accepts no email (optional)", () => {
+    expect(CreateConnectionSchema.parse(base).email).toBeUndefined();
+  });
+
+  it("rejects a malformed email", () => {
+    expect(() => CreateConnectionSchema.parse({ ...base, email: "not-an-email" })).toThrow();
+  });
 });
 
 describe("UpdateConnectionSchema", () => {
