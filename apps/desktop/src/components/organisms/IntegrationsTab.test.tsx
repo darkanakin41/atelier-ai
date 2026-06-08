@@ -155,4 +155,70 @@ describe("IntegrationsTab", () => {
     await waitFor(() => expect(mockClient.deleteConnection).toHaveBeenCalledWith("c1"));
     await waitFor(() => expect(mockClient.getConnections).toHaveBeenCalledTimes(2));
   });
+
+  it("shows email field when jira provider is selected", async () => {
+    const user = userEvent.setup();
+    render(<IntegrationsTab />);
+    await screen.findByText(/no connections yet/i);
+    // email field should not be visible initially (gitlab provider)
+    expect(screen.queryByLabelText(/email/i)).not.toBeInTheDocument();
+    // switch to jira
+    await user.click(screen.getAllByRole("combobox")[0]);
+    await user.click(screen.getByRole("option", { name: "jira" }));
+    expect(screen.getByLabelText(/email/i)).toBeInTheDocument();
+  });
+
+  it("hides email field when gitlab provider is selected", async () => {
+    const user = userEvent.setup();
+    render(<IntegrationsTab />);
+    await screen.findByText(/no connections yet/i);
+    // switch to jira then back to gitlab
+    await user.click(screen.getAllByRole("combobox")[0]);
+    await user.click(screen.getByRole("option", { name: "jira" }));
+    await user.click(screen.getAllByRole("combobox")[0]);
+    await user.click(screen.getByRole("option", { name: "gitlab" }));
+    expect(screen.queryByLabelText(/email/i)).not.toBeInTheDocument();
+  });
+
+  it("disables Add connection for jira when email is empty", async () => {
+    const user = userEvent.setup();
+    render(<IntegrationsTab />);
+    await screen.findByText(/no connections yet/i);
+    await user.click(screen.getAllByRole("combobox")[0]);
+    await user.click(screen.getByRole("option", { name: "jira" }));
+    await user.type(screen.getByLabelText(/^name$/i), "My Jira");
+    await user.type(screen.getByLabelText(/base url/i), "https://myorg.atlassian.net");
+    await user.type(screen.getByLabelText(/token/i), "api-token");
+    // email is still empty
+    expect(screen.getByRole("button", { name: /add connection/i })).toBeDisabled();
+    // fill email
+    await user.type(screen.getByLabelText(/email/i), "user@example.com");
+    expect(screen.getByRole("button", { name: /add connection/i })).not.toBeDisabled();
+  });
+
+  it("submits createConnection with email for jira provider", async () => {
+    const user = userEvent.setup();
+    render(<IntegrationsTab />);
+    await screen.findByText(/no connections yet/i);
+
+    await user.click(screen.getAllByRole("combobox")[0]);
+    await user.click(screen.getByRole("option", { name: "jira" }));
+
+    await user.type(screen.getByLabelText(/^name$/i), "My Jira");
+    await user.type(screen.getByLabelText(/base url/i), "https://myorg.atlassian.net");
+    await user.type(screen.getByLabelText(/token/i), "api-token");
+    await user.type(screen.getByLabelText(/email/i), "user@example.com");
+    await user.click(screen.getByRole("button", { name: /add connection/i }));
+
+    await waitFor(() => expect(mockClient.createConnection).toHaveBeenCalledTimes(1));
+    expect(mockClient.createConnection).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: "My Jira",
+        provider: "jira",
+        baseUrl: "https://myorg.atlassian.net",
+        token: "api-token",
+        email: "user@example.com",
+      }),
+    );
+  });
 });

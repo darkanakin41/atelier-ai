@@ -51,7 +51,7 @@ describe("BoardDescriptorSchema", () => {
 
   it("rejects an unknown provider", () => {
     expect(() =>
-      BoardDescriptorSchema.parse({ connectionId, provider: "jira", query: {} }),
+      BoardDescriptorSchema.parse({ connectionId, provider: "github", query: {} }),
     ).toThrow();
   });
 

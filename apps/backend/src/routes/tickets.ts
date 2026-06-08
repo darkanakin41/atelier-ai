@@ -26,7 +26,7 @@ export async function ticketRoutes(app: FastifyInstance) {
       if (err instanceof ZodError) return reply.status(400).send({ error: "invalid query", issues: err.issues });
       throw err;
     }
-    return connector.listTickets({ baseUrl: conn.baseUrl, token: conn.token }, validated);
+    return connector.listTickets({ baseUrl: conn.baseUrl, token: conn.token, email: conn.email ?? undefined }, validated);
   });
 
   app.post("/tickets/get", async (req, reply) => {
@@ -34,6 +34,6 @@ export async function ticketRoutes(app: FastifyInstance) {
     const conn = await loadConnection(connectionId);
     if (!conn) return reply.status(404).send({ error: "connection not found" });
 
-    return getConnector(conn.provider).getTicket({ baseUrl: conn.baseUrl, token: conn.token }, id);
+    return getConnector(conn.provider).getTicket({ baseUrl: conn.baseUrl, token: conn.token, email: conn.email ?? undefined }, id);
   });
 }

@@ -23,6 +23,7 @@ export function IntegrationsTab() {
   const [provider, setProvider] = useState<Provider>("gitlab");
   const [baseUrl, setBaseUrl] = useState("");
   const [token, setToken] = useState("");
+  const [email, setEmail] = useState("");
   const [addError, setAddError] = useState<string | null>(null);
 
   const reload = useCallback(() => {
@@ -36,11 +37,19 @@ export function IntegrationsTab() {
     reload();
   }, [reload]);
 
-  const canAdd = name.trim() !== "" && baseUrl.trim() !== "" && token.trim() !== "";
+  const canAdd = name.trim() !== "" && baseUrl.trim() !== "" && token.trim() !== "" &&
+    (provider !== "jira" || email.trim() !== "");
 
   const onAdd = async () => {
     try {
-      await client.createConnection({ id: crypto.randomUUID(), name, provider, baseUrl, token });
+      await client.createConnection({
+        id: crypto.randomUUID(),
+        name,
+        provider,
+        baseUrl,
+        token,
+        email: email || undefined,
+      });
     } catch (e) {
       // Keep the fields so the user can retry; surface the failure.
       setAddError(e instanceof Error ? e.message : "Failed to add connection.");
@@ -51,6 +60,7 @@ export function IntegrationsTab() {
     setProvider("gitlab");
     setBaseUrl("");
     setToken("");
+    setEmail("");
     reload();
   };
 
@@ -107,6 +117,7 @@ export function IntegrationsTab() {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="gitlab">gitlab</SelectItem>
+              <SelectItem value="jira">jira</SelectItem>
             </SelectContent>
           </Select>
         </div>
@@ -140,6 +151,25 @@ export function IntegrationsTab() {
             Personal access token with the <code className="text-muted-foreground/80">read_api</code> scope.
           </span>
         </div>
+
+        {provider === "jira" && (
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="integration-email" className={labelClass}>
+              Email
+            </Label>
+            <Input
+              id="integration-email"
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="you@example.com"
+              className="font-mono text-xs"
+            />
+            <span className="font-mono text-[10px] text-muted-foreground/50">
+              Account email for Basic Auth (Jira Cloud).
+            </span>
+          </div>
+        )}
 
         {addError && (
           <span className="font-mono text-[10px] text-destructive/80">{addError}</span>

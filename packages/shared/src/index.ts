@@ -6,3 +6,4 @@ export * from "./types/skill.js";
 export * from "./types/ticket.js";
 export * from "./types/connection.js";
 export * from "./types/board.js";
+export * from "./types/jiraQuery.js";

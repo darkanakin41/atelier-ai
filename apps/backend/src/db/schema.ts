@@ -70,6 +70,7 @@ export const connections = pgTable("connections", {
   provider: text("provider").notNull(),
   baseUrl: text("base_url").notNull(),
   token: text("token").notNull(),
+  email: text("email"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
