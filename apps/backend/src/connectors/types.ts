@@ -4,6 +4,7 @@ import type { Provider, Ticket } from "@atelier/shared";
 export interface ConnectionContext {
   baseUrl: string;
   token: string;
+  email?: string;
 }
 
 export interface TicketConnector {
