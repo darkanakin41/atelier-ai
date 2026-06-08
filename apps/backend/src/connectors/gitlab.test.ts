@@ -1,0 +1,188 @@
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { gitlabConnector, normalizeIssue, GitLabQuerySchema } from "./gitlab.js";
+
+const conn = { baseUrl: "https://gitlab.example.com", token: "glpat-secret" };
+
+const rawIssue = {
+  id: 991,
+  iid: 42,
+  project_id: 7,
+  title: "Fix the bug",
+  description: "Steps to reproduce",
+  state: "opened",
+  web_url: "https://gitlab.example.com/grp/proj/-/issues/42",
+  labels: ["bug", "backend"],
+  assignee: { username: "alice" },
+  references: { short: "#42" },
+};
+
+function mockFetch(...responses: Array<{ body: unknown; headers?: Record<string, string>; ok?: boolean; status?: number }>) {
+  const fn = vi.fn();
+  for (const r of responses) {
+    fn.mockResolvedValueOnce({
+      ok: r.ok ?? true,
+      status: r.status ?? 200,
+      json: async () => r.body,
+      headers: new Headers(r.headers ?? {}),
+    });
+  }
+  vi.stubGlobal("fetch", fn);
+  return fn;
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("GitLabQuerySchema", () => {
+  it("accepts a project-scoped query", () => {
+    expect(GitLabQuerySchema.parse({ projectId: "7", state: "opened" })).toMatchObject({ projectId: "7" });
+  });
+
+  it("accepts a group-scoped query with labels", () => {
+    expect(GitLabQuerySchema.parse({ groupId: "grp", labels: ["bug"] })).toMatchObject({ groupId: "grp" });
+  });
+
+  it("rejects a query with neither project nor group", () => {
+    expect(() => GitLabQuerySchema.parse({ state: "opened" })).toThrow();
+  });
+
+  it("rejects a query with both project and group", () => {
+    expect(() => GitLabQuerySchema.parse({ projectId: "7", groupId: "grp" })).toThrow();
+  });
+
+  it("rejects an unknown state", () => {
+    expect(() => GitLabQuerySchema.parse({ projectId: "7", state: "pending" })).toThrow();
+  });
+});
+
+describe("normalizeIssue", () => {
+  it("maps a full GitLab issue to a normalized Ticket", () => {
+    expect(normalizeIssue(rawIssue)).toEqual({
+      id: "7/42",
+      key: "#42",
+      title: "Fix the bug",
+      description: "Steps to reproduce",
+      status: "opened",
+      url: "https://gitlab.example.com/grp/proj/-/issues/42",
+      assignee: "alice",
+      labels: ["bug", "backend"],
+      parent: null,
+      children: [],
+    });
+  });
+
+  it("encodes project_id/iid into the opaque id (needed to fetch a single issue)", () => {
+    expect(normalizeIssue(rawIssue).id).toBe("7/42");
+  });
+
+  it("defaults a missing description to an empty string", () => {
+    expect(normalizeIssue({ ...rawIssue, description: null }).description).toBe("");
+  });
+
+  it("yields a null assignee when unassigned", () => {
+    expect(normalizeIssue({ ...rawIssue, assignee: null }).assignee).toBeNull();
+  });
+
+  it("yields empty labels when none", () => {
+    expect(normalizeIssue({ ...rawIssue, labels: undefined }).labels).toEqual([]);
+  });
+
+  it("falls back to #iid when references.short is absent", () => {
+    expect(normalizeIssue({ ...rawIssue, references: undefined }).key).toBe("#42");
+  });
+
+  it("maps an epic to the parent ref", () => {
+    const withEpic = { ...rawIssue, epic: { id: 3, iid: 5, title: "Epic title" } };
+    expect(normalizeIssue(withEpic).parent).toEqual({ id: "3", key: "&5", title: "Epic title" });
+  });
+});
+
+describe("gitlabConnector.listTickets", () => {
+  it("fetches project issues with the token header and normalizes them", async () => {
+    const fetchFn = mockFetch({ body: [rawIssue] });
+    const tickets = await gitlabConnector.listTickets(conn, { projectId: "7", state: "opened" });
+
+    expect(tickets).toHaveLength(1);
+    expect(tickets[0].key).toBe("#42");
+    const [url, init] = fetchFn.mock.calls[0];
+    expect(url).toContain("/api/v4/projects/7/issues");
+    expect(url).toContain("state=opened");
+    expect(init.headers["PRIVATE-TOKEN"]).toBe("glpat-secret");
+  });
+
+  it("targets the group issues endpoint for a group-scoped query", async () => {
+    const fetchFn = mockFetch({ body: [] });
+    await gitlabConnector.listTickets(conn, { groupId: "my-group" });
+    expect(fetchFn.mock.calls[0][0]).toContain("/api/v4/groups/my-group/issues");
+  });
+
+  it("joins labels into a comma-separated param", async () => {
+    const fetchFn = mockFetch({ body: [] });
+    await gitlabConnector.listTickets(conn, { projectId: "7", labels: ["bug", "p1"] });
+    expect(decodeURIComponent(fetchFn.mock.calls[0][0])).toContain("labels=bug,p1");
+  });
+
+  it("maps milestone, search, and assignee to their GitLab params", async () => {
+    const fetchFn = mockFetch({ body: [] });
+    await gitlabConnector.listTickets(conn, {
+      projectId: "7",
+      milestone: "v1",
+      search: "crash",
+      assignee: "alice",
+    });
+    const url = decodeURIComponent(fetchFn.mock.calls[0][0]);
+    expect(url).toContain("milestone=v1");
+    expect(url).toContain("search=crash");
+    expect(url).toContain("assignee_username=alice");
+  });
+
+  it("follows x-next-page pagination and concatenates pages", async () => {
+    const fetchFn = mockFetch(
+      { body: [rawIssue], headers: { "x-next-page": "2" } },
+      { body: [{ ...rawIssue, iid: 43, id: 992 }], headers: { "x-next-page": "" } },
+    );
+    const tickets = await gitlabConnector.listTickets(conn, { projectId: "7" });
+
+    expect(tickets).toHaveLength(2);
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+    expect(fetchFn.mock.calls[1][0]).toContain("page=2");
+  });
+
+  it("throws when the provider responds with an error status", async () => {
+    mockFetch({ body: { message: "401 Unauthorized" }, ok: false, status: 401 });
+    await expect(gitlabConnector.listTickets(conn, { projectId: "7" })).rejects.toThrow();
+  });
+});
+
+describe("gitlabConnector.getTicket", () => {
+  it("splits the opaque id and fetches the single issue", async () => {
+    const fetchFn = mockFetch({ body: rawIssue });
+    const ticket = await gitlabConnector.getTicket(conn, "7/42");
+
+    expect(ticket.id).toBe("7/42");
+    expect(fetchFn.mock.calls[0][0]).toContain("/api/v4/projects/7/issues/42");
+  });
+});
+
+describe("gitlabConnector.testConnection", () => {
+  it("resolves when /user returns ok", async () => {
+    mockFetch({ body: { id: 1, username: "alice" } });
+    await expect(gitlabConnector.testConnection(conn)).resolves.toBeUndefined();
+  });
+
+  it("throws when /user is unauthorized", async () => {
+    mockFetch({ body: { message: "401" }, ok: false, status: 401 });
+    await expect(gitlabConnector.testConnection(conn)).rejects.toThrow();
+  });
+});
+
+describe("gitlabConnector.validateQuery", () => {
+  it("returns the parsed query for valid params", () => {
+    expect(gitlabConnector.validateQuery({ projectId: "7" })).toMatchObject({ projectId: "7" });
+  });
+
+  it("throws for invalid params", () => {
+    expect(() => gitlabConnector.validateQuery({})).toThrow();
+  });
+});

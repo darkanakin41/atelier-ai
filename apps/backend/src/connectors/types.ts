@@ -1,0 +1,18 @@
+import type { Provider, Ticket } from "@atelier/shared";
+
+// The provider credentials a connector needs, resolved server-side from a connection row.
+export interface ConnectionContext {
+  baseUrl: string;
+  token: string;
+}
+
+export interface TicketConnector {
+  provider: Provider;
+  // Validates provider-specific query params; throws ZodError on invalid input.
+  validateQuery(params: unknown): unknown;
+  // `query` must be the validated output of validateQuery.
+  listTickets(conn: ConnectionContext, query: unknown): Promise<Ticket[]>;
+  getTicket(conn: ConnectionContext, id: string): Promise<Ticket>;
+  // Verifies the credentials reach the provider; throws on failure.
+  testConnection(conn: ConnectionContext): Promise<void>;
+}

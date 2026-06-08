@@ -61,3 +61,15 @@ export const skillFiles = pgTable("skill_files", {
   content: bytea("content").notNull(),
   mode: integer("mode"),
 });
+
+// Ticketing-provider connections (GitLab, …). The token is a provider PAT held
+// server-side only; it is never returned to clients (routes select explicit columns).
+export const connections = pgTable("connections", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  provider: text("provider").notNull(),
+  baseUrl: text("base_url").notNull(),
+  token: text("token").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});

@@ -1,0 +1,131 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import Fastify from "fastify";
+import { ZodError } from "zod";
+import { ticketRoutes } from "./tickets.js";
+
+const mockDb = vi.hoisted(() => ({ select: vi.fn() }));
+const getConnector = vi.hoisted(() => vi.fn());
+
+vi.mock("../db/client.js", () => ({ db: mockDb }));
+vi.mock("../connectors/registry.js", () => ({ getConnector }));
+
+const CONN_ID = "11111111-1111-4111-8111-111111111111";
+const row = {
+  id: CONN_ID,
+  provider: "gitlab",
+  baseUrl: "https://gitlab.example.com",
+  token: "glpat-secret",
+};
+const ctx = { baseUrl: row.baseUrl, token: row.token };
+
+const ticket = {
+  id: "7/42",
+  key: "#42",
+  title: "Fix the bug",
+  description: "d",
+  status: "opened",
+  url: "https://gitlab.example.com/g/p/-/issues/42",
+  assignee: null,
+  labels: [],
+  parent: null,
+  children: [],
+};
+
+function mockSelectReturns(rows: unknown[]) {
+  const chain = { from: vi.fn(), where: vi.fn() };
+  chain.from.mockReturnValue(chain);
+  chain.where.mockResolvedValue(rows);
+  mockDb.select.mockReturnValue(chain);
+}
+
+function post(app: ReturnType<typeof Fastify>, url: string, body: unknown) {
+  return app.inject({ method: "POST", url, headers: { "content-type": "application/json" }, payload: JSON.stringify(body) });
+}
+
+describe("ticketRoutes", () => {
+  let app: ReturnType<typeof Fastify>;
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    app = Fastify({ logger: false });
+    await app.register(ticketRoutes);
+    await app.ready();
+  });
+
+  afterEach(async () => {
+    await app.close();
+  });
+
+  describe("POST /tickets/list", () => {
+    it("validates the query and returns normalized tickets from the connector", async () => {
+      mockSelectReturns([row]);
+      const validated = { projectId: "7" };
+      const listTickets = vi.fn().mockResolvedValue([ticket]);
+      getConnector.mockReturnValue({ validateQuery: vi.fn().mockReturnValue(validated), listTickets });
+
+      const res = await post(app, "/tickets/list", { connectionId: CONN_ID, query: { projectId: "7" } });
+
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual([ticket]);
+      expect(listTickets).toHaveBeenCalledWith(ctx, validated);
+    });
+
+    it("returns 404 when the connection is missing", async () => {
+      mockSelectReturns([]);
+      const res = await post(app, "/tickets/list", { connectionId: CONN_ID, query: {} });
+      expect(res.statusCode).toBe(404);
+    });
+
+    it("returns 400 when the connector rejects the query", async () => {
+      mockSelectReturns([row]);
+      getConnector.mockReturnValue({
+        validateQuery: vi.fn(() => {
+          throw new ZodError([]);
+        }),
+        listTickets: vi.fn(),
+      });
+
+      const res = await post(app, "/tickets/list", { connectionId: CONN_ID, query: { bad: true } });
+      expect(res.statusCode).toBe(400);
+      expect(res.json()).toMatchObject({ error: "invalid query" });
+    });
+
+    it("returns 500 on a malformed request envelope", async () => {
+      const res = await post(app, "/tickets/list", { connectionId: "not-a-uuid", query: {} });
+      expect(res.statusCode).toBe(500);
+    });
+
+    it("propagates a non-validation connector error as 500", async () => {
+      mockSelectReturns([row]);
+      getConnector.mockReturnValue({
+        validateQuery: vi.fn(() => {
+          throw new Error("boom");
+        }),
+        listTickets: vi.fn(),
+      });
+
+      const res = await post(app, "/tickets/list", { connectionId: CONN_ID, query: {} });
+      expect(res.statusCode).toBe(500);
+    });
+  });
+
+  describe("POST /tickets/get", () => {
+    it("returns a single normalized ticket from the connector", async () => {
+      mockSelectReturns([row]);
+      const getTicket = vi.fn().mockResolvedValue(ticket);
+      getConnector.mockReturnValue({ getTicket });
+
+      const res = await post(app, "/tickets/get", { connectionId: CONN_ID, id: "7/42" });
+
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual(ticket);
+      expect(getTicket).toHaveBeenCalledWith(ctx, "7/42");
+    });
+
+    it("returns 404 when the connection is missing", async () => {
+      mockSelectReturns([]);
+      const res = await post(app, "/tickets/get", { connectionId: CONN_ID, id: "7/42" });
+      expect(res.statusCode).toBe(404);
+    });
+  });
+});

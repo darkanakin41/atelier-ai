@@ -8,6 +8,13 @@
       "when": 1780322380046,
       "tag": "0000_soft_cloak",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1780903241476,
+      "tag": "0001_thankful_loners",
+      "breakpoints": true
     }
   ]
 }
