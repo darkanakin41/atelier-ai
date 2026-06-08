@@ -15,6 +15,13 @@
       "when": 1780903241476,
       "tag": "0001_thankful_loners",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1780943570619,
+      "tag": "0002_tidy_darwin",
+      "breakpoints": true
     }
   ]
 }

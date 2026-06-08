@@ -1,8 +1,10 @@
 import type { TicketConnector } from "./types.js";
 import { gitlabConnector } from "./gitlab.js";
+import { jiraConnector } from "./jira.js";
 
 const connectors: Record<string, TicketConnector> = {
   gitlab: gitlabConnector,
+  jira:   jiraConnector,
 };
 
 export function getConnector(provider: string): TicketConnector {

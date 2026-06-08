@@ -28,12 +28,12 @@
   "devDependencies": {
     "@types/node": "^22.0.0",
     "@types/pg": "^8.11.0",
+    "@types/ws": "^8.5.14",
+    "@vitest/coverage-v8": "^4.1.6",
     "drizzle-kit": "^0.31.0",
     "esbuild": "^0.25.12",
     "tsx": "^4.19.4",
     "typescript": "~5.8.3",
-    "@types/ws": "^8.5.14",
-    "@vitest/coverage-v8": "^4.1.6",
     "vitest": "^4.1.6",
     "ws": "^8.18.2"
   }

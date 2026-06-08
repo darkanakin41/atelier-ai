@@ -13,6 +13,7 @@ beforeAll(() => {
 const mockClient = vi.hoisted(() => ({
   listTickets: vi.fn(),
   getTicket: vi.fn(),
+  getConnections: vi.fn(),
 }));
 
 vi.mock("@/store/backend", () => ({
@@ -58,6 +59,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   mockClient.listTickets.mockReset().mockResolvedValue([ticket()]);
   mockClient.getTicket.mockReset().mockResolvedValue(ticket());
+  mockClient.getConnections.mockReset().mockResolvedValue([{ id: "conn9", provider: "gitlab", name: "Test", baseUrl: "http://x.com", createdAt: "", updatedAt: "" }]);
   mockWorkspaces.state.createBoard.mockReset().mockResolvedValue("new-board-id");
   mockWorkspaces.state.open.mockReset();
   mockWorkspaces.state.updateBoardQuery.mockReset().mockResolvedValue(undefined);
@@ -127,11 +129,21 @@ describe("BoardView — saved mode", () => {
     fireEvent.click(screen.getByRole("button", { name: /save/i }));
     expect(mockWorkspaces.state.updateBoardQuery).toHaveBeenCalledWith("ws1", { projectId: "8" });
   });
+
+  it("renders JiraBoardForm for a saved board with provider jira", async () => {
+    mockWorkspaces.state.workspaces = [
+      { id: "ws-jira", type: "board", name: "Jira Board", board: { connectionId: "conn1", provider: "jira", query: { project: "FOO" } } },
+    ];
+    render(<BoardView workspaceId="ws-jira" mode="saved" />);
+    await flush();
+    expect(screen.getByLabelText("Project")).toBeInTheDocument();
+  });
 });
 
 describe("BoardView — draft mode", () => {
   it("saves via createBoard then opens the new board", async () => {
     render(<BoardView workspaceId="draft" mode="draft" initialConnectionId="conn9" />);
+    await flush();
     fireEvent.change(screen.getByLabelText("Board name"), { target: { value: "My board" } });
     fireEvent.change(screen.getByLabelText("Project ID"), { target: { value: "5" } });
     fireEvent.click(screen.getByRole("button", { name: /save/i }));
@@ -146,6 +158,31 @@ describe("BoardView — draft mode", () => {
     expect(mockWorkspaces.state.open).toHaveBeenCalledWith("new-board-id");
   });
 
+  it("shows JiraBoardForm for a jira connection in draft mode", async () => {
+    mockClient.getConnections.mockResolvedValue([
+      { id: "conn-jira", provider: "jira", name: "Jira", baseUrl: "https://myorg.atlassian.net", createdAt: "", updatedAt: "" },
+    ]);
+    render(<BoardView workspaceId="draft" mode="draft" initialConnectionId="conn-jira" />);
+    await flush();
+    expect(screen.getByLabelText("Project")).toBeInTheDocument();
+  });
+
+  it("keeps gitlab as provider when getConnections rejects", async () => {
+    mockClient.getConnections.mockRejectedValue(new Error("offline"));
+    render(<BoardView workspaceId="draft" mode="draft" initialConnectionId="conn9" />);
+    await flush();
+    // Should still show GitLabBoardForm (Project ID field)
+    expect(screen.getByLabelText("Project ID")).toBeInTheDocument();
+  });
+
+  it("keeps gitlab as provider when initialConnectionId is not in the list", async () => {
+    mockClient.getConnections.mockResolvedValue([]);
+    render(<BoardView workspaceId="draft" mode="draft" initialConnectionId="unknown" />);
+    await flush();
+    // Should show GitLabBoardForm (Project ID field) since connection not found
+    expect(screen.getByLabelText("Project ID")).toBeInTheDocument();
+  });
+
   it("disables Save when the name is empty", () => {
     render(<BoardView workspaceId="draft" mode="draft" initialConnectionId="conn9" />);
     expect(screen.getByRole("button", { name: /save/i })).toBeDisabled();
@@ -155,6 +192,27 @@ describe("BoardView — draft mode", () => {
     render(<BoardView workspaceId="draft" mode="draft" />);
     fireEvent.change(screen.getByLabelText("Board name"), { target: { value: "My board" } });
     expect(screen.getByRole("button", { name: /save/i })).toBeDisabled();
+  });
+});
+
+describe("BoardView — filters sidebar toggle", () => {
+  it("starts open with the filter form fields visible", () => {
+    render(<BoardView workspaceId="ws1" mode="saved" />);
+    expect(screen.getByLabelText("Project ID")).toBeInTheDocument();
+  });
+
+  it("collapses the sidebar when the toggle is clicked", () => {
+    render(<BoardView workspaceId="ws1" mode="saved" />);
+    fireEvent.click(screen.getByTitle("Hide filters"));
+    expect(screen.queryByLabelText("Project ID")).not.toBeInTheDocument();
+  });
+
+  it("re-expands the sidebar when the toggle is clicked again", () => {
+    render(<BoardView workspaceId="ws1" mode="saved" />);
+    fireEvent.click(screen.getByTitle("Hide filters"));
+    expect(screen.queryByLabelText("Project ID")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTitle("Show filters"));
+    expect(screen.getByLabelText("Project ID")).toBeInTheDocument();
   });
 });
 

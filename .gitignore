@@ -30,6 +30,7 @@ test-results
 
 # Claude Code local settings (machine-specific)
 .claude/settings.local.json
+.claude/worktrees/
 
 # Editor directories and files
 .vscode/*

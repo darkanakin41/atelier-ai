@@ -11,6 +11,7 @@ const publicColumns = {
   name: connections.name,
   provider: connections.provider,
   baseUrl: connections.baseUrl,
+  email: connections.email,
   createdAt: connections.createdAt,
   updatedAt: connections.updatedAt,
 };

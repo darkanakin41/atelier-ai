@@ -13,8 +13,12 @@ describe("ProviderSchema", () => {
     expect(ProviderSchema.parse("gitlab")).toBe("gitlab");
   });
 
+  it("accepts provider 'jira'", () => {
+    expect(ProviderSchema.safeParse("jira").success).toBe(true);
+  });
+
   it("rejects an unknown provider", () => {
-    expect(() => ProviderSchema.parse("jira")).toThrow();
+    expect(() => ProviderSchema.parse("github")).toThrow();
   });
 });
 
@@ -67,6 +71,41 @@ describe("CreateConnectionSchema", () => {
     expect(CreateConnectionSchema.parse(base).token).toBe("glpat-secret");
   });
 
+  it("accepts a Jira CreateConnection with email", () => {
+    const result = CreateConnectionSchema.safeParse({
+      id: "00000000-0000-0000-0000-000000000001",
+      name: "Work Jira",
+      provider: "jira",
+      baseUrl: "https://myorg.atlassian.net",
+      token: "my-api-token",
+      email: "user@example.com",
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it("accepts a GitLab CreateConnection without email", () => {
+    const result = CreateConnectionSchema.safeParse({
+      id: "00000000-0000-0000-0000-000000000002",
+      name: "Work GitLab",
+      provider: "gitlab",
+      baseUrl: "https://gitlab.example.com",
+      token: "my-pat",
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it("rejects an invalid email on CreateConnection", () => {
+    const result = CreateConnectionSchema.safeParse({
+      id: "00000000-0000-0000-0000-000000000003",
+      name: "Bad Jira",
+      provider: "jira",
+      baseUrl: "https://myorg.atlassian.net",
+      token: "tok",
+      email: "not-an-email",
+    });
+    expect(result.success).toBe(false);
+  });
+
   it("requires a token", () => {
     const { token: _omit, ...withoutToken } = base;
     expect(() => CreateConnectionSchema.parse(withoutToken)).toThrow();
@@ -79,6 +118,20 @@ describe("CreateConnectionSchema", () => {
   it("requires an id (client mints the UUID)", () => {
     const { id: _omit, ...withoutId } = base;
     expect(() => CreateConnectionSchema.parse(withoutId)).toThrow();
+  });
+
+  it("accepts a valid email", () => {
+    expect(CreateConnectionSchema.parse({ ...base, email: "user@example.com" }).email).toBe(
+      "user@example.com",
+    );
+  });
+
+  it("accepts no email (optional)", () => {
+    expect(CreateConnectionSchema.parse(base).email).toBeUndefined();
+  });
+
+  it("rejects a malformed email", () => {
+    expect(() => CreateConnectionSchema.parse({ ...base, email: "not-an-email" })).toThrow();
   });
 });
 
