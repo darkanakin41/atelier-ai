@@ -227,9 +227,20 @@ Components land in `src/components/ui/`. Import via `@/components/ui/<name>`.
 ### A new backend route
 
 1. Create `apps/backend/src/routes/<name>.ts` — export a Fastify plugin function.
-2. Register it in `apps/backend/src/index.ts` with `app.register(...)`.
+2. Register it in `apps/backend/src/app.ts` with `app.register(...)`.
 3. Add the corresponding typed methods to `apps/desktop/src/lib/backendClient.ts`.
 4. Add Zod schemas for request/response bodies to `packages/shared/src/types/` if shared with the frontend.
+
+### A new ticket-provider adapter (Jira, Linear, …)
+
+The Board Spaces ticketing layer is ports & adapters — a new provider is a backend-only change:
+
+1. Add the provider to `ProviderSchema` in `packages/shared/src/types/connection.ts` (`z.enum([...])`).
+2. Create `apps/backend/src/connectors/<provider>.ts` exporting a `TicketConnector`: a private Zod schema for *that provider's* query params (`validateQuery`), `listTickets`/`getTicket` that call the provider API and map results into the normalized `Ticket` (export a pure `normalize*` for tests), and `testConnection`.
+3. Register it in `apps/backend/src/connectors/registry.ts`.
+4. Add a per-provider query-builder form on the desktop — `apps/desktop/src/components/organisms/<Provider>BoardForm.tsx` — and route to it in `QueryForm.tsx` (`switch (provider)`).
+
+The normalized `Ticket`, the opaque board `query`, the `/tickets` routes, `BoardView`, and the send-to-agent flow are all provider-agnostic and need no changes.
 
 ## Settings → Machines tab
 
@@ -244,3 +255,9 @@ in, grey = Claude Code not installed, red = connection failed.
   (`UsageTab` → `read_*_usage`). A window switcher (Today / 7d / 30d / All) filters
   client-side over cached day-buckets — no re-fetch. Cost is estimated from
   `lib/modelPricing.ts` and is meaningless on flat-rate Max plans (labeled "est.").
+
+- **Settings → Integrations tab.** Manages ticket-provider connections
+  (`IntegrationsTab` → backend `/connections`). Each `ConnectionRow` has Test
+  (`/connections/:id/test`) and Remove; the add form creates one with a write-only
+  PAT (password field, never read back). These connections are what a Board space
+  binds to — see Board Spaces in `architecture.md`.

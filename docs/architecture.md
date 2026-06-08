@@ -103,8 +103,11 @@ Account-detection commands (`src/commands/claude_account.rs`):
 | `routes/workspaces.ts` | `GET/POST /workspaces`, `PATCH/DELETE /workspaces/:id`. |
 | `routes/sessions.ts` | `POST /sessions`, `PATCH /sessions/:id/close`. |
 | `routes/preferences.ts` | `GET /preferences`, `PUT /preferences/:key`. |
+| `routes/connections.ts` | `GET/POST/PATCH/DELETE /connections` + `POST /connections/:id/test`. Token write-only (never returned). |
+| `routes/tickets.ts` | `POST /tickets/list`, `POST /tickets/get` — load the connection and dispatch to the provider connector. |
+| `connectors/` | `TicketConnector` interface + GitLab adapter + registry (ports & adapters; see Board Spaces below). |
 | `ws/pty-ingest.ts` | WebSocket handler at `/sessions/:id/stream`. Accepts `{ ts, data: base64 }` frames and appends to `pty_events`. |
-| `db/schema.ts` | Drizzle table definitions (`workspaces`, `sessions`, `pty_events`, `preferences`). |
+| `db/schema.ts` | Drizzle table definitions (`workspaces`, `sessions`, `pty_events`, `preferences`, `skills`, `skill_files`, `connections`). |
 | `db/client.ts` | Drizzle + pg client initialised from `DATABASE_URL`. |
 
 ### Shared (`packages/shared/src/`)
@@ -113,6 +116,9 @@ Account-detection commands (`src/commands/claude_account.rs`):
 | --- | --- |
 | `types/workspace.ts` | `WorkspaceSchema`, `CreateWorkspaceSchema`, `UpdateWorkspaceSchema` (Zod). |
 | `types/session.ts` | `SessionSchema`, `CreateSessionSchema`. |
+| `types/ticket.ts` | Normalized `TicketSchema` + `TicketRefSchema` — the only ticket shape the desktop knows. |
+| `types/connection.ts` | `ConnectionSchema` (token-free), `CreateConnectionSchema` (token write-only), `ProviderSchema`. |
+| `types/board.ts` | `ListTicketsRequestSchema`, `GetTicketRequestSchema`, `BoardDescriptorSchema` (opaque `query`). |
 
 ## PTY lifecycle
 
@@ -211,6 +217,18 @@ Skills are Claude Code skill folders (a `SKILL.md` with `name`/`description` fro
 - **Caching.** The store keeps a per-workspace cache keyed by `folder|remoteHost`. Opening the tab calls `view(...)`, which serves the cached rows instantly and, if the entry is older than the 5-minute TTL, revalidates in the background (a late fetch is discarded unless its key still matches `currentKey`, so switching workspaces mid-fetch never clobbers the view). The list header's refresh button calls `refresh(...)`, which always bypasses the cache.
 
 Design + plan: `docs/superpowers/specs/2026-06-01-server-side-skills-design.md`, `docs/superpowers/plans/2026-06-01-server-side-skills.md`.
+
+## Board Spaces (ticketing integration, 2.2.0)
+
+A **Space** is polymorphic: `Workspace.type` is `"workbench"` (the agent/terminal panes described above — the default) or `"board"` (a ticket browser with no folder/PTY). Legacy persisted workspaces predate the field, so `migrateWorkspace` backfills `type: "workbench"` at the top of `load()` before any `.type` access. Board spaces are **local-only** — they never sync to the backend: `createBoard`/`updateBoardQuery` skip it, `load()` pushes only workbenches and re-appends local boards after the backend merge, and `remove()`/`syncPending` exclude them.
+
+The design is **generic core + per-provider adapter**, with a **backend proxy** holding the credentials:
+
+- **Narrow waist.** The desktop only knows the normalized `Ticket` (`packages/shared/src/types/ticket.ts`): `{ id, key, title, description, status, url, assignee?, labels[], parent?, children[] }`. A board's query is an **opaque** `Record<string, unknown>` the core never interprets — each provider adapter validates its own params.
+- **Backend connectors (ports & adapters).** `apps/backend/src/connectors/`: a `TicketConnector` interface (`validateQuery`, `listTickets`, `getTicket`, `testConnection`), a GitLab adapter (`gitlab.ts` — owns `GitLabQuerySchema`, the pure `normalizeIssue`, `x-next-page` pagination, `PRIVATE-TOKEN` header), and a `registry.ts` (`getConnector(provider)`). Adding Jira/Linear = one adapter file + one registry entry; zero desktop/core changes.
+- **Credentials.** A provider PAT lives server-side in the `connections` table; it is **write-only** — a `publicColumns` projection omits the `token` from every `/connections` response. The desktop holds only a `connectionId`. Routes: `/connections` CRUD + `/connections/:id/test`, and `/tickets/list` + `/tickets/get` (which load the connection server-side and dispatch to the connector). User-built queries → 400; missing connection → 404.
+- **Frontend.** `lib/backendClient.ts` gains `listTickets`/`getTicket` + connection CRUD/`testConnection`. `BoardView` (organism, `draft | saved`) is the unified create+view surface: a query rail (`QueryForm` → `GitLabBoardForm`), a debounced live ticket list (`TicketRow`), and a detail panel (`TicketDetail`, links parent/child refs, http(s)-guarded external link). A `type: "board"` space renders `BoardView` instead of the pane tree in `App.tsx`. `BoardDraftPanel` (the New-Space "Board" tab) picks a connection then hosts `BoardView` in draft mode; Save → `createBoard` → `open`. `IntegrationsTab` (Settings) manages connections (`ConnectionRow` with Test/Remove + an add form; the PAT is a write-only password field).
+- **Send to agent.** `composeTicketMarkdown(ticket)` (`lib/ticketMarkdown.ts`) produces `{ relPath: ".atelier/TICKET-<sanitizedKey>.md", content, instruction }`. The store's `sendTicketToAgent` (local-only) writes the file via the Rust `write_ticket_file` command (creates `.atelier/`, idempotently gitignores it, rejects `..`/absolute paths), opens the target workbench, and seeds an agent session whose `Session.initialPrompt` is the short pointer (`Read ./.atelier/TICKET-<key>.md and start working on it.`). `buildCommand` appends that prompt as a **positional** `claude` arg — pwsh double-quoted (backtick-escaped `` " ` $ ``) locally, bash single-quoted inside the base64 remote script. It is injected on first launch only — `nodeToBlueprint` omits it, so a restart never replays it.
 
 ## Future phases
 

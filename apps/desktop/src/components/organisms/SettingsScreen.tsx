@@ -17,6 +17,7 @@ import { ToggleRow } from "@/components/molecules/ToggleRow";
 import { LaunchControls } from "@/components/molecules/LaunchControls";
 import { MachineAccounts } from "@/components/organisms/MachineAccounts";
 import { UsageTab } from "@/components/organisms/UsageTab";
+import { IntegrationsTab } from "@/components/organisms/IntegrationsTab";
 import { AGENTS, type AgentId } from "@/lib/agents";
 import { TERMINAL_THEMES } from "@/lib/terminalThemes";
 import { useSettings } from "@/store/settings";
@@ -81,6 +82,7 @@ export function SettingsScreen({ onClose }: { onClose: () => void }) {
             <TabsTrigger value="machines">Machines</TabsTrigger>
             <TabsTrigger value="usage">Usage</TabsTrigger>
             <TabsTrigger value="notifications">Notifications</TabsTrigger>
+            <TabsTrigger value="integrations">Integrations</TabsTrigger>
           </TabsList>
 
           <div className="min-h-[20rem] flex-1">
@@ -251,6 +253,10 @@ export function SettingsScreen({ onClose }: { onClose: () => void }) {
                 </div>
                 <ToggleRow id="notif-sound" label="Play sound" checked={n.sound} disabled={!n.enabled} onChange={(v) => set({ sound: v })} />
               </div>
+            </TabsContent>
+
+            <TabsContent value="integrations" className="max-w-2xl">
+              <IntegrationsTab />
             </TabsContent>
           </div>
         </Tabs>
