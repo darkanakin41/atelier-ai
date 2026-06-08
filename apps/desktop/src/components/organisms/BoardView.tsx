@@ -3,13 +3,15 @@ import type { Provider, Ticket, TicketRef } from "@atelier/shared";
 import { useBackend } from "@/store/backend";
 import { useWorkspaces } from "@/store/workspaces";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
-import { Send } from "lucide-react";
+import { Send, SlidersHorizontal, Ticket as TicketIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { TicketRow } from "@/components/molecules/TicketRow";
 import { TicketDetail } from "@/components/organisms/TicketDetail";
 import { SendToAgentDialog } from "@/components/organisms/SendToAgentDialog";
 import { QueryForm } from "./QueryForm";
+import { cn } from "@/lib/utils";
+import { sectionLabelClass } from "@/lib/classNames";
 
 type Props = {
   workspaceId?: string;
@@ -54,6 +56,7 @@ export function BoardView({ workspaceId = "", mode, initialConnectionId }: Props
   const [listStatus, setListStatus] = useState<"idle" | "loading" | "done" | "error" | "incomplete">("idle");
   const [selected, setSelected] = useState<Ticket | null>(null);
   const [sendTicket, setSendTicket] = useState<Ticket | null>(null);
+  const [filtersOpen, setFiltersOpen] = useState(true);
 
   useEffect(() => {
     setSelected(null);
@@ -93,79 +96,151 @@ export function BoardView({ workspaceId = "", mode, initialConnectionId }: Props
   }
 
   return (
-    <div className="flex h-full w-full">
-      <div className="flex w-64 shrink-0 flex-col gap-3 overflow-y-auto border-r border-border p-3">
-        {mode === "draft" && (
-          <div className="flex flex-col gap-1">
-            <label htmlFor="board-name" className="font-mono text-[9px] uppercase tracking-[0.15em] text-muted-foreground/60">
-              Board name
-            </label>
-            <Input
-              id="board-name"
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="h-7 font-mono text-[10px]"
-            />
+    <div className="flex h-full w-full overflow-hidden">
+      {/* Filter sidebar */}
+      <div
+        className={cn(
+          "flex shrink-0 flex-col border-r border-border overflow-hidden",
+          filtersOpen ? "w-56" : "w-9",
+        )}
+      >
+        <div className="flex h-8 shrink-0 items-center border-b border-border px-2">
+          {filtersOpen && (
+            <span className={cn("flex-1", sectionLabelClass)}>
+              Filters
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => setFiltersOpen(!filtersOpen)}
+            title={filtersOpen ? "Hide filters" : "Show filters"}
+            className={cn(
+              "rounded p-1 text-muted-foreground/35 transition-colors hover:bg-muted/60 hover:text-foreground",
+              !filtersOpen && "mx-auto",
+            )}
+          >
+            <SlidersHorizontal className="size-3" />
+          </button>
+        </div>
+
+        {filtersOpen && (
+          <div className="flex flex-1 flex-col gap-3 overflow-y-auto p-3">
+            {mode === "draft" && (
+              <div className="flex flex-col gap-1">
+                <label htmlFor="board-name" className="font-mono text-[9px] uppercase tracking-[0.15em] text-muted-foreground/40">
+                  Board name
+                </label>
+                <Input
+                  id="board-name"
+                  type="text"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  className="h-7 font-mono text-[10px]"
+                />
+              </div>
+            )}
+
+            <QueryForm provider={provider} value={query} onChange={setQuery} />
+
+            <Button
+              size="sm"
+              className="mt-1 w-full"
+              disabled={mode === "draft" && (!name || !connectionId)}
+              onClick={() => {
+                if (mode === "draft") {
+                  if (!connectionId) return;
+                  void createBoard({ name, connectionId, provider, query }).then(openWorkspace);
+                } else {
+                  void updateBoardQuery(workspaceId, query);
+                }
+              }}
+            >
+              {mode === "draft" ? "Save board" : "Save filters"}
+            </Button>
           </div>
         )}
-
-        <QueryForm provider={provider} value={query} onChange={setQuery} />
-
-        <Button
-          variant="outline"
-          size="sm"
-          className="mt-2"
-          disabled={mode === "draft" && (!name || !connectionId)}
-          onClick={() => {
-            if (mode === "draft") {
-              if (!connectionId) return;
-              void createBoard({ name, connectionId, provider, query }).then(openWorkspace);
-            } else {
-              void updateBoardQuery(workspaceId, query);
-            }
-          }}
-        >
-          Save
-        </Button>
       </div>
 
-      <div className="flex w-72 shrink-0 flex-col overflow-y-auto border-r border-border p-2">
-        {!connectionId ? (
-          <p className="px-2 py-3 font-mono text-[10px] text-muted-foreground/30">No connection.</p>
-        ) : listStatus === "loading" ? (
-          <p className="px-2 py-3 font-mono text-[10px] text-muted-foreground/30">Loading…</p>
-        ) : listStatus === "incomplete" ? (
-          <p className="px-2 py-3 font-mono text-[10px] text-muted-foreground/30">Set a project or group to load tickets.</p>
-        ) : listStatus === "error" ? (
-          <p className="px-2 py-3 font-mono text-[10px] text-destructive/70">Failed to load tickets.</p>
-        ) : tickets.length === 0 ? (
-          <p className="px-2 py-3 font-mono text-[10px] text-muted-foreground/30">No tickets.</p>
-        ) : (
-          tickets.map((t) => (
-            <TicketRow
-              key={t.id}
-              ticket={t}
-              selected={selected?.id === t.id}
-              onSelect={() => openTicket(t.id)}
-            />
-          ))
-        )}
+      {/* Ticket list */}
+      <div className="flex w-72 shrink-0 flex-col border-r border-border overflow-hidden">
+        <div className="flex h-8 shrink-0 items-center gap-2 border-b border-border px-3">
+          <span className={cn("flex-1", sectionLabelClass)}>
+            Tickets
+          </span>
+          {listStatus === "done" && tickets.length > 0 && (
+            <span className="rounded bg-muted/50 px-1.5 py-px font-mono text-[8px] text-muted-foreground/40">
+              {tickets.length}
+            </span>
+          )}
+        </div>
+
+        <div className="flex flex-1 flex-col overflow-y-auto p-1.5">
+          {!connectionId ? (
+            <div className="flex flex-1 flex-col items-center justify-center gap-2 py-10">
+              <span className="font-mono text-[10px] text-muted-foreground/25">No connection.</span>
+            </div>
+          ) : listStatus === "loading" ? (
+            <div className="flex flex-col gap-1 p-1">
+              <span className="sr-only">Loading…</span>
+              {[...Array(6)].map((_, i) => (
+                <div
+                  key={i}
+                  className="h-11 animate-pulse rounded bg-muted/25"
+                  style={{ animationDelay: `${i * 60}ms` }}
+                />
+              ))}
+            </div>
+          ) : listStatus === "incomplete" ? (
+            <div className="flex flex-1 flex-col items-center justify-center gap-2 px-4 py-10 text-center">
+              <span className="font-mono text-[10px] leading-relaxed text-muted-foreground/30">
+                Set a project or group to load tickets.
+              </span>
+            </div>
+          ) : listStatus === "error" ? (
+            <div className="flex flex-1 flex-col items-center justify-center gap-2 py-10">
+              <span className="font-mono text-[10px] text-destructive/60">Failed to load tickets.</span>
+            </div>
+          ) : tickets.length === 0 ? (
+            <div className="flex flex-1 flex-col items-center justify-center gap-2 py-10">
+              <span className="font-mono text-[10px] text-muted-foreground/25">No tickets.</span>
+            </div>
+          ) : (
+            tickets.map((t) => (
+              <TicketRow
+                key={t.id}
+                ticket={t}
+                selected={selected?.id === t.id}
+                onSelect={() => openTicket(t.id)}
+              />
+            ))
+          )}
+        </div>
       </div>
 
-      <div className="flex min-w-0 flex-1 flex-col overflow-y-auto">
+      {/* Detail panel */}
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         {selected ? (
           <>
-            <div className="flex justify-end border-b border-border p-2">
-              <Button variant="outline" size="sm" className="gap-1.5" onClick={() => setSendTicket(selected)}>
-                <Send className="size-3.5" />
+            <div className="flex h-8 shrink-0 items-center gap-2 border-b border-border px-3">
+              <span className="shrink-0 font-mono text-[9px] text-muted-foreground/40">{selected.key}</span>
+              <div className="flex-1" />
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-6 gap-1.5 px-2 font-mono text-[9px]"
+                onClick={() => setSendTicket(selected)}
+              >
+                <Send className="size-3" />
                 Send to agent
               </Button>
             </div>
             <TicketDetail ticket={selected} onSelectRef={selectRef} />
           </>
         ) : (
-          <p className="px-4 py-3 font-mono text-[10px] text-muted-foreground/30">Select a ticket.</p>
+          <div className="flex h-full flex-col items-center justify-center gap-2">
+            <TicketIcon className="size-5 text-muted-foreground/15" />
+            <span className="font-mono text-[10px] text-muted-foreground/25">Select a ticket.</span>
+          </div>
         )}
       </div>
 

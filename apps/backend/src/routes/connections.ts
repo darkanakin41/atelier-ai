@@ -11,6 +11,7 @@ const publicColumns = {
   name: connections.name,
   provider: connections.provider,
   baseUrl: connections.baseUrl,
+  email: connections.email,
   createdAt: connections.createdAt,
   updatedAt: connections.updatedAt,
 };
@@ -50,7 +51,11 @@ export async function connectionRoutes(app: FastifyInstance) {
     const [conn] = await db.select().from(connections).where(eq(connections.id, req.params.id));
     if (!conn) return reply.status(404).send({ error: "not found" });
     try {
-      await getConnector(conn.provider).testConnection({ baseUrl: conn.baseUrl, token: conn.token, email: conn.email ?? undefined });
+      await getConnector(conn.provider).testConnection({
+        baseUrl: conn.baseUrl,
+        token: conn.token,
+        email: conn.email ?? undefined,
+      });
       return { ok: true };
     } catch (err) {
       return { ok: false, message: err instanceof Error ? err.message : String(err) };

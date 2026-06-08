@@ -117,6 +117,33 @@ describe("IntegrationsTab", () => {
     );
   });
 
+  it("submits createConnection with email for jira provider", async () => {
+    const user = userEvent.setup();
+    render(<IntegrationsTab />);
+    await screen.findByText(/no connections yet/i);
+
+    // switch to jira
+    await user.click(screen.getAllByRole("combobox")[0]);
+    await user.click(screen.getByRole("option", { name: "jira" }));
+
+    await user.type(screen.getByLabelText(/^name$/i), "My Jira");
+    await user.type(screen.getByLabelText(/base url/i), "https://myorg.atlassian.net");
+    await user.type(screen.getByLabelText(/token/i), "api-token");
+    await user.type(screen.getByLabelText(/email/i), "user@example.com");
+    await user.click(screen.getByRole("button", { name: /add connection/i }));
+
+    await waitFor(() => expect(mockClient.createConnection).toHaveBeenCalledTimes(1));
+    expect(mockClient.createConnection).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: "My Jira",
+        provider: "jira",
+        baseUrl: "https://myorg.atlassian.net",
+        token: "api-token",
+        email: "user@example.com",
+      }),
+    );
+  });
+
   it("shows an error and keeps the fields when createConnection fails", async () => {
     const user = userEvent.setup();
     mockClient.createConnection.mockRejectedValue(new Error("backend down"));
@@ -196,29 +223,4 @@ describe("IntegrationsTab", () => {
     expect(screen.getByRole("button", { name: /add connection/i })).not.toBeDisabled();
   });
 
-  it("submits createConnection with email for jira provider", async () => {
-    const user = userEvent.setup();
-    render(<IntegrationsTab />);
-    await screen.findByText(/no connections yet/i);
-
-    await user.click(screen.getAllByRole("combobox")[0]);
-    await user.click(screen.getByRole("option", { name: "jira" }));
-
-    await user.type(screen.getByLabelText(/^name$/i), "My Jira");
-    await user.type(screen.getByLabelText(/base url/i), "https://myorg.atlassian.net");
-    await user.type(screen.getByLabelText(/token/i), "api-token");
-    await user.type(screen.getByLabelText(/email/i), "user@example.com");
-    await user.click(screen.getByRole("button", { name: /add connection/i }));
-
-    await waitFor(() => expect(mockClient.createConnection).toHaveBeenCalledTimes(1));
-    expect(mockClient.createConnection).toHaveBeenCalledWith(
-      expect.objectContaining({
-        name: "My Jira",
-        provider: "jira",
-        baseUrl: "https://myorg.atlassian.net",
-        token: "api-token",
-        email: "user@example.com",
-      }),
-    );
-  });
 });

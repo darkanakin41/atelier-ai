@@ -37,7 +37,10 @@ export function IntegrationsTab() {
     reload();
   }, [reload]);
 
-  const canAdd = name.trim() !== "" && baseUrl.trim() !== "" && token.trim() !== "" &&
+  const canAdd =
+    name.trim() !== "" &&
+    baseUrl.trim() !== "" &&
+    token.trim() !== "" &&
     (provider !== "jira" || email.trim() !== "");
 
   const onAdd = async () => {
@@ -148,7 +151,11 @@ export function IntegrationsTab() {
             className="font-mono text-xs"
           />
           <span className="font-mono text-[10px] text-muted-foreground/50">
-            Personal access token with the <code className="text-muted-foreground/80">read_api</code> scope.
+            {provider === "jira"
+              ? "API token for Jira Cloud authentication."
+              : "Personal access token with the "}
+            {provider !== "jira" && <code className="text-muted-foreground/80">read_api</code>}
+            {provider !== "jira" && " scope."}
           </span>
         </div>
 
