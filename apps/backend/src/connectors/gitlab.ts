@@ -28,6 +28,10 @@ interface GitLabIssue {
   web_url: string;
   labels?: string[];
   assignee?: { username: string } | null;
+  author?: { username: string } | null;
+  milestone?: { title: string } | null;
+  created_at?: string;
+  updated_at?: string;
   references?: { short: string };
   epic?: { id: number; iid: number; title: string } | null;
 }
@@ -43,6 +47,10 @@ export function normalizeIssue(raw: GitLabIssue): Ticket {
     status: raw.state,
     url: raw.web_url,
     assignee: raw.assignee?.username ?? null,
+    author: raw.author?.username ?? null,
+    milestone: raw.milestone?.title ?? null,
+    createdAt: raw.created_at ?? null,
+    updatedAt: raw.updated_at ?? null,
     labels: raw.labels ?? [],
     parent: raw.epic ? { id: String(raw.epic.id), key: `&${raw.epic.iid}`, title: raw.epic.title } : null,
     children: [],

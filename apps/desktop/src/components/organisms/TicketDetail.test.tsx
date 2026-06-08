@@ -48,11 +48,46 @@ describe("TicketDetail", () => {
     expect(onSelectRef).toHaveBeenCalledWith(child);
   });
 
-  it("renders no description block when description is absent", () => {
-    const { container } = render(
-      <TicketDetail ticket={{ ...base, description: "" }} onSelectRef={vi.fn()} />,
+  it("renders nothing for the description when it is absent", () => {
+    render(<TicketDetail ticket={{ ...base, description: "" }} onSelectRef={vi.fn()} />);
+    expect(screen.queryByText("A description")).not.toBeInTheDocument();
+  });
+
+  it("renders the description as markdown", () => {
+    render(
+      <TicketDetail
+        ticket={{ ...base, description: "**bold** [site](https://example.com/x)" }}
+        onSelectRef={vi.fn()}
+      />,
     );
-    expect(container.querySelector("pre")).toBeNull();
+    expect(screen.getByText("bold").tagName).toBe("STRONG");
+    const links = screen.getAllByRole("link");
+    expect(links.some((a) => a.getAttribute("href") === "https://example.com/x")).toBe(true);
+  });
+
+  it("renders milestone, author and dates when present", () => {
+    render(
+      <TicketDetail
+        ticket={{ ...base, milestone: "v1", author: "bob", createdAt: "2026-06-01T00:00:00.000Z" }}
+        onSelectRef={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Milestone")).toBeInTheDocument();
+    expect(screen.getByText("v1")).toBeInTheDocument();
+    expect(screen.getByText("@bob")).toBeInTheDocument();
+    expect(screen.getByText("Created")).toBeInTheDocument();
+  });
+
+  it("renders no metadata block when milestone/author/dates are absent", () => {
+    render(<TicketDetail ticket={base} onSelectRef={vi.fn()} />);
+    expect(screen.queryByText("Milestone")).not.toBeInTheDocument();
+    expect(screen.queryByText("Author")).not.toBeInTheDocument();
+    expect(screen.queryByText("Created")).not.toBeInTheDocument();
+  });
+
+  it("shows a malformed date verbatim", () => {
+    render(<TicketDetail ticket={{ ...base, createdAt: "not-a-date" }} onSelectRef={vi.fn()} />);
+    expect(screen.getByText("not-a-date")).toBeInTheDocument();
   });
 
   it("renders no assignee when absent", () => {
