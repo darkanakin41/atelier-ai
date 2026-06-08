@@ -47,6 +47,12 @@ describe("IntegrationsTab", () => {
     expect(await screen.findByText(/no connections yet/i)).toBeInTheDocument();
   });
 
+  it("tells the user the token needs the read_api scope", async () => {
+    render(<IntegrationsTab />);
+    await screen.findByText(/no connections yet/i);
+    expect(screen.getByText("read_api")).toBeInTheDocument();
+  });
+
   it("falls back to empty on a fetch error", async () => {
     mockClient.getConnections.mockRejectedValue(new Error("boom"));
     render(<IntegrationsTab />);

@@ -259,5 +259,7 @@ in, grey = Claude Code not installed, red = connection failed.
 - **Settings → Integrations tab.** Manages ticket-provider connections
   (`IntegrationsTab` → backend `/connections`). Each `ConnectionRow` has Test
   (`/connections/:id/test`) and Remove; the add form creates one with a write-only
-  PAT (password field, never read back). These connections are what a Board space
-  binds to — see Board Spaces in `architecture.md`.
+  PAT (password field, never read back). The GitLab PAT only needs the **`read_api`**
+  scope (the connector is read-only — issues read + `GET /user` for Test); the token's
+  user also needs Reporter/Guest access to the target projects/groups. These
+  connections are what a Board space binds to — see Board Spaces in `architecture.md`.
