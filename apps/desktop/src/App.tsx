@@ -59,6 +59,7 @@ function App() {
   const activeWorkspace = useActiveWorkspace();
   const activeLayout = useActiveLayout();
   const activeSessionId = activeLayout?.activeSessionId;
+  const isWorkbenchSpace = !!activeWorkspace && activeWorkspace.type !== "board";
 
   const loadSettings = useSettings((s) => s.load);
   const terminalFontSize = useSettings((s) => s.terminalFontSize);
@@ -126,11 +127,11 @@ function App() {
         return true;
       }
       if (e.ctrlKey && e.shiftKey && e.key === "T") {
-        if (activeId) addSession(activeId);
+        if (activeId && isWorkbenchSpace) addSession(activeId);
         return true;
       }
       if (e.ctrlKey && e.shiftKey && e.key === "S") {
-        if (activeId) addTerminalSession(activeId);
+        if (activeId && isWorkbenchSpace) addTerminalSession(activeId);
         return true;
       }
       if (e.ctrlKey && e.shiftKey && e.key === "N") {
@@ -279,7 +280,7 @@ function App() {
           </div>
 
           <div className="flex items-center gap-1">
-            {activeLayout && (
+            {activeLayout && isWorkbenchSpace && (
               <>
                 <Button
                   variant="ghost"
@@ -306,7 +307,7 @@ function App() {
                 )}
               </>
             )}
-            {activeWorkspace && (
+            {isWorkbenchSpace && (
               <Button
                 variant="ghost"
                 size="icon-sm"
@@ -488,7 +489,7 @@ function App() {
       <ShortcutsModal open={shortcutsOpen} onClose={() => { setShortcutsOpen(false); if (activeSessionId) window.dispatchEvent(new Event(`focus-terminal:${activeSessionId}`)); }} />
       <Toaster position="bottom-right" />
 
-      {activeWorkspace && !panelCollapsed && (
+      {isWorkbenchSpace && !panelCollapsed && (
         <>
           <ResizeHandle onResize={handlePanelResize} />
           <ErrorBoundary label="Panel error">
