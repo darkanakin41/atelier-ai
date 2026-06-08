@@ -399,7 +399,7 @@ function App() {
                             const cmd =
                               session.kind === "terminal"
                                 ? buildTerminalCommand(ws.folder, ws.remoteHost)
-                                : buildCommand(ws.agentId, ws.folder, ws.remoteHost, remoteStatus, session.launchOptions);
+                                : buildCommand(ws.agentId, ws.folder, ws.remoteHost, remoteStatus, session.launchOptions, session.initialPrompt);
                             return (
                               <SessionPane
                                 key={`${session.sessionId}:${session.epoch ?? 0}`}

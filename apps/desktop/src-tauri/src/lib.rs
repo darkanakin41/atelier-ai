@@ -45,6 +45,7 @@ pub fn run() {
             commands::fs::local_read_file,
             commands::fs::remote_read_file,
             commands::fs::write_text_file,
+            commands::fs::write_ticket_file,
             commands::watcher::start_git_watch,
             commands::watcher::stop_git_watch,
             commands::jetbrains::open_in_jetbrains,

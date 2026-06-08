@@ -189,3 +189,58 @@ describe("buildTerminalCommand", () => {
     expect(decodeRemoteScript(result.args[3])).toContain('cd \'/home/user/$(touch pwned)"`\'');
   });
 });
+
+describe("buildCommand initial prompt", () => {
+  it("appends a pwsh-double-quoted positional prompt to the local command", () => {
+    const result = buildCommand("claude", "/p", undefined, undefined, undefined, "do the thing");
+    expect(result.args).toEqual(["-NoLogo", "-NoProfile", "-Command", 'claude "do the thing"']);
+  });
+
+  it("appends the prompt after launch flags locally", () => {
+    const result = buildCommand("claude", "/p", undefined, undefined, { model: "sonnet" }, "do it");
+    expect(result.args[3]).toBe('claude --model sonnet "do it"');
+  });
+
+  it("escapes pwsh metacharacters (\" ` $) in the local prompt", () => {
+    const result = buildCommand("claude", "/p", undefined, undefined, undefined, 'a "b" `c $d');
+    expect(result.args[3]).toBe('claude "a `"b`" ``c `$d"');
+  });
+
+  it("flattens newlines in the local prompt to keep it one shell token", () => {
+    const result = buildCommand("claude", "/p", undefined, undefined, undefined, "line1\nline2");
+    expect(result.args[3]).toBe('claude "line1 line2"');
+  });
+
+  it("appends a bash-single-quoted positional prompt to the remote command", () => {
+    const result = buildCommand("claude", "/p", "host", undefined, undefined, "do it");
+    expect(decodeRemoteScript(result.args[3])).toContain("claude 'do it'");
+  });
+
+  it("escapes single quotes in the remote prompt", () => {
+    const result = buildCommand("claude", "/p", "host", undefined, undefined, "it's done");
+    expect(decodeRemoteScript(result.args[3])).toContain("claude 'it'\\''s done'");
+  });
+
+  it("leaves the command unchanged when no prompt is given", () => {
+    expect(buildCommand("claude", "/p").args).toEqual(["-NoLogo", "-NoProfile", "-Command", "claude"]);
+    expect(decodeRemoteScript(buildCommand("claude", "/p", "host").args[3])).not.toContain("claude ''");
+  });
+
+  it("treats a whitespace-only prompt as no prompt", () => {
+    expect(buildCommand("claude", "/p", undefined, undefined, undefined, "   ").args).toEqual([
+      "-NoLogo",
+      "-NoProfile",
+      "-Command",
+      "claude",
+    ]);
+  });
+
+  it("flattens CRLF newlines in the local prompt", () => {
+    expect(buildCommand("claude", "/p", undefined, undefined, undefined, "a\r\nb").args[3]).toBe('claude "a b"');
+  });
+
+  it("flattens newlines in the remote prompt", () => {
+    const decoded = decodeRemoteScript(buildCommand("claude", "/p", "host", undefined, undefined, "a\nb").args[3]);
+    expect(decoded).toContain("claude 'a b'");
+  });
+});
