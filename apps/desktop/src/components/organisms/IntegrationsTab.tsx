@@ -136,6 +136,9 @@ export function IntegrationsTab() {
             placeholder="Personal access token"
             className="font-mono text-xs"
           />
+          <span className="font-mono text-[10px] text-muted-foreground/50">
+            Personal access token with the <code className="text-muted-foreground/80">read_api</code> scope.
+          </span>
         </div>
 
         {addError && (
