@@ -83,24 +83,25 @@ export const jiraConnector: TicketConnector = {
       }]);
     }
     const tickets: Ticket[] = [];
-    let startAt = 0;
+    let nextPageToken: string | undefined;
 
-    // Jira Cloud: total/startAt contract; may switch to nextPageToken-based pagination in future API versions
     while (true) {
-      const res = await fetch(`${conn.baseUrl}/rest/api/3/search`, {
+      const body: Record<string, unknown> = { jql, fields: ISSUE_FIELDS.split(","), maxResults: 50 };
+      if (nextPageToken) body.nextPageToken = nextPageToken;
+      const res = await fetch(`${conn.baseUrl}/rest/api/3/search/jql`, {
         method: "POST",
         headers: {
           Authorization: authHeader(conn),
           Accept: "application/json",
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ jql, fields: ISSUE_FIELDS.split(","), startAt, maxResults: 50 }),
+        body: JSON.stringify(body),
       });
       if (!res.ok) throw new Error(`Jira API error: ${res.status} ${res.statusText}`);
-      const data = (await res.json()) as { issues: JiraIssue[]; total: number };
+      const data = (await res.json()) as { issues: JiraIssue[]; isLast: boolean; nextPageToken?: string };
       tickets.push(...data.issues.map((i) => normalizeIssue(i, conn.baseUrl)));
-      startAt += data.issues.length;
-      if (startAt >= data.total || data.issues.length === 0) break;
+      if (data.isLast || !data.nextPageToken) break;
+      nextPageToken = data.nextPageToken;
     }
     return tickets;
   },

@@ -117,9 +117,9 @@ describe("normalizeIssue", () => {
 
 describe("jiraConnector.listTickets", () => {
 
-  it("calls POST /rest/api/3/search with JQL from guided fields", async () => {
+  it("calls POST /rest/api/3/search/jql with JQL from guided fields", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
-      new Response(JSON.stringify({ issues: [minimalIssue], total: 1 }), {
+      new Response(JSON.stringify({ issues: [minimalIssue], isLast: true }), {
         status: 200,
         headers: { "Content-Type": "application/json" },
       }),
@@ -128,7 +128,7 @@ describe("jiraConnector.listTickets", () => {
     await jiraConnector.listTickets(conn, query);
     expect(fetchSpy).toHaveBeenCalledOnce();
     const [url, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe("https://myorg.atlassian.net/rest/api/3/search");
+    expect(url).toBe("https://myorg.atlassian.net/rest/api/3/search/jql");
     expect(init.method).toBe("POST");
     const body = JSON.parse(init.body as string);
     expect(body.jql).toContain('project = "FOO"');
@@ -137,7 +137,7 @@ describe("jiraConnector.listTickets", () => {
 
   it("uses raw jql when provided", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
-      new Response(JSON.stringify({ issues: [], total: 0 }), { status: 200 }),
+      new Response(JSON.stringify({ issues: [], isLast: true }), { status: 200 }),
     );
     const query = jiraConnector.validateQuery({ jql: 'project = "BAR"' });
     await jiraConnector.listTickets(conn, query);
@@ -145,14 +145,16 @@ describe("jiraConnector.listTickets", () => {
     expect(body.jql).toBe('project = "BAR"');
   });
 
-  it("paginates until total is reached", async () => {
+  it("paginates using nextPageToken until isLast", async () => {
     const issue2 = { ...minimalIssue, id: "10002", key: "FOO-2" };
-    vi.spyOn(globalThis, "fetch")
-      .mockResolvedValueOnce(new Response(JSON.stringify({ issues: [minimalIssue], total: 2 }), { status: 200 }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ issues: [issue2], total: 2 }), { status: 200 }));
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(JSON.stringify({ issues: [minimalIssue], isLast: false, nextPageToken: "tok1" }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ issues: [issue2], isLast: true }), { status: 200 }));
     const query = jiraConnector.validateQuery({ project: "FOO" });
     const tickets = await jiraConnector.listTickets(conn, query);
     expect(tickets).toHaveLength(2);
+    const secondBody = JSON.parse((fetchSpy.mock.calls[1] as [string, RequestInit])[1].body as string);
+    expect(secondBody.nextPageToken).toBe("tok1");
   });
 
   it("throws on API error", async () => {
