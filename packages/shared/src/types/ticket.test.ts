@@ -51,6 +51,33 @@ describe("TicketSchema", () => {
     expect(TicketSchema.parse({ ...base, labels: [] }).labels).toEqual([]);
   });
 
+  it("accepts optional milestone, author, and timestamps", () => {
+    const parsed = TicketSchema.parse({
+      ...base,
+      milestone: "v1",
+      author: "bob",
+      createdAt: "2026-06-01T00:00:00.000Z",
+      updatedAt: "2026-06-02T00:00:00.000Z",
+    });
+    expect(parsed.milestone).toBe("v1");
+    expect(parsed.author).toBe("bob");
+    expect(parsed.createdAt).toBe("2026-06-01T00:00:00.000Z");
+  });
+
+  it("leaves milestone, author, and timestamps undefined when absent", () => {
+    const parsed = TicketSchema.parse(base);
+    expect(parsed.milestone).toBeUndefined();
+    expect(parsed.author).toBeUndefined();
+    expect(parsed.createdAt).toBeUndefined();
+    expect(parsed.updatedAt).toBeUndefined();
+  });
+
+  it("accepts null milestone/author/timestamps (provider may serialize absence as null)", () => {
+    const parsed = TicketSchema.parse({ ...base, milestone: null, author: null, createdAt: null, updatedAt: null });
+    expect(parsed.milestone).toBeNull();
+    expect(parsed.author).toBeNull();
+  });
+
   it("rejects a missing title", () => {
     const { title: _omit, ...withoutTitle } = base;
     expect(() => TicketSchema.parse(withoutTitle)).toThrow();

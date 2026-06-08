@@ -13,6 +13,10 @@ const rawIssue = {
   web_url: "https://gitlab.example.com/grp/proj/-/issues/42",
   labels: ["bug", "backend"],
   assignee: { username: "alice" },
+  author: { username: "bob" },
+  milestone: { title: "v1" },
+  created_at: "2026-06-01T00:00:00.000Z",
+  updated_at: "2026-06-02T00:00:00.000Z",
   references: { short: "#42" },
 };
 
@@ -66,10 +70,22 @@ describe("normalizeIssue", () => {
       status: "opened",
       url: "https://gitlab.example.com/grp/proj/-/issues/42",
       assignee: "alice",
+      author: "bob",
+      milestone: "v1",
+      createdAt: "2026-06-01T00:00:00.000Z",
+      updatedAt: "2026-06-02T00:00:00.000Z",
       labels: ["bug", "backend"],
       parent: null,
       children: [],
     });
+  });
+
+  it("yields null for an absent milestone, author, and timestamps", () => {
+    const t = normalizeIssue({ ...rawIssue, author: undefined, milestone: undefined, created_at: undefined, updated_at: undefined });
+    expect(t.milestone).toBeNull();
+    expect(t.author).toBeNull();
+    expect(t.createdAt).toBeNull();
+    expect(t.updatedAt).toBeNull();
   });
 
   it("encodes project_id/iid into the opaque id (needed to fetch a single issue)", () => {

@@ -1,9 +1,8 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { X } from "lucide-react";
-import { marked } from "marked";
-import DOMPurify from "dompurify";
 import { getHljs } from "@/lib/highlight";
+import { renderMarkdown } from "@/lib/markdown";
 import { parseError } from "@/lib/error";
 
 const EXT_LANG: Record<string, string> = {
@@ -80,7 +79,7 @@ export function CodeViewer({ filename, path, remoteHost, onClose }: Props) {
         const hljs = await getHljs();
         if (cancelled) return;
         if (isMarkdown(filename)) {
-          setMdHtml(DOMPurify.sanitize(String(marked.parse(c))));
+          setMdHtml(renderMarkdown(c));
         } else {
           setHighlighted(highlightCode(hljs, c, filename).split("\n"));
         }
