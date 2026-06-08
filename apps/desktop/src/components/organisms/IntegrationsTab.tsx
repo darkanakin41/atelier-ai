@@ -1,0 +1,153 @@
+import { useCallback, useEffect, useState } from "react";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Label } from "@/components/ui/label";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { ConnectionRow } from "@/components/molecules/ConnectionRow";
+import { useBackend } from "@/store/backend";
+import type { Connection, Provider } from "@atelier/shared";
+
+const labelClass = "font-mono text-[9px] tracking-[0.2em] text-muted-foreground/60 uppercase";
+
+export function IntegrationsTab() {
+  const client = useBackend((s) => s.client);
+  const [connections, setConnections] = useState<Connection[]>([]);
+
+  const [name, setName] = useState("");
+  const [provider, setProvider] = useState<Provider>("gitlab");
+  const [baseUrl, setBaseUrl] = useState("");
+  const [token, setToken] = useState("");
+  const [addError, setAddError] = useState<string | null>(null);
+
+  const reload = useCallback(() => {
+    client
+      .getConnections()
+      .then(setConnections)
+      .catch(() => setConnections([]));
+  }, [client]);
+
+  useEffect(() => {
+    reload();
+  }, [reload]);
+
+  const canAdd = name.trim() !== "" && baseUrl.trim() !== "" && token.trim() !== "";
+
+  const onAdd = async () => {
+    try {
+      await client.createConnection({ id: crypto.randomUUID(), name, provider, baseUrl, token });
+    } catch (e) {
+      // Keep the fields so the user can retry; surface the failure.
+      setAddError(e instanceof Error ? e.message : "Failed to add connection.");
+      return;
+    }
+    setAddError(null);
+    setName("");
+    setProvider("gitlab");
+    setBaseUrl("");
+    setToken("");
+    reload();
+  };
+
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-2">
+        <span className={labelClass}>Connections</span>
+        {connections.length === 0 ? (
+          <span className="font-mono text-[10px] text-muted-foreground/50">No connections yet.</span>
+        ) : (
+          <div className="flex flex-col">
+            {connections.map((c) => (
+              <ConnectionRow
+                key={c.id}
+                connection={c}
+                onTest={() => client.testConnection(c.id)}
+                onRemove={async () => {
+                  try {
+                    await client.deleteConnection(c.id);
+                    reload();
+                  } catch {
+                    // DELETE is idempotent; leave the list as-is on failure.
+                  }
+                }}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="flex flex-col gap-3 border-t border-border/40 pt-4">
+        <span className={labelClass}>Add connection</span>
+
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="integration-name" className={labelClass}>
+            Name
+          </Label>
+          <Input
+            id="integration-name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Work GitLab"
+            className="font-mono text-xs"
+          />
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="integration-provider" className={labelClass}>
+            Provider
+          </Label>
+          <Select value={provider} onValueChange={(v) => setProvider(v as Provider)}>
+            <SelectTrigger id="integration-provider" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="gitlab">gitlab</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="integration-base-url" className={labelClass}>
+            Base URL
+          </Label>
+          <Input
+            id="integration-base-url"
+            value={baseUrl}
+            onChange={(e) => setBaseUrl(e.target.value)}
+            placeholder="https://gitlab.example.com"
+            className="font-mono text-xs"
+          />
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="integration-token" className={labelClass}>
+            Token
+          </Label>
+          <Input
+            id="integration-token"
+            type="password"
+            value={token}
+            onChange={(e) => setToken(e.target.value)}
+            placeholder="Personal access token"
+            className="font-mono text-xs"
+          />
+        </div>
+
+        {addError && (
+          <span className="font-mono text-[10px] text-destructive/80">{addError}</span>
+        )}
+
+        <div>
+          <Button size="sm" disabled={!canAdd} onClick={() => void onAdd()}>
+            Add connection
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}

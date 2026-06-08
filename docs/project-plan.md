@@ -49,6 +49,7 @@ Planning lives in GitLab. Each version is a [milestone](https://gitlab.local.dar
 | 1.5.0 | Phosphor command UI | complete |
 | 2.0.0 | Centralized storage backend | complete |
 | 2.1.0 | Backlog (un-phased open work) | in progress |
+| 2.2.0 | Board Spaces (ticketing integration) | in progress |
 | 3.0.0 | Multi-machine | not started |
 | 4.0.0 | Tooling parity | not started |
 | 5.0.0 | Provider abstraction | not started |
