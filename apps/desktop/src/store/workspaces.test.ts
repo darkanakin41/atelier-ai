@@ -69,6 +69,7 @@ function lastSavedSessions() {
 function makeWs(overrides = {}) {
   return {
     id: crypto.randomUUID(),
+    type: "workbench" as const,
     name: "My Project",
     folder: "/home/user/project",
     agentId: "claude" as const,
@@ -1110,5 +1111,123 @@ describe("useWorkspaces.launchDefaults", () => {
     const leaves = collectLeaves(useWorkspaces.getState().layouts["ws-1"].root);
     const agentLeaf = leaves.find((l) => l.session.kind === "agent")!;
     expect(agentLeaf.session.launchOptions).toEqual({ model: "sonnet", planMode: undefined, extraArgs: undefined });
+  });
+});
+
+describe("board spaces", () => {
+  const descriptor = {
+    connectionId: "11111111-1111-4111-8111-111111111111",
+    provider: "gitlab" as const,
+    query: { projectId: "7" },
+  };
+  const boardInput = { name: "Team backlog", ...descriptor };
+
+  function seedState(data: Record<string, unknown>) {
+    useWorkspaces.setState(data as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+  }
+
+  it("createBoard adds a local-only board space and never hits the backend", async () => {
+    const id = await useWorkspaces.getState().createBoard(boardInput);
+    const ws = useWorkspaces.getState().workspaces.find((w) => w.id === id);
+    expect(ws).toMatchObject({ type: "board", name: "Team backlog", folder: "", board: descriptor });
+    expect(mockClient.createWorkspace).not.toHaveBeenCalled();
+    expect(mockSet.mock.calls.some(([k]) => k === "workspaces")).toBe(true);
+  });
+
+  it("updateBoardQuery replaces the stored query", async () => {
+    const id = await useWorkspaces.getState().createBoard(boardInput);
+    await useWorkspaces.getState().updateBoardQuery(id, { projectId: "7", state: "opened" });
+    const ws = useWorkspaces.getState().workspaces.find((w) => w.id === id);
+    expect(ws?.board?.query).toEqual({ projectId: "7", state: "opened" });
+  });
+
+  it("load backfills type:'workbench' on legacy workspaces missing a type", async () => {
+    const legacy = { id: "legacy-1", name: "Old", folder: "/p", agentId: "claude", createdAt: 1, sessionCount: 0 };
+    seedStore({ workspaces: [legacy] });
+    await useWorkspaces.getState().load();
+    expect(useWorkspaces.getState().workspaces.find((w) => w.id === "legacy-1")?.type).toBe("workbench");
+  });
+
+  it("load preserves local board spaces across a backend merge", async () => {
+    const wbId = crypto.randomUUID();
+    const board = { id: "board-1", type: "board", name: "Board", folder: "", agentId: "claude", board: descriptor, createdAt: 2, sessionCount: 0 };
+    const cached = [makeWs({ id: wbId }), board];
+    mockGet.mockImplementation((key: string) => (key === "workspaces" ? Promise.resolve(cached) : Promise.resolve(null)));
+    mockClient.getWorkspaces.mockResolvedValue([makeBackendWs(wbId)]);
+
+    await useWorkspaces.getState().load();
+
+    const ids = useWorkspaces.getState().workspaces.map((w) => w.id);
+    expect(ids).toContain("board-1");
+    expect(ids).toContain(wbId);
+  });
+
+  it("remove on a board space does not call the backend", async () => {
+    const id = await useWorkspaces.getState().createBoard(boardInput);
+    mockClient.deleteWorkspace.mockResolvedValue(undefined);
+
+    await useWorkspaces.getState().remove(id);
+
+    expect(mockClient.deleteWorkspace).not.toHaveBeenCalled();
+    expect(useWorkspaces.getState().workspaces.find((w) => w.id === id)).toBeUndefined();
+  });
+
+  it("open on a board space does not add it to recent history", () => {
+    seedState({
+      workspaces: [{ id: "b1", type: "board", name: "B", folder: "", agentId: "claude", board: descriptor, createdAt: 1, sessionCount: 0 }],
+      history: [],
+      layouts: {},
+      restorable: {},
+    });
+    useWorkspaces.getState().open("b1");
+    expect(useWorkspaces.getState().history).toEqual([]);
+  });
+
+  it("open on a workbench still records recent history", () => {
+    seedState({
+      workspaces: [makeWs({ id: "wb1" })],
+      history: [],
+      layouts: {},
+      restorable: {},
+    });
+    useWorkspaces.getState().open("wb1");
+    const history = useWorkspaces.getState().history;
+    expect(history).toHaveLength(1);
+    expect(history[0].id).toBe("wb1");
+  });
+
+  it("updateBoardQuery leaves a non-board workspace untouched", async () => {
+    seedState({ workspaces: [makeWs({ id: "wb1" })], history: [], layouts: {}, restorable: {} });
+    await useWorkspaces.getState().updateBoardQuery("wb1", { projectId: "9" });
+    const ws = useWorkspaces.getState().workspaces.find((w) => w.id === "wb1");
+    expect(ws).not.toHaveProperty("board");
+  });
+
+  it("updateBoardQuery is a no-op for an unknown id", async () => {
+    const id = await useWorkspaces.getState().createBoard(boardInput);
+    await useWorkspaces.getState().updateBoardQuery("nonexistent", { projectId: "9" });
+    const ws = useWorkspaces.getState().workspaces.find((w) => w.id === id);
+    expect(ws?.board?.query).toEqual({ projectId: "7" });
+  });
+
+  it("migrateWorkspace preserves an already-set board type across load", async () => {
+    const board = { id: "b1", type: "board", name: "B", folder: "", agentId: "claude", board: descriptor, createdAt: 1, sessionCount: 0 };
+    seedStore({ workspaces: [board] });
+    await useWorkspaces.getState().load();
+    expect(useWorkspaces.getState().workspaces.find((w) => w.id === "b1")?.type).toBe("board");
+  });
+
+  it("load does not push board spaces to an empty backend", async () => {
+    const wbId = crypto.randomUUID();
+    const board = { id: "board-1", type: "board", name: "Board", folder: "", agentId: "claude", board: descriptor, createdAt: 2, sessionCount: 0 };
+    const cached = [makeWs({ id: wbId }), board];
+    mockGet.mockImplementation((key: string) => (key === "workspaces" ? Promise.resolve(cached) : Promise.resolve(null)));
+    mockClient.getWorkspaces.mockResolvedValue([]);
+    mockClient.createWorkspace.mockResolvedValue({});
+
+    await useWorkspaces.getState().load();
+
+    expect(mockClient.createWorkspace).toHaveBeenCalledTimes(1);
+    expect(mockClient.createWorkspace).toHaveBeenCalledWith(expect.objectContaining({ id: wbId }));
   });
 });
