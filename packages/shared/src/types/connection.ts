@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const ProviderSchema = z.enum(["gitlab"]);
+export const ProviderSchema = z.enum(["gitlab", "jira"]);
 
 export const ConnectionSchema = z.object({
   id: z.string().uuid(),
@@ -18,6 +18,7 @@ export const CreateConnectionSchema = ConnectionSchema.omit({
   updatedAt: true,
 }).extend({
   token: z.string().min(1),
+  email: z.string().email().optional(),
 });
 
 export const UpdateConnectionSchema = CreateConnectionSchema.omit({ id: true }).partial();

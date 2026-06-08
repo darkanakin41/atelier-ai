@@ -27,8 +27,22 @@ export function BoardView({ workspaceId = "", mode, initialConnectionId }: Props
   const savedBoard = useWorkspaces((s) => s.workspaces.find((w) => w.id === workspaceId)?.board);
 
   const connectionId = mode === "saved" ? savedBoard?.connectionId : initialConnectionId;
-  // Only GitLab connections exist in v1, so the draft provider is hardcoded intentionally.
-  const provider: Provider = (mode === "saved" ? savedBoard?.provider : "gitlab") ?? "gitlab";
+
+  const [draftProvider, setDraftProvider] = useState<Provider>("gitlab");
+
+  useEffect(() => {
+    if (mode !== "draft" || !initialConnectionId) return;
+    void client.getConnections()
+      .then((conns) => {
+        const found = conns.find((c) => c.id === initialConnectionId);
+        if (found) setDraftProvider(found.provider as Provider);
+      })
+      .catch(() => {
+        // getConnections failed; draftProvider stays at the "gitlab" default
+      });
+  }, [client, mode, initialConnectionId]);
+
+  const provider: Provider = mode === "saved" ? (savedBoard?.provider as Provider ?? "gitlab") : draftProvider;
 
   const [name, setName] = useState("");
   // Local working copy of the query — the source of truth while mounted. Save persists it to
