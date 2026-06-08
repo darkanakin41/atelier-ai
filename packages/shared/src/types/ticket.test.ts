@@ -1,0 +1,66 @@
+import { describe, it, expect } from "vitest";
+import { TicketSchema, TicketRefSchema } from "./ticket.js";
+
+describe("TicketRefSchema", () => {
+  it("accepts a full ref", () => {
+    const ref = { id: "9", key: "#42", title: "Fix the bug" };
+    expect(TicketRefSchema.parse(ref)).toEqual(ref);
+  });
+
+  it("rejects a ref missing its key", () => {
+    expect(() => TicketRefSchema.parse({ id: "9", title: "x" })).toThrow();
+  });
+});
+
+describe("TicketSchema", () => {
+  const base = {
+    id: "9",
+    key: "#42",
+    title: "Fix the bug",
+    description: "Steps to reproduce…",
+    status: "opened",
+    url: "https://gitlab.example.com/foo/bar/-/issues/42",
+    labels: ["bug", "backend"],
+    children: [],
+  };
+
+  it("accepts a full ticket with parent, children, and assignee", () => {
+    const ticket = {
+      ...base,
+      assignee: "alice",
+      parent: { id: "1", key: "&3", title: "Epic" },
+      children: [{ id: "10", key: "#43", title: "Subtask" }],
+    };
+    expect(TicketSchema.parse(ticket)).toEqual(ticket);
+  });
+
+  it("accepts a ticket with no assignee and no parent", () => {
+    const parsed = TicketSchema.parse(base);
+    expect(parsed.assignee).toBeUndefined();
+    expect(parsed.parent).toBeUndefined();
+    expect(parsed.children).toEqual([]);
+  });
+
+  it("accepts a null assignee and null parent (provider may serialize absence as null)", () => {
+    const parsed = TicketSchema.parse({ ...base, assignee: null, parent: null });
+    expect(parsed.assignee).toBeNull();
+    expect(parsed.parent).toBeNull();
+  });
+
+  it("accepts empty labels", () => {
+    expect(TicketSchema.parse({ ...base, labels: [] }).labels).toEqual([]);
+  });
+
+  it("rejects a missing title", () => {
+    const { title: _omit, ...withoutTitle } = base;
+    expect(() => TicketSchema.parse(withoutTitle)).toThrow();
+  });
+
+  it("rejects a non-URL url", () => {
+    expect(() => TicketSchema.parse({ ...base, url: "not a url" })).toThrow();
+  });
+
+  it("rejects labels that are not strings", () => {
+    expect(() => TicketSchema.parse({ ...base, labels: [1, 2] })).toThrow();
+  });
+});
