@@ -1,0 +1,114 @@
+import { z } from "zod";
+import type { Ticket } from "@atelier/shared";
+import type { ConnectionContext, TicketConnector } from "./types.js";
+
+export const GitLabQuerySchema = z
+  .object({
+    projectId: z.string().min(1).optional(),
+    groupId: z.string().min(1).optional(),
+    state: z.enum(["opened", "closed", "all"]).optional(),
+    labels: z.array(z.string()).optional(),
+    milestone: z.string().optional(),
+    search: z.string().optional(),
+    assignee: z.string().optional(),
+  })
+  .refine((q) => Boolean(q.projectId) !== Boolean(q.groupId), {
+    message: "exactly one of projectId or groupId is required",
+  });
+
+type GitLabQuery = z.infer<typeof GitLabQuerySchema>;
+
+interface GitLabIssue {
+  id: number;
+  iid: number;
+  project_id: number;
+  title: string;
+  description: string | null;
+  state: string;
+  web_url: string;
+  labels?: string[];
+  assignee?: { username: string } | null;
+  references?: { short: string };
+  epic?: { id: number; iid: number; title: string } | null;
+}
+
+// The opaque id encodes project_id/iid because GitLab fetches a single issue by
+// project + iid, not by global id.
+export function normalizeIssue(raw: GitLabIssue): Ticket {
+  return {
+    id: `${raw.project_id}/${raw.iid}`,
+    key: raw.references?.short ?? `#${raw.iid}`,
+    title: raw.title,
+    description: raw.description ?? "",
+    status: raw.state,
+    url: raw.web_url,
+    assignee: raw.assignee?.username ?? null,
+    labels: raw.labels ?? [],
+    parent: raw.epic ? { id: String(raw.epic.id), key: `&${raw.epic.iid}`, title: raw.epic.title } : null,
+    children: [],
+  };
+}
+
+const apiRoot = (baseUrl: string) => `${baseUrl.replace(/\/$/, "")}/api/v4`;
+
+async function gitlabFetch(url: string, token: string): Promise<Response> {
+  const res = await fetch(url, { headers: { "PRIVATE-TOKEN": token } });
+  if (!res.ok) throw new Error(`GitLab request failed: ${res.status}`);
+  return res;
+}
+
+function issuesEndpoint(baseUrl: string, q: GitLabQuery): string {
+  const root = apiRoot(baseUrl);
+  return q.projectId
+    ? `${root}/projects/${encodeURIComponent(q.projectId)}/issues`
+    : `${root}/groups/${encodeURIComponent(q.groupId!)}/issues`;
+}
+
+function queryParams(q: GitLabQuery): URLSearchParams {
+  const p = new URLSearchParams();
+  if (q.state) p.set("state", q.state);
+  if (q.labels?.length) p.set("labels", q.labels.join(","));
+  if (q.milestone) p.set("milestone", q.milestone);
+  if (q.search) p.set("search", q.search);
+  if (q.assignee) p.set("assignee_username", q.assignee);
+  return p;
+}
+
+const MAX_PAGES = 50;
+
+export const gitlabConnector: TicketConnector = {
+  provider: "gitlab",
+
+  validateQuery: (params) => GitLabQuerySchema.parse(params),
+
+  async listTickets(conn: ConnectionContext, query: unknown): Promise<Ticket[]> {
+    const q = query as GitLabQuery;
+    const endpoint = issuesEndpoint(conn.baseUrl, q);
+    const params = queryParams(q);
+    params.set("per_page", "100");
+
+    const tickets: Ticket[] = [];
+    let page = 1;
+    for (let i = 0; i < MAX_PAGES; i++) {
+      params.set("page", String(page));
+      const res = await gitlabFetch(`${endpoint}?${params.toString()}`, conn.token);
+      const issues = (await res.json()) as GitLabIssue[];
+      tickets.push(...issues.map(normalizeIssue));
+      const next = Number(res.headers.get("x-next-page"));
+      if (!Number.isInteger(next) || next <= page) break;
+      page = next;
+    }
+    return tickets;
+  },
+
+  async getTicket(conn: ConnectionContext, id: string): Promise<Ticket> {
+    const [project, iid] = String(id).split("/");
+    const url = `${apiRoot(conn.baseUrl)}/projects/${encodeURIComponent(project)}/issues/${encodeURIComponent(iid)}`;
+    const res = await gitlabFetch(url, conn.token);
+    return normalizeIssue((await res.json()) as GitLabIssue);
+  },
+
+  async testConnection(conn: ConnectionContext): Promise<void> {
+    await gitlabFetch(`${apiRoot(conn.baseUrl)}/user`, conn.token);
+  },
+};
