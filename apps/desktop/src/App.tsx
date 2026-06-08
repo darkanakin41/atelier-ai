@@ -25,6 +25,7 @@ import { NewWorkspacePage } from "@/components/NewWorkspacePage";
 import { SessionPane } from "@/components/SessionPane";
 import { SettingsScreen } from "@/components/organisms/SettingsScreen";
 import { CommandPalette } from "@/components/organisms/CommandPalette";
+import { BoardView } from "@/components/organisms/BoardView";
 import { ShortcutsModal } from "@/components/organisms/ShortcutsModal";
 import { buildCommand, buildTerminalCommand } from "@/lib/agents";
 import { LaunchPopover } from "@/components/molecules/LaunchPopover";
@@ -339,6 +340,17 @@ function App() {
                 const isActiveWs = wsId === activeId;
                 const ws = workspaces.find((w) => w.id === wsId);
                 if (!ws) return null;
+                if (ws.type === "board") {
+                  return (
+                    <div
+                      key={wsId}
+                      className={`absolute inset-0 ${isActiveWs ? "" : "invisible pointer-events-none"}`}
+                      aria-hidden={!isActiveWs}
+                    >
+                      <BoardView workspaceId={wsId} mode="saved" />
+                    </div>
+                  );
+                }
                 const leaves = collectLeaves(layout.root);
                 const fsId = leaves.some((l) => l.session.sessionId === fullscreenSessionId)
                   ? fullscreenSessionId

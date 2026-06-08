@@ -1,5 +1,13 @@
 import { fetch } from "@tauri-apps/plugin-http";
-import type { Skill, SkillTree, CreateSkill } from "@atelier/shared";
+import type {
+  Skill,
+  SkillTree,
+  CreateSkill,
+  Connection,
+  CreateConnection,
+  UpdateConnection,
+  Ticket,
+} from "@atelier/shared";
 
 export type BackendWorkspace = {
   id: string;
@@ -40,7 +48,11 @@ async function request<T>(
       body: body != null ? JSON.stringify(body) : undefined,
       signal: controller.signal,
     });
-    if (!res.ok) throw new Error(`${method} ${path} → ${res.status}`);
+    if (!res.ok) {
+      const err = new Error(`${method} ${path} → ${res.status}`);
+      (err as Error & { status?: number }).status = res.status;
+      throw err;
+    }
     if (res.status === 204) return undefined as T;
     return (await res.json()) as T;
   } finally {
@@ -70,6 +82,17 @@ export function makeBackendClient(baseUrl: string) {
     getSkills: () => req<Skill[]>("GET", "/skills"),
     getSkill: (name: string) => req<SkillTree>("GET", `/skills/${encodeURIComponent(name)}`),
     createSkill: (body: CreateSkill) => req<Skill>("POST", "/skills", body),
+    getConnections: () => req<Connection[]>("GET", "/connections"),
+    createConnection: (body: CreateConnection) => req<Connection>("POST", "/connections", body),
+    updateConnection: (id: string, body: UpdateConnection) =>
+      req<Connection>("PATCH", `/connections/${id}`, body),
+    deleteConnection: (id: string) => req<void>("DELETE", `/connections/${id}`),
+    testConnection: (id: string) =>
+      req<{ ok: boolean; message?: string }>("POST", `/connections/${id}/test`),
+    listTickets: (connectionId: string, query: Record<string, unknown>) =>
+      req<Ticket[]>("POST", "/tickets/list", { connectionId, query }),
+    getTicket: (connectionId: string, id: string) =>
+      req<Ticket>("POST", "/tickets/get", { connectionId, id }),
   };
 }
 
