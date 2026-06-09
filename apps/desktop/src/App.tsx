@@ -53,6 +53,7 @@ function App() {
   const applySessionEvent = useWorkspaces((s) => s.applySessionEvent);
   const renameSession = useWorkspaces((s) => s.renameSession);
   const resetSession = useWorkspaces((s) => s.resetSession);
+  const flagSession = useWorkspaces((s) => s.flagSession);
   const deactivate = useWorkspaces((s) => s.deactivate);
   const updateLaunchDefaults = useWorkspaces((s) => s.updateLaunchDefaults);
 
@@ -445,6 +446,7 @@ function App() {
                                 onEvent={(ev) => applySessionEvent(wsId, session.sessionId, ev)}
                                 env={ws.env}
                                 onRename={(name) => renameSession(wsId, session.sessionId, name)}
+                                onFlag={(flagged) => flagSession(wsId, session.sessionId, flagged)}
                                 onShortcut={isActiveWs ? handleShortcut : () => false}
                               />
                             );

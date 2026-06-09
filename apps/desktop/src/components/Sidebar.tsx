@@ -172,6 +172,7 @@ export function Sidebar({ onNewWorkspace, width, collapsed, onToggleCollapse, on
             {visibleWorkspaces.map((ws, i) => {
               const sessions = collectLeaves(layouts[ws.id]?.root ?? null).map((l) => l.session);
               const status = aggregateStatus(sessions);
+              const hasFlagged = sessions.some((s) => s.flagged);
               return (
                 <WorkspaceRow
                   key={ws.id}
@@ -179,6 +180,7 @@ export function Sidebar({ onNewWorkspace, width, collapsed, onToggleCollapse, on
                   active={ws.id === activeId}
                   sessionCount={sessions.length}
                   status={status}
+                  hasFlagged={hasFlagged}
                   style={{ animationDelay: `${i * 30}ms` }}
                   onOpen={() => openWorkspace(ws.id)}
                 />

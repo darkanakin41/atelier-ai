@@ -1,9 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen } from "@testing-library/react";
 import type { Workspace } from "@/store/workspaces";
+import type { LeafNode, Session } from "@/lib/workspaceTypes";
 
-const { mockOpen } = vi.hoisted(() => ({
+const { mockOpen, leavesRef, rowProps } = vi.hoisted(() => ({
   mockOpen: vi.fn(),
+  leavesRef: { value: [] as LeafNode[] },
+  rowProps: [] as Array<Record<string, unknown>>,
 }));
 
 vi.mock("@/store/workspaces", () => ({
@@ -16,7 +19,14 @@ vi.mock("@/lib/sessionStatus", () => ({
 }));
 
 vi.mock("@/lib/paneTree", () => ({
-  collectLeaves: vi.fn(() => []),
+  collectLeaves: vi.fn(() => leavesRef.value),
+}));
+
+vi.mock("@/components/molecules/WorkspaceRow", () => ({
+  WorkspaceRow: (props: Record<string, unknown>) => {
+    rowProps.push(props);
+    return <li data-ws-id={String((props.workspace as Workspace).id)} />;
+  },
 }));
 
 vi.mock("@/components/molecules/WorkspaceContextMenu", () => ({
@@ -73,8 +83,24 @@ const DEFAULT_PROPS = {
   onOpenSettings: vi.fn(),
 };
 
+function makeSession(overrides: Partial<Session> = {}): Session {
+  return { sessionId: crypto.randomUUID(), kind: "agent", status: "idle", ...overrides };
+}
+
+function leaf(session: Session): LeafNode {
+  return { id: crypto.randomUUID(), type: "leaf", session };
+}
+
+const EXPANDED_PROPS = { ...DEFAULT_PROPS, collapsed: false as const, width: 240 };
+
+function propsForWorkspace(id: string): Record<string, unknown> | undefined {
+  return rowProps.find((p) => (p.workspace as Workspace).id === id);
+}
+
 beforeEach(() => {
   mockWorkspaces = [];
+  leavesRef.value = [];
+  rowProps.length = 0;
   DEFAULT_PROPS.onNewWorkspace.mockClear();
   DEFAULT_PROPS.onToggleCollapse.mockClear();
   DEFAULT_PROPS.onOpenSettings.mockClear();
@@ -111,5 +137,34 @@ describe("Sidebar (collapsed)", () => {
     const workspaceBtn = buttons.find((b) => b.getAttribute("title") === "My Project");
     expect(workspaceBtn).toBeTruthy();
     expect(workspaceBtn?.getAttribute("title")).not.toContain("(Board)");
+  });
+});
+
+describe("Sidebar (expanded) hasFlagged", () => {
+  it("passes hasFlagged=true when at least one session is flagged", () => {
+    mockWorkspaces = [makeWorkspace({ id: "ws-flagged" })];
+    leavesRef.value = [leaf(makeSession()), leaf(makeSession({ flagged: true }))];
+
+    render(<Sidebar {...EXPANDED_PROPS} />);
+
+    expect(propsForWorkspace("ws-flagged")?.hasFlagged).toBe(true);
+  });
+
+  it("passes hasFlagged=false when no session is flagged", () => {
+    mockWorkspaces = [makeWorkspace({ id: "ws-clean" })];
+    leavesRef.value = [leaf(makeSession()), leaf(makeSession({ flagged: false }))];
+
+    render(<Sidebar {...EXPANDED_PROPS} />);
+
+    expect(propsForWorkspace("ws-clean")?.hasFlagged).toBe(false);
+  });
+
+  it("passes hasFlagged=false when the workspace has no sessions", () => {
+    mockWorkspaces = [makeWorkspace({ id: "ws-empty" })];
+    leavesRef.value = [];
+
+    render(<Sidebar {...EXPANDED_PROPS} />);
+
+    expect(propsForWorkspace("ws-empty")?.hasFlagged).toBe(false);
   });
 });

@@ -185,3 +185,20 @@ describe("WorkspaceRow", () => {
     expect(subtitle.textContent).toBe("Board");
   });
 });
+
+describe("WorkspaceRow flag indicator", () => {
+  it("shows a bookmark icon when hasFlagged is true", () => {
+    render(<WorkspaceRow {...DEFAULT_PROPS} hasFlagged={true} />);
+    expect(screen.getByTitle("Flagged for follow-up")).toBeInTheDocument();
+  });
+
+  it("does not show a bookmark icon when hasFlagged is false", () => {
+    render(<WorkspaceRow {...DEFAULT_PROPS} hasFlagged={false} />);
+    expect(screen.queryByTitle("Flagged for follow-up")).not.toBeInTheDocument();
+  });
+
+  it("does not show a bookmark icon when hasFlagged is omitted", () => {
+    render(<WorkspaceRow {...DEFAULT_PROPS} />);
+    expect(screen.queryByTitle("Flagged for follow-up")).not.toBeInTheDocument();
+  });
+});

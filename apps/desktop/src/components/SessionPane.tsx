@@ -1,10 +1,11 @@
 import { useDraggable, useDroppable } from "@dnd-kit/core";
 import { CSS } from "@dnd-kit/utilities";
-import { GripVertical, Download, X, RotateCcw, Maximize2, Minimize2, SplitSquareHorizontal, SplitSquareVertical } from "lucide-react";
+import { GripVertical, Download, X, RotateCcw, Maximize2, Minimize2, SplitSquareHorizontal, SplitSquareVertical, Bookmark, BookmarkCheck } from "lucide-react";
 import { useState, useRef, memo } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
 import { cn } from "@/lib/utils";
+import { FLAGGED_COLOR } from "@/lib/flagColors";
 import { Terminal, type TerminalHandle } from "@/components/Terminal";
 import { StatusDot } from "@/components/atoms/StatusDot";
 import { Button } from "@/components/ui/button";
@@ -44,6 +45,7 @@ type Props = {
   visible: boolean;
   onShortcut: (e: KeyboardEvent) => boolean;
   onRename?: (name: string) => void;
+  onFlag?: (flagged: boolean) => void;
   onEvent?: (event: SessionEvent) => void;
 };
 
@@ -72,6 +74,7 @@ export const SessionPane = memo(function SessionPane({
   visible,
   onShortcut,
   onRename,
+  onFlag,
   onEvent,
 }: Props) {
   const draggable = useDraggable({ id: session.sessionId });
@@ -97,6 +100,11 @@ export const SessionPane = memo(function SessionPane({
     });
     if (!path) return;
     await invoke("write_text_file", { path, content });
+  };
+
+  const handleFlag = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    onFlag?.(!session.flagged);
   };
 
   const defaultLabel = session.kind === "terminal" ? "SHELL" : `#${String(index + 1).padStart(2, "0")}`;
@@ -234,6 +242,20 @@ export const SessionPane = memo(function SessionPane({
           title="Export transcript"
         >
           <Download className="size-3" />
+        </button>
+        <button
+          type="button"
+          onClick={handleFlag}
+          className={cn(
+            "rounded p-0.5 transition-colors hover:bg-muted/60",
+            session.flagged
+              ? `${FLAGGED_COLOR} hover:text-sky-300`
+              : "text-muted-foreground/25 hover:text-foreground",
+          )}
+          tabIndex={-1}
+          title={session.flagged ? "Clear follow-up flag" : "Flag for follow-up"}
+        >
+          {session.flagged ? <BookmarkCheck className="size-3" /> : <Bookmark className="size-3" />}
         </button>
         <button
           type="button"
