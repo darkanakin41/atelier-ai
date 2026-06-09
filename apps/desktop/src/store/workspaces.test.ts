@@ -39,6 +39,13 @@ vi.mock("./backend", () => ({
   isOnline: () => mockBackendState.online,
 }));
 
+const { mockToast } = vi.hoisted(() => ({
+  mockToast: Object.assign(vi.fn().mockReturnValue("toast-id-1"), {
+    dismiss: vi.fn(),
+  }),
+}));
+vi.mock("sonner", () => ({ toast: mockToast }));
+
 const { useWorkspaces, useActiveWorkspace, useActiveLayout } = await import("./workspaces");
 
 const layoutOf = (wsId: string) => useWorkspaces.getState().layouts[wsId];
@@ -56,6 +63,7 @@ function reset() {
     restorable: {},
     loaded: false,
     pendingSync: [],
+    previewDetections: {},
   } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
 }
 
@@ -1346,5 +1354,156 @@ describe("sendTicketToAgent", () => {
     seed([{ id: "b1", type: "board", name: "B", folder: "", agentId: "claude", board: { connectionId: "c", provider: "gitlab", query: {} }, createdAt: 1, sessionCount: 0 }]);
     await useWorkspaces.getState().sendTicketToAgent({ ticket, target: { kind: "existing", workspaceId: "b1" } });
     expect(mockInvoke).not.toHaveBeenCalled();
+  });
+});
+
+describe("preview actions", () => {
+  beforeEach(() => {
+    mockGet.mockResolvedValue(null);
+    mockSet.mockResolvedValue(undefined);
+    mockSave.mockResolvedValue(undefined);
+    mockToast.mockClear();
+    mockToast.dismiss.mockClear();
+    useWorkspaces.setState({
+      workspaces: [
+        {
+          id: "ws-1",
+          type: "workbench" as const,
+          name: "My Project",
+          folder: "/home/user/project",
+          agentId: "claude" as const,
+          createdAt: Date.now(),
+          sessionCount: 0,
+        },
+      ],
+      history: [],
+      activeId: undefined,
+      layouts: {},
+      restorable: {},
+      loaded: true,
+      pendingSync: [],
+      previewDetections: {},
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+  });
+
+  describe("setDetectedPreviewUrl", () => {
+    it("sets detectedUrl in previewDetections", () => {
+      useWorkspaces.getState().setDetectedPreviewUrl("ws-1", "http://localhost:5173");
+      expect(useWorkspaces.getState().previewDetections["ws-1"]).toBe("http://localhost:5173");
+    });
+
+    it("fires a toast with the detected URL", () => {
+      useWorkspaces.getState().setDetectedPreviewUrl("ws-1", "http://localhost:5173");
+      expect(mockToast).toHaveBeenCalledOnce();
+      const [msg, opts] = mockToast.mock.calls[0];
+      expect(msg).toContain("Dev server detected");
+      expect(opts.action.label).toBe("Open preview");
+    });
+
+    it("is a no-op when the same URL is already detected (no duplicate toast)", () => {
+      useWorkspaces.getState().setDetectedPreviewUrl("ws-1", "http://localhost:5173");
+      useWorkspaces.getState().setDetectedPreviewUrl("ws-1", "http://localhost:5173");
+      expect(mockToast).toHaveBeenCalledOnce();
+    });
+
+    it("dismisses the toast when Open preview is clicked", () => {
+      useWorkspaces.getState().setDetectedPreviewUrl("ws-1", "http://localhost:5173");
+      const [, opts] = mockToast.mock.calls[0];
+      opts.action.onClick();
+      expect(mockToast.dismiss).toHaveBeenCalledWith("toast-id-1");
+    });
+
+    it("is a no-op when the workspace already has that URL open as its active preview", () => {
+      useWorkspaces.setState({
+        workspaces: [
+          {
+            id: "ws-1",
+            type: "workbench" as const,
+            name: "My Project",
+            folder: "/home/user/project",
+            agentId: "claude" as const,
+            createdAt: Date.now(),
+            sessionCount: 0,
+            preview: { url: "http://localhost:5173" },
+          },
+        ],
+      } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+      useWorkspaces.getState().setDetectedPreviewUrl("ws-1", "http://localhost:5173");
+      expect(mockToast).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("openPreview", () => {
+    it("persists preview.url on the workspace", async () => {
+      await useWorkspaces.getState().openPreview("ws-1", "http://localhost:5173");
+      const ws = useWorkspaces.getState().workspaces.find((w) => w.id === "ws-1");
+      expect(ws?.preview?.url).toBe("http://localhost:5173");
+    });
+
+    it("calls store.set and store.save to persist", async () => {
+      await useWorkspaces.getState().openPreview("ws-1", "http://localhost:5173");
+      expect(mockSet).toHaveBeenCalledWith("workspaces", expect.arrayContaining([
+        expect.objectContaining({ id: "ws-1", preview: { url: "http://localhost:5173" } }),
+      ]));
+      expect(mockSave).toHaveBeenCalled();
+    });
+
+    it("clears previewDetections for the workspace", async () => {
+      useWorkspaces.setState({
+        previewDetections: { "ws-1": "http://localhost:5173" },
+      } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+      await useWorkspaces.getState().openPreview("ws-1", "http://localhost:5173");
+      expect(useWorkspaces.getState().previewDetections["ws-1"]).toBeUndefined();
+    });
+  });
+
+  describe("closePreview", () => {
+    it("removes preview from the workspace", async () => {
+      useWorkspaces.setState({
+        workspaces: [
+          {
+            id: "ws-1",
+            type: "workbench" as const,
+            name: "My Project",
+            folder: "/home/user/project",
+            agentId: "claude" as const,
+            createdAt: Date.now(),
+            sessionCount: 0,
+            preview: { url: "http://localhost:5173" },
+          },
+        ],
+      } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+      await useWorkspaces.getState().closePreview("ws-1");
+      const ws = useWorkspaces.getState().workspaces.find((w) => w.id === "ws-1");
+      expect(ws?.preview).toBeUndefined();
+    });
+
+    it("calls store.set and store.save to persist", async () => {
+      useWorkspaces.setState({
+        workspaces: [
+          {
+            id: "ws-1",
+            type: "workbench" as const,
+            name: "My Project",
+            folder: "/home/user/project",
+            agentId: "claude" as const,
+            createdAt: Date.now(),
+            sessionCount: 0,
+            preview: { url: "http://localhost:5173" },
+          },
+        ],
+      } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+      await useWorkspaces.getState().closePreview("ws-1");
+      expect(mockSet).toHaveBeenCalled();
+      expect(mockSave).toHaveBeenCalled();
+    });
+
+    it("clears previewDetections for the workspace", async () => {
+      useWorkspaces.setState({
+        previewDetections: { "ws-1": "http://localhost:5173" },
+      } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+      await useWorkspaces.getState().closePreview("ws-1");
+      expect(useWorkspaces.getState().previewDetections["ws-1"]).toBeUndefined();
+    });
   });
 });

@@ -28,6 +28,13 @@ vi.mock("./ptyStreaming", () => ({
   },
 }));
 
+const mockSetDetectedPreviewUrl = vi.hoisted(() => vi.fn());
+vi.mock("@/store/workspaces", () => ({
+  useWorkspaces: {
+    getState: () => ({ setDetectedPreviewUrl: mockSetDetectedPreviewUrl }),
+  },
+}));
+
 const mockStatus = vi.hoisted(() => ({
   startLocal: vi.fn(),
   stopLocal: vi.fn(),
@@ -381,6 +388,19 @@ describe("usePtySession", () => {
     expect(mockStreamerInstance.forward).not.toHaveBeenCalled();
   });
 
+  it("does not call setDetectedPreviewUrl when URL data arrives after unmount", async () => {
+    const term = makeFakeTerm();
+    const ref = { current: term };
+    const { unmount } = renderHook(() =>
+      usePtySession("s1", ref as any, { command: "pwsh", args: [], workspaceId: "ws-1" }),
+    );
+    await act(async () => {});
+    unmount();
+    const bytes = new TextEncoder().encode("Local: http://localhost:5173/\n");
+    act(() => { capturedDataHandler?.(bytes); });
+    expect(mockSetDetectedPreviewUrl).not.toHaveBeenCalled();
+  });
+
   it("when tauriTransport.start rejects, calls term.writeln with error message", async () => {
     mockTransport.start.mockRejectedValue(new Error("spawn failed"));
     const term = makeFakeTerm();
@@ -609,5 +629,58 @@ describe("usePtySession", () => {
     expect(mockStatus.stopRemote).toHaveBeenCalled();
     expect(mockStatus.stopLocal).not.toHaveBeenCalled();
     expect(mockStatus.unStatus).toHaveBeenCalled();
+  });
+
+  describe("dev server detection", () => {
+    it("dispatches detected URL when workspaceId is provided", async () => {
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      renderHook(() =>
+        usePtySession("s1", ref as any, { command: "pwsh", args: [], workspaceId: "ws-1" }),
+      );
+      await act(async () => {});
+      const bytes = new TextEncoder().encode("Local: http://localhost:5173/\n");
+      act(() => { capturedDataHandler?.(bytes); });
+      expect(mockSetDetectedPreviewUrl).toHaveBeenCalledWith("ws-1", "http://localhost:5173");
+    });
+
+    it("does not dispatch when no URL is in the output", async () => {
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      renderHook(() =>
+        usePtySession("s1", ref as any, { command: "pwsh", args: [], workspaceId: "ws-1" }),
+      );
+      await act(async () => {});
+      const bytes = new TextEncoder().encode("some plain text output\n");
+      act(() => { capturedDataHandler?.(bytes); });
+      expect(mockSetDetectedPreviewUrl).not.toHaveBeenCalled();
+    });
+
+    it("skips detection when workspaceId is not provided", async () => {
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      renderHook(() =>
+        usePtySession("s1", ref as any, { command: "pwsh", args: [] }),
+      );
+      await act(async () => {});
+      const bytes = new TextEncoder().encode("Local: http://localhost:5173/\n");
+      act(() => { capturedDataHandler?.(bytes); });
+      expect(mockSetDetectedPreviewUrl).not.toHaveBeenCalled();
+    });
+
+    it("detects URL split across two consecutive chunks", async () => {
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      renderHook(() =>
+        usePtySession("s1", ref as any, { command: "pwsh", args: [], workspaceId: "ws-1" }),
+      );
+      await act(async () => {});
+      // Split "http://localhost:5173" across two chunks
+      const chunk1 = new TextEncoder().encode("Local: http://local");
+      const chunk2 = new TextEncoder().encode("host:5173/\n");
+      act(() => { capturedDataHandler?.(chunk1); });
+      act(() => { capturedDataHandler?.(chunk2); });
+      expect(mockSetDetectedPreviewUrl).toHaveBeenCalledWith("ws-1", "http://localhost:5173");
+    });
   });
 });

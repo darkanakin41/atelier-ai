@@ -1,6 +1,7 @@
 import { create, type StoreApi } from "zustand";
 import { LazyStore } from "@tauri-apps/plugin-store";
 import { invoke } from "@tauri-apps/api/core";
+import { toast } from "sonner";
 import type { BoardDescriptor, Ticket } from "@atelier/shared";
 import { resolveLaunchOptions, type AgentId, type LaunchOptions } from "@/lib/agents";
 import { composeTicketMarkdown } from "@/lib/ticketMarkdown";
@@ -28,6 +29,7 @@ export type Workspace = {
   launchDefaults?: LaunchOptions;
   // Present only on board spaces.
   board?: BoardDescriptor;
+  preview?: { url: string };
   createdAt: number;
   lastOpenedAt?: number;
   sessionCount: number;
@@ -81,6 +83,10 @@ type State = {
   restorable: Record<string, RestorableLayout>;
   loaded: boolean;
   pendingSync: string[];
+  previewDetections: Record<string, string>;
+  setDetectedPreviewUrl: (workspaceId: string, url: string) => void;
+  openPreview: (workspaceId: string, url: string) => Promise<void>;
+  closePreview: (workspaceId: string) => Promise<void>;
 
   load: () => Promise<void>;
   probe: () => Promise<void>;
@@ -120,6 +126,7 @@ function fromBackend(bw: BackendWorkspace, local?: Workspace): Workspace {
     env: local?.env,
     lastOpenedAt: local?.lastOpenedAt,
     sessionCount: local?.sessionCount ?? 0,
+    preview: local?.preview,
   };
 }
 
@@ -278,6 +285,44 @@ export const useWorkspaces = create<State>((set, get) => ({
   restorable: {},
   loaded: false,
   pendingSync: [],
+  previewDetections: {},
+
+  setDetectedPreviewUrl: (workspaceId, url) => {
+    if (get().previewDetections[workspaceId] === url) return;
+    if (get().workspaces.find((w) => w.id === workspaceId)?.preview?.url === url) return;
+    set({ previewDetections: { ...get().previewDetections, [workspaceId]: url } });
+    const id = toast(`Dev server detected — ${url.replace(/^https?:\/\//, "")}`, {
+      action: {
+        label: "Open preview",
+        onClick: () => {
+          useWorkspaces.getState().openPreview(workspaceId, url);
+          toast.dismiss(id);
+        },
+      },
+    });
+  },
+
+  openPreview: async (workspaceId, url) => {
+    const workspaces = get().workspaces.map((ws) =>
+      ws.id === workspaceId ? { ...ws, preview: { url } } : ws,
+    );
+    const previewDetections = { ...get().previewDetections };
+    delete previewDetections[workspaceId];
+    set({ workspaces, previewDetections });
+    await persistCache(workspaces);
+  },
+
+  closePreview: async (workspaceId) => {
+    const workspaces = get().workspaces.map((ws) => {
+      if (ws.id !== workspaceId) return ws;
+      const { preview: _removed, ...rest } = ws;
+      return rest as Workspace;
+    });
+    const previewDetections = { ...get().previewDetections };
+    delete previewDetections[workspaceId];
+    set({ workspaces, previewDetections });
+    await persistCache(workspaces);
+  },
 
   load: async () => {
     // Load local cache first for immediate display
