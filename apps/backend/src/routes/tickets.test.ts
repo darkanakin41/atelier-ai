@@ -60,20 +60,20 @@ describe("ticketRoutes", () => {
     it("validates the query and returns normalized tickets from the connector", async () => {
       mockSelectReturns([row]);
       const validated = { projectId: "7" };
-      const listTickets = vi.fn().mockResolvedValue([ticket]);
+      const listTickets = vi.fn().mockResolvedValue({ tickets: [ticket], isLast: true });
       getConnector.mockReturnValue({ validateQuery: vi.fn().mockReturnValue(validated), listTickets });
 
       const res = await post(app, "/tickets/list", { connectionId: CONN_ID, query: { projectId: "7" } });
 
       expect(res.statusCode).toBe(200);
-      expect(res.json()).toEqual([ticket]);
-      expect(listTickets).toHaveBeenCalledWith(ctx, validated);
+      expect(res.json()).toEqual({ tickets: [ticket], isLast: true });
+      expect(listTickets).toHaveBeenCalledWith(ctx, validated, undefined);
     });
 
     it("forwards email from the DB row into the ConnectionContext", async () => {
       mockSelectReturns([{ ...row, email: "user@example.com" }]);
       const validated = { projectId: "7" };
-      const listTickets = vi.fn().mockResolvedValue([ticket]);
+      const listTickets = vi.fn().mockResolvedValue({ tickets: [ticket], isLast: true });
       getConnector.mockReturnValue({ validateQuery: vi.fn().mockReturnValue(validated), listTickets });
 
       const res = await post(app, "/tickets/list", { connectionId: CONN_ID, query: { projectId: "7" } });
@@ -82,13 +82,14 @@ describe("ticketRoutes", () => {
       expect(listTickets).toHaveBeenCalledWith(
         { baseUrl: row.baseUrl, token: row.token, email: "user@example.com" },
         validated,
+        undefined,
       );
     });
 
     it("coerces a null email to undefined in the ConnectionContext", async () => {
       mockSelectReturns([{ ...row, email: null }]);
       const validated = { projectId: "7" };
-      const listTickets = vi.fn().mockResolvedValue([ticket]);
+      const listTickets = vi.fn().mockResolvedValue({ tickets: [ticket], isLast: true });
       getConnector.mockReturnValue({ validateQuery: vi.fn().mockReturnValue(validated), listTickets });
 
       const res = await post(app, "/tickets/list", { connectionId: CONN_ID, query: { projectId: "7" } });
@@ -118,6 +119,17 @@ describe("ticketRoutes", () => {
       const res = await post(app, "/tickets/list", { connectionId: CONN_ID, query: { bad: true } });
       expect(res.statusCode).toBe(400);
       expect(res.json()).toMatchObject({ error: "invalid query" });
+    });
+
+    it("forwards pageToken to the connector", async () => {
+      mockSelectReturns([row]);
+      const validated = { projectId: "7" };
+      const listTickets = vi.fn().mockResolvedValue({ tickets: [], isLast: true });
+      getConnector.mockReturnValue({ validateQuery: vi.fn().mockReturnValue(validated), listTickets });
+
+      await post(app, "/tickets/list", { connectionId: CONN_ID, query: { projectId: "7" }, pageToken: "cursor123" });
+
+      expect(listTickets).toHaveBeenCalledWith(ctx, validated, "cursor123");
     });
 
     it("returns 500 on a malformed request envelope", async () => {
