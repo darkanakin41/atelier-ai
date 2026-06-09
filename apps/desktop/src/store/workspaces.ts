@@ -194,7 +194,7 @@ function upsertHistory(history: WorkspaceSnapshot[], ws: Workspace): WorkspaceSn
     // For workbenches, also deduplicate by identity so re-created workspaces
     // collapse to one entry. Boards use id-only dedup (empty folder would
     // otherwise incorrectly merge unrelated boards).
-    if (ws.type === "workbench" && h.type !== "board" &&
+    if (ws.type === "workbench" && h.type === "workbench" &&
       h.folder === ws.folder &&
       h.name === ws.name &&
       h.agentId === ws.agentId &&
