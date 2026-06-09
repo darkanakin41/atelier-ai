@@ -8,6 +8,7 @@ import type { LaunchOptions } from "@/lib/agents";
 const ALIASES = ["opus", "sonnet", "haiku"] as const;
 const DEFAULT = "__default__";
 const CUSTOM = "__custom__";
+const LABEL_CLASS = "font-mono text-[9px] tracking-[0.2em] text-muted-foreground/60 uppercase";
 
 function selectValueFrom(model?: string): string {
   if (!model) return DEFAULT;
@@ -21,6 +22,8 @@ export function LaunchControls({
   value: LaunchOptions;
   onChange: (next: LaunchOptions) => void;
 }) {
+  // Holds "Custom…" selected while value.model is still empty (before the user types).
+  // Without this flag, clearing the model string would silently flip the select back to Default.
   const [customMode, setCustomMode] = useState(false);
   const sel =
     customMode || (value.model && !(ALIASES as readonly string[]).includes(value.model))
@@ -33,7 +36,7 @@ export function LaunchControls({
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-2">
-        <Label htmlFor={modelId} className="font-mono text-[9px] tracking-[0.2em] text-muted-foreground/60 uppercase">
+        <Label htmlFor={modelId} className={LABEL_CLASS}>
           Model
         </Label>
         <Select
@@ -77,7 +80,7 @@ export function LaunchControls({
       />
 
       <div className="flex flex-col gap-2">
-        <Label htmlFor={extraArgsId} className="font-mono text-[9px] tracking-[0.2em] text-muted-foreground/60 uppercase">
+        <Label htmlFor={extraArgsId} className={LABEL_CLASS}>
           Extra arguments
         </Label>
         <Input
