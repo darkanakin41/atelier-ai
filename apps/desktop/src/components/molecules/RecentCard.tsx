@@ -1,5 +1,7 @@
 import { Server } from "lucide-react";
 import { StatusDot } from "@/components/atoms/StatusDot";
+import { WorkspaceTypeIcon } from "@/components/atoms/WorkspaceTypeIcon";
+import { workspaceFolderLabel } from "@/lib/workspaceType";
 import { cn } from "@/lib/utils";
 import type { WorkspaceSnapshot } from "@/store/workspaces";
 
@@ -33,10 +35,11 @@ export function RecentCard({ snapshot, exists, running, index, onOpen }: Props) 
         <div className="flex items-center gap-2">
           <StatusDot status={running ? "working" : exists ? "idle" : "exited"} />
           <span className={cn(
-            "flex-1 truncate font-mono text-xs font-medium",
+            "flex items-center gap-1 flex-1 truncate font-mono text-xs font-medium",
             !exists && "line-through decoration-muted-foreground/40",
           )}>
-            {snapshot.name}
+            <WorkspaceTypeIcon type={snapshot.type} className="size-2.5 shrink-0 text-muted-foreground/50" />
+            <span className="truncate">{snapshot.name}</span>
           </span>
           {snapshot.remoteHost && (
             <span title={snapshot.remoteHost}>
@@ -45,7 +48,7 @@ export function RecentCard({ snapshot, exists, running, index, onOpen }: Props) 
           )}
         </div>
         <span className="mt-0.5 truncate pl-3.5 font-mono text-[10px] text-muted-foreground/40">
-          {snapshot.folder}
+          {workspaceFolderLabel(snapshot.type, snapshot.folder)}
         </span>
       </button>
     </li>

@@ -6,6 +6,7 @@ import {
 } from "@/components/ui/context-menu";
 import { Button } from "@/components/ui/button";
 import { WorkspaceAvatar } from "@/components/atoms/WorkspaceAvatar";
+import { WorkspaceTypeIcon } from "@/components/atoms/WorkspaceTypeIcon";
 import { EmptyState } from "@/components/atoms/EmptyState";
 import { ImportWorkspaceButton } from "@/components/atoms/ImportWorkspaceButton";
 import { WorkspaceRow } from "@/components/molecules/WorkspaceRow";
@@ -74,13 +75,16 @@ export function Sidebar({ onNewWorkspace, width, collapsed, onToggleCollapse, on
                 <button
                   type="button"
                   onClick={() => openWorkspace(ws.id)}
-                  title={ws.name}
+                  title={ws.type === "board" ? `${ws.name} (Board)` : ws.name}
                   className={cn(
                     "rounded p-1 transition-colors",
                     active ? "bg-amber/10" : "hover:bg-muted/60",
                   )}
                 >
-                  <WorkspaceAvatar name={ws.name} status={status} />
+                  {/* boards have no PTY sessions so the avatar's status signal is irrelevant; icon replaces it */}
+                  {ws.type === "board"
+                    ? <WorkspaceTypeIcon type={ws.type} className={cn("size-4", active ? "text-foreground" : "text-muted-foreground/60")} />
+                    : <WorkspaceAvatar name={ws.name} status={status} />}
                 </button>
               </ContextMenuTrigger>
               <WorkspaceContextMenu workspace={ws} />

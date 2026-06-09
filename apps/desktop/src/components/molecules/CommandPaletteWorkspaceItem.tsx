@@ -1,10 +1,13 @@
 import { Server } from "lucide-react";
 import { StatusDot } from "@/components/atoms/StatusDot";
+import { WorkspaceTypeIcon } from "@/components/atoms/WorkspaceTypeIcon";
+import { workspaceFolderLabel } from "@/lib/workspaceType";
 import { cn } from "@/lib/utils";
 
-type WorkspaceItem = {
+export type WorkspaceItem = {
   kind: "workspace";
   id: string;
+  type: "workbench" | "board";
   name: string;
   folder: string;
   remoteHost?: string;
@@ -32,13 +35,14 @@ export function CommandPaletteWorkspaceItem({ item, isActive, onActivate, onHove
       <StatusDot status={item.running ? "working" : "idle"} />
       <span className="min-w-0 flex-1">
         <span
-          className="block truncate font-mono text-sm font-medium"
+          className="flex items-center gap-1 truncate font-mono text-sm font-medium"
           style={{ color: isActive ? "var(--amber)" : undefined }}
         >
-          {item.name}
+          <WorkspaceTypeIcon type={item.type} className="size-3 shrink-0 opacity-60" />
+          <span className="truncate">{item.name}</span>
         </span>
         <span className="block truncate font-mono text-[10px] text-muted-foreground/40">
-          {item.folder}
+          {workspaceFolderLabel(item.type, item.folder)}
         </span>
       </span>
       {item.remoteHost && (
