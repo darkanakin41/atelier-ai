@@ -133,6 +133,7 @@ describe("jiraConnector.listTickets", () => {
     const body = JSON.parse(init.body as string);
     expect(body.jql).toContain('project = "FOO"');
     expect(body.jql).toContain('status = "In Progress"');
+    expect(body.nextPageToken).toBeUndefined();
     expect(result).toHaveProperty("tickets");
     expect(result).toHaveProperty("isLast");
     expect(result).toHaveProperty("nextPageToken");
@@ -187,9 +188,8 @@ describe("jiraConnector.listTickets", () => {
     await expect(jiraConnector.listTickets(conn, query)).rejects.toThrow("500");
   });
 
-  it("throws ZodError when no filter fields or JQL are provided", async () => {
-    const query = jiraConnector.validateQuery({});
-    await expect(jiraConnector.listTickets(conn, query)).rejects.toThrow("At least one filter field or JQL is required");
+  it("throws ZodError when no filter fields or JQL are provided", () => {
+    expect(() => jiraConnector.validateQuery({})).toThrow("At least one filter field or JQL is required");
   });
 });
 

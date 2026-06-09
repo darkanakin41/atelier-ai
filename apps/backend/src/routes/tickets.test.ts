@@ -134,6 +134,18 @@ describe("ticketRoutes", () => {
       expect(res.json()).toEqual({ tickets: [], isLast: true });
     });
 
+    it("passes nextPageToken from the connector through to the response", async () => {
+      mockSelectReturns([row]);
+      const validated = { projectId: "7" };
+      const listTickets = vi.fn().mockResolvedValue({ tickets: [], isLast: false, nextPageToken: "tok2" });
+      getConnector.mockReturnValue({ validateQuery: vi.fn().mockReturnValue(validated), listTickets });
+
+      const res = await post(app, "/tickets/list", { connectionId: CONN_ID, query: { projectId: "7" } });
+
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual({ tickets: [], isLast: false, nextPageToken: "tok2" });
+    });
+
     it("returns 500 on a malformed request envelope", async () => {
       const res = await post(app, "/tickets/list", { connectionId: "not-a-uuid", query: {} });
       expect(res.statusCode).toBe(500);

@@ -69,19 +69,20 @@ export const jiraConnector: TicketConnector = {
   provider: "jira",
 
   validateQuery(params: unknown): JiraQuery {
-    return JiraQuerySchema.parse(params);
-  },
-
-  async listTickets(conn: ConnectionContext, query: unknown, pageToken?: string): Promise<ListTicketsResponse> {
-    const q = JiraQuerySchema.parse(query);
-    const jql = resolveJql(q);
-    if (!jql) {
+    const q = JiraQuerySchema.parse(params);
+    if (!resolveJql(q)) {
       throw new z.ZodError([{
         code: "custom",
         path: ["query"],
         message: "At least one filter field or JQL is required",
       }]);
     }
+    return q;
+  },
+
+  async listTickets(conn: ConnectionContext, query: unknown, pageToken?: string): Promise<ListTicketsResponse> {
+    const q = JiraQuerySchema.parse(query);
+    const jql = resolveJql(q);
     const body: Record<string, unknown> = { jql, fields: ISSUE_FIELDS.split(","), maxResults: 50 };
     if (pageToken) body.nextPageToken = pageToken;
     const res = await fetch(`${conn.baseUrl}/rest/api/3/search/jql`, {

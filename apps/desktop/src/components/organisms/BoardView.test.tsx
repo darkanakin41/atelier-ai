@@ -336,6 +336,40 @@ describe("BoardView — infinite scroll", () => {
     restore();
   });
 
+  it("ignores a second sentinel fire while page 2 is already loading", async () => {
+    let resolvePage2!: (r: unknown) => void;
+    mockClient.listTickets
+      .mockResolvedValueOnce({ tickets: [ticket({ title: "T1" })], isLast: false, nextPageToken: "tok1" })
+      .mockReturnValueOnce(new Promise((r) => (resolvePage2 = r)));
+
+    let observerCallback!: IntersectionObserverCallback;
+    const restore = mockIntersectionObserver((cb) => {
+      observerCallback = cb;
+    });
+
+    render(<BoardView workspaceId="ws1" mode="saved" />);
+    await flush();
+
+    // Fire the observer twice in rapid succession
+    act(() => {
+      observerCallback([{ isIntersecting: true }] as IntersectionObserverEntry[], {} as IntersectionObserver);
+    });
+    act(() => {
+      observerCallback([{ isIntersecting: true }] as IntersectionObserverEntry[], {} as IntersectionObserver);
+    });
+
+    // Resolve the (only) page-2 call
+    act(() => {
+      resolvePage2({ tickets: [ticket({ id: "2", key: "t2", title: "T2" })], isLast: true });
+    });
+    await flush();
+
+    // Only 2 total calls: page 1 + exactly one page 2
+    expect(mockClient.listTickets).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("T2")).toBeInTheDocument();
+    restore();
+  });
+
   it("shows retry button on errorMore and retries on click", async () => {
     mockClient.listTickets
       .mockResolvedValueOnce({ tickets: [ticket({ title: "T1" })], isLast: false, nextPageToken: "tok1" })
