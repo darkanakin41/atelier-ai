@@ -234,3 +234,29 @@ describe("SessionPane inline rename", () => {
     expect(screen.queryByLabelText("Session name")).not.toBeInTheDocument();
   });
 });
+
+describe("SessionPane flag button", () => {
+  it("renders a bookmark button", () => {
+    render(<SessionPane {...baseProps} session={makeSession()} />);
+    expect(screen.getByTitle(/flag for follow-up/i)).toBeInTheDocument();
+  });
+
+  it("calls onFlag(true) when session is not flagged and button is clicked", () => {
+    const onFlag = vi.fn();
+    render(<SessionPane {...baseProps} session={makeSession({ flagged: false })} onFlag={onFlag} />);
+    fireEvent.click(screen.getByTitle(/flag for follow-up/i));
+    expect(onFlag).toHaveBeenCalledWith(true);
+  });
+
+  it("calls onFlag(false) when session is flagged and button is clicked", () => {
+    const onFlag = vi.fn();
+    render(<SessionPane {...baseProps} session={makeSession({ flagged: true })} onFlag={onFlag} />);
+    fireEvent.click(screen.getByTitle(/clear follow-up flag/i));
+    expect(onFlag).toHaveBeenCalledWith(false);
+  });
+
+  it("shows the filled bookmark when session is flagged", () => {
+    render(<SessionPane {...baseProps} session={makeSession({ flagged: true })} />);
+    expect(screen.getByTitle(/clear follow-up flag/i)).toBeInTheDocument();
+  });
+});

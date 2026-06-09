@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Check, X, Server } from "lucide-react";
+import { Check, X, Server, Bookmark } from "lucide-react";
 import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,6 +10,7 @@ import { AGENTS } from "@/lib/agents";
 import { workspaceSubtitle } from "@/lib/workspaceType";
 import { useWorkspaces, type Workspace } from "@/store/workspaces";
 import { cn } from "@/lib/utils";
+import { FLAGGED_COLOR } from "@/lib/flagColors";
 import type { SessionStatus } from "@/lib/sessionStatus";
 
 export type RowProps = {
@@ -17,11 +18,12 @@ export type RowProps = {
   active: boolean;
   sessionCount: number;
   status: SessionStatus;
+  hasFlagged?: boolean;
   style?: React.CSSProperties;
   onOpen: () => void;
 };
 
-export function WorkspaceRow({ workspace, active, sessionCount, status, style, onOpen }: RowProps) {
+export function WorkspaceRow({ workspace, active, sessionCount, status, hasFlagged, style, onOpen }: RowProps) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(workspace.name);
   const rename = useWorkspaces((s) => s.rename);
@@ -131,6 +133,12 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, style, o
                 style={{ background: "var(--amber-glow)", color: "var(--amber)" }}
               >
                 !
+              </span>
+            )}
+
+            {hasFlagged && (
+              <span title="Flagged for follow-up">
+                <Bookmark className={`size-2.5 ${FLAGGED_COLOR}`} />
               </span>
             )}
 

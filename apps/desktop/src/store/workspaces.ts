@@ -112,6 +112,7 @@ type State = {
   applySessionEvent: (workspaceId: string, sessionId: string, event: SessionEvent) => void;
   renameSession: (workspaceId: string, sessionId: string, name: string) => void;
   resetSession: (workspaceId: string, sessionId: string) => void;
+  flagSession: (workspaceId: string, sessionId: string, flagged: boolean) => void;
 };
 
 function fromBackend(bw: BackendWorkspace, local?: Workspace): Workspace {
@@ -713,6 +714,7 @@ export const useWorkspaces = create<State>((set, get) => ({
   },
 
   resetSession: (workspaceId, sessionId) => {
+    // epoch/status are runtime-only; intentionally NOT persisted to the restore blueprint.
     set((s) => {
       const layout = s.layouts[workspaceId];
       if (!layout || !layout.root) return s;
@@ -723,6 +725,19 @@ export const useWorkspaces = create<State>((set, get) => ({
       }));
       return { layouts: { ...s.layouts, [workspaceId]: { ...layout, root } } };
     });
+  },
+
+  flagSession: (workspaceId, sessionId, flagged) => {
+    // flagged is part of the restore blueprint — persist immediately.
+    let nextLayouts: Record<string, WorkspaceLayout> | undefined;
+    set((s) => {
+      const layout = s.layouts[workspaceId];
+      if (!layout || !layout.root) return s;
+      const root = replaceSession(layout.root, sessionId, (sess) => ({ ...sess, flagged: flagged || undefined }));
+      nextLayouts = { ...s.layouts, [workspaceId]: { ...layout, root } };
+      return { layouts: nextLayouts };
+    });
+    if (nextLayouts) void persistSessions(nextLayouts, get().restorable);
   },
 }));
 

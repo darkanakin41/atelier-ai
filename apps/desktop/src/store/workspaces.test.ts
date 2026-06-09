@@ -757,6 +757,39 @@ describe("tree layout actions", () => {
     expect(session?.status).toBe("working");
   });
 
+
+  it("flagSession sets the flagged field on the session", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    useWorkspaces.getState().flagSession(id, sid, true);
+    expect(findLeaf(layoutOf(id).root, sid)?.session.flagged).toBe(true);
+  });
+
+  it("flagSession clears the flagged field when passed false", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    useWorkspaces.getState().flagSession(id, sid, true);
+    useWorkspaces.getState().flagSession(id, sid, false);
+    expect(findLeaf(layoutOf(id).root, sid)?.session.flagged).toBeUndefined();
+  });
+
+  it("flagSession is a no-op for an unknown workspaceId", () => {
+    const id = seedActiveWorkspace();
+    const before = layoutOf(id);
+    useWorkspaces.getState().flagSession("nonexistent-ws", "any-session", true);
+    expect(layoutOf(id)).toBe(before);
+  });
+
+  it("flagSession is a no-op for an unknown sessionId", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const rootBefore = layoutOf(id).root;
+    useWorkspaces.getState().flagSession(id, "nonexistent-session", true);
+    expect(layoutOf(id).root).toBe(rootBefore);
+  });
+
   it("resetSession only touches the target session", () => {
     const id = seedActiveWorkspace();
     useWorkspaces.getState().addSession(id);
@@ -868,6 +901,21 @@ describe("persist side effects", () => {
     expect(mockSet.mock.calls.map(([k]) => k)).toContain("saved-sessions");
     const saved = setLastCallFor("saved-sessions");
     expect(saved["ws-1"].root.name).toBe("my tab");
+  });
+
+  it("flagSession persists the blueprint with the flagged field", () => {
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().open("ws-1");
+    useWorkspaces.getState().addSession("ws-1");
+    const sid = leavesOf("ws-1")[0].session.sessionId;
+    mockSet.mockClear();
+
+    useWorkspaces.getState().flagSession("ws-1", sid, true);
+
+    expect(mockSet.mock.calls.map(([k]) => k)).toContain("saved-sessions");
+    const saved = setLastCallFor("saved-sessions");
+    expect(saved["ws-1"].root.flagged).toBe(true);
   });
 
   it("reorderSessions persists the new session order", () => {
@@ -1507,3 +1555,4 @@ describe("preview actions", () => {
     });
   });
 });
+

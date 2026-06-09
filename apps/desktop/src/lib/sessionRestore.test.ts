@@ -92,4 +92,24 @@ describe("sessionRestore tree blueprints", () => {
     const leaf2 = collectLeaves(back.root)[0];
     expect(leaf2.session.launchOptions).toEqual({ model: "sonnet", planMode: true });
   });
+
+  it("round-trips a flagged session", () => {
+    const flaggedLeaf: LeafNode = {
+      id: "n-a", type: "leaf",
+      session: { sessionId: "a", kind: "agent", status: "working", flagged: true },
+    };
+    const layout: WorkspaceLayout = { root: flaggedLeaf, activeSessionId: "a" };
+    const { root } = rehydrate(toBlueprint(layout));
+    expect((root as LeafNode).session.flagged).toBe(true);
+  });
+
+  it("does not set flagged on a session that was not flagged", () => {
+    const unflaggedLeaf: LeafNode = {
+      id: "n-a", type: "leaf",
+      session: { sessionId: "a", kind: "agent", status: "working" },
+    };
+    const layout: WorkspaceLayout = { root: unflaggedLeaf, activeSessionId: "a" };
+    const { root } = rehydrate(toBlueprint(layout));
+    expect((root as LeafNode).session.flagged).toBeUndefined();
+  });
 });
