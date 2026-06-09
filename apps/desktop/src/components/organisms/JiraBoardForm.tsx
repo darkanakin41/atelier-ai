@@ -48,6 +48,7 @@ export function JiraBoardForm({ value, onChange }: Props) {
         assignee: str(value.assignee) || undefined,
         sprint: str(value.sprint) || undefined,
         labels: Array.isArray(value.labels) ? (value.labels as string[]) : undefined,
+        ticketKey: str(value.ticketKey) || undefined,
       });
       setJqlText(composed);
       setJqlMode(true);
@@ -148,6 +149,19 @@ export function JiraBoardForm({ value, onChange }: Props) {
               placeholder="bug, p1"
               value={Array.isArray(value.labels) ? (value.labels as string[]).join(", ") : ""}
               onChange={(e) => setLabels(e.target.value)}
+            />
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <Label htmlFor="jira-ticket-key" className={labelClass}>
+              Ticket Key
+            </Label>
+            <Input
+              id="jira-ticket-key"
+              className={fieldClass}
+              placeholder="TRS-1234"
+              value={str(value.ticketKey)}
+              onChange={(e) => build({ ticketKey: e.target.value })}
             />
           </div>
         </>
