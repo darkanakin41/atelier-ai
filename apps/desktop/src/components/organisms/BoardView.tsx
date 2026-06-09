@@ -56,7 +56,7 @@ export function BoardView({ workspaceId = "", mode, initialConnectionId }: Props
   type ListStatus = "idle" | "loading" | "done" | "error" | "incomplete" | "loadingMore" | "errorMore";
   const [listStatus, setListStatus] = useState<ListStatus>("idle");
   const [nextPageToken, setNextPageToken] = useState<string | undefined>(undefined);
-  const [isLast, setIsLast] = useState(false);
+  const [isLast, setIsLast] = useState(true);
   const loadSerial = useRef(0);
   const [selected, setSelected] = useState<Ticket | null>(null);
   const [sendTicket, setSendTicket] = useState<Ticket | null>(null);
@@ -72,7 +72,7 @@ export function BoardView({ workspaceId = "", mode, initialConnectionId }: Props
     setListStatus("loading");
     setTickets([]);
     setNextPageToken(undefined);
-    setIsLast(false);
+    setIsLast(true);
     client
       .listTickets(connectionId, debouncedQuery)
       .then(({ tickets, nextPageToken, isLast }) => {
@@ -123,7 +123,7 @@ export function BoardView({ workspaceId = "", mode, initialConnectionId }: Props
     );
     observer.observe(sentinelRef.current);
     return () => observer.disconnect();
-  }, [isLast, tickets.length]);
+  }, [isLast]);
 
   const detailReq = useRef(0);
   function openTicket(id: string) {
