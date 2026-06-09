@@ -1,4 +1,5 @@
 pub mod claude_account;
+pub mod preview;
 pub mod fs;
 pub mod jetbrains;
 pub mod pty;

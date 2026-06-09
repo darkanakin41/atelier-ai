@@ -14,6 +14,8 @@ import { useRecentFiles } from "@/store/recentFiles";
 import { SkillList } from "@/components/organisms/SkillList";
 import { SkillDetail } from "@/components/organisms/SkillDetail";
 import { useSkills } from "@/store/skills";
+import { useWorkspaces } from "@/store/workspaces";
+import { PreviewTabBody } from "@/components/organisms/PreviewTabBody";
 
 type NpmScript = { name: string; command: string };
 type NpmScriptsData = { package_manager: string; scripts: NpmScript[] };
@@ -27,7 +29,7 @@ type SectionState<T> = {
 
 const idle = <T,>(): SectionState<T> => ({ status: "idle", data: null, error: null });
 
-type Tab = "tools" | "files" | "skills";
+type Tab = "tools" | "files" | "skills" | "preview";
 const TABS: Tab[] = ["tools", "files", "skills"];
 
 type Props = {
@@ -58,6 +60,11 @@ export function WorkspacePanel({ workspaceId, folder, remoteHost, width, onRunSc
 
   const recentFiles = useRecentFiles((s) => s.files[workspaceId]) ?? [];
   const addRecentFile = useRecentFiles((s) => s.add);
+
+  const previewUrl = useWorkspaces((s) => s.workspaces.find((w) => w.id === workspaceId)?.preview?.url ?? null);
+  const previewDetectedUrl = useWorkspaces((s) => s.previewDetections[workspaceId] ?? null);
+  const openPreview = useWorkspaces((s) => s.openPreview);
+  const closePreview = useWorkspaces((s) => s.closePreview);
 
   const [runConfig, setRunConfig] = useState<RunConfig | null>(null);
   const [npmSection, setNpmSection] = useState<SectionState<NpmScriptsData>>(idle);
@@ -118,6 +125,10 @@ export function WorkspacePanel({ workspaceId, folder, remoteHost, width, onRunSc
       viewSkills(workspaceId, folder, remoteHost ?? null);
     }
   }, [activeTab, viewSkills, workspaceId, folder, remoteHost]);
+
+  useEffect(() => {
+    if (previewUrl) setActiveTab("preview");
+  }, [previewUrl]);
 
   // Watch local filesystem for changes and refresh git data automatically
   useEffect(() => {
@@ -225,6 +236,23 @@ export function WorkspacePanel({ workspaceId, folder, remoteHost, width, onRunSc
             {tab}
           </button>
         ))}
+        <button
+          type="button"
+          onClick={() => setActiveTab("preview")}
+          className={cn(
+            "relative px-3 py-2.5 font-mono text-[9px] font-medium tracking-[0.15em] uppercase transition-colors",
+            activeTab !== "preview" && "text-muted-foreground/40 hover:text-muted-foreground/70",
+          )}
+          style={activeTab === "preview" ? { color: "var(--amber)" } : undefined}
+        >
+          preview
+          {previewDetectedUrl !== null && previewDetectedUrl !== (previewUrl ?? "") && (
+            <span
+              className="absolute right-1 top-2 size-1.5 rounded-full bg-green-400"
+              style={{ boxShadow: "0 0 4px #4ade80" }}
+            />
+          )}
+        </button>
         <div className="ml-auto pr-2">
           <button
             type="button"
@@ -375,6 +403,15 @@ export function WorkspacePanel({ workspaceId, folder, remoteHost, width, onRunSc
           />
         )}
       </div>
+      {activeTab === "preview" && (
+        <PreviewTabBody
+          workspaceId={workspaceId}
+          url={previewUrl}
+          detectedUrl={previewDetectedUrl}
+          onOpenUrl={(url) => { void openPreview(workspaceId, url); }}
+          onClose={() => { void closePreview(workspaceId); }}
+        />
+      )}
     </aside>
   );
 }

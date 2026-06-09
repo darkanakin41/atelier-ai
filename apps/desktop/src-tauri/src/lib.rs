@@ -18,6 +18,7 @@ pub fn run() {
             app.manage(commands::watcher::WatcherMap::default());
             app.manage(commands::usage::UsageCache::default());
             app.manage(commands::status_watch::StatusWatcherMap::default());
+            app.manage(commands::preview::PreviewState::default());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -61,6 +62,9 @@ pub fn run() {
             commands::status_watch::status_watch_stop,
             commands::status_watch::status_watch_remote_start,
             commands::status_watch::status_watch_remote_stop,
+            commands::preview::preview_open,
+            commands::preview::preview_resize,
+            commands::preview::preview_close,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -6,6 +6,8 @@ import { PtyStreamer } from "./ptyStreaming";
 import { classifyScreen } from "./classifyScreen";
 import { statusTransport } from "./statusTransport";
 import type { SessionEvent } from "./sessionStatus";
+import { detectDevServer } from "./devServerDetector";
+import { useWorkspaces } from "@/store/workspaces";
 
 // Reclassify shortly after output settles. The screen itself reports whether
 // the agent is still working (interrupt chrome / spinner / "still running"), so
@@ -80,6 +82,9 @@ export function usePtySession(
         classifyTimer = setTimeout(reclassify, CLASSIFY_DEBOUNCE_MS);
       };
 
+      const textDecoder = new TextDecoder();
+      let detectionTail = "";          // rolling tail of last ~200 decoded chars
+
       const onData = (bytes: Uint8Array) => {
         // A channel message already in flight can arrive after cleanup has run
         // (disposed = true) but before `kill` stops the source — guard against
@@ -88,6 +93,14 @@ export function usePtySession(
         term.write(bytes);
         streamer.forward(bytes);
         if (!options.deterministic) scheduleClassify();
+        if (options.workspaceId) {
+          const chunk = textDecoder.decode(bytes);
+          // Keep a short tail so URLs split across chunk boundaries are still detected
+          const haystack = detectionTail + chunk;
+          const detected = detectDevServer(haystack);
+          if (detected) useWorkspaces.getState().setDetectedPreviewUrl(options.workspaceId, detected);
+          detectionTail = haystack.length > 200 ? haystack.slice(-200) : haystack;
+        }
       };
       unlistenExit = tauriTransport.onExit((id, exitCode) => {
         if (id !== ptySessionId || !started) return;
