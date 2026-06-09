@@ -4,9 +4,10 @@ import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { WorkspaceAvatar } from "@/components/atoms/WorkspaceAvatar";
+import { WorkspaceTypeIcon } from "@/components/atoms/WorkspaceTypeIcon";
 import { WorkspaceContextMenu } from "@/components/molecules/WorkspaceContextMenu";
 import { AGENTS } from "@/lib/agents";
-import { formatRelativeTime } from "@/lib/time";
+import { workspaceSubtitle } from "@/lib/workspaceType";
 import { useWorkspaces, type Workspace } from "@/store/workspaces";
 import { cn } from "@/lib/utils";
 import type { SessionStatus } from "@/lib/sessionStatus";
@@ -104,11 +105,17 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, style, o
             <WorkspaceAvatar name={workspace.name} status={status} />
 
             <div className="flex min-w-0 flex-1 flex-col">
-              <span className="truncate font-mono text-[13px]">{workspace.name}</span>
+              <span className="flex items-center gap-1 truncate font-mono text-[13px]">
+                <WorkspaceTypeIcon type={workspace.type} className="size-2.5 shrink-0 text-muted-foreground/50" />
+                <span className="truncate">{workspace.name}</span>
+              </span>
               <span className="truncate font-mono text-[8px] text-muted-foreground/30">
-                {AGENTS[workspace.agentId]?.label ?? workspace.agentId}
-                {workspace.lastOpenedAt ? ` · ${formatRelativeTime(workspace.lastOpenedAt)}` : ""}
-                {workspace.sessionCount > 0 ? ` · ${workspace.sessionCount} run${workspace.sessionCount === 1 ? "" : "s"}` : ""}
+                {workspaceSubtitle(
+                  workspace.type,
+                  AGENTS[workspace.agentId]?.label ?? workspace.agentId,
+                  workspace.lastOpenedAt,
+                  workspace.sessionCount,
+                )}
               </span>
             </div>
 

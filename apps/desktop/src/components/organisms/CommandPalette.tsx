@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Search } from "lucide-react";
 import { EmptyState } from "@/components/atoms/EmptyState";
-import { CommandPaletteWorkspaceItem } from "@/components/molecules/CommandPaletteWorkspaceItem";
+import { CommandPaletteWorkspaceItem, type WorkspaceItem } from "@/components/molecules/CommandPaletteWorkspaceItem";
 import { CommandPaletteGhostItem } from "@/components/molecules/CommandPaletteGhostItem";
 import { CommandPaletteActionItem } from "@/components/molecules/CommandPaletteActionItem";
 import { useWorkspaces } from "@/store/workspaces";
@@ -14,7 +14,6 @@ type Props = {
   onNewWorkspace: () => void;
 };
 
-type WorkspaceItem = { kind: "workspace"; id: string; name: string; folder: string; remoteHost?: string; running: boolean };
 type GhostItem = { kind: "ghost"; id: string; name: string; folder: string; remoteHost?: string; agentId: string };
 type ActionItem = { kind: "action"; id: string; label: string; hint: string; onSelect: () => void };
 type Item = WorkspaceItem | GhostItem | ActionItem;
@@ -62,6 +61,7 @@ export function CommandPalette({ open, onClose, onSelectWorkspace, onNewWorkspac
     .map((w) => ({
       kind: "workspace",
       id: w.id,
+      type: w.type,
       name: w.name,
       folder: w.folder,
       remoteHost: w.remoteHost,

@@ -218,6 +218,16 @@ describe("CommandPalette", () => {
     expect(screen.queryByText("Old Board")).not.toBeInTheDocument();
   });
 
+  it("shows 'Board' in the subtitle of a board workspace item, not the folder", () => {
+    mockState.workspaces = [
+      makeWorkspace({ id: "board-1", name: "My Board", type: "board", folder: "/should/not/show" }),
+    ];
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    expect(screen.getByText("My Board")).toBeInTheDocument();
+    expect(screen.getByText("Board")).toBeInTheDocument();
+    expect(screen.queryByText("/should/not/show")).not.toBeInTheDocument();
+  });
+
   it("hovering over the New workspace action item marks it active", () => {
     mockState.workspaces = [];
     mockState.history = [];

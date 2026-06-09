@@ -150,4 +150,38 @@ describe("WorkspaceRow", () => {
     fireEvent.keyDown(buttons[0], { key: "ArrowDown" });
     expect(document.activeElement).toBe(buttons[1]);
   });
+
+  it("board workspace renders a Kanban icon", () => {
+    const ws = makeWorkspace({ type: "board" });
+    const { container } = render(<WorkspaceRow {...DEFAULT_PROPS} workspace={ws} />);
+    expect(container.querySelector(".lucide-kanban")).toBeInTheDocument();
+  });
+
+  it("workbench workspace does not render a Kanban icon", () => {
+    const ws = makeWorkspace({ type: "workbench" });
+    const { container } = render(<WorkspaceRow {...DEFAULT_PROPS} workspace={ws} />);
+    expect(container.querySelector(".lucide-kanban")).not.toBeInTheDocument();
+  });
+
+  it("board workspace subtitle shows 'Board' instead of the agent label", () => {
+    const ws = makeWorkspace({ type: "board", lastOpenedAt: undefined });
+    render(<WorkspaceRow {...DEFAULT_PROPS} workspace={ws} />);
+    expect(screen.getByText("Board")).toBeInTheDocument();
+    expect(screen.queryByText(new RegExp(AGENTS["claude"].label))).not.toBeInTheDocument();
+  });
+
+  it("board workspace subtitle shows 'Board · <relative time>' when lastOpenedAt is set", () => {
+    const ws = makeWorkspace({ type: "board", lastOpenedAt: Date.now() - 60000 * 5 });
+    render(<WorkspaceRow {...DEFAULT_PROPS} workspace={ws} />);
+    const subtitle = screen.getByText(/Board/);
+    expect(subtitle.textContent).toContain("Board");
+    expect(subtitle.textContent).toContain("·");
+  });
+
+  it("board workspace subtitle shows plain 'Board' when lastOpenedAt is not set", () => {
+    const ws = makeWorkspace({ type: "board", lastOpenedAt: undefined, sessionCount: 0 });
+    render(<WorkspaceRow {...DEFAULT_PROPS} workspace={ws} />);
+    const subtitle = screen.getByText("Board");
+    expect(subtitle.textContent).toBe("Board");
+  });
 });
