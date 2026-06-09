@@ -341,4 +341,40 @@ describe("makeBackendClient", () => {
       expect(init.body).toBe(JSON.stringify(body));
     });
   });
+
+  describe("listTickets(connectionId, query)", () => {
+    it("sends POST to /tickets/list with connectionId and query, returns ListTicketsResponse", async () => {
+      const payload = { tickets: [], isLast: true };
+      mockFetch.mockResolvedValue(mockResponse(200, payload));
+
+      const client = makeBackendClient(BASE);
+      const result = await client.listTickets("conn-1", { projectId: "42" });
+
+      const [url, init] = mockFetch.mock.calls[0];
+      expect(url).toBe(`${BASE}/tickets/list`);
+      expect(init.method).toBe("POST");
+      expect(JSON.parse(init.body as string)).toEqual({ connectionId: "conn-1", query: { projectId: "42" } });
+      expect(result).toEqual(payload);
+    });
+
+    it("includes pageToken in request body when provided", async () => {
+      mockFetch.mockResolvedValue(mockResponse(200, { tickets: [], isLast: false, nextPageToken: "tok2" }));
+
+      const client = makeBackendClient(BASE);
+      await client.listTickets("conn-1", { projectId: "42" }, "tok1");
+
+      const body = JSON.parse(mockFetch.mock.calls[0][1].body as string);
+      expect(body.pageToken).toBe("tok1");
+    });
+
+    it("omits pageToken from request body when not provided", async () => {
+      mockFetch.mockResolvedValue(mockResponse(200, { tickets: [], isLast: true }));
+
+      const client = makeBackendClient(BASE);
+      await client.listTickets("conn-1", {});
+
+      const body = JSON.parse(mockFetch.mock.calls[0][1].body as string);
+      expect(body.pageToken).toBeUndefined();
+    });
+  });
 });

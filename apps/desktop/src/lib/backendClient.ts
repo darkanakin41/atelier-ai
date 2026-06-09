@@ -7,6 +7,7 @@ import type {
   CreateConnection,
   UpdateConnection,
   Ticket,
+  ListTicketsResponse,
 } from "@atelier/shared";
 
 export type BackendWorkspace = {
@@ -89,8 +90,8 @@ export function makeBackendClient(baseUrl: string) {
     deleteConnection: (id: string) => req<void>("DELETE", `/connections/${id}`),
     testConnection: (id: string) =>
       req<{ ok: boolean; message?: string }>("POST", `/connections/${id}/test`),
-    listTickets: (connectionId: string, query: Record<string, unknown>) =>
-      req<Ticket[]>("POST", "/tickets/list", { connectionId, query }),
+    listTickets: (connectionId: string, query: Record<string, unknown>, pageToken?: string) =>
+      req<ListTicketsResponse>("POST", "/tickets/list", { connectionId, query, ...(pageToken ? { pageToken } : {}) }),
     getTicket: (connectionId: string, id: string) =>
       req<Ticket>("POST", "/tickets/get", { connectionId, id }),
   };
