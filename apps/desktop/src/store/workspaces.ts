@@ -40,6 +40,7 @@ function migrateWorkspace(raw: Workspace): Workspace {
 
 export type WorkspaceSnapshot = {
   id: string;
+  type: "workbench" | "board";
   name: string;
   folder: string;
   agentId: AgentId;
@@ -181,20 +182,25 @@ async function persistPending(pending: string[]) {
 function upsertHistory(history: WorkspaceSnapshot[], ws: Workspace): WorkspaceSnapshot[] {
   const snapshot: WorkspaceSnapshot = {
     id: ws.id,
+    type: ws.type,
     name: ws.name,
     folder: ws.folder,
     agentId: ws.agentId,
     remoteHost: ws.remoteHost,
     lastOpenedAt: Date.now(),
   };
-  const filtered = history.filter(
-    (h) =>
-      h.id !== ws.id &&
-      !(h.folder === ws.folder &&
-        h.name === ws.name &&
-        h.agentId === ws.agentId &&
-        (h.remoteHost ?? null) === (ws.remoteHost ?? null)),
-  );
+  const filtered = history.filter((h) => {
+    if (h.id === ws.id) return false;
+    // For workbenches, also deduplicate by identity so re-created workspaces
+    // collapse to one entry. Boards use id-only dedup (empty folder would
+    // otherwise incorrectly merge unrelated boards).
+    if (ws.type === "workbench" && h.type === "workbench" &&
+      h.folder === ws.folder &&
+      h.name === ws.name &&
+      h.agentId === ws.agentId &&
+      (h.remoteHost ?? null) === (ws.remoteHost ?? null)) return false;
+    return true;
+  });
   return [snapshot, ...filtered].slice(0, HISTORY_LIMIT);
 }
 
@@ -276,7 +282,9 @@ export const useWorkspaces = create<State>((set, get) => ({
   load: async () => {
     // Load local cache first for immediate display
     const cached = ((await store.get<Workspace[]>(CACHE_KEY)) ?? []).map(migrateWorkspace);
-    const history = (await store.get<WorkspaceSnapshot[]>(HISTORY_KEY)) ?? [];
+    type RawSnapshot = Omit<WorkspaceSnapshot, "type"> & { type?: WorkspaceSnapshot["type"] };
+    const history = ((await store.get<RawSnapshot[]>(HISTORY_KEY)) ?? [])
+      .map((h): WorkspaceSnapshot => ({ type: "workbench", ...h }));
     const pending = (await store.get<string[]>(PENDING_KEY)) ?? [];
 
     const savedSessions =
@@ -533,8 +541,7 @@ export const useWorkspaces = create<State>((set, get) => ({
     const ws = s.workspaces.find((w) => w.id === id);
     if (!ws) return;
     const now = Date.now();
-    // Recent-history is for re-launching agent workspaces; boards (no folder/agent) are excluded.
-    const history = ws.type === "board" ? s.history : upsertHistory(s.history, { ...ws, lastOpenedAt: now });
+    const history = upsertHistory(s.history, { ...ws, lastOpenedAt: now });
     let workspaces = s.workspaces.map((w) => (w.id === id ? { ...w, lastOpenedAt: now } : w));
 
     let layout: WorkspaceLayout = s.layouts[id] ?? { root: null, activeSessionId: "" };

@@ -68,9 +68,9 @@ export function CommandPalette({ open, onClose, onSelectWorkspace, onNewWorkspac
       running: !!layouts[w.id],
     }));
 
-  // Ghost items: history entries not currently in workspaces
+  // Ghost items: workbench history entries not currently in workspaces (boards can't be re-created from history)
   const ghostItems: Item[] = history
-    .filter((h) => !liveIds.has(h.id) && (!q || h.name.toLowerCase().includes(q) || h.folder.toLowerCase().includes(q)))
+    .filter((h) => h.type !== "board" && !liveIds.has(h.id) && (!q || h.name.toLowerCase().includes(q) || h.folder.toLowerCase().includes(q)))
     .map((h) => ({
       kind: "ghost",
       id: h.id,

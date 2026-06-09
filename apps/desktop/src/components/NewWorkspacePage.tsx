@@ -241,7 +241,9 @@ export function NewWorkspacePage() {
               No history yet.
             </li>
           ) : (
-            history.map((snap, i) => {
+            history
+              .filter((snap) => !(snap.type === "board" && !liveIds.has(snap.id)))
+              .map((snap, i) => {
               const exists = liveIds.has(snap.id);
               return (
                 <RecentCard
@@ -253,7 +255,7 @@ export function NewWorkspacePage() {
                   onOpen={() => {
                     if (exists) {
                       openWorkspace(snap.id);
-                    } else {
+                    } else if (snap.type !== "board") {
                       create({
                         name: snap.name,
                         folder: snap.folder,

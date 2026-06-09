@@ -213,6 +213,19 @@ describe("useWorkspaces.load", () => {
     expect(s.layouts).toEqual({});
   });
 
+  it("backfills type:'workbench' on legacy history snapshots missing a type", async () => {
+    seedStore({
+      "workspace-history": [
+        { id: "h1", name: "H1", folder: "/h1", agentId: "claude", lastOpenedAt: 1 },
+        { id: "h2", name: "H2", folder: "/h2", agentId: "claude", lastOpenedAt: 2 },
+      ],
+    });
+    await useWorkspaces.getState().load();
+    const history = useWorkspaces.getState().history;
+    expect(history).toHaveLength(2);
+    expect(history.every((h) => h.type === "workbench")).toBe(true);
+  });
+
   it("load() migrates a legacy flat saved-sessions blueprint into a tree blueprint", async () => {
     seedStore({
       workspaces: [{ id: "w1", name: "W1", folder: "/w1", agentId: "claude", createdAt: 1, sessionCount: 0 }],
@@ -1175,7 +1188,7 @@ describe("board spaces", () => {
     expect(useWorkspaces.getState().workspaces.find((w) => w.id === id)).toBeUndefined();
   });
 
-  it("open on a board space does not add it to recent history", () => {
+  it("open on a board space records it in recent history with type=board", () => {
     seedState({
       workspaces: [{ id: "b1", type: "board", name: "B", folder: "", agentId: "claude", board: descriptor, createdAt: 1, sessionCount: 0 }],
       history: [],
@@ -1183,10 +1196,13 @@ describe("board spaces", () => {
       restorable: {},
     });
     useWorkspaces.getState().open("b1");
-    expect(useWorkspaces.getState().history).toEqual([]);
+    const history = useWorkspaces.getState().history;
+    expect(history).toHaveLength(1);
+    expect(history[0].id).toBe("b1");
+    expect(history[0].type).toBe("board");
   });
 
-  it("open on a workbench still records recent history", () => {
+  it("open on a workbench records it in recent history with type=workbench", () => {
     seedState({
       workspaces: [makeWs({ id: "wb1" })],
       history: [],
@@ -1197,6 +1213,22 @@ describe("board spaces", () => {
     const history = useWorkspaces.getState().history;
     expect(history).toHaveLength(1);
     expect(history[0].id).toBe("wb1");
+    expect(history[0].type).toBe("workbench");
+  });
+
+  it("opening two distinct board spaces with the same name and empty folder keeps both (id-only dedup)", () => {
+    seedState({
+      workspaces: [
+        { id: "b1", type: "board", name: "Sprint", folder: "", agentId: "claude", board: descriptor, createdAt: 1, sessionCount: 0 },
+        { id: "b2", type: "board", name: "Sprint", folder: "", agentId: "claude", board: descriptor, createdAt: 2, sessionCount: 0 },
+      ],
+      history: [],
+      layouts: {},
+      restorable: {},
+    });
+    useWorkspaces.getState().open("b1");
+    useWorkspaces.getState().open("b2");
+    expect(useWorkspaces.getState().history).toHaveLength(2);
   });
 
   it("updateBoardQuery leaves a non-board workspace untouched", async () => {

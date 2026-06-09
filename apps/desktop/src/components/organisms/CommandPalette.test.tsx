@@ -39,6 +39,7 @@ function makeWorkspace(overrides: Partial<Workspace> = {}): Workspace {
 function makeSnapshot(overrides: Partial<WorkspaceSnapshot> = {}): WorkspaceSnapshot {
   return {
     id: "snap-1",
+    type: "workbench",
     name: "Old Project",
     folder: "/home/user/old",
     agentId: "claude",
@@ -208,6 +209,13 @@ describe("CommandPalette", () => {
     });
     expect(mockState.open).toHaveBeenCalledWith("new-ws-id");
     expect(DEFAULT_PROPS.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not show deleted board history entries as ghost items (boards cannot be re-created)", () => {
+    mockState.workspaces = [];
+    mockState.history = [makeSnapshot({ id: "board-ghost", name: "Old Board", type: "board", folder: "" })];
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    expect(screen.queryByText("Old Board")).not.toBeInTheDocument();
   });
 
   it("hovering over the New workspace action item marks it active", () => {
