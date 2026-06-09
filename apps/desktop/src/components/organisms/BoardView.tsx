@@ -263,7 +263,8 @@ export function BoardView({ workspaceId = "", mode, initialConnectionId }: Props
               ))}
               <div ref={sentinelRef} className="h-px" />
               {listStatus === "loadingMore" && (
-                <div className="flex items-center justify-center py-2">
+                <div aria-live="polite" className="flex items-center justify-center py-2">
+                  <span className="sr-only">Loading more tickets…</span>
                   <span className="font-mono text-[9px] text-muted-foreground/40">Loading…</span>
                 </div>
               )}
@@ -272,6 +273,7 @@ export function BoardView({ workspaceId = "", mode, initialConnectionId }: Props
                   <span className="font-mono text-[9px] text-destructive/60">Failed to load more.</span>
                   <button
                     type="button"
+                    aria-label="Retry loading more tickets"
                     onClick={() => loadMoreRef.current?.()}
                     className="font-mono text-[9px] text-muted-foreground underline hover:text-foreground"
                   >

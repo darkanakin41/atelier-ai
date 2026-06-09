@@ -268,6 +268,32 @@ function mockIntersectionObserver(onConstruct: (cb: IntersectionObserverCallback
 }
 
 describe("BoardView — infinite scroll", () => {
+  it("auto-triggers loadMore when sentinel is immediately intersecting after page 1 loads", async () => {
+    mockClient.listTickets
+      .mockResolvedValueOnce({ tickets: [ticket({ title: "T1" })], isLast: false, nextPageToken: "tok1" })
+      .mockResolvedValueOnce({ tickets: [ticket({ id: "2", key: "t2", title: "T2" })], isLast: true });
+
+    let observerCallback!: IntersectionObserverCallback;
+    const restore = mockIntersectionObserver((cb, observe) => {
+      observerCallback = cb;
+      // Immediately fire the callback as if sentinel is in view on first observation
+      observe.mockImplementation(() => {
+        act(() => {
+          observerCallback([{ isIntersecting: true }] as IntersectionObserverEntry[], {} as IntersectionObserver);
+        });
+      });
+    });
+
+    render(<BoardView workspaceId="ws1" mode="saved" />);
+    await flush();
+
+    // Both T1 and T2 should be visible (auto-triggered on sentinel appearance)
+    expect(screen.getByText("T1")).toBeInTheDocument();
+    expect(screen.getByText("T2")).toBeInTheDocument();
+    expect(mockClient.listTickets).toHaveBeenCalledTimes(2);
+    restore();
+  });
+
   it("loads page 2 when IntersectionObserver sentinel fires", async () => {
     mockClient.listTickets
       .mockResolvedValueOnce({ tickets: [ticket({ id: "1", key: "t1", title: "T1" })], isLast: false, nextPageToken: "tok1" })
