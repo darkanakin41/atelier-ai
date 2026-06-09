@@ -4,6 +4,7 @@ import { RecentCard } from "./RecentCard";
 
 const snap = {
   id: "ws-1",
+  type: "workbench" as const,
   name: "atelier-ai",
   folder: "~/projects/atelier-ai",
   agentId: "claude" as const,

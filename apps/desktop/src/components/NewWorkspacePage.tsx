@@ -253,7 +253,7 @@ export function NewWorkspacePage() {
                   onOpen={() => {
                     if (exists) {
                       openWorkspace(snap.id);
-                    } else {
+                    } else if (snap.type !== "board") {
                       create({
                         name: snap.name,
                         folder: snap.folder,

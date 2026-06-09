@@ -1175,7 +1175,7 @@ describe("board spaces", () => {
     expect(useWorkspaces.getState().workspaces.find((w) => w.id === id)).toBeUndefined();
   });
 
-  it("open on a board space does not add it to recent history", () => {
+  it("open on a board space records it in recent history with type=board", () => {
     seedState({
       workspaces: [{ id: "b1", type: "board", name: "B", folder: "", agentId: "claude", board: descriptor, createdAt: 1, sessionCount: 0 }],
       history: [],
@@ -1183,10 +1183,13 @@ describe("board spaces", () => {
       restorable: {},
     });
     useWorkspaces.getState().open("b1");
-    expect(useWorkspaces.getState().history).toEqual([]);
+    const history = useWorkspaces.getState().history;
+    expect(history).toHaveLength(1);
+    expect(history[0].id).toBe("b1");
+    expect(history[0].type).toBe("board");
   });
 
-  it("open on a workbench still records recent history", () => {
+  it("open on a workbench records it in recent history with type=workbench", () => {
     seedState({
       workspaces: [makeWs({ id: "wb1" })],
       history: [],
@@ -1197,6 +1200,7 @@ describe("board spaces", () => {
     const history = useWorkspaces.getState().history;
     expect(history).toHaveLength(1);
     expect(history[0].id).toBe("wb1");
+    expect(history[0].type).toBe("workbench");
   });
 
   it("updateBoardQuery leaves a non-board workspace untouched", async () => {
