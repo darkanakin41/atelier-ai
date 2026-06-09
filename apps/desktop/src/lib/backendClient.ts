@@ -91,7 +91,7 @@ export function makeBackendClient(baseUrl: string) {
     testConnection: (id: string) =>
       req<{ ok: boolean; message?: string }>("POST", `/connections/${id}/test`),
     listTickets: (connectionId: string, query: Record<string, unknown>, pageToken?: string) =>
-      req<ListTicketsResponse>("POST", "/tickets/list", { connectionId, query, ...(pageToken ? { pageToken } : {}) }),
+      req<ListTicketsResponse>("POST", "/tickets/list", { connectionId, query, ...(pageToken !== undefined ? { pageToken } : {}) }),
     getTicket: (connectionId: string, id: string) =>
       req<Ticket>("POST", "/tickets/get", { connectionId, id }),
   };
