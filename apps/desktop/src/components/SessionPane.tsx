@@ -146,9 +146,12 @@ export const SessionPane = memo(function SessionPane({
       >
         <button
           type="button"
-          className="cursor-grab touch-none text-muted-foreground/25 hover:text-muted-foreground/60 active:cursor-grabbing"
-          {...attributes}
-          {...listeners}
+          className={cn(
+            "touch-none text-muted-foreground/25 hover:text-muted-foreground/60",
+            isFullscreen ? "cursor-default" : "cursor-grab active:cursor-grabbing",
+          )}
+          {...(!isFullscreen ? attributes : {})}
+          {...(!isFullscreen ? listeners : {})}
           tabIndex={-1}
         >
           <GripVertical className="size-3" />

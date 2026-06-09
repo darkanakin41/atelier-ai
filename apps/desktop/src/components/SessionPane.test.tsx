@@ -5,8 +5,8 @@ import type { Session } from "@/store/workspaces";
 
 vi.mock("@dnd-kit/core", () => ({
   useDraggable: () => ({
-    attributes: {},
-    listeners: {},
+    attributes: { "data-dnd-attributes": "" },
+    listeners: { "data-dnd-listeners": "" },
     setNodeRef: vi.fn(),
     transform: null,
     isDragging: false,
@@ -153,6 +153,25 @@ describe("SessionPane header controls", () => {
     expect(onSplit).toHaveBeenCalledWith("horizontal");
     fireEvent.click(screen.getByTitle("Split down"));
     expect(onSplit).toHaveBeenCalledWith("vertical");
+  });
+});
+
+describe("SessionPane drag grip", () => {
+  it("has cursor-grab and drag attributes when not fullscreen", () => {
+    const { container } = render(<SessionPane {...baseProps} session={makeSession()} />);
+    const grip = container.querySelector("button.cursor-grab") as HTMLElement;
+    expect(grip).not.toBeNull();
+    expect(grip).toHaveAttribute("data-dnd-attributes");
+    expect(grip).toHaveAttribute("data-dnd-listeners");
+  });
+
+  it("has cursor-default and no drag attributes when fullscreen", () => {
+    const { container } = render(<SessionPane {...baseProps} isFullscreen session={makeSession()} />);
+    expect(container.querySelector("button.cursor-grab")).toBeNull();
+    const grip = container.querySelector("button.cursor-default") as HTMLElement;
+    expect(grip).not.toBeNull();
+    expect(grip).not.toHaveAttribute("data-dnd-attributes");
+    expect(grip).not.toHaveAttribute("data-dnd-listeners");
   });
 });
 
