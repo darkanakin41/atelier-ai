@@ -13,7 +13,7 @@ async function loadConnection(id: string) {
 
 export async function ticketRoutes(app: FastifyInstance) {
   app.post("/tickets/list", async (req, reply) => {
-    const { connectionId, query } = ListTicketsRequestSchema.parse(req.body);
+    const { connectionId, query, pageToken } = ListTicketsRequestSchema.parse(req.body);
     const conn = await loadConnection(connectionId);
     if (!conn) return reply.status(404).send({ error: "connection not found" });
 
@@ -29,6 +29,7 @@ export async function ticketRoutes(app: FastifyInstance) {
     return connector.listTickets(
       { baseUrl: conn.baseUrl, token: conn.token, email: conn.email ?? undefined },
       validated,
+      pageToken,
     );
   });
 

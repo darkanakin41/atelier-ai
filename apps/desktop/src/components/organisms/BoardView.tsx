@@ -21,6 +21,8 @@ type Props = {
 
 type Query = Record<string, unknown>;
 
+type ListStatus = "idle" | "loading" | "done" | "error" | "incomplete" | "loadingMore" | "errorMore";
+
 export function BoardView({ workspaceId = "", mode, initialConnectionId }: Props) {
   const client = useBackend((s) => s.client);
   const createBoard = useWorkspaces((s) => s.createBoard);
@@ -53,7 +55,10 @@ export function BoardView({ workspaceId = "", mode, initialConnectionId }: Props
   const debouncedQuery = useDebouncedValue(query, 400);
 
   const [tickets, setTickets] = useState<Ticket[]>([]);
-  const [listStatus, setListStatus] = useState<"idle" | "loading" | "done" | "error" | "incomplete">("idle");
+  const [listStatus, setListStatus] = useState<ListStatus>("idle");
+  const [nextPageToken, setNextPageToken] = useState<string | undefined>(undefined);
+  const [isLast, setIsLast] = useState(true);
+  const loadSerial = useRef(0);
   const [selected, setSelected] = useState<Ticket | null>(null);
   const [sendTicket, setSendTicket] = useState<Ticket | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(true);
@@ -64,23 +69,65 @@ export function BoardView({ workspaceId = "", mode, initialConnectionId }: Props
 
   useEffect(() => {
     if (!connectionId) return;
-    let cancelled = false;
+    const serial = ++loadSerial.current;
     setListStatus("loading");
+    setTickets([]);
+    setNextPageToken(undefined);
+    setIsLast(true);
     client
       .listTickets(connectionId, debouncedQuery)
-      .then((rows) => {
-        if (cancelled) return;
-        setTickets(rows);
+      .then(({ tickets, nextPageToken, isLast }) => {
+        if (loadSerial.current !== serial) return;
+        setTickets(tickets);
+        setNextPageToken(nextPageToken);
+        setIsLast(isLast);
         setListStatus("done");
       })
       .catch((err) => {
-        if (cancelled) return;
+        if (loadSerial.current !== serial) return;
         setListStatus((err as { status?: number }).status === 400 ? "incomplete" : "error");
       });
     return () => {
-      cancelled = true;
+      loadSerial.current++;
     };
   }, [client, connectionId, debouncedQuery]);
+
+  const sentinelRef = useRef<HTMLDivElement>(null);
+  const loadMoreRef = useRef<(() => void) | null>(null);
+
+  function loadMore() {
+    if (!connectionId || !nextPageToken || isLast) return;
+    if (listStatus === "loading" || listStatus === "loadingMore") return;
+    const serial = ++loadSerial.current;
+    setListStatus("loadingMore");
+    client
+      .listTickets(connectionId, debouncedQuery, nextPageToken)
+      .then(({ tickets: newTickets, nextPageToken: newToken, isLast: newIsLast }) => {
+        if (loadSerial.current !== serial) return;
+        setTickets((prev) => [...prev, ...newTickets]);
+        setNextPageToken(newToken);
+        setIsLast(newIsLast);
+        setListStatus("done");
+      })
+      .catch(() => {
+        if (loadSerial.current !== serial) return;
+        setListStatus("errorMore");
+      });
+  }
+
+  loadMoreRef.current = loadMore;
+
+  useEffect(() => {
+    if (isLast || !sentinelRef.current) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) loadMoreRef.current?.();
+      },
+      { threshold: 0.1 },
+    );
+    observer.observe(sentinelRef.current);
+    return () => observer.disconnect();
+  }, [isLast]);
 
   const detailReq = useRef(0);
   function openTicket(id: string) {
@@ -179,7 +226,7 @@ export function BoardView({ workspaceId = "", mode, initialConnectionId }: Props
             <div className="flex flex-1 flex-col items-center justify-center gap-2 py-10">
               <span className="font-mono text-[10px] text-muted-foreground/25">No connection.</span>
             </div>
-          ) : listStatus === "loading" ? (
+          ) : tickets.length === 0 && listStatus === "loading" ? (
             <div className="flex flex-col gap-1 p-1">
               <span className="sr-only">Loading…</span>
               {[...Array(6)].map((_, i) => (
@@ -190,13 +237,13 @@ export function BoardView({ workspaceId = "", mode, initialConnectionId }: Props
                 />
               ))}
             </div>
-          ) : listStatus === "incomplete" ? (
+          ) : tickets.length === 0 && listStatus === "incomplete" ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-2 px-4 py-10 text-center">
               <span className="font-mono text-[10px] leading-relaxed text-muted-foreground/30">
                 Set a project or group to load tickets.
               </span>
             </div>
-          ) : listStatus === "error" ? (
+          ) : tickets.length === 0 && listStatus === "error" ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-2 py-10">
               <span className="font-mono text-[10px] text-destructive/60">Failed to load tickets.</span>
             </div>
@@ -205,14 +252,36 @@ export function BoardView({ workspaceId = "", mode, initialConnectionId }: Props
               <span className="font-mono text-[10px] text-muted-foreground/25">No tickets.</span>
             </div>
           ) : (
-            tickets.map((t) => (
-              <TicketRow
-                key={t.id}
-                ticket={t}
-                selected={selected?.id === t.id}
-                onSelect={() => openTicket(t.id)}
-              />
-            ))
+            <>
+              {tickets.map((t) => (
+                <TicketRow
+                  key={t.id}
+                  ticket={t}
+                  selected={selected?.id === t.id}
+                  onSelect={() => openTicket(t.id)}
+                />
+              ))}
+              <div ref={sentinelRef} className="h-px" />
+              {listStatus === "loadingMore" && (
+                <div aria-live="polite" className="flex items-center justify-center py-2">
+                  <span className="sr-only">Loading more tickets…</span>
+                  <span className="font-mono text-[9px] text-muted-foreground/40">Loading…</span>
+                </div>
+              )}
+              {listStatus === "errorMore" && (
+                <div className="flex items-center justify-center gap-2 py-2">
+                  <span className="font-mono text-[9px] text-destructive/60">Failed to load more.</span>
+                  <button
+                    type="button"
+                    aria-label="Retry loading more tickets"
+                    onClick={() => loadMoreRef.current?.()}
+                    className="font-mono text-[9px] text-muted-foreground underline hover:text-foreground"
+                  >
+                    Retry
+                  </button>
+                </div>
+              )}
+            </>
           )}
         </div>
       </div>

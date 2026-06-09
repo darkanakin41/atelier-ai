@@ -125,7 +125,7 @@ describe("jiraConnector.listTickets", () => {
       }),
     );
     const query = jiraConnector.validateQuery({ project: "FOO", status: "In Progress" });
-    await jiraConnector.listTickets(conn, query);
+    const result = await jiraConnector.listTickets(conn, query);
     expect(fetchSpy).toHaveBeenCalledOnce();
     const [url, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
     expect(url).toBe("https://myorg.atlassian.net/rest/api/3/search/jql");
@@ -133,6 +133,10 @@ describe("jiraConnector.listTickets", () => {
     const body = JSON.parse(init.body as string);
     expect(body.jql).toContain('project = "FOO"');
     expect(body.jql).toContain('status = "In Progress"');
+    expect(body.nextPageToken).toBeUndefined();
+    expect(result).toHaveProperty("tickets");
+    expect(result).toHaveProperty("isLast");
+    expect(result).toHaveProperty("nextPageToken");
   });
 
   it("uses raw jql when provided", async () => {
@@ -145,16 +149,35 @@ describe("jiraConnector.listTickets", () => {
     expect(body.jql).toBe('project = "BAR"');
   });
 
-  it("paginates using nextPageToken until isLast", async () => {
-    const issue2 = { ...minimalIssue, id: "10002", key: "FOO-2" };
-    const fetchSpy = vi.spyOn(globalThis, "fetch")
-      .mockResolvedValueOnce(new Response(JSON.stringify({ issues: [minimalIssue], isLast: false, nextPageToken: "tok1" }), { status: 200 }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ issues: [issue2], isLast: true }), { status: 200 }));
+  it("returns a single page with isLast: true and no cursor", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(JSON.stringify({ issues: [minimalIssue], isLast: true }), { status: 200 }),
+    );
     const query = jiraConnector.validateQuery({ project: "FOO" });
-    const tickets = await jiraConnector.listTickets(conn, query);
-    expect(tickets).toHaveLength(2);
-    const secondBody = JSON.parse((fetchSpy.mock.calls[1] as [string, RequestInit])[1].body as string);
-    expect(secondBody.nextPageToken).toBe("tok1");
+    const result = await jiraConnector.listTickets(conn, query);
+    expect(result.tickets).toHaveLength(1);
+    expect(result.isLast).toBe(true);
+    expect(result.nextPageToken).toBeUndefined();
+  });
+
+  it("passes pageToken as nextPageToken in the request body", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(JSON.stringify({ issues: [], isLast: true }), { status: 200 }),
+    );
+    const query = jiraConnector.validateQuery({ project: "FOO" });
+    await jiraConnector.listTickets(conn, query, "tok1");
+    const body = JSON.parse((fetchSpy.mock.calls[0] as [string, RequestInit])[1].body as string);
+    expect(body.nextPageToken).toBe("tok1");
+  });
+
+  it("returns nextPageToken from response when not last page", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(JSON.stringify({ issues: [minimalIssue], isLast: false, nextPageToken: "tok2" }), { status: 200 }),
+    );
+    const query = jiraConnector.validateQuery({ project: "FOO" });
+    const result = await jiraConnector.listTickets(conn, query);
+    expect(result.nextPageToken).toBe("tok2");
+    expect(result.isLast).toBe(false);
   });
 
   it("throws on API error", async () => {
@@ -165,9 +188,8 @@ describe("jiraConnector.listTickets", () => {
     await expect(jiraConnector.listTickets(conn, query)).rejects.toThrow("500");
   });
 
-  it("throws ZodError when no filter fields or JQL are provided", async () => {
-    const query = jiraConnector.validateQuery({});
-    await expect(jiraConnector.listTickets(conn, query)).rejects.toThrow("At least one filter field or JQL is required");
+  it("throws ZodError when no filter fields or JQL are provided", () => {
+    expect(() => jiraConnector.validateQuery({})).toThrow("At least one filter field or JQL is required");
   });
 });
 

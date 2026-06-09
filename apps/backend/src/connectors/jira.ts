@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Ticket, TicketRef } from "@atelier/shared";
+import type { Ticket, TicketRef, ListTicketsResponse } from "@atelier/shared";
 import { buildJql, JiraQuerySchema } from "@atelier/shared";
 import type { JiraGuidedQuery } from "@atelier/shared";
 import type { ConnectionContext, TicketConnector } from "./types.js";
@@ -69,41 +69,34 @@ export const jiraConnector: TicketConnector = {
   provider: "jira",
 
   validateQuery(params: unknown): JiraQuery {
-    return JiraQuerySchema.parse(params);
-  },
-
-  async listTickets(conn: ConnectionContext, query: unknown): Promise<Ticket[]> {
-    const q = JiraQuerySchema.parse(query);
-    const jql = resolveJql(q);
-    if (!jql) {
+    const q = JiraQuerySchema.parse(params);
+    if (!resolveJql(q)) {
       throw new z.ZodError([{
         code: "custom",
         path: ["query"],
         message: "At least one filter field or JQL is required",
       }]);
     }
-    const tickets: Ticket[] = [];
-    let nextPageToken: string | undefined;
+    return q;
+  },
 
-    while (true) {
-      const body: Record<string, unknown> = { jql, fields: ISSUE_FIELDS.split(","), maxResults: 50 };
-      if (nextPageToken) body.nextPageToken = nextPageToken;
-      const res = await fetch(`${conn.baseUrl}/rest/api/3/search/jql`, {
-        method: "POST",
-        headers: {
-          Authorization: authHeader(conn),
-          Accept: "application/json",
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(body),
-      });
-      if (!res.ok) throw new Error(`Jira API error: ${res.status} ${res.statusText}`);
-      const data = (await res.json()) as { issues: JiraIssue[]; isLast: boolean; nextPageToken?: string };
-      tickets.push(...data.issues.map((i) => normalizeIssue(i, conn.baseUrl)));
-      if (data.isLast || !data.nextPageToken) break;
-      nextPageToken = data.nextPageToken;
-    }
-    return tickets;
+  async listTickets(conn: ConnectionContext, query: unknown, pageToken?: string): Promise<ListTicketsResponse> {
+    const q = JiraQuerySchema.parse(query);
+    const jql = resolveJql(q);
+    const body: Record<string, unknown> = { jql, fields: ISSUE_FIELDS.split(","), maxResults: 50 };
+    if (pageToken) body.nextPageToken = pageToken;
+    const res = await fetch(`${conn.baseUrl}/rest/api/3/search/jql`, {
+      method: "POST",
+      headers: {
+        Authorization: authHeader(conn),
+        Accept: "application/json",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) throw new Error(`Jira API error: ${res.status} ${res.statusText}`);
+    const data = (await res.json()) as { issues: JiraIssue[]; isLast: boolean; nextPageToken?: string };
+    return { tickets: data.issues.map((i) => normalizeIssue(i, conn.baseUrl)), nextPageToken: data.nextPageToken, isLast: data.isLast };
   },
 
   async getTicket(conn: ConnectionContext, id: string): Promise<Ticket> {

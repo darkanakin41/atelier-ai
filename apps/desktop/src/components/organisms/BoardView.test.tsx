@@ -57,7 +57,7 @@ const ticket = (over: Partial<Ticket> = {}): Ticket => ({
 
 beforeEach(() => {
   vi.useFakeTimers();
-  mockClient.listTickets.mockReset().mockResolvedValue([ticket()]);
+  mockClient.listTickets.mockReset().mockResolvedValue({ tickets: [ticket()], isLast: true, nextPageToken: undefined });
   mockClient.getTicket.mockReset().mockResolvedValue(ticket());
   mockClient.getConnections.mockReset().mockResolvedValue([{ id: "conn9", provider: "gitlab", name: "Test", baseUrl: "http://x.com", createdAt: "", updatedAt: "" }]);
   mockWorkspaces.state.createBoard.mockReset().mockResolvedValue("new-board-id");
@@ -90,7 +90,7 @@ describe("BoardView — saved mode", () => {
   });
 
   it("renders results as rows and shows detail on select", async () => {
-    mockClient.listTickets.mockResolvedValue([ticket({ title: "Row title" })]);
+    mockClient.listTickets.mockResolvedValue({ tickets: [ticket({ title: "Row title" })], isLast: true, nextPageToken: undefined });
     render(<BoardView workspaceId="ws1" mode="saved" />);
     await flush();
     expect(screen.getByText("Row title")).toBeInTheDocument();
@@ -112,7 +112,7 @@ describe("BoardView — saved mode", () => {
   });
 
   it("refetches when a child ref is clicked", async () => {
-    mockClient.listTickets.mockResolvedValue([ticket()]);
+    mockClient.listTickets.mockResolvedValue({ tickets: [ticket()], isLast: true, nextPageToken: undefined });
     render(<BoardView workspaceId="ws1" mode="saved" />);
     await flush();
     mockClient.getTicket.mockResolvedValue(ticket({ children: [{ id: "1/3", key: "g#3", title: "Child" }] }));
@@ -218,11 +218,9 @@ describe("BoardView — filters sidebar toggle", () => {
 
 describe("BoardView — list states", () => {
   it("shows the loading state while the fetch is pending", () => {
-    let resolve!: (rows: Ticket[]) => void;
-    mockClient.listTickets.mockReturnValue(new Promise<Ticket[]>((r) => (resolve = r)));
+    mockClient.listTickets.mockReturnValue(new Promise(() => {}));
     render(<BoardView workspaceId="ws1" mode="saved" />);
     expect(screen.getByText("Loading…")).toBeInTheDocument();
-    resolve([]);
   });
 
   it("shows the error state on a non-400 rejection", async () => {
@@ -242,7 +240,7 @@ describe("BoardView — list states", () => {
   });
 
   it("shows the empty state when no tickets resolve", async () => {
-    mockClient.listTickets.mockResolvedValue([]);
+    mockClient.listTickets.mockResolvedValue({ tickets: [], isLast: true, nextPageToken: undefined });
     render(<BoardView workspaceId="ws1" mode="saved" />);
     await flush();
     expect(screen.getByText("No tickets.")).toBeInTheDocument();
@@ -252,5 +250,187 @@ describe("BoardView — list states", () => {
     mockWorkspaces.state.workspaces = [{ id: "ws1" }];
     render(<BoardView workspaceId="ws1" mode="saved" />);
     expect(screen.getByText("No connection.")).toBeInTheDocument();
+  });
+});
+
+function mockIntersectionObserver(onConstruct: (cb: IntersectionObserverCallback, observe: ReturnType<typeof vi.fn>, disconnect: ReturnType<typeof vi.fn>) => void) {
+  const originalIO = (globalThis as unknown as Record<string, unknown>).IntersectionObserver;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (globalThis as unknown as Record<string, unknown>).IntersectionObserver = function (cb: IntersectionObserverCallback) {
+    const observe = vi.fn();
+    const disconnect = vi.fn();
+    onConstruct(cb, observe, disconnect);
+    return { observe, disconnect };
+  };
+  return () => {
+    (globalThis as unknown as Record<string, unknown>).IntersectionObserver = originalIO;
+  };
+}
+
+describe("BoardView — infinite scroll", () => {
+  it("auto-triggers loadMore when sentinel is immediately intersecting after page 1 loads", async () => {
+    mockClient.listTickets
+      .mockResolvedValueOnce({ tickets: [ticket({ title: "T1" })], isLast: false, nextPageToken: "tok1" })
+      .mockResolvedValueOnce({ tickets: [ticket({ id: "2", key: "t2", title: "T2" })], isLast: true });
+
+    let observerCallback!: IntersectionObserverCallback;
+    const restore = mockIntersectionObserver((cb, observe) => {
+      observerCallback = cb;
+      // Immediately fire the callback as if sentinel is in view on first observation
+      observe.mockImplementation(() => {
+        act(() => {
+          observerCallback([{ isIntersecting: true }] as IntersectionObserverEntry[], {} as IntersectionObserver);
+        });
+      });
+    });
+
+    render(<BoardView workspaceId="ws1" mode="saved" />);
+    await flush();
+
+    // Both T1 and T2 should be visible (auto-triggered on sentinel appearance)
+    expect(screen.getByText("T1")).toBeInTheDocument();
+    expect(screen.getByText("T2")).toBeInTheDocument();
+    expect(mockClient.listTickets).toHaveBeenCalledTimes(2);
+    restore();
+  });
+
+  it("loads page 2 when IntersectionObserver sentinel fires", async () => {
+    mockClient.listTickets
+      .mockResolvedValueOnce({ tickets: [ticket({ id: "1", key: "t1", title: "T1" })], isLast: false, nextPageToken: "tok1" })
+      .mockResolvedValueOnce({ tickets: [ticket({ id: "2", key: "t2", title: "T2" })], isLast: true });
+
+    let observerCallback!: IntersectionObserverCallback;
+    let observeSpy!: ReturnType<typeof vi.fn>;
+    const restore = mockIntersectionObserver((cb, observe) => {
+      observerCallback = cb;
+      observeSpy = observe;
+    });
+
+    render(<BoardView workspaceId="ws1" mode="saved" />);
+    await flush();
+
+    expect(screen.getByText("T1")).toBeInTheDocument();
+    expect(observeSpy).toHaveBeenCalled();
+
+    act(() => {
+      observerCallback([{ isIntersecting: true }] as IntersectionObserverEntry[], {} as IntersectionObserver);
+    });
+    await flush();
+
+    expect(screen.getByText("T2")).toBeInTheDocument();
+    expect(mockClient.listTickets).toHaveBeenLastCalledWith("conn1", { projectId: "7" }, "tok1");
+    restore();
+  });
+
+  it("does not create an observer when isLast is true on page 1", async () => {
+    mockClient.listTickets.mockResolvedValueOnce({ tickets: [ticket()], isLast: true });
+    let observeSpy!: ReturnType<typeof vi.fn>;
+    const restore = mockIntersectionObserver((_cb, observe) => {
+      observeSpy = observe;
+    });
+
+    render(<BoardView workspaceId="ws1" mode="saved" />);
+    await flush();
+
+    expect(observeSpy).toBeUndefined();
+    restore();
+  });
+
+  it("ignores a second sentinel fire while page 2 is already loading", async () => {
+    let resolvePage2!: (r: unknown) => void;
+    mockClient.listTickets
+      .mockResolvedValueOnce({ tickets: [ticket({ title: "T1" })], isLast: false, nextPageToken: "tok1" })
+      .mockReturnValueOnce(new Promise((r) => (resolvePage2 = r)));
+
+    let observerCallback!: IntersectionObserverCallback;
+    const restore = mockIntersectionObserver((cb) => {
+      observerCallback = cb;
+    });
+
+    render(<BoardView workspaceId="ws1" mode="saved" />);
+    await flush();
+
+    // Fire the observer twice in rapid succession
+    act(() => {
+      observerCallback([{ isIntersecting: true }] as IntersectionObserverEntry[], {} as IntersectionObserver);
+    });
+    act(() => {
+      observerCallback([{ isIntersecting: true }] as IntersectionObserverEntry[], {} as IntersectionObserver);
+    });
+
+    // Resolve the (only) page-2 call
+    act(() => {
+      resolvePage2({ tickets: [ticket({ id: "2", key: "t2", title: "T2" })], isLast: true });
+    });
+    await flush();
+
+    // Only 2 total calls: page 1 + exactly one page 2
+    expect(mockClient.listTickets).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("T2")).toBeInTheDocument();
+    restore();
+  });
+
+  it("shows retry button on errorMore and retries on click", async () => {
+    mockClient.listTickets
+      .mockResolvedValueOnce({ tickets: [ticket({ title: "T1" })], isLast: false, nextPageToken: "tok1" })
+      .mockRejectedValueOnce(new Error("network fail"))
+      .mockResolvedValueOnce({ tickets: [ticket({ id: "2", key: "t2", title: "T2" })], isLast: true });
+
+    let observerCallback!: IntersectionObserverCallback;
+    const restore = mockIntersectionObserver((cb) => {
+      observerCallback = cb;
+    });
+
+    render(<BoardView workspaceId="ws1" mode="saved" />);
+    await flush();
+
+    act(() => {
+      observerCallback([{ isIntersecting: true }] as IntersectionObserverEntry[], {} as IntersectionObserver);
+    });
+    await flush();
+
+    expect(screen.getByText("Failed to load more.")).toBeInTheDocument();
+    const retryBtn = screen.getByRole("button", { name: /retry/i });
+    expect(retryBtn).toBeInTheDocument();
+
+    fireEvent.click(retryBtn);
+    await flush();
+
+    expect(screen.getByText("T2")).toBeInTheDocument();
+    expect(screen.queryByText("Failed to load more.")).not.toBeInTheDocument();
+    restore();
+  });
+
+  it("discards a stale loadMore response after query reset", async () => {
+    let resolvePage2!: (r: unknown) => void;
+    mockClient.listTickets
+      .mockResolvedValueOnce({ tickets: [ticket({ title: "T1" })], isLast: false, nextPageToken: "tok1" })
+      .mockReturnValueOnce(new Promise((r) => (resolvePage2 = r)))
+      .mockResolvedValueOnce({ tickets: [ticket({ title: "T3" })], isLast: true });
+
+    let observerCallback!: IntersectionObserverCallback;
+    const restore = mockIntersectionObserver((cb) => {
+      observerCallback = cb;
+    });
+
+    render(<BoardView workspaceId="ws1" mode="saved" />);
+    await flush();
+
+    act(() => {
+      observerCallback([{ isIntersecting: true }] as IntersectionObserverEntry[], {} as IntersectionObserver);
+    });
+
+    fireEvent.change(screen.getByLabelText("Project ID"), { target: { value: "99" } });
+    await flush();
+
+    act(() => {
+      resolvePage2({ tickets: [ticket({ title: "T2-stale" })], isLast: true });
+    });
+    await flush();
+
+    expect(screen.getByText("T3")).toBeInTheDocument();
+    expect(screen.queryByText("T2-stale")).not.toBeInTheDocument();
+    expect(screen.queryByText("T1")).not.toBeInTheDocument();
+    restore();
   });
 });
