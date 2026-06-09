@@ -35,6 +35,10 @@ describe("ListTicketsRequestSchema", () => {
     const req = { connectionId, query: {} };
     expect(ListTicketsRequestSchema.parse(req)).toEqual(req);
   });
+
+  it("rejects a non-string pageToken", () => {
+    expect(() => ListTicketsRequestSchema.parse({ connectionId, query: {}, pageToken: 123 })).toThrow();
+  });
 });
 
 describe("GetTicketRequestSchema", () => {
@@ -116,5 +120,18 @@ describe("ListTicketsResponseSchema", () => {
       nextPageToken: "token123",
     };
     expect(() => ListTicketsResponseSchema.parse(response)).toThrow();
+  });
+
+  it("accepts a response where ticket has nullish fields", () => {
+    const response = {
+      tickets: [{
+        id: "1", key: "PROJ-1", title: "T", description: "D",
+        status: "open", url: "https://example.com/issues/1",
+        assignee: null, author: null, milestone: null,
+        createdAt: null, updatedAt: null, labels: [], parent: null, children: [],
+      }],
+      isLast: true,
+    };
+    expect(ListTicketsResponseSchema.parse(response).tickets[0].assignee).toBeNull();
   });
 });
