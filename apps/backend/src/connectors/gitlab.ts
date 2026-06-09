@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Ticket } from "@atelier/shared";
+import type { Ticket, ListTicketsResponse } from "@atelier/shared";
 import type { ConnectionContext, TicketConnector } from "./types.js";
 
 export const GitLabQuerySchema = z
@@ -82,31 +82,23 @@ function queryParams(q: GitLabQuery): URLSearchParams {
   return p;
 }
 
-const MAX_PAGES = 50;
-
 export const gitlabConnector: TicketConnector = {
   provider: "gitlab",
 
   validateQuery: (params) => GitLabQuerySchema.parse(params),
 
-  async listTickets(conn: ConnectionContext, query: unknown): Promise<Ticket[]> {
+  async listTickets(conn: ConnectionContext, query: unknown, pageToken?: string): Promise<ListTicketsResponse> {
     const q = query as GitLabQuery;
     const endpoint = issuesEndpoint(conn.baseUrl, q);
     const params = queryParams(q);
     params.set("per_page", "100");
+    params.set("page", pageToken ?? "1");
 
-    const tickets: Ticket[] = [];
-    let page = 1;
-    for (let i = 0; i < MAX_PAGES; i++) {
-      params.set("page", String(page));
-      const res = await gitlabFetch(`${endpoint}?${params.toString()}`, conn.token);
-      const issues = (await res.json()) as GitLabIssue[];
-      tickets.push(...issues.map(normalizeIssue));
-      const next = Number(res.headers.get("x-next-page"));
-      if (!Number.isInteger(next) || next <= page) break;
-      page = next;
-    }
-    return tickets;
+    const res = await gitlabFetch(`${endpoint}?${params.toString()}`, conn.token);
+    const issues = (await res.json()) as GitLabIssue[];
+    const nextPage = res.headers.get("x-next-page");
+    const nextPageToken = nextPage && nextPage !== "" ? nextPage : undefined;
+    return { tickets: issues.map(normalizeIssue), nextPageToken, isLast: !nextPageToken };
   },
 
   async getTicket(conn: ConnectionContext, id: string): Promise<Ticket> {

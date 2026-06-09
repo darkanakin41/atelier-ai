@@ -117,10 +117,10 @@ describe("normalizeIssue", () => {
 describe("gitlabConnector.listTickets", () => {
   it("fetches project issues with the token header and normalizes them", async () => {
     const fetchFn = mockFetch({ body: [rawIssue] });
-    const tickets = await gitlabConnector.listTickets(conn, { projectId: "7", state: "opened" });
+    const result = await gitlabConnector.listTickets(conn, { projectId: "7", state: "opened" });
 
-    expect(tickets).toHaveLength(1);
-    expect(tickets[0].key).toBe("#42");
+    expect(result.tickets).toHaveLength(1);
+    expect(result.tickets[0].key).toBe("#42");
     const [url, init] = fetchFn.mock.calls[0];
     expect(url).toContain("/api/v4/projects/7/issues");
     expect(url).toContain("state=opened");
@@ -153,16 +153,19 @@ describe("gitlabConnector.listTickets", () => {
     expect(url).toContain("assignee_username=alice");
   });
 
-  it("follows x-next-page pagination and concatenates pages", async () => {
-    const fetchFn = mockFetch(
-      { body: [rawIssue], headers: { "x-next-page": "2" } },
-      { body: [{ ...rawIssue, iid: 43, id: 992 }], headers: { "x-next-page": "" } },
-    );
-    const tickets = await gitlabConnector.listTickets(conn, { projectId: "7" });
+  it("returns nextPageToken from x-next-page header when not last page", async () => {
+    mockFetch({ body: [rawIssue], headers: { "x-next-page": "2" } });
+    const result = await gitlabConnector.listTickets(conn, { projectId: "7" });
 
-    expect(tickets).toHaveLength(2);
-    expect(fetchFn).toHaveBeenCalledTimes(2);
-    expect(fetchFn.mock.calls[1][0]).toContain("page=2");
+    expect(result.tickets).toHaveLength(1);
+    expect(result.nextPageToken).toBe("2");
+    expect(result.isLast).toBe(false);
+  });
+
+  it("passes pageToken as the page query param", async () => {
+    const fetchFn = mockFetch({ body: [], headers: { "x-next-page": "" } });
+    await gitlabConnector.listTickets(conn, { projectId: "7" }, "3");
+    expect(fetchFn.mock.calls[0][0]).toContain("page=3");
   });
 
   it("throws when the provider responds with an error status", async () => {
