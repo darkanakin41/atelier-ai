@@ -58,6 +58,12 @@ describe("GitLabQuerySchema", () => {
   it("rejects an unknown state", () => {
     expect(() => GitLabQuerySchema.parse({ projectId: "7", state: "pending" })).toThrow();
   });
+
+  it("accepts a ticketNumber filter", () => {
+    expect(
+      GitLabQuerySchema.parse({ projectId: "7", ticketNumber: "39" }),
+    ).toMatchObject({ projectId: "7", ticketNumber: "39" });
+  });
 });
 
 describe("normalizeIssue", () => {
@@ -172,6 +178,13 @@ describe("gitlabConnector.listTickets", () => {
   it("throws when the provider responds with an error status", async () => {
     mockFetch({ body: { message: "401 Unauthorized" }, ok: false, status: 401 });
     await expect(gitlabConnector.listTickets(conn, { projectId: "7" })).rejects.toThrow();
+  });
+
+  it("passes ticketNumber as iids[] query param", async () => {
+    const fetchFn = mockFetch({ body: [] });
+    await gitlabConnector.listTickets(conn, { projectId: "7", ticketNumber: "39" });
+    const url = decodeURIComponent(fetchFn.mock.calls[0][0]);
+    expect(url).toContain("iids[]=39");
   });
 });
 

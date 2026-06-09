@@ -33,4 +33,12 @@ describe("buildJql", () => {
   it("escapes backslashes in values", () => {
     expect(buildJql({ project: "C:\\path" })).toBe('project = "C:\\\\path"');
   });
+  it("builds issueKey clause for ticketKey", () => {
+    expect(buildJql({ ticketKey: "TRS-1234" })).toBe('issueKey = "TRS-1234"');
+  });
+  it("combines ticketKey with project using AND", () => {
+    expect(buildJql({ project: "FOO", ticketKey: "FOO-5" })).toBe(
+      'project = "FOO" AND issueKey = "FOO-5"',
+    );
+  });
 });

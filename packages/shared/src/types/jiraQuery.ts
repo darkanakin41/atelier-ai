@@ -6,6 +6,7 @@ export interface JiraGuidedQuery {
   assignee?: string;
   sprint?: string;
   labels?: string[];
+  ticketKey?: string;
   jql?: string;
 }
 
@@ -15,6 +16,7 @@ export const JiraQuerySchema = z.object({
   assignee: z.string().optional(),
   sprint: z.string().optional(),
   labels: z.array(z.string()).optional(),
+  ticketKey: z.string().optional(),
   jql: z.string().optional(),
 });
 
@@ -30,5 +32,6 @@ export function buildJql(query: JiraGuidedQuery): string {
   if (query.sprint) clauses.push(`sprint = "${escapeJql(query.sprint)}"`);
   if (query.labels?.length)
     clauses.push(`labels in (${query.labels.map((l) => `"${escapeJql(l)}"`).join(", ")})`);
+  if (query.ticketKey) clauses.push(`issueKey = "${escapeJql(query.ticketKey)}"`);
   return clauses.join(" AND ");
 }

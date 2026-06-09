@@ -88,4 +88,11 @@ describe("GitLabBoardForm", () => {
     expect(screen.getByLabelText("Group ID")).toBeInTheDocument();
     expect(screen.queryByLabelText("Project ID")).not.toBeInTheDocument();
   });
+
+  it("emits ticketNumber when typed", () => {
+    const onChange = vi.fn();
+    render(<GitLabBoardForm value={{ projectId: "1" }} onChange={onChange} />);
+    fireEvent.change(screen.getByLabelText("Ticket Number"), { target: { value: "39" } });
+    expect(onChange).toHaveBeenLastCalledWith({ projectId: "1", ticketNumber: "39" });
+  });
 });

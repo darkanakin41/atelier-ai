@@ -170,6 +170,20 @@ export function GitLabBoardForm({ value, onChange }: Props) {
           className={fieldClass}
         />
       </div>
+
+      <div className="flex flex-col gap-1">
+        <Label htmlFor="gitlab-ticket-number" className={labelClass}>
+          Ticket Number
+        </Label>
+        <Input
+          id="gitlab-ticket-number"
+          type="text"
+          value={str(value.ticketNumber)}
+          onChange={(e) => build({ ticketNumber: e.target.value })}
+          placeholder="39"
+          className={fieldClass}
+        />
+      </div>
     </div>
   );
 }

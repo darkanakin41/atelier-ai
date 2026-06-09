@@ -101,4 +101,24 @@ describe("JiraBoardForm", () => {
     const lastCall = onChange.mock.calls[onChange.mock.calls.length - 1][0];
     expect(lastCall).toHaveProperty("jql");
   });
+
+  it("renders Ticket Key field in guided mode", () => {
+    render(<JiraBoardForm value={{}} onChange={vi.fn()} />);
+    expect(screen.getByLabelText("Ticket Key")).toBeInTheDocument();
+  });
+
+  it("emits ticketKey when typed in guided mode", () => {
+    const onChange = vi.fn();
+    render(<JiraBoardForm value={{}} onChange={onChange} />);
+    fireEvent.change(screen.getByLabelText("Ticket Key"), { target: { value: "TRS-1234" } });
+    expect(onChange).toHaveBeenLastCalledWith({ ticketKey: "TRS-1234" });
+  });
+
+  it("includes issueKey clause in JQL when ticketKey is set and mode toggles to JQL", async () => {
+    const user = userEvent.setup();
+    render(<JiraBoardForm value={{ ticketKey: "FOO-5" }} onChange={vi.fn()} />);
+    await user.click(screen.getByRole("switch"));
+    const textarea = screen.getByLabelText("JQL") as HTMLTextAreaElement;
+    expect(textarea.value).toContain('issueKey = "FOO-5"');
+  });
 });

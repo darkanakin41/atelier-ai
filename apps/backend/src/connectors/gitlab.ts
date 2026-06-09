@@ -11,6 +11,7 @@ export const GitLabQuerySchema = z
     milestone: z.string().optional(),
     search: z.string().optional(),
     assignee: z.string().optional(),
+    ticketNumber: z.string().optional(),
   })
   .refine((q) => Boolean(q.projectId) !== Boolean(q.groupId), {
     message: "exactly one of projectId or groupId is required",
@@ -79,6 +80,7 @@ function queryParams(q: GitLabQuery): URLSearchParams {
   if (q.milestone) p.set("milestone", q.milestone);
   if (q.search) p.set("search", q.search);
   if (q.assignee) p.set("assignee_username", q.assignee);
+  if (q.ticketNumber) p.append("iids[]", q.ticketNumber);
   return p;
 }
 
