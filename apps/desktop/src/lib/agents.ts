@@ -32,6 +32,8 @@ export type LaunchOptions = {
 // trailing token) so the user's own quoting survives. quoteModel single-quotes
 // the free-text model value for the remote bash path (the local pwsh -Command
 // string is re-parsed by pwsh, so it stays unquoted there).
+// Note: extraArgs quoting semantics differ by platform — pwsh re-parses locally,
+// bash parses remotely. This is intentional; users must quote for their target shell.
 function buildLaunchArgs(launch?: LaunchOptions, quoteModel = false): string[] {
   if (!launch) return [];
   const out: string[] = [];

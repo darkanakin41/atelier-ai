@@ -1,11 +1,12 @@
 import type {
   PaneNode, Session, SplitDirection, WorkspaceLayout,
 } from "@/lib/workspaceTypes";
+import type { LaunchOptions } from "@/lib/agents";
 import { normalize } from "@/lib/paneSizes";
 import { makeLeaf, collectLeaves } from "@/lib/paneTree";
 
 export type RestorableNode =
-  | { type: "leaf"; kind: Session["kind"]; name?: string; launchOptions?: import("@/lib/agents").LaunchOptions }
+  | { type: "leaf"; kind: Session["kind"]; name?: string; launchOptions?: LaunchOptions }
   | { type: "split"; direction: SplitDirection; sizes: number[]; children: RestorableNode[] };
 
 export type RestorableLayout = {

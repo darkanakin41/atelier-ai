@@ -180,6 +180,56 @@ describe("NewWorkspacePage", () => {
     expect(mockWorkspaces.state.create).not.toHaveBeenCalled();
   });
 
+  it("Launch defaults toggle is hidden by default and reveals LaunchControls on click", async () => {
+    const user = userEvent.setup();
+    render(<NewWorkspacePage />);
+
+    // LaunchControls is hidden — Model label not yet in DOM
+    expect(screen.queryByText("Model")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /launch defaults/i }));
+
+    expect(screen.getByText("Model")).toBeInTheDocument();
+    expect(screen.getByText("Extra arguments")).toBeInTheDocument();
+  });
+
+  it("Launch defaults toggle re-hides LaunchControls on second click", async () => {
+    const user = userEvent.setup();
+    render(<NewWorkspacePage />);
+
+    const toggle = screen.getByRole("button", { name: /launch defaults/i });
+    await user.click(toggle);
+    expect(screen.getByText("Model")).toBeInTheDocument();
+
+    await user.click(toggle);
+    expect(screen.queryByText("Model")).not.toBeInTheDocument();
+  });
+
+  it("launchDefaults changed via LaunchControls are forwarded to create()", async () => {
+    const user = userEvent.setup();
+    render(<NewWorkspacePage />);
+
+    // Open LaunchControls and pick Sonnet
+    await user.click(screen.getByRole("button", { name: /launch defaults/i }));
+    await user.click(screen.getByRole("combobox", { name: /model/i }));
+    await user.click(screen.getByRole("option", { name: "Sonnet" }));
+
+    // Pick folder and fill name, then submit
+    await user.click(screen.getByRole("button", { name: /pick folder/i }));
+    await waitFor(() => expect(screen.getByText("/home/user/my-project")).toBeInTheDocument());
+    const nameInput = screen.getByLabelText("NAME");
+    await user.clear(nameInput);
+    await user.type(nameInput, "My Workspace");
+
+    await user.click(screen.getByRole("button", { name: "LAUNCH" }));
+
+    await waitFor(() =>
+      expect(mockWorkspaces.state.create).toHaveBeenCalledWith(
+        expect.objectContaining({ launchDefaults: { model: "sonnet", planMode: undefined, extraArgs: undefined } }),
+      ),
+    );
+  });
+
   it("switching MACHINE clears the picked folder and name", async () => {
     mockInvoke.mockImplementation((cmd: string) =>
       cmd === "read_ssh_hosts"

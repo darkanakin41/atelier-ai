@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, beforeAll } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { LaunchControls } from "./LaunchControls";
+import type { LaunchOptions } from "@/lib/agents";
 
 beforeAll(() => {
   // jsdom lacks these APIs that Radix Select relies on for pointer interaction.
@@ -52,6 +54,23 @@ describe("LaunchControls", () => {
     await user.click(screen.getByRole("combobox"));
     await user.click(screen.getByRole("option", { name: "Custom…" }));
     expect(screen.getByLabelText(/custom model/i)).toBeInTheDocument();
+  });
+
+  it("selecting an alias after custom mode hides the custom input and emits the alias", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    // Stateful wrapper so value updates when onChange fires (controlled component)
+    function Wrapper() {
+      const [value, setValue] = useState<LaunchOptions>({ model: "claude-custom" });
+      return <LaunchControls value={value} onChange={(v) => { setValue(v); onChange(v); }} />;
+    }
+    render(<Wrapper />);
+    expect(screen.getByLabelText(/custom model/i)).toBeInTheDocument();
+    // Select an alias — customMode resets, parent value updates, custom input disappears
+    await user.click(screen.getByRole("combobox"));
+    await user.click(screen.getByRole("option", { name: "Sonnet" }));
+    expect(screen.queryByLabelText(/custom model/i)).not.toBeInTheDocument();
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ model: "sonnet" }));
   });
 
   it("selecting an alias emits model:<alias>", async () => {
