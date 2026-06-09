@@ -127,9 +127,11 @@ describe("ticketRoutes", () => {
       const listTickets = vi.fn().mockResolvedValue({ tickets: [], isLast: true });
       getConnector.mockReturnValue({ validateQuery: vi.fn().mockReturnValue(validated), listTickets });
 
-      await post(app, "/tickets/list", { connectionId: CONN_ID, query: { projectId: "7" }, pageToken: "cursor123" });
+      const res = await post(app, "/tickets/list", { connectionId: CONN_ID, query: { projectId: "7" }, pageToken: "cursor123" });
 
       expect(listTickets).toHaveBeenCalledWith(ctx, validated, "cursor123");
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual({ tickets: [], isLast: true });
     });
 
     it("returns 500 on a malformed request envelope", async () => {
