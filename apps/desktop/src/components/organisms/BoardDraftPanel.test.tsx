@@ -54,7 +54,7 @@ const conn = (over: Partial<Connection> = {}): Connection => ({
 beforeEach(() => {
   vi.clearAllMocks();
   mockClient.getConnections.mockResolvedValue([conn()]);
-  mockClient.listTickets.mockResolvedValue([]);
+  mockClient.listTickets.mockResolvedValue({ tickets: [], isLast: true, nextPageToken: undefined });
   mockClient.getTicket.mockResolvedValue(null);
 });
 
