@@ -121,6 +121,7 @@ describe("gitlabConnector.listTickets", () => {
 
     expect(result.tickets).toHaveLength(1);
     expect(result.tickets[0].key).toBe("#42");
+    expect(result.isLast).toBe(true);
     const [url, init] = fetchFn.mock.calls[0];
     expect(url).toContain("/api/v4/projects/7/issues");
     expect(url).toContain("state=opened");

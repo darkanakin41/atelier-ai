@@ -88,7 +88,7 @@ export const gitlabConnector: TicketConnector = {
   validateQuery: (params) => GitLabQuerySchema.parse(params),
 
   async listTickets(conn: ConnectionContext, query: unknown, pageToken?: string): Promise<ListTicketsResponse> {
-    const q = query as GitLabQuery;
+    const q = GitLabQuerySchema.parse(query);
     const endpoint = issuesEndpoint(conn.baseUrl, q);
     const params = queryParams(q);
     params.set("per_page", "100");
