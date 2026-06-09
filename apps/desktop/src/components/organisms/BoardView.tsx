@@ -21,6 +21,8 @@ type Props = {
 
 type Query = Record<string, unknown>;
 
+type ListStatus = "idle" | "loading" | "done" | "error" | "incomplete" | "loadingMore" | "errorMore";
+
 export function BoardView({ workspaceId = "", mode, initialConnectionId }: Props) {
   const client = useBackend((s) => s.client);
   const createBoard = useWorkspaces((s) => s.createBoard);
@@ -53,7 +55,6 @@ export function BoardView({ workspaceId = "", mode, initialConnectionId }: Props
   const debouncedQuery = useDebouncedValue(query, 400);
 
   const [tickets, setTickets] = useState<Ticket[]>([]);
-  type ListStatus = "idle" | "loading" | "done" | "error" | "incomplete" | "loadingMore" | "errorMore";
   const [listStatus, setListStatus] = useState<ListStatus>("idle");
   const [nextPageToken, setNextPageToken] = useState<string | undefined>(undefined);
   const [isLast, setIsLast] = useState(true);
@@ -86,6 +87,9 @@ export function BoardView({ workspaceId = "", mode, initialConnectionId }: Props
         if (loadSerial.current !== serial) return;
         setListStatus((err as { status?: number }).status === 400 ? "incomplete" : "error");
       });
+    return () => {
+      loadSerial.current++;
+    };
   }, [client, connectionId, debouncedQuery]);
 
   const sentinelRef = useRef<HTMLDivElement>(null);
