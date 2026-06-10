@@ -23,6 +23,7 @@ const GROUPS: Group[] = [
       { keys: ["Ctrl", "Alt", "→"], description: "Split focused pane right" },
       { keys: ["Ctrl", "Alt", "↓"], description: "Split focused pane down" },
       { keys: ["Ctrl", "Shift", "N"], description: "New workspace / launcher" },
+      { keys: ["Ctrl", "Shift", "R"], description: "Toggle pane resize mode" },
       { keys: ["↑", "↓"], description: "Navigate workspace list (when focused)", sep: "/" },
       { keys: ["Esc"], description: "Focus active terminal (outside terminal)" },
       { keys: ["?"], description: "Show shortcuts (outside terminal)" },
@@ -36,6 +37,14 @@ const GROUPS: Group[] = [
       { keys: ["Shift", "Enter"], description: "Insert line break (don't submit)" },
       { keys: ["Ctrl", "V"], description: "Paste image into the agent" },
       { keys: ["Ctrl", "Shift", "Space"], description: "Enter copy mode" },
+    ],
+  },
+  {
+    title: "Resize mode",
+    shortcuts: [
+      { keys: ["h", "l"], description: "Narrow / widen focused pane", sep: "/" },
+      { keys: ["k", "j"], description: "Shorter / taller focused pane", sep: "/" },
+      { keys: ["Esc"], description: "Exit resize mode" },
     ],
   },
   {

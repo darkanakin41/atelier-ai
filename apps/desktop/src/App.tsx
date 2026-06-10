@@ -32,6 +32,7 @@ import { LaunchPopover } from "@/components/molecules/LaunchPopover";
 import { remoteStatusFilePath } from "@/lib/statusFile";
 import { getHljs } from "@/lib/highlight";
 import { useNotificationWatcher } from "@/lib/useNotificationWatcher";
+import { useResizeMode } from "@/lib/useResizeMode";
 import { useWorkspaces, useActiveWorkspace, useActiveLayout } from "@/store/workspaces";
 import { useSettings } from "@/store/settings";
 import { useBackend } from "@/store/backend";
@@ -56,6 +57,7 @@ function App() {
   const flagSession = useWorkspaces((s) => s.flagSession);
   const deactivate = useWorkspaces((s) => s.deactivate);
   const updateLaunchDefaults = useWorkspaces((s) => s.updateLaunchDefaults);
+  const stepResize = useWorkspaces((s) => s.stepResize);
 
   const activeWorkspace = useActiveWorkspace();
   const activeLayout = useActiveLayout();
@@ -100,6 +102,12 @@ function App() {
     });
   }, []);
 
+  const [resizeMode, setResizeMode] = useResizeMode(
+    activeId,
+    activeSessionId,
+    stepResize,
+    activeSessionId ? () => window.dispatchEvent(new Event(`focus-terminal:${activeSessionId}`)) : undefined,
+  );
   const [sidebarWidth, setSidebarWidth] = useState(208);
   const [panelWidth, setPanelWidth] = useState(176);
   const COLLAPSED_SIDEBAR_WIDTH = 48;
@@ -137,6 +145,10 @@ function App() {
       }
       if (e.ctrlKey && e.shiftKey && e.key === "N") {
         deactivate();
+        return true;
+      }
+      if (e.ctrlKey && e.shiftKey && e.key === "R" && isWorkbenchSpace) {
+        setResizeMode((m) => !m);
         return true;
       }
       if (e.ctrlKey && e.altKey && (e.key === "ArrowRight" || e.key === "ArrowDown")) {
@@ -338,6 +350,22 @@ function App() {
                * Active workspace is visible; others use visibility:hidden so
                * their DOM/PTY stays alive without unmounting between switches.
                */}
+              {resizeMode && activeLayout && (
+                <div
+                  className="pointer-events-none absolute left-3 top-3 z-[100] flex items-center gap-1.5 rounded border bg-card/95 px-2 py-1 font-mono text-[9px] tracking-widest shadow-lg backdrop-blur-sm"
+                  style={{
+                    borderColor: "color-mix(in srgb, var(--amber) 45%, transparent)",
+                    color: "var(--amber)",
+                  }}
+                >
+                  <span
+                    className="inline-block size-1.5 shrink-0 rounded-full"
+                    style={{ backgroundColor: "var(--amber)", boxShadow: "0 0 4px var(--amber-glow)" }}
+                  />
+                  RESIZE MODE · h/l width · j/k height · esc exit
+                </div>
+              )}
+
               {Object.entries(layouts).map(([wsId, layout]) => {
                 const isActiveWs = wsId === activeId;
                 const ws = workspaces.find((w) => w.id === wsId);
