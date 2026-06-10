@@ -1,5 +1,6 @@
-import { useEffect, useRef } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { useRef, useState } from "react";
+import { ErrorBanner } from "@/components/molecules/ErrorBanner";
+import { usePreviewIpc } from "@/lib/usePreviewIpc";
 
 type Props = {
   workspaceId: string;
@@ -12,56 +13,16 @@ type Props = {
 export function PreviewTabBody({ workspaceId, url, detectedUrl, onOpenUrl, onClose }: Props) {
   const panelRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    const el = panelRef.current;
-    if (!el || !url) return;
-
-    let opened = false;
-
-    const sendBounds = async () => {
-      const rect = el.getBoundingClientRect();
-      const bounds = {
-        id: workspaceId,
-        x: rect.left,
-        y: rect.top,
-        w: rect.width,
-        h: rect.height,
-      };
-      try {
-        if (!opened) {
-          await invoke("preview_open", { ...bounds, url });
-          opened = true;
-        } else {
-          await invoke("preview_resize", bounds);
-        }
-      } catch {
-        // ignore positioning errors
-      }
-    };
-
-    const ro = new ResizeObserver(sendBounds);
-    ro.observe(el);
-    sendBounds();
-
-    const onWindowEvent = () => { void sendBounds(); };
-    window.addEventListener("resize", onWindowEvent);
-    window.addEventListener("scroll", onWindowEvent, true);
-
-    return () => {
-      ro.disconnect();
-      window.removeEventListener("resize", onWindowEvent);
-      window.removeEventListener("scroll", onWindowEvent, true);
-      invoke("preview_close", { id: workspaceId }).catch(() => {});
-    };
-  }, [workspaceId, url]);
+  usePreviewIpc(workspaceId, url, panelRef, setError);
 
   const handleNavigate = () => {
     if (inputRef.current) onOpenUrl(inputRef.current.value);
   };
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="flex flex-1 flex-col">
       <div className="flex shrink-0 items-center gap-1 border-b border-border px-2 py-1">
         <button
           type="button"
@@ -73,6 +34,7 @@ export function PreviewTabBody({ workspaceId, url, detectedUrl, onOpenUrl, onClo
           <span className="text-[10px]">⟳</span>
         </button>
         <input
+          key={url ?? ""}
           ref={inputRef}
           id={`preview-url-${workspaceId}`}
           aria-label="Preview URL"
@@ -111,6 +73,8 @@ export function PreviewTabBody({ workspaceId, url, detectedUrl, onOpenUrl, onClo
           </button>
         </div>
       )}
+
+      {error !== null && <ErrorBanner message={error} onDismiss={() => setError(null)} />}
 
       {/* WebView2 anchor — native child webview overlays this div */}
       <div ref={panelRef} className="min-h-0 flex-1" />
