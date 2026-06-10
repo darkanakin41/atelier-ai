@@ -6,7 +6,12 @@ use url::Url;
 
 static PREVIEW_COUNTER: AtomicU64 = AtomicU64::new(0);
 
-pub struct PreviewState(pub Mutex<HashMap<String, tauri::Webview<tauri::Wry>>>);
+struct PreviewEntry {
+    gen: u64,
+    webview: tauri::Webview<tauri::Wry>,
+}
+
+pub struct PreviewState(pub Mutex<HashMap<String, PreviewEntry>>);
 
 impl Default for PreviewState {
     fn default() -> Self {
@@ -16,7 +21,7 @@ impl Default for PreviewState {
 
 fn lock(
     state: &PreviewState,
-) -> std::sync::MutexGuard<'_, HashMap<String, tauri::Webview<tauri::Wry>>> {
+) -> std::sync::MutexGuard<'_, HashMap<String, PreviewEntry>> {
     state.0.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -31,6 +36,7 @@ pub async fn preview_open(
     y: f64,
     w: f64,
     h: f64,
+    gen: u64,
 ) -> Result<(), String> {
     let parsed = Url::parse(&url).map_err(|e| e.to_string())?;
     if !matches!(parsed.scheme(), "http" | "https") {
@@ -43,8 +49,10 @@ pub async fn preview_open(
         .get_window("main")
         .ok_or_else(|| "main window not found".to_string())?;
 
+    // Unconditional evict: if cleanup fired preview_close before this open's insert,
+    // the close was a no-op (map was empty); this removes any webview left from that window.
     if let Some(existing) = lock(&state).remove(&id) {
-        let _ = existing.close();
+        let _ = existing.webview.close();
     }
 
     let label = format!("preview-{id}-{}", PREVIEW_COUNTER.fetch_add(1, Ordering::Relaxed));
@@ -56,7 +64,7 @@ pub async fn preview_open(
         )
         .map_err(|e| e.to_string())?;
 
-    lock(&state).insert(id, webview);
+    lock(&state).insert(id, PreviewEntry { gen, webview });
     Ok(())
 }
 
@@ -68,22 +76,28 @@ pub fn preview_resize(
     y: f64,
     w: f64,
     h: f64,
+    gen: u64,
 ) -> Result<(), String> {
-    if let Some(webview) = lock(&state).get(&id) {
-        webview
-            .set_position(tauri::LogicalPosition::new(x, y))
-            .map_err(|e| e.to_string())?;
-        webview
-            .set_size(tauri::LogicalSize::new(w, h))
-            .map_err(|e| e.to_string())?;
+    if let Some(entry) = lock(&state).get(&id) {
+        if entry.gen == gen {
+            entry.webview
+                .set_position(tauri::LogicalPosition::new(x, y))
+                .map_err(|e| e.to_string())?;
+            entry.webview
+                .set_size(tauri::LogicalSize::new(w, h))
+                .map_err(|e| e.to_string())?;
+        }
     }
     Ok(())
 }
 
 #[tauri::command]
-pub fn preview_close(state: State<'_, PreviewState>, id: String) -> Result<(), String> {
-    if let Some(webview) = lock(&state).remove(&id) {
-        let _ = webview.close();
+pub fn preview_close(state: State<'_, PreviewState>, id: String, gen: u64) -> Result<(), String> {
+    let mut map = lock(&state);
+    if map.get(&id).map_or(false, |e| e.gen == gen) {
+        if let Some(entry) = map.remove(&id) {
+            let _ = entry.webview.close();
+        }
     }
     Ok(())
 }

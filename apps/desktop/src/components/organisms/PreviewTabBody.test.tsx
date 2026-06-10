@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { PreviewTabBody } from "./PreviewTabBody";
 
 const { mockInvoke } = vi.hoisted(() => ({ mockInvoke: vi.fn().mockResolvedValue(undefined) }));
@@ -9,6 +9,18 @@ global.ResizeObserver = class ResizeObserver {
   observe() {}
   unobserve() {}
   disconnect() {}
+};
+
+const NON_ZERO_RECT: DOMRect = {
+  left: 100,
+  top: 200,
+  width: 300,
+  height: 400,
+  right: 400,
+  bottom: 600,
+  x: 100,
+  y: 200,
+  toJSON: () => ({}),
 };
 
 const baseProps = {
@@ -21,6 +33,11 @@ const baseProps = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(NON_ZERO_RECT);
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 describe("PreviewTabBody", () => {
@@ -80,7 +97,47 @@ describe("PreviewTabBody", () => {
   it("calls invoke preview_close on unmount", () => {
     const { unmount } = render(<PreviewTabBody {...baseProps} />);
     unmount();
-    expect(mockInvoke).toHaveBeenCalledWith("preview_close", { id: "ws-1" });
+    expect(mockInvoke).toHaveBeenCalledWith("preview_close", expect.objectContaining({ id: "ws-1" }));
+  });
+
+  it("passes the same gen to preview_close as was sent to preview_open on unmount", async () => {
+    const { unmount } = render(<PreviewTabBody {...baseProps} />);
+    await waitFor(() =>
+      expect(mockInvoke).toHaveBeenCalledWith("preview_open", expect.anything()),
+    );
+    const openCall = mockInvoke.mock.calls.find(([cmd]) => cmd === "preview_open");
+    const openGen = openCall![1].gen;
+    unmount();
+    const closeCall = mockInvoke.mock.calls.find(([cmd]) => cmd === "preview_close");
+    expect(closeCall![1].gen).toBe(openGen);
+  });
+
+  it("uses a higher gen for preview_open after the url prop changes", async () => {
+    const { rerender } = render(
+      <PreviewTabBody {...baseProps} url="http://localhost:5173" />,
+    );
+    await waitFor(() =>
+      expect(mockInvoke).toHaveBeenCalledWith(
+        "preview_open",
+        expect.objectContaining({ url: "http://localhost:5173" }),
+      ),
+    );
+    const gen1 = mockInvoke.mock.calls.find(
+      ([cmd, a]) => cmd === "preview_open" && a?.url === "http://localhost:5173",
+    )![1].gen as number;
+
+    rerender(<PreviewTabBody {...baseProps} url="http://localhost:3000" />);
+    await waitFor(() =>
+      expect(mockInvoke).toHaveBeenCalledWith(
+        "preview_open",
+        expect.objectContaining({ url: "http://localhost:3000" }),
+      ),
+    );
+    const gen2 = mockInvoke.mock.calls.find(
+      ([cmd, a]) => cmd === "preview_open" && a?.url === "http://localhost:3000",
+    )![1].gen as number;
+
+    expect(gen2).toBeGreaterThan(gen1);
   });
 
   it("pre-fills input with detectedUrl when url is null", () => {
@@ -102,5 +159,148 @@ describe("PreviewTabBody", () => {
     fireEvent.change(input, { target: { value: "http://localhost:8000" } });
     fireEvent.click(screen.getByRole("button", { name: /reload preview/i }));
     expect(onOpenUrl).toHaveBeenCalledWith("http://localhost:8000");
+  });
+
+  it("does not call invoke preview_open when the panel element has zero dimensions", () => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+      ...NON_ZERO_RECT,
+      width: 0,
+      height: 0,
+    });
+    render(<PreviewTabBody {...baseProps} />);
+    expect(mockInvoke).not.toHaveBeenCalledWith("preview_open", expect.anything());
+  });
+
+  it("shows an error banner when preview_open rejects", async () => {
+    mockInvoke.mockRejectedValueOnce("WebView2 init failed");
+    render(<PreviewTabBody {...baseProps} />);
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toBeInTheDocument();
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent("WebView2 init failed");
+  });
+
+  it("dismisses the error banner when the dismiss button is clicked", async () => {
+    mockInvoke.mockRejectedValueOnce("some error");
+    render(<PreviewTabBody {...baseProps} />);
+    await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /dismiss error/i }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("calls preview_open exactly once while the first open is still in-flight", () => {
+    mockInvoke.mockReturnValueOnce(new Promise(() => {}));
+    render(<PreviewTabBody {...baseProps} />);
+    window.dispatchEvent(new Event("resize"));
+    const openCalls = mockInvoke.mock.calls.filter(([cmd]) => cmd === "preview_open");
+    expect(openCalls).toHaveLength(1);
+  });
+
+  it("does not retry preview_open on subsequent events after the first open rejects", async () => {
+    mockInvoke.mockRejectedValueOnce("WebView2 init failed");
+    render(<PreviewTabBody {...baseProps} />);
+    await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
+    window.dispatchEvent(new Event("resize"));
+    const openCalls = mockInvoke.mock.calls.filter(([cmd]) => cmd === "preview_open");
+    expect(openCalls).toHaveLength(1);
+  });
+
+  it("shows an error banner when preview_resize rejects after a successful open", async () => {
+    mockInvoke
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce("resize failed");
+    render(<PreviewTabBody {...baseProps} />);
+    await waitFor(() =>
+      expect(mockInvoke).toHaveBeenCalledWith("preview_open", expect.anything()),
+    );
+    window.dispatchEvent(new Event("resize"));
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith("preview_resize", expect.anything());
+    });
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent("resize failed");
+    });
+  });
+
+  it("calls preview_resize exactly once while a resize is still in-flight", async () => {
+    mockInvoke
+      .mockResolvedValueOnce(undefined)
+      .mockReturnValueOnce(new Promise(() => {}));
+    render(<PreviewTabBody {...baseProps} />);
+    await waitFor(() =>
+      expect(mockInvoke).toHaveBeenCalledWith("preview_open", expect.anything()),
+    );
+    window.dispatchEvent(new Event("resize"));
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith("preview_resize", expect.anything());
+    });
+    window.dispatchEvent(new Event("resize"));
+    const resizeCalls = mockInvoke.mock.calls.filter(([cmd]) => cmd === "preview_resize");
+    expect(resizeCalls).toHaveLength(1);
+  });
+
+  it("fires a second preview_resize after the first settles while a second resize was pending", async () => {
+    let resolveFirstResize: () => void = () => {};
+    mockInvoke
+      .mockResolvedValueOnce(undefined)
+      .mockReturnValueOnce(new Promise<void>((resolve) => { resolveFirstResize = resolve; }));
+    render(<PreviewTabBody {...baseProps} />);
+    await waitFor(() =>
+      expect(mockInvoke).toHaveBeenCalledWith("preview_open", expect.anything()),
+    );
+
+    window.dispatchEvent(new Event("resize"));
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith("preview_resize", expect.anything());
+    });
+
+    window.dispatchEvent(new Event("resize"));
+    expect(
+      mockInvoke.mock.calls.filter(([cmd]) => cmd === "preview_resize"),
+    ).toHaveLength(1);
+
+    resolveFirstResize();
+    await waitFor(() => {
+      expect(
+        mockInvoke.mock.calls.filter(([cmd]) => cmd === "preview_resize"),
+      ).toHaveLength(2);
+    });
+  });
+
+  it("fires another preview_resize after the first one rejects while a second resize was pending", async () => {
+    let rejectFirstResize: (reason: string) => void = () => {};
+    mockInvoke
+      .mockResolvedValueOnce(undefined)
+      .mockReturnValueOnce(new Promise<void>((_, reject) => { rejectFirstResize = reject; }))
+      .mockResolvedValueOnce(undefined);
+    render(<PreviewTabBody {...baseProps} />);
+    await waitFor(() =>
+      expect(mockInvoke).toHaveBeenCalledWith("preview_open", expect.anything()),
+    );
+
+    window.dispatchEvent(new Event("resize"));
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith("preview_resize", expect.anything());
+    });
+
+    window.dispatchEvent(new Event("resize"));
+    expect(
+      mockInvoke.mock.calls.filter(([cmd]) => cmd === "preview_resize"),
+    ).toHaveLength(1);
+
+    rejectFirstResize("resize failed");
+    await waitFor(() => {
+      expect(
+        mockInvoke.mock.calls.filter(([cmd]) => cmd === "preview_resize"),
+      ).toHaveLength(2);
+    });
+  });
+
+  it("input shows the new url when the url prop changes", () => {
+    const { rerender } = render(<PreviewTabBody {...baseProps} url="http://localhost:5173" />);
+    expect(screen.getByRole("textbox", { name: /preview url/i })).toHaveValue("http://localhost:5173");
+
+    rerender(<PreviewTabBody {...baseProps} url="http://localhost:3000" />);
+    expect(screen.getByRole("textbox", { name: /preview url/i })).toHaveValue("http://localhost:3000");
   });
 });
