@@ -25,6 +25,7 @@ const mockStore = vi.hoisted(() => ({
   focusSession: vi.fn(),
   splitPane: vi.fn(),
   reorderSessions: vi.fn(),
+  stepResize: vi.fn(),
   open: vi.fn(),
   applySessionEvent: vi.fn(),
   renameSession: vi.fn(),
@@ -76,6 +77,7 @@ const LAYOUT = { activeSessionId: "s1", root: undefined };
 beforeEach(() => {
   mockStore.addSession.mockReset();
   mockStore.addTerminalSession.mockReset();
+  mockStore.stepResize.mockReset();
   mockStore.workspaces = [];
   mockStore.activeId = null;
   mockStore.layouts = {};
@@ -123,6 +125,49 @@ describe("isWorkbenchSpace — side panel", () => {
     // Click the panel toggle would do nothing since the button isn't there,
     // so panel should never appear.
     expect(screen.queryByTestId("workspace-panel")).not.toBeInTheDocument();
+  });
+});
+
+describe("resize mode", () => {
+  it("shows RESIZE MODE banner after Ctrl+Shift+R on a workbench space", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    renderApp();
+    fireEvent.keyDown(window, { ctrlKey: true, shiftKey: true, key: "R" });
+    expect(screen.getByText(/RESIZE MODE/i)).toBeInTheDocument();
+  });
+
+  it("does not show RESIZE MODE banner for a board space", () => {
+    mockStore.workspaces = [BOARD];
+    mockStore.activeId = BOARD.id;
+    mockStore.layouts = { [BOARD.id]: LAYOUT };
+    renderApp();
+    fireEvent.keyDown(window, { ctrlKey: true, shiftKey: true, key: "R" });
+    expect(screen.queryByText(/RESIZE MODE/i)).not.toBeInTheDocument();
+  });
+
+  it("hides RESIZE MODE banner on second Ctrl+Shift+R (toggle off)", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    renderApp();
+    fireEvent.keyDown(window, { ctrlKey: true, shiftKey: true, key: "R" });
+    fireEvent.keyDown(window, { ctrlKey: true, shiftKey: true, key: "R" });
+    expect(screen.queryByText(/RESIZE MODE/i)).not.toBeInTheDocument();
+  });
+
+  it("dispatches focus-terminal event for active session on Escape while in resize mode", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { ...LAYOUT, activeSessionId: "s1" } };
+    const spy = vi.fn();
+    window.addEventListener("focus-terminal:s1", spy);
+    renderApp();
+    fireEvent.keyDown(window, { ctrlKey: true, shiftKey: true, key: "R" });
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(spy).toHaveBeenCalled();
+    window.removeEventListener("focus-terminal:s1", spy);
   });
 });
 

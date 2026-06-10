@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook } from "@testing-library/react";
 import { collectLeaves, findLeaf } from "@/lib/paneTree";
+import type { PaneNode, LeafNode, SplitNode } from "@/lib/workspaceTypes";
 
 const { mockGet, mockSet, mockSave, mockInvoke } = vi.hoisted(() => ({
   mockGet: vi.fn(),
@@ -1553,6 +1554,82 @@ describe("preview actions", () => {
       await useWorkspaces.getState().closePreview("ws-1");
       expect(useWorkspaces.getState().previewDetections["ws-1"]).toBeUndefined();
     });
+  });
+});
+
+// --- stepResize() ---
+
+function leaf(sessionId: string): LeafNode {
+  return {
+    id: `node-${sessionId}`,
+    type: "leaf",
+    session: { sessionId, kind: "agent", status: "idle" },
+  };
+}
+
+function hsplit(id: string, children: PaneNode[]): SplitNode {
+  return { id, type: "split", direction: "horizontal", children, sizes: children.map(() => 1 / children.length) };
+}
+
+describe("useWorkspaces.stepResize", () => {
+  function seedLayout(wsId: string, root: PaneNode) {
+    useWorkspaces.setState((s) => ({
+      ...s,
+      layouts: { ...s.layouts, [wsId]: { root, activeSessionId: "" } },
+    }));
+  }
+
+  it("no-ops when the workspace has no layout", () => {
+    useWorkspaces.getState().stepResize("no-such-ws", "s1", "horizontal", 1);
+    expect(useWorkspaces.getState().layouts["no-such-ws"]).toBeUndefined();
+  });
+
+  it("no-ops when there is no ancestor split for the given axis (single leaf)", () => {
+    const wsId = crypto.randomUUID();
+    const root = leaf("s1");
+    seedLayout(wsId, root);
+    const before = useWorkspaces.getState().layouts[wsId].root;
+    useWorkspaces.getState().stepResize(wsId, "s1", "horizontal", 1);
+    expect(useWorkspaces.getState().layouts[wsId].root).toBe(before);
+  });
+
+  it("grows the first (non-last) child when direction is +1", () => {
+    const wsId = crypto.randomUUID();
+    seedLayout(wsId, hsplit("h1", [leaf("s1"), leaf("s2")]));
+    useWorkspaces.getState().stepResize(wsId, "s1", "horizontal", 1);
+    const newRoot = useWorkspaces.getState().layouts[wsId].root as SplitNode;
+    expect(newRoot.sizes[0]).toBeGreaterThan(0.5);
+    expect(newRoot.sizes[1]).toBeLessThan(0.5);
+  });
+
+  it("grows the last child when direction is +1 (sign-flip)", () => {
+    const wsId = crypto.randomUUID();
+    seedLayout(wsId, hsplit("h1", [leaf("s1"), leaf("s2")]));
+    useWorkspaces.getState().stepResize(wsId, "s2", "horizontal", 1);
+    const newRoot = useWorkspaces.getState().layouts[wsId].root as SplitNode;
+    expect(newRoot.sizes[1]).toBeGreaterThan(0.5);
+    expect(newRoot.sizes[0]).toBeLessThan(0.5);
+  });
+
+  it("shrinks the first child when direction is -1", () => {
+    const wsId = crypto.randomUUID();
+    seedLayout(wsId, hsplit("h1", [leaf("s1"), leaf("s2")]));
+    useWorkspaces.getState().stepResize(wsId, "s1", "horizontal", -1);
+    const newRoot = useWorkspaces.getState().layouts[wsId].root as SplitNode;
+    expect(newRoot.sizes[0]).toBeLessThan(0.5);
+    expect(newRoot.sizes[1]).toBeGreaterThan(0.5);
+  });
+
+  it("clamps at minimum fraction and does not corrupt layout when already at minimum", () => {
+    const wsId = crypto.randomUUID();
+    const root = hsplit("h1", [leaf("s1"), leaf("s2")]);
+    root.sizes = [0.1, 0.9]; // s1 is already at KEYBOARD_MIN_FRACTION
+    seedLayout(wsId, root);
+    // Attempting to shrink s1 further should clamp — sizes must stay valid
+    useWorkspaces.getState().stepResize(wsId, "s1", "horizontal", -1);
+    const newRoot = useWorkspaces.getState().layouts[wsId].root as SplitNode;
+    expect(newRoot.sizes[0]).toBeGreaterThanOrEqual(0.1);
+    expect(newRoot.sizes[0] + newRoot.sizes[1]).toBeCloseTo(1);
   });
 });
 

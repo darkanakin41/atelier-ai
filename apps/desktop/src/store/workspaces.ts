@@ -11,9 +11,16 @@ import { reduceStatus, type SessionEvent } from "@/lib/sessionStatus";
 import { toBlueprint, rehydrate, migrateBlueprint, type RestorableLayout } from "@/lib/sessionRestore";
 import type { Session, SplitDirection, WorkspaceLayout, PaneNode } from "@/lib/workspaceTypes";
 import { collectLeaves, makeLeaf, splitLeaf, removeLeaf, moveLeaf, resizeChild, replaceSession } from "@/lib/paneTree";
+import { findAncestorSplit } from "@/lib/resizeMode";
+
+export type StepResizeFn = (workspaceId: string, sessionId: string, axis: SplitDirection, direction: 1 | -1) => void;
 
 // A pane can't be dragged smaller than this — keeps a terminal usable.
 const MIN_PANE_PX = 120;
+// Keyboard resize: 5% step per key, 10% minimum. Intentionally a separate constant
+// from MIN_PANE_PX — keyboard resize operates on fractions without container-px context.
+const KEYBOARD_STEP_FRACTION = 0.05;
+const KEYBOARD_MIN_FRACTION = 0.1;
 
 export type { Session, SplitDirection, WorkspaceLayout };
 
@@ -109,6 +116,7 @@ type State = {
   focusSession: (workspaceId: string, sessionId: string) => void;
   reorderSessions: (workspaceId: string, activeId: string, overId: string) => void;
   resizePane: (workspaceId: string, splitId: string, index: number, deltaPx: number, containerPx: number) => void;
+  stepResize: StepResizeFn;
   applySessionEvent: (workspaceId: string, sessionId: string, event: SessionEvent) => void;
   renameSession: (workspaceId: string, sessionId: string, name: string) => void;
   resetSession: (workspaceId: string, sessionId: string) => void;
@@ -686,6 +694,25 @@ export const useWorkspaces = create<State>((set, get) => ({
       return { layouts: nextLayouts };
     });
     if (nextLayouts) schedulePersist();
+  },
+
+  stepResize: (workspaceId, sessionId, axis, direction) => {
+    set((s) => {
+      const layout = s.layouts[workspaceId];
+      if (!layout?.root) return s;
+      const info = findAncestorSplit(layout.root, sessionId, axis);
+      if (!info) return s;
+      const { splitId, childIndex, childCount } = info;
+      const isLast = childIndex === childCount - 1;
+      const handleIndex = isLast ? childIndex - 1 : childIndex;
+      const delta = isLast
+        ? -direction * KEYBOARD_STEP_FRACTION
+        : direction * KEYBOARD_STEP_FRACTION;
+      const root = resizeChild(layout.root, splitId, handleIndex, delta, KEYBOARD_MIN_FRACTION);
+      if (root === layout.root) return s;
+      return { layouts: { ...s.layouts, [workspaceId]: { ...layout, root } } };
+    });
+    schedulePersist();
   },
 
   applySessionEvent: (workspaceId, sessionId, event) => {
