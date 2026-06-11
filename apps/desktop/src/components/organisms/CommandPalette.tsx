@@ -47,8 +47,6 @@ export function CommandPalette({ open, onClose, onSelectWorkspace, onNewWorkspac
     item?.scrollIntoView({ block: "nearest" });
   }, [activeIndex]);
 
-  if (!open) return null;
-
   const q = query.toLowerCase();
 
   const liveIds = new Set(workspaces.map((w) => w.id));
@@ -111,12 +109,12 @@ export function CommandPalette({ open, onClose, onSelectWorkspace, onNewWorkspac
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center pt-[18vh]"
+      className={`fixed inset-0 z-50 flex items-start justify-center pt-[18vh] transition-opacity duration-150 ${open ? "opacity-100" : "opacity-0 pointer-events-none"}`}
       style={{ background: "oklch(0 0 0 / 60%)", backdropFilter: "blur(2px)" }}
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg overflow-hidden rounded-lg border border-border bg-card shadow-2xl"
+        className={`w-full max-w-lg overflow-hidden rounded-lg border border-border bg-card shadow-2xl transition-[opacity,transform] duration-150 ${open ? "opacity-100 scale-100" : "opacity-0 scale-95"}`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Input */}
@@ -139,7 +137,7 @@ export function CommandPalette({ open, onClose, onSelectWorkspace, onNewWorkspac
 
         {/* Results */}
         {items.length === 0 ? (
-          <EmptyState message="No workspaces found." className="px-4 py-6 text-center" />
+          <EmptyState title="No workspaces found." className="px-4 py-6 text-center" />
         ) : (
           <ul ref={listRef} className="max-h-72 overflow-y-auto py-1" role="listbox" aria-label="Workspaces">
             {wsItems.map((item, i) => {

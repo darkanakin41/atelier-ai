@@ -44,12 +44,20 @@ export function ResizeHandle({ onResize, orientation = "horizontal" }: Props) {
 
   return (
     <div
-      className={`shrink-0 bg-border transition-colors hover:bg-primary/40 active:bg-primary/60 ${
-        vertical ? "h-1 w-full cursor-row-resize" : "h-full w-1 cursor-col-resize"
+      className={`group shrink-0 flex items-stretch ${
+        vertical
+          ? "cursor-row-resize h-3 flex-col"
+          : "cursor-col-resize w-3"
       }`}
       role="separator"
       aria-orientation={vertical ? "horizontal" : "vertical"}
       onMouseDown={handleMouseDown}
-    />
+    >
+      <div
+        className={`bg-border/60 transition-colors group-hover:bg-primary/40 group-active:bg-primary/60 ${
+          vertical ? "h-px w-full" : "w-px h-full"
+        }`}
+      />
+    </div>
   );
 }
