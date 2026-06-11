@@ -11,7 +11,6 @@ import { EmptyState } from "@/components/atoms/EmptyState";
 import { ImportWorkspaceButton } from "@/components/atoms/ImportWorkspaceButton";
 import { WorkspaceRow } from "@/components/molecules/WorkspaceRow";
 import { WorkspaceContextMenu } from "@/components/molecules/WorkspaceContextMenu";
-import { BackendStatus } from "@/components/molecules/BackendStatus";
 import { cn } from "@/lib/utils";
 import { useWorkspaces } from "@/store/workspaces";
 import { aggregateStatus } from "@/lib/sessionStatus";
@@ -101,7 +100,6 @@ export function Sidebar({ onNewWorkspace, width, collapsed, onToggleCollapse, on
           >
             <Settings className="size-3.5" />
           </button>
-          <BackendStatus collapsed onOpenSettings={onOpenSettings} />
         </div>
       </aside>
     );
@@ -205,7 +203,6 @@ export function Sidebar({ onNewWorkspace, width, collapsed, onToggleCollapse, on
           <Settings className="size-3.5" />
           <span className="font-mono text-[10px] tracking-wider">Settings</span>
         </button>
-        <BackendStatus collapsed={false} onOpenSettings={onOpenSettings} />
       </div>
     </aside>
   );

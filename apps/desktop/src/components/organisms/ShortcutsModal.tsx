@@ -67,16 +67,16 @@ const GROUPS: Group[] = [
 export function ShortcutsModal({ open, onClose }: Props) {
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="max-w-md gap-5" showCloseButton={false}>
+      <DialogContent className="max-w-5xl gap-5" showCloseButton={false}>
         <DialogHeader>
           <DialogTitle className="font-mono text-xs font-semibold tracking-[0.2em] uppercase">
             Keyboard Shortcuts
           </DialogTitle>
         </DialogHeader>
 
-        <div className="flex flex-col gap-5">
+        <div className="columns-2 gap-8">
           {GROUPS.map((group) => (
-            <div key={group.title} className="flex flex-col gap-1.5">
+            <div key={group.title} className="break-inside-avoid flex flex-col gap-1.5 mb-5 last:mb-0">
               <span className="font-mono text-[9px] tracking-[0.2em] text-muted-foreground/50 uppercase font-medium">
                 {group.title}
               </span>

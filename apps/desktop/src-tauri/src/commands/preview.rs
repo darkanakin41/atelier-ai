@@ -6,7 +6,7 @@ use url::Url;
 
 static PREVIEW_COUNTER: AtomicU64 = AtomicU64::new(0);
 
-struct PreviewEntry {
+pub(crate) struct PreviewEntry {
     gen: u64,
     webview: tauri::Webview<tauri::Wry>,
 }
