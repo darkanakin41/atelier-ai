@@ -135,7 +135,7 @@ export function FileExplorer({
           Error reading directory.
         </p>
       ) : items.length === 0 ? (
-        <EmptyState message="Empty." className="px-4 py-2" />
+        <EmptyState title="Empty." className="px-4 py-2" />
       ) : (
         <div ref={parentRef} className="flex-1 overflow-y-auto">
           <div style={{ height: virtualizer.getTotalSize() + 12, position: "relative" }}>

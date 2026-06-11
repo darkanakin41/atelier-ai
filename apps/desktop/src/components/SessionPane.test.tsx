@@ -137,12 +137,13 @@ describe("SessionPane header controls", () => {
     expect(root.classList.contains("inset-0")).toBe(false);
   });
 
-  it("reset asks for confirmation before calling onReset", () => {
+  it("reset asks for confirmation before calling onReset", async () => {
     const onReset = vi.fn();
     render(<SessionPane {...baseProps} onReset={onReset} session={makeSession()} />);
     fireEvent.click(screen.getByTitle("Reset session"));
     expect(onReset).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+    await Promise.resolve();
     expect(onReset).toHaveBeenCalledOnce();
   });
 
@@ -153,6 +154,51 @@ describe("SessionPane header controls", () => {
     expect(onSplit).toHaveBeenCalledWith("horizontal");
     fireEvent.click(screen.getByTitle("Split down"));
     expect(onSplit).toHaveBeenCalledWith("vertical");
+  });
+
+  it("close button when isLastPane=false closes immediately without a dialog", () => {
+    const onClose = vi.fn();
+    render(<SessionPane {...baseProps} onClose={onClose} isLastPane={false} session={makeSession()} />);
+    fireEvent.click(screen.getByTitle("Close session"));
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  it("close button when isLastPane=true opens a confirmation dialog", () => {
+    const onClose = vi.fn();
+    render(<SessionPane {...baseProps} onClose={onClose} isLastPane={true} session={makeSession()} />);
+    fireEvent.click(screen.getByTitle("Close session"));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+  });
+
+  it("close button when isLastPane=true calls onClose after confirming", async () => {
+    const onClose = vi.fn();
+    render(<SessionPane {...baseProps} onClose={onClose} isLastPane={true} session={makeSession()} />);
+    fireEvent.click(screen.getByTitle("Close session"));
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await Promise.resolve();
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("reset dialog when cancelled does not call onReset", async () => {
+    const onReset = vi.fn();
+    render(<SessionPane {...baseProps} onReset={onReset} session={makeSession()} />);
+    fireEvent.click(screen.getByTitle("Reset session"));
+    // Dialog is open — click Cancel
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await Promise.resolve();
+    expect(onReset).not.toHaveBeenCalled();
+  });
+
+  it("close button when isLastPane=true and cancelled does not call onClose", async () => {
+    const onClose = vi.fn();
+    render(<SessionPane {...baseProps} onClose={onClose} isLastPane={true} session={makeSession()} />);
+    fireEvent.click(screen.getByTitle("Close session"));
+    // Dialog is open — click Cancel
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await Promise.resolve();
+    expect(onClose).not.toHaveBeenCalled();
   });
 });
 
@@ -235,6 +281,33 @@ describe("SessionPane inline rename", () => {
   });
 });
 
+describe("SessionPane status badge", () => {
+  it("renders status badge with text 'working' when status is working", () => {
+    render(<SessionPane {...baseProps} session={makeSession({ status: "working" })} />);
+    expect(screen.getByText("working")).toBeInTheDocument();
+  });
+
+  it("renders status badge when status is blocked", () => {
+    render(<SessionPane {...baseProps} session={makeSession({ status: "blocked" })} />);
+    expect(screen.getByText("blocked")).toBeInTheDocument();
+  });
+
+  it("renders status badge when status is done", () => {
+    render(<SessionPane {...baseProps} session={makeSession({ status: "done" })} />);
+    expect(screen.getByText("done")).toBeInTheDocument();
+  });
+
+  it("renders status badge when status is exited", () => {
+    render(<SessionPane {...baseProps} session={makeSession({ status: "exited" })} />);
+    expect(screen.getByText("exited")).toBeInTheDocument();
+  });
+
+  it("does not render status badge when status is idle", () => {
+    render(<SessionPane {...baseProps} session={makeSession({ status: "idle" })} />);
+    expect(screen.queryByText("idle")).not.toBeInTheDocument();
+  });
+});
+
 describe("SessionPane flag button", () => {
   it("renders a bookmark button", () => {
     render(<SessionPane {...baseProps} session={makeSession()} />);
@@ -258,5 +331,12 @@ describe("SessionPane flag button", () => {
   it("shows the filled bookmark when session is flagged", () => {
     render(<SessionPane {...baseProps} session={makeSession({ flagged: true })} />);
     expect(screen.getByTitle(/clear follow-up flag/i)).toBeInTheDocument();
+  });
+
+  it("flag button unflagged state uses /50 opacity class not /25", () => {
+    render(<SessionPane {...baseProps} session={makeSession({ flagged: false })} />);
+    const btn = screen.getByTitle(/flag for follow-up/i);
+    expect(btn.className).toMatch(/50/);
+    expect(btn.className).not.toMatch(/foreground\/25/);
   });
 });

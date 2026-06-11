@@ -121,6 +121,7 @@ type State = {
   renameSession: (workspaceId: string, sessionId: string, name: string) => void;
   resetSession: (workspaceId: string, sessionId: string) => void;
   flagSession: (workspaceId: string, sessionId: string, flagged: boolean) => void;
+  focusAdjacentPane: (direction: "left" | "right" | "up" | "down") => void;
 };
 
 function fromBackend(bw: BackendWorkspace, local?: Workspace): Workspace {
@@ -610,6 +611,15 @@ export const useWorkspaces = create<State>((set, get) => ({
       workspaces = workspaces.map((w) => (w.id === id ? { ...w, sessionCount: collectLeaves(root).length } : w));
     }
 
+    if (layout.root) {
+      const unreadLeaves = collectLeaves(layout.root).filter((l) => l.session.unread);
+      let root = layout.root;
+      for (const leaf of unreadLeaves) {
+        root = replaceSession(root, leaf.session.sessionId, (sess) => ({ ...sess, unread: false })) ?? root;
+      }
+      if (root !== layout.root) layout = { ...layout, root };
+    }
+
     const layouts = { ...s.layouts, [id]: layout };
     set({ activeId: id, workspaces, history, layouts, restorable });
     if (history !== s.history) void persistHistory(history);
@@ -719,10 +729,12 @@ export const useWorkspaces = create<State>((set, get) => ({
     set((s) => {
       const layout = s.layouts[workspaceId];
       if (!layout || !layout.root) return s;
-      const root = replaceSession(layout.root, sessionId, (sess) => ({
-        ...sess,
-        status: reduceStatus(sess.status, event, sess.kind),
-      }));
+      const isNonActive = s.activeId !== workspaceId;
+      const root = replaceSession(layout.root, sessionId, (sess) => {
+        const nextStatus = reduceStatus(sess.status, event, sess.kind);
+        const unread = isNonActive && nextStatus === "done" ? true : sess.unread;
+        return { ...sess, status: nextStatus, unread };
+      });
       if (root === layout.root) return s;
       return { layouts: { ...s.layouts, [workspaceId]: { ...layout, root } } };
     });
@@ -741,7 +753,7 @@ export const useWorkspaces = create<State>((set, get) => ({
   },
 
   resetSession: (workspaceId, sessionId) => {
-    // epoch/status are runtime-only; intentionally NOT persisted to the restore blueprint.
+    // epoch/status/unread are runtime-only; intentionally NOT persisted to the restore blueprint.
     set((s) => {
       const layout = s.layouts[workspaceId];
       if (!layout || !layout.root) return s;
@@ -749,6 +761,7 @@ export const useWorkspaces = create<State>((set, get) => ({
         ...sess,
         epoch: (sess.epoch ?? 0) + 1,
         status: "working" as const,
+        unread: false,
       }));
       return { layouts: { ...s.layouts, [workspaceId]: { ...layout, root } } };
     });
@@ -765,6 +778,23 @@ export const useWorkspaces = create<State>((set, get) => ({
       return { layouts: nextLayouts };
     });
     if (nextLayouts) void persistSessions(nextLayouts, get().restorable);
+  },
+
+  focusAdjacentPane: (direction) => {
+    const { activeId, layouts } = get();
+    if (!activeId) return;
+    const layout = layouts[activeId];
+    if (!layout || !layout.root) return;
+    const leaves = collectLeaves(layout.root);
+    if (leaves.length < 2) return;
+    const currentIdx = leaves.findIndex((l) => l.session.sessionId === layout.activeSessionId);
+    if (currentIdx === -1) return;
+    // Navigation uses linear leaf order, not spatial geometry.
+    // "up"/"left" = previous leaf; "down"/"right" = next leaf.
+    const delta = direction === "left" || direction === "up" ? -1 : 1;
+    const nextIdx = currentIdx + delta;
+    if (nextIdx < 0 || nextIdx >= leaves.length) return;
+    get().focusSession(activeId, leaves[nextIdx].session.sessionId);
   },
 }));
 

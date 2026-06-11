@@ -1,22 +1,15 @@
 import { useDraggable, useDroppable } from "@dnd-kit/core";
 import { CSS } from "@dnd-kit/utilities";
-import { GripVertical, Download, X, RotateCcw, Maximize2, Minimize2, SplitSquareHorizontal, SplitSquareVertical, Bookmark, BookmarkCheck } from "lucide-react";
-import { useState, useRef, memo } from "react";
+import { GripVertical, Download, X, RotateCcw, Maximize2, Minimize2, SplitSquareHorizontal, SplitSquareVertical, Bookmark, BookmarkCheck, Pencil } from "lucide-react";
+import { useRef, memo } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
 import { cn } from "@/lib/utils";
 import { FLAGGED_COLOR } from "@/lib/flagColors";
 import { Terminal, type TerminalHandle } from "@/components/Terminal";
 import { StatusDot } from "@/components/atoms/StatusDot";
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { useConfirm } from "@/lib/useConfirm";
+import { useState } from "react";
 import type { Session, SplitDirection } from "@/store/workspaces";
 import type { SessionEvent } from "@/lib/sessionStatus";
 
@@ -44,6 +37,7 @@ type Props = {
   hidden: boolean;
   visible: boolean;
   onShortcut: (e: KeyboardEvent) => boolean;
+  isLastPane?: boolean;
   onRename?: (name: string) => void;
   onFlag?: (flagged: boolean) => void;
   onEvent?: (event: SessionEvent) => void;
@@ -73,6 +67,7 @@ export const SessionPane = memo(function SessionPane({
   hidden,
   visible,
   onShortcut,
+  isLastPane = false,
   onRename,
   onFlag,
   onEvent,
@@ -87,8 +82,9 @@ export const SessionPane = memo(function SessionPane({
 
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
-  const [confirmReset, setConfirmReset] = useState(false);
   const termRef = useRef<TerminalHandle | null>(null);
+  const { confirm: confirmReset, confirmDialogJsx: resetConfirmDialogJsx } = useConfirm();
+  const { confirm: confirmClose, confirmDialogJsx: closeConfirmDialogJsx } = useConfirm();
 
   const handleExport = async () => {
     const content = termRef.current?.exportBuffer();
@@ -167,6 +163,12 @@ export const SessionPane = memo(function SessionPane({
 
         <StatusDot status={session.status} />
 
+        {session.status !== "idle" && (
+          <span className="text-[10px] font-mono uppercase tracking-[0.12em] text-muted-foreground/60 select-none">
+            {session.status}
+          </span>
+        )}
+
         {editing ? (
           <input
             id={`session-label-${session.sessionId}`}
@@ -189,12 +191,13 @@ export const SessionPane = memo(function SessionPane({
           />
         ) : (
           <span
-            className="select-none font-mono text-[10px] font-medium tracking-wider"
+            className="group flex items-center select-none font-mono text-[10px] font-medium tracking-wider cursor-text"
             style={{ color: isActive ? "var(--amber)" : undefined }}
             onDoubleClick={() => { setDraft(label); setEditing(true); }}
             title="Double-click to rename"
           >
             {label}
+            <Pencil className="size-2.5 ml-0.5 opacity-0 group-hover:opacity-40" />
           </span>
         )}
 
@@ -216,6 +219,7 @@ export const SessionPane = memo(function SessionPane({
         >
           <SplitSquareVertical className="size-3" />
         </button>
+        <div className="w-px h-3 bg-border/40 mx-0.5 shrink-0" />
         <button
           type="button"
           onClick={(e) => { e.stopPropagation(); onToggleFullscreen(); }}
@@ -225,15 +229,26 @@ export const SessionPane = memo(function SessionPane({
         >
           {isFullscreen ? <Minimize2 className="size-3" /> : <Maximize2 className="size-3" />}
         </button>
+        <div className="w-px h-3 bg-border/40 mx-0.5 shrink-0" />
         <button
           type="button"
-          onClick={(e) => { e.stopPropagation(); setConfirmReset(true); }}
+          onClick={(e) => { e.stopPropagation(); void confirmReset({ title: "Reset session?", description: "The running process will be killed and the pane cleared.", confirmLabel: "Reset", destructive: true }).then((ok) => { if (ok) onReset(); }); }}
           className="rounded p-0.5 text-muted-foreground/25 transition-colors hover:bg-muted/60 hover:text-foreground"
           tabIndex={-1}
           title="Reset session"
         >
           <RotateCcw className="size-3" />
         </button>
+        <button
+          type="button"
+          onClick={(e) => { e.stopPropagation(); if (isLastPane) { void confirmClose({ title: "Close last session?", description: "The workspace will be empty.", confirmLabel: "Close", destructive: true }).then((ok) => { if (ok) onClose(); }); } else { onClose(); } }}
+          className="rounded p-0.5 text-muted-foreground/25 transition-colors hover:bg-destructive/15 hover:text-destructive/60"
+          tabIndex={-1}
+          title="Close session"
+        >
+          <X className="size-3" />
+        </button>
+        <div className="w-px h-3 bg-border/40 mx-0.5 shrink-0" />
         <button
           type="button"
           onClick={(e) => { e.stopPropagation(); void handleExport(); }}
@@ -250,21 +265,12 @@ export const SessionPane = memo(function SessionPane({
             "rounded p-0.5 transition-colors hover:bg-muted/60",
             session.flagged
               ? `${FLAGGED_COLOR} hover:text-sky-300`
-              : "text-muted-foreground/25 hover:text-foreground",
+              : "text-muted-foreground/50 hover:text-foreground",
           )}
           tabIndex={-1}
           title={session.flagged ? "Clear follow-up flag" : "Flag for follow-up"}
         >
           {session.flagged ? <BookmarkCheck className="size-3" /> : <Bookmark className="size-3" />}
-        </button>
-        <button
-          type="button"
-          onClick={(e) => { e.stopPropagation(); onClose(); }}
-          className="rounded p-0.5 text-muted-foreground/25 transition-colors hover:bg-destructive/15 hover:text-destructive/60"
-          tabIndex={-1}
-          title="Close session"
-        >
-          <X className="size-3" />
         </button>
       </div>
 
@@ -309,27 +315,8 @@ export const SessionPane = memo(function SessionPane({
         />
       </div>
 
-      <Dialog open={confirmReset} onOpenChange={setConfirmReset}>
-        <DialogContent onClick={(e) => e.stopPropagation()}>
-          <DialogHeader>
-            <DialogTitle>Reset session</DialogTitle>
-            <DialogDescription>
-              {`The running ${session.kind === "terminal" ? "shell" : "agent"} will be killed and relaunched. Any unsaved work in this session is lost.`}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setConfirmReset(false)}>
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={() => { setConfirmReset(false); onReset(); }}
-            >
-              Reset
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {resetConfirmDialogJsx}
+      {closeConfirmDialogJsx}
     </div>
   );
 },
@@ -345,7 +332,8 @@ export const SessionPane = memo(function SessionPane({
   prev.deterministic === next.deterministic &&
   prev.remoteHost === next.remoteHost &&
   prev.statusPath === next.statusPath &&
-  prev.fontSize === next.fontSize,
+  prev.fontSize === next.fontSize &&
+  prev.isLastPane === next.isLastPane,
 );
 
 SessionPane.displayName = "SessionPane";

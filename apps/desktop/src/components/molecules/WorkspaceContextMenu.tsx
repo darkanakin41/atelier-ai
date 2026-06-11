@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/context-menu";
 import { AGENTS, type AgentId } from "@/lib/agents";
 import { useWorkspaces, type Workspace } from "@/store/workspaces";
+import { useConfirm } from "@/lib/useConfirm";
 
 const WORKSPACE_FILE_FILTER = { name: "Atelier Workspace", extensions: ["json"] };
 
@@ -22,6 +23,18 @@ export type ContextMenuProps = {
 
 export function WorkspaceContextMenu({ workspace, onRename, onDelete }: ContextMenuProps) {
   const updateAgent = useWorkspaces((s) => s.updateAgent);
+  const { confirm, confirmDialogJsx } = useConfirm();
+
+  async function handleDelete(e: React.MouseEvent) {
+    e.preventDefault();
+    const ok = await confirm({
+      title: "Delete workspace?",
+      description: "This will close all sessions and cannot be undone.",
+      confirmLabel: "Delete",
+      destructive: true,
+    });
+    if (ok) onDelete?.(e);
+  }
 
   async function handleExport() {
     const exportObj = {
@@ -41,6 +54,7 @@ export function WorkspaceContextMenu({ workspace, onRename, onDelete }: ContextM
   }
 
   return (
+    <>
     <ContextMenuContent>
       {onRename && (
         <ContextMenuItem onClick={onRename}>
@@ -76,7 +90,7 @@ export function WorkspaceContextMenu({ workspace, onRename, onDelete }: ContextM
         <>
           <ContextMenuSeparator />
           <ContextMenuItem
-            onClick={onDelete}
+            onClick={(e) => void handleDelete(e)}
             className="text-destructive focus:text-destructive"
           >
             <Trash2 className="size-3" />
@@ -85,5 +99,7 @@ export function WorkspaceContextMenu({ workspace, onRename, onDelete }: ContextM
         </>
       )}
     </ContextMenuContent>
+    {confirmDialogJsx}
+    </>
   );
 }

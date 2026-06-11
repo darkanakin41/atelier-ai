@@ -19,11 +19,13 @@ export type RowProps = {
   sessionCount: number;
   status: SessionStatus;
   hasFlagged?: boolean;
+  hasExited?: boolean;
+  hasUnread?: boolean;
   style?: React.CSSProperties;
   onOpen: () => void;
 };
 
-export function WorkspaceRow({ workspace, active, sessionCount, status, hasFlagged, style, onOpen }: RowProps) {
+export function WorkspaceRow({ workspace, active, sessionCount, status, hasFlagged, hasExited, hasUnread, style, onOpen }: RowProps) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(workspace.name);
   const rename = useWorkspaces((s) => s.rename);
@@ -111,7 +113,7 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, hasFlagg
                 <WorkspaceTypeIcon type={workspace.type} className="size-2.5 shrink-0 text-muted-foreground/50" />
                 <span className="truncate">{workspace.name}</span>
               </span>
-              <span className="truncate font-mono text-[8px] text-muted-foreground/30">
+              <span className="truncate font-mono text-[11px] text-muted-foreground/50">
                 {workspaceSubtitle(
                   workspace.type,
                   AGENTS[workspace.agentId]?.label ?? workspace.agentId,
@@ -127,14 +129,18 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, hasFlagg
               </span>
             )}
 
-            {status === "blocked" && (
+            {hasExited ? (
+              <span className="inline-flex size-3 items-center justify-center rounded-full bg-destructive/70 text-[8px] font-bold text-destructive-foreground leading-none select-none">×</span>
+            ) : status === "blocked" ? (
               <span
                 className="rounded px-1 font-mono text-[9px] pulse-running"
                 style={{ background: "var(--amber-glow)", color: "var(--amber)" }}
               >
                 !
               </span>
-            )}
+            ) : (status === "done" || hasUnread) ? (
+              <span className="size-2 rounded-full bg-sky-500/60 shrink-0" />
+            ) : null}
 
             {hasFlagged && (
               <span title="Flagged for follow-up">
@@ -144,7 +150,7 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, hasFlagg
 
             {sessionCount > 1 && (
               <span
-                className="rounded px-1 font-mono text-[9px]"
+                className="rounded px-1 font-mono text-[11px]"
                 style={{ background: "var(--amber-glow)", color: "var(--amber)" }}
               >
                 {sessionCount}

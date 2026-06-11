@@ -136,6 +136,47 @@ describe("WorkspaceRow", () => {
     expect(screen.queryByText("!")).not.toBeInTheDocument();
   });
 
+  it("shows × badge when hasExited is true", () => {
+    const { container } = render(<WorkspaceRow {...DEFAULT_PROPS} hasExited={true} />);
+    expect(container.textContent).toContain("×");
+  });
+
+  it("shows × badge instead of blocked badge when both hasExited and status=blocked", () => {
+    const { container } = render(<WorkspaceRow {...DEFAULT_PROPS} hasExited={true} status="blocked" />);
+    expect(container.textContent).toContain("×");
+    expect(screen.queryByText("!")).not.toBeInTheDocument();
+  });
+
+  it("shows sky dot when status=done and no exited or blocked", () => {
+    const { container } = render(<WorkspaceRow {...DEFAULT_PROPS} status="done" />);
+    const dot = container.querySelector(".bg-sky-500\\/60");
+    expect(dot).toBeInTheDocument();
+  });
+
+  it("shows sky dot when hasUnread=true and no exited or blocked", () => {
+    const { container } = render(<WorkspaceRow {...DEFAULT_PROPS} hasUnread={true} />);
+    const dot = container.querySelector(".bg-sky-500\\/60");
+    expect(dot).toBeInTheDocument();
+  });
+
+  it("shows no status badge when status=idle and no exited/unread", () => {
+    const { container } = render(<WorkspaceRow {...DEFAULT_PROPS} status="idle" />);
+    expect(screen.queryByText("!")).not.toBeInTheDocument();
+    expect(screen.queryByText("×")).not.toBeInTheDocument();
+    expect(container.querySelector(".bg-sky-500\\/60")).not.toBeInTheDocument();
+  });
+
+  it("renders no sky dot when status is idle and hasUnread is false", () => {
+    const { container } = render(
+      <WorkspaceRow
+        {...DEFAULT_PROPS}
+        status="idle"
+        hasUnread={false}
+      />
+    );
+    expect(container.querySelector(".bg-sky-500\\/60")).toBeNull();
+  });
+
   it("ArrowDown on the first button focuses the second button", () => {
     const ws1 = makeWorkspace({ id: "ws-1", name: "Alpha" });
     const ws2 = makeWorkspace({ id: "ws-2", name: "Beta" });
@@ -183,6 +224,22 @@ describe("WorkspaceRow", () => {
     render(<WorkspaceRow {...DEFAULT_PROPS} workspace={ws} />);
     const subtitle = screen.getByText("Board");
     expect(subtitle.textContent).toBe("Board");
+  });
+
+  it("subtitle text has text-[11px] class", () => {
+    const ws = makeWorkspace();
+    const { container } = render(<WorkspaceRow {...DEFAULT_PROPS} workspace={ws} />);
+    const subtitleSpans = container.querySelectorAll(".font-mono.truncate");
+    const subtitle = subtitleSpans[1]; // The second span is the subtitle
+    expect(subtitle).toHaveClass("text-[11px]");
+  });
+
+  it("subtitle text does NOT have text-[8px] class", () => {
+    const ws = makeWorkspace();
+    const { container } = render(<WorkspaceRow {...DEFAULT_PROPS} workspace={ws} />);
+    const subtitleSpans = container.querySelectorAll(".font-mono.truncate");
+    const subtitle = subtitleSpans[1]; // The second span is the subtitle
+    expect(subtitle).not.toHaveClass("text-[8px]");
   });
 });
 
