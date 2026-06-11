@@ -758,6 +758,15 @@ describe("tree layout actions", () => {
     expect(session?.status).toBe("working");
   });
 
+  it("resetSession clears unread", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    useWorkspaces.getState().applySessionEvent(id, sid, "exited");
+    useWorkspaces.getState().resetSession(id, sid);
+    const session = findLeaf(layoutOf(id).root, sid)?.session;
+    expect(session?.unread).toBeFalsy();
+  });
 
   it("flagSession sets the flagged field on the session", () => {
     const id = seedActiveWorkspace();
@@ -798,6 +807,76 @@ describe("tree layout actions", () => {
     const [sid, otherId] = leavesOf(id).map((l) => l.session.sessionId);
     useWorkspaces.getState().resetSession(id, sid);
     expect(findLeaf(layoutOf(id).root, otherId)?.session.epoch).toBeUndefined();
+  });
+
+  it("applySessionEvent sets unread=true when session goes done in a non-active workspace", () => {
+    const ws = makeWs({ id: "ws-bg" });
+    useWorkspaces.setState({
+      workspaces: [ws],
+      activeId: "ws-other",
+      layouts: { "ws-bg": { root: null, activeSessionId: "" } },
+      loaded: true,
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().addSession("ws-bg");
+    const sid = leavesOf("ws-bg")[0].session.sessionId;
+
+    useWorkspaces.getState().applySessionEvent("ws-bg", sid, "done");
+
+    expect(findLeaf(layoutOf("ws-bg").root, sid)?.session.unread).toBe(true);
+  });
+
+  it("applySessionEvent does NOT set unread when session goes done in the active workspace", () => {
+    const ws = makeWs({ id: "ws-active" });
+    useWorkspaces.setState({
+      workspaces: [ws],
+      activeId: "ws-active",
+      layouts: { "ws-active": { root: null, activeSessionId: "" } },
+      loaded: true,
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().addSession("ws-active");
+    const sid = leavesOf("ws-active")[0].session.sessionId;
+
+    useWorkspaces.getState().applySessionEvent("ws-active", sid, "done");
+
+    expect(findLeaf(layoutOf("ws-active").root, sid)?.session.unread).toBeFalsy();
+  });
+
+  it("applySessionEvent does NOT set unread for non-done status in a non-active workspace", () => {
+    const ws = makeWs({ id: "ws-bg" });
+    useWorkspaces.setState({
+      workspaces: [ws],
+      activeId: "ws-other",
+      layouts: { "ws-bg": { root: null, activeSessionId: "" } },
+      loaded: true,
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().addSession("ws-bg");
+    const sid = leavesOf("ws-bg")[0].session.sessionId;
+
+    useWorkspaces.getState().applySessionEvent("ws-bg", sid, "submitted");
+
+    expect(findLeaf(layoutOf("ws-bg").root, sid)?.session.unread).toBeFalsy();
+  });
+
+  it("open clears unread on all sessions in the workspace", () => {
+    const ws = makeWs({ id: "ws-unread" });
+    useWorkspaces.setState({
+      workspaces: [ws],
+      activeId: "ws-other",
+      layouts: { "ws-unread": { root: null, activeSessionId: "" } },
+      loaded: true,
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().addSession("ws-unread");
+    useWorkspaces.getState().addSession("ws-unread");
+    const [sid1, sid2] = leavesOf("ws-unread").map((l) => l.session.sessionId);
+    useWorkspaces.getState().applySessionEvent("ws-unread", sid1, "done");
+    useWorkspaces.getState().applySessionEvent("ws-unread", sid2, "done");
+    expect(findLeaf(layoutOf("ws-unread").root, sid1)?.session.unread).toBe(true);
+    expect(findLeaf(layoutOf("ws-unread").root, sid2)?.session.unread).toBe(true);
+
+    useWorkspaces.getState().open("ws-unread");
+
+    expect(findLeaf(layoutOf("ws-unread").root, sid1)?.session.unread).toBe(false);
+    expect(findLeaf(layoutOf("ws-unread").root, sid2)?.session.unread).toBe(false);
   });
 
   it("resizePane shifts space between adjacent children of a split", () => {
@@ -1072,6 +1151,42 @@ describe("useWorkspaces.reorderSessions", () => {
     useWorkspaces.getState().reorderSessions("ghost", before[0], before[1]);
     const after = leavesOf("ws-1").map((l) => l.session.sessionId);
     expect(after).toEqual(before);
+  });
+});
+
+describe("useWorkspaces.focusAdjacentPane", () => {
+  function seedWithTwoPanes() {
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({
+      workspaces: [ws],
+      activeId: "ws-1",
+      layouts: { "ws-1": { root: null, activeSessionId: "" } },
+      loaded: true,
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().addSession("ws-1");
+    useWorkspaces.getState().addSession("ws-1");
+    return leavesOf("ws-1").map((l) => l.session.sessionId);
+  }
+
+  it("focusAdjacentPane('right') focuses the right pane from the left pane", () => {
+    const [left, right] = seedWithTwoPanes();
+    useWorkspaces.getState().focusSession("ws-1", left);
+    useWorkspaces.getState().focusAdjacentPane("right");
+    expect(layoutOf("ws-1").activeSessionId).toBe(right);
+  });
+
+  it("focusAdjacentPane('left') from the right pane focuses the left pane", () => {
+    const [left, right] = seedWithTwoPanes();
+    useWorkspaces.getState().focusSession("ws-1", right);
+    useWorkspaces.getState().focusAdjacentPane("left");
+    expect(layoutOf("ws-1").activeSessionId).toBe(left);
+  });
+
+  it("focusAdjacentPane('left') when already on the leftmost pane does nothing", () => {
+    const [left] = seedWithTwoPanes();
+    useWorkspaces.getState().focusSession("ws-1", left);
+    expect(() => useWorkspaces.getState().focusAdjacentPane("left")).not.toThrow();
+    expect(layoutOf("ws-1").activeSessionId).toBe(left);
   });
 });
 

@@ -10,6 +10,6 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const Default: Story = { args: { message: "No items found." } };
-export const NoMatches: Story = { args: { message: "No matches." } };
-export const NoChanges: Story = { args: { message: "No changes." } };
+export const Default: Story = { args: { title: "No items found." } };
+export const NoMatches: Story = { args: { title: "No matches." } };
+export const NoChanges: Story = { args: { title: "No changes." } };

@@ -164,15 +164,17 @@ export function Sidebar({ onNewWorkspace, width, collapsed, onToggleCollapse, on
 
       <div className="flex-1 overflow-y-auto px-2 pb-3">
         {workspaces.length === 0 ? (
-          <EmptyState message="No workspaces yet." />
+          <EmptyState title="No workspaces yet." />
         ) : visibleWorkspaces.length === 0 ? (
-          <EmptyState message="No matches." />
+          <EmptyState title="No matches." />
         ) : (
           <ul className="flex flex-col">
             {visibleWorkspaces.map((ws, i) => {
               const sessions = collectLeaves(layouts[ws.id]?.root ?? null).map((l) => l.session);
               const status = aggregateStatus(sessions);
               const hasFlagged = sessions.some((s) => s.flagged);
+              const hasExited = sessions.some((s) => s.status === "exited");
+              const hasUnread = sessions.some((s) => s.unread);
               return (
                 <WorkspaceRow
                   key={ws.id}
@@ -181,6 +183,8 @@ export function Sidebar({ onNewWorkspace, width, collapsed, onToggleCollapse, on
                   sessionCount={sessions.length}
                   status={status}
                   hasFlagged={hasFlagged}
+                  hasExited={hasExited}
+                  hasUnread={hasUnread}
                   style={{ animationDelay: `${i * 30}ms` }}
                   onOpen={() => openWorkspace(ws.id)}
                 />

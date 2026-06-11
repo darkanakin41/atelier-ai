@@ -9,7 +9,7 @@ import {
   useSensors,
   type DragEndEvent,
 } from "@dnd-kit/core";
-import { Plus, SquareTerminal, PanelRightClose, PanelRightOpen } from "lucide-react";
+import { Plus, SquareTerminal, PanelRightClose, PanelRightOpen, CircleHelp } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Toaster } from "@/components/ui/sonner";
@@ -33,6 +33,7 @@ import { remoteStatusFilePath } from "@/lib/statusFile";
 import { getHljs } from "@/lib/highlight";
 import { useNotificationWatcher } from "@/lib/useNotificationWatcher";
 import { useResizeMode } from "@/lib/useResizeMode";
+import { StatusBar } from "@/components/atoms/StatusBar";
 import { useWorkspaces, useActiveWorkspace, useActiveLayout } from "@/store/workspaces";
 import { useSettings } from "@/store/settings";
 import { useBackend } from "@/store/backend";
@@ -58,6 +59,7 @@ function App() {
   const deactivate = useWorkspaces((s) => s.deactivate);
   const updateLaunchDefaults = useWorkspaces((s) => s.updateLaunchDefaults);
   const stepResize = useWorkspaces((s) => s.stepResize);
+  const focusAdjacentPane = useWorkspaces((s) => s.focusAdjacentPane);
 
   const activeWorkspace = useActiveWorkspace();
   const activeLayout = useActiveLayout();
@@ -70,6 +72,7 @@ function App() {
   const statusHooks = useSettings((s) => s.statusHooks);
   useThemeVars();
   const loadBackend = useBackend((s) => s.load);
+  const backendOnline = useBackend((s) => s.online);
   const probe = useWorkspaces((s) => s.probe);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -158,9 +161,13 @@ function App() {
         }
         return true;
       }
+      if (e.ctrlKey && e.altKey && e.key === "h") { focusAdjacentPane("left"); return true; }
+      if (e.ctrlKey && e.altKey && e.key === "l") { focusAdjacentPane("right"); return true; }
+      if (e.ctrlKey && e.altKey && e.key === "k") { focusAdjacentPane("up"); return true; }
+      if (e.ctrlKey && e.altKey && e.key === "j") { focusAdjacentPane("down"); return true; }
       return false;
     },
-    [activeId, addSession, addTerminalSession, deactivate, activeLayout, splitPane],
+    [activeId, addSession, addTerminalSession, deactivate, activeLayout, splitPane, focusAdjacentPane],
   );
 
   // Restore terminal focus whenever the active workspace or active session changes.
@@ -267,11 +274,14 @@ function App() {
       {!sidebarCollapsed && <ResizeHandle onResize={handleSidebarResize} />}
 
       <section className="relative flex flex-1 flex-col overflow-hidden">
-        {settingsOpen && (
+        <div
+          className={`absolute inset-0 z-40 transition-[opacity,transform] duration-150 ${settingsOpen ? "opacity-100 translate-y-0" : "opacity-0 pointer-events-none translate-y-2"}`}
+          aria-hidden={!settingsOpen}
+        >
           <SettingsScreen
             onClose={() => { setSettingsOpen(false); if (activeSessionId) window.dispatchEvent(new Event(`focus-terminal:${activeSessionId}`)); }}
           />
-        )}
+        </div>
         {/* workspace header */}
         <header className="flex items-center justify-between border-b border-border bg-card/60 px-4 py-2">
           <div className="flex items-center gap-3">
@@ -330,6 +340,14 @@ function App() {
                 {panelCollapsed ? <PanelRightOpen className="size-4" /> : <PanelRightClose className="size-4" />}
               </Button>
             )}
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              title="Keyboard shortcuts (?)"
+              onClick={() => setShortcutsOpen(true)}
+            >
+              <CircleHelp className="size-4" />
+            </Button>
           </div>
         </header>
 
@@ -448,6 +466,7 @@ function App() {
                                 isFullscreen={session.sessionId === fsId}
                                 hidden={!!fsId && session.sessionId !== fsId}
                                 visible={isActiveWs && (!fsId || session.sessionId === fsId)}
+                                isLastPane={leaves.length === 1}
                                 onSplit={(direction) => splitPane(wsId, session.sessionId, direction, "agent")}
                                 onToggleFullscreen={() =>
                                   setFullscreenSessionId((cur) =>
@@ -488,6 +507,12 @@ function App() {
             </>
           )}
         </div>
+
+          <StatusBar
+            sessionCount={activeLayout ? collectLeaves(activeLayout.root).length : 0}
+            activeModel={activeWorkspace?.launchDefaults?.model}
+            backendConnected={backendOnline}
+          />
 
           {Object.keys(drawerScripts).length > 0 && (() => {
             const activeDrawer = activeId ? drawerScripts[activeId] : undefined;

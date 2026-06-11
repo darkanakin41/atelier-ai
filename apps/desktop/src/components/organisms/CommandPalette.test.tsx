@@ -63,9 +63,11 @@ beforeEach(() => {
 });
 
 describe("CommandPalette", () => {
-  it("renders nothing when closed", () => {
-    render(<CommandPalette {...DEFAULT_PROPS} open={false} />);
-    expect(screen.queryByRole("textbox", { name: "Search workspaces" })).not.toBeInTheDocument();
+  it("is visually hidden and non-interactive when closed", () => {
+    const { container } = render(<CommandPalette {...DEFAULT_PROPS} open={false} />);
+    const overlay = container.firstChild as HTMLElement;
+    expect(overlay.className).toMatch(/opacity-0/);
+    expect(overlay.className).toMatch(/pointer-events-none/);
   });
 
   it("renders the search input when open", () => {
