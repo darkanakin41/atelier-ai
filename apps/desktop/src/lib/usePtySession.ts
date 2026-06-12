@@ -62,6 +62,15 @@ export function usePtySession(
     const streamer = new PtyStreamer(crypto.randomUUID());
 
     (async () => {
+      // Yield one microtask so React StrictMode's synchronous effect cleanup
+      // (mount → cleanup → mount) runs before we open any process. Without this,
+      // the cleanup fires while pty_start is already in flight — the first SSH
+      // connection is dropped the moment it produces output, leaving the terminal
+      // blank. After the yield, disposed=true means this is the phantom mount; only
+      // the live (second) mount sees disposed=false and proceeds to spawn.
+      await Promise.resolve();
+      if (disposed) return;
+
       const term = termRef.current;
       if (!term) return;
 

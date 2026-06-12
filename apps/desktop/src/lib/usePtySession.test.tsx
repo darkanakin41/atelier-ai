@@ -353,11 +353,12 @@ describe("usePtySession", () => {
   });
 
   // Regression: StrictMode runs the effect mount → cleanup → mount with the same
-  // ptyId. If both mounts shared one Rust session key, the first mount's teardown
-  // kill could remove the second (live) session in Tauri's unordered command
-  // pool, leaving the terminal blank. Each mount must own a distinct session id,
-  // so a discarded mount's kill can never target the surviving session.
-  it("StrictMode double-mount uses distinct session ids and never kills the live one", async () => {
+  // ptyId. A microtask yield (`await Promise.resolve()`) at the top of the IIFE
+  // lets StrictMode's synchronous cleanup set disposed=true before any process is
+  // spawned. The phantom (first) mount therefore exits before calling start(); only
+  // the live (second) mount reaches start(). The phantom mount's cleanup may kill
+  // its own (unused) session id, but it can never touch the live session's id.
+  it("StrictMode double-mount: only the live mount spawns a process", async () => {
     const term = makeFakeTerm();
     const ref = { current: term };
     renderHook(
@@ -366,13 +367,10 @@ describe("usePtySession", () => {
     );
     await act(async () => {});
 
-    const startIds = mockTransport.start.mock.calls.map((c) => c[0].id as string);
+    expect(mockTransport.start).toHaveBeenCalledTimes(1);
+
+    const liveId = capturedStartId!;
     const killIds = mockTransport.kill.mock.calls.map((c) => c[0] as string);
-
-    expect(startIds.length).toBeGreaterThanOrEqual(2);
-    expect(new Set(startIds).size).toBe(startIds.length);
-
-    const liveId = startIds[startIds.length - 1];
     expect(killIds).not.toContain(liveId);
   });
 
