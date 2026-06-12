@@ -328,6 +328,35 @@ describe("usePtySession", () => {
     expect(mockTransport.write).toHaveBeenCalledWith(capturedStartId, "typed input");
   });
 
+  // Regression: a PTY emits a DSR cursor-position query (`\x1b[6n`) on startup and
+  // Claude blocks until xterm's reply is forwarded back. xterm replies via onData,
+  // which can fire BEFORE pty_start resolves. Input emitted in that window must be
+  // buffered and flushed once the session exists — never dropped — or the TUI hangs
+  // blank. Here start() is held pending while we fire the reply, then resolved.
+  it("buffers terminal input emitted before start() resolves and flushes it after", async () => {
+    let resolveStart!: () => void;
+    mockTransport.start.mockImplementation((params: { id: string }, onData: unknown) => {
+      capturedStartId = params.id;
+      capturedDataHandler = onData as typeof capturedDataHandler;
+      return new Promise<void>((res) => { resolveStart = () => res(); });
+    });
+
+    const term = makeFakeTerm();
+    const ref = { current: term };
+    renderHook(() =>
+      usePtySession("s1", ref as any, { command: "pwsh", args: [] }),
+    );
+    await act(async () => {});
+
+    // PTY not ready yet: xterm's reply to the startup query must NOT be written.
+    act(() => { term._fireData("\x1b[24;1R"); });
+    expect(mockTransport.write).not.toHaveBeenCalled();
+
+    // Once start resolves, the queued reply is flushed to the PTY.
+    await act(async () => { resolveStart(); });
+    expect(mockTransport.write).toHaveBeenCalledWith(capturedStartId, "\x1b[24;1R");
+  });
+
   it("terminal onResize event calls tauriTransport.resize", async () => {
     const term = makeFakeTerm();
     const ref = { current: term };

@@ -122,6 +122,24 @@ export function usePtySession(
 
       if (disposed) return;
 
+      // Forward everything xterm emits back to the PTY — attached BEFORE pty_start.
+      // xterm replies to terminal queries asynchronously; the key one is the DSR
+      // cursor-position request (`\x1b[6n`) a PTY sends on startup and that Claude
+      // blocks on before drawing. The reply can fire before pty_start resolves, so
+      // buffer anything emitted until the session exists, then flush — otherwise the
+      // reply is dropped and the TUI hangs blank (intermittently, as a timing race).
+      let ptyReady = false;
+      const pendingInput: string[] = [];
+      writeDisposable = term.onData((data) => {
+        if (ptyReady) tauriTransport.write(ptySessionId, data);
+        else pendingInput.push(data);
+        if (data === "\r" || data === "\r\n") {
+          lastEmitted = "working";
+          options.onEvent?.("submitted");
+          if (!options.deterministic) scheduleClassify();
+        }
+      });
+
       if (options.deterministic) {
         unStatus = statusTransport.onStatus(ptySessionId, (e) => options.onEvent?.(e as SessionEvent));
         if (options.remoteHost) {
@@ -149,14 +167,13 @@ export function usePtySession(
           onData,
         );
         if (disposed) return;
-        writeDisposable = term.onData((data) => {
-          tauriTransport.write(ptySessionId, data);
-          if (data === "\r" || data === "\r\n") {
-            lastEmitted = "working";
-            options.onEvent?.("submitted");
-            if (!options.deterministic) scheduleClassify();
-          }
-        });
+        ptyReady = true;
+        // Flush input queued before the PTY existed (the cursor-position reply above,
+        // plus any early keystrokes) so the TUI receives it and proceeds to draw.
+        if (pendingInput.length) {
+          tauriTransport.write(ptySessionId, pendingInput.join(""));
+          pendingInput.length = 0;
+        }
         resizeDisposable = term.onResize(({ rows, cols }) => {
           tauriTransport.resize(ptySessionId, rows, cols);
         });
