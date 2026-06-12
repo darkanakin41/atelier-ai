@@ -65,7 +65,6 @@ export function usePtySession(
       const term = termRef.current;
       if (!term) return;
 
-      let started = false;
       let lastEmitted: "working" | "blocked" | "done" | undefined;
 
       const reclassify = () => {
@@ -103,7 +102,7 @@ export function usePtySession(
         }
       };
       unlistenExit = tauriTransport.onExit((id, exitCode) => {
-        if (id !== ptySessionId || !started) return;
+        if (id !== ptySessionId || disposed) return;
         if (classifyTimer) clearTimeout(classifyTimer);
         const code = exitCode ?? 0;
         term.writeln(`\r\n[process exited with code ${code}]`);
@@ -141,7 +140,6 @@ export function usePtySession(
           onData,
         );
         if (disposed) return;
-        started = true;
         writeDisposable = term.onData((data) => {
           tauriTransport.write(ptySessionId, data);
           if (data === "\r" || data === "\r\n") {

@@ -24,49 +24,55 @@ describe("buildCommand", () => {
       const result = buildCommand("claude", "/home/user/project", "myserver");
       expect(result.command).toBe("ssh");
       expect(result.args[0]).toBe("-t");
-      expect(result.args[1]).toBe("--");
-      expect(result.args[2]).toBe("myserver");
-      expect(result.args[3]).toContain("bash -l -c");
-      expect(decodeRemoteScript(result.args[3])).toContain("claude");
+      expect(result.args[3]).toBe("--");
+      expect(result.args[4]).toBe("myserver");
+      expect(result.args[5]).toContain("bash -l -c");
+      expect(decodeRemoteScript(result.args[5])).toContain("claude");
       expect(result.cwd).toBeUndefined();
+    });
+
+    it("includes a 30-second connection timeout so failures are visible quickly", () => {
+      const result = buildCommand("claude", "/home/user/project", "myserver");
+      expect(result.args).toContain("-o");
+      expect(result.args).toContain("ConnectTimeout=30");
     });
 
     it("terminates ssh options with -- so a hostile host is not parsed as an option", () => {
       const result = buildCommand("claude", "/home/user/project", "-oProxyCommand=evil");
-      expect(result.args[1]).toBe("--");
-      expect(result.args[2]).toBe("-oProxyCommand=evil");
+      expect(result.args[3]).toBe("--");
+      expect(result.args[4]).toBe("-oProxyCommand=evil");
     });
 
     it("wraps folder in single quotes", () => {
       const result = buildCommand("claude", "/home/user/my project", "myserver");
-      expect(decodeRemoteScript(result.args[3])).toContain("cd '/home/user/my project'");
+      expect(decodeRemoteScript(result.args[5])).toContain("cd '/home/user/my project'");
     });
 
     it("escapes single quotes in folder path", () => {
       const result = buildCommand("claude", "/home/user/it's here", "myserver");
-      expect(decodeRemoteScript(result.args[3])).toContain("cd '/home/user/it'\\''s here'");
+      expect(decodeRemoteScript(result.args[5])).toContain("cd '/home/user/it'\\''s here'");
     });
 
     it("neutralizes outer-quote-breaking metacharacters in folder via base64", () => {
       const result = buildCommand("claude", '/home/user/$(touch pwned)"`', "myserver");
-      expect(decodeRemoteScript(result.args[3])).toContain('cd \'/home/user/$(touch pwned)"`\'');
+      expect(decodeRemoteScript(result.args[5])).toContain('cd \'/home/user/$(touch pwned)"`\'');
     });
 
     it("round-trips a non-ASCII folder path through utf8 base64", () => {
       const result = buildCommand("claude", "/home/プロジェクト/café", "myserver");
-      expect(() => decodeRemoteScript(result.args[3])).not.toThrow();
-      expect(decodeRemoteScript(result.args[3])).toContain("cd '/home/プロジェクト/café'");
+      expect(() => decodeRemoteScript(result.args[5])).not.toThrow();
+      expect(decodeRemoteScript(result.args[5])).toContain("cd '/home/プロジェクト/café'");
     });
 
     it("injects ATELIER_STATUS_FILE export into the remote script when statusPath given", () => {
       const result = buildCommand("claude", "/srv/app", "myhost", "$HOME/.atelier/status/s1_0.jsonl");
-      const decoded = decodeRemoteScript(result.args[3]);
+      const decoded = decodeRemoteScript(result.args[5]);
       expect(decoded).toContain("export ATELIER_STATUS_FILE=$HOME/.atelier/status/s1_0.jsonl");
       expect(decoded).toContain("$HOME"); // not single-quoted
     });
 
     it("omits the export when no statusPath", () => {
-      const decoded = decodeRemoteScript(buildCommand("claude", "/srv/app", "myhost").args[3]);
+      const decoded = decodeRemoteScript(buildCommand("claude", "/srv/app", "myhost").args[5]);
       expect(decoded).not.toContain("ATELIER_STATUS_FILE");
     });
   });
@@ -102,21 +108,21 @@ describe("launch options", () => {
 
   it("remote: flags are appended to claude inside the decoded script", () => {
     const result = buildCommand("claude", "/srv", "host", undefined, { model: "sonnet", planMode: true });
-    expect(decodeRemoteScript(result.args[3])).toContain("claude --model 'sonnet' --permission-mode plan");
+    expect(decodeRemoteScript(result.args[5])).toContain("claude --model 'sonnet' --permission-mode plan");
   });
 
   it("remote: a custom model with metacharacters is single-quote-escaped", () => {
     const result = buildCommand("claude", "/srv", "host", undefined, { model: "my model; rm -rf" });
-    expect(decodeRemoteScript(result.args[3])).toContain("--model 'my model; rm -rf'");
+    expect(decodeRemoteScript(result.args[5])).toContain("--model 'my model; rm -rf'");
   });
 
   it("remote: single quotes inside a custom model are escaped", () => {
     const result = buildCommand("claude", "/srv", "host", undefined, { model: "it's" });
-    expect(decodeRemoteScript(result.args[3])).toContain("--model 'it'\\''s'");
+    expect(decodeRemoteScript(result.args[5])).toContain("--model 'it'\\''s'");
   });
 
   it("remote: no options leaves the script ending in bare claude", () => {
-    const decoded = decodeRemoteScript(buildCommand("claude", "/srv", "host", undefined, {}).args[3]);
+    const decoded = decodeRemoteScript(buildCommand("claude", "/srv", "host", undefined, {}).args[5]);
     expect(decoded).toMatch(/&& claude$/);
   });
 
@@ -167,26 +173,32 @@ describe("buildTerminalCommand", () => {
     const result = buildTerminalCommand("/home/user/project", "myserver");
     expect(result.command).toBe("ssh");
     expect(result.args[0]).toBe("-t");
-    expect(result.args[1]).toBe("--");
-    expect(result.args[2]).toBe("myserver");
-    expect(decodeRemoteScript(result.args[3])).toContain("exec");
+    expect(result.args[3]).toBe("--");
+    expect(result.args[4]).toBe("myserver");
+    expect(decodeRemoteScript(result.args[5])).toContain("exec");
     expect(result.cwd).toBeUndefined();
+  });
+
+  it("includes a 30-second connection timeout so failures are visible quickly", () => {
+    const result = buildTerminalCommand("/home/user/project", "myserver");
+    expect(result.args).toContain("-o");
+    expect(result.args).toContain("ConnectTimeout=30");
   });
 
   it("terminates ssh options with -- so a hostile host is not parsed as an option", () => {
     const result = buildTerminalCommand("/home/user/project", "-oProxyCommand=evil");
-    expect(result.args[1]).toBe("--");
-    expect(result.args[2]).toBe("-oProxyCommand=evil");
+    expect(result.args[3]).toBe("--");
+    expect(result.args[4]).toBe("-oProxyCommand=evil");
   });
 
   it("escapes single quotes in remote folder path", () => {
     const result = buildTerminalCommand("/home/user/it's here", "myserver");
-    expect(decodeRemoteScript(result.args[3])).toContain("cd '/home/user/it'\\''s here'");
+    expect(decodeRemoteScript(result.args[5])).toContain("cd '/home/user/it'\\''s here'");
   });
 
   it("neutralizes outer-quote-breaking metacharacters in folder via base64", () => {
     const result = buildTerminalCommand('/home/user/$(touch pwned)"`', "myserver");
-    expect(decodeRemoteScript(result.args[3])).toContain('cd \'/home/user/$(touch pwned)"`\'');
+    expect(decodeRemoteScript(result.args[5])).toContain('cd \'/home/user/$(touch pwned)"`\'');
   });
 });
 
@@ -213,17 +225,17 @@ describe("buildCommand initial prompt", () => {
 
   it("appends a bash-single-quoted positional prompt to the remote command", () => {
     const result = buildCommand("claude", "/p", "host", undefined, undefined, "do it");
-    expect(decodeRemoteScript(result.args[3])).toContain("claude 'do it'");
+    expect(decodeRemoteScript(result.args[5])).toContain("claude 'do it'");
   });
 
   it("escapes single quotes in the remote prompt", () => {
     const result = buildCommand("claude", "/p", "host", undefined, undefined, "it's done");
-    expect(decodeRemoteScript(result.args[3])).toContain("claude 'it'\\''s done'");
+    expect(decodeRemoteScript(result.args[5])).toContain("claude 'it'\\''s done'");
   });
 
   it("leaves the command unchanged when no prompt is given", () => {
     expect(buildCommand("claude", "/p").args).toEqual(["-NoLogo", "-NoProfile", "-Command", "claude"]);
-    expect(decodeRemoteScript(buildCommand("claude", "/p", "host").args[3])).not.toContain("claude ''");
+    expect(decodeRemoteScript(buildCommand("claude", "/p", "host").args[5])).not.toContain("claude ''");
   });
 
   it("treats a whitespace-only prompt as no prompt", () => {
@@ -240,7 +252,7 @@ describe("buildCommand initial prompt", () => {
   });
 
   it("flattens newlines in the remote prompt", () => {
-    const decoded = decodeRemoteScript(buildCommand("claude", "/p", "host", undefined, undefined, "a\nb").args[3]);
+    const decoded = decodeRemoteScript(buildCommand("claude", "/p", "host", undefined, undefined, "a\nb").args[5]);
     expect(decoded).toContain("claude 'a b'");
   });
 });

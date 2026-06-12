@@ -91,7 +91,7 @@ export function buildCommand(
       // `--` terminates ssh option parsing so a host starting with `-` can't be
       // read as an option (e.g. -oProxyCommand). The inner script is base64-encoded
       // so folder metacharacters never reach a shell-parsed context.
-      args: ["-t", "--", remoteHost, remoteBashScript(`${prefix}cd '${escapeSingleQuotes(folder)}' && ${remoteLine}`)],
+      args: ["-t", "-o", "ConnectTimeout=30", "--", remoteHost, remoteBashScript(`${prefix}cd '${escapeSingleQuotes(folder)}' && ${remoteLine}`)],
       cwd: undefined,
     };
   }
@@ -116,7 +116,7 @@ export function buildTerminalCommand(folder: string, remoteHost?: string): Comma
   if (remoteHost) {
     return {
       command: "ssh",
-      args: ["-t", "--", remoteHost, remoteBashScript(`cd '${escapeSingleQuotes(folder)}' && exec $SHELL -l`)],
+      args: ["-t", "-o", "ConnectTimeout=30", "--", remoteHost, remoteBashScript(`cd '${escapeSingleQuotes(folder)}' && exec $SHELL -l`)],
       cwd: undefined,
     };
   }

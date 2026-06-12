@@ -256,7 +256,7 @@ describe("usePtySession", () => {
     expect(mockStreamerInstance.close).toHaveBeenCalledWith(3);
   });
 
-  it("ignores exit events that arrive before the pty has started", async () => {
+  it("shows exit events that arrive before start() resolves (e.g. immediate SSH failure)", async () => {
     let resolveStart: (() => void) | undefined;
     mockTransport.start.mockImplementation((params) => {
       capturedStartId = params.id;
@@ -270,7 +270,8 @@ describe("usePtySession", () => {
     );
     await act(async () => {}); // listeners registered, start still pending
     act(() => { capturedExitHandler?.(capturedStartId!, 0); });
-    expect(onExit).not.toHaveBeenCalled();
+    expect(onExit).toHaveBeenCalledWith(0);
+    expect(term.writeln).toHaveBeenCalledWith("\r\n[process exited with code 0]");
     resolveStart?.();
   });
 
