@@ -91,7 +91,7 @@ export function buildCommand(
       // `--` terminates ssh option parsing so a host starting with `-` can't be
       // read as an option (e.g. -oProxyCommand). The inner script is base64-encoded
       // so folder metacharacters never reach a shell-parsed context.
-      args: ["-t", "-o", "ConnectTimeout=30", "--", remoteHost, remoteBashScript(`${prefix}cd '${escapeSingleQuotes(folder)}' && ${remoteLine}`)],
+      args: ["-t", "-o", "ConnectTimeout=30", "--", remoteHost, remoteBashScript(`${prefix}cd '${escapeSingleQuotes(folder)}' && ${remoteLine}`, true)],
       cwd: undefined,
     };
   }
@@ -131,7 +131,15 @@ function escapeSingleQuotes(value: string): string {
 // entries added by nvm/npm global installs are available. The script is
 // base64-encoded so no folder metacharacter reaches the outer shell-parsed
 // double-quoted string.
-function remoteBashScript(script: string): string {
+//
+// interactive=true runs the script through the user's own interactive login
+// shell (`$SHELL -l -i`) instead of bash. A non-interactive `bash -l -c` never
+// sources an rc file like ~/.zshrc, which is where ssh-agent is commonly
+// registered — so git-over-SSH inside the agent would have no agent and fail.
+// An interactive login shell sources that rc, matching what a manual `ssh`
+// session gets. exec replaces the remote login shell so the agent owns the TTY.
+function remoteBashScript(script: string, interactive = false): string {
   const encoded = btoa(String.fromCharCode(...new TextEncoder().encode(script)));
-  return `bash -l -c "$(echo ${encoded} | base64 -d)"`;
+  const decode = `"$(echo ${encoded} | base64 -d)"`;
+  return interactive ? `exec "$SHELL" -l -i -c ${decode}` : `bash -l -c ${decode}`;
 }

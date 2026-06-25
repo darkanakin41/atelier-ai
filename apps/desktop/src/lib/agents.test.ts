@@ -20,13 +20,15 @@ describe("buildCommand", () => {
   });
 
   describe("remote workspace", () => {
-    it("uses ssh with bash login shell", () => {
+    it("runs the agent through the user's interactive login shell so rc files (ssh-agent) are sourced", () => {
       const result = buildCommand("claude", "/home/user/project", "myserver");
       expect(result.command).toBe("ssh");
       expect(result.args[0]).toBe("-t");
       expect(result.args[3]).toBe("--");
       expect(result.args[4]).toBe("myserver");
-      expect(result.args[5]).toContain("bash -l -c");
+      // -l -i so an rc file like ~/.zshrc — where ssh-agent is registered — is
+      // sourced, unlike a non-interactive `bash -l -c` which never reads it.
+      expect(result.args[5]).toContain('exec "$SHELL" -l -i -c');
       expect(decodeRemoteScript(result.args[5])).toContain("claude");
       expect(result.cwd).toBeUndefined();
     });
