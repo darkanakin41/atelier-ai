@@ -198,6 +198,8 @@ const AGENTS = {
 
 On Windows the agent is hosted inside `pwsh` so PATH resolution finds `.cmd` shims. `portable-pty`'s `CommandBuilder` uses `CreateProcess` which doesn't search PATH for `.cmd` extensions directly.
 
+Remote agents are launched over `ssh -t` with a base64-encoded inner script. The agent runs through the user's **interactive login shell** (`exec "$SHELL" -l -i -c …`), not a plain `bash -l -c`: an interactive shell sources the rc file (e.g. `~/.zshrc`) where ssh-agent is commonly registered, so git-over-SSH inside the agent reaches the agent the same way a manual `ssh` session does. A non-interactive `bash -l -c` never sources that rc and would leave `SSH_AUTH_SOCK` unset. The remote terminal pane already `exec`s into `$SHELL -l` for the same reason.
+
 ### Launch controls
 
 Agent sessions can carry `LaunchOptions` (model / plan mode / extra flags). The cascade is
