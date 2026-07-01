@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render } from "@testing-library/react";
 import { Terminal } from "./Terminal";
 
@@ -7,10 +7,16 @@ const h = vi.hoisted(() => ({
   oscDispose: vi.fn(),
   writeText: vi.fn(),
   toast: vi.fn(),
+  fit: vi.fn(),
+  xtermInstance: null as null | { options: Record<string, unknown> },
 }));
 
 vi.mock("@xterm/xterm", () => ({
   Terminal: class {
+    constructor(options?: Record<string, unknown>) {
+      if (options) this.options = { ...options };
+      h.xtermInstance = this;
+    }
     parser = {
       registerOscHandler: (_code: number, cb: (data: string) => boolean) => {
         h.oscCallback = cb;
@@ -33,7 +39,7 @@ vi.mock("@xterm/xterm", () => ({
     dispose() {}
   },
 }));
-vi.mock("@xterm/addon-fit", () => ({ FitAddon: class { fit() {} } }));
+vi.mock("@xterm/addon-fit", () => ({ FitAddon: class { fit() { h.fit(); } } }));
 vi.mock("@xterm/addon-web-links", () => ({ WebLinksAddon: class {} }));
 vi.mock("@xterm/addon-search", () => ({
   SearchAddon: class { clearDecorations() {} findNext() {} findPrevious() {} },
@@ -70,6 +76,8 @@ beforeEach(() => {
   h.oscDispose.mockReset();
   h.writeText.mockReset();
   h.toast.mockReset();
+  h.fit.mockReset();
+  h.xtermInstance = null;
 });
 
 describe("Terminal OSC 52 handler wiring", () => {
@@ -116,5 +124,91 @@ describe("Terminal OSC 52 handler wiring", () => {
     const { unmount } = render(<Terminal {...baseProps} />);
     unmount();
     expect(h.oscDispose).toHaveBeenCalled();
+  });
+});
+
+describe("Terminal web font race", () => {
+  let resolveFontsReady!: () => void;
+  let originalFonts: PropertyDescriptor | undefined;
+
+  beforeEach(() => {
+    originalFonts = Object.getOwnPropertyDescriptor(document, "fonts");
+    Object.defineProperty(document, "fonts", {
+      configurable: true,
+      value: { ready: new Promise<void>((r) => { resolveFontsReady = r; }) },
+    });
+  });
+
+  afterEach(() => {
+    if (originalFonts) {
+      Object.defineProperty(document, "fonts", originalFonts);
+    } else {
+      delete (document as unknown as { fonts?: unknown }).fonts;
+    }
+  });
+
+  it("re-measures the character grid once the web font finishes loading", async () => {
+    render(<Terminal {...baseProps} />);
+    expect(h.fit).toHaveBeenCalledTimes(1);
+
+    const originalFamily = h.xtermInstance!.options.fontFamily;
+
+    resolveFontsReady();
+    await flush();
+
+    // Fallback-font metrics must not survive the swap: fit() should run
+    // again once the real font is confirmed loaded.
+    expect(h.fit).toHaveBeenCalledTimes(2);
+
+    // The toggle blanks fontFamily to force a real change, then must put the
+    // original family back — it must not leave the terminal on "".
+    expect(h.xtermInstance!.options.fontFamily).toBe(originalFamily);
+    expect(h.xtermInstance!.options.fontFamily).not.toBe("");
+  });
+
+  it("does not refit when the terminal is torn down before the font loads", async () => {
+    const { unmount } = render(<Terminal {...baseProps} />);
+    expect(h.fit).toHaveBeenCalledTimes(1);
+
+    // User switches/closes the session before the web font resolves: the
+    // stale-terminal guard must keep the pending fonts.ready callback from
+    // toggling and refitting a disposed terminal instance.
+    unmount();
+
+    resolveFontsReady();
+    await flush();
+
+    expect(h.fit).toHaveBeenCalledTimes(1);
+  });
+
+  it("swallows a rejected fonts.ready promise without refitting", async () => {
+    let rejectFontsReady!: (reason?: unknown) => void;
+    Object.defineProperty(document, "fonts", {
+      configurable: true,
+      value: {
+        ready: new Promise<void>((_, reject) => { rejectFontsReady = reject; }),
+      },
+    });
+
+    render(<Terminal {...baseProps} />);
+    expect(h.fit).toHaveBeenCalledTimes(1);
+
+    // The .catch(() => {}) must absorb the rejection: no unhandled rejection
+    // crashes the test, and the toggle-and-refit body never runs.
+    rejectFontsReady(new Error("font loading failed"));
+    await flush();
+
+    expect(h.fit).toHaveBeenCalledTimes(1);
+  });
+
+  it("mounts without throwing when document.fonts is absent", async () => {
+    delete (document as unknown as { fonts?: unknown }).fonts;
+
+    expect(() => render(<Terminal {...baseProps} />)).not.toThrow();
+    await flush();
+
+    // The `?.` short-circuit skips the fonts.ready wait entirely, so only the
+    // synchronous mount fit() ever runs — no refit.
+    expect(h.fit).toHaveBeenCalledTimes(1);
   });
 });

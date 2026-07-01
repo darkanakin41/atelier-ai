@@ -162,6 +162,24 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     xtermRef.current = term;
     fitAddon.fit();
 
+    // The terminal's font (Geist Mono Variable) loads async via font-display:
+    // swap, so the initial fit() above measures against the fallback font's
+    // metrics. xterm never re-measures on its own when the swap happens
+    // later — it only remeasures on an actual fontFamily/fontSize option
+    // change — so without this the character grid stays sized to the
+    // fallback font, producing misaligned glyphs until an unrelated resize
+    // forces a refit. Toggle fontFamily to force a real value change once
+    // the real font is confirmed loaded.
+    document.fonts?.ready
+      .then(() => {
+        if (xtermRef.current !== term) return;
+        const family = term.options.fontFamily;
+        term.options.fontFamily = "";
+        term.options.fontFamily = family;
+        fitAddon.fit();
+      })
+      .catch(() => {});
+
     // Claude Code (and other modern TUIs) copy via OSC 52 rather than the OS
     // clipboard directly, so it works identically over local and remote/SSH
     // sessions. xterm.js doesn't act on OSC 52 by default, so without this
