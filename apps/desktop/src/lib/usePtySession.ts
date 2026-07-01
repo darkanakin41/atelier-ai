@@ -7,6 +7,7 @@ import { classifyScreen } from "./classifyScreen";
 import { statusTransport } from "./statusTransport";
 import type { SessionEvent } from "./sessionStatus";
 import { detectDevServer } from "./devServerDetector";
+import { isHoverMouseReport } from "./mouseReports";
 import { useWorkspaces } from "@/store/workspaces";
 
 // Reclassify shortly after output settles. The screen itself reports whether
@@ -131,6 +132,13 @@ export function usePtySession(
       let ptyReady = false;
       const pendingInput: string[] = [];
       writeDisposable = term.onData((data) => {
+        // Any-motion mouse tracking (mode 1003, common in TUIs for scroll/click
+        // support) fires a report on every pixel of mouse movement. Over a
+        // laggy remote pipe that flood can outrun the remote app's input
+        // parser and leak fragments into its visible input line — drop pure
+        // hover moves (no button held) at the source; clicks/drags/wheel pass
+        // through untouched.
+        if (isHoverMouseReport(data)) return;
         if (ptyReady) tauriTransport.write(ptySessionId, data);
         else pendingInput.push(data);
         if (data === "\r" || data === "\r\n") {
