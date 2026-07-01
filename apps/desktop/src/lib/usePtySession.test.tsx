@@ -328,6 +328,32 @@ describe("usePtySession", () => {
     expect(mockTransport.write).toHaveBeenCalledWith(capturedStartId, "typed input");
   });
 
+  it("drops pure hover mouse reports instead of forwarding them to the pty", async () => {
+    const term = makeFakeTerm();
+    const ref = { current: term };
+    renderHook(() =>
+      usePtySession("s1", ref as any, { command: "pwsh", args: [] }),
+    );
+    await act(async () => {});
+    act(() => { term._fireData("\x1b[<35;10;20M"); });
+    expect(mockTransport.write).not.toHaveBeenCalled();
+  });
+
+  it("still forwards clicks, drags, and wheel scroll mouse reports", async () => {
+    const term = makeFakeTerm();
+    const ref = { current: term };
+    renderHook(() =>
+      usePtySession("s1", ref as any, { command: "pwsh", args: [] }),
+    );
+    await act(async () => {});
+    act(() => { term._fireData("\x1b[<0;10;20M"); }); // click
+    act(() => { term._fireData("\x1b[<32;11;21M"); }); // drag (button held)
+    act(() => { term._fireData("\x1b[<64;12;22M"); }); // wheel
+    expect(mockTransport.write).toHaveBeenCalledWith(capturedStartId, "\x1b[<0;10;20M");
+    expect(mockTransport.write).toHaveBeenCalledWith(capturedStartId, "\x1b[<32;11;21M");
+    expect(mockTransport.write).toHaveBeenCalledWith(capturedStartId, "\x1b[<64;12;22M");
+  });
+
   // Regression: a PTY emits a DSR cursor-position query (`\x1b[6n`) on startup and
   // Claude blocks until xterm's reply is forwarded back. xterm replies via onData,
   // which can fire BEFORE pty_start resolves. Input emitted in that window must be
