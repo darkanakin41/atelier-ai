@@ -5,6 +5,7 @@ import { WebLinksAddon } from "@xterm/addon-web-links";
 import { SearchAddon } from "@xterm/addon-search";
 import { UnicodeGraphemesAddon } from "@xterm/addon-unicode-graphemes";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { toast } from "sonner";
 import { ChevronUp, ChevronDown, X } from "lucide-react";
 import type { WebglAddon } from "@xterm/addon-webgl";
 import { usePtySession } from "@/lib/usePtySession";
@@ -12,6 +13,7 @@ import type { SessionEvent } from "@/lib/sessionStatus";
 import { attachWebglRenderer } from "@/lib/webglRenderer";
 import { RendererPool } from "@/lib/rendererPool";
 import { getTerminalTheme } from "@/lib/terminalThemes";
+import { decodeOsc52, formatOsc52ToastMessage } from "@/lib/osc52";
 import {
   enterCopyMode,
   reduceCopyMode,
@@ -160,6 +162,24 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     xtermRef.current = term;
     fitAddon.fit();
 
+    // Claude Code (and other modern TUIs) copy via OSC 52 rather than the OS
+    // clipboard directly, so it works identically over local and remote/SSH
+    // sessions. xterm.js doesn't act on OSC 52 by default, so without this
+    // handler the sequence is parsed and silently dropped. This writes to the
+    // OS clipboard for ANY OSC 52 sequence in the PTY stream (not just user
+    // gestures) — the toast is the only signal a hostile/prompt-injected
+    // sequence overwrote the clipboard, so keep it even though it fires on
+    // legitimate copies too.
+    const osc52Handler = term.parser.registerOscHandler(52, (data) => {
+      const text = decodeOsc52(data);
+      if (text !== null) {
+        void writeText(text)
+          .then(() => { toast(formatOsc52ToastMessage(text)); })
+          .catch(() => {});
+      }
+      return true;
+    });
+
     const renderCopySelection = (state: CopyModeState) => {
       const { col, row, length } = xtermSelectArgs(
         state,
@@ -257,6 +277,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       observer.disconnect();
       window.removeEventListener(`focus-terminal:${sessionId}`, focusHandler);
       rendererPool.unregister(ptyId);
+      osc52Handler.dispose();
       webglAddon?.dispose();
       term.dispose();
       xtermRef.current = null;
