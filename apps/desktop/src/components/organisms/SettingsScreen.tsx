@@ -18,6 +18,7 @@ import { LaunchControls } from "@/components/molecules/LaunchControls";
 import { MachineAccounts } from "@/components/organisms/MachineAccounts";
 import { UsageTab } from "@/components/organisms/UsageTab";
 import { IntegrationsTab } from "@/components/organisms/IntegrationsTab";
+import { ChangelogPanel } from "@/components/organisms/ChangelogPanel";
 import { AGENTS, type AgentId } from "@/lib/agents";
 import { TERMINAL_THEMES } from "@/lib/terminalThemes";
 import { useSettings } from "@/store/settings";
@@ -83,6 +84,7 @@ export function SettingsScreen({ onClose }: { onClose: () => void }) {
             <TabsTrigger value="usage">Usage</TabsTrigger>
             <TabsTrigger value="notifications">Notifications</TabsTrigger>
             <TabsTrigger value="integrations">Integrations</TabsTrigger>
+            <TabsTrigger value="about">About</TabsTrigger>
           </TabsList>
 
           <div className="min-h-[20rem] flex-1">
@@ -257,6 +259,10 @@ export function SettingsScreen({ onClose }: { onClose: () => void }) {
 
             <TabsContent value="integrations" className="max-w-2xl">
               <IntegrationsTab />
+            </TabsContent>
+
+            <TabsContent value="about" className="max-w-2xl">
+              <ChangelogPanel />
             </TabsContent>
           </div>
         </Tabs>

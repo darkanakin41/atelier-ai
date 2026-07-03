@@ -22,6 +22,14 @@ vi.mock("@/store/backend", () => ({
     sel ? sel(mockBackendState) : mockBackendState,
 }));
 
+const { mockChangelogEntries } = vi.hoisted(() => ({ mockChangelogEntries: [] as unknown[] }));
+
+vi.mock("@/lib/changelog", () => ({
+  get CHANGELOG_ENTRIES() {
+    return mockChangelogEntries;
+  },
+}));
+
 const { useSettings } = await import("@/store/settings");
 import { SettingsScreen } from "./SettingsScreen";
 
@@ -289,5 +297,26 @@ describe("SettingsScreen — tabs", () => {
     render(<SettingsScreen onClose={vi.fn()} />);
     await user.click(screen.getByRole("tab", { name: "Usage" }));
     expect(await screen.findByText("No usage in this window.")).toBeInTheDocument();
+  });
+
+  it("switches to the About tab and shows the changelog panel", async () => {
+    mockChangelogEntries.length = 0;
+    mockChangelogEntries.push({
+      version: "3.1.4",
+      compareUrl: "https://example.com/3.1.4",
+      date: "2026-07-01",
+      body: "### Features\n\n* something new",
+    });
+    invoke.mockImplementation((cmd: string) => {
+      if (cmd === "read_ssh_hosts") return Promise.resolve([]);
+      if (cmd === "read_local_claude_account")
+        return Promise.resolve({ status: "not_logged_in", email: null, organizationName: null, displayName: null });
+      return Promise.resolve(null);
+    });
+    const user = userEvent.setup();
+    render(<SettingsScreen onClose={vi.fn()} />);
+    await user.click(screen.getByRole("tab", { name: "About" }));
+    expect(await screen.findByText("Current version")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "3.1.4" })).toBeInTheDocument();
   });
 });
