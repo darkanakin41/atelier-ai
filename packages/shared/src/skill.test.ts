@@ -8,7 +8,7 @@ import {
 
 const file = { relPath: "SKILL.md", content: "aGVsbG8=", mode: 420 };
 const skill = {
-  id: "00000000-0000-0000-0000-000000000001",
+  id: "00000000-0000-4000-8000-000000000001",
   name: "pdf-tools",
   description: "Extract & fill PDF forms",
   contentHash: "abc123",
