@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Plus, PanelLeftClose, PanelLeftOpen, Search, Settings } from "lucide-react";
+import { Plus, PanelLeftClose, PanelLeftOpen, Search, Settings, Tag } from "lucide-react";
 import {
   ContextMenu,
   ContextMenuTrigger,
@@ -15,16 +15,37 @@ import { cn } from "@/lib/utils";
 import { useWorkspaces } from "@/store/workspaces";
 import { aggregateStatus } from "@/lib/sessionStatus";
 import { collectLeaves } from "@/lib/paneTree";
+import { CHANGELOG_ENTRIES } from "@/lib/changelog";
 
 type SidebarProps = {
   onNewWorkspace: () => void;
   width: number;
   collapsed: boolean;
   onToggleCollapse: () => void;
-  onOpenSettings: () => void;
+  onOpenSettings: (tab?: string) => void;
 };
 
+function VersionNavButton({ version, expanded, onClick }: { version: string; expanded: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={expanded ? "What's new" : `Version ${version} — What's new`}
+      aria-label={expanded ? undefined : `Version ${version} — What's new`}
+      className={
+        expanded
+          ? "flex items-center gap-2 rounded px-2 py-1.5 text-muted-foreground/30 transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          : "rounded p-1.5 text-muted-foreground/30 transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+      }
+    >
+      <Tag className="size-3.5" />
+      {expanded && <span className="font-mono text-[10px] tracking-wider">v{version}</span>}
+    </button>
+  );
+}
+
 export function Sidebar({ onNewWorkspace, width, collapsed, onToggleCollapse, onOpenSettings }: SidebarProps) {
+  const currentVersion = CHANGELOG_ENTRIES[0]?.version;
   const workspaces = useWorkspaces((s) => s.workspaces);
   const activeId = useWorkspaces((s) => s.activeId);
   const layouts = useWorkspaces((s) => s.layouts);
@@ -94,12 +115,15 @@ export function Sidebar({ onNewWorkspace, width, collapsed, onToggleCollapse, on
         <div className="mt-auto flex flex-col items-center gap-1">
           <button
             type="button"
-            onClick={onOpenSettings}
+            onClick={() => onOpenSettings()}
             title="Settings"
             className="rounded p-1.5 text-muted-foreground/50 transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
           >
             <Settings className="size-3.5" />
           </button>
+          {currentVersion && (
+            <VersionNavButton version={currentVersion} expanded={false} onClick={() => onOpenSettings("about")} />
+          )}
         </div>
       </aside>
     );
@@ -197,12 +221,15 @@ export function Sidebar({ onNewWorkspace, width, collapsed, onToggleCollapse, on
       <div className="flex flex-col gap-0.5 px-3 py-2">
         <button
           type="button"
-          onClick={onOpenSettings}
+          onClick={() => onOpenSettings()}
           className="flex items-center gap-2 rounded px-2 py-1.5 text-muted-foreground/60 transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
         >
           <Settings className="size-3.5" />
           <span className="font-mono text-[10px] tracking-wider">Settings</span>
         </button>
+        {currentVersion && (
+          <VersionNavButton version={currentVersion} expanded={true} onClick={() => onOpenSettings("about")} />
+        )}
       </div>
     </aside>
   );
