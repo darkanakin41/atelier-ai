@@ -18,6 +18,14 @@ vi.mock("@/lib/sessionStatus", () => ({
   aggregateStatus: vi.fn(() => "idle"),
 }));
 
+const { mockChangelogEntries } = vi.hoisted(() => ({ mockChangelogEntries: [] as unknown[] }));
+
+vi.mock("@/lib/changelog", () => ({
+  get CHANGELOG_ENTRIES() {
+    return mockChangelogEntries;
+  },
+}));
+
 vi.mock("@/lib/paneTree", () => ({
   collectLeaves: vi.fn(() => leavesRef.value),
 }));
@@ -101,6 +109,7 @@ beforeEach(() => {
   mockWorkspaces = [];
   leavesRef.value = [];
   rowProps.length = 0;
+  mockChangelogEntries.length = 0;
   DEFAULT_PROPS.onNewWorkspace.mockClear();
   DEFAULT_PROPS.onToggleCollapse.mockClear();
   DEFAULT_PROPS.onOpenSettings.mockClear();
@@ -166,5 +175,55 @@ describe("Sidebar (expanded) hasFlagged", () => {
     render(<Sidebar {...EXPANDED_PROPS} />);
 
     expect(propsForWorkspace("ws-empty")?.hasFlagged).toBe(false);
+  });
+});
+
+describe("Sidebar version nav item", () => {
+  it("expanded: shows the current version below Settings and opens the About tab on click", () => {
+    mockChangelogEntries.push({ version: "2.4.0", compareUrl: null, date: "2026-07-01", body: "" });
+    render(<Sidebar {...EXPANDED_PROPS} />);
+
+    const versionBtn = screen.getByText("v2.4.0").closest("button");
+    expect(versionBtn).toBeTruthy();
+
+    versionBtn!.click();
+    expect(DEFAULT_PROPS.onOpenSettings).toHaveBeenCalledWith("about");
+  });
+
+  it("expanded: hides the version item when there are no changelog entries", () => {
+    render(<Sidebar {...EXPANDED_PROPS} />);
+    expect(screen.queryByText(/^v\d/)).not.toBeInTheDocument();
+  });
+
+  it("collapsed: shows a version button with the version in its title and opens the About tab on click", () => {
+    mockChangelogEntries.push({ version: "2.4.0", compareUrl: null, date: "2026-07-01", body: "" });
+    render(<Sidebar {...DEFAULT_PROPS} />);
+
+    const versionBtn = screen.getByTitle("Version 2.4.0 — What's new");
+    versionBtn.click();
+    expect(DEFAULT_PROPS.onOpenSettings).toHaveBeenCalledWith("about");
+  });
+
+  it("collapsed: hides the version item when there are no changelog entries", () => {
+    render(<Sidebar {...DEFAULT_PROPS} />);
+    expect(screen.queryByTitle(/Version/)).not.toBeInTheDocument();
+  });
+
+  it("clicking the Settings button still opens with no tab argument", () => {
+    render(<Sidebar {...EXPANDED_PROPS} />);
+    screen.getByText("Settings").closest("button")!.click();
+    expect(DEFAULT_PROPS.onOpenSettings).toHaveBeenCalledWith();
+  });
+
+  it("collapsed: clicking the Settings button still opens with no tab argument", () => {
+    render(<Sidebar {...DEFAULT_PROPS} />);
+    screen.getByTitle("Settings").click();
+    expect(DEFAULT_PROPS.onOpenSettings).toHaveBeenCalledWith();
+  });
+
+  it("collapsed: hides the version item when the changelog entry has a falsy version", () => {
+    mockChangelogEntries.push({ version: "", compareUrl: null, date: "2026-07-01", body: "" });
+    render(<Sidebar {...DEFAULT_PROPS} />);
+    expect(screen.queryByTitle(/Version/)).not.toBeInTheDocument();
   });
 });

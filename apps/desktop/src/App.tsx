@@ -75,6 +75,7 @@ function App() {
   const backendOnline = useBackend((s) => s.online);
   const probe = useWorkspaces((s) => s.probe);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState("general");
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -269,7 +270,7 @@ function App() {
         width={effectiveSidebarWidth}
         collapsed={sidebarCollapsed}
         onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
-        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenSettings={(tab) => { setSettingsTab(tab ?? "general"); setSettingsOpen(true); }}
       />
       {!sidebarCollapsed && <ResizeHandle onResize={handleSidebarResize} />}
 
@@ -280,6 +281,8 @@ function App() {
         >
           <SettingsScreen
             onClose={() => { setSettingsOpen(false); if (activeSessionId) window.dispatchEvent(new Event(`focus-terminal:${activeSessionId}`)); }}
+            activeTab={settingsTab}
+            onTabChange={setSettingsTab}
           />
         </div>
         {/* workspace header */}

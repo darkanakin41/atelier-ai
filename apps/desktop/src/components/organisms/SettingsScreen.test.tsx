@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -33,6 +34,14 @@ vi.mock("@/lib/changelog", () => ({
 const { useSettings } = await import("@/store/settings");
 import { SettingsScreen } from "./SettingsScreen";
 
+function renderSettings(onClose: () => void = vi.fn(), initialTab = "general") {
+  function Harness() {
+    const [tab, setTab] = useState(initialTab);
+    return <SettingsScreen onClose={onClose} activeTab={tab} onTabChange={setTab} />;
+  }
+  return render(<Harness />);
+}
+
 function setupSettings(terminalFontSize: number, terminalTheme = "atelier-dark") {
   vi.mocked(useSettings).mockReturnValue({
     defaultAgentId: "claude",
@@ -65,59 +74,59 @@ beforeEach(() => {
 
 describe("SettingsScreen — existing settings", () => {
   it("renders the settings title", () => {
-    render(<SettingsScreen onClose={vi.fn()} />);
+    renderSettings();
     expect(screen.getByText("Settings")).toBeInTheDocument();
   });
 
   it("shows the current font size", () => {
     setupSettings(16);
-    render(<SettingsScreen onClose={vi.fn()} />);
+    renderSettings();
     expect(screen.getByText("16")).toBeInTheDocument();
   });
 
   it("renders the theme selector bound to the current theme", () => {
     setupSettings(14, "tokyo-night");
-    render(<SettingsScreen onClose={vi.fn()} />);
+    renderSettings();
     expect(screen.getByText("Theme")).toBeInTheDocument();
     expect(screen.getByText("Tokyo Night")).toBeInTheDocument();
   });
 
   it("decrease button is disabled at the minimum (10)", () => {
     setupSettings(10);
-    render(<SettingsScreen onClose={vi.fn()} />);
+    renderSettings();
     expect(screen.getByRole("button", { name: "Decrease font size" })).toBeDisabled();
   });
 
   it("increase button is disabled at the maximum (20)", () => {
     setupSettings(20);
-    render(<SettingsScreen onClose={vi.fn()} />);
+    renderSettings();
     expect(screen.getByRole("button", { name: "Increase font size" })).toBeDisabled();
   });
 
   it("clicking decrease calls update with fontSize - 1", () => {
     setupSettings(14);
-    render(<SettingsScreen onClose={vi.fn()} />);
+    renderSettings();
     fireEvent.click(screen.getByRole("button", { name: "Decrease font size" }));
     expect(mockUpdate).toHaveBeenCalledWith({ terminalFontSize: 13 });
   });
 
   it("clicking increase calls update with fontSize + 1", () => {
     setupSettings(14);
-    render(<SettingsScreen onClose={vi.fn()} />);
+    renderSettings();
     fireEvent.click(screen.getByRole("button", { name: "Increase font size" }));
     expect(mockUpdate).toHaveBeenCalledWith({ terminalFontSize: 15 });
   });
 
   it("Back button calls onClose", () => {
     const onClose = vi.fn();
-    render(<SettingsScreen onClose={onClose} />);
+    renderSettings(onClose);
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it("Escape key calls onClose", () => {
     const onClose = vi.fn();
-    render(<SettingsScreen onClose={onClose} />);
+    renderSettings(onClose);
     fireEvent.keyDown(window, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
@@ -126,17 +135,17 @@ describe("SettingsScreen — existing settings", () => {
 describe("SettingsScreen — backend URL", () => {
   it("shows the current backend URL in the input", () => {
     mockBackendState.url = "http://myserver:4000";
-    render(<SettingsScreen onClose={vi.fn()} />);
+    renderSettings();
     expect(screen.getByRole("textbox", { name: "Backend URL" })).toHaveValue("http://myserver:4000");
   });
 
   it("Save button is disabled when draft matches current URL", () => {
-    render(<SettingsScreen onClose={vi.fn()} />);
+    renderSettings();
     expect(screen.getByRole("button", { name: /save/i })).toBeDisabled();
   });
 
   it("clicking Save calls setUrl with the new URL", () => {
-    render(<SettingsScreen onClose={vi.fn()} />);
+    renderSettings();
     fireEvent.change(screen.getByRole("textbox", { name: "Backend URL" }), {
       target: { value: "http://newserver:9000" },
     });
@@ -148,13 +157,13 @@ describe("SettingsScreen — backend URL", () => {
 describe("SettingsScreen — connection status", () => {
   it("shows Disconnected when offline", () => {
     mockBackendState.online = false;
-    render(<SettingsScreen onClose={vi.fn()} />);
+    renderSettings();
     expect(screen.getByText("Disconnected")).toBeInTheDocument();
   });
 
   it("shows Connected when online", () => {
     mockBackendState.online = true;
-    render(<SettingsScreen onClose={vi.fn()} />);
+    renderSettings();
     expect(screen.getByText("Connected")).toBeInTheDocument();
   });
 });
@@ -162,7 +171,7 @@ describe("SettingsScreen — connection status", () => {
 describe("SettingsScreen notifications tab", () => {
   async function openNotificationsTab() {
     const user = userEvent.setup();
-    render(<SettingsScreen onClose={vi.fn()} />);
+    renderSettings();
     await user.click(screen.getByRole("tab", { name: /notifications/i }));
     return user;
   }
@@ -277,7 +286,7 @@ describe("SettingsScreen — tabs", () => {
       return Promise.resolve(null);
     });
     const user = userEvent.setup();
-    render(<SettingsScreen onClose={vi.fn()} />);
+    renderSettings();
 
     expect(screen.getByLabelText("Backend URL")).toBeInTheDocument();
 
@@ -294,7 +303,7 @@ describe("SettingsScreen — tabs", () => {
       return Promise.resolve(null);
     });
     const user = userEvent.setup();
-    render(<SettingsScreen onClose={vi.fn()} />);
+    renderSettings();
     await user.click(screen.getByRole("tab", { name: "Usage" }));
     expect(await screen.findByText("No usage in this window.")).toBeInTheDocument();
   });
@@ -314,9 +323,30 @@ describe("SettingsScreen — tabs", () => {
       return Promise.resolve(null);
     });
     const user = userEvent.setup();
-    render(<SettingsScreen onClose={vi.fn()} />);
+    renderSettings();
     await user.click(screen.getByRole("tab", { name: "About" }));
     expect(await screen.findByText("Current version")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "3.1.4" })).toBeInTheDocument();
+  });
+
+  it("renders the About tab immediately when mounted with activeTab=\"about\"", async () => {
+    mockChangelogEntries.length = 0;
+    mockChangelogEntries.push({
+      version: "3.1.4",
+      compareUrl: "https://example.com/3.1.4",
+      date: "2026-07-01",
+      body: "### Features\n\n* something new",
+    });
+    invoke.mockImplementation((cmd: string) => {
+      if (cmd === "read_ssh_hosts") return Promise.resolve([]);
+      if (cmd === "read_local_claude_account")
+        return Promise.resolve({ status: "not_logged_in", email: null, organizationName: null, displayName: null });
+      return Promise.resolve(null);
+    });
+    renderSettings(vi.fn(), "about");
+
+    expect(await screen.findByText("Current version")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "3.1.4" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "About" })).toHaveAttribute("aria-selected", "true");
   });
 });
