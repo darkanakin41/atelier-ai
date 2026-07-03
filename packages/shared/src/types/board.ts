@@ -5,7 +5,7 @@ import { TicketSchema } from "./ticket.js";
 // `query` is opaque to the core: the backend adapter for each provider validates its own params.
 export const ListTicketsRequestSchema = z.object({
   connectionId: z.string().uuid(),
-  query: z.record(z.unknown()),
+  query: z.record(z.string(), z.unknown()),
   pageToken: z.string().optional(),
 });
 
@@ -17,7 +17,7 @@ export const GetTicketRequestSchema = z.object({
 export const BoardDescriptorSchema = z.object({
   connectionId: z.string().uuid(),
   provider: ProviderSchema,
-  query: z.record(z.unknown()),
+  query: z.record(z.string(), z.unknown()),
 });
 
 export const ListTicketsResponseSchema = z.object({

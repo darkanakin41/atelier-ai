@@ -73,7 +73,7 @@ describe("CreateConnectionSchema", () => {
 
   it("accepts a Jira CreateConnection with email", () => {
     const result = CreateConnectionSchema.safeParse({
-      id: "00000000-0000-0000-0000-000000000001",
+      id: "00000000-0000-4000-8000-000000000001",
       name: "Work Jira",
       provider: "jira",
       baseUrl: "https://myorg.atlassian.net",
@@ -85,7 +85,7 @@ describe("CreateConnectionSchema", () => {
 
   it("accepts a GitLab CreateConnection without email", () => {
     const result = CreateConnectionSchema.safeParse({
-      id: "00000000-0000-0000-0000-000000000002",
+      id: "00000000-0000-4000-8000-000000000002",
       name: "Work GitLab",
       provider: "gitlab",
       baseUrl: "https://gitlab.example.com",
@@ -96,7 +96,7 @@ describe("CreateConnectionSchema", () => {
 
   it("rejects an invalid email on CreateConnection", () => {
     const result = CreateConnectionSchema.safeParse({
-      id: "00000000-0000-0000-0000-000000000003",
+      id: "00000000-0000-4000-8000-000000000003",
       name: "Bad Jira",
       provider: "jira",
       baseUrl: "https://myorg.atlassian.net",

@@ -10,8 +10,8 @@ const mockDb = vi.hoisted(() => ({
 
 vi.mock("../db/client.js", () => ({ db: mockDb }));
 
-const SESS_ID = "00000000-0000-0000-0000-000000000011";
-const WS_ID = "00000000-0000-0000-0000-000000000001";
+const SESS_ID = "00000000-0000-4000-8000-000000000011";
+const WS_ID = "00000000-0000-4000-8000-000000000001";
 
 const sampleSession = {
   id: SESS_ID,
@@ -85,7 +85,7 @@ describe("sessionRoutes", () => {
     });
 
     it("passes id and workspaceId to db.insert().values()", async () => {
-      const SESS_ID2 = "00000000-0000-0000-0000-000000000012";
+      const SESS_ID2 = "00000000-0000-4000-8000-000000000012";
       const body = { id: SESS_ID2, workspaceId: WS_ID };
       const chain = { values: vi.fn(), returning: vi.fn() };
       chain.values.mockReturnValue(chain);

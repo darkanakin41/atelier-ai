@@ -11,7 +11,7 @@ const mockDb = vi.hoisted(() => ({
 
 vi.mock("../db/client.js", () => ({ db: mockDb }));
 
-const WS_ID = "00000000-0000-0000-0000-000000000001";
+const WS_ID = "00000000-0000-4000-8000-000000000001";
 
 const sampleWorkspace = {
   id: WS_ID,
@@ -85,7 +85,7 @@ describe("workspaceRoutes", () => {
     });
 
     it("passes the parsed body to db.insert().values()", async () => {
-      const WS_ID2 = "00000000-0000-0000-0000-000000000002";
+      const WS_ID2 = "00000000-0000-4000-8000-000000000002";
       const body = { id: WS_ID2, name: "WS2", folder: "/home", agentId: "claude", remoteHost: "ssh.example.com" };
       const chain = { values: vi.fn(), returning: vi.fn() };
       chain.values.mockReturnValue(chain);

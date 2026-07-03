@@ -10,7 +10,7 @@ const mockDb = vi.hoisted(() => ({
 vi.mock("../db/client.js", () => ({ db: mockDb }));
 
 const sampleSkill = {
-  id: "00000000-0000-0000-0000-000000000001",
+  id: "00000000-0000-4000-8000-000000000001",
   name: "pdf-tools",
   description: "Extract & fill PDF forms",
   contentHash: "abc",
