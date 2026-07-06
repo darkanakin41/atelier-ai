@@ -1,0 +1,831 @@
+## [1.67.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.66.9...v1.67.0) (2026-07-03)
+
+## [1.66.9](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.66.8...v1.66.9) (2026-07-03)
+
+## [1.66.8](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.66.7...v1.66.8) (2026-07-01)
+
+## [1.66.7](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.66.6...v1.66.7) (2026-07-01)
+
+## [1.66.6](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.66.5...v1.66.6) (2026-07-01)
+
+## [1.66.5](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.66.4...v1.66.5) (2026-06-25)
+
+### Bug Fixes
+
+* **ssh:** run remote agent in interactive login shell so ssh-agent is sourced ([9fbd0fa](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/9fbd0fad18652376480f5bb2b3e44de98a6bc896))
+
+## [1.66.4](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.66.3...v1.66.4) (2026-06-12)
+
+### Bug Fixes
+
+* **pty:** buffer xterm output emitted before pty_start resolves ([efc29c0](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/efc29c073b68208b2061a0e44b5fac3ee8aa7858))
+
+## [1.66.3](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.66.2...v1.66.3) (2026-06-12)
+
+### Bug Fixes
+
+* **pty:** forward disposed-mount data to live terminal under StrictMode ([5e22e98](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/5e22e989926641ac134acd4e36c77f8fc399b758))
+
+## [1.66.2](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.66.1...v1.66.2) (2026-06-12)
+
+### Bug Fixes
+
+* **pty:** show exit events before start() resolves; add SSH ConnectTimeout ([86349df](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/86349df25cb89a3de0683b769ecd55af1f944820))
+
+## [1.66.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.66.0...v1.66.1) (2026-06-11)
+
+### Bug Fixes
+
+* status bar fix + preview ([de8c33a](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/de8c33a6519f7bf741643885d8995637a994c451))
+
+### Documentation
+
+* add web preview implementation plan ([6c06484](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/6c06484e07f7231a25dbd35b77637df53bff0b4d))
+* add web preview pane design spec (issue [#15](https://gitlab.local.darkanakin41.com/project/atelier-ai/issues/15)) ([b31d83b](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/b31d83b4e20116cd23512491360211a5a631d5b6))
+
+## [1.66.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.65.1...v1.66.0) (2026-06-11)
+
+### Features
+
+* **ui:** UI/UX overhaul — animations, confirmations, sidebar badges, StatusBar, pane nav ([e2f0877](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/e2f0877f12bb0792933286778393f442a75a63a3))
+
+## [1.65.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.65.0...v1.65.1) (2026-06-10)
+
+### Bug Fixes
+
+* **preview:** preview tab shows nothing (race condition, error surface, stale URL input) ([f5f1ac8](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/f5f1ac8aceedb8841ee70f4e36446a1c6d95e9bf))
+
+## [1.65.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.64.2...v1.65.0) (2026-06-10)
+
+### Features
+
+* **pane:** keyboard resize mode for pane dividers (h/j/k/l, esc) ([a32ec8a](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/a32ec8a1d0daf5a568d66d7c90fcd3ebeb79c84e))
+* **session:** mark unread / flag for follow-up ([#18](https://gitlab.local.darkanakin41.com/project/atelier-ai/issues/18)) ([765608f](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/765608f17427cc135ba472b5ec6c4859ce52bd0b))
+
+## [1.64.2](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.64.1...v1.64.2) (2026-06-09)
+
+### Bug Fixes
+
+* **pane:** suppress drag while SessionPane is fullscreen ([1b9a97b](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/1b9a97bbb32f7776cb0d4522b0253502b67d2b51))
+
+## [1.64.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.64.0...v1.64.1) (2026-06-09)
+
+### Bug Fixes
+
+* **desktop:** cleanup follow-ups from [#39](https://gitlab.local.darkanakin41.com/project/atelier-ai/issues/39) agent launch controls ([a19f839](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/a19f839a2cd690926c5ab958df1e17fb9cee1a6b))
+
+## [1.64.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.63.0...v1.64.0) (2026-06-09)
+
+### Features
+
+* **workspace:** web preview pane — auto-detect dev server and preview in-app ([323f639](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/323f63992a2cd4b3007f5bdb9a5f5aabbd8d0a8d))
+
+## [1.63.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.62.0...v1.63.0) (2026-06-09)
+
+### Features
+
+* **sidebar:** add board type indicator to workspace lists ([11dd7a5](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/11dd7a581ad400add96cf2834f31660e8c410983))
+
+## [1.62.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.61.0...v1.62.0) (2026-06-09)
+
+### Features
+
+* **boards:** record boards in recent history when opened ([e16c52b](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/e16c52b8d46fb44ccda98d6d2a9cd05a5e040781))
+
+### Tests
+
+* **boards:** add missing tests and fix ghost board UX ([4a016e4](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/4a016e4fadf02d5bbf35ca387429ae7b56d2e431))
+
+## [1.61.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.60.0...v1.61.0) (2026-06-09)
+
+### Features
+
+* **board:** add Ticket Number / Ticket Key search field ([6f987e1](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/6f987e15655359dc653c09286727f09c6c679d31))
+
+## [1.60.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.59.0...v1.60.0) (2026-06-09)
+
+### Features
+
+* **backend:** convert connector interface and Jira connector to single-page pagination ([48aab01](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/48aab0190f5afc1b2cb241cfc38c622ba5190022))
+* **backend:** forward pageToken from route to connector ([27b7d2c](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/27b7d2c526d8e63379517b46e09f9e2d79c7ce27))
+* **desktop:** add infinite scroll to BoardView ([e883b18](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/e883b18d734cb7e5175b9eda0acea8da8e3dbbef))
+* **desktop:** add pageToken to backendClient.listTickets ([54ec17f](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/54ec17f8da0e8bdcddf5e27f88ab12f337a21f98))
+* **shared:** add pageToken to ListTicketsRequest, add ListTicketsResponse type ([c4943b0](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/c4943b0cdf8a6af78aefac634bcbaf787831185e))
+
+### Bug Fixes
+
+* **backend:** move empty-JQL guard to validateQuery so it surfaces as 400 ([71fd5e8](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/71fd5e812d540f7065f033ee1eb146aa0de99757))
+* **backend:** use Zod parse in GitLab connector, assert isLast in test ([ee07bac](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/ee07bacad27b62f438848e7451ad2f2974c5173f))
+* **desktop:** add accessibility attrs to loadingMore/errorMore strips, add auto-trigger test ([2c0efee](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/2c0efeea1f5bee3768db944b19fd11b23c438435))
+* **desktop:** restore page-1 effect cleanup, move ListStatus to module scope ([4e6e621](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/4e6e621ad1c03607cdb981581e3f0e2df3502dd1))
+* **desktop:** use [isLast]-only deps for IntersectionObserver, initialize isLast: true ([fa1389b](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/fa1389bc3e07a1988d80107c4741d4e8a16ef597))
+* **desktop:** use strict undefined check for pageToken spread ([794c62e](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/794c62e360725e6e0a8307e0514d844e251af605))
+
+### Tests
+
+* **backend:** assert response body in pageToken forwarding test ([a4941ba](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/a4941ba5adee5606c5aec97983c33a4cde97ef36))
+* **shared:** add missing rejection and nullish coverage for board schemas ([c28270b](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/c28270bf1b854c63179ccea0de9b81810eff36a7))
+
+## [1.59.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.58.0...v1.59.0) (2026-06-08)
+
+### Features
+
+* **#94:** extend ConnectionContext with email, pass through in routes ([cf090ee](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/cf090ee378d6036193376b48d9719bf20a550bdd)), closes [#94](https://gitlab.local.darkanakin41.com/project/atelier-ai/issues/94)
+
+### Bug Fixes
+
+* **jira:** switch listTickets to POST /search/jql, cursor-based pagination ([37c8298](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/37c8298d9a4c30feb42f41f8c52bf3073bea9005))
+
+### Documentation
+
+* add infinite scroll design spec ([ac19215](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/ac19215682bd988657c58cedf12de5e230e0bbbd))
+* Jira Cloud integration design spec ([b882db7](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/b882db700b1669650b49214c025b3830e7d34f7c))
+* Jira Cloud integration implementation plan ([a90cf44](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/a90cf446e28e2a0d4758ffea2bedbb9678abceec))
+
+## [1.58.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.57.0...v1.58.0) (2026-06-08)
+
+### Features
+
+* **#ui/#94:** rework Board Space screen + extend ConnectionContext with email for Jira ([a99f388](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/a99f388c1b3135c29176df40cc1e7d9ac788e668)), closes [ui/#94](https://gitlab.local.darkanakin41.com/ui/atelier-ai/issues/94)
+
+## [1.57.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.56.1...v1.57.0) (2026-06-08)
+
+### Features
+
+* **#94:** Jira Cloud integration ([3d08b94](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/3d08b941635c01a092b161e08b4bd93175983b04)), closes [#94](https://gitlab.local.darkanakin41.com/project/atelier-ai/issues/94)
+
+## [1.56.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.56.0...v1.56.1) (2026-06-08)
+
+### Bug Fixes
+
+* **#80:** hide workbench-only controls on board spaces ([1dbff0b](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/1dbff0bbf69e9c69e8c29a0ba537cd3a682a6466)), closes [#80](https://gitlab.local.darkanakin41.com/project/atelier-ai/issues/80)
+
+## [1.56.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.55.0...v1.56.0) (2026-06-08)
+
+### Features
+
+* **#89:** richer ticket detail — markdown, colored status/labels, metadata ([3c92466](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/3c9246673d9689108c6b323764226a73a7966c32)), closes [#89](https://gitlab.local.darkanakin41.com/project/atelier-ai/issues/89)
+
+## [1.55.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.54.0...v1.55.0) (2026-06-08)
+
+### Features
+
+* **#88:** show required read_api scope in the Integrations form ([a8c18b3](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/a8c18b31b6909162484152ae0f48b6444684d647)), closes [#88](https://gitlab.local.darkanakin41.com/project/atelier-ai/issues/88)
+
+## [1.54.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.53.0...v1.54.0) (2026-06-08)
+
+### Features
+
+* **#87:** Integrations settings tab + Board Spaces docs ([248bdb9](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/248bdb97a32c00b42d5591ddfcd4901cabe0df79)), closes [#87](https://gitlab.local.darkanakin41.com/project/atelier-ai/issues/87)
+
+## [1.53.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.52.0...v1.53.0) (2026-06-08)
+
+### Features
+
+* **#86:** New Space type tab (Workbench | Board) + draft-board wiring ([fcb5527](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/fcb5527ffe37fa2b0fe375869ffb5971136427b4)), closes [#86](https://gitlab.local.darkanakin41.com/project/atelier-ai/issues/86)
+
+## [1.52.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.51.0...v1.52.0) (2026-06-08)
+
+### Features
+
+* **#85:** send-to-agent — TICKET.md composer + initialPrompt launch path ([89c4f91](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/89c4f910e0c8e856c0ff5c2143ffe8087e76c50c)), closes [#85](https://gitlab.local.darkanakin41.com/project/atelier-ai/issues/85)
+
+## [1.51.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.50.0...v1.51.0) (2026-06-08)
+
+### Features
+
+* **#84:** BoardView, GitLabBoardForm, and center-pane render switch ([03c2a82](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/03c2a82b2ad66d4e9c56cfec549d15663971d73f)), closes [#84](https://gitlab.local.darkanakin41.com/project/atelier-ai/issues/84)
+
+## [1.50.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.49.0...v1.50.0) (2026-06-08)
+
+### Features
+
+* **#83:** board space type discriminator, migration, and actions ([c2baba4](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/c2baba4a970687782f82ebd553e848530444cdf1)), closes [#83](https://gitlab.local.darkanakin41.com/project/atelier-ai/issues/83)
+
+## [1.49.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.48.0...v1.49.0) (2026-06-08)
+
+### Features
+
+* **#82:** backend connections store, GitLab connector, and ticket routes ([a1ef23d](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/a1ef23d03fd87077e090a44303cfd0f396f5a5bb)), closes [#82](https://gitlab.local.darkanakin41.com/project/atelier-ai/issues/82)
+
+## [1.48.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.47.0...v1.48.0) (2026-06-08)
+
+### Features
+
+* **#81:** shared Ticket, Connection, and board request types ([b1f91d8](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/b1f91d882ac58ece22d2c6b36608180277679c91)), closes [#81](https://gitlab.local.darkanakin41.com/project/atelier-ai/issues/81)
+
+## [1.47.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.46.5...v1.47.0) (2026-06-07)
+
+### Features
+
+* **#39:** Agent launch controls (model / plan mode / flags) ([d46e928](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/d46e928ca6e9e58a8a38174791d6723c6c533374)), closes [#39](https://gitlab.local.darkanakin41.com/project/atelier-ai/issues/39)
+
+## [1.46.5](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.46.4...v1.46.5) (2026-06-07)
+
+### Documentation
+
+* move planning to GitLab milestones, remove phase docs ([bc0a9dc](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/bc0a9dc84ce75855d89d666814ba96cdb6ad79bc))
+
+## [1.46.4](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.46.3...v1.46.4) (2026-06-07)
+
+### Bug Fixes
+
+* **desktop:** remove inert flexGrow prop from SessionPane ([de8518d](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/de8518d379dda2c98a6892aa23577d1ef919c1ff))
+
+## [1.46.3](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.46.2...v1.46.3) (2026-06-07)
+
+### Bug Fixes
+
+* **desktop:** stop split/close from restarting the surviving terminal ([d6c5e88](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/d6c5e88d6461a1806ab2ae0b5315d09d3d2b1831))
+
+### Miscellaneous Chores
+
+* new file ([ff2182e](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/ff2182e284b975fdd0246470c653d6ddd537d668))
+
+## [1.46.2](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.46.1...v1.46.2) (2026-06-07)
+
+### Bug Fixes
+
+* **desktop:** split/session shortcuts firing twice in a focused terminal ([65b77fe](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/65b77fe2592c1e98847cb50d076bb32d7fbd02dc))
+
+## [1.46.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.46.0...v1.46.1) (2026-06-07)
+
+### Bug Fixes
+
+* **desktop:** make SessionPane fullscreen escape the pane tile tree ([4ac759c](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/4ac759c2ddac39f01940719b5982f9c9cb2676af))
+
+## [1.46.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.45.0...v1.46.0) (2026-06-07)
+
+### Features
+
+* **desktop:** deterministic agent status via Claude Code hooks ([122c222](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/122c222970d58a0dc5eed8bb8da85a7cf101dc7a))
+
+## [1.45.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.44.1...v1.45.0) (2026-06-07)
+
+### Features
+
+* **desktop:** nested / recursive pane tiling (split depth > 1) ([e62381f](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/e62381f5bf5812c440a7f0cdcf748c65706a6d4b))
+
+## [1.44.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.44.0...v1.44.1) (2026-06-07)
+
+### Bug Fixes
+
+* **desktop:** stop terminals starting blank on launch (PTY startup race) ([#35](https://gitlab.local.darkanakin41.com/project/atelier-ai/issues/35)) ([3392ef0](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/3392ef06b355375743861992e3dd4678c9b5e7fd))
+
+## [1.44.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.43.0...v1.44.0) (2026-06-06)
+
+### Features
+
+* **desktop:** apply the selected theme to the whole app, not just the terminal ([#33](https://gitlab.local.darkanakin41.com/project/atelier-ai/issues/33)) ([ce3b049](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/ce3b049f81e546e6e57ebe185b7b12cfada56440))
+
+## [1.43.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.42.0...v1.43.0) (2026-06-06)
+
+### Features
+
+* keyboard copy mode in the terminal ([#7](https://gitlab.local.darkanakin41.com/project/atelier-ai/issues/7)) ([1c12b9d](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/1c12b9d364a981f97a9bef66e74af9ea2f0e56de))
+
+## [1.42.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.41.0...v1.42.0) (2026-06-06)
+
+### Features
+
+* **desktop:** resizable pane dividers via mouse drag ([#21](https://gitlab.local.darkanakin41.com/project/atelier-ai/issues/21)) ([7ec40d2](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/7ec40d2837aebff92e52f49d2b7bf899a90d470b))
+* selectable terminal themes ([#8](https://gitlab.local.darkanakin41.com/project/atelier-ai/issues/8)) ([35b1a5d](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/35b1a5d0aa0a1dcdf3578fafbff909c7fd482f69))
+
+## [1.41.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.40.5...v1.41.0) (2026-06-06)
+
+### Features
+
+* bound live WebGL contexts with a visibility-driven renderer pool ([#25](https://gitlab.local.darkanakin41.com/project/atelier-ai/issues/25)) ([159dc47](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/159dc47501ae90ace00c307b47c6cdf709d06f07))
+
+### Performance Improvements
+
+* **desktop:** build PTY off the PtyMap lock in pty_start ([#30](https://gitlab.local.darkanakin41.com/project/atelier-ai/issues/30)) ([a2d941e](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/a2d941e8fed21f5ae91e2c19feeea68ef88a26fd))
+
+## [1.40.5](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.40.4...v1.40.5) (2026-06-06)
+
+### Bug Fixes
+
+* **desktop:** drop PTY sessions off the PtyMap lock ([#26](https://gitlab.local.darkanakin41.com/project/atelier-ai/issues/26)) ([0a086cb](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/0a086cbfa1f0832e671e9ffdbe80b6cbc55b5de0))
+
+## [1.40.4](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.40.3...v1.40.4) (2026-06-06)
+
+### Bug Fixes
+
+* stream PTY output as raw bytes over a per-session channel ([#22](https://gitlab.local.darkanakin41.com/project/atelier-ai/issues/22)) ([96e678e](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/96e678e86a8913ff84d2eb27ec54f08a691e6840))
+
+## [1.40.3](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.40.2...v1.40.3) (2026-06-06)
+
+### Documentation
+
+* note the Windows console-flash quirk is upstream Claude Code ([#29](https://gitlab.local.darkanakin41.com/project/atelier-ai/issues/29)) ([7adab85](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/7adab85a878ab9491a692db60e4148edfb2e9b38))
+
+## [1.40.2](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.40.1...v1.40.2) (2026-06-06)
+
+### Bug Fixes
+
+* classify Claude status from the rendered screen, not raw chunks ([#27](https://gitlab.local.darkanakin41.com/project/atelier-ai/issues/27)) ([88d42b3](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/88d42b37b7885c7155521f0607a3edc4bb1631bb))
+
+### Documentation
+
+* reconcile project-plan status with completed 2.0.0 phase ([13f005c](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/13f005c3fbde74167ad9fdaff803f0f5ba2f1c9e))
+
+## [1.40.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.40.0...v1.40.1) (2026-06-06)
+
+### Performance Improvements
+
+* **desktop:** skip ignored paths in the filesystem watcher ([#28](https://gitlab.local.darkanakin41.com/project/atelier-ai/issues/28)) ([8054f99](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/8054f992d8f4e8fa5a970a65da619b58b0f6147a))
+
+## [1.40.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.39.1...v1.40.0) (2026-06-06)
+
+### Features
+
+* persist the focused pane via debounced write ([#11](https://gitlab.local.darkanakin41.com/project/atelier-ai/issues/11)) ([0c8e24a](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/0c8e24a886ea1478b94f09f57eee9a2df1f983c3))
+
+## [1.39.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.39.0...v1.39.1) (2026-06-06)
+
+### Code Refactors
+
+* extract shared workspace/session types to break lib→store cycle ([#10](https://gitlab.local.darkanakin41.com/project/atelier-ai/issues/10)) ([9567662](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/95676625645a8063a2fc408830311035032fa808))
+
+## [1.39.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.38.0...v1.39.0) (2026-06-06)
+
+### Features
+
+* session restore on launch (layout only) ([#6](https://gitlab.local.darkanakin41.com/project/atelier-ai/issues/6)) ([9a325f3](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/9a325f35e5f92df42abc30172ce52feb2406b4ea))
+
+## [1.38.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.37.0...v1.38.0) (2026-06-06)
+
+### Features
+
+* background notifications + in-workspace pane highlight ([#2](https://gitlab.local.darkanakin41.com/project/atelier-ai/issues/2)) ([6ec3e9e](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/6ec3e9e90ff06f2cf5f3cc2deb195cfcf8222777))
+
+## [1.37.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.36.10...v1.37.0) (2026-06-06)
+
+### Features
+
+* semantic agent status detection (blocked/working/done/idle) ([#1](https://gitlab.local.darkanakin41.com/project/atelier-ai/issues/1)) ([c003b59](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/c003b5982de4775842a1e2a73e88c6e1feea213d))
+
+## [1.36.10](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.36.9...v1.36.10) (2026-06-06)
+
+### Documentation
+
+* cross-link herdr-inspired issues to phase docs ([5a9ebb8](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/5a9ebb886bd6f30220c183618c7915e56099f566))
+
+## [1.36.9](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.36.8...v1.36.9) (2026-06-04)
+
+### Bug Fixes
+
+* resolve Critical+Important codebase-audit findings ([908a550](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/908a55031aa25fa778ccaf5ab784659a5a6dcc1e))
+
+## [1.36.8](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.36.7...v1.36.8) (2026-06-04)
+
+### Bug Fixes
+
+* local dev setup for desktop + backend ([e629f51](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/e629f51d4945c66ad1a0b5d2a1e2cf8b46f7f722))
+
+## [1.36.7](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.36.6...v1.36.7) (2026-06-03)
+
+### Bug Fixes
+
+* **desktop:** send a valid UUID as the backend session id ([0c9e3e2](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/0c9e3e262fe69f3951d219a8a78eab1248ef9de2))
+
+### CI/CD
+
+* temporarily disable e2e job ([f7e8d49](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/f7e8d498329cec5b3591a91cabdbad9fc0e0d5b4))
+
+## [1.36.6](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.36.5...v1.36.6) (2026-06-03)
+
+### Bug Fixes
+
+* **backend:** make desktop app reach a remote backend ([e128d02](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/e128d020bdcfe077cc573a6813754285a5d3f431))
+
+## [1.36.5](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.36.4...v1.36.5) (2026-06-03)
+
+### CI/CD
+
+* skip lint/test jobs on release tags ([77188fb](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/77188fbde203161ea01d757d11aadfbe8cf9b33b))
+
+## [1.36.4](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.36.3...v1.36.4) (2026-06-03)
+
+### Bug Fixes
+
+* **backend:** bundle deps into the image (no runtime node_modules) ([a274502](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/a274502eccb3bcb35696a005882d79e06681025d))
+
+## [1.36.3](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.36.2...v1.36.3) (2026-06-03)
+
+### Bug Fixes
+
+* **ci:** install xdg-utils for AppImage bundling ([d10a511](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/d10a511743b572cf798789e1566e27360fcceca3))
+
+## [1.36.2](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.36.1...v1.36.2) (2026-06-03)
+
+### CI/CD
+
+* **backend:** deploy to ArgoCD on release tag ([34b3494](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/34b349422a2589d905ccf1e67204e1a0a5acc709))
+
+## [1.36.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.36.0...v1.36.1) (2026-06-03)
+
+### Bug Fixes
+
+* **backend:** make the production image actually runnable ([4e7d932](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/4e7d932fd281b5456385b5f309e8f498f9fb56f3))
+
+## [1.36.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.35.1...v1.36.0) (2026-06-03)
+
+### Features
+
+* **backend:** pre-deploy drizzle migration runner ([f3f3966](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/f3f39669b839b29c7fdf63393a4dd6974c8b00a0))
+
+## [1.35.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.35.0...v1.35.1) (2026-06-03)
+
+### CI/CD
+
+* **backend:** build + push backend image to Harbor on backend/packages changes ([c7dc96d](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/c7dc96d9fefa046db37f804e12c7834ef450f88c))
+
+## [1.35.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.34.0...v1.35.0) (2026-06-02)
+
+### Features
+
+* **desktop:** cache skills per workspace with manual refresh ([da91313](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/da91313e2844067ce512bd3a992dc82f77606e01))
+* **desktop:** per-account Claude usage tab in Settings ([b79f900](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/b79f90024a3cb46757969e8974eaf354d0879227))
+
+## [1.34.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.33.0...v1.34.0) (2026-06-02)
+
+### Features
+
+* **desktop:** Settings as a dedicated screen instead of a modal ([727a0e6](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/727a0e6d59f951c5ea70e3beee6a05f35eb7b690))
+
+### Bug Fixes
+
+* **desktop:** robust remote Claude account detection via serde ([c77a3f2](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/c77a3f28f270f0f7a5f4a6f92b816b188224f41c))
+
+## [1.33.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.32.0...v1.33.0) (2026-06-02)
+
+### Features
+
+* **desktop:** detect which Claude account is on which machine ([b825245](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/b8252456cc9fd104fdbaaa3948768aad334d0474))
+
+### Bug Fixes
+
+* **desktop:** prevent whole-window black screen on maximize ([67f9f79](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/67f9f7944adbf9be9dc8db5055038034d53cf1b3))
+
+## [1.32.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.31.0...v1.32.0) (2026-06-02)
+
+### Features
+
+* **desktop:** Shift+Enter newline and clipboard image paste in terminal ([8952a1c](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/8952a1cbdbee0b86e055faa90d9d2782e636fecb))
+
+## [1.31.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.30.0...v1.31.0) (2026-06-02)
+
+### Features
+
+* **desktop:** backend status footer, session-close fix, panel toggle ([e4531ce](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/e4531ce260d31d519d03172fbe293d2dc8ea2d42))
+
+## [1.30.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.29.0...v1.30.0) (2026-06-01)
+
+### Features
+
+* **desktop:** session header reset, fullscreen, and reduce controls ([8f9c909](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/8f9c909360bb12b88acf72e6d81b430619818e31))
+
+## [1.29.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.28.1...v1.29.0) (2026-06-01)
+
+### Features
+
+* server-side skills in the right drawer ([994e230](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/994e230b29c831e457c3ef2899facacb4d9c8e11))
+
+## [1.28.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.28.0...v1.28.1) (2026-06-01)
+
+### Bug Fixes
+
+* **desktop:** stop console flash on Windows git refresh ([67b2dff](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/67b2dffd4188655b43c9aeec4070bc46a5af6a9e))
+
+## [1.28.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.27.4...v1.28.0) (2026-05-30)
+
+### Features
+
+* **desktop:** remove git/env drawer tabs; add waiting-input detection ([dfd2bbb](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/dfd2bbb858f404c93a78ea06aaba252c18664584))
+
+## [1.27.4](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.27.3...v1.27.4) (2026-05-22)
+
+### Bug Fixes
+
+* **desktop:** resolve terminal input and premature-exit bugs in dev mode ([3add94d](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/3add94dc2219154b4ec3eab99195e42281f73038))
+
+## [1.27.3](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.27.2...v1.27.3) (2026-05-22)
+
+### Bug Fixes
+
+* **desktop:** restore terminal focus reliably after window/UI events ([6a54f1b](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/6a54f1bb72babe3000bc151a31bd90d97a48a268))
+
+## [1.27.2](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.27.1...v1.27.2) (2026-05-15)
+
+### Tests
+
+* increase desktop coverage from 37% to 42% ([6dcc2fc](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/6dcc2fce8e28ae4775e7b9e59845b388f5a75213))
+
+## [1.27.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.27.0...v1.27.1) (2026-05-15)
+
+### Documentation
+
+* **2.0.0-M5:** hardening + dev loop docs ([434abef](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/434abefb23f3de99cafc98f3d1a172454e925ce9))
+
+## [1.27.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.26.0...v1.27.0) (2026-05-15)
+
+### Features
+
+* **2.0.0-M3:** PTY transcript streaming ([6a85813](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/6a85813129270da0378cbacabf68da9f12795b68))
+
+## [1.26.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.25.1...v1.26.0) (2026-05-15)
+
+### Features
+
+* **2.0.0-M2:** workspace API + client migration ([36bc72d](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/36bc72d3915e605e45e2812a5a4679d191c8c708))
+
+## [1.25.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.25.0...v1.25.1) (2026-05-14)
+
+### Tests
+
+* vitest unit suite + dedicated CI test stage ([9369951](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/9369951dd86ca302628d0b0adf1d26dc27db1d4e))
+
+## [1.25.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.24.5...v1.25.0) (2026-05-14)
+
+### Features
+
+* 2.0.0-M1 — monorepo restructure + backend/shared scaffold ([a867d72](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/a867d727421a6ce93cbca5a8d067cf9c8abe7efe))
+* add ErrorBoundary atom ([a4b100b](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/a4b100be8ab8ac75824528e2f01884b1f7036081))
+* custom agent per workspace, derived store selectors, compact sidebar ([ea5f3f7](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/ea5f3f73e19517a8adf125fff165de0f25f22ad6))
+* keyboard-first navigation ([93ba005](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/93ba00535b9b13e0dd50d91e300abe3d5643ba9c))
+* persistent PTY log + workspace session count ([19f3b6c](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/19f3b6c6249c78c3cbe8a4cf03f654c05f1239dd))
+* Playwright E2E smoke test + GitHub Actions CI ([3306b1e](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/3306b1ef53b76233724d0690b8c1b6c0c699fb9c))
+* session transcript export + watch-mode git status ([02997c6](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/02997c64093b51fb2cac6040a3fac732bc0f09da))
+* SessionManager transport layer + WebSocket protocol sketch ([fdf9a53](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/fdf9a539a73888a6dc15c49b8b2b9bf1fb44584c))
+* shortcuts overlay, recent files, auto-expand to git-modified files ([15cb4ae](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/15cb4aea1c5ed9dbbe18aa78813d2804ba1e5b0f))
+* workspace avatar + React.memo on SessionPane ([11dc869](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/11dc869e1bd41938a8c5d3357ee28f9501b2338d))
+* workspace filter, sort by recency, and metadata subtitle ([1e8cf68](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/1e8cf685a26190542f1486aaaabba4f589760487))
+* workspace import/export, structured errors, virtualize FileExplorer ([59877e2](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/59877e28f30cee67b0d3295e50276cd2e34808e2))
+
+### Bug Fixes
+
+* always show agent sub-menu in workspace context menu ([265f383](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/265f383ca72a776e415f041904bc727a457946c7))
+* arrow key nav on workspace list bypasses ContextMenuTrigger ([27b711a](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/27b711a054f9ae84b25cc3e338b143148d0dfc9b))
+* integrate recent files into FileExplorer list instead of separate strip ([d1ee8ae](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/d1ee8aec50b9d0e5f56e55f4e7e34c1fdbf4d4a6))
+* keyboard shortcuts intercepted inside terminal ([3765f67](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/3765f67a77596cdade726acef24d0fed173d6ee9))
+* more visible header icons, larger sidebar workspace font ([3fe65eb](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/3fe65eb44ef89085e72d99544f27eded552e124c))
+* move ?? [] outside Zustand selector to prevent infinite re-render ([ce06f2d](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/ce06f2da2c6c665cee3ba9cf1ff85db91f80f276))
+* remove !e.shiftKey guard from ? shortcut — Shift is required to type ? ([fba3598](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/fba35989473e48ff0c72e930ee3b23d565972a45))
+
+### Miscellaneous Chores
+
+* remove completed items from ideas.md ([229e8f0](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/229e8f0ea25802c1364a35240f0390d3e956097b))
+
+### Code Refactors
+
+* extract usePtySession hook from Terminal ([c7ff4d0](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/c7ff4d0629457fb094b962a25cd3007d179b6338))
+* Storybook setup + full atomic design extraction ([070a45f](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/070a45f03547ffa8cede573ace5825a74b2d9385))
+
+### CI/CD
+
+* add e2e job, restore existing pipeline ([a952567](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/a9525676bb93bc252e9c544dff47daf1a6cd2dae))
+* replace GitHub Actions with GitLab CI pipeline ([9f9759c](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/9f9759c766a5df9b568c2b1cef1660c7ed812176))
+
+## [1.24.5](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.24.4...v1.24.5) (2026-05-12)
+
+### Documentation
+
+* remove CLI quick-launch idea ([fd51d84](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/fd51d8459c4f2ae3782b58457aec6544da7620af))
+* remove completed items from ideas.md ([b08ef00](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/b08ef005aa42130f39027792ed34733576c9e59e))
+* update ideas.md with new enhancements and mark completed items ([d78d7c8](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/d78d7c89e1679ec2ceeae66063635e6890bbdd68))
+
+## [1.24.4](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.24.3...v1.24.4) (2026-05-12)
+
+### Performance Improvements
+
+* move local Tauri commands off the async runtime thread ([62bcee7](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/62bcee77a267fb36e839eb74cdf3b251f12976e3))
+
+## [1.24.3](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.24.2...v1.24.3) (2026-05-12)
+
+### Performance Improvements
+
+* eliminate freeze on file open and workspace switch ([eeccc73](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/eeccc736120fd1ec09ff2cdea91164ed2b5c36bc))
+
+## [1.24.2](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.24.1...v1.24.2) (2026-05-12)
+
+### Bug Fixes
+
+* resolve circular chunk causing blank production screen ([cbc2635](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/cbc2635fec3dcbe9568a2f41011c54a3c790394e))
+
+## [1.24.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.24.0...v1.24.1) (2026-05-12)
+
+### Bug Fixes
+
+* EnvEditor takes full panel width ([c719751](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/c7197512ae4247b04cc9083b04166e155793670a))
+
+## [1.24.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.23.0...v1.24.0) (2026-05-12)
+
+### Features
+
+* per-workspace env variable injection ([e42a884](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/e42a884c4ace4f471291508c52bd8de496d3fe59))
+
+## [1.23.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.22.0...v1.23.0) (2026-05-12)
+
+### Features
+
+* expand highlight.js language support ([7a7754d](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/7a7754dd4b0ef254e70b158070b778fd37f98d8f))
+
+## [1.22.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.21.0...v1.22.0) (2026-05-12)
+
+### Features
+
+* session rename, exit toasts, lazy highlight.js ([8c7fdaa](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/8c7fdaa059c15cb6d28af7e6250097bf1c390cde))
+
+## [1.21.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.20.0...v1.21.0) (2026-05-12)
+
+### Features
+
+* show recent (ghost) workspaces in command palette ([dcfb573](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/dcfb5731139fed1cc7ab7b52d40c404281871495))
+
+## [1.20.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.19.0...v1.20.0) (2026-05-12)
+
+### Features
+
+* command palette (Ctrl+K) ([c40c385](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/c40c385c8500c289ba9b10025ce6095d2cfe7c62))
+
+## [1.19.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.18.0...v1.19.0) (2026-05-12)
+
+### Features
+
+* settings panel, session persistence, git status in file tree ([8f17cf9](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/8f17cf90f104f7f2a41eac4c6931ff58191fee34))
+
+## [1.18.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.17.0...v1.18.0) (2026-05-12)
+
+### Features
+
+* git diff tab in workspace panel ([dbd95d0](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/dbd95d01834b231b8650fad3d075da7566508696))
+
+## [1.17.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.16.0...v1.17.0) (2026-05-12)
+
+### Features
+
+* open terminal session in workspace directory ([8b7f7f5](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/8b7f7f57e573a6267893bfd29330322147b60626))
+
+## [1.16.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.15.0...v1.16.0) (2026-05-12)
+
+### Features
+
+* lazy per-section tool loading ([9fde518](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/9fde51817e6091a46f0b180470e56fa8dc118076))
+
+## [1.15.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.14.0...v1.15.0) (2026-05-12)
+
+### Features
+
+* collapsible tool groups, first group open by default ([cf34bde](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/cf34bdea70c762aedea9e770b9e3c2c1af73dc21))
+
+## [1.14.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.13.0...v1.14.0) (2026-05-12)
+
+### Features
+
+* render .md/.mdx files as markdown preview ([2c90766](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/2c9076675c46e6714b2772ea92ed64cb1d347a16))
+
+## [1.13.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.12.0...v1.13.0) (2026-05-12)
+
+### Features
+
+* show dotfiles and dot-folders in file explorer ([fb08d57](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/fb08d571f31979c33db71bf305893ca01653104f))
+
+### Bug Fixes
+
+* code viewer expands to fill panel width on resize ([334bf26](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/334bf267ff66a4b756b4bce6555c4914bfee1d57))
+
+## [1.12.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.11.0...v1.12.0) (2026-05-12)
+
+### Features
+
+* file explorer split view with syntax-highlighted code viewer ([27b0b50](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/27b0b50eb30a7ddc13e4534546f512e3ed0e386a))
+
+## [1.11.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.10.0...v1.11.0) (2026-05-12)
+
+### Features
+
+* allow workspace panel to resize up to 50% of window width ([dcc8d12](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/dcc8d12bda7e24c6a02fdf46eac9a8517e581710))
+* slim custom scrollbars app-wide ([1fcf297](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/1fcf29774fc4133cee73fb8ecc0a9d615708c0f2))
+* tabbed workspace panel (tools / files) ([6f5a314](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/6f5a3147dc58824d7b95ea6ae544c84e6394dd4e))
+
+## [1.10.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.9.2...v1.10.0) (2026-05-12)
+
+### Features
+
+* add file explorer to workspace panel ([5ce57c8](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/5ce57c822dd869b263dc692949644cbbef51894c))
+
+## [1.9.2](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.9.1...v1.9.2) (2026-05-12)
+
+### Code Refactors
+
+* move Rust modules into src/commands/ subfolder ([342f81d](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/342f81df1a46193957057c0a7980e4e1547d7930))
+
+## [1.9.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.9.0...v1.9.1) (2026-05-12)
+
+### Code Refactors
+
+* split lib.rs into focused modules ([35cd1bc](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/35cd1bcc4d6686fb534d8177b34777316cb85864))
+
+## [1.9.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.8.1...v1.9.0) (2026-05-12)
+
+### Features
+
+* add Open in JetBrains button to workspace panel ([555e462](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/555e4625462bf730f09f7322fe200af1724edadc))
+
+## [1.8.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.8.0...v1.8.1) (2026-05-12)
+
+### Bug Fixes
+
+* suppress console windows when spawning SSH on Windows ([d4d8938](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/d4d8938f94ba49e8064254eeac8934dba0131c0f))
+
+### Miscellaneous Chores
+
+* add no-bundle Windows build script ([066b4be](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/066b4be68a063d647360d5af32ae5e3e7cf9aa3d))
+
+## [1.8.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.7.0...v1.8.0) (2026-05-12)
+
+### Features
+
+* resizable panels, async SSH tools fetch, loading spinner, panel right ([8b21a60](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/8b21a6027a66fbdd2e507d10f67ccb5f84471ffc))
+
+## [1.7.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.6.0...v1.7.0) (2026-05-11)
+
+### Features
+
+* keep script drawer PTYs alive across workspace switches ([3b0e310](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/3b0e31005d6416d53ea0e1f21e5d32755026588b))
+
+## [1.6.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.5.0...v1.6.0) (2026-05-11)
+
+### Features
+
+* show running/done/failed status in script drawer ([6c39fc9](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/6c39fc953a675e6e707f90b838418e8a031b84df))
+
+### Bug Fixes
+
+* reset script drawer when switching workspaces ([9a14e41](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/9a14e41f11d5ffe6549c6db708ac6463027a7ac2))
+
+## [1.5.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.4.1...v1.5.0) (2026-05-11)
+
+### Features
+
+* workspace tools panel with script drawer ([5d57cfc](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/5d57cfc9d161fbdfb6877051b3c402d851c607c2))
+
+## [1.4.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.4.0...v1.4.1) (2026-05-11)
+
+### Documentation
+
+* add conventions and a11y rules to CLAUDE.md; fix terminal search input a11y ([0e193b5](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/0e193b55f643dbb75887ec5383b233047cba56cd))
+
+## [1.4.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.3.0...v1.4.0) (2026-05-11)
+
+### Features
+
+* move sidebar workspace actions to right-click context menu ([092c02a](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/092c02a172b473fb866182d4eb2e92659f852481))
+
+## [1.3.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.2.1...v1.3.0) (2026-05-11)
+
+### Features
+
+* add search and unicode-graphemes addons to terminal ([553fadb](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/553fadbb63e98f3994d63a88213175b41459d4de))
+
+## [1.2.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.2.0...v1.2.1) (2026-05-11)
+
+### Bug Fixes
+
+* prevent sidebar row height shift on hover ([d02d047](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/d02d04775068c91ff264780aadb32c24fdf19a26))
+
+## [1.2.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.1.0...v1.2.0) (2026-05-11)
+
+### Features
+
+* clickable URLs in terminal via web-links addon ([4351e7f](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/4351e7f5e6d968239af696f2ec4051646176668b))
+
+## [1.1.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.0.1...v1.1.0) (2026-05-11)
+
+### Features
+
+* dev vs production title, color theme, and sidebar badge ([434f22e](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/434f22e66cbbf327a949b3b27189095fb36c0883))
+
+## [1.0.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.0.0...v1.0.1) (2026-05-11)
+
+### Bug Fixes
+
+* keep workspace PTYs alive when switching between workspaces ([661db6e](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/661db6e407f8b2c8aff99a53e33a91bad207e7c0))
+
+## 1.0.0 (2026-05-11)
+
+### Features
+
+* 1.3.0 remote machines via SSH + fix login shell PATH ([4136d26](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/4136d26ffebca0ed1c0997303e1ce2c805e8fcd5))
+* 1.5.0 phosphor command UI — futuristic dark theme + atomic components ([0fc1bad](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/0fc1bad3207afa8e0ad96292a2702a5a1b18fcd5))
+* workspace system + multi-session layout (1.1.0 – 1.2.0) ([ea62c4d](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/ea62c4d6e54a24c25768c1ea33a74b55e80cd30a))
+
+### Documentation
+
+* add project plan as the canonical source ([151adf7](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/151adf7b2dd6bc2bcb5a321dbc8944c32f7850f0))
+
+### Miscellaneous Chores
+
+* add project-level Claude Code permission allowlist ([eefe605](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/eefe605e2567479a53b58fabd94f3867d4a7bde6))
+* rename file ([1dc6c49](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/1dc6c493f2f2943a81efb6cf600abd117da73fa1))
