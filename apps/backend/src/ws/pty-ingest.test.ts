@@ -160,6 +160,21 @@ describe("ptyIngestRoutes", () => {
       await waitClose(ws);
     });
 
+    it("closes with 1008 and does not insert when a malformed frame is received", async () => {
+      const sessionChain = { from: vi.fn(), where: vi.fn() };
+      sessionChain.from.mockReturnValue(sessionChain);
+      sessionChain.where.mockResolvedValue([sampleSession]);
+      mockDb.select.mockReturnValue(sessionChain);
+
+      const ws = await openWs(port, `/sessions/${SESS_ID}/stream`);
+      ws.send("not valid json");
+      const { code, reason } = await waitClose(ws);
+
+      expect(code).toBe(1008);
+      expect(reason).toBe("invalid frame");
+      expect(mockDb.insert).not.toHaveBeenCalled();
+    });
+
     it("inserts each chunk individually for multiple messages", async () => {
       const sessionChain = { from: vi.fn(), where: vi.fn() };
       sessionChain.from.mockReturnValue(sessionChain);

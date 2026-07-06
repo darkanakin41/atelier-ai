@@ -9,6 +9,9 @@ const isSafeRelPath = (relPath: string): boolean => {
   return !relPath.split(/[/\\]/).includes("..");
 };
 
+// Base64 encoding inflates size by ~4/3; 10 MB of source bytes is ~13.4M base64 chars.
+const MAX_CONTENT_LENGTH = 14_000_000;
+
 export const SkillFileSchema = z.object({
   relPath: z
     .string()
@@ -16,15 +19,15 @@ export const SkillFileSchema = z.object({
     .refine(isSafeRelPath, {
       message: "relPath must be relative and may not contain '..' segments",
     }),
-  content: z.string(), // base64-encoded file bytes
+  content: z.string().max(MAX_CONTENT_LENGTH), // base64-encoded file bytes
   mode: z.number().int().nullish(),
 });
 
 export const SkillSchema = z.object({
   id: z.string().uuid(),
-  name: z.string().min(1),
-  description: z.string(),
-  contentHash: z.string().min(1),
+  name: z.string().min(1).max(200),
+  description: z.string().max(2000),
+  contentHash: z.string().min(1).max(256),
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
 });
@@ -34,9 +37,9 @@ export const SkillTreeSchema = SkillSchema.extend({
 });
 
 export const CreateSkillSchema = z.object({
-  name: z.string().min(1),
-  description: z.string(),
-  files: z.array(SkillFileSchema).min(1),
+  name: z.string().min(1).max(200),
+  description: z.string().max(2000),
+  files: z.array(SkillFileSchema).min(1).max(1000),
 });
 
 export type SkillFile = z.infer<typeof SkillFileSchema>;

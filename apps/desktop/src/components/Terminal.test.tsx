@@ -1,6 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render } from "@testing-library/react";
+import { render, act } from "@testing-library/react";
 import { Terminal } from "./Terminal";
+
+type PtyOpts = {
+  onFirstOutput?: () => void;
+  onExit?: (code: number) => void;
+};
 
 const h = vi.hoisted(() => ({
   oscCallback: null as null | ((data: string) => boolean),
@@ -9,6 +14,7 @@ const h = vi.hoisted(() => ({
   toast: vi.fn(),
   fit: vi.fn(),
   xtermInstance: null as null | { options: Record<string, unknown> },
+  ptyOpts: null as null | PtyOpts,
 }));
 
 vi.mock("@xterm/xterm", () => ({
@@ -46,7 +52,9 @@ vi.mock("@xterm/addon-search", () => ({
 }));
 vi.mock("@xterm/addon-unicode-graphemes", () => ({ UnicodeGraphemesAddon: class {} }));
 vi.mock("@/lib/webglRenderer", () => ({ attachWebglRenderer: () => null }));
-vi.mock("@/lib/usePtySession", () => ({ usePtySession: () => {} }));
+vi.mock("@/lib/usePtySession", () => ({
+  usePtySession: (_id: string, _ref: unknown, opts: PtyOpts) => { h.ptyOpts = opts; },
+}));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
 vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({
   writeText: h.writeText,
@@ -78,6 +86,7 @@ beforeEach(() => {
   h.toast.mockReset();
   h.fit.mockReset();
   h.xtermInstance = null;
+  h.ptyOpts = null;
 });
 
 describe("Terminal OSC 52 handler wiring", () => {
@@ -210,5 +219,50 @@ describe("Terminal web font race", () => {
     // The `?.` short-circuit skips the fonts.ready wait entirely, so only the
     // synchronous mount fit() ever runs — no refit.
     expect(h.fit).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Terminal connecting placeholder + onExit contract", () => {
+  const remoteProps = { ...baseProps, remoteHost: "myhost" };
+
+  it("renders the connecting placeholder for a remote session", () => {
+    const { getByText } = render(<Terminal {...remoteProps} />);
+    expect(getByText(/Connecting to myhost/i)).toBeInTheDocument();
+  });
+
+  it("clears the placeholder on first output", () => {
+    const { queryByText } = render(<Terminal {...remoteProps} />);
+    expect(queryByText(/Connecting to myhost/i)).toBeInTheDocument();
+    act(() => { h.ptyOpts!.onFirstOutput?.(); });
+    expect(queryByText(/Connecting to myhost/i)).not.toBeInTheDocument();
+  });
+
+  it("clears the placeholder on exit", () => {
+    const { queryByText } = render(<Terminal {...remoteProps} />);
+    expect(queryByText(/Connecting to myhost/i)).toBeInTheDocument();
+    act(() => { h.ptyOpts!.onExit?.(0); });
+    expect(queryByText(/Connecting to myhost/i)).not.toBeInTheDocument();
+  });
+
+  it("never shows the placeholder for a local session", () => {
+    const { queryByText } = render(<Terminal {...baseProps} />);
+    expect(queryByText(/Connecting to/i)).not.toBeInTheDocument();
+  });
+
+  it("calls onExit with the exit code and elapsed ms measured from mount", () => {
+    vi.useFakeTimers();
+    try {
+      const onExit = vi.fn();
+      render(<Terminal {...baseProps} onExit={onExit} />);
+      vi.advanceTimersByTime(5_000);
+      act(() => { h.ptyOpts!.onExit?.(3); });
+      expect(onExit).toHaveBeenCalledTimes(1);
+      const [code, elapsedMs] = onExit.mock.calls[0];
+      expect(code).toBe(3);
+      expect(typeof elapsedMs).toBe("number");
+      expect(elapsedMs).toBe(5_000);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

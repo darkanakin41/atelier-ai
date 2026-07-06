@@ -24,13 +24,9 @@ export async function preferenceRoutes(app: FastifyInstance) {
     return Object.fromEntries(entries);
   });
 
-  app.put<{ Params: { key: string } }>("/preferences/:key", async (req, reply) => {
+  app.put<{ Params: { key: string } }>("/preferences/:key", async (req) => {
     const key = PreferenceKeySchema.parse(req.params.key);
-    const parsedBody = PreferenceBodySchema.safeParse(req.body);
-    if (!parsedBody.success) {
-      return reply.code(400).send({ error: "Invalid request body" });
-    }
-    const value = JSON.stringify(parsedBody.data.value);
+    const value = JSON.stringify(PreferenceBodySchema.parse(req.body).value);
     const [upserted] = await db
       .insert(preferences)
       .values({ key, value, updatedAt: new Date() })

@@ -1,14 +1,13 @@
 import { useId, useState } from "react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { ToggleRow } from "@/components/molecules/ToggleRow";
+import { FormRow } from "@/components/molecules/FormRow";
 import type { LaunchOptions } from "@/lib/agents";
 
 const ALIASES = ["opus", "sonnet", "haiku"] as const;
 const DEFAULT = "__default__";
 const CUSTOM = "__custom__";
-const LABEL_CLASS = "font-mono text-[9px] tracking-[0.2em] text-muted-foreground/60 uppercase";
 
 function selectValueFrom(model?: string): string {
   if (!model) return DEFAULT;
@@ -35,10 +34,7 @@ export function LaunchControls({
   const planModeId = `${baseId}-plan-mode`;
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-col gap-2">
-        <Label htmlFor={modelId} className={LABEL_CLASS}>
-          Model
-        </Label>
+      <FormRow label="Model" htmlFor={modelId}>
         <Select
           value={sel}
           onValueChange={(v) => {
@@ -70,7 +66,7 @@ export function LaunchControls({
             className="font-mono text-xs"
           />
         )}
-      </div>
+      </FormRow>
 
       <ToggleRow
         id={planModeId}
@@ -79,10 +75,7 @@ export function LaunchControls({
         onChange={(v) => onChange({ ...value, planMode: v })}
       />
 
-      <div className="flex flex-col gap-2">
-        <Label htmlFor={extraArgsId} className={LABEL_CLASS}>
-          Extra arguments
-        </Label>
+      <FormRow label="Extra arguments" htmlFor={extraArgsId}>
         <Input
           id={extraArgsId}
           value={value.extraArgs ?? ""}
@@ -90,7 +83,7 @@ export function LaunchControls({
           placeholder="--append-system-prompt …"
           className="font-mono text-xs"
         />
-      </div>
+      </FormRow>
     </div>
   );
 }

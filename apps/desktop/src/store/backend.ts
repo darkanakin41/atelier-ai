@@ -3,7 +3,7 @@ import { LazyStore } from "@tauri-apps/plugin-store";
 import { makeBackendClient, type BackendClient } from "@/lib/backendClient";
 
 const configStore = new LazyStore("config.json");
-const DEFAULT_URL = "http://localhost:3000";
+export const DEFAULT_URL = "http://localhost:3000";
 
 type State = {
   url: string;
@@ -22,8 +22,13 @@ export const useBackend = create<State>((set) => ({
   client: makeBackendClient(DEFAULT_URL),
 
   load: async () => {
-    const saved = await configStore.get<string>("backendUrl");
-    const url = saved ?? DEFAULT_URL;
+    let url = DEFAULT_URL;
+    try {
+      url = (await configStore.get<string>("backendUrl")) ?? DEFAULT_URL;
+    } catch {
+      // Disk read failed — fall back to the default URL rather than stranding
+      // callers (e.g. App's loadBackend().then(() => load())) on a rejected promise.
+    }
     set({ url, client: makeBackendClient(url) });
   },
 
@@ -36,6 +41,3 @@ export const useBackend = create<State>((set) => ({
   markOnline: () => set({ online: true }),
   markOffline: () => set({ online: false }),
 }));
-
-export const getBackendClient = () => useBackend.getState().client;
-export const isOnline = () => useBackend.getState().online;

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent, act } from "@testing-library/react";
 import { useConfirm } from "./useConfirm";
@@ -73,6 +74,25 @@ describe("useConfirm", () => {
 
     expect(await screen.findByRole("button", { name: "Delete" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Keep" })).toBeInTheDocument();
+  });
+
+  it("returns a referentially stable confirm across re-renders", () => {
+    const seen: Array<(o: { title: string }) => Promise<boolean>> = [];
+    let forceRender!: () => void;
+
+    function StableFixture() {
+      const { confirm } = useConfirm();
+      const [, setTick] = useState(0);
+      forceRender = () => setTick((t) => t + 1);
+      seen.push(confirm);
+      return null;
+    }
+
+    render(<StableFixture />);
+    act(() => { forceRender(); });
+
+    expect(seen.length).toBeGreaterThanOrEqual(2);
+    expect(seen[seen.length - 1]).toBe(seen[0]);
   });
 
   it("hook resets cleanly between sequential calls", async () => {

@@ -1,5 +1,6 @@
-import { Clock, Server } from "lucide-react";
+import { Clock } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { RemoteHostIcon } from "@/components/atoms/RemoteHostIcon";
 
 type GhostItem = {
   kind: "ghost";
@@ -40,11 +41,7 @@ export function CommandPaletteGhostItem({ item, isActive, onActivate, onHover }:
           {item.folder}
         </span>
       </span>
-      {item.remoteHost && (
-        <span title={item.remoteHost}>
-          <Server className="size-3 shrink-0 text-muted-foreground/30" />
-        </span>
-      )}
+      {item.remoteHost && <RemoteHostIcon host={item.remoteHost} />}
     </button>
   );
 }

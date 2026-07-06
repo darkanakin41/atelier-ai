@@ -2,6 +2,7 @@
   "name": "atelier-ai",
   "private": true,
   "version": "0.0.0",
+  "packageManager": "pnpm@11.0.9",
   "scripts": {
     "dev": "pnpm --filter @atelier/desktop tauri:dev",
     "dev:all": "concurrently -k -n backend,desktop -c blue,green \"pnpm --filter @atelier/backend dev\" \"pnpm --filter @atelier/desktop tauri:dev\"",

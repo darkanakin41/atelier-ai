@@ -186,6 +186,17 @@ describe("gitlabConnector.listTickets", () => {
     const url = decodeURIComponent(fetchFn.mock.calls[0][0]);
     expect(url).toContain("iids[]=39");
   });
+
+  it("does not follow a redirect to a private target and rejects instead", async () => {
+    const fetchFn = mockFetch({
+      body: { secret: "metadata" },
+      ok: false,
+      status: 302,
+      headers: { location: "http://169.254.169.254/latest/meta-data" },
+    });
+    await expect(gitlabConnector.listTickets(conn, { projectId: "7" })).rejects.toThrow(/redirect/);
+    expect(fetchFn).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ redirect: "manual" }));
+  });
 });
 
 describe("gitlabConnector.getTicket", () => {

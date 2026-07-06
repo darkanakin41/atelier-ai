@@ -4,6 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { parseError } from "@/lib/error";
+import { localOrRemote } from "@/lib/workspaceIpc";
 import { JetBrainsIcon } from "@/components/atoms/JetBrainsIcon";
 import { ToolItem } from "@/components/atoms/ToolItem";
 import { ToolSection } from "@/components/molecules/ToolSection";
@@ -78,9 +79,7 @@ export function WorkspacePanel({ workspaceId, folder, remoteHost, width, onRunSc
 
   const fetchNpm = useCallback(() => {
     setNpmSection({ status: "loading", data: null, error: null });
-    const [cmd, args] = remoteHost
-      ? (["read_remote_npm_scripts", { host: remoteHost, folder }] as const)
-      : (["read_npm_scripts", { folder }] as const);
+    const [cmd, args] = localOrRemote(remoteHost, "read_npm_scripts", "read_remote_npm_scripts", { folder });
     invoke<NpmScriptsData>(cmd, args)
       .then((data) => setNpmSection({ status: "done", data, error: null }))
       .catch((e) => setNpmSection({ status: "error", data: null, error: parseError(e) }));
@@ -88,18 +87,14 @@ export function WorkspacePanel({ workspaceId, folder, remoteHost, width, onRunSc
 
   const fetchMake = useCallback(() => {
     setMakeSection({ status: "loading", data: null, error: null });
-    const [cmd, args] = remoteHost
-      ? (["read_remote_make_targets", { host: remoteHost, folder }] as const)
-      : (["read_make_targets", { folder }] as const);
+    const [cmd, args] = localOrRemote(remoteHost, "read_make_targets", "read_remote_make_targets", { folder });
     invoke<string[]>(cmd, args)
       .then((data) => setMakeSection({ status: "done", data, error: null }))
       .catch((e) => setMakeSection({ status: "error", data: null, error: parseError(e) }));
   }, [folder, remoteHost]);
 
   const fetchGitStatus = useCallback(() => {
-    const [cmd, args] = remoteHost
-      ? (["read_remote_git_status", { host: remoteHost, folder }] as const)
-      : (["read_git_status", { folder }] as const);
+    const [cmd, args] = localOrRemote(remoteHost, "read_git_status", "read_remote_git_status", { folder });
     invoke<Record<string, string>>(cmd, args)
       .then(setGitStatus)
       .catch(() => setGitStatus({}));

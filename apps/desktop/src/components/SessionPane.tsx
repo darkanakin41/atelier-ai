@@ -29,7 +29,7 @@ type Props = {
   fontSize?: number;
   onFocus: () => void;
   onClose: () => void;
-  onExit: () => void;
+  onExit: (exitCode: number, elapsedMs: number) => void;
   onReset: () => void;
   onToggleFullscreen: () => void;
   onSplit: (direction: SplitDirection) => void;

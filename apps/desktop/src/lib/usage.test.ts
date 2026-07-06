@@ -24,11 +24,30 @@ describe("filterDays", () => {
   it("all returns everything", () => {
     expect(filterDays(days, "all", NOW)).toHaveLength(3);
   });
-  it("today keeps only today (UTC)", () => {
+  it("today keeps only today (local date)", () => {
     expect(filterDays(days, "today", NOW).map((d) => d.date)).toEqual(["2026-05-30"]);
   });
   it("30d drops older", () => {
     expect(filterDays(days, "30d", NOW).map((d) => d.date).sort()).toEqual(["2026-05-20", "2026-05-30"]);
+  });
+
+  it("buckets 'today' by local date, not UTC date, near local midnight", () => {
+    // Fixed UTC+2 offset (no DST ambiguity). At 23:30 UTC the local clock has
+    // already rolled over to the next day, so "today" locally is one day
+    // ahead of the UTC calendar date.
+    const originalTz = process.env.TZ;
+    process.env.TZ = "Etc/GMT-2";
+    try {
+      const localMidnightCrossing = Date.parse("2026-05-30T23:30:00Z");
+      const localToday = day("2026-05-31", "m", 1, ["a"]);
+      const utcToday = day("2026-05-30", "m", 1, ["b"]);
+
+      const result = filterDays([localToday, utcToday], "today", localMidnightCrossing);
+
+      expect(result.map((d) => d.date)).toEqual(["2026-05-31"]);
+    } finally {
+      process.env.TZ = originalTz;
+    }
   });
 });
 

@@ -209,6 +209,20 @@ describe("usePtySession", () => {
     expect(mockStreamerInstance.forward).toHaveBeenCalledWith(bytes);
   });
 
+  it("calls onFirstOutput exactly once, on the first output chunk", async () => {
+    const term = makeFakeTerm();
+    const ref = { current: term };
+    const onFirstOutput = vi.fn();
+    renderHook(() =>
+      usePtySession("s1", ref as any, { command: "pwsh", args: [], onFirstOutput }),
+    );
+    await act(async () => {});
+    expect(onFirstOutput).not.toHaveBeenCalled();
+    act(() => { capturedDataHandler?.(BYTES); });
+    act(() => { capturedDataHandler?.(BYTES); });
+    expect(onFirstOutput).toHaveBeenCalledTimes(1);
+  });
+
   it("onExit handler writes exit message to terminal", async () => {
     const term = makeFakeTerm();
     const ref = { current: term };

@@ -8,28 +8,11 @@ import type {
   UpdateConnection,
   Ticket,
   ListTicketsResponse,
+  Workspace,
+  CreateWorkspace,
+  UpdateWorkspace,
+  Session,
 } from "@atelier/shared";
-
-export type BackendWorkspace = {
-  id: string;
-  name: string;
-  folder: string;
-  agentId: string;
-  remoteHost: string | null;
-  createdAt: string;
-  updatedAt: string;
-};
-
-export type CreateBackendWorkspace = Omit<BackendWorkspace, "createdAt" | "updatedAt">;
-export type UpdateBackendWorkspace = Partial<Omit<BackendWorkspace, "id" | "createdAt" | "updatedAt">>;
-
-export type BackendSession = {
-  id: string;
-  workspaceId: string;
-  startedAt: string;
-  exitedAt: string | null;
-  exitCode: number | null;
-};
 
 async function request<T>(
   baseUrl: string,
@@ -67,16 +50,16 @@ export function makeBackendClient(baseUrl: string) {
 
   return {
     health: () => req<{ status: string }>("GET", "/health"),
-    getWorkspaces: () => req<BackendWorkspace[]>("GET", "/workspaces"),
-    createWorkspace: (body: CreateBackendWorkspace) =>
-      req<BackendWorkspace>("POST", "/workspaces", body),
-    updateWorkspace: (id: string, body: UpdateBackendWorkspace) =>
-      req<BackendWorkspace>("PATCH", `/workspaces/${id}`, body),
+    getWorkspaces: () => req<Workspace[]>("GET", "/workspaces"),
+    createWorkspace: (body: CreateWorkspace) =>
+      req<Workspace>("POST", "/workspaces", body),
+    updateWorkspace: (id: string, body: UpdateWorkspace) =>
+      req<Workspace>("PATCH", `/workspaces/${id}`, body),
     deleteWorkspace: (id: string) => req<void>("DELETE", `/workspaces/${id}`),
     createSession: (body: { id: string; workspaceId: string }) =>
-      req<BackendSession>("POST", "/sessions", body),
+      req<Session>("POST", "/sessions", body),
     closeSession: (id: string, exitCode: number | null) =>
-      req<BackendSession>("PATCH", `/sessions/${id}/close`, { exitCode }),
+      req<Session>("PATCH", `/sessions/${id}/close`, { exitCode }),
     getPreferences: () => req<Record<string, unknown>>("GET", "/preferences"),
     setPreference: (key: string, value: unknown) =>
       req<{ key: string; value: string; updatedAt: string }>("PUT", `/preferences/${key}`, { value }),

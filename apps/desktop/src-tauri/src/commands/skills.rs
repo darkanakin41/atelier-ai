@@ -1,4 +1,4 @@
-use crate::commands::ssh::ssh_command;
+use crate::commands::ssh::{check_ssh_output, ssh_exec};
 use crate::AppError;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::{Deserialize, Serialize};
@@ -159,17 +159,8 @@ pub async fn write_local_skill_tree(folder: String, scope: String, name: String,
 }
 
 pub(crate) fn ssh_run(host: &str, remote_cmd: &str) -> Result<Vec<u8>, AppError> {
-    let output = ssh_command()
-        .args(["-o", "ConnectTimeout=5", "-o", "BatchMode=no",
-               "-o", "StrictHostKeyChecking=accept-new", "--", host, remote_cmd])
-        .output()
-        .map_err(AppError::io)?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        return Err(AppError::ssh(if stderr.is_empty() {
-            format!("ssh exited with status {}", output.status)
-        } else { stderr }));
-    }
+    let output = ssh_exec(host, remote_cmd).output().map_err(AppError::io)?;
+    check_ssh_output(&output).map_err(AppError::ssh)?;
     Ok(output.stdout)
 }
 
@@ -262,9 +253,7 @@ pub async fn write_remote_skill_tree(host: String, folder: String, scope: String
         let b64 = STANDARD.encode(&tar_bytes);
         let dir = format!("{base}/.claude/skills/'{name}'", base = base_expr, name = safe_name);
         let remote_cmd = format!("rm -rf {dir} && mkdir -p {dir} && base64 -d | tar xf - -C {dir}", dir = dir);
-        let mut child = ssh_command()
-            .args(["-o", "ConnectTimeout=5", "-o", "BatchMode=no",
-                   "-o", "StrictHostKeyChecking=accept-new", "--", &host, &remote_cmd])
+        let mut child = ssh_exec(&host, &remote_cmd)
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
@@ -272,9 +261,7 @@ pub async fn write_remote_skill_tree(host: String, folder: String, scope: String
         use std::io::Write;
         child.stdin.take().unwrap().write_all(b64.as_bytes()).map_err(AppError::io)?;
         let output = child.wait_with_output().map_err(AppError::io)?;
-        if !output.status.success() {
-            return Err(AppError::ssh(String::from_utf8_lossy(&output.stderr).trim().to_string()));
-        }
+        check_ssh_output(&output).map_err(AppError::ssh)?;
         Ok(())
     })
     .await

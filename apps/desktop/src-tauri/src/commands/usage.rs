@@ -5,11 +5,12 @@ use std::process::Stdio;
 use std::sync::Mutex;
 use std::time::UNIX_EPOCH;
 
+use chrono::{DateTime, Local};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::{AppHandle, Manager, State};
 
-use super::ssh::ssh_command;
+use super::ssh::{check_ssh_output, ssh_exec_opts};
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -58,6 +59,17 @@ fn finish(map: HashMap<(String, String), (UsageTotals, HashSet<String>)>) -> Vec
     days
 }
 
+/// Bucket an ISO-8601 UTC timestamp by the machine's LOCAL calendar date, so a
+/// day's usage matches what the user saw on their own clock (the frontend also
+/// buckets locally). Falls back to the raw UTC `YYYY-MM-DD` slice when the
+/// timestamp can't be parsed. Caller guarantees `ts.len() >= 10`.
+fn local_date(ts: &str) -> String {
+    match DateTime::parse_from_rfc3339(ts) {
+        Ok(dt) => dt.with_timezone(&Local).format("%Y-%m-%d").to_string(),
+        Err(_) => ts[..10].to_string(),
+    }
+}
+
 /// Parse one transcript file into day×model usage buckets. Lines without
 /// `message.usage` (user messages, summaries) are skipped. Robust to
 /// pretty-printed lines — each transcript line is itself one JSON object.
@@ -77,7 +89,7 @@ pub fn parse_file<R: BufRead>(reader: R) -> Vec<DayModel> {
         if ts.len() < 10 {
             continue;
         }
-        let date = ts[..10].to_string();
+        let date = local_date(ts);
         let model = v["message"]["model"].as_str().unwrap_or("unknown").to_string();
         let session = v["sessionId"].as_str().unwrap_or("").to_string();
 
@@ -293,19 +305,14 @@ pub async fn read_local_usage(
 }
 
 fn ssh_capture(host: &str, remote_cmd: &str, stdin_data: Option<&str>) -> Result<String, String> {
-    let mut cmd = ssh_command();
-    cmd.args([
-        "-C",
-        "-o", "ConnectTimeout=5",
-        // Abort if the server stops responding after connecting (wedged sshd,
-        // tarpit) so a host can't hang the fetch past ~10s.
-        "-o", "ServerAliveInterval=5",
-        "-o", "ServerAliveCountMax=2",
-        "-o", "BatchMode=no",
-        "-o", "StrictHostKeyChecking=accept-new",
+    // `-C` compresses the stream; ServerAlive* aborts if the server stops
+    // responding after connecting (wedged sshd, tarpit) so a host can't hang the
+    // fetch past ~10s.
+    let mut cmd = ssh_exec_opts(
         host,
         remote_cmd,
-    ]);
+        &["-C", "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=2"],
+    );
     if stdin_data.is_some() {
         cmd.stdin(Stdio::piped());
     }
@@ -320,10 +327,7 @@ fn ssh_capture(host: &str, remote_cmd: &str, stdin_data: Option<&str>) -> Result
             .map_err(|e| e.to_string())?;
     }
     let out = child.wait_with_output().map_err(|e| e.to_string())?;
-    if !out.status.success() {
-        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        return Err(if err.is_empty() { format!("ssh exited with status {}", out.status) } else { err });
-    }
+    check_ssh_output(&out)?;
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
@@ -397,11 +401,30 @@ mod tests {
     }
 
     #[test]
+    fn local_date_matches_local_tz_rendering() {
+        // The test machine's TZ is unknown, so assert the invariant against the
+        // same library rather than a hard-coded date.
+        let ts = "2026-05-01T10:00:00Z";
+        let expected = DateTime::parse_from_rfc3339(ts)
+            .unwrap()
+            .with_timezone(&Local)
+            .format("%Y-%m-%d")
+            .to_string();
+        assert_eq!(local_date(ts), expected);
+    }
+
+    #[test]
+    fn local_date_falls_back_to_utc_slice_when_unparseable() {
+        assert_eq!(local_date("garbage-ts-not-rfc3339"), "garbage-ts");
+    }
+
+    #[test]
     fn parses_single_message() {
-        let input = line("2026-05-01T10:00:00Z", "claude-opus-4-8", "s1", 100, 50);
+        let ts = "2026-05-01T10:00:00Z";
+        let input = line(ts, "claude-opus-4-8", "s1", 100, 50);
         let days = parse_file(Cursor::new(input));
         assert_eq!(days.len(), 1);
-        assert_eq!(days[0].date, "2026-05-01");
+        assert_eq!(days[0].date, local_date(ts));
         assert_eq!(days[0].model, "claude-opus-4-8");
         assert_eq!(days[0].totals.input_tokens, 100);
         assert_eq!(days[0].totals.output_tokens, 50);

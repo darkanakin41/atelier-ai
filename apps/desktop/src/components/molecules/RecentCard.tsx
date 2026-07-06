@@ -1,6 +1,6 @@
-import { Server } from "lucide-react";
 import { StatusDot } from "@/components/atoms/StatusDot";
 import { WorkspaceTypeIcon } from "@/components/atoms/WorkspaceTypeIcon";
+import { RemoteHostIcon } from "@/components/atoms/RemoteHostIcon";
 import { workspaceFolderLabel } from "@/lib/workspaceType";
 import { cn } from "@/lib/utils";
 import type { WorkspaceSnapshot } from "@/store/workspaces";
@@ -42,9 +42,7 @@ export function RecentCard({ snapshot, exists, running, index, onOpen }: Props) 
             <span className="truncate">{snapshot.name}</span>
           </span>
           {snapshot.remoteHost && (
-            <span title={snapshot.remoteHost}>
-              <Server className="size-2.5 text-muted-foreground/35" />
-            </span>
+            <RemoteHostIcon host={snapshot.remoteHost} className="size-2.5 text-muted-foreground/35" />
           )}
         </div>
         <span className="mt-0.5 truncate pl-3.5 font-mono text-[10px] text-muted-foreground/40">

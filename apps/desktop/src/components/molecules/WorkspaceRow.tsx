@@ -1,11 +1,12 @@
 import { useState } from "react";
-import { Check, X, Server, Bookmark } from "lucide-react";
+import { Check, X, Bookmark } from "lucide-react";
 import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { WorkspaceAvatar } from "@/components/atoms/WorkspaceAvatar";
 import { WorkspaceTypeIcon } from "@/components/atoms/WorkspaceTypeIcon";
 import { WorkspaceContextMenu } from "@/components/molecules/WorkspaceContextMenu";
+import { RemoteHostIcon } from "@/components/atoms/RemoteHostIcon";
 import { AGENTS } from "@/lib/agents";
 import { workspaceSubtitle } from "@/lib/workspaceType";
 import { useWorkspaces, type Workspace } from "@/store/workspaces";
@@ -124,9 +125,7 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, hasFlagg
             </div>
 
             {workspace.remoteHost && (
-              <span title={workspace.remoteHost}>
-                <Server className="size-2.5 text-muted-foreground/40" />
-              </span>
+              <RemoteHostIcon host={workspace.remoteHost} className="size-2.5 text-muted-foreground/40" />
             )}
 
             {hasExited ? (

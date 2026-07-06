@@ -3,6 +3,5 @@ packages:
   - "packages/*"
 allowBuilds:
   esbuild: true
-  msw: false
   playwright: true
   "@playwright/test": true

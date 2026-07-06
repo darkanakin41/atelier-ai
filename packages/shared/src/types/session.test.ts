@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { SessionSchema, CreateSessionSchema, CloseSessionSchema } from "./types/session";
+import { SessionSchema, CreateSessionSchema, CloseSessionSchema } from "./session";
 
 const VALID_SESSION = {
   id: "550e8400-e29b-41d4-a716-446655440000",

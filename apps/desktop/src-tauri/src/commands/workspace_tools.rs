@@ -1,4 +1,4 @@
-use crate::commands::ssh::ssh_command;
+use crate::commands::ssh::{check_ssh_output, ssh_exec};
 use crate::AppError;
 use serde::Serialize;
 use std::collections::HashSet;
@@ -99,11 +99,7 @@ fn collect_remote_makefile_targets(
             continue;
         }
         let safe = path.replace('\'', "'\\''");
-        let Ok(out) = ssh_command()
-            .args(["-o", "ConnectTimeout=5", "-o", "BatchMode=no",
-                   "-o", "StrictHostKeyChecking=accept-new", host,
-                   &format!("cat '{}' 2>/dev/null", safe)])
-            .output()
+        let Ok(out) = ssh_exec(host, &format!("cat '{}' 2>/dev/null", safe)).output()
         else { continue };
         if out.status.success() {
             let inc_content = String::from_utf8_lossy(&out.stdout).to_string();
@@ -112,6 +108,23 @@ fn collect_remote_makefile_targets(
         }
     }
     targets
+}
+
+fn parse_npm_scripts(json: &serde_json::Value) -> Vec<NpmScript> {
+    json.get("scripts")
+        .and_then(|s| s.as_object())
+        .map(|map| {
+            let mut list: Vec<NpmScript> = map
+                .iter()
+                .map(|(name, cmd)| NpmScript {
+                    name: name.clone(),
+                    command: cmd.as_str().unwrap_or("").to_string(),
+                })
+                .collect();
+            list.sort_by(|a, b| a.name.cmp(&b.name));
+            list
+        })
+        .unwrap_or_default()
 }
 
 // ── Commands ────────────────────────────────────────────────────────────────
@@ -139,17 +152,7 @@ fn read_npm_scripts_blocking(folder: &str) -> NpmScriptsResult {
     let scripts = std::fs::read_to_string(path.join("package.json"))
         .ok()
         .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
-        .and_then(|v| v.get("scripts").and_then(|s| s.as_object()).cloned())
-        .map(|map| {
-            let mut list: Vec<NpmScript> = map.iter()
-                .map(|(name, cmd)| NpmScript {
-                    name: name.clone(),
-                    command: cmd.as_str().unwrap_or("").to_string(),
-                })
-                .collect();
-            list.sort_by(|a, b| a.name.cmp(&b.name));
-            list
-        })
+        .map(|v| parse_npm_scripts(&v))
         .unwrap_or_default();
 
     NpmScriptsResult { package_manager, scripts }
@@ -184,18 +187,8 @@ fn read_remote_npm_scripts_blocking(host: &str, folder: &str) -> Result<NpmScrip
         "pm=npm; [ -f '{f}/pnpm-lock.yaml' ] && pm=pnpm; [ -f '{f}/yarn.lock' ] && pm=yarn; echo \"$pm\"; cat '{f}/package.json' 2>/dev/null || echo '{{}}'",
         f = safe
     );
-    let output = ssh_command()
-        .args(["-o", "ConnectTimeout=5", "-o", "BatchMode=no",
-               "-o", "StrictHostKeyChecking=accept-new", host, &cmd])
-        .output()
-        .map_err(AppError::io)?;
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        return Err(AppError::ssh(if stderr.is_empty() {
-            format!("ssh exited with status {}", output.status)
-        } else { stderr }));
-    }
+    let output = ssh_exec(host, &cmd).output().map_err(AppError::io)?;
+    check_ssh_output(&output).map_err(AppError::ssh)?;
 
     let stdout = String::from_utf8_lossy(&output.stdout);
     let mut lines = stdout.lines();
@@ -204,17 +197,7 @@ fn read_remote_npm_scripts_blocking(host: &str, folder: &str) -> Result<NpmScrip
 
     let scripts = serde_json::from_str::<serde_json::Value>(&json_str)
         .ok()
-        .and_then(|v| v.get("scripts").and_then(|s| s.as_object()).cloned())
-        .map(|map| {
-            let mut list: Vec<NpmScript> = map.iter()
-                .map(|(name, cmd)| NpmScript {
-                    name: name.clone(),
-                    command: cmd.as_str().unwrap_or("").to_string(),
-                })
-                .collect();
-            list.sort_by(|a, b| a.name.cmp(&b.name));
-            list
-        })
+        .map(|v| parse_npm_scripts(&v))
         .unwrap_or_default();
 
     Ok(NpmScriptsResult { package_manager, scripts })
@@ -229,19 +212,10 @@ pub async fn read_remote_npm_scripts(host: String, folder: String) -> Result<Npm
 
 fn read_remote_make_targets_blocking(host: &str, folder: &str) -> Result<Vec<String>, AppError> {
     let safe = folder.replace('\'', "'\\''");
-    let output = ssh_command()
-        .args(["-o", "ConnectTimeout=5", "-o", "BatchMode=no",
-               "-o", "StrictHostKeyChecking=accept-new",
-               host, &format!("cat '{}/Makefile' 2>/dev/null", safe)])
+    let output = ssh_exec(host, &format!("cat '{}/Makefile' 2>/dev/null", safe))
         .output()
         .map_err(AppError::io)?;
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        return Err(AppError::ssh(if stderr.is_empty() {
-            format!("ssh exited with status {}", output.status)
-        } else { stderr }));
-    }
+    check_ssh_output(&output).map_err(AppError::ssh)?;
 
     let content = String::from_utf8_lossy(&output.stdout);
     let mut visited = HashSet::new();
@@ -255,55 +229,6 @@ fn read_remote_make_targets_blocking(host: &str, folder: &str) -> Result<Vec<Str
 #[tauri::command]
 pub async fn read_remote_make_targets(host: String, folder: String) -> Result<Vec<String>, AppError> {
     tauri::async_runtime::spawn_blocking(move || read_remote_make_targets_blocking(&host, &folder))
-        .await
-        .map_err(AppError::io)?
-}
-
-// Equivalent of `git diff HEAD`: HEAD tree vs. the working directory (incl. staged).
-fn git_diff_head(folder: &str) -> Result<String, git2::Error> {
-    let repo = git2::Repository::discover(folder)?;
-    let head_tree = repo.head().ok().and_then(|h| h.peel_to_tree().ok());
-    let diff = repo.diff_tree_to_workdir_with_index(head_tree.as_ref(), None)?;
-    let mut buf = String::new();
-    diff.print(git2::DiffFormat::Patch, |_delta, _hunk, line| {
-        if matches!(line.origin(), '+' | '-' | ' ') {
-            buf.push(line.origin());
-        }
-        buf.push_str(&String::from_utf8_lossy(line.content()));
-        true
-    })?;
-    Ok(buf)
-}
-
-fn read_git_diff_blocking(folder: &str) -> String {
-    git_diff_head(folder).unwrap_or_default()
-}
-
-#[tauri::command]
-pub async fn read_git_diff(folder: String) -> String {
-    tauri::async_runtime::spawn_blocking(move || read_git_diff_blocking(&folder))
-        .await
-        .unwrap_or_default()
-}
-
-fn read_remote_git_diff_inner(host: &str, folder: &str) -> Result<String, AppError> {
-    let safe = folder.replace('\'', "'\\''");
-    let output = ssh_command()
-        .args([
-            "-o", "ConnectTimeout=5",
-            "-o", "BatchMode=no",
-            "-o", "StrictHostKeyChecking=accept-new",
-            host,
-            &format!("git -C '{}' diff HEAD 2>/dev/null", safe),
-        ])
-        .output()
-        .map_err(AppError::io)?;
-    Ok(String::from_utf8_lossy(&output.stdout).to_string())
-}
-
-#[tauri::command]
-pub async fn read_remote_git_diff(host: String, folder: String) -> Result<String, AppError> {
-    tauri::async_runtime::spawn_blocking(move || read_remote_git_diff_inner(&host, &folder))
         .await
         .map_err(AppError::io)?
 }
@@ -378,14 +303,7 @@ pub async fn read_git_status(folder: String) -> std::collections::HashMap<String
 
 fn read_remote_git_status_inner(host: &str, folder: &str) -> Result<std::collections::HashMap<String, String>, AppError> {
     let safe = folder.replace('\'', "'\\''");
-    let output = ssh_command()
-        .args([
-            "-o", "ConnectTimeout=5",
-            "-o", "BatchMode=no",
-            "-o", "StrictHostKeyChecking=accept-new",
-            host,
-            &format!("git -C '{}' status --porcelain 2>/dev/null", safe),
-        ])
+    let output = ssh_exec(host, &format!("git -C '{}' status --porcelain 2>/dev/null", safe))
         .output()
         .map_err(AppError::io)?;
     Ok(parse_git_status(&output.stdout))
@@ -437,5 +355,77 @@ mod tests {
     #[test]
     fn clean_entry_maps_to_none() {
         assert_eq!(status_char(S::CURRENT), None);
+    }
+
+    #[test]
+    fn makefile_targets_picks_real_targets_only() {
+        let mk = "\
+build: deps
+\tgo build
+test:
+\tgo test
+.PHONY: build test
+%.o: %.c
+\tcc -c
+VAR = value
+include other.mk
+# comment: not a target
+";
+        assert_eq!(parse_makefile_targets(mk), vec!["build", "test"]);
+    }
+
+    #[test]
+    fn makefile_targets_skips_indented_and_multiword() {
+        // Recipe lines (tab/space-indented) and pattern/var lines are not targets.
+        let mk = "  indented: x\nall foo: bar\ndeploy:\n";
+        assert_eq!(parse_makefile_targets(mk), vec!["deploy"]);
+    }
+
+    #[test]
+    fn include_paths_handles_all_directives_and_skips_dynamic() {
+        let mk = "\
+include a.mk b.mk
+-include opt.mk
+sinclude s.mk
+include $(GEN).mk
+include glob*.mk
+";
+        assert_eq!(
+            parse_include_paths(mk),
+            vec!["a.mk", "b.mk", "opt.mk", "s.mk"]
+        );
+    }
+
+    #[test]
+    fn git_status_parses_porcelain_and_prefers_index() {
+        let out = b" M src/a.rs\nA  src/b.rs\n?? new.txt\nR  old.txt -> renamed.txt\n";
+        let map = parse_git_status(out);
+        assert_eq!(map.get("src/a.rs").map(String::as_str), Some("M"));
+        assert_eq!(map.get("src/b.rs").map(String::as_str), Some("A"));
+        assert_eq!(map.get("new.txt").map(String::as_str), Some("?"));
+        // Rename lines key on the destination path.
+        assert_eq!(map.get("renamed.txt").map(String::as_str), Some("R"));
+        assert!(!map.contains_key("old.txt"));
+    }
+
+    #[test]
+    fn git_status_ignores_short_lines() {
+        let map = parse_git_status(b"M\n\n M ok.rs\n");
+        assert_eq!(map.len(), 1);
+        assert_eq!(map.get("ok.rs").map(String::as_str), Some("M"));
+    }
+
+    #[test]
+    fn npm_scripts_sorted_and_defaults_non_string_to_empty() {
+        let v = serde_json::json!({ "scripts": { "test": "vitest", "build": "vite build", "weird": 3 } });
+        let scripts = parse_npm_scripts(&v);
+        let names: Vec<&str> = scripts.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, vec!["build", "test", "weird"]);
+        assert_eq!(scripts[2].command, "");
+    }
+
+    #[test]
+    fn npm_scripts_absent_yields_empty() {
+        assert!(parse_npm_scripts(&serde_json::json!({})).is_empty());
     }
 }

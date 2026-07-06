@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { PtyChunkSchema, PtyEventSchema } from "./types/pty";
+import { PtyChunkSchema, PtyEventSchema } from "./pty";
 
 const VALID_CHUNK = { ts: 1000, data: "aGVsbG8=" };
 
