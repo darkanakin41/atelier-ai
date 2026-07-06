@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { toast } from "sonner";
 import { ArrowLeft, SlidersHorizontal, Server, Activity, Bell, Plug, Info } from "lucide-react";
 import {
   Select,
@@ -48,8 +49,11 @@ export function SettingsScreen({
     if (next) {
       try {
         await invoke("install_status_hooks", { host: null });
-      } catch (e) {
-        console.warn("Failed to install status hooks", e);
+      } catch {
+        toast.error("Could not enable deterministic status", {
+          description: "Failed to install Claude Code hooks in ~/.claude/settings.json.",
+        });
+        return; // leave the toggle off — don't persist a half-enabled state
       }
       await update({ deterministicStatus: true, statusHooks: { ...statusHooks, local: true } });
     } else {

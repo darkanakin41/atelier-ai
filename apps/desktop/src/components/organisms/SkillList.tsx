@@ -44,6 +44,17 @@ export function SkillList({ rows, status, onSelect, onRefresh }: Props) {
       <div className="flex-1 overflow-y-auto px-2 pt-1">
         {status === "loading" ? (
           <p className="px-2 py-3 font-mono text-[10px] text-muted-foreground/30">Loading…</p>
+        ) : status === "error" ? (
+          <div className="flex flex-col items-start gap-1.5 px-2 py-3">
+            <p className="font-mono text-[10px] text-destructive/70">Couldn't load skills.</p>
+            <button
+              type="button"
+              onClick={onRefresh}
+              className="font-mono text-[10px] text-muted-foreground/60 underline underline-offset-2 hover:text-foreground"
+            >
+              Retry
+            </button>
+          </div>
         ) : filtered.length === 0 ? (
           <p className="px-2 py-3 font-mono text-[10px] text-muted-foreground/30">
             {filter ? "No matches." : "No skills found."}

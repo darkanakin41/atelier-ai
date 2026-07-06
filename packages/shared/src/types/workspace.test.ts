@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { WorkspaceSchema, CreateWorkspaceSchema, UpdateWorkspaceSchema } from "./types/workspace";
+import { WorkspaceSchema, CreateWorkspaceSchema, UpdateWorkspaceSchema } from "./workspace";
 
 const VALID_WORKSPACE = {
   id: "550e8400-e29b-41d4-a716-446655440000",

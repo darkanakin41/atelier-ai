@@ -8,11 +8,15 @@ import { skillRoutes } from "./routes/skills.js";
 import { connectionRoutes } from "./routes/connections.js";
 import { ticketRoutes } from "./routes/tickets.js";
 import { ptyIngestRoutes } from "./ws/pty-ingest.js";
+import { zodErrorHandler } from "./lib/errorHandler.js";
 
 export async function buildApp(options: FastifyServerOptions = { logger: true }) {
   const app = Fastify(options);
 
-  await app.register(cors, { origin: true });
+  app.setErrorHandler(zodErrorHandler);
+
+  const allowedOrigins = process.env.ALLOWED_ORIGINS?.split(",").map((o) => o.trim()).filter(Boolean);
+  await app.register(cors, { origin: allowedOrigins?.length ? allowedOrigins : true });
   await app.register(websocket);
 
   app.get("/", async () => ({ name: "atelier-backend", status: "ok" }));

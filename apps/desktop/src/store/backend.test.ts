@@ -46,6 +46,13 @@ describe("useBackend.load", () => {
     expect(useBackend.getState().client).toBeDefined();
     expect(typeof useBackend.getState().client.health).toBe("function");
   });
+
+  it("falls back to the default URL when the config store read rejects", async () => {
+    mockGet.mockRejectedValue(new Error("disk read failed"));
+    await expect(useBackend.getState().load()).resolves.toBeUndefined();
+    expect(useBackend.getState().url).toBe("http://localhost:3000");
+    expect(useBackend.getState().client).toBeDefined();
+  });
 });
 
 describe("useBackend.setUrl", () => {

@@ -4,7 +4,7 @@ A self-hosted Agent Development Environment.
 
 Atelier is a desktop app for driving Claude Code (and later other agents) the same way from any machine. 1.x is a single-machine local app: pick a folder, pick an agent, launch it in an embedded terminal. Future versions extract the runtime to a Kubernetes backend so state and tooling sync across multiple computers.
 
-> Status: 1.1.0 shipped (workspaces). 2.0.0 (k8s backend split) not started.
+> Status: 2.0.0 (centralized storage backend) complete. 2.1.0 (backlog) and 2.2.0 (Board Spaces) in progress.
 
 ## Stack
 
@@ -14,6 +14,7 @@ Atelier is a desktop app for driving Claude Code (and later other agents) the sa
 - **Terminal:** xterm.js with the WebGL renderer
 - **PTY:** `portable-pty` (Rust)
 - **State:** Zustand
+- **Backend:** Node.js + Fastify + Drizzle ORM, PostgreSQL storage (2.0.0+)
 - **Package manager:** pnpm 11
 
 ## Prerequisites
@@ -27,18 +28,19 @@ Atelier is a desktop app for driving Claude Code (and later other agents) the sa
 
 ```sh
 pnpm install
-pnpm tauri dev
+pnpm dev
 ```
 
-The first `pnpm tauri dev` compiles the full Rust dependency tree (a few minutes). Subsequent runs are incremental and fast.
+The first `pnpm dev` compiles the full Rust dependency tree (a few minutes). Subsequent runs are incremental and fast.
 
 ## Build
 
 ```sh
-pnpm tauri build
+pnpm build:desktop:linux
+pnpm build:desktop:windows
 ```
 
-Output bundles land in `src-tauri/target/release/bundle/`.
+Output bundles land in `apps/desktop/src-tauri/target/release/bundle/`.
 
 ## Project layout
 

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import Fastify from "fastify";
 import { preferenceRoutes } from "./preferences.js";
+import { zodErrorHandler } from "../lib/errorHandler.js";
 
 const mockDb = vi.hoisted(() => ({
   select: vi.fn(),
@@ -15,6 +16,7 @@ describe("preferenceRoutes", () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     app = Fastify({ logger: false });
+    app.setErrorHandler(zodErrorHandler);
     await app.register(preferenceRoutes);
     await app.ready();
   });
@@ -169,7 +171,7 @@ describe("preferenceRoutes", () => {
       expect(mockDb.insert).not.toHaveBeenCalled();
     });
 
-    it("returns 500 for an unrecognised preference key", async () => {
+    it("returns 400 for an unrecognised preference key", async () => {
       const res = await app.inject({
         method: "PUT",
         url: "/preferences/unknown.key",
@@ -177,7 +179,7 @@ describe("preferenceRoutes", () => {
         payload: JSON.stringify({ value: "x" }),
       });
 
-      expect(res.statusCode).toBe(500);
+      expect(res.statusCode).toBe(400);
     });
   });
 });

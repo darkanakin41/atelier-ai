@@ -2,11 +2,11 @@ import { create, type StoreApi } from "zustand";
 import { LazyStore } from "@tauri-apps/plugin-store";
 import { invoke } from "@tauri-apps/api/core";
 import { toast } from "sonner";
-import type { BoardDescriptor, Ticket } from "@atelier/shared";
+import type { BoardDescriptor, Ticket, Workspace as BackendWorkspace } from "@atelier/shared";
 import { resolveLaunchOptions, type AgentId, type LaunchOptions } from "@/lib/agents";
 import { composeTicketMarkdown } from "@/lib/ticketMarkdown";
 import { useBackend } from "./backend";
-import type { BackendClient, BackendWorkspace } from "@/lib/backendClient";
+import type { BackendClient } from "@/lib/backendClient";
 import { reduceStatus, type SessionEvent } from "@/lib/sessionStatus";
 import { toBlueprint, rehydrate, migrateBlueprint, type RestorableLayout } from "@/lib/sessionRestore";
 import type { Session, SplitDirection, WorkspaceLayout, PaneNode } from "@/lib/workspaceTypes";
@@ -653,6 +653,7 @@ export const useWorkspaces = create<State>((set, get) => ({
 
   closeSession: (workspaceId, sessionId) => {
     let nextLayouts: Record<string, WorkspaceLayout> | undefined;
+    let nextWorkspaces: Workspace[] | undefined;
     set((s) => {
       const layout = s.layouts[workspaceId];
       if (!layout || !layout.root) return s;
@@ -665,9 +666,13 @@ export const useWorkspaces = create<State>((set, get) => ({
             : ""
           : layout.activeSessionId;
       nextLayouts = { ...s.layouts, [workspaceId]: { root, activeSessionId } };
-      return { layouts: nextLayouts };
+      nextWorkspaces = s.workspaces.map((w) =>
+        w.id === workspaceId ? { ...w, sessionCount: sessionCountOf(root) } : w,
+      );
+      return { layouts: nextLayouts, workspaces: nextWorkspaces };
     });
     if (nextLayouts) void persistSessions(nextLayouts, get().restorable);
+    if (nextWorkspaces) void persistCache(nextWorkspaces);
   },
 
   focusSession: (workspaceId, sessionId) => {

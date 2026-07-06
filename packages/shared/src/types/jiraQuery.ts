@@ -1,15 +1,5 @@
 import { z } from "zod";
 
-export interface JiraGuidedQuery {
-  project?: string;
-  status?: string;
-  assignee?: string;
-  sprint?: string;
-  labels?: string[];
-  ticketKey?: string;
-  jql?: string;
-}
-
 export const JiraQuerySchema = z.object({
   project: z.string().optional(),
   status: z.string().optional(),
@@ -19,6 +9,8 @@ export const JiraQuerySchema = z.object({
   ticketKey: z.string().optional(),
   jql: z.string().optional(),
 });
+
+export type JiraGuidedQuery = z.infer<typeof JiraQuerySchema>;
 
 export function escapeJql(value: string): string {
   return value.replace(/\\/g, "\\\\").replace(/"/g, '\\"');

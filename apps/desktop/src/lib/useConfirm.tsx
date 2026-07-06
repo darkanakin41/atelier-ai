@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useCallback } from "react";
 import {
   AlertDialog,
   AlertDialogContent,
@@ -27,13 +27,13 @@ export function useConfirm(): UseConfirmReturn {
   const [options, setOptions] = useState<ConfirmOptions>({ title: "" });
   const resolveRef = useRef<((v: boolean) => void) | null>(null);
 
-  function confirm(opts: ConfirmOptions): Promise<boolean> {
+  const confirm = useCallback((opts: ConfirmOptions): Promise<boolean> => {
     setOptions(opts);
     setOpen(true);
     return new Promise((resolve) => {
       resolveRef.current = resolve;
     });
-  }
+  }, []);
 
   function handleConfirm() {
     resolveRef.current?.(true);

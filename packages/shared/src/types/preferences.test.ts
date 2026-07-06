@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { PreferenceKeySchema, PreferenceSchema } from "./types/preferences";
+import { PreferenceKeySchema, PreferenceSchema } from "./preferences";
 
 describe("PreferenceKeySchema", () => {
   it.each(["ui.theme", "ui.sidebar_width", "workspace.default_agent"])(
@@ -45,6 +45,10 @@ describe("PreferenceSchema", () => {
     expect(() => PreferenceSchema.parse({ ...BASE, value: null })).toThrow();
   });
 
+  it("rejects a boolean value", () => {
+    expect(() => PreferenceSchema.parse({ ...BASE, value: true })).toThrow();
+  });
+
   it("rejects an out-of-contract theme value", () => {
     expect(() => PreferenceSchema.parse({ ...BASE, value: "purple" })).toThrow();
   });
@@ -52,6 +56,12 @@ describe("PreferenceSchema", () => {
   it("rejects a non-numeric sidebar width", () => {
     expect(() =>
       PreferenceSchema.parse({ ...BASE, key: "ui.sidebar_width", value: "abc" }),
+    ).toThrow();
+  });
+
+  it("rejects a sidebar width above the max bound", () => {
+    expect(() =>
+      PreferenceSchema.parse({ ...BASE, key: "ui.sidebar_width", value: 10001 }),
     ).toThrow();
   });
 

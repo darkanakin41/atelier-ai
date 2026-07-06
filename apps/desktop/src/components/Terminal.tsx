@@ -54,7 +54,7 @@ type Props = {
   visible: boolean;
   /** Override the shared WebGL renderer pool (tests only). */
   rendererPool?: RendererPool;
-  onExit?: (exitCode: number) => void;
+  onExit?: (exitCode: number, elapsedMs: number) => void;
   onEvent?: (event: SessionEvent) => void;
   /** Return true to intercept the key (prevents PTY forwarding). */
   onShortcut?: (e: KeyboardEvent) => boolean;
@@ -71,6 +71,10 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
   const terminalTheme = useSettings((s) => s.terminalTheme);
   const copyRef = useRef<CopyModeState>(INACTIVE);
   const [copyMode, setCopyMode] = useState(false);
+  // Remote (SSH) sessions can sit blank for up to ~30s (ConnectTimeout) before the
+  // first PTY byte; show a placeholder until the first output or the process exits.
+  const [connecting, setConnecting] = useState(!!remoteHost);
+  const startedAtRef = useRef(Date.now());
 
   useImperativeHandle(ref, () => ({
     exportBuffer: () => {
@@ -312,7 +316,22 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     else rendererPool.release(ptyId);
   }, [visible, ptyId]);
 
-  usePtySession(ptyId, xtermRef, { command, args, cwd, env, workspaceId, deterministic, remoteHost, statusPath, onExit, onEvent });
+  usePtySession(ptyId, xtermRef, {
+    command,
+    args,
+    cwd,
+    env,
+    workspaceId,
+    deterministic,
+    remoteHost,
+    statusPath,
+    onFirstOutput: () => setConnecting(false),
+    onExit: (code) => {
+      setConnecting(false);
+      onExit?.(code, Date.now() - startedAtRef.current);
+    },
+    onEvent,
+  });
 
   // Live-apply theme changes to the existing terminal (no remount needed).
   useEffect(() => {
@@ -337,6 +356,14 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
         onFocus={() => xtermRef.current?.focus()}
         onClick={() => xtermRef.current?.focus()}
       />
+
+      {connecting && (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+          <span className="font-mono text-xs tracking-wide text-muted-foreground/50">
+            Connecting to {remoteHost}…
+          </span>
+        </div>
+      )}
 
       {copyMode && (
         <div

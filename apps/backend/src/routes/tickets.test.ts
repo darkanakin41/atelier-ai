@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import Fastify from "fastify";
 import { ZodError } from "zod";
 import { ticketRoutes } from "./tickets.js";
+import { zodErrorHandler } from "../lib/errorHandler.js";
 
 const mockDb = vi.hoisted(() => ({ select: vi.fn() }));
 const getConnector = vi.hoisted(() => vi.fn());
@@ -48,6 +49,7 @@ describe("ticketRoutes", () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     app = Fastify({ logger: false });
+    app.setErrorHandler(zodErrorHandler);
     await app.register(ticketRoutes);
     await app.ready();
   });
@@ -146,9 +148,9 @@ describe("ticketRoutes", () => {
       expect(res.json()).toEqual({ tickets: [], isLast: false, nextPageToken: "tok2" });
     });
 
-    it("returns 500 on a malformed request envelope", async () => {
+    it("returns 400 on a malformed request envelope", async () => {
       const res = await post(app, "/tickets/list", { connectionId: "not-a-uuid", query: {} });
-      expect(res.statusCode).toBe(500);
+      expect(res.statusCode).toBe(400);
     });
 
     it("propagates a non-validation connector error as 500", async () => {

@@ -4,6 +4,7 @@ import { X } from "lucide-react";
 import { getHljs } from "@/lib/highlight";
 import { renderMarkdown } from "@/lib/markdown";
 import { parseError } from "@/lib/error";
+import { localOrRemote } from "@/lib/workspaceIpc";
 
 const EXT_LANG: Record<string, string> = {
   ts: "typescript", tsx: "typescript",
@@ -69,9 +70,7 @@ export function CodeViewer({ filename, path, remoteHost, onClose }: Props) {
     setLoading(true);
     setError(null);
 
-    const [cmd, args] = remoteHost
-      ? (["remote_read_file", { host: remoteHost, path }] as const)
-      : (["local_read_file", { path }] as const);
+    const [cmd, args] = localOrRemote(remoteHost, "local_read_file", "remote_read_file", { path });
 
     invoke<string>(cmd, args)
       .then(async (c) => {

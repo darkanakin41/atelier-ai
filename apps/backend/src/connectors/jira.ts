@@ -1,9 +1,13 @@
 import { z } from "zod";
 import type { Ticket, TicketRef, ListTicketsResponse } from "@atelier/shared";
 import { buildJql, JiraQuerySchema } from "@atelier/shared";
-import type { JiraGuidedQuery } from "@atelier/shared";
 import type { ConnectionContext, TicketConnector } from "./types.js";
 import { adfToMarkdown } from "./adf.js";
+import { safeFetch } from "./ssrf.js";
+
+function jiraFetch(url: string, init: RequestInit): Promise<Response> {
+  return safeFetch(url, init);
+}
 
 export { JiraQuerySchema };
 
@@ -34,7 +38,7 @@ function authHeader(conn: ConnectionContext): string {
 
 function resolveJql(q: JiraQuery): string {
   if (q.jql) return q.jql;
-  return buildJql(q as JiraGuidedQuery);
+  return buildJql(q);
 }
 
 export function normalizeIssue(raw: JiraIssue, baseUrl: string): Ticket {
@@ -85,7 +89,7 @@ export const jiraConnector: TicketConnector = {
     const jql = resolveJql(q);
     const body: Record<string, unknown> = { jql, fields: ISSUE_FIELDS.split(","), maxResults: 50 };
     if (pageToken) body.nextPageToken = pageToken;
-    const res = await fetch(`${conn.baseUrl}/rest/api/3/search/jql`, {
+    const res = await jiraFetch(`${conn.baseUrl}/rest/api/3/search/jql`, {
       method: "POST",
       headers: {
         Authorization: authHeader(conn),
@@ -100,7 +104,7 @@ export const jiraConnector: TicketConnector = {
   },
 
   async getTicket(conn: ConnectionContext, id: string): Promise<Ticket> {
-    const res = await fetch(
+    const res = await jiraFetch(
       `${conn.baseUrl}/rest/api/3/issue/${encodeURIComponent(id)}?fields=${ISSUE_FIELDS}`,
       {
         headers: {
@@ -114,7 +118,7 @@ export const jiraConnector: TicketConnector = {
   },
 
   async testConnection(conn: ConnectionContext): Promise<void> {
-    const res = await fetch(`${conn.baseUrl}/rest/api/3/myself`, {
+    const res = await jiraFetch(`${conn.baseUrl}/rest/api/3/myself`, {
       headers: {
         Authorization: authHeader(conn),
         Accept: "application/json",

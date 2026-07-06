@@ -1,4 +1,4 @@
-import { useEffect, useCallback, useState } from "react";
+import { useEffect, useCallback, useState, useRef } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
 import {
@@ -27,7 +27,8 @@ import { SettingsScreen } from "@/components/organisms/SettingsScreen";
 import { CommandPalette } from "@/components/organisms/CommandPalette";
 import { BoardView } from "@/components/organisms/BoardView";
 import { ShortcutsModal } from "@/components/organisms/ShortcutsModal";
-import { buildCommand, buildTerminalCommand } from "@/lib/agents";
+import { AGENTS, buildCommand, buildTerminalCommand } from "@/lib/agents";
+import { useConfirm } from "@/lib/useConfirm";
 import { LaunchPopover } from "@/components/molecules/LaunchPopover";
 import { remoteStatusFilePath } from "@/lib/statusFile";
 import { getHljs } from "@/lib/highlight";
@@ -36,7 +37,7 @@ import { useResizeMode } from "@/lib/useResizeMode";
 import { StatusBar } from "@/components/atoms/StatusBar";
 import { useWorkspaces, useActiveWorkspace, useActiveLayout } from "@/store/workspaces";
 import { useSettings } from "@/store/settings";
-import { useBackend } from "@/store/backend";
+import { useBackend, DEFAULT_URL } from "@/store/backend";
 
 function App() {
   useNotificationWatcher();
@@ -73,7 +74,12 @@ function App() {
   useThemeVars();
   const loadBackend = useBackend((s) => s.load);
   const backendOnline = useBackend((s) => s.online);
+  const backendUrl = useBackend((s) => s.url);
+  // The backend is "configured" (and thus a real failure when down) only once the
+  // user points it away from the default local URL — otherwise it's unused in 1.x.
+  const backendConfigured = backendUrl !== DEFAULT_URL;
   const probe = useWorkspaces((s) => s.probe);
+  const { confirm: confirmQuit, confirmDialogJsx: quitConfirmDialogJsx } = useConfirm();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState("general");
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -218,6 +224,42 @@ function App() {
         : "";
     void win.setTitle(`${label}${statusSuffix} · ${activeWorkspace.name}`);
   }, [activeWorkspace, activeLayout]);
+
+  // Confirm before quitting while any session is still working or blocked, so an
+  // accidental window close can't silently kill in-flight agents.
+  const layoutsRef = useRef(layouts);
+  useEffect(() => { layoutsRef.current = layouts; }, [layouts]);
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    let disposed = false;
+    getCurrentWindow()
+      .onCloseRequested(async (event) => {
+        const anyBusy = Object.values(layoutsRef.current).some(
+          (l) =>
+            l.root &&
+            collectLeaves(l.root).some(
+              (leaf) => leaf.session.status === "working" || leaf.session.status === "blocked",
+            ),
+        );
+        if (!anyBusy) return;
+        event.preventDefault();
+        const ok = await confirmQuit({
+          title: "Agents are still running",
+          description: "Quit anyway? Running sessions will be terminated.",
+          confirmLabel: "Quit",
+          cancelLabel: "Cancel",
+          destructive: true,
+        });
+        if (ok) void getCurrentWindow().destroy();
+      })
+      .then((fn) => {
+        unlisten = fn;
+        // Cleanup may run before the registration promise resolves; invoke the
+        // freshly-resolved unlisten immediately so no listener leaks.
+        if (disposed) fn();
+      });
+    return () => { disposed = true; unlisten?.(); };
+  }, [confirmQuit]);
 
   // Lazily install status hooks on a remote host the first time its workspace is
   // active with deterministic status enabled. Skips if already recorded.
@@ -488,10 +530,23 @@ function App() {
                                   );
                                   closeSession(wsId, session.sessionId);
                                 }}
-                                onExit={() => {
+                                onExit={(code, elapsedMs) => {
                                   applySessionEvent(wsId, session.sessionId, "exited");
+                                  // A clean (code 0) exit is expected — the inline
+                                  // "[process exited]" line is enough; skip the toast.
+                                  if (code === 0) return;
                                   const label = session.name ?? (session.kind === "terminal" ? "Shell" : `Session #${String(index + 1).padStart(2, "0")}`);
-                                  toast(`${label} exited`, { description: ws.name, duration: 4000 });
+                                  // An agent that dies almost immediately usually means its
+                                  // binary isn't installed / on PATH — say so, actionably.
+                                  if (session.kind === "agent" && elapsedMs < 10_000) {
+                                    const agentLabel = AGENTS[ws.agentId]?.label ?? "Agent";
+                                    toast.error(`${agentLabel} exited immediately`, {
+                                      description: "Is `claude` installed and on PATH?",
+                                      duration: 8000,
+                                    });
+                                  } else {
+                                    toast(`${label} exited (code ${code})`, { description: ws.name, duration: 4000 });
+                                  }
                                 }}
                                 onEvent={(ev) => applySessionEvent(wsId, session.sessionId, ev)}
                                 env={ws.env}
@@ -515,6 +570,7 @@ function App() {
             sessionCount={activeLayout ? collectLeaves(activeLayout.root).length : 0}
             activeModel={activeWorkspace?.launchDefaults?.model}
             backendConnected={backendOnline}
+            backendConfigured={backendConfigured}
           />
 
           {Object.keys(drawerScripts).length > 0 && (() => {
@@ -543,8 +599,11 @@ function App() {
         onClose={() => { setPaletteOpen(false); if (activeSessionId) window.dispatchEvent(new Event(`focus-terminal:${activeSessionId}`)); }}
         onSelectWorkspace={(id) => { openWorkspace(id); setPaletteOpen(false); }}
         onNewWorkspace={() => { deactivate(); setPaletteOpen(false); }}
+        onOpenSettings={() => { setSettingsTab("general"); setSettingsOpen(true); setPaletteOpen(false); }}
+        onShowShortcuts={() => { setShortcutsOpen(true); setPaletteOpen(false); }}
       />
       <ShortcutsModal open={shortcutsOpen} onClose={() => { setShortcutsOpen(false); if (activeSessionId) window.dispatchEvent(new Event(`focus-terminal:${activeSessionId}`)); }} />
+      {quitConfirmDialogJsx}
       <Toaster position="bottom-right" />
 
       {isWorkbenchSpace && !panelCollapsed && (

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import Fastify from "fastify";
 import { skillRoutes } from "./skills.js";
+import { zodErrorHandler } from "../lib/errorHandler.js";
 
 const mockDb = vi.hoisted(() => ({
   select: vi.fn(),
@@ -23,6 +24,7 @@ describe("skillRoutes", () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     app = Fastify({ logger: false });
+    app.setErrorHandler(zodErrorHandler);
     await app.register(skillRoutes);
     await app.ready();
   });
@@ -78,13 +80,13 @@ describe("skillRoutes", () => {
         expect.objectContaining({ relPath: "SKILL.md", skillId: created.id }),
       ]);
     });
-    it("returns 500 on an invalid body (empty files)", async () => {
+    it("returns 400 on an invalid body (empty files)", async () => {
       const res = await app.inject({
         method: "POST", url: "/skills",
         headers: { "content-type": "application/json" },
         payload: JSON.stringify({ name: "x", description: "d", files: [] }),
       });
-      expect(res.statusCode).toBe(500);
+      expect(res.statusCode).toBe(400);
     });
   });
 });

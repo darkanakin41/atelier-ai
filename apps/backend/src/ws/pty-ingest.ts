@@ -1,8 +1,11 @@
 import type { FastifyInstance } from "fastify";
 import { eq } from "drizzle-orm";
+import { ZodError } from "zod";
 import { db } from "../db/client.js";
 import { sessions, ptyEvents } from "../db/schema.js";
 import { PtyChunkSchema } from "@atelier/shared";
+
+const HEARTBEAT_INTERVAL_MS = 30_000;
 
 export async function ptyIngestRoutes(app: FastifyInstance) {
   app.get<{ Params: { id: string } }>(
@@ -22,13 +25,35 @@ export async function ptyIngestRoutes(app: FastifyInstance) {
       }
 
       socket.on("message", async (raw: Buffer) => {
-        const chunk = PtyChunkSchema.parse(JSON.parse(raw.toString()));
-        await db.insert(ptyEvents).values({
-          sessionId,
-          ts: new Date(chunk.ts),
-          data: Buffer.from(chunk.data, "base64"),
-        });
+        try {
+          const chunk = PtyChunkSchema.parse(JSON.parse(raw.toString()));
+          await db.insert(ptyEvents).values({
+            sessionId,
+            ts: new Date(chunk.ts),
+            data: Buffer.from(chunk.data, "base64"),
+          });
+        } catch (err) {
+          if (err instanceof ZodError || err instanceof SyntaxError) {
+            socket.close(1008, "invalid frame");
+          } else {
+            app.log.error(err);
+          }
+        }
       });
+
+      let alive = true;
+      socket.on("pong", () => {
+        alive = true;
+      });
+      const heartbeat = setInterval(() => {
+        if (!alive) {
+          socket.terminate();
+          return;
+        }
+        alive = false;
+        socket.ping();
+      }, HEARTBEAT_INTERVAL_MS);
+      socket.on("close", () => clearInterval(heartbeat));
     },
   );
 }

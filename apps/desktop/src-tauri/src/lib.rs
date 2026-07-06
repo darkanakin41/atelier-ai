@@ -37,8 +37,6 @@ pub fn run() {
             commands::workspace_tools::read_make_targets,
             commands::workspace_tools::read_remote_npm_scripts,
             commands::workspace_tools::read_remote_make_targets,
-            commands::workspace_tools::read_git_diff,
-            commands::workspace_tools::read_remote_git_diff,
             commands::workspace_tools::read_git_status,
             commands::workspace_tools::read_remote_git_status,
             commands::fs::local_read_dir,

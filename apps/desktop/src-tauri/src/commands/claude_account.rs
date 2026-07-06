@@ -1,7 +1,7 @@
 use serde::Serialize;
 use serde_json::Value;
 
-use super::ssh::ssh_command;
+use super::ssh::{check_ssh_output, ssh_exec};
 
 #[derive(Serialize, Debug, PartialEq)]
 #[serde(rename_all = "snake_case")]
@@ -85,25 +85,10 @@ fn read_remote_claude_account_inner(host: &str) -> Result<ClaudeAccount, String>
     // absent), so a non-zero ssh exit unambiguously means a connection failure.
     let remote_cmd = "bash -lc 'command -v claude >/dev/null 2>&1 && echo INSTALLED || echo MISSING; cat ~/.claude.json 2>/dev/null || true'";
 
-    let output = ssh_command()
-        .args([
-            "-o", "ConnectTimeout=5",
-            "-o", "BatchMode=no",
-            "-o", "StrictHostKeyChecking=accept-new",
-            host,
-            remote_cmd,
-        ])
+    let output = ssh_exec(host, remote_cmd)
         .output()
         .map_err(|e| e.to_string())?;
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        return Err(if stderr.is_empty() {
-            format!("ssh exited with status {}", output.status)
-        } else {
-            stderr
-        });
-    }
+    check_ssh_output(&output)?;
 
     let stdout = String::from_utf8_lossy(&output.stdout);
     let (first, rest) = stdout.split_once('\n').unwrap_or((stdout.as_ref(), ""));

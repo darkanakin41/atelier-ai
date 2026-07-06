@@ -12,13 +12,15 @@ type Props = {
   onClose: () => void;
   onSelectWorkspace: (id: string) => void;
   onNewWorkspace: () => void;
+  onOpenSettings: () => void;
+  onShowShortcuts: () => void;
 };
 
 type GhostItem = { kind: "ghost"; id: string; name: string; folder: string; remoteHost?: string; agentId: string };
 type ActionItem = { kind: "action"; id: string; label: string; hint: string; onSelect: () => void };
 type Item = WorkspaceItem | GhostItem | ActionItem;
 
-export function CommandPalette({ open, onClose, onSelectWorkspace, onNewWorkspace }: Props) {
+export function CommandPalette({ open, onClose, onSelectWorkspace, onNewWorkspace, onOpenSettings, onShowShortcuts }: Props) {
   const workspaces = useWorkspaces((s) => s.workspaces);
   const layouts = useWorkspaces((s) => s.layouts);
   const history = useWorkspaces((s) => s.history);
@@ -78,9 +80,12 @@ export function CommandPalette({ open, onClose, onSelectWorkspace, onNewWorkspac
       agentId: h.agentId,
     }));
 
-  const actionItems: Item[] = !q || "new workspace".includes(q)
-    ? [{ kind: "action", id: "new", label: "New workspace", hint: "Ctrl+Shift+N", onSelect: () => { onNewWorkspace(); onClose(); } }]
-    : [];
+  const allActions: ActionItem[] = [
+    { kind: "action", id: "settings", label: "Open Settings", hint: "", onSelect: () => { onOpenSettings(); onClose(); } },
+    { kind: "action", id: "new", label: "New workspace", hint: "Ctrl+Shift+N", onSelect: () => { onNewWorkspace(); onClose(); } },
+    { kind: "action", id: "shortcuts", label: "Show Keyboard Shortcuts", hint: "?", onSelect: () => { onShowShortcuts(); onClose(); } },
+  ];
+  const actionItems: Item[] = allActions.filter((a) => !q || a.label.toLowerCase().includes(q));
 
   const items: Item[] = [...wsItems, ...ghostItems, ...actionItems];
   const selected = items.length > 0 ? Math.min(activeIndex, items.length - 1) : -1;
@@ -185,6 +190,14 @@ export function CommandPalette({ open, onClose, onSelectWorkspace, onNewWorkspac
             })}
 
             {showActionDivider && <li className="mx-4 my-1 h-px bg-border/60" role="separator" />}
+
+            {actionItems.length > 0 && (
+              <li className="px-4 pb-1 pt-1.5">
+                <span className="font-mono text-[9px] font-medium tracking-[0.15em] uppercase text-muted-foreground/30">
+                  Actions
+                </span>
+              </li>
+            )}
 
             {actionItems.map((item, offset) => {
               const act = item as ActionItem;

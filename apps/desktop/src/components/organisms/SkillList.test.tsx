@@ -39,4 +39,15 @@ describe("SkillList", () => {
     render(<SkillList rows={rows} status="loading" onSelect={() => {}} onRefresh={() => {}} />);
     expect(screen.getByLabelText("Refresh skills")).toBeDisabled();
   });
+  it("shows a distinct error affordance (not the empty message) on error", () => {
+    render(<SkillList rows={[]} status="error" onSelect={() => {}} onRefresh={() => {}} />);
+    expect(screen.getByText("Couldn't load skills.")).toBeInTheDocument();
+    expect(screen.queryByText("No skills found.")).not.toBeInTheDocument();
+  });
+  it("retries from the error state via the Retry button", () => {
+    const onRefresh = vi.fn();
+    render(<SkillList rows={[]} status="error" onSelect={() => {}} onRefresh={onRefresh} />);
+    fireEvent.click(screen.getByText("Retry"));
+    expect(onRefresh).toHaveBeenCalledOnce();
+  });
 });

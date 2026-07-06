@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import Fastify from "fastify";
 import { connectionRoutes } from "./connections.js";
+import { zodErrorHandler } from "../lib/errorHandler.js";
 
 const mockDb = vi.hoisted(() => ({
   select: vi.fn(),
@@ -30,6 +31,7 @@ describe("connectionRoutes", () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     app = Fastify({ logger: false });
+    app.setErrorHandler(zodErrorHandler);
     await app.register(connectionRoutes);
     await app.ready();
   });
@@ -81,14 +83,18 @@ describe("connectionRoutes", () => {
       expect(Object.keys(chain.returning.mock.calls[0][0])).not.toContain("token");
     });
 
-    it("returns 500 when required fields are missing", async () => {
+    it("returns 400 with the ZodError body shape when required fields are missing", async () => {
       const res = await app.inject({
         method: "POST",
         url: "/connections",
         headers: { "content-type": "application/json" },
         payload: JSON.stringify({ name: "no token" }),
       });
-      expect(res.statusCode).toBe(500);
+      expect(res.statusCode).toBe(400);
+      const json = res.json();
+      expect(json).toMatchObject({ error: "invalid request" });
+      expect(Array.isArray(json.issues)).toBe(true);
+      expect(json.issues.length).toBeGreaterThan(0);
     });
   });
 
@@ -128,14 +134,14 @@ describe("connectionRoutes", () => {
       expect(res.statusCode).toBe(404);
     });
 
-    it("returns 500 on an invalid patch body", async () => {
+    it("returns 400 on an invalid patch body", async () => {
       const res = await app.inject({
         method: "PATCH",
         url: `/connections/${ID}`,
         headers: { "content-type": "application/json" },
         payload: JSON.stringify({ baseUrl: "not-a-url" }),
       });
-      expect(res.statusCode).toBe(500);
+      expect(res.statusCode).toBe(400);
     });
   });
 

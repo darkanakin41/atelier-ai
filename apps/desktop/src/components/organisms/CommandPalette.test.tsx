@@ -21,6 +21,8 @@ const DEFAULT_PROPS = {
   onClose: vi.fn(),
   onSelectWorkspace: vi.fn(),
   onNewWorkspace: vi.fn(),
+  onOpenSettings: vi.fn(),
+  onShowShortcuts: vi.fn(),
 };
 
 function makeWorkspace(overrides: Partial<Workspace> = {}): Workspace {
@@ -57,6 +59,8 @@ beforeEach(() => {
   DEFAULT_PROPS.onClose.mockClear();
   DEFAULT_PROPS.onSelectWorkspace.mockClear();
   DEFAULT_PROPS.onNewWorkspace.mockClear();
+  DEFAULT_PROPS.onOpenSettings.mockClear();
+  DEFAULT_PROPS.onShowShortcuts.mockClear();
   // jsdom stubs
   window.HTMLElement.prototype.scrollIntoView = vi.fn();
   global.requestAnimationFrame = (cb) => { cb(0); return 0; };
@@ -228,6 +232,37 @@ describe("CommandPalette", () => {
     expect(screen.getByText("My Board")).toBeInTheDocument();
     expect(screen.getByText("Board")).toBeInTheDocument();
     expect(screen.queryByText("/should/not/show")).not.toBeInTheDocument();
+  });
+
+  it("shows the Actions group with Open Settings and Show Keyboard Shortcuts", () => {
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    expect(screen.getByText("Actions")).toBeInTheDocument();
+    expect(screen.getByText("Open Settings")).toBeInTheDocument();
+    expect(screen.getByText("Show Keyboard Shortcuts")).toBeInTheDocument();
+  });
+
+  it("clicking Open Settings calls onOpenSettings and closes", () => {
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    fireEvent.click(screen.getByText("Open Settings"));
+    expect(DEFAULT_PROPS.onOpenSettings).toHaveBeenCalledTimes(1);
+    expect(DEFAULT_PROPS.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("clicking Show Keyboard Shortcuts calls onShowShortcuts and closes", () => {
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    fireEvent.click(screen.getByText("Show Keyboard Shortcuts"));
+    expect(DEFAULT_PROPS.onShowShortcuts).toHaveBeenCalledTimes(1);
+    expect(DEFAULT_PROPS.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("filters actions by query (settings query hides other actions)", () => {
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    fireEvent.change(screen.getByRole("textbox", { name: "Search workspaces" }), {
+      target: { value: "settings" },
+    });
+    expect(screen.getByText("Open Settings")).toBeInTheDocument();
+    expect(screen.queryByText("New workspace")).not.toBeInTheDocument();
+    expect(screen.queryByText("Show Keyboard Shortcuts")).not.toBeInTheDocument();
   });
 
   it("hovering over the New workspace action item marks it active", () => {

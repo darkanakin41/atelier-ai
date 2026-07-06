@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { str, buildQuery, parseLabels, boardFieldClass, boardLabelClass } from "@/lib/boardQuery";
 
 type Props = {
   value: Record<string, unknown>;
@@ -12,14 +13,9 @@ type Scope = "project" | "group";
 
 const ANY_STATE = "any";
 
-function str(value: unknown): string {
-  return typeof value === "string" ? value : "";
-}
-
-const fieldClass = "h-7 font-mono text-[10px]";
+const fieldClass = boardFieldClass;
 const triggerClass = "w-full font-mono text-[10px]";
-const labelClass =
-  "font-mono text-[9px] uppercase tracking-[0.15em] text-muted-foreground/60";
+const labelClass = boardLabelClass;
 
 export function GitLabBoardForm({ value, onChange }: Props) {
   const [scope, setScope] = useState<Scope>(value.groupId ? "group" : "project");
@@ -27,12 +23,7 @@ export function GitLabBoardForm({ value, onChange }: Props) {
   const labels = Array.isArray(value.labels) ? (value.labels as string[]).join(", ") : "";
 
   function build(patch: Record<string, unknown>): void {
-    const next: Record<string, unknown> = { ...value, ...patch };
-    for (const key of Object.keys(next)) {
-      const v = next[key];
-      if (v === "" || v === undefined || (Array.isArray(v) && v.length === 0)) delete next[key];
-    }
-    onChange(next);
+    onChange(buildQuery(value, patch));
   }
 
   function setScopeId(nextScope: Scope, id: string): void {
@@ -44,11 +35,7 @@ export function GitLabBoardForm({ value, onChange }: Props) {
   }
 
   function setLabels(raw: string): void {
-    const arr = raw
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean);
-    build({ labels: arr });
+    build({ labels: parseLabels(raw) });
   }
 
   return (

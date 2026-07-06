@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import Fastify from "fastify";
 import { sessionRoutes } from "./sessions.js";
+import { zodErrorHandler } from "../lib/errorHandler.js";
 
 const mockDb = vi.hoisted(() => ({
   select: vi.fn(),
@@ -27,6 +28,7 @@ describe("sessionRoutes", () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     app = Fastify({ logger: false });
+    app.setErrorHandler(zodErrorHandler);
     await app.register(sessionRoutes);
     await app.ready();
   });
@@ -102,7 +104,7 @@ describe("sessionRoutes", () => {
       expect(chain.values).toHaveBeenCalledWith({ id: SESS_ID2, workspaceId: WS_ID });
     });
 
-    it("returns 500 when the body is missing required fields", async () => {
+    it("returns 400 when the body is missing required fields", async () => {
       const res = await app.inject({
         method: "POST",
         url: "/sessions",
@@ -110,7 +112,7 @@ describe("sessionRoutes", () => {
         payload: JSON.stringify({ id: "sess-1" }),
       });
 
-      expect(res.statusCode).toBe(500);
+      expect(res.statusCode).toBe(400);
     });
   });
 

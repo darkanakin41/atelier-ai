@@ -191,6 +191,18 @@ describe("jiraConnector.listTickets", () => {
   it("throws ZodError when no filter fields or JQL are provided", () => {
     expect(() => jiraConnector.validateQuery({})).toThrow("At least one filter field or JQL is required");
   });
+
+  it("does not follow a redirect to a private target and rejects instead", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(JSON.stringify({ secret: "metadata" }), {
+        status: 302,
+        headers: { location: "http://169.254.169.254/latest/meta-data" },
+      }),
+    );
+    const query = jiraConnector.validateQuery({ project: "FOO" });
+    await expect(jiraConnector.listTickets(conn, query)).rejects.toThrow(/redirect/);
+    expect(fetchSpy).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ redirect: "manual" }));
+  });
 });
 
 describe("jiraConnector.getTicket", () => {

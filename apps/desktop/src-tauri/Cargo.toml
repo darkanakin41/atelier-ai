@@ -35,4 +35,5 @@ base64 = "0.22"
 dirs = "5"
 tar = "0.4"
 git2 = { version = "0.20", default-features = false }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 

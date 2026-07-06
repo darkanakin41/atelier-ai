@@ -1,5 +1,29 @@
 import { describe, it, expect } from "vitest";
-import { buildJql } from "./jiraQuery.js";
+import { buildJql, JiraQuerySchema } from "./jiraQuery.js";
+
+describe("JiraQuerySchema", () => {
+  it("accepts a fully populated payload", () => {
+    expect(() =>
+      JiraQuerySchema.parse({
+        project: "FOO",
+        status: "In Progress",
+        assignee: "jsmith",
+        sprint: "Sprint 3",
+        labels: ["bug", "frontend"],
+        ticketKey: "FOO-5",
+        jql: "project = FOO",
+      }),
+    ).not.toThrow();
+  });
+
+  it("accepts an empty object (all fields optional)", () => {
+    expect(() => JiraQuerySchema.parse({})).not.toThrow();
+  });
+
+  it("rejects a non-array labels field", () => {
+    expect(() => JiraQuerySchema.parse({ labels: "bug" })).toThrow();
+  });
+});
 
 describe("buildJql", () => {
   it("returns empty string for empty query", () => {
