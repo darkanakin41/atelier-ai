@@ -1,4 +1,4 @@
-use crate::commands::ssh::ssh_command;
+use crate::commands::ssh::{check_ssh_output, ssh_exec};
 use crate::AppError;
 use serde_json::{json, Map, Value};
 use std::path::PathBuf;
@@ -45,7 +45,10 @@ pub fn merge_status_hooks(settings: &mut Value, os: &str) {
     let hooks = root
         .entry("hooks")
         .or_insert_with(|| Value::Object(Map::new()));
-    let hooks = hooks.as_object_mut().expect("hooks must be an object");
+    if !hooks.is_object() {
+        *hooks = Value::Object(Map::new());
+    }
+    let hooks = hooks.as_object_mut().unwrap();
     for (event, mapped, matcher) in managed_events() {
         let slot = hooks
             .entry(event)
@@ -107,9 +110,7 @@ fn write_remote_file(host: &str, remote_path: &str, body: &str) -> Result<(), Ap
         "mkdir -p \"$(dirname {p})\" && base64 -d > {p}",
         p = remote_path
     );
-    let mut child = ssh_command()
-        .args(["-o", "ConnectTimeout=5", "-o", "BatchMode=no",
-               "-o", "StrictHostKeyChecking=accept-new", "--", host, &cmd])
+    let mut child = ssh_exec(host, &cmd)
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
@@ -118,9 +119,7 @@ fn write_remote_file(host: &str, remote_path: &str, body: &str) -> Result<(), Ap
     use std::io::Write;
     child.stdin.take().unwrap().write_all(b64.as_bytes()).map_err(AppError::io)?;
     let out = child.wait_with_output().map_err(AppError::io)?;
-    if !out.status.success() {
-        return Err(AppError::ssh(String::from_utf8_lossy(&out.stderr).trim().to_string()));
-    }
+    check_ssh_output(&out).map_err(AppError::ssh)?;
     Ok(())
 }
 
@@ -235,6 +234,21 @@ mod tests {
         let notif = settings["hooks"]["Notification"].as_array().unwrap();
         let notif_group = notif.iter().find(|g| is_ours(g)).unwrap();
         assert_eq!(notif_group["matcher"].as_str().unwrap(), "permission_prompt");
+    }
+
+    #[test]
+    fn merge_coerces_non_object_hooks_value() {
+        // A malformed user settings.json where `hooks` is an array (not an object)
+        // must be coerced rather than panicking.
+        let mut settings = json!({ "hooks": [] });
+        merge_status_hooks(&mut settings, "unix");
+        assert!(settings["hooks"].is_object());
+        assert!(settings["hooks"]["Stop"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|g| g["hooks"].as_array().unwrap())
+            .any(|h| h["command"].as_str().map_or(false, |c| c.contains(SENTINEL))));
     }
 
     #[test]

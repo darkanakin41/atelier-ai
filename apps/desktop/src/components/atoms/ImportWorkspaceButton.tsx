@@ -1,9 +1,10 @@
 import { Upload } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { useWorkspaces } from "@/store/workspaces";
-import { type AgentId } from "@/lib/agents";
+import { AGENTS, type AgentId } from "@/lib/agents";
 
 const WORKSPACE_FILE_FILTER = { name: "Atelier Workspace", extensions: ["json"] };
 
@@ -19,7 +20,7 @@ export function ImportWorkspaceButton() {
     try {
       data = JSON.parse(raw);
     } catch {
-      console.error("Failed to parse workspace file", path);
+      toast.error("Could not import workspace", { description: "The file is not valid JSON." });
       return;
     }
     if (
@@ -29,22 +30,34 @@ export function ImportWorkspaceButton() {
       typeof (data as Record<string, unknown>).name !== "string" ||
       typeof (data as Record<string, unknown>).folder !== "string"
     ) {
-      console.error("Invalid workspace file", data);
+      toast.error("Could not import workspace", { description: "The file is missing required fields (name, folder)." });
       return;
     }
     const { name, folder, agentId, remoteHost, env } = data as {
       name: string;
       folder: string;
-      agentId: AgentId;
-      remoteHost?: string | null;
-      env?: Record<string, string> | null;
+      agentId: unknown;
+      remoteHost?: unknown;
+      env?: unknown;
     };
+    if (typeof agentId !== "string" || !(agentId in AGENTS)) {
+      toast.error("Could not import workspace", { description: `Unknown agent "${String(agentId)}".` });
+      return;
+    }
+    // External file is a trust boundary: keep only string-valued env entries.
+    const filteredEnv =
+      env && typeof env === "object"
+        ? Object.fromEntries(
+            Object.entries(env as Record<string, unknown>).filter(([, v]) => typeof v === "string"),
+          ) as Record<string, string>
+        : undefined;
+    const cleanEnv = filteredEnv && Object.keys(filteredEnv).length > 0 ? filteredEnv : undefined;
     const id = await create({
       name,
       folder,
-      agentId,
-      remoteHost: remoteHost ?? undefined,
-      env: env ?? undefined,
+      agentId: agentId as AgentId,
+      remoteHost: typeof remoteHost === "string" ? remoteHost : undefined,
+      env: cleanEnv,
     });
     openWorkspace(id);
   }

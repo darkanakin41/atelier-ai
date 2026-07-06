@@ -24,6 +24,7 @@ type Options = {
   workspaceId?: string;
   onExit?: (code: number) => void;
   onEvent?: (event: SessionEvent) => void;
+  onFirstOutput?: () => void;
   deterministic?: boolean;
   remoteHost?: string;
   statusPath?: string;
@@ -93,12 +94,17 @@ export function usePtySession(
 
       const textDecoder = new TextDecoder();
       let detectionTail = "";          // rolling tail of last ~200 decoded chars
+      let sawOutput = false;
 
       const onData = (bytes: Uint8Array) => {
         // A channel message already in flight can arrive after cleanup has run
         // (disposed = true) but before `kill` stops the source — guard against
         // writing into an about-to-be-disposed xterm.
         if (disposed) return;
+        if (!sawOutput) {
+          sawOutput = true;
+          options.onFirstOutput?.();
+        }
         term.write(bytes);
         streamer.forward(bytes);
         if (!options.deterministic) scheduleClassify();

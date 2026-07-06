@@ -7,6 +7,10 @@ export interface ConnectionContext {
   email?: string;
 }
 
+export function toConnectionContext(conn: { baseUrl: string; token: string; email?: string | null }): ConnectionContext {
+  return { baseUrl: conn.baseUrl, token: conn.token, email: conn.email ?? undefined };
+}
+
 export interface TicketConnector {
   provider: Provider;
   // Validates provider-specific query params; throws ZodError on invalid input.

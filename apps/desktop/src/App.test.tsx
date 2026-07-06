@@ -1,15 +1,37 @@
+import type { ReactNode } from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, act } from "@testing-library/react";
 
 // --- Tauri stubs ---
+const winApi = vi.hoisted(() => {
+  const holder = {
+    onCloseRequestedCb: undefined as undefined | ((e: { preventDefault: () => void }) => void),
+    onCloseRequested: vi.fn(),
+    destroy: vi.fn(),
+  };
+  holder.onCloseRequested.mockImplementation((cb: (e: { preventDefault: () => void }) => void) => {
+    holder.onCloseRequestedCb = cb;
+    return Promise.resolve(() => {});
+  });
+  return holder;
+});
 vi.mock("@tauri-apps/api/window", () => ({
   getCurrentWindow: vi.fn(() => ({
-    onCloseRequested: vi.fn(() => Promise.resolve({ unsubscribe: vi.fn() })),
+    onCloseRequested: winApi.onCloseRequested,
     onFocusChanged: vi.fn(() => Promise.resolve(() => {})),
     setTitle: vi.fn(() => Promise.resolve()),
+    destroy: winApi.destroy,
     listen: vi.fn(() => Promise.resolve(() => {})),
   })),
 }));
+
+// --- Toast + Toaster stubs (exit-toast branching) ---
+const toastApi = vi.hoisted(() => {
+  const fn = vi.fn();
+  return { toast: Object.assign(fn, { error: vi.fn() }) };
+});
+vi.mock("sonner", () => ({ toast: toastApi.toast }));
+vi.mock("@/components/ui/sonner", () => ({ Toaster: () => <div /> }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
 // --- Store mocks ---
@@ -42,12 +64,14 @@ vi.mock("@/store/workspaces", () => ({
 }));
 
 vi.mock("@/store/settings", () => ({
-  useSettings: (sel: (s: { load: ReturnType<typeof vi.fn>; terminalFontSize: number; deterministicStatus: boolean; statusHooks: unknown[]; terminalTheme: string }) => unknown) =>
-    sel({ load: vi.fn(), terminalFontSize: 13, deterministicStatus: false, statusHooks: [], terminalTheme: "default" }),
+  useSettings: (sel: (s: { load: ReturnType<typeof vi.fn>; terminalFontSize: number; deterministicStatus: boolean; statusHooks: { local: boolean; hosts: string[] }; terminalTheme: string }) => unknown) =>
+    sel({ load: vi.fn(), terminalFontSize: 13, deterministicStatus: false, statusHooks: { local: false, hosts: [] }, terminalTheme: "default" }),
 }));
 
 vi.mock("@/store/backend", () => ({
-  useBackend: (sel: (s: { load: ReturnType<typeof vi.fn> }) => unknown) => sel({ load: vi.fn(() => Promise.resolve()) }),
+  DEFAULT_URL: "http://localhost:3000",
+  useBackend: (sel: (s: { load: ReturnType<typeof vi.fn>; online: boolean; url: string }) => unknown) =>
+    sel({ load: vi.fn(() => Promise.resolve()), online: false, url: "http://localhost:3000" }),
 }));
 
 vi.mock("@/lib/useNotificationWatcher", () => ({ useNotificationWatcher: vi.fn() }));
@@ -58,10 +82,29 @@ vi.mock("@/lib/highlight", () => ({ getHljs: vi.fn(() => Promise.resolve()) }));
 vi.mock("@/components/Sidebar", () => ({ Sidebar: () => <div data-testid="sidebar" /> }));
 vi.mock("@/components/WorkspacePanel", () => ({ WorkspacePanel: () => <div data-testid="workspace-panel" /> }));
 vi.mock("@/components/atoms/ResizeHandle", () => ({ ResizeHandle: () => <div /> }));
-vi.mock("@/components/organisms/PaneTreeView", () => ({ PaneTreeView: () => <div /> }));
+// Walk the pane tree the way the real PaneTreeView does and render each leaf so
+// SessionPane's onExit prop actually gets wired for the exit-toast tests.
+vi.mock("@/components/organisms/PaneTreeView", () => ({
+  PaneTreeView: ({ node, renderLeaf }: { node: unknown; renderLeaf: (leaf: unknown) => ReactNode }) => {
+    const leaves: unknown[] = [];
+    const walk = (n: { type: string; children?: unknown[]; session?: { sessionId: string } } | null) => {
+      if (!n) return;
+      if (n.type === "leaf") leaves.push(n);
+      else n.children?.forEach((c) => walk(c as never));
+    };
+    walk(node as never);
+    return <>{leaves.map((l) => <div key={(l as { session: { sessionId: string } }).session.sessionId}>{renderLeaf(l)}</div>)}</>;
+  },
+}));
 vi.mock("@/components/ScriptDrawer", () => ({ ScriptDrawer: () => <div /> }));
 vi.mock("@/components/NewWorkspacePage", () => ({ NewWorkspacePage: () => <div data-testid="new-workspace-page" /> }));
-vi.mock("@/components/SessionPane", () => ({ SessionPane: () => <div /> }));
+const paneApi = vi.hoisted(() => ({ onExitById: {} as Record<string, (code: number, elapsedMs: number) => void> }));
+vi.mock("@/components/SessionPane", () => ({
+  SessionPane: (props: { session: { sessionId: string }; onExit?: (code: number, elapsedMs: number) => void }) => {
+    if (props.onExit) paneApi.onExitById[props.session.sessionId] = props.onExit;
+    return <div data-testid="session-pane" />;
+  },
+}));
 vi.mock("@/components/organisms/SettingsScreen", () => ({ SettingsScreen: () => <div /> }));
 vi.mock("@/components/organisms/CommandPalette", () => ({ CommandPalette: () => <div /> }));
 vi.mock("@/components/organisms/BoardView", () => ({ BoardView: () => <div data-testid="board-view" /> }));
@@ -81,6 +124,18 @@ beforeEach(() => {
   mockStore.workspaces = [];
   mockStore.activeId = null;
   mockStore.layouts = {};
+  winApi.onCloseRequestedCb = undefined;
+  winApi.onCloseRequested.mockClear();
+  winApi.destroy.mockReset();
+  toastApi.toast.mockReset();
+  toastApi.toast.error.mockReset();
+  paneApi.onExitById = {};
+});
+
+const leafRoot = (status: string) => ({
+  id: "r",
+  type: "leaf" as const,
+  session: { sessionId: "s1", kind: "agent" as const, status },
 });
 
 function renderApp() {
@@ -168,6 +223,76 @@ describe("resize mode", () => {
     fireEvent.keyDown(window, { key: "Escape" });
     expect(spy).toHaveBeenCalled();
     window.removeEventListener("focus-terminal:s1", spy);
+  });
+});
+
+describe("quit confirmation", () => {
+  it("prevents the window close and prompts when a session is working", async () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("working") } };
+    renderApp();
+    await Promise.resolve();
+    const event = { preventDefault: vi.fn() };
+    winApi.onCloseRequestedCb?.(event);
+    expect(event.preventDefault).toHaveBeenCalled();
+  });
+
+  it("does not prevent the window close when no session is busy", async () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
+    renderApp();
+    await Promise.resolve();
+    const event = { preventDefault: vi.fn() };
+    winApi.onCloseRequestedCb?.(event);
+    expect(event.preventDefault).not.toHaveBeenCalled();
+  });
+
+  it("registers the close listener exactly once across a state-change re-render", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    renderApp();
+    expect(winApi.onCloseRequested).toHaveBeenCalledTimes(1);
+    // Toggle resize mode → App re-renders. Because useConfirm's `confirm` is now
+    // referentially stable, the [confirmQuit] effect must not re-register.
+    fireEvent.keyDown(window, { ctrlKey: true, shiftKey: true, key: "R" });
+    expect(winApi.onCloseRequested).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("exit toast branching", () => {
+  beforeEach(() => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("working") } };
+  });
+
+  it("shows no toast on a clean exit (code 0)", () => {
+    renderApp();
+    act(() => { paneApi.onExitById["s1"]?.(0, 20_000); });
+    expect(toastApi.toast).not.toHaveBeenCalled();
+    expect(toastApi.toast.error).not.toHaveBeenCalled();
+  });
+
+  it("shows the PATH error toast on a non-zero exit under 10s", () => {
+    renderApp();
+    act(() => { paneApi.onExitById["s1"]?.(1, 5_000); });
+    expect(toastApi.toast.error).toHaveBeenCalledTimes(1);
+    expect(toastApi.toast.error.mock.calls[0][0]).toMatch(/exited immediately/i);
+    expect(toastApi.toast.error.mock.calls[0][1]).toMatchObject({
+      description: expect.stringMatching(/PATH/i),
+    });
+  });
+
+  it("shows the normal exit toast on a non-zero exit at or after 10s", () => {
+    renderApp();
+    act(() => { paneApi.onExitById["s1"]?.(1, 15_000); });
+    expect(toastApi.toast.error).not.toHaveBeenCalled();
+    expect(toastApi.toast).toHaveBeenCalledTimes(1);
+    expect(toastApi.toast.mock.calls[0][0]).toMatch(/exited \(code 1\)/i);
+    expect(toastApi.toast.mock.calls[0][1]).toMatchObject({ description: WORKBENCH.name });
   });
 });
 

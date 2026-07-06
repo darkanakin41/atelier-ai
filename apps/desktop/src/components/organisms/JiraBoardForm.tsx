@@ -4,40 +4,26 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { buildJql } from "@/lib/jiraQuery";
+import { str, buildQuery, parseLabels, boardFieldClass, boardLabelClass } from "@/lib/boardQuery";
 
-const fieldClass = "h-7 font-mono text-[10px]";
-const labelClass = "font-mono text-[9px] uppercase tracking-[0.15em] text-muted-foreground/60";
+const fieldClass = boardFieldClass;
+const labelClass = boardLabelClass;
 
 type Props = {
   value: Record<string, unknown>;
   onChange: (next: Record<string, unknown>) => void;
 };
 
-function str(value: unknown): string {
-  return typeof value === "string" ? value : "";
-}
-
 export function JiraBoardForm({ value, onChange }: Props) {
   const [jqlMode, setJqlMode] = useState(typeof value.jql === "string");
   const [jqlText, setJqlText] = useState(str(value.jql));
 
   function build(patch: Record<string, unknown>): void {
-    const next = { ...value, ...patch };
-    for (const key of Object.keys(next)) {
-      const v = next[key];
-      if (v === undefined || v === "" || (Array.isArray(v) && v.length === 0)) {
-        delete next[key];
-      }
-    }
-    onChange(next);
+    onChange(buildQuery(value, patch));
   }
 
   function setLabels(raw: string): void {
-    const arr = raw
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean);
-    build({ labels: arr });
+    build({ labels: parseLabels(raw) });
   }
 
   function toggle(enabled: boolean): void {

@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowLeft, Clock, File, Folder } from "lucide-react";
 import { parseError } from "@/lib/error";
+import { localOrRemote } from "@/lib/workspaceIpc";
 import { EmptyState } from "@/components/atoms/EmptyState";
 import { LoadingSpinner } from "@/components/atoms/LoadingSpinner";
 
@@ -51,19 +52,28 @@ export function FileExplorer({
   const parentRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    let cancelled = false;
     setLoading(true);
     setError(null);
 
     const absPath =
       currentPath.length === 0 ? folder : `${folder}/${currentPath.join("/")}`;
 
-    const [cmd, args] = remoteHost
-      ? (["remote_read_dir", { host: remoteHost, folder: absPath }] as const)
-      : (["local_read_dir", { folder: absPath }] as const);
+    const [cmd, args] = localOrRemote(remoteHost, "local_read_dir", "remote_read_dir", { folder: absPath });
 
     invoke<FsEntry[]>(cmd, args)
-      .then((e) => { setEntries(e); setLoading(false); })
-      .catch((e) => { setError(parseError(e)); setLoading(false); });
+      .then((e) => {
+        if (cancelled) return;
+        setEntries(e);
+        setLoading(false);
+      })
+      .catch((e) => {
+        if (cancelled) return;
+        setError(parseError(e));
+        setLoading(false);
+      });
+
+    return () => { cancelled = true; };
   }, [folder, remoteHost, currentPath]);
 
   const showRecents = currentPath.length === 0 && recentFiles && recentFiles.length > 0;

@@ -1,0 +1,162 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen, waitFor } from "@testing-library/react";
+import { userEvent } from "@testing-library/user-event";
+
+const { mockInvoke } = vi.hoisted(() => ({ mockInvoke: vi.fn() }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: mockInvoke }));
+
+// jsdom reports a 0×0 layout, so @tanstack/react-virtual computes an empty
+// visible range. Stub it to render every item unconditionally.
+vi.mock("@tanstack/react-virtual", () => ({
+  useVirtualizer: ({ count, estimateSize }: { count: number; estimateSize: (i: number) => number }) => {
+    let offset = 0;
+    const items = Array.from({ length: count }, (_, index) => {
+      const size = estimateSize(index);
+      const item = { key: index, index, start: offset, size };
+      offset += size;
+      return item;
+    });
+    return {
+      getTotalSize: () => offset,
+      getVirtualItems: () => items,
+    };
+  },
+}));
+
+import { FileExplorer } from "./FileExplorer";
+
+const DIRS_AND_FILES = [
+  { name: "src", is_dir: true },
+  { name: "package.json", is_dir: false },
+];
+
+const DEFAULT_PROPS = {
+  folder: "/home/user/project",
+  currentPath: [] as string[],
+  onNavigate: vi.fn(),
+};
+
+beforeEach(() => {
+  mockInvoke.mockReset();
+  DEFAULT_PROPS.onNavigate.mockClear();
+});
+
+describe("FileExplorer", () => {
+  it("calls local_read_dir when remoteHost is not provided", async () => {
+    mockInvoke.mockResolvedValue([]);
+    render(<FileExplorer {...DEFAULT_PROPS} />);
+    await waitFor(() =>
+      expect(mockInvoke).toHaveBeenCalledWith("local_read_dir", { folder: "/home/user/project" }),
+    );
+  });
+
+  it("calls remote_read_dir with host when remoteHost is provided", async () => {
+    mockInvoke.mockResolvedValue([]);
+    render(<FileExplorer {...DEFAULT_PROPS} remoteHost="dev.example.com" />);
+    await waitFor(() =>
+      expect(mockInvoke).toHaveBeenCalledWith("remote_read_dir", {
+        folder: "/home/user/project",
+        host: "dev.example.com",
+      }),
+    );
+  });
+
+  it("shows the error branch when invoke rejects", async () => {
+    mockInvoke.mockRejectedValue(new Error("permission denied"));
+    render(<FileExplorer {...DEFAULT_PROPS} />);
+    await waitFor(() => expect(screen.getByText("Error reading directory.")).toBeInTheDocument());
+    expect(screen.getByText("Error reading directory.")).toHaveAttribute("title", "permission denied");
+  });
+
+  it("shows the empty state when there are no entries and no recents", async () => {
+    mockInvoke.mockResolvedValue([]);
+    render(<FileExplorer {...DEFAULT_PROPS} />);
+    await waitFor(() => expect(screen.getByText("Empty.")).toBeInTheDocument());
+  });
+
+  it("assembles items with recents header/separator ahead of dirs and files", async () => {
+    mockInvoke.mockResolvedValue(DIRS_AND_FILES);
+    const recentFiles = [{ name: "notes.md", path: "/home/user/project/notes.md" }];
+    render(<FileExplorer {...DEFAULT_PROPS} recentFiles={recentFiles} />);
+    await waitFor(() => expect(screen.getByText("src")).toBeInTheDocument());
+    expect(screen.getByText("Recent")).toBeInTheDocument();
+    expect(screen.getByText("notes.md")).toBeInTheDocument();
+    expect(screen.getByText("package.json")).toBeInTheDocument();
+  });
+
+  it("does not show recents when currentPath is not at root", async () => {
+    mockInvoke.mockResolvedValue(DIRS_AND_FILES);
+    const recentFiles = [{ name: "notes.md", path: "/home/user/project/notes.md" }];
+    render(<FileExplorer {...DEFAULT_PROPS} currentPath={["src"]} recentFiles={recentFiles} />);
+    await waitFor(() => expect(screen.getByText("package.json")).toBeInTheDocument());
+    expect(screen.queryByText("Recent")).not.toBeInTheDocument();
+  });
+
+  it("handleFileClick joins the current path and calls onFileSelect with the full path", async () => {
+    mockInvoke.mockResolvedValue(DIRS_AND_FILES);
+    const onFileSelect = vi.fn();
+    render(
+      <FileExplorer {...DEFAULT_PROPS} currentPath={["src"]} onFileSelect={onFileSelect} />,
+    );
+    await waitFor(() => expect(screen.getByText("package.json")).toBeInTheDocument());
+    await userEvent.click(screen.getByText("package.json"));
+    expect(onFileSelect).toHaveBeenCalledWith({
+      name: "package.json",
+      path: "/home/user/project/src/package.json",
+    });
+  });
+
+  it("handleFileClick joins the root path when currentPath is empty", async () => {
+    mockInvoke.mockResolvedValue(DIRS_AND_FILES);
+    const onFileSelect = vi.fn();
+    render(<FileExplorer {...DEFAULT_PROPS} onFileSelect={onFileSelect} />);
+    await waitFor(() => expect(screen.getByText("package.json")).toBeInTheDocument());
+    await userEvent.click(screen.getByText("package.json"));
+    expect(onFileSelect).toHaveBeenCalledWith({
+      name: "package.json",
+      path: "/home/user/project/package.json",
+    });
+  });
+
+  it("highlights the file matching selectedPath", async () => {
+    mockInvoke.mockResolvedValue(DIRS_AND_FILES);
+    render(
+      <FileExplorer
+        {...DEFAULT_PROPS}
+        selectedPath="/home/user/project/package.json"
+      />,
+    );
+    await waitFor(() => expect(screen.getByText("package.json")).toBeInTheDocument());
+    const button = screen.getByText("package.json").closest("button");
+    expect(button?.className).toContain("bg-muted/40");
+  });
+
+  it("navigating into a directory calls onNavigate with the appended path", async () => {
+    mockInvoke.mockResolvedValue(DIRS_AND_FILES);
+    const onNavigate = vi.fn();
+    render(<FileExplorer {...DEFAULT_PROPS} onNavigate={onNavigate} />);
+    await waitFor(() => expect(screen.getByText("src")).toBeInTheDocument());
+    await userEvent.click(screen.getByText("src"));
+    expect(onNavigate).toHaveBeenCalledWith(["src"]);
+  });
+
+  it("cancels a stale in-flight request when currentPath changes before it resolves", async () => {
+    let resolveFirst!: (value: typeof DIRS_AND_FILES) => void;
+    const firstPromise = new Promise<typeof DIRS_AND_FILES>((resolve) => {
+      resolveFirst = resolve;
+    });
+    mockInvoke.mockReturnValueOnce(firstPromise);
+    mockInvoke.mockResolvedValueOnce([{ name: "second.txt", is_dir: false }]);
+
+    const { rerender } = render(<FileExplorer {...DEFAULT_PROPS} currentPath={[]} />);
+    rerender(<FileExplorer {...DEFAULT_PROPS} currentPath={["src"]} />);
+
+    await waitFor(() => expect(screen.getByText("second.txt")).toBeInTheDocument());
+
+    resolveFirst(DIRS_AND_FILES);
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(screen.queryByText("package.json")).not.toBeInTheDocument();
+    expect(screen.getByText("second.txt")).toBeInTheDocument();
+  });
+});

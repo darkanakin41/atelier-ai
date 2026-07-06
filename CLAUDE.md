@@ -69,7 +69,7 @@ Use `@atelier/shared` for types shared across packages.
 - Default to writing **no comments**. Only add a comment when the *why* is non-obvious (a workaround, a subtle invariant, a constraint that would surprise a reader). Don't explain what well-named code already says.
 - Don't add error handling, fallbacks, or validation for scenarios that can't happen. Trust internal call sites and framework guarantees. Only validate at boundaries (user input, OS calls, external IO).
 - Prefer editing existing files over creating new ones. Don't introduce premature abstractions — three similar lines beats a half-baked helper.
-- For Tauri commands: keep them as plain functions in `apps/desktop/src-tauri/src/lib.rs` unless the file gets long enough to justify a module split. Expose them via `tauri::generate_handler![...]`.
+- For Tauri commands: add them to the relevant module under `apps/desktop/src-tauri/src/commands/` (or a new module if none fits). Expose them via `tauri::generate_handler![...]` in `lib.rs`.
 - For new agents: add an entry to `AGENTS` in `apps/desktop/src/lib/agents.ts`. On Windows, host the agent under `pwsh.exe -NoLogo -NoProfile -Command <agent>` so `.cmd` shims resolve.
 
 ### Testing
@@ -151,9 +151,10 @@ Do not spawn subagents for tasks that share state mid-flight (e.g. two agents ed
 
 ## Architecture notes
 
-- The Rust side owns one PTY at a time. `pty_start` spawns a child via `portable-pty`, streams its output back through the `pty-data` Tauri event, and accepts input via the `pty_write` command. Resize via `pty_resize`, kill via `pty_kill`.
+- The Rust side keeps a `Mutex<HashMap<String, PtySession>>` (`commands::pty::PtyMap`), so multiple PTYs run concurrently, one per pane/session id. `pty_start` spawns a child via `portable-pty`, streams its output back over a per-session Tauri `Channel` (not a global event), and accepts input via the `pty_write` command. Resize via `pty_resize`, kill via `pty_kill`.
 - The frontend Terminal component is keyed on `sessionKey` from the session store — clicking Launch bumps the key, which remounts the terminal and starts a fresh PTY (the old one is killed during unmount).
-- 1.1.0 supports multiple workspaces with one terminal each, running concurrently. Multi-terminal per workspace is deferred.
+- Tauri commands live in `src-tauri/src/commands/*` modules (e.g. `commands::pty`, `commands::ssh`, `commands::fs`), registered via `tauri::generate_handler![...]` in `lib.rs`.
+- 1.2.0 shipped multi-session workspaces (split panes): a workspace can host multiple concurrent panes/terminals, not just one.
 
 ## Out of scope for now
 

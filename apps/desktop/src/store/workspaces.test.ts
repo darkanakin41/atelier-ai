@@ -36,8 +36,6 @@ const mockBackendState = { client: mockClient, online: false, markOnline: mockMa
 
 vi.mock("./backend", () => ({
   useBackend: { getState: () => mockBackendState },
-  getBackendClient: () => mockClient,
-  isOnline: () => mockBackendState.online,
 }));
 
 const { mockToast } = vi.hoisted(() => ({
@@ -966,6 +964,23 @@ describe("persist side effects", () => {
     expect(mockSet.mock.calls.map(([k]) => k)).toContain("saved-sessions");
     const saved = setLastCallFor("saved-sessions");
     expect(saved["ws-1"].root).toBeNull();
+  });
+
+  it("closeSession recomputes and persists sessionCount", () => {
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().open("ws-1");
+    useWorkspaces.getState().addSession("ws-1");
+    useWorkspaces.getState().addSession("ws-1");
+    expect(useWorkspaces.getState().workspaces.find((w) => w.id === "ws-1")!.sessionCount).toBe(2);
+    mockSet.mockClear();
+
+    useWorkspaces.getState().closeSession("ws-1", leavesOf("ws-1")[0].session.sessionId);
+
+    expect(useWorkspaces.getState().workspaces.find((w) => w.id === "ws-1")!.sessionCount).toBe(1);
+    expect(mockSet.mock.calls.map(([k]) => k)).toContain("workspaces");
+    const savedWorkspaces = setLastCallFor("workspaces");
+    expect(savedWorkspaces.find((w: { id: string }) => w.id === "ws-1").sessionCount).toBe(1);
   });
 
   it("renameSession persists the updated layouts with the new name", () => {

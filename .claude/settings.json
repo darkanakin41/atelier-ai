@@ -1,9 +1,5 @@
 {
   "permissions": {
-    "allow": [
-      "Bash(*)",
-      "PowerShell(*)",
-      "mcp__GitLab__*"
-    ]
+    "allow": []
   }
 }

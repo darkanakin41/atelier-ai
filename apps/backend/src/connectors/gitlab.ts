@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Ticket, ListTicketsResponse } from "@atelier/shared";
 import type { ConnectionContext, TicketConnector } from "./types.js";
+import { safeFetch } from "./ssrf.js";
 
 export const GitLabQuerySchema = z
   .object({
@@ -61,7 +62,7 @@ export function normalizeIssue(raw: GitLabIssue): Ticket {
 const apiRoot = (baseUrl: string) => `${baseUrl.replace(/\/$/, "")}/api/v4`;
 
 async function gitlabFetch(url: string, token: string): Promise<Response> {
-  const res = await fetch(url, { headers: { "PRIVATE-TOKEN": token } });
+  const res = await safeFetch(url, { headers: { "PRIVATE-TOKEN": token } });
   if (!res.ok) throw new Error(`GitLab request failed: ${res.status}`);
   return res;
 }

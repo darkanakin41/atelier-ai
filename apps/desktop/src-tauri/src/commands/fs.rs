@@ -1,4 +1,4 @@
-use crate::commands::ssh::ssh_command;
+use crate::commands::ssh::{check_ssh_output, ssh_exec};
 use crate::AppError;
 use serde::Serialize;
 
@@ -30,25 +30,8 @@ fn remote_read_dir_blocking(host: &str, folder: &str) -> Result<Vec<FsEntry>, Ap
         safe
     );
 
-    let output = ssh_command()
-        .args([
-            "-o", "ConnectTimeout=5",
-            "-o", "BatchMode=no",
-            "-o", "StrictHostKeyChecking=accept-new",
-            host,
-            &cmd,
-        ])
-        .output()
-        .map_err(AppError::io)?;
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        return Err(AppError::ssh(if stderr.is_empty() {
-            format!("ssh exited with status {}", output.status)
-        } else {
-            stderr
-        }));
-    }
+    let output = ssh_exec(host, &cmd).output().map_err(AppError::io)?;
+    check_ssh_output(&output).map_err(AppError::ssh)?;
 
     let mut entries: Vec<FsEntry> = String::from_utf8_lossy(&output.stdout)
         .lines()
@@ -82,24 +65,10 @@ pub fn local_read_file(path: String) -> Result<String, AppError> {
 
 fn remote_read_file_blocking(host: &str, path: &str) -> Result<String, AppError> {
     let safe = path.replace('\'', "'\\''");
-    let output = ssh_command()
-        .args([
-            "-o", "ConnectTimeout=5",
-            "-o", "BatchMode=no",
-            host,
-            &format!("cat '{}'", safe),
-        ])
+    let output = ssh_exec(host, &format!("cat '{}'", safe))
         .output()
         .map_err(AppError::io)?;
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        return Err(AppError::ssh(if stderr.is_empty() {
-            format!("ssh exited with status {}", output.status)
-        } else {
-            stderr
-        }));
-    }
+    check_ssh_output(&output).map_err(AppError::ssh)?;
     if output.stdout.len() as u64 > MAX_FILE_BYTES {
         return Err(AppError::io(format!("File too large ({} KB)", output.stdout.len() / 1024)));
     }
@@ -136,22 +105,25 @@ fn ensure_gitignore_entry(folder: &std::path::Path, entry: &str) -> std::io::Res
     std::fs::write(&gitignore, existing)
 }
 
+// rel_path must stay inside the workspace folder: reject absolute paths and `..`.
+fn rel_escapes(rel: &std::path::Path) -> bool {
+    rel.is_absolute()
+        || rel.components().any(|c| {
+            matches!(
+                c,
+                std::path::Component::ParentDir
+                    | std::path::Component::RootDir
+                    | std::path::Component::Prefix(_)
+            )
+        })
+}
+
 #[tauri::command]
 pub async fn write_ticket_file(folder: String, rel_path: String, content: String) -> Result<(), AppError> {
     tauri::async_runtime::spawn_blocking(move || {
         let base = std::path::Path::new(&folder);
         let rel = std::path::Path::new(&rel_path);
-        // rel_path must stay inside the workspace folder: reject absolute paths and `..`.
-        let escapes = rel.is_absolute()
-            || rel.components().any(|c| {
-                matches!(
-                    c,
-                    std::path::Component::ParentDir
-                        | std::path::Component::RootDir
-                        | std::path::Component::Prefix(_)
-                )
-            });
-        if escapes {
+        if rel_escapes(rel) {
             return Err(AppError::io("rel_path must be relative and contain no '..'"));
         }
         let full = base.join(rel);
@@ -163,4 +135,67 @@ pub async fn write_ticket_file(folder: String, rel_path: String, content: String
     })
     .await
     .map_err(AppError::io)?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::{Path, PathBuf};
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "atelier-fs-test-{}-{}-{:?}",
+            tag,
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn rel_escapes_rejects_parent_and_absolute_paths() {
+        assert!(rel_escapes(Path::new("../secret")));
+        assert!(rel_escapes(Path::new("a/../../b")));
+        assert!(rel_escapes(Path::new("/etc/passwd")));
+    }
+
+    #[test]
+    fn rel_escapes_allows_nested_relative_paths() {
+        assert!(!rel_escapes(Path::new(".atelier/tickets/1.md")));
+        assert!(!rel_escapes(Path::new("file.md")));
+        assert!(!rel_escapes(Path::new("./file.md")));
+    }
+
+    #[test]
+    fn ensure_gitignore_creates_file_with_entry() {
+        let dir = temp_dir("gi-create");
+        ensure_gitignore_entry(&dir, ".atelier/").unwrap();
+        let body = std::fs::read_to_string(dir.join(".gitignore")).unwrap();
+        assert_eq!(body, ".atelier/\n");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn ensure_gitignore_is_idempotent() {
+        let dir = temp_dir("gi-idem");
+        ensure_gitignore_entry(&dir, ".atelier/").unwrap();
+        ensure_gitignore_entry(&dir, ".atelier/").unwrap();
+        let body = std::fs::read_to_string(dir.join(".gitignore")).unwrap();
+        assert_eq!(body.matches(".atelier/").count(), 1);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn ensure_gitignore_appends_with_newline_when_missing() {
+        let dir = temp_dir("gi-append");
+        std::fs::write(dir.join(".gitignore"), "node_modules").unwrap();
+        ensure_gitignore_entry(&dir, ".atelier/").unwrap();
+        let body = std::fs::read_to_string(dir.join(".gitignore")).unwrap();
+        assert_eq!(body, "node_modules\n.atelier/\n");
+        std::fs::remove_dir_all(&dir).ok();
+    }
 }

@@ -4,6 +4,7 @@ import { db } from "../db/client.js";
 import { connections } from "../db/schema.js";
 import { CreateConnectionSchema, UpdateConnectionSchema } from "@atelier/shared";
 import { getConnector } from "../connectors/registry.js";
+import { toConnectionContext } from "../connectors/types.js";
 
 // Token is never selected/returned — it stays server-side (backend-proxy model).
 const publicColumns = {
@@ -51,11 +52,7 @@ export async function connectionRoutes(app: FastifyInstance) {
     const [conn] = await db.select().from(connections).where(eq(connections.id, req.params.id));
     if (!conn) return reply.status(404).send({ error: "not found" });
     try {
-      await getConnector(conn.provider).testConnection({
-        baseUrl: conn.baseUrl,
-        token: conn.token,
-        email: conn.email ?? undefined,
-      });
+      await getConnector(conn.provider).testConnection(toConnectionContext(conn));
       return { ok: true };
     } catch (err) {
       return { ok: false, message: err instanceof Error ? err.message : String(err) };

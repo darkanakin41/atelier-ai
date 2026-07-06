@@ -1,6 +1,6 @@
-import { Server } from "lucide-react";
 import { StatusDot } from "@/components/atoms/StatusDot";
 import { WorkspaceTypeIcon } from "@/components/atoms/WorkspaceTypeIcon";
+import { RemoteHostIcon } from "@/components/atoms/RemoteHostIcon";
 import { workspaceFolderLabel } from "@/lib/workspaceType";
 import { cn } from "@/lib/utils";
 
@@ -45,11 +45,7 @@ export function CommandPaletteWorkspaceItem({ item, isActive, onActivate, onHove
           {workspaceFolderLabel(item.type, item.folder)}
         </span>
       </span>
-      {item.remoteHost && (
-        <span title={item.remoteHost}>
-          <Server className="size-3 shrink-0 text-muted-foreground/30" />
-        </span>
-      )}
+      {item.remoteHost && <RemoteHostIcon host={item.remoteHost} />}
     </button>
   );
 }

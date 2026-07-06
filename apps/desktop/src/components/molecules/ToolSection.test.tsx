@@ -1,0 +1,82 @@
+import { describe, it, expect, vi } from "vitest";
+import { render, screen, fireEvent } from "@testing-library/react";
+import { ToolSection } from "./ToolSection";
+
+const DEFAULT_PROPS = {
+  label: "npm scripts",
+  status: "done" as const,
+  error: null,
+  collapsed: false,
+  isEmpty: false,
+  emptyLabel: "No scripts.",
+  onToggle: vi.fn(),
+};
+
+describe("ToolSection", () => {
+  it("shows a loading spinner and label when status is idle", () => {
+    render(
+      <ToolSection {...DEFAULT_PROPS} status="idle">
+        <li>child</li>
+      </ToolSection>,
+    );
+    expect(screen.getByText("Loading…")).toBeInTheDocument();
+  });
+
+  it("shows a loading spinner and label when status is loading", () => {
+    render(
+      <ToolSection {...DEFAULT_PROPS} status="loading">
+        <li>child</li>
+      </ToolSection>,
+    );
+    expect(screen.getByText("Loading…")).toBeInTheDocument();
+  });
+
+  it("shows an error message when status is error", () => {
+    render(
+      <ToolSection {...DEFAULT_PROPS} status="error" error="boom">
+        <li>child</li>
+      </ToolSection>,
+    );
+    const errorEl = screen.getByText("Error.");
+    expect(errorEl).toBeInTheDocument();
+    expect(errorEl).toHaveAttribute("title", "boom");
+  });
+
+  it("shows the empty label when status is done and isEmpty is true", () => {
+    render(
+      <ToolSection {...DEFAULT_PROPS} status="done" isEmpty={true} emptyLabel="No matches.">
+        <li>child</li>
+      </ToolSection>,
+    );
+    expect(screen.getByText("No matches.")).toBeInTheDocument();
+  });
+
+  it("renders children when status is done and isEmpty is false", () => {
+    render(
+      <ToolSection {...DEFAULT_PROPS} status="done" isEmpty={false}>
+        <li>child item</li>
+      </ToolSection>,
+    );
+    expect(screen.getByText("child item")).toBeInTheDocument();
+  });
+
+  it("hides body content when collapsed", () => {
+    render(
+      <ToolSection {...DEFAULT_PROPS} collapsed={true}>
+        <li>child item</li>
+      </ToolSection>,
+    );
+    expect(screen.queryByText("child item")).not.toBeInTheDocument();
+  });
+
+  it("calls onToggle when the header button is clicked", () => {
+    const onToggle = vi.fn();
+    render(
+      <ToolSection {...DEFAULT_PROPS} onToggle={onToggle}>
+        <li>child</li>
+      </ToolSection>,
+    );
+    fireEvent.click(screen.getByText("npm scripts"));
+    expect(onToggle).toHaveBeenCalledTimes(1);
+  });
+});

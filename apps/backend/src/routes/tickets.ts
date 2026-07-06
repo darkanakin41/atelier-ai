@@ -5,6 +5,7 @@ import { db } from "../db/client.js";
 import { connections } from "../db/schema.js";
 import { ListTicketsRequestSchema, GetTicketRequestSchema } from "@atelier/shared";
 import { getConnector } from "../connectors/registry.js";
+import { toConnectionContext } from "../connectors/types.js";
 
 async function loadConnection(id: string) {
   const [conn] = await db.select().from(connections).where(eq(connections.id, id));
@@ -26,11 +27,7 @@ export async function ticketRoutes(app: FastifyInstance) {
       if (err instanceof ZodError) return reply.status(400).send({ error: "invalid query", issues: err.issues });
       throw err;
     }
-    return connector.listTickets(
-      { baseUrl: conn.baseUrl, token: conn.token, email: conn.email ?? undefined },
-      validated,
-      pageToken,
-    );
+    return connector.listTickets(toConnectionContext(conn), validated, pageToken);
   });
 
   app.post("/tickets/get", async (req, reply) => {
@@ -38,9 +35,6 @@ export async function ticketRoutes(app: FastifyInstance) {
     const conn = await loadConnection(connectionId);
     if (!conn) return reply.status(404).send({ error: "connection not found" });
 
-    return getConnector(conn.provider).getTicket(
-      { baseUrl: conn.baseUrl, token: conn.token, email: conn.email ?? undefined },
-      id,
-    );
+    return getConnector(conn.provider).getTicket(toConnectionContext(conn), id);
   });
 }
