@@ -8,6 +8,7 @@ import { skillRoutes } from "./routes/skills.js";
 import { connectionRoutes } from "./routes/connections.js";
 import { ticketRoutes } from "./routes/tickets.js";
 import { ptyIngestRoutes } from "./ws/pty-ingest.js";
+import { ptyWatchRoutes } from "./ws/pty-watch.js";
 import { zodErrorHandler } from "./lib/errorHandler.js";
 
 export async function buildApp(options: FastifyServerOptions = { logger: true }) {
@@ -29,6 +30,7 @@ export async function buildApp(options: FastifyServerOptions = { logger: true })
   await app.register(connectionRoutes);
   await app.register(ticketRoutes);
   await app.register(ptyIngestRoutes);
+  await app.register(ptyWatchRoutes);
 
   return app;
 }

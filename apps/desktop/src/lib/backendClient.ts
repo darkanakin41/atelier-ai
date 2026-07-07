@@ -56,6 +56,7 @@ export function makeBackendClient(baseUrl: string) {
     updateWorkspace: (id: string, body: UpdateWorkspace) =>
       req<Workspace>("PATCH", `/workspaces/${id}`, body),
     deleteWorkspace: (id: string) => req<void>("DELETE", `/workspaces/${id}`),
+    getSessions: (workspaceId: string) => req<Session[]>("GET", `/workspaces/${workspaceId}/sessions`),
     createSession: (body: { id: string; workspaceId: string }) =>
       req<Session>("POST", "/sessions", body),
     closeSession: (id: string, exitCode: number | null) =>

@@ -168,6 +168,34 @@ describe("makeBackendClient", () => {
     });
   });
 
+  describe("getSessions(workspaceId)", () => {
+    it("calls GET /workspaces/:id/sessions and returns array", async () => {
+      const sessions = [
+        { id: "s1", workspaceId: "ws1", startedAt: "2024-01-01T00:00:00.000Z", exitedAt: null, exitCode: null },
+      ];
+      mockFetch.mockResolvedValue(mockResponse(200, sessions));
+
+      const client = makeBackendClient(BASE);
+      const result = await client.getSessions("ws1");
+
+      expect(mockFetch).toHaveBeenCalledOnce();
+      const [url, init] = mockFetch.mock.calls[0];
+      expect(url).toBe(`${BASE}/workspaces/ws1/sessions`);
+      expect(init.method).toBe("GET");
+      expect(result).toEqual(sessions);
+    });
+
+    it("does not set Content-Type header", async () => {
+      mockFetch.mockResolvedValue(mockResponse(200, []));
+
+      const client = makeBackendClient(BASE);
+      await client.getSessions("ws1");
+
+      const [, init] = mockFetch.mock.calls[0];
+      expect((init.headers as Record<string, string>)["Content-Type"]).toBeUndefined();
+    });
+  });
+
   describe("createSession(body)", () => {
     it("sends POST to /sessions with id and workspaceId", async () => {
       const body = { id: "sess-1", workspaceId: "ws-1" };

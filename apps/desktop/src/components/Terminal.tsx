@@ -9,6 +9,8 @@ import { toast } from "sonner";
 import { ChevronUp, ChevronDown, X } from "lucide-react";
 import type { WebglAddon } from "@xterm/addon-webgl";
 import { usePtySession } from "@/lib/usePtySession";
+import { usePtyWatch } from "@/lib/usePtyWatch";
+import type { Session } from "@/lib/workspaceTypes";
 import type { SessionEvent } from "@/lib/sessionStatus";
 import { attachWebglRenderer } from "@/lib/webglRenderer";
 import { RendererPool } from "@/lib/rendererPool";
@@ -41,6 +43,8 @@ export type TerminalHandle = {
 type Props = {
   sessionId: string;
   ptyId: string;
+  kind: Session["kind"];
+  watchSessionId?: string;
   workspaceId?: string;
   command: string;
   args: string[];
@@ -61,7 +65,7 @@ type Props = {
 };
 
 export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
-  { sessionId, ptyId, workspaceId, command, args, cwd, env, deterministic, remoteHost, statusPath, fontSize, visible, rendererPool = DEFAULT_RENDERER_POOL, onExit, onEvent, onShortcut },
+  { sessionId, ptyId, kind, watchSessionId, workspaceId, command, args, cwd, env, deterministic, remoteHost, statusPath, fontSize, visible, rendererPool = DEFAULT_RENDERER_POOL, onExit, onEvent, onShortcut },
   ref,
 ) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -123,6 +127,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       fontFamily: "'Geist Mono Variable', 'Symbols Nerd Font Mono', ui-monospace, monospace",
       fontSize: fontSize ?? 14,
       theme: getTerminalTheme(terminalTheme),
+      disableStdin: kind === "watch",
     });
 
     const fitAddon = new FitAddon();
@@ -325,6 +330,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     deterministic,
     remoteHost,
     statusPath,
+    enabled: kind !== "watch",
     onFirstOutput: () => setConnecting(false),
     onExit: (code) => {
       setConnecting(false);
@@ -332,6 +338,8 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     },
     onEvent,
   });
+
+  usePtyWatch(ptyId, xtermRef, { watchSessionId: kind === "watch" ? watchSessionId : undefined });
 
   // Live-apply theme changes to the existing terminal (no remount needed).
   useEffect(() => {

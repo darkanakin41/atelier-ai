@@ -103,7 +103,8 @@ export const SessionPane = memo(function SessionPane({
     onFlag?.(!session.flagged);
   };
 
-  const defaultLabel = session.kind === "terminal" ? "SHELL" : `#${String(index + 1).padStart(2, "0")}`;
+  const defaultLabel =
+    session.kind === "terminal" ? "SHELL" : session.kind === "watch" ? "WATCH" : `#${String(index + 1).padStart(2, "0")}`;
   const label = session.name ?? defaultLabel;
 
   const ring =
@@ -299,6 +300,8 @@ export const SessionPane = memo(function SessionPane({
           ref={termRef}
           sessionId={session.sessionId}
           ptyId={ptyId}
+          kind={session.kind}
+          watchSessionId={session.watchSessionId}
           workspaceId={workspaceId}
           command={command}
           args={args}

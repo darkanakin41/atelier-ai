@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { SessionPane } from "./SessionPane";
+import { Terminal } from "@/components/Terminal";
 import type { Session } from "@/store/workspaces";
 
 vi.mock("@dnd-kit/core", () => ({
@@ -305,6 +306,25 @@ describe("SessionPane status badge", () => {
   it("does not render status badge when status is idle", () => {
     render(<SessionPane {...baseProps} session={makeSession({ status: "idle" })} />);
     expect(screen.queryByText("idle")).not.toBeInTheDocument();
+  });
+});
+
+describe("SessionPane watch kind", () => {
+  it("renders the WATCH label when session.kind is 'watch'", () => {
+    render(<SessionPane {...baseProps} session={makeSession({ kind: "watch" })} />);
+    expect(screen.getByText("WATCH")).toBeInTheDocument();
+  });
+
+  it("passes kind and watchSessionId through to Terminal", () => {
+    render(
+      <SessionPane
+        {...baseProps}
+        session={makeSession({ kind: "watch", watchSessionId: "some-id" })}
+      />,
+    );
+    const calls = vi.mocked(Terminal).mock.calls;
+    const call = calls[calls.length - 1]?.[0];
+    expect(call).toMatchObject({ kind: "watch", watchSessionId: "some-id" });
   });
 });
 

@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { LeafNode, SplitNode, Session } from "@/lib/workspaceTypes";
-import { makeLeaf, collectLeaves, findLeaf, replaceSession, splitLeaf, removeLeaf, moveLeaf, resizeChild } from "@/lib/paneTree";
+import { makeLeaf, collectLeaves, findLeaf, replaceSession, splitLeaf, removeLeaf, moveLeaf, resizeChild, pruneKind } from "@/lib/paneTree";
 
 function session(id: string, kind: Session["kind"] = "agent"): Session {
   return { sessionId: id, kind, status: "working" };
@@ -193,5 +193,51 @@ describe("resizeChild", () => {
     const next = resizeChild(root, root.id, 0, 0.2, 0.05) as SplitNode;
     expect(next.sizes[0]).toBeCloseTo(0.7);
     expect(next.sizes[1]).toBeCloseTo(0.3);
+  });
+});
+
+describe("pruneKind", () => {
+  it("returns null when the whole tree is the pruned kind", () => {
+    const root = makeLeaf({ sessionId: "a", kind: "watch", status: "working" });
+    expect(pruneKind(root, "watch")).toBeNull();
+  });
+
+  it("removes only leaves of the given kind from a split", () => {
+    const a = makeLeaf({ sessionId: "a", kind: "agent", status: "working" });
+    const b = makeLeaf({ sessionId: "b", kind: "watch", status: "working" });
+    const split = { id: "split-1", type: "split" as const, direction: "horizontal" as const, children: [a, b], sizes: [0.5, 0.5] };
+
+    const result = pruneKind(split, "watch");
+
+    expect(result).toEqual(a);
+  });
+
+  it("returns null for a null root", () => {
+    expect(pruneKind(null, "watch")).toBeNull();
+  });
+
+  it("leaves a tree with no matching kind unchanged", () => {
+    const a = makeLeaf({ sessionId: "a", kind: "agent", status: "working" });
+    expect(pruneKind(a, "watch")).toEqual(a);
+  });
+
+  it("re-normalizes remaining sizes to sum to 1 after pruning multiple children", () => {
+    const a = makeLeaf({ sessionId: "a", kind: "agent", status: "working" });
+    const b = makeLeaf({ sessionId: "b", kind: "watch", status: "working" });
+    const c = makeLeaf({ sessionId: "c", kind: "agent", status: "working" });
+    const split3 = {
+      id: "split-3",
+      type: "split" as const,
+      direction: "horizontal" as const,
+      children: [a, b, c],
+      sizes: [0.2, 0.3, 0.5],
+    };
+
+    const result = pruneKind(split3, "watch") as SplitNode;
+
+    expect(result.children.map((child) => (child as LeafNode).session.sessionId)).toEqual(["a", "c"]);
+    expect(result.sizes.reduce((sum, s) => sum + s, 0)).toBeCloseTo(1);
+    expect(result.sizes[0]).toBeCloseTo(0.2 / 0.7);
+    expect(result.sizes[1]).toBeCloseTo(0.5 / 0.7);
   });
 });

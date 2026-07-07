@@ -7,15 +7,22 @@ type PtyOpts = {
   onExit?: (code: number) => void;
 };
 
-const h = vi.hoisted(() => ({
-  oscCallback: null as null | ((data: string) => boolean),
-  oscDispose: vi.fn(),
-  writeText: vi.fn(),
-  toast: vi.fn(),
-  fit: vi.fn(),
-  xtermInstance: null as null | { options: Record<string, unknown> },
-  ptyOpts: null as null | PtyOpts,
-}));
+const h = vi.hoisted(() => {
+  const state = {
+    oscCallback: null as null | ((data: string) => boolean),
+    oscDispose: vi.fn(),
+    writeText: vi.fn(),
+    toast: vi.fn(),
+    fit: vi.fn(),
+    xtermInstance: null as null | { options: Record<string, unknown> },
+    ptyOpts: null as null | PtyOpts,
+    usePtySession: vi.fn((_id: string, _ref: unknown, opts: PtyOpts) => {
+      state.ptyOpts = opts;
+    }),
+    usePtyWatch: vi.fn(),
+  };
+  return state;
+});
 
 vi.mock("@xterm/xterm", () => ({
   Terminal: class {
@@ -53,7 +60,10 @@ vi.mock("@xterm/addon-search", () => ({
 vi.mock("@xterm/addon-unicode-graphemes", () => ({ UnicodeGraphemesAddon: class {} }));
 vi.mock("@/lib/webglRenderer", () => ({ attachWebglRenderer: () => null }));
 vi.mock("@/lib/usePtySession", () => ({
-  usePtySession: (_id: string, _ref: unknown, opts: PtyOpts) => { h.ptyOpts = opts; },
+  usePtySession: h.usePtySession,
+}));
+vi.mock("@/lib/usePtyWatch", () => ({
+  usePtyWatch: h.usePtyWatch,
 }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
 vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({
@@ -72,6 +82,7 @@ vi.stubGlobal("ResizeObserver", FakeResizeObserver);
 const baseProps = {
   sessionId: "s1",
   ptyId: "s1:0",
+  kind: "terminal" as const,
   command: "claude",
   args: [] as string[],
   visible: true,
@@ -87,6 +98,8 @@ beforeEach(() => {
   h.fit.mockReset();
   h.xtermInstance = null;
   h.ptyOpts = null;
+  h.usePtySession.mockClear();
+  h.usePtyWatch.mockClear();
 });
 
 describe("Terminal OSC 52 handler wiring", () => {
@@ -264,5 +277,39 @@ describe("Terminal connecting placeholder + onExit contract", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("Terminal watch kind wiring", () => {
+  it("calls usePtyWatch instead of usePtySession when kind is watch", () => {
+    render(
+      <Terminal
+        {...baseProps}
+        kind="watch"
+        watchSessionId="remote-1"
+      />,
+    );
+
+    expect(h.usePtySession).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.objectContaining({ enabled: false }));
+    expect(h.usePtyWatch).toHaveBeenCalledWith(expect.anything(), expect.anything(), { watchSessionId: "remote-1" });
+  });
+
+  it("passes enabled: true and no watchSessionId for a non-watch kind", () => {
+    render(<Terminal {...baseProps} kind="terminal" />);
+
+    expect(h.usePtySession).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.objectContaining({ enabled: true }));
+    expect(h.usePtyWatch).toHaveBeenCalledWith(expect.anything(), expect.anything(), { watchSessionId: undefined });
+  });
+});
+
+describe("Terminal watch pane is view-only", () => {
+  it("disables stdin for a watch pane", () => {
+    render(<Terminal {...baseProps} kind="watch" watchSessionId="remote-1" />);
+    expect(h.xtermInstance!.options.disableStdin).toBe(true);
+  });
+
+  it("does not disable stdin for a non-watch pane", () => {
+    render(<Terminal {...baseProps} kind="terminal" />);
+    expect(h.xtermInstance!.options.disableStdin).toBe(false);
   });
 });

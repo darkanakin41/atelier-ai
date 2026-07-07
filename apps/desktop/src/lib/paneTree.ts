@@ -183,6 +183,26 @@ function removeForMove(root: PaneNode, sessionId: string): PaneNode | null {
   return removeLeafWith(root, sessionId, true);
 }
 
+export function pruneKind(root: PaneNode | null, kind: Session["kind"]): PaneNode | null {
+  if (!root) return null;
+  if (root.type === "leaf") return root.session.kind === kind ? null : root;
+
+  const children: PaneNode[] = [];
+  const sizes: number[] = [];
+  root.children.forEach((child, i) => {
+    const pruned = pruneKind(child, kind);
+    if (pruned) {
+      children.push(pruned);
+      sizes.push(root.sizes[i]);
+    }
+  });
+
+  if (children.length === 0) return null;
+  if (children.length === 1) return children[0];
+  const total = sizes.reduce((a, b) => a + b, 0);
+  return { ...root, children, sizes: sizes.map((s) => s / total) };
+}
+
 export function resizeChild(
   root: PaneNode,
   splitId: string,

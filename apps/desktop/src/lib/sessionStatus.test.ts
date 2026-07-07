@@ -44,6 +44,17 @@ describe("reduceStatus (terminal)", () => {
   });
 });
 
+describe("reduceStatus (watch)", () => {
+  it("stays unchanged for a watch-kind session regardless of event", () => {
+    expect(reduceStatus("idle", "submitted", "watch")).toBe("idle");
+    expect(reduceStatus("working", "blocked", "watch")).toBe("working");
+  });
+
+  it("still transitions to exited for a watch-kind session", () => {
+    expect(reduceStatus("working", "exited", "watch")).toBe("exited");
+  });
+});
+
 describe("aggregateStatus", () => {
   const agent = (status: SessionStatus) => ({ status, kind: "agent" as const });
   it("blocked beats everything", () => {
