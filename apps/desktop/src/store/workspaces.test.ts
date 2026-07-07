@@ -627,6 +627,14 @@ describe("tree layout actions", () => {
     expect(leavesOf(id)[0].session.kind).toBe("terminal");
   });
 
+  it("addWatchSession seeds a watch-kind leaf carrying the watchSessionId", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addWatchSession(id, "remote-sess-1");
+    expect(leavesOf(id)[0].session.kind).toBe("watch");
+    expect(leavesOf(id)[0].session.watchSessionId).toBe("remote-sess-1");
+    expect(leavesOf(id)[0].session.launchOptions).toBeUndefined();
+  });
+
   it("splitPane splits a specific pane in the requested direction and kind", () => {
     const id = seedActiveWorkspace();
     useWorkspaces.getState().addSession(id);
@@ -950,6 +958,36 @@ describe("persist side effects", () => {
     expect(mockSet.mock.calls.map(([k]) => k)).toContain("saved-sessions");
     const saved = setLastCallFor("saved-sessions");
     expect(saved["ws-1"].root).toEqual(expect.objectContaining({ type: "leaf", kind: "terminal" }));
+  });
+
+  it("persistSessions drops watch leaves from the saved blueprint", () => {
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().open("ws-1");
+    mockSet.mockClear();
+
+    useWorkspaces.getState().addWatchSession("ws-1", "remote-sess-1");
+
+    expect(mockSet.mock.calls.map(([k]) => k)).toContain("saved-sessions");
+    const saved = setLastCallFor("saved-sessions");
+    expect(saved["ws-1"].root).toBeNull();
+  });
+
+  it("persistSessions reconciles activeSessionId to the surviving pane when the active watch leaf is pruned", () => {
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().open("ws-1");
+    useWorkspaces.getState().addSession("ws-1");
+    mockSet.mockClear();
+
+    // addWatchSession makes the new watch leaf active; persistSessions prunes it,
+    // so the persisted activeSessionId must fall back to the pre-existing agent pane.
+    useWorkspaces.getState().addWatchSession("ws-1", "remote-sess-1");
+
+    expect(mockSet.mock.calls.map(([k]) => k)).toContain("saved-sessions");
+    const saved = setLastCallFor("saved-sessions");
+    expect(saved["ws-1"].root).toEqual(expect.objectContaining({ type: "leaf", kind: "agent" }));
+    expect(saved["ws-1"].activeIndex).toBe(0);
   });
 
   it("closeSession persists the updated layouts without the removed session", () => {

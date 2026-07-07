@@ -2,7 +2,7 @@ export type SessionStatus = "blocked" | "working" | "done" | "idle" | "exited";
 
 export type SessionEvent = "started" | "blocked" | "done" | "submitted" | "focused" | "exited";
 
-export type SessionKind = "agent" | "terminal";
+export type SessionKind = "agent" | "terminal" | "watch";
 
 export function reduceStatus(
   current: SessionStatus,
@@ -15,6 +15,9 @@ export function reduceStatus(
 
   if (kind === "terminal") {
     return event === "submitted" ? "working" : current;
+  }
+  if (kind === "watch") {
+    return current;
   }
 
   switch (event) {

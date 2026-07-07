@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { PtyChunkSchema, PtyEventSchema } from "./pty";
+import { PtyChunkSchema, PtyEventSchema, PtyWatchMessageSchema } from "./pty";
 
 const VALID_CHUNK = { ts: 1000, data: "aGVsbG8=" };
 
@@ -59,5 +59,34 @@ describe("PtyEventSchema", () => {
 
   it("rejects non-string data", () => {
     expect(() => PtyEventSchema.parse({ ...VALID_EVENT, data: null })).toThrow();
+  });
+});
+
+describe("PtyWatchMessageSchema", () => {
+  it("accepts a backlog message", () => {
+    expect(() =>
+      PtyWatchMessageSchema.parse({
+        type: "backlog",
+        events: [{ ts: "2024-01-01T00:00:00.000Z", data: "aGVsbG8=" }],
+      }),
+    ).not.toThrow();
+  });
+
+  it("accepts a chunk message", () => {
+    expect(() =>
+      PtyWatchMessageSchema.parse({ type: "chunk", ts: "2024-01-01T00:00:00.000Z", data: "aGVsbG8=" }),
+    ).not.toThrow();
+  });
+
+  it("accepts a closed message", () => {
+    expect(() => PtyWatchMessageSchema.parse({ type: "closed" })).not.toThrow();
+  });
+
+  it("rejects an unknown type", () => {
+    expect(() => PtyWatchMessageSchema.parse({ type: "bogus" })).toThrow();
+  });
+
+  it("rejects a chunk message missing data", () => {
+    expect(() => PtyWatchMessageSchema.parse({ type: "chunk", ts: "2024-01-01T00:00:00.000Z" })).toThrow();
   });
 });

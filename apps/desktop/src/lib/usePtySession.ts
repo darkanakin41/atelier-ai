@@ -28,6 +28,7 @@ type Options = {
   deterministic?: boolean;
   remoteHost?: string;
   statusPath?: string;
+  enabled?: boolean;
 };
 
 function readScreen(term: XTerm): string {
@@ -72,6 +73,7 @@ export function usePtySession(
       // the live (second) mount sees disposed=false and proceeds to spawn.
       await Promise.resolve();
       if (disposed) return;
+      if (options.enabled === false) return;
 
       const term = termRef.current;
       if (!term) return;

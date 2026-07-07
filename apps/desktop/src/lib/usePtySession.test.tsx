@@ -331,6 +331,16 @@ describe("usePtySession", () => {
     expect(mockTransport.start).not.toHaveBeenCalled();
   });
 
+  it("does nothing when enabled is false", async () => {
+    const term = makeFakeTerm();
+    const ref = { current: term };
+    renderHook(() =>
+      usePtySession("s1", ref as any, { command: "pwsh", args: [], enabled: false }),
+    );
+    await act(async () => {});
+    expect(mockTransport.start).not.toHaveBeenCalled();
+  });
+
   it("terminal onData event calls tauriTransport.write", async () => {
     const term = makeFakeTerm();
     const ref = { current: term };

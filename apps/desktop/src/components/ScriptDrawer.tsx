@@ -72,6 +72,7 @@ export function ScriptDrawer({ script, onClose }: Props) {
           key={script.sessionId}
           sessionId={script.sessionId}
           ptyId={script.sessionId}
+          kind="terminal"
           workspaceId={script.workspaceId}
           command={script.command}
           args={script.args}

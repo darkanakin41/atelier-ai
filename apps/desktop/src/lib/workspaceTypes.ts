@@ -3,7 +3,7 @@ import type { LaunchOptions } from "@/lib/agents";
 
 export type Session = {
   sessionId: string;
-  kind: "agent" | "terminal";
+  kind: "agent" | "terminal" | "watch";
   status: SessionStatus;
   flagged?: boolean; // persisted to the restore blueprint; cleared as undefined (not false) to keep blueprints clean
   unread?: boolean;
@@ -12,6 +12,8 @@ export type Session = {
   launchOptions?: LaunchOptions;
   // Injected on first launch only; intentionally NOT persisted to the restore blueprint.
   initialPrompt?: string;
+  // The backend session id being mirrored; only set when kind === "watch".
+  watchSessionId?: string;
 };
 
 export type SplitDirection = "horizontal" | "vertical";
