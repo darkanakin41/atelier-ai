@@ -1,10 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, act } from "@testing-library/react";
 import { Terminal } from "./Terminal";
+import type { SessionEvent } from "@/lib/sessionStatus";
 
 type PtyOpts = {
   onFirstOutput?: () => void;
   onExit?: (code: number) => void;
+  onEvent?: (event: SessionEvent) => void;
 };
 
 const h = vi.hoisted(() => {
@@ -311,5 +313,67 @@ describe("Terminal watch pane is view-only", () => {
   it("does not disable stdin for a non-watch pane", () => {
     render(<Terminal {...baseProps} kind="terminal" />);
     expect(h.xtermInstance!.options.disableStdin).toBe(false);
+  });
+});
+
+describe("Terminal onFirstSubmit prop", () => {
+  it("invokes onFirstSubmit once a turn completes after a submission (submitted -> done)", () => {
+    const onFirstSubmit = vi.fn();
+    render(<Terminal {...baseProps} onFirstSubmit={onFirstSubmit} />);
+    act(() => { h.ptyOpts!.onEvent?.("submitted"); });
+    expect(onFirstSubmit).not.toHaveBeenCalled();
+    act(() => { h.ptyOpts!.onEvent?.("done"); });
+    expect(onFirstSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it("invokes onFirstSubmit on a turn that ends blocked (submitted -> blocked)", () => {
+    const onFirstSubmit = vi.fn();
+    render(<Terminal {...baseProps} onFirstSubmit={onFirstSubmit} />);
+    act(() => { h.ptyOpts!.onEvent?.("submitted"); });
+    act(() => { h.ptyOpts!.onEvent?.("blocked"); });
+    expect(onFirstSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not invoke onFirstSubmit for 'submitted' alone (no completed turn yet)", () => {
+    const onFirstSubmit = vi.fn();
+    render(<Terminal {...baseProps} onFirstSubmit={onFirstSubmit} />);
+    act(() => { h.ptyOpts!.onEvent?.("submitted"); });
+    expect(onFirstSubmit).not.toHaveBeenCalled();
+  });
+
+  it("does not invoke onFirstSubmit for 'done'/'blocked' with no prior 'submitted'", () => {
+    const onFirstSubmit = vi.fn();
+    render(<Terminal {...baseProps} onFirstSubmit={onFirstSubmit} />);
+    act(() => { h.ptyOpts!.onEvent?.("started"); });
+    act(() => { h.ptyOpts!.onEvent?.("done"); });
+    act(() => { h.ptyOpts!.onEvent?.("blocked"); });
+    expect(onFirstSubmit).not.toHaveBeenCalled();
+  });
+
+  it("invokes onFirstSubmit only once even across further submitted/done cycles", () => {
+    const onFirstSubmit = vi.fn();
+    render(<Terminal {...baseProps} onFirstSubmit={onFirstSubmit} />);
+    act(() => { h.ptyOpts!.onEvent?.("submitted"); });
+    act(() => { h.ptyOpts!.onEvent?.("done"); });
+    act(() => { h.ptyOpts!.onEvent?.("submitted"); });
+    act(() => { h.ptyOpts!.onEvent?.("done"); });
+    expect(onFirstSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it("still forwards every event to the onEvent prop unchanged", () => {
+    const onEvent = vi.fn();
+    render(<Terminal {...baseProps} onEvent={onEvent} />);
+    act(() => { h.ptyOpts!.onEvent?.("submitted"); });
+    act(() => { h.ptyOpts!.onEvent?.("done"); });
+    expect(onEvent).toHaveBeenNthCalledWith(1, "submitted");
+    expect(onEvent).toHaveBeenNthCalledWith(2, "done");
+  });
+
+  it("does not throw when onFirstSubmit is not provided", () => {
+    render(<Terminal {...baseProps} />);
+    expect(() => act(() => {
+      h.ptyOpts!.onEvent?.("submitted");
+      h.ptyOpts!.onEvent?.("done");
+    })).not.toThrow();
   });
 });

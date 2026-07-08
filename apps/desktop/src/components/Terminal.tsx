@@ -63,10 +63,17 @@ type Props = {
   /** Return true to intercept the key (prevents PTY forwarding). */
   onShortcut?: (e: KeyboardEvent) => boolean;
   onTitle?: (title: string) => void;
+  /** Called once, the first time a submitted turn actually completes (a
+   * "submitted" event followed by "done" or "blocked") — used to mark a
+   * Claude session as actually launched. A process that never received a
+   * completed turn writes no resumable transcript, so neither "first PTY
+   * output" nor a bare Enter keypress ("submitted" alone — which also fires
+   * on an empty composer or a first-run menu selection) is a safe signal. */
+  onFirstSubmit?: () => void;
 };
 
 export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
-  { sessionId, ptyId, kind, watchSessionId, workspaceId, command, args, cwd, env, deterministic, remoteHost, statusPath, fontSize, visible, rendererPool = DEFAULT_RENDERER_POOL, onExit, onEvent, onShortcut, onTitle },
+  { sessionId, ptyId, kind, watchSessionId, workspaceId, command, args, cwd, env, deterministic, remoteHost, statusPath, fontSize, visible, rendererPool = DEFAULT_RENDERER_POOL, onExit, onEvent, onShortcut, onTitle, onFirstSubmit },
   ref,
 ) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -80,6 +87,8 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
   // first PTY byte; show a placeholder until the first output or the process exits.
   const [connecting, setConnecting] = useState(!!remoteHost);
   const startedAtRef = useRef(Date.now());
+  const firstSubmitFiredRef = useRef(false);
+  const turnPendingRef = useRef(false);
 
   useImperativeHandle(ref, () => ({
     exportBuffer: () => {
@@ -337,7 +346,19 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       setConnecting(false);
       onExit?.(code, Date.now() - startedAtRef.current);
     },
-    onEvent,
+    onEvent: (event) => {
+      if (event === "submitted") {
+        turnPendingRef.current = true;
+      } else if (
+        (event === "done" || event === "blocked") &&
+        turnPendingRef.current &&
+        !firstSubmitFiredRef.current
+      ) {
+        firstSubmitFiredRef.current = true;
+        onFirstSubmit?.();
+      }
+      onEvent?.(event);
+    },
     onTitle,
   });
 

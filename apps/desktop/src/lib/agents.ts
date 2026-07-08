@@ -22,6 +22,11 @@ export type CommandSpec = {
   cwd?: string;
 };
 
+// The Claude Code session id (a UUID) to launch or resume a pane's `claude`
+// process with. `resume: false` = first-ever launch, assign the id;
+// `resume: true` = pane was already launched before, resume that conversation.
+export type ClaudeSessionArg = { id: string; resume: boolean };
+
 export type LaunchOptions = {
   model?: string;
   planMode?: boolean;
@@ -42,6 +47,18 @@ function buildLaunchArgs(launch?: LaunchOptions, quoteModel = false): string[] {
   if (launch.planMode) out.push("--permission-mode", "plan");
   if (launch.extraArgs?.trim()) out.push(launch.extraArgs.trim());
   return out;
+}
+
+// The Claude Code session UUID for this pane. `resume: false` means this is
+// the session's first-ever launch (assign the id); `resume: true` means the
+// pane was already launched once before (resume that conversation).
+// quoteId mirrors buildLaunchArgs' quoteModel: escaped for the remote bash
+// path, left unquoted locally since pwsh re-parses the -Command string.
+function buildSessionArgs(claudeSession?: ClaudeSessionArg, quoteId = false): string[] {
+  if (!claudeSession) return [];
+  const flag = claudeSession.resume ? "--resume" : "--session-id";
+  const id = quoteId ? `'${escapeSingleQuotes(claudeSession.id)}'` : claudeSession.id;
+  return [flag, id];
 }
 
 // Per-field reconciliation: an override field wins when present (including an
@@ -69,6 +86,7 @@ export function buildCommand(
   statusPath?: string,
   launch?: LaunchOptions,
   initialPrompt?: string,
+  claudeSession?: ClaudeSessionArg,
 ): CommandSpec {
   const agent = AGENTS[agentId];
   const agentCmd = agent.args[agent.args.length - 1];
@@ -82,7 +100,7 @@ export function buildCommand(
       : "";
     // The remote model value is single-quoted (free text reaches a bash shell);
     // local stays unquoted above since pwsh re-parses the -Command string.
-    const remoteArgs = buildLaunchArgs(launch, true);
+    const remoteArgs = [...buildSessionArgs(claudeSession, true), ...buildLaunchArgs(launch, true)];
     // The prompt is a positional arg; single-quote it for the remote bash shell.
     const promptSuffix = prompt ? ` '${escapeSingleQuotes(flatten(prompt))}'` : "";
     const remoteLine = `${agentCmd}${remoteArgs.length ? ` ${remoteArgs.join(" ")}` : ""}${promptSuffix}`;
@@ -95,7 +113,7 @@ export function buildCommand(
       cwd: undefined,
     };
   }
-  const launchArgs = buildLaunchArgs(launch);
+  const launchArgs = [...buildSessionArgs(claudeSession), ...buildLaunchArgs(launch)];
   // pwsh re-parses the -Command string, so the positional prompt is double-quoted
   // for pwsh (backtick-escaped) rather than passed as a separate argv token.
   const promptSuffix = prompt ? ` "${quotePwsh(flatten(prompt))}"` : "";

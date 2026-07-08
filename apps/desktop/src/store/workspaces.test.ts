@@ -635,6 +635,49 @@ describe("tree layout actions", () => {
     expect(leavesOf(id)[0].session.launchOptions).toBeUndefined();
   });
 
+  it("addSession assigns a claudeSessionId to a new agent-kind leaf", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const leaf = leavesOf(id)[0];
+    expect(leaf.session.claudeSessionId).toEqual(expect.stringMatching(/^[0-9a-f-]{36}$/));
+    expect(leaf.session.claudeSessionStarted).toBeUndefined();
+  });
+
+  it("addTerminalSession does not assign a claudeSessionId", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addTerminalSession(id);
+    expect(leavesOf(id)[0].session.claudeSessionId).toBeUndefined();
+  });
+
+  it("markClaudeSessionStarted flips claudeSessionStarted to true", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    useWorkspaces.getState().markClaudeSessionStarted(id, sid);
+    expect(leavesOf(id)[0].session.claudeSessionStarted).toBe(true);
+  });
+
+  it("markClaudeSessionStarted is idempotent — a second call does not re-persist", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    useWorkspaces.getState().markClaudeSessionStarted(id, sid);
+
+    const before = leavesOf(id)[0].session;
+    useWorkspaces.getState().markClaudeSessionStarted(id, sid);
+    const after = leavesOf(id)[0].session;
+
+    expect(after).toBe(before); // same object reference: no state churn on the second call
+  });
+
+  it("markClaudeSessionStarted is a no-op for an unknown sessionId", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const before = leavesOf(id)[0].session;
+    useWorkspaces.getState().markClaudeSessionStarted(id, "nonexistent-session");
+    expect(leavesOf(id)[0].session).toEqual(before);
+  });
+
   it("splitPane splits a specific pane in the requested direction and kind", () => {
     const id = seedActiveWorkspace();
     useWorkspaces.getState().addSession(id);
@@ -789,6 +832,32 @@ describe("tree layout actions", () => {
     useWorkspaces.getState().resetSession(id, sid);
     const session = findLeaf(layoutOf(id).root, sid)?.session;
     expect(session?.unread).toBeFalsy();
+  });
+
+  it("resetSession rotates claudeSessionId and clears claudeSessionStarted", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    useWorkspaces.getState().markClaudeSessionStarted(id, sid);
+    const before = leavesOf(id)[0].session.claudeSessionId;
+
+    useWorkspaces.getState().resetSession(id, sid);
+
+    const after = leavesOf(id)[0].session;
+    expect(after.claudeSessionId).not.toBe(before);
+    expect(after.claudeSessionId).toEqual(expect.stringMatching(/^[0-9a-f-]{36}$/));
+    expect(after.claudeSessionStarted).toBeUndefined();
+  });
+
+  it("resetSession leaves claudeSessionId untouched for a terminal-kind session", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addTerminalSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    expect(leavesOf(id)[0].session.claudeSessionId).toBeUndefined();
+
+    useWorkspaces.getState().resetSession(id, sid);
+
+    expect(leavesOf(id)[0].session.claudeSessionId).toBeUndefined();
   });
 
   it("flagSession sets the flagged field on the session", () => {
@@ -1109,6 +1178,35 @@ describe("persist side effects", () => {
     expect(mockSet.mock.calls.map(([k]) => k)).toContain("saved-sessions");
     const saved = setLastCallFor("saved-sessions");
     expect(saved["ws-1"].root.flagged).toBe(true);
+  });
+
+  it("markClaudeSessionStarted persists the blueprint with claudeSessionStarted", () => {
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().open("ws-1");
+    useWorkspaces.getState().addSession("ws-1");
+    const sid = leavesOf("ws-1")[0].session.sessionId;
+    mockSet.mockClear();
+
+    useWorkspaces.getState().markClaudeSessionStarted("ws-1", sid);
+
+    expect(mockSet.mock.calls.map(([k]) => k)).toContain("saved-sessions");
+    const saved = setLastCallFor("saved-sessions");
+    expect(saved["ws-1"].root.claudeSessionStarted).toBe(true);
+  });
+
+  it("resetSession persists the rotated claudeSessionId", () => {
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().open("ws-1");
+    useWorkspaces.getState().addSession("ws-1");
+    const sid = leavesOf("ws-1")[0].session.sessionId;
+    mockSet.mockClear();
+
+    useWorkspaces.getState().resetSession("ws-1", sid);
+
+    const saved = lastSavedSessions();
+    expect(saved["ws-1"].root.claudeSessionId).toEqual(expect.stringMatching(/^[0-9a-f-]{36}$/));
   });
 
   it("dropSession persists the new session order", () => {
