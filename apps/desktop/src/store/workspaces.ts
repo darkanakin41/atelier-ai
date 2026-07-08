@@ -63,6 +63,7 @@ const HISTORY_KEY = "workspace-history";
 const LAYOUTS_KEY = "workspace-layouts";
 const SAVED_KEY = "saved-sessions";
 const PENDING_KEY = "workspace-pending";
+const ACTIVE_KEY = "active-workspace";
 const HISTORY_LIMIT = 20;
 const LAYOUT_PERSIST_DEBOUNCE_MS = 800;
 
@@ -218,6 +219,11 @@ async function persistPending(pending: string[]) {
   await store.save();
 }
 
+async function persistActiveId(id: string | undefined) {
+  await store.set(ACTIVE_KEY, id ?? null);
+  await store.save();
+}
+
 function upsertHistory(history: WorkspaceSnapshot[], ws: Workspace): WorkspaceSnapshot[] {
   const snapshot: WorkspaceSnapshot = {
     id: ws.id,
@@ -363,6 +369,10 @@ export const useWorkspaces = create<State>((set, get) => ({
     const history = ((await store.get<RawSnapshot[]>(HISTORY_KEY)) ?? [])
       .map((h): WorkspaceSnapshot => ({ type: "workbench", ...h }));
     const pending = (await store.get<string[]>(PENDING_KEY)) ?? [];
+    const savedActiveId = (await store.get<string>(ACTIVE_KEY)) ?? undefined;
+    const restoreActive = (list: Workspace[]) => {
+      if (savedActiveId && list.some((w) => w.id === savedActiveId)) get().open(savedActiveId);
+    };
 
     const savedSessions =
       (await store.get<Record<string, RestorableLayout>>(SAVED_KEY)) ??
@@ -399,6 +409,7 @@ export const useWorkspaces = create<State>((set, get) => ({
         );
         set({ pendingSync: [] });
         await persistPending([]);
+        restoreActive(cached);
         return;
       }
 
@@ -415,8 +426,10 @@ export const useWorkspaces = create<State>((set, get) => ({
       const merged = [...backendWs.map((bw) => fromBackend(bw, localById[bw.id])), ...localBoards];
       set({ workspaces: merged });
       await persistCache(merged);
+      restoreActive(merged);
     } catch {
       markOffline();
+      restoreActive(cached);
     }
   },
 
@@ -589,13 +602,15 @@ export const useWorkspaces = create<State>((set, get) => ({
     const isBoard = get().workspaces.find((w) => w.id === id)?.type === "board";
     const { [id]: _layout, ...remainingLayouts } = get().layouts;
     const { [id]: _restorable, ...remainingRestorable } = get().restorable;
+    const wasActive = get().activeId === id;
     const next = get().workspaces.filter((w) => w.id !== id);
-    const activeId = get().activeId === id ? undefined : get().activeId;
+    const activeId = wasActive ? undefined : get().activeId;
     const pending = get().pendingSync.filter((p) => p !== id);
     set({ workspaces: next, layouts: remainingLayouts, restorable: remainingRestorable, activeId, pendingSync: pending });
     await persistCache(next);
     await persistSessions(remainingLayouts, remainingRestorable);
     await persistPending(pending);
+    if (wasActive) await persistActiveId(undefined);
 
     // Boards are local-only — nothing to delete in the backend.
     if (isBoard) return;
@@ -647,9 +662,13 @@ export const useWorkspaces = create<State>((set, get) => ({
     if (history !== s.history) void persistHistory(history);
     void persistCache(workspaces);
     void persistSessions(layouts, restorable);
+    void persistActiveId(id);
   },
 
-  deactivate: () => set({ activeId: undefined }),
+  deactivate: () => {
+    set({ activeId: undefined });
+    void persistActiveId(undefined);
+  },
 
   addSession: (workspaceId, override) => addSessionOfKind(set, workspaceId, "agent", override),
 

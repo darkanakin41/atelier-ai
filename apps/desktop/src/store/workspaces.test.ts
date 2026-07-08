@@ -164,6 +164,64 @@ describe("useWorkspaces.load", () => {
     expect(mockMarkOffline).toHaveBeenCalled();
   });
 
+  it("restores the previously active workspace when the backend is reachable", async () => {
+    const id = crypto.randomUUID();
+    const ws = makeWs({ id });
+    mockGet.mockImplementation((key: string) => {
+      if (key === "workspaces") return Promise.resolve([ws]);
+      if (key === "active-workspace") return Promise.resolve(id);
+      return Promise.resolve(null);
+    });
+    mockClient.getWorkspaces.mockResolvedValue([makeBackendWs(id)]);
+
+    await useWorkspaces.getState().load();
+
+    expect(useWorkspaces.getState().activeId).toBe(id);
+  });
+
+  it("restores the previously active workspace when the backend is unreachable", async () => {
+    const id = crypto.randomUUID();
+    const ws = makeWs({ id });
+    mockGet.mockImplementation((key: string) => {
+      if (key === "workspaces") return Promise.resolve([ws]);
+      if (key === "active-workspace") return Promise.resolve(id);
+      return Promise.resolve(null);
+    });
+    mockClient.getWorkspaces.mockRejectedValue(new Error("ECONNREFUSED"));
+
+    await useWorkspaces.getState().load();
+
+    expect(useWorkspaces.getState().activeId).toBe(id);
+  });
+
+  it("does not restore an active workspace id that no longer exists", async () => {
+    const id = crypto.randomUUID();
+    const ws = makeWs({ id });
+    mockGet.mockImplementation((key: string) => {
+      if (key === "workspaces") return Promise.resolve([ws]);
+      if (key === "active-workspace") return Promise.resolve("ws-deleted");
+      return Promise.resolve(null);
+    });
+    mockClient.getWorkspaces.mockResolvedValue([makeBackendWs(id)]);
+
+    await useWorkspaces.getState().load();
+
+    expect(useWorkspaces.getState().activeId).toBeUndefined();
+  });
+
+  it("stays deactivated when no workspace was previously active", async () => {
+    const cached = [makeWs()];
+    mockGet.mockImplementation((key: string) => {
+      if (key === "workspaces") return Promise.resolve(cached);
+      return Promise.resolve(null);
+    });
+    mockClient.getWorkspaces.mockResolvedValue([]);
+
+    await useWorkspaces.getState().load();
+
+    expect(useWorkspaces.getState().activeId).toBeUndefined();
+  });
+
   it("migrates local workspaces to empty backend on first connect", async () => {
     const cached = [makeWs({ id: "fixed-id" })];
     mockGet.mockImplementation((key: string) => {
@@ -443,6 +501,31 @@ describe("useWorkspaces.remove", () => {
     expect(useWorkspaces.getState().activeId).toBeUndefined();
   });
 
+  it("clears the persisted active workspace when the active workspace is removed", async () => {
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({
+      workspaces: [ws],
+      activeId: "ws-1",
+    } as Parameters<typeof useWorkspaces.setState>[0]);
+    mockClient.deleteWorkspace.mockResolvedValue(undefined);
+
+    await useWorkspaces.getState().remove("ws-1");
+    expect(mockSet).toHaveBeenCalledWith("active-workspace", null);
+  });
+
+  it("does not touch the persisted active workspace when removing a non-active workspace", async () => {
+    const active = makeWs({ id: "ws-1" });
+    const removed = makeWs({ id: "ws-2" });
+    useWorkspaces.setState({
+      workspaces: [active, removed],
+      activeId: "ws-1",
+    } as Parameters<typeof useWorkspaces.setState>[0]);
+    mockClient.deleteWorkspace.mockResolvedValue(undefined);
+
+    await useWorkspaces.getState().remove("ws-2");
+    expect(mockSet).not.toHaveBeenCalledWith("active-workspace", expect.anything());
+  });
+
   it("queues delete in pendingSync when backend is unreachable", async () => {
     const ws = makeWs({ id: "ws-1" });
     useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
@@ -581,6 +664,14 @@ describe("useWorkspaces.open", () => {
     expect(secondOpenedAt).toBeGreaterThanOrEqual(firstOpenedAt ?? 0);
     expect(secondOpenedAt).toBeDefined();
   });
+
+  it("persists the opened workspace id as the active workspace", () => {
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
+
+    useWorkspaces.getState().open("ws-1");
+    expect(mockSet).toHaveBeenCalledWith("active-workspace", "ws-1");
+  });
 });
 
 describe("useWorkspaces.deactivate", () => {
@@ -588,6 +679,12 @@ describe("useWorkspaces.deactivate", () => {
     useWorkspaces.setState({ activeId: "ws-1" } as Parameters<typeof useWorkspaces.setState>[0]);
     useWorkspaces.getState().deactivate();
     expect(useWorkspaces.getState().activeId).toBeUndefined();
+  });
+
+  it("persists the active workspace as cleared", () => {
+    useWorkspaces.setState({ activeId: "ws-1" } as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().deactivate();
+    expect(mockSet).toHaveBeenCalledWith("active-workspace", null);
   });
 });
 
