@@ -18,6 +18,8 @@ export type Session = {
 
 export type SplitDirection = "horizontal" | "vertical";
 
+export type DropZone = "top" | "bottom" | "left" | "right" | "center";
+
 export type LeafNode = {
   id: string;
   type: "leaf";

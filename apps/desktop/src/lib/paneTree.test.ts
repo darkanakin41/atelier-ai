@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { LeafNode, SplitNode, Session } from "@/lib/workspaceTypes";
-import { makeLeaf, collectLeaves, findLeaf, replaceSession, splitLeaf, removeLeaf, moveLeaf, resizeChild, pruneKind } from "@/lib/paneTree";
+import { makeLeaf, collectLeaves, findLeaf, replaceSession, splitLeaf, removeLeaf, dropLeaf, resizeChild, pruneKind } from "@/lib/paneTree";
 
 function session(id: string, kind: Session["kind"] = "agent"): Session {
   return { sessionId: id, kind, status: "working" };
@@ -131,42 +131,83 @@ describe("removeLeaf", () => {
   });
 });
 
-describe("moveLeaf", () => {
+describe("dropLeaf", () => {
   it("no-ops when source === target or either is missing", () => {
     const root = split("horizontal", [leaf("a"), leaf("b")]);
-    expect(moveLeaf(root, "a", "a")).toBe(root);
-    expect(moveLeaf(root, "a", "zzz")).toBe(root);
-    expect(moveLeaf(root, "zzz", "b")).toBe(root);
+    expect(dropLeaf(root, "a", "a", "right")).toBe(root);
+    expect(dropLeaf(root, "a", "zzz", "right")).toBe(root);
+    expect(dropLeaf(root, "zzz", "b", "right")).toBe(root);
   });
 
-  it("reorders within the same parent and equalizes", () => {
+  it("center zone swaps the two sessions in place, tree shape unchanged", () => {
+    const root = split("horizontal", [leaf("a"), leaf("b"), leaf("c")]);
+    const next = dropLeaf(root, "a", "c", "center") as SplitNode;
+    expect(next.children.map((c) => (c as LeafNode).id)).toEqual(root.children.map((c) => c.id));
+    expect((next.children[0] as LeafNode).session.sessionId).toBe("c");
+    expect((next.children[2] as LeafNode).session.sessionId).toBe("a");
+    expect((next.children[1] as LeafNode).session.sessionId).toBe("b");
+  });
+
+  it("same-parent, matching axis: 'right' reorders after target and equalizes", () => {
     const root = { ...split("horizontal", [leaf("a"), leaf("b"), leaf("c")]), sizes: [0.6, 0.2, 0.2] };
-    const next = moveLeaf(root, "a", "c") as SplitNode; // move a to after c
+    const next = dropLeaf(root, "a", "c", "right") as SplitNode;
     expect(next.children.map((c) => (c as LeafNode).session.sessionId)).toEqual(["b", "c", "a"]);
     expect(next.sizes).toEqual([1 / 3, 1 / 3, 1 / 3]);
   });
 
-  it("moves across branches: source split equalizes, dest split equalizes", () => {
-    // top split [a,b,c]; bottom split [d,e,f,g]; root stacks them vertically
+  it("same-parent, matching axis: 'left' reorders before target", () => {
+    const root = split("horizontal", [leaf("a"), leaf("b"), leaf("c")]);
+    const next = dropLeaf(root, "c", "a", "left") as SplitNode;
+    expect(next.children.map((c) => (c as LeafNode).session.sessionId)).toEqual(["c", "a", "b"]);
+  });
+
+  it("cross-branch, matching axis: inserts as a sibling of the target and equalizes both sides", () => {
     const top = split("horizontal", [leaf("a"), leaf("b"), leaf("c")]);
     const bottom = split("horizontal", [leaf("d"), leaf("e"), leaf("f"), leaf("g")]);
     const root = split("vertical", [top, bottom]);
-    const next = moveLeaf(root, "g", "a") as SplitNode; // drag g up next to a
+    const next = dropLeaf(root, "g", "a", "left") as SplitNode;
     const newTop = next.children[0] as SplitNode;
     const newBottom = next.children[1] as SplitNode;
-    expect(newTop.children.map((c) => (c as LeafNode).session.sessionId)).toEqual(["a", "g", "b", "c"]);
+    expect(newTop.children.map((c) => (c as LeafNode).session.sessionId)).toEqual(["g", "a", "b", "c"]);
     expect(newTop.sizes).toEqual([0.25, 0.25, 0.25, 0.25]);
     expect(newBottom.children.map((c) => (c as LeafNode).session.sessionId)).toEqual(["d", "e", "f"]);
     expect(newBottom.sizes).toEqual([1 / 3, 1 / 3, 1 / 3]);
   });
 
-  it("collapses the source split when it drops to one child", () => {
+  it("mismatched axis: wraps the target leaf in a new split (root-level, 2-pane case)", () => {
+    const root = split("horizontal", [leaf("a"), leaf("b")]);
+    const next = dropLeaf(root, "a", "b", "top") as SplitNode;
+    expect(next.type).toBe("split");
+    expect(next.direction).toBe("vertical");
+    expect(next.children.map((c) => (c as LeafNode).session.sessionId)).toEqual(["a", "b"]);
+    expect(next.sizes).toEqual([0.5, 0.5]);
+  });
+
+  it("mismatched axis: 'bottom' wraps target with source after it", () => {
+    const root = split("horizontal", [leaf("a"), leaf("b")]);
+    const next = dropLeaf(root, "a", "b", "bottom") as SplitNode;
+    expect(next.direction).toBe("vertical");
+    expect(next.children.map((c) => (c as LeafNode).session.sessionId)).toEqual(["b", "a"]);
+  });
+
+  it("mismatched axis nested: wraps only the target leaf, sibling untouched", () => {
+    const root = split("horizontal", [leaf("a"), leaf("b"), leaf("c")]);
+    const next = dropLeaf(root, "a", "b", "top") as SplitNode;
+    expect(next.direction).toBe("horizontal");
+    const wrapped = next.children[0] as SplitNode;
+    expect(wrapped.type).toBe("split");
+    expect(wrapped.direction).toBe("vertical");
+    expect(wrapped.children.map((c) => (c as LeafNode).session.sessionId)).toEqual(["a", "b"]);
+    expect((next.children[1] as LeafNode).session.sessionId).toBe("c");
+  });
+
+  it("collapses the source's old split when it drops to one child", () => {
     const top = split("horizontal", [leaf("a"), leaf("b")]);
     const bottom = split("horizontal", [leaf("c"), leaf("d")]);
     const root = split("vertical", [top, bottom]);
-    const next = moveLeaf(root, "d", "a") as SplitNode; // bottom loses d → [c]; collapses to leaf c
+    const next = dropLeaf(root, "d", "a", "left") as SplitNode;
     const newTop = next.children[0] as SplitNode;
-    expect(newTop.children.map((c) => (c as LeafNode).session.sessionId)).toEqual(["a", "d", "b"]);
+    expect(newTop.children.map((c) => (c as LeafNode).session.sessionId)).toEqual(["d", "a", "b"]);
     expect((next.children[1] as LeafNode).session.sessionId).toBe("c");
   });
 });
