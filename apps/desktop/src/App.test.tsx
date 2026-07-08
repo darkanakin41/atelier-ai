@@ -70,6 +70,8 @@ const mockStore = vi.hoisted(() => ({
   applySessionEvent: vi.fn(),
   renameSession: vi.fn(),
   applyDerivedTitle: vi.fn(),
+  updateLiveCwd: vi.fn(),
+  markShellReady: vi.fn(),
   resetSession: vi.fn(),
   deactivate: vi.fn(),
   updateLaunchDefaults: vi.fn(),
@@ -125,6 +127,8 @@ const paneApi = vi.hoisted(() => ({
   agentIdById: {} as Record<string, string | undefined>,
   onFirstSubmitById: {} as Record<string, (() => void) | undefined>,
   argsById: {} as Record<string, string[]>,
+  onCwdChangeById: {} as Record<string, ((cwd: string) => void) | undefined>,
+  onShellReadyById: {} as Record<string, (() => void) | undefined>,
 }));
 vi.mock("@/components/SessionPane", () => ({
   SessionPane: (props: {
@@ -133,6 +137,8 @@ vi.mock("@/components/SessionPane", () => ({
     onExit?: (code: number, elapsedMs: number) => void;
     onTitleDetected?: (title: string) => void;
     onFirstSubmit?: () => void;
+    onCwdChange?: (cwd: string) => void;
+    onShellReady?: () => void;
     args: string[];
   }) => {
     if (props.onExit) paneApi.onExitById[props.session.sessionId] = props.onExit;
@@ -140,6 +146,8 @@ vi.mock("@/components/SessionPane", () => ({
     paneApi.agentIdById[props.session.sessionId] = props.agentId;
     paneApi.onFirstSubmitById[props.session.sessionId] = props.onFirstSubmit;
     paneApi.argsById[props.session.sessionId] = props.args;
+    paneApi.onCwdChangeById[props.session.sessionId] = props.onCwdChange;
+    paneApi.onShellReadyById[props.session.sessionId] = props.onShellReady;
     return <div data-testid="session-pane" />;
   },
 }));
@@ -176,6 +184,8 @@ beforeEach(() => {
   toastApi.toast.mockReset();
   toastApi.toast.error.mockReset();
   mockStore.applyDerivedTitle.mockReset();
+  mockStore.updateLiveCwd.mockReset();
+  mockStore.markShellReady.mockReset();
   mockStore.flagSession.mockReset();
   mockStore.markClaudeSessionStarted.mockReset();
   paneApi.onExitById = {};
@@ -184,6 +194,8 @@ beforeEach(() => {
   launchApi.agentId = undefined;
   paneApi.onFirstSubmitById = {};
   paneApi.argsById = {};
+  paneApi.onCwdChangeById = {};
+  paneApi.onShellReadyById = {};
   dndApi.onDragEnd = undefined;
 });
 
@@ -481,6 +493,32 @@ describe("onTitleDetected gating", () => {
   it("passes undefined for an agent session that already has a name", () => {
     renderWithSession({ sessionId: "s1", kind: "agent", status: "idle", name: "Existing" });
     expect(paneApi.onTitleDetectedById["s1"]).toBeUndefined();
+  });
+});
+
+describe("onCwdChange wiring", () => {
+  it("calls updateLiveCwd with the workspace, session, and reported cwd", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
+    renderApp();
+    const cb = paneApi.onCwdChangeById["s1"];
+    expect(cb).toBeTypeOf("function");
+    cb!("/home/user/other");
+    expect(mockStore.updateLiveCwd).toHaveBeenCalledWith(WORKBENCH.id, "s1", "/home/user/other");
+  });
+});
+
+describe("onShellReady wiring", () => {
+  it("calls markShellReady with the workspace and session id", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
+    renderApp();
+    const cb = paneApi.onShellReadyById["s1"];
+    expect(cb).toBeTypeOf("function");
+    cb!();
+    expect(mockStore.markShellReady).toHaveBeenCalledWith(WORKBENCH.id, "s1");
   });
 });
 

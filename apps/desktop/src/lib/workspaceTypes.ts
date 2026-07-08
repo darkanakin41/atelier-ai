@@ -21,6 +21,13 @@ export type Session = {
   // once. Undefined/false means the next launch should use --session-id;
   // true means it should use --resume.
   claudeSessionStarted?: boolean;
+  // The shell's live working directory (OSC 7), tracked as the shell reports
+  // `cd`s. Runtime-only — NOT persisted to the restore blueprint (a restart
+  // relaunches into the workspace's static `folder` and re-derives this).
+  liveCwd?: string;
+  // Whether the shell wrapper's OSC 777 ready marker has fired for this pane's
+  // current PTY. Runtime-only, resets on relaunch.
+  shellReady?: boolean;
 };
 
 export type SplitDirection = "horizontal" | "vertical";

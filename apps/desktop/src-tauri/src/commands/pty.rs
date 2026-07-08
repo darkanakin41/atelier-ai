@@ -1,3 +1,4 @@
+use crate::commands::osc::{OscEvent, OscScanner};
 use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -66,6 +67,17 @@ struct PtyExitPayload {
     exit_code: Option<i64>,
 }
 
+#[derive(Serialize, Clone)]
+struct PtyCwdPayload {
+    id: String,
+    cwd: String,
+}
+
+#[derive(Serialize, Clone)]
+struct PtyReadyPayload {
+    id: String,
+}
+
 #[tauri::command]
 pub fn pty_start(
     app: AppHandle,
@@ -93,6 +105,11 @@ pub fn pty_start(
             pixel_height: 0,
         })
         .map_err(|e| e.to_string())?;
+
+    // ssh is the only command that hosts a POSIX shell on a remote host; every
+    // other local command (pwsh.exe) hosts a Windows shell — see OscScanner's
+    // is_remote doc comment for why this distinction matters for OSC 7 parsing.
+    let is_remote = args.command.eq_ignore_ascii_case("ssh");
 
     let mut cmd = CommandBuilder::new(&args.command);
     for arg in &args.args {
@@ -145,12 +162,29 @@ pub fn pty_start(
     thread::spawn(move || {
         let mut buf = [0u8; 4096];
         let mut log = log_writer;
+        let mut osc_scanner = OscScanner::new(is_remote);
         loop {
             match reader.read(&mut buf) {
                 Ok(0) => break,
                 Ok(n) => {
                     if let Some(ref mut w) = log {
                         let _ = w.write_all(&buf[..n]);
+                    }
+                    for event in osc_scanner.scan(&buf[..n]) {
+                        match event {
+                            OscEvent::Cwd(cwd) => {
+                                let _ = app_handle.emit(
+                                    "pty-cwd",
+                                    PtyCwdPayload { id: id.clone(), cwd },
+                                );
+                            }
+                            OscEvent::Ready => {
+                                let _ = app_handle.emit(
+                                    "pty-ready",
+                                    PtyReadyPayload { id: id.clone() },
+                                );
+                            }
+                        }
                     }
                     // Forward raw bytes over the per-session channel — no UTF-8
                     // decode here, so multi-byte chars split across reads stay

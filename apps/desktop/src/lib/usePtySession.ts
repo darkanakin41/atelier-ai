@@ -49,6 +49,10 @@ type Options = {
   /** True only for `kind === "agent"` sessions; gates status-integration install/watch. */
   agentSession: boolean;
   onTitle?: (title: string) => void;
+  /** Live cwd (OSC 7), re-fired every time the shell reports a new one. */
+  onCwdChange?: (cwd: string) => void;
+  /** Fires once, when the shell wrapper's OSC 777 ready marker is seen. */
+  onShellReady?: () => void;
 };
 
 function readScreen(term: XTerm): string {
@@ -78,6 +82,8 @@ export function usePtySession(
     let disposed = false;
     let deterministic = false;
     let unlistenExit: (() => void) | undefined;
+    let unlistenCwd: (() => void) | undefined;
+    let unlistenReady: (() => void) | undefined;
     let writeDisposable: { dispose: () => void } | undefined;
     let resizeDisposable: { dispose: () => void } | undefined;
     let classifyTimer: ReturnType<typeof setTimeout> | undefined;
@@ -154,6 +160,14 @@ export function usePtySession(
         options.onExit?.(code);
         void streamer.close(exitCode);
         tauriTransport.kill(ptySessionId);
+      });
+      unlistenCwd = tauriTransport.onCwd((id, cwd) => {
+        if (id !== ptySessionId || disposed) return;
+        options.onCwdChange?.(cwd);
+      });
+      unlistenReady = tauriTransport.onReady((id) => {
+        if (id !== ptySessionId || disposed) return;
+        options.onShellReady?.();
       });
 
       if (disposed) return;
@@ -262,6 +276,8 @@ export function usePtySession(
       writeDisposable?.dispose();
       resizeDisposable?.dispose();
       unlistenExit?.();
+      unlistenCwd?.();
+      unlistenReady?.();
       unStatus?.();
       unTitle?.();
       sessionTitleTransport.stop(ptySessionId);

@@ -857,6 +857,58 @@ describe("tree layout actions", () => {
     expect(sessionStatusOf(id, sid)).toBe("exited");
   });
 
+  it("updateLiveCwd sets a leaf's liveCwd field", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    useWorkspaces.getState().updateLiveCwd(id, sid, "/home/user/other");
+    expect(leavesOf(id)[0].session.liveCwd).toBe("/home/user/other");
+  });
+
+  it("updateLiveCwd overwrites a prior liveCwd as the shell reports new cds", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    useWorkspaces.getState().updateLiveCwd(id, sid, "/a");
+    useWorkspaces.getState().updateLiveCwd(id, sid, "/b");
+    expect(leavesOf(id)[0].session.liveCwd).toBe("/b");
+  });
+
+  it("updateLiveCwd is a no-op for an unknown workspace", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    const before = useWorkspaces.getState().layouts;
+    useWorkspaces.getState().updateLiveCwd("no-such-workspace", sid, "/x");
+    expect(useWorkspaces.getState().layouts).toBe(before);
+  });
+
+  it("markShellReady sets a leaf's shellReady flag", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    useWorkspaces.getState().markShellReady(id, sid);
+    expect(leavesOf(id)[0].session.shellReady).toBe(true);
+  });
+
+  it("markShellReady stays true once set, on a repeated call", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    useWorkspaces.getState().markShellReady(id, sid);
+    useWorkspaces.getState().markShellReady(id, sid);
+    expect(leavesOf(id)[0].session.shellReady).toBe(true);
+  });
+
+  it("markShellReady is a no-op for an unknown workspace", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    const before = useWorkspaces.getState().layouts;
+    useWorkspaces.getState().markShellReady("no-such-workspace", sid);
+    expect(useWorkspaces.getState().layouts).toBe(before);
+  });
+
   it("applySessionEvent drives status through the reducer", () => {
     const id = seedActiveWorkspace();
     useWorkspaces.getState().addSession(id);

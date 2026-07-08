@@ -59,6 +59,8 @@ function App() {
   const applySessionEvent = useWorkspaces((s) => s.applySessionEvent);
   const renameSession = useWorkspaces((s) => s.renameSession);
   const applyDerivedTitle = useWorkspaces((s) => s.applyDerivedTitle);
+  const updateLiveCwd = useWorkspaces((s) => s.updateLiveCwd);
+  const markShellReady = useWorkspaces((s) => s.markShellReady);
   const resetSession = useWorkspaces((s) => s.resetSession);
   const flagSession = useWorkspaces((s) => s.flagSession);
   const markClaudeSessionStarted = useWorkspaces((s) => s.markClaudeSessionStarted);
@@ -550,6 +552,8 @@ function App() {
                                       }
                                     : undefined
                                 }
+                                onCwdChange={(cwd) => updateLiveCwd(wsId, session.sessionId, cwd)}
+                                onShellReady={() => markShellReady(wsId, session.sessionId)}
                                 onFirstSubmit={
                                   shouldMarkClaudeSessionStarted(session)
                                     ? () => markClaudeSessionStarted(wsId, session.sessionId)

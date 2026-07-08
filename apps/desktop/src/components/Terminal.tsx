@@ -64,6 +64,9 @@ type Props = {
   /** Return true to intercept the key (prevents PTY forwarding). */
   onShortcut?: (e: KeyboardEvent) => boolean;
   onTitle?: (title: string) => void;
+  onCwdChange?: (cwd: string) => void;
+  /** Called once, when the shell wrapper's OSC 777 ready marker is seen. */
+  onShellReady?: () => void;
   /** Called once, the first time a submitted turn actually completes (a
    * "submitted" event followed by "done" or "blocked") — used to mark a
    * Claude session as actually launched. A process that never received a
@@ -74,7 +77,7 @@ type Props = {
 };
 
 export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
-  { sessionId, ptyId, kind, watchSessionId, workspaceId, command, args, cwd, env, agentId, remoteHost, statusPath, fontSize, visible, rendererPool = DEFAULT_RENDERER_POOL, onExit, onEvent, onShortcut, onTitle, onFirstSubmit },
+  { sessionId, ptyId, kind, watchSessionId, workspaceId, command, args, cwd, env, agentId, remoteHost, statusPath, fontSize, visible, rendererPool = DEFAULT_RENDERER_POOL, onExit, onEvent, onShortcut, onTitle, onCwdChange, onShellReady, onFirstSubmit },
   ref,
 ) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -362,6 +365,8 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       onEvent?.(event);
     },
     onTitle,
+    onCwdChange,
+    onShellReady,
   });
 
   usePtyWatch(ptyId, xtermRef, { watchSessionId: kind === "watch" ? watchSessionId : undefined });

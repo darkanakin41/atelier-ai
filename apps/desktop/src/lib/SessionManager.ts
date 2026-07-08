@@ -19,9 +19,28 @@ export interface PtyTransport {
   kill(id: string): void;
   /** Subscribe to exit for all sessions. Returns unsubscribe fn. */
   onExit(handler: (id: string, code: number | null) => void): () => void;
+  /** Subscribe to live-cwd updates (OSC 7) for all sessions. Returns unsubscribe fn. */
+  onCwd(handler: (id: string, cwd: string) => void): () => void;
+  /** Subscribe to the shell-ready marker (OSC 777) for all sessions. Returns unsubscribe fn. */
+  onReady(handler: (id: string) => void): () => void;
 }
 
 type PtyExitPayload = { id: string; exit_code: number | null };
+type PtyCwdPayload = { id: string; cwd: string };
+type PtyReadyPayload = { id: string };
+
+// Shared by every id-scoped Tauri event subscription below: listen() resolves
+// asynchronously, so a caller that unsubscribes before it resolves must still
+// have that unlisten fn called once it arrives — `cancelled` covers that race.
+function subscribeEvent<T>(event: string, handler: (payload: T) => void): () => void {
+  let cancelled = false;
+  let unlisten: (() => void) | undefined;
+  listen<T>(event, (e) => handler(e.payload)).then((fn) => {
+    if (cancelled) fn();
+    else unlisten = fn;
+  });
+  return () => { cancelled = true; unlisten?.(); };
+}
 
 class TauriPtyTransport implements PtyTransport {
   async start(params: SessionStartParams, onData: (bytes: Uint8Array) => void): Promise<void> {
@@ -45,15 +64,15 @@ class TauriPtyTransport implements PtyTransport {
   }
 
   onExit(handler: (id: string, code: number | null) => void): () => void {
-    let cancelled = false;
-    let unlisten: (() => void) | undefined;
-    listen<PtyExitPayload>("pty-exit", (event) => {
-      handler(event.payload.id, event.payload.exit_code);
-    }).then((fn) => {
-      if (cancelled) fn();
-      else unlisten = fn;
-    });
-    return () => { cancelled = true; unlisten?.(); };
+    return subscribeEvent<PtyExitPayload>("pty-exit", (p) => handler(p.id, p.exit_code));
+  }
+
+  onCwd(handler: (id: string, cwd: string) => void): () => void {
+    return subscribeEvent<PtyCwdPayload>("pty-cwd", (p) => handler(p.id, p.cwd));
+  }
+
+  onReady(handler: (id: string) => void): () => void {
+    return subscribeEvent<PtyReadyPayload>("pty-ready", (p) => handler(p.id));
   }
 }
 

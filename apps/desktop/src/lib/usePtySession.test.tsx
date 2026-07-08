@@ -8,6 +8,8 @@ const mockTransport = vi.hoisted(() => ({
   resize: vi.fn(),
   kill: vi.fn(),
   onExit: vi.fn(),
+  onCwd: vi.fn(),
+  onReady: vi.fn(),
 }));
 vi.mock("./SessionManager", () => ({ default: mockTransport }));
 
@@ -75,10 +77,14 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: mockInvoke }));
 
 let capturedDataHandler: ((bytes: Uint8Array) => void) | undefined;
 let capturedExitHandler: ((id: string, code: number | null) => void) | undefined;
+let capturedCwdHandler: ((id: string, cwd: string) => void) | undefined;
+let capturedReadyHandler: ((id: string) => void) | undefined;
 // The hook addresses the Rust session by a per-mount id, not the ptyId arg, so
 // tests resolve the actual id from the `start` call rather than hardcoding it.
 let capturedStartId: string | undefined;
 const mockUnlistenExit = vi.fn();
+const mockUnlistenCwd = vi.fn();
+const mockUnlistenReady = vi.fn();
 
 // The classifier reads term.buffer (set via _setScreen), so chunk contents don't matter.
 const BYTES = new Uint8Array([1]);
@@ -120,6 +126,8 @@ describe("usePtySession", () => {
   beforeEach(async () => {
     capturedDataHandler = undefined;
     capturedExitHandler = undefined;
+    capturedCwdHandler = undefined;
+    capturedReadyHandler = undefined;
     capturedStartId = undefined;
     mockStreamerInstance.constructedWith = undefined;
     vi.clearAllMocks();
@@ -131,6 +139,8 @@ describe("usePtySession", () => {
     mockInvoke.mockReset().mockResolvedValue(undefined);
     mockTransport.start.mockImplementation((params, onData) => { capturedStartId = params.id; capturedDataHandler = onData; return Promise.resolve(undefined); });
     mockTransport.onExit.mockImplementation((h) => { capturedExitHandler = h; return mockUnlistenExit; });
+    mockTransport.onCwd.mockImplementation((h) => { capturedCwdHandler = h; return mockUnlistenCwd; });
+    mockTransport.onReady.mockImplementation((h) => { capturedReadyHandler = h; return mockUnlistenReady; });
     const mod = await import("./usePtySession");
     usePtySession = mod.usePtySession;
     mod.__resetStatusIntegrationCache();
@@ -293,6 +303,66 @@ describe("usePtySession", () => {
     await act(async () => {});
     act(() => { capturedExitHandler?.(capturedStartId!, 3); });
     expect(mockStreamerInstance.close).toHaveBeenCalledWith(3);
+  });
+
+  it("onCwd handler calls options.onCwdChange with the reported cwd", async () => {
+    const term = makeFakeTerm();
+    const ref = { current: term };
+    const onCwdChange = vi.fn();
+    renderHook(() =>
+      usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], onCwdChange }),
+    );
+    await act(async () => {});
+    act(() => { capturedCwdHandler?.(capturedStartId!, "/home/user/other"); });
+    expect(onCwdChange).toHaveBeenCalledWith("/home/user/other");
+  });
+
+  it("ignores an onCwd event for a different (stale) session id", async () => {
+    const term = makeFakeTerm();
+    const ref = { current: term };
+    const onCwdChange = vi.fn();
+    renderHook(() =>
+      usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], onCwdChange }),
+    );
+    await act(async () => {});
+    act(() => { capturedCwdHandler?.("some-other-id", "/tmp"); });
+    expect(onCwdChange).not.toHaveBeenCalled();
+  });
+
+  it("onReady handler calls options.onShellReady", async () => {
+    const term = makeFakeTerm();
+    const ref = { current: term };
+    const onShellReady = vi.fn();
+    renderHook(() =>
+      usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], onShellReady }),
+    );
+    await act(async () => {});
+    act(() => { capturedReadyHandler?.(capturedStartId!); });
+    expect(onShellReady).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores an onReady event for a different (stale) session id", async () => {
+    const term = makeFakeTerm();
+    const ref = { current: term };
+    const onShellReady = vi.fn();
+    renderHook(() =>
+      usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], onShellReady }),
+    );
+    await act(async () => {});
+    act(() => { capturedReadyHandler?.("some-other-id"); });
+    expect(onShellReady).not.toHaveBeenCalled();
+  });
+
+  it("unsubscribes onCwd/onReady listeners on cleanup", async () => {
+    const term = makeFakeTerm();
+    const ref = { current: term };
+    const { unmount } = renderHook(() =>
+      usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [] }),
+    );
+    await act(async () => {});
+    unmount();
+    expect(mockUnlistenCwd).toHaveBeenCalled();
+    expect(mockUnlistenReady).toHaveBeenCalled();
   });
 
   it("shows exit events that arrive before start() resolves (e.g. immediate SSH failure)", async () => {
