@@ -21,7 +21,9 @@ export function replaceSession(
   fn: (s: Session) => Session,
 ): PaneNode {
   if (node.type === "leaf") {
-    return node.session.sessionId === sessionId ? { ...node, session: fn(node.session) } : node;
+    if (node.session.sessionId !== sessionId) return node;
+    const next = fn(node.session);
+    return next === node.session ? node : { ...node, session: next };
   }
   let changed = false;
   const children = node.children.map((c) => {

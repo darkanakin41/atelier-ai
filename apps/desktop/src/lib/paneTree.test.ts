@@ -53,6 +53,26 @@ describe("paneTree traversal", () => {
     expect(next.session.name).toBe("updated");
     expect(next).not.toBe(root);
   });
+
+  it("replaceSession returns the same root reference when fn is a no-op", () => {
+    const tree = split("horizontal", [leaf("a"), leaf("b")]);
+    const next = replaceSession(tree, "a", (s) => s);
+    expect(next).toBe(tree);
+  });
+
+  it("replaceSession returns the same bare leaf root when fn is a no-op", () => {
+    const root = leaf("a");
+    const next = replaceSession(root, "a", (s) => s);
+    expect(next).toBe(root);
+  });
+
+  it("replaceSession preserves nested sibling references when the matched leaf's fn is a no-op", () => {
+    const inner = split("vertical", [leaf("b"), leaf("c")]);
+    const tree = split("horizontal", [leaf("a"), inner]);
+    const next = replaceSession(tree, "b", (s) => s) as SplitNode;
+    expect(next).toBe(tree);
+    expect(next.children[1]).toBe(inner);
+  });
 });
 
 describe("splitLeaf", () => {
