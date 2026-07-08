@@ -17,6 +17,7 @@ import { SkillDetail } from "@/components/organisms/SkillDetail";
 import { useSkills } from "@/store/skills";
 import { useWorkspaces } from "@/store/workspaces";
 import { PreviewTabBody } from "@/components/organisms/PreviewTabBody";
+import { AtelierRunPanel } from "@/components/organisms/AtelierRunPanel";
 
 type NpmScript = { name: string; command: string };
 type NpmScriptsData = { package_manager: string; scripts: NpmScript[] };
@@ -168,9 +169,7 @@ export function WorkspacePanel({ workspaceId, folder, remoteHost, width, onRunSc
     }
   };
 
-  const handleRun = (type: "npm" | "make", name: string) => {
-    const pm = npmSection.data?.package_manager ?? "npm";
-    const invocation = type === "make" ? `make ${name}` : `${pm} run ${name}`;
+  const runInvocation = (name: string, invocation: string) => {
     if (remoteHost) {
       const safeFolder = folder.replace(/'/g, "'\\''");
       onRunScript({
@@ -188,6 +187,12 @@ export function WorkspacePanel({ workspaceId, folder, remoteHost, width, onRunSc
         cwd: folder,
       });
     }
+  };
+
+  const handleRun = (type: "npm" | "make", name: string) => {
+    const pm = npmSection.data?.package_manager ?? "npm";
+    const invocation = type === "make" ? `make ${name}` : `${pm} run ${name}`;
+    runInvocation(name, invocation);
   };
 
   const q = filter.toLowerCase();
@@ -295,6 +300,11 @@ export function WorkspacePanel({ workspaceId, folder, remoteHost, width, onRunSc
           </div>
         )}
         <div className="flex-1 overflow-y-auto">
+          {!remoteHost && (
+            <div className="flex flex-col px-2 pt-2">
+              <AtelierRunPanel folder={folder} onRun={runInvocation} />
+            </div>
+          )}
           {bothDoneEmpty ? (
             <p className="px-4 py-3 font-mono text-[10px] text-muted-foreground/30">
               {filter ? "No matches." : "No tools found."}

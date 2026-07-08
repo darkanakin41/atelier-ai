@@ -1,4 +1,6 @@
 import { useRef, useState } from "react";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { ExternalLink } from "lucide-react";
 import { ErrorBanner } from "@/components/molecules/ErrorBanner";
 import { usePreviewIpc } from "@/lib/usePreviewIpc";
 
@@ -43,6 +45,17 @@ export function PreviewTabBody({ workspaceId, url, detectedUrl, onOpenUrl, onClo
           onKeyDown={(e) => { if (e.key === "Enter") handleNavigate(); }}
           className="min-w-0 flex-1 bg-transparent font-mono text-[9px] text-foreground outline-none placeholder:text-muted-foreground/30"
         />
+        {url && (
+          <button
+            type="button"
+            onClick={() => void openUrl(url)}
+            className="text-muted-foreground/40 transition-colors hover:text-foreground"
+            title="Open in default browser"
+            aria-label="Open in default browser"
+          >
+            <ExternalLink className="size-2.5" />
+          </button>
+        )}
         <button
           type="button"
           onClick={onClose}
@@ -70,6 +83,14 @@ export function PreviewTabBody({ workspaceId, url, detectedUrl, onOpenUrl, onClo
             aria-label={`Open ${detectedUrl}`}
           >
             Open
+          </button>
+          <button
+            type="button"
+            onClick={() => void openUrl(detectedUrl)}
+            className="font-mono text-[9px] text-green-300 underline hover:text-green-100"
+            aria-label={`Open ${detectedUrl} in default browser`}
+          >
+            Open in browser
           </button>
         </div>
       )}

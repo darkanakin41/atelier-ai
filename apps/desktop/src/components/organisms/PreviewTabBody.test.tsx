@@ -2,8 +2,12 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { PreviewTabBody } from "./PreviewTabBody";
 
-const { mockInvoke } = vi.hoisted(() => ({ mockInvoke: vi.fn().mockResolvedValue(undefined) }));
+const { mockInvoke, mockOpenUrl } = vi.hoisted(() => ({
+  mockInvoke: vi.fn().mockResolvedValue(undefined),
+  mockOpenUrl: vi.fn().mockResolvedValue(undefined),
+}));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mockInvoke }));
+vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: mockOpenUrl }));
 
 global.ResizeObserver = class ResizeObserver {
   observe() {}
@@ -66,8 +70,25 @@ describe("PreviewTabBody", () => {
   it("calls onOpenUrl with detectedUrl when banner Open button is clicked", () => {
     const onOpenUrl = vi.fn();
     render(<PreviewTabBody {...baseProps} url={null} detectedUrl="http://localhost:5173" onOpenUrl={onOpenUrl} />);
-    fireEvent.click(screen.getByRole("button", { name: /open/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Open http://localhost:5173" }));
     expect(onOpenUrl).toHaveBeenCalledWith("http://localhost:5173");
+  });
+
+  it("opens the detected URL in the default browser when the banner's browser button is clicked", () => {
+    render(<PreviewTabBody {...baseProps} url={null} detectedUrl="http://localhost:5173" />);
+    fireEvent.click(screen.getByRole("button", { name: "Open http://localhost:5173 in default browser" }));
+    expect(mockOpenUrl).toHaveBeenCalledWith("http://localhost:5173");
+  });
+
+  it("shows an external-open button for the active url and opens it in the default browser", () => {
+    render(<PreviewTabBody {...baseProps} url="http://localhost:5173" />);
+    fireEvent.click(screen.getByRole("button", { name: /open in default browser/i }));
+    expect(mockOpenUrl).toHaveBeenCalledWith("http://localhost:5173");
+  });
+
+  it("does not show the external-open button when there is no active url", () => {
+    render(<PreviewTabBody {...baseProps} url={null} detectedUrl={null} />);
+    expect(screen.queryByRole("button", { name: /open in default browser/i })).not.toBeInTheDocument();
   });
 
   it("calls onOpenUrl when Enter is pressed in the URL input", () => {
