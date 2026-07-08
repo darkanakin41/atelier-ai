@@ -2,11 +2,14 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import Fastify from "fastify";
 import { sessionRoutes } from "./sessions.js";
 import { zodErrorHandler } from "../lib/errorHandler.js";
+import { CHANNEL } from "../db/listener.js";
+import { flattenSqlQueryChunks } from "../testUtils/sql.js";
 
 const mockDb = vi.hoisted(() => ({
   select: vi.fn(),
   insert: vi.fn(),
   update: vi.fn(),
+  transaction: vi.fn(),
 }));
 
 vi.mock("../db/client.js", () => ({ db: mockDb }));
@@ -117,13 +120,20 @@ describe("sessionRoutes", () => {
   });
 
   describe("PATCH /sessions/:id/close", () => {
-    it("closes the session and returns the updated record", async () => {
-      const closed = { ...sampleSession, exitedAt: "2024-01-01T01:00:00.000Z", exitCode: 0 };
+    function mockTxUpdate(rows: unknown[]) {
       const chain = { set: vi.fn(), where: vi.fn(), returning: vi.fn() };
       chain.set.mockReturnValue(chain);
       chain.where.mockReturnValue(chain);
-      chain.returning.mockResolvedValue([closed]);
-      mockDb.update.mockReturnValue(chain);
+      chain.returning.mockResolvedValue(rows);
+      const execute = vi.fn().mockResolvedValue(undefined);
+      const tx = { update: vi.fn().mockReturnValue(chain), execute };
+      mockDb.transaction.mockImplementation(async (cb: (tx: unknown) => unknown) => cb(tx));
+      return { chain, execute, tx };
+    }
+
+    it("closes the session and returns the updated record", async () => {
+      const closed = { ...sampleSession, exitedAt: "2024-01-01T01:00:00.000Z", exitCode: 0 };
+      mockTxUpdate([closed]);
 
       const res = await app.inject({
         method: "PATCH",
@@ -138,11 +148,7 @@ describe("sessionRoutes", () => {
 
     it("accepts null exitCode", async () => {
       const closed = { ...sampleSession, exitedAt: "2024-01-01T01:00:00.000Z", exitCode: null };
-      const chain = { set: vi.fn(), where: vi.fn(), returning: vi.fn() };
-      chain.set.mockReturnValue(chain);
-      chain.where.mockReturnValue(chain);
-      chain.returning.mockResolvedValue([closed]);
-      mockDb.update.mockReturnValue(chain);
+      mockTxUpdate([closed]);
 
       const res = await app.inject({
         method: "PATCH",
@@ -155,11 +161,7 @@ describe("sessionRoutes", () => {
     });
 
     it("sets exitedAt to a Date in the set() call", async () => {
-      const chain = { set: vi.fn(), where: vi.fn(), returning: vi.fn() };
-      chain.set.mockReturnValue(chain);
-      chain.where.mockReturnValue(chain);
-      chain.returning.mockResolvedValue([{ ...sampleSession, exitedAt: "2024-01-01T01:00:00.000Z", exitCode: 1 }]);
-      mockDb.update.mockReturnValue(chain);
+      const { chain } = mockTxUpdate([{ ...sampleSession, exitedAt: "2024-01-01T01:00:00.000Z", exitCode: 1 }]);
 
       await app.inject({
         method: "PATCH",
@@ -171,12 +173,27 @@ describe("sessionRoutes", () => {
       expect(chain.set).toHaveBeenCalledWith(expect.objectContaining({ exitedAt: expect.any(Date), exitCode: 1 }));
     });
 
-    it("returns 404 when no session matches the id", async () => {
-      const chain = { set: vi.fn(), where: vi.fn(), returning: vi.fn() };
-      chain.set.mockReturnValue(chain);
-      chain.where.mockReturnValue(chain);
-      chain.returning.mockResolvedValue([]);
-      mockDb.update.mockReturnValue(chain);
+    it("notifies the closed channel after a successful update", async () => {
+      const { execute } = mockTxUpdate([{ ...sampleSession, exitedAt: "2024-01-01T01:00:00.000Z", exitCode: 0 }]);
+
+      await app.inject({
+        method: "PATCH",
+        url: `/sessions/${SESS_ID}/close`,
+        headers: { "content-type": "application/json" },
+        payload: JSON.stringify({ exitCode: 0 }),
+      });
+
+      expect(execute).toHaveBeenCalledTimes(1);
+      const [sqlArg] = execute.mock.calls[0];
+      const flattened = flattenSqlQueryChunks(sqlArg);
+      expect(flattened.text).toContain("pg_notify");
+      expect(flattened.params).toContain(CHANNEL);
+      const expectedPayload = JSON.stringify({ sessionId: SESS_ID, kind: "closed" });
+      expect(flattened.params).toContain(expectedPayload);
+    });
+
+    it("returns 404 and does not notify when no session matches the id", async () => {
+      const { execute } = mockTxUpdate([]);
 
       const res = await app.inject({
         method: "PATCH",
@@ -187,6 +204,7 @@ describe("sessionRoutes", () => {
 
       expect(res.statusCode).toBe(404);
       expect(res.json()).toEqual({ error: "not found" });
+      expect(execute).not.toHaveBeenCalled();
     });
   });
 

@@ -30,6 +30,7 @@ import { ShortcutsModal } from "@/components/organisms/ShortcutsModal";
 import { AGENTS, buildCommand, buildTerminalCommand } from "@/lib/agents";
 import { useConfirm } from "@/lib/useConfirm";
 import { LaunchPopover } from "@/components/molecules/LaunchPopover";
+import { WatchPopover } from "@/components/molecules/WatchPopover";
 import { remoteStatusFilePath } from "@/lib/statusFile";
 import { getHljs } from "@/lib/highlight";
 import { useNotificationWatcher } from "@/lib/useNotificationWatcher";
@@ -59,6 +60,7 @@ function App() {
   const flagSession = useWorkspaces((s) => s.flagSession);
   const deactivate = useWorkspaces((s) => s.deactivate);
   const updateLaunchDefaults = useWorkspaces((s) => s.updateLaunchDefaults);
+  const addWatchSession = useWorkspaces((s) => s.addWatchSession);
   const stepResize = useWorkspaces((s) => s.stepResize);
   const focusAdjacentPane = useWorkspaces((s) => s.focusAdjacentPane);
 
@@ -373,6 +375,12 @@ function App() {
                     onSaveDefault={(opts) => updateLaunchDefaults(activeId, opts)}
                   />
                 )}
+                {activeId && (
+                  <WatchPopover
+                    workspaceId={activeId}
+                    onWatch={(sessionId) => addWatchSession(activeId, sessionId)}
+                  />
+                )}
               </>
             )}
             {isWorkbenchSpace && (
@@ -492,7 +500,9 @@ function App() {
                             const cmd =
                               session.kind === "terminal"
                                 ? buildTerminalCommand(ws.folder, ws.remoteHost)
-                                : buildCommand(ws.agentId, ws.folder, ws.remoteHost, remoteStatus, session.launchOptions, session.initialPrompt);
+                                : session.kind === "watch"
+                                  ? { command: "", args: [] as string[], cwd: undefined }
+                                  : buildCommand(ws.agentId, ws.folder, ws.remoteHost, remoteStatus, session.launchOptions, session.initialPrompt);
                             return (
                               <SessionPane
                                 key={`${session.sessionId}:${session.epoch ?? 0}`}

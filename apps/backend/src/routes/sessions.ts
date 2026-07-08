@@ -1,8 +1,10 @@
 import type { FastifyInstance } from "fastify";
-import { asc, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { db } from "../db/client.js";
-import { sessions, ptyEvents } from "../db/schema.js";
+import { sessions } from "../db/schema.js";
 import { CreateSessionSchema, CloseSessionSchema } from "@atelier/shared";
+import { sessionExists, getTranscript } from "../db/ptyEvents.js";
+import { notify } from "../db/listener.js";
 
 export async function sessionRoutes(app: FastifyInstance) {
   app.get<{ Params: { workspaceId: string } }>(
@@ -24,31 +26,23 @@ export async function sessionRoutes(app: FastifyInstance) {
 
   app.patch<{ Params: { id: string } }>("/sessions/:id/close", async (req, reply) => {
     const body = CloseSessionSchema.parse(req.body);
-    const [updated] = await db
-      .update(sessions)
-      .set({ exitedAt: new Date(), exitCode: body.exitCode })
-      .where(eq(sessions.id, req.params.id))
-      .returning();
+    const sessionId = req.params.id;
+    const updated = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(sessions)
+        .set({ exitedAt: new Date(), exitCode: body.exitCode })
+        .where(eq(sessions.id, sessionId))
+        .returning();
+      if (!row) return undefined;
+      await notify(tx, { sessionId, kind: "closed" });
+      return row;
+    });
     if (!updated) return reply.status(404).send({ error: "not found" });
     return updated;
   });
 
   app.get<{ Params: { id: string } }>("/sessions/:id/transcript", async (req, reply) => {
-    const [session] = await db
-      .select()
-      .from(sessions)
-      .where(eq(sessions.id, req.params.id));
-    if (!session) return reply.status(404).send({ error: "not found" });
-
-    const events = await db
-      .select()
-      .from(ptyEvents)
-      .where(eq(ptyEvents.sessionId, req.params.id))
-      .orderBy(asc(ptyEvents.ts));
-
-    return events.map((e) => ({
-      ts: e.ts,
-      data: Buffer.from(e.data as unknown as Buffer).toString("base64"),
-    }));
+    if (!(await sessionExists(req.params.id))) return reply.status(404).send({ error: "not found" });
+    return getTranscript(req.params.id);
   });
 }

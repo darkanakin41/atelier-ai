@@ -4,10 +4,12 @@ import websocket from "@fastify/websocket";
 import { WebSocket } from "ws";
 import type { AddressInfo } from "net";
 import { ptyIngestRoutes } from "./pty-ingest.js";
+import { CHANNEL } from "../db/listener.js";
+import { flattenSqlQueryChunks } from "../testUtils/sql.js";
 
 const mockDb = vi.hoisted(() => ({
   select: vi.fn(),
-  insert: vi.fn(),
+  transaction: vi.fn(),
 }));
 
 vi.mock("../db/client.js", () => ({ db: mockDb }));
@@ -44,6 +46,17 @@ function waitClose(ws: WebSocket): Promise<{ code: number; reason: string }> {
   });
 }
 
+// mockTx.insert(...).values(...).returning(...) resolves with a row whose
+// id increments per call, so multi-chunk tests can assert distinct NOTIFY payloads.
+function makeMockTx() {
+  let nextId = 1;
+  const execute = vi.fn().mockResolvedValue(undefined);
+  const returning = vi.fn().mockImplementation(() => Promise.resolve([{ id: nextId++ }]));
+  const values = vi.fn().mockReturnValue({ returning });
+  const insert = vi.fn().mockReturnValue({ values });
+  return { insert, execute, values, returning };
+}
+
 describe("ptyIngestRoutes", () => {
   let app: ReturnType<typeof buildApp>;
   let port: number;
@@ -73,7 +86,7 @@ describe("ptyIngestRoutes", () => {
       expect(reason).toBe("session not found");
     });
 
-    it("does not insert anything when the session does not exist", async () => {
+    it("does not open a transaction when the session does not exist", async () => {
       const sessionChain = { from: vi.fn(), where: vi.fn() };
       sessionChain.from.mockReturnValue(sessionChain);
       sessionChain.where.mockResolvedValue([]);
@@ -82,7 +95,7 @@ describe("ptyIngestRoutes", () => {
       const ws = new WebSocket(`ws://127.0.0.1:${port}/sessions/${SESS_ID}/stream`);
       await waitClose(ws);
 
-      expect(mockDb.insert).not.toHaveBeenCalled();
+      expect(mockDb.transaction).not.toHaveBeenCalled();
     });
 
     it("stays open when the session exists", async () => {
@@ -97,34 +110,69 @@ describe("ptyIngestRoutes", () => {
       await waitClose(ws);
     });
 
-    it("inserts a pty_event row when a valid chunk is received", async () => {
+    it("inserts a pty_event row and notifies within one transaction", async () => {
       const sessionChain = { from: vi.fn(), where: vi.fn() };
       sessionChain.from.mockReturnValue(sessionChain);
       sessionChain.where.mockResolvedValue([sampleSession]);
       mockDb.select.mockReturnValue(sessionChain);
 
-      let insertDoneResolve!: () => void;
-      const insertDone = new Promise<void>((r) => { insertDoneResolve = r; });
-      const insertChain = {
-        values: vi.fn().mockImplementation(() => {
-          insertDoneResolve();
-          return Promise.resolve(undefined);
-        }),
-      };
-      mockDb.insert.mockReturnValue(insertChain);
+      const tx = makeMockTx();
+      let txDoneResolve!: () => void;
+      const txDone = new Promise<void>((r) => { txDoneResolve = r; });
+      mockDb.transaction.mockImplementation(async (cb: (tx: unknown) => Promise<void>) => {
+        await cb(tx);
+        txDoneResolve();
+      });
 
       const ws = await openWs(port, `/sessions/${SESS_ID}/stream`);
       const chunkTs = 1704067201000;
       const rawBytes = Buffer.from("hello pty");
       ws.send(JSON.stringify({ ts: chunkTs, data: rawBytes.toString("base64") }));
 
-      await insertDone;
+      await txDone;
 
-      expect(insertChain.values).toHaveBeenCalledWith({
+      expect(tx.insert).toHaveBeenCalled();
+      expect(tx.values).toHaveBeenCalledWith({
         sessionId: SESS_ID,
         ts: new Date(chunkTs),
         data: rawBytes,
       });
+      expect(tx.execute).toHaveBeenCalledTimes(1);
+      const [sqlArg] = tx.execute.mock.calls[0];
+      const flattened = flattenSqlQueryChunks(sqlArg);
+      expect(flattened.text).toContain("pg_notify");
+      expect(flattened.params).toContain(CHANNEL);
+
+      ws.close();
+      await waitClose(ws);
+    });
+
+    it("binds the NOTIFY payload as a parameter, not interpolated text (no manual escaping)", async () => {
+      const sessionChain = { from: vi.fn(), where: vi.fn() };
+      sessionChain.from.mockReturnValue(sessionChain);
+      sessionChain.where.mockResolvedValue([sampleSession]);
+      mockDb.select.mockReturnValue(sessionChain);
+
+      const tx = makeMockTx();
+      let txDoneResolve!: () => void;
+      const txDone = new Promise<void>((r) => { txDoneResolve = r; });
+      mockDb.transaction.mockImplementation(async (cb: (tx: unknown) => Promise<void>) => {
+        await cb(tx);
+        txDoneResolve();
+      });
+
+      const ws = await openWs(port, `/sessions/${SESS_ID}/stream`);
+      const chunkTs = 1704067201000;
+      ws.send(JSON.stringify({ ts: chunkTs, data: Buffer.from("hi").toString("base64") }));
+
+      await txDone;
+
+      const [sqlArg] = tx.execute.mock.calls[0];
+      const flattened = flattenSqlQueryChunks(sqlArg);
+      const expectedPayload = JSON.stringify({ sessionId: SESS_ID, kind: "chunk", eventId: 1 });
+      expect(flattened.params).toContain(expectedPayload);
+      // static text chunks contain no raw payload/session data, proving it is bound not interpolated
+      expect(flattened.text).not.toContain(SESS_ID);
 
       ws.close();
       await waitClose(ws);
@@ -136,23 +184,21 @@ describe("ptyIngestRoutes", () => {
       sessionChain.where.mockResolvedValue([sampleSession]);
       mockDb.select.mockReturnValue(sessionChain);
 
-      let insertDoneResolve!: () => void;
-      const insertDone = new Promise<void>((r) => { insertDoneResolve = r; });
-      const insertChain = {
-        values: vi.fn().mockImplementation(() => {
-          insertDoneResolve();
-          return Promise.resolve(undefined);
-        }),
-      };
-      mockDb.insert.mockReturnValue(insertChain);
+      const tx = makeMockTx();
+      let txDoneResolve!: () => void;
+      const txDone = new Promise<void>((r) => { txDoneResolve = r; });
+      mockDb.transaction.mockImplementation(async (cb: (tx: unknown) => Promise<void>) => {
+        await cb(tx);
+        txDoneResolve();
+      });
 
       const ws = await openWs(port, `/sessions/${SESS_ID}/stream`);
       const originalText = "\x1b[32mhello\x1b[0m";
       ws.send(JSON.stringify({ ts: 1000000000000, data: Buffer.from(originalText).toString("base64") }));
 
-      await insertDone;
+      await txDone;
 
-      const { data } = insertChain.values.mock.calls[0][0] as { data: Buffer };
+      const { data } = tx.values.mock.calls[0][0] as { data: Buffer };
       expect(Buffer.isBuffer(data)).toBe(true);
       expect(data.toString()).toBe(originalText);
 
@@ -160,7 +206,7 @@ describe("ptyIngestRoutes", () => {
       await waitClose(ws);
     });
 
-    it("closes with 1008 and does not insert when a malformed frame is received", async () => {
+    it("closes with 1008 and does not open a transaction when a malformed frame is received", async () => {
       const sessionChain = { from: vi.fn(), where: vi.fn() };
       sessionChain.from.mockReturnValue(sessionChain);
       sessionChain.where.mockResolvedValue([sampleSession]);
@@ -172,37 +218,34 @@ describe("ptyIngestRoutes", () => {
 
       expect(code).toBe(1008);
       expect(reason).toBe("invalid frame");
-      expect(mockDb.insert).not.toHaveBeenCalled();
+      expect(mockDb.transaction).not.toHaveBeenCalled();
     });
 
-    it("inserts each chunk individually for multiple messages", async () => {
+    it("runs one transaction per chunk for multiple messages", async () => {
       const sessionChain = { from: vi.fn(), where: vi.fn() };
       sessionChain.from.mockReturnValue(sessionChain);
       sessionChain.where.mockResolvedValue([sampleSession]);
       mockDb.select.mockReturnValue(sessionChain);
 
+      const tx = makeMockTx();
       let callCount = 0;
-      let secondInsertResolve!: () => void;
-      const secondInsertDone = new Promise<void>((r) => { secondInsertResolve = r; });
-
-      const insertChain = {
-        values: vi.fn().mockImplementation(() => {
-          callCount++;
-          if (callCount === 2) secondInsertResolve();
-          return Promise.resolve(undefined);
-        }),
-      };
-      mockDb.insert.mockReturnValue(insertChain);
+      let secondDoneResolve!: () => void;
+      const secondDone = new Promise<void>((r) => { secondDoneResolve = r; });
+      mockDb.transaction.mockImplementation(async (cb: (tx: unknown) => Promise<void>) => {
+        await cb(tx);
+        callCount++;
+        if (callCount === 2) secondDoneResolve();
+      });
 
       const ws = await openWs(port, `/sessions/${SESS_ID}/stream`);
       ws.send(JSON.stringify({ ts: 1000000000001, data: Buffer.from("chunk 1").toString("base64") }));
       ws.send(JSON.stringify({ ts: 1000000000002, data: Buffer.from("chunk 2").toString("base64") }));
 
-      await secondInsertDone;
+      await secondDone;
 
-      expect(insertChain.values).toHaveBeenCalledTimes(2);
-      expect(insertChain.values.mock.calls[0][0]).toMatchObject({ sessionId: SESS_ID, ts: new Date(1000000000001) });
-      expect(insertChain.values.mock.calls[1][0]).toMatchObject({ sessionId: SESS_ID, ts: new Date(1000000000002) });
+      expect(mockDb.transaction).toHaveBeenCalledTimes(2);
+      expect(tx.values.mock.calls[0][0]).toMatchObject({ sessionId: SESS_ID, ts: new Date(1000000000001) });
+      expect(tx.values.mock.calls[1][0]).toMatchObject({ sessionId: SESS_ID, ts: new Date(1000000000002) });
 
       ws.close();
       await waitClose(ws);

@@ -28,6 +28,8 @@ class MockWebSocket {
   close = vi.fn();
   onopen: ((e: Event) => void) | null = null;
   onerror: ((e: Event) => void) | null = null;
+  onmessage: ((e: MessageEvent) => void) | null = null;
+  onclose: ((e: Event) => void) | null = null;
 
   constructor(url: string) {
     this.url = url;
@@ -163,5 +165,191 @@ describe("PtyStreamer.close", () => {
     const streamer = new PtyStreamer(SESSION_ID);
     await streamer.start(WORKSPACE_ID);
     await expect(streamer.close(0)).resolves.toBeUndefined();
+  });
+});
+
+describe("localStreamSessionIds", () => {
+  it("adds the id on start and removes it on close", async () => {
+    const { PtyStreamer, localStreamSessionIds } = await import("./ptyStreaming");
+    const streamer = new PtyStreamer(SESSION_ID);
+    await streamer.start(WORKSPACE_ID);
+    expect(localStreamSessionIds.has(SESSION_ID)).toBe(true);
+
+    await streamer.close(0);
+    expect(localStreamSessionIds.has(SESSION_ID)).toBe(false);
+  });
+});
+
+describe("PtyWatcher.connect", () => {
+  it("resolves once the socket opens", async () => {
+    const { PtyWatcher } = await import("./ptyStreaming");
+    const watcher = new PtyWatcher();
+    await expect(watcher.connect(SESSION_ID, () => {})).resolves.toBeUndefined();
+  });
+
+  it("invokes onMessage with each raw frame received", async () => {
+    const { PtyWatcher } = await import("./ptyStreaming");
+    const watcher = new PtyWatcher();
+    const onMessage = vi.fn();
+    await watcher.connect(SESSION_ID, onMessage);
+
+    lastWs!.onmessage?.({ data: '{"type":"closed"}' } as MessageEvent);
+
+    expect(onMessage).toHaveBeenCalledWith('{"type":"closed"}');
+  });
+});
+
+describe("PtyWatcher.connect failure", () => {
+  it("rejects when the socket errors before opening", async () => {
+    const { PtyWatcher } = await import("./ptyStreaming");
+    class ErrorWs {
+      static OPEN = 1;
+      static CLOSED = 3;
+      onopen: ((e: Event) => void) | null = null;
+      onerror: ((e: Event) => void) | null = null;
+      onmessage: ((e: MessageEvent) => void) | null = null;
+      onclose: ((e: Event) => void) | null = null;
+      send = vi.fn();
+      close = vi.fn();
+      readyState = 3;
+      constructor() {
+        lastWs = this as unknown as MockWebSocket;
+        setTimeout(() => this.onerror?.(new Event("error")), 0);
+      }
+    }
+    vi.stubGlobal("WebSocket", Object.assign(ErrorWs, { OPEN: 1, CLOSED: 3 }));
+    const watcher = new PtyWatcher();
+    await expect(watcher.connect(SESSION_ID, () => {})).rejects.toThrow("ws error");
+    vi.stubGlobal("WebSocket", Object.assign(MockWebSocket, { OPEN: 1, CLOSED: 3 }));
+  });
+});
+
+describe("PtyWatcher.close before open", () => {
+  it("closes the in-flight socket when close() is called before onopen fires", async () => {
+    const { PtyWatcher } = await import("./ptyStreaming");
+    // Do not auto-fire onopen; drive it manually.
+    class ManualWs {
+      static OPEN = 1;
+      static CLOSED = 3;
+      readonly url: string;
+      readyState = 1;
+      send = vi.fn();
+      close = vi.fn();
+      onopen: ((e: Event) => void) | null = null;
+      onerror: ((e: Event) => void) | null = null;
+      onmessage: ((e: MessageEvent) => void) | null = null;
+      onclose: ((e: Event) => void) | null = null;
+      constructor(url: string) {
+        this.url = url;
+        lastWs = this as unknown as MockWebSocket;
+      }
+    }
+    vi.stubGlobal("WebSocket", Object.assign(ManualWs, { OPEN: 1, CLOSED: 3 }));
+
+    const watcher = new PtyWatcher();
+    watcher.connect(SESSION_ID, () => {});
+    const ws = lastWs!;
+    watcher.close();
+    // Socket is told to close immediately, even though onopen never fired.
+    expect(ws.close).toHaveBeenCalledTimes(1);
+
+    // If onopen fires late, the just-opened socket is closed again rather than left open.
+    ws.onopen?.(new Event("open"));
+    expect(ws.close).toHaveBeenCalledTimes(2);
+
+    vi.stubGlobal("WebSocket", Object.assign(MockWebSocket, { OPEN: 1, CLOSED: 3 }));
+  });
+});
+
+describe("PtyWatcher.close before open — timeout", () => {
+  it("clears the connect timeout so a late close() does not reject with ws timeout", async () => {
+    vi.useFakeTimers();
+    const { PtyWatcher } = await import("./ptyStreaming");
+    class ManualWs {
+      static OPEN = 1;
+      static CLOSED = 3;
+      readonly url: string;
+      readyState = 1;
+      send = vi.fn();
+      close = vi.fn();
+      onopen: ((e: Event) => void) | null = null;
+      onerror: ((e: Event) => void) | null = null;
+      onmessage: ((e: MessageEvent) => void) | null = null;
+      onclose: ((e: Event) => void) | null = null;
+      constructor(url: string) {
+        this.url = url;
+        lastWs = this as unknown as MockWebSocket;
+      }
+    }
+    vi.stubGlobal("WebSocket", Object.assign(ManualWs, { OPEN: 1, CLOSED: 3 }));
+
+    const watcher = new PtyWatcher();
+    const connectPromise = watcher.connect(SESSION_ID, () => {});
+    let settled: "resolved" | "rejected" | null = null;
+    connectPromise.then(
+      () => {
+        settled = "resolved";
+      },
+      () => {
+        settled = "rejected";
+      },
+    );
+
+    watcher.close();
+
+    // Advance well past the original 5s timeout window.
+    await vi.advanceTimersByTimeAsync(6000);
+
+    expect(settled).toBeNull();
+
+    vi.stubGlobal("WebSocket", Object.assign(MockWebSocket, { OPEN: 1, CLOSED: 3 }));
+    vi.useRealTimers();
+  });
+});
+
+describe("PtyWatcher.close", () => {
+  it("closes the underlying socket", async () => {
+    const { PtyWatcher } = await import("./ptyStreaming");
+    const watcher = new PtyWatcher();
+    await watcher.connect(SESSION_ID, () => {});
+    watcher.close();
+    expect(lastWs!.close).toHaveBeenCalled();
+  });
+
+  it("does not invoke onClose when the close was deliberate", async () => {
+    const { PtyWatcher } = await import("./ptyStreaming");
+    const watcher = new PtyWatcher();
+    const onClose = vi.fn();
+    await watcher.connect(SESSION_ID, () => {}, onClose);
+
+    watcher.close();
+    lastWs!.onclose?.(new Event("close"));
+
+    expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+describe("PtyWatcher unexpected close", () => {
+  it("invokes onClose when the socket closes without close() being called", async () => {
+    const { PtyWatcher } = await import("./ptyStreaming");
+    const watcher = new PtyWatcher();
+    const onClose = vi.fn();
+    await watcher.connect(SESSION_ID, () => {}, onClose);
+
+    lastWs!.onclose?.(new Event("close"));
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("fromBase64", () => {
+  it("round-trips through btoa", async () => {
+    const { fromBase64 } = await import("./ptyStreaming");
+    const original = new TextEncoder().encode("hello pty");
+    const b64 = btoa(String.fromCharCode(...original));
+    // Compare via Array.from — TextEncoder's Uint8Array is a different realm
+    // than jsdom's global Uint8Array under vitest, so toEqual on the typed
+    // arrays directly reports a false mismatch despite identical bytes.
+    expect(Array.from(fromBase64(b64))).toEqual(Array.from(original));
   });
 });

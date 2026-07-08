@@ -10,7 +10,7 @@ import type { BackendClient } from "@/lib/backendClient";
 import { reduceStatus, type SessionEvent } from "@/lib/sessionStatus";
 import { toBlueprint, rehydrate, migrateBlueprint, type RestorableLayout } from "@/lib/sessionRestore";
 import type { Session, SplitDirection, WorkspaceLayout, PaneNode } from "@/lib/workspaceTypes";
-import { collectLeaves, makeLeaf, splitLeaf, removeLeaf, moveLeaf, resizeChild, replaceSession } from "@/lib/paneTree";
+import { collectLeaves, makeLeaf, splitLeaf, removeLeaf, moveLeaf, resizeChild, replaceSession, pruneKind } from "@/lib/paneTree";
 import { findAncestorSplit } from "@/lib/resizeMode";
 
 export type StepResizeFn = (workspaceId: string, sessionId: string, axis: SplitDirection, direction: 1 | -1) => void;
@@ -69,7 +69,7 @@ const LAYOUT_PERSIST_DEBOUNCE_MS = 800;
 const store = new LazyStore(STORE_FILE);
 
 function makeSession(
-  kind: "agent" | "terminal" = "agent",
+  kind: Session["kind"] = "agent",
   launchOptions?: LaunchOptions,
   initialPrompt?: string,
 ): Session {
@@ -111,6 +111,7 @@ type State = {
   deactivate: () => void;
   addSession: (workspaceId: string, override?: LaunchOptions) => void;
   addTerminalSession: (workspaceId: string) => void;
+  addWatchSession: (workspaceId: string, watchSessionId: string) => void;
   splitPane: (workspaceId: string, sessionId: string, direction: SplitDirection, kind: Session["kind"]) => void;
   closeSession: (workspaceId: string, sessionId: string) => void;
   focusSession: (workspaceId: string, sessionId: string) => void;
@@ -165,7 +166,19 @@ async function persistSessions(
 ) {
   const saved: Record<string, RestorableLayout> = {};
   for (const id of new Set([...Object.keys(layouts), ...Object.keys(restorable)])) {
-    saved[id] = restorable[id] ?? toBlueprint(layouts[id]);
+    const layout = layouts[id];
+    if (restorable[id]) {
+      saved[id] = restorable[id];
+      continue;
+    }
+    const root = pruneKind(layout.root, "watch");
+    const remaining = collectLeaves(root);
+    const activeSessionId = remaining.some((l) => l.session.sessionId === layout.activeSessionId)
+      ? layout.activeSessionId
+      : remaining.length
+        ? remaining[remaining.length - 1].session.sessionId
+        : "";
+    saved[id] = toBlueprint({ ...layout, root, activeSessionId });
   }
   await store.set(SAVED_KEY, saved);
   await store.save();
@@ -632,6 +645,24 @@ export const useWorkspaces = create<State>((set, get) => ({
   addSession: (workspaceId, override) => addSessionOfKind(set, workspaceId, "agent", override),
 
   addTerminalSession: (workspaceId) => addSessionOfKind(set, workspaceId, "terminal"),
+
+  addWatchSession: (workspaceId, watchSessionId) => {
+    let nextLayouts: Record<string, WorkspaceLayout> | undefined;
+    let nextWorkspaces: Workspace[] | undefined;
+    set((s) => {
+      const layout = s.layouts[workspaceId];
+      if (!layout) return s;
+      const session: Session = { ...makeSession("watch"), watchSessionId };
+      const root: PaneNode = splitOrSeed(layout, layout.activeSessionId, "vertical", session);
+      nextWorkspaces = s.workspaces.map((w) =>
+        w.id === workspaceId ? { ...w, sessionCount: sessionCountOf(root) } : w,
+      );
+      nextLayouts = { ...s.layouts, [workspaceId]: { root, activeSessionId: session.sessionId } };
+      return { workspaces: nextWorkspaces, layouts: nextLayouts };
+    });
+    if (nextWorkspaces) void persistCache(nextWorkspaces);
+    if (nextLayouts) void persistSessions(nextLayouts, get().restorable);
+  },
 
   splitPane: (workspaceId, sessionId, direction, kind) => {
     let nextLayouts: Record<string, WorkspaceLayout> | undefined;
