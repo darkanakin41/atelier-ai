@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { WorkspaceLayout, SplitNode, LeafNode } from "@/lib/workspaceTypes";
-import { toBlueprint, rehydrate, migrateBlueprint } from "@/lib/sessionRestore";
+import { toBlueprint, rehydrate, migrateBlueprint, type RestorableLayout } from "@/lib/sessionRestore";
 import { makeLeaf, collectLeaves } from "@/lib/paneTree";
 
 function leaf(id: string, kind: "agent" | "terminal" = "agent", name?: string): LeafNode {
@@ -117,6 +117,14 @@ describe("sessionRestore tree blueprints", () => {
     const leaf2 = collectLeaves(back.root)[0];
     expect(leaf2.session.claudeSessionId).toBeUndefined();
     expect(leaf2.session.claudeSessionStarted).toBeUndefined();
+  });
+
+  it("backfills a fresh claudeSessionId for an agent blueprint saved before resume support existed", () => {
+    const bp: RestorableLayout = { root: { type: "leaf", kind: "agent" }, activeIndex: 0 };
+    const back = rehydrate(bp);
+    const leaf = collectLeaves(back.root)[0];
+    expect(leaf.session.claudeSessionId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(leaf.session.claudeSessionStarted).toBeUndefined();
   });
 
   it("round-trips a flagged session", () => {

@@ -69,7 +69,10 @@ function blueprintToNode(bp: RestorableNode): PaneNode {
       flagged: bp.flagged,
       epoch: 0,
       launchOptions: bp.launchOptions,
-      claudeSessionId: bp.claudeSessionId,
+      // Older blueprints (saved before session-resume support was added) never
+      // had a claudeSessionId — backfill one so this pane's next launch (and
+      // every restart after it) actually gets a resumable Claude session.
+      claudeSessionId: bp.claudeSessionId ?? (bp.kind === "agent" ? crypto.randomUUID() : undefined),
       claudeSessionStarted: bp.claudeSessionStarted,
     });
   }
