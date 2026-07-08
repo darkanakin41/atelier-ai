@@ -20,6 +20,7 @@ import { useThemeVars } from "@/lib/useThemeVars";
 import { PaneTreeView } from "@/components/organisms/PaneTreeView";
 import { collectLeaves } from "@/lib/paneTree";
 import { computeDropZone } from "@/lib/dropZone";
+import { deriveSessionTitle } from "@/lib/sessionTitle";
 import { ErrorBoundary } from "@/components/atoms/ErrorBoundary";
 import { ScriptDrawer, type DrawerScript } from "@/components/ScriptDrawer";
 import { NewWorkspacePage } from "@/components/NewWorkspacePage";
@@ -57,6 +58,7 @@ function App() {
   const openWorkspace = useWorkspaces((s) => s.open);
   const applySessionEvent = useWorkspaces((s) => s.applySessionEvent);
   const renameSession = useWorkspaces((s) => s.renameSession);
+  const applyDerivedTitle = useWorkspaces((s) => s.applyDerivedTitle);
   const resetSession = useWorkspaces((s) => s.resetSession);
   const flagSession = useWorkspaces((s) => s.flagSession);
   const deactivate = useWorkspaces((s) => s.deactivate);
@@ -566,6 +568,14 @@ function App() {
                                 env={ws.env}
                                 onRename={(name) => renameSession(wsId, session.sessionId, name)}
                                 onFlag={(flagged) => flagSession(wsId, session.sessionId, flagged)}
+                                onTitleDetected={
+                                  session.kind === "agent" && !session.name
+                                    ? (title) => {
+                                        const derived = deriveSessionTitle(title);
+                                        if (derived) applyDerivedTitle(wsId, session.sessionId, derived);
+                                      }
+                                    : undefined
+                                }
                                 onShortcut={isActiveWs ? handleShortcut : () => false}
                               />
                             );

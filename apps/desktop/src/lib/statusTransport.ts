@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { subscribeById } from "./tauriEventSubscription";
 
 type StatusPayload = { id: string; event: string };
 
@@ -9,11 +9,6 @@ export const statusTransport = {
   startRemote: (id: string, host: string, path: string) =>
     invoke("status_watch_remote_start", { id, host, path }).catch(() => {}),
   stopRemote: (id: string) => invoke("status_watch_remote_stop", { id }).catch(() => {}),
-  onStatus: (id: string, cb: (event: string) => void): (() => void) => {
-    let off: (() => void) | undefined;
-    let cancelled = false;
-    listen<StatusPayload>("status-event", (e) => { if (e.payload.id === id) cb(e.payload.event); })
-      .then((fn) => { if (cancelled) fn(); else off = fn; });
-    return () => { cancelled = true; off?.(); };
-  },
+  onStatus: (id: string, cb: (event: string) => void): (() => void) =>
+    subscribeById<StatusPayload>("status-event", id, (p) => cb(p.event)),
 };

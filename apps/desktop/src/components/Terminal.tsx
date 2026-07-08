@@ -62,10 +62,11 @@ type Props = {
   onEvent?: (event: SessionEvent) => void;
   /** Return true to intercept the key (prevents PTY forwarding). */
   onShortcut?: (e: KeyboardEvent) => boolean;
+  onTitle?: (title: string) => void;
 };
 
 export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
-  { sessionId, ptyId, kind, watchSessionId, workspaceId, command, args, cwd, env, deterministic, remoteHost, statusPath, fontSize, visible, rendererPool = DEFAULT_RENDERER_POOL, onExit, onEvent, onShortcut },
+  { sessionId, ptyId, kind, watchSessionId, workspaceId, command, args, cwd, env, deterministic, remoteHost, statusPath, fontSize, visible, rendererPool = DEFAULT_RENDERER_POOL, onExit, onEvent, onShortcut, onTitle },
   ref,
 ) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -337,6 +338,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       onExit?.(code, Date.now() - startedAtRef.current);
     },
     onEvent,
+    onTitle,
   });
 
   usePtyWatch(ptyId, xtermRef, { watchSessionId: kind === "watch" ? watchSessionId : undefined });

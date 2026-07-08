@@ -69,6 +69,7 @@ const mockStore = vi.hoisted(() => ({
   open: vi.fn(),
   applySessionEvent: vi.fn(),
   renameSession: vi.fn(),
+  applyDerivedTitle: vi.fn(),
   resetSession: vi.fn(),
   deactivate: vi.fn(),
   updateLaunchDefaults: vi.fn(),
@@ -116,10 +117,18 @@ vi.mock("@/components/organisms/PaneTreeView", () => ({
 }));
 vi.mock("@/components/ScriptDrawer", () => ({ ScriptDrawer: () => <div /> }));
 vi.mock("@/components/NewWorkspacePage", () => ({ NewWorkspacePage: () => <div data-testid="new-workspace-page" /> }));
-const paneApi = vi.hoisted(() => ({ onExitById: {} as Record<string, (code: number, elapsedMs: number) => void> }));
+const paneApi = vi.hoisted(() => ({
+  onExitById: {} as Record<string, (code: number, elapsedMs: number) => void>,
+  onTitleDetectedById: {} as Record<string, ((title: string) => void) | undefined>,
+}));
 vi.mock("@/components/SessionPane", () => ({
-  SessionPane: (props: { session: { sessionId: string }; onExit?: (code: number, elapsedMs: number) => void }) => {
+  SessionPane: (props: {
+    session: { sessionId: string };
+    onExit?: (code: number, elapsedMs: number) => void;
+    onTitleDetected?: (title: string) => void;
+  }) => {
     if (props.onExit) paneApi.onExitById[props.session.sessionId] = props.onExit;
+    paneApi.onTitleDetectedById[props.session.sessionId] = props.onTitleDetected;
     return <div data-testid="session-pane" />;
   },
 }));
@@ -148,7 +157,9 @@ beforeEach(() => {
   winApi.destroy.mockReset();
   toastApi.toast.mockReset();
   toastApi.toast.error.mockReset();
+  mockStore.applyDerivedTitle.mockReset();
   paneApi.onExitById = {};
+  paneApi.onTitleDetectedById = {};
   dndApi.onDragEnd = undefined;
 });
 
@@ -401,5 +412,50 @@ describe("isWorkbenchSpace — keyboard shortcuts", () => {
     renderApp();
     fireEvent.keyDown(window, { ctrlKey: true, shiftKey: true, key: "S" });
     expect(mockStore.addTerminalSession).toHaveBeenCalledWith(WORKBENCH.id);
+  });
+});
+
+describe("onTitleDetected gating", () => {
+  const titleRoot = (session: { sessionId: string; kind: string; status: string; name?: string }) => ({
+    id: "r",
+    type: "leaf" as const,
+    session,
+  });
+
+  const renderWithSession = (session: { sessionId: string; kind: string; status: string; name?: string }) => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: titleRoot(session) } };
+    renderApp();
+  };
+
+  it("passes a function for an unnamed agent session and applies the derived title", () => {
+    renderWithSession({ sessionId: "s1", kind: "agent", status: "idle" });
+    const cb = paneApi.onTitleDetectedById["s1"];
+    expect(cb).toBeTypeOf("function");
+    cb!("Fix the login bug");
+    expect(mockStore.applyDerivedTitle).toHaveBeenCalledWith(WORKBENCH.id, "s1", "Fix the login bug");
+  });
+
+  it("applies the cleaned/truncated title, not the raw string", () => {
+    renderWithSession({ sessionId: "s1", kind: "agent", status: "idle" });
+    paneApi.onTitleDetectedById["s1"]!("  Fix   the   login   bug  ");
+    expect(mockStore.applyDerivedTitle).toHaveBeenCalledWith(WORKBENCH.id, "s1", "Fix the login bug");
+  });
+
+  it("does not apply a title when the raw string derives to nothing", () => {
+    renderWithSession({ sessionId: "s1", kind: "agent", status: "idle" });
+    paneApi.onTitleDetectedById["s1"]!("   \n\t  ");
+    expect(mockStore.applyDerivedTitle).not.toHaveBeenCalled();
+  });
+
+  it("passes undefined for a terminal session", () => {
+    renderWithSession({ sessionId: "s1", kind: "terminal", status: "idle" });
+    expect(paneApi.onTitleDetectedById["s1"]).toBeUndefined();
+  });
+
+  it("passes undefined for an agent session that already has a name", () => {
+    renderWithSession({ sessionId: "s1", kind: "agent", status: "idle", name: "Existing" });
+    expect(paneApi.onTitleDetectedById["s1"]).toBeUndefined();
   });
 });

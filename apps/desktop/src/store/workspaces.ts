@@ -10,7 +10,7 @@ import type { BackendClient } from "@/lib/backendClient";
 import { reduceStatus, type SessionEvent } from "@/lib/sessionStatus";
 import { toBlueprint, rehydrate, migrateBlueprint, type RestorableLayout } from "@/lib/sessionRestore";
 import type { Session, SplitDirection, WorkspaceLayout, PaneNode, DropZone } from "@/lib/workspaceTypes";
-import { collectLeaves, makeLeaf, splitLeaf, removeLeaf, dropLeaf, resizeChild, replaceSession, pruneKind } from "@/lib/paneTree";
+import { collectLeaves, makeLeaf, splitLeaf, removeLeaf, dropLeaf, resizeChild, replaceSession, pruneKind, findLeaf } from "@/lib/paneTree";
 import { findAncestorSplit } from "@/lib/resizeMode";
 
 export type StepResizeFn = (workspaceId: string, sessionId: string, axis: SplitDirection, direction: 1 | -1) => void;
@@ -120,6 +120,7 @@ type State = {
   stepResize: StepResizeFn;
   applySessionEvent: (workspaceId: string, sessionId: string, event: SessionEvent) => void;
   renameSession: (workspaceId: string, sessionId: string, name: string) => void;
+  applyDerivedTitle: (workspaceId: string, sessionId: string, title: string) => void;
   resetSession: (workspaceId: string, sessionId: string) => void;
   flagSession: (workspaceId: string, sessionId: string, flagged: boolean) => void;
   focusAdjacentPane: (direction: "left" | "right" | "up" | "down") => void;
@@ -782,6 +783,20 @@ export const useWorkspaces = create<State>((set, get) => ({
       const layout = s.layouts[workspaceId];
       if (!layout || !layout.root) return s;
       const root = replaceSession(layout.root, sessionId, (sess) => ({ ...sess, name: name || undefined }));
+      nextLayouts = { ...s.layouts, [workspaceId]: { ...layout, root } };
+      return { layouts: nextLayouts };
+    });
+    if (nextLayouts) void persistSessions(nextLayouts, get().restorable);
+  },
+
+  applyDerivedTitle: (workspaceId, sessionId, title) => {
+    let nextLayouts: Record<string, WorkspaceLayout> | undefined;
+    set((s) => {
+      const layout = s.layouts[workspaceId];
+      if (!layout || !layout.root) return s;
+      const existing = findLeaf(layout.root, sessionId)?.session;
+      if (!existing || existing.name) return s;
+      const root = replaceSession(layout.root, sessionId, (sess) => ({ ...sess, name: title }));
       nextLayouts = { ...s.layouts, [workspaceId]: { ...layout, root } };
       return { layouts: nextLayouts };
     });
