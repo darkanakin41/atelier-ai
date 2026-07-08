@@ -3,6 +3,7 @@ pub mod preview;
 pub mod fs;
 pub mod jetbrains;
 pub mod pty;
+pub mod session_title;
 pub mod skills;
 pub mod ssh;
 pub mod status_hooks;

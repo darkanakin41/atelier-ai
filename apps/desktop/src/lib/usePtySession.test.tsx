@@ -53,6 +53,23 @@ vi.mock("./statusTransport", () => ({
   },
 }));
 
+const mockTitle = vi.hoisted(() => ({
+  start: vi.fn(),
+  stop: vi.fn(),
+  onTitleCb: undefined as undefined | ((title: string) => void),
+  unTitle: vi.fn(),
+}));
+vi.mock("./sessionTitleTransport", () => ({
+  sessionTitleTransport: {
+    start: mockTitle.start,
+    stop: mockTitle.stop,
+    onTitle: (_id: string, cb: (title: string) => void) => {
+      mockTitle.onTitleCb = cb;
+      return mockTitle.unTitle;
+    },
+  },
+}));
+
 let capturedDataHandler: ((bytes: Uint8Array) => void) | undefined;
 let capturedExitHandler: ((id: string, code: number | null) => void) | undefined;
 // The hook addresses the Rust session by a per-mount id, not the ptyId arg, so
@@ -106,6 +123,8 @@ describe("usePtySession", () => {
     mockStatus.startLocal.mockResolvedValue("/cache/status/x.jsonl");
     mockStatus.startRemote.mockResolvedValue(undefined);
     mockStatus.onStatusCb = undefined;
+    mockTitle.start.mockResolvedValue(undefined);
+    mockTitle.onTitleCb = undefined;
     mockTransport.start.mockImplementation((params, onData) => { capturedStartId = params.id; capturedDataHandler = onData; return Promise.resolve(undefined); });
     mockTransport.onExit.mockImplementation((h) => { capturedExitHandler = h; return mockUnlistenExit; });
     const mod = await import("./usePtySession");
@@ -759,6 +778,82 @@ describe("usePtySession", () => {
       act(() => { capturedDataHandler?.(chunk1); });
       act(() => { capturedDataHandler?.(chunk2); });
       expect(mockSetDetectedPreviewUrl).toHaveBeenCalledWith("ws-1", "http://localhost:5173");
+    });
+  });
+
+  describe("session title watch", () => {
+    it("starts the title watch when onTitle + cwd are provided locally", async () => {
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      const onTitle = vi.fn();
+      renderHook(() =>
+        usePtySession("s1", ref as any, { command: "pwsh", args: [], cwd: "/home/user", onTitle }),
+      );
+      await act(async () => {});
+      expect(mockTitle.start).toHaveBeenCalledWith(expect.any(String), "/home/user");
+    });
+
+    it("does not start the title watch when onTitle is absent", async () => {
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      renderHook(() =>
+        usePtySession("s1", ref as any, { command: "pwsh", args: [], cwd: "/home/user" }),
+      );
+      await act(async () => {});
+      expect(mockTitle.start).not.toHaveBeenCalled();
+    });
+
+    it("does not start the title watch when cwd is absent", async () => {
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      const onTitle = vi.fn();
+      renderHook(() => usePtySession("s1", ref as any, { command: "pwsh", args: [], onTitle }));
+      await act(async () => {});
+      expect(mockTitle.start).not.toHaveBeenCalled();
+    });
+
+    it("does not start the title watch for remote sessions", async () => {
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      const onTitle = vi.fn();
+      renderHook(() =>
+        usePtySession("s1", ref as any, {
+          command: "ssh",
+          args: [],
+          cwd: "/home/user",
+          remoteHost: "h1",
+          onTitle,
+        }),
+      );
+      await act(async () => {});
+      expect(mockTitle.start).not.toHaveBeenCalled();
+    });
+
+    it("calls onTitle and stops the watch when a session-title event fires", async () => {
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      const onTitle = vi.fn();
+      renderHook(() =>
+        usePtySession("s1", ref as any, { command: "pwsh", args: [], cwd: "/home/user", onTitle }),
+      );
+      await act(async () => {});
+      act(() => {
+        mockTitle.onTitleCb?.("Fix the login bug");
+      });
+      expect(onTitle).toHaveBeenCalledWith("Fix the login bug");
+      expect(mockTitle.stop).toHaveBeenCalled();
+    });
+
+    it("cleanup stops the title watch and unsubscribes", async () => {
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      const onTitle = vi.fn();
+      const { unmount } = renderHook(() =>
+        usePtySession("s1", ref as any, { command: "pwsh", args: [], cwd: "/home/user", onTitle }),
+      );
+      await act(async () => {});
+      unmount();
+      expect(mockTitle.unTitle).toHaveBeenCalled();
     });
   });
 });
