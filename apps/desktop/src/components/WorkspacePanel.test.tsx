@@ -10,17 +10,19 @@ const {
   mockPreviewDetections,
   mockOpenPreview,
   mockClosePreview,
+  mockInvoke,
 } = vi.hoisted(() => ({
   mockWorkspaces: { current: [] as { id: string; preview?: { url: string } }[] },
   mockPreviewDetections: { current: {} as Record<string, string> },
   mockOpenPreview: vi.fn(),
   mockClosePreview: vi.fn(),
+  mockInvoke: vi.fn().mockResolvedValue(null),
 }));
 
 // ---------------------------------------------------------------------------
 // Module mocks
 // ---------------------------------------------------------------------------
-vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn().mockResolvedValue(null) }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: mockInvoke }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(() => Promise.resolve(() => {})) }));
 vi.mock("@tauri-apps/plugin-store", () => ({
   LazyStore: class {
@@ -86,6 +88,17 @@ vi.mock("@/components/organisms/PreviewTabBody", () => ({
   },
 }));
 
+const { capturedRunPanelProps } = vi.hoisted(() => ({
+  capturedRunPanelProps: { current: null as Record<string, unknown> | null },
+}));
+
+vi.mock("@/components/organisms/AtelierRunPanel", () => ({
+  AtelierRunPanel: (props: Record<string, unknown>) => {
+    capturedRunPanelProps.current = props;
+    return <div data-testid="atelier-run-panel" />;
+  },
+}));
+
 vi.mock("@/components/molecules/ToolSection", () => ({
   ToolSection: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
@@ -117,7 +130,7 @@ const DEFAULT_PROPS = {
   onRunScript: vi.fn(),
 };
 
-function renderPanel(propsOverride: Partial<typeof DEFAULT_PROPS> = {}) {
+function renderPanel(propsOverride: Partial<React.ComponentProps<typeof WorkspacePanel>> = {}) {
   return render(<WorkspacePanel {...DEFAULT_PROPS} {...propsOverride} />);
 }
 
@@ -128,6 +141,9 @@ beforeEach(() => {
   mockClosePreview.mockClear();
   DEFAULT_PROPS.onRunScript.mockClear();
   capturedPreviewProps.current = null;
+  capturedRunPanelProps.current = null;
+  mockInvoke.mockReset();
+  mockInvoke.mockResolvedValue(null);
 });
 
 // ---------------------------------------------------------------------------
@@ -197,5 +213,48 @@ describe("preview tab", () => {
 
     (props.onClose as () => void)();
     expect(mockClosePreview).toHaveBeenCalledWith("ws-1");
+  });
+});
+
+describe("atelier run panel", () => {
+  it("renders AtelierRunPanel with the workspace folder for a local workspace", () => {
+    renderPanel();
+    expect(screen.getByTestId("atelier-run-panel")).toBeInTheDocument();
+    expect(capturedRunPanelProps.current!.folder).toBe("/home/user/project");
+  });
+
+  it("does not render AtelierRunPanel for a remote workspace", () => {
+    renderPanel({ remoteHost: "myserver" });
+    expect(screen.queryByTestId("atelier-run-panel")).not.toBeInTheDocument();
+  });
+
+  it("onRun forwards a local invocation to onRunScript once the OS run-config has loaded", async () => {
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "read_run_config") {
+        return Promise.resolve({ run_command: "pwsh.exe", run_args_prefix: ["-NoLogo", "-Command"] });
+      }
+      return Promise.resolve(null);
+    });
+    renderPanel();
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const onRun = capturedRunPanelProps.current!.onRun as (label: string, command: string) => void;
+    onRun("Run", "npm run dev");
+
+    expect(DEFAULT_PROPS.onRunScript).toHaveBeenCalledWith({
+      name: "Run",
+      command: "pwsh.exe",
+      args: ["-NoLogo", "-Command", "npm run dev"],
+      cwd: "/home/user/project",
+    });
+  });
+
+  it("onRun is a no-op when the OS run-config has not loaded yet", () => {
+    renderPanel();
+    const onRun = capturedRunPanelProps.current!.onRun as (label: string, command: string) => void;
+    onRun("Run", "npm run dev");
+    expect(DEFAULT_PROPS.onRunScript).not.toHaveBeenCalled();
   });
 });
