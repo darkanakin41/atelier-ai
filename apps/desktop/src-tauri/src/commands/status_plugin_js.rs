@@ -9,6 +9,7 @@ pub const PLUGIN_FILENAME: &str = "atelier-status.js";
 /// directory lives (relative to $HOME) and which of its own event names
 /// mean "done"/"blocked". The written file is exclusively Atelier's — other
 /// files in the same directory are never touched.
+#[derive(Debug, PartialEq, Eq)]
 pub struct JsPluginConfig {
     pub plugin_dir_components: &'static [&'static str],
     pub done_event: &'static str,

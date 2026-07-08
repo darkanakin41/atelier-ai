@@ -12,6 +12,7 @@ pub const SENTINEL: &str = "atelier-status-hook";
 /// string written to the status file ("started"/"done"/"blocked"), `matcher`
 /// narrows the hook to a specific notification subtype when the harness
 /// supports it (e.g. Claude's "permission_prompt").
+#[derive(Debug, PartialEq, Eq)]
 pub struct ManagedEvent {
     pub source_event: &'static str,
     pub mapped: &'static str,
@@ -21,6 +22,7 @@ pub struct ManagedEvent {
 /// Describes one JSON-hook-array harness: where its hook config file lives
 /// (relative to $HOME) and which events it manages. Claude and Codex both
 /// use this exact config shape — only the path and event names differ.
+#[derive(Debug, PartialEq, Eq)]
 pub struct JsonHookConfig {
     pub path_components: &'static [&'static str],
     pub managed_events: &'static [ManagedEvent],
