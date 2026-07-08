@@ -5,6 +5,7 @@ import tauriTransport from "./SessionManager";
 import { PtyStreamer } from "./ptyStreaming";
 import { classifyScreen } from "./classifyScreen";
 import { statusTransport } from "./statusTransport";
+import { sessionTitleTransport } from "./sessionTitleTransport";
 import type { SessionEvent } from "./sessionStatus";
 import { detectDevServer } from "./devServerDetector";
 import { isHoverMouseReport } from "./mouseReports";
@@ -29,6 +30,7 @@ type Options = {
   remoteHost?: string;
   statusPath?: string;
   enabled?: boolean;
+  onTitle?: (title: string) => void;
 };
 
 function readScreen(term: XTerm): string {
@@ -62,6 +64,7 @@ export function usePtySession(
     let classifyTimer: ReturnType<typeof setTimeout> | undefined;
     let localStatusFile: string | undefined;
     let unStatus: (() => void) | undefined;
+    let unTitle: (() => void) | undefined;
     const streamer = new PtyStreamer(crypto.randomUUID());
 
     (async () => {
@@ -166,6 +169,15 @@ export function usePtySession(
         }
       }
 
+      if (options.onTitle && options.cwd && !options.remoteHost) {
+        await sessionTitleTransport.start(ptySessionId, options.cwd);
+        if (disposed) return;
+        unTitle = sessionTitleTransport.onTitle(ptySessionId, (title) => {
+          options.onTitle?.(title);
+          sessionTitleTransport.stop(ptySessionId);
+        });
+      }
+
       try {
         await tauriTransport.start(
           {
@@ -208,6 +220,8 @@ export function usePtySession(
       resizeDisposable?.dispose();
       unlistenExit?.();
       unStatus?.();
+      unTitle?.();
+      sessionTitleTransport.stop(ptySessionId);
       if (options.deterministic) {
         if (options.remoteHost) statusTransport.stopRemote(ptySessionId);
         else statusTransport.stopLocal(ptySessionId);

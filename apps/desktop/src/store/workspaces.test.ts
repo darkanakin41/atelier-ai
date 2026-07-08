@@ -753,6 +753,23 @@ describe("tree layout actions", () => {
     expect(findLeaf(layoutOf(id).root, sid)?.session.name).toBe("my tab");
   });
 
+  it("applyDerivedTitle sets the session name when unset", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    useWorkspaces.getState().applyDerivedTitle(id, sid, "Fix the login bug");
+    expect(findLeaf(layoutOf(id).root, sid)?.session.name).toBe("Fix the login bug");
+  });
+
+  it("applyDerivedTitle does not overwrite an existing user-set name", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    useWorkspaces.getState().renameSession(id, sid, "my tab");
+    useWorkspaces.getState().applyDerivedTitle(id, sid, "Fix the login bug");
+    expect(findLeaf(layoutOf(id).root, sid)?.session.name).toBe("my tab");
+  });
+
   it("resetSession bumps the session epoch and restores working status", () => {
     const id = seedActiveWorkspace();
     useWorkspaces.getState().addSession(id);
@@ -1034,6 +1051,49 @@ describe("persist side effects", () => {
     expect(mockSet.mock.calls.map(([k]) => k)).toContain("saved-sessions");
     const saved = setLastCallFor("saved-sessions");
     expect(saved["ws-1"].root.name).toBe("my tab");
+  });
+
+  it("applyDerivedTitle persists the updated layouts with the new name", () => {
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().open("ws-1");
+    useWorkspaces.getState().addSession("ws-1");
+    const sid = leavesOf("ws-1")[0].session.sessionId;
+    mockSet.mockClear();
+
+    useWorkspaces.getState().applyDerivedTitle("ws-1", sid, "Fix the login bug");
+
+    expect(mockSet.mock.calls.map(([k]) => k)).toContain("saved-sessions");
+    const saved = setLastCallFor("saved-sessions");
+    expect(saved["ws-1"].root.name).toBe("Fix the login bug");
+  });
+
+  it("applyDerivedTitle does not persist when the session already has a name", () => {
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().open("ws-1");
+    useWorkspaces.getState().addSession("ws-1");
+    const sid = leavesOf("ws-1")[0].session.sessionId;
+    useWorkspaces.getState().renameSession("ws-1", sid, "my tab");
+    mockSet.mockClear();
+
+    useWorkspaces.getState().applyDerivedTitle("ws-1", sid, "Fix the login bug");
+
+    expect(mockSet).not.toHaveBeenCalled();
+  });
+
+  it("applyDerivedTitle is a no-op for a nonexistent sessionId", () => {
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().open("ws-1");
+    useWorkspaces.getState().addSession("ws-1");
+    mockSet.mockClear();
+
+    expect(() =>
+      useWorkspaces.getState().applyDerivedTitle("ws-1", "a-nonexistent-session-id", "some title"),
+    ).not.toThrow();
+
+    expect(mockSet).not.toHaveBeenCalled();
   });
 
   it("flagSession persists the blueprint with the flagged field", () => {

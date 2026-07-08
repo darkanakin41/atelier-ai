@@ -19,6 +19,7 @@ pub fn run() {
             app.manage(commands::usage::UsageCache::default());
             app.manage(commands::status_watch::StatusWatcherMap::default());
             app.manage(commands::preview::PreviewState::default());
+            app.manage(commands::session_title::TitleWatcherMap::default());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -60,6 +61,8 @@ pub fn run() {
             commands::status_watch::status_watch_stop,
             commands::status_watch::status_watch_remote_start,
             commands::status_watch::status_watch_remote_stop,
+            commands::session_title::session_title_watch_start,
+            commands::session_title::session_title_watch_stop,
             commands::preview::preview_open,
             commands::preview::preview_resize,
             commands::preview::preview_close,
