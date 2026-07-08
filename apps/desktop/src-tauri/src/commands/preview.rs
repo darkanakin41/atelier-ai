@@ -68,8 +68,10 @@ pub async fn preview_open(
     Ok(())
 }
 
+// async required: see preview_open — set_position/set_size dispatch to the main
+// thread and would deadlock if this command already ran there synchronously.
 #[tauri::command]
-pub fn preview_resize(
+pub async fn preview_resize(
     state: State<'_, PreviewState>,
     id: String,
     x: f64,
@@ -91,8 +93,10 @@ pub fn preview_resize(
     Ok(())
 }
 
+// async required: see preview_open — webview.close() dispatches to the main
+// thread and would deadlock if this command already ran there synchronously.
 #[tauri::command]
-pub fn preview_close(state: State<'_, PreviewState>, id: String, gen: u64) -> Result<(), String> {
+pub async fn preview_close(state: State<'_, PreviewState>, id: String, gen: u64) -> Result<(), String> {
     let mut map = lock(&state);
     if map.get(&id).map_or(false, |e| e.gen == gen) {
         if let Some(entry) = map.remove(&id) {
