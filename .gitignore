@@ -1,6 +1,9 @@
 # Leftover Rust build artifacts (src-tauri/ content moved to apps/desktop/src-tauri/)
 /src-tauri/
 
+# Windows debug symbols (stray cargo test/build output)
+*.pdb
+
 # Logs
 logs
 *.log

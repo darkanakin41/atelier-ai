@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildCommand, buildTerminalCommand, resolveLaunchOptions } from "./agents";
+import { AGENTS, buildCommand, buildTerminalCommand, resolveLaunchOptions } from "./agents";
 
 // Decodes the base64 payload embedded in the remote ssh command so tests can
 // assert on the actual script that runs on the remote host.
@@ -8,6 +8,24 @@ function decodeRemoteScript(arg: string): string {
   if (!match) throw new Error(`no base64 payload in: ${arg}`);
   return new TextDecoder().decode(Uint8Array.from(atob(match[1]), (c) => c.charCodeAt(0)));
 }
+
+describe("agent capabilities", () => {
+  it("claude's TUI supports the classifyScreen fallback", () => {
+    expect(AGENTS.claude.capabilities.supportsScreenClassifyFallback).toBe(true);
+  });
+
+  it("opencode's TUI does not support the classifyScreen fallback", () => {
+    expect(AGENTS.opencode.capabilities.supportsScreenClassifyFallback).toBe(false);
+  });
+
+  it("claude supports session resume", () => {
+    expect(AGENTS.claude.capabilities.supportsSessionResume).toBe(true);
+  });
+
+  it("opencode does not support session resume", () => {
+    expect(AGENTS.opencode.capabilities.supportsSessionResume).toBe(false);
+  });
+});
 
 describe("buildCommand", () => {
   describe("local workspace", () => {
@@ -259,6 +277,32 @@ describe("buildCommand initial prompt", () => {
   });
 });
 
+describe("opencode agent", () => {
+  it("local: bare launch runs opencode tui", () => {
+    const result = buildCommand("opencode", "/p");
+    expect(result.args).toEqual(["-NoLogo", "-NoProfile", "-Command", "opencode tui"]);
+  });
+
+  it("local: model flag composes onto opencode tui", () => {
+    const result = buildCommand("opencode", "/p", undefined, undefined, { model: "anthropic/claude-sonnet-4-20250514" });
+    expect(result.args[3]).toBe("opencode tui --model anthropic/claude-sonnet-4-20250514");
+  });
+
+  it("local: plan mode is silently dropped (opencode has no equivalent)", () => {
+    const result = buildCommand("opencode", "/p", undefined, undefined, { planMode: true });
+    expect(result.args[3]).toBe("opencode tui");
+  });
+
+  it("remote: opencode launches through the same ssh path as claude", () => {
+    const result = buildCommand("opencode", "/srv", "host", undefined, { model: "openai/gpt-5" });
+    expect(result.command).toBe("ssh");
+    const decoded = new TextDecoder().decode(
+      Uint8Array.from(atob(result.args[5].match(/echo (\S+) \| base64 -d/)![1]), (c) => c.charCodeAt(0)),
+    );
+    expect(decoded).toContain("opencode tui --model 'openai/gpt-5'");
+  });
+});
+
 describe("buildCommand claudeSession", () => {
   it("adds no session flag when claudeSession is not provided", () => {
     const result = buildCommand("claude", "/p");
@@ -305,5 +349,13 @@ describe("buildCommand claudeSession", () => {
     expect(decodeRemoteScript(result.args[5])).toContain(
       "claude --resume '33333333-3333-3333-3333-333333333333'",
     );
+  });
+
+  it("never adds --session-id/--resume for an agent without supportsSessionResume", () => {
+    const result = buildCommand("opencode", "/p", undefined, undefined, undefined, undefined, {
+      id: "55555555-5555-5555-5555-555555555555",
+      resume: false,
+    });
+    expect(result.args[3]).toBe("opencode tui");
   });
 });

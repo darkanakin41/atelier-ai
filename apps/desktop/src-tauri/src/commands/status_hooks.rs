@@ -1,4 +1,4 @@
-use crate::commands::ssh::{check_ssh_output, ssh_exec};
+use crate::commands::remote_file::{resolve_local, resolve_remote, write_remote_file};
 use crate::AppError;
 use serde_json::{json, Map, Value};
 use std::path::PathBuf;
@@ -7,26 +7,38 @@ use std::path::PathBuf;
 /// exactly our entries and never touches user-authored hooks.
 pub const SENTINEL: &str = "atelier-status-hook";
 
-/// Hook command for one event. `os` is "windows" (PowerShell) or "unix" (sh).
-/// The command is env-gated on ATELIER_STATUS_FILE so it no-ops outside Atelier.
-pub fn hook_command(event: &str, os: &str) -> String {
+/// One event this integration manages: `source_event` is the harness's own
+/// hook-event name (e.g. Claude's "Stop"), `mapped` is the SessionEvent
+/// string written to the status file ("started"/"done"/"blocked"), `matcher`
+/// narrows the hook to a specific notification subtype when the harness
+/// supports it (e.g. Claude's "permission_prompt").
+pub struct ManagedEvent {
+    pub source_event: &'static str,
+    pub mapped: &'static str,
+    pub matcher: Option<&'static str>,
+}
+
+/// Describes one JSON-hook-array harness: where its hook config file lives
+/// (relative to $HOME) and which events it manages. Claude and Codex both
+/// use this exact config shape — only the path and event names differ.
+pub struct JsonHookConfig {
+    pub path_components: &'static [&'static str],
+    pub managed_events: &'static [ManagedEvent],
+}
+
+/// Hook command for one mapped SessionEvent. `os` is "windows" (PowerShell)
+/// or "unix" (sh). The command is env-gated on ATELIER_STATUS_FILE so it
+/// no-ops outside Atelier.
+pub fn hook_command(mapped: &str, os: &str) -> String {
     if os == "windows" {
         format!(
-            "if ($env:ATELIER_STATUS_FILE) {{ Add-Content -LiteralPath $env:ATELIER_STATUS_FILE -Value ('{{\"ts\":' + [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() + ',\"event\":\"{event}\"}}') }} # {SENTINEL}"
+            "if ($env:ATELIER_STATUS_FILE) {{ Add-Content -LiteralPath $env:ATELIER_STATUS_FILE -Value ('{{\"ts\":' + [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() + ',\"event\":\"{mapped}\"}}') }} # {SENTINEL}"
         )
     } else {
         format!(
-            "[ -n \"$ATELIER_STATUS_FILE\" ] && printf '{{\"ts\":%s,\"event\":\"{event}\"}}\\n' \"$(date +%s%3N)\" >> \"$ATELIER_STATUS_FILE\" # {SENTINEL}"
+            "[ -n \"$ATELIER_STATUS_FILE\" ] && printf '{{\"ts\":%s,\"event\":\"{mapped}\"}}\\n' \"$(date +%s%3N)\" >> \"$ATELIER_STATUS_FILE\" # {SENTINEL}"
         )
     }
-}
-
-fn managed_events() -> [(&'static str, &'static str, Option<&'static str>); 3] {
-    [
-        ("UserPromptSubmit", "started", None),
-        ("Stop", "done", None),
-        ("Notification", "blocked", Some("permission_prompt")),
-    ]
 }
 
 fn is_ours(group: &Value) -> bool {
@@ -37,7 +49,7 @@ fn is_ours(group: &Value) -> bool {
 
 /// Non-destructively add our env-gated hooks. Idempotent: existing Atelier
 /// entries for an event are replaced, not duplicated. User hooks are preserved.
-pub fn merge_status_hooks(settings: &mut Value, os: &str) {
+pub fn merge_status_hooks(settings: &mut Value, os: &str, cfg: &JsonHookConfig) {
     if !settings.is_object() {
         *settings = Value::Object(Map::new());
     }
@@ -49,9 +61,9 @@ pub fn merge_status_hooks(settings: &mut Value, os: &str) {
         *hooks = Value::Object(Map::new());
     }
     let hooks = hooks.as_object_mut().unwrap();
-    for (event, mapped, matcher) in managed_events() {
+    for event in cfg.managed_events {
         let slot = hooks
-            .entry(event)
+            .entry(event.source_event)
             .or_insert_with(|| Value::Array(vec![]));
         if !slot.is_array() {
             *slot = Value::Array(vec![]);
@@ -59,12 +71,12 @@ pub fn merge_status_hooks(settings: &mut Value, os: &str) {
         let arr = slot.as_array_mut().unwrap();
         arr.retain(|g| !is_ours(g));
         let mut group = Map::new();
-        if let Some(m) = matcher {
+        if let Some(m) = event.matcher {
             group.insert("matcher".into(), json!(m));
         }
         let mut cmd_obj = Map::new();
         cmd_obj.insert("type".into(), json!("command"));
-        cmd_obj.insert("command".into(), json!(hook_command(mapped, os)));
+        cmd_obj.insert("command".into(), json!(hook_command(event.mapped, os)));
         if os == "windows" {
             cmd_obj.insert("shell".into(), json!("powershell"));
         }
@@ -74,25 +86,26 @@ pub fn merge_status_hooks(settings: &mut Value, os: &str) {
 }
 
 /// Remove only the entries we added; leaves user hooks intact.
-pub fn unmerge_status_hooks(settings: &mut Value) {
+pub fn unmerge_status_hooks(settings: &mut Value, cfg: &JsonHookConfig) {
     let Some(hooks) = settings
         .get_mut("hooks")
         .and_then(|h| h.as_object_mut())
     else {
         return;
     };
-    for (event, _, _) in managed_events() {
-        if let Some(arr) = hooks.get_mut(event).and_then(|e| e.as_array_mut()) {
+    for event in cfg.managed_events {
+        if let Some(arr) = hooks.get_mut(event.source_event).and_then(|e| e.as_array_mut()) {
             arr.retain(|g| !is_ours(g));
         }
     }
 }
 
-fn local_settings_path() -> PathBuf {
-    dirs::home_dir()
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join(".claude")
-        .join("settings.json")
+fn local_settings_path(cfg: &JsonHookConfig) -> PathBuf {
+    resolve_local(cfg.path_components, None)
+}
+
+fn remote_settings_path(cfg: &JsonHookConfig) -> String {
+    resolve_remote(cfg.path_components, None)
 }
 
 fn host_os() -> &'static str {
@@ -103,34 +116,13 @@ fn load_json(text: &str) -> Value {
     serde_json::from_str(text).unwrap_or_else(|_| Value::Object(Map::new()))
 }
 
-fn write_remote_file(host: &str, remote_path: &str, body: &str) -> Result<(), AppError> {
-    use base64::{engine::general_purpose::STANDARD, Engine};
-    let b64 = STANDARD.encode(body.as_bytes());
-    let cmd = format!(
-        "mkdir -p \"$(dirname {p})\" && base64 -d > {p}",
-        p = remote_path
-    );
-    let mut child = ssh_exec(host, &cmd)
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .map_err(AppError::io)?;
-    use std::io::Write;
-    child.stdin.take().unwrap().write_all(b64.as_bytes()).map_err(AppError::io)?;
-    let out = child.wait_with_output().map_err(AppError::io)?;
-    check_ssh_output(&out).map_err(AppError::ssh)?;
-    Ok(())
-}
-
-#[tauri::command]
-pub async fn install_status_hooks(host: Option<String>) -> Result<(), AppError> {
+pub async fn install(cfg: &'static JsonHookConfig, host: Option<String>) -> Result<(), AppError> {
     tauri::async_runtime::spawn_blocking(move || match host {
         None => {
-            let path = local_settings_path();
+            let path = local_settings_path(cfg);
             let text = std::fs::read_to_string(&path).unwrap_or_default();
             let mut json = load_json(&text);
-            merge_status_hooks(&mut json, host_os());
+            merge_status_hooks(&mut json, host_os(), cfg);
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent).map_err(AppError::io)?;
             }
@@ -139,54 +131,63 @@ pub async fn install_status_hooks(host: Option<String>) -> Result<(), AppError> 
             std::fs::write(&path, body).map_err(AppError::io)
         }
         Some(host) => {
+            let remote_path = remote_settings_path(cfg);
             let text = String::from_utf8_lossy(
-                &crate::commands::skills::ssh_run(&host, "cat ~/.claude/settings.json 2>/dev/null")?,
+                &crate::commands::skills::ssh_run(&host, &format!("cat {remote_path} 2>/dev/null"))?,
             )
             .to_string();
             let mut json = load_json(&text);
-            merge_status_hooks(&mut json, "unix");
+            merge_status_hooks(&mut json, "unix", cfg);
             let body = serde_json::to_string_pretty(&json)
                 .map_err(|e| AppError::io(std::io::Error::new(std::io::ErrorKind::Other, e)))?;
-            write_remote_file(&host, "~/.claude/settings.json", &body)
+            write_remote_file(&host, &remote_path, &body)
         }
     })
     .await
     .map_err(AppError::io)?
 }
 
-#[tauri::command]
-pub async fn uninstall_status_hooks(host: Option<String>) -> Result<(), AppError> {
+pub async fn uninstall(cfg: &'static JsonHookConfig, host: Option<String>) -> Result<(), AppError> {
     tauri::async_runtime::spawn_blocking(move || match host {
         None => {
-            let path = local_settings_path();
+            let path = local_settings_path(cfg);
             let Ok(text) = std::fs::read_to_string(&path) else { return Ok(()) };
             let mut json = load_json(&text);
-            unmerge_status_hooks(&mut json);
+            unmerge_status_hooks(&mut json, cfg);
             let body = serde_json::to_vec_pretty(&json)
                 .map_err(|e| AppError::io(std::io::Error::new(std::io::ErrorKind::Other, e)))?;
             std::fs::write(&path, body).map_err(AppError::io)
         }
         Some(host) => {
+            let remote_path = remote_settings_path(cfg);
             let text = String::from_utf8_lossy(
-                &crate::commands::skills::ssh_run(&host, "cat ~/.claude/settings.json 2>/dev/null")?,
+                &crate::commands::skills::ssh_run(&host, &format!("cat {remote_path} 2>/dev/null"))?,
             )
             .to_string();
             if text.trim().is_empty() { return Ok(()); }
             let mut json = load_json(&text);
-            unmerge_status_hooks(&mut json);
+            unmerge_status_hooks(&mut json, cfg);
             let body = serde_json::to_string_pretty(&json)
                 .map_err(|e| AppError::io(std::io::Error::new(std::io::ErrorKind::Other, e)))?;
-            write_remote_file(&host, "~/.claude/settings.json", &body)
+            write_remote_file(&host, &remote_path, &body)
         }
     })
     .await
     .map_err(AppError::io)?
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    const CLAUDE: JsonHookConfig = JsonHookConfig {
+        path_components: &[".claude", "settings.json"],
+        managed_events: &[
+            ManagedEvent { source_event: "UserPromptSubmit", mapped: "started", matcher: None },
+            ManagedEvent { source_event: "Stop", mapped: "done", matcher: None },
+            ManagedEvent { source_event: "Notification", mapped: "blocked", matcher: Some("permission_prompt") },
+        ],
+    };
 
     #[test]
     fn windows_command_is_env_gated_and_marked() {
@@ -205,7 +206,7 @@ mod tests {
     }
 
     #[test]
-    fn merge_adds_three_events_preserving_user_hooks() {
+    fn merge_adds_configured_events_preserving_user_hooks() {
         let mut settings = json!({
             "hooks": {
                 "Stop": [
@@ -215,7 +216,7 @@ mod tests {
                 ]
             }
         });
-        merge_status_hooks(&mut settings, "unix");
+        merge_status_hooks(&mut settings, "unix", &CLAUDE);
 
         let stop_arr = settings["hooks"]["Stop"].as_array().unwrap();
         let commands: Vec<&str> = stop_arr
@@ -238,10 +239,8 @@ mod tests {
 
     #[test]
     fn merge_coerces_non_object_hooks_value() {
-        // A malformed user settings.json where `hooks` is an array (not an object)
-        // must be coerced rather than panicking.
         let mut settings = json!({ "hooks": [] });
-        merge_status_hooks(&mut settings, "unix");
+        merge_status_hooks(&mut settings, "unix", &CLAUDE);
         assert!(settings["hooks"].is_object());
         assert!(settings["hooks"]["Stop"]
             .as_array()
@@ -254,7 +253,7 @@ mod tests {
     #[test]
     fn merge_coerces_non_array_hook_value() {
         let mut settings = json!({ "hooks": { "Stop": {} } });
-        merge_status_hooks(&mut settings, "unix");
+        merge_status_hooks(&mut settings, "unix", &CLAUDE);
 
         let stop = &settings["hooks"]["Stop"];
         assert!(stop.is_array());
@@ -268,12 +267,12 @@ mod tests {
     #[test]
     fn windows_hooks_set_shell_unix_does_not() {
         let mut win = json!({});
-        merge_status_hooks(&mut win, "windows");
+        merge_status_hooks(&mut win, "windows", &CLAUDE);
         let win_cmd = &win["hooks"]["Stop"].as_array().unwrap()[0]["hooks"].as_array().unwrap()[0];
         assert_eq!(win_cmd["shell"].as_str().unwrap(), "powershell");
 
         let mut nix = json!({});
-        merge_status_hooks(&mut nix, "unix");
+        merge_status_hooks(&mut nix, "unix", &CLAUDE);
         let nix_cmd = &nix["hooks"]["Stop"].as_array().unwrap()[0]["hooks"].as_array().unwrap()[0];
         assert!(nix_cmd.get("shell").is_none());
     }
@@ -281,9 +280,9 @@ mod tests {
     #[test]
     fn merge_is_idempotent() {
         let mut settings = json!({});
-        merge_status_hooks(&mut settings, "unix");
+        merge_status_hooks(&mut settings, "unix", &CLAUDE);
         let after_first = settings.clone();
-        merge_status_hooks(&mut settings, "unix");
+        merge_status_hooks(&mut settings, "unix", &CLAUDE);
         assert_eq!(settings, after_first);
     }
 
@@ -298,8 +297,8 @@ mod tests {
                 ]
             }
         });
-        merge_status_hooks(&mut settings, "unix");
-        unmerge_status_hooks(&mut settings);
+        merge_status_hooks(&mut settings, "unix", &CLAUDE);
+        unmerge_status_hooks(&mut settings, &CLAUDE);
 
         let stop_arr = settings["hooks"]["Stop"].as_array().unwrap();
         let commands: Vec<&str> = stop_arr
@@ -312,5 +311,10 @@ mod tests {
 
         let user_submit_arr = settings["hooks"]["UserPromptSubmit"].as_array().unwrap();
         assert!(user_submit_arr.is_empty());
+    }
+
+    #[test]
+    fn remote_settings_path_is_home_relative() {
+        assert_eq!(remote_settings_path(&CLAUDE), "~/.claude/settings.json");
     }
 }

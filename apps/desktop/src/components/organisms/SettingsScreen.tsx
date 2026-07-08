@@ -1,6 +1,4 @@
 import { useEffect, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
-import { toast } from "sonner";
 import { ArrowLeft, SlidersHorizontal, Server, Activity, Bell, Plug, Info } from "lucide-react";
 import {
   Select,
@@ -43,35 +41,6 @@ export function SettingsScreen({
   const set = (patch: Partial<typeof n>) => settings.update({ notifications: { ...n, ...patch } });
   const { url, online, setUrl } = useBackend();
   const [urlDraft, setUrlDraft] = useState(url);
-
-  const onToggleDeterministic = async (next: boolean) => {
-    const { statusHooks, update } = useSettings.getState();
-    if (next) {
-      try {
-        await invoke("install_status_hooks", { host: null });
-      } catch {
-        toast.error("Could not enable deterministic status", {
-          description: "Failed to install Claude Code hooks in ~/.claude/settings.json.",
-        });
-        return; // leave the toggle off — don't persist a half-enabled state
-      }
-      await update({ deterministicStatus: true, statusHooks: { ...statusHooks, local: true } });
-    } else {
-      try {
-        await invoke("uninstall_status_hooks", { host: null });
-      } catch {
-        /* best-effort */
-      }
-      for (const h of statusHooks.hosts) {
-        try {
-          await invoke("uninstall_status_hooks", { host: h });
-        } catch {
-          /* best-effort */
-        }
-      }
-      await update({ deterministicStatus: false, statusHooks: { local: false, hosts: [] } });
-    }
-  };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -208,6 +177,7 @@ export function SettingsScreen({
                 <div className="flex flex-col gap-2">
                   <Label className={FIELD_LABEL}>Default launch options</Label>
                   <LaunchControls
+                    agentId={settings.defaultAgentId}
                     value={settings.defaultLaunchOptions ?? {}}
                     onChange={(next) => settings.update({ defaultLaunchOptions: next })}
                   />
@@ -245,23 +215,6 @@ export function SettingsScreen({
                       {online ? "Connected" : "Disconnected"}
                     </span>
                   </div>
-                </div>
-              </section>
-
-              <section className="flex flex-col gap-4 border-t border-border/40 pt-5">
-                <span className={SECTION_LABEL}>Agent Status</span>
-
-                <div className="flex flex-col gap-2">
-                  <ToggleRow
-                    id="settings-deterministic-status"
-                    label="Deterministic agent status (Claude Code hooks)"
-                    checked={settings.deterministicStatus}
-                    onChange={onToggleDeterministic}
-                  />
-                  <p className="font-mono text-[10px] leading-relaxed text-muted-foreground/50">
-                    Derive agent status from Claude Code lifecycle hooks instead of screen heuristics.
-                    Installs opt-in hooks in ~/.claude/settings.json.
-                  </p>
                 </div>
               </section>
             </TabsContent>

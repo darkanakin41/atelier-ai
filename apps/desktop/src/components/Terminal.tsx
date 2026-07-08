@@ -10,6 +10,7 @@ import { ChevronUp, ChevronDown, X } from "lucide-react";
 import type { WebglAddon } from "@xterm/addon-webgl";
 import { usePtySession } from "@/lib/usePtySession";
 import { usePtyWatch } from "@/lib/usePtyWatch";
+import type { AgentId } from "@/lib/agents";
 import type { Session } from "@/lib/workspaceTypes";
 import type { SessionEvent } from "@/lib/sessionStatus";
 import { attachWebglRenderer } from "@/lib/webglRenderer";
@@ -50,7 +51,7 @@ type Props = {
   args: string[];
   cwd?: string;
   env?: Record<string, string>;
-  deterministic?: boolean;
+  agentId: AgentId;
   remoteHost?: string;
   statusPath?: string;
   fontSize?: number;
@@ -73,7 +74,7 @@ type Props = {
 };
 
 export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
-  { sessionId, ptyId, kind, watchSessionId, workspaceId, command, args, cwd, env, deterministic, remoteHost, statusPath, fontSize, visible, rendererPool = DEFAULT_RENDERER_POOL, onExit, onEvent, onShortcut, onTitle, onFirstSubmit },
+  { sessionId, ptyId, kind, watchSessionId, workspaceId, command, args, cwd, env, agentId, remoteHost, statusPath, fontSize, visible, rendererPool = DEFAULT_RENDERER_POOL, onExit, onEvent, onShortcut, onTitle, onFirstSubmit },
   ref,
 ) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -337,10 +338,11 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     cwd,
     env,
     workspaceId,
-    deterministic,
+    agentId,
     remoteHost,
     statusPath,
     enabled: kind !== "watch",
+    agentSession: kind === "agent",
     onFirstOutput: () => setConnecting(false),
     onExit: (code) => {
       setConnecting(false);

@@ -3,7 +3,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Input } from "@/components/ui/input";
 import { ToggleRow } from "@/components/molecules/ToggleRow";
 import { FormRow } from "@/components/molecules/FormRow";
-import type { LaunchOptions } from "@/lib/agents";
+import { AGENTS, type AgentId, type LaunchOptions } from "@/lib/agents";
 
 const ALIASES = ["opus", "sonnet", "haiku"] as const;
 const DEFAULT = "__default__";
@@ -15,9 +15,11 @@ function selectValueFrom(model?: string): string {
 }
 
 export function LaunchControls({
+  agentId,
   value,
   onChange,
 }: {
+  agentId: AgentId;
   value: LaunchOptions;
   onChange: (next: LaunchOptions) => void;
 }) {
@@ -68,12 +70,14 @@ export function LaunchControls({
         )}
       </FormRow>
 
-      <ToggleRow
-        id={planModeId}
-        label="Plan mode"
-        checked={!!value.planMode}
-        onChange={(v) => onChange({ ...value, planMode: v })}
-      />
+      {AGENTS[agentId].capabilities.supportsPlanMode && (
+        <ToggleRow
+          id={planModeId}
+          label="Plan mode"
+          checked={!!value.planMode}
+          onChange={(v) => onChange({ ...value, planMode: v })}
+        />
+      )}
 
       <FormRow label="Extra arguments" htmlFor={extraArgsId}>
         <Input

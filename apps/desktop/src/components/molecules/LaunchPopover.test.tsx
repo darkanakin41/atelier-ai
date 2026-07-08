@@ -10,7 +10,7 @@ describe("LaunchPopover", () => {
   it("launches with save-default off: onLaunch called once, onSaveDefault not called", () => {
     const onLaunch = vi.fn();
     const onSaveDefault = vi.fn();
-    render(<LaunchPopover defaults={{}} onLaunch={onLaunch} onSaveDefault={onSaveDefault} />);
+    render(<LaunchPopover agentId="claude" defaults={{}} onLaunch={onLaunch} onSaveDefault={onSaveDefault} />);
 
     open();
     fireEvent.click(screen.getByRole("button", { name: "Launch" }));
@@ -23,7 +23,7 @@ describe("LaunchPopover", () => {
   it("launches with save-default on: calls both onSaveDefault and onLaunch", () => {
     const onLaunch = vi.fn();
     const onSaveDefault = vi.fn();
-    render(<LaunchPopover defaults={{}} onLaunch={onLaunch} onSaveDefault={onSaveDefault} />);
+    render(<LaunchPopover agentId="claude" defaults={{}} onLaunch={onLaunch} onSaveDefault={onSaveDefault} />);
 
     open();
     fireEvent.click(screen.getByLabelText(/save as workspace default/i));
@@ -36,7 +36,7 @@ describe("LaunchPopover", () => {
   });
 
   it("closes the popover after launch", () => {
-    render(<LaunchPopover defaults={{}} onLaunch={vi.fn()} onSaveDefault={vi.fn()} />);
+    render(<LaunchPopover agentId="claude" defaults={{}} onLaunch={vi.fn()} onSaveDefault={vi.fn()} />);
 
     open();
     expect(screen.getByLabelText(/save as workspace default/i)).toBeInTheDocument();
@@ -48,7 +48,7 @@ describe("LaunchPopover", () => {
   it("resets save-default toggle when the popover is reopened", () => {
     const onLaunch = vi.fn();
     const onSaveDefault = vi.fn();
-    render(<LaunchPopover defaults={{}} onLaunch={onLaunch} onSaveDefault={onSaveDefault} />);
+    render(<LaunchPopover agentId="claude" defaults={{}} onLaunch={onLaunch} onSaveDefault={onSaveDefault} />);
 
     open();
     fireEvent.click(screen.getByLabelText(/save as workspace default/i));

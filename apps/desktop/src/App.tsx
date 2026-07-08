@@ -1,6 +1,5 @@
 import { useEffect, useCallback, useState, useRef } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { invoke } from "@tauri-apps/api/core";
 import {
   DndContext,
   PointerSensor,
@@ -76,8 +75,6 @@ function App() {
 
   const loadSettings = useSettings((s) => s.load);
   const terminalFontSize = useSettings((s) => s.terminalFontSize);
-  const deterministicStatus = useSettings((s) => s.deterministicStatus);
-  const statusHooks = useSettings((s) => s.statusHooks);
   useThemeVars();
   const loadBackend = useBackend((s) => s.load);
   const backendOnline = useBackend((s) => s.online);
@@ -268,32 +265,6 @@ function App() {
     return () => { disposed = true; unlisten?.(); };
   }, [confirmQuit]);
 
-  // Lazily install status hooks on a remote host the first time its workspace is
-  // active with deterministic status enabled. Skips if already recorded.
-  useEffect(() => {
-    const host = activeWorkspace?.remoteHost;
-    if (!host) return;
-    if (!deterministicStatus || statusHooks.hosts.includes(host)) return;
-    let cancelled = false;
-    (async () => {
-      try {
-        await invoke("install_status_hooks", { host });
-        if (cancelled) return;
-        const cur = useSettings.getState().statusHooks;
-        if (!cur.hosts.includes(host)) {
-          await useSettings
-            .getState()
-            .update({ statusHooks: { ...cur, hosts: [...cur.hosts, host] } });
-        }
-      } catch {
-        // leave host uninstalled; session falls back to classifyScreen
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [activeWorkspace?.id, activeWorkspace?.remoteHost, deterministicStatus, statusHooks.hosts]);
-
   // Catch shortcuts when focus is outside any terminal
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -378,6 +349,7 @@ function App() {
                 </Button>
                 {activeId && (
                   <LaunchPopover
+                    agentId={activeWorkspace?.agentId ?? "claude"}
                     defaults={activeWorkspace?.launchDefaults ?? {}}
                     onLaunch={(opts) => addSession(activeId, opts)}
                     onSaveDefault={(opts) => updateLaunchDefaults(activeId, opts)}
@@ -498,13 +470,9 @@ function App() {
                             const session = leaf.session;
                             const index = leaves.indexOf(leaf);
                             const ptyId = `${session.sessionId}:${session.epoch ?? 0}`;
-                            const targetInstalled = ws.remoteHost
-                              ? statusHooks.hosts.includes(ws.remoteHost)
-                              : statusHooks.local;
-                            const deterministic =
-                              deterministicStatus && targetInstalled && session.kind === "agent";
+                            const isAgentSession = session.kind === "agent";
                             const remoteStatus =
-                              deterministic && ws.remoteHost ? remoteStatusFilePath(ptyId) : undefined;
+                              isAgentSession && ws.remoteHost ? remoteStatusFilePath(ptyId) : undefined;
                             const cmd =
                               session.kind === "terminal"
                                 ? buildTerminalCommand(ws.folder, ws.remoteHost)
@@ -526,7 +494,7 @@ function App() {
                                 command={cmd.command}
                                 args={cmd.args}
                                 cwd={cmd.cwd}
-                                deterministic={deterministic}
+                                agentId={ws.agentId}
                                 remoteHost={ws.remoteHost}
                                 statusPath={remoteStatus}
                                 fontSize={terminalFontSize}

@@ -1,11 +1,46 @@
-export type AgentId = "claude";
+export type AgentId = "claude" | "opencode";
 
-export const AGENTS: Record<AgentId, { label: string; command: string; args: string[] }> = {
+export type AgentCapabilities = {
+  supportsModel: boolean;
+  supportsPlanMode: boolean;
+  // The agent's TUI can be heuristically classified by classifyScreen.ts as a
+  // last-resort fallback when deterministic status install fails.
+  supportsScreenClassifyFallback: boolean;
+  // The CLI has a session-id/resume flag pair to reattach a prior conversation.
+  supportsSessionResume: boolean;
+};
+
+export const AGENTS: Record<
+  AgentId,
+  {
+    label: string;
+    command: string;
+    args: string[];
+    capabilities: AgentCapabilities;
+  }
+> = {
   claude: {
     label: "Claude Code",
     // pwsh hosts claude so PATH / .cmd resolution work as expected on Windows
     command: "pwsh.exe",
     args: ["-NoLogo", "-NoProfile", "-Command", "claude"],
+    capabilities: {
+      supportsModel: true,
+      supportsPlanMode: true,
+      supportsScreenClassifyFallback: true,
+      supportsSessionResume: true,
+    },
+  },
+  opencode: {
+    label: "OpenCode",
+    command: "pwsh.exe",
+    args: ["-NoLogo", "-NoProfile", "-Command", "opencode tui"],
+    capabilities: {
+      supportsModel: true,
+      supportsPlanMode: false,
+      supportsScreenClassifyFallback: false,
+      supportsSessionResume: false,
+    },
   },
 };
 
@@ -33,18 +68,20 @@ export type LaunchOptions = {
   extraArgs?: string;
 };
 
-// Ordered claude flags from launch options. extraArgs is appended raw (one
-// trailing token) so the user's own quoting survives. quoteModel single-quotes
-// the free-text model value for the remote bash path (the local pwsh -Command
-// string is re-parsed by pwsh, so it stays unquoted there).
+// Ordered flags from launch options, capability-gated per agent. extraArgs is
+// appended raw (one trailing token) so the user's own quoting survives.
+// quoteModel single-quotes the free-text model value for the remote bash path
+// (the local pwsh -Command string is re-parsed by pwsh, so it stays unquoted
+// there).
 // Note: extraArgs quoting semantics differ by platform — pwsh re-parses locally,
 // bash parses remotely. This is intentional; users must quote for their target shell.
-function buildLaunchArgs(launch?: LaunchOptions, quoteModel = false): string[] {
+function buildLaunchArgs(agentId: AgentId, launch?: LaunchOptions, quoteModel = false): string[] {
   if (!launch) return [];
+  const caps = AGENTS[agentId].capabilities;
   const out: string[] = [];
   const model = launch.model?.trim();
-  if (model) out.push("--model", quoteModel ? `'${escapeSingleQuotes(model)}'` : model);
-  if (launch.planMode) out.push("--permission-mode", "plan");
+  if (model && caps.supportsModel) out.push("--model", quoteModel ? `'${escapeSingleQuotes(model)}'` : model);
+  if (launch.planMode && caps.supportsPlanMode) out.push("--permission-mode", "plan");
   if (launch.extraArgs?.trim()) out.push(launch.extraArgs.trim());
   return out;
 }
@@ -54,8 +91,11 @@ function buildLaunchArgs(launch?: LaunchOptions, quoteModel = false): string[] {
 // pane was already launched once before (resume that conversation).
 // quoteId mirrors buildLaunchArgs' quoteModel: escaped for the remote bash
 // path, left unquoted locally since pwsh re-parses the -Command string.
-function buildSessionArgs(claudeSession?: ClaudeSessionArg, quoteId = false): string[] {
-  if (!claudeSession) return [];
+// Capability-gated like buildLaunchArgs: a workspace's claudeSessionId is
+// assigned regardless of agent (see store/workspaces.ts), so an agent without
+// supportsSessionResume (e.g. opencode) must not receive these Claude-only flags.
+function buildSessionArgs(agentId: AgentId, claudeSession?: ClaudeSessionArg, quoteId = false): string[] {
+  if (!claudeSession || !AGENTS[agentId].capabilities.supportsSessionResume) return [];
   const flag = claudeSession.resume ? "--resume" : "--session-id";
   const id = quoteId ? `'${escapeSingleQuotes(claudeSession.id)}'` : claudeSession.id;
   return [flag, id];
@@ -100,7 +140,7 @@ export function buildCommand(
       : "";
     // The remote model value is single-quoted (free text reaches a bash shell);
     // local stays unquoted above since pwsh re-parses the -Command string.
-    const remoteArgs = [...buildSessionArgs(claudeSession, true), ...buildLaunchArgs(launch, true)];
+    const remoteArgs = [...buildSessionArgs(agentId, claudeSession, true), ...buildLaunchArgs(agentId, launch, true)];
     // The prompt is a positional arg; single-quote it for the remote bash shell.
     const promptSuffix = prompt ? ` '${escapeSingleQuotes(flatten(prompt))}'` : "";
     const remoteLine = `${agentCmd}${remoteArgs.length ? ` ${remoteArgs.join(" ")}` : ""}${promptSuffix}`;
@@ -113,7 +153,7 @@ export function buildCommand(
       cwd: undefined,
     };
   }
-  const launchArgs = [...buildSessionArgs(claudeSession), ...buildLaunchArgs(launch)];
+  const launchArgs = [...buildSessionArgs(agentId, claudeSession), ...buildLaunchArgs(agentId, launch)];
   // pwsh re-parses the -Command string, so the positional prompt is double-quoted
   // for pwsh (backtick-escaped) rather than passed as a separate argv token.
   const promptSuffix = prompt ? ` "${quotePwsh(flatten(prompt))}"` : "";

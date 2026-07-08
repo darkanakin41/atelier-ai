@@ -87,6 +87,7 @@ const baseProps = {
   kind: "terminal" as const,
   command: "claude",
   args: [] as string[],
+  agentId: "claude" as const,
   visible: true,
 };
 
@@ -301,6 +302,21 @@ describe("Terminal watch kind wiring", () => {
 
     expect(h.usePtySession).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.objectContaining({ enabled: true }));
     expect(h.usePtyWatch).toHaveBeenCalledWith(expect.anything(), expect.anything(), { watchSessionId: undefined });
+  });
+
+  it("passes agentSession: true only when kind is agent", () => {
+    render(<Terminal {...baseProps} kind="agent" />);
+    expect(h.usePtySession).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.objectContaining({ agentSession: true }));
+  });
+
+  it("passes agentSession: false for a terminal kind", () => {
+    render(<Terminal {...baseProps} kind="terminal" />);
+    expect(h.usePtySession).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.objectContaining({ agentSession: false }));
+  });
+
+  it("passes agentSession: false for a watch kind", () => {
+    render(<Terminal {...baseProps} kind="watch" watchSessionId="remote-1" />);
+    expect(h.usePtySession).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.objectContaining({ agentSession: false }));
   });
 });
 

@@ -43,7 +43,7 @@ vi.mock("@/store/workspaces", () => ({
 
 const mockSettings = vi.hoisted(() => ({
   state: {
-    defaultAgentId: "claude-code" as string,
+    defaultAgentId: "claude" as string,
     defaultLaunchOptions: {} as Record<string, unknown>,
   },
 }));
@@ -144,7 +144,7 @@ describe("NewWorkspacePage", () => {
       expect(mockWorkspaces.state.create).toHaveBeenCalledWith({
         name: "My Workspace",
         folder: "/home/user/my-project",
-        agentId: "claude-code",
+        agentId: "claude",
         remoteHost: undefined,
         launchDefaults: {},
       }),

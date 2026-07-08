@@ -10,8 +10,6 @@ export type Settings = {
   terminalFontSize: number;
   terminalTheme: string;
   notifications: NotificationSettings;
-  deterministicStatus: boolean;
-  statusHooks: { local: boolean; hosts: string[] };
   defaultLaunchOptions?: LaunchOptions;
 };
 
@@ -28,8 +26,6 @@ const DEFAULTS: Settings = {
     systemOnlyWhenUnfocused: true,
     sound: false,
   },
-  deterministicStatus: false,
-  statusHooks: { local: false, hosts: [] },
   defaultLaunchOptions: undefined,
 };
 
@@ -52,7 +48,6 @@ export const useSettings = create<State>((set, get) => ({
       ...DEFAULTS,
       ...saved,
       notifications: { ...DEFAULTS.notifications, ...(saved.notifications ?? {}) },
-      statusHooks: { ...DEFAULTS.statusHooks, ...(saved.statusHooks ?? {}) },
       loaded: true,
     });
 
@@ -77,8 +72,6 @@ export const useSettings = create<State>((set, get) => ({
       terminalFontSize: current.terminalFontSize,
       terminalTheme: current.terminalTheme,
       notifications: current.notifications,
-      deterministicStatus: current.deterministicStatus,
-      statusHooks: current.statusHooks,
       defaultLaunchOptions: current.defaultLaunchOptions,
     });
     await store.save();

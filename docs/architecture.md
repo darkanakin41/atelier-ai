@@ -169,7 +169,12 @@ The flow is: **detect → event → reduce → render.**
 
 ### Deterministic status side-channel
 
-When the "Deterministic agent status" setting is enabled, Atelier installs Claude Code lifecycle hooks into `~/.claude/settings.json` (local) or the remote host's `~/.claude/settings.json` (injected lazily on first remote launch via the SSH launch script). The hooks map agent lifecycle events to status transitions: `UserPromptSubmit → working`, `Stop → done`, `Notification(permission_prompt) → blocked`. Each hook appends a `{ ts, event }` JSONL line to a per-session file whose path Atelier supplies via `ATELIER_STATUS_FILE` (local: child environment variable; remote: exported in the SSH launch script).
+`usePtySession` invokes the Tauri command `ensure_status_integration(agentId, host)` automatically before every `pty_start`, but only for `kind === "agent"` sessions (`Terminal` passes `agentSession: kind === "agent"`) — plain terminals and one-off script runs (`ScriptDrawer`) never trigger it. There is no manual per-agent setup step or Settings toggle. The Rust dispatcher (`commands::status_integration`) matches on `agentId` with a hardcoded match and routes to one of two installer families:
+
+- **`json-hooks`** (Claude Code) — `commands::status_hooks::install` merges lifecycle hook entries into `~/.claude/settings.json` (local) or the remote host's `~/.claude/settings.json` (injected lazily on first remote launch via the SSH launch script). The hooks map agent lifecycle events to status transitions: `UserPromptSubmit → working`, `Stop → done`, `Notification(permission_prompt) → blocked`. Each hook appends a `{ ts, event }` JSONL line to a per-session file whose path Atelier supplies via `ATELIER_STATUS_FILE` (local: child environment variable; remote: exported in the SSH launch script).
+- **`js-plugin`** (OpenCode) — `commands::status_plugin_js::install` writes a small JS plugin file to `~/.config/opencode/plugins/atelier-status.js` (or the remote equivalent) that listens for OpenCode's own lifecycle events (`session.idle → done`, `permission.asked → blocked`) and appends the same `{ ts, event }` JSONL shape to `ATELIER_STATUS_FILE`.
+
+Both families converge on the same per-session status file, so the watcher/poll pipeline below is agent-agnostic.
 
 Atelier observes that file for changes:
 
@@ -178,7 +183,7 @@ Local:  notify watcher (commands/status_watch.rs) → status-event Tauri event �
 Remote: 1 s SSH poll                              → status-event Tauri event → usePtySession.onEvent
 ```
 
-Both paths feed the same `onEvent → applySessionEvent → reduceStatus` pipeline already used by `classifyScreen`. When hooks are confirmed installed for a session's target, `classifyScreen` is skipped — the hook source is authoritative. If hooks are absent or the setting is off, `classifyScreen` remains the fallback.
+Both paths feed the same `onEvent → applySessionEvent → reduceStatus` pipeline already used by `classifyScreen`. When `ensure_status_integration` succeeds for a session, `classifyScreen` is skipped — the hook/plugin source is authoritative. If the install fails, `classifyScreen` is the fallback for Claude only; OpenCode (and any future non-Claude agent) never runs it, since it's tuned to Claude's exact TUI rendering.
 
 ### Notifications
 
@@ -186,19 +191,35 @@ Status *transitions* (not just current state) are consumed by `useNotificationWa
 
 ## Agent invocation
 
-Agents are defined in `apps/desktop/src/lib/agents.ts`:
+Agents are defined in `apps/desktop/src/lib/agents.ts`'s `AGENTS` map (`AgentId = "claude" | "opencode"`):
 
 ```ts
-const AGENTS = {
+export const AGENTS: Record<AgentId, {
+  label: string;
+  command: string;
+  args: string[];
+  capabilities: AgentCapabilities;
+}> = {
   claude: {
     label: "Claude Code",
     command: "pwsh.exe",
     args: ["-NoLogo", "-NoProfile", "-Command", "claude"],
+    capabilities: { supportsModel: true, supportsPlanMode: true },
+  },
+  opencode: {
+    label: "OpenCode",
+    command: "pwsh.exe",
+    args: ["-NoLogo", "-NoProfile", "-Command", "opencode tui"],
+    capabilities: { supportsModel: true, supportsPlanMode: false },
   },
 };
 ```
 
+`AGENTS` only carries launch/capability data; it has no say in status-integration family selection. That selection lives entirely in the Rust dispatcher (`commands::status_integration`), matched on the `agentId` string — see "Deterministic status side-channel" above.
+
 On Windows the agent is hosted inside `pwsh` so PATH resolution finds `.cmd` shims. `portable-pty`'s `CommandBuilder` uses `CreateProcess` which doesn't search PATH for `.cmd` extensions directly.
+
+Each entry carries `capabilities` (which launch flags the CLI supports — `supportsModel`, `supportsPlanMode`). `buildLaunchArgs` in `agents.ts` gates `--model`/`--permission-mode plan` per agent using `capabilities`, and `components/molecules/LaunchControls.tsx` reads `capabilities.supportsPlanMode` to hide the Plan Mode toggle for agents that don't support it (OpenCode today). Every agent picker — `NewWorkspacePage`, `WorkspaceContextMenu`, and Settings' default-agent picker — iterates `Object.entries(AGENTS)` generically, so a new `AGENTS` entry needs no picker-side changes. Deterministic status detection is wired separately, entirely on the Rust side — see Deterministic status side-channel, above.
 
 Remote agents are launched over `ssh -t` with a base64-encoded inner script. The agent runs through the user's **interactive login shell** (`exec "$SHELL" -l -i -c …`), not a plain `bash -l -c`: an interactive shell sources the rc file (e.g. `~/.zshrc`) where ssh-agent is commonly registered, so git-over-SSH inside the agent reaches the agent the same way a manual `ssh` session does. A non-interactive `bash -l -c` never sources that rc and would leave `SSH_AUTH_SOCK` unset. The remote terminal pane already `exec`s into `$SHELL -l` for the same reason.
 
