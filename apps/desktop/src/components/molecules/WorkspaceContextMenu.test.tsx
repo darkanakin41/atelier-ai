@@ -21,6 +21,7 @@ vi.mock("@tauri-apps/plugin-store", () => ({
 }));
 
 import { WorkspaceContextMenu } from "./WorkspaceContextMenu";
+import { useAgentAvailability } from "@/store/agentAvailability";
 
 function makeWorkspace(overrides: Partial<Workspace> = {}): Workspace {
   return {
@@ -52,6 +53,7 @@ function renderMenu(onDelete?: () => void, onRename?: () => void) {
 
 beforeEach(() => {
   mockUpdateAgent.mockClear();
+  useAgentAvailability.setState({ availability: {}, checked: false });
 });
 
 describe("WorkspaceContextMenu", () => {
@@ -101,5 +103,24 @@ describe("WorkspaceContextMenu", () => {
     fireEvent.click(await screen.findByText("Agent"));
     expect(await screen.findByText("Claude Code")).toBeInTheDocument();
     expect(screen.getByText("OpenCode")).toBeInTheDocument();
+  });
+
+  it("grays out an agent whose binary isn't installed", async () => {
+    useAgentAvailability.setState({ availability: { claude: true, opencode: false }, checked: true });
+    renderMenu();
+    fireEvent.click(await screen.findByText("Agent"));
+    const opencodeItem = await screen.findByText("OpenCode (not installed)");
+    expect(opencodeItem.closest("[role='menuitem']")).toHaveAttribute("aria-disabled", "true");
+    const claudeItem = screen.getByText("Claude Code");
+    expect(claudeItem.closest("[role='menuitem']")).not.toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("clicking a grayed-out agent does not call updateAgent", async () => {
+    useAgentAvailability.setState({ availability: { claude: true, opencode: false }, checked: true });
+    renderMenu();
+    fireEvent.click(await screen.findByText("Agent"));
+    const opencodeItem = await screen.findByText("OpenCode (not installed)");
+    fireEvent.click(opencodeItem);
+    expect(mockUpdateAgent).not.toHaveBeenCalled();
   });
 });

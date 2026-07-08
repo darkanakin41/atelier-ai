@@ -1,3 +1,4 @@
+pub mod agents;
 pub mod claude_account;
 pub mod preview;
 pub mod fs;

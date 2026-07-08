@@ -4,6 +4,7 @@ import { Folder } from "lucide-react";
 import type { Ticket } from "@atelier/shared";
 import { useWorkspaces } from "@/store/workspaces";
 import { AGENTS, type AgentId } from "@/lib/agents";
+import { useAgentAvailability, agentAvailabilityDisplay, isAgentAvailable } from "@/store/agentAvailability";
 import {
   Dialog,
   DialogContent,
@@ -34,6 +35,7 @@ export function SendToAgentDialog({ ticket, open: isOpen, onOpenChange }: Props)
   const workspaces = useWorkspaces((s) => s.workspaces);
   const sendTicketToAgent = useWorkspaces((s) => s.sendTicketToAgent);
   const localWorkbenches = workspaces.filter((w) => w.type === "workbench" && !w.remoteHost);
+  const agentAvailability = useAgentAvailability((s) => s.availability);
 
   const [target, setTarget] = useState("");
   const [name, setName] = useState("");
@@ -134,11 +136,17 @@ export function SendToAgentDialog({ ticket, open: isOpen, onOpenChange }: Props)
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {Object.entries(AGENTS).map(([id, agent]) => (
-                      <SelectItem key={id} value={id}>
-                        {agent.label}
-                      </SelectItem>
-                    ))}
+                    {Object.entries(AGENTS).map(([id, agent]) => {
+                      const { label, disabled, title } = agentAvailabilityDisplay(
+                        agent.label,
+                        isAgentAvailable(agentAvailability, id as AgentId),
+                      );
+                      return (
+                        <SelectItem key={id} value={id} disabled={disabled} title={title}>
+                          {label}
+                        </SelectItem>
+                      );
+                    })}
                   </SelectContent>
                 </Select>
               </div>

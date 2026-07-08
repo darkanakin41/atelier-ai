@@ -58,6 +58,7 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({ open: mockOpen }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mockInvoke }));
 
 import { NewWorkspacePage } from "./NewWorkspacePage";
+import { useAgentAvailability } from "@/store/agentAvailability";
 
 const conn = (over: Partial<Connection> = {}): Connection => ({
   id: "conn1",
@@ -80,6 +81,7 @@ beforeEach(() => {
   mockWorkspaces.state.create.mockResolvedValue("ws-new");
   mockOpen.mockResolvedValue("/home/user/my-project");
   mockInvoke.mockResolvedValue([]);
+  useAgentAvailability.setState({ availability: {}, checked: false });
 });
 
 describe("NewWorkspacePage", () => {
@@ -178,6 +180,33 @@ describe("NewWorkspacePage", () => {
     expect(screen.getByLabelText("NAME")).toHaveValue("");
     expect(screen.getByRole("button", { name: /pick folder/i })).toBeInTheDocument();
     expect(mockWorkspaces.state.create).not.toHaveBeenCalled();
+  });
+
+  it("grays out an agent whose binary isn't installed, with a not-installed label", async () => {
+    useAgentAvailability.setState({ availability: { claude: true, opencode: false }, checked: true });
+    const user = userEvent.setup();
+    render(<NewWorkspacePage />);
+
+    const agentSelect = screen.getAllByRole("combobox")[1];
+    await user.click(agentSelect);
+
+    const opencodeOption = await screen.findByRole("option", { name: /OpenCode \(not installed\)/i });
+    expect(opencodeOption).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("option", { name: "Claude Code" })).not.toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("clicking a grayed-out agent option does not change the selected agent", async () => {
+    useAgentAvailability.setState({ availability: { claude: true, opencode: false }, checked: true });
+    const user = userEvent.setup();
+    render(<NewWorkspacePage />);
+
+    const agentSelect = screen.getAllByRole("combobox")[1];
+    expect(agentSelect).toHaveTextContent("Claude Code");
+    await user.click(agentSelect);
+    const opencodeOption = await screen.findByRole("option", { name: /OpenCode \(not installed\)/i });
+    await user.click(opencodeOption);
+
+    expect(agentSelect).toHaveTextContent("Claude Code");
   });
 
   it("Launch defaults toggle is hidden by default and reveals LaunchControls on click", async () => {

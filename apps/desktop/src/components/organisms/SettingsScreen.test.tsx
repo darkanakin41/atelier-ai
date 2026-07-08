@@ -1,7 +1,15 @@
 import { useState } from "react";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeAll, beforeEach } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+
+beforeAll(() => {
+  // jsdom lacks these APIs that Radix Select relies on for pointer interaction.
+  Element.prototype.hasPointerCapture = () => false;
+  Element.prototype.setPointerCapture = () => {};
+  Element.prototype.releasePointerCapture = () => {};
+  Element.prototype.scrollIntoView = () => {};
+});
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
@@ -36,6 +44,7 @@ vi.mock("@/lib/changelog", () => ({
 
 const { useSettings } = await import("@/store/settings");
 import { SettingsScreen } from "./SettingsScreen";
+import { useAgentAvailability } from "@/store/agentAvailability";
 
 function renderSettings(onClose: () => void = vi.fn(), initialTab = "general") {
   function Harness() {
@@ -73,6 +82,7 @@ beforeEach(() => {
   mockBackendState.online = false;
   mockBackendState.setUrl.mockReset();
   setupSettings(14);
+  useAgentAvailability.setState({ availability: {}, checked: false });
 });
 
 describe("SettingsScreen — existing settings", () => {
@@ -118,6 +128,25 @@ describe("SettingsScreen — existing settings", () => {
     renderSettings();
     fireEvent.click(screen.getByRole("button", { name: "Increase font size" }));
     expect(mockUpdate).toHaveBeenCalledWith({ terminalFontSize: 15 });
+  });
+
+  it("grays out an agent whose binary isn't installed in the default-agent select", async () => {
+    useAgentAvailability.setState({ availability: { claude: true, opencode: false }, checked: true });
+    const user = userEvent.setup();
+    renderSettings();
+    await user.click(screen.getByLabelText("Default agent"));
+    const opencodeOption = await screen.findByRole("option", { name: /OpenCode \(not installed\)/i });
+    expect(opencodeOption).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("clicking a grayed-out agent option does not call update", async () => {
+    useAgentAvailability.setState({ availability: { claude: true, opencode: false }, checked: true });
+    const user = userEvent.setup();
+    renderSettings();
+    await user.click(screen.getByLabelText("Default agent"));
+    const opencodeOption = await screen.findByRole("option", { name: /OpenCode \(not installed\)/i });
+    await user.click(opencodeOption);
+    expect(mockUpdate).not.toHaveBeenCalledWith({ defaultAgentId: "opencode" });
   });
 
   it("Back button calls onClose", () => {
