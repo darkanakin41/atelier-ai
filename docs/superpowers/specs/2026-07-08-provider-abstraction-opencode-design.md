@@ -75,7 +75,7 @@ export const AGENTS: Record<AgentId, {
     capabilities: { supportsModel: true, supportsPlanMode: false },
     statusIntegration: {
       kind: "js-plugin",
-      dir: ".opencode/plugins",
+      dir: "~/.config/opencode/plugins",
       doneEvent: "session.idle",
       blockedEvent: "permission.asked",
     },
@@ -141,10 +141,13 @@ export const AtelierStatus = async () => ({
 });
 ```
 
-Installed to `.opencode/plugins/atelier-status.js` (project-level — matches
-the workspace folder, works transparently over SSH via the existing
-`write_remote_file` helper) via a new `install_status_plugin_js(dir,
-doneEvent, blockedEvent)` Rust function alongside the JSON-hook installer.
+Installed to `~/.config/opencode/plugins/atelier-status.js` (global —
+one install covers every OpenCode project on the machine, keeps the
+installer's signature `(agentId, host)` identical to Claude's home-relative
+install with no workspace-folder threading needed; works transparently over
+SSH via the existing `write_remote_file` helper) via a new
+`install_status_plugin_js(dir, doneEvent, blockedEvent)` Rust function
+alongside the JSON-hook installer.
 
 Both families write the **same JSONL wire format** Claude's hooks already
 produce (`{"ts":...,"event":"done"|"blocked"}`), so `statusTransport` and
