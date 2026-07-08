@@ -23,6 +23,7 @@ import { TERMINAL_THEMES } from "@/lib/terminalThemes";
 import { cn } from "@/lib/utils";
 import { useSettings } from "@/store/settings";
 import { useBackend } from "@/store/backend";
+import { useAgentAvailability, agentAvailabilityDisplay, isAgentAvailable } from "@/store/agentAvailability";
 
 const SECTION_LABEL = "font-mono text-[10px] font-semibold tracking-[0.15em] text-foreground/70 uppercase";
 const FIELD_LABEL = "font-mono text-[9px] tracking-[0.2em] text-muted-foreground/60 uppercase";
@@ -41,6 +42,7 @@ export function SettingsScreen({
   const set = (patch: Partial<typeof n>) => settings.update({ notifications: { ...n, ...patch } });
   const { url, online, setUrl } = useBackend();
   const [urlDraft, setUrlDraft] = useState(url);
+  const agentAvailability = useAgentAvailability((s) => s.availability);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -165,11 +167,17 @@ export function SettingsScreen({
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      {Object.entries(AGENTS).map(([id, def]) => (
-                        <SelectItem key={id} value={id}>
-                          {def.label}
-                        </SelectItem>
-                      ))}
+                      {Object.entries(AGENTS).map(([id, def]) => {
+                        const { label, disabled, title } = agentAvailabilityDisplay(
+                          def.label,
+                          isAgentAvailable(agentAvailability, id as AgentId),
+                        );
+                        return (
+                          <SelectItem key={id} value={id} disabled={disabled} title={title}>
+                            {label}
+                          </SelectItem>
+                        );
+                      })}
                     </SelectContent>
                   </Select>
                 </div>

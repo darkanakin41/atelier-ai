@@ -41,6 +41,7 @@ import { StatusBar } from "@/components/atoms/StatusBar";
 import { useWorkspaces, useActiveWorkspace, useActiveLayout } from "@/store/workspaces";
 import { useSettings } from "@/store/settings";
 import { useBackend, DEFAULT_URL } from "@/store/backend";
+import { useAgentAvailability } from "@/store/agentAvailability";
 
 function App() {
   useNotificationWatcher();
@@ -77,6 +78,7 @@ function App() {
 
   const loadSettings = useSettings((s) => s.load);
   const terminalFontSize = useSettings((s) => s.terminalFontSize);
+  const checkAgentAvailability = useAgentAvailability((s) => s.checkAvailability);
   useThemeVars();
   const loadBackend = useBackend((s) => s.load);
   const backendOnline = useBackend((s) => s.online);
@@ -98,6 +100,7 @@ function App() {
     // Load backend config first so workspaces.load() uses the correct URL
     loadBackend().then(() => load());
     loadSettings();
+    checkAgentAvailability();
     // Warm up highlight.js in the background so first file open is instant
     const t = setTimeout(() => { getHljs().catch(() => {}); }, 1500);
     // Probe backend every 30 s to detect reconnect and sync pending mutations
@@ -106,7 +109,7 @@ function App() {
       clearTimeout(t);
       clearInterval(probeInterval);
     };
-  }, [load, loadSettings, loadBackend, probe]);
+  }, [load, loadSettings, loadBackend, probe, checkAgentAvailability]);
 
   const [drawerScripts, setDrawerScripts] = useState<Record<string, DrawerScript>>({});
 

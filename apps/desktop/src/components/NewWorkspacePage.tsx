@@ -17,6 +17,7 @@ import { FormRow } from "@/components/molecules/FormRow";
 import { RecentCard } from "@/components/molecules/RecentCard";
 import { BoardDraftPanel } from "@/components/organisms/BoardDraftPanel";
 import { AGENTS, type AgentId, type SshHost, type LaunchOptions } from "@/lib/agents";
+import { useAgentAvailability, agentAvailabilityDisplay, isAgentAvailable } from "@/store/agentAvailability";
 import { LaunchControls } from "@/components/molecules/LaunchControls";
 import { useWorkspaces } from "@/store/workspaces";
 import { useSettings } from "@/store/settings";
@@ -34,6 +35,7 @@ export function NewWorkspacePage() {
 
   const defaultAgentId = useSettings((s) => s.defaultAgentId);
   const defaultLaunchOptions = useSettings((s) => s.defaultLaunchOptions);
+  const agentAvailability = useAgentAvailability((s) => s.availability);
   const [launchDefaults, setLaunchDefaults] = useState<LaunchOptions>(defaultLaunchOptions ?? {});
   const [showLaunch, setShowLaunch] = useState(false);
 
@@ -174,11 +176,17 @@ export function NewWorkspacePage() {
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      {Object.entries(AGENTS).map(([id, def]) => (
-                        <SelectItem key={id} value={id}>
-                          {def.label}
-                        </SelectItem>
-                      ))}
+                      {Object.entries(AGENTS).map(([id, def]) => {
+                        const { label, disabled, title } = agentAvailabilityDisplay(
+                          def.label,
+                          isAgentAvailable(agentAvailability, id as AgentId),
+                        );
+                        return (
+                          <SelectItem key={id} value={id} disabled={disabled} title={title}>
+                            {label}
+                          </SelectItem>
+                        );
+                      })}
                     </SelectContent>
                   </Select>
                 </FormRow>

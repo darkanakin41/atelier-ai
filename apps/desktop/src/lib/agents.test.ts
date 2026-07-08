@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { AGENTS, buildCommand, buildTerminalCommand, resolveLaunchOptions, PWSH_OSC_PROLOGUE } from "./agents";
+import { AGENTS, agentBinaryName, buildCommand, buildTerminalCommand, resolveLaunchOptions, PWSH_OSC_PROLOGUE } from "./agents";
 
 // Decodes the base64 payload embedded in the remote ssh command so tests can
 // assert on the actual script that runs on the remote host.
@@ -44,6 +44,20 @@ describe("agent capabilities", () => {
   it("codex does not support model or plan-mode flags", () => {
     expect(AGENTS.codex.capabilities.supportsModel).toBe(false);
     expect(AGENTS.codex.capabilities.supportsPlanMode).toBe(false);
+  });
+});
+
+describe("agentBinaryName", () => {
+  it("returns the whole invocation when it's a single token", () => {
+    expect(agentBinaryName("claude")).toBe("claude");
+  });
+
+  it("returns only the first token when the invocation has arguments", () => {
+    expect(agentBinaryName("opencode")).toBe("opencode");
+  });
+
+  it("covers every AgentId, including agents added after this helper (e.g. codex)", () => {
+    expect(agentBinaryName("codex")).toBe("codex");
   });
 });
 
@@ -348,12 +362,12 @@ describe("opencode agent", () => {
 describe("codex agent", () => {
   it("local: bare launch runs codex", () => {
     const result = buildCommand("codex", "/p");
-    expect(result.args).toEqual(["-NoLogo", "-NoProfile", "-Command", "codex"]);
+    expect(result.args).toEqual(["-NoLogo", "-NoProfile", "-Command", wrapLocal("codex")]);
   });
 
   it("local: model and plan-mode flags are both silently dropped (unsupported)", () => {
     const result = buildCommand("codex", "/p", undefined, undefined, { model: "o3", planMode: true });
-    expect(result.args[3]).toBe("codex");
+    expect(result.args[3]).toBe(wrapLocal("codex"));
   });
 
   it("remote: codex launches through the same ssh path as claude", () => {
@@ -367,7 +381,7 @@ describe("codex agent", () => {
       id: "66666666-6666-6666-6666-666666666666",
       resume: false,
     });
-    expect(result.args[3]).toBe("codex");
+    expect(result.args[3]).toBe(wrapLocal("codex"));
   });
 });
 

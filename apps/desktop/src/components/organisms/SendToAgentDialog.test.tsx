@@ -29,6 +29,7 @@ vi.mock("@/store/workspaces", () => ({
 }));
 
 import { SendToAgentDialog } from "./SendToAgentDialog";
+import { useAgentAvailability } from "@/store/agentAvailability";
 
 const ticket: Ticket = {
   id: "1/2",
@@ -52,6 +53,7 @@ beforeEach(() => {
     { id: "remote", type: "workbench", name: "Remote X", remoteHost: "ssh-host" },
     { id: "board1", type: "board", name: "A board" },
   ];
+  useAgentAvailability.setState({ availability: {}, checked: false });
 });
 
 function renderDialog() {
@@ -121,6 +123,44 @@ describe("SendToAgentDialog", () => {
     expect(screen.getByRole("button", { name: /send/i })).toBeDisabled();
     fireEvent.change(screen.getByLabelText(/name/i), { target: { value: "Fresh" } });
     expect(screen.getByRole("button", { name: /send/i })).toBeDisabled();
+  });
+
+  it("grays out an agent whose binary isn't installed in the new-workbench agent picker", async () => {
+    useAgentAvailability.setState({ availability: { claude: true, opencode: false }, checked: true });
+    const user = userEvent.setup();
+    renderDialog();
+    await user.click(screen.getByRole("combobox"));
+    await user.click(screen.getByRole("option", { name: /new workbench/i }));
+
+    const agentSelect = screen.getAllByRole("combobox")[1];
+    await user.click(agentSelect);
+    const opencodeOption = await screen.findByRole("option", { name: /OpenCode \(not installed\)/i });
+    expect(opencodeOption).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("clicking a grayed-out agent option does not change the selected agent", async () => {
+    useAgentAvailability.setState({ availability: { claude: true, opencode: false }, checked: true });
+    mockOpen.mockResolvedValue("C:/work/new");
+    const user = userEvent.setup();
+    renderDialog();
+    await user.click(screen.getByRole("combobox"));
+    await user.click(screen.getByRole("option", { name: /new workbench/i }));
+
+    const agentSelect = screen.getAllByRole("combobox")[1];
+    await user.click(agentSelect);
+    const opencodeOption = await screen.findByRole("option", { name: /OpenCode \(not installed\)/i });
+    await user.click(opencodeOption);
+    // Radix leaves a disabled item's popover open (no selection made) — close it explicitly.
+    await user.keyboard("{Escape}");
+
+    fireEvent.change(screen.getByLabelText(/name/i), { target: { value: "Fresh" } });
+    fireEvent.click(screen.getByRole("button", { name: /pick folder/i }));
+    await screen.findByText("C:/work/new");
+    await user.click(screen.getByRole("button", { name: /send/i }));
+    expect(mockStore.state.sendTicketToAgent).toHaveBeenCalledWith({
+      ticket,
+      target: { kind: "new", name: "Fresh", folder: "C:/work/new", agentId: "claude" },
+    });
   });
 
   it("New workbench: Send disabled with a folder but no name", async () => {

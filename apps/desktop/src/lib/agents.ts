@@ -61,6 +61,14 @@ export const AGENTS: Record<
   },
 };
 
+// The first token of an agent's final launch arg (e.g. "claude" from "claude",
+// "opencode" from "opencode tui") is the binary that must resolve on PATH.
+export function agentBinaryName(agentId: AgentId): string {
+  const agent = AGENTS[agentId];
+  const cliInvocation = agent.args[agent.args.length - 1];
+  return cliInvocation.split(" ")[0];
+}
+
 export type SshHost = {
   alias: string;
   hostname?: string;
