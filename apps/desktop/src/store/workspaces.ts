@@ -793,12 +793,13 @@ export const useWorkspaces = create<State>((set, get) => ({
     set((s) => {
       const layout = s.layouts[workspaceId];
       if (!layout || !layout.root) return s;
+      const existing = findLeaf(layout.root, sessionId)?.session;
+      if (!existing) return s;
       const isNonActive = s.activeId !== workspaceId;
-      const root = replaceSession(layout.root, sessionId, (sess) => {
-        const nextStatus = reduceStatus(sess.status, event, sess.kind);
-        const unread = isNonActive && nextStatus === "done" ? true : sess.unread;
-        return { ...sess, status: nextStatus, unread };
-      });
+      const nextStatus = reduceStatus(existing.status, event, existing.kind);
+      const unread = isNonActive && nextStatus === "done" ? true : existing.unread;
+      if (nextStatus === existing.status && unread === existing.unread) return s;
+      const root = replaceSession(layout.root, sessionId, (sess) => ({ ...sess, status: nextStatus, unread }));
       if (root === layout.root) return s;
       return { layouts: { ...s.layouts, [workspaceId]: { ...layout, root } } };
     });
@@ -809,7 +810,10 @@ export const useWorkspaces = create<State>((set, get) => ({
     set((s) => {
       const layout = s.layouts[workspaceId];
       if (!layout || !layout.root) return s;
-      const root = replaceSession(layout.root, sessionId, (sess) => ({ ...sess, name: name || undefined }));
+      const nextName = name || undefined;
+      const existing = findLeaf(layout.root, sessionId)?.session;
+      if (!existing || existing.name === nextName) return s;
+      const root = replaceSession(layout.root, sessionId, (sess) => ({ ...sess, name: nextName }));
       nextLayouts = { ...s.layouts, [workspaceId]: { ...layout, root } };
       return { layouts: nextLayouts };
     });
@@ -858,11 +862,10 @@ export const useWorkspaces = create<State>((set, get) => ({
     set((s) => {
       const layout = s.layouts[workspaceId];
       if (!layout || !layout.root) return s;
-      const root = replaceSession(layout.root, sessionId, (sess) => {
-        const next = flagged || undefined;
-        return sess.flagged === next ? sess : { ...sess, flagged: next };
-      });
-      if (root === layout.root) return s;
+      const next = flagged || undefined;
+      const existing = findLeaf(layout.root, sessionId)?.session;
+      if (!existing || existing.flagged === next) return s;
+      const root = replaceSession(layout.root, sessionId, (sess) => ({ ...sess, flagged: next }));
       nextLayouts = { ...s.layouts, [workspaceId]: { ...layout, root } };
       return { layouts: nextLayouts };
     });

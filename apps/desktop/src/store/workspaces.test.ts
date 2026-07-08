@@ -885,12 +885,57 @@ describe("tree layout actions", () => {
     expect(sessionStatusOf(id, sid)).toBe("exited");
   });
 
+  it("applySessionEvent does not persist or change state reference for a true no-op", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    useWorkspaces.getState().applySessionEvent(id, sid, "exited");
+    const stateBefore = useWorkspaces.getState();
+    mockSet.mockClear();
+
+    useWorkspaces.getState().applySessionEvent(id, sid, "submitted");
+
+    expect(mockSet).not.toHaveBeenCalled();
+    expect(useWorkspaces.getState()).toBe(stateBefore);
+  });
+
   it("renameSession sets the session name", () => {
     const id = seedActiveWorkspace();
     useWorkspaces.getState().addSession(id);
     const sid = leavesOf(id)[0].session.sessionId;
     useWorkspaces.getState().renameSession(id, sid, "my tab");
     expect(findLeaf(layoutOf(id).root, sid)?.session.name).toBe("my tab");
+  });
+
+  it("renameSession is a no-op for an unknown sessionId", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const rootBefore = layoutOf(id).root;
+    useWorkspaces.getState().renameSession(id, "nonexistent-session", "my tab");
+    expect(layoutOf(id).root).toBe(rootBefore);
+  });
+
+  it("applySessionEvent does not no-op when only unread would change", () => {
+    const ws = makeWs({ id: "ws-bg" });
+    useWorkspaces.setState({
+      workspaces: [ws],
+      activeId: "ws-other",
+      layouts: { "ws-bg": { root: null, activeSessionId: "" } },
+      loaded: true,
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().addSession("ws-bg");
+    const sid = leavesOf("ws-bg")[0].session.sessionId;
+    useWorkspaces.getState().applySessionEvent("ws-bg", sid, "done");
+    useWorkspaces.getState().open("ws-bg");
+    expect(findLeaf(layoutOf("ws-bg").root, sid)?.session.unread).toBeFalsy();
+    useWorkspaces.setState({ activeId: "ws-other" } as Parameters<typeof useWorkspaces.setState>[0]);
+    const stateBefore = useWorkspaces.getState();
+
+    useWorkspaces.getState().applySessionEvent("ws-bg", sid, "done");
+
+    expect(useWorkspaces.getState()).not.toBe(stateBefore);
+    expect(findLeaf(layoutOf("ws-bg").root, sid)?.session.status).toBe("done");
+    expect(findLeaf(layoutOf("ws-bg").root, sid)?.session.unread).toBe(true);
   });
 
   it("applyDerivedTitle sets the session name when unset", () => {
@@ -1219,6 +1264,22 @@ describe("persist side effects", () => {
     expect(saved["ws-1"].root.name).toBe("my tab");
   });
 
+  it("renameSession does not persist when the name is unchanged", () => {
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().open("ws-1");
+    useWorkspaces.getState().addSession("ws-1");
+    const sid = leavesOf("ws-1")[0].session.sessionId;
+    useWorkspaces.getState().renameSession("ws-1", sid, "my tab");
+    const stateBefore = useWorkspaces.getState();
+    mockSet.mockClear();
+
+    useWorkspaces.getState().renameSession("ws-1", sid, "my tab");
+
+    expect(mockSet).not.toHaveBeenCalled();
+    expect(useWorkspaces.getState()).toBe(stateBefore);
+  });
+
   it("applyDerivedTitle persists the updated layouts with the new name", () => {
     const ws = makeWs({ id: "ws-1" });
     useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
@@ -1275,6 +1336,22 @@ describe("persist side effects", () => {
     expect(mockSet.mock.calls.map(([k]) => k)).toContain("saved-sessions");
     const saved = setLastCallFor("saved-sessions");
     expect(saved["ws-1"].root.flagged).toBe(true);
+  });
+
+  it("flagSession does not persist when the flag value is unchanged", () => {
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().open("ws-1");
+    useWorkspaces.getState().addSession("ws-1");
+    const sid = leavesOf("ws-1")[0].session.sessionId;
+    useWorkspaces.getState().flagSession("ws-1", sid, true);
+    const stateBefore = useWorkspaces.getState();
+    mockSet.mockClear();
+
+    useWorkspaces.getState().flagSession("ws-1", sid, true);
+
+    expect(mockSet).not.toHaveBeenCalled();
+    expect(useWorkspaces.getState()).toBe(stateBefore);
   });
 
   it("markClaudeSessionStarted persists the blueprint with claudeSessionStarted", () => {
