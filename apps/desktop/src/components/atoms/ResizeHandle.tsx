@@ -46,7 +46,7 @@ export function ResizeHandle({ onResize, orientation = "horizontal" }: Props) {
     <div
       className={`group shrink-0 flex items-stretch ${
         vertical
-          ? "cursor-row-resize h-3 flex-col"
+          ? "cursor-row-resize h-3 w-full flex-col"
           : "cursor-col-resize w-3"
       }`}
       role="separator"
