@@ -25,6 +25,19 @@ describe("agent capabilities", () => {
   it("opencode does not support session resume", () => {
     expect(AGENTS.opencode.capabilities.supportsSessionResume).toBe(false);
   });
+
+  it("codex's TUI does not support the classifyScreen fallback", () => {
+    expect(AGENTS.codex.capabilities.supportsScreenClassifyFallback).toBe(false);
+  });
+
+  it("codex does not support session resume", () => {
+    expect(AGENTS.codex.capabilities.supportsSessionResume).toBe(false);
+  });
+
+  it("codex does not support model or plan-mode flags", () => {
+    expect(AGENTS.codex.capabilities.supportsModel).toBe(false);
+    expect(AGENTS.codex.capabilities.supportsPlanMode).toBe(false);
+  });
 });
 
 describe("buildCommand", () => {
@@ -300,6 +313,32 @@ describe("opencode agent", () => {
       Uint8Array.from(atob(result.args[5].match(/echo (\S+) \| base64 -d/)![1]), (c) => c.charCodeAt(0)),
     );
     expect(decoded).toContain("opencode tui --model 'openai/gpt-5'");
+  });
+});
+
+describe("codex agent", () => {
+  it("local: bare launch runs codex", () => {
+    const result = buildCommand("codex", "/p");
+    expect(result.args).toEqual(["-NoLogo", "-NoProfile", "-Command", "codex"]);
+  });
+
+  it("local: model and plan-mode flags are both silently dropped (unsupported)", () => {
+    const result = buildCommand("codex", "/p", undefined, undefined, { model: "o3", planMode: true });
+    expect(result.args[3]).toBe("codex");
+  });
+
+  it("remote: codex launches through the same ssh path as claude", () => {
+    const result = buildCommand("codex", "/srv", "host");
+    expect(result.command).toBe("ssh");
+    expect(decodeRemoteScript(result.args[5])).toContain("codex");
+  });
+
+  it("never adds --session-id/--resume for codex", () => {
+    const result = buildCommand("codex", "/p", undefined, undefined, undefined, undefined, {
+      id: "66666666-6666-6666-6666-666666666666",
+      resume: false,
+    });
+    expect(result.args[3]).toBe("codex");
   });
 });
 

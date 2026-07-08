@@ -17,20 +17,33 @@ const OPENCODE_PLUGIN: JsPluginConfig = JsPluginConfig {
     blocked_event: "permission.asked",
 };
 
-/// Which status-integration family an agent id dispatches to. Keeps the
-/// routing decision pure and testable, separate from the filesystem side
-/// effects in `install`/`uninstall`.
+// Codex's hook config is the same JSON hook-array shape Claude uses, just a
+// different file and event names — see docs/superpowers/specs/2026-07-08
+// -provider-abstraction-opencode-design.md §2. Proves the family is pure data:
+// adding this agent required no new Rust logic, only a new JsonHookConfig.
+const CODEX_HOOKS: JsonHookConfig = JsonHookConfig {
+    path_components: &[".codex", "hooks.json"],
+    managed_events: &[
+        ManagedEvent { source_event: "Stop", mapped: "done", matcher: None },
+        ManagedEvent { source_event: "PermissionRequest", mapped: "blocked", matcher: None },
+    ],
+};
+
+/// Which status-integration family an agent id dispatches to, carrying the
+/// per-agent config as data. Keeps the routing decision pure and testable,
+/// separate from the filesystem side effects in `install`/`uninstall`.
 #[derive(Debug, PartialEq, Eq)]
 enum Family {
-    ClaudeHooks,
-    OpencodePlugin,
+    JsonHooks(&'static JsonHookConfig),
+    JsPlugin(&'static JsPluginConfig),
     Unknown,
 }
 
 fn family_for(agent_id: &str) -> Family {
     match agent_id {
-        "claude" => Family::ClaudeHooks,
-        "opencode" => Family::OpencodePlugin,
+        "claude" => Family::JsonHooks(&CLAUDE_HOOKS),
+        "codex" => Family::JsonHooks(&CODEX_HOOKS),
+        "opencode" => Family::JsPlugin(&OPENCODE_PLUGIN),
         _ => Family::Unknown,
     }
 }
@@ -38,8 +51,8 @@ fn family_for(agent_id: &str) -> Family {
 #[tauri::command]
 pub async fn ensure_status_integration(agent_id: String, host: Option<String>) -> Result<(), AppError> {
     match family_for(&agent_id) {
-        Family::ClaudeHooks => status_hooks::install(&CLAUDE_HOOKS, host).await,
-        Family::OpencodePlugin => status_plugin_js::install(&OPENCODE_PLUGIN, host).await,
+        Family::JsonHooks(cfg) => status_hooks::install(cfg, host).await,
+        Family::JsPlugin(cfg) => status_plugin_js::install(cfg, host).await,
         Family::Unknown => Ok(()),
     }
 }
@@ -47,8 +60,8 @@ pub async fn ensure_status_integration(agent_id: String, host: Option<String>) -
 #[tauri::command]
 pub async fn remove_status_integration(agent_id: String, host: Option<String>) -> Result<(), AppError> {
     match family_for(&agent_id) {
-        Family::ClaudeHooks => status_hooks::uninstall(&CLAUDE_HOOKS, host).await,
-        Family::OpencodePlugin => status_plugin_js::uninstall(&OPENCODE_PLUGIN, host).await,
+        Family::JsonHooks(cfg) => status_hooks::uninstall(cfg, host).await,
+        Family::JsPlugin(cfg) => status_plugin_js::uninstall(cfg, host).await,
         Family::Unknown => Ok(()),
     }
 }
@@ -59,17 +72,24 @@ mod tests {
 
     #[test]
     fn claude_routes_to_claude_hooks() {
-        assert_eq!(family_for("claude"), Family::ClaudeHooks);
+        assert_eq!(family_for("claude"), Family::JsonHooks(&CLAUDE_HOOKS));
     }
 
     #[test]
     fn opencode_routes_to_opencode_plugin() {
-        assert_eq!(family_for("opencode"), Family::OpencodePlugin);
+        assert_eq!(family_for("opencode"), Family::JsPlugin(&OPENCODE_PLUGIN));
+    }
+
+    #[test]
+    fn codex_routes_to_its_own_json_hooks_config() {
+        let family = family_for("codex");
+        assert_eq!(family, Family::JsonHooks(&CODEX_HOOKS));
+        assert_ne!(family, Family::JsonHooks(&CLAUDE_HOOKS));
     }
 
     #[test]
     fn unknown_agent_is_a_no_op() {
-        assert_eq!(family_for("codex"), Family::Unknown);
+        assert_eq!(family_for("some-future-agent"), Family::Unknown);
         assert_eq!(family_for(""), Family::Unknown);
         assert_eq!(family_for("Claude"), Family::Unknown);
     }
