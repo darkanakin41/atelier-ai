@@ -6,7 +6,15 @@ import { normalize } from "@/lib/paneSizes";
 import { makeLeaf, collectLeaves } from "@/lib/paneTree";
 
 export type RestorableNode =
-  | { type: "leaf"; kind: Session["kind"]; name?: string; flagged?: boolean; launchOptions?: LaunchOptions }
+  | {
+      type: "leaf";
+      kind: Session["kind"];
+      name?: string;
+      flagged?: boolean;
+      launchOptions?: LaunchOptions;
+      claudeSessionId?: string;
+      claudeSessionStarted?: boolean;
+    }
   | { type: "split"; direction: SplitDirection; sizes: number[]; children: RestorableNode[] };
 
 export type RestorableLayout = {
@@ -25,7 +33,15 @@ type LegacyRestorableLayout = {
 
 function nodeToBlueprint(node: PaneNode): RestorableNode {
   if (node.type === "leaf") {
-    return { type: "leaf", kind: node.session.kind, name: node.session.name, flagged: node.session.flagged, launchOptions: node.session.launchOptions };
+    return {
+      type: "leaf",
+      kind: node.session.kind,
+      name: node.session.name,
+      flagged: node.session.flagged,
+      launchOptions: node.session.launchOptions,
+      claudeSessionId: node.session.claudeSessionId,
+      claudeSessionStarted: node.session.claudeSessionStarted,
+    };
   }
   return {
     type: "split",
@@ -45,7 +61,17 @@ export function toBlueprint(layout: WorkspaceLayout): RestorableLayout {
 
 function blueprintToNode(bp: RestorableNode): PaneNode {
   if (bp.type === "leaf") {
-    return makeLeaf({ sessionId: crypto.randomUUID(), kind: bp.kind, status: "working", name: bp.name, flagged: bp.flagged, epoch: 0, launchOptions: bp.launchOptions });
+    return makeLeaf({
+      sessionId: crypto.randomUUID(),
+      kind: bp.kind,
+      status: "working",
+      name: bp.name,
+      flagged: bp.flagged,
+      epoch: 0,
+      launchOptions: bp.launchOptions,
+      claudeSessionId: bp.claudeSessionId,
+      claudeSessionStarted: bp.claudeSessionStarted,
+    });
   }
   const children = bp.children.map(blueprintToNode);
   return {

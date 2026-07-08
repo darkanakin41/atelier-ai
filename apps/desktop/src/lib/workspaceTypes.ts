@@ -14,6 +14,13 @@ export type Session = {
   initialPrompt?: string;
   // The backend session id being mirrored; only set when kind === "watch".
   watchSessionId?: string;
+  // The Claude Code session UUID for this pane (agent-kind only); persisted to
+  // the restore blueprint so app restart can --resume instead of starting fresh.
+  claudeSessionId?: string;
+  // Whether `claude` has actually been launched with claudeSessionId at least
+  // once. Undefined/false means the next launch should use --session-id;
+  // true means it should use --resume.
+  claudeSessionStarted?: boolean;
 };
 
 export type SplitDirection = "horizontal" | "vertical";

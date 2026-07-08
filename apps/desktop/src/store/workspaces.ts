@@ -73,7 +73,14 @@ function makeSession(
   launchOptions?: LaunchOptions,
   initialPrompt?: string,
 ): Session {
-  return { sessionId: crypto.randomUUID(), kind, status: "working", launchOptions, initialPrompt };
+  return {
+    sessionId: crypto.randomUUID(),
+    kind,
+    status: "working",
+    launchOptions,
+    initialPrompt,
+    claudeSessionId: kind === "agent" ? crypto.randomUUID() : undefined,
+  };
 }
 
 // A target workbench for "send to agent". Local-only for v1 — the TICKET.md is
@@ -123,6 +130,7 @@ type State = {
   applyDerivedTitle: (workspaceId: string, sessionId: string, title: string) => void;
   resetSession: (workspaceId: string, sessionId: string) => void;
   flagSession: (workspaceId: string, sessionId: string, flagged: boolean) => void;
+  markClaudeSessionStarted: (workspaceId: string, sessionId: string) => void;
   focusAdjacentPane: (direction: "left" | "right" | "up" | "down") => void;
 };
 
@@ -804,7 +812,10 @@ export const useWorkspaces = create<State>((set, get) => ({
   },
 
   resetSession: (workspaceId, sessionId) => {
-    // epoch/status/unread are runtime-only; intentionally NOT persisted to the restore blueprint.
+    // epoch/status/unread are runtime-only; intentionally NOT persisted to the
+    // restore blueprint. claudeSessionId/claudeSessionStarted ARE persisted —
+    // a reset means the next launch starts a genuinely new Claude conversation.
+    let nextLayouts: Record<string, WorkspaceLayout> | undefined;
     set((s) => {
       const layout = s.layouts[workspaceId];
       if (!layout || !layout.root) return s;
@@ -813,9 +824,13 @@ export const useWorkspaces = create<State>((set, get) => ({
         epoch: (sess.epoch ?? 0) + 1,
         status: "working" as const,
         unread: false,
+        claudeSessionId: sess.kind === "agent" ? crypto.randomUUID() : sess.claudeSessionId,
+        claudeSessionStarted: undefined,
       }));
-      return { layouts: { ...s.layouts, [workspaceId]: { ...layout, root } } };
+      nextLayouts = { ...s.layouts, [workspaceId]: { ...layout, root } };
+      return { layouts: nextLayouts };
     });
+    if (nextLayouts) void persistSessions(nextLayouts, get().restorable);
   },
 
   flagSession: (workspaceId, sessionId, flagged) => {
@@ -824,7 +839,29 @@ export const useWorkspaces = create<State>((set, get) => ({
     set((s) => {
       const layout = s.layouts[workspaceId];
       if (!layout || !layout.root) return s;
-      const root = replaceSession(layout.root, sessionId, (sess) => ({ ...sess, flagged: flagged || undefined }));
+      const root = replaceSession(layout.root, sessionId, (sess) => {
+        const next = flagged || undefined;
+        return sess.flagged === next ? sess : { ...sess, flagged: next };
+      });
+      if (root === layout.root) return s;
+      nextLayouts = { ...s.layouts, [workspaceId]: { ...layout, root } };
+      return { layouts: nextLayouts };
+    });
+    if (nextLayouts) void persistSessions(nextLayouts, get().restorable);
+  },
+
+  markClaudeSessionStarted: (workspaceId, sessionId) => {
+    // claudeSessionStarted is part of the restore blueprint — persist immediately,
+    // same as flagSession. No-op (and no persist) if already true or the
+    // session isn't found — replaceSession returns the same root reference.
+    let nextLayouts: Record<string, WorkspaceLayout> | undefined;
+    set((s) => {
+      const layout = s.layouts[workspaceId];
+      if (!layout || !layout.root) return s;
+      const root = replaceSession(layout.root, sessionId, (sess) =>
+        sess.claudeSessionStarted ? sess : { ...sess, claudeSessionStarted: true },
+      );
+      if (root === layout.root) return s;
       nextLayouts = { ...s.layouts, [workspaceId]: { ...layout, root } };
       return { layouts: nextLayouts };
     });

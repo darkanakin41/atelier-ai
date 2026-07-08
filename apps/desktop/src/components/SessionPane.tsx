@@ -44,6 +44,7 @@ type Props = {
   onFlag?: (flagged: boolean) => void;
   onEvent?: (event: SessionEvent) => void;
   onTitleDetected?: (title: string) => void;
+  onFirstSubmit?: () => void;
 };
 
 export const SessionPane = memo(function SessionPane({
@@ -75,6 +76,7 @@ export const SessionPane = memo(function SessionPane({
   onFlag,
   onEvent,
   onTitleDetected,
+  onFirstSubmit,
 }: Props) {
   const draggable = useDraggable({ id: session.sessionId });
   const droppable = useDroppable({ id: session.sessionId });
@@ -326,6 +328,7 @@ export const SessionPane = memo(function SessionPane({
           onEvent={onEvent}
           onShortcut={onShortcut}
           onTitle={onTitleDetected}
+          onFirstSubmit={onFirstSubmit}
         />
       </div>
 

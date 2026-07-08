@@ -74,6 +74,8 @@ const mockStore = vi.hoisted(() => ({
   deactivate: vi.fn(),
   updateLaunchDefaults: vi.fn(),
   probe: vi.fn(() => Promise.resolve()),
+  flagSession: vi.fn(),
+  markClaudeSessionStarted: vi.fn(),
 }));
 
 vi.mock("@/store/workspaces", () => ({
@@ -120,15 +122,21 @@ vi.mock("@/components/NewWorkspacePage", () => ({ NewWorkspacePage: () => <div d
 const paneApi = vi.hoisted(() => ({
   onExitById: {} as Record<string, (code: number, elapsedMs: number) => void>,
   onTitleDetectedById: {} as Record<string, ((title: string) => void) | undefined>,
+  onFirstSubmitById: {} as Record<string, (() => void) | undefined>,
+  argsById: {} as Record<string, string[]>,
 }));
 vi.mock("@/components/SessionPane", () => ({
   SessionPane: (props: {
     session: { sessionId: string };
     onExit?: (code: number, elapsedMs: number) => void;
     onTitleDetected?: (title: string) => void;
+    onFirstSubmit?: () => void;
+    args: string[];
   }) => {
     if (props.onExit) paneApi.onExitById[props.session.sessionId] = props.onExit;
     paneApi.onTitleDetectedById[props.session.sessionId] = props.onTitleDetected;
+    paneApi.onFirstSubmitById[props.session.sessionId] = props.onFirstSubmit;
+    paneApi.argsById[props.session.sessionId] = props.args;
     return <div data-testid="session-pane" />;
   },
 }));
@@ -158,8 +166,12 @@ beforeEach(() => {
   toastApi.toast.mockReset();
   toastApi.toast.error.mockReset();
   mockStore.applyDerivedTitle.mockReset();
+  mockStore.flagSession.mockReset();
+  mockStore.markClaudeSessionStarted.mockReset();
   paneApi.onExitById = {};
   paneApi.onTitleDetectedById = {};
+  paneApi.onFirstSubmitById = {};
+  paneApi.argsById = {};
   dndApi.onDragEnd = undefined;
 });
 
@@ -457,5 +469,61 @@ describe("onTitleDetected gating", () => {
   it("passes undefined for an agent session that already has a name", () => {
     renderWithSession({ sessionId: "s1", kind: "agent", status: "idle", name: "Existing" });
     expect(paneApi.onTitleDetectedById["s1"]).toBeUndefined();
+  });
+});
+
+describe("claudeSession wiring", () => {
+  const claudeRoot = (session: {
+    sessionId: string;
+    kind: string;
+    status: string;
+    claudeSessionId?: string;
+    claudeSessionStarted?: boolean;
+  }) => ({ id: "r", type: "leaf" as const, session });
+
+  const renderWithSession = (session: {
+    sessionId: string;
+    kind: string;
+    status: string;
+    claudeSessionId?: string;
+    claudeSessionStarted?: boolean;
+  }) => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: claudeRoot(session) } };
+    renderApp();
+  };
+
+  it("passes --session-id and wires onFirstSubmit for a fresh, not-yet-started agent session", () => {
+    renderWithSession({ sessionId: "s1", kind: "agent", status: "working", claudeSessionId: "id-1", claudeSessionStarted: undefined });
+
+    expect(paneApi.argsById["s1"].join(" ")).toContain("--session-id id-1");
+    expect(paneApi.argsById["s1"].join(" ")).not.toContain("--resume");
+
+    const cb = paneApi.onFirstSubmitById["s1"];
+    expect(cb).toBeTypeOf("function");
+    cb!();
+    expect(mockStore.markClaudeSessionStarted).toHaveBeenCalledWith(WORKBENCH.id, "s1");
+  });
+
+  it("passes --resume and does not wire onFirstSubmit for an already-started agent session", () => {
+    renderWithSession({ sessionId: "s1", kind: "agent", status: "working", claudeSessionId: "id-1", claudeSessionStarted: true });
+
+    expect(paneApi.argsById["s1"].join(" ")).toContain("--resume id-1");
+    expect(paneApi.argsById["s1"].join(" ")).not.toContain("--session-id");
+    expect(paneApi.onFirstSubmitById["s1"]).toBeUndefined();
+  });
+
+  it("passes neither flag and does not wire onFirstSubmit for an agent session with no claudeSessionId", () => {
+    renderWithSession({ sessionId: "s1", kind: "agent", status: "working", claudeSessionId: undefined });
+
+    expect(paneApi.argsById["s1"].join(" ")).not.toContain("--session-id");
+    expect(paneApi.argsById["s1"].join(" ")).not.toContain("--resume");
+    expect(paneApi.onFirstSubmitById["s1"]).toBeUndefined();
+  });
+
+  it("does not wire onFirstSubmit for a terminal-kind session", () => {
+    renderWithSession({ sessionId: "s1", kind: "terminal", status: "working" });
+    expect(paneApi.onFirstSubmitById["s1"]).toBeUndefined();
   });
 });

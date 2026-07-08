@@ -30,6 +30,7 @@ import { CommandPalette } from "@/components/organisms/CommandPalette";
 import { BoardView } from "@/components/organisms/BoardView";
 import { ShortcutsModal } from "@/components/organisms/ShortcutsModal";
 import { AGENTS, buildCommand, buildTerminalCommand } from "@/lib/agents";
+import { resolveClaudeSessionArg, shouldMarkClaudeSessionStarted } from "@/lib/claudeSession";
 import { useConfirm } from "@/lib/useConfirm";
 import { LaunchPopover } from "@/components/molecules/LaunchPopover";
 import { WatchPopover } from "@/components/molecules/WatchPopover";
@@ -61,6 +62,7 @@ function App() {
   const applyDerivedTitle = useWorkspaces((s) => s.applyDerivedTitle);
   const resetSession = useWorkspaces((s) => s.resetSession);
   const flagSession = useWorkspaces((s) => s.flagSession);
+  const markClaudeSessionStarted = useWorkspaces((s) => s.markClaudeSessionStarted);
   const deactivate = useWorkspaces((s) => s.deactivate);
   const updateLaunchDefaults = useWorkspaces((s) => s.updateLaunchDefaults);
   const addWatchSession = useWorkspaces((s) => s.addWatchSession);
@@ -508,7 +510,11 @@ function App() {
                                 ? buildTerminalCommand(ws.folder, ws.remoteHost)
                                 : session.kind === "watch"
                                   ? { command: "", args: [] as string[], cwd: undefined }
-                                  : buildCommand(ws.agentId, ws.folder, ws.remoteHost, remoteStatus, session.launchOptions, session.initialPrompt);
+                                  : buildCommand(
+                                      ws.agentId, ws.folder, ws.remoteHost, remoteStatus,
+                                      session.launchOptions, session.initialPrompt,
+                                      resolveClaudeSessionArg(session),
+                                    );
                             return (
                               <SessionPane
                                 key={`${session.sessionId}:${session.epoch ?? 0}`}
@@ -574,6 +580,11 @@ function App() {
                                         const derived = deriveSessionTitle(title);
                                         if (derived) applyDerivedTitle(wsId, session.sessionId, derived);
                                       }
+                                    : undefined
+                                }
+                                onFirstSubmit={
+                                  shouldMarkClaudeSessionStarted(session)
+                                    ? () => markClaudeSessionStarted(wsId, session.sessionId)
                                     : undefined
                                 }
                                 onShortcut={isActiveWs ? handleShortcut : () => false}

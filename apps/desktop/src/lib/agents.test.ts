@@ -258,3 +258,52 @@ describe("buildCommand initial prompt", () => {
     expect(decoded).toContain("claude 'a b'");
   });
 });
+
+describe("buildCommand claudeSession", () => {
+  it("adds no session flag when claudeSession is not provided", () => {
+    const result = buildCommand("claude", "/p");
+    expect(result.args).toEqual(["-NoLogo", "-NoProfile", "-Command", "claude"]);
+  });
+
+  it("adds --session-id on first launch (resume: false)", () => {
+    const result = buildCommand("claude", "/p", undefined, undefined, undefined, undefined, {
+      id: "11111111-1111-1111-1111-111111111111",
+      resume: false,
+    });
+    expect(result.args[3]).toBe("claude --session-id 11111111-1111-1111-1111-111111111111");
+  });
+
+  it("adds --resume when relaunching an already-started session", () => {
+    const result = buildCommand("claude", "/p", undefined, undefined, undefined, undefined, {
+      id: "11111111-1111-1111-1111-111111111111",
+      resume: true,
+    });
+    expect(result.args[3]).toBe("claude --resume 11111111-1111-1111-1111-111111111111");
+  });
+
+  it("combines the session flag with launch options and an initial prompt", () => {
+    const result = buildCommand(
+      "claude", "/p", undefined, undefined, { model: "sonnet" }, "do it",
+      { id: "22222222-2222-2222-2222-222222222222", resume: true },
+    );
+    expect(result.args[3]).toBe('claude --resume 22222222-2222-2222-2222-222222222222 --model sonnet "do it"');
+  });
+
+  it("combines the session flag with launch options but no prompt (local)", () => {
+    const result = buildCommand(
+      "claude", "/p", undefined, undefined, { model: "sonnet" }, undefined,
+      { id: "44444444-4444-4444-4444-444444444444", resume: false },
+    );
+    expect(result.args[3]).toBe("claude --session-id 44444444-4444-4444-4444-444444444444 --model sonnet");
+  });
+
+  it("adds --resume on the remote (ssh) path", () => {
+    const result = buildCommand("claude", "/home/user/project", "myserver", undefined, undefined, undefined, {
+      id: "33333333-3333-3333-3333-333333333333",
+      resume: true,
+    });
+    expect(decodeRemoteScript(result.args[5])).toContain(
+      "claude --resume '33333333-3333-3333-3333-333333333333'",
+    );
+  });
+});

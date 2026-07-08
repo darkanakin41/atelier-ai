@@ -93,6 +93,32 @@ describe("sessionRestore tree blueprints", () => {
     expect(leaf2.session.launchOptions).toEqual({ model: "sonnet", planMode: true });
   });
 
+  it("round-trips claudeSessionId/claudeSessionStarted through blueprint + rehydrate, unchanged", () => {
+    const layout = {
+      root: makeLeaf({
+        sessionId: "s1", kind: "agent", status: "working",
+        claudeSessionId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+        claudeSessionStarted: true,
+      }),
+      activeSessionId: "s1",
+    };
+    const bp = toBlueprint(layout);
+    const back = rehydrate(bp);
+    const leaf2 = collectLeaves(back.root)[0];
+    // Unlike sessionId (always regenerated on rehydrate), claudeSessionId must
+    // survive verbatim — it's what --resume is keyed on across app restarts.
+    expect(leaf2.session.claudeSessionId).toBe("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+    expect(leaf2.session.claudeSessionStarted).toBe(true);
+  });
+
+  it("leaves claudeSessionId/claudeSessionStarted undefined for a session that never had one", () => {
+    const layout = { root: makeLeaf({ sessionId: "s1", kind: "terminal", status: "working" }), activeSessionId: "s1" };
+    const back = rehydrate(toBlueprint(layout));
+    const leaf2 = collectLeaves(back.root)[0];
+    expect(leaf2.session.claudeSessionId).toBeUndefined();
+    expect(leaf2.session.claudeSessionStarted).toBeUndefined();
+  });
+
   it("round-trips a flagged session", () => {
     const flaggedLeaf: LeafNode = {
       id: "n-a", type: "leaf",

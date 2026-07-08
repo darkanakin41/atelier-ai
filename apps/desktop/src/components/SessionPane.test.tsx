@@ -406,3 +406,11 @@ describe("SessionPane drop-zone overlay", () => {
     expect(queryByTestId("pane-drop-zone")).not.toBeInTheDocument();
   });
 });
+
+describe("SessionPane onFirstSubmit", () => {
+  it("forwards onFirstSubmit to Terminal", () => {
+    const onFirstSubmit = vi.fn();
+    render(<SessionPane {...baseProps} session={makeSession()} onFirstSubmit={onFirstSubmit} />);
+    expect(Terminal).toHaveBeenCalledWith(expect.objectContaining({ onFirstSubmit }), undefined);
+  });
+});
