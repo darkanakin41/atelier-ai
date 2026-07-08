@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 const invoke = vi.hoisted(() => vi.fn());
@@ -59,8 +59,6 @@ function setupSettings(terminalFontSize: number, terminalTheme = "atelier-dark")
       systemOnlyWhenUnfocused: true,
       sound: false,
     },
-    deterministicStatus: false,
-    statusHooks: { local: false, hosts: [] },
     loaded: true,
     load: vi.fn(),
     update: mockUpdate,
@@ -75,11 +73,6 @@ beforeEach(() => {
   mockBackendState.online = false;
   mockBackendState.setUrl.mockReset();
   setupSettings(14);
-  // onToggleDeterministic reads live state via useSettings.getState()
-  (useSettings as unknown as { getState: () => unknown }).getState = () => ({
-    statusHooks: { local: false, hosts: [] },
-    update: mockUpdate,
-  });
 });
 
 describe("SettingsScreen — existing settings", () => {
@@ -284,32 +277,6 @@ describe("SettingsScreen notifications tab", () => {
     await openNotificationsTab();
     expect(screen.getByLabelText("Only when window unfocused")).toBeDisabled();
     expect(screen.getByLabelText("In-app toast")).not.toBeDisabled();
-  });
-});
-
-describe("SettingsScreen — deterministic status", () => {
-  it("shows an error toast and does not enable when hook install fails", async () => {
-    invoke.mockRejectedValue(new Error("install failed"));
-    const user = userEvent.setup();
-    renderSettings();
-    await user.click(screen.getByLabelText("Deterministic agent status (Claude Code hooks)"));
-    await waitFor(() => expect(toastError).toHaveBeenCalled());
-    expect(mockUpdate).not.toHaveBeenCalledWith(
-      expect.objectContaining({ deterministicStatus: true }),
-    );
-  });
-
-  it("enables and persists when hook install succeeds", async () => {
-    invoke.mockResolvedValue(undefined);
-    const user = userEvent.setup();
-    renderSettings();
-    await user.click(screen.getByLabelText("Deterministic agent status (Claude Code hooks)"));
-    await waitFor(() =>
-      expect(mockUpdate).toHaveBeenCalledWith(
-        expect.objectContaining({ deterministicStatus: true }),
-      ),
-    );
-    expect(toastError).not.toHaveBeenCalled();
   });
 });
 

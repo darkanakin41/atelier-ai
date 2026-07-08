@@ -186,20 +186,32 @@ For `init`, we used `-t vite -b radix -p nova -y -f` once at scaffold time — s
 
 ### A new agent
 
-Edit `src/lib/agents.ts` and add an entry to the `AGENTS` map:
+1. **Add the `AgentId` variant and `AGENTS` entry** in `apps/desktop/src/lib/agents.ts`:
 
-```ts
-export const AGENTS = {
-  claude: { ... },
-  newagent: {
-    label: "New Agent",
-    command: "pwsh.exe",
-    args: ["-NoLogo", "-NoProfile", "-Command", "newagent"],
-  },
-};
-```
+   ```ts
+   export type AgentId = "claude" | "opencode" | "newagent";
 
-The `AgentId` union and the agent dropdown in `NewWorkspaceDialog` pick up the new entry automatically. Wrap the command with `pwsh -Command <agent>` on Windows so PATH/`.cmd` resolution works.
+   export const AGENTS: Record<AgentId, { ... }> = {
+     claude: { ... },
+     opencode: { ... },
+     newagent: {
+       label: "New Agent",
+       command: "pwsh.exe",
+       args: ["-NoLogo", "-NoProfile", "-Command", "newagent"],
+       capabilities: { supportsModel: true, supportsPlanMode: false },
+     },
+   };
+   ```
+
+   Wrap the command with `pwsh -Command <agent>` on Windows so PATH/`.cmd` resolution works. Set `capabilities` to whatever launch flags the CLI actually supports — `buildLaunchArgs` in the same file gates `--model`/`--permission-mode plan` on these flags, and `LaunchControls` hides the Plan Mode toggle when `supportsPlanMode` is `false`. This `AGENTS` entry carries capabilities only — it has no field for status-integration family; that's wired separately in step 2.
+
+2. **Wire deterministic status detection** in `apps/desktop/src-tauri/src/commands/status_integration.rs`. Pick the family that matches the new agent's harness:
+   - If it writes lifecycle events into a JSON hook-array config file (like Claude Code), add a `JsonHookConfig` const (path components + `ManagedEvent` mappings) and a `"newagent" => status_hooks::install(&NEWAGENT_HOOKS, host).await` arm in both `ensure_status_integration` and `remove_status_integration`.
+   - If it has a JS plugin system (like OpenCode), add a `JsPluginConfig` const (plugin dir components + event names) and the equivalent `"newagent" => status_plugin_js::install(&NEWAGENT_PLUGIN, host).await` arm instead.
+
+   The dispatcher's `match agent_id.as_str() { ... }` is hardcoded and independent of the `AGENTS` map in `agents.ts` — adding an `AGENTS` entry alone does nothing for status detection; you must also add the match arm here. `usePtySession` calls `ensure_status_integration(agentId, host)` automatically before every `pty_start` for `kind === "agent"` sessions, so once the dispatcher has an arm for the new `agentId` there is no manual per-agent setup step for the user.
+
+3. **Nothing else needs to change.** `LaunchControls`, `NewWorkspacePage`, `WorkspaceContextMenu`, and the Settings default-agent picker all read `AGENTS` (via `Object.entries(AGENTS)` or the `AgentId` union) generically, so the new agent shows up in every picker automatically.
 
 ### A new Tauri command
 

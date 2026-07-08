@@ -94,4 +94,12 @@ describe("WorkspaceContextMenu", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
     expect(onDelete).not.toHaveBeenCalled();
   });
+
+  it("lists every AGENTS entry as a selectable option, including opencode", async () => {
+    renderMenu();
+    // Open the Agent submenu to reveal agent options
+    fireEvent.click(await screen.findByText("Agent"));
+    expect(await screen.findByText("Claude Code")).toBeInTheDocument();
+    expect(screen.getByText("OpenCode")).toBeInTheDocument();
+  });
 });

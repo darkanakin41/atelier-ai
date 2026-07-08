@@ -70,6 +70,9 @@ vi.mock("./sessionTitleTransport", () => ({
   },
 }));
 
+const mockInvoke = vi.hoisted(() => vi.fn());
+vi.mock("@tauri-apps/api/core", () => ({ invoke: mockInvoke }));
+
 let capturedDataHandler: ((bytes: Uint8Array) => void) | undefined;
 let capturedExitHandler: ((id: string, code: number | null) => void) | undefined;
 // The hook addresses the Rust session by a per-mount id, not the ptyId arg, so
@@ -125,17 +128,20 @@ describe("usePtySession", () => {
     mockStatus.onStatusCb = undefined;
     mockTitle.start.mockResolvedValue(undefined);
     mockTitle.onTitleCb = undefined;
+    mockInvoke.mockReset().mockResolvedValue(undefined);
     mockTransport.start.mockImplementation((params, onData) => { capturedStartId = params.id; capturedDataHandler = onData; return Promise.resolve(undefined); });
     mockTransport.onExit.mockImplementation((h) => { capturedExitHandler = h; return mockUnlistenExit; });
     const mod = await import("./usePtySession");
     usePtySession = mod.usePtySession;
+    mod.__resetStatusIntegrationCache();
   });
 
   it("calls tauriTransport.start with correct params", async () => {
+    mockInvoke.mockRejectedValue(new Error("no perms"));
     const term = makeFakeTerm();
     const ref = { current: term };
     renderHook(() =>
-      usePtySession("s1", ref as any, {
+      usePtySession("s1", ref as any, { agentId: "claude", agentSession: true,
         command: "pwsh",
         args: ["-NoProfile"],
         cwd: "/home/user",
@@ -166,7 +172,7 @@ describe("usePtySession", () => {
     const term = makeFakeTerm();
     const ref = { current: term };
     renderHook(() =>
-      usePtySession("a3b1c2d4-0000-4000-8000-000000000000:0", ref as any, {
+      usePtySession("a3b1c2d4-0000-4000-8000-000000000000:0", ref as any, { agentId: "claude", agentSession: true,
         command: "pwsh",
         args: [],
         workspaceId: "ws-42",
@@ -184,7 +190,7 @@ describe("usePtySession", () => {
     const term = makeFakeTerm();
     const ref = { current: term };
     renderHook(() =>
-      usePtySession("s1", ref as any, {
+      usePtySession("s1", ref as any, { agentId: "claude", agentSession: true,
         command: "pwsh",
         args: [],
         workspaceId: "ws-42",
@@ -198,7 +204,7 @@ describe("usePtySession", () => {
     const term = makeFakeTerm();
     const ref = { current: term };
     renderHook(() =>
-      usePtySession("s1", ref as any, { command: "pwsh", args: [] }),
+      usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [] }),
     );
     await act(async () => {});
     expect(mockStreamerInstance.start).not.toHaveBeenCalled();
@@ -208,7 +214,7 @@ describe("usePtySession", () => {
     const term = makeFakeTerm();
     const ref = { current: term };
     renderHook(() =>
-      usePtySession("s1", ref as any, { command: "pwsh", args: [] }),
+      usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [] }),
     );
     await act(async () => {});
     const bytes = new Uint8Array([0xe2, 0x9d, 0xaf]);
@@ -220,7 +226,7 @@ describe("usePtySession", () => {
     const term = makeFakeTerm();
     const ref = { current: term };
     renderHook(() =>
-      usePtySession("s1", ref as any, { command: "pwsh", args: [] }),
+      usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [] }),
     );
     await act(async () => {});
     const bytes = new Uint8Array([0xe2, 0x9d, 0xaf]);
@@ -233,7 +239,7 @@ describe("usePtySession", () => {
     const ref = { current: term };
     const onFirstOutput = vi.fn();
     renderHook(() =>
-      usePtySession("s1", ref as any, { command: "pwsh", args: [], onFirstOutput }),
+      usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], onFirstOutput }),
     );
     await act(async () => {});
     expect(onFirstOutput).not.toHaveBeenCalled();
@@ -246,7 +252,7 @@ describe("usePtySession", () => {
     const term = makeFakeTerm();
     const ref = { current: term };
     renderHook(() =>
-      usePtySession("s1", ref as any, { command: "pwsh", args: [] }),
+      usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [] }),
     );
     await act(async () => {});
     act(() => { capturedExitHandler?.(capturedStartId!, 1); });
@@ -258,7 +264,7 @@ describe("usePtySession", () => {
     const ref = { current: term };
     const onExit = vi.fn();
     renderHook(() =>
-      usePtySession("s1", ref as any, { command: "pwsh", args: [], onExit }),
+      usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], onExit }),
     );
     await act(async () => {});
     act(() => { capturedExitHandler?.(capturedStartId!, 42); });
@@ -270,7 +276,7 @@ describe("usePtySession", () => {
     const ref = { current: term };
     const onExit = vi.fn();
     renderHook(() =>
-      usePtySession("s1", ref as any, { command: "pwsh", args: [], onExit }),
+      usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], onExit }),
     );
     await act(async () => {});
     act(() => { capturedExitHandler?.(capturedStartId!, null); });
@@ -282,7 +288,7 @@ describe("usePtySession", () => {
     const term = makeFakeTerm();
     const ref = { current: term };
     renderHook(() =>
-      usePtySession("s1", ref as any, { command: "pwsh", args: [] }),
+      usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [] }),
     );
     await act(async () => {});
     act(() => { capturedExitHandler?.(capturedStartId!, 3); });
@@ -299,7 +305,7 @@ describe("usePtySession", () => {
     const ref = { current: term };
     const onExit = vi.fn();
     renderHook(() =>
-      usePtySession("s1", ref as any, { command: "pwsh", args: [], onExit }),
+      usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], onExit }),
     );
     await act(async () => {}); // listeners registered, start still pending
     act(() => { capturedExitHandler?.(capturedStartId!, 0); });
@@ -313,7 +319,7 @@ describe("usePtySession", () => {
     const ref = { current: term };
     const onExit = vi.fn();
     renderHook(() =>
-      usePtySession("s1", ref as any, { command: "pwsh", args: [], onExit }),
+      usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], onExit }),
     );
     await act(async () => {}); // started === true
     act(() => { capturedExitHandler?.("a-different-session-id", 0); });
@@ -330,7 +336,7 @@ describe("usePtySession", () => {
     const term = makeFakeTerm();
     const ref = { current: term };
     const { unmount } = renderHook(() =>
-      usePtySession("s1", ref as any, { command: "pwsh", args: [] }),
+      usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [] }),
     );
     await act(async () => {}); // start dispatched, still pending
     unmount();
@@ -344,7 +350,7 @@ describe("usePtySession", () => {
   it("does not start a pty when the terminal ref is null", async () => {
     const ref = { current: null };
     renderHook(() =>
-      usePtySession("s1", ref as any, { command: "pwsh", args: [] }),
+      usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [] }),
     );
     await act(async () => {});
     expect(mockTransport.start).not.toHaveBeenCalled();
@@ -354,7 +360,7 @@ describe("usePtySession", () => {
     const term = makeFakeTerm();
     const ref = { current: term };
     renderHook(() =>
-      usePtySession("s1", ref as any, { command: "pwsh", args: [], enabled: false }),
+      usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], enabled: false }),
     );
     await act(async () => {});
     expect(mockTransport.start).not.toHaveBeenCalled();
@@ -364,7 +370,7 @@ describe("usePtySession", () => {
     const term = makeFakeTerm();
     const ref = { current: term };
     renderHook(() =>
-      usePtySession("s1", ref as any, { command: "pwsh", args: [] }),
+      usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [] }),
     );
     await act(async () => {});
     act(() => { term._fireData("typed input"); });
@@ -375,7 +381,7 @@ describe("usePtySession", () => {
     const term = makeFakeTerm();
     const ref = { current: term };
     renderHook(() =>
-      usePtySession("s1", ref as any, { command: "pwsh", args: [] }),
+      usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [] }),
     );
     await act(async () => {});
     act(() => { term._fireData("\x1b[<35;10;20M"); });
@@ -386,7 +392,7 @@ describe("usePtySession", () => {
     const term = makeFakeTerm();
     const ref = { current: term };
     renderHook(() =>
-      usePtySession("s1", ref as any, { command: "pwsh", args: [] }),
+      usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [] }),
     );
     await act(async () => {});
     act(() => { term._fireData("\x1b[<0;10;20M"); }); // click
@@ -413,7 +419,7 @@ describe("usePtySession", () => {
     const term = makeFakeTerm();
     const ref = { current: term };
     renderHook(() =>
-      usePtySession("s1", ref as any, { command: "pwsh", args: [] }),
+      usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [] }),
     );
     await act(async () => {});
 
@@ -430,7 +436,7 @@ describe("usePtySession", () => {
     const term = makeFakeTerm();
     const ref = { current: term };
     renderHook(() =>
-      usePtySession("s1", ref as any, { command: "pwsh", args: [] }),
+      usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [] }),
     );
     await act(async () => {});
     act(() => { term._fireResize(30, 100); });
@@ -441,7 +447,7 @@ describe("usePtySession", () => {
     const term = makeFakeTerm();
     const ref = { current: term };
     const { unmount } = renderHook(() =>
-      usePtySession("s1", ref as any, { command: "pwsh", args: [] }),
+      usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [] }),
     );
     await act(async () => {});
     unmount();
@@ -460,7 +466,7 @@ describe("usePtySession", () => {
     const term = makeFakeTerm();
     const ref = { current: term };
     renderHook(
-      () => usePtySession("s1", ref as any, { command: "pwsh", args: [] }),
+      () => usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [] }),
       { wrapper: StrictMode },
     );
     await act(async () => {});
@@ -476,7 +482,7 @@ describe("usePtySession", () => {
     const term = makeFakeTerm();
     const ref = { current: term };
     const { unmount } = renderHook(() =>
-      usePtySession("s1", ref as any, { command: "pwsh", args: [] }),
+      usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [] }),
     );
     await act(async () => {});
     unmount();
@@ -489,7 +495,7 @@ describe("usePtySession", () => {
     const term = makeFakeTerm();
     const ref = { current: term };
     const { unmount } = renderHook(() =>
-      usePtySession("s1", ref as any, { command: "pwsh", args: [], workspaceId: "ws-1" }),
+      usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], workspaceId: "ws-1" }),
     );
     await act(async () => {});
     unmount();
@@ -503,7 +509,7 @@ describe("usePtySession", () => {
     const term = makeFakeTerm();
     const ref = { current: term };
     renderHook(() =>
-      usePtySession("s1", ref as any, { command: "pwsh", args: [] }),
+      usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [] }),
     );
     await act(async () => {});
     expect(term.writeln).toHaveBeenCalledWith(
@@ -515,7 +521,7 @@ describe("usePtySession", () => {
     const term = makeFakeTerm();
     const ref = { current: term };
     const onEvent = vi.fn();
-    renderHook(() => usePtySession("s1", ref as any, { command: "pwsh", args: [], onEvent }));
+    renderHook(() => usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], onEvent }));
     await act(async () => {});
     act(() => { term._fireData("\r"); });
     expect(onEvent).toHaveBeenCalledWith("submitted");
@@ -523,10 +529,11 @@ describe("usePtySession", () => {
 
   it("emits 'blocked' when the rendered screen shows a live blocked form", async () => {
     vi.useFakeTimers();
+    mockInvoke.mockRejectedValue(new Error("no perms"));
     const term = makeFakeTerm();
     const ref = { current: term };
     const onEvent = vi.fn();
-    renderHook(() => usePtySession("s1", ref as any, { command: "pwsh", args: [], onEvent }));
+    renderHook(() => usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], onEvent }));
     await act(async () => {});
     act(() => { term._setScreen(BLOCKED_FORM); capturedDataHandler?.(BYTES); });
     act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
@@ -536,10 +543,11 @@ describe("usePtySession", () => {
 
   it("emits 'done' when the rendered screen shows the idle composer", async () => {
     vi.useFakeTimers();
+    mockInvoke.mockRejectedValue(new Error("no perms"));
     const term = makeFakeTerm();
     const ref = { current: term };
     const onEvent = vi.fn();
-    renderHook(() => usePtySession("s1", ref as any, { command: "pwsh", args: [], onEvent }));
+    renderHook(() => usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], onEvent }));
     await act(async () => {});
     act(() => { term._setScreen(IDLE_COMPOSER); capturedDataHandler?.(BYTES); });
     act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
@@ -549,10 +557,11 @@ describe("usePtySession", () => {
 
   it("does not classify an idle composer (bare ❯) as blocked", async () => {
     vi.useFakeTimers();
+    mockInvoke.mockRejectedValue(new Error("no perms"));
     const term = makeFakeTerm();
     const ref = { current: term };
     const onEvent = vi.fn();
-    renderHook(() => usePtySession("s1", ref as any, { command: "pwsh", args: [], onEvent }));
+    renderHook(() => usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], onEvent }));
     await act(async () => {});
     act(() => { term._setScreen(IDLE_COMPOSER); capturedDataHandler?.(BYTES); });
     act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
@@ -562,10 +571,11 @@ describe("usePtySession", () => {
 
   it("does not emit 'done' while working chrome is on screen", async () => {
     vi.useFakeTimers();
+    mockInvoke.mockRejectedValue(new Error("no perms"));
     const term = makeFakeTerm();
     const ref = { current: term };
     const onEvent = vi.fn();
-    renderHook(() => usePtySession("s1", ref as any, { command: "pwsh", args: [], onEvent }));
+    renderHook(() => usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], onEvent }));
     await act(async () => {});
     act(() => { term._setScreen(WORKING_CHROME); capturedDataHandler?.(BYTES); });
     act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
@@ -576,10 +586,11 @@ describe("usePtySession", () => {
 
   it("does not classify before the debounce window elapses", async () => {
     vi.useFakeTimers();
+    mockInvoke.mockRejectedValue(new Error("no perms"));
     const term = makeFakeTerm();
     const ref = { current: term };
     const onEvent = vi.fn();
-    renderHook(() => usePtySession("s1", ref as any, { command: "pwsh", args: [], onEvent }));
+    renderHook(() => usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], onEvent }));
     await act(async () => {});
     act(() => { term._setScreen(IDLE_COMPOSER); capturedDataHandler?.(BYTES); });
     expect(onEvent).not.toHaveBeenCalled();
@@ -590,10 +601,11 @@ describe("usePtySession", () => {
 
   it("debounces rapid output into a single classification", async () => {
     vi.useFakeTimers();
+    mockInvoke.mockRejectedValue(new Error("no perms"));
     const term = makeFakeTerm();
     const ref = { current: term };
     const onEvent = vi.fn();
-    renderHook(() => usePtySession("s1", ref as any, { command: "pwsh", args: [], onEvent }));
+    renderHook(() => usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], onEvent }));
     await act(async () => {});
     act(() => { term._setScreen(IDLE_COMPOSER); capturedDataHandler?.(BYTES); });
     act(() => { capturedDataHandler?.(BYTES); });
@@ -606,10 +618,11 @@ describe("usePtySession", () => {
 
   it("re-enters working with a single 'started' after settling to 'done'", async () => {
     vi.useFakeTimers();
+    mockInvoke.mockRejectedValue(new Error("no perms"));
     const term = makeFakeTerm();
     const ref = { current: term };
     const onEvent = vi.fn();
-    renderHook(() => usePtySession("s1", ref as any, { command: "pwsh", args: [], onEvent }));
+    renderHook(() => usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], onEvent }));
     await act(async () => {});
     act(() => { term._setScreen(IDLE_COMPOSER); capturedDataHandler?.(BYTES); });
     act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
@@ -626,11 +639,12 @@ describe("usePtySession", () => {
 
   it("clears the pending classify timer on unmount", async () => {
     vi.useFakeTimers();
+    mockInvoke.mockRejectedValue(new Error("no perms"));
     const term = makeFakeTerm();
     const ref = { current: term };
     const onEvent = vi.fn();
     const { unmount } = renderHook(() =>
-      usePtySession("s1", ref as any, { command: "pwsh", args: [], onEvent }),
+      usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], onEvent }),
     );
     await act(async () => {});
     act(() => { term._setScreen(IDLE_COMPOSER); capturedDataHandler?.(BYTES); });
@@ -644,7 +658,7 @@ describe("usePtySession", () => {
     const term = makeFakeTerm();
     const ref = { current: term };
     renderHook(() =>
-      usePtySession("s1", ref as any, { command: "pwsh", args: [], deterministic: true }),
+      usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [] }),
     );
     await act(async () => {});
     expect(mockStatus.startLocal).toHaveBeenCalled();
@@ -655,10 +669,9 @@ describe("usePtySession", () => {
     const term = makeFakeTerm();
     const ref = { current: term };
     renderHook(() =>
-      usePtySession("s1", ref as any, {
+      usePtySession("s1", ref as any, { agentId: "claude", agentSession: true,
         command: "ssh",
         args: [],
-        deterministic: true,
         remoteHost: "h1",
         statusPath: "$HOME/.atelier/status/x.jsonl",
       }),
@@ -678,7 +691,7 @@ describe("usePtySession", () => {
     const ref = { current: term };
     const onEvent = vi.fn();
     renderHook(() =>
-      usePtySession("s1", ref as any, { command: "pwsh", args: [], deterministic: true, onEvent }),
+      usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], onEvent }),
     );
     await act(async () => {});
     act(() => { mockStatus.onStatusCb?.("blocked"); });
@@ -691,7 +704,7 @@ describe("usePtySession", () => {
     const ref = { current: term };
     const onEvent = vi.fn();
     renderHook(() =>
-      usePtySession("s1", ref as any, { command: "pwsh", args: [], deterministic: true, onEvent }),
+      usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], onEvent }),
     );
     await act(async () => {});
     act(() => { term._setScreen(IDLE_COMPOSER); capturedDataHandler?.(BYTES); });
@@ -704,7 +717,7 @@ describe("usePtySession", () => {
     const term = makeFakeTerm();
     const ref = { current: term };
     const { unmount } = renderHook(() =>
-      usePtySession("s1", ref as any, { command: "pwsh", args: [], deterministic: true }),
+      usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [] }),
     );
     await act(async () => {});
     unmount();
@@ -716,8 +729,8 @@ describe("usePtySession", () => {
     const term = makeFakeTerm();
     const ref = { current: term };
     const { unmount } = renderHook(() =>
-      usePtySession("s1", ref as any, {
-        command: "ssh", args: [], deterministic: true,
+      usePtySession("s1", ref as any, { agentId: "claude", agentSession: true,
+        command: "ssh", args: [],
         remoteHost: "h1", statusPath: "$HOME/.atelier/status/s1.jsonl",
       }),
     );
@@ -733,7 +746,7 @@ describe("usePtySession", () => {
       const term = makeFakeTerm();
       const ref = { current: term };
       renderHook(() =>
-        usePtySession("s1", ref as any, { command: "pwsh", args: [], workspaceId: "ws-1" }),
+        usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], workspaceId: "ws-1" }),
       );
       await act(async () => {});
       const bytes = new TextEncoder().encode("Local: http://localhost:5173/\n");
@@ -745,7 +758,7 @@ describe("usePtySession", () => {
       const term = makeFakeTerm();
       const ref = { current: term };
       renderHook(() =>
-        usePtySession("s1", ref as any, { command: "pwsh", args: [], workspaceId: "ws-1" }),
+        usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], workspaceId: "ws-1" }),
       );
       await act(async () => {});
       const bytes = new TextEncoder().encode("some plain text output\n");
@@ -757,7 +770,7 @@ describe("usePtySession", () => {
       const term = makeFakeTerm();
       const ref = { current: term };
       renderHook(() =>
-        usePtySession("s1", ref as any, { command: "pwsh", args: [] }),
+        usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [] }),
       );
       await act(async () => {});
       const bytes = new TextEncoder().encode("Local: http://localhost:5173/\n");
@@ -769,7 +782,7 @@ describe("usePtySession", () => {
       const term = makeFakeTerm();
       const ref = { current: term };
       renderHook(() =>
-        usePtySession("s1", ref as any, { command: "pwsh", args: [], workspaceId: "ws-1" }),
+        usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], workspaceId: "ws-1" }),
       );
       await act(async () => {});
       // Split "http://localhost:5173" across two chunks
@@ -781,13 +794,181 @@ describe("usePtySession", () => {
     });
   });
 
+  describe("status integration auto-install", () => {
+    it("calls ensure_status_integration with the session's agentId before pty_start", async () => {
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      renderHook(() =>
+        usePtySession("s1", ref as any, { command: "opencode", args: ["tui"], agentId: "opencode", agentSession: true }),
+      );
+      await act(async () => {});
+      expect(mockInvoke).toHaveBeenCalledWith("ensure_status_integration", { agentId: "opencode", host: null });
+    });
+
+    it("dedupes the install: a second launch to the same agent+host skips the round-trip", async () => {
+      const ref1 = { current: makeFakeTerm() };
+      const { unmount } = renderHook(() =>
+        usePtySession("s1", ref1 as any, { command: "opencode", args: ["tui"], agentId: "opencode", agentSession: true }),
+      );
+      await act(async () => {});
+      unmount();
+
+      // Isolate the cache-hit mount: clear status mocks so the assertions below
+      // reflect only the second launch's behavior, not the first's.
+      mockStatus.startLocal.mockClear();
+      mockStatus.onStatusCb = undefined;
+
+      const ref2 = { current: makeFakeTerm() };
+      const onEvent = vi.fn();
+      renderHook(() =>
+        usePtySession("s2", ref2 as any, { command: "opencode", args: ["tui"], agentId: "opencode", agentSession: true, onEvent }),
+      );
+      await act(async () => {});
+
+      const installCalls = mockInvoke.mock.calls.filter((c) => c[0] === "ensure_status_integration");
+      expect(installCalls).toHaveLength(1);
+      // The cache-hit mount must still enable deterministic status tracking:
+      // start the local watch and wire onStatus, exactly as a fresh install would.
+      expect(mockStatus.startLocal).toHaveBeenCalled();
+      act(() => { mockStatus.onStatusCb?.("blocked"); });
+      expect(onEvent).toHaveBeenCalledWith("blocked");
+    });
+
+    it("retries the install on a subsequent launch when the first attempt failed", async () => {
+      mockInvoke.mockRejectedValueOnce(new Error("flaky ssh")).mockResolvedValue(undefined);
+      const ref1 = { current: makeFakeTerm() };
+      const { unmount } = renderHook(() =>
+        usePtySession("s1", ref1 as any, { command: "opencode", args: ["tui"], agentId: "opencode", agentSession: true }),
+      );
+      await act(async () => {});
+      unmount();
+
+      // Isolate the retry mount: clear status mocks so the assertions below
+      // reflect only the second (successful) attempt.
+      mockStatus.startLocal.mockClear();
+      mockStatus.onStatusCb = undefined;
+
+      const ref2 = { current: makeFakeTerm() };
+      const onEvent = vi.fn();
+      renderHook(() =>
+        usePtySession("s2", ref2 as any, { command: "opencode", args: ["tui"], agentId: "opencode", agentSession: true, onEvent }),
+      );
+      await act(async () => {});
+
+      const installCalls = mockInvoke.mock.calls.filter((c) => c[0] === "ensure_status_integration");
+      expect(installCalls).toHaveLength(2);
+      // The successful retry must actually start the status watch.
+      expect(mockStatus.startLocal).toHaveBeenCalled();
+      act(() => { mockStatus.onStatusCb?.("blocked"); });
+      expect(onEvent).toHaveBeenCalledWith("blocked");
+    });
+
+    it("passes the remote host when the session is remote", async () => {
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      renderHook(() =>
+        usePtySession("s1", ref as any, {
+          command: "ssh", args: [], agentId: "claude", agentSession: true, remoteHost: "myhost",
+          statusPath: "$HOME/.atelier/status/s1.jsonl",
+        }),
+      );
+      await act(async () => {});
+      expect(mockInvoke).toHaveBeenCalledWith("ensure_status_integration", { agentId: "claude", host: "myhost" });
+    });
+
+    it("falls back without throwing when install fails, and does not start a status watch", async () => {
+      mockInvoke.mockRejectedValue(new Error("no perms"));
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      expect(() => {
+        renderHook(() => usePtySession("s1", ref as any, { command: "opencode", args: [], agentId: "opencode", agentSession: true }));
+      }).not.toThrow();
+      await act(async () => {});
+      expect(mockStatus.startLocal).not.toHaveBeenCalled();
+    });
+
+    it("does not schedule classifyScreen for opencode even when install fails", async () => {
+      vi.useFakeTimers();
+      mockInvoke.mockRejectedValue(new Error("no perms"));
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      const onEvent = vi.fn();
+      renderHook(() =>
+        usePtySession("s1", ref as any, { command: "opencode", args: [], agentId: "opencode", agentSession: true, onEvent }),
+      );
+      await act(async () => {});
+      act(() => { term._setScreen(IDLE_COMPOSER); capturedDataHandler?.(BYTES); });
+      act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
+      expect(onEvent).not.toHaveBeenCalledWith("done");
+      vi.useRealTimers();
+    });
+
+    // Robustness: an agentId not present in AGENTS (e.g. corrupted persisted
+    // workspace data) must not throw in the hot onData/keystroke paths — the
+    // classify gate simply reads undefined and never schedules a fallback.
+    it("does not throw or schedule classify for an agentId missing from AGENTS", async () => {
+      vi.useFakeTimers();
+      mockInvoke.mockRejectedValue(new Error("no perms")); // deterministic=false so the classify gate is reached
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      const onEvent = vi.fn();
+      renderHook(() =>
+        usePtySession("s1", ref as any, { command: "pwsh", args: [], agentId: "unknown-agent" as any, agentSession: true, onEvent }),
+      );
+      await act(async () => {});
+      expect(() => {
+        act(() => { term._setScreen(IDLE_COMPOSER); capturedDataHandler?.(BYTES); });
+        act(() => { term._fireData("\r"); });
+      }).not.toThrow();
+      act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
+      expect(onEvent).not.toHaveBeenCalledWith("done");
+      vi.useRealTimers();
+    });
+
+    // Regression: terminal/script sessions (kind !== "agent") must never trigger
+    // hook installation or a status watch — this restores the pre-branch
+    // `deterministic && session.kind === "agent"` gate.
+    it("never calls ensure_status_integration when agentSession is false", async () => {
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      renderHook(() =>
+        usePtySession("s1", ref as any, { command: "pwsh", args: [], agentId: "claude", agentSession: false }),
+      );
+      await act(async () => {});
+      expect(mockInvoke).not.toHaveBeenCalled();
+      expect(mockStatus.startLocal).not.toHaveBeenCalled();
+    });
+
+    it("never calls ensure_status_integration when agentSession is false, even for opencode", async () => {
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      renderHook(() =>
+        usePtySession("s1", ref as any, { command: "opencode", args: [], agentId: "opencode", agentSession: false }),
+      );
+      await act(async () => {});
+      expect(mockInvoke).not.toHaveBeenCalled();
+    });
+
+    it("never calls ensure_status_integration when agentSession is false, regardless of install success", async () => {
+      mockInvoke.mockResolvedValue(undefined);
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      renderHook(() =>
+        usePtySession("s1", ref as any, { command: "pwsh", args: [], agentId: "claude", agentSession: false }),
+      );
+      await act(async () => {});
+      expect(mockInvoke).not.toHaveBeenCalled();
+      expect(mockStatus.startLocal).not.toHaveBeenCalled();
+    });
+  });
+
   describe("session title watch", () => {
     it("starts the title watch when onTitle + cwd are provided locally", async () => {
       const term = makeFakeTerm();
       const ref = { current: term };
       const onTitle = vi.fn();
       renderHook(() =>
-        usePtySession("s1", ref as any, { command: "pwsh", args: [], cwd: "/home/user", onTitle }),
+        usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], cwd: "/home/user", onTitle }),
       );
       await act(async () => {});
       expect(mockTitle.start).toHaveBeenCalledWith(expect.any(String), "/home/user");
@@ -797,7 +978,7 @@ describe("usePtySession", () => {
       const term = makeFakeTerm();
       const ref = { current: term };
       renderHook(() =>
-        usePtySession("s1", ref as any, { command: "pwsh", args: [], cwd: "/home/user" }),
+        usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], cwd: "/home/user" }),
       );
       await act(async () => {});
       expect(mockTitle.start).not.toHaveBeenCalled();
@@ -807,7 +988,7 @@ describe("usePtySession", () => {
       const term = makeFakeTerm();
       const ref = { current: term };
       const onTitle = vi.fn();
-      renderHook(() => usePtySession("s1", ref as any, { command: "pwsh", args: [], onTitle }));
+      renderHook(() => usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], onTitle }));
       await act(async () => {});
       expect(mockTitle.start).not.toHaveBeenCalled();
     });
@@ -817,7 +998,7 @@ describe("usePtySession", () => {
       const ref = { current: term };
       const onTitle = vi.fn();
       renderHook(() =>
-        usePtySession("s1", ref as any, {
+        usePtySession("s1", ref as any, { agentId: "claude", agentSession: true,
           command: "ssh",
           args: [],
           cwd: "/home/user",
@@ -834,7 +1015,7 @@ describe("usePtySession", () => {
       const ref = { current: term };
       const onTitle = vi.fn();
       renderHook(() =>
-        usePtySession("s1", ref as any, { command: "pwsh", args: [], cwd: "/home/user", onTitle }),
+        usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], cwd: "/home/user", onTitle }),
       );
       await act(async () => {});
       act(() => {
@@ -849,7 +1030,7 @@ describe("usePtySession", () => {
       const ref = { current: term };
       const onTitle = vi.fn();
       const { unmount } = renderHook(() =>
-        usePtySession("s1", ref as any, { command: "pwsh", args: [], cwd: "/home/user", onTitle }),
+        usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], cwd: "/home/user", onTitle }),
       );
       await act(async () => {});
       unmount();

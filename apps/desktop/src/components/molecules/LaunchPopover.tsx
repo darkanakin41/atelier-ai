@@ -4,13 +4,15 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Button } from "@/components/ui/button";
 import { ToggleRow } from "@/components/molecules/ToggleRow";
 import { LaunchControls } from "@/components/molecules/LaunchControls";
-import type { LaunchOptions } from "@/lib/agents";
+import type { AgentId, LaunchOptions } from "@/lib/agents";
 
 export function LaunchPopover({
+  agentId,
   defaults,
   onLaunch,
   onSaveDefault,
 }: {
+  agentId: AgentId;
   defaults: LaunchOptions;
   onLaunch: (options: LaunchOptions) => void;
   onSaveDefault: (options: LaunchOptions) => void;
@@ -33,7 +35,7 @@ export function LaunchPopover({
         </Button>
       </PopoverTrigger>
       <PopoverContent className="w-72 flex flex-col gap-4" align="end">
-        <LaunchControls value={opts} onChange={setOpts} />
+        <LaunchControls agentId={agentId} value={opts} onChange={setOpts} />
         <ToggleRow id={`${baseId}-save-default`} label="Save as workspace default" checked={saveDefault} onChange={setSaveDefault} />
         <Button
           size="sm"

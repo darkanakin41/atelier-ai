@@ -73,6 +73,10 @@ export function ScriptDrawer({ script, onClose }: Props) {
           sessionId={script.sessionId}
           ptyId={script.sessionId}
           kind="terminal"
+          // Script runs aren't tied to any agent and never wire onEvent. agentId is
+          // genuinely inert here: Terminal only auto-installs status integration for
+          // kind === "agent" sessions, so no install call happens for a terminal kind.
+          agentId="claude"
           workspaceId={script.workspaceId}
           command={script.command}
           args={script.args}

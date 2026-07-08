@@ -41,6 +41,7 @@ const baseProps = {
   ptyId: "s1:0",
   command: "claude",
   args: [],
+  agentId: "claude" as const,
   onFocus: vi.fn(),
   onClose: vi.fn(),
   onExit: vi.fn(),

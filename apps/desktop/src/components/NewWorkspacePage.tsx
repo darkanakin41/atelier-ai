@@ -190,7 +190,7 @@ export function NewWorkspacePage() {
                 >
                   {showLaunch ? "▾" : "▸"} Launch defaults (optional)
                 </button>
-                {showLaunch && <LaunchControls value={launchDefaults} onChange={setLaunchDefaults} />}
+                {showLaunch && <LaunchControls agentId={agentId} value={launchDefaults} onChange={setLaunchDefaults} />}
 
                 <button
                   type="button"

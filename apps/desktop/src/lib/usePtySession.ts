@@ -1,6 +1,8 @@
 import { useEffect } from "react";
 import type { RefObject } from "react";
 import type { Terminal as XTerm } from "@xterm/xterm";
+import { invoke } from "@tauri-apps/api/core";
+import { AGENTS, type AgentId } from "./agents";
 import tauriTransport from "./SessionManager";
 import { PtyStreamer } from "./ptyStreaming";
 import { classifyScreen } from "./classifyScreen";
@@ -17,19 +19,35 @@ import { useWorkspaces } from "@/store/workspaces";
 // longer implies "done" while working chrome is on screen.
 const CLASSIFY_DEBOUNCE_MS = 250;
 
+// Per-app-session dedup of confirmed status-hook installs, keyed on
+// `${agentId}:${host}`. Once a launch has confirmed hooks are on disk for a
+// given (agent, host) pair, subsequent launches skip the install round-trip —
+// which for remote hosts costs 1-2 serial SSH hops before the terminal shows.
+// In-memory only: re-confirming once per app restart is cheap and avoids the
+// invalidation complexity of a persisted cache.
+const confirmedIntegrations = new Set<string>();
+
+// Test-only: reset the module-level dedup cache between tests so a Set entry
+// from one test can't suppress the invoke in the next.
+export function __resetStatusIntegrationCache() {
+  confirmedIntegrations.clear();
+}
+
 type Options = {
   command: string;
   args: string[];
   cwd?: string;
   env?: Record<string, string>;
   workspaceId?: string;
+  agentId: AgentId;
   onExit?: (code: number) => void;
   onEvent?: (event: SessionEvent) => void;
   onFirstOutput?: () => void;
-  deterministic?: boolean;
   remoteHost?: string;
   statusPath?: string;
   enabled?: boolean;
+  /** True only for `kind === "agent"` sessions; gates status-integration install/watch. */
+  agentSession: boolean;
   onTitle?: (title: string) => void;
 };
 
@@ -58,6 +76,7 @@ export function usePtySession(
     // never collide, so neither path can touch the other instance.
     const ptySessionId = crypto.randomUUID();
     let disposed = false;
+    let deterministic = false;
     let unlistenExit: (() => void) | undefined;
     let writeDisposable: { dispose: () => void } | undefined;
     let resizeDisposable: { dispose: () => void } | undefined;
@@ -97,6 +116,11 @@ export function usePtySession(
         classifyTimer = setTimeout(reclassify, CLASSIFY_DEBOUNCE_MS);
       };
 
+      // Re-read each call since `deterministic` is set later, once the
+      // install attempt below resolves.
+      const shouldFallbackClassify = () =>
+        !deterministic && AGENTS[options.agentId]?.capabilities.supportsScreenClassifyFallback;
+
       const textDecoder = new TextDecoder();
       let detectionTail = "";          // rolling tail of last ~200 decoded chars
       let sawOutput = false;
@@ -112,7 +136,7 @@ export function usePtySession(
         }
         term.write(bytes);
         streamer.forward(bytes);
-        if (!options.deterministic) scheduleClassify();
+        if (shouldFallbackClassify()) scheduleClassify();
         if (options.workspaceId) {
           const chunk = textDecoder.decode(bytes);
           // Keep a short tail so URLs split across chunk boundaries are still detected
@@ -155,11 +179,30 @@ export function usePtySession(
         if (data === "\r" || data === "\r\n") {
           lastEmitted = "working";
           options.onEvent?.("submitted");
-          if (!options.deterministic) scheduleClassify();
+          if (shouldFallbackClassify()) scheduleClassify();
         }
       });
 
-      if (options.deterministic) {
+      if (options.agentSession) {
+        const integrationKey = `${options.agentId}:${options.remoteHost ?? "local"}`;
+        if (confirmedIntegrations.has(integrationKey)) {
+          deterministic = true; // already confirmed on disk this app session
+        } else {
+          try {
+            await invoke("ensure_status_integration", {
+              agentId: options.agentId,
+              host: options.remoteHost ?? null,
+            });
+            confirmedIntegrations.add(integrationKey);
+            deterministic = true;
+          } catch {
+            deterministic = false; // falls back to a generic minimal status (or classifyScreen for Claude)
+          }
+          if (disposed) return;
+        }
+      }
+
+      if (deterministic) {
         unStatus = statusTransport.onStatus(ptySessionId, (e) => options.onEvent?.(e as SessionEvent));
         if (options.remoteHost) {
           statusTransport.startRemote(ptySessionId, options.remoteHost, options.statusPath!);
@@ -222,7 +265,7 @@ export function usePtySession(
       unStatus?.();
       unTitle?.();
       sessionTitleTransport.stop(ptySessionId);
-      if (options.deterministic) {
+      if (deterministic) {
         if (options.remoteHost) statusTransport.stopRemote(ptySessionId);
         else statusTransport.stopLocal(ptySessionId);
       }

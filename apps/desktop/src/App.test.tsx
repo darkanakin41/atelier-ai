@@ -85,8 +85,8 @@ vi.mock("@/store/workspaces", () => ({
 }));
 
 vi.mock("@/store/settings", () => ({
-  useSettings: (sel: (s: { load: ReturnType<typeof vi.fn>; terminalFontSize: number; deterministicStatus: boolean; statusHooks: { local: boolean; hosts: string[] }; terminalTheme: string }) => unknown) =>
-    sel({ load: vi.fn(), terminalFontSize: 13, deterministicStatus: false, statusHooks: { local: false, hosts: [] }, terminalTheme: "default" }),
+  useSettings: (sel: (s: { load: ReturnType<typeof vi.fn>; terminalFontSize: number; terminalTheme: string }) => unknown) =>
+    sel({ load: vi.fn(), terminalFontSize: 13, terminalTheme: "default" }),
 }));
 
 vi.mock("@/store/backend", () => ({
@@ -122,12 +122,14 @@ vi.mock("@/components/NewWorkspacePage", () => ({ NewWorkspacePage: () => <div d
 const paneApi = vi.hoisted(() => ({
   onExitById: {} as Record<string, (code: number, elapsedMs: number) => void>,
   onTitleDetectedById: {} as Record<string, ((title: string) => void) | undefined>,
+  agentIdById: {} as Record<string, string | undefined>,
   onFirstSubmitById: {} as Record<string, (() => void) | undefined>,
   argsById: {} as Record<string, string[]>,
 }));
 vi.mock("@/components/SessionPane", () => ({
   SessionPane: (props: {
     session: { sessionId: string };
+    agentId?: string;
     onExit?: (code: number, elapsedMs: number) => void;
     onTitleDetected?: (title: string) => void;
     onFirstSubmit?: () => void;
@@ -135,6 +137,7 @@ vi.mock("@/components/SessionPane", () => ({
   }) => {
     if (props.onExit) paneApi.onExitById[props.session.sessionId] = props.onExit;
     paneApi.onTitleDetectedById[props.session.sessionId] = props.onTitleDetected;
+    paneApi.agentIdById[props.session.sessionId] = props.agentId;
     paneApi.onFirstSubmitById[props.session.sessionId] = props.onFirstSubmit;
     paneApi.argsById[props.session.sessionId] = props.args;
     return <div data-testid="session-pane" />;
@@ -144,12 +147,19 @@ vi.mock("@/components/organisms/SettingsScreen", () => ({ SettingsScreen: () => 
 vi.mock("@/components/organisms/CommandPalette", () => ({ CommandPalette: () => <div /> }));
 vi.mock("@/components/organisms/BoardView", () => ({ BoardView: () => <div data-testid="board-view" /> }));
 vi.mock("@/components/organisms/ShortcutsModal", () => ({ ShortcutsModal: () => <div /> }));
-vi.mock("@/components/molecules/LaunchPopover", () => ({ LaunchPopover: () => <button data-testid="launch-popover" /> }));
+const launchApi = vi.hoisted(() => ({ agentId: undefined as string | undefined }));
+vi.mock("@/components/molecules/LaunchPopover", () => ({
+  LaunchPopover: (props: { agentId: string }) => {
+    launchApi.agentId = props.agentId;
+    return <button data-testid="launch-popover" />;
+  },
+}));
 
 import App from "./App";
 
 const WORKBENCH = { id: "ws1", type: "workbench" as const, name: "My WB", folder: "/tmp", agentId: "claude", createdAt: 1, sessionCount: 0 };
 const BOARD = { id: "ws2", type: "board" as const, name: "My Board", folder: "", agentId: "claude", createdAt: 2, sessionCount: 0, board: { connectionId: "c", provider: "gitlab", query: {} } };
+const OPENCODE_WB = { id: "ws3", type: "workbench" as const, name: "OC WB", folder: "/tmp/oc", agentId: "opencode", createdAt: 3, sessionCount: 0 };
 const LAYOUT = { activeSessionId: "s1", root: undefined };
 
 beforeEach(() => {
@@ -170,6 +180,8 @@ beforeEach(() => {
   mockStore.markClaudeSessionStarted.mockReset();
   paneApi.onExitById = {};
   paneApi.onTitleDetectedById = {};
+  paneApi.agentIdById = {};
+  launchApi.agentId = undefined;
   paneApi.onFirstSubmitById = {};
   paneApi.argsById = {};
   dndApi.onDragEnd = undefined;
@@ -469,6 +481,40 @@ describe("onTitleDetected gating", () => {
   it("passes undefined for an agent session that already has a name", () => {
     renderWithSession({ sessionId: "s1", kind: "agent", status: "idle", name: "Existing" });
     expect(paneApi.onTitleDetectedById["s1"]).toBeUndefined();
+  });
+});
+
+describe("agentId wiring", () => {
+  it("passes the active workspace's agentId to LaunchPopover (claude)", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    renderApp();
+    expect(launchApi.agentId).toBe("claude");
+  });
+
+  it("passes a non-default agentId to LaunchPopover (opencode)", () => {
+    mockStore.workspaces = [OPENCODE_WB];
+    mockStore.activeId = OPENCODE_WB.id;
+    mockStore.layouts = { [OPENCODE_WB.id]: LAYOUT };
+    renderApp();
+    expect(launchApi.agentId).toBe("opencode");
+  });
+
+  it("passes the workspace's agentId to each SessionPane", () => {
+    mockStore.workspaces = [OPENCODE_WB];
+    mockStore.activeId = OPENCODE_WB.id;
+    mockStore.layouts = { [OPENCODE_WB.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
+    renderApp();
+    expect(paneApi.agentIdById["s1"]).toBe("opencode");
+  });
+
+  it("does not render LaunchPopover when no workspace is active", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = null;
+    renderApp();
+    expect(screen.queryByTestId("launch-popover")).not.toBeInTheDocument();
+    expect(launchApi.agentId).toBeUndefined();
   });
 });
 

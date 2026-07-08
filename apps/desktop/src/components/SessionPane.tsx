@@ -14,6 +14,7 @@ import { computeDropZone } from "@/lib/dropZone";
 import { useState } from "react";
 import type { Session, SplitDirection } from "@/store/workspaces";
 import type { SessionEvent } from "@/lib/sessionStatus";
+import type { AgentId } from "@/lib/agents";
 
 type Props = {
   session: Session;
@@ -25,7 +26,7 @@ type Props = {
   args: string[];
   cwd?: string;
   env?: Record<string, string>;
-  deterministic?: boolean;
+  agentId: AgentId;
   remoteHost?: string;
   statusPath?: string;
   fontSize?: number;
@@ -57,7 +58,7 @@ export const SessionPane = memo(function SessionPane({
   args,
   cwd,
   env,
-  deterministic,
+  agentId,
   remoteHost,
   statusPath,
   fontSize,
@@ -319,7 +320,7 @@ export const SessionPane = memo(function SessionPane({
           args={args}
           cwd={cwd}
           env={env}
-          deterministic={deterministic}
+          agentId={agentId}
           remoteHost={remoteHost}
           statusPath={statusPath}
           fontSize={fontSize}
@@ -346,7 +347,7 @@ export const SessionPane = memo(function SessionPane({
   prev.ptyId === next.ptyId &&
   prev.command === next.command &&
   prev.env === next.env &&
-  prev.deterministic === next.deterministic &&
+  prev.agentId === next.agentId &&
   prev.remoteHost === next.remoteHost &&
   prev.statusPath === next.statusPath &&
   prev.fontSize === next.fontSize &&
