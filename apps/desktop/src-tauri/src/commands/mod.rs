@@ -2,6 +2,7 @@ pub mod claude_account;
 pub mod preview;
 pub mod fs;
 pub mod jetbrains;
+pub mod osc;
 pub mod pty;
 pub mod remote_file;
 pub mod session_title;

@@ -144,4 +144,64 @@ describe("TauriPtyTransport", () => {
       expect(mockUnlisten).toHaveBeenCalled();
     });
   });
+
+  describe("onCwd", () => {
+    it("calls listen with pty-cwd event name", () => {
+      mockListen.mockResolvedValue(vi.fn());
+      transport.onCwd(vi.fn());
+      expect(mockListen).toHaveBeenCalledWith("pty-cwd", expect.any(Function));
+    });
+
+    it("invokes the handler with id and cwd from the event payload", async () => {
+      let capturedCb: ((e: { payload: unknown }) => void) | undefined;
+      mockListen.mockImplementation((_name, cb) => {
+        capturedCb = cb;
+        return Promise.resolve(vi.fn());
+      });
+      const handler = vi.fn();
+      transport.onCwd(handler);
+      await Promise.resolve();
+      capturedCb?.({ payload: { id: "s1", cwd: "/home/user/project" } });
+      expect(handler).toHaveBeenCalledWith("s1", "/home/user/project");
+    });
+
+    it("calls the listener's unlisten when the returned fn is called", async () => {
+      const mockUnlisten = vi.fn();
+      mockListen.mockResolvedValue(mockUnlisten);
+      const stop = transport.onCwd(vi.fn());
+      await Promise.resolve();
+      stop();
+      expect(mockUnlisten).toHaveBeenCalled();
+    });
+  });
+
+  describe("onReady", () => {
+    it("calls listen with pty-ready event name", () => {
+      mockListen.mockResolvedValue(vi.fn());
+      transport.onReady(vi.fn());
+      expect(mockListen).toHaveBeenCalledWith("pty-ready", expect.any(Function));
+    });
+
+    it("invokes the handler with id from the event payload", async () => {
+      let capturedCb: ((e: { payload: unknown }) => void) | undefined;
+      mockListen.mockImplementation((_name, cb) => {
+        capturedCb = cb;
+        return Promise.resolve(vi.fn());
+      });
+      const handler = vi.fn();
+      transport.onReady(handler);
+      await Promise.resolve();
+      capturedCb?.({ payload: { id: "s1" } });
+      expect(handler).toHaveBeenCalledWith("s1");
+    });
+
+    it("calls the listener's unlisten when the returned fn is called", async () => {
+      const mockUnlisten = vi.fn();
+      mockListen.mockResolvedValue(mockUnlisten);
+      const stop = transport.onReady(vi.fn());
+      await Promise.resolve();
+      stop();
+      expect(mockUnlisten).toHaveBeenCalled();
+    });
+  });
 });

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { AGENTS, buildCommand, buildTerminalCommand, resolveLaunchOptions } from "./agents";
+import { AGENTS, buildCommand, buildTerminalCommand, resolveLaunchOptions, PWSH_OSC_PROLOGUE } from "./agents";
 
 // Decodes the base64 payload embedded in the remote ssh command so tests can
 // assert on the actual script that runs on the remote host.
@@ -7,6 +7,13 @@ function decodeRemoteScript(arg: string): string {
   const match = arg.match(/echo (\S+) \| base64 -d/);
   if (!match) throw new Error(`no base64 payload in: ${arg}`);
   return new TextDecoder().decode(Uint8Array.from(atob(match[1]), (c) => c.charCodeAt(0)));
+}
+
+// Every local -Command string is prefixed with the OSC marker prologue (see
+// agents.ts) — tests assert on the agent line itself via this wrapper rather
+// than duplicating the prologue's exact text.
+function wrapLocal(line: string): string {
+  return `${PWSH_OSC_PROLOGUE}; ${line}`;
 }
 
 describe("agent capabilities", () => {
@@ -45,8 +52,15 @@ describe("buildCommand", () => {
     it("returns native command with cwd set to folder", () => {
       const result = buildCommand("claude", "/home/user/project");
       expect(result.command).toBe("pwsh.exe");
-      expect(result.args).toEqual(["-NoLogo", "-NoProfile", "-Command", "claude"]);
+      expect(result.args).toEqual(["-NoLogo", "-NoProfile", "-Command", wrapLocal("claude")]);
       expect(result.cwd).toBe("/home/user/project");
+    });
+
+    it("prefixes the -Command string with the OSC marker prologue", () => {
+      const result = buildCommand("claude", "/p");
+      expect(result.args[3].startsWith(PWSH_OSC_PROLOGUE)).toBe(true);
+      expect(PWSH_OSC_PROLOGUE).toContain("777;ready");
+      expect(PWSH_OSC_PROLOGUE).toContain("]7;file://");
     });
   });
 
@@ -62,6 +76,14 @@ describe("buildCommand", () => {
       expect(result.args[5]).toContain('exec "$SHELL" -l -i -c');
       expect(decodeRemoteScript(result.args[5])).toContain("claude");
       expect(result.cwd).toBeUndefined();
+    });
+
+    it("includes the OSC marker prologue before the agent line", () => {
+      const result = buildCommand("claude", "/home/user/project", "myserver");
+      const decoded = decodeRemoteScript(result.args[5]);
+      expect(decoded).toContain("777;ready");
+      expect(decoded).toContain("PROMPT_COMMAND");
+      expect(decoded.indexOf("777;ready")).toBeLessThan(decoded.indexOf("claude"));
     });
 
     it("includes a 30-second connection timeout so failures are visible quickly", () => {
@@ -114,29 +136,29 @@ describe("buildCommand", () => {
 describe("launch options", () => {
   it("local: no options leaves args byte-for-byte unchanged", () => {
     const result = buildCommand("claude", "/p", undefined, undefined, {});
-    expect(result.args).toEqual(["-NoLogo", "-NoProfile", "-Command", "claude"]);
+    expect(result.args).toEqual(["-NoLogo", "-NoProfile", "-Command", wrapLocal("claude")]);
   });
 
   it("local: model composes a single -Command string", () => {
     const result = buildCommand("claude", "/p", undefined, undefined, { model: "sonnet" });
-    expect(result.args).toEqual(["-NoLogo", "-NoProfile", "-Command", "claude --model sonnet"]);
+    expect(result.args).toEqual(["-NoLogo", "-NoProfile", "-Command", wrapLocal("claude --model sonnet")]);
   });
 
   it("local: plan mode adds --permission-mode plan", () => {
     const result = buildCommand("claude", "/p", undefined, undefined, { planMode: true });
-    expect(result.args[3]).toBe("claude --permission-mode plan");
+    expect(result.args[3]).toBe(wrapLocal("claude --permission-mode plan"));
   });
 
   it("local: extraArgs are appended raw, last, in fixed order", () => {
     const result = buildCommand("claude", "/p", undefined, undefined, {
       model: "opus", planMode: true, extraArgs: "--append-system-prompt foo",
     });
-    expect(result.args[3]).toBe("claude --model opus --permission-mode plan --append-system-prompt foo");
+    expect(result.args[3]).toBe(wrapLocal("claude --model opus --permission-mode plan --append-system-prompt foo"));
   });
 
   it("local: a custom model id passes through", () => {
     const result = buildCommand("claude", "/p", undefined, undefined, { model: "claude-opus-4-8" });
-    expect(result.args[3]).toBe("claude --model claude-opus-4-8");
+    expect(result.args[3]).toBe(wrapLocal("claude --model claude-opus-4-8"));
   });
 
   it("remote: flags are appended to claude inside the decoded script", () => {
@@ -161,12 +183,12 @@ describe("launch options", () => {
 
   it("local: a whitespace-only model produces no --model flag", () => {
     const result = buildCommand("claude", "/p", undefined, undefined, { model: "   " });
-    expect(result.args[3]).toBe("claude");
+    expect(result.args[3]).toBe(wrapLocal("claude"));
   });
 
   it("local: whitespace-only extraArgs produce no trailing token", () => {
     const result = buildCommand("claude", "/p", undefined, undefined, { extraArgs: "\t" });
-    expect(result.args[3]).toBe("claude");
+    expect(result.args[3]).toBe(wrapLocal("claude"));
   });
 });
 
@@ -195,10 +217,10 @@ describe("resolveLaunchOptions", () => {
 });
 
 describe("buildTerminalCommand", () => {
-  it("returns pwsh for local workspace", () => {
+  it("returns pwsh for local workspace, wrapped in the OSC marker prologue via -NoExit", () => {
     const result = buildTerminalCommand("/home/user/project");
     expect(result.command).toBe("pwsh.exe");
-    expect(result.args).toEqual(["-NoLogo", "-NoProfile"]);
+    expect(result.args).toEqual(["-NoLogo", "-NoProfile", "-NoExit", "-Command", PWSH_OSC_PROLOGUE]);
     expect(result.cwd).toBe("/home/user/project");
   });
 
@@ -210,6 +232,13 @@ describe("buildTerminalCommand", () => {
     expect(result.args[4]).toBe("myserver");
     expect(decodeRemoteScript(result.args[5])).toContain("exec");
     expect(result.cwd).toBeUndefined();
+  });
+
+  it("includes the OSC marker prologue before exec'ing the remote shell", () => {
+    const result = buildTerminalCommand("/home/user/project", "myserver");
+    const decoded = decodeRemoteScript(result.args[5]);
+    expect(decoded).toContain("777;ready");
+    expect(decoded.indexOf("777;ready")).toBeLessThan(decoded.indexOf("exec"));
   });
 
   it("includes a 30-second connection timeout so failures are visible quickly", () => {
@@ -238,22 +267,22 @@ describe("buildTerminalCommand", () => {
 describe("buildCommand initial prompt", () => {
   it("appends a pwsh-double-quoted positional prompt to the local command", () => {
     const result = buildCommand("claude", "/p", undefined, undefined, undefined, "do the thing");
-    expect(result.args).toEqual(["-NoLogo", "-NoProfile", "-Command", 'claude "do the thing"']);
+    expect(result.args).toEqual(["-NoLogo", "-NoProfile", "-Command", wrapLocal('claude "do the thing"')]);
   });
 
   it("appends the prompt after launch flags locally", () => {
     const result = buildCommand("claude", "/p", undefined, undefined, { model: "sonnet" }, "do it");
-    expect(result.args[3]).toBe('claude --model sonnet "do it"');
+    expect(result.args[3]).toBe(wrapLocal('claude --model sonnet "do it"'));
   });
 
   it("escapes pwsh metacharacters (\" ` $) in the local prompt", () => {
     const result = buildCommand("claude", "/p", undefined, undefined, undefined, 'a "b" `c $d');
-    expect(result.args[3]).toBe('claude "a `"b`" ``c `$d"');
+    expect(result.args[3]).toBe(wrapLocal('claude "a `"b`" ``c `$d"'));
   });
 
   it("flattens newlines in the local prompt to keep it one shell token", () => {
     const result = buildCommand("claude", "/p", undefined, undefined, undefined, "line1\nline2");
-    expect(result.args[3]).toBe('claude "line1 line2"');
+    expect(result.args[3]).toBe(wrapLocal('claude "line1 line2"'));
   });
 
   it("appends a bash-single-quoted positional prompt to the remote command", () => {
@@ -267,7 +296,7 @@ describe("buildCommand initial prompt", () => {
   });
 
   it("leaves the command unchanged when no prompt is given", () => {
-    expect(buildCommand("claude", "/p").args).toEqual(["-NoLogo", "-NoProfile", "-Command", "claude"]);
+    expect(buildCommand("claude", "/p").args).toEqual(["-NoLogo", "-NoProfile", "-Command", wrapLocal("claude")]);
     expect(decodeRemoteScript(buildCommand("claude", "/p", "host").args[5])).not.toContain("claude ''");
   });
 
@@ -276,12 +305,12 @@ describe("buildCommand initial prompt", () => {
       "-NoLogo",
       "-NoProfile",
       "-Command",
-      "claude",
+      wrapLocal("claude"),
     ]);
   });
 
   it("flattens CRLF newlines in the local prompt", () => {
-    expect(buildCommand("claude", "/p", undefined, undefined, undefined, "a\r\nb").args[3]).toBe('claude "a b"');
+    expect(buildCommand("claude", "/p", undefined, undefined, undefined, "a\r\nb").args[3]).toBe(wrapLocal('claude "a b"'));
   });
 
   it("flattens newlines in the remote prompt", () => {
@@ -293,17 +322,17 @@ describe("buildCommand initial prompt", () => {
 describe("opencode agent", () => {
   it("local: bare launch runs opencode tui", () => {
     const result = buildCommand("opencode", "/p");
-    expect(result.args).toEqual(["-NoLogo", "-NoProfile", "-Command", "opencode tui"]);
+    expect(result.args).toEqual(["-NoLogo", "-NoProfile", "-Command", wrapLocal("opencode tui")]);
   });
 
   it("local: model flag composes onto opencode tui", () => {
     const result = buildCommand("opencode", "/p", undefined, undefined, { model: "anthropic/claude-sonnet-4-20250514" });
-    expect(result.args[3]).toBe("opencode tui --model anthropic/claude-sonnet-4-20250514");
+    expect(result.args[3]).toBe(wrapLocal("opencode tui --model anthropic/claude-sonnet-4-20250514"));
   });
 
   it("local: plan mode is silently dropped (opencode has no equivalent)", () => {
     const result = buildCommand("opencode", "/p", undefined, undefined, { planMode: true });
-    expect(result.args[3]).toBe("opencode tui");
+    expect(result.args[3]).toBe(wrapLocal("opencode tui"));
   });
 
   it("remote: opencode launches through the same ssh path as claude", () => {
@@ -345,7 +374,7 @@ describe("codex agent", () => {
 describe("buildCommand claudeSession", () => {
   it("adds no session flag when claudeSession is not provided", () => {
     const result = buildCommand("claude", "/p");
-    expect(result.args).toEqual(["-NoLogo", "-NoProfile", "-Command", "claude"]);
+    expect(result.args).toEqual(["-NoLogo", "-NoProfile", "-Command", wrapLocal("claude")]);
   });
 
   it("adds --session-id on first launch (resume: false)", () => {
@@ -353,7 +382,7 @@ describe("buildCommand claudeSession", () => {
       id: "11111111-1111-1111-1111-111111111111",
       resume: false,
     });
-    expect(result.args[3]).toBe("claude --session-id 11111111-1111-1111-1111-111111111111");
+    expect(result.args[3]).toBe(wrapLocal("claude --session-id 11111111-1111-1111-1111-111111111111"));
   });
 
   it("adds --resume when relaunching an already-started session", () => {
@@ -361,7 +390,7 @@ describe("buildCommand claudeSession", () => {
       id: "11111111-1111-1111-1111-111111111111",
       resume: true,
     });
-    expect(result.args[3]).toBe("claude --resume 11111111-1111-1111-1111-111111111111");
+    expect(result.args[3]).toBe(wrapLocal("claude --resume 11111111-1111-1111-1111-111111111111"));
   });
 
   it("combines the session flag with launch options and an initial prompt", () => {
@@ -369,7 +398,7 @@ describe("buildCommand claudeSession", () => {
       "claude", "/p", undefined, undefined, { model: "sonnet" }, "do it",
       { id: "22222222-2222-2222-2222-222222222222", resume: true },
     );
-    expect(result.args[3]).toBe('claude --resume 22222222-2222-2222-2222-222222222222 --model sonnet "do it"');
+    expect(result.args[3]).toBe(wrapLocal('claude --resume 22222222-2222-2222-2222-222222222222 --model sonnet "do it"'));
   });
 
   it("combines the session flag with launch options but no prompt (local)", () => {
@@ -377,7 +406,7 @@ describe("buildCommand claudeSession", () => {
       "claude", "/p", undefined, undefined, { model: "sonnet" }, undefined,
       { id: "44444444-4444-4444-4444-444444444444", resume: false },
     );
-    expect(result.args[3]).toBe("claude --session-id 44444444-4444-4444-4444-444444444444 --model sonnet");
+    expect(result.args[3]).toBe(wrapLocal("claude --session-id 44444444-4444-4444-4444-444444444444 --model sonnet"));
   });
 
   it("adds --resume on the remote (ssh) path", () => {
@@ -395,6 +424,6 @@ describe("buildCommand claudeSession", () => {
       id: "55555555-5555-5555-5555-555555555555",
       resume: false,
     });
-    expect(result.args[3]).toBe("opencode tui");
+    expect(result.args[3]).toBe(wrapLocal("opencode tui"));
   });
 });

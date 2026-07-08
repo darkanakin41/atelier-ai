@@ -127,6 +127,8 @@ type State = {
   resizePane: (workspaceId: string, splitId: string, index: number, deltaPx: number, containerPx: number) => void;
   stepResize: StepResizeFn;
   applySessionEvent: (workspaceId: string, sessionId: string, event: SessionEvent) => void;
+  updateLiveCwd: (workspaceId: string, sessionId: string, cwd: string) => void;
+  markShellReady: (workspaceId: string, sessionId: string) => void;
   renameSession: (workspaceId: string, sessionId: string, name: string) => void;
   applyDerivedTitle: (workspaceId: string, sessionId: string, title: string) => void;
   resetSession: (workspaceId: string, sessionId: string) => void;
@@ -800,6 +802,32 @@ export const useWorkspaces = create<State>((set, get) => ({
       const unread = isNonActive && nextStatus === "done" ? true : existing.unread;
       if (nextStatus === existing.status && unread === existing.unread) return s;
       const root = replaceSession(layout.root, sessionId, (sess) => ({ ...sess, status: nextStatus, unread }));
+      if (root === layout.root) return s;
+      return { layouts: { ...s.layouts, [workspaceId]: { ...layout, root } } };
+    });
+  },
+
+  updateLiveCwd: (workspaceId, sessionId, cwd) => {
+    // Runtime-only, like applySessionEvent — not persisted to the restore blueprint.
+    set((s) => {
+      const layout = s.layouts[workspaceId];
+      if (!layout || !layout.root) return s;
+      const root = replaceSession(layout.root, sessionId, (sess) =>
+        sess.liveCwd === cwd ? sess : { ...sess, liveCwd: cwd },
+      );
+      if (root === layout.root) return s;
+      return { layouts: { ...s.layouts, [workspaceId]: { ...layout, root } } };
+    });
+  },
+
+  markShellReady: (workspaceId, sessionId) => {
+    // Runtime-only, like updateLiveCwd — not persisted to the restore blueprint.
+    set((s) => {
+      const layout = s.layouts[workspaceId];
+      if (!layout || !layout.root) return s;
+      const root = replaceSession(layout.root, sessionId, (sess) =>
+        sess.shellReady ? sess : { ...sess, shellReady: true },
+      );
       if (root === layout.root) return s;
       return { layouts: { ...s.layouts, [workspaceId]: { ...layout, root } } };
     });

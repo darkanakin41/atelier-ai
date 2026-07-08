@@ -74,6 +74,43 @@ export type CommandSpec = {
   cwd?: string;
 };
 
+// Shell wrapper prologues emitting the two OSC markers the Rust-side
+// `OscScanner` (apps/desktop/src-tauri/src/commands/osc.rs) recognizes on the
+// PTY stream: OSC 7 (live cwd, re-emitted on every prompt render) and OSC 777
+// (a private "shell ready" marker, printed once at startup — see osc.rs for
+// why 777 rather than the OSC 133 prompt-boundary convention). Injected into
+// every local/remote, agent/terminal launch so the marker is always present
+// regardless of launch options.
+//
+// Local (pwsh): overrides the `prompt` function — chaining to the original
+// via a saved reference — so cwd changes made while a human types commands
+// in a terminal pane are tracked live. An agent pane's `claude`/`opencode`
+// process takes over the foreground immediately after, so only the initial
+// cwd is captured there; that's an accepted limitation (the agent, not the
+// hosting shell, owns further cd's once launched).
+//
+// `$pwd.ProviderPath` forward-slashed is either a drive path (`C:/Users/x`)
+// or, for a UNC cwd, already starts with `//server/share` — osc.rs's parser
+// expects a UNC payload shaped `file://server/share/dir` (host = server), so
+// the UNC case is emitted as-is (no COMPUTERNAME prefix) rather than always
+// prepending the local machine name, which would garble the real server name.
+export const PWSH_OSC_PROLOGUE =
+  "$__atelierPrompt=$function:prompt;" +
+  "function prompt{" +
+  "$__p=(($pwd.ProviderPath) -replace '\\\\','/');" +
+  "$__r=if($__p.StartsWith('//')){$__p.Substring(2)}else{$env:COMPUTERNAME+'/'+$__p};" +
+  "Write-Host -NoNewline ([char]27+']7;file://'+$__r+[char]7);" +
+  "& $__atelierPrompt" +
+  "};" +
+  "Write-Host -NoNewline ([char]27+']777;ready'+[char]7)";
+
+// Remote (bash/zsh over SSH): PROMPT_COMMAND re-fires on every prompt render
+// (bash-native; best-effort on zsh, which some builds also honor for bash
+// compatibility). No pre-existing PROMPT_COMMAND to chain to — this always
+// runs first, before `cd` into the workspace folder.
+export const REMOTE_OSC_PROLOGUE =
+  `printf '\\033]777;ready\\007' && export PROMPT_COMMAND='printf "\\033]7;file://%s%s\\007" "$(hostname)" "$(pwd)"'`;
+
 // The Claude Code session id (a UUID) to launch or resume a pane's `claude`
 // process with. `resume: false` = first-ever launch, assign the id;
 // `resume: true` = pane was already launched before, resume that conversation.
@@ -166,7 +203,7 @@ export function buildCommand(
       // `--` terminates ssh option parsing so a host starting with `-` can't be
       // read as an option (e.g. -oProxyCommand). The inner script is base64-encoded
       // so folder metacharacters never reach a shell-parsed context.
-      args: ["-t", "-o", "ConnectTimeout=30", "--", remoteHost, remoteBashScript(`${prefix}cd '${escapeSingleQuotes(folder)}' && ${remoteLine}`, true)],
+      args: ["-t", "-o", "ConnectTimeout=30", "--", remoteHost, remoteBashScript(`${prefix}cd '${escapeSingleQuotes(folder)}' && ${REMOTE_OSC_PROLOGUE} && ${remoteLine}`, true)],
       cwd: undefined,
     };
   }
@@ -175,7 +212,7 @@ export function buildCommand(
   // for pwsh (backtick-escaped) rather than passed as a separate argv token.
   const promptSuffix = prompt ? ` "${quotePwsh(flatten(prompt))}"` : "";
   const claudeLine = `${agentCmd}${launchArgs.length ? ` ${launchArgs.join(" ")}` : ""}${promptSuffix}`;
-  const args = launchArgs.length || prompt ? [...agent.args.slice(0, -1), claudeLine] : agent.args;
+  const args = [...agent.args.slice(0, -1), `${PWSH_OSC_PROLOGUE}; ${claudeLine}`];
   return { command: agent.command, args, cwd: folder };
 }
 
@@ -191,11 +228,14 @@ export function buildTerminalCommand(folder: string, remoteHost?: string): Comma
   if (remoteHost) {
     return {
       command: "ssh",
-      args: ["-t", "-o", "ConnectTimeout=30", "--", remoteHost, remoteBashScript(`cd '${escapeSingleQuotes(folder)}' && exec $SHELL -l`)],
+      args: ["-t", "-o", "ConnectTimeout=30", "--", remoteHost, remoteBashScript(`cd '${escapeSingleQuotes(folder)}' && ${REMOTE_OSC_PROLOGUE} && exec $SHELL -l`)],
       cwd: undefined,
     };
   }
-  return { command: "pwsh.exe", args: ["-NoLogo", "-NoProfile"], cwd: folder };
+  // -NoExit runs the prologue (installs the OSC-emitting prompt, prints the
+  // ready marker) then drops into the same session's interactive prompt loop,
+  // instead of exiting once the -Command script finishes.
+  return { command: "pwsh.exe", args: ["-NoLogo", "-NoProfile", "-NoExit", "-Command", PWSH_OSC_PROLOGUE], cwd: folder };
 }
 
 function escapeSingleQuotes(value: string): string {
