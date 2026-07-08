@@ -54,7 +54,7 @@ flowchart LR
 | `components/organisms/NewWorkspacePage.tsx` | Launcher: creation form + recent workspaces. Shown when `activeId` is undefined. |
 | `components/organisms/SettingsModal.tsx` | Settings dialog: terminal font size, default agent, backend URL input + connection status. |
 | `components/RemoteFolderPicker.tsx` | Editable path bar + directory listing via `remote_ls`. |
-| `components/SessionPane.tsx` | Single pane: slim header (split right/down, fullscreen toggle, reset-with-confirm, export, close) + `Terminal`. A draggable + droppable leaf via `@dnd-kit/core` (drop a pane on another to re-tile). |
+| `components/SessionPane.tsx` | Single pane: slim header (split right/down, fullscreen toggle, reset-with-confirm, export, close) + `Terminal`. A draggable + droppable leaf via `@dnd-kit/core`: dropping on another pane's edge (top/bottom/left/right) splits in that direction regardless of the target's current axis, dropping on its center swaps the two panes, and a live `PaneDropZone` overlay previews the landing zone (`lib/dropZone.ts` computes the zone, `lib/paneTree.ts`'s `dropLeaf` performs the tree mutation). |
 | `components/Terminal.tsx` | xterm.js host scoped to a `sessionId`. Receives raw output bytes over a per-session channel; `pty-exit` is filtered by id. Creates a `PtyStreamer` for transcript forwarding. |
 | `store/workspaces.ts` | Zustand store: workspace CRUD against the backend REST API; tauri-plugin-store as local cache; `pendingSync` queue for offline mutations. |
 | `store/backend.ts` | Backend URL (persisted in `config.json`), `online` flag, `BackendClient` instance, 30 s health probe. |

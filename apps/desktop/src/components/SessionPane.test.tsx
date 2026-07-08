@@ -1,8 +1,13 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { SessionPane } from "./SessionPane";
 import { Terminal } from "@/components/Terminal";
 import type { Session } from "@/store/workspaces";
+
+const mockDndContext = vi.hoisted(() => ({
+  active: null as null | { id: string; rect: { current: { translated: { left: number; top: number; width: number; height: number } | null } } },
+  over: null as null | { id: string; rect: { left: number; top: number; width: number; height: number } },
+}));
 
 vi.mock("@dnd-kit/core", () => ({
   useDraggable: () => ({
@@ -16,6 +21,7 @@ vi.mock("@dnd-kit/core", () => ({
     setNodeRef: vi.fn(),
     isOver: false,
   }),
+  useDndContext: () => mockDndContext,
 }));
 vi.mock("@dnd-kit/utilities", () => ({
   CSS: { Translate: { toString: () => "" } },
@@ -358,5 +364,45 @@ describe("SessionPane flag button", () => {
     const btn = screen.getByTitle(/flag for follow-up/i);
     expect(btn.className).toMatch(/50/);
     expect(btn.className).not.toMatch(/foreground\/25/);
+  });
+});
+
+describe("SessionPane drop-zone overlay", () => {
+  afterEach(() => {
+    mockDndContext.active = null;
+    mockDndContext.over = null;
+  });
+
+  it("shows no overlay when nothing is being dragged", () => {
+    const { queryByTestId } = render(<SessionPane {...baseProps} session={makeSession()} />);
+    expect(queryByTestId("pane-drop-zone")).not.toBeInTheDocument();
+  });
+
+  it("shows no overlay when this pane is the one being dragged, not the target", () => {
+    mockDndContext.active = { id: "s1", rect: { current: { translated: { left: 0, top: 0, width: 10, height: 10 } } } };
+    mockDndContext.over = { id: "s1", rect: { left: 0, top: 0, width: 100, height: 100 } };
+    const { queryByTestId } = render(<SessionPane {...baseProps} session={makeSession({ sessionId: "s1" })} />);
+    expect(queryByTestId("pane-drop-zone")).not.toBeInTheDocument();
+  });
+
+  it("shows an edge overlay when another pane is dragged over this one near an edge", () => {
+    mockDndContext.active = { id: "other", rect: { current: { translated: { left: 0, top: 40, width: 10, height: 10 } } } };
+    mockDndContext.over = { id: "s1", rect: { left: 0, top: 0, width: 100, height: 100 } };
+    const { getByTestId } = render(<SessionPane {...baseProps} session={makeSession({ sessionId: "s1" })} />);
+    expect(getByTestId("pane-drop-zone").className).toMatch(/left-0/);
+  });
+
+  it("shows a center overlay when the dragged pane hovers the middle", () => {
+    mockDndContext.active = { id: "other", rect: { current: { translated: { left: 45, top: 45, width: 10, height: 10 } } } };
+    mockDndContext.over = { id: "s1", rect: { left: 0, top: 0, width: 100, height: 100 } };
+    const { getByTestId } = render(<SessionPane {...baseProps} session={makeSession({ sessionId: "s1" })} />);
+    expect(getByTestId("pane-drop-zone").className).toMatch(/inset-0/);
+  });
+
+  it("shows no overlay when this pane is the target but the drag rect has not been measured yet", () => {
+    mockDndContext.active = { id: "other", rect: { current: { translated: null } } };
+    mockDndContext.over = { id: "s1", rect: { left: 0, top: 0, width: 100, height: 100 } };
+    const { queryByTestId } = render(<SessionPane {...baseProps} session={makeSession({ sessionId: "s1" })} />);
+    expect(queryByTestId("pane-drop-zone")).not.toBeInTheDocument();
   });
 });

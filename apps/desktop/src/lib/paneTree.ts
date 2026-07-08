@@ -1,4 +1,4 @@
-import type { PaneNode, LeafNode, SplitNode, Session, SplitDirection } from "@/lib/workspaceTypes";
+import type { PaneNode, LeafNode, SplitNode, Session, SplitDirection, DropZone } from "@/lib/workspaceTypes";
 import { equalSizes, removeSize, resizeAt } from "@/lib/paneSizes";
 
 export function makeLeaf(session: Session): LeafNode {
@@ -141,44 +141,99 @@ function replaceSplit(node: PaneNode, splitId: string, replacement: PaneNode): P
   return changed ? { ...node, children } : node;
 }
 
-export function moveLeaf(root: PaneNode, sourceId: string, targetId: string): PaneNode {
+// Recursively map every leaf through `fn`, rebuilding split nodes only along
+// changed paths (referential equality preserved for untouched subtrees).
+function mapLeaves(node: PaneNode, fn: (leaf: LeafNode) => PaneNode): PaneNode {
+  if (node.type === "leaf") return fn(node);
+  let changed = false;
+  const children = node.children.map((c) => {
+    const next = mapLeaves(c, fn);
+    if (next !== c) changed = true;
+    return next;
+  });
+  return changed ? { ...node, children } : node;
+}
+
+// Insert `source` beside the target leaf within `parent`, equalizing sizes.
+// `source` is filtered out of the children first so a same-parent reorder does
+// not duplicate it (a no-op when the caller already removed it from the tree).
+function insertBeside(
+  tree: PaneNode,
+  parent: SplitNode,
+  source: LeafNode,
+  targetId: string,
+  before: boolean,
+): PaneNode {
+  const children = parent.children.filter(
+    (c) => !(c.type === "leaf" && c.session.sessionId === source.session.sessionId),
+  );
+  const targetIdx = children.findIndex(
+    (c) => c.type === "leaf" && c.session.sessionId === targetId,
+  );
+  children.splice(before ? targetIdx : targetIdx + 1, 0, source);
+  const rebuilt: SplitNode = { ...parent, children, sizes: equalSizes(children.length) };
+  return replaceSplit(tree, parent.id, rebuilt);
+}
+
+export function dropLeaf(root: PaneNode, sourceId: string, targetId: string, zone: DropZone): PaneNode {
   if (sourceId === targetId) return root;
   const sourceLeaf = findLeaf(root, sourceId);
   const targetLeaf = findLeaf(root, targetId);
   if (!sourceLeaf || !targetLeaf) return root;
+  const source: LeafNode = sourceLeaf;
+  const target: LeafNode = targetLeaf;
+
+  if (zone === "center") {
+    // A two-step replaceSession(sourceId) then replaceSession(targetId) is unsafe: after
+    // the first call, the source leaf temporarily carries the target's sessionId, so the
+    // second call (which replaces ALL leaves matching that id) matches both leaves and
+    // clobbers the swap. Walk once, matching both ids against the ORIGINAL tree's ids.
+    return mapLeaves(root, (leaf) => {
+      if (leaf.session.sessionId === sourceId) return { ...leaf, session: target.session };
+      if (leaf.session.sessionId === targetId) return { ...leaf, session: source.session };
+      return leaf;
+    });
+  }
+
+  const direction: SplitDirection = zone === "left" || zone === "right" ? "horizontal" : "vertical";
+  const before = zone === "top" || zone === "left";
 
   const sParent = findParentSplit(root, sourceId);
   const tParent = findParentSplit(root, targetId);
 
-  // Same parent split → reorder children, equalize.
-  if (sParent && tParent && sParent.id === tParent.id) {
-    const without = sParent.children.filter(
-      (c) => !(c.type === "leaf" && c.session.sessionId === sourceId),
-    );
-    const targetIdx = without.findIndex(
-      (c) => c.type === "leaf" && c.session.sessionId === targetId,
-    );
-    without.splice(targetIdx + 1, 0, sourceLeaf);
-    const rebuilt: SplitNode = { ...sParent, children: without, sizes: equalSizes(without.length) };
-    return replaceSplit(root, sParent.id, rebuilt);
+  // Same parent split, matching axis → reorder in place, equalize.
+  if (sParent && tParent && sParent.id === tParent.id && tParent.direction === direction) {
+    return insertBeside(root, sParent, source, targetId, before);
   }
 
-  // Different branches → remove source (equalizing its split), then insert after target (equalizing).
+  // Cross-branch, matching axis → remove source, insert as a sibling of the target.
+  if (tParent && tParent.direction === direction) {
+    const afterRemove = removeForMove(root, sourceId);
+    if (!afterRemove) return root;
+    const destParent = findParentSplit(afterRemove, targetId);
+    if (!destParent) return root;
+    return insertBeside(afterRemove, destParent, source, targetId, before);
+  }
+
+  // Mismatched axis (or target has no parent — root leaf) → wrap target in a new split.
   const afterRemove = removeForMove(root, sourceId);
   if (!afterRemove) return root;
-  const destParent = findParentSplit(afterRemove, targetId);
-  if (!destParent) return root;
-  const children = [...destParent.children];
-  const targetIdx = children.findIndex(
-    (c) => c.type === "leaf" && c.session.sessionId === targetId,
+
+  return mapLeaves(afterRemove, (leaf) =>
+    leaf.session.sessionId !== targetId
+      ? leaf
+      : {
+          id: crypto.randomUUID(),
+          type: "split",
+          direction,
+          children: before ? [source, leaf] : [leaf, source],
+          sizes: equalSizes(2),
+        },
   );
-  children.splice(targetIdx + 1, 0, sourceLeaf);
-  const rebuilt: SplitNode = { ...destParent, children, sizes: equalSizes(children.length) };
-  return replaceSplit(afterRemove, destParent.id, rebuilt);
 }
 
 // Like removeLeaf, but equalizes the parent split's sizes instead of renormalizing
-// proportionally — used by moveLeaf so the source row redistributes evenly.
+// proportionally — used by dropLeaf so the source row redistributes evenly.
 function removeForMove(root: PaneNode, sessionId: string): PaneNode | null {
   return removeLeafWith(root, sessionId, true);
 }

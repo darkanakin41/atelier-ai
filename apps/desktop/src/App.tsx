@@ -19,6 +19,7 @@ import { ResizeHandle } from "@/components/atoms/ResizeHandle";
 import { useThemeVars } from "@/lib/useThemeVars";
 import { PaneTreeView } from "@/components/organisms/PaneTreeView";
 import { collectLeaves } from "@/lib/paneTree";
+import { computeDropZone } from "@/lib/dropZone";
 import { ErrorBoundary } from "@/components/atoms/ErrorBoundary";
 import { ScriptDrawer, type DrawerScript } from "@/components/ScriptDrawer";
 import { NewWorkspacePage } from "@/components/NewWorkspacePage";
@@ -52,7 +53,7 @@ function App() {
   const closeSession = useWorkspaces((s) => s.closeSession);
   const focusSession = useWorkspaces((s) => s.focusSession);
   const splitPane = useWorkspaces((s) => s.splitPane);
-  const reorderSessions = useWorkspaces((s) => s.reorderSessions);
+  const dropSession = useWorkspaces((s) => s.dropSession);
   const openWorkspace = useWorkspaces((s) => s.open);
   const applySessionEvent = useWorkspaces((s) => s.applySessionEvent);
   const renameSession = useWorkspaces((s) => s.renameSession);
@@ -304,7 +305,10 @@ function App() {
   function handleDragEnd(event: DragEndEvent) {
     const { active, over } = event;
     if (!over || active.id === over.id || !activeId) return;
-    reorderSessions(activeId, String(active.id), String(over.id));
+    const translated = active.rect.current.translated;
+    if (!translated) return;
+    const zone = computeDropZone(over.rect, translated);
+    dropSession(activeId, String(active.id), String(over.id), zone);
   }
 
   return (

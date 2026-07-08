@@ -270,10 +270,31 @@ export function dropLeaf(root: PaneNode, sourceId: string, targetId: string, zon
   const sourceLeaf = findLeaf(root, sourceId);
   const targetLeaf = findLeaf(root, targetId);
   if (!sourceLeaf || !targetLeaf) return root;
+  // Re-bind to LeafNode (not LeafNode | undefined): TS doesn't carry the guard
+  // above's narrowing into the nested closures below (swap/wrapTarget).
+  const source: LeafNode = sourceLeaf;
+  const target: LeafNode = targetLeaf;
 
   if (zone === "center") {
-    const swapped = replaceSession(root, sourceId, () => targetLeaf.session);
-    return replaceSession(swapped, targetId, () => sourceLeaf.session);
+    // A two-step replaceSession(sourceId) then replaceSession(targetId) is unsafe: after
+    // the first call, the source leaf temporarily carries the target's sessionId, so the
+    // second call (which replaces ALL leaves matching that id) matches both leaves and
+    // clobbers the swap. Walk once, matching both ids against the ORIGINAL tree's ids.
+    function swap(node: PaneNode): PaneNode {
+      if (node.type === "leaf") {
+        if (node.session.sessionId === sourceId) return { ...node, session: target.session };
+        if (node.session.sessionId === targetId) return { ...node, session: source.session };
+        return node;
+      }
+      let changed = false;
+      const children = node.children.map((c) => {
+        const next = swap(c);
+        if (next !== c) changed = true;
+        return next;
+      });
+      return changed ? { ...node, children } : node;
+    }
+    return swap(root);
   }
 
   const direction: SplitDirection = zone === "left" || zone === "right" ? "horizontal" : "vertical";
@@ -290,7 +311,7 @@ export function dropLeaf(root: PaneNode, sourceId: string, targetId: string, zon
     const targetIdx = without.findIndex(
       (c) => c.type === "leaf" && c.session.sessionId === targetId,
     );
-    without.splice(before ? targetIdx : targetIdx + 1, 0, sourceLeaf);
+    without.splice(before ? targetIdx : targetIdx + 1, 0, source);
     const rebuilt: SplitNode = { ...sParent, children: without, sizes: equalSizes(without.length) };
     return replaceSplit(root, sParent.id, rebuilt);
   }
@@ -305,7 +326,7 @@ export function dropLeaf(root: PaneNode, sourceId: string, targetId: string, zon
     const targetIdx = children.findIndex(
       (c) => c.type === "leaf" && c.session.sessionId === targetId,
     );
-    children.splice(before ? targetIdx : targetIdx + 1, 0, sourceLeaf);
+    children.splice(before ? targetIdx : targetIdx + 1, 0, source);
     const rebuilt: SplitNode = { ...destParent, children, sizes: equalSizes(children.length) };
     return replaceSplit(afterRemove, destParent.id, rebuilt);
   }
@@ -321,7 +342,7 @@ export function dropLeaf(root: PaneNode, sourceId: string, targetId: string, zon
         id: crypto.randomUUID(),
         type: "split",
         direction,
-        children: before ? [sourceLeaf, node] : [node, sourceLeaf],
+        children: before ? [source, node] : [node, source],
         sizes: equalSizes(2),
       };
     }

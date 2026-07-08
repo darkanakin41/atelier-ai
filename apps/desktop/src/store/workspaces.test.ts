@@ -691,12 +691,12 @@ describe("tree layout actions", () => {
     expect(layoutOf(id).activeSessionId).toBe(b);
   });
 
-  it("reorderSessions moves a leaf via moveLeaf", () => {
+  it("dropSession moves a leaf via dropLeaf", () => {
     const id = seedActiveWorkspace();
     useWorkspaces.getState().addSession(id); // a
     useWorkspaces.getState().addSession(id); // b (split of [a,b])
     const [a, b] = leavesOf(id).map((l) => l.session.sessionId);
-    useWorkspaces.getState().reorderSessions(id, a, b); // move a after b
+    useWorkspaces.getState().dropSession(id, a, b, "right"); // move a after b
     expect(leavesOf(id).map((l) => l.session.sessionId)).toEqual([b, a]);
   });
 
@@ -1051,7 +1051,7 @@ describe("persist side effects", () => {
     expect(saved["ws-1"].root.flagged).toBe(true);
   });
 
-  it("reorderSessions persists the new session order", () => {
+  it("dropSession persists the new session order", () => {
     const ws = makeWs({ id: "ws-1" });
     useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
     useWorkspaces.getState().open("ws-1");
@@ -1062,7 +1062,7 @@ describe("persist side effects", () => {
     const [first, second] = leavesOf("ws-1").map((l) => l.session.sessionId);
     mockSet.mockClear();
 
-    useWorkspaces.getState().reorderSessions("ws-1", first, second);
+    useWorkspaces.getState().dropSession("ws-1", first, second, "right");
 
     const root = lastSavedSessions()["ws-1"].root;
     expect(root.children.map((c: { name?: string }) => c.name)).toEqual(["second", "first"]);
@@ -1152,9 +1152,9 @@ describe("persist side effects", () => {
   });
 });
 
-// --- reorderSessions guards ---
+// --- dropSession guards ---
 
-describe("useWorkspaces.reorderSessions", () => {
+describe("useWorkspaces.dropSession", () => {
   function openedWithTwo() {
     const ws = makeWs({ id: "ws-1" });
     useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
@@ -1166,16 +1166,23 @@ describe("useWorkspaces.reorderSessions", () => {
 
   it("moves the active session to the over position", () => {
     const [first, second] = openedWithTwo();
-    useWorkspaces.getState().reorderSessions("ws-1", first, second);
+    useWorkspaces.getState().dropSession("ws-1", first, second, "right");
     const ids = leavesOf("ws-1").map((l) => l.session.sessionId);
     expect(ids[0]).toBe(second);
     expect(ids[1]).toBe(first);
   });
 
+  it("swaps sessions in place on a center drop", () => {
+    const [first, second] = openedWithTwo();
+    useWorkspaces.getState().dropSession("ws-1", first, second, "center");
+    const ids = leavesOf("ws-1").map((l) => l.session.sessionId);
+    expect(ids).toEqual([second, first]);
+  });
+
   it("no-ops when activeId equals overId", () => {
     const [first] = openedWithTwo();
     const before = leavesOf("ws-1").map((l) => l.session.sessionId);
-    useWorkspaces.getState().reorderSessions("ws-1", first, first);
+    useWorkspaces.getState().dropSession("ws-1", first, first, "right");
     const after = leavesOf("ws-1").map((l) => l.session.sessionId);
     expect(after).toEqual(before);
   });
@@ -1184,7 +1191,7 @@ describe("useWorkspaces.reorderSessions", () => {
     openedWithTwo();
     const [, second] = leavesOf("ws-1").map((l) => l.session.sessionId);
     const before = leavesOf("ws-1").map((l) => l.session.sessionId);
-    useWorkspaces.getState().reorderSessions("ws-1", "unknown-id", second);
+    useWorkspaces.getState().dropSession("ws-1", "unknown-id", second, "right");
     const after = leavesOf("ws-1").map((l) => l.session.sessionId);
     expect(after).toEqual(before);
   });
@@ -1193,7 +1200,7 @@ describe("useWorkspaces.reorderSessions", () => {
     openedWithTwo();
     const [first] = leavesOf("ws-1").map((l) => l.session.sessionId);
     const before = leavesOf("ws-1").map((l) => l.session.sessionId);
-    useWorkspaces.getState().reorderSessions("ws-1", first, "unknown-id");
+    useWorkspaces.getState().dropSession("ws-1", first, "unknown-id", "right");
     const after = leavesOf("ws-1").map((l) => l.session.sessionId);
     expect(after).toEqual(before);
   });
@@ -1201,7 +1208,7 @@ describe("useWorkspaces.reorderSessions", () => {
   it("no-ops for unknown workspaceId", () => {
     openedWithTwo();
     const before = leavesOf("ws-1").map((l) => l.session.sessionId);
-    useWorkspaces.getState().reorderSessions("ghost", before[0], before[1]);
+    useWorkspaces.getState().dropSession("ghost", before[0], before[1], "right");
     const after = leavesOf("ws-1").map((l) => l.session.sessionId);
     expect(after).toEqual(before);
   });

@@ -25,6 +25,24 @@ vi.mock("@tauri-apps/api/window", () => ({
   })),
 }));
 
+// --- @dnd-kit/core partial mock: capture the onDragEnd handler App wires to
+// DndContext so drag-end wiring can be exercised without simulating real
+// pointer events. Other exports (PointerSensor, closestCenter, useSensor,
+// useSensors) pass through to the real implementation unchanged.
+const dndApi = vi.hoisted(() => ({
+  onDragEnd: undefined as undefined | ((e: unknown) => void),
+}));
+vi.mock("@dnd-kit/core", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@dnd-kit/core")>();
+  return {
+    ...actual,
+    DndContext: ({ onDragEnd, children }: { onDragEnd: (e: unknown) => void; children: ReactNode }) => {
+      dndApi.onDragEnd = onDragEnd;
+      return <>{children}</>;
+    },
+  };
+});
+
 // --- Toast + Toaster stubs (exit-toast branching) ---
 const toastApi = vi.hoisted(() => {
   const fn = vi.fn();
@@ -46,7 +64,7 @@ const mockStore = vi.hoisted(() => ({
   closeSession: vi.fn(),
   focusSession: vi.fn(),
   splitPane: vi.fn(),
-  reorderSessions: vi.fn(),
+  dropSession: vi.fn(),
   stepResize: vi.fn(),
   open: vi.fn(),
   applySessionEvent: vi.fn(),
@@ -121,6 +139,7 @@ beforeEach(() => {
   mockStore.addSession.mockReset();
   mockStore.addTerminalSession.mockReset();
   mockStore.stepResize.mockReset();
+  mockStore.dropSession.mockReset();
   mockStore.workspaces = [];
   mockStore.activeId = null;
   mockStore.layouts = {};
@@ -130,6 +149,7 @@ beforeEach(() => {
   toastApi.toast.mockReset();
   toastApi.toast.error.mockReset();
   paneApi.onExitById = {};
+  dndApi.onDragEnd = undefined;
 });
 
 const leafRoot = (status: string) => ({
@@ -293,6 +313,56 @@ describe("exit toast branching", () => {
     expect(toastApi.toast).toHaveBeenCalledTimes(1);
     expect(toastApi.toast.mock.calls[0][0]).toMatch(/exited \(code 1\)/i);
     expect(toastApi.toast.mock.calls[0][1]).toMatchObject({ description: WORKBENCH.name });
+  });
+});
+
+describe("App drag end wiring", () => {
+  const dragLayout = {
+    activeSessionId: "s1",
+    root: {
+      id: "root",
+      type: "split" as const,
+      direction: "horizontal" as const,
+      children: [
+        { id: "l1", type: "leaf" as const, session: { sessionId: "s1", kind: "agent" as const, status: "idle" } },
+        { id: "l2", type: "leaf" as const, session: { sessionId: "s2", kind: "agent" as const, status: "idle" } },
+      ],
+      sizes: [0.5, 0.5],
+    },
+  };
+
+  beforeEach(() => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: dragLayout };
+  });
+
+  it("calls dropSession with the zone computed from the translated drag rect", () => {
+    renderApp();
+    expect(dndApi.onDragEnd).toBeTypeOf("function");
+    dndApi.onDragEnd?.({
+      active: {
+        id: "s1",
+        rect: { current: { translated: { left: 5, top: 40, width: 10, height: 10 } } },
+      },
+      over: { id: "s2", rect: { left: 0, top: 0, width: 100, height: 100 } },
+      delta: { x: 0, y: 0 },
+      collisions: null,
+      activatorEvent: new Event("pointerdown"),
+    });
+    expect(mockStore.dropSession).toHaveBeenCalledWith(WORKBENCH.id, "s1", "s2", "left");
+  });
+
+  it("does not call dropSession when the active rect has no translated position yet", () => {
+    renderApp();
+    dndApi.onDragEnd?.({
+      active: { id: "s1", rect: { current: { translated: null } } },
+      over: { id: "s2", rect: { left: 0, top: 0, width: 100, height: 100 } },
+      delta: { x: 0, y: 0 },
+      collisions: null,
+      activatorEvent: new Event("pointerdown"),
+    });
+    expect(mockStore.dropSession).not.toHaveBeenCalled();
   });
 });
 

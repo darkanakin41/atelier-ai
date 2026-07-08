@@ -1,4 +1,4 @@
-import { useDraggable, useDroppable } from "@dnd-kit/core";
+import { useDraggable, useDroppable, useDndContext } from "@dnd-kit/core";
 import { CSS } from "@dnd-kit/utilities";
 import { GripVertical, Download, X, RotateCcw, Maximize2, Minimize2, SplitSquareHorizontal, SplitSquareVertical, Bookmark, BookmarkCheck, Pencil } from "lucide-react";
 import { useRef, memo } from "react";
@@ -8,7 +8,9 @@ import { cn } from "@/lib/utils";
 import { FLAGGED_COLOR } from "@/lib/flagColors";
 import { Terminal, type TerminalHandle } from "@/components/Terminal";
 import { StatusDot } from "@/components/atoms/StatusDot";
+import { PaneDropZone } from "@/components/atoms/PaneDropZone";
 import { useConfirm } from "@/lib/useConfirm";
+import { computeDropZone } from "@/lib/dropZone";
 import { useState } from "react";
 import type { Session, SplitDirection } from "@/store/workspaces";
 import type { SessionEvent } from "@/lib/sessionStatus";
@@ -80,6 +82,11 @@ export const SessionPane = memo(function SessionPane({
     droppable.setNodeRef(el);
   };
 
+  const { active, over } = useDndContext();
+  const isDropTarget = !!over && over.id === session.sessionId && active?.id !== session.sessionId;
+  const translated = active?.rect.current.translated;
+  const dropZone = isDropTarget && translated ? computeDropZone(over.rect, translated) : null;
+
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const termRef = useRef<TerminalHandle | null>(null);
@@ -131,7 +138,6 @@ export const SessionPane = memo(function SessionPane({
         isFullscreen ? "absolute inset-0 z-50" : "relative",
         isActive ? "border-border/60" : "border-border/20",
         isDragging && "opacity-40",
-        droppable.isOver && "ring-1 ring-amber/60",
       )}
     >
       {/* Active top-glow line */}
@@ -141,6 +147,8 @@ export const SessionPane = memo(function SessionPane({
           style={{ background: "var(--amber)", boxShadow: "0 0 8px var(--amber-glow)" }}
         />
       )}
+
+      {dropZone && <PaneDropZone zone={dropZone} />}
 
       {/* Header */}
       <div

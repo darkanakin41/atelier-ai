@@ -9,8 +9,8 @@ import { useBackend } from "./backend";
 import type { BackendClient } from "@/lib/backendClient";
 import { reduceStatus, type SessionEvent } from "@/lib/sessionStatus";
 import { toBlueprint, rehydrate, migrateBlueprint, type RestorableLayout } from "@/lib/sessionRestore";
-import type { Session, SplitDirection, WorkspaceLayout, PaneNode } from "@/lib/workspaceTypes";
-import { collectLeaves, makeLeaf, splitLeaf, removeLeaf, moveLeaf, resizeChild, replaceSession, pruneKind } from "@/lib/paneTree";
+import type { Session, SplitDirection, WorkspaceLayout, PaneNode, DropZone } from "@/lib/workspaceTypes";
+import { collectLeaves, makeLeaf, splitLeaf, removeLeaf, dropLeaf, resizeChild, replaceSession, pruneKind } from "@/lib/paneTree";
 import { findAncestorSplit } from "@/lib/resizeMode";
 
 export type StepResizeFn = (workspaceId: string, sessionId: string, axis: SplitDirection, direction: 1 | -1) => void;
@@ -22,7 +22,7 @@ const MIN_PANE_PX = 120;
 const KEYBOARD_STEP_FRACTION = 0.05;
 const KEYBOARD_MIN_FRACTION = 0.1;
 
-export type { Session, SplitDirection, WorkspaceLayout };
+export type { Session, SplitDirection, WorkspaceLayout, DropZone };
 
 export type Workspace = {
   id: string;
@@ -115,7 +115,7 @@ type State = {
   splitPane: (workspaceId: string, sessionId: string, direction: SplitDirection, kind: Session["kind"]) => void;
   closeSession: (workspaceId: string, sessionId: string) => void;
   focusSession: (workspaceId: string, sessionId: string) => void;
-  reorderSessions: (workspaceId: string, activeId: string, overId: string) => void;
+  dropSession: (workspaceId: string, sourceId: string, targetId: string, zone: DropZone) => void;
   resizePane: (workspaceId: string, splitId: string, index: number, deltaPx: number, containerPx: number) => void;
   stepResize: StepResizeFn;
   applySessionEvent: (workspaceId: string, sessionId: string, event: SessionEvent) => void;
@@ -715,12 +715,12 @@ export const useWorkspaces = create<State>((set, get) => ({
     schedulePersist();
   },
 
-  reorderSessions: (workspaceId, activeId, overId) => {
+  dropSession: (workspaceId, sourceId, targetId, zone) => {
     let nextLayouts: Record<string, WorkspaceLayout> | undefined;
     set((s) => {
       const layout = s.layouts[workspaceId];
       if (!layout || !layout.root) return s;
-      const root = moveLeaf(layout.root, activeId, overId);
+      const root = dropLeaf(layout.root, sourceId, targetId, zone);
       if (root === layout.root) return s;
       nextLayouts = { ...s.layouts, [workspaceId]: { ...layout, root } };
       return { layouts: nextLayouts };
