@@ -406,6 +406,23 @@ describe("makeBackendClient", () => {
     });
   });
 
+  describe("getMachines()", () => {
+    it("calls GET /machines and returns array", async () => {
+      const machines = [
+        { id: "1", name: "Work laptop", hostname: "darka-laptop", pairedAt: "2024-01-01", lastSeenAt: null, online: false },
+      ];
+      mockFetch.mockResolvedValue(mockResponse(200, machines));
+
+      const client = makeBackendClient(BASE);
+      const result = await client.getMachines();
+
+      const [url, init] = mockFetch.mock.calls[0];
+      expect(url).toBe(`${BASE}/machines`);
+      expect(init.method).toBe("GET");
+      expect(result).toEqual(machines);
+    });
+  });
+
   describe("pairMachine()", () => {
     it("calls POST /machines with the pairing payload", async () => {
       const machine = { id: "1", name: "Work laptop", hostname: "darka-laptop", pairedAt: "2024-01-01", lastSeenAt: null, online: true };

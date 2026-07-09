@@ -55,7 +55,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
 // --- Store mocks ---
 const mockStore = vi.hoisted(() => ({
-  workspaces: [] as Array<{ id: string; type: "workbench" | "board"; name: string; folder: string; agentId: string; board?: unknown; createdAt: number; sessionCount: number }>,
+  workspaces: [] as Array<{ id: string; type: "workbench" | "board"; name: string; folder: string; agentId: string; homeMachineId?: string | null; board?: unknown; createdAt: number; sessionCount: number }>,
   activeId: null as string | null,
   layouts: {} as Record<string, { activeSessionId?: string; root?: unknown }>,
   loaded: true,
@@ -120,6 +120,14 @@ vi.mock("@/store/machine", () => ({
   ),
 }));
 
+const mockMachines = vi.hoisted(() => ({
+  machines: [] as Array<{ id: string; name: string; hostname: string; pairedAt: string; lastSeenAt: string | null; online: boolean }>,
+  load: vi.fn(),
+}));
+vi.mock("@/store/machines", () => ({
+  useMachines: (sel: (s: typeof mockMachines) => unknown) => sel(mockMachines),
+}));
+
 vi.mock("@/components/organisms/MachinePairingDialog", () => ({
   MachinePairingDialog: ({ open, onSkip }: { open: boolean; onSkip: () => void }) =>
     open ? (
@@ -161,6 +169,7 @@ const paneApi = vi.hoisted(() => ({
   argsById: {} as Record<string, string[]>,
   onCwdChangeById: {} as Record<string, ((cwd: string) => void) | undefined>,
   onShellReadyById: {} as Record<string, (() => void) | undefined>,
+  onSplitById: {} as Record<string, ((direction: string) => void) | undefined>,
 }));
 vi.mock("@/components/SessionPane", () => ({
   SessionPane: (props: {
@@ -171,6 +180,7 @@ vi.mock("@/components/SessionPane", () => ({
     onFirstSubmit?: () => void;
     onCwdChange?: (cwd: string) => void;
     onShellReady?: () => void;
+    onSplit?: (direction: string) => void;
     args: string[];
   }) => {
     if (props.onExit) paneApi.onExitById[props.session.sessionId] = props.onExit;
@@ -180,6 +190,7 @@ vi.mock("@/components/SessionPane", () => ({
     paneApi.argsById[props.session.sessionId] = props.args;
     paneApi.onCwdChangeById[props.session.sessionId] = props.onCwdChange;
     paneApi.onShellReadyById[props.session.sessionId] = props.onShellReady;
+    paneApi.onSplitById[props.session.sessionId] = props.onSplit;
     return <div data-testid="session-pane" />;
   },
 }));
@@ -220,6 +231,7 @@ beforeEach(() => {
   mockStore.markShellReady.mockReset();
   mockStore.flagSession.mockReset();
   mockStore.markClaudeSessionStarted.mockReset();
+  mockStore.splitPane.mockReset();
   paneApi.onExitById = {};
   paneApi.onTitleDetectedById = {};
   paneApi.agentIdById = {};
@@ -228,6 +240,7 @@ beforeEach(() => {
   paneApi.argsById = {};
   paneApi.onCwdChangeById = {};
   paneApi.onShellReadyById = {};
+  paneApi.onSplitById = {};
   dndApi.onDragEnd = undefined;
   mockMachine.machineId = null;
   mockMachine.loaded = true;
@@ -235,6 +248,8 @@ beforeEach(() => {
   mockMachine.pair.mockClear();
   mockMachine.clearPairing.mockClear().mockResolvedValue(undefined);
   mockBackend.client.heartbeat.mockClear().mockResolvedValue(undefined);
+  mockMachines.machines = [];
+  mockMachines.load.mockClear();
 });
 
 const leafRoot = (status: string) => ({
@@ -762,5 +777,145 @@ describe("machine heartbeat", () => {
     renderApp();
     await vi.advanceTimersByTimeAsync(30_000);
     expect(mockMachine.clearPairing).not.toHaveBeenCalled();
+  });
+});
+
+describe("workspace-machine launch gating", () => {
+  const HOMED_ELSEWHERE = { ...WORKBENCH, homeMachineId: "other-machine" };
+
+  it("shows New terminal/New session/LaunchPopover when the workspace has no home machine", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    renderApp();
+    expect(screen.getByTitle(/New terminal/i)).toBeInTheDocument();
+    expect(screen.getByTitle(/New session/i)).toBeInTheDocument();
+    expect(screen.getByTestId("launch-popover")).toBeInTheDocument();
+  });
+
+  it("shows New terminal/New session/LaunchPopover when the workspace is homed on this machine", () => {
+    mockMachine.machineId = "this-machine";
+    mockStore.workspaces = [{ ...WORKBENCH, homeMachineId: "this-machine" }];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    renderApp();
+    expect(screen.getByTitle(/New terminal/i)).toBeInTheDocument();
+    expect(screen.getByTitle(/New session/i)).toBeInTheDocument();
+    expect(screen.getByTestId("launch-popover")).toBeInTheDocument();
+  });
+
+  it("hides New terminal/New session/LaunchPopover and shows a 'Homed on' message when homed elsewhere", () => {
+    mockMachine.machineId = "this-machine";
+    mockStore.workspaces = [HOMED_ELSEWHERE];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    renderApp();
+    expect(screen.queryByTitle(/New terminal/i)).not.toBeInTheDocument();
+    expect(screen.queryByTitle(/New session/i)).not.toBeInTheDocument();
+    expect(screen.queryByTestId("launch-popover")).not.toBeInTheDocument();
+    expect(screen.getAllByText(/Homed on/).length).toBeGreaterThan(0);
+  });
+
+  it("names the home machine in the message when it resolves from the machines list", () => {
+    mockMachine.machineId = "this-machine";
+    mockMachines.machines = [
+      { id: "other-machine", name: "Homelab", hostname: "homelab", pairedAt: "2024-01-01", lastSeenAt: null, online: true },
+    ];
+    mockStore.workspaces = [HOMED_ELSEWHERE];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    renderApp();
+    expect(screen.getAllByText(/Homed on Homelab/).length).toBeGreaterThan(0);
+  });
+
+  it("still shows WatchPopover when launching from this machine is blocked", () => {
+    mockMachine.machineId = "this-machine";
+    mockStore.workspaces = [HOMED_ELSEWHERE];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    renderApp();
+    expect(screen.getByTitle("Watch a live session")).toBeInTheDocument();
+  });
+
+  it("does not call addSession/addTerminalSession on their shortcuts when launching is blocked", () => {
+    mockMachine.machineId = "this-machine";
+    mockStore.workspaces = [HOMED_ELSEWHERE];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    renderApp();
+    fireEvent.keyDown(window, { ctrlKey: true, shiftKey: true, key: "T" });
+    fireEvent.keyDown(window, { ctrlKey: true, shiftKey: true, key: "S" });
+    expect(mockStore.addSession).not.toHaveBeenCalled();
+    expect(mockStore.addTerminalSession).not.toHaveBeenCalled();
+  });
+
+  it("hides New session/New terminal in the empty-pane-tree CTA when homed elsewhere", () => {
+    mockMachine.machineId = "this-machine";
+    mockStore.workspaces = [HOMED_ELSEWHERE];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: undefined, root: null } };
+    renderApp();
+    expect(screen.queryByText("New session")).not.toBeInTheDocument();
+    expect(screen.queryByText("New terminal")).not.toBeInTheDocument();
+    expect(screen.getAllByText(/Homed on/).length).toBeGreaterThan(0);
+  });
+
+  it("shows New session/New terminal in the empty-pane-tree CTA when launchable", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: undefined, root: null } };
+    renderApp();
+    expect(screen.getByText("New session")).toBeInTheDocument();
+    expect(screen.getByText("New terminal")).toBeInTheDocument();
+  });
+
+  it("treats a workspace as launchable before the machine store has loaded, even if homed elsewhere", () => {
+    mockMachine.loaded = false;
+    mockMachine.machineId = null;
+    mockStore.workspaces = [HOMED_ELSEWHERE];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    renderApp();
+    expect(screen.getByTitle(/New terminal/i)).toBeInTheDocument();
+    expect(screen.getByTitle(/New session/i)).toBeInTheDocument();
+    expect(screen.getByTestId("launch-popover")).toBeInTheDocument();
+  });
+
+  it("calls splitPane via a pane's onSplit when launching is allowed", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
+    renderApp();
+    paneApi.onSplitById["s1"]?.("horizontal");
+    expect(mockStore.splitPane).toHaveBeenCalledWith(WORKBENCH.id, "s1", "horizontal", "agent");
+  });
+
+  it("does not call splitPane via a pane's onSplit when launching is blocked", () => {
+    mockMachine.machineId = "this-machine";
+    mockStore.workspaces = [HOMED_ELSEWHERE];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
+    renderApp();
+    paneApi.onSplitById["s1"]?.("horizontal");
+    expect(mockStore.splitPane).not.toHaveBeenCalled();
+  });
+
+  it("does not split via Ctrl+Alt+ArrowRight when launching is blocked", () => {
+    mockMachine.machineId = "this-machine";
+    mockStore.workspaces = [HOMED_ELSEWHERE];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
+    renderApp();
+    fireEvent.keyDown(window, { ctrlKey: true, altKey: true, key: "ArrowRight" });
+    expect(mockStore.splitPane).not.toHaveBeenCalled();
+  });
+
+  it("splits via Ctrl+Alt+ArrowRight when launching is allowed", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
+    renderApp();
+    fireEvent.keyDown(window, { ctrlKey: true, altKey: true, key: "ArrowRight" });
+    expect(mockStore.splitPane).toHaveBeenCalledWith(WORKBENCH.id, "s1", "horizontal", "agent");
   });
 });

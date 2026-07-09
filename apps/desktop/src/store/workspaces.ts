@@ -6,6 +6,7 @@ import type { BoardDescriptor, Ticket, Workspace as BackendWorkspace } from "@at
 import { resolveLaunchOptions, type AgentId, type LaunchOptions } from "@/lib/agents";
 import { composeTicketMarkdown } from "@/lib/ticketMarkdown";
 import { useBackend } from "./backend";
+import { useMachine } from "./machine";
 import type { BackendClient } from "@/lib/backendClient";
 import { reduceStatus, type SessionEvent } from "@/lib/sessionStatus";
 import { toBlueprint, rehydrate, migrateBlueprint, type RestorableLayout } from "@/lib/sessionRestore";
@@ -32,6 +33,10 @@ export type Workspace = {
   folder: string;
   agentId: AgentId;
   remoteHost?: string;
+  // Which paired machine's filesystem this workspace's folder lives on. Null
+  // for remoteHost workspaces (launchable from any machine via SSH) and for
+  // workspaces created before machine pairing existed.
+  homeMachineId?: string | null;
   env?: Record<string, string>;
   launchDefaults?: LaunchOptions;
   // Present only on board spaces.
@@ -145,6 +150,7 @@ function fromBackend(bw: BackendWorkspace, local?: Workspace): Workspace {
     folder: bw.folder,
     agentId: bw.agentId as AgentId,
     remoteHost: bw.remoteHost ?? undefined,
+    homeMachineId: bw.homeMachineId,
     createdAt: new Date(bw.createdAt).getTime(),
     env: local?.env,
     lastOpenedAt: local?.lastOpenedAt,
@@ -159,6 +165,7 @@ function toBackendPatch(ws: Workspace) {
     folder: ws.folder,
     agentId: ws.agentId,
     remoteHost: ws.remoteHost ?? null,
+    homeMachineId: ws.homeMachineId ?? null,
   };
 }
 
@@ -463,6 +470,9 @@ export const useWorkspaces = create<State>((set, get) => ({
       folder,
       agentId,
       remoteHost,
+      // SSH workspaces stay launchable from anywhere (no home machine); local
+      // workspaces are homed on whichever machine creates them.
+      homeMachineId: remoteHost ? null : useMachine.getState().machineId,
       env,
       launchDefaults,
       createdAt: Date.now(),

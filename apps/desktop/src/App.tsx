@@ -42,6 +42,8 @@ import { useWorkspaces, useActiveWorkspace, useActiveLayout } from "@/store/work
 import { useSettings } from "@/store/settings";
 import { useBackend, DEFAULT_URL } from "@/store/backend";
 import { useMachine } from "@/store/machine";
+import { useMachines } from "@/store/machines";
+import { canLaunchWorkspace, resolveHomeMachine } from "@/lib/workspaceMachine";
 import { MachinePairingDialog } from "@/components/organisms/MachinePairingDialog";
 import { useAgentAvailability } from "@/store/agentAvailability";
 
@@ -93,6 +95,18 @@ function App() {
   const pairMachine = useMachine((s) => s.pair);
   const machineId = useMachine((s) => s.machineId);
   const machineLoaded = useMachine((s) => s.loaded);
+  const machines = useMachines((s) => s.machines);
+  const loadMachines = useMachines((s) => s.load);
+  // Treat as launchable until this machine's own id has loaded — otherwise
+  // every workspace briefly (mis)reports "homed on another machine" during
+  // the async pairing-state read at boot, even when it's homed right here.
+  const canLaunch = useCallback(
+    (ws: { remoteHost?: string; homeMachineId?: string | null }) =>
+      !machineLoaded || canLaunchWorkspace(ws, machineId),
+    [machineLoaded, machineId],
+  );
+  const canLaunchHere = !activeWorkspace || canLaunch(activeWorkspace);
+  const homeMachine = resolveHomeMachine(machines, activeWorkspace?.homeMachineId);
   const { confirm: confirmQuit, confirmDialogJsx: quitConfirmDialogJsx } = useConfirm();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState("general");
@@ -111,6 +125,7 @@ function App() {
     loadBackend().then(() => load());
     loadSettings();
     loadMachine();
+    loadMachines();
     checkAgentAvailability();
     // Warm up highlight.js in the background so first file open is instant
     const t = setTimeout(() => { getHljs().catch(() => {}); }, 1500);
@@ -138,7 +153,7 @@ function App() {
       clearInterval(probeInterval);
       clearInterval(heartbeatInterval);
     };
-  }, [load, loadSettings, loadBackend, loadMachine, probe, checkAgentAvailability]);
+  }, [load, loadSettings, loadBackend, loadMachine, loadMachines, probe, checkAgentAvailability]);
 
   const [drawerScripts, setDrawerScripts] = useState<Record<string, DrawerScript>>({});
 
@@ -184,11 +199,11 @@ function App() {
         return true;
       }
       if (e.ctrlKey && e.shiftKey && e.key === "T") {
-        if (activeId && isWorkbenchSpace) addSession(activeId);
+        if (activeId && isWorkbenchSpace && canLaunchHere) addSession(activeId);
         return true;
       }
       if (e.ctrlKey && e.shiftKey && e.key === "S") {
-        if (activeId && isWorkbenchSpace) addTerminalSession(activeId);
+        if (activeId && isWorkbenchSpace && canLaunchHere) addTerminalSession(activeId);
         return true;
       }
       if (e.ctrlKey && e.shiftKey && e.key === "N") {
@@ -201,7 +216,7 @@ function App() {
       }
       if (e.ctrlKey && e.altKey && (e.key === "ArrowRight" || e.key === "ArrowDown")) {
         const sid = activeLayout?.activeSessionId;
-        if (activeId && sid) {
+        if (activeId && sid && canLaunchHere) {
           splitPane(activeId, sid, e.key === "ArrowRight" ? "horizontal" : "vertical", "agent");
         }
         return true;
@@ -212,7 +227,7 @@ function App() {
       if (e.ctrlKey && e.altKey && e.key === "j") { focusAdjacentPane("down"); return true; }
       return false;
     },
-    [activeId, addSession, addTerminalSession, deactivate, activeLayout, splitPane, focusAdjacentPane],
+    [activeId, addSession, addTerminalSession, deactivate, activeLayout, splitPane, focusAdjacentPane, isWorkbenchSpace, canLaunchHere],
   );
 
   // Restore terminal focus whenever the active workspace or active session changes.
@@ -365,29 +380,44 @@ function App() {
           <div className="flex items-center gap-1">
             {activeLayout && isWorkbenchSpace && (
               <>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  title="New terminal (Ctrl+Shift+S)"
-                  onClick={() => activeId && addTerminalSession(activeId)}
-                >
-                  <SquareTerminal className="size-4" />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  title="New session (Ctrl+Shift+T)"
-                  onClick={() => activeId && addSession(activeId)}
-                >
-                  <Plus className="size-4" />
-                </Button>
-                {activeId && (
-                  <LaunchPopover
-                    agentId={activeWorkspace?.agentId ?? "claude"}
-                    defaults={activeWorkspace?.launchDefaults ?? {}}
-                    onLaunch={(opts) => addSession(activeId, opts)}
-                    onSaveDefault={(opts) => updateLaunchDefaults(activeId, opts)}
-                  />
+                {canLaunchHere ? (
+                  <>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      title="New terminal (Ctrl+Shift+S)"
+                      onClick={() => activeId && addTerminalSession(activeId)}
+                    >
+                      <SquareTerminal className="size-4" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      title="New session (Ctrl+Shift+T)"
+                      onClick={() => activeId && addSession(activeId)}
+                    >
+                      <Plus className="size-4" />
+                    </Button>
+                    {activeId && (
+                      <LaunchPopover
+                        agentId={activeWorkspace?.agentId ?? "claude"}
+                        defaults={activeWorkspace?.launchDefaults ?? {}}
+                        onLaunch={(opts) => addSession(activeId, opts)}
+                        onSaveDefault={(opts) => updateLaunchDefaults(activeId, opts)}
+                      />
+                    )}
+                  </>
+                ) : (
+                  <span
+                    className="font-mono text-[10px] text-muted-foreground/60"
+                    title={
+                      homeMachine
+                        ? `Homed on ${homeMachine.name} (${homeMachine.online ? "online" : "offline"}) — launch from that machine`
+                        : "Homed on another machine — launch from that machine"
+                    }
+                  >
+                    Homed on {homeMachine?.name ?? "another machine"}
+                  </span>
                 )}
                 {activeId && (
                   <WatchPopover
@@ -486,14 +516,20 @@ function App() {
                           <p className="font-mono text-xs tracking-widest text-muted-foreground/40 uppercase">
                             No active sessions
                           </p>
-                          <div className="flex items-center gap-2">
-                            <Button variant="outline" size="sm" onClick={() => addSession(wsId)}>
-                              <Plus className="size-3.5" /> New session
-                            </Button>
-                            <Button variant="outline" size="sm" onClick={() => addTerminalSession(wsId)}>
-                              <SquareTerminal className="size-3.5" /> New terminal
-                            </Button>
-                          </div>
+                          {canLaunch(ws) ? (
+                            <div className="flex items-center gap-2">
+                              <Button variant="outline" size="sm" onClick={() => addSession(wsId)}>
+                                <Plus className="size-3.5" /> New session
+                              </Button>
+                              <Button variant="outline" size="sm" onClick={() => addTerminalSession(wsId)}>
+                                <SquareTerminal className="size-3.5" /> New terminal
+                              </Button>
+                            </div>
+                          ) : (
+                            <p className="font-mono text-[10px] text-muted-foreground/60">
+                              Homed on {resolveHomeMachine(machines, ws.homeMachineId)?.name ?? "another machine"} — launch from that machine
+                            </p>
+                          )}
                         </div>
                       ) : (
                         <PaneTreeView
@@ -536,7 +572,7 @@ function App() {
                                 hidden={!!fsId && session.sessionId !== fsId}
                                 visible={isActiveWs && (!fsId || session.sessionId === fsId)}
                                 isLastPane={leaves.length === 1}
-                                onSplit={(direction) => splitPane(wsId, session.sessionId, direction, "agent")}
+                                onSplit={(direction) => { if (canLaunch(ws)) splitPane(wsId, session.sessionId, direction, "agent"); }}
                                 onToggleFullscreen={() =>
                                   setFullscreenSessionId((cur) =>
                                     cur === session.sessionId ? undefined : session.sessionId,
