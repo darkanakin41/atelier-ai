@@ -43,6 +43,7 @@ import { useSettings } from "@/store/settings";
 import { useBackend, DEFAULT_URL } from "@/store/backend";
 import { useMachine } from "@/store/machine";
 import { useMachines } from "@/store/machines";
+import { machineControlClient } from "@/lib/MachineControlClient";
 import { canLaunchWorkspace, resolveHomeMachine } from "@/lib/workspaceMachine";
 import { MachinePairingDialog } from "@/components/organisms/MachinePairingDialog";
 import { useAgentAvailability } from "@/store/agentAvailability";
@@ -154,6 +155,16 @@ function App() {
       clearInterval(heartbeatInterval);
     };
   }, [load, loadSettings, loadBackend, loadMachine, loadMachines, probe, checkAgentAvailability]);
+
+  // Connect once paired against a configured backend; MachineControlClient
+  // handles its own reconnect-with-backoff on an unexpected drop, so this
+  // effect only needs to react to the small set of things that should
+  // actually open/close the connection outright.
+  useEffect(() => {
+    if (!machineId || !backendConfigured) return;
+    machineControlClient.connect(machineId);
+    return () => machineControlClient.close();
+  }, [machineId, backendConfigured]);
 
   const [drawerScripts, setDrawerScripts] = useState<Record<string, DrawerScript>>({});
 

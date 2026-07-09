@@ -141,6 +141,9 @@ vi.mock("@/lib/useNotificationWatcher", () => ({ useNotificationWatcher: vi.fn()
 vi.mock("@/lib/useThemeVars", () => ({ useThemeVars: vi.fn() }));
 vi.mock("@/lib/highlight", () => ({ getHljs: vi.fn(() => Promise.resolve()) }));
 
+const mockControlClient = vi.hoisted(() => ({ connect: vi.fn(), close: vi.fn() }));
+vi.mock("@/lib/MachineControlClient", () => ({ machineControlClient: mockControlClient }));
+
 // --- Heavy child component stubs ---
 vi.mock("@/components/Sidebar", () => ({ Sidebar: () => <div data-testid="sidebar" /> }));
 vi.mock("@/components/WorkspacePanel", () => ({ WorkspacePanel: () => <div data-testid="workspace-panel" /> }));
@@ -250,6 +253,8 @@ beforeEach(() => {
   mockBackend.client.heartbeat.mockClear().mockResolvedValue(undefined);
   mockMachines.machines = [];
   mockMachines.load.mockClear();
+  mockControlClient.connect.mockClear();
+  mockControlClient.close.mockClear();
 });
 
 const leafRoot = (status: string) => ({
@@ -777,6 +782,37 @@ describe("machine heartbeat", () => {
     renderApp();
     await vi.advanceTimersByTimeAsync(30_000);
     expect(mockMachine.clearPairing).not.toHaveBeenCalled();
+  });
+});
+
+describe("machine control socket", () => {
+  it("connects once paired against a configured backend", () => {
+    mockBackend.url = "http://myserver:4000";
+    mockMachine.machineId = "machine-1";
+    renderApp();
+    expect(mockControlClient.connect).toHaveBeenCalledWith("machine-1");
+  });
+
+  it("does not connect when unpaired", () => {
+    mockBackend.url = "http://myserver:4000";
+    mockMachine.machineId = null;
+    renderApp();
+    expect(mockControlClient.connect).not.toHaveBeenCalled();
+  });
+
+  it("does not connect when the backend is unconfigured, even if paired", () => {
+    mockBackend.url = "http://localhost:3000";
+    mockMachine.machineId = "machine-1";
+    renderApp();
+    expect(mockControlClient.connect).not.toHaveBeenCalled();
+  });
+
+  it("closes the control socket on unmount", () => {
+    mockBackend.url = "http://myserver:4000";
+    mockMachine.machineId = "machine-1";
+    const { unmount } = renderApp();
+    unmount();
+    expect(mockControlClient.close).toHaveBeenCalledTimes(1);
   });
 });
 

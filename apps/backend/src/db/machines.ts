@@ -12,6 +12,11 @@ export function isRecentlySeen(lastSeenAt: Date | null): boolean {
   return Date.now() - lastSeenAt.getTime() < ONLINE_THRESHOLD_MS;
 }
 
+export async function machineExists(id: string): Promise<boolean> {
+  const [machine] = await db.select().from(machines).where(eq(machines.id, id));
+  return !!machine;
+}
+
 export async function touchLastSeen(id: string) {
   const [updated] = await db
     .update(machines)
