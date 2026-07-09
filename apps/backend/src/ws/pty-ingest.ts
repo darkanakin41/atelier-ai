@@ -5,8 +5,7 @@ import { db } from "../db/client.js";
 import { sessions, ptyEvents } from "../db/schema.js";
 import { PtyChunkSchema } from "@atelier/shared";
 import { notify } from "../db/listener.js";
-
-const HEARTBEAT_INTERVAL_MS = 30_000;
+import { attachHeartbeat } from "./heartbeat.js";
 
 export async function ptyIngestRoutes(app: FastifyInstance) {
   app.get<{ Params: { id: string } }>(
@@ -48,19 +47,7 @@ export async function ptyIngestRoutes(app: FastifyInstance) {
         }
       });
 
-      let alive = true;
-      socket.on("pong", () => {
-        alive = true;
-      });
-      const heartbeat = setInterval(() => {
-        if (!alive) {
-          socket.terminate();
-          return;
-        }
-        alive = false;
-        socket.ping();
-      }, HEARTBEAT_INTERVAL_MS);
-      socket.on("close", () => clearInterval(heartbeat));
+      attachHeartbeat(socket);
     },
   );
 }

@@ -10,6 +10,7 @@ import { ticketRoutes } from "./routes/tickets.js";
 import { machineRoutes } from "./routes/machines.js";
 import { ptyIngestRoutes } from "./ws/pty-ingest.js";
 import { ptyWatchRoutes } from "./ws/pty-watch.js";
+import { machineControlRoutes } from "./ws/machine-control.js";
 import { zodErrorHandler } from "./lib/errorHandler.js";
 
 export async function buildApp(options: FastifyServerOptions = { logger: true }) {
@@ -33,6 +34,7 @@ export async function buildApp(options: FastifyServerOptions = { logger: true })
   await app.register(machineRoutes);
   await app.register(ptyIngestRoutes);
   await app.register(ptyWatchRoutes);
+  await app.register(machineControlRoutes);
 
   return app;
 }

@@ -108,8 +108,9 @@ Account-detection commands (`src/commands/claude_account.rs`):
 | `routes/machines.ts` | `GET /machines` (with a computed `online` field), `POST /machines` (pairing, server-mints `id`), `PATCH /machines/:id/heartbeat`. See Machine identity below. |
 | `connectors/` | `TicketConnector` interface + GitLab adapter + registry (ports & adapters; see Board Spaces below). |
 | `ws/pty-ingest.ts` | WebSocket handler at `/sessions/:id/stream`. Accepts `{ ts, data: base64 }` frames and appends to `pty_events`. |
+| `ws/machine-control.ts` | WebSocket handler at `/machines/:id/control`. 1:1 machine→socket registry (`registerControlSocket`, `isMachineOnline`, `sendCommand`) — see Machine identity below. |
 | `db/schema.ts` | Drizzle table definitions (`workspaces`, `sessions`, `pty_events`, `preferences`, `skills`, `skill_files`, `connections`, `machines`). |
-| `db/machines.ts` | `touchLastSeen`, `isRecentlySeen` (interim online heuristic — see below). |
+| `db/machines.ts` | `machineExists`, `touchLastSeen`, `isRecentlySeen` (interim online heuristic — see below). |
 | `db/client.ts` | Drizzle + pg client initialised from `DATABASE_URL`. |
 
 ### Shared (`packages/shared/src/`)
@@ -274,8 +275,10 @@ Each of the 3 personal machines gets a stable identity in the shared backend, vi
 
 `workspaces.homeMachineId` binds a local (non-`remoteHost`) workspace to whichever machine created it — `store/workspaces.ts`'s `create` action sets it to `useMachine.getState().machineId` (null for SSH workspaces, always launchable from anywhere; also null if unpaired). `store/machines.ts` (plural — distinct from `store/machine.ts`'s single own-identity store) caches `GET /machines` for the launcher UI to resolve a home machine's name/online status. `App.tsx` derives `canLaunchWorkspace` (`lib/workspaceMachine.ts`) to gate the New terminal/New session/LaunchPopover affordances (and their keyboard shortcuts) to the home machine — watching an existing session via `WatchPopover` stays available regardless, since that already works from any machine. `WorkspaceRow` shows a passive `HomeMachineIcon` when a workspace is homed elsewhere.
 
-`sessions.ownerMachineId`/`controllerMachineId` (schema only so far) will let a session's input be exclusively controlled by one machine at a time — see `packages/shared/src/types/machine-control.ts`'s wire protocol for the relay-launch/relay-input phases this is building toward.
+`sessions.ownerMachineId`/`controllerMachineId` (schema only so far) will let a session's input be exclusively controlled by one machine at a time.
+
+Each paired machine now also holds a persistent **control socket** — `GET /machines/:id/control` (`apps/backend/src/ws/machine-control.ts`), registered from the desktop's `MachineControlClient` (`apps/desktop/src/lib/MachineControlClient.ts`) once paired against a configured backend. Unlike the per-session watcher registry in `broadcast.ts` (many sockets fan out per session), this is a 1:1 `Map<machineId, WebSocket>` — a machine only ever runs one desktop instance against a given backend; a second connection for the same id supersedes (and closes) the first. `sendCommand(machineId, command)` and `isMachineOnline(machineId)` are exported for the relay-launch phase to call; nothing calls them yet. The client reconnects with exponential backoff on an unexpected drop (unlike `PtyWatcher`, which just stops delivering frames) — a dropped control connection directly gates whether other machines can reach this one. This phase is wire-path only: a `launchWorkspace` command gets an honest `launchError` ("not implemented yet") reply instead of silently hanging; other command kinds are no-ops until relay-launch/relay-input land.
 
 ## Future phases
 
-See [`project-plan.md`](project-plan.md) for the full roadmap. 3.0.0 (multi-machine) is in progress: machine identity/pairing and workspace-machine binding above, followed by a per-machine control socket, relay launch, and relay input/exclusive control.
+See [`project-plan.md`](project-plan.md) for the full roadmap. 3.0.0 (multi-machine) is in progress: machine identity/pairing, workspace-machine binding, and the per-machine control socket above, followed by relay launch and relay input/exclusive control.
