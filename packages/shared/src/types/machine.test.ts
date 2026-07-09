@@ -48,6 +48,21 @@ describe("MachineSchema", () => {
   it("rejects a non-boolean online", () => {
     expect(() => MachineSchema.parse({ ...VALID_MACHINE, online: "yes" })).toThrow();
   });
+
+  it("rejects a missing id", () => {
+    const { id: _omit, ...withoutId } = VALID_MACHINE;
+    expect(() => MachineSchema.parse(withoutId)).toThrow();
+  });
+
+  it("rejects a missing pairedAt", () => {
+    const { pairedAt: _omit, ...withoutPairedAt } = VALID_MACHINE;
+    expect(() => MachineSchema.parse(withoutPairedAt)).toThrow();
+  });
+
+  it("rejects a missing online", () => {
+    const { online: _omit, ...withoutOnline } = VALID_MACHINE;
+    expect(() => MachineSchema.parse(withoutOnline)).toThrow();
+  });
 });
 
 describe("PairMachineSchema", () => {
@@ -57,7 +72,7 @@ describe("PairMachineSchema", () => {
     ).not.toThrow();
   });
 
-  it("rejects an id in the payload being required (server mints it, extra keys are stripped)", () => {
+  it("strips an id from the payload (server mints it, extra keys are dropped)", () => {
     const result = PairMachineSchema.safeParse({
       id: "550e8400-e29b-41d4-a716-446655440000",
       name: "Work laptop",
@@ -73,5 +88,9 @@ describe("PairMachineSchema", () => {
 
   it("rejects a missing hostname", () => {
     expect(() => PairMachineSchema.parse({ name: "Work laptop" })).toThrow();
+  });
+
+  it("rejects an empty hostname", () => {
+    expect(() => PairMachineSchema.parse({ name: "Work laptop", hostname: "" })).toThrow();
   });
 });

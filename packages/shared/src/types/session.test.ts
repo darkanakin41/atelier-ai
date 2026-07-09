@@ -76,9 +76,20 @@ describe("SessionSchema", () => {
     ).toThrow();
   });
 
+  it("rejects an invalid UUID for controllerMachineId", () => {
+    expect(() =>
+      SessionSchema.parse({ ...VALID_SESSION, controllerMachineId: "not-a-uuid" })
+    ).toThrow();
+  });
+
   it("rejects a missing controllerMachineId", () => {
     const { controllerMachineId: _omit, ...withoutController } = VALID_SESSION;
     expect(() => SessionSchema.parse(withoutController)).toThrow();
+  });
+
+  it("rejects a missing ownerMachineId", () => {
+    const { ownerMachineId: _omit, ...withoutOwner } = VALID_SESSION;
+    expect(() => SessionSchema.parse(withoutOwner)).toThrow();
   });
 });
 
