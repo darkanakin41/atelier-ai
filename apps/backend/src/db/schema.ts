@@ -14,12 +14,21 @@ const bytea = customType<{ data: Buffer; notNull: false; default: false }>({
   },
 });
 
+export const machines = pgTable("machines", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  hostname: text("hostname").notNull(),
+  pairedAt: timestamp("paired_at", { withTimezone: true }).notNull().defaultNow(),
+  lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
+});
+
 export const workspaces = pgTable("workspaces", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: text("name").notNull(),
   folder: text("path").notNull(),
   agentId: text("agent_id").notNull(),
   remoteHost: text("remote_host"),
+  homeMachineId: uuid("home_machine_id").references(() => machines.id, { onDelete: "set null" }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
@@ -27,6 +36,8 @@ export const workspaces = pgTable("workspaces", {
 export const sessions = pgTable("sessions", {
   id: uuid("id").primaryKey().defaultRandom(),
   workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  ownerMachineId: uuid("owner_machine_id").references(() => machines.id),
+  controllerMachineId: uuid("controller_machine_id").references(() => machines.id),
   startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
   exitedAt: timestamp("exited_at", { withTimezone: true }),
   exitCode: integer("exit_code"),
