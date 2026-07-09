@@ -41,6 +41,8 @@ import { StatusBar } from "@/components/atoms/StatusBar";
 import { useWorkspaces, useActiveWorkspace, useActiveLayout } from "@/store/workspaces";
 import { useSettings } from "@/store/settings";
 import { useBackend, DEFAULT_URL } from "@/store/backend";
+import { useMachine } from "@/store/machine";
+import { MachinePairingDialog } from "@/components/organisms/MachinePairingDialog";
 import { useAgentAvailability } from "@/store/agentAvailability";
 
 function App() {
@@ -87,6 +89,10 @@ function App() {
   // user points it away from the default local URL — otherwise it's unused in 1.x.
   const backendConfigured = backendUrl !== DEFAULT_URL;
   const probe = useWorkspaces((s) => s.probe);
+  const loadMachine = useMachine((s) => s.load);
+  const pairMachine = useMachine((s) => s.pair);
+  const machineId = useMachine((s) => s.machineId);
+  const machineLoaded = useMachine((s) => s.loaded);
   const { confirm: confirmQuit, confirmDialogJsx: quitConfirmDialogJsx } = useConfirm();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState("general");
@@ -95,21 +101,44 @@ function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [panelCollapsed, setPanelCollapsed] = useState(true);
   const [fullscreenSessionId, setFullscreenSessionId] = useState<string | undefined>(undefined);
+  // Pairing is a nudge, not a requirement — nothing in the app depends on
+  // machineId yet, so a user must always be able to dismiss it rather than
+  // get stuck if the backend isn't reachable at boot.
+  const [pairingSkipped, setPairingSkipped] = useState(false);
 
   useEffect(() => {
     // Load backend config first so workspaces.load() uses the correct URL
     loadBackend().then(() => load());
     loadSettings();
+    loadMachine();
     checkAgentAvailability();
     // Warm up highlight.js in the background so first file open is instant
     const t = setTimeout(() => { getHljs().catch(() => {}); }, 1500);
     // Probe backend every 30 s to detect reconnect and sync pending mutations
     const probeInterval = setInterval(() => { probe().catch(() => {}); }, 30_000);
+    // Heartbeat every 30 s once paired — best-effort, keeps other machines'
+    // "online" view of this one accurate. Read machineId and the backend URL
+    // fresh each tick rather than depending on them, so pairing mid-session
+    // (or reverting the backend URL to the default) doesn't need a separate
+    // effect restart — and doesn't wrongly heartbeat against a URL the user
+    // has since pointed away from pairing entirely. A 404 means the backend
+    // no longer knows this machine (e.g. its DB was reset) — drop the stale
+    // pairing so the dialog reappears instead of heartbeating a 404 forever.
+    const heartbeatInterval = setInterval(() => {
+      const id = useMachine.getState().machineId;
+      if (!id || useBackend.getState().url === DEFAULT_URL) return;
+      useBackend.getState().client.heartbeat(id).catch((err: unknown) => {
+        if ((err as { status?: number })?.status === 404) {
+          useMachine.getState().clearPairing().catch(() => {});
+        }
+      });
+    }, 30_000);
     return () => {
       clearTimeout(t);
       clearInterval(probeInterval);
+      clearInterval(heartbeatInterval);
     };
-  }, [load, loadSettings, loadBackend, probe, checkAgentAvailability]);
+  }, [load, loadSettings, loadBackend, loadMachine, probe, checkAgentAvailability]);
 
   const [drawerScripts, setDrawerScripts] = useState<Record<string, DrawerScript>>({});
 
@@ -613,6 +642,11 @@ function App() {
         onShowShortcuts={() => { setShortcutsOpen(true); setPaletteOpen(false); }}
       />
       <ShortcutsModal open={shortcutsOpen} onClose={() => { setShortcutsOpen(false); if (activeSessionId) window.dispatchEvent(new Event(`focus-terminal:${activeSessionId}`)); }} />
+      <MachinePairingDialog
+        open={backendConfigured && machineLoaded && !machineId && !pairingSkipped}
+        onPair={pairMachine}
+        onSkip={() => setPairingSkipped(true)}
+      />
       {quitConfirmDialogJsx}
       <Toaster position="bottom-right" />
 

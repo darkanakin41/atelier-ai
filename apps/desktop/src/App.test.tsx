@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, act } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 
 // --- Tauri stubs ---
 const winApi = vi.hoisted(() => {
@@ -91,10 +92,41 @@ vi.mock("@/store/settings", () => ({
     sel({ load: vi.fn(), terminalFontSize: 13, terminalTheme: "default" }),
 }));
 
+const mockBackend = vi.hoisted(() => ({
+  load: vi.fn(() => Promise.resolve()),
+  online: false,
+  url: "http://localhost:3000",
+  client: { heartbeat: vi.fn(() => Promise.resolve()) },
+}));
 vi.mock("@/store/backend", () => ({
   DEFAULT_URL: "http://localhost:3000",
-  useBackend: (sel: (s: { load: ReturnType<typeof vi.fn>; online: boolean; url: string }) => unknown) =>
-    sel({ load: vi.fn(() => Promise.resolve()), online: false, url: "http://localhost:3000" }),
+  useBackend: Object.assign(
+    (sel: (s: typeof mockBackend) => unknown) => sel(mockBackend),
+    { getState: () => mockBackend },
+  ),
+}));
+
+const mockMachine = vi.hoisted(() => ({
+  machineId: null as string | null,
+  loaded: true,
+  load: vi.fn(),
+  pair: vi.fn(() => Promise.resolve()),
+  clearPairing: vi.fn(() => Promise.resolve()),
+}));
+vi.mock("@/store/machine", () => ({
+  useMachine: Object.assign(
+    (sel: (s: typeof mockMachine) => unknown) => sel(mockMachine),
+    { getState: () => mockMachine },
+  ),
+}));
+
+vi.mock("@/components/organisms/MachinePairingDialog", () => ({
+  MachinePairingDialog: ({ open, onSkip }: { open: boolean; onSkip: () => void }) =>
+    open ? (
+      <div data-testid="pairing-dialog">
+        <button onClick={onSkip}>Skip for now</button>
+      </div>
+    ) : null,
 }));
 
 vi.mock("@/lib/useNotificationWatcher", () => ({ useNotificationWatcher: vi.fn() }));
@@ -197,6 +229,12 @@ beforeEach(() => {
   paneApi.onCwdChangeById = {};
   paneApi.onShellReadyById = {};
   dndApi.onDragEnd = undefined;
+  mockMachine.machineId = null;
+  mockMachine.loaded = true;
+  mockMachine.load.mockClear();
+  mockMachine.pair.mockClear();
+  mockMachine.clearPairing.mockClear().mockResolvedValue(undefined);
+  mockBackend.client.heartbeat.mockClear().mockResolvedValue(undefined);
 });
 
 const leafRoot = (status: string) => ({
@@ -609,5 +647,120 @@ describe("claudeSession wiring", () => {
   it("does not wire onFirstSubmit for a terminal-kind session", () => {
     renderWithSession({ sessionId: "s1", kind: "terminal", status: "working" });
     expect(paneApi.onFirstSubmitById["s1"]).toBeUndefined();
+  });
+});
+
+describe("machine pairing", () => {
+  // The pairing dialog only makes sense once the user has pointed Atelier at
+  // a real backend — gate its visibility tests on a non-default backend URL.
+  beforeEach(() => {
+    mockBackend.url = "http://myserver:4000";
+  });
+
+  afterEach(() => {
+    mockBackend.url = "http://localhost:3000";
+  });
+
+  it("shows the pairing dialog when unpaired", () => {
+    mockMachine.machineId = null;
+    renderApp();
+    expect(screen.getByTestId("pairing-dialog")).toBeInTheDocument();
+  });
+
+  it("does not show the pairing dialog once paired", () => {
+    mockMachine.machineId = "machine-1";
+    renderApp();
+    expect(screen.queryByTestId("pairing-dialog")).not.toBeInTheDocument();
+  });
+
+  it("does not show the pairing dialog before the machine store has loaded", () => {
+    mockMachine.loaded = false;
+    renderApp();
+    expect(screen.queryByTestId("pairing-dialog")).not.toBeInTheDocument();
+  });
+
+  it("dismisses the dialog via Skip for now without pairing", async () => {
+    const user = userEvent.setup();
+    mockMachine.machineId = null;
+    renderApp();
+    await user.click(screen.getByRole("button", { name: /skip for now/i }));
+    expect(screen.queryByTestId("pairing-dialog")).not.toBeInTheDocument();
+    expect(mockMachine.pair).not.toHaveBeenCalled();
+  });
+
+  it("calls loadMachine on mount", () => {
+    renderApp();
+    expect(mockMachine.load).toHaveBeenCalled();
+  });
+
+  it("does not show the pairing dialog when the backend is unconfigured (default URL), even if unpaired", () => {
+    mockBackend.url = "http://localhost:3000";
+    mockMachine.machineId = null;
+    renderApp();
+    expect(screen.queryByTestId("pairing-dialog")).not.toBeInTheDocument();
+  });
+});
+
+describe("machine heartbeat", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    // Heartbeats only make sense against a configured (non-default) backend —
+    // see "does not heartbeat when the backend is unconfigured" below for the
+    // default-URL case.
+    mockBackend.url = "http://myserver:4000";
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    mockBackend.url = "http://localhost:3000";
+  });
+
+  it("heartbeats the paired machine every 30s", async () => {
+    mockMachine.machineId = "machine-1";
+    renderApp();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(mockBackend.client.heartbeat).toHaveBeenCalledWith("machine-1");
+  });
+
+  it("heartbeats with a machine paired mid-session, without needing an effect restart", async () => {
+    mockMachine.machineId = null;
+    renderApp();
+    // Pairing happens after mount — the interval must read machineId fresh
+    // on each tick (useMachine.getState()) rather than close over the value
+    // captured at mount, so no remount/effect-restart is needed here.
+    mockMachine.machineId = "machine-2";
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(mockBackend.client.heartbeat).toHaveBeenCalledWith("machine-2");
+  });
+
+  it("does not heartbeat when unpaired", async () => {
+    mockMachine.machineId = null;
+    renderApp();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(mockBackend.client.heartbeat).not.toHaveBeenCalled();
+  });
+
+  it("does not heartbeat when the backend is unconfigured (default URL), even if paired", async () => {
+    mockBackend.url = "http://localhost:3000";
+    mockMachine.machineId = "machine-1";
+    renderApp();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(mockBackend.client.heartbeat).not.toHaveBeenCalled();
+  });
+
+  it("clears the stale pairing when the heartbeat 404s", async () => {
+    mockMachine.machineId = "machine-1";
+    mockBackend.client.heartbeat.mockRejectedValue(Object.assign(new Error("not found"), { status: 404 }));
+    renderApp();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(mockMachine.clearPairing).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not clear pairing on a non-404 heartbeat failure", async () => {
+    mockMachine.machineId = "machine-1";
+    mockBackend.client.heartbeat.mockRejectedValue(new Error("network error"));
+    renderApp();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(mockMachine.clearPairing).not.toHaveBeenCalled();
   });
 });

@@ -105,9 +105,11 @@ Account-detection commands (`src/commands/claude_account.rs`):
 | `routes/preferences.ts` | `GET /preferences`, `PUT /preferences/:key`. |
 | `routes/connections.ts` | `GET/POST/PATCH/DELETE /connections` + `POST /connections/:id/test`. Token write-only (never returned). |
 | `routes/tickets.ts` | `POST /tickets/list`, `POST /tickets/get` — load the connection and dispatch to the provider connector. |
+| `routes/machines.ts` | `GET /machines` (with a computed `online` field), `POST /machines` (pairing, server-mints `id`), `PATCH /machines/:id/heartbeat`. See Machine identity below. |
 | `connectors/` | `TicketConnector` interface + GitLab adapter + registry (ports & adapters; see Board Spaces below). |
 | `ws/pty-ingest.ts` | WebSocket handler at `/sessions/:id/stream`. Accepts `{ ts, data: base64 }` frames and appends to `pty_events`. |
-| `db/schema.ts` | Drizzle table definitions (`workspaces`, `sessions`, `pty_events`, `preferences`, `skills`, `skill_files`, `connections`). |
+| `db/schema.ts` | Drizzle table definitions (`workspaces`, `sessions`, `pty_events`, `preferences`, `skills`, `skill_files`, `connections`, `machines`). |
+| `db/machines.ts` | `touchLastSeen`, `isRecentlySeen` (interim online heuristic — see below). |
 | `db/client.ts` | Drizzle + pg client initialised from `DATABASE_URL`. |
 
 ### Shared (`packages/shared/src/`)
@@ -116,6 +118,8 @@ Account-detection commands (`src/commands/claude_account.rs`):
 | --- | --- |
 | `types/workspace.ts` | `WorkspaceSchema`, `CreateWorkspaceSchema`, `UpdateWorkspaceSchema` (Zod). |
 | `types/session.ts` | `SessionSchema`, `CreateSessionSchema`. |
+| `types/machine.ts` | `MachineSchema`, `PairMachineSchema`. |
+| `types/machine-control.ts` | `MachineControlCommandSchema`/`MachineControlEventSchema` — the launch/write-input/resize/kill wire protocol for a later multi-machine phase (see Future phases). |
 | `types/ticket.ts` | Normalized `TicketSchema` + `TicketRefSchema` — the only ticket shape the desktop knows. |
 | `types/connection.ts` | `ConnectionSchema` (token-free), `CreateConnectionSchema` (token write-only), `ProviderSchema`. |
 | `types/board.ts` | `ListTicketsRequestSchema`, `GetTicketRequestSchema`, `BoardDescriptorSchema` (opaque `query`). |
@@ -264,6 +268,12 @@ The design is **generic core + per-provider adapter**, with a **backend proxy** 
 - **Frontend.** `lib/backendClient.ts` gains `listTickets`/`getTicket` + connection CRUD/`testConnection`. `BoardView` (organism, `draft | saved`) is the unified create+view surface: a query rail (`QueryForm` → `GitLabBoardForm`), a debounced live ticket list (`TicketRow`), and a detail panel (`TicketDetail`, links parent/child refs, http(s)-guarded external link). A `type: "board"` space renders `BoardView` instead of the pane tree in `App.tsx`. `BoardDraftPanel` (the New-Space "Board" tab) picks a connection then hosts `BoardView` in draft mode; Save → `createBoard` → `open`. `IntegrationsTab` (Settings) manages connections (`ConnectionRow` with Test/Remove + an add form; the PAT is a write-only password field).
 - **Send to agent.** `composeTicketMarkdown(ticket)` (`lib/ticketMarkdown.ts`) produces `{ relPath: ".atelier/TICKET-<sanitizedKey>.md", content, instruction }`. The store's `sendTicketToAgent` (local-only) writes the file via the Rust `write_ticket_file` command (creates `.atelier/`, idempotently gitignores it, rejects `..`/absolute paths), opens the target workbench, and seeds an agent session whose `Session.initialPrompt` is the short pointer (`Read ./.atelier/TICKET-<key>.md and start working on it.`). `buildCommand` appends that prompt as a **positional** `claude` arg — pwsh double-quoted (backtick-escaped `` " ` $ ``) locally, bash single-quoted inside the base64 remote script. It is injected on first launch only — `nodeToBlueprint` omits it, so a restart never replays it.
 
+## Machine identity (3.0.0, in progress)
+
+Each of the 3 personal machines gets a stable identity in the shared backend, via explicit pairing (not auto-registration from hostname) — the first launch on a new machine shows `MachinePairingDialog`, which reads the OS hostname (Rust `get_hostname` command, shells out to `hostname` since no plugin exposes it) and calls `POST /machines` with a user-chosen name. The backend mints `id` (deliberately not client-minted, unlike `workspaces`/`connections` — pairing is inherently an online, server-arbitrated operation). The result persists in the desktop's `config.json` (`store/machine.ts`, alongside `backendUrl`) and a 30s heartbeat (`PATCH /machines/:id/heartbeat`) keeps `lastSeenAt` fresh. `GET /machines` computes an `online` field from `lastSeenAt` recency — an interim heuristic (`isRecentlySeen`, 60s threshold) that a later phase's control-socket presence will supersede.
+
+`workspaces.homeMachineId` and `sessions.ownerMachineId`/`controllerMachineId` (added to the schema, not yet wired into workspace-creation or launcher UI) will bind a local workspace to the machine whose filesystem it lives on, and let a session's input be exclusively controlled by one machine at a time — see `packages/shared/src/types/machine-control.ts`'s wire protocol for the relay-launch/relay-input phases this is building toward.
+
 ## Future phases
 
-See [`project-plan.md`](project-plan.md) for the full roadmap. 3.0.0 adds multi-machine support (auth layer, shared backend, multiple clients pointing at the same Postgres).
+See [`project-plan.md`](project-plan.md) for the full roadmap. 3.0.0 (multi-machine) is in progress: machine identity/pairing above, followed by workspace-machine binding, a per-machine control socket, relay launch, and relay input/exclusive control.

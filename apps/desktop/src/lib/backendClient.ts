@@ -12,6 +12,8 @@ import type {
   CreateWorkspace,
   UpdateWorkspace,
   Session,
+  Machine,
+  PairMachine,
 } from "@atelier/shared";
 
 async function request<T>(
@@ -78,6 +80,8 @@ export function makeBackendClient(baseUrl: string) {
       req<ListTicketsResponse>("POST", "/tickets/list", { connectionId, query, ...(pageToken !== undefined ? { pageToken } : {}) }),
     getTicket: (connectionId: string, id: string) =>
       req<Ticket>("POST", "/tickets/get", { connectionId, id }),
+    pairMachine: (body: PairMachine) => req<Machine>("POST", "/machines", body),
+    heartbeat: (id: string) => req<void>("PATCH", `/machines/${id}/heartbeat`),
   };
 }
 
