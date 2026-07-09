@@ -31,6 +31,7 @@ Project documentation lives in `docs/`:
 | Package | Path | Role |
 | --- | --- | --- |
 | `@atelier/desktop` | `apps/desktop/` | Tauri 2 + React desktop app |
+| `@atelier/web` | `apps/web/` | Vite + React 19 browser client (no Tauri), mirrors the desktop UI (SessionList, SessionView, Terminal, WorkspaceList) against the backend — early/exploratory, evaluating the "client form factor" question ahead of 3.0.0 |
 | `@atelier/backend` | `apps/backend/` | Fastify REST + WebSocket storage service |
 | `@atelier/shared` | `packages/shared/` | TypeScript types + Zod schemas shared by desktop and backend |
 
@@ -160,5 +161,5 @@ Do not spawn subagents for tasks that share state mid-flight (e.g. two agents ed
 
 - Backend services, sync, remote execution — 2.0.0+
 - Multi-provider abstraction (only Claude Code for now)
-- Mobile / web client
+- Mobile client
 - **Agent-driven control of Atelier.** Atelier is a tool an agent runs *inside*; agents must not be able to drive Atelier itself (no socket/CLI/MCP control surface for creating workspaces/panes, reading other panes' output, or waiting on session state). The human stays in control of the app. Don't propose features in this direction.
