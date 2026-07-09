@@ -28,6 +28,8 @@ export const workspaces = pgTable("workspaces", {
   folder: text("path").notNull(),
   agentId: text("agent_id").notNull(),
   remoteHost: text("remote_host"),
+  // set null (not cascade): unpairing a machine should degrade the workspace
+  // to watch-only-from-nowhere, not delete it.
   homeMachineId: uuid("home_machine_id").references(() => machines.id, { onDelete: "set null" }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -36,6 +38,10 @@ export const workspaces = pgTable("workspaces", {
 export const sessions = pgTable("sessions", {
   id: uuid("id").primaryKey().defaultRandom(),
   workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  // no action (not set null): a session's provenance shouldn't silently
+  // disappear if its machine is unpaired; deleting a machine with sessions
+  // referencing it is a decision for whatever later flow adds machine
+  // deletion, not an implicit cascade here.
   ownerMachineId: uuid("owner_machine_id").references(() => machines.id),
   controllerMachineId: uuid("controller_machine_id").references(() => machines.id),
   startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),

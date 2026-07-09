@@ -6,6 +6,8 @@ export const MachineSchema = z.object({
   hostname: z.string().min(1).max(255),
   pairedAt: z.string().datetime(),
   lastSeenAt: z.string().datetime().nullable(),
+  // Server-computed from whether this machine has an open control-socket
+  // connection right now — not a stored column.
   online: z.boolean(),
 });
 
