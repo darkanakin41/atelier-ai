@@ -7,3 +7,5 @@ export * from "./types/ticket.js";
 export * from "./types/connection.js";
 export * from "./types/board.js";
 export * from "./types/jiraQuery.js";
+export * from "./types/machine.js";
+export * from "./types/machine-control.js";

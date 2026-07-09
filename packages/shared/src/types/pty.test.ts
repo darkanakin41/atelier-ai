@@ -1,5 +1,11 @@
 import { describe, it, expect } from "vitest";
-import { PtyChunkSchema, PtyEventSchema, PtyWatchMessageSchema } from "./pty";
+import {
+  PtyChunkSchema,
+  PtyEventSchema,
+  PtyWatchMessageSchema,
+  PtyWatchInputSchema,
+  PtyWatchControlDeniedSchema,
+} from "./pty";
 
 const VALID_CHUNK = { ts: 1000, data: "aGVsbG8=" };
 
@@ -88,5 +94,29 @@ describe("PtyWatchMessageSchema", () => {
 
   it("rejects a chunk message missing data", () => {
     expect(() => PtyWatchMessageSchema.parse({ type: "chunk", ts: "2024-01-01T00:00:00.000Z" })).toThrow();
+  });
+});
+
+describe("PtyWatchInputSchema", () => {
+  it("accepts a valid input frame", () => {
+    expect(() => PtyWatchInputSchema.parse({ type: "input", data: "aGVsbG8=" })).not.toThrow();
+  });
+
+  it("rejects a missing data field", () => {
+    expect(() => PtyWatchInputSchema.parse({ type: "input" })).toThrow();
+  });
+
+  it("rejects an unknown type", () => {
+    expect(() => PtyWatchInputSchema.parse({ type: "bogus", data: "aGVsbG8=" })).toThrow();
+  });
+});
+
+describe("PtyWatchControlDeniedSchema", () => {
+  it("accepts a controlDenied frame", () => {
+    expect(() => PtyWatchControlDeniedSchema.parse({ type: "controlDenied" })).not.toThrow();
+  });
+
+  it("rejects an unknown type", () => {
+    expect(() => PtyWatchControlDeniedSchema.parse({ type: "bogus" })).toThrow();
   });
 });

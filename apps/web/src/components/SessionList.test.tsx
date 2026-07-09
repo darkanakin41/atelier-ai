@@ -12,13 +12,24 @@ const WORKSPACE = {
   folder: "/tmp",
   agentId: "claude",
   remoteHost: null,
+  homeMachineId: null,
   createdAt: "2024-01-01T00:00:00.000Z",
   updatedAt: "2024-01-01T00:00:00.000Z",
 };
-const LIVE = { id: "s1", workspaceId: "w1", startedAt: "2024-01-01T00:00:00.000Z", exitedAt: null, exitCode: null };
+const LIVE = {
+  id: "s1",
+  workspaceId: "w1",
+  ownerMachineId: null,
+  controllerMachineId: null,
+  startedAt: "2024-01-01T00:00:00.000Z",
+  exitedAt: null,
+  exitCode: null,
+};
 const EXITED = {
   id: "s2",
   workspaceId: "w1",
+  ownerMachineId: null,
+  controllerMachineId: null,
   startedAt: "2024-01-01T00:00:00.000Z",
   exitedAt: "2024-01-01T01:00:00.000Z",
   exitCode: 0,
