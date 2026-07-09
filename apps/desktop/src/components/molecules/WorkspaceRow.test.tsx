@@ -12,6 +12,18 @@ vi.mock("@/store/workspaces", () => ({
     sel({ rename: mockRename, remove: mockRemove }),
 }));
 
+const mockMachineState = vi.hoisted(() => ({ machineId: null as string | null }));
+vi.mock("@/store/machine", () => ({
+  useMachine: (sel: (s: typeof mockMachineState) => unknown) => sel(mockMachineState),
+}));
+
+const mockMachinesState = vi.hoisted(() => ({
+  machines: [] as Array<{ id: string; name: string; hostname: string; pairedAt: string; lastSeenAt: string | null; online: boolean }>,
+}));
+vi.mock("@/store/machines", () => ({
+  useMachines: (sel: (s: typeof mockMachinesState) => unknown) => sel(mockMachinesState),
+}));
+
 vi.mock("@/components/molecules/WorkspaceContextMenu", () => ({
   WorkspaceContextMenu: () => null,
 }));
@@ -55,6 +67,8 @@ beforeEach(() => {
   mockRename.mockClear();
   mockRemove.mockClear();
   DEFAULT_PROPS.onOpen.mockClear();
+  mockMachineState.machineId = null;
+  mockMachinesState.machines = [];
 });
 
 describe("WorkspaceRow", () => {
@@ -95,6 +109,48 @@ describe("WorkspaceRow", () => {
     const ws = makeWorkspace({ remoteHost: undefined });
     render(<WorkspaceRow {...DEFAULT_PROPS} workspace={ws} />);
     expect(screen.queryByTitle(/./)).not.toBeInTheDocument();
+  });
+
+  it("shows the home-machine icon when homed on a different, resolvable machine", () => {
+    mockMachineState.machineId = "this-machine";
+    mockMachinesState.machines = [
+      { id: "other-machine", name: "Homelab", hostname: "homelab", pairedAt: "2024-01-01", lastSeenAt: null, online: true },
+    ];
+    const ws = makeWorkspace({ homeMachineId: "other-machine" });
+    render(<WorkspaceRow {...DEFAULT_PROPS} workspace={ws} />);
+    expect(screen.getByTitle("Homed on Homelab (online)")).toBeInTheDocument();
+  });
+
+  it("shows offline in the tooltip when the home machine is not online", () => {
+    mockMachineState.machineId = "this-machine";
+    mockMachinesState.machines = [
+      { id: "other-machine", name: "Homelab", hostname: "homelab", pairedAt: "2024-01-01", lastSeenAt: null, online: false },
+    ];
+    const ws = makeWorkspace({ homeMachineId: "other-machine" });
+    render(<WorkspaceRow {...DEFAULT_PROPS} workspace={ws} />);
+    expect(screen.getByTitle("Homed on Homelab (offline)")).toBeInTheDocument();
+  });
+
+  it("does not show the home-machine icon when homed on this machine", () => {
+    mockMachineState.machineId = "this-machine";
+    mockMachinesState.machines = [
+      { id: "this-machine", name: "This laptop", hostname: "this", pairedAt: "2024-01-01", lastSeenAt: null, online: true },
+    ];
+    const ws = makeWorkspace({ homeMachineId: "this-machine" });
+    render(<WorkspaceRow {...DEFAULT_PROPS} workspace={ws} />);
+    expect(screen.queryByTitle(/Homed on/)).not.toBeInTheDocument();
+  });
+
+  it("does not show the home-machine icon when homeMachineId is null", () => {
+    const ws = makeWorkspace({ homeMachineId: null });
+    render(<WorkspaceRow {...DEFAULT_PROPS} workspace={ws} />);
+    expect(screen.queryByTitle(/Homed on/)).not.toBeInTheDocument();
+  });
+
+  it("does not show the home-machine icon when the home machine can't be resolved from the list", () => {
+    const ws = makeWorkspace({ homeMachineId: "unknown-machine" });
+    render(<WorkspaceRow {...DEFAULT_PROPS} workspace={ws} />);
+    expect(screen.queryByTitle(/Homed on/)).not.toBeInTheDocument();
   });
 
   it("renders without error when sessionCount is 0 (running=false)", () => {

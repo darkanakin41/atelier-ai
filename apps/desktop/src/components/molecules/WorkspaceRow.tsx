@@ -7,9 +7,13 @@ import { WorkspaceAvatar } from "@/components/atoms/WorkspaceAvatar";
 import { WorkspaceTypeIcon } from "@/components/atoms/WorkspaceTypeIcon";
 import { WorkspaceContextMenu } from "@/components/molecules/WorkspaceContextMenu";
 import { RemoteHostIcon } from "@/components/atoms/RemoteHostIcon";
+import { HomeMachineIcon } from "@/components/atoms/HomeMachineIcon";
 import { AGENTS } from "@/lib/agents";
 import { workspaceSubtitle } from "@/lib/workspaceType";
 import { useWorkspaces, type Workspace } from "@/store/workspaces";
+import { useMachine } from "@/store/machine";
+import { useMachines } from "@/store/machines";
+import { resolveHomeMachine } from "@/lib/workspaceMachine";
 import { cn } from "@/lib/utils";
 import { FLAGGED_COLOR } from "@/lib/flagColors";
 import type { SessionStatus } from "@/lib/sessionStatus";
@@ -31,6 +35,12 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, hasFlagg
   const [draft, setDraft] = useState(workspace.name);
   const rename = useWorkspaces((s) => s.rename);
   const remove = useWorkspaces((s) => s.remove);
+  const machineId = useMachine((s) => s.machineId);
+  const machines = useMachines((s) => s.machines);
+  const homeMachine =
+    workspace.homeMachineId && workspace.homeMachineId !== machineId
+      ? resolveHomeMachine(machines, workspace.homeMachineId)
+      : undefined;
 
   function startEdit(e: React.MouseEvent) {
     e.stopPropagation();
@@ -126,6 +136,14 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, hasFlagg
 
             {workspace.remoteHost && (
               <RemoteHostIcon host={workspace.remoteHost} className="size-2.5 text-muted-foreground/40" />
+            )}
+
+            {homeMachine && (
+              <HomeMachineIcon
+                machineName={homeMachine.name}
+                online={homeMachine.online}
+                className="size-2.5 text-muted-foreground/40"
+              />
             )}
 
             {hasExited ? (

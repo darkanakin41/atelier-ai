@@ -38,6 +38,11 @@ vi.mock("./backend", () => ({
   useBackend: { getState: () => mockBackendState },
 }));
 
+const mockMachineState = vi.hoisted(() => ({ machineId: null as string | null }));
+vi.mock("./machine", () => ({
+  useMachine: { getState: () => mockMachineState },
+}));
+
 const { mockToast } = vi.hoisted(() => ({
   mockToast: Object.assign(vi.fn().mockReturnValue("toast-id-1"), {
     dismiss: vi.fn(),
@@ -114,6 +119,7 @@ beforeEach(() => {
   mockMarkOnline.mockReset();
   mockMarkOffline.mockReset();
   mockBackendState.online = false;
+  mockMachineState.machineId = null;
 });
 
 // --- load() ---
@@ -148,6 +154,22 @@ describe("useWorkspaces.load", () => {
     expect(ws?.env).toEqual({ FOO: "bar" });
     expect(ws?.sessionCount).toBe(3);
     expect(mockMarkOnline).toHaveBeenCalled();
+  });
+
+  it("maps homeMachineId from the backend row", async () => {
+    const id = crypto.randomUUID();
+    const cached = [makeWs({ id })];
+    const bw = { ...makeBackendWs(id), homeMachineId: "machine-1" };
+    mockGet.mockImplementation((key: string) => {
+      if (key === "workspaces") return Promise.resolve(cached);
+      return Promise.resolve(null);
+    });
+    mockClient.getWorkspaces.mockResolvedValue([bw]);
+
+    await useWorkspaces.getState().load();
+
+    const ws = useWorkspaces.getState().workspaces.find((w) => w.id === id);
+    expect(ws?.homeMachineId).toBe("machine-1");
   });
 
   it("falls back to local cache when backend is unreachable", async () => {
@@ -374,6 +396,32 @@ describe("useWorkspaces.create", () => {
     const id = await useWorkspaces.getState().create({ name: "W", folder: "/f", agentId: "claude" });
     expect(useWorkspaces.getState().pendingSync).toContain(id);
     expect(mockMarkOffline).toHaveBeenCalled();
+  });
+
+  it("homes a local workspace on this machine when paired", async () => {
+    mockMachineState.machineId = "this-machine";
+    mockClient.createWorkspace.mockResolvedValue({});
+    await useWorkspaces.getState().create({ name: "W", folder: "/f", agentId: "claude" });
+    expect(useWorkspaces.getState().workspaces[0].homeMachineId).toBe("this-machine");
+    expect(mockClient.createWorkspace).toHaveBeenCalledWith(
+      expect.objectContaining({ homeMachineId: "this-machine" }),
+    );
+  });
+
+  it("leaves homeMachineId null for a local workspace when unpaired", async () => {
+    mockClient.createWorkspace.mockResolvedValue({});
+    await useWorkspaces.getState().create({ name: "W", folder: "/f", agentId: "claude" });
+    expect(useWorkspaces.getState().workspaces[0].homeMachineId).toBeNull();
+  });
+
+  it("leaves homeMachineId null for an SSH (remoteHost) workspace even when paired", async () => {
+    mockMachineState.machineId = "this-machine";
+    mockClient.createWorkspace.mockResolvedValue({});
+    await useWorkspaces.getState().create({ name: "W", folder: "/f", agentId: "claude", remoteHost: "myserver" });
+    expect(useWorkspaces.getState().workspaces[0].homeMachineId).toBeNull();
+    expect(mockClient.createWorkspace).toHaveBeenCalledWith(
+      expect.objectContaining({ homeMachineId: null }),
+    );
   });
 });
 

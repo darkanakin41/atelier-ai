@@ -80,6 +80,7 @@ export function makeBackendClient(baseUrl: string) {
       req<ListTicketsResponse>("POST", "/tickets/list", { connectionId, query, ...(pageToken !== undefined ? { pageToken } : {}) }),
     getTicket: (connectionId: string, id: string) =>
       req<Ticket>("POST", "/tickets/get", { connectionId, id }),
+    getMachines: () => req<Machine[]>("GET", "/machines"),
     pairMachine: (body: PairMachine) => req<Machine>("POST", "/machines", body),
     heartbeat: (id: string) => req<void>("PATCH", `/machines/${id}/heartbeat`),
   };
