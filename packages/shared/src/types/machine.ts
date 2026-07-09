@@ -2,8 +2,8 @@ import { z } from "zod";
 
 export const MachineSchema = z.object({
   id: z.string().uuid(),
-  name: z.string().min(1),
-  hostname: z.string().min(1),
+  name: z.string().min(1).max(255),
+  hostname: z.string().min(1).max(255),
   pairedAt: z.string().datetime(),
   lastSeenAt: z.string().datetime().nullable(),
   online: z.boolean(),

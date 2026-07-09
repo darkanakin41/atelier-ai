@@ -28,6 +28,7 @@ pub fn run() {
             commands::pty::pty_resize,
             commands::pty::pty_kill,
             commands::agents::check_agent_binary,
+            commands::system::get_hostname,
             commands::ssh::read_ssh_hosts,
             commands::ssh::remote_ls,
             commands::claude_account::read_local_claude_account,

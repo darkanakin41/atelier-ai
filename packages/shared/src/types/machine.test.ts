@@ -33,6 +33,14 @@ describe("MachineSchema", () => {
     expect(() => MachineSchema.parse({ ...VALID_MACHINE, hostname: "" })).toThrow();
   });
 
+  it("rejects a name longer than 255 chars", () => {
+    expect(() => MachineSchema.parse({ ...VALID_MACHINE, name: "a".repeat(256) })).toThrow();
+  });
+
+  it("rejects a hostname longer than 255 chars", () => {
+    expect(() => MachineSchema.parse({ ...VALID_MACHINE, hostname: "a".repeat(256) })).toThrow();
+  });
+
   it("rejects invalid pairedAt datetime", () => {
     expect(() => MachineSchema.parse({ ...VALID_MACHINE, pairedAt: "not-a-date" })).toThrow();
   });
