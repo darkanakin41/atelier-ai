@@ -21,6 +21,7 @@ import { PaneTreeView } from "@/components/organisms/PaneTreeView";
 import { collectLeaves } from "@/lib/paneTree";
 import { computeDropZone } from "@/lib/dropZone";
 import { deriveSessionTitle } from "@/lib/sessionTitle";
+import { needsCloseConfirm } from "@/lib/sessionStatus";
 import { ErrorBoundary } from "@/components/atoms/ErrorBoundary";
 import { ScriptDrawer, type DrawerScript } from "@/components/ScriptDrawer";
 import { NewWorkspacePage } from "@/components/NewWorkspacePage";
@@ -110,6 +111,7 @@ function App() {
   const canLaunchHere = !activeWorkspace || canLaunch(activeWorkspace);
   const homeMachine = resolveHomeMachine(machines, activeWorkspace?.homeMachineId);
   const { confirm: confirmQuit, confirmDialogJsx: quitConfirmDialogJsx } = useConfirm();
+  const { confirm: confirmClosePane, confirmDialogJsx: closePaneConfirmDialogJsx } = useConfirm();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState("general");
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -262,9 +264,33 @@ function App() {
       if (e.ctrlKey && e.altKey && e.key === "l") { focusAdjacentPane("right"); return true; }
       if (e.ctrlKey && e.altKey && e.key === "k") { focusAdjacentPane("up"); return true; }
       if (e.ctrlKey && e.altKey && e.key === "j") { focusAdjacentPane("down"); return true; }
+      if (e.ctrlKey && e.altKey && e.key === "w") {
+        const sid = activeLayout?.activeSessionId;
+        const activeSession =
+          activeLayout?.root && sid
+            ? collectLeaves(activeLayout.root).find((l) => l.session.sessionId === sid)?.session
+            : undefined;
+        if (activeId && sid && activeSession) {
+          const closeFocusedPane = () => {
+            setFullscreenSessionId((cur) => (cur === sid ? undefined : cur));
+            closeSession(activeId, sid);
+          };
+          if (needsCloseConfirm(activeSession.status)) {
+            void confirmClosePane({
+              title: "Close running session?",
+              description: "The agent process will be terminated.",
+              confirmLabel: "Close",
+              destructive: true,
+            }).then((ok) => { if (ok) closeFocusedPane(); });
+          } else {
+            closeFocusedPane();
+          }
+        }
+        return true;
+      }
       return false;
     },
-    [activeId, addSession, addTerminalSession, deactivate, activeLayout, splitPane, focusAdjacentPane, isWorkbenchSpace, canLaunchHere],
+    [activeId, addSession, addTerminalSession, deactivate, activeLayout, splitPane, focusAdjacentPane, isWorkbenchSpace, canLaunchHere, closeSession, confirmClosePane],
   );
 
   // Restore terminal focus whenever the active workspace or active session changes.
@@ -426,7 +452,7 @@ function App() {
                     <Button
                       variant="ghost"
                       size="icon-sm"
-                      title="New terminal (Ctrl+Shift+S)"
+                      title="New terminal session (Ctrl+Shift+S)"
                       onClick={() => activeId && addTerminalSession(activeId)}
                     >
                       <SquareTerminal className="size-4" />
@@ -579,7 +605,7 @@ function App() {
                                 <Plus className="size-3.5" /> New session
                               </Button>
                               <Button variant="outline" size="sm" onClick={() => addTerminalSession(wsId)}>
-                                <SquareTerminal className="size-3.5" /> New terminal
+                                <SquareTerminal className="size-3.5" /> New terminal session
                               </Button>
                             </div>
                           ) : (
@@ -628,7 +654,6 @@ function App() {
                                 isFullscreen={session.sessionId === fsId}
                                 hidden={!!fsId && session.sessionId !== fsId}
                                 visible={isActiveWs && (!fsId || session.sessionId === fsId)}
-                                isLastPane={leaves.length === 1}
                                 onSplit={(direction) => { if (canLaunch(ws)) splitPane(wsId, session.sessionId, direction, "agent"); }}
                                 onToggleFullscreen={() =>
                                   setFullscreenSessionId((cur) =>
@@ -741,6 +766,7 @@ function App() {
         onSkip={() => setPairingSkipped(true)}
       />
       {quitConfirmDialogJsx}
+      {closePaneConfirmDialogJsx}
       <Toaster position="bottom-right" />
 
       {isWorkbenchSpace && !panelCollapsed && (

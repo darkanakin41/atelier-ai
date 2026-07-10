@@ -14,7 +14,7 @@ import { useConfirm } from "@/lib/useConfirm";
 import { computeDropZone } from "@/lib/dropZone";
 import { useState } from "react";
 import type { Session, SplitDirection } from "@/store/workspaces";
-import type { SessionEvent } from "@/lib/sessionStatus";
+import { needsCloseConfirm, type SessionEvent } from "@/lib/sessionStatus";
 import type { AgentId } from "@/lib/agents";
 import type { ControlState } from "@/lib/usePtyWatch";
 import { useMachine } from "@/store/machine";
@@ -44,7 +44,6 @@ type Props = {
   hidden: boolean;
   visible: boolean;
   onShortcut: (e: KeyboardEvent) => boolean;
-  isLastPane?: boolean;
   onRename?: (name: string) => void;
   onFlag?: (flagged: boolean) => void;
   onEvent?: (event: SessionEvent) => void;
@@ -78,7 +77,6 @@ export const SessionPane = memo(function SessionPane({
   hidden,
   visible,
   onShortcut,
-  isLastPane = false,
   onRename,
   onFlag,
   onEvent,
@@ -285,7 +283,7 @@ export const SessionPane = memo(function SessionPane({
         </button>
         <button
           type="button"
-          onClick={(e) => { e.stopPropagation(); if (isLastPane) { void confirmClose({ title: "Close last session?", description: "The workspace will be empty.", confirmLabel: "Close", destructive: true }).then((ok) => { if (ok) onClose(); }); } else { onClose(); } }}
+          onClick={(e) => { e.stopPropagation(); if (needsCloseConfirm(session.status)) { void confirmClose({ title: "Close running session?", description: "The agent process will be terminated.", confirmLabel: "Close", destructive: true }).then((ok) => { if (ok) onClose(); }); } else { onClose(); } }}
           className="rounded p-0.5 text-muted-foreground/25 transition-colors hover:bg-destructive/15 hover:text-destructive/60"
           tabIndex={-1}
           title="Close session"
@@ -393,8 +391,7 @@ export const SessionPane = memo(function SessionPane({
   prev.agentId === next.agentId &&
   prev.remoteHost === next.remoteHost &&
   prev.statusPath === next.statusPath &&
-  prev.fontSize === next.fontSize &&
-  prev.isLastPane === next.isLastPane,
+  prev.fontSize === next.fontSize,
 );
 
 SessionPane.displayName = "SessionPane";

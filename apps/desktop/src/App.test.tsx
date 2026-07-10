@@ -224,6 +224,7 @@ const LAYOUT = { activeSessionId: "s1", root: undefined };
 beforeEach(() => {
   mockStore.addSession.mockReset();
   mockStore.addTerminalSession.mockReset();
+  mockStore.closeSession.mockReset();
   mockStore.stepResize.mockReset();
   mockStore.dropSession.mockReset();
   mockStore.workspaces = [];
@@ -1051,24 +1052,24 @@ describe("workspace-machine launch gating", () => {
     expect(mockStore.addTerminalSession).not.toHaveBeenCalled();
   });
 
-  it("hides New session/New terminal in the empty-pane-tree CTA when homed elsewhere", () => {
+  it("hides New session/New terminal session in the empty-pane-tree CTA when homed elsewhere", () => {
     mockMachine.machineId = "this-machine";
     mockStore.workspaces = [HOMED_ELSEWHERE];
     mockStore.activeId = WORKBENCH.id;
     mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: undefined, root: null } };
     renderApp();
     expect(screen.queryByText("New session")).not.toBeInTheDocument();
-    expect(screen.queryByText("New terminal")).not.toBeInTheDocument();
+    expect(screen.queryByText("New terminal session")).not.toBeInTheDocument();
     expect(screen.getAllByText(/Homed on/).length).toBeGreaterThan(0);
   });
 
-  it("shows New session/New terminal in the empty-pane-tree CTA when launchable", () => {
+  it("shows New session/New terminal session in the empty-pane-tree CTA when launchable", () => {
     mockStore.workspaces = [WORKBENCH];
     mockStore.activeId = WORKBENCH.id;
     mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: undefined, root: null } };
     renderApp();
     expect(screen.getByText("New session")).toBeInTheDocument();
-    expect(screen.getByText("New terminal")).toBeInTheDocument();
+    expect(screen.getByText("New terminal session")).toBeInTheDocument();
   });
 
   it("treats a workspace as launchable before the machine store has loaded, even if homed elsewhere", () => {
@@ -1119,5 +1120,57 @@ describe("workspace-machine launch gating", () => {
     renderApp();
     fireEvent.keyDown(window, { ctrlKey: true, altKey: true, key: "ArrowRight" });
     expect(mockStore.splitPane).toHaveBeenCalledWith(WORKBENCH.id, "s1", "horizontal", "agent");
+  });
+});
+
+describe("close-focused-pane shortcut (Ctrl+Alt+W)", () => {
+  it("closes the focused pane immediately when idle, no dialog", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
+    renderApp();
+    fireEvent.keyDown(window, { ctrlKey: true, altKey: true, key: "w" });
+    expect(mockStore.closeSession).toHaveBeenCalledWith(WORKBENCH.id, "s1");
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  it("prompts for confirmation and does not close until confirmed, when the focused session is working", async () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("working") } };
+    renderApp();
+    fireEvent.keyDown(window, { ctrlKey: true, altKey: true, key: "w" });
+    expect(mockStore.closeSession).not.toHaveBeenCalled();
+    expect(screen.getByText("Close running session?")).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      await Promise.resolve();
+    });
+    expect(mockStore.closeSession).toHaveBeenCalledWith(WORKBENCH.id, "s1");
+  });
+
+  it("does not close when the confirmation is cancelled", async () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("blocked") } };
+    renderApp();
+    fireEvent.keyDown(window, { ctrlKey: true, altKey: true, key: "w" });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      await Promise.resolve();
+    });
+    expect(mockStore.closeSession).not.toHaveBeenCalled();
+  });
+
+  it("is a no-op when there is no focused session", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: undefined, root: null } };
+    renderApp();
+    fireEvent.keyDown(window, { ctrlKey: true, altKey: true, key: "w" });
+    expect(mockStore.closeSession).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 });
