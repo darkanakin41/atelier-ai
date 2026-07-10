@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   MachineControlCommandSchema,
   MachineControlEventSchema,
+  RelayLaunchRequestSchema,
 } from "./machine-control";
 
 const uuid1 = "550e8400-e29b-41d4-a716-446655440000";
@@ -183,5 +184,19 @@ describe("MachineControlEventSchema", () => {
 
   it("rejects an unknown event type", () => {
     expect(() => MachineControlEventSchema.parse({ type: "bogus" })).toThrow();
+  });
+});
+
+describe("RelayLaunchRequestSchema", () => {
+  it("accepts a valid requestingMachineId", () => {
+    expect(() => RelayLaunchRequestSchema.parse({ requestingMachineId: uuid1 })).not.toThrow();
+  });
+
+  it("rejects a missing requestingMachineId", () => {
+    expect(() => RelayLaunchRequestSchema.parse({})).toThrow();
+  });
+
+  it("rejects an invalid UUID", () => {
+    expect(() => RelayLaunchRequestSchema.parse({ requestingMachineId: "not-a-uuid" })).toThrow();
   });
 });

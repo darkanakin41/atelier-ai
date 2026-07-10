@@ -8,7 +8,7 @@ import {
   useSensors,
   type DragEndEvent,
 } from "@dnd-kit/core";
-import { Plus, SquareTerminal, PanelRightClose, PanelRightOpen, CircleHelp } from "lucide-react";
+import { Plus, SquareTerminal, PanelRightClose, PanelRightOpen, CircleHelp, Radio } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Toaster } from "@/components/ui/sonner";
@@ -120,6 +120,23 @@ function App() {
   // machineId yet, so a user must always be able to dismiss it rather than
   // get stuck if the backend isn't reachable at boot.
   const [pairingSkipped, setPairingSkipped] = useState(false);
+  const [relayLaunching, setRelayLaunching] = useState(false);
+
+  const requestRemoteLaunch = useCallback(async () => {
+    const requestingMachineId = useMachine.getState().machineId;
+    if (!activeId || !requestingMachineId) return;
+    setRelayLaunching(true);
+    try {
+      const session = await useBackend.getState().client.relayLaunch(activeId, requestingMachineId);
+      addWatchSession(activeId, session.id);
+    } catch (err) {
+      toast.error("Remote launch failed", {
+        description: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      setRelayLaunching(false);
+    }
+  }, [activeId, addWatchSession]);
 
   useEffect(() => {
     // Load backend config first so workspaces.load() uses the correct URL
@@ -162,8 +179,16 @@ function App() {
   // actually open/close the connection outright.
   useEffect(() => {
     if (!machineId || !backendConfigured) return;
+    machineControlClient.onLaunch = (workspace) => {
+      toast.info("Hosting a remote session", {
+        description: `${workspace.name} was launched here on another machine's behalf.`,
+      });
+    };
     machineControlClient.connect(machineId);
-    return () => machineControlClient.close();
+    return () => {
+      machineControlClient.onLaunch = undefined;
+      machineControlClient.close();
+    };
   }, [machineId, backendConfigured]);
 
   const [drawerScripts, setDrawerScripts] = useState<Record<string, DrawerScript>>({});
@@ -418,12 +443,24 @@ function App() {
                       />
                     )}
                   </>
+                ) : homeMachine?.online ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="font-mono text-[10px] text-muted-foreground/60"
+                    title={`Trigger a session on ${homeMachine.name} and watch it from here`}
+                    disabled={relayLaunching}
+                    onClick={() => void requestRemoteLaunch()}
+                  >
+                    <Radio className="size-3.5" />
+                    {relayLaunching ? "Requesting…" : `Request remote launch (${homeMachine.name})`}
+                  </Button>
                 ) : (
                   <span
                     className="font-mono text-[10px] text-muted-foreground/60"
                     title={
                       homeMachine
-                        ? `Homed on ${homeMachine.name} (${homeMachine.online ? "online" : "offline"}) — launch from that machine`
+                        ? `Homed on ${homeMachine.name} (offline) — launch from that machine`
                         : "Homed on another machine — launch from that machine"
                     }
                   >

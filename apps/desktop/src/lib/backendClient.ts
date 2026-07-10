@@ -12,8 +12,10 @@ import type {
   CreateWorkspace,
   UpdateWorkspace,
   Session,
+  CreateSession,
   Machine,
   PairMachine,
+  RelayLaunchRequest,
 } from "@atelier/shared";
 
 async function request<T>(
@@ -59,7 +61,7 @@ export function makeBackendClient(baseUrl: string) {
       req<Workspace>("PATCH", `/workspaces/${id}`, body),
     deleteWorkspace: (id: string) => req<void>("DELETE", `/workspaces/${id}`),
     getSessions: (workspaceId: string) => req<Session[]>("GET", `/workspaces/${workspaceId}/sessions`),
-    createSession: (body: { id: string; workspaceId: string }) =>
+    createSession: (body: CreateSession) =>
       req<Session>("POST", "/sessions", body),
     closeSession: (id: string, exitCode: number | null) =>
       req<Session>("PATCH", `/sessions/${id}/close`, { exitCode }),
@@ -83,6 +85,10 @@ export function makeBackendClient(baseUrl: string) {
     getMachines: () => req<Machine[]>("GET", "/machines"),
     pairMachine: (body: PairMachine) => req<Machine>("POST", "/machines", body),
     heartbeat: (id: string) => req<void>("PATCH", `/machines/${id}/heartbeat`),
+    relayLaunch: (workspaceId: string, requestingMachineId: string) =>
+      req<Session>("POST", `/workspaces/${workspaceId}/relay-launch`, {
+        requestingMachineId,
+      } satisfies RelayLaunchRequest),
   };
 }
 

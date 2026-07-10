@@ -465,4 +465,27 @@ describe("makeBackendClient", () => {
       await expect(client.heartbeat("machine-1")).rejects.toMatchObject({ status: 404 });
     });
   });
+
+  describe("relayLaunch()", () => {
+    it("calls POST /workspaces/:id/relay-launch with the requesting machine's id", async () => {
+      const session = { id: "session-1", workspaceId: "ws-1", status: "running" };
+      mockFetch.mockResolvedValue(mockResponse(200, session));
+
+      const client = makeBackendClient(BASE);
+      const result = await client.relayLaunch("ws-1", "machine-1");
+
+      const [url, init] = mockFetch.mock.calls[0];
+      expect(url).toBe(`${BASE}/workspaces/ws-1/relay-launch`);
+      expect(init.method).toBe("POST");
+      expect(JSON.parse(init.body as string)).toEqual({ requestingMachineId: "machine-1" });
+      expect(result).toEqual(session);
+    });
+
+    it("rejects with the response status attached when the home machine is offline", async () => {
+      mockFetch.mockResolvedValue(mockResponse(409, { error: "home machine is offline" }));
+
+      const client = makeBackendClient(BASE);
+      await expect(client.relayLaunch("ws-1", "machine-1")).rejects.toMatchObject({ status: 409 });
+    });
+  });
 });

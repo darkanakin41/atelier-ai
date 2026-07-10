@@ -12,7 +12,20 @@ const mockDb = vi.hoisted(() => ({
 
 vi.mock("../db/client.js", () => ({ db: mockDb }));
 
+const mockControl = vi.hoisted(() => ({
+  isMachineOnline: vi.fn(),
+  sendCommand: vi.fn(),
+  awaitLaunchAck: vi.fn(),
+}));
+vi.mock("../ws/machine-control.js", () => mockControl);
+
+const mockMachines = vi.hoisted(() => ({ machineExists: vi.fn() }));
+vi.mock("../db/machines.js", () => mockMachines);
+
 const WS_ID = "00000000-0000-4000-8000-000000000001";
+const MACHINE_ID = "00000000-0000-4000-8000-000000000051";
+const REQUESTING_MACHINE_ID = "00000000-0000-4000-8000-000000000052";
+const SESSION_ID = "00000000-0000-4000-8000-000000000053";
 
 const sampleWorkspace = {
   id: WS_ID,
@@ -195,6 +208,138 @@ describe("workspaceRoutes", () => {
 
       expect(res.statusCode).toBe(404);
       expect(res.json()).toEqual({ error: "not found" });
+    });
+  });
+
+  describe("POST /workspaces/:id/relay-launch", () => {
+    function mockSelectChain(rows: unknown[]) {
+      const chain = { from: vi.fn(), where: vi.fn() };
+      chain.from.mockReturnValue(chain);
+      chain.where.mockResolvedValue(rows);
+      return chain;
+    }
+
+    function post(body: unknown) {
+      return app.inject({
+        method: "POST",
+        url: `/workspaces/${WS_ID}/relay-launch`,
+        headers: { "content-type": "application/json" },
+        payload: JSON.stringify(body),
+      });
+    }
+
+    beforeEach(() => {
+      mockMachines.machineExists.mockResolvedValue(true);
+    });
+
+    it("returns 400 when the body is missing requestingMachineId", async () => {
+      const res = await post({});
+      expect(res.statusCode).toBe(400);
+    });
+
+    it("returns 400 when the requesting machine is not a paired machine", async () => {
+      mockMachines.machineExists.mockResolvedValue(false);
+
+      const res = await post({ requestingMachineId: REQUESTING_MACHINE_ID });
+
+      expect(res.statusCode).toBe(400);
+      expect(res.json()).toEqual({ error: "requesting machine is not paired" });
+      expect(mockDb.select).not.toHaveBeenCalled();
+    });
+
+    it("returns 404 when the workspace does not exist", async () => {
+      mockDb.select.mockReturnValueOnce(mockSelectChain([]));
+
+      const res = await post({ requestingMachineId: REQUESTING_MACHINE_ID });
+
+      expect(res.statusCode).toBe(404);
+    });
+
+    it("returns 400 when the workspace has no home machine", async () => {
+      mockDb.select.mockReturnValueOnce(mockSelectChain([{ ...sampleWorkspace, homeMachineId: null }]));
+
+      const res = await post({ requestingMachineId: REQUESTING_MACHINE_ID });
+
+      expect(res.statusCode).toBe(400);
+      expect(mockControl.sendCommand).not.toHaveBeenCalled();
+    });
+
+    it("returns 409 when the home machine is offline", async () => {
+      mockDb.select.mockReturnValueOnce(mockSelectChain([{ ...sampleWorkspace, homeMachineId: MACHINE_ID }]));
+      mockControl.isMachineOnline.mockReturnValue(false);
+
+      const res = await post({ requestingMachineId: REQUESTING_MACHINE_ID });
+
+      expect(res.statusCode).toBe(409);
+      expect(mockControl.sendCommand).not.toHaveBeenCalled();
+    });
+
+    it("returns 409 when sendCommand fails to deliver (machine went offline mid-request)", async () => {
+      mockDb.select.mockReturnValueOnce(mockSelectChain([{ ...sampleWorkspace, homeMachineId: MACHINE_ID }]));
+      mockControl.isMachineOnline.mockReturnValue(true);
+      mockControl.sendCommand.mockReturnValue(false);
+
+      const res = await post({ requestingMachineId: REQUESTING_MACHINE_ID });
+
+      expect(res.statusCode).toBe(409);
+      expect(mockControl.awaitLaunchAck).not.toHaveBeenCalled();
+    });
+
+    it("returns 504 when the home machine never acks", async () => {
+      mockDb.select.mockReturnValueOnce(mockSelectChain([{ ...sampleWorkspace, homeMachineId: MACHINE_ID }]));
+      mockControl.isMachineOnline.mockReturnValue(true);
+      mockControl.sendCommand.mockReturnValue(true);
+      mockControl.awaitLaunchAck.mockRejectedValue(new Error("timed out waiting for the home machine to respond"));
+
+      const res = await post({ requestingMachineId: REQUESTING_MACHINE_ID });
+
+      expect(res.statusCode).toBe(504);
+      expect(res.json()).toEqual({ error: "timed out waiting for the home machine to respond" });
+    });
+
+    it("sends a launchWorkspace command with a fresh requestId and the requesting machine's id", async () => {
+      mockDb.select.mockReturnValueOnce(mockSelectChain([{ ...sampleWorkspace, homeMachineId: MACHINE_ID }]));
+      mockControl.isMachineOnline.mockReturnValue(true);
+      mockControl.sendCommand.mockReturnValue(true);
+      mockControl.awaitLaunchAck.mockResolvedValue(SESSION_ID);
+      mockDb.select.mockReturnValueOnce(mockSelectChain([{ id: SESSION_ID, workspaceId: WS_ID }]));
+
+      await post({ requestingMachineId: REQUESTING_MACHINE_ID });
+
+      expect(mockControl.sendCommand).toHaveBeenCalledWith(MACHINE_ID, {
+        type: "launchWorkspace",
+        requestId: expect.any(String),
+        workspaceId: WS_ID,
+        requestingMachineId: REQUESTING_MACHINE_ID,
+      });
+      const [, command] = mockControl.sendCommand.mock.calls[0];
+      expect(mockControl.awaitLaunchAck).toHaveBeenCalledWith(command.requestId);
+    });
+
+    it("returns the session row once the home machine acks", async () => {
+      mockDb.select.mockReturnValueOnce(mockSelectChain([{ ...sampleWorkspace, homeMachineId: MACHINE_ID }]));
+      mockControl.isMachineOnline.mockReturnValue(true);
+      mockControl.sendCommand.mockReturnValue(true);
+      mockControl.awaitLaunchAck.mockResolvedValue(SESSION_ID);
+      const sessionRow = { id: SESSION_ID, workspaceId: WS_ID, ownerMachineId: MACHINE_ID };
+      mockDb.select.mockReturnValueOnce(mockSelectChain([sessionRow]));
+
+      const res = await post({ requestingMachineId: REQUESTING_MACHINE_ID });
+
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual(sessionRow);
+    });
+
+    it("returns 500 if the acked session can't be found (shouldn't happen in practice)", async () => {
+      mockDb.select.mockReturnValueOnce(mockSelectChain([{ ...sampleWorkspace, homeMachineId: MACHINE_ID }]));
+      mockControl.isMachineOnline.mockReturnValue(true);
+      mockControl.sendCommand.mockReturnValue(true);
+      mockControl.awaitLaunchAck.mockResolvedValue(SESSION_ID);
+      mockDb.select.mockReturnValueOnce(mockSelectChain([]));
+
+      const res = await post({ requestingMachineId: REQUESTING_MACHINE_ID });
+
+      expect(res.statusCode).toBe(500);
     });
   });
 });

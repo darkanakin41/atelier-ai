@@ -1,8 +1,17 @@
 import { useBackend } from "@/store/backend";
+import { useMachine } from "@/store/machine";
+import { useWorkspaces, type Workspace } from "@/store/workspaces";
+import { buildCommand } from "./agents";
+import { spawnSession, type SpawnedSession } from "./spawnSession";
 import { MachineControlCommandSchema, type MachineControlCommand, type MachineControlEvent } from "@atelier/shared";
 
 const INITIAL_BACKOFF_MS = 1_000;
 const MAX_BACKOFF_MS = 30_000;
+// A relay-launched session has no visible pane to size it, unlike a mounted
+// Terminal (which sizes from the real xterm instance) — a fixed default is
+// fine since nothing renders these rows/cols.
+const HEADLESS_ROWS = 24;
+const HEADLESS_COLS = 80;
 
 // Unlike PtyWatcher (apps/desktop/src/lib/ptyStreaming.ts), which just stops
 // delivering frames on an unexpected close, a dropped control connection
@@ -14,6 +23,11 @@ export class MachineControlClient {
   private deliberateClose = false;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private backoffMs = INITIAL_BACKOFF_MS;
+
+  // Set by App.tsx to surface a passive indicator (e.g. a toast) when this
+  // machine spawns a session on another machine's behalf — kept out of this
+  // class so it stays free of UI concerns.
+  onLaunch?: (workspace: Workspace, spawned: SpawnedSession) => void;
 
   connect(machineId: string): void {
     this.machineId = machineId;
@@ -56,7 +70,7 @@ export class MachineControlClient {
         return;
       }
       const parsed = MachineControlCommandSchema.safeParse(json);
-      if (parsed.success) this.handleCommand(parsed.data);
+      if (parsed.success) void this.handleCommand(parsed.data);
     };
 
     ws.onclose = (ev) => {
@@ -90,15 +104,37 @@ export class MachineControlClient {
     }, this.backoffMs);
   }
 
-  // No real spawn/write handling yet — that lands with the relay-launch and
-  // relay-input phases. For now, a launch request gets an honest "not yet"
-  // reply instead of silently hanging; other command kinds are no-ops.
-  private handleCommand(command: MachineControlCommand): void {
-    if (command.type === "launchWorkspace") {
+  // writeInput/resize/killSession are no-ops until the relay-input phase.
+  private async handleCommand(command: MachineControlCommand): Promise<void> {
+    if (command.type !== "launchWorkspace") return;
+    const { requestId, workspaceId, requestingMachineId } = command;
+    try {
+      const workspace = useWorkspaces.getState().workspaces.find((w) => w.id === workspaceId);
+      if (!workspace) throw new Error("workspace not found on this machine");
+
+      const machineId = useMachine.getState().machineId;
+      if (!machineId) throw new Error("this machine is not paired");
+
+      const cmd = buildCommand(workspace.agentId, workspace.folder);
+      const spawned = await spawnSession({
+        command: cmd.command,
+        args: cmd.args,
+        cwd: cmd.cwd,
+        env: workspace.env,
+        rows: HEADLESS_ROWS,
+        cols: HEADLESS_COLS,
+        workspaceId,
+        ownerMachineId: machineId,
+        controllerMachineId: requestingMachineId,
+      });
+
+      this.send({ type: "launchAck", requestId, sessionId: spawned.sessionId });
+      this.onLaunch?.(workspace, spawned);
+    } catch (err) {
       this.send({
         type: "launchError",
-        requestId: command.requestId,
-        message: "relay launch is not implemented yet",
+        requestId,
+        message: err instanceof Error ? err.message : String(err),
       });
     }
   }

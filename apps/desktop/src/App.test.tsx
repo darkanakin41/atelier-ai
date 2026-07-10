@@ -47,7 +47,7 @@ vi.mock("@dnd-kit/core", async (importOriginal) => {
 // --- Toast + Toaster stubs (exit-toast branching) ---
 const toastApi = vi.hoisted(() => {
   const fn = vi.fn();
-  return { toast: Object.assign(fn, { error: vi.fn() }) };
+  return { toast: Object.assign(fn, { error: vi.fn(), info: vi.fn() }) };
 });
 vi.mock("sonner", () => ({ toast: toastApi.toast }));
 vi.mock("@/components/ui/sonner", () => ({ Toaster: () => <div /> }));
@@ -79,6 +79,7 @@ const mockStore = vi.hoisted(() => ({
   probe: vi.fn(() => Promise.resolve()),
   flagSession: vi.fn(),
   markClaudeSessionStarted: vi.fn(),
+  addWatchSession: vi.fn(),
 }));
 
 vi.mock("@/store/workspaces", () => ({
@@ -96,7 +97,7 @@ const mockBackend = vi.hoisted(() => ({
   load: vi.fn(() => Promise.resolve()),
   online: false,
   url: "http://localhost:3000",
-  client: { heartbeat: vi.fn(() => Promise.resolve()) },
+  client: { heartbeat: vi.fn(() => Promise.resolve()), relayLaunch: vi.fn() },
 }));
 vi.mock("@/store/backend", () => ({
   DEFAULT_URL: "http://localhost:3000",
@@ -141,7 +142,11 @@ vi.mock("@/lib/useNotificationWatcher", () => ({ useNotificationWatcher: vi.fn()
 vi.mock("@/lib/useThemeVars", () => ({ useThemeVars: vi.fn() }));
 vi.mock("@/lib/highlight", () => ({ getHljs: vi.fn(() => Promise.resolve()) }));
 
-const mockControlClient = vi.hoisted(() => ({ connect: vi.fn(), close: vi.fn() }));
+const mockControlClient = vi.hoisted(() => ({
+  connect: vi.fn(),
+  close: vi.fn(),
+  onLaunch: undefined as undefined | ((workspace: { name: string }, spawned: { sessionId: string }) => void),
+}));
 vi.mock("@/lib/MachineControlClient", () => ({ machineControlClient: mockControlClient }));
 
 // --- Heavy child component stubs ---
@@ -229,6 +234,9 @@ beforeEach(() => {
   winApi.destroy.mockReset();
   toastApi.toast.mockReset();
   toastApi.toast.error.mockReset();
+  toastApi.toast.info.mockReset();
+  mockStore.addWatchSession.mockReset();
+  mockBackend.client.relayLaunch.mockReset();
   mockStore.applyDerivedTitle.mockReset();
   mockStore.updateLiveCwd.mockReset();
   mockStore.markShellReady.mockReset();
@@ -814,6 +822,19 @@ describe("machine control socket", () => {
     unmount();
     expect(mockControlClient.close).toHaveBeenCalledTimes(1);
   });
+
+  it("shows a passive-indicator toast when the control client reports a relay launch", () => {
+    mockBackend.url = "http://myserver:4000";
+    mockMachine.machineId = "machine-1";
+    renderApp();
+
+    mockControlClient.onLaunch?.({ name: "My WB" }, { sessionId: "session-1" });
+
+    expect(toastApi.toast.info).toHaveBeenCalledWith(
+      "Hosting a remote session",
+      expect.objectContaining({ description: expect.stringContaining("My WB") }),
+    );
+  });
 });
 
 describe("workspace-machine launch gating", () => {
@@ -871,6 +892,104 @@ describe("workspace-machine launch gating", () => {
     mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
     renderApp();
     expect(screen.getByTitle("Watch a live session")).toBeInTheDocument();
+  });
+
+  it("shows a 'Request remote launch' button in the header when the home machine is online", () => {
+    mockMachine.machineId = "this-machine";
+    mockMachines.machines = [
+      { id: "other-machine", name: "Homelab", hostname: "homelab", pairedAt: "2024-01-01", lastSeenAt: null, online: true },
+    ];
+    mockStore.workspaces = [HOMED_ELSEWHERE];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    renderApp();
+    expect(screen.getByRole("button", { name: /Request remote launch \(Homelab\)/ })).toBeInTheDocument();
+  });
+
+  it("triggers relayLaunch and watches the returned session when 'Request remote launch' is clicked", async () => {
+    mockMachine.machineId = "this-machine";
+    mockMachines.machines = [
+      { id: "other-machine", name: "Homelab", hostname: "homelab", pairedAt: "2024-01-01", lastSeenAt: null, online: true },
+    ];
+    mockStore.workspaces = [HOMED_ELSEWHERE];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    mockBackend.client.relayLaunch.mockResolvedValue({ id: "session-1" });
+    renderApp();
+
+    fireEvent.click(screen.getByRole("button", { name: /Request remote launch \(Homelab\)/ }));
+
+    expect(mockBackend.client.relayLaunch).toHaveBeenCalledWith(WORKBENCH.id, "this-machine");
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(mockStore.addWatchSession).toHaveBeenCalledWith(WORKBENCH.id, "session-1");
+  });
+
+  it("does not call relayLaunch when this machine isn't paired", () => {
+    mockMachine.machineId = null;
+    mockMachines.machines = [
+      { id: "other-machine", name: "Homelab", hostname: "homelab", pairedAt: "2024-01-01", lastSeenAt: null, online: true },
+    ];
+    mockStore.workspaces = [HOMED_ELSEWHERE];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    renderApp();
+
+    fireEvent.click(screen.getByRole("button", { name: /Request remote launch \(Homelab\)/ }));
+
+    expect(mockBackend.client.relayLaunch).not.toHaveBeenCalled();
+  });
+
+  it("disables the button and shows 'Requesting…' while the relay launch is in flight", async () => {
+    mockMachine.machineId = "this-machine";
+    mockMachines.machines = [
+      { id: "other-machine", name: "Homelab", hostname: "homelab", pairedAt: "2024-01-01", lastSeenAt: null, online: true },
+    ];
+    mockStore.workspaces = [HOMED_ELSEWHERE];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    let resolveRelayLaunch: (session: { id: string }) => void = () => {};
+    mockBackend.client.relayLaunch.mockReturnValue(
+      new Promise((resolve) => {
+        resolveRelayLaunch = resolve;
+      }),
+    );
+    renderApp();
+
+    fireEvent.click(screen.getByRole("button", { name: /Request remote launch \(Homelab\)/ }));
+
+    const pendingButton = await screen.findByRole("button", { name: /Requesting…/ });
+    expect(pendingButton).toBeDisabled();
+
+    await act(async () => {
+      resolveRelayLaunch({ id: "session-1" });
+      await Promise.resolve();
+    });
+    expect(screen.getByRole("button", { name: /Request remote launch \(Homelab\)/ })).not.toBeDisabled();
+  });
+
+  it("shows an error toast when relayLaunch fails", async () => {
+    mockMachine.machineId = "this-machine";
+    mockMachines.machines = [
+      { id: "other-machine", name: "Homelab", hostname: "homelab", pairedAt: "2024-01-01", lastSeenAt: null, online: true },
+    ];
+    mockStore.workspaces = [HOMED_ELSEWHERE];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    mockBackend.client.relayLaunch.mockRejectedValue(new Error("home machine is offline"));
+    renderApp();
+
+    fireEvent.click(screen.getByRole("button", { name: /Request remote launch \(Homelab\)/ }));
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(toastApi.toast.error).toHaveBeenCalledWith(
+      "Remote launch failed",
+      expect.objectContaining({ description: "home machine is offline" }),
+    );
+    expect(mockStore.addWatchSession).not.toHaveBeenCalled();
   });
 
   it("does not call addSession/addTerminalSession on their shortcuts when launching is blocked", () => {

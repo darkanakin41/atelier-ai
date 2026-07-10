@@ -22,17 +22,21 @@ export const localStreamSessionIds = new Set<string>();
 export class PtyStreamer {
   private ws: WebSocket | null = null;
   private closed = false;
-  private readonly sessionId: string;
+  readonly sessionId: string;
 
   constructor(sessionId: string) {
     this.sessionId = sessionId;
   }
 
-  async start(workspaceId: string): Promise<void> {
+  // ownerMachineId/controllerMachineId are only set by a relay-launched
+  // session (lib/spawnSession.ts) — a locally-launched pane's session has no
+  // machine identity to record yet (the desktop client omits them, and the
+  // backend leaves the columns null).
+  async start(workspaceId: string, ownerMachineId?: string, controllerMachineId?: string): Promise<void> {
     localStreamSessionIds.add(this.sessionId);
     const { client, url } = useBackend.getState();
     try {
-      await client.createSession({ id: this.sessionId, workspaceId });
+      await client.createSession({ id: this.sessionId, workspaceId, ownerMachineId, controllerMachineId });
       const wsUrl = `${url.replace(/^http/, "ws")}/sessions/${this.sessionId}/stream`;
       await this.connect(wsUrl);
     } catch {
