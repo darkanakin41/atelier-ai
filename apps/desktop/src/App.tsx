@@ -29,6 +29,8 @@ import { SettingsScreen } from "@/components/organisms/SettingsScreen";
 import { CommandPalette } from "@/components/organisms/CommandPalette";
 import { BoardView } from "@/components/organisms/BoardView";
 import { ShortcutsModal } from "@/components/organisms/ShortcutsModal";
+import { NotificationCenter } from "@/components/organisms/NotificationCenter";
+import { useNotifications } from "@/store/notifications";
 import { AGENTS, buildCommand, buildTerminalCommand } from "@/lib/agents";
 import { resolveClaudeSessionArg, shouldMarkClaudeSessionStarted } from "@/lib/claudeSession";
 import { useConfirm } from "@/lib/useConfirm";
@@ -494,6 +496,7 @@ function App() {
                 {panelCollapsed ? <PanelRightOpen className="size-4" /> : <PanelRightClose className="size-4" />}
               </Button>
             )}
+            <NotificationCenter />
             <Button
               variant="ghost"
               size="icon-sm"
@@ -649,10 +652,16 @@ function App() {
                                 }}
                                 onExit={(code, elapsedMs) => {
                                   applySessionEvent(wsId, session.sessionId, "exited");
+                                  const label = session.name ?? (session.kind === "terminal" ? "Shell" : `Session #${String(index + 1).padStart(2, "0")}`);
+                                  useNotifications.getState().push({
+                                    type: "exited",
+                                    workspaceId: wsId,
+                                    paneId: session.sessionId,
+                                    message: `${ws.name} — ${label} exited (code ${code})`,
+                                  });
                                   // A clean (code 0) exit is expected — the inline
                                   // "[process exited]" line is enough; skip the toast.
                                   if (code === 0) return;
-                                  const label = session.name ?? (session.kind === "terminal" ? "Shell" : `Session #${String(index + 1).padStart(2, "0")}`);
                                   // An agent that dies almost immediately usually means its
                                   // binary isn't installed / on PATH — say so, actionably.
                                   if (session.kind === "agent" && elapsedMs < 10_000) {
