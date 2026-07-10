@@ -1198,6 +1198,34 @@ describe("workspace-machine launch gating", () => {
     expect(mockStore.splitPane).not.toHaveBeenCalled();
     expect(mockStore.closeSession).not.toHaveBeenCalled();
   });
+
+  it("gates CommandPalette's close-focused-pane action on session status, same as the header/keyboard close paths", async () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("working") } };
+    renderApp();
+    act(() => {
+      commandPaletteApi.props?.onCloseFocusedPane();
+    });
+    expect(mockStore.closeSession).not.toHaveBeenCalled();
+    expect(screen.getByText("Close running session?")).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      await Promise.resolve();
+    });
+    expect(mockStore.closeSession).toHaveBeenCalledWith(WORKBENCH.id, "s1");
+  });
+
+  it("closes the focused pane immediately via CommandPalette when idle, no dialog", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
+    renderApp();
+    commandPaletteApi.props?.onCloseFocusedPane();
+    expect(mockStore.closeSession).toHaveBeenCalledWith(WORKBENCH.id, "s1");
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
 });
 
 describe("close-focused-pane shortcut (Ctrl+Alt+W)", () => {

@@ -21,7 +21,7 @@ import { PaneTreeView } from "@/components/organisms/PaneTreeView";
 import { collectLeaves } from "@/lib/paneTree";
 import { computeDropZone } from "@/lib/dropZone";
 import { deriveSessionTitle } from "@/lib/sessionTitle";
-import { needsCloseConfirm } from "@/lib/sessionStatus";
+import { useConfirmedPaneClose } from "@/lib/useConfirmedPaneClose";
 import { ErrorBoundary } from "@/components/atoms/ErrorBoundary";
 import { ScriptDrawer, type DrawerScript } from "@/components/ScriptDrawer";
 import { NewWorkspacePage } from "@/components/NewWorkspacePage";
@@ -113,7 +113,7 @@ function App() {
   const canLaunchHere = !activeWorkspace || canLaunch(activeWorkspace);
   const homeMachine = resolveHomeMachine(machines, activeWorkspace?.homeMachineId);
   const { confirm: confirmQuit, confirmDialogJsx: quitConfirmDialogJsx } = useConfirm();
-  const { confirm: confirmClosePane, confirmDialogJsx: closePaneConfirmDialogJsx } = useConfirm();
+  const { requestClose: requestClosePane, confirmDialogJsx: closePaneConfirmDialogJsx } = useConfirmedPaneClose();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState("general");
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -277,22 +277,13 @@ function App() {
             setFullscreenSessionId((cur) => (cur === sid ? undefined : cur));
             closeSession(activeId, sid);
           };
-          if (needsCloseConfirm(activeSession.status)) {
-            void confirmClosePane({
-              title: "Close running session?",
-              description: "The agent process will be terminated.",
-              confirmLabel: "Close",
-              destructive: true,
-            }).then((ok) => { if (ok) closeFocusedPane(); });
-          } else {
-            closeFocusedPane();
-          }
+          requestClosePane(activeSession.status, closeFocusedPane);
         }
         return true;
       }
       return false;
     },
-    [activeId, addSession, addTerminalSession, deactivate, activeLayout, splitPane, focusAdjacentPane, isWorkbenchSpace, canLaunchHere, closeSession, confirmClosePane],
+    [activeId, addSession, addTerminalSession, deactivate, activeLayout, splitPane, focusAdjacentPane, isWorkbenchSpace, canLaunchHere, closeSession, requestClosePane],
   );
 
   // Restore terminal focus whenever the active workspace or active session changes.
@@ -410,6 +401,16 @@ function App() {
   const withFocusedSession = (fn: (wsId: string, sessionId: string) => void) => () => {
     if (activeId && activeSessionId) fn(activeId, activeSessionId);
   };
+  const closeFocusedPaneFromPalette = withFocusedSession((wsId, sessionId) => {
+    const session = activeLayout?.root
+      ? collectLeaves(activeLayout.root).find((l) => l.session.sessionId === sessionId)?.session
+      : undefined;
+    if (!session) return;
+    requestClosePane(session.status, () => {
+      setFullscreenSessionId((cur) => (cur === sessionId ? undefined : cur));
+      closeSession(wsId, sessionId);
+    });
+  });
 
   return (
     <main className="flex h-screen bg-background">
@@ -784,7 +785,7 @@ function App() {
         onNewAgentSession={withActiveWorkspace(addSession)}
         onSplitHorizontal={withFocusedSession((wsId, sessionId) => splitPane(wsId, sessionId, "horizontal", "agent"))}
         onSplitVertical={withFocusedSession((wsId, sessionId) => splitPane(wsId, sessionId, "vertical", "agent"))}
-        onCloseFocusedPane={withFocusedSession(closeSession)}
+        onCloseFocusedPane={closeFocusedPaneFromPalette}
       />
       <ShortcutsModal open={shortcutsOpen} onClose={() => { setShortcutsOpen(false); if (activeSessionId) window.dispatchEvent(new Event(`focus-terminal:${activeSessionId}`)); }} />
       <MachinePairingDialog
