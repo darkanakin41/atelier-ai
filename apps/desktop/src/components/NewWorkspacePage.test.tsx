@@ -259,6 +259,26 @@ describe("NewWorkspacePage", () => {
     );
   });
 
+  it("shows an error banner and retries read_ssh_hosts when dismissed", async () => {
+    const user = userEvent.setup();
+    mockInvoke.mockImplementation((cmd: string) =>
+      cmd === "read_ssh_hosts" ? Promise.reject(new Error("boom")) : Promise.resolve([]),
+    );
+    render(<NewWorkspacePage />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/failed to load remote machines/i);
+
+    mockInvoke.mockImplementation((cmd: string) =>
+      cmd === "read_ssh_hosts" ? Promise.resolve([{ alias: "prod", hostname: "10.0.0.1" }]) : Promise.resolve([]),
+    );
+    await user.click(screen.getByRole("button", { name: "Dismiss error" }));
+
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+    const machineSelect = screen.getAllByRole("combobox")[0];
+    await user.click(machineSelect);
+    expect(await screen.findByRole("option", { name: /prod/i })).toBeInTheDocument();
+  });
+
   it("switching MACHINE clears the picked folder and name", async () => {
     mockInvoke.mockImplementation((cmd: string) =>
       cmd === "read_ssh_hosts"

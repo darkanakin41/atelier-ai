@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { invoke } from "@tauri-apps/api/core";
 import { Folder, Monitor, Server } from "lucide-react";
@@ -15,10 +15,12 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { RemoteFolderPicker } from "@/components/RemoteFolderPicker";
 import { FormRow } from "@/components/molecules/FormRow";
 import { RecentCard } from "@/components/molecules/RecentCard";
+import { ErrorBanner } from "@/components/molecules/ErrorBanner";
 import { BoardDraftPanel } from "@/components/organisms/BoardDraftPanel";
 import { AGENTS, type AgentId, type SshHost, type LaunchOptions } from "@/lib/agents";
 import { useAgentAvailability, agentAvailabilityDisplay, isAgentAvailable } from "@/store/agentAvailability";
 import { LaunchControls } from "@/components/molecules/LaunchControls";
+import { useAsyncList } from "@/lib/useAsyncList";
 import { useWorkspaces } from "@/store/workspaces";
 import { useSettings } from "@/store/settings";
 import { basename } from "@/lib/basename";
@@ -39,7 +41,9 @@ export function NewWorkspacePage() {
   const [launchDefaults, setLaunchDefaults] = useState<LaunchOptions>(defaultLaunchOptions ?? {});
   const [showLaunch, setShowLaunch] = useState(false);
 
-  const [sshHosts, setSshHosts] = useState<SshHost[]>([]);
+  const { data: sshHosts, status: sshHostsStatus, reload: reloadSshHosts } = useAsyncList<SshHost>(() =>
+    invoke<SshHost[]>("read_ssh_hosts"),
+  );
   const [machine, setMachine] = useState<string>(LOCAL);
   const [folder, setFolder] = useState<string>("");
   const [name, setName] = useState<string>("");
@@ -47,12 +51,6 @@ export function NewWorkspacePage() {
   const [nameTouched, setNameTouched] = useState(false);
 
   const [tab, setTab] = useState("workbench");
-
-  useEffect(() => {
-    invoke<SshHost[]>("read_ssh_hosts")
-      .then(setSshHosts)
-      .catch(() => setSshHosts([]));
-  }, []);
 
   const isRemote = machine !== LOCAL;
 
@@ -132,6 +130,12 @@ export function NewWorkspacePage() {
                       ))}
                     </SelectContent>
                   </Select>
+                  {sshHostsStatus === "error" && (
+                    <ErrorBanner
+                      message="Failed to load remote machines — only this machine is available."
+                      onDismiss={reloadSshHosts}
+                    />
+                  )}
                 </FormRow>
 
                 {/* Folder */}

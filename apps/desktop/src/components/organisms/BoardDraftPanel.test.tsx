@@ -86,13 +86,26 @@ describe("BoardDraftPanel", () => {
     expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
   });
 
-  it("falls back to the hint when getConnections rejects", async () => {
+  it("shows an error banner (not the empty hint) when getConnections rejects", async () => {
     mockClient.getConnections.mockRejectedValue(new Error("offline"));
     render(<BoardDraftPanel />);
 
     await waitFor(() =>
-      expect(screen.getByText(/add one in Settings/i)).toBeInTheDocument(),
+      expect(screen.getByRole("alert")).toHaveTextContent(/failed to load connections/i),
     );
+    expect(screen.queryByText(/add one in Settings/i)).not.toBeInTheDocument();
+  });
+
+  it("retries the fetch when the error banner is dismissed", async () => {
+    const user = userEvent.setup();
+    mockClient.getConnections.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce([conn()]);
+    render(<BoardDraftPanel />);
+
+    await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: "Dismiss error" }));
+
+    await waitFor(() => expect(screen.getByRole("combobox")).toBeInTheDocument());
+    expect(mockClient.getConnections).toHaveBeenCalledTimes(2);
   });
 
   it("keeps a selection that survives the connection load and renders the board", async () => {

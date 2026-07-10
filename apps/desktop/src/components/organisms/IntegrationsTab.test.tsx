@@ -53,10 +53,11 @@ describe("IntegrationsTab", () => {
     expect(screen.getByText("read_api")).toBeInTheDocument();
   });
 
-  it("falls back to empty on a fetch error", async () => {
+  it("shows an error banner (not the empty state) on a fetch error", async () => {
     mockClient.getConnections.mockRejectedValue(new Error("boom"));
     render(<IntegrationsTab />);
-    expect(await screen.findByText(/no connections yet/i)).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent(/failed to load connections/i);
+    expect(screen.queryByText(/no connections yet/i)).not.toBeInTheDocument();
   });
 
   it("lists fetched connections", async () => {
@@ -155,7 +156,7 @@ describe("IntegrationsTab", () => {
     await user.type(screen.getByLabelText(/token/i), "glpat-secret");
     await user.click(screen.getByRole("button", { name: /add connection/i }));
 
-    expect(await screen.findByText("backend down")).toBeInTheDocument();
+    expect(await screen.findByText(/failed to add connection/i)).toBeInTheDocument();
     // fields preserved so the user can retry
     expect((screen.getByLabelText(/token/i) as HTMLInputElement).value).toBe("glpat-secret");
   });
