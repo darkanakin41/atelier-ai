@@ -9,12 +9,16 @@ import { FLAGGED_COLOR } from "@/lib/flagColors";
 import { Terminal, type TerminalHandle } from "@/components/Terminal";
 import { StatusDot } from "@/components/atoms/StatusDot";
 import { PaneDropZone } from "@/components/atoms/PaneDropZone";
+import { ControlHandoffBar } from "@/components/organisms/ControlHandoffBar";
 import { useConfirm } from "@/lib/useConfirm";
 import { computeDropZone } from "@/lib/dropZone";
 import { useState } from "react";
 import type { Session, SplitDirection } from "@/store/workspaces";
 import type { SessionEvent } from "@/lib/sessionStatus";
 import type { AgentId } from "@/lib/agents";
+import type { ControlState } from "@/lib/usePtyWatch";
+import { useMachine } from "@/store/machine";
+import { useBackend } from "@/store/backend";
 
 type Props = {
   session: Session;
@@ -99,6 +103,10 @@ export const SessionPane = memo(function SessionPane({
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const termRef = useRef<TerminalHandle | null>(null);
+  const [controlState, setControlState] = useState<ControlState | null>(null);
+  const [controlBusy, setControlBusy] = useState(false);
+  const myMachineId = useMachine((s) => s.machineId);
+  const backendClient = useBackend((s) => s.client);
   const { confirm: confirmReset, confirmDialogJsx: resetConfirmDialogJsx } = useConfirm();
   const { confirm: confirmClose, confirmDialogJsx: closeConfirmDialogJsx } = useConfirm();
 
@@ -118,6 +126,24 @@ export const SessionPane = memo(function SessionPane({
     e.stopPropagation();
     onFlag?.(!session.flagged);
   };
+
+  const changeControl = async (targetMachineId: string | null | undefined) => {
+    if (!session.watchSessionId || !targetMachineId) return;
+    setControlBusy(true);
+    try {
+      await backendClient.takeControl(session.watchSessionId, targetMachineId);
+    } catch {
+      // best-effort — a controlChanged/controlDenied frame over the watch
+      // socket is the source of truth for whether this actually took effect.
+    } finally {
+      setControlBusy(false);
+    }
+  };
+
+  // "Release control" reuses take-control naming the session's owner — there
+  // is no separate release endpoint.
+  const handleTakeControl = () => changeControl(myMachineId);
+  const handleReleaseControl = () => changeControl(controlState?.ownerMachineId);
 
   const defaultLabel =
     session.kind === "terminal" ? "SHELL" : session.kind === "watch" ? "WATCH" : `#${String(index + 1).padStart(2, "0")}`;
@@ -311,6 +337,16 @@ export const SessionPane = memo(function SessionPane({
         </div>
       )}
 
+      {session.kind === "watch" && controlState && (
+        <ControlHandoffBar
+          isController={controlState.isController}
+          canTakeControl={!!myMachineId}
+          busy={controlBusy}
+          onTakeControl={() => void handleTakeControl()}
+          onReleaseControl={() => void handleReleaseControl()}
+        />
+      )}
+
       {/* Terminal */}
       <div className="min-h-0 flex-1 bg-[#050811] p-0.5">
         <Terminal
@@ -335,6 +371,7 @@ export const SessionPane = memo(function SessionPane({
           onTitle={onTitleDetected}
           onCwdChange={onCwdChange}
           onShellReady={onShellReady}
+          onControlChange={setControlState}
           onFirstSubmit={onFirstSubmit}
         />
       </div>

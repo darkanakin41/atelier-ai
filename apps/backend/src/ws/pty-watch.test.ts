@@ -8,14 +8,24 @@ import { ptyWatchRoutes } from "./pty-watch.js";
 const mockSessionExists = vi.hoisted(() => vi.fn());
 const mockGetTranscript = vi.hoisted(() => vi.fn());
 const mockRegisterWatcher = vi.hoisted(() => vi.fn());
+const mockGetSession = vi.hoisted(() => vi.fn());
+const mockRevertControlToOwner = vi.hoisted(() => vi.fn());
+const mockSendCommand = vi.hoisted(() => vi.fn());
 
 vi.mock("../db/ptyEvents.js", () => ({
   sessionExists: mockSessionExists,
   getTranscript: mockGetTranscript,
 }));
+vi.mock("../db/sessions.js", () => ({
+  getSession: mockGetSession,
+  revertControlToOwner: mockRevertControlToOwner,
+}));
 vi.mock("./broadcast.js", () => ({ registerWatcher: mockRegisterWatcher }));
+vi.mock("./machine-control.js", () => ({ sendCommand: mockSendCommand }));
 
 const SESS_ID = "00000000-0000-4000-8000-000000000011";
+const OWNER_ID = "00000000-0000-4000-8000-000000000021";
+const CONTROLLER_ID = "00000000-0000-4000-8000-000000000022";
 
 function buildApp() {
   const app = Fastify({ logger: false });
@@ -42,6 +52,7 @@ describe("ptyWatchRoutes", () => {
 
   beforeEach(async () => {
     vi.clearAllMocks();
+    mockGetSession.mockResolvedValue({ id: SESS_ID, ownerMachineId: null, controllerMachineId: null });
     app = buildApp();
     await app.listen({ port: 0, host: "127.0.0.1" });
     port = (app.server.address() as AddressInfo).port;
@@ -83,6 +94,8 @@ describe("ptyWatchRoutes", () => {
     expect(JSON.parse(message)).toEqual({
       type: "backlog",
       events: [{ id: 1, ts: "2024-01-01T00:00:00.000Z", data: "aGVsbG8=" }],
+      isController: false,
+      ownerMachineId: null,
     });
     expect(mockRegisterWatcher).toHaveBeenCalledWith(SESS_ID, expect.anything());
     expect(callOrder).toEqual(["register", "transcript"]);
@@ -125,6 +138,8 @@ describe("ptyWatchRoutes", () => {
     expect(JSON.parse(messages[0])).toEqual({
       type: "backlog",
       events: [{ id: 1, ts: "2024-01-01T00:00:00.000Z", data: "aGVsbG8=" }],
+      isController: false,
+      ownerMachineId: null,
     });
     expect(JSON.parse(messages[1])).toEqual({
       type: "chunk",
@@ -172,6 +187,8 @@ describe("ptyWatchRoutes", () => {
     expect(JSON.parse(messages[0])).toEqual({
       type: "backlog",
       events: [{ id: 5, ts: "2024-01-01T00:00:05.000Z", data: "ZHVw" }],
+      isController: false,
+      ownerMachineId: null,
     });
 
     ws.close();
@@ -223,6 +240,8 @@ describe("ptyWatchRoutes", () => {
     expect(JSON.parse(messages[0])).toEqual({
       type: "backlog",
       events: [{ id: 7, ts: "2024-01-01T00:00:07.000Z", data: "c2V2ZW4=" }],
+      isController: false,
+      ownerMachineId: null,
     });
 
     ws.close();
@@ -268,6 +287,8 @@ describe("ptyWatchRoutes", () => {
         { id: 3, ts: "2024-01-01T00:00:03.000Z", data: "dGhyZWU=" },
         { id: 6, ts: "2024-01-01T00:00:06.000Z", data: "c2l4" },
       ],
+      isController: false,
+      ownerMachineId: null,
     });
     expect(JSON.parse(messages[1])).toEqual({
       type: "chunk",
@@ -289,5 +310,310 @@ describe("ptyWatchRoutes", () => {
 
     expect(code).toBe(1011);
     expect(mockRegisterWatcher).toHaveBeenCalledWith(SESS_ID, expect.anything());
+  });
+
+  it("tells the current controller it's in control, with the real ownerMachineId, in the backlog", async () => {
+    mockSessionExists.mockResolvedValue(true);
+    mockGetTranscript.mockResolvedValue([]);
+    mockGetSession.mockResolvedValue({ id: SESS_ID, ownerMachineId: OWNER_ID, controllerMachineId: CONTROLLER_ID });
+
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/sessions/${SESS_ID}/watch?machineId=${CONTROLLER_ID}`);
+    const message = await waitMessage(ws);
+
+    expect(JSON.parse(message)).toEqual({
+      type: "backlog",
+      events: [],
+      isController: true,
+      ownerMachineId: OWNER_ID,
+    });
+
+    ws.close();
+    await waitClose(ws);
+  });
+
+  it("does not reveal ownerMachineId/controllerMachineId to a watcher that isn't the controller", async () => {
+    mockSessionExists.mockResolvedValue(true);
+    mockGetTranscript.mockResolvedValue([]);
+    mockGetSession.mockResolvedValue({ id: SESS_ID, ownerMachineId: OWNER_ID, controllerMachineId: CONTROLLER_ID });
+
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/sessions/${SESS_ID}/watch?machineId=${OWNER_ID}`);
+    const message = await waitMessage(ws);
+
+    expect(JSON.parse(message)).toEqual({
+      type: "backlog",
+      events: [],
+      isController: false,
+      ownerMachineId: null,
+    });
+
+    ws.close();
+    await waitClose(ws);
+  });
+
+  describe("input relay", () => {
+    beforeEach(() => {
+      mockSessionExists.mockResolvedValue(true);
+      mockGetTranscript.mockResolvedValue([]);
+    });
+
+    it("relays input to the owner machine's control socket when the sender is the current controller", async () => {
+      mockGetSession.mockResolvedValue({ id: SESS_ID, ownerMachineId: OWNER_ID, controllerMachineId: CONTROLLER_ID });
+
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/sessions/${SESS_ID}/watch?machineId=${CONTROLLER_ID}`);
+      await waitMessage(ws); // backlog
+      ws.send(JSON.stringify({ type: "input", data: "ls\n" }));
+      await vi.waitFor(() => expect(mockSendCommand).toHaveBeenCalled());
+
+      expect(mockSendCommand).toHaveBeenCalledWith(OWNER_ID, { type: "writeInput", sessionId: SESS_ID, data: "ls\n" });
+
+      ws.close();
+      await waitClose(ws);
+    });
+
+    it("replies controlDenied and does not relay when the sender is not the controller", async () => {
+      mockGetSession.mockResolvedValue({ id: SESS_ID, ownerMachineId: OWNER_ID, controllerMachineId: CONTROLLER_ID });
+
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/sessions/${SESS_ID}/watch?machineId=${OWNER_ID}`);
+      await waitMessage(ws); // backlog
+      ws.send(JSON.stringify({ type: "input", data: "ls\n" }));
+      const denied = await waitMessage(ws);
+
+      expect(JSON.parse(denied)).toEqual({ type: "controlDenied" });
+      expect(mockSendCommand).not.toHaveBeenCalled();
+
+      ws.close();
+      await waitClose(ws);
+    });
+
+    it("ignores an input frame when the connection declared no machineId", async () => {
+      mockGetSession.mockResolvedValue({ id: SESS_ID, ownerMachineId: OWNER_ID, controllerMachineId: CONTROLLER_ID });
+
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/sessions/${SESS_ID}/watch`);
+      await waitMessage(ws); // backlog
+      ws.send(JSON.stringify({ type: "input", data: "ls\n" }));
+      await new Promise((r) => setTimeout(r, 50));
+
+      expect(mockSendCommand).not.toHaveBeenCalled();
+
+      ws.close();
+      await waitClose(ws);
+    });
+
+    it("ignores a malformed input frame", async () => {
+      mockGetSession.mockResolvedValue({ id: SESS_ID, ownerMachineId: OWNER_ID, controllerMachineId: CONTROLLER_ID });
+
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/sessions/${SESS_ID}/watch?machineId=${CONTROLLER_ID}`);
+      await waitMessage(ws); // backlog
+      ws.send("not valid json");
+      await new Promise((r) => setTimeout(r, 50));
+
+      expect(mockSendCommand).not.toHaveBeenCalled();
+      expect(ws.readyState).toBe(WebSocket.OPEN);
+
+      ws.close();
+      await waitClose(ws);
+    });
+
+    it("ignores valid JSON that doesn't match the input frame shape", async () => {
+      mockGetSession.mockResolvedValue({ id: SESS_ID, ownerMachineId: OWNER_ID, controllerMachineId: CONTROLLER_ID });
+
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/sessions/${SESS_ID}/watch?machineId=${CONTROLLER_ID}`);
+      await waitMessage(ws); // backlog
+      ws.send(JSON.stringify({ type: "input" })); // valid JSON, missing required "data"
+      await new Promise((r) => setTimeout(r, 50));
+
+      expect(mockSendCommand).not.toHaveBeenCalled();
+      expect(ws.readyState).toBe(WebSocket.OPEN);
+
+      ws.close();
+      await waitClose(ws);
+    });
+
+    it("does not relay when the controller is right but the session has no owner", async () => {
+      mockGetSession.mockResolvedValue({ id: SESS_ID, ownerMachineId: null, controllerMachineId: CONTROLLER_ID });
+
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/sessions/${SESS_ID}/watch?machineId=${CONTROLLER_ID}`);
+      await waitMessage(ws); // backlog
+      ws.send(JSON.stringify({ type: "input", data: "ls\n" }));
+      await new Promise((r) => setTimeout(r, 50));
+
+      expect(mockSendCommand).not.toHaveBeenCalled();
+
+      ws.close();
+      await waitClose(ws);
+    });
+
+    it("denies input from every connection while control is still being established (not yet known)", async () => {
+      // Simulate an input frame arriving before the connect-time getSession
+      // resolves, by holding that promise open — currentControllerMachineId
+      // is `undefined` in this window, and must deny rather than guess.
+      let resolveSession!: (session: unknown) => void;
+      mockGetSession.mockReturnValue(new Promise((resolve) => { resolveSession = resolve; }));
+
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/sessions/${SESS_ID}/watch?machineId=${CONTROLLER_ID}`);
+      await vi.waitFor(() => expect(mockRegisterWatcher).toHaveBeenCalled());
+      ws.send(JSON.stringify({ type: "input", data: "ls\n" }));
+      await new Promise((r) => setTimeout(r, 50));
+      expect(mockSendCommand).not.toHaveBeenCalled();
+
+      resolveSession({ id: SESS_ID, ownerMachineId: OWNER_ID, controllerMachineId: CONTROLLER_ID });
+      await waitMessage(ws); // backlog, now that getSession resolved
+
+      ws.close();
+      await waitClose(ws);
+    });
+
+    it("updates the input gate from a live controlChanged broadcast, without a per-frame DB read", async () => {
+      mockGetSession.mockResolvedValue({ id: SESS_ID, ownerMachineId: OWNER_ID, controllerMachineId: OWNER_ID });
+      let capturedSocket!: WebSocket;
+      mockRegisterWatcher.mockImplementation((_id: string, socket: WebSocket) => {
+        capturedSocket = socket;
+      });
+
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/sessions/${SESS_ID}/watch?machineId=${CONTROLLER_ID}`);
+      await waitMessage(ws); // backlog: not yet the controller
+
+      ws.send(JSON.stringify({ type: "input", data: "too-early\n" }));
+      await new Promise((r) => setTimeout(r, 50));
+      expect(mockSendCommand).not.toHaveBeenCalled();
+
+      // Simulate broadcast.ts delivering a controlChanged notification for a
+      // take-control that just handed control to CONTROLLER_ID — mockGetSession
+      // is never called again, proving the gate updates from this frame alone.
+      mockGetSession.mockClear();
+      capturedSocket.send(JSON.stringify({ type: "controlChanged", controllerMachineId: CONTROLLER_ID }));
+      await waitMessage(ws); // the transformed controlChanged frame
+
+      ws.send(JSON.stringify({ type: "input", data: "ls\n" }));
+      await vi.waitFor(() => expect(mockSendCommand).toHaveBeenCalled());
+
+      expect(mockSendCommand).toHaveBeenCalledWith(OWNER_ID, { type: "writeInput", sessionId: SESS_ID, data: "ls\n" });
+      expect(mockGetSession).not.toHaveBeenCalled();
+
+      ws.close();
+      await waitClose(ws);
+    });
+
+    it("revokes the input gate when a later controlChanged hands control to someone else", async () => {
+      mockGetSession.mockResolvedValue({ id: SESS_ID, ownerMachineId: OWNER_ID, controllerMachineId: CONTROLLER_ID });
+      let capturedSocket!: WebSocket;
+      mockRegisterWatcher.mockImplementation((_id: string, socket: WebSocket) => {
+        capturedSocket = socket;
+      });
+
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/sessions/${SESS_ID}/watch?machineId=${CONTROLLER_ID}`);
+      await waitMessage(ws); // backlog: CONTROLLER_ID is the controller
+
+      ws.send(JSON.stringify({ type: "input", data: "ls\n" }));
+      await vi.waitFor(() => expect(mockSendCommand).toHaveBeenCalledTimes(1));
+
+      // Control moves away from CONTROLLER_ID (e.g. someone else took it, or
+      // it auto-reverted to the owner) — a second controlChanged must revoke
+      // the gate this connection was granted by the first one.
+      capturedSocket.send(JSON.stringify({ type: "controlChanged", controllerMachineId: OWNER_ID }));
+      const revoked = await waitMessage(ws);
+      expect(JSON.parse(revoked)).toEqual({ type: "controlChanged", isController: false, ownerMachineId: null });
+
+      ws.send(JSON.stringify({ type: "input", data: "still-typing\n" }));
+      await new Promise((r) => setTimeout(r, 50));
+
+      expect(mockSendCommand).toHaveBeenCalledTimes(1); // no second relay after revocation
+
+      ws.close();
+      await waitClose(ws);
+    });
+  });
+
+  describe("controlChanged personalization", () => {
+    beforeEach(() => {
+      mockSessionExists.mockResolvedValue(true);
+      mockGetTranscript.mockResolvedValue([]);
+      mockGetSession.mockResolvedValue({ id: SESS_ID, ownerMachineId: OWNER_ID, controllerMachineId: OWNER_ID });
+    });
+
+    it("reveals ownerMachineId only to the watcher that becomes the new controller", async () => {
+      let capturedSocket!: WebSocket;
+      mockRegisterWatcher.mockImplementation((_id: string, socket: WebSocket) => {
+        capturedSocket = socket;
+      });
+
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/sessions/${SESS_ID}/watch?machineId=${CONTROLLER_ID}`);
+      await waitMessage(ws); // backlog
+
+      capturedSocket.send(JSON.stringify({ type: "controlChanged", controllerMachineId: CONTROLLER_ID }));
+      const message = await waitMessage(ws);
+
+      expect(JSON.parse(message)).toEqual({ type: "controlChanged", isController: true, ownerMachineId: OWNER_ID });
+
+      ws.close();
+      await waitClose(ws);
+    });
+
+    it("does not reveal ownerMachineId or the real controllerMachineId to a watcher that isn't the new controller", async () => {
+      let capturedSocket!: WebSocket;
+      mockRegisterWatcher.mockImplementation((_id: string, socket: WebSocket) => {
+        capturedSocket = socket;
+      });
+
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/sessions/${SESS_ID}/watch?machineId=${OWNER_ID}`);
+      await waitMessage(ws); // backlog
+
+      capturedSocket.send(JSON.stringify({ type: "controlChanged", controllerMachineId: CONTROLLER_ID }));
+      const message = await waitMessage(ws);
+
+      expect(JSON.parse(message)).toEqual({ type: "controlChanged", isController: false, ownerMachineId: null });
+
+      ws.close();
+      await waitClose(ws);
+    });
+
+    it("reveals nothing to a watcher with no declared machineId", async () => {
+      let capturedSocket!: WebSocket;
+      mockRegisterWatcher.mockImplementation((_id: string, socket: WebSocket) => {
+        capturedSocket = socket;
+      });
+
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/sessions/${SESS_ID}/watch`);
+      await waitMessage(ws); // backlog
+
+      capturedSocket.send(JSON.stringify({ type: "controlChanged", controllerMachineId: CONTROLLER_ID }));
+      const message = await waitMessage(ws);
+
+      expect(JSON.parse(message)).toEqual({ type: "controlChanged", isController: false, ownerMachineId: null });
+
+      ws.close();
+      await waitClose(ws);
+    });
+  });
+
+  describe("auto-revert on disconnect", () => {
+    beforeEach(() => {
+      mockSessionExists.mockResolvedValue(true);
+      mockGetTranscript.mockResolvedValue([]);
+      mockGetSession.mockResolvedValue({ id: SESS_ID, ownerMachineId: OWNER_ID, controllerMachineId: CONTROLLER_ID });
+    });
+
+    it("reverts control when the disconnecting watcher declared its machineId", async () => {
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/sessions/${SESS_ID}/watch?machineId=${CONTROLLER_ID}`);
+      await waitMessage(ws); // backlog
+      ws.close();
+      await waitClose(ws);
+
+      await vi.waitFor(() => expect(mockRevertControlToOwner).toHaveBeenCalledWith(SESS_ID, CONTROLLER_ID));
+    });
+
+    it("does not attempt a revert for a watcher with no declared machineId", async () => {
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/sessions/${SESS_ID}/watch`);
+      await waitMessage(ws); // backlog
+      // A prior test's socket can still be tearing down its own async
+      // server-side close handler when this test starts; discard any stray
+      // calls so only this test's own close is asserted below.
+      mockRevertControlToOwner.mockClear();
+      ws.close();
+      await waitClose(ws);
+
+      await new Promise((r) => setTimeout(r, 50));
+      expect(mockRevertControlToOwner).not.toHaveBeenCalled();
+    });
   });
 });

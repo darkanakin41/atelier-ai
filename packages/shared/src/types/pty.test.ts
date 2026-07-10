@@ -5,6 +5,7 @@ import {
   PtyWatchMessageSchema,
   PtyWatchInputSchema,
   PtyWatchControlDeniedSchema,
+  PtyWatchControlChangedMessageSchema,
 } from "./pty";
 
 const VALID_CHUNK = { ts: 1000, data: "aGVsbG8=" };
@@ -74,6 +75,8 @@ describe("PtyWatchMessageSchema", () => {
       PtyWatchMessageSchema.parse({
         type: "backlog",
         events: [{ ts: "2024-01-01T00:00:00.000Z", data: "aGVsbG8=" }],
+        isController: false,
+        ownerMachineId: null,
       }),
     ).not.toThrow();
   });
@@ -94,6 +97,43 @@ describe("PtyWatchMessageSchema", () => {
 
   it("rejects a chunk message missing data", () => {
     expect(() => PtyWatchMessageSchema.parse({ type: "chunk", ts: "2024-01-01T00:00:00.000Z" })).toThrow();
+  });
+
+  it("accepts a backlog message where this connection is the controller, with ownerMachineId populated", () => {
+    expect(() =>
+      PtyWatchMessageSchema.parse({
+        type: "backlog",
+        events: [],
+        isController: true,
+        ownerMachineId: "550e8400-e29b-41d4-a716-446655440000",
+      }),
+    ).not.toThrow();
+  });
+
+  it("rejects a backlog message missing isController", () => {
+    expect(() =>
+      PtyWatchMessageSchema.parse({ type: "backlog", events: [], ownerMachineId: null }),
+    ).toThrow();
+  });
+
+  it("accepts a controlChanged message where this connection is the controller", () => {
+    expect(() =>
+      PtyWatchMessageSchema.parse({
+        type: "controlChanged",
+        isController: true,
+        ownerMachineId: "550e8400-e29b-41d4-a716-446655440000",
+      }),
+    ).not.toThrow();
+  });
+
+  it("accepts a controlChanged message where this connection is not the controller", () => {
+    expect(() =>
+      PtyWatchMessageSchema.parse({ type: "controlChanged", isController: false, ownerMachineId: null }),
+    ).not.toThrow();
+  });
+
+  it("accepts a controlDenied message", () => {
+    expect(() => PtyWatchMessageSchema.parse({ type: "controlDenied" })).not.toThrow();
   });
 });
 
@@ -118,5 +158,41 @@ describe("PtyWatchControlDeniedSchema", () => {
 
   it("rejects an unknown type", () => {
     expect(() => PtyWatchControlDeniedSchema.parse({ type: "bogus" })).toThrow();
+  });
+});
+
+describe("PtyWatchControlChangedMessageSchema", () => {
+  it("accepts a valid controlChanged frame", () => {
+    expect(() =>
+      PtyWatchControlChangedMessageSchema.parse({
+        type: "controlChanged",
+        isController: true,
+        ownerMachineId: "550e8400-e29b-41d4-a716-446655440000",
+      }),
+    ).not.toThrow();
+  });
+
+  it("accepts a null ownerMachineId", () => {
+    expect(() =>
+      PtyWatchControlChangedMessageSchema.parse({ type: "controlChanged", isController: false, ownerMachineId: null }),
+    ).not.toThrow();
+  });
+
+  it("rejects a missing isController", () => {
+    expect(() =>
+      PtyWatchControlChangedMessageSchema.parse({ type: "controlChanged", ownerMachineId: null }),
+    ).toThrow();
+  });
+
+  it("rejects a missing ownerMachineId", () => {
+    expect(() =>
+      PtyWatchControlChangedMessageSchema.parse({ type: "controlChanged", isController: false }),
+    ).toThrow();
+  });
+
+  it("rejects an invalid ownerMachineId UUID", () => {
+    expect(() =>
+      PtyWatchControlChangedMessageSchema.parse({ type: "controlChanged", isController: true, ownerMachineId: "not-a-uuid" }),
+    ).toThrow();
   });
 });

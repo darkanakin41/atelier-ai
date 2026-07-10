@@ -9,7 +9,7 @@ import { toast } from "sonner";
 import { ChevronUp, ChevronDown, X } from "lucide-react";
 import type { WebglAddon } from "@xterm/addon-webgl";
 import { usePtySession } from "@/lib/usePtySession";
-import { usePtyWatch } from "@/lib/usePtyWatch";
+import { usePtyWatch, type ControlState } from "@/lib/usePtyWatch";
 import type { AgentId } from "@/lib/agents";
 import type { Session } from "@/lib/workspaceTypes";
 import type { SessionEvent } from "@/lib/sessionStatus";
@@ -67,6 +67,10 @@ type Props = {
   onCwdChange?: (cwd: string) => void;
   /** Called once, when the shell wrapper's OSC 777 ready marker is seen. */
   onShellReady?: () => void;
+  /** Watch panes only — fired when the session's owner/controller machine
+   * ids are learned or the controller changes, so the pane can surface
+   * "watching" vs "in control". */
+  onControlChange?: (state: ControlState) => void;
   /** Called once, the first time a submitted turn actually completes (a
    * "submitted" event followed by "done" or "blocked") — used to mark a
    * Claude session as actually launched. A process that never received a
@@ -77,7 +81,7 @@ type Props = {
 };
 
 export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
-  { sessionId, ptyId, kind, watchSessionId, workspaceId, command, args, cwd, env, agentId, remoteHost, statusPath, fontSize, visible, rendererPool = DEFAULT_RENDERER_POOL, onExit, onEvent, onShortcut, onTitle, onCwdChange, onShellReady, onFirstSubmit },
+  { sessionId, ptyId, kind, watchSessionId, workspaceId, command, args, cwd, env, agentId, remoteHost, statusPath, fontSize, visible, rendererPool = DEFAULT_RENDERER_POOL, onExit, onEvent, onShortcut, onTitle, onCwdChange, onShellReady, onControlChange, onFirstSubmit },
   ref,
 ) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -369,7 +373,10 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     onShellReady,
   });
 
-  usePtyWatch(ptyId, xtermRef, { watchSessionId: kind === "watch" ? watchSessionId : undefined });
+  usePtyWatch(ptyId, xtermRef, {
+    watchSessionId: kind === "watch" ? watchSessionId : undefined,
+    onControlChange,
+  });
 
   // Live-apply theme changes to the existing terminal (no remount needed).
   useEffect(() => {

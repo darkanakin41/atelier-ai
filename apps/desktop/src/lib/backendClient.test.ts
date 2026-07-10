@@ -488,4 +488,27 @@ describe("makeBackendClient", () => {
       await expect(client.relayLaunch("ws-1", "machine-1")).rejects.toMatchObject({ status: 409 });
     });
   });
+
+  describe("takeControl()", () => {
+    it("calls POST /sessions/:id/take-control with the requesting machine's id", async () => {
+      const session = { id: "session-1", workspaceId: "ws-1", controllerMachineId: "machine-1" };
+      mockFetch.mockResolvedValue(mockResponse(200, session));
+
+      const client = makeBackendClient(BASE);
+      const result = await client.takeControl("session-1", "machine-1");
+
+      const [url, init] = mockFetch.mock.calls[0];
+      expect(url).toBe(`${BASE}/sessions/session-1/take-control`);
+      expect(init.method).toBe("POST");
+      expect(JSON.parse(init.body as string)).toEqual({ requestingMachineId: "machine-1" });
+      expect(result).toEqual(session);
+    });
+
+    it("rejects with the response status attached when the requesting machine isn't paired", async () => {
+      mockFetch.mockResolvedValue(mockResponse(400, { error: "requesting machine is not paired" }));
+
+      const client = makeBackendClient(BASE);
+      await expect(client.takeControl("session-1", "machine-1")).rejects.toMatchObject({ status: 400 });
+    });
+  });
 });

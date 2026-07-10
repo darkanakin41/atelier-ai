@@ -24,6 +24,9 @@ vi.mock("./agents", () => ({ buildCommand: mockBuildCommand }));
 const mockSpawnSession = vi.hoisted(() => vi.fn());
 vi.mock("./spawnSession", () => ({ spawnSession: mockSpawnSession }));
 
+const mockTauriTransport = vi.hoisted(() => ({ write: vi.fn(), resize: vi.fn(), kill: vi.fn() }));
+vi.mock("./SessionManager", () => ({ default: mockTauriTransport }));
+
 function flush() {
   return new Promise((r) => setTimeout(r, 0));
 }
@@ -81,6 +84,9 @@ beforeEach(() => {
   mockMachineState.machineId = null;
   mockBuildCommand.mockReset().mockReturnValue({ command: "pwsh.exe", args: [], cwd: "/tmp/project" });
   mockSpawnSession.mockReset();
+  mockTauriTransport.write.mockReset();
+  mockTauriTransport.resize.mockReset();
+  mockTauriTransport.kill.mockReset();
 });
 
 describe("MachineControlClient.connect", () => {
@@ -213,14 +219,69 @@ describe("MachineControlClient command handling", () => {
     expect(client.onLaunch).not.toHaveBeenCalled();
   });
 
-  it("does not reply to a writeInput command", () => {
+  it("does not reply to a writeInput command", async () => {
     const client = new MachineControlClient();
     client.connect(MACHINE_ID);
     const ws = instances[0];
 
     ws.onmessage?.(message({ type: "writeInput", sessionId: "550e8400-e29b-41d4-a716-446655440000", data: "aGVsbG8=" }));
+    await flush();
 
     expect(ws.send).not.toHaveBeenCalled();
+  });
+
+  describe("writeInput", () => {
+    const BACKEND_SESSION_ID = "990e8400-e29b-41d4-a716-446655440004";
+
+    it("writes to the local pty mapped to a relay-launched session's backend id", async () => {
+      mockWorkspacesState.workspaces = [{ id: WORKSPACE_ID, agentId: "claude", folder: "/tmp/project" }];
+      mockMachineState.machineId = THIS_MACHINE_ID;
+      mockSpawnSession.mockResolvedValue({ ptySessionId: "pty-1", sessionId: BACKEND_SESSION_ID, stop: vi.fn() });
+
+      const client = new MachineControlClient();
+      client.connect(MACHINE_ID);
+      const ws = instances[0];
+      ws.onmessage?.(launchWorkspaceMessage());
+      await flush();
+
+      ws.onmessage?.(message({ type: "writeInput", sessionId: BACKEND_SESSION_ID, data: "ls\n" }));
+      await flush();
+
+      expect(mockTauriTransport.write).toHaveBeenCalledWith("pty-1", "ls\n");
+    });
+
+    it("does nothing for an unknown sessionId", async () => {
+      const client = new MachineControlClient();
+      client.connect(MACHINE_ID);
+      const ws = instances[0];
+
+      ws.onmessage?.(message({ type: "writeInput", sessionId: BACKEND_SESSION_ID, data: "ls\n" }));
+      await flush();
+
+      expect(mockTauriTransport.write).not.toHaveBeenCalled();
+    });
+
+    it("stops writing to a session after its pty exits", async () => {
+      mockWorkspacesState.workspaces = [{ id: WORKSPACE_ID, agentId: "claude", folder: "/tmp/project" }];
+      mockMachineState.machineId = THIS_MACHINE_ID;
+      let exitHandler: ((exitCode: number | null) => void) | undefined;
+      mockSpawnSession.mockImplementation(async (opts: { onExit?: (exitCode: number | null) => void }) => {
+        exitHandler = opts.onExit;
+        return { ptySessionId: "pty-1", sessionId: BACKEND_SESSION_ID, stop: vi.fn() };
+      });
+
+      const client = new MachineControlClient();
+      client.connect(MACHINE_ID);
+      const ws = instances[0];
+      ws.onmessage?.(launchWorkspaceMessage());
+      await flush();
+
+      exitHandler?.(0);
+      ws.onmessage?.(message({ type: "writeInput", sessionId: BACKEND_SESSION_ID, data: "ls\n" }));
+      await flush();
+
+      expect(mockTauriTransport.write).not.toHaveBeenCalled();
+    });
   });
 
   it("ignores a message that isn't valid JSON", () => {

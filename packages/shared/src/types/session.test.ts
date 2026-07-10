@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { SessionSchema, CreateSessionSchema, CloseSessionSchema } from "./session";
+import { SessionSchema, CreateSessionSchema, CloseSessionSchema, TakeControlRequestSchema } from "./session";
 
 const VALID_SESSION = {
   id: "550e8400-e29b-41d4-a716-446655440000",
@@ -135,5 +135,21 @@ describe("CloseSessionSchema", () => {
 
   it("rejects float exitCode", () => {
     expect(() => CloseSessionSchema.parse({ exitCode: 0.5 })).toThrow();
+  });
+});
+
+describe("TakeControlRequestSchema", () => {
+  it("accepts a valid requestingMachineId", () => {
+    expect(() =>
+      TakeControlRequestSchema.parse({ requestingMachineId: "550e8400-e29b-41d4-a716-446655440000" }),
+    ).not.toThrow();
+  });
+
+  it("rejects a missing requestingMachineId", () => {
+    expect(() => TakeControlRequestSchema.parse({})).toThrow();
+  });
+
+  it("rejects an invalid UUID", () => {
+    expect(() => TakeControlRequestSchema.parse({ requestingMachineId: "not-a-uuid" })).toThrow();
   });
 });

@@ -87,9 +87,13 @@ export class PtyWatcher {
   private deliberateClose = false;
   private connectTimeout: ReturnType<typeof setTimeout> | null = null;
 
-  connect(sessionId: string, onMessage: (raw: string) => void, onClose?: () => void): Promise<void> {
+  // machineId lets the backend know who's asking, so it can tell whether
+  // this watcher is the session's current controller — omitted (matching the
+  // read-only web viewer) means this connection can never send input.
+  connect(sessionId: string, onMessage: (raw: string) => void, onClose?: () => void, machineId?: string): Promise<void> {
     const { url } = useBackend.getState();
-    const wsUrl = `${url.replace(/^http/, "ws")}/sessions/${sessionId}/watch`;
+    const qs = machineId ? `?machineId=${encodeURIComponent(machineId)}` : "";
+    const wsUrl = `${url.replace(/^http/, "ws")}/sessions/${sessionId}/watch${qs}`;
     return new Promise((resolve, reject) => {
       const ws = new WebSocket(wsUrl);
       this.ws = ws;
@@ -113,6 +117,11 @@ export class PtyWatcher {
         if (!this.deliberateClose) onClose?.();
       };
     });
+  }
+
+  sendInput(data: string): void {
+    if (this.ws?.readyState !== WebSocket.OPEN) return;
+    this.ws.send(JSON.stringify({ type: "input", data }));
   }
 
   close(): void {
