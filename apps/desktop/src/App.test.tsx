@@ -4,27 +4,27 @@ import { render, screen, fireEvent, act } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 // --- Tauri stubs ---
-const winApi = vi.hoisted(() => {
+const winApi = vi.hoisted(() => ({ destroy: vi.fn() }));
+vi.mock("@tauri-apps/api/window", () => ({
+  getCurrentWindow: vi.fn(() => ({
+    onFocusChanged: vi.fn(() => Promise.resolve(() => {})),
+    setTitle: vi.fn(() => Promise.resolve()),
+    destroy: winApi.destroy,
+  })),
+}));
+
+const eventApi = vi.hoisted(() => {
   const holder = {
-    onCloseRequestedCb: undefined as undefined | ((e: { preventDefault: () => void }) => void),
-    onCloseRequested: vi.fn(),
-    destroy: vi.fn(),
+    listen: vi.fn(),
+    quitRequestedCb: undefined as undefined | (() => void | Promise<void>),
   };
-  holder.onCloseRequested.mockImplementation((cb: (e: { preventDefault: () => void }) => void) => {
-    holder.onCloseRequestedCb = cb;
+  holder.listen.mockImplementation((eventName: string, cb: () => void | Promise<void>) => {
+    if (eventName === "tray://quit-requested") holder.quitRequestedCb = cb;
     return Promise.resolve(() => {});
   });
   return holder;
 });
-vi.mock("@tauri-apps/api/window", () => ({
-  getCurrentWindow: vi.fn(() => ({
-    onCloseRequested: winApi.onCloseRequested,
-    onFocusChanged: vi.fn(() => Promise.resolve(() => {})),
-    setTitle: vi.fn(() => Promise.resolve()),
-    destroy: winApi.destroy,
-    listen: vi.fn(() => Promise.resolve(() => {})),
-  })),
-}));
+vi.mock("@tauri-apps/api/event", () => ({ listen: eventApi.listen }));
 
 // --- @dnd-kit/core partial mock: capture the onDragEnd handler App wires to
 // DndContext so drag-end wiring can be exercised without simulating real
@@ -229,8 +229,8 @@ beforeEach(() => {
   mockStore.workspaces = [];
   mockStore.activeId = null;
   mockStore.layouts = {};
-  winApi.onCloseRequestedCb = undefined;
-  winApi.onCloseRequested.mockClear();
+  eventApi.quitRequestedCb = undefined;
+  eventApi.listen.mockClear();
   winApi.destroy.mockReset();
   toastApi.toast.mockReset();
   toastApi.toast.error.mockReset();
@@ -359,39 +359,74 @@ describe("resize mode", () => {
   });
 });
 
-describe("quit confirmation", () => {
-  it("prevents the window close and prompts when a session is working", async () => {
+describe("tray quit confirmation", () => {
+  it("prompts for confirmation and does not destroy the window until confirmed, when a session is working", async () => {
     mockStore.workspaces = [WORKBENCH];
     mockStore.activeId = WORKBENCH.id;
     mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("working") } };
     renderApp();
     await Promise.resolve();
-    const event = { preventDefault: vi.fn() };
-    winApi.onCloseRequestedCb?.(event);
-    expect(event.preventDefault).toHaveBeenCalled();
+
+    // Don't await this to completion — it's pending on the dialog's own
+    // button click, which hasn't happened yet. Just let it run far enough to
+    // open the dialog (confirmQuit's setOpen(true) is synchronous).
+    act(() => {
+      void eventApi.quitRequestedCb?.();
+    });
+
+    expect(screen.getByText("Agents are still running")).toBeInTheDocument();
+    expect(winApi.destroy).not.toHaveBeenCalled();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Quit" }));
+      await Promise.resolve();
+    });
+    expect(winApi.destroy).toHaveBeenCalledTimes(1);
   });
 
-  it("does not prevent the window close when no session is busy", async () => {
+  it("does not destroy the window when the quit confirmation is cancelled", async () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("working") } };
+    renderApp();
+    await Promise.resolve();
+
+    act(() => {
+      void eventApi.quitRequestedCb?.();
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      await Promise.resolve();
+    });
+
+    expect(winApi.destroy).not.toHaveBeenCalled();
+  });
+
+  it("destroys the window directly, with no prompt, when no session is busy", async () => {
     mockStore.workspaces = [WORKBENCH];
     mockStore.activeId = WORKBENCH.id;
     mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
     renderApp();
     await Promise.resolve();
-    const event = { preventDefault: vi.fn() };
-    winApi.onCloseRequestedCb?.(event);
-    expect(event.preventDefault).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await eventApi.quitRequestedCb?.();
+    });
+
+    expect(screen.queryByText("Agents are still running")).not.toBeInTheDocument();
+    expect(winApi.destroy).toHaveBeenCalledTimes(1);
   });
 
-  it("registers the close listener exactly once across a state-change re-render", () => {
+  it("registers the tray://quit-requested listener exactly once across a state-change re-render", () => {
     mockStore.workspaces = [WORKBENCH];
     mockStore.activeId = WORKBENCH.id;
     mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
     renderApp();
-    expect(winApi.onCloseRequested).toHaveBeenCalledTimes(1);
+    expect(eventApi.listen).toHaveBeenCalledTimes(1);
     // Toggle resize mode → App re-renders. Because useConfirm's `confirm` is now
     // referentially stable, the [confirmQuit] effect must not re-register.
     fireEvent.keyDown(window, { ctrlKey: true, shiftKey: true, key: "R" });
-    expect(winApi.onCloseRequested).toHaveBeenCalledTimes(1);
+    expect(eventApi.listen).toHaveBeenCalledTimes(1);
   });
 });
 
