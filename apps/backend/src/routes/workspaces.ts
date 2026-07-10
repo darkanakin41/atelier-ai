@@ -71,7 +71,7 @@ export async function workspaceRoutes(app: FastifyInstance) {
 
     let sessionId: string;
     try {
-      sessionId = await awaitLaunchAck(requestId);
+      sessionId = await awaitLaunchAck(requestId, workspace.homeMachineId);
     } catch (err) {
       return reply.status(504).send({ error: err instanceof Error ? err.message : String(err) });
     }

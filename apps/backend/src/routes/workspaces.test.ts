@@ -313,7 +313,7 @@ describe("workspaceRoutes", () => {
         requestingMachineId: REQUESTING_MACHINE_ID,
       });
       const [, command] = mockControl.sendCommand.mock.calls[0];
-      expect(mockControl.awaitLaunchAck).toHaveBeenCalledWith(command.requestId);
+      expect(mockControl.awaitLaunchAck).toHaveBeenCalledWith(command.requestId, MACHINE_ID);
     });
 
     it("returns the session row once the home machine acks", async () => {

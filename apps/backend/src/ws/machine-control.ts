@@ -42,15 +42,33 @@ export function sendCommand(machineId: string, command: MachineControlCommand): 
 // that eventually arrives on the home machine's own control socket, so
 // POST /workspaces/:id/relay-launch can await a single round trip instead of
 // the requesting client having to poll or open its own socket.
-const pendingLaunches = new Map<string, { resolve: (sessionId: string) => void; reject: (err: Error) => void }>();
+//
+// targetMachineId is the machine the launchWorkspace command was actually
+// dispatched to — the message handler below only resolves/rejects a pending
+// entry from that specific machine's socket, not from whichever socket
+// happens to deliver a frame with a matching requestId. requestId alone is
+// unguessable (a random UUID never sent to third parties), so this closes
+// the case where a machine acting as *itself* (i.e. connected on its own
+// control socket) could resolve someone else's pending launch by echoing a
+// matching requestId. It does NOT close impersonation: a control socket's
+// machine identity is just the unauthenticated `:id` URL param admitted by
+// machineExists() (see the no-auth baseline noted above), so a caller who
+// both learns a requestId AND opens a second control socket claiming to be
+// the target machine could still forge a launchAck. Revisit alongside that
+// same socket-hijack limitation once an auth layer exists.
+const pendingLaunches = new Map<
+  string,
+  { targetMachineId: string; resolve: (sessionId: string) => void; reject: (err: Error) => void }
+>();
 
-export function awaitLaunchAck(requestId: string, timeoutMs = 15_000): Promise<string> {
+export function awaitLaunchAck(requestId: string, targetMachineId: string, timeoutMs = 15_000): Promise<string> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       pendingLaunches.delete(requestId);
       reject(new Error("timed out waiting for the home machine to respond"));
     }, timeoutMs);
     pendingLaunches.set(requestId, {
+      targetMachineId,
       resolve: (sessionId) => {
         clearTimeout(timer);
         pendingLaunches.delete(requestId);
@@ -94,7 +112,10 @@ export async function machineControlRoutes(app: FastifyInstance) {
         }
         const event = parsed.data;
         const pending = pendingLaunches.get(event.requestId);
-        if (!pending) return; // no REST caller waiting (already timed out, or unsolicited)
+        // No REST caller waiting (already timed out, or unsolicited) — or this
+        // frame arrived on a different machine's socket than the one the
+        // command was actually dispatched to. Silently ignore either way.
+        if (!pending || pending.targetMachineId !== machineId) return;
         if (event.type === "launchAck") pending.resolve(event.sessionId);
         else pending.reject(new Error(event.message));
       });

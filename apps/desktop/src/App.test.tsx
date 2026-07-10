@@ -941,6 +941,18 @@ describe("workspace-machine launch gating", () => {
     expect(screen.getByRole("button", { name: /Request remote launch \(Homelab\)/ })).toBeInTheDocument();
   });
 
+  it("disables 'Request remote launch' when this machine isn't paired", () => {
+    mockMachine.machineId = null;
+    mockMachines.machines = [
+      { id: "other-machine", name: "Homelab", hostname: "homelab", pairedAt: "2024-01-01", lastSeenAt: null, online: true },
+    ];
+    mockStore.workspaces = [HOMED_ELSEWHERE];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    renderApp();
+    expect(screen.getByRole("button", { name: /Request remote launch \(Homelab\)/ })).toBeDisabled();
+  });
+
   it("triggers relayLaunch and watches the returned session when 'Request remote launch' is clicked", async () => {
     mockMachine.machineId = "this-machine";
     mockMachines.machines = [
