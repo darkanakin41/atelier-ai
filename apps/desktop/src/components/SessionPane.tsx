@@ -11,10 +11,11 @@ import { StatusDot } from "@/components/atoms/StatusDot";
 import { PaneDropZone } from "@/components/atoms/PaneDropZone";
 import { ControlHandoffBar } from "@/components/organisms/ControlHandoffBar";
 import { useConfirm } from "@/lib/useConfirm";
+import { useConfirmedPaneClose } from "@/lib/useConfirmedPaneClose";
 import { computeDropZone } from "@/lib/dropZone";
 import { useState } from "react";
 import type { Session, SplitDirection } from "@/store/workspaces";
-import { needsCloseConfirm, type SessionEvent } from "@/lib/sessionStatus";
+import type { SessionEvent } from "@/lib/sessionStatus";
 import type { AgentId } from "@/lib/agents";
 import type { ControlState } from "@/lib/usePtyWatch";
 import { useMachine } from "@/store/machine";
@@ -106,7 +107,7 @@ export const SessionPane = memo(function SessionPane({
   const myMachineId = useMachine((s) => s.machineId);
   const backendClient = useBackend((s) => s.client);
   const { confirm: confirmReset, confirmDialogJsx: resetConfirmDialogJsx } = useConfirm();
-  const { confirm: confirmClose, confirmDialogJsx: closeConfirmDialogJsx } = useConfirm();
+  const { requestClose, confirmDialogJsx: closeConfirmDialogJsx } = useConfirmedPaneClose();
 
   const handleExport = async () => {
     const content = termRef.current?.exportBuffer();
@@ -283,7 +284,7 @@ export const SessionPane = memo(function SessionPane({
         </button>
         <button
           type="button"
-          onClick={(e) => { e.stopPropagation(); if (needsCloseConfirm(session.status)) { void confirmClose({ title: "Close running session?", description: "The agent process will be terminated.", confirmLabel: "Close", destructive: true }).then((ok) => { if (ok) onClose(); }); } else { onClose(); } }}
+          onClick={(e) => { e.stopPropagation(); requestClose(session.status, onClose); }}
           className="rounded p-0.5 text-muted-foreground/25 transition-colors hover:bg-destructive/15 hover:text-destructive/60"
           tabIndex={-1}
           title="Close session"
