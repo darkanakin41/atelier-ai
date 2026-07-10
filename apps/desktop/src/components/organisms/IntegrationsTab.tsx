@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import {
   Select,
   SelectContent,
@@ -10,6 +10,10 @@ import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ConnectionRow } from "@/components/molecules/ConnectionRow";
+import { EmptyState } from "@/components/atoms/EmptyState";
+import { LoadingSpinner } from "@/components/atoms/LoadingSpinner";
+import { ErrorBanner } from "@/components/molecules/ErrorBanner";
+import { useAsyncList } from "@/lib/useAsyncList";
 import { useBackend } from "@/store/backend";
 import type { Connection, Provider } from "@atelier/shared";
 
@@ -17,7 +21,9 @@ const labelClass = "font-mono text-[9px] tracking-[0.2em] text-muted-foreground/
 
 export function IntegrationsTab() {
   const client = useBackend((s) => s.client);
-  const [connections, setConnections] = useState<Connection[]>([]);
+  const { data: connections, status, reload } = useAsyncList<Connection>(() => client.getConnections(), {
+    deps: [client],
+  });
 
   const [name, setName] = useState("");
   const [provider, setProvider] = useState<Provider>("gitlab");
@@ -25,17 +31,6 @@ export function IntegrationsTab() {
   const [token, setToken] = useState("");
   const [email, setEmail] = useState("");
   const [addError, setAddError] = useState<string | null>(null);
-
-  const reload = useCallback(() => {
-    client
-      .getConnections()
-      .then(setConnections)
-      .catch(() => setConnections([]));
-  }, [client]);
-
-  useEffect(() => {
-    reload();
-  }, [reload]);
 
   const canAdd =
     name.trim() !== "" &&
@@ -53,9 +48,9 @@ export function IntegrationsTab() {
         token,
         email: email || undefined,
       });
-    } catch (e) {
-      // Keep the fields so the user can retry; surface the failure.
-      setAddError(e instanceof Error ? e.message : "Failed to add connection.");
+    } catch {
+      // Keep the fields so the user can retry; surface an actionable failure.
+      setAddError("Failed to add connection — check your token and URL.");
       return;
     }
     setAddError(null);
@@ -71,8 +66,14 @@ export function IntegrationsTab() {
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-2">
         <span className={labelClass}>Connections</span>
-        {connections.length === 0 ? (
-          <span className="font-mono text-[10px] text-muted-foreground/50">No connections yet.</span>
+        {status === "loading" ? (
+          <div className="flex justify-center py-2">
+            <LoadingSpinner className="size-4" />
+          </div>
+        ) : status === "error" ? (
+          <ErrorBanner message="Failed to load connections." onDismiss={reload} />
+        ) : connections.length === 0 ? (
+          <EmptyState title="No connections yet." className="items-start py-0 text-left" />
         ) : (
           <div className="flex flex-col">
             {connections.map((c) => (
@@ -178,9 +179,7 @@ export function IntegrationsTab() {
           </div>
         )}
 
-        {addError && (
-          <span className="font-mono text-[10px] text-destructive/80">{addError}</span>
-        )}
+        {addError && <ErrorBanner message={addError} onDismiss={() => setAddError(null)} />}
 
         <div>
           <Button size="sm" disabled={!canAdd} onClick={() => void onAdd()}>

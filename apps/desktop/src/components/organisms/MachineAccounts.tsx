@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { MachineAccountRow } from "@/components/molecules/MachineAccountRow";
+import { LoadingSpinner } from "@/components/atoms/LoadingSpinner";
+import { ErrorBanner } from "@/components/molecules/ErrorBanner";
 import {
   errorAccount,
   readLocalAccount,
@@ -10,12 +12,13 @@ import {
   type ClaudeAccount,
   type MachineRow,
 } from "@/lib/claudeAccount";
+import { useAsyncList } from "@/lib/useAsyncList";
+import type { SshHost } from "@/lib/agents";
 
 export function MachineAccounts() {
   const [rows, setRows] = useState<MachineRow[]>([]);
 
-  const resolve = useCallback(async () => {
-    const hosts = await invoke<{ alias: string }[]>("read_ssh_hosts");
+  const resolveAccounts = useCallback((hosts: SshHost[]) => {
     setRows([
       { id: "local", label: "This machine", state: "pending", account: null },
       ...hosts.map((h) => ({ id: h.alias, label: h.alias, state: "pending" as const, account: null })),
@@ -35,9 +38,9 @@ export function MachineAccounts() {
     }
   }, []);
 
-  useEffect(() => {
-    void resolve();
-  }, [resolve]);
+  const { status, reload } = useAsyncList<SshHost>(() => invoke<SshHost[]>("read_ssh_hosts"), {
+    onSettled: resolveAccounts,
+  });
 
   return (
     <div className="flex flex-col gap-2">
@@ -45,10 +48,18 @@ export function MachineAccounts() {
         <span className="font-mono text-[9px] tracking-[0.2em] text-muted-foreground/60 uppercase">
           Machines
         </span>
-        <Button variant="outline" size="icon-xs" onClick={() => void resolve()} aria-label="Refresh machines">
+        <Button variant="outline" size="icon-xs" onClick={reload} aria-label="Refresh machines">
           <RefreshCw className="size-3" />
         </Button>
       </div>
+      {status === "loading" && rows.length === 0 && (
+        <div className="flex justify-center py-2">
+          <LoadingSpinner className="size-4" />
+        </div>
+      )}
+      {status === "error" && (
+        <ErrorBanner message="Failed to load remote machines — showing this machine only." onDismiss={reload} />
+      )}
       <div className="flex flex-col">
         {rows.map((row) => (
           <MachineAccountRow key={row.id} row={row} />

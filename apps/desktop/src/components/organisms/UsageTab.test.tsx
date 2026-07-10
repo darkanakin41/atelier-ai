@@ -48,6 +48,48 @@ describe("UsageTab", () => {
     expect(await screen.findByText("solo@home.dev")).toBeInTheDocument();
   });
 
+  it("shows an error banner (not a silent fallback) when read_ssh_hosts rejects", async () => {
+    invoke.mockImplementation((cmd: string) => {
+      if (cmd === "read_ssh_hosts") return Promise.reject("boom");
+      if (cmd === "read_local_claude_account")
+        return Promise.resolve({ status: "ok", email: "solo@home.dev", organizationName: null, displayName: null });
+      if (cmd === "read_local_usage") return Promise.resolve({ days: [usageDay(TODAY, 5, "a")] });
+      return Promise.resolve(null);
+    });
+
+    render(<UsageTab />);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/failed to load remote machines/i);
+  });
+
+  it("retries read_ssh_hosts when the error banner is dismissed", async () => {
+    invoke.mockImplementation((cmd: string) => {
+      if (cmd === "read_ssh_hosts") return Promise.reject("boom");
+      if (cmd === "read_local_claude_account")
+        return Promise.resolve({ status: "ok", email: "solo@home.dev", organizationName: null, displayName: null });
+      if (cmd === "read_local_usage") return Promise.resolve({ days: [usageDay(TODAY, 5, "a")] });
+      return Promise.resolve(null);
+    });
+
+    render(<UsageTab />);
+    await screen.findByRole("alert");
+
+    invoke.mockImplementation((cmd: string) => {
+      if (cmd === "read_ssh_hosts") return Promise.resolve([{ alias: "prod" }]);
+      if (cmd === "read_local_claude_account")
+        return Promise.resolve({ status: "ok", email: "solo@home.dev", organizationName: null, displayName: null });
+      if (cmd === "read_remote_claude_account")
+        return Promise.resolve({ status: "ok", email: "solo@home.dev", organizationName: null, displayName: null });
+      if (cmd === "read_local_usage") return Promise.resolve({ days: [usageDay(TODAY, 5, "a")] });
+      if (cmd === "read_remote_usage") return Promise.resolve({ days: [usageDay(TODAY, 7, "b")] });
+      return Promise.resolve(null);
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss error" }));
+
+    await waitFor(() => expect(screen.getByText(/2 sessions/i)).toBeInTheDocument());
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("switches window without re-fetching", async () => {
     invoke.mockImplementation((cmd: string) => {
       if (cmd === "read_ssh_hosts") return Promise.resolve([]);
