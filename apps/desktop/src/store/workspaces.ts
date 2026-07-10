@@ -45,6 +45,9 @@ export type Workspace = {
   createdAt: number;
   lastOpenedAt?: number;
   sessionCount: number;
+  // Local-only, like env/lastOpenedAt — pinned workspaces sort to the top of
+  // the sidebar regardless of recency or status.
+  pinned?: boolean;
 };
 
 // Legacy persisted workspaces predate the `type` field; treat them as workbenches.
@@ -118,6 +121,7 @@ type State = {
   updateEnv: (workspaceId: string, env: Record<string, string>) => Promise<void>;
   updateLaunchDefaults: (workspaceId: string, launchDefaults: LaunchOptions) => Promise<void>;
   updateAgent: (workspaceId: string, agentId: AgentId) => Promise<void>;
+  togglePin: (id: string) => Promise<void>;
   remove: (id: string) => Promise<void>;
 
   open: (id: string) => void;
@@ -156,6 +160,7 @@ function fromBackend(bw: BackendWorkspace, local?: Workspace): Workspace {
     lastOpenedAt: local?.lastOpenedAt,
     sessionCount: local?.sessionCount ?? 0,
     preview: local?.preview,
+    pinned: local?.pinned,
   };
 }
 
@@ -608,6 +613,14 @@ export const useWorkspaces = create<State>((set, get) => ({
       set({ pendingSync: pending });
       await persistPending(pending);
     }
+  },
+
+  togglePin: async (id) => {
+    const next = get().workspaces.map((w) =>
+      w.id === id ? { ...w, pinned: !w.pinned } : w,
+    );
+    set({ workspaces: next });
+    await persistCache(next);
   },
 
   remove: async (id) => {

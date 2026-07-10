@@ -49,4 +49,14 @@ describe("RecentCard", () => {
     const { container } = render(<RecentCard {...DEFAULT_PROPS} snapshot={snapshot} />);
     expect(container.querySelector(".lucide-kanban")).not.toBeInTheDocument();
   });
+
+  it("renders a pin icon when pinned is true", () => {
+    const { container } = render(<RecentCard {...DEFAULT_PROPS} pinned />);
+    expect(container.querySelector(".lucide-pin")).toBeInTheDocument();
+  });
+
+  it("does not render a pin icon when pinned is false or omitted", () => {
+    const { container } = render(<RecentCard {...DEFAULT_PROPS} />);
+    expect(container.querySelector(".lucide-pin")).not.toBeInTheDocument();
+  });
 });

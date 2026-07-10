@@ -1,3 +1,4 @@
+import { Pin } from "lucide-react";
 import { StatusDot } from "@/components/atoms/StatusDot";
 import { WorkspaceTypeIcon } from "@/components/atoms/WorkspaceTypeIcon";
 import { RemoteHostIcon } from "@/components/atoms/RemoteHostIcon";
@@ -9,11 +10,12 @@ type Props = {
   snapshot: WorkspaceSnapshot;
   exists: boolean;
   running: boolean;
+  pinned?: boolean;
   index: number;
   onOpen: () => void;
 };
 
-export function RecentCard({ snapshot, exists, running, index, onOpen }: Props) {
+export function RecentCard({ snapshot, exists, running, pinned, index, onOpen }: Props) {
   return (
     <li
       className="animate-slide-up"
@@ -43,6 +45,9 @@ export function RecentCard({ snapshot, exists, running, index, onOpen }: Props) 
           </span>
           {snapshot.remoteHost && (
             <RemoteHostIcon host={snapshot.remoteHost} className="size-2.5 text-muted-foreground/35" />
+          )}
+          {pinned && (
+            <Pin className="size-2.5 shrink-0" style={{ color: "var(--amber)" }} />
           )}
         </div>
         <span className="mt-0.5 truncate pl-3.5 font-mono text-[10px] text-muted-foreground/40">

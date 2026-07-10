@@ -3,10 +3,11 @@ import { render, screen } from "@testing-library/react";
 import type { Workspace } from "@/store/workspaces";
 import type { LeafNode, Session } from "@/lib/workspaceTypes";
 
-const { mockOpen, leavesRef, rowProps } = vi.hoisted(() => ({
+const { mockOpen, leavesRef, rowProps, mockAggregateStatus } = vi.hoisted(() => ({
   mockOpen: vi.fn(),
   leavesRef: { value: [] as LeafNode[] },
   rowProps: [] as Array<Record<string, unknown>>,
+  mockAggregateStatus: vi.fn(() => "idle" as string),
 }));
 
 vi.mock("@/store/workspaces", () => ({
@@ -15,7 +16,7 @@ vi.mock("@/store/workspaces", () => ({
 }));
 
 vi.mock("@/lib/sessionStatus", () => ({
-  aggregateStatus: vi.fn(() => "idle"),
+  aggregateStatus: mockAggregateStatus,
 }));
 
 const { mockChangelogEntries } = vi.hoisted(() => ({ mockChangelogEntries: [] as unknown[] }));
@@ -114,6 +115,7 @@ beforeEach(() => {
   DEFAULT_PROPS.onToggleCollapse.mockClear();
   DEFAULT_PROPS.onOpenSettings.mockClear();
   mockOpen.mockClear();
+  mockAggregateStatus.mockReset().mockReturnValue("idle");
 });
 
 describe("Sidebar (collapsed)", () => {
@@ -175,6 +177,35 @@ describe("Sidebar (expanded) hasFlagged", () => {
     render(<Sidebar {...EXPANDED_PROPS} />);
 
     expect(propsForWorkspace("ws-empty")?.hasFlagged).toBe(false);
+  });
+});
+
+describe("Sidebar (expanded) empty state", () => {
+  it("clicking the empty-state action triggers onNewWorkspace", () => {
+    mockWorkspaces = [];
+    render(<Sidebar {...EXPANDED_PROPS} />);
+    screen.getByText("New workspace").click();
+    expect(DEFAULT_PROPS.onNewWorkspace).toHaveBeenCalled();
+  });
+});
+
+describe("Sidebar (expanded) attention rollup", () => {
+  it("shows a rollup summary when workspaces need attention", () => {
+    mockAggregateStatus.mockReturnValue("blocked");
+    mockWorkspaces = [makeWorkspace({ id: "ws-1" }), makeWorkspace({ id: "ws-2" })];
+
+    render(<Sidebar {...EXPANDED_PROPS} />);
+
+    expect(screen.getByText("2 blocked")).toBeInTheDocument();
+  });
+
+  it("hides the rollup when no workspace needs attention", () => {
+    mockAggregateStatus.mockReturnValue("idle");
+    mockWorkspaces = [makeWorkspace({ id: "ws-1" })];
+
+    render(<Sidebar {...EXPANDED_PROPS} />);
+
+    expect(screen.queryByText(/blocked|running|done/)).not.toBeInTheDocument();
   });
 });
 

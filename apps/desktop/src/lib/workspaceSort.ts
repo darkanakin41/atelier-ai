@@ -1,0 +1,50 @@
+import type { SessionStatus } from "@/lib/sessionStatus";
+import type { Workspace } from "@/store/workspaces";
+
+// Needs-attention first: blocked > done > working > idle > exited.
+const SORT_RANK: Record<SessionStatus, number> = {
+  blocked: 0,
+  done: 1,
+  working: 2,
+  idle: 3,
+  exited: 4,
+};
+
+// Pinned workspaces sort to the top regardless of status or recency; within
+// each pinned/unpinned tier, status needing attention comes first, then recency.
+export function sortWorkspaces(
+  workspaces: Workspace[],
+  statusOf: (workspace: Workspace) => SessionStatus,
+): Workspace[] {
+  return [...workspaces].sort((a, b) => {
+    const pinnedDiff = Number(Boolean(b.pinned)) - Number(Boolean(a.pinned));
+    if (pinnedDiff !== 0) return pinnedDiff;
+    const rankDiff = SORT_RANK[statusOf(a)] - SORT_RANK[statusOf(b)];
+    if (rankDiff !== 0) return rankDiff;
+    return (b.lastOpenedAt ?? b.createdAt) - (a.lastOpenedAt ?? a.createdAt);
+  });
+}
+
+const ATTENTION_LABELS: Partial<Record<SessionStatus, string>> = {
+  blocked: "blocked",
+  working: "running",
+  done: "done",
+};
+
+// Terse cross-workspace rollup, e.g. "2 blocked · 1 running". Idle/exited
+// workspaces don't need attention so they're omitted.
+export function attentionSummary(
+  workspaces: Workspace[],
+  statusOf: (workspace: Workspace) => SessionStatus,
+): string {
+  const counts: Partial<Record<SessionStatus, number>> = {};
+  for (const ws of workspaces) {
+    const status = statusOf(ws);
+    if (!ATTENTION_LABELS[status]) continue;
+    counts[status] = (counts[status] ?? 0) + 1;
+  }
+  return (Object.keys(ATTENTION_LABELS) as SessionStatus[])
+    .filter((status) => counts[status])
+    .map((status) => `${counts[status]} ${ATTENTION_LABELS[status]}`)
+    .join(" · ");
+}

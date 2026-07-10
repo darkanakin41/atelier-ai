@@ -81,6 +81,7 @@ export function NewWorkspacePage() {
   }
 
   const liveIds = new Set(workspaces.map((w) => w.id));
+  const workspaceById = new Map(workspaces.map((w) => [w.id, w]));
 
   return (
     <div className="flex h-full w-full items-stretch bg-background bg-grid">
@@ -259,6 +260,7 @@ export function NewWorkspacePage() {
                   snapshot={snap}
                   exists={exists}
                   running={!!layouts[snap.id]}
+                  pinned={workspaceById.get(snap.id)?.pinned}
                   index={i}
                   onOpen={() => {
                     if (exists) {

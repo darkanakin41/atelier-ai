@@ -24,7 +24,7 @@ vi.mock("@/store/backend", () => ({
 
 const mockWorkspaces = vi.hoisted(() => ({
   state: {
-    workspaces: [] as Array<{ id: string }>,
+    workspaces: [] as Array<{ id: string; pinned?: boolean }>,
     history: [] as unknown[],
     layouts: {} as Record<string, unknown>,
     create: vi.fn(),
@@ -282,5 +282,37 @@ describe("NewWorkspacePage", () => {
     expect(screen.queryByText("/home/user/my-project")).not.toBeInTheDocument();
     expect(screen.getByLabelText("Remote folder path")).toBeInTheDocument();
     expect(nameInput).not.toHaveValue("my-project");
+  });
+
+  it("shows a pin icon in the Recent list for a pinned workspace", () => {
+    mockWorkspaces.state.workspaces = [{ id: "ws-1", pinned: true }];
+    mockWorkspaces.state.history = [{
+      id: "ws-1",
+      type: "workbench",
+      name: "My Project",
+      folder: "/home/user/project",
+      agentId: "claude",
+      lastOpenedAt: 1000,
+    }];
+
+    const { container } = render(<NewWorkspacePage />);
+
+    expect(container.querySelector(".lucide-pin")).toBeInTheDocument();
+  });
+
+  it("does not show a pin icon in the Recent list for an unpinned workspace", () => {
+    mockWorkspaces.state.workspaces = [{ id: "ws-1", pinned: false }];
+    mockWorkspaces.state.history = [{
+      id: "ws-1",
+      type: "workbench",
+      name: "My Project",
+      folder: "/home/user/project",
+      agentId: "claude",
+      lastOpenedAt: 1000,
+    }];
+
+    const { container } = render(<NewWorkspacePage />);
+
+    expect(container.querySelector(".lucide-pin")).not.toBeInTheDocument();
   });
 });
