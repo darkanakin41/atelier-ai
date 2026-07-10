@@ -4,6 +4,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
 import { useWorkspaces } from "@/store/workspaces";
 import { useSettings } from "@/store/settings";
+import { useNotifications } from "@/store/notifications";
 import { diffTransitions, shouldNotify, type Transition } from "./notifications";
 import { collectLeaves } from "@/lib/paneTree";
 
@@ -46,10 +47,20 @@ export function useNotificationWatcher() {
       if (transitions.length === 0) return;
       const { notifications } = useSettings.getState();
       const focused = focusedRef.current;
+      const focusedSessionId = state.layouts[state.activeId ?? ""]?.activeSessionId;
       for (const t of transitions) {
-        const decision = shouldNotify(t.status, t.workspaceId === state.activeId, focused, notifications);
-        if (!decision.toast && !decision.system && !decision.sound) continue;
         const { title, body } = buildMessage(t, state);
+        useNotifications.getState().push({ type: t.status, workspaceId: t.workspaceId, paneId: t.sessionId, message: body });
+
+        const decision = shouldNotify(
+          t.status,
+          t.sessionId,
+          t.workspaceId === state.activeId,
+          focusedSessionId,
+          focused,
+          notifications,
+        );
+        if (!decision.toast && !decision.system && !decision.sound) continue;
         if (decision.toast) toast(title, { description: body });
         if (decision.system) void systemNotify(title, body);
         if (decision.sound) beep();

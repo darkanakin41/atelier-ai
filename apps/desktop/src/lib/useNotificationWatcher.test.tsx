@@ -40,6 +40,11 @@ vi.mock("@/store/settings", () => ({
   useSettings: { getState: vi.fn() },
 }));
 
+const mockPush = vi.fn();
+vi.mock("@/store/notifications", () => ({
+  useNotifications: { getState: () => ({ push: mockPush }) },
+}));
+
 import { useNotificationWatcher } from "./useNotificationWatcher";
 
 const FULL_SETTINGS: NotificationSettings = {
@@ -65,8 +70,33 @@ function makeTransition() {
   };
   const state = {
     activeId: "w1",
-    layouts: { w2: { root: makeLeaf({ sessionId: "s1", status: "blocked", name: "agent" } as unknown as Session), activeSessionId: "s1" } },
+    layouts: {
+      w1: { root: makeLeaf({ sessionId: "focused-in-w1", status: "working" } as unknown as Session), activeSessionId: "focused-in-w1" },
+      w2: { root: makeLeaf({ sessionId: "s1", status: "blocked", name: "agent" } as unknown as Session), activeSessionId: "s1" },
+    },
     workspaces: [{ id: "w2", name: "Workspace 2" }],
+  };
+  return { state, prev };
+}
+
+// A workspace with two panes (s1 focused, s2 not) where s2 flips to blocked
+// while the window is focused — the user is looking at s1, not s2.
+function makeSameWorkspaceOtherPaneTransition() {
+  const root = (status: string) => ({
+    id: "split",
+    type: "split" as const,
+    direction: "horizontal" as const,
+    children: [
+      makeLeaf({ sessionId: "s1", status: "working" } as unknown as Session),
+      makeLeaf({ sessionId: "s2", status } as unknown as Session),
+    ],
+    sizes: [0.5, 0.5],
+  });
+  const prev = { layouts: { w1: { root: root("working"), activeSessionId: "s1" } } };
+  const state = {
+    activeId: "w1",
+    layouts: { w1: { root: root("blocked"), activeSessionId: "s1" } },
+    workspaces: [{ id: "w1", name: "Workspace 1" }],
   };
   return { state, prev };
 }
@@ -125,5 +155,27 @@ describe("useNotificationWatcher", () => {
     expect(mockUnsub).not.toHaveBeenCalled();
     unmount();
     expect(mockUnsub).toHaveBeenCalledTimes(1);
+  });
+
+  it("pushes a notification-center event for every trigger transition", () => {
+    renderHook(() => useNotificationWatcher());
+    const { state, prev } = makeTransition();
+    subscribeListener!(state, prev);
+
+    expect(mockPush).toHaveBeenCalledTimes(1);
+    expect(mockPush).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "blocked", workspaceId: "w2", paneId: "s1" }),
+    );
+  });
+
+  it("still notifies a non-focused pane in the active workspace even while the window is focused", () => {
+    renderHook(() => useNotificationWatcher());
+    const { state, prev } = makeSameWorkspaceOtherPaneTransition();
+    subscribeListener!(state, prev);
+
+    expect(toast).toHaveBeenCalledTimes(1);
+    expect(mockPush).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "blocked", workspaceId: "w1", paneId: "s2" }),
+    );
   });
 });

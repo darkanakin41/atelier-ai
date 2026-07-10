@@ -39,7 +39,9 @@ export function diffTransitions(
 
 export function shouldNotify(
   trigger: NotifyTrigger,
+  sessionId: string,
   isActiveWorkspace: boolean,
+  focusedSessionId: string | undefined,
   windowFocused: boolean,
   s: NotificationSettings,
 ): { toast: boolean; system: boolean; sound: boolean } {
@@ -47,7 +49,9 @@ export function shouldNotify(
   if (!s.enabled) return none;
   if (trigger === "blocked" && !s.onBlocked) return none;
   if (trigger === "done" && !s.onDone) return none;
-  if (isActiveWorkspace && windowFocused) return none;
+  // Only suppress when the transitioning session is the one the user is actually
+  // looking at — a different pane in the same (focused) workspace still notifies.
+  if (isActiveWorkspace && windowFocused && sessionId === focusedSessionId) return none;
 
   const toast = s.toast && windowFocused;
   const system = s.system && (s.systemOnlyWhenUnfocused ? !windowFocused : true);

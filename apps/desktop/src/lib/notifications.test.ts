@@ -57,32 +57,40 @@ describe("diffTransitions", () => {
 
 describe("shouldNotify", () => {
   it("nothing when disabled", () => {
-    expect(shouldNotify("blocked", false, false, { ...ALL_ON, enabled: false })).toEqual({ toast: false, system: false, sound: false });
+    expect(shouldNotify("blocked", "s1", false, "s1", false, { ...ALL_ON, enabled: false })).toEqual({ toast: false, system: false, sound: false });
   });
   it("nothing when the trigger toggle is off", () => {
-    expect(shouldNotify("blocked", false, false, { ...ALL_ON, onBlocked: false })).toEqual({ toast: false, system: false, sound: false });
-    expect(shouldNotify("done", false, false, { ...ALL_ON, onDone: false })).toEqual({ toast: false, system: false, sound: false });
+    expect(shouldNotify("blocked", "s1", false, "s1", false, { ...ALL_ON, onBlocked: false })).toEqual({ toast: false, system: false, sound: false });
+    expect(shouldNotify("done", "s1", false, "s1", false, { ...ALL_ON, onDone: false })).toEqual({ toast: false, system: false, sound: false });
   });
-  it("suppresses entirely when actively viewing (active workspace + focused)", () => {
-    expect(shouldNotify("blocked", true, true, ALL_ON)).toEqual({ toast: false, system: false, sound: false });
+  it("suppresses entirely when actively viewing (active workspace, focused pane, window focused)", () => {
+    expect(shouldNotify("blocked", "s1", true, "s1", true, ALL_ON)).toEqual({ toast: false, system: false, sound: false });
+  });
+  it("does not suppress when a different pane in the active workspace has focus", () => {
+    // Same workspace, window focused, but the transitioning session isn't the focused pane.
+    // system stays off here because systemOnlyWhenUnfocused + a focused window suppress it independently.
+    expect(shouldNotify("blocked", "s2", true, "s1", true, ALL_ON)).toEqual({ toast: true, system: false, sound: true });
+  });
+  it("does not suppress when there is no focused session yet (e.g. empty workspace)", () => {
+    expect(shouldNotify("blocked", "s1", true, undefined, true, ALL_ON)).toEqual({ toast: true, system: false, sound: true });
   });
   it("toast only when window focused", () => {
-    expect(shouldNotify("blocked", false, true, { ...ALL_ON, system: false }).toast).toBe(true);
-    expect(shouldNotify("blocked", false, false, { ...ALL_ON, system: false }).toast).toBe(false);
+    expect(shouldNotify("blocked", "s1", false, undefined, true, { ...ALL_ON, system: false }).toast).toBe(true);
+    expect(shouldNotify("blocked", "s1", false, undefined, false, { ...ALL_ON, system: false }).toast).toBe(false);
   });
   it("system honors systemOnlyWhenUnfocused", () => {
-    expect(shouldNotify("blocked", false, true, { ...ALL_ON, toast: false, systemOnlyWhenUnfocused: true }).system).toBe(false);
-    expect(shouldNotify("blocked", false, false, { ...ALL_ON, toast: false, systemOnlyWhenUnfocused: true }).system).toBe(true);
-    expect(shouldNotify("blocked", false, true, { ...ALL_ON, toast: false, systemOnlyWhenUnfocused: false }).system).toBe(true);
+    expect(shouldNotify("blocked", "s1", false, undefined, true, { ...ALL_ON, toast: false, systemOnlyWhenUnfocused: true }).system).toBe(false);
+    expect(shouldNotify("blocked", "s1", false, undefined, false, { ...ALL_ON, toast: false, systemOnlyWhenUnfocused: true }).system).toBe(true);
+    expect(shouldNotify("blocked", "s1", false, undefined, true, { ...ALL_ON, toast: false, systemOnlyWhenUnfocused: false }).system).toBe(true);
   });
   it("sound only when a channel actually delivers", () => {
-    expect(shouldNotify("blocked", false, false, { ...ALL_ON, toast: false, system: false }).sound).toBe(false);
-    expect(shouldNotify("blocked", false, false, { ...ALL_ON, toast: false, system: true, systemOnlyWhenUnfocused: true }).sound).toBe(true);
+    expect(shouldNotify("blocked", "s1", false, undefined, false, { ...ALL_ON, toast: false, system: false }).sound).toBe(false);
+    expect(shouldNotify("blocked", "s1", false, undefined, false, { ...ALL_ON, toast: false, system: true, systemOnlyWhenUnfocused: true }).sound).toBe(true);
   });
   it("active workspace but unfocused window still notifies via system", () => {
-    expect(shouldNotify("blocked", true, false, ALL_ON)).toEqual({ toast: false, system: true, sound: true });
+    expect(shouldNotify("blocked", "s1", true, "s1", false, ALL_ON)).toEqual({ toast: false, system: true, sound: true });
   });
   it("sound delivers via the toast channel", () => {
-    expect(shouldNotify("blocked", false, true, { ...ALL_ON, system: false }).sound).toBe(true);
+    expect(shouldNotify("blocked", "s1", false, undefined, true, { ...ALL_ON, system: false }).sound).toBe(true);
   });
 });
