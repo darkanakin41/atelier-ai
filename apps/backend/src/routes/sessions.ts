@@ -2,9 +2,11 @@ import type { FastifyInstance } from "fastify";
 import { eq } from "drizzle-orm";
 import { db } from "../db/client.js";
 import { sessions } from "../db/schema.js";
-import { CreateSessionSchema, CloseSessionSchema } from "@atelier/shared";
+import { CreateSessionSchema, CloseSessionSchema, TakeControlRequestSchema } from "@atelier/shared";
 import { sessionExists, getTranscript } from "../db/ptyEvents.js";
 import { notify } from "../db/listener.js";
+import { machineExists } from "../db/machines.js";
+import { takeControl } from "../db/sessions.js";
 
 export async function sessionRoutes(app: FastifyInstance) {
   app.get<{ Params: { workspaceId: string } }>(
@@ -37,6 +39,21 @@ export async function sessionRoutes(app: FastifyInstance) {
       await notify(tx, { sessionId, kind: "closed" });
       return row;
     });
+    if (!updated) return reply.status(404).send({ error: "not found" });
+    return updated;
+  });
+
+  // Reassigns which machine may currently send input to this session. Any
+  // paired machine can request control (same no-auth baseline as the rest of
+  // the backend) — the only gate is that requestingMachineId must name a
+  // real paired machine, not an arbitrary/unpaired id.
+  app.post<{ Params: { id: string } }>("/sessions/:id/take-control", async (req, reply) => {
+    const { requestingMachineId } = TakeControlRequestSchema.parse(req.body);
+    if (!(await machineExists(requestingMachineId))) {
+      return reply.status(400).send({ error: "requesting machine is not paired" });
+    }
+
+    const updated = await takeControl(req.params.id, requestingMachineId);
     if (!updated) return reply.status(404).send({ error: "not found" });
     return updated;
   });

@@ -12,10 +12,24 @@ export const PtyEventSchema = z.object({
   data: z.string(),
 });
 
+// isController is computed server-side for THIS connection (its declared
+// ?machineId= vs. the session's actual controller) rather than shipping the
+// raw controllerMachineId to every watcher — the latter would hand any
+// watcher exactly the value it needs to spoof ?machineId= and gain input
+// access, defeating exclusive control entirely. ownerMachineId is likewise
+// only ever populated when isController is true (it's needed to release
+// control back to the owner); a non-controlling watcher always gets null.
+// Shared by every server -> client frame that carries control state
+// (backlog, controlChanged) so the two don't drift apart.
+const ControlInfoSchema = z.object({
+  isController: z.boolean(),
+  ownerMachineId: z.string().uuid().nullable(),
+});
+
 export const PtyWatchBacklogMessageSchema = z.object({
   type: z.literal("backlog"),
   events: z.array(z.object({ ts: z.string(), data: z.string() })),
-});
+}).extend(ControlInfoSchema.shape);
 
 export const PtyWatchChunkMessageSchema = z.object({
   type: z.literal("chunk"),
@@ -27,11 +41,12 @@ export const PtyWatchClosedMessageSchema = z.object({
   type: z.literal("closed"),
 });
 
-export const PtyWatchMessageSchema = z.discriminatedUnion("type", [
-  PtyWatchBacklogMessageSchema,
-  PtyWatchChunkMessageSchema,
-  PtyWatchClosedMessageSchema,
-]);
+// Sent to every watcher when a session's controllerMachineId changes, whether
+// via take-control or the auto-revert-to-owner that fires when the current
+// controller's watch connection drops.
+export const PtyWatchControlChangedMessageSchema = z.object({
+  type: z.literal("controlChanged"),
+}).extend(ControlInfoSchema.shape);
 
 // Client -> server frame on /sessions/:id/watch (only valid when the sender
 // is the session's current controller). Kept separate from
@@ -47,8 +62,17 @@ export const PtyWatchControlDeniedSchema = z.object({
   type: z.literal("controlDenied"),
 });
 
+export const PtyWatchMessageSchema = z.discriminatedUnion("type", [
+  PtyWatchBacklogMessageSchema,
+  PtyWatchChunkMessageSchema,
+  PtyWatchClosedMessageSchema,
+  PtyWatchControlChangedMessageSchema,
+  PtyWatchControlDeniedSchema,
+]);
+
 export type PtyChunk = z.infer<typeof PtyChunkSchema>;
 export type PtyEvent = z.infer<typeof PtyEventSchema>;
 export type PtyWatchMessage = z.infer<typeof PtyWatchMessageSchema>;
 export type PtyWatchInput = z.infer<typeof PtyWatchInputSchema>;
 export type PtyWatchControlDenied = z.infer<typeof PtyWatchControlDeniedSchema>;
+export type PtyWatchControlChangedMessage = z.infer<typeof PtyWatchControlChangedMessageSchema>;

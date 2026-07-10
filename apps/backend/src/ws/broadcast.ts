@@ -35,6 +35,11 @@ async function processNotification(event: NotifyPayload): Promise<void> {
     return;
   }
 
+  if (event.kind === "controlChanged") {
+    sendToWatchers(event.sessionId, { type: "controlChanged", controllerMachineId: event.controllerMachineId });
+    return;
+  }
+
   sendToWatchers(event.sessionId, { type: "closed" });
   const set = watchers.get(event.sessionId);
   if (set) {

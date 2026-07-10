@@ -4,6 +4,7 @@ import { sessionRoutes } from "./sessions.js";
 import { zodErrorHandler } from "../lib/errorHandler.js";
 import { CHANNEL } from "../db/listener.js";
 import { flattenSqlQueryChunks } from "../testUtils/sql.js";
+import { mockTxUpdate } from "../testUtils/db.js";
 
 const mockDb = vi.hoisted(() => ({
   select: vi.fn(),
@@ -14,8 +15,12 @@ const mockDb = vi.hoisted(() => ({
 
 vi.mock("../db/client.js", () => ({ db: mockDb }));
 
+const mockMachineExists = vi.hoisted(() => vi.fn());
+vi.mock("../db/machines.js", () => ({ machineExists: mockMachineExists }));
+
 const SESS_ID = "00000000-0000-4000-8000-000000000011";
 const WS_ID = "00000000-0000-4000-8000-000000000001";
+const REQUESTING_MACHINE_ID = "00000000-0000-4000-8000-000000000052";
 
 const sampleSession = {
   id: SESS_ID,
@@ -120,20 +125,9 @@ describe("sessionRoutes", () => {
   });
 
   describe("PATCH /sessions/:id/close", () => {
-    function mockTxUpdate(rows: unknown[]) {
-      const chain = { set: vi.fn(), where: vi.fn(), returning: vi.fn() };
-      chain.set.mockReturnValue(chain);
-      chain.where.mockReturnValue(chain);
-      chain.returning.mockResolvedValue(rows);
-      const execute = vi.fn().mockResolvedValue(undefined);
-      const tx = { update: vi.fn().mockReturnValue(chain), execute };
-      mockDb.transaction.mockImplementation(async (cb: (tx: unknown) => unknown) => cb(tx));
-      return { chain, execute, tx };
-    }
-
     it("closes the session and returns the updated record", async () => {
       const closed = { ...sampleSession, exitedAt: "2024-01-01T01:00:00.000Z", exitCode: 0 };
-      mockTxUpdate([closed]);
+      mockTxUpdate(mockDb, [closed]);
 
       const res = await app.inject({
         method: "PATCH",
@@ -148,7 +142,7 @@ describe("sessionRoutes", () => {
 
     it("accepts null exitCode", async () => {
       const closed = { ...sampleSession, exitedAt: "2024-01-01T01:00:00.000Z", exitCode: null };
-      mockTxUpdate([closed]);
+      mockTxUpdate(mockDb, [closed]);
 
       const res = await app.inject({
         method: "PATCH",
@@ -161,7 +155,7 @@ describe("sessionRoutes", () => {
     });
 
     it("sets exitedAt to a Date in the set() call", async () => {
-      const { chain } = mockTxUpdate([{ ...sampleSession, exitedAt: "2024-01-01T01:00:00.000Z", exitCode: 1 }]);
+      const { chain } = mockTxUpdate(mockDb, [{ ...sampleSession, exitedAt: "2024-01-01T01:00:00.000Z", exitCode: 1 }]);
 
       await app.inject({
         method: "PATCH",
@@ -174,7 +168,7 @@ describe("sessionRoutes", () => {
     });
 
     it("notifies the closed channel after a successful update", async () => {
-      const { execute } = mockTxUpdate([{ ...sampleSession, exitedAt: "2024-01-01T01:00:00.000Z", exitCode: 0 }]);
+      const { execute } = mockTxUpdate(mockDb, [{ ...sampleSession, exitedAt: "2024-01-01T01:00:00.000Z", exitCode: 0 }]);
 
       await app.inject({
         method: "PATCH",
@@ -193,7 +187,7 @@ describe("sessionRoutes", () => {
     });
 
     it("returns 404 and does not notify when no session matches the id", async () => {
-      const { execute } = mockTxUpdate([]);
+      const { execute } = mockTxUpdate(mockDb, []);
 
       const res = await app.inject({
         method: "PATCH",
@@ -201,6 +195,82 @@ describe("sessionRoutes", () => {
         headers: { "content-type": "application/json" },
         payload: JSON.stringify({ exitCode: 0 }),
       });
+
+      expect(res.statusCode).toBe(404);
+      expect(res.json()).toEqual({ error: "not found" });
+      expect(execute).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("POST /sessions/:id/take-control", () => {
+    function post(body: unknown) {
+      return app.inject({
+        method: "POST",
+        url: `/sessions/${SESS_ID}/take-control`,
+        headers: { "content-type": "application/json" },
+        payload: JSON.stringify(body),
+      });
+    }
+
+    beforeEach(() => {
+      mockMachineExists.mockResolvedValue(true);
+    });
+
+    it("returns 400 when the body is missing requestingMachineId", async () => {
+      const res = await post({});
+      expect(res.statusCode).toBe(400);
+    });
+
+    it("returns 400 when the requesting machine is not a paired machine", async () => {
+      mockMachineExists.mockResolvedValue(false);
+
+      const res = await post({ requestingMachineId: REQUESTING_MACHINE_ID });
+
+      expect(res.statusCode).toBe(400);
+      expect(res.json()).toEqual({ error: "requesting machine is not paired" });
+      expect(mockDb.transaction).not.toHaveBeenCalled();
+    });
+
+    it("reassigns controllerMachineId and returns the updated session", async () => {
+      const updated = { ...sampleSession, controllerMachineId: REQUESTING_MACHINE_ID };
+      mockTxUpdate(mockDb, [updated]);
+
+      const res = await post({ requestingMachineId: REQUESTING_MACHINE_ID });
+
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toMatchObject({ controllerMachineId: REQUESTING_MACHINE_ID });
+    });
+
+    it("sets controllerMachineId to the requesting machine in the set() call", async () => {
+      const { chain } = mockTxUpdate(mockDb, [{ ...sampleSession, controllerMachineId: REQUESTING_MACHINE_ID }]);
+
+      await post({ requestingMachineId: REQUESTING_MACHINE_ID });
+
+      expect(chain.set).toHaveBeenCalledWith({ controllerMachineId: REQUESTING_MACHINE_ID });
+    });
+
+    it("notifies controlChanged after a successful update", async () => {
+      const { execute } = mockTxUpdate(mockDb, [{ ...sampleSession, controllerMachineId: REQUESTING_MACHINE_ID }]);
+
+      await post({ requestingMachineId: REQUESTING_MACHINE_ID });
+
+      expect(execute).toHaveBeenCalledTimes(1);
+      const [sqlArg] = execute.mock.calls[0];
+      const flattened = flattenSqlQueryChunks(sqlArg);
+      expect(flattened.text).toContain("pg_notify");
+      expect(flattened.params).toContain(CHANNEL);
+      const expectedPayload = JSON.stringify({
+        sessionId: SESS_ID,
+        kind: "controlChanged",
+        controllerMachineId: REQUESTING_MACHINE_ID,
+      });
+      expect(flattened.params).toContain(expectedPayload);
+    });
+
+    it("returns 404 and does not notify when no session matches the id", async () => {
+      const { execute } = mockTxUpdate(mockDb, []);
+
+      const res = await post({ requestingMachineId: REQUESTING_MACHINE_ID });
 
       expect(res.statusCode).toBe(404);
       expect(res.json()).toEqual({ error: "not found" });

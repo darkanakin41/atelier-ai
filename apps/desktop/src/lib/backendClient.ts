@@ -16,6 +16,7 @@ import type {
   Machine,
   PairMachine,
   RelayLaunchRequest,
+  TakeControlRequest,
 } from "@atelier/shared";
 
 async function request<T>(
@@ -89,6 +90,10 @@ export function makeBackendClient(baseUrl: string) {
       req<Session>("POST", `/workspaces/${workspaceId}/relay-launch`, {
         requestingMachineId,
       } satisfies RelayLaunchRequest),
+    takeControl: (sessionId: string, requestingMachineId: string) =>
+      req<Session>("POST", `/sessions/${sessionId}/take-control`, {
+        requestingMachineId,
+      } satisfies TakeControlRequest),
   };
 }
 

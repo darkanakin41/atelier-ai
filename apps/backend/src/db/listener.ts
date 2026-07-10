@@ -7,6 +7,11 @@ export const CHANNEL = "pty_session_events";
 export const NotifyPayloadSchema = z.union([
   z.object({ sessionId: z.string(), kind: z.literal("chunk"), eventId: z.number() }),
   z.object({ sessionId: z.string(), kind: z.literal("closed") }),
+  z.object({
+    sessionId: z.string(),
+    kind: z.literal("controlChanged"),
+    controllerMachineId: z.string().uuid().nullable(),
+  }),
 ]);
 
 export type NotifyPayload = z.infer<typeof NotifyPayloadSchema>;

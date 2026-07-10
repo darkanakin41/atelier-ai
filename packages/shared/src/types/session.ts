@@ -30,6 +30,13 @@ export const CloseSessionSchema = z.object({
   exitCode: z.number().int().nullable(),
 });
 
+// Body of POST /sessions/:id/take-control — the requesting machine
+// identifies itself since the backend has no auth layer to derive it from.
+export const TakeControlRequestSchema = z.object({
+  requestingMachineId: z.string().uuid(),
+});
+
 export type Session = z.infer<typeof SessionSchema>;
 export type CreateSession = z.infer<typeof CreateSessionSchema>;
 export type CloseSession = z.infer<typeof CloseSessionSchema>;
+export type TakeControlRequest = z.infer<typeof TakeControlRequestSchema>;

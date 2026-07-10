@@ -52,6 +52,32 @@ describe("ws/broadcast", () => {
     expect(socket.send).not.toHaveBeenCalled();
   });
 
+  it("sends a controlChanged frame to watchers without closing them", async () => {
+    const { registerWatcher, handleNotification } = await import("./broadcast.js");
+    const socket = fakeSocket();
+    registerWatcher("sess-control", socket as never);
+
+    const controllerMachineId = "00000000-0000-4000-8000-000000000099";
+    await handleNotification({ sessionId: "sess-control", kind: "controlChanged", controllerMachineId });
+
+    expect(socket.send).toHaveBeenCalledWith(
+      JSON.stringify({ type: "controlChanged", controllerMachineId }),
+    );
+    expect(socket.close).not.toHaveBeenCalled();
+  });
+
+  it("sends a controlChanged frame with a null controllerMachineId", async () => {
+    const { registerWatcher, handleNotification } = await import("./broadcast.js");
+    const socket = fakeSocket();
+    registerWatcher("sess-control-null", socket as never);
+
+    await handleNotification({ sessionId: "sess-control-null", kind: "controlChanged", controllerMachineId: null });
+
+    expect(socket.send).toHaveBeenCalledWith(
+      JSON.stringify({ type: "controlChanged", controllerMachineId: null }),
+    );
+  });
+
   it("closes and clears watchers on a closed notification", async () => {
     const { registerWatcher, handleNotification } = await import("./broadcast.js");
     const socket = fakeSocket();

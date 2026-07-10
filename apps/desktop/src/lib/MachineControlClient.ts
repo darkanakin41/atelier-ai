@@ -3,6 +3,7 @@ import { useMachine } from "@/store/machine";
 import { useWorkspaces, type Workspace } from "@/store/workspaces";
 import { buildCommand } from "./agents";
 import { spawnSession, type SpawnedSession } from "./spawnSession";
+import tauriTransport from "./SessionManager";
 import { MachineControlCommandSchema, type MachineControlCommand, type MachineControlEvent } from "@atelier/shared";
 
 const INITIAL_BACKOFF_MS = 1_000;
@@ -28,6 +29,13 @@ export class MachineControlClient {
   // machine spawns a session on another machine's behalf — kept out of this
   // class so it stays free of UI concerns.
   onLaunch?: (workspace: Workspace, spawned: SpawnedSession) => void;
+
+  // Maps a relay-launched session's backend id (what writeInput/resize/
+  // killSession commands carry) back to the local ptySessionId spawnSession
+  // minted for it — the two ids are deliberately distinct (see
+  // spawnSession.ts), so a command targeting a specific session needs this to
+  // find the right local PTY to write to.
+  private ptySessionIds = new Map<string, string>();
 
   connect(machineId: string): void {
     this.machineId = machineId;
@@ -104,8 +112,15 @@ export class MachineControlClient {
     }, this.backoffMs);
   }
 
-  // writeInput/resize/killSession are no-ops until the relay-input phase.
+  // resize/killSession are no-ops until a later phase — nothing sends those
+  // commands yet (the watch socket has no resize frame of its own), so
+  // wiring them now would be dead code.
   private async handleCommand(command: MachineControlCommand): Promise<void> {
+    if (command.type === "writeInput") {
+      const ptySessionId = this.ptySessionIds.get(command.sessionId);
+      if (ptySessionId) tauriTransport.write(ptySessionId, command.data);
+      return;
+    }
     if (command.type !== "launchWorkspace") return;
     const { requestId, workspaceId, requestingMachineId } = command;
     try {
@@ -116,6 +131,7 @@ export class MachineControlClient {
       if (!machineId) throw new Error("this machine is not paired");
 
       const cmd = buildCommand(workspace.agentId, workspace.folder);
+      let sessionId: string | undefined;
       const spawned = await spawnSession({
         command: cmd.command,
         args: cmd.args,
@@ -126,7 +142,12 @@ export class MachineControlClient {
         workspaceId,
         ownerMachineId: machineId,
         controllerMachineId: requestingMachineId,
+        onExit: () => {
+          if (sessionId) this.ptySessionIds.delete(sessionId);
+        },
       });
+      sessionId = spawned.sessionId;
+      this.ptySessionIds.set(spawned.sessionId, spawned.ptySessionId);
 
       this.send({ type: "launchAck", requestId, sessionId: spawned.sessionId });
       this.onLaunch?.(workspace, spawned);

@@ -213,6 +213,45 @@ describe("PtyWatcher.connect", () => {
 
     expect(onMessage).toHaveBeenCalledWith('{"type":"closed"}');
   });
+
+  it("connects without a machineId query param when none is given", async () => {
+    const { PtyWatcher } = await import("./ptyStreaming");
+    const watcher = new PtyWatcher();
+    await watcher.connect(SESSION_ID, () => {});
+
+    expect(lastWs!.url).toBe(`ws://localhost:3000/sessions/${SESSION_ID}/watch`);
+  });
+
+  it("includes a machineId query param when given", async () => {
+    const { PtyWatcher } = await import("./ptyStreaming");
+    const watcher = new PtyWatcher();
+    await watcher.connect(SESSION_ID, () => {}, undefined, "machine-1");
+
+    expect(lastWs!.url).toBe(`ws://localhost:3000/sessions/${SESSION_ID}/watch?machineId=machine-1`);
+  });
+});
+
+describe("PtyWatcher.sendInput", () => {
+  it("sends an input frame when the socket is open", async () => {
+    const { PtyWatcher } = await import("./ptyStreaming");
+    const watcher = new PtyWatcher();
+    await watcher.connect(SESSION_ID, () => {});
+
+    watcher.sendInput("ls\n");
+
+    expect(lastWs!.send).toHaveBeenCalledWith(JSON.stringify({ type: "input", data: "ls\n" }));
+  });
+
+  it("does not send when the socket is not open", async () => {
+    const { PtyWatcher } = await import("./ptyStreaming");
+    const watcher = new PtyWatcher();
+    await watcher.connect(SESSION_ID, () => {});
+    lastWs!.readyState = MockWebSocket.CLOSED;
+
+    watcher.sendInput("ls\n");
+
+    expect(lastWs!.send).not.toHaveBeenCalled();
+  });
 });
 
 describe("PtyWatcher.connect failure", () => {

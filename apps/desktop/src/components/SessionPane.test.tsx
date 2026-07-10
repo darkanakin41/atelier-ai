@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, act } from "@testing-library/react";
 import { SessionPane } from "./SessionPane";
 import { Terminal } from "@/components/Terminal";
 import type { Session } from "@/store/workspaces";
@@ -29,6 +29,16 @@ vi.mock("@dnd-kit/utilities", () => ({
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ save: vi.fn() }));
 vi.mock("@/components/Terminal", () => ({ Terminal: vi.fn(() => null) }));
+
+const mockMachineState = vi.hoisted(() => ({ machineId: null as string | null }));
+vi.mock("@/store/machine", () => ({
+  useMachine: (sel: (s: typeof mockMachineState) => unknown) => sel(mockMachineState),
+}));
+
+const mockBackendClient = vi.hoisted(() => ({ takeControl: vi.fn() }));
+vi.mock("@/store/backend", () => ({
+  useBackend: (sel: (s: { client: typeof mockBackendClient }) => unknown) => sel({ client: mockBackendClient }),
+}));
 
 function makeSession(overrides?: Partial<Session>): Session {
   return { sessionId: "s1", kind: "agent", status: "working", ...overrides };
@@ -332,6 +342,103 @@ describe("SessionPane watch kind", () => {
     const calls = vi.mocked(Terminal).mock.calls;
     const call = calls[calls.length - 1]?.[0];
     expect(call).toMatchObject({ kind: "watch", watchSessionId: "some-id" });
+  });
+});
+
+describe("SessionPane control handoff", () => {
+  afterEach(() => {
+    mockMachineState.machineId = null;
+    mockBackendClient.takeControl.mockReset();
+  });
+
+  function applyControlChange(state: { isController: boolean; ownerMachineId: string | null }) {
+    const calls = vi.mocked(Terminal).mock.calls;
+    const onControlChange = calls[calls.length - 1]?.[0].onControlChange as
+      | ((s: typeof state) => void)
+      | undefined;
+    act(() => onControlChange?.(state));
+  }
+
+  it("does not render the handoff bar before any control state is known", () => {
+    render(<SessionPane {...baseProps} session={makeSession({ kind: "watch", watchSessionId: "sess-1" })} />);
+    expect(screen.queryByText("WATCHING (READ-ONLY)")).not.toBeInTheDocument();
+    expect(screen.queryByText("IN CONTROL")).not.toBeInTheDocument();
+  });
+
+  it("does not render the handoff bar for a non-watch pane", () => {
+    render(<SessionPane {...baseProps} session={makeSession({ kind: "agent" })} />);
+    applyControlChange({ isController: false, ownerMachineId: null });
+    expect(screen.queryByText("WATCHING (READ-ONLY)")).not.toBeInTheDocument();
+  });
+
+  it("shows 'watching' when this connection is not the controller", () => {
+    mockMachineState.machineId = "machine-1";
+    render(<SessionPane {...baseProps} session={makeSession({ kind: "watch", watchSessionId: "sess-1" })} />);
+
+    applyControlChange({ isController: false, ownerMachineId: null });
+
+    expect(screen.getByText("WATCHING (READ-ONLY)")).toBeInTheDocument();
+  });
+
+  it("shows 'in control' when this connection is the controller", () => {
+    mockMachineState.machineId = "machine-1";
+    render(<SessionPane {...baseProps} session={makeSession({ kind: "watch", watchSessionId: "sess-1" })} />);
+
+    applyControlChange({ isController: true, ownerMachineId: "machine-owner" });
+
+    expect(screen.getByText("IN CONTROL")).toBeInTheDocument();
+  });
+
+  it("calls takeControl with this machine's id when 'Take control' is clicked", () => {
+    mockMachineState.machineId = "machine-1";
+    render(<SessionPane {...baseProps} session={makeSession({ kind: "watch", watchSessionId: "sess-1" })} />);
+    applyControlChange({ isController: false, ownerMachineId: null });
+
+    fireEvent.click(screen.getByRole("button", { name: "Take control" }));
+
+    expect(mockBackendClient.takeControl).toHaveBeenCalledWith("sess-1", "machine-1");
+  });
+
+  it("calls takeControl with the owner's id when 'Release control' is clicked", () => {
+    mockMachineState.machineId = "machine-1";
+    render(<SessionPane {...baseProps} session={makeSession({ kind: "watch", watchSessionId: "sess-1" })} />);
+    applyControlChange({ isController: true, ownerMachineId: "machine-owner" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Release control" }));
+
+    expect(mockBackendClient.takeControl).toHaveBeenCalledWith("sess-1", "machine-owner");
+  });
+
+  it("disables 'Take control' when this machine is not paired", () => {
+    mockMachineState.machineId = null;
+    render(<SessionPane {...baseProps} session={makeSession({ kind: "watch", watchSessionId: "sess-1" })} />);
+    applyControlChange({ isController: false, ownerMachineId: null });
+
+    expect(screen.getByRole("button", { name: "Take control" })).toBeDisabled();
+  });
+
+  it("does not call takeControl when the session has no watchSessionId", () => {
+    mockMachineState.machineId = "machine-1";
+    render(<SessionPane {...baseProps} session={makeSession({ kind: "watch" })} />);
+    applyControlChange({ isController: false, ownerMachineId: null });
+
+    fireEvent.click(screen.getByRole("button", { name: "Take control" }));
+
+    expect(mockBackendClient.takeControl).not.toHaveBeenCalled();
+  });
+
+  it("re-enables the button after takeControl rejects", async () => {
+    mockMachineState.machineId = "machine-1";
+    mockBackendClient.takeControl.mockRejectedValue(new Error("network error"));
+    render(<SessionPane {...baseProps} session={makeSession({ kind: "watch", watchSessionId: "sess-1" })} />);
+    applyControlChange({ isController: false, ownerMachineId: null });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Take control" }));
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole("button", { name: "Take control" })).not.toBeDisabled();
   });
 });
 
