@@ -1,5 +1,6 @@
 import { useEffect, useCallback, useState, useRef } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { listen } from "@tauri-apps/api/event";
 import {
   DndContext,
   PointerSensor,
@@ -314,24 +315,27 @@ function App() {
     void win.setTitle(`${label}${statusSuffix} · ${activeWorkspace.name}`);
   }, [activeWorkspace, activeLayout]);
 
-  // Confirm before quitting while any session is still working or blocked, so an
-  // accidental window close can't silently kill in-flight agents.
+  // Closing the window (the Rust side hides it to the tray instead of
+  // quitting — see src-tauri/src/lib.rs) never terminates anything, so it no
+  // longer needs a confirm gate. The tray's "Quit" item is the only path that
+  // actually exits the process, so THIS is where an in-flight-agent warning
+  // belongs: it asks the frontend (via this event) to confirm, then force-
+  // closes the window (destroy() bypasses the hide-instead-of-close
+  // interceptor, so the app actually exits).
   const layoutsRef = useRef(layouts);
   useEffect(() => { layoutsRef.current = layouts; }, [layouts]);
   useEffect(() => {
     let unlisten: (() => void) | undefined;
     let disposed = false;
-    getCurrentWindow()
-      .onCloseRequested(async (event) => {
-        const anyBusy = Object.values(layoutsRef.current).some(
-          (l) =>
-            l.root &&
-            collectLeaves(l.root).some(
-              (leaf) => leaf.session.status === "working" || leaf.session.status === "blocked",
-            ),
-        );
-        if (!anyBusy) return;
-        event.preventDefault();
+    listen("tray://quit-requested", async () => {
+      const anyBusy = Object.values(layoutsRef.current).some(
+        (l) =>
+          l.root &&
+          collectLeaves(l.root).some(
+            (leaf) => leaf.session.status === "working" || leaf.session.status === "blocked",
+          ),
+      );
+      if (anyBusy) {
         const ok = await confirmQuit({
           title: "Agents are still running",
           description: "Quit anyway? Running sessions will be terminated.",
@@ -339,14 +343,15 @@ function App() {
           cancelLabel: "Cancel",
           destructive: true,
         });
-        if (ok) void getCurrentWindow().destroy();
-      })
-      .then((fn) => {
-        unlisten = fn;
-        // Cleanup may run before the registration promise resolves; invoke the
-        // freshly-resolved unlisten immediately so no listener leaks.
-        if (disposed) fn();
-      });
+        if (!ok) return;
+      }
+      void getCurrentWindow().destroy();
+    }).then((fn) => {
+      unlisten = fn;
+      // Cleanup may run before the registration promise resolves; invoke the
+      // freshly-resolved unlisten immediately so no listener leaks.
+      if (disposed) fn();
+    });
     return () => { disposed = true; unlisten?.(); };
   }, [confirmQuit]);
 

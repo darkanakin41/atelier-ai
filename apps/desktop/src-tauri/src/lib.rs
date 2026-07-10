@@ -2,7 +2,19 @@ mod commands;
 mod error;
 pub use error::AppError;
 
-use tauri::Manager;
+use tauri::{
+    menu::{Menu, MenuItem},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    Emitter, Manager, WindowEvent,
+};
+
+fn show_main_window(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -20,7 +32,55 @@ pub fn run() {
             app.manage(commands::status_watch::StatusWatcherMap::default());
             app.manage(commands::preview::PreviewState::default());
             app.manage(commands::session_title::TitleWatcherMap::default());
+
+            // The window stays alive (just hidden) on close instead of quitting
+            // the process — see on_window_event below — so a relay-launch
+            // target machine's control socket/heartbeat keep running even when
+            // the window isn't open. The tray is the only way back in, and its
+            // own "Quit" item is the sole path that actually terminates the app.
+            let show_i = MenuItem::with_id(app, "show", "Show Atelier", true, None::<&str>)?;
+            let quit_i = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&show_i, &quit_i])?;
+
+            TrayIconBuilder::new()
+                .icon(app.default_window_icon().unwrap().clone())
+                .menu(&menu)
+                .on_menu_event(|app, event| match event.id().as_ref() {
+                    "show" => show_main_window(app),
+                    // Quitting can mean killing in-flight agent sessions, so the
+                    // actual decision (and any confirmation) lives in the
+                    // frontend, same as the window's own close-confirm used to
+                    // — this just asks it to run that flow.
+                    "quit" => {
+                        let _ = app.emit("tray://quit-requested", ());
+                    }
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = event
+                    {
+                        show_main_window(tray.app_handle());
+                    }
+                })
+                .build(app)?;
+
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            // Scoped to "main" explicitly rather than relying on it being the
+            // only window today — a future second window shouldn't silently
+            // become un-closable.
+            if window.label() != "main" {
+                return;
+            }
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                let _ = window.hide();
+                api.prevent_close();
+            }
         })
         .invoke_handler(tauri::generate_handler![
             commands::pty::pty_start,

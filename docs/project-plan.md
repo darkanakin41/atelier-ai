@@ -1,6 +1,6 @@
 # Project plan
 
-> Status: 2.0.0 complete · 3.0.0 not started
+> Status: 2.0.0 complete · 3.0.0 complete
 
 ## Vision
 
@@ -50,7 +50,7 @@ Planning lives in GitLab. Each version is a [milestone](https://gitlab.local.dar
 | 2.0.0 | Centralized storage backend | complete |
 | 2.1.0 | Backlog (un-phased open work) | in progress |
 | 2.2.0 | Board Spaces (ticketing integration) | in progress |
-| 3.0.0 | Multi-machine | not started |
+| 3.0.0 | Multi-machine | complete |
 | 4.0.0 | Tooling parity | not started |
 | 5.0.0 | Provider abstraction | not started |
 

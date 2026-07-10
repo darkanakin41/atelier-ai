@@ -176,6 +176,10 @@ The flashes come from the **agent running inside the terminal**: Claude Code's B
 
 There is no fix or setting on our side, and none in Claude Code today (the experimental `CLAUDE_CODE_USE_POWERSHELL_TOOL` has the same missing flag). Track upstream: [claude-code#58606](https://github.com/anthropics/claude-code/issues/58606) (most on-point — Bash/PowerShell conhost flash), plus [#40334](https://github.com/anthropics/claude-code/issues/40334), [#38882](https://github.com/anthropics/claude-code/issues/38882), [#28138](https://github.com/anthropics/claude-code/issues/28138). Switching git auth from HTTPS to SSH removes the Git Credential Manager spawns, trimming part of the burst.
 
+### Closing the window doesn't quit the app anymore (tray/background support)
+
+Since 3.0.0, closing the main window hides it to a system tray icon instead of exiting the process (`src-tauri/src/lib.rs`'s `on_window_event` intercepts `CloseRequested`) — this is required for relay-launch to reach a machine whose window isn't open. The only way to actually exit is the tray icon's "Quit" item. During dev, `taskkill /IM atelier-ai.exe /F` (or Task Manager's "End task") kills **every** process with that image name — including a separately-running production install, if you have one — since Windows doesn't distinguish them by path. Prefer quitting via the tray icon, or `taskkill /PID <pid> /F` against the specific dev process if you need to force it.
+
 ### shadcn CLI
 
 `pnpm dlx shadcn@latest add <component> -y` works for adding new components — it skips prompts and silently skips files that already exist. The `--no-reinstall` flag mentioned in older notes is gone in current versions.
