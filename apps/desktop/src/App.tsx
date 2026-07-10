@@ -453,8 +453,12 @@ function App() {
                     variant="ghost"
                     size="sm"
                     className="font-mono text-[10px] text-muted-foreground/60"
-                    title={`Trigger a session on ${homeMachine.name} and watch it from here`}
-                    disabled={relayLaunching}
+                    title={
+                      machineId
+                        ? `Trigger a session on ${homeMachine.name} and watch it from here`
+                        : "This machine isn't paired yet — pair it to request a remote launch"
+                    }
+                    disabled={relayLaunching || !machineId}
                     onClick={() => void requestRemoteLaunch()}
                   >
                     <Radio className="size-3.5" />
