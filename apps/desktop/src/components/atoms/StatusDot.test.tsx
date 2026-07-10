@@ -32,6 +32,13 @@ describe("StatusDot", () => {
     expect(el.className).toContain("bg-destructive");
   });
 
+  it("exited renders at the same size as the other statuses", () => {
+    render(<StatusDot status="exited" />);
+    const el = screen.getByRole("generic", { name: "exited" });
+    expect(el.className).toContain("size-1.5");
+    expect(el.className).not.toContain("size-1 ");
+  });
+
   it("sets inline style for working status", () => {
     render(<StatusDot status="working" />);
     const el = screen.getByRole("generic", { name: "working" }) as HTMLElement;
@@ -69,5 +76,16 @@ describe("StatusDot", () => {
     render(<StatusDot status="done" />);
     const el = screen.getByRole("generic", { name: "done" });
     expect(el.className).toContain("bg-sky-400");
+  });
+
+  it("blocked has a distinct ring shape from working, not just a different hue", () => {
+    render(<StatusDot status="working" />);
+    const working = screen.getByRole("generic", { name: "working" }) as HTMLElement;
+
+    render(<StatusDot status="blocked" />);
+    const blocked = screen.getByRole("generic", { name: "blocked" }) as HTMLElement;
+
+    expect(blocked.style.boxShadow).toContain("0 0 0 2px");
+    expect(working.style.boxShadow).not.toContain("0 0 0 2px");
   });
 });

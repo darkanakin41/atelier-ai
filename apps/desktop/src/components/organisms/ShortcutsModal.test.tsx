@@ -26,6 +26,11 @@ describe("ShortcutsModal", () => {
     expect(screen.getByText("→")).toBeInTheDocument(); // Ctrl+Alt+→ key chip
   });
 
+  it("lists the close-focused-pane shortcut", () => {
+    render(<ShortcutsModal open onClose={() => {}} />);
+    expect(screen.getByText("Close focused pane")).toBeInTheDocument();
+  });
+
   it("renders nothing when closed", () => {
     render(<ShortcutsModal open={false} onClose={() => {}} />);
     expect(screen.queryByText("Keyboard Shortcuts")).not.toBeInTheDocument();

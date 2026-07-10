@@ -174,25 +174,49 @@ describe("SessionPane header controls", () => {
     expect(onSplit).toHaveBeenCalledWith("vertical");
   });
 
-  it("close button when isLastPane=false closes immediately without a dialog", () => {
+  it("close button closes immediately without a dialog when idle", () => {
     const onClose = vi.fn();
-    render(<SessionPane {...baseProps} onClose={onClose} isLastPane={false} session={makeSession()} />);
+    render(<SessionPane {...baseProps} onClose={onClose} session={makeSession({ status: "idle" })} />);
     fireEvent.click(screen.getByTitle("Close session"));
     expect(onClose).toHaveBeenCalledOnce();
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
-  it("close button when isLastPane=true opens a confirmation dialog", () => {
+  it("close button closes immediately without a dialog when done", () => {
     const onClose = vi.fn();
-    render(<SessionPane {...baseProps} onClose={onClose} isLastPane={true} session={makeSession()} />);
+    render(<SessionPane {...baseProps} onClose={onClose} session={makeSession({ status: "done" })} />);
+    fireEvent.click(screen.getByTitle("Close session"));
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  it("close button closes immediately without a dialog when exited", () => {
+    const onClose = vi.fn();
+    render(<SessionPane {...baseProps} onClose={onClose} session={makeSession({ status: "exited" })} />);
+    fireEvent.click(screen.getByTitle("Close session"));
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  it("close button opens a confirmation dialog when working", () => {
+    const onClose = vi.fn();
+    render(<SessionPane {...baseProps} onClose={onClose} session={makeSession({ status: "working" })} />);
     fireEvent.click(screen.getByTitle("Close session"));
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
   });
 
-  it("close button when isLastPane=true calls onClose after confirming", async () => {
+  it("close button opens a confirmation dialog when blocked", () => {
     const onClose = vi.fn();
-    render(<SessionPane {...baseProps} onClose={onClose} isLastPane={true} session={makeSession()} />);
+    render(<SessionPane {...baseProps} onClose={onClose} session={makeSession({ status: "blocked" })} />);
+    fireEvent.click(screen.getByTitle("Close session"));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+  });
+
+  it("close button calls onClose after confirming when working", async () => {
+    const onClose = vi.fn();
+    render(<SessionPane {...baseProps} onClose={onClose} session={makeSession({ status: "working" })} />);
     fireEvent.click(screen.getByTitle("Close session"));
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     await Promise.resolve();
@@ -209,9 +233,9 @@ describe("SessionPane header controls", () => {
     expect(onReset).not.toHaveBeenCalled();
   });
 
-  it("close button when isLastPane=true and cancelled does not call onClose", async () => {
+  it("close button when working and cancelled does not call onClose", async () => {
     const onClose = vi.fn();
-    render(<SessionPane {...baseProps} onClose={onClose} isLastPane={true} session={makeSession()} />);
+    render(<SessionPane {...baseProps} onClose={onClose} session={makeSession({ status: "working" })} />);
     fireEvent.click(screen.getByTitle("Close session"));
     // Dialog is open — click Cancel
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));

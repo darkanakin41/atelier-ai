@@ -34,6 +34,10 @@ export function reduceStatus(
   }
 }
 
+export function needsCloseConfirm(status: SessionStatus): boolean {
+  return status === "working" || status === "blocked";
+}
+
 const PRIORITY: SessionStatus[] = ["blocked", "done", "working", "idle"];
 
 export function aggregateStatus(

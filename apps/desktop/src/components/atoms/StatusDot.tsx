@@ -6,17 +6,17 @@ export function StatusDot({ status }: { status: SessionStatus }) {
     <span
       aria-label={status}
       className={cn(
-        "inline-block shrink-0 rounded-full",
-        (status === "working" || status === "blocked") && "size-1.5 pulse-running",
-        status === "done"    && "size-1.5 bg-sky-400",
-        status === "idle"    && "size-1.5 bg-muted-foreground/25",
-        status === "exited"  && "size-1 bg-destructive/35",
+        "inline-block shrink-0 rounded-full size-1.5",
+        (status === "working" || status === "blocked") && "pulse-running",
+        status === "done"    && "bg-sky-400",
+        status === "idle"    && "bg-muted-foreground/25",
+        status === "exited"  && "bg-destructive/70",
       )}
       style={
         status === "working"
           ? { backgroundColor: "var(--pulse)", boxShadow: "0 0 5px var(--pulse-glow)" }
           : status === "blocked"
-          ? { backgroundColor: "var(--amber)", boxShadow: "0 0 5px var(--amber-glow)" }
+          ? { backgroundColor: "var(--amber)", boxShadow: "0 0 0 2px var(--amber), 0 0 6px 1px var(--amber-glow)" }
           : status === "done"
           ? { boxShadow: "0 0 5px rgb(56 189 248 / 0.6)" }
           : undefined

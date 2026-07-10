@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { reduceStatus, aggregateStatus, type SessionStatus } from "./sessionStatus";
+import { reduceStatus, aggregateStatus, needsCloseConfirm, type SessionStatus } from "./sessionStatus";
 
 describe("reduceStatus (agent)", () => {
   it("started -> working", () => {
@@ -75,5 +75,23 @@ describe("aggregateStatus", () => {
   });
   it("empty -> idle", () => {
     expect(aggregateStatus([])).toBe("idle");
+  });
+});
+
+describe("needsCloseConfirm", () => {
+  it("requires confirmation while working", () => {
+    expect(needsCloseConfirm("working")).toBe(true);
+  });
+  it("requires confirmation while blocked", () => {
+    expect(needsCloseConfirm("blocked")).toBe(true);
+  });
+  it("does not require confirmation when idle", () => {
+    expect(needsCloseConfirm("idle")).toBe(false);
+  });
+  it("does not require confirmation when done", () => {
+    expect(needsCloseConfirm("done")).toBe(false);
+  });
+  it("does not require confirmation when exited", () => {
+    expect(needsCloseConfirm("exited")).toBe(false);
   });
 });

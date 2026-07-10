@@ -146,6 +146,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       fontSize: fontSize ?? 14,
       theme: getTerminalTheme(terminalTheme),
       disableStdin: kind === "watch",
+      scrollback: 10000,
     });
 
     const fitAddon = new FitAddon();
