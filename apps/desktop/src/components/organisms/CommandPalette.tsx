@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
+import { Dialog as DialogPrimitive } from "radix-ui";
 import { Search } from "lucide-react";
 import { EmptyState } from "@/components/atoms/EmptyState";
 import { CommandPaletteWorkspaceItem, type WorkspaceItem } from "@/components/molecules/CommandPaletteWorkspaceItem";
 import { CommandPaletteGhostItem } from "@/components/molecules/CommandPaletteGhostItem";
 import { CommandPaletteActionItem } from "@/components/molecules/CommandPaletteActionItem";
+import { Dialog, DialogOverlay, DialogPortal, DialogTitle } from "@/components/ui/dialog";
 import { useWorkspaces } from "@/store/workspaces";
 import type { AgentId } from "@/lib/agents";
 
@@ -14,13 +16,34 @@ type Props = {
   onNewWorkspace: () => void;
   onOpenSettings: () => void;
   onShowShortcuts: () => void;
+  sessionActionsEnabled: boolean;
+  hasFocusedSession: boolean;
+  onNewTerminalSession: () => void;
+  onNewAgentSession: () => void;
+  onSplitHorizontal: () => void;
+  onSplitVertical: () => void;
+  onCloseFocusedPane: () => void;
 };
 
 type GhostItem = { kind: "ghost"; id: string; name: string; folder: string; remoteHost?: string; agentId: string };
 type ActionItem = { kind: "action"; id: string; label: string; hint: string; onSelect: () => void };
 type Item = WorkspaceItem | GhostItem | ActionItem;
 
-export function CommandPalette({ open, onClose, onSelectWorkspace, onNewWorkspace, onOpenSettings, onShowShortcuts }: Props) {
+export function CommandPalette({
+  open,
+  onClose,
+  onSelectWorkspace,
+  onNewWorkspace,
+  onOpenSettings,
+  onShowShortcuts,
+  sessionActionsEnabled,
+  hasFocusedSession,
+  onNewTerminalSession,
+  onNewAgentSession,
+  onSplitHorizontal,
+  onSplitVertical,
+  onCloseFocusedPane,
+}: Props) {
   const workspaces = useWorkspaces((s) => s.workspaces);
   const layouts = useWorkspaces((s) => s.layouts);
   const history = useWorkspaces((s) => s.history);
@@ -80,10 +103,31 @@ export function CommandPalette({ open, onClose, onSelectWorkspace, onNewWorkspac
       agentId: h.agentId,
     }));
 
+  const mkAction = (id: string, label: string, hint: string, fn: () => void): ActionItem => ({
+    kind: "action",
+    id,
+    label,
+    hint,
+    onSelect: () => { fn(); onClose(); },
+  });
+
   const allActions: ActionItem[] = [
-    { kind: "action", id: "settings", label: "Open Settings", hint: "", onSelect: () => { onOpenSettings(); onClose(); } },
-    { kind: "action", id: "new", label: "New workspace", hint: "Ctrl+Shift+N", onSelect: () => { onNewWorkspace(); onClose(); } },
-    { kind: "action", id: "shortcuts", label: "Show Keyboard Shortcuts", hint: "?", onSelect: () => { onShowShortcuts(); onClose(); } },
+    mkAction("settings", "Open Settings", "", onOpenSettings),
+    mkAction("new", "New workspace", "Ctrl+Shift+N", onNewWorkspace),
+    ...(sessionActionsEnabled
+      ? [
+          mkAction("new-terminal", "New terminal", "Ctrl+Shift+S", onNewTerminalSession),
+          mkAction("new-agent-session", "New agent session", "Ctrl+Shift+T", onNewAgentSession),
+        ]
+      : []),
+    ...(sessionActionsEnabled && hasFocusedSession
+      ? [
+          mkAction("split-horizontal", "Split pane right", "Ctrl+Alt+→", onSplitHorizontal),
+          mkAction("split-vertical", "Split pane down", "Ctrl+Alt+↓", onSplitVertical),
+          mkAction("close-pane", "Close focused pane", "", onCloseFocusedPane),
+        ]
+      : []),
+    mkAction("shortcuts", "Show Keyboard Shortcuts", "?", onShowShortcuts),
   ];
   const actionItems: Item[] = allActions.filter((a) => !q || a.label.toLowerCase().includes(q));
 
@@ -106,116 +150,118 @@ export function CommandPalette({ open, onClose, onSelectWorkspace, onNewWorkspac
     if (e.key === "ArrowDown") { e.preventDefault(); setActiveIndex((i) => Math.min(i + 1, items.length - 1)); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setActiveIndex((i) => Math.max(i - 1, 0)); }
     else if (e.key === "Enter") activate(selected);
-    else if (e.key === "Escape") onClose();
   }
 
   const showGhostDivider = (wsItems.length > 0 || ghostItems.length > 0) && ghostItems.length > 0 && wsItems.length > 0;
   const showActionDivider = (wsItems.length > 0 || ghostItems.length > 0) && actionItems.length > 0;
 
   return (
-    <div
-      className={`fixed inset-0 z-50 flex items-start justify-center pt-[18vh] transition-opacity duration-150 ${open ? "opacity-100" : "opacity-0 pointer-events-none"}`}
-      style={{ background: "oklch(0 0 0 / 60%)", backdropFilter: "blur(2px)" }}
-      onClick={onClose}
-    >
-      <div
-        className={`w-full max-w-lg overflow-hidden rounded-lg border border-border bg-card shadow-2xl transition-[opacity,transform] duration-150 ${open ? "opacity-100 scale-100" : "opacity-0 scale-95"}`}
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Input */}
-        <div className="flex items-center gap-3 border-b border-border px-4 py-3">
-          <Search className="size-3.5 shrink-0 text-muted-foreground/40" />
-          <input
-            ref={inputRef}
-            id="command-palette-input"
-            aria-label="Search workspaces"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={handleKeyDown}
-            placeholder="Search workspaces…"
-            className="flex-1 bg-transparent font-mono text-sm text-foreground outline-none placeholder:text-muted-foreground/30"
-          />
-          <kbd className="rounded border border-border px-1.5 font-mono text-[9px] text-muted-foreground/30">
-            ESC
-          </kbd>
-        </div>
+    <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
+      <DialogPortal>
+        <DialogOverlay
+          onClick={onClose}
+          style={{ background: "oklch(0 0 0 / 60%)", backdropFilter: "blur(2px)" }}
+        />
+        <DialogPrimitive.Content
+          data-slot="dialog-content"
+          className="fixed left-1/2 top-[18vh] z-50 w-full max-w-lg -translate-x-1/2 overflow-hidden rounded-lg border border-border bg-card shadow-2xl outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95"
+        >
+          <DialogTitle className="sr-only">Command Palette</DialogTitle>
+          {/* Input */}
+          <div className="flex items-center gap-3 border-b border-border px-4 py-3">
+            <Search className="size-3.5 shrink-0 text-muted-foreground/40" />
+            <input
+              ref={inputRef}
+              id="command-palette-input"
+              aria-label="Search workspaces"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={handleKeyDown}
+              placeholder="Search workspaces…"
+              className="flex-1 bg-transparent font-mono text-sm text-foreground outline-none placeholder:text-muted-foreground/30"
+            />
+            <kbd className="rounded border border-border px-1.5 font-mono text-[9px] text-muted-foreground/30">
+              ESC
+            </kbd>
+          </div>
 
-        {/* Results */}
-        {items.length === 0 ? (
-          <EmptyState title="No workspaces found." className="px-4 py-6 text-center" />
-        ) : (
-          <ul ref={listRef} className="max-h-72 overflow-y-auto py-1" role="listbox" aria-label="Workspaces">
-            {wsItems.map((item, i) => {
-              const ws = item as WorkspaceItem;
-              const isActive = i === selected;
-              return (
-                <li key={ws.id} role="option" aria-selected={isActive} data-index={i}>
-                  <CommandPaletteWorkspaceItem
-                    item={ws}
-                    isActive={isActive}
-                    onActivate={() => { onSelectWorkspace(ws.id); onClose(); }}
-                    onHover={() => setActiveIndex(i)}
-                  />
+          {/* Results */}
+          {items.length === 0 ? (
+            <EmptyState title="No workspaces found." className="px-4 py-6 text-center" />
+          ) : (
+            <ul ref={listRef} className="max-h-72 overflow-y-auto py-1" role="listbox" aria-label="Workspaces">
+              {wsItems.map((item, i) => {
+                const ws = item as WorkspaceItem;
+                const isActive = i === selected;
+                return (
+                  <li key={ws.id} role="option" aria-selected={isActive} data-index={i}>
+                    <CommandPaletteWorkspaceItem
+                      item={ws}
+                      isActive={isActive}
+                      onActivate={() => { onSelectWorkspace(ws.id); onClose(); }}
+                      onHover={() => setActiveIndex(i)}
+                    />
+                  </li>
+                );
+              })}
+
+              {showGhostDivider && <li className="mx-4 my-1 h-px bg-border/60" role="separator" />}
+
+              {ghostItems.length > 0 && (
+                <li className="px-4 pb-1 pt-1.5">
+                  <span className="font-mono text-[9px] font-medium tracking-[0.15em] uppercase text-muted-foreground/30">
+                    Recent
+                  </span>
                 </li>
-              );
-            })}
+              )}
 
-            {showGhostDivider && <li className="mx-4 my-1 h-px bg-border/60" role="separator" />}
+              {ghostItems.map((item, offset) => {
+                const ghost = item as GhostItem;
+                const i = wsItems.length + offset;
+                const isActive = i === selected;
+                return (
+                  <li key={ghost.id} role="option" aria-selected={isActive} data-index={i}>
+                    <CommandPaletteGhostItem
+                      item={ghost}
+                      isActive={isActive}
+                      onActivate={() => {
+                        create({ name: ghost.name, folder: ghost.folder, agentId: ghost.agentId as AgentId, remoteHost: ghost.remoteHost })
+                          .then((id) => { openWorkspace(id); onClose(); });
+                      }}
+                      onHover={() => setActiveIndex(i)}
+                    />
+                  </li>
+                );
+              })}
 
-            {ghostItems.length > 0 && (
-              <li className="px-4 pb-1 pt-1.5">
-                <span className="font-mono text-[9px] font-medium tracking-[0.15em] uppercase text-muted-foreground/30">
-                  Recent
-                </span>
-              </li>
-            )}
+              {showActionDivider && <li className="mx-4 my-1 h-px bg-border/60" role="separator" />}
 
-            {ghostItems.map((item, offset) => {
-              const ghost = item as GhostItem;
-              const i = wsItems.length + offset;
-              const isActive = i === selected;
-              return (
-                <li key={ghost.id} role="option" aria-selected={isActive} data-index={i}>
-                  <CommandPaletteGhostItem
-                    item={ghost}
-                    isActive={isActive}
-                    onActivate={() => {
-                      create({ name: ghost.name, folder: ghost.folder, agentId: ghost.agentId as AgentId, remoteHost: ghost.remoteHost })
-                        .then((id) => { openWorkspace(id); onClose(); });
-                    }}
-                    onHover={() => setActiveIndex(i)}
-                  />
+              {actionItems.length > 0 && (
+                <li className="px-4 pb-1 pt-1.5">
+                  <span className="font-mono text-[9px] font-medium tracking-[0.15em] uppercase text-muted-foreground/30">
+                    Actions
+                  </span>
                 </li>
-              );
-            })}
+              )}
 
-            {showActionDivider && <li className="mx-4 my-1 h-px bg-border/60" role="separator" />}
-
-            {actionItems.length > 0 && (
-              <li className="px-4 pb-1 pt-1.5">
-                <span className="font-mono text-[9px] font-medium tracking-[0.15em] uppercase text-muted-foreground/30">
-                  Actions
-                </span>
-              </li>
-            )}
-
-            {actionItems.map((item, offset) => {
-              const act = item as ActionItem;
-              const i = wsItems.length + ghostItems.length + offset;
-              const isActive = i === selected;
-              return (
-                <li key={act.id} role="option" aria-selected={isActive} data-index={i}>
-                  <CommandPaletteActionItem
-                    item={act}
-                    isActive={isActive}
-                    onHover={() => setActiveIndex(i)}
-                  />
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </div>
-    </div>
+              {actionItems.map((item, offset) => {
+                const act = item as ActionItem;
+                const i = wsItems.length + ghostItems.length + offset;
+                const isActive = i === selected;
+                return (
+                  <li key={act.id} role="option" aria-selected={isActive} data-index={i}>
+                    <CommandPaletteActionItem
+                      item={act}
+                      isActive={isActive}
+                      onHover={() => setActiveIndex(i)}
+                    />
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </DialogPrimitive.Content>
+      </DialogPortal>
+    </Dialog>
   );
 }

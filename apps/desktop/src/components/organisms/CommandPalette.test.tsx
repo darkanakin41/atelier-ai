@@ -23,6 +23,13 @@ const DEFAULT_PROPS = {
   onNewWorkspace: vi.fn(),
   onOpenSettings: vi.fn(),
   onShowShortcuts: vi.fn(),
+  sessionActionsEnabled: false,
+  hasFocusedSession: false,
+  onNewTerminalSession: vi.fn(),
+  onNewAgentSession: vi.fn(),
+  onSplitHorizontal: vi.fn(),
+  onSplitVertical: vi.fn(),
+  onCloseFocusedPane: vi.fn(),
 };
 
 function makeWorkspace(overrides: Partial<Workspace> = {}): Workspace {
@@ -61,22 +68,31 @@ beforeEach(() => {
   DEFAULT_PROPS.onNewWorkspace.mockClear();
   DEFAULT_PROPS.onOpenSettings.mockClear();
   DEFAULT_PROPS.onShowShortcuts.mockClear();
+  DEFAULT_PROPS.onNewTerminalSession.mockClear();
+  DEFAULT_PROPS.onNewAgentSession.mockClear();
+  DEFAULT_PROPS.onSplitHorizontal.mockClear();
+  DEFAULT_PROPS.onSplitVertical.mockClear();
+  DEFAULT_PROPS.onCloseFocusedPane.mockClear();
   // jsdom stubs
   window.HTMLElement.prototype.scrollIntoView = vi.fn();
   global.requestAnimationFrame = (cb) => { cb(0); return 0; };
 });
 
 describe("CommandPalette", () => {
-  it("is visually hidden and non-interactive when closed", () => {
-    const { container } = render(<CommandPalette {...DEFAULT_PROPS} open={false} />);
-    const overlay = container.firstChild as HTMLElement;
-    expect(overlay.className).toMatch(/opacity-0/);
-    expect(overlay.className).toMatch(/pointer-events-none/);
+  it("renders nothing when closed", () => {
+    render(<CommandPalette {...DEFAULT_PROPS} open={false} />);
+    expect(screen.queryByRole("textbox", { name: "Search workspaces" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("renders the search input when open", () => {
     render(<CommandPalette {...DEFAULT_PROPS} />);
     expect(screen.getByRole("textbox", { name: "Search workspaces" })).toBeInTheDocument();
+  });
+
+  it("renders the palette content in a focus-trapping dialog", () => {
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
   it("shows empty state when no results match a query", () => {
@@ -189,10 +205,8 @@ describe("CommandPalette", () => {
 
   it("clicking the backdrop calls onClose", () => {
     render(<CommandPalette {...DEFAULT_PROPS} />);
-    // The backdrop is the outermost fixed div — click on it directly
-    const backdrop = screen.getByRole("textbox", { name: "Search workspaces" })
-      .closest("[class*='fixed']") as HTMLElement;
-    fireEvent.click(backdrop!);
+    const overlay = document.querySelector('[data-slot="dialog-overlay"]') as HTMLElement;
+    fireEvent.click(overlay);
     expect(DEFAULT_PROPS.onClose).toHaveBeenCalledTimes(1);
   });
 
@@ -273,5 +287,80 @@ describe("CommandPalette", () => {
     const button = option.querySelector("button") as HTMLElement;
     fireEvent.mouseEnter(button);
     expect(option).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("hides session actions when sessionActionsEnabled is false", () => {
+    render(<CommandPalette {...DEFAULT_PROPS} sessionActionsEnabled={false} hasFocusedSession />);
+    expect(screen.queryByText("New terminal")).not.toBeInTheDocument();
+    expect(screen.queryByText("New agent session")).not.toBeInTheDocument();
+    expect(screen.queryByText("Split pane right")).not.toBeInTheDocument();
+    expect(screen.queryByText("Split pane down")).not.toBeInTheDocument();
+    expect(screen.queryByText("Close focused pane")).not.toBeInTheDocument();
+  });
+
+  it("shows New terminal and New agent session when sessionActionsEnabled is true", () => {
+    render(<CommandPalette {...DEFAULT_PROPS} sessionActionsEnabled hasFocusedSession={false} />);
+    expect(screen.getByText("New terminal")).toBeInTheDocument();
+    expect(screen.getByText("New agent session")).toBeInTheDocument();
+  });
+
+  it("hides split/close pane actions when there is no focused session", () => {
+    render(<CommandPalette {...DEFAULT_PROPS} sessionActionsEnabled hasFocusedSession={false} />);
+    expect(screen.queryByText("Split pane right")).not.toBeInTheDocument();
+    expect(screen.queryByText("Split pane down")).not.toBeInTheDocument();
+    expect(screen.queryByText("Close focused pane")).not.toBeInTheDocument();
+  });
+
+  it("shows split/close pane actions when sessionActionsEnabled and a session is focused", () => {
+    render(<CommandPalette {...DEFAULT_PROPS} sessionActionsEnabled hasFocusedSession />);
+    expect(screen.getByText("Split pane right")).toBeInTheDocument();
+    expect(screen.getByText("Split pane down")).toBeInTheDocument();
+    expect(screen.getByText("Close focused pane")).toBeInTheDocument();
+  });
+
+  it("clicking New terminal calls onNewTerminalSession and closes", () => {
+    render(<CommandPalette {...DEFAULT_PROPS} sessionActionsEnabled hasFocusedSession />);
+    fireEvent.click(screen.getByText("New terminal"));
+    expect(DEFAULT_PROPS.onNewTerminalSession).toHaveBeenCalledTimes(1);
+    expect(DEFAULT_PROPS.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("clicking New agent session calls onNewAgentSession and closes", () => {
+    render(<CommandPalette {...DEFAULT_PROPS} sessionActionsEnabled hasFocusedSession />);
+    fireEvent.click(screen.getByText("New agent session"));
+    expect(DEFAULT_PROPS.onNewAgentSession).toHaveBeenCalledTimes(1);
+    expect(DEFAULT_PROPS.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("clicking Split pane right calls onSplitHorizontal and closes", () => {
+    render(<CommandPalette {...DEFAULT_PROPS} sessionActionsEnabled hasFocusedSession />);
+    fireEvent.click(screen.getByText("Split pane right"));
+    expect(DEFAULT_PROPS.onSplitHorizontal).toHaveBeenCalledTimes(1);
+    expect(DEFAULT_PROPS.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("clicking Split pane down calls onSplitVertical and closes", () => {
+    render(<CommandPalette {...DEFAULT_PROPS} sessionActionsEnabled hasFocusedSession />);
+    fireEvent.click(screen.getByText("Split pane down"));
+    expect(DEFAULT_PROPS.onSplitVertical).toHaveBeenCalledTimes(1);
+    expect(DEFAULT_PROPS.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("clicking Close focused pane calls onCloseFocusedPane and closes", () => {
+    render(<CommandPalette {...DEFAULT_PROPS} sessionActionsEnabled hasFocusedSession />);
+    fireEvent.click(screen.getByText("Close focused pane"));
+    expect(DEFAULT_PROPS.onCloseFocusedPane).toHaveBeenCalledTimes(1);
+    expect(DEFAULT_PROPS.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("filters session actions by query", () => {
+    render(<CommandPalette {...DEFAULT_PROPS} sessionActionsEnabled hasFocusedSession />);
+    fireEvent.change(screen.getByRole("textbox", { name: "Search workspaces" }), {
+      target: { value: "split" },
+    });
+    expect(screen.getByText("Split pane right")).toBeInTheDocument();
+    expect(screen.getByText("Split pane down")).toBeInTheDocument();
+    expect(screen.queryByText("New terminal")).not.toBeInTheDocument();
+    expect(screen.queryByText("Close focused pane")).not.toBeInTheDocument();
   });
 });
