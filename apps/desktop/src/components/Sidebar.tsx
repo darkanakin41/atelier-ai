@@ -12,9 +12,10 @@ import { ImportWorkspaceButton } from "@/components/atoms/ImportWorkspaceButton"
 import { WorkspaceRow } from "@/components/molecules/WorkspaceRow";
 import { WorkspaceContextMenu } from "@/components/molecules/WorkspaceContextMenu";
 import { cn } from "@/lib/utils";
-import { useWorkspaces } from "@/store/workspaces";
-import { aggregateStatus } from "@/lib/sessionStatus";
+import { useWorkspaces, type Workspace } from "@/store/workspaces";
+import { aggregateStatus, type SessionStatus } from "@/lib/sessionStatus";
 import { collectLeaves } from "@/lib/paneTree";
+import { sortWorkspaces, attentionSummary } from "@/lib/workspaceSort";
 import { CHANGELOG_ENTRIES } from "@/lib/changelog";
 
 type SidebarProps = {
@@ -52,9 +53,13 @@ export function Sidebar({ onNewWorkspace, width, collapsed, onToggleCollapse, on
   const openWorkspace = useWorkspaces((s) => s.open);
   const [filter, setFilter] = useState("");
 
-  const sortedWorkspaces = [...workspaces].sort(
-    (a, b) => (b.lastOpenedAt ?? b.createdAt) - (a.lastOpenedAt ?? a.createdAt),
+  const sessionsById = new Map(
+    workspaces.map((ws) => [ws.id, collectLeaves(layouts[ws.id]?.root ?? null).map((l) => l.session)]),
   );
+  const statusOf = (ws: Workspace): SessionStatus => aggregateStatus(sessionsById.get(ws.id) ?? []);
+
+  const sortedWorkspaces = sortWorkspaces(workspaces, statusOf);
+  const rollup = attentionSummary(workspaces, statusOf);
   const q = filter.toLowerCase();
   const visibleWorkspaces = q
     ? sortedWorkspaces.filter((ws) => ws.name.toLowerCase().includes(q))
@@ -87,7 +92,7 @@ export function Sidebar({ onNewWorkspace, width, collapsed, onToggleCollapse, on
         </button>
 
         {sortedWorkspaces.map((ws) => {
-          const status = aggregateStatus(collectLeaves(layouts[ws.id]?.root ?? null).map((l) => l.session));
+          const status = statusOf(ws);
           const active = ws.id === activeId;
           return (
             <ContextMenu key={ws.id}>
@@ -161,10 +166,15 @@ export function Sidebar({ onNewWorkspace, width, collapsed, onToggleCollapse, on
 
       <div className="mx-3 h-px bg-border" />
 
-      <div className="px-4 pt-3 pb-1">
+      <div className="flex items-center justify-between px-4 pt-3 pb-1">
         <span className="text-[9px] font-medium tracking-[0.2em] text-muted-foreground/50 uppercase">
           Workspaces
         </span>
+        {rollup && (
+          <span className="font-mono text-[9px] tracking-wide text-muted-foreground/50">
+            {rollup}
+          </span>
+        )}
       </div>
 
       {workspaces.length > 3 && (
@@ -186,14 +196,14 @@ export function Sidebar({ onNewWorkspace, width, collapsed, onToggleCollapse, on
 
       <div className="flex-1 overflow-y-auto px-2 pb-3">
         {workspaces.length === 0 ? (
-          <EmptyState title="No workspaces yet." />
+          <EmptyState title="No workspaces yet." action={{ label: "New workspace", onClick: onNewWorkspace }} />
         ) : visibleWorkspaces.length === 0 ? (
           <EmptyState title="No matches." />
         ) : (
           <ul className="flex flex-col">
             {visibleWorkspaces.map((ws, i) => {
-              const sessions = collectLeaves(layouts[ws.id]?.root ?? null).map((l) => l.session);
-              const status = aggregateStatus(sessions);
+              const sessions = sessionsById.get(ws.id) ?? [];
+              const status = statusOf(ws);
               const hasFlagged = sessions.some((s) => s.flagged);
               const hasExited = sessions.some((s) => s.status === "exited");
               const hasUnread = sessions.some((s) => s.unread);

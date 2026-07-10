@@ -479,6 +479,49 @@ describe("useWorkspaces.updateEnv", () => {
   });
 });
 
+// --- togglePin() ---
+
+describe("useWorkspaces.togglePin", () => {
+  it("pins an unpinned workspace locally without calling backend", async () => {
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
+
+    await useWorkspaces.getState().togglePin("ws-1");
+
+    expect(useWorkspaces.getState().workspaces[0].pinned).toBe(true);
+    expect(mockClient.updateWorkspace).not.toHaveBeenCalled();
+    expect(mockClient.createWorkspace).not.toHaveBeenCalled();
+  });
+
+  it("unpins a pinned workspace", async () => {
+    const ws = makeWs({ id: "ws-1", pinned: true });
+    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
+
+    await useWorkspaces.getState().togglePin("ws-1");
+
+    expect(useWorkspaces.getState().workspaces[0].pinned).toBe(false);
+  });
+
+  it("persists the updated workspaces to the local cache", async () => {
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
+
+    await useWorkspaces.getState().togglePin("ws-1");
+
+    expect(mockSet).toHaveBeenCalledWith("workspaces", [{ ...ws, pinned: true }]);
+  });
+
+  it("leaves other workspaces untouched", async () => {
+    const ws1 = makeWs({ id: "ws-1" });
+    const ws2 = makeWs({ id: "ws-2" });
+    useWorkspaces.setState({ workspaces: [ws1, ws2] } as Parameters<typeof useWorkspaces.setState>[0]);
+
+    await useWorkspaces.getState().togglePin("ws-1");
+
+    expect(useWorkspaces.getState().workspaces.find((w) => w.id === "ws-2")?.pinned).toBeUndefined();
+  });
+});
+
 // --- updateAgent() ---
 
 describe("useWorkspaces.updateAgent", () => {

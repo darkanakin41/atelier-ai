@@ -3,11 +3,14 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import type { Workspace } from "@/store/workspaces";
 import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
 
-const { mockUpdateAgent } = vi.hoisted(() => ({ mockUpdateAgent: vi.fn() }));
+const { mockUpdateAgent, mockTogglePin } = vi.hoisted(() => ({
+  mockUpdateAgent: vi.fn(),
+  mockTogglePin: vi.fn(),
+}));
 
 vi.mock("@/store/workspaces", () => ({
-  useWorkspaces: (sel: (s: { updateAgent: typeof mockUpdateAgent }) => unknown) =>
-    sel({ updateAgent: mockUpdateAgent }),
+  useWorkspaces: (sel: (s: { updateAgent: typeof mockUpdateAgent; togglePin: typeof mockTogglePin }) => unknown) =>
+    sel({ updateAgent: mockUpdateAgent, togglePin: mockTogglePin }),
 }));
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
@@ -36,8 +39,8 @@ function makeWorkspace(overrides: Partial<Workspace> = {}): Workspace {
   };
 }
 
-function renderMenu(onDelete?: () => void, onRename?: () => void) {
-  const workspace = makeWorkspace();
+function renderMenu(onDelete?: () => void, onRename?: () => void, workspaceOverrides: Partial<Workspace> = {}) {
+  const workspace = makeWorkspace(workspaceOverrides);
   render(
     <ContextMenu>
       <ContextMenuTrigger data-testid="trigger">right-click me</ContextMenuTrigger>
@@ -53,6 +56,7 @@ function renderMenu(onDelete?: () => void, onRename?: () => void) {
 
 beforeEach(() => {
   mockUpdateAgent.mockClear();
+  mockTogglePin.mockClear();
   useAgentAvailability.setState({ availability: {}, checked: false });
 });
 
@@ -122,5 +126,18 @@ describe("WorkspaceContextMenu", () => {
     const opencodeItem = await screen.findByText("OpenCode (not installed)");
     fireEvent.click(opencodeItem);
     expect(mockUpdateAgent).not.toHaveBeenCalled();
+  });
+
+  it("shows a Pin item for an unpinned workspace and calls togglePin on click", async () => {
+    renderMenu(undefined, undefined, { pinned: false });
+    fireEvent.click(await screen.findByText("Pin"));
+    expect(mockTogglePin).toHaveBeenCalledWith("ws-1");
+  });
+
+  it("shows an Unpin item for a pinned workspace and calls togglePin on click", async () => {
+    renderMenu(undefined, undefined, { pinned: true });
+    expect(screen.queryByText("Pin")).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByText("Unpin"));
+    expect(mockTogglePin).toHaveBeenCalledWith("ws-1");
   });
 });

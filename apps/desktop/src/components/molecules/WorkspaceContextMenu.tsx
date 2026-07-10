@@ -1,4 +1,4 @@
-import { Pencil, Trash2, Check, Bot, Download } from "lucide-react";
+import { Pencil, Trash2, Check, Bot, Download, Pin, PinOff } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
 import {
@@ -24,6 +24,7 @@ export type ContextMenuProps = {
 
 export function WorkspaceContextMenu({ workspace, onRename, onDelete }: ContextMenuProps) {
   const updateAgent = useWorkspaces((s) => s.updateAgent);
+  const togglePin = useWorkspaces((s) => s.togglePin);
   const agentAvailability = useAgentAvailability((s) => s.availability);
   const { confirm, confirmDialogJsx } = useConfirm();
 
@@ -64,6 +65,11 @@ export function WorkspaceContextMenu({ workspace, onRename, onDelete }: ContextM
           Rename
         </ContextMenuItem>
       )}
+
+      <ContextMenuItem onClick={() => void togglePin(workspace.id)}>
+        {workspace.pinned ? <PinOff className="size-3" /> : <Pin className="size-3" />}
+        {workspace.pinned ? "Unpin" : "Pin"}
+      </ContextMenuItem>
 
       <ContextMenuSub>
         <ContextMenuSubTrigger>
