@@ -4,7 +4,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
 import { useWorkspaces } from "@/store/workspaces";
 import { useSettings } from "@/store/settings";
-import { useNotifications } from "@/store/notifications";
+import { useNotifications, buildNotificationEvent } from "@/store/notifications";
 import { diffTransitions, shouldNotify, type Transition } from "./notifications";
 import { collectLeaves } from "@/lib/paneTree";
 
@@ -49,8 +49,13 @@ export function useNotificationWatcher() {
       const focused = focusedRef.current;
       const focusedSessionId = state.layouts[state.activeId ?? ""]?.activeSessionId;
       for (const t of transitions) {
-        const { title, body } = buildMessage(t, state);
-        useNotifications.getState().push({ type: t.status, workspaceId: t.workspaceId, paneId: t.sessionId, message: body });
+        const { title, body, workspaceName, label, status } = buildMessage(t, state);
+        // The notification-center log is a persistent record of every trigger
+        // transition — it must stay ungated so it can't fall behind, even when
+        // the user has toasts/system/sound suppressed below.
+        useNotifications.getState().push(
+          buildNotificationEvent({ type: t.status, workspaceId: t.workspaceId, paneId: t.sessionId, workspaceName, label, status }),
+        );
 
         const decision = shouldNotify(
           t.status,
@@ -77,8 +82,9 @@ function buildMessage(t: Transition, state: ReturnType<typeof useWorkspaces.getS
   const idx = sessions.findIndex((s) => s.sessionId === t.sessionId);
   const session = sessions[idx];
   const label = session?.name ?? (sessions.length > 1 ? `#${String(idx + 1).padStart(2, "0")}` : "");
-  const title = ws?.name ?? "Workspace";
-  const what = t.status === "blocked" ? "Needs your input" : "Finished";
-  const body = label ? `${label} — ${what}` : what;
-  return { title, body };
+  const workspaceName = ws?.name ?? "Workspace";
+  const status = t.status === "blocked" ? "Needs your input" : "Finished";
+  const title = workspaceName;
+  const body = label ? `${label} — ${status}` : status;
+  return { title, body, workspaceName, label, status };
 }
