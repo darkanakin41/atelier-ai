@@ -21,6 +21,23 @@ export type PushableEvent = {
   timestamp?: number;
 };
 
+// Shared by every producer (session-status watcher, exit handler, …) so the
+// notification-center log always reads with the same shape: workspace name,
+// optional pane label, then status — never silently dropping the workspace name.
+export function buildNotificationEvent(params: {
+  type: string;
+  workspaceId: string;
+  paneId?: string;
+  workspaceName: string;
+  label: string;
+  status: string;
+}): PushableEvent {
+  const message = params.label
+    ? `${params.workspaceName} — ${params.label} — ${params.status}`
+    : `${params.workspaceName} — ${params.status}`;
+  return { type: params.type, workspaceId: params.workspaceId, paneId: params.paneId, message };
+}
+
 // Unbounded growth would slow rendering and bloat memory over a long-running
 // session — keep only the most recent events.
 const MAX_EVENTS = 100;

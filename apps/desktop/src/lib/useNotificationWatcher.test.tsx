@@ -41,9 +41,13 @@ vi.mock("@/store/settings", () => ({
 }));
 
 const mockPush = vi.fn();
-vi.mock("@/store/notifications", () => ({
-  useNotifications: { getState: () => ({ push: mockPush }) },
-}));
+vi.mock("@/store/notifications", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/store/notifications")>();
+  return {
+    ...actual,
+    useNotifications: { getState: () => ({ push: mockPush }) },
+  };
+});
 
 import { useNotificationWatcher } from "./useNotificationWatcher";
 
@@ -164,7 +168,12 @@ describe("useNotificationWatcher", () => {
 
     expect(mockPush).toHaveBeenCalledTimes(1);
     expect(mockPush).toHaveBeenCalledWith(
-      expect.objectContaining({ type: "blocked", workspaceId: "w2", paneId: "s1" }),
+      expect.objectContaining({
+        type: "blocked",
+        workspaceId: "w2",
+        paneId: "s1",
+        message: "Workspace 2 — agent — Needs your input",
+      }),
     );
   });
 

@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { useNotifications } from "./notifications";
+import { renderHook, act } from "@testing-library/react";
+import { useNotifications, useUnreadNotificationCount, buildNotificationEvent } from "./notifications";
 
 describe("useNotifications", () => {
   beforeEach(() => {
@@ -54,4 +55,70 @@ describe("useNotifications", () => {
     expect(useNotifications.getState().events.every((e) => e.read)).toBe(true);
   });
 
+});
+
+describe("buildNotificationEvent", () => {
+  it("includes the workspace name and label", () => {
+    const event = buildNotificationEvent({
+      type: "blocked",
+      workspaceId: "w1",
+      paneId: "s1",
+      workspaceName: "My Workspace",
+      label: "agent",
+      status: "Needs your input",
+    });
+    expect(event).toEqual({
+      type: "blocked",
+      workspaceId: "w1",
+      paneId: "s1",
+      message: "My Workspace — agent — Needs your input",
+    });
+  });
+
+  it("omits the label segment when there is no label", () => {
+    const event = buildNotificationEvent({
+      type: "done",
+      workspaceId: "w1",
+      workspaceName: "My Workspace",
+      label: "",
+      status: "Finished",
+    });
+    expect(event.message).toBe("My Workspace — Finished");
+    expect(event.paneId).toBeUndefined();
+  });
+});
+
+describe("useUnreadNotificationCount", () => {
+  beforeEach(() => {
+    useNotifications.setState({ events: [] });
+  });
+
+  it("is zero with no events", () => {
+    const { result } = renderHook(() => useUnreadNotificationCount());
+    expect(result.current).toBe(0);
+  });
+
+  it("counts only unread events", () => {
+    useNotifications.getState().push({ type: "blocked", workspaceId: "w1", message: "a" });
+    useNotifications.getState().push({ type: "done", workspaceId: "w1", message: "b" });
+    const { result } = renderHook(() => useUnreadNotificationCount());
+    expect(result.current).toBe(2);
+  });
+
+  it("marking one event read reduces the count", () => {
+    useNotifications.getState().push({ type: "blocked", workspaceId: "w1", message: "a" });
+    useNotifications.getState().push({ type: "done", workspaceId: "w1", message: "b" });
+    const { result } = renderHook(() => useUnreadNotificationCount());
+    const [second] = useNotifications.getState().events;
+    act(() => { useNotifications.getState().markRead(second.id); });
+    expect(result.current).toBe(1);
+  });
+
+  it("markAllRead zeroes the count", () => {
+    useNotifications.getState().push({ type: "blocked", workspaceId: "w1", message: "a" });
+    useNotifications.getState().push({ type: "done", workspaceId: "w1", message: "b" });
+    const { result } = renderHook(() => useUnreadNotificationCount());
+    act(() => { useNotifications.getState().markAllRead(); });
+    expect(result.current).toBe(0);
+  });
 });

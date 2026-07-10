@@ -31,7 +31,7 @@ import { CommandPalette } from "@/components/organisms/CommandPalette";
 import { BoardView } from "@/components/organisms/BoardView";
 import { ShortcutsModal } from "@/components/organisms/ShortcutsModal";
 import { NotificationCenter } from "@/components/organisms/NotificationCenter";
-import { useNotifications } from "@/store/notifications";
+import { useNotifications, buildNotificationEvent } from "@/store/notifications";
 import { AGENTS, buildCommand, buildTerminalCommand } from "@/lib/agents";
 import { resolveClaudeSessionArg, shouldMarkClaudeSessionStarted } from "@/lib/claudeSession";
 import { useConfirm } from "@/lib/useConfirm";
@@ -685,12 +685,16 @@ function App() {
                                 onExit={(code, elapsedMs) => {
                                   applySessionEvent(wsId, session.sessionId, "exited");
                                   const label = session.name ?? (session.kind === "terminal" ? "Shell" : `Session #${String(index + 1).padStart(2, "0")}`);
-                                  useNotifications.getState().push({
-                                    type: "exited",
-                                    workspaceId: wsId,
-                                    paneId: session.sessionId,
-                                    message: `${ws.name} — ${label} exited (code ${code})`,
-                                  });
+                                  useNotifications.getState().push(
+                                    buildNotificationEvent({
+                                      type: "exited",
+                                      workspaceId: wsId,
+                                      paneId: session.sessionId,
+                                      workspaceName: ws.name,
+                                      label,
+                                      status: `Exited (code ${code})`,
+                                    }),
+                                  );
                                   // A clean (code 0) exit is expected — the inline
                                   // "[process exited]" line is enough; skip the toast.
                                   if (code === 0) return;
