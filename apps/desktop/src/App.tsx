@@ -404,6 +404,13 @@ function App() {
     dropSession(activeId, String(active.id), String(over.id), zone);
   }
 
+  const withActiveWorkspace = (fn: (wsId: string) => void) => () => {
+    if (activeId) fn(activeId);
+  };
+  const withFocusedSession = (fn: (wsId: string, sessionId: string) => void) => () => {
+    if (activeId && activeSessionId) fn(activeId, activeSessionId);
+  };
+
   return (
     <main className="flex h-screen bg-background">
       <Sidebar
@@ -767,6 +774,13 @@ function App() {
         onNewWorkspace={() => { deactivate(); setPaletteOpen(false); }}
         onOpenSettings={() => { setSettingsTab("general"); setSettingsOpen(true); setPaletteOpen(false); }}
         onShowShortcuts={() => { setShortcutsOpen(true); setPaletteOpen(false); }}
+        sessionActionsEnabled={isWorkbenchSpace && canLaunchHere && !!activeId}
+        hasFocusedSession={!!activeSessionId}
+        onNewTerminalSession={withActiveWorkspace(addTerminalSession)}
+        onNewAgentSession={withActiveWorkspace(addSession)}
+        onSplitHorizontal={withFocusedSession((wsId, sessionId) => splitPane(wsId, sessionId, "horizontal", "agent"))}
+        onSplitVertical={withFocusedSession((wsId, sessionId) => splitPane(wsId, sessionId, "vertical", "agent"))}
+        onCloseFocusedPane={withFocusedSession(closeSession)}
       />
       <ShortcutsModal open={shortcutsOpen} onClose={() => { setShortcutsOpen(false); if (activeSessionId) window.dispatchEvent(new Event(`focus-terminal:${activeSessionId}`)); }} />
       <MachinePairingDialog

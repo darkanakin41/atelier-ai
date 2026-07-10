@@ -203,7 +203,23 @@ vi.mock("@/components/SessionPane", () => ({
   },
 }));
 vi.mock("@/components/organisms/SettingsScreen", () => ({ SettingsScreen: () => <div /> }));
-vi.mock("@/components/organisms/CommandPalette", () => ({ CommandPalette: () => <div /> }));
+const commandPaletteApi = vi.hoisted(() => ({
+  props: undefined as undefined | {
+    sessionActionsEnabled: boolean;
+    hasFocusedSession: boolean;
+    onNewTerminalSession: () => void;
+    onNewAgentSession: () => void;
+    onSplitHorizontal: () => void;
+    onSplitVertical: () => void;
+    onCloseFocusedPane: () => void;
+  },
+}));
+vi.mock("@/components/organisms/CommandPalette", () => ({
+  CommandPalette: (props: typeof commandPaletteApi.props) => {
+    commandPaletteApi.props = props;
+    return <div />;
+  },
+}));
 vi.mock("@/components/organisms/BoardView", () => ({ BoardView: () => <div data-testid="board-view" /> }));
 vi.mock("@/components/organisms/ShortcutsModal", () => ({ ShortcutsModal: () => <div /> }));
 const launchApi = vi.hoisted(() => ({ agentId: undefined as string | undefined }));
@@ -244,6 +260,7 @@ beforeEach(() => {
   mockStore.flagSession.mockReset();
   mockStore.markClaudeSessionStarted.mockReset();
   mockStore.splitPane.mockReset();
+  mockStore.closeSession.mockReset();
   paneApi.onExitById = {};
   paneApi.onTitleDetectedById = {};
   paneApi.agentIdById = {};
@@ -1120,6 +1137,52 @@ describe("workspace-machine launch gating", () => {
     renderApp();
     fireEvent.keyDown(window, { ctrlKey: true, altKey: true, key: "ArrowRight" });
     expect(mockStore.splitPane).toHaveBeenCalledWith(WORKBENCH.id, "s1", "horizontal", "agent");
+  });
+
+  it("enables CommandPalette session actions when a workspace is active, launchable, and has a focused session", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
+    renderApp();
+    expect(commandPaletteApi.props?.sessionActionsEnabled).toBe(true);
+    expect(commandPaletteApi.props?.hasFocusedSession).toBe(true);
+  });
+
+  it("disables CommandPalette session actions when launching is blocked", () => {
+    mockMachine.machineId = "this-machine";
+    mockStore.workspaces = [HOMED_ELSEWHERE];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
+    renderApp();
+    expect(commandPaletteApi.props?.sessionActionsEnabled).toBe(false);
+  });
+
+  it("wires CommandPalette session actions to the same store actions as the header buttons", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
+    renderApp();
+    commandPaletteApi.props?.onNewTerminalSession();
+    expect(mockStore.addTerminalSession).toHaveBeenCalledWith(WORKBENCH.id);
+    commandPaletteApi.props?.onNewAgentSession();
+    expect(mockStore.addSession).toHaveBeenCalledWith(WORKBENCH.id);
+    commandPaletteApi.props?.onSplitHorizontal();
+    expect(mockStore.splitPane).toHaveBeenCalledWith(WORKBENCH.id, "s1", "horizontal", "agent");
+    commandPaletteApi.props?.onSplitVertical();
+    expect(mockStore.splitPane).toHaveBeenCalledWith(WORKBENCH.id, "s1", "vertical", "agent");
+    commandPaletteApi.props?.onCloseFocusedPane();
+    expect(mockStore.closeSession).toHaveBeenCalledWith(WORKBENCH.id, "s1");
+  });
+
+  it("does not invoke CommandPalette split/close actions when there is no focused session", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: undefined, root: null } };
+    renderApp();
+    commandPaletteApi.props?.onSplitHorizontal();
+    commandPaletteApi.props?.onCloseFocusedPane();
+    expect(mockStore.splitPane).not.toHaveBeenCalled();
+    expect(mockStore.closeSession).not.toHaveBeenCalled();
   });
 });
 
