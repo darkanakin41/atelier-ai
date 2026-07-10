@@ -173,18 +173,69 @@ describe("GET /machines/:id/control (WebSocket)", () => {
     expect(reason).toBe("invalid frame");
   });
 
-  it("stays open on a valid launchAck event", async () => {
+  it("stays open on a valid launchAck event with no pending request waiting", async () => {
     mockMachineExists.mockResolvedValue(true);
 
     const ws = await openWs(port, `/machines/${MACHINE_ID}/control`);
     ws.send(JSON.stringify({ type: "launchAck", requestId: "00000000-0000-4000-8000-000000000041", sessionId: "00000000-0000-4000-8000-000000000042" }));
 
-    // No response/close is expected yet (no consumer wired up) — give the
-    // event loop a tick, then confirm the socket is still open.
+    // No consumer is awaiting this requestId — confirm it's a harmless no-op
+    // (not an error), and the socket stays open.
     await new Promise((r) => setTimeout(r, 20));
     expect(ws.readyState).toBe(WebSocket.OPEN);
 
     ws.close();
     await waitClose(ws);
+  });
+
+  describe("awaitLaunchAck", () => {
+    const REQUEST_ID = "00000000-0000-4000-8000-000000000061";
+    const SESSION_ID = "00000000-0000-4000-8000-000000000062";
+
+    it("resolves with the sessionId when a matching launchAck event arrives", async () => {
+      mockMachineExists.mockResolvedValue(true);
+      const { awaitLaunchAck } = await import("./machine-control.js");
+
+      const ws = await openWs(port, `/machines/${MACHINE_ID}/control`);
+      const pending = awaitLaunchAck(REQUEST_ID);
+      ws.send(JSON.stringify({ type: "launchAck", requestId: REQUEST_ID, sessionId: SESSION_ID }));
+
+      await expect(pending).resolves.toBe(SESSION_ID);
+      ws.close();
+      await waitClose(ws);
+    });
+
+    it("rejects with the error message when a matching launchError event arrives", async () => {
+      mockMachineExists.mockResolvedValue(true);
+      const { awaitLaunchAck } = await import("./machine-control.js");
+
+      const ws = await openWs(port, `/machines/${MACHINE_ID}/control`);
+      const pending = awaitLaunchAck(REQUEST_ID);
+      ws.send(JSON.stringify({ type: "launchError", requestId: REQUEST_ID, message: "workspace not found on disk" }));
+
+      await expect(pending).rejects.toThrow("workspace not found on disk");
+      ws.close();
+      await waitClose(ws);
+    });
+
+    it("ignores an ack/error for a different requestId", async () => {
+      mockMachineExists.mockResolvedValue(true);
+      const { awaitLaunchAck } = await import("./machine-control.js");
+
+      const ws = await openWs(port, `/machines/${MACHINE_ID}/control`);
+      const pending = awaitLaunchAck(REQUEST_ID, 200);
+      ws.send(JSON.stringify({ type: "launchAck", requestId: "00000000-0000-4000-8000-000000000099", sessionId: SESSION_ID }));
+
+      await expect(pending).rejects.toThrow("timed out waiting for the home machine to respond");
+      ws.close();
+      await waitClose(ws);
+    });
+
+    it("rejects with a timeout error when nothing responds in time", async () => {
+      const { awaitLaunchAck } = await import("./machine-control.js");
+      await expect(awaitLaunchAck(REQUEST_ID, 50)).rejects.toThrow(
+        "timed out waiting for the home machine to respond",
+      );
+    });
   });
 });

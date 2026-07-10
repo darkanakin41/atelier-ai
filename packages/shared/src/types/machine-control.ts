@@ -51,5 +51,12 @@ export const MachineControlEventSchema = z.discriminatedUnion("type", [
   LaunchErrorSchema,
 ]);
 
+// Body of POST /workspaces/:id/relay-launch — the requesting machine
+// identifies itself since the backend has no auth layer to derive it from.
+export const RelayLaunchRequestSchema = z.object({
+  requestingMachineId: z.string().uuid(),
+});
+
 export type MachineControlCommand = z.infer<typeof MachineControlCommandSchema>;
 export type MachineControlEvent = z.infer<typeof MachineControlEventSchema>;
+export type RelayLaunchRequest = z.infer<typeof RelayLaunchRequestSchema>;

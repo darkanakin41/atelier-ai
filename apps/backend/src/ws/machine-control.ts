@@ -38,6 +38,33 @@ export function sendCommand(machineId: string, command: MachineControlCommand): 
   return true;
 }
 
+// Correlates a launchWorkspace command with the launchAck/launchError event
+// that eventually arrives on the home machine's own control socket, so
+// POST /workspaces/:id/relay-launch can await a single round trip instead of
+// the requesting client having to poll or open its own socket.
+const pendingLaunches = new Map<string, { resolve: (sessionId: string) => void; reject: (err: Error) => void }>();
+
+export function awaitLaunchAck(requestId: string, timeoutMs = 15_000): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      pendingLaunches.delete(requestId);
+      reject(new Error("timed out waiting for the home machine to respond"));
+    }, timeoutMs);
+    pendingLaunches.set(requestId, {
+      resolve: (sessionId) => {
+        clearTimeout(timer);
+        pendingLaunches.delete(requestId);
+        resolve(sessionId);
+      },
+      reject: (err) => {
+        clearTimeout(timer);
+        pendingLaunches.delete(requestId);
+        reject(err);
+      },
+    });
+  });
+}
+
 export async function machineControlRoutes(app: FastifyInstance) {
   app.get<{ Params: { id: string } }>(
     "/machines/:id/control",
@@ -65,8 +92,11 @@ export async function machineControlRoutes(app: FastifyInstance) {
           socket.close(1008, "invalid frame");
           return;
         }
-        // No consumer yet — a later phase resolves a pending relay-launch
-        // request keyed by parsed.data.requestId.
+        const event = parsed.data;
+        const pending = pendingLaunches.get(event.requestId);
+        if (!pending) return; // no REST caller waiting (already timed out, or unsolicited)
+        if (event.type === "launchAck") pending.resolve(event.sessionId);
+        else pending.reject(new Error(event.message));
       });
 
       attachHeartbeat(socket);

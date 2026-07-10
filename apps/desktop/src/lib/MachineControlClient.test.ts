@@ -6,6 +6,28 @@ vi.mock("@/store/backend", () => ({
   },
 }));
 
+type FakeWorkspace = { id: string; agentId: string; folder: string; env?: Record<string, string> };
+
+const mockWorkspacesState = vi.hoisted(() => ({ workspaces: [] as FakeWorkspace[] }));
+vi.mock("@/store/workspaces", () => ({
+  useWorkspaces: { getState: () => mockWorkspacesState },
+}));
+
+const mockMachineState = vi.hoisted(() => ({ machineId: null as string | null }));
+vi.mock("@/store/machine", () => ({
+  useMachine: { getState: () => mockMachineState },
+}));
+
+const mockBuildCommand = vi.hoisted(() => vi.fn());
+vi.mock("./agents", () => ({ buildCommand: mockBuildCommand }));
+
+const mockSpawnSession = vi.hoisted(() => vi.fn());
+vi.mock("./spawnSession", () => ({ spawnSession: mockSpawnSession }));
+
+function flush() {
+  return new Promise((r) => setTimeout(r, 0));
+}
+
 let instances: MockWebSocket[] = [];
 
 class MockWebSocket {
@@ -39,8 +61,26 @@ function message(payload: unknown) {
   return new MessageEvent("message", { data: JSON.stringify(payload) });
 }
 
+const WORKSPACE_ID = "660e8400-e29b-41d4-a716-446655440001";
+const REQUEST_ID = "550e8400-e29b-41d4-a716-446655440000";
+const REQUESTING_MACHINE_ID = "770e8400-e29b-41d4-a716-446655440002";
+const THIS_MACHINE_ID = "880e8400-e29b-41d4-a716-446655440003";
+
+function launchWorkspaceMessage() {
+  return message({
+    type: "launchWorkspace",
+    requestId: REQUEST_ID,
+    workspaceId: WORKSPACE_ID,
+    requestingMachineId: REQUESTING_MACHINE_ID,
+  });
+}
+
 beforeEach(() => {
   instances = [];
+  mockWorkspacesState.workspaces = [];
+  mockMachineState.machineId = null;
+  mockBuildCommand.mockReset().mockReturnValue({ command: "pwsh.exe", args: [], cwd: "/tmp/project" });
+  mockSpawnSession.mockReset();
 });
 
 describe("MachineControlClient.connect", () => {
@@ -53,23 +93,124 @@ describe("MachineControlClient.connect", () => {
 });
 
 describe("MachineControlClient command handling", () => {
-  it("replies with launchError for a launchWorkspace command (not implemented yet)", () => {
+  it("spawns a session and replies with launchAck when the workspace is found locally", async () => {
+    mockWorkspacesState.workspaces = [{ id: WORKSPACE_ID, agentId: "claude", folder: "/tmp/project" }];
+    mockMachineState.machineId = THIS_MACHINE_ID;
+    mockSpawnSession.mockResolvedValue({ ptySessionId: "pty-1", sessionId: "backend-session-1", stop: vi.fn() });
+
     const client = new MachineControlClient();
     client.connect(MACHINE_ID);
     const ws = instances[0];
 
-    ws.onmessage?.(message({
-      type: "launchWorkspace",
-      requestId: "550e8400-e29b-41d4-a716-446655440000",
-      workspaceId: "660e8400-e29b-41d4-a716-446655440001",
-      requestingMachineId: "770e8400-e29b-41d4-a716-446655440002",
+    ws.onmessage?.(launchWorkspaceMessage());
+    await flush();
+
+    expect(mockSpawnSession).toHaveBeenCalledWith(expect.objectContaining({
+      workspaceId: WORKSPACE_ID,
+      ownerMachineId: THIS_MACHINE_ID,
+      controllerMachineId: REQUESTING_MACHINE_ID,
     }));
+    expect(ws.send).toHaveBeenCalledWith(JSON.stringify({
+      type: "launchAck",
+      requestId: REQUEST_ID,
+      sessionId: "backend-session-1",
+    }));
+  });
+
+  it("builds the command from the resolved workspace's agentId/folder", async () => {
+    mockWorkspacesState.workspaces = [{ id: WORKSPACE_ID, agentId: "opencode", folder: "/tmp/other" }];
+    mockMachineState.machineId = THIS_MACHINE_ID;
+    mockSpawnSession.mockResolvedValue({ ptySessionId: "pty-1", sessionId: "backend-session-1", stop: vi.fn() });
+
+    const client = new MachineControlClient();
+    client.connect(MACHINE_ID);
+    instances[0].onmessage?.(launchWorkspaceMessage());
+    await flush();
+
+    expect(mockBuildCommand).toHaveBeenCalledWith("opencode", "/tmp/other");
+  });
+
+  it("replies with launchError when the workspace isn't found locally", async () => {
+    mockMachineState.machineId = THIS_MACHINE_ID;
+
+    const client = new MachineControlClient();
+    client.connect(MACHINE_ID);
+    const ws = instances[0];
+    ws.onmessage?.(launchWorkspaceMessage());
+    await flush();
+
+    expect(mockSpawnSession).not.toHaveBeenCalled();
+    expect(ws.send).toHaveBeenCalledWith(JSON.stringify({
+      type: "launchError",
+      requestId: REQUEST_ID,
+      message: "workspace not found on this machine",
+    }));
+  });
+
+  it("replies with launchError when this machine isn't paired", async () => {
+    mockWorkspacesState.workspaces = [{ id: WORKSPACE_ID, agentId: "claude", folder: "/tmp/project" }];
+    mockMachineState.machineId = null;
+
+    const client = new MachineControlClient();
+    client.connect(MACHINE_ID);
+    const ws = instances[0];
+    ws.onmessage?.(launchWorkspaceMessage());
+    await flush();
+
+    expect(mockSpawnSession).not.toHaveBeenCalled();
+    expect(ws.send).toHaveBeenCalledWith(JSON.stringify({
+      type: "launchError",
+      requestId: REQUEST_ID,
+      message: "this machine is not paired",
+    }));
+  });
+
+  it("replies with launchError when spawning fails", async () => {
+    mockWorkspacesState.workspaces = [{ id: WORKSPACE_ID, agentId: "claude", folder: "/tmp/project" }];
+    mockMachineState.machineId = THIS_MACHINE_ID;
+    mockSpawnSession.mockRejectedValue(new Error("spawn failed"));
+
+    const client = new MachineControlClient();
+    client.connect(MACHINE_ID);
+    const ws = instances[0];
+    ws.onmessage?.(launchWorkspaceMessage());
+    await flush();
 
     expect(ws.send).toHaveBeenCalledWith(JSON.stringify({
       type: "launchError",
-      requestId: "550e8400-e29b-41d4-a716-446655440000",
-      message: "relay launch is not implemented yet",
+      requestId: REQUEST_ID,
+      message: "spawn failed",
     }));
+  });
+
+  it("calls onLaunch with the workspace and spawned session on success", async () => {
+    const workspace = { id: WORKSPACE_ID, agentId: "claude", folder: "/tmp/project" };
+    mockWorkspacesState.workspaces = [workspace];
+    mockMachineState.machineId = THIS_MACHINE_ID;
+    const spawned = { ptySessionId: "pty-1", sessionId: "backend-session-1", stop: vi.fn() };
+    mockSpawnSession.mockResolvedValue(spawned);
+
+    const client = new MachineControlClient();
+    client.onLaunch = vi.fn();
+    client.connect(MACHINE_ID);
+    instances[0].onmessage?.(launchWorkspaceMessage());
+    await flush();
+
+    expect(client.onLaunch).toHaveBeenCalledWith(workspace, spawned);
+  });
+
+  it("does not call onLaunch when spawning fails", async () => {
+    mockWorkspacesState.workspaces = [{ id: WORKSPACE_ID, agentId: "claude", folder: "/tmp/project" }];
+    mockMachineState.machineId = THIS_MACHINE_ID;
+    mockSpawnSession.mockRejectedValue(new Error("spawn failed"));
+
+    const client = new MachineControlClient();
+    client.onLaunch = vi.fn();
+    client.connect(MACHINE_ID);
+    instances[0].onmessage?.(launchWorkspaceMessage());
+    await flush();
+
+    expect(client.onLaunch).not.toHaveBeenCalled();
   });
 
   it("does not reply to a writeInput command", () => {

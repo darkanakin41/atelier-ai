@@ -62,6 +62,22 @@ describe("PtyStreamer.start", () => {
     });
   });
 
+  it("passes ownerMachineId/controllerMachineId through to createSession when given", async () => {
+    const streamer = new PtyStreamer(SESSION_ID);
+    await streamer.start(WORKSPACE_ID, "machine-a", "machine-b");
+    expect(mockClient.createSession).toHaveBeenCalledWith({
+      id: SESSION_ID,
+      workspaceId: WORKSPACE_ID,
+      ownerMachineId: "machine-a",
+      controllerMachineId: "machine-b",
+    });
+  });
+
+  it("exposes sessionId as a public readonly field", () => {
+    const streamer = new PtyStreamer(SESSION_ID);
+    expect(streamer.sessionId).toBe(SESSION_ID);
+  });
+
   it("opens a WebSocket to the correct URL", async () => {
     const streamer = new PtyStreamer(SESSION_ID);
     await streamer.start(WORKSPACE_ID);
