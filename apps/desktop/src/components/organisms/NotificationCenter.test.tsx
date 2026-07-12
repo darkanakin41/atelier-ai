@@ -7,6 +7,8 @@ const mockNotifications = vi.hoisted(() => ({
     events: [] as NotificationEvent[],
     markAllRead: vi.fn(),
     markRead: vi.fn(),
+    dismiss: vi.fn(),
+    clear: vi.fn(),
   },
 }));
 
@@ -20,6 +22,10 @@ vi.mock("@/store/notifications", () => ({
 
 const mockWorkspaces = vi.hoisted(() => ({
   state: {
+    workspaces: [
+      { id: "w1", name: "Atelier AI" },
+      { id: "w2", name: "DocBrain" },
+    ],
     open: vi.fn(),
     focusSession: vi.fn(),
   },
@@ -51,9 +57,15 @@ beforeEach(() => {
   mockNotifications.state.events = [];
   mockNotifications.state.markAllRead.mockClear();
   mockNotifications.state.markRead.mockClear();
+  mockNotifications.state.dismiss.mockClear();
+  mockNotifications.state.clear.mockClear();
   mockWorkspaces.state.open.mockClear();
   mockWorkspaces.state.focusSession.mockClear();
 });
+
+function openPanel() {
+  fireEvent.click(screen.getByLabelText("Notifications"));
+}
 
 describe("NotificationCenter", () => {
   it("shows an unread-count badge on the bell", () => {
@@ -68,30 +80,46 @@ describe("NotificationCenter", () => {
     expect(screen.queryByLabelText(/unread notifications/)).not.toBeInTheDocument();
   });
 
-  it("lists events newest-first and marks all read on open", () => {
+  it("groups events under their workspace name, newest first within the group", () => {
     mockNotifications.state.events = [
-      makeEvent({ id: "e1", message: "First" }),
-      makeEvent({ id: "e2", message: "Second" }),
+      makeEvent({ id: "e1", workspaceId: "w1", message: "First" }),
+      makeEvent({ id: "e2", workspaceId: "w1", message: "Second" }),
     ];
     render(<NotificationCenter />);
-    fireEvent.click(screen.getByLabelText("Notifications"));
+    openPanel();
 
+    expect(screen.getByText("Atelier AI")).toBeInTheDocument();
     const items = screen.getAllByRole("button").filter((b) => b.textContent?.includes("First") || b.textContent?.includes("Second"));
     expect(items[0]).toHaveTextContent("First");
     expect(items[1]).toHaveTextContent("Second");
+  });
+
+  it("does not mark events read while the panel is open", () => {
+    mockNotifications.state.events = [makeEvent({ id: "e1" })];
+    render(<NotificationCenter />);
+    openPanel();
+    expect(mockNotifications.state.markAllRead).not.toHaveBeenCalled();
+  });
+
+  it("marks all read when the panel closes", () => {
+    mockNotifications.state.events = [makeEvent({ id: "e1" })];
+    render(<NotificationCenter />);
+    openPanel();
+    fireEvent.click(screen.getByLabelText("Notifications"));
     expect(mockNotifications.state.markAllRead).toHaveBeenCalledTimes(1);
   });
 
   it("shows an empty state when there are no events", () => {
     render(<NotificationCenter />);
-    fireEvent.click(screen.getByLabelText("Notifications"));
-    expect(screen.getByText("No notifications yet")).toBeInTheDocument();
+    openPanel();
+    expect(screen.getByText("No notifications")).toBeInTheDocument();
+    expect(screen.getByText("You're all caught up")).toBeInTheDocument();
   });
 
   it("clicking an entry jumps to its workspace/pane and marks it read", () => {
     mockNotifications.state.events = [makeEvent({ id: "e1", workspaceId: "w2", paneId: "s5", message: "Finished" })];
     render(<NotificationCenter />);
-    fireEvent.click(screen.getByLabelText("Notifications"));
+    openPanel();
     fireEvent.click(screen.getByText("Finished"));
 
     expect(mockNotifications.state.markRead).toHaveBeenCalledWith("e1");
@@ -102,10 +130,102 @@ describe("NotificationCenter", () => {
   it("does not focus a pane when the event has no paneId", () => {
     mockNotifications.state.events = [makeEvent({ id: "e1", workspaceId: "w2", paneId: undefined, message: "Workspace-level event" })];
     render(<NotificationCenter />);
-    fireEvent.click(screen.getByLabelText("Notifications"));
+    openPanel();
     fireEvent.click(screen.getByText("Workspace-level event"));
 
     expect(mockWorkspaces.state.open).toHaveBeenCalledWith("w2");
     expect(mockWorkspaces.state.focusSession).not.toHaveBeenCalled();
+  });
+
+  it("dismisses a single event without jumping to its workspace", () => {
+    mockNotifications.state.events = [makeEvent({ id: "e1", message: "Finished" })];
+    render(<NotificationCenter />);
+    openPanel();
+    fireEvent.click(screen.getByLabelText("Dismiss notification"));
+
+    expect(mockNotifications.state.dismiss).toHaveBeenCalledWith("e1");
+    expect(mockWorkspaces.state.open).not.toHaveBeenCalled();
+  });
+
+  it("clears all events via the clear-all action", () => {
+    mockNotifications.state.events = [makeEvent({ id: "e1" })];
+    render(<NotificationCenter />);
+    openPanel();
+    fireEvent.click(screen.getByText("Clear all"));
+    expect(mockNotifications.state.clear).toHaveBeenCalledTimes(1);
+  });
+
+  it("filters events by type", () => {
+    mockNotifications.state.events = [
+      makeEvent({ id: "e1", type: "blocked", message: "Blocked one" }),
+      makeEvent({ id: "e2", type: "done", message: "Done one" }),
+    ];
+    render(<NotificationCenter />);
+    openPanel();
+    fireEvent.click(screen.getByText("Done"));
+
+    expect(screen.queryByText("Blocked one")).not.toBeInTheDocument();
+    expect(screen.getByText("Done one")).toBeInTheDocument();
+  });
+
+  it("shows a filtered-empty state when events exist but none match the filter", () => {
+    mockNotifications.state.events = [makeEvent({ id: "e1", type: "blocked", message: "Blocked one" })];
+    render(<NotificationCenter />);
+    openPanel();
+    fireEvent.click(screen.getByText("Done"));
+
+    expect(screen.getByText("Nothing matches this filter")).toBeInTheDocument();
+  });
+
+  it("renders an exited event with the exited status dot", () => {
+    mockNotifications.state.events = [makeEvent({ id: "e1", type: "exited", message: "Session exited" })];
+    render(<NotificationCenter />);
+    openPanel();
+    expect(screen.getByRole("generic", { name: "exited" })).toBeInTheDocument();
+  });
+
+  it("falls back to an idle status dot for an unrecognized event type", () => {
+    mockNotifications.state.events = [makeEvent({ id: "e1", type: "custom", message: "Something else" })];
+    render(<NotificationCenter />);
+    openPanel();
+    expect(screen.getByRole("generic", { name: "idle" })).toBeInTheDocument();
+  });
+
+  it("shows an unread-count badge on the workspace group header", () => {
+    mockNotifications.state.events = [
+      makeEvent({ id: "e1", workspaceId: "w1", read: false }),
+      makeEvent({ id: "e2", workspaceId: "w1", read: true }),
+    ];
+    render(<NotificationCenter />);
+    openPanel();
+    const header = screen.getByText("Atelier AI").closest("button");
+    expect(header).toHaveTextContent("1");
+  });
+
+  it("collapses a workspace group to hide its events", () => {
+    mockNotifications.state.events = [makeEvent({ id: "e1", workspaceId: "w1", message: "Finished" })];
+    render(<NotificationCenter />);
+    openPanel();
+    fireEvent.click(screen.getByText("Atelier AI"));
+
+    expect(screen.queryByText("Finished")).not.toBeInTheDocument();
+  });
+
+  it("re-expands a collapsed workspace group on a second click", () => {
+    mockNotifications.state.events = [makeEvent({ id: "e1", workspaceId: "w1", message: "Finished" })];
+    render(<NotificationCenter />);
+    openPanel();
+    fireEvent.click(screen.getByText("Atelier AI"));
+    fireEvent.click(screen.getByText("Atelier AI"));
+
+    expect(screen.getByText("Finished")).toBeInTheDocument();
+  });
+
+  it("falls back to a generic group name for an unknown workspaceId", () => {
+    mockNotifications.state.events = [makeEvent({ id: "e1", workspaceId: "w-unknown", message: "Finished" })];
+    render(<NotificationCenter />);
+    openPanel();
+
+    expect(screen.getByText("Workspace")).toBeInTheDocument();
   });
 });

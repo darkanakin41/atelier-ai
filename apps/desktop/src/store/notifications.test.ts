@@ -55,6 +55,23 @@ describe("useNotifications", () => {
     expect(useNotifications.getState().events.every((e) => e.read)).toBe(true);
   });
 
+  it("dismiss removes only the targeted event", () => {
+    useNotifications.getState().push({ type: "blocked", workspaceId: "w1", message: "a" });
+    useNotifications.getState().push({ type: "done", workspaceId: "w1", message: "b" });
+    const [second, first] = useNotifications.getState().events;
+    useNotifications.getState().dismiss(first.id);
+    const events = useNotifications.getState().events;
+    expect(events).toHaveLength(1);
+    expect(events[0].id).toBe(second.id);
+  });
+
+  it("clear removes every event", () => {
+    useNotifications.getState().push({ type: "blocked", workspaceId: "w1", message: "a" });
+    useNotifications.getState().push({ type: "done", workspaceId: "w1", message: "b" });
+    useNotifications.getState().clear();
+    expect(useNotifications.getState().events).toEqual([]);
+  });
+
 });
 
 describe("buildNotificationEvent", () => {

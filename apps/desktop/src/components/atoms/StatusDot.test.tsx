@@ -78,6 +78,13 @@ describe("StatusDot", () => {
     expect(el.className).toContain("bg-sky-400");
   });
 
+  it("merges a caller-supplied className without dropping status classes", () => {
+    render(<StatusDot status="done" className="mt-1.5" />);
+    const el = screen.getByRole("generic", { name: "done" });
+    expect(el.className).toContain("mt-1.5");
+    expect(el.className).toContain("bg-sky-400");
+  });
+
   it("blocked has a distinct ring shape from working, not just a different hue", () => {
     render(<StatusDot status="working" />);
     const working = screen.getByRole("generic", { name: "working" }) as HTMLElement;

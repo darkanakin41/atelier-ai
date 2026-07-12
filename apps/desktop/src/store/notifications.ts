@@ -47,6 +47,8 @@ type State = {
   push: (event: PushableEvent) => void;
   markRead: (id: string) => void;
   markAllRead: () => void;
+  dismiss: (id: string) => void;
+  clear: () => void;
 };
 
 export const useNotifications = create<State>((set) => ({
@@ -71,6 +73,14 @@ export const useNotifications = create<State>((set) => ({
 
   markAllRead: () => {
     set((s) => ({ events: s.events.map((e) => (e.read ? e : { ...e, read: true })) }));
+  },
+
+  dismiss: (id) => {
+    set((s) => ({ events: s.events.filter((e) => e.id !== id) }));
+  },
+
+  clear: () => {
+    set({ events: [] });
   },
 }));
 

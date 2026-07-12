@@ -1,24 +1,66 @@
-import { useState } from "react";
-import { Bell } from "lucide-react";
+import { useMemo, useState } from "react";
+import { Bell, ChevronRight, X } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/atoms/EmptyState";
+import { StatusDot } from "@/components/atoms/StatusDot";
+import { cn } from "@/lib/utils";
+import { formatRelativeTime } from "@/lib/time";
 import { useNotifications, useUnreadNotificationCount, type NotificationEvent } from "@/store/notifications";
 import { useWorkspaces } from "@/store/workspaces";
+import { statusAccentColor, type SessionStatus } from "@/lib/sessionStatus";
 
-function formatTime(timestamp: number): string {
-  return new Date(timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+type FilterType = "all" | "blocked" | "done" | "exited";
+
+const FILTERS: { value: FilterType; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "blocked", label: "Blocked" },
+  { value: "done", label: "Done" },
+  { value: "exited", label: "Exited" },
+];
+
+// Only these three types are ever pushed today (see useNotificationWatcher) — anything
+// else falls back to a neutral dot rather than assuming a color it hasn't earned.
+function toStatus(type: string): SessionStatus {
+  return type === "blocked" || type === "done" || type === "exited" ? type : "idle";
 }
+
+type Group = { workspaceId: string; name: string; unread: number; events: NotificationEvent[] };
 
 export function NotificationCenter() {
   const events = useNotifications((s) => s.events);
   const markAllRead = useNotifications((s) => s.markAllRead);
   const markRead = useNotifications((s) => s.markRead);
+  const dismiss = useNotifications((s) => s.dismiss);
+  const clear = useNotifications((s) => s.clear);
   const unreadCount = useUnreadNotificationCount();
+  const workspaces = useWorkspaces((s) => s.workspaces);
+
   const [open, setOpen] = useState(false);
+  const [filter, setFilter] = useState<FilterType>("all");
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+
+  const groups = useMemo(() => {
+    const filtered = filter === "all" ? events : events.filter((e) => e.type === filter);
+    const map = new Map<string, Group>();
+    for (const event of filtered) {
+      let group = map.get(event.workspaceId);
+      if (!group) {
+        const name = workspaces.find((w) => w.id === event.workspaceId)?.name ?? "Workspace";
+        group = { workspaceId: event.workspaceId, name, unread: 0, events: [] };
+        map.set(event.workspaceId, group);
+      }
+      group.events.push(event);
+      if (!event.read) group.unread += 1;
+    }
+    return [...map.values()];
+  }, [events, filter, workspaces]);
 
   function onOpenChange(next: boolean) {
     setOpen(next);
-    if (next) markAllRead();
+    // Marking read on close (not open) keeps the unread dot meaningful while
+    // the panel is open, instead of it vanishing before the user sees it.
+    if (!next) markAllRead();
   }
 
   function onJump(event: NotificationEvent) {
@@ -27,6 +69,20 @@ export function NotificationCenter() {
     openWorkspace(event.workspaceId);
     if (event.paneId) focusSession(event.workspaceId, event.paneId);
     setOpen(false);
+  }
+
+  function onDismiss(e: React.MouseEvent, id: string) {
+    e.stopPropagation();
+    dismiss(id);
+  }
+
+  function toggleCollapsed(workspaceId: string) {
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (next.has(workspaceId)) next.delete(workspaceId);
+      else next.add(workspaceId);
+      return next;
+    });
   }
 
   return (
@@ -44,23 +100,97 @@ export function NotificationCenter() {
           )}
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-80 flex flex-col gap-1 p-1.5" align="end">
-        {events.length === 0 && (
-          <p className="px-1.5 py-2 text-xs text-muted-foreground">No notifications yet</p>
-        )}
-        {events.map((event) => (
+      <PopoverContent className="w-96 gap-0 p-0" align="end">
+        <div className="flex items-center justify-between gap-2 px-3 py-2">
+          <span className="text-xs font-semibold tracking-wide text-foreground/80">Notifications</span>
           <button
-            key={event.id}
             type="button"
-            onClick={() => onJump(event)}
-            className="flex flex-col items-start gap-0.5 rounded-md px-2 py-1.5 text-left text-xs hover:bg-accent"
+            onClick={clear}
+            disabled={events.length === 0}
+            className="text-[11px] text-muted-foreground transition-colors hover:text-foreground disabled:pointer-events-none disabled:opacity-30"
           >
-            <span className="flex w-full items-center justify-between gap-2">
-              <span className={event.read ? "text-muted-foreground" : "font-medium"}>{event.message}</span>
-              <span className="shrink-0 text-[10px] text-muted-foreground">{formatTime(event.timestamp)}</span>
-            </span>
+            Clear all
           </button>
-        ))}
+        </div>
+        <div className="flex items-center gap-1 border-t border-border px-2 py-1.5">
+          {FILTERS.map((f) => (
+            <button
+              key={f.value}
+              type="button"
+              onClick={() => setFilter(f.value)}
+              className={cn(
+                "rounded-full px-2 py-0.5 text-[10px] font-medium transition-colors",
+                filter === f.value ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+        <div className="flex max-h-96 flex-col gap-0.5 overflow-y-auto border-t border-border p-1.5">
+          {groups.length === 0 && (
+            <EmptyState
+              icon={Bell}
+              title="No notifications"
+              description={events.length === 0 ? "You're all caught up" : "Nothing matches this filter"}
+            />
+          )}
+          {groups.map((group) => (
+            <div key={group.workspaceId}>
+              <button
+                type="button"
+                onClick={() => toggleCollapsed(group.workspaceId)}
+                aria-expanded={!collapsed.has(group.workspaceId)}
+                className="flex w-full items-center gap-1.5 rounded-md py-1 pr-2 pl-2 text-left hover:bg-accent/60"
+              >
+                <ChevronRight
+                  className={cn(
+                    "size-3 shrink-0 text-muted-foreground transition-transform",
+                    !collapsed.has(group.workspaceId) && "rotate-90",
+                  )}
+                />
+                <span className="flex-1 truncate text-[11px] font-medium text-foreground/70">{group.name}</span>
+                {group.unread > 0 && (
+                  <span className="ml-1 shrink-0 rounded-full bg-primary/20 px-1.5 text-[9px] font-semibold leading-4 text-primary">
+                    {group.unread}
+                  </span>
+                )}
+              </button>
+              {!collapsed.has(group.workspaceId) &&
+                group.events.map((event) => (
+                  <div
+                    key={event.id}
+                    className="group/row relative flex items-start gap-1.5 rounded-md py-1.5 pr-1 pl-2"
+                    style={{ borderLeft: `2px solid ${event.read ? "transparent" : statusAccentColor(toStatus(event.type))}` }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onJump(event)}
+                      className="flex flex-1 items-start gap-2 rounded-md py-0.5 text-left hover:bg-accent"
+                    >
+                      <StatusDot status={toStatus(event.type)} className="mt-1.5" />
+                      <span className="min-w-0 flex-1">
+                        <span className={cn("block truncate text-xs", event.read ? "text-muted-foreground" : "font-medium text-foreground")}>
+                          {event.message}
+                        </span>
+                        <span className="text-[10px] text-muted-foreground" title={new Date(event.timestamp).toLocaleString()}>
+                          {formatRelativeTime(event.timestamp)}
+                        </span>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => onDismiss(e, event.id)}
+                      aria-label="Dismiss notification"
+                      className="shrink-0 self-center rounded-md p-1 text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover/row:opacity-100"
+                    >
+                      <X className="size-3" />
+                    </button>
+                  </div>
+                ))}
+            </div>
+          ))}
+        </div>
       </PopoverContent>
     </Popover>
   );
