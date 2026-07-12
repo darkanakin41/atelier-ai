@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { reduceStatus, aggregateStatus, needsCloseConfirm, type SessionStatus } from "./sessionStatus";
+import { reduceStatus, aggregateStatus, needsCloseConfirm, statusAccentColor, type SessionStatus } from "./sessionStatus";
 
 describe("reduceStatus (agent)", () => {
   it("started -> working", () => {
@@ -93,5 +93,23 @@ describe("needsCloseConfirm", () => {
   });
   it("does not require confirmation when exited", () => {
     expect(needsCloseConfirm("exited")).toBe(false);
+  });
+});
+
+describe("statusAccentColor", () => {
+  it("returns the amber var for blocked", () => {
+    expect(statusAccentColor("blocked")).toBe("var(--amber)");
+  });
+  it("returns the pulse var for working", () => {
+    expect(statusAccentColor("working")).toBe("var(--pulse)");
+  });
+  it("returns the sky var for done", () => {
+    expect(statusAccentColor("done")).toBe("var(--sky)");
+  });
+  it("returns the destructive var for exited", () => {
+    expect(statusAccentColor("exited")).toBe("var(--destructive)");
+  });
+  it("returns transparent for idle", () => {
+    expect(statusAccentColor("idle")).toBe("transparent");
   });
 });

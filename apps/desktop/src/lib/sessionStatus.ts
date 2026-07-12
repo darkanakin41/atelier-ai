@@ -38,6 +38,24 @@ export function needsCloseConfirm(status: SessionStatus): boolean {
   return status === "working" || status === "blocked";
 }
 
+// Single source of truth for "what color represents this status" — consumed by
+// StatusDot's inline glow and anywhere else (e.g. NotificationCenter's row
+// accent bar) that needs the raw color rather than a status dot element.
+export function statusAccentColor(status: SessionStatus): string {
+  switch (status) {
+    case "blocked":
+      return "var(--amber)";
+    case "working":
+      return "var(--pulse)";
+    case "done":
+      return "var(--sky)";
+    case "exited":
+      return "var(--destructive)";
+    case "idle":
+      return "transparent";
+  }
+}
+
 const PRIORITY: SessionStatus[] = ["blocked", "done", "working", "idle"];
 
 export function aggregateStatus(
