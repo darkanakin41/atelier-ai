@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, act } from "@testing-library/react";
+import { render, screen, act, fireEvent } from "@testing-library/react";
 import React from "react";
 
 // ---------------------------------------------------------------------------
@@ -7,17 +7,11 @@ import React from "react";
 // ---------------------------------------------------------------------------
 const {
   mockWorkspaces,
-  mockPreviewDetections,
-  mockOpenPreview,
-  mockClosePreview,
   mockOpenFile,
   mockLayouts,
   mockInvoke,
 } = vi.hoisted(() => ({
-  mockWorkspaces: { current: [] as { id: string; preview?: { url: string } }[] },
-  mockPreviewDetections: { current: {} as Record<string, string> },
-  mockOpenPreview: vi.fn(),
-  mockClosePreview: vi.fn(),
+  mockWorkspaces: { current: [] as { id: string }[] },
   mockOpenFile: vi.fn(),
   mockLayouts: { current: {} as Record<string, { root: unknown }> },
   mockInvoke: vi.fn().mockResolvedValue(null),
@@ -40,9 +34,6 @@ vi.mock("@/store/workspaces", () => ({
   useWorkspaces: (sel: (s: unknown) => unknown) =>
     sel({
       workspaces: mockWorkspaces.current,
-      previewDetections: mockPreviewDetections.current,
-      openPreview: mockOpenPreview,
-      closePreview: mockClosePreview,
       layouts: mockLayouts.current,
       openFile: mockOpenFile,
     }),
@@ -86,16 +77,11 @@ vi.mock("@/components/organisms/SkillDetail", () => ({
   SkillDetail: () => <div data-testid="skill-detail" />,
 }));
 
-const { capturedPreviewProps } = vi.hoisted(() => ({
-  capturedPreviewProps: { current: null as Record<string, unknown> | null },
-}));
-
-vi.mock("@/components/organisms/PreviewTabBody", () => ({
-  PreviewTabBody: (props: Record<string, unknown>) => {
-    capturedPreviewProps.current = props;
-    return <div data-testid="preview-tab-body" />;
-  },
-}));
+global.ResizeObserver = class ResizeObserver {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
 
 const { capturedRunPanelProps } = vi.hoisted(() => ({
   capturedRunPanelProps: { current: null as Record<string, unknown> | null },
@@ -145,11 +131,7 @@ function renderPanel(propsOverride: Partial<React.ComponentProps<typeof Workspac
 
 beforeEach(() => {
   mockWorkspaces.current = [{ id: "ws-1" }];
-  mockPreviewDetections.current = {};
-  mockOpenPreview.mockClear();
-  mockClosePreview.mockClear();
   DEFAULT_PROPS.onRunScript.mockClear();
-  capturedPreviewProps.current = null;
   capturedRunPanelProps.current = null;
   mockInvoke.mockReset();
   mockInvoke.mockResolvedValue(null);
@@ -158,73 +140,6 @@ beforeEach(() => {
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
-describe("preview tab", () => {
-  it("renders the preview tab button in the tab bar", () => {
-    renderPanel();
-    expect(screen.getByRole("button", { name: /preview/i })).toBeInTheDocument();
-  });
-
-  it("badge is visible when detectedUrl differs from previewUrl", () => {
-    mockWorkspaces.current = [{ id: "ws-1", preview: { url: "http://localhost:3000" } }];
-    mockPreviewDetections.current = { "ws-1": "http://localhost:5173" };
-    const { container } = renderPanel();
-    const badge = container.querySelector(".bg-green-400");
-    expect(badge).toBeInTheDocument();
-  });
-
-  it("badge is hidden when detectedUrl equals previewUrl", () => {
-    mockWorkspaces.current = [{ id: "ws-1", preview: { url: "http://localhost:5173" } }];
-    mockPreviewDetections.current = { "ws-1": "http://localhost:5173" };
-    const { container } = renderPanel();
-    expect(container.querySelector(".bg-green-400")).not.toBeInTheDocument();
-  });
-
-  it("badge is hidden when there is no detectedUrl for the workspace", () => {
-    mockWorkspaces.current = [{ id: "ws-1", preview: { url: "http://localhost:5173" } }];
-    mockPreviewDetections.current = {};
-    const { container } = renderPanel();
-    expect(container.querySelector(".bg-green-400")).not.toBeInTheDocument();
-  });
-
-  it("clicking the preview tab renders PreviewTabBody", () => {
-    renderPanel();
-    fireEvent.click(screen.getByRole("button", { name: /preview/i }));
-    expect(screen.getByTestId("preview-tab-body")).toBeInTheDocument();
-  });
-
-  it("PreviewTabBody is not rendered when another tab is active", () => {
-    renderPanel();
-    // Default active tab is "tools" — preview tab body should not be mounted.
-    expect(screen.queryByTestId("preview-tab-body")).not.toBeInTheDocument();
-  });
-
-  it("auto-switches to the preview tab when previewUrl becomes non-null", () => {
-    const { rerender } = renderPanel();
-    expect(screen.queryByTestId("preview-tab-body")).not.toBeInTheDocument();
-
-    mockWorkspaces.current = [{ id: "ws-1", preview: { url: "http://localhost:5173" } }];
-    act(() => {
-      rerender(<WorkspacePanel {...DEFAULT_PROPS} />);
-    });
-
-    expect(screen.getByTestId("preview-tab-body")).toBeInTheDocument();
-  });
-
-  it("onOpenUrl and onClose props delegate to the correct store actions", () => {
-    mockWorkspaces.current = [{ id: "ws-1", preview: { url: "http://localhost:5173" } }];
-    renderPanel();
-    fireEvent.click(screen.getByRole("button", { name: /preview/i }));
-    expect(screen.getByTestId("preview-tab-body")).toBeInTheDocument();
-
-    const props = capturedPreviewProps.current!;
-    (props.onOpenUrl as (url: string) => void)("http://localhost:5173");
-    expect(mockOpenPreview).toHaveBeenCalledWith("ws-1", "http://localhost:5173");
-
-    (props.onClose as () => void)();
-    expect(mockClosePreview).toHaveBeenCalledWith("ws-1");
-  });
-});
-
 describe("atelier run panel", () => {
   it("renders AtelierRunPanel with the workspace folder for a local workspace", () => {
     renderPanel();

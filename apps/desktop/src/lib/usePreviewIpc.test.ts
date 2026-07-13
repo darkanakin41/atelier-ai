@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderHook, waitFor } from "@testing-library/react";
-import { usePreviewIpc } from "./usePreviewIpc";
+import { useRef } from "react";
+import { usePreviewIpc, computeBounds } from "./usePreviewIpc";
 
 const { mockInvoke } = vi.hoisted(() => ({ mockInvoke: vi.fn().mockResolvedValue(undefined) }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mockInvoke }));
@@ -31,24 +32,40 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe("computeBounds", () => {
+  it("returns the workspace id and rect dimensions when the rect is non-zero", () => {
+    const div = document.createElement("div");
+    vi.spyOn(div, "getBoundingClientRect").mockReturnValue(NON_ZERO_RECT);
+    expect(computeBounds(div, "ws-1")).toEqual({ id: "ws-1", x: 100, y: 200, w: 300, h: 400 });
+  });
+
+  it("returns null when the rect has zero width or height", () => {
+    const div = document.createElement("div");
+    vi.spyOn(div, "getBoundingClientRect").mockReturnValue({ ...NON_ZERO_RECT, width: 0 });
+    expect(computeBounds(div, "ws-1")).toBeNull();
+    vi.spyOn(div, "getBoundingClientRect").mockReturnValue({ ...NON_ZERO_RECT, height: 0 });
+    expect(computeBounds(div, "ws-1")).toBeNull();
+  });
+});
+
 describe("usePreviewIpc", () => {
   it("does not call preview_open when url is null", () => {
     const div = document.createElement("div");
     vi.spyOn(div, "getBoundingClientRect").mockReturnValue(NON_ZERO_RECT);
     const panelRef = { current: div } as any;
-    renderHook(() => usePreviewIpc("ws-1", null, panelRef, vi.fn()));
+    renderHook(() => usePreviewIpc("ws-1", null, true, panelRef, vi.fn()));
     expect(mockInvoke).not.toHaveBeenCalledWith("preview_open", expect.anything());
   });
 
-  it("calls preview_open with the workspace id and url when mounted", async () => {
+  it("calls preview_open with the workspace id, url, and visible when mounted", async () => {
     const div = document.createElement("div");
     vi.spyOn(div, "getBoundingClientRect").mockReturnValue(NON_ZERO_RECT);
     const panelRef = { current: div } as any;
-    renderHook(() => usePreviewIpc("ws-1", "http://localhost:5173", panelRef, vi.fn()));
+    renderHook(() => usePreviewIpc("ws-1", "http://localhost:5173", true, panelRef, vi.fn()));
     await waitFor(() =>
       expect(mockInvoke).toHaveBeenCalledWith(
         "preview_open",
-        expect.objectContaining({ id: "ws-1", url: "http://localhost:5173" }),
+        expect.objectContaining({ id: "ws-1", url: "http://localhost:5173", visible: true }),
       ),
     );
   });
@@ -62,7 +79,7 @@ describe("usePreviewIpc", () => {
     const panelRef = { current: div } as any;
 
     const { unmount } = renderHook(() =>
-      usePreviewIpc("ws-1", "http://localhost:5173", panelRef, vi.fn()),
+      usePreviewIpc("ws-1", "http://localhost:5173", true, panelRef, vi.fn()),
     );
 
     await waitFor(() =>
@@ -92,7 +109,7 @@ describe("usePreviewIpc", () => {
     const panelRef = { current: div } as any;
 
     const { unmount } = renderHook(() =>
-      usePreviewIpc("ws-1", "http://localhost:5173", panelRef, vi.fn()),
+      usePreviewIpc("ws-1", "http://localhost:5173", true, panelRef, vi.fn()),
     );
 
     // Wait for the initial preview_open to settle
@@ -125,7 +142,7 @@ describe("usePreviewIpc", () => {
     const panelRef = { current: div } as any;
 
     const { rerender } = renderHook(
-      ({ url }: { url: string }) => usePreviewIpc("ws-1", url, panelRef, onError),
+      ({ url }: { url: string }) => usePreviewIpc("ws-1", url, true, panelRef, onError),
       { initialProps: { url: "http://localhost:5173" } },
     );
 
@@ -140,5 +157,157 @@ describe("usePreviewIpc", () => {
     rerender({ url: "http://localhost:3000" });
 
     await waitFor(() => expect(onError).toHaveBeenCalledWith(null));
+  });
+});
+
+function renderPreviewIpc(url: string | null, visible: boolean) {
+  return renderHook(
+    ({ url, visible }: { url: string | null; visible: boolean }) => {
+      const ref = useRef<HTMLDivElement>(document.createElement("div"));
+      usePreviewIpc("ws-1", url, visible, ref, vi.fn());
+    },
+    { initialProps: { url, visible } },
+  );
+}
+
+describe("usePreviewIpc visibility", () => {
+  beforeEach(() => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(NON_ZERO_RECT);
+  });
+
+  it("calls preview_set_visible(false) when visible flips to false after opening", async () => {
+    const { rerender } = renderPreviewIpc("http://localhost:5173", true);
+    await vi.waitFor(() =>
+      expect(mockInvoke).toHaveBeenCalledWith("preview_open", expect.anything()),
+    );
+    rerender({ url: "http://localhost:5173", visible: false });
+    await vi.waitFor(() =>
+      expect(mockInvoke).toHaveBeenCalledWith(
+        "preview_set_visible",
+        expect.objectContaining({ id: "ws-1", visible: false }),
+      ),
+    );
+  });
+
+  it("calls preview_set_visible(true) and re-sends bounds when visible flips back to true", async () => {
+    const { rerender } = renderPreviewIpc("http://localhost:5173", true);
+    await vi.waitFor(() =>
+      expect(mockInvoke).toHaveBeenCalledWith("preview_open", expect.anything()),
+    );
+    rerender({ url: "http://localhost:5173", visible: false });
+    await vi.waitFor(() =>
+      expect(mockInvoke).toHaveBeenCalledWith(
+        "preview_set_visible",
+        expect.objectContaining({ visible: false }),
+      ),
+    );
+    mockInvoke.mockClear();
+    rerender({ url: "http://localhost:5173", visible: true });
+    await vi.waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith(
+        "preview_set_visible",
+        expect.objectContaining({ visible: true }),
+      );
+      expect(mockInvoke).toHaveBeenCalledWith("preview_resize", expect.anything());
+    });
+  });
+
+  it("does not call preview_set_visible before the webview has finished opening", () => {
+    mockInvoke.mockReturnValueOnce(new Promise(() => {})); // preview_open never resolves
+    const { rerender } = renderPreviewIpc("http://localhost:5173", true);
+    rerender({ url: "http://localhost:5173", visible: false });
+    expect(mockInvoke).not.toHaveBeenCalledWith("preview_set_visible", expect.anything());
+  });
+
+  it("hides immediately after open resolves if visible flipped false while opening was in-flight", async () => {
+    let resolveOpen: () => void = () => {};
+    mockInvoke.mockImplementationOnce(
+      () => new Promise<void>((resolve) => { resolveOpen = resolve; }),
+    );
+    const { rerender } = renderPreviewIpc("http://localhost:5173", true);
+    rerender({ url: "http://localhost:5173", visible: false });
+    resolveOpen();
+    await vi.waitFor(() =>
+      expect(mockInvoke).toHaveBeenCalledWith(
+        "preview_set_visible",
+        expect.objectContaining({ visible: false }),
+      ),
+    );
+  });
+
+  it("still opens the webview when mounted with visible=false, passing visible:false so Rust hides it before returning", async () => {
+    renderPreviewIpc("http://localhost:5173", false);
+    await vi.waitFor(() =>
+      expect(mockInvoke).toHaveBeenCalledWith(
+        "preview_open",
+        expect.objectContaining({ id: "ws-1", url: "http://localhost:5173", visible: false }),
+      ),
+    );
+    // Rust already hid it synchronously during preview_open — no redundant follow-up call.
+    expect(mockInvoke).not.toHaveBeenCalledWith("preview_set_visible", expect.anything());
+  });
+
+  it("shows the webview once opening resolves if visible flipped true while preview_open was still in-flight", async () => {
+    let resolveOpen: () => void = () => {};
+    mockInvoke.mockImplementationOnce(
+      () => new Promise<void>((resolve) => { resolveOpen = resolve; }),
+    );
+    const { rerender } = renderPreviewIpc("http://localhost:5173", false);
+    rerender({ url: "http://localhost:5173", visible: true });
+    resolveOpen();
+    await vi.waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith(
+        "preview_set_visible",
+        expect.objectContaining({ id: "ws-1", visible: true }),
+      );
+      expect(mockInvoke).toHaveBeenCalledWith("preview_resize", expect.anything());
+    });
+  });
+
+  it("shows and resizes a pane that was created hidden once visibility flips to true", async () => {
+    const { rerender } = renderPreviewIpc("http://localhost:5173", false);
+    await vi.waitFor(() =>
+      expect(mockInvoke).toHaveBeenCalledWith("preview_open", expect.anything()),
+    );
+    mockInvoke.mockClear();
+    rerender({ url: "http://localhost:5173", visible: true });
+    await vi.waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith(
+        "preview_set_visible",
+        expect.objectContaining({ id: "ws-1", visible: true }),
+      );
+      expect(mockInvoke).toHaveBeenCalledWith("preview_resize", expect.anything());
+    });
+  });
+
+  it("uses the new generation for a visibility toggle after url changes mid-flight", async () => {
+    const { rerender } = renderPreviewIpc("http://localhost:5173", true);
+    await vi.waitFor(() =>
+      expect(mockInvoke).toHaveBeenCalledWith("preview_open", expect.anything()),
+    );
+    const firstGen = mockInvoke.mock.calls.find(([cmd]) => cmd === "preview_open")![1].gen;
+
+    // Changing the url tears down the old effect (new gen assigned, openedRef reset)
+    // and opens a fresh webview under a new generation.
+    mockInvoke.mockClear();
+    rerender({ url: "http://localhost:3000", visible: true });
+    await vi.waitFor(() =>
+      expect(mockInvoke).toHaveBeenCalledWith(
+        "preview_open",
+        expect.objectContaining({ url: "http://localhost:3000" }),
+      ),
+    );
+    const secondGen = mockInvoke.mock.calls.find(([cmd]) => cmd === "preview_open")![1].gen;
+    expect(secondGen).not.toBe(firstGen);
+
+    // A visibility flip now must carry the new generation, not the torn-down one.
+    mockInvoke.mockClear();
+    rerender({ url: "http://localhost:3000", visible: false });
+    await vi.waitFor(() =>
+      expect(mockInvoke).toHaveBeenCalledWith(
+        "preview_set_visible",
+        expect.objectContaining({ id: "ws-1", visible: false, gen: secondGen }),
+      ),
+    );
   });
 });

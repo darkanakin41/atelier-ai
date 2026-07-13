@@ -127,6 +127,7 @@ pub fn run() {
             commands::session_title::session_title_watch_stop,
             commands::preview::preview_open,
             commands::preview::preview_resize,
+            commands::preview::preview_set_visible,
             commands::preview::preview_close,
         ])
         .run(tauri::generate_context!())

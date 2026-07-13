@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { render, screen, fireEvent, act } from "@testing-library/react";
 import { SessionPane } from "./SessionPane";
 import { Terminal } from "@/components/Terminal";
+import { PreviewPaneBody } from "@/components/organisms/PreviewPaneBody";
 import { CodeViewer } from "@/components/organisms/CodeViewer";
 import type { Session } from "@/store/workspaces";
 
@@ -30,11 +31,21 @@ vi.mock("@dnd-kit/utilities", () => ({
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ save: vi.fn() }));
 vi.mock("@/components/Terminal", () => ({ Terminal: vi.fn(() => null) }));
+vi.mock("@/components/organisms/PreviewPaneBody", () => ({
+  PreviewPaneBody: vi.fn(() => <div data-testid="preview-pane-body" />),
+}));
 vi.mock("@/components/organisms/CodeViewer", () => ({ CodeViewer: vi.fn(() => null) }));
 
 const mockMachineState = vi.hoisted(() => ({ machineId: null as string | null }));
 vi.mock("@/store/machine", () => ({
   useMachine: (sel: (s: typeof mockMachineState) => unknown) => sel(mockMachineState),
+}));
+
+const mockOpenPreviewPane = vi.hoisted(() => vi.fn());
+const mockPreviewDetections = vi.hoisted(() => ({ current: {} as Record<string, string> }));
+vi.mock("@/store/workspaces", () => ({
+  useWorkspaces: (sel: (s: { openPreviewPane: typeof mockOpenPreviewPane; previewDetections: Record<string, string> }) => unknown) =>
+    sel({ openPreviewPane: mockOpenPreviewPane, previewDetections: mockPreviewDetections.current }),
 }));
 
 const mockBackendClient = vi.hoisted(() => ({ takeControl: vi.fn() }));
@@ -381,6 +392,76 @@ describe("SessionPane script kind", () => {
     render(<SessionPane {...baseProps} session={makeSession({ kind: "script", name: "dev" })} />);
     expect(screen.getByText("dev")).toBeInTheDocument();
     expect(screen.queryByText("TOOL")).not.toBeInTheDocument();
+  });
+});
+
+describe("SessionPane preview kind", () => {
+  it("renders the PREVIEW label when session.kind is 'preview'", () => {
+    render(<SessionPane {...baseProps} session={makeSession({ kind: "preview" })} />);
+    expect(screen.getByText("PREVIEW")).toBeInTheDocument();
+  });
+
+  it("renders PreviewPaneBody instead of Terminal for the preview kind", () => {
+    vi.mocked(Terminal).mockClear();
+    render(<SessionPane {...baseProps} session={makeSession({ kind: "preview" })} />);
+    expect(screen.getByTestId("preview-pane-body")).toBeInTheDocument();
+    expect(vi.mocked(Terminal)).not.toHaveBeenCalled();
+  });
+
+  it("passes session.previewUrl, workspaceId, and visible through to PreviewPaneBody", () => {
+    render(
+      <SessionPane
+        {...baseProps}
+        workspaceId="ws-7"
+        visible={false}
+        session={makeSession({ kind: "preview", previewUrl: "http://localhost:5173" })}
+      />,
+    );
+    const calls = vi.mocked(PreviewPaneBody).mock.calls;
+    const call = calls[calls.length - 1]?.[0];
+    expect(call).toMatchObject({ workspaceId: "ws-7", url: "http://localhost:5173", visible: false });
+  });
+
+  it("passes the workspace's detected dev-server url through to PreviewPaneBody", () => {
+    mockPreviewDetections.current = { "ws-7": "http://localhost:5173" };
+    render(
+      <SessionPane
+        {...baseProps}
+        workspaceId="ws-7"
+        session={makeSession({ kind: "preview" })}
+      />,
+    );
+    const calls = vi.mocked(PreviewPaneBody).mock.calls;
+    const call = calls[calls.length - 1]?.[0];
+    expect(call).toMatchObject({ detectedUrl: "http://localhost:5173" });
+  });
+
+  it("passes null detectedUrl to PreviewPaneBody when there is no detection for the workspace", () => {
+    mockPreviewDetections.current = {};
+    render(
+      <SessionPane
+        {...baseProps}
+        workspaceId="ws-7"
+        session={makeSession({ kind: "preview" })}
+      />,
+    );
+    const calls = vi.mocked(PreviewPaneBody).mock.calls;
+    const call = calls[calls.length - 1]?.[0];
+    expect(call).toMatchObject({ detectedUrl: null });
+  });
+
+  it("calls openPreviewPane when PreviewPaneBody's onOpenUrl fires", () => {
+    render(<SessionPane {...baseProps} workspaceId="ws-1" session={makeSession({ kind: "preview" })} />);
+    const calls = vi.mocked(PreviewPaneBody).mock.calls;
+    const onOpenUrl = calls[calls.length - 1]![0].onOpenUrl as (url: string) => void;
+    onOpenUrl("http://localhost:3000");
+    expect(mockOpenPreviewPane).toHaveBeenCalledWith("ws-1", "http://localhost:3000");
+  });
+
+  it("hides the Reset and Export transcript buttons for the preview kind", () => {
+    render(<SessionPane {...baseProps} session={makeSession({ kind: "preview" })} />);
+    expect(screen.queryByTitle("Reset session")).not.toBeInTheDocument();
+    expect(screen.queryByTitle("Export transcript")).not.toBeInTheDocument();
   });
 });
 

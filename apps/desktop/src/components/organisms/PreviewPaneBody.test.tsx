@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
-import { PreviewTabBody } from "./PreviewTabBody";
+import { PreviewPaneBody } from "./PreviewPaneBody";
 
 const { mockInvoke, mockOpenUrl } = vi.hoisted(() => ({
   mockInvoke: vi.fn().mockResolvedValue(undefined),
@@ -31,8 +31,8 @@ const baseProps = {
   workspaceId: "ws-1",
   url: "http://localhost:5173",
   detectedUrl: null,
+  visible: true,
   onOpenUrl: vi.fn(),
-  onClose: vi.fn(),
 };
 
 beforeEach(() => {
@@ -44,71 +44,64 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("PreviewTabBody", () => {
+describe("PreviewPaneBody", () => {
   it("renders the active URL in the URL bar input", () => {
-    render(<PreviewTabBody {...baseProps} />);
+    render(<PreviewPaneBody {...baseProps} />);
     const input = screen.getByRole("textbox", { name: /preview url/i });
     expect(input).toHaveValue("http://localhost:5173");
   });
 
   it("does not show detection banner when detectedUrl is null", () => {
-    render(<PreviewTabBody {...baseProps} detectedUrl={null} />);
+    render(<PreviewPaneBody {...baseProps} detectedUrl={null} />);
     expect(screen.queryByText(/dev server detected/i)).not.toBeInTheDocument();
   });
 
   it("does not show detection banner when detectedUrl equals url", () => {
-    render(<PreviewTabBody {...baseProps} detectedUrl="http://localhost:5173" />);
+    render(<PreviewPaneBody {...baseProps} detectedUrl="http://localhost:5173" />);
     expect(screen.queryByText(/dev server detected/i)).not.toBeInTheDocument();
   });
 
   it("shows detection banner when detectedUrl differs from url", () => {
-    render(<PreviewTabBody {...baseProps} url={null} detectedUrl="http://localhost:5173" />);
+    render(<PreviewPaneBody {...baseProps} url={null} detectedUrl="http://localhost:5173" />);
     expect(screen.getByText(/dev server detected/i)).toBeInTheDocument();
     expect(screen.getByText(/localhost:5173/)).toBeInTheDocument();
   });
 
   it("calls onOpenUrl with detectedUrl when banner Open button is clicked", () => {
     const onOpenUrl = vi.fn();
-    render(<PreviewTabBody {...baseProps} url={null} detectedUrl="http://localhost:5173" onOpenUrl={onOpenUrl} />);
+    render(<PreviewPaneBody {...baseProps} url={null} detectedUrl="http://localhost:5173" onOpenUrl={onOpenUrl} />);
     fireEvent.click(screen.getByRole("button", { name: "Open http://localhost:5173" }));
     expect(onOpenUrl).toHaveBeenCalledWith("http://localhost:5173");
   });
 
   it("opens the detected URL in the default browser when the banner's browser button is clicked", () => {
-    render(<PreviewTabBody {...baseProps} url={null} detectedUrl="http://localhost:5173" />);
+    render(<PreviewPaneBody {...baseProps} url={null} detectedUrl="http://localhost:5173" />);
     fireEvent.click(screen.getByRole("button", { name: "Open http://localhost:5173 in default browser" }));
     expect(mockOpenUrl).toHaveBeenCalledWith("http://localhost:5173");
   });
 
   it("shows an external-open button for the active url and opens it in the default browser", () => {
-    render(<PreviewTabBody {...baseProps} url="http://localhost:5173" />);
+    render(<PreviewPaneBody {...baseProps} url="http://localhost:5173" />);
     fireEvent.click(screen.getByRole("button", { name: /open in default browser/i }));
     expect(mockOpenUrl).toHaveBeenCalledWith("http://localhost:5173");
   });
 
   it("does not show the external-open button when there is no active url", () => {
-    render(<PreviewTabBody {...baseProps} url={null} detectedUrl={null} />);
+    render(<PreviewPaneBody {...baseProps} url={null} detectedUrl={null} />);
     expect(screen.queryByRole("button", { name: /open in default browser/i })).not.toBeInTheDocument();
   });
 
   it("calls onOpenUrl when Enter is pressed in the URL input", () => {
     const onOpenUrl = vi.fn();
-    render(<PreviewTabBody {...baseProps} onOpenUrl={onOpenUrl} />);
+    render(<PreviewPaneBody {...baseProps} onOpenUrl={onOpenUrl} />);
     const input = screen.getByRole("textbox", { name: /preview url/i });
     fireEvent.change(input, { target: { value: "http://localhost:3000" } });
     fireEvent.keyDown(input, { key: "Enter" });
     expect(onOpenUrl).toHaveBeenCalledWith("http://localhost:3000");
   });
 
-  it("calls onClose when the close button is clicked", () => {
-    const onClose = vi.fn();
-    render(<PreviewTabBody {...baseProps} onClose={onClose} />);
-    fireEvent.click(screen.getByRole("button", { name: /close preview/i }));
-    expect(onClose).toHaveBeenCalled();
-  });
-
   it("calls invoke preview_open when a url is provided", () => {
-    render(<PreviewTabBody {...baseProps} />);
+    render(<PreviewPaneBody {...baseProps} />);
     expect(mockInvoke).toHaveBeenCalledWith("preview_open", expect.objectContaining({
       id: "ws-1",
       url: "http://localhost:5173",
@@ -116,13 +109,13 @@ describe("PreviewTabBody", () => {
   });
 
   it("calls invoke preview_close on unmount", () => {
-    const { unmount } = render(<PreviewTabBody {...baseProps} />);
+    const { unmount } = render(<PreviewPaneBody {...baseProps} />);
     unmount();
     expect(mockInvoke).toHaveBeenCalledWith("preview_close", expect.objectContaining({ id: "ws-1" }));
   });
 
   it("passes the same gen to preview_close as was sent to preview_open on unmount", async () => {
-    const { unmount } = render(<PreviewTabBody {...baseProps} />);
+    const { unmount } = render(<PreviewPaneBody {...baseProps} />);
     await waitFor(() =>
       expect(mockInvoke).toHaveBeenCalledWith("preview_open", expect.anything()),
     );
@@ -135,7 +128,7 @@ describe("PreviewTabBody", () => {
 
   it("uses a higher gen for preview_open after the url prop changes", async () => {
     const { rerender } = render(
-      <PreviewTabBody {...baseProps} url="http://localhost:5173" />,
+      <PreviewPaneBody {...baseProps} url="http://localhost:5173" />,
     );
     await waitFor(() =>
       expect(mockInvoke).toHaveBeenCalledWith(
@@ -147,7 +140,7 @@ describe("PreviewTabBody", () => {
       ([cmd, a]) => cmd === "preview_open" && a?.url === "http://localhost:5173",
     )![1].gen as number;
 
-    rerender(<PreviewTabBody {...baseProps} url="http://localhost:3000" />);
+    rerender(<PreviewPaneBody {...baseProps} url="http://localhost:3000" />);
     await waitFor(() =>
       expect(mockInvoke).toHaveBeenCalledWith(
         "preview_open",
@@ -162,20 +155,20 @@ describe("PreviewTabBody", () => {
   });
 
   it("pre-fills input with detectedUrl when url is null", () => {
-    render(<PreviewTabBody {...baseProps} url={null} detectedUrl="http://localhost:5173" />);
+    render(<PreviewPaneBody {...baseProps} url={null} detectedUrl="http://localhost:5173" />);
     const input = screen.getByRole("textbox", { name: /preview url/i });
     expect(input).toHaveValue("http://localhost:5173");
   });
 
   it("pre-fills input with empty string when both url and detectedUrl are null", () => {
-    render(<PreviewTabBody {...baseProps} url={null} detectedUrl={null} />);
+    render(<PreviewPaneBody {...baseProps} url={null} detectedUrl={null} />);
     const input = screen.getByRole("textbox", { name: /preview url/i });
     expect(input).toHaveValue("");
   });
 
   it("calls onOpenUrl with current input value when reload button is clicked", () => {
     const onOpenUrl = vi.fn();
-    render(<PreviewTabBody {...baseProps} onOpenUrl={onOpenUrl} />);
+    render(<PreviewPaneBody {...baseProps} onOpenUrl={onOpenUrl} />);
     const input = screen.getByRole("textbox", { name: /preview url/i });
     fireEvent.change(input, { target: { value: "http://localhost:8000" } });
     fireEvent.click(screen.getByRole("button", { name: /reload preview/i }));
@@ -188,13 +181,13 @@ describe("PreviewTabBody", () => {
       width: 0,
       height: 0,
     });
-    render(<PreviewTabBody {...baseProps} />);
+    render(<PreviewPaneBody {...baseProps} />);
     expect(mockInvoke).not.toHaveBeenCalledWith("preview_open", expect.anything());
   });
 
   it("shows an error banner when preview_open rejects", async () => {
     mockInvoke.mockRejectedValueOnce("WebView2 init failed");
-    render(<PreviewTabBody {...baseProps} />);
+    render(<PreviewPaneBody {...baseProps} />);
     await waitFor(() => {
       expect(screen.getByRole("alert")).toBeInTheDocument();
     });
@@ -203,7 +196,7 @@ describe("PreviewTabBody", () => {
 
   it("dismisses the error banner when the dismiss button is clicked", async () => {
     mockInvoke.mockRejectedValueOnce("some error");
-    render(<PreviewTabBody {...baseProps} />);
+    render(<PreviewPaneBody {...baseProps} />);
     await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
     fireEvent.click(screen.getByRole("button", { name: /dismiss error/i }));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -211,7 +204,7 @@ describe("PreviewTabBody", () => {
 
   it("calls preview_open exactly once while the first open is still in-flight", () => {
     mockInvoke.mockReturnValueOnce(new Promise(() => {}));
-    render(<PreviewTabBody {...baseProps} />);
+    render(<PreviewPaneBody {...baseProps} />);
     window.dispatchEvent(new Event("resize"));
     const openCalls = mockInvoke.mock.calls.filter(([cmd]) => cmd === "preview_open");
     expect(openCalls).toHaveLength(1);
@@ -219,7 +212,7 @@ describe("PreviewTabBody", () => {
 
   it("does not retry preview_open on subsequent events after the first open rejects", async () => {
     mockInvoke.mockRejectedValueOnce("WebView2 init failed");
-    render(<PreviewTabBody {...baseProps} />);
+    render(<PreviewPaneBody {...baseProps} />);
     await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
     window.dispatchEvent(new Event("resize"));
     const openCalls = mockInvoke.mock.calls.filter(([cmd]) => cmd === "preview_open");
@@ -230,7 +223,7 @@ describe("PreviewTabBody", () => {
     mockInvoke
       .mockResolvedValueOnce(undefined)
       .mockRejectedValueOnce("resize failed");
-    render(<PreviewTabBody {...baseProps} />);
+    render(<PreviewPaneBody {...baseProps} />);
     await waitFor(() =>
       expect(mockInvoke).toHaveBeenCalledWith("preview_open", expect.anything()),
     );
@@ -247,7 +240,7 @@ describe("PreviewTabBody", () => {
     mockInvoke
       .mockResolvedValueOnce(undefined)
       .mockReturnValueOnce(new Promise(() => {}));
-    render(<PreviewTabBody {...baseProps} />);
+    render(<PreviewPaneBody {...baseProps} />);
     await waitFor(() =>
       expect(mockInvoke).toHaveBeenCalledWith("preview_open", expect.anything()),
     );
@@ -265,7 +258,7 @@ describe("PreviewTabBody", () => {
     mockInvoke
       .mockResolvedValueOnce(undefined)
       .mockReturnValueOnce(new Promise<void>((resolve) => { resolveFirstResize = resolve; }));
-    render(<PreviewTabBody {...baseProps} />);
+    render(<PreviewPaneBody {...baseProps} />);
     await waitFor(() =>
       expect(mockInvoke).toHaveBeenCalledWith("preview_open", expect.anything()),
     );
@@ -294,7 +287,7 @@ describe("PreviewTabBody", () => {
       .mockResolvedValueOnce(undefined)
       .mockReturnValueOnce(new Promise<void>((_, reject) => { rejectFirstResize = reject; }))
       .mockResolvedValueOnce(undefined);
-    render(<PreviewTabBody {...baseProps} />);
+    render(<PreviewPaneBody {...baseProps} />);
     await waitFor(() =>
       expect(mockInvoke).toHaveBeenCalledWith("preview_open", expect.anything()),
     );
@@ -317,11 +310,29 @@ describe("PreviewTabBody", () => {
     });
   });
 
+  it("threads visible=false through to preview_open, and shows it once visible flips to true", async () => {
+    const { rerender } = render(<PreviewPaneBody {...baseProps} visible={false} />);
+    await waitFor(() =>
+      expect(mockInvoke).toHaveBeenCalledWith(
+        "preview_open",
+        expect.objectContaining({ id: "ws-1", visible: false }),
+      ),
+    );
+    mockInvoke.mockClear();
+    rerender(<PreviewPaneBody {...baseProps} visible={true} />);
+    await waitFor(() =>
+      expect(mockInvoke).toHaveBeenCalledWith(
+        "preview_set_visible",
+        expect.objectContaining({ id: "ws-1", visible: true }),
+      ),
+    );
+  });
+
   it("input shows the new url when the url prop changes", () => {
-    const { rerender } = render(<PreviewTabBody {...baseProps} url="http://localhost:5173" />);
+    const { rerender } = render(<PreviewPaneBody {...baseProps} url="http://localhost:5173" />);
     expect(screen.getByRole("textbox", { name: /preview url/i })).toHaveValue("http://localhost:5173");
 
-    rerender(<PreviewTabBody {...baseProps} url="http://localhost:3000" />);
+    rerender(<PreviewPaneBody {...baseProps} url="http://localhost:3000" />);
     expect(screen.getByRole("textbox", { name: /preview url/i })).toHaveValue("http://localhost:3000");
   });
 });

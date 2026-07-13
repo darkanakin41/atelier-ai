@@ -9,7 +9,7 @@ import {
   useSensors,
   type DragEndEvent,
 } from "@dnd-kit/core";
-import { Plus, SquareTerminal, PanelRightClose, PanelRightOpen, CircleHelp, Radio } from "lucide-react";
+import { Plus, SquareTerminal, PanelRightClose, PanelRightOpen, CircleHelp, Radio, Globe } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Toaster } from "@/components/ui/sonner";
@@ -77,6 +77,7 @@ function App() {
   const updateLaunchDefaults = useWorkspaces((s) => s.updateLaunchDefaults);
   const addWatchSession = useWorkspaces((s) => s.addWatchSession);
   const runScript = useWorkspaces((s) => s.runScript);
+  const openPreviewPane = useWorkspaces((s) => s.openPreviewPane);
   const stepResize = useWorkspaces((s) => s.stepResize);
   const focusAdjacentPane = useWorkspaces((s) => s.focusAdjacentPane);
 
@@ -508,6 +509,14 @@ function App() {
                     onWatch={(sessionId) => addWatchSession(activeId, sessionId)}
                   />
                 )}
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  title="Open preview pane"
+                  onClick={() => activeId && openPreviewPane(activeId)}
+                >
+                  <Globe className="size-4" />
+                </Button>
               </>
             )}
             {isWorkbenchSpace && (
@@ -634,7 +643,7 @@ function App() {
                                   ? { command: "", args: [] as string[], cwd: undefined }
                                   : session.kind === "script"
                                     ? { command: session.scriptCommand ?? "", args: session.scriptArgs ?? [], cwd: session.scriptCwd }
-                                    : session.kind === "file"
+                                    : session.kind === "preview" || session.kind === "file"
                                       ? { command: "", args: [] as string[], cwd: undefined }
                                       : buildCommand(
                                           ws.agentId, ws.folder, ws.remoteHost, remoteStatus,

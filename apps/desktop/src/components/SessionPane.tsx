@@ -21,6 +21,8 @@ import type { AgentId } from "@/lib/agents";
 import type { ControlState } from "@/lib/usePtyWatch";
 import { useMachine } from "@/store/machine";
 import { useBackend } from "@/store/backend";
+import { useWorkspaces } from "@/store/workspaces";
+import { PreviewPaneBody } from "@/components/organisms/PreviewPaneBody";
 
 type Props = {
   session: Session;
@@ -107,6 +109,8 @@ export const SessionPane = memo(function SessionPane({
   const [controlBusy, setControlBusy] = useState(false);
   const myMachineId = useMachine((s) => s.machineId);
   const backendClient = useBackend((s) => s.client);
+  const openPreviewPane = useWorkspaces((s) => s.openPreviewPane);
+  const previewDetectedUrl = useWorkspaces((s) => s.previewDetections[workspaceId]);
   const { confirm: confirmReset, confirmDialogJsx: resetConfirmDialogJsx } = useConfirm();
   const { requestClose, confirmDialogJsx: closeConfirmDialogJsx } = useConfirmedPaneClose();
 
@@ -152,9 +156,11 @@ export const SessionPane = memo(function SessionPane({
         ? "WATCH"
         : session.kind === "script"
           ? "TOOL"
-          : session.kind === "file"
-            ? "FILE"
-            : `#${String(index + 1).padStart(2, "0")}`;
+          : session.kind === "preview"
+            ? "PREVIEW"
+            : session.kind === "file"
+              ? "FILE"
+              : `#${String(index + 1).padStart(2, "0")}`;
   const label = session.name ?? defaultLabel;
 
   const ring =
@@ -282,7 +288,7 @@ export const SessionPane = memo(function SessionPane({
           {isFullscreen ? <Minimize2 className="size-3" /> : <Maximize2 className="size-3" />}
         </button>
         <div className="w-px h-3 bg-border/40 mx-0.5 shrink-0" />
-        {session.kind !== "file" && (
+        {session.kind !== "preview" && session.kind !== "file" && (
           <button
             type="button"
             onClick={(e) => { e.stopPropagation(); void confirmReset({ title: "Reset session?", description: "The running process will be killed and the pane cleared.", confirmLabel: "Reset", destructive: true }).then((ok) => { if (ok) onReset(); }); }}
@@ -303,7 +309,7 @@ export const SessionPane = memo(function SessionPane({
           <X className="size-3" />
         </button>
         <div className="w-px h-3 bg-border/40 mx-0.5 shrink-0" />
-        {session.kind !== "file" && (
+        {session.kind !== "preview" && session.kind !== "file" && (
           <button
             type="button"
             onClick={(e) => { e.stopPropagation(); void handleExport(); }}
@@ -359,43 +365,52 @@ export const SessionPane = memo(function SessionPane({
         />
       )}
 
-      {/* Terminal / file viewer */}
-      <div className="min-h-0 flex-1 bg-[#050811] p-0.5">
-        {session.kind === "file" ? (
-          <CodeViewer
-            filename={session.name ?? ""}
-            path={session.filePath ?? ""}
-            remoteHost={remoteHost}
-            hideHeader
-          />
-        ) : (
-          <Terminal
-            ref={termRef}
-            sessionId={session.sessionId}
-            ptyId={ptyId}
-            kind={session.kind}
-            watchSessionId={session.watchSessionId}
-            workspaceId={workspaceId}
-            command={command}
-            args={args}
-            cwd={cwd}
-            env={env}
-            agentId={agentId}
-            remoteHost={remoteHost}
-            statusPath={statusPath}
-            fontSize={fontSize}
-            visible={visible}
-            onExit={onExit}
-            onEvent={onEvent}
-            onShortcut={onShortcut}
-            onTitle={onTitleDetected}
-            onCwdChange={onCwdChange}
-            onShellReady={onShellReady}
-            onControlChange={setControlState}
-            onFirstSubmit={onFirstSubmit}
-          />
-        )}
-      </div>
+      {session.kind === "preview" ? (
+        <PreviewPaneBody
+          workspaceId={workspaceId}
+          url={session.previewUrl ?? null}
+          detectedUrl={previewDetectedUrl ?? null}
+          visible={visible}
+          onOpenUrl={(url) => openPreviewPane(workspaceId, url)}
+        />
+      ) : (
+        <div className="min-h-0 flex-1 bg-[#050811] p-0.5">
+          {session.kind === "file" ? (
+            <CodeViewer
+              filename={session.name ?? ""}
+              path={session.filePath ?? ""}
+              remoteHost={remoteHost}
+              hideHeader
+            />
+          ) : (
+            <Terminal
+              ref={termRef}
+              sessionId={session.sessionId}
+              ptyId={ptyId}
+              kind={session.kind}
+              watchSessionId={session.watchSessionId}
+              workspaceId={workspaceId}
+              command={command}
+              args={args}
+              cwd={cwd}
+              env={env}
+              agentId={agentId}
+              remoteHost={remoteHost}
+              statusPath={statusPath}
+              fontSize={fontSize}
+              visible={visible}
+              onExit={onExit}
+              onEvent={onEvent}
+              onShortcut={onShortcut}
+              onTitle={onTitleDetected}
+              onCwdChange={onCwdChange}
+              onShellReady={onShellReady}
+              onControlChange={setControlState}
+              onFirstSubmit={onFirstSubmit}
+            />
+          )}
+        </div>
+      )}
 
       {resetConfirmDialogJsx}
       {closeConfirmDialogJsx}
