@@ -369,6 +369,19 @@ describe("SessionPane watch kind", () => {
   });
 });
 
+describe("SessionPane script kind", () => {
+  it("renders the TOOL label when session.kind is 'script'", () => {
+    render(<SessionPane {...baseProps} session={makeSession({ kind: "script" })} />);
+    expect(screen.getByText("TOOL")).toBeInTheDocument();
+  });
+
+  it("uses session.name instead of the TOOL fallback when a name is set", () => {
+    render(<SessionPane {...baseProps} session={makeSession({ kind: "script", name: "dev" })} />);
+    expect(screen.getByText("dev")).toBeInTheDocument();
+    expect(screen.queryByText("TOOL")).not.toBeInTheDocument();
+  });
+});
+
 describe("SessionPane control handoff", () => {
   afterEach(() => {
     mockMachineState.machineId = null;

@@ -877,6 +877,84 @@ describe("tree layout actions", () => {
     expect(leaves.some((l) => l.session.kind === "terminal")).toBe(true);
   });
 
+  it("runScript creates a script-kind leaf carrying the invocation", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().runScript(id, { name: "dev", command: "pnpm", args: ["run", "dev"], cwd: "/repo" });
+    const leaf = leavesOf(id)[0];
+    expect(leaf.session.kind).toBe("script");
+    expect(leaf.session.name).toBe("dev");
+    expect(leaf.session.scriptCommand).toBe("pnpm");
+    expect(leaf.session.scriptArgs).toEqual(["run", "dev"]);
+    expect(leaf.session.scriptCwd).toBe("/repo");
+  });
+
+  it("runScript splits the whole root, not the focused leaf", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id); // seed an existing agent pane, focused
+    useWorkspaces.getState().runScript(id, { name: "dev", command: "pnpm", args: ["run", "dev"], cwd: "/repo" });
+    expect(layoutOf(id).root?.type).toBe("split");
+    const leaves = leavesOf(id);
+    expect(leaves).toHaveLength(2);
+    expect(leaves.some((l) => l.session.kind === "agent")).toBe(true);
+    expect(leaves.some((l) => l.session.kind === "script")).toBe(true);
+    // the new script pane is focused
+    expect(layoutOf(id).activeSessionId).toBe(leaves.find((l) => l.session.kind === "script")?.session.sessionId);
+  });
+
+  it("runScript focuses an existing non-exited pane with the same name instead of duplicating", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().runScript(id, { name: "dev", command: "pnpm", args: ["run", "dev"], cwd: "/repo" });
+    useWorkspaces.getState().addSession(id); // steal focus onto a different pane
+    const scriptSessionId = leavesOf(id).find((l) => l.session.kind === "script")!.session.sessionId;
+
+    useWorkspaces.getState().runScript(id, { name: "dev", command: "pnpm", args: ["run", "dev"], cwd: "/repo" });
+
+    expect(leavesOf(id)).toHaveLength(2); // no new pane created
+    expect(layoutOf(id).activeSessionId).toBe(scriptSessionId);
+  });
+
+  it("runScript creates a new pane if the prior same-named pane has exited", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().runScript(id, { name: "dev", command: "pnpm", args: ["run", "dev"], cwd: "/repo" });
+    const firstId = leavesOf(id)[0].session.sessionId;
+    useWorkspaces.getState().applySessionEvent(id, firstId, "exited");
+
+    useWorkspaces.getState().runScript(id, { name: "dev", command: "pnpm", args: ["run", "dev"], cwd: "/repo" });
+
+    expect(leavesOf(id)).toHaveLength(2);
+    expect(sessionStatusOf(id, firstId)).toBe("exited");
+  });
+
+  it("runScript is a no-op for a workspace absent from layouts", () => {
+    seedActiveWorkspace();
+    const layoutsBefore = useWorkspaces.getState().layouts;
+    const workspacesBefore = useWorkspaces.getState().workspaces;
+
+    expect(() =>
+      useWorkspaces
+        .getState()
+        .runScript("nonexistent-workspace-id", { name: "dev", command: "pnpm", args: ["run", "dev"], cwd: "/repo" }),
+    ).not.toThrow();
+
+    expect(useWorkspaces.getState().layouts).toBe(layoutsBefore);
+    expect(useWorkspaces.getState().workspaces).toBe(workspacesBefore);
+  });
+
+  it("runScript schedules persistence when focusing an existing same-named pane", () => {
+    vi.useFakeTimers();
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().runScript(id, { name: "dev", command: "pnpm", args: ["run", "dev"], cwd: "/repo" });
+    useWorkspaces.getState().addSession(id); // steal focus onto a different pane
+    mockSet.mockClear();
+
+    useWorkspaces.getState().runScript(id, { name: "dev", command: "pnpm", args: ["run", "dev"], cwd: "/repo" });
+    expect(mockSet.mock.calls.filter(([k]) => k === "saved-sessions")).toHaveLength(0);
+
+    vi.advanceTimersByTime(900);
+    expect(mockSet.mock.calls.map(([k]) => k)).toContain("saved-sessions");
+    vi.useRealTimers();
+  });
+
   it("closeSession removes a leaf and reassigns active; last close empties root", () => {
     const id = seedActiveWorkspace();
     useWorkspaces.getState().addSession(id);
@@ -1338,6 +1416,19 @@ describe("persist side effects", () => {
     mockSet.mockClear();
 
     useWorkspaces.getState().addWatchSession("ws-1", "remote-sess-1");
+
+    expect(mockSet.mock.calls.map(([k]) => k)).toContain("saved-sessions");
+    const saved = setLastCallFor("saved-sessions");
+    expect(saved["ws-1"].root).toBeNull();
+  });
+
+  it("persistSessions drops script leaves from the saved blueprint", () => {
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().open("ws-1");
+    mockSet.mockClear();
+
+    useWorkspaces.getState().runScript("ws-1", { name: "dev", command: "pnpm", args: ["run", "dev"], cwd: "/repo" });
 
     expect(mockSet.mock.calls.map(([k]) => k)).toContain("saved-sessions");
     const saved = setLastCallFor("saved-sessions");

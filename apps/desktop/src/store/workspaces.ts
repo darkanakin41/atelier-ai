@@ -11,7 +11,7 @@ import type { BackendClient } from "@/lib/backendClient";
 import { reduceStatus, type SessionEvent } from "@/lib/sessionStatus";
 import { toBlueprint, rehydrate, migrateBlueprint, type RestorableLayout } from "@/lib/sessionRestore";
 import type { Session, SplitDirection, WorkspaceLayout, PaneNode, DropZone } from "@/lib/workspaceTypes";
-import { collectLeaves, makeLeaf, splitLeaf, removeLeaf, dropLeaf, resizeChild, replaceSession, pruneKind, findLeaf } from "@/lib/paneTree";
+import { collectLeaves, makeLeaf, splitLeaf, removeLeaf, dropLeaf, resizeChild, replaceSession, pruneKind, findLeaf, appendRootSplit } from "@/lib/paneTree";
 import { findAncestorSplit } from "@/lib/resizeMode";
 
 export type StepResizeFn = (workspaceId: string, sessionId: string, axis: SplitDirection, direction: 1 | -1) => void;
@@ -129,6 +129,7 @@ type State = {
   addSession: (workspaceId: string, override?: LaunchOptions) => void;
   addTerminalSession: (workspaceId: string) => void;
   addWatchSession: (workspaceId: string, watchSessionId: string) => void;
+  runScript: (workspaceId: string, spec: { name: string; command: string; args: string[]; cwd: string | undefined }) => void;
   splitPane: (workspaceId: string, sessionId: string, direction: SplitDirection, kind: Session["kind"]) => void;
   closeSession: (workspaceId: string, sessionId: string) => void;
   focusSession: (workspaceId: string, sessionId: string) => void;
@@ -195,7 +196,7 @@ async function persistSessions(
       saved[id] = restorable[id];
       continue;
     }
-    const root = pruneKind(layout.root, "watch");
+    const root = pruneKind(pruneKind(layout.root, "watch"), "script");
     const remaining = collectLeaves(root);
     const activeSessionId = remaining.some((l) => l.session.sessionId === layout.activeSessionId)
       ? layout.activeSessionId
@@ -715,6 +716,41 @@ export const useWorkspaces = create<State>((set, get) => ({
     });
     if (nextWorkspaces) void persistCache(nextWorkspaces);
     if (nextLayouts) void persistSessions(nextLayouts, get().restorable);
+  },
+
+  runScript: (workspaceId, spec) => {
+    let nextLayouts: Record<string, WorkspaceLayout> | undefined;
+    let nextWorkspaces: Workspace[] | undefined;
+    let focusedExisting = false;
+    set((s) => {
+      const layout = s.layouts[workspaceId];
+      if (!layout) return s;
+      const existing = collectLeaves(layout.root).find(
+        (l) => l.session.kind === "script" && l.session.status !== "exited" && l.session.name === spec.name,
+      );
+      if (existing) {
+        focusedExisting = true;
+        return {
+          layouts: { ...s.layouts, [workspaceId]: { ...layout, activeSessionId: existing.session.sessionId } },
+        };
+      }
+      const session: Session = {
+        ...makeSession("script"),
+        name: spec.name,
+        scriptCommand: spec.command,
+        scriptArgs: spec.args,
+        scriptCwd: spec.cwd,
+      };
+      const root = appendRootSplit(layout.root, "vertical", session, 0.3);
+      nextWorkspaces = s.workspaces.map((w) =>
+        w.id === workspaceId ? { ...w, sessionCount: sessionCountOf(root) } : w,
+      );
+      nextLayouts = { ...s.layouts, [workspaceId]: { root, activeSessionId: session.sessionId } };
+      return { workspaces: nextWorkspaces, layouts: nextLayouts };
+    });
+    if (nextWorkspaces) void persistCache(nextWorkspaces);
+    if (nextLayouts) void persistSessions(nextLayouts, get().restorable);
+    else if (focusedExisting) schedulePersist();
   },
 
   splitPane: (workspaceId, sessionId, direction, kind) => {

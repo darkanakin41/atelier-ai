@@ -23,7 +23,6 @@ import { computeDropZone } from "@/lib/dropZone";
 import { deriveSessionTitle } from "@/lib/sessionTitle";
 import { useConfirmedPaneClose } from "@/lib/useConfirmedPaneClose";
 import { ErrorBoundary } from "@/components/atoms/ErrorBoundary";
-import { ScriptDrawer, type DrawerScript } from "@/components/ScriptDrawer";
 import { NewWorkspacePage } from "@/components/NewWorkspacePage";
 import { SessionPane } from "@/components/SessionPane";
 import { SettingsScreen } from "@/components/organisms/SettingsScreen";
@@ -77,6 +76,7 @@ function App() {
   const deactivate = useWorkspaces((s) => s.deactivate);
   const updateLaunchDefaults = useWorkspaces((s) => s.updateLaunchDefaults);
   const addWatchSession = useWorkspaces((s) => s.addWatchSession);
+  const runScript = useWorkspaces((s) => s.runScript);
   const stepResize = useWorkspaces((s) => s.stepResize);
   const focusAdjacentPane = useWorkspaces((s) => s.focusAdjacentPane);
 
@@ -195,16 +195,6 @@ function App() {
       machineControlClient.close();
     };
   }, [machineId, backendConfigured]);
-
-  const [drawerScripts, setDrawerScripts] = useState<Record<string, DrawerScript>>({});
-
-  const closeDrawer = useCallback((wsId: string) => {
-    setDrawerScripts((prev) => {
-      const next = { ...prev };
-      delete next[wsId];
-      return next;
-    });
-  }, []);
 
   const [resizeMode, setResizeMode] = useResizeMode(
     activeId,
@@ -542,7 +532,7 @@ function App() {
           </div>
         </header>
 
-        {/* terminal area + script drawer */}
+        {/* terminal area */}
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <div className="relative flex min-h-0 flex-1 overflow-hidden bg-[#050811]">
           {!loaded ? (
@@ -642,11 +632,13 @@ function App() {
                                 ? buildTerminalCommand(ws.folder, ws.remoteHost)
                                 : session.kind === "watch"
                                   ? { command: "", args: [] as string[], cwd: undefined }
-                                  : buildCommand(
-                                      ws.agentId, ws.folder, ws.remoteHost, remoteStatus,
-                                      session.launchOptions, session.initialPrompt,
-                                      resolveClaudeSessionArg(session),
-                                    );
+                                  : session.kind === "script"
+                                    ? { command: session.scriptCommand ?? "", args: session.scriptArgs ?? [], cwd: session.scriptCwd }
+                                    : buildCommand(
+                                        ws.agentId, ws.folder, ws.remoteHost, remoteStatus,
+                                        session.launchOptions, session.initialPrompt,
+                                        resolveClaudeSessionArg(session),
+                                      );
                             return (
                               <SessionPane
                                 key={`${session.sessionId}:${session.epoch ?? 0}`}
@@ -751,24 +743,6 @@ function App() {
             backendConfigured={backendConfigured}
           />
 
-          {Object.keys(drawerScripts).length > 0 && (() => {
-            const activeDrawer = activeId ? drawerScripts[activeId] : undefined;
-            return (
-              <div className={`relative h-56 shrink-0 ${!activeDrawer ? "invisible" : ""}`}>
-                {Object.entries(drawerScripts).map(([wsId, script]) => (
-                  <div
-                    key={wsId}
-                    className={`absolute inset-0 flex flex-col ${wsId !== activeId ? "invisible pointer-events-none" : ""}`}
-                  >
-                    <ScriptDrawer
-                      script={script}
-                      onClose={() => closeDrawer(wsId)}
-                    />
-                  </div>
-                ))}
-              </div>
-            );
-          })()}
         </div>
       </section>
 
@@ -806,13 +780,7 @@ function App() {
               folder={activeWorkspace.folder}
               remoteHost={activeWorkspace.remoteHost}
               width={panelWidth}
-              onRunScript={(spec) => {
-              if (!activeId) return;
-              setDrawerScripts((prev) => ({
-                ...prev,
-                [activeId]: { ...spec, sessionId: crypto.randomUUID(), workspaceId: activeId },
-              }));
-            }}
+              onRunScript={(spec) => { if (activeId) runScript(activeId, spec); }}
             />
           </ErrorBoundary>
         </>

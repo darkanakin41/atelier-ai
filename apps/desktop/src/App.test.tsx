@@ -81,6 +81,7 @@ const mockStore = vi.hoisted(() => ({
   flagSession: vi.fn(),
   markClaudeSessionStarted: vi.fn(),
   addWatchSession: vi.fn(),
+  runScript: vi.fn(),
 }));
 
 vi.mock("@/store/workspaces", () => ({
@@ -152,7 +153,17 @@ vi.mock("@/lib/MachineControlClient", () => ({ machineControlClient: mockControl
 
 // --- Heavy child component stubs ---
 vi.mock("@/components/Sidebar", () => ({ Sidebar: () => <div data-testid="sidebar" /> }));
-vi.mock("@/components/WorkspacePanel", () => ({ WorkspacePanel: () => <div data-testid="workspace-panel" /> }));
+const workspacePanelApi = vi.hoisted(() => ({
+  props: undefined as undefined | {
+    onRunScript: (spec: { name: string; command: string; args: string[]; cwd: string | undefined }) => void;
+  },
+}));
+vi.mock("@/components/WorkspacePanel", () => ({
+  WorkspacePanel: (props: typeof workspacePanelApi.props) => {
+    workspacePanelApi.props = props;
+    return <div data-testid="workspace-panel" />;
+  },
+}));
 vi.mock("@/components/atoms/ResizeHandle", () => ({ ResizeHandle: () => <div /> }));
 // Walk the pane tree the way the real PaneTreeView does and render each leaf so
 // SessionPane's onExit prop actually gets wired for the exit-toast tests.
@@ -168,7 +179,6 @@ vi.mock("@/components/organisms/PaneTreeView", () => ({
     return <>{leaves.map((l) => <div key={(l as { session: { sessionId: string } }).session.sessionId}>{renderLeaf(l)}</div>)}</>;
   },
 }));
-vi.mock("@/components/ScriptDrawer", () => ({ ScriptDrawer: () => <div /> }));
 vi.mock("@/components/NewWorkspacePage", () => ({ NewWorkspacePage: () => <div data-testid="new-workspace-page" /> }));
 const paneApi = vi.hoisted(() => ({
   onExitById: {} as Record<string, (code: number, elapsedMs: number) => void>,
@@ -176,6 +186,8 @@ const paneApi = vi.hoisted(() => ({
   agentIdById: {} as Record<string, string | undefined>,
   onFirstSubmitById: {} as Record<string, (() => void) | undefined>,
   argsById: {} as Record<string, string[]>,
+  commandById: {} as Record<string, string>,
+  cwdById: {} as Record<string, string | undefined>,
   onCwdChangeById: {} as Record<string, ((cwd: string) => void) | undefined>,
   onShellReadyById: {} as Record<string, (() => void) | undefined>,
   onSplitById: {} as Record<string, ((direction: string) => void) | undefined>,
@@ -191,12 +203,16 @@ vi.mock("@/components/SessionPane", () => ({
     onShellReady?: () => void;
     onSplit?: (direction: string) => void;
     args: string[];
+    command: string;
+    cwd?: string;
   }) => {
     if (props.onExit) paneApi.onExitById[props.session.sessionId] = props.onExit;
     paneApi.onTitleDetectedById[props.session.sessionId] = props.onTitleDetected;
     paneApi.agentIdById[props.session.sessionId] = props.agentId;
     paneApi.onFirstSubmitById[props.session.sessionId] = props.onFirstSubmit;
     paneApi.argsById[props.session.sessionId] = props.args;
+    paneApi.commandById[props.session.sessionId] = props.command;
+    paneApi.cwdById[props.session.sessionId] = props.cwd;
     paneApi.onCwdChangeById[props.session.sessionId] = props.onCwdChange;
     paneApi.onShellReadyById[props.session.sessionId] = props.onShellReady;
     paneApi.onSplitById[props.session.sessionId] = props.onSplit;
@@ -268,7 +284,11 @@ beforeEach(() => {
   launchApi.agentId = undefined;
   paneApi.onFirstSubmitById = {};
   paneApi.argsById = {};
+  paneApi.commandById = {};
+  paneApi.cwdById = {};
   paneApi.onCwdChangeById = {};
+  workspacePanelApi.props = undefined;
+  mockStore.runScript.mockReset();
   paneApi.onShellReadyById = {};
   paneApi.onSplitById = {};
   dndApi.onDragEnd = undefined;
@@ -1225,6 +1245,47 @@ describe("workspace-machine launch gating", () => {
     commandPaletteApi.props?.onCloseFocusedPane();
     expect(mockStore.closeSession).toHaveBeenCalledWith(WORKBENCH.id, "s1");
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+});
+
+describe("script session cmd resolution", () => {
+  it("resolves command/args/cwd from a script-kind session's script fields", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = {
+      [WORKBENCH.id]: {
+        activeSessionId: "s1",
+        root: {
+          id: "r",
+          type: "leaf" as const,
+          session: {
+            sessionId: "s1",
+            kind: "script" as const,
+            status: "working",
+            scriptCommand: "pnpm",
+            scriptArgs: ["run", "dev"],
+            scriptCwd: "/repo",
+          },
+        },
+      },
+    };
+    renderApp();
+    expect(paneApi.commandById["s1"]).toBe("pnpm");
+    expect(paneApi.argsById["s1"]).toEqual(["run", "dev"]);
+    expect(paneApi.cwdById["s1"]).toBe("/repo");
+  });
+});
+
+describe("WorkspacePanel onRunScript wiring", () => {
+  it("calls runScript with the active workspace id and the spec", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    renderApp();
+    fireEvent.click(screen.getByTitle("Show panel"));
+    const spec = { name: "dev", command: "pnpm", args: ["run", "dev"], cwd: "/repo" };
+    workspacePanelApi.props?.onRunScript(spec);
+    expect(mockStore.runScript).toHaveBeenCalledWith(WORKBENCH.id, spec);
   });
 });
 
