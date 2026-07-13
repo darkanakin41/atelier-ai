@@ -5,11 +5,11 @@ import { Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { parseError } from "@/lib/error";
 import { localOrRemote } from "@/lib/workspaceIpc";
+import { collectLeaves } from "@/lib/paneTree";
 import { JetBrainsIcon } from "@/components/atoms/JetBrainsIcon";
 import { ToolItem } from "@/components/atoms/ToolItem";
 import { ToolSection } from "@/components/molecules/ToolSection";
 import { FileExplorer } from "@/components/organisms/FileExplorer";
-import { CodeViewer } from "@/components/organisms/CodeViewer";
 import { ErrorBoundary } from "@/components/atoms/ErrorBoundary";
 import { useRecentFiles } from "@/store/recentFiles";
 import { SkillList } from "@/components/organisms/SkillList";
@@ -47,7 +47,6 @@ export function WorkspacePanel({ workspaceId, folder, remoteHost, width, onRunSc
   const [filter, setFilter] = useState("");
   const [jbError, setJbError] = useState<string | null>(null);
   const [jbHint, setJbHint] = useState(false);
-  const [selectedFile, setSelectedFile] = useState<{ name: string; path: string } | null>(null);
   const [selectedSkill, setSelectedSkill] = useState<string | null>(null);
   const skillRows = useSkills((s) => s.rows);
   const skillStatus = useSkills((s) => s.status);
@@ -67,6 +66,13 @@ export function WorkspacePanel({ workspaceId, folder, remoteHost, width, onRunSc
   const previewDetectedUrl = useWorkspaces((s) => s.previewDetections[workspaceId] ?? null);
   const openPreview = useWorkspaces((s) => s.openPreview);
   const closePreview = useWorkspaces((s) => s.closePreview);
+  const openFile = useWorkspaces((s) => s.openFile);
+  const openFilePath = useWorkspaces((s) => {
+    const root = s.layouts[workspaceId]?.root;
+    if (!root) return undefined;
+    const leaves = collectLeaves(root);
+    return leaves.find((l) => l.session.kind === "file")?.session.filePath;
+  });
 
   const [runConfig, setRunConfig] = useState<RunConfig | null>(null);
   const [npmSection, setNpmSection] = useState<SectionState<NpmScriptsData>>(idle);
@@ -104,7 +110,6 @@ export function WorkspacePanel({ workspaceId, folder, remoteHost, width, onRunSc
   // On workspace change: reset everything and auto-fetch npm (it starts expanded)
   useEffect(() => {
     setFilter("");
-    setSelectedFile(null);
     setSelectedSkill(null);
     setFilesCurrentPath([]);
     setCollapsedGroups(new Set(["make"]));
@@ -354,33 +359,22 @@ export function WorkspacePanel({ workspaceId, folder, remoteHost, width, onRunSc
 
       {/* Files tab — kept mounted so navigation state survives tab switches */}
       <div className={cn("flex min-h-0 flex-1 overflow-hidden", activeTab !== "files" && "hidden")}>
-        <div className={cn("overflow-hidden", selectedFile ? "w-36 shrink-0 border-r border-border" : "flex-1")}>
-          <ErrorBoundary label="Explorer error">
-            <FileExplorer
-              key={`${folder}:${remoteHost ?? ""}`}
-              folder={folder}
-              remoteHost={remoteHost}
-              currentPath={filesCurrentPath}
-              onNavigate={setFilesCurrentPath}
-              onFileSelect={(f) => { setSelectedFile(f); addRecentFile(workspaceId, f); }}
-              selectedPath={selectedFile?.path}
-              gitStatus={gitStatus}
-              recentFiles={recentFiles}
-            />
-          </ErrorBoundary>
-        </div>
-        {selectedFile && (
-          <div className="flex min-w-0 flex-1 overflow-hidden">
-            <ErrorBoundary label="File error">
-              <CodeViewer
-                filename={selectedFile.name}
-                path={selectedFile.path}
-                remoteHost={remoteHost}
-                onClose={() => setSelectedFile(null)}
-              />
-            </ErrorBoundary>
-          </div>
-        )}
+        <ErrorBoundary label="Explorer error">
+          <FileExplorer
+            key={`${folder}:${remoteHost ?? ""}`}
+            folder={folder}
+            remoteHost={remoteHost}
+            currentPath={filesCurrentPath}
+            onNavigate={setFilesCurrentPath}
+            onFileSelect={(f) => {
+              openFile(workspaceId, f);
+              addRecentFile(workspaceId, f);
+            }}
+            selectedPath={openFilePath}
+            gitStatus={gitStatus}
+            recentFiles={recentFiles}
+          />
+        </ErrorBoundary>
       </div>
       {/* Skills tab */}
       <div className={cn("flex min-h-0 flex-1 flex-col overflow-hidden", activeTab !== "skills" && "hidden")}>

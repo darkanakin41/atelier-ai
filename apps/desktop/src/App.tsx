@@ -634,11 +634,13 @@ function App() {
                                   ? { command: "", args: [] as string[], cwd: undefined }
                                   : session.kind === "script"
                                     ? { command: session.scriptCommand ?? "", args: session.scriptArgs ?? [], cwd: session.scriptCwd }
-                                    : buildCommand(
-                                        ws.agentId, ws.folder, ws.remoteHost, remoteStatus,
-                                        session.launchOptions, session.initialPrompt,
-                                        resolveClaudeSessionArg(session),
-                                      );
+                                    : session.kind === "file"
+                                      ? { command: "", args: [] as string[], cwd: undefined }
+                                      : buildCommand(
+                                          ws.agentId, ws.folder, ws.remoteHost, remoteStatus,
+                                          session.launchOptions, session.initialPrompt,
+                                          resolveClaudeSessionArg(session),
+                                        );
                             return (
                               <SessionPane
                                 key={`${session.sessionId}:${session.epoch ?? 0}`}

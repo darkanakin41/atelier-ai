@@ -138,6 +138,22 @@ describe("CodeViewer", () => {
     expect(DEFAULT_PROPS.onClose).toHaveBeenCalledTimes(1);
   });
 
+  it("hides the header row when hideHeader is true", async () => {
+    mockInvoke.mockResolvedValue("const x = 1;");
+    render(<CodeViewer {...DEFAULT_PROPS} filename="bar.ts" hideHeader onClose={undefined} />);
+    await waitFor(() => expect(screen.getByText("const x = 1;")).toBeInTheDocument());
+    expect(screen.queryByText("bar.ts")).not.toBeInTheDocument();
+    expect(screen.queryByTitle("Close")).not.toBeInTheDocument();
+  });
+
+  it("shows the header row when hideHeader is omitted", async () => {
+    mockInvoke.mockResolvedValue("const x = 1;");
+    render(<CodeViewer {...DEFAULT_PROPS} filename="bar.ts" />);
+    await waitFor(() => expect(screen.getByText("const x = 1;")).toBeInTheDocument());
+    expect(screen.getByText("bar.ts")).toBeInTheDocument();
+    expect(screen.getByTitle("Close")).toBeInTheDocument();
+  });
+
   it("hides the spinner and shows code after loading completes", async () => {
     mockInvoke.mockResolvedValue("const done = true;");
     render(<CodeViewer {...DEFAULT_PROPS} filename="done.ts" />);

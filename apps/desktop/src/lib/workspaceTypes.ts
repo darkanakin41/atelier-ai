@@ -3,7 +3,7 @@ import type { LaunchOptions } from "@/lib/agents";
 
 export type Session = {
   sessionId: string;
-  kind: "agent" | "terminal" | "watch" | "script";
+  kind: "agent" | "terminal" | "watch" | "script" | "file";
   status: SessionStatus;
   flagged?: boolean; // persisted to the restore blueprint; cleared as undefined (not false) to keep blueprints clean
   unread?: boolean;
@@ -19,6 +19,8 @@ export type Session = {
   scriptCommand?: string;
   scriptArgs?: string[];
   scriptCwd?: string;
+  // Absolute path to the file being viewed; only set when kind === "file".
+  filePath?: string;
   // The Claude Code session UUID for this pane (agent-kind only); persisted to
   // the restore blueprint so app restart can --resume instead of starting fresh.
   claudeSessionId?: string;

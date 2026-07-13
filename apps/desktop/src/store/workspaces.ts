@@ -85,7 +85,7 @@ function makeSession(
   return {
     sessionId: crypto.randomUUID(),
     kind,
-    status: "working",
+    status: kind === "file" ? "idle" : "working",
     launchOptions,
     initialPrompt,
     claudeSessionId: kind === "agent" ? crypto.randomUUID() : undefined,
@@ -130,6 +130,7 @@ type State = {
   addTerminalSession: (workspaceId: string) => void;
   addWatchSession: (workspaceId: string, watchSessionId: string) => void;
   runScript: (workspaceId: string, spec: { name: string; command: string; args: string[]; cwd: string | undefined }) => void;
+  openFile: (workspaceId: string, file: { name: string; path: string }) => void;
   splitPane: (workspaceId: string, sessionId: string, direction: SplitDirection, kind: Session["kind"]) => void;
   closeSession: (workspaceId: string, sessionId: string) => void;
   focusSession: (workspaceId: string, sessionId: string) => void;
@@ -196,7 +197,7 @@ async function persistSessions(
       saved[id] = restorable[id];
       continue;
     }
-    const root = pruneKind(pruneKind(layout.root, "watch"), "script");
+    const root = pruneKind(pruneKind(pruneKind(layout.root, "watch"), "script"), "file");
     const remaining = collectLeaves(root);
     const activeSessionId = remaining.some((l) => l.session.sessionId === layout.activeSessionId)
       ? layout.activeSessionId
@@ -742,6 +743,38 @@ export const useWorkspaces = create<State>((set, get) => ({
         scriptCwd: spec.cwd,
       };
       const root = appendRootSplit(layout.root, "vertical", session, 0.3);
+      nextWorkspaces = s.workspaces.map((w) =>
+        w.id === workspaceId ? { ...w, sessionCount: sessionCountOf(root) } : w,
+      );
+      nextLayouts = { ...s.layouts, [workspaceId]: { root, activeSessionId: session.sessionId } };
+      return { workspaces: nextWorkspaces, layouts: nextLayouts };
+    });
+    if (nextWorkspaces) void persistCache(nextWorkspaces);
+    if (nextLayouts) void persistSessions(nextLayouts, get().restorable);
+    else if (focusedExisting) schedulePersist();
+  },
+
+  openFile: (workspaceId, file) => {
+    let nextLayouts: Record<string, WorkspaceLayout> | undefined;
+    let nextWorkspaces: Workspace[] | undefined;
+    let focusedExisting = false;
+    set((s) => {
+      const layout = s.layouts[workspaceId];
+      if (!layout) return s;
+      const existing = collectLeaves(layout.root).find((l) => l.session.kind === "file");
+      if (existing) {
+        focusedExisting = true;
+        const root = replaceSession(layout.root!, existing.session.sessionId, (sess) => ({
+          ...sess,
+          name: file.name,
+          filePath: file.path,
+        }));
+        return {
+          layouts: { ...s.layouts, [workspaceId]: { root, activeSessionId: existing.session.sessionId } },
+        };
+      }
+      const session: Session = { ...makeSession("file"), name: file.name, filePath: file.path };
+      const root = appendRootSplit(layout.root, "horizontal", session, 0.35);
       nextWorkspaces = s.workspaces.map((w) =>
         w.id === workspaceId ? { ...w, sessionCount: sessionCountOf(root) } : w,
       );

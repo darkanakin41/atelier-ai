@@ -7,6 +7,7 @@ import { save } from "@tauri-apps/plugin-dialog";
 import { cn } from "@/lib/utils";
 import { FLAGGED_COLOR } from "@/lib/flagColors";
 import { Terminal, type TerminalHandle } from "@/components/Terminal";
+import { CodeViewer } from "@/components/organisms/CodeViewer";
 import { StatusDot } from "@/components/atoms/StatusDot";
 import { PaneDropZone } from "@/components/atoms/PaneDropZone";
 import { ControlHandoffBar } from "@/components/organisms/ControlHandoffBar";
@@ -151,7 +152,9 @@ export const SessionPane = memo(function SessionPane({
         ? "WATCH"
         : session.kind === "script"
           ? "TOOL"
-          : `#${String(index + 1).padStart(2, "0")}`;
+          : session.kind === "file"
+            ? "FILE"
+            : `#${String(index + 1).padStart(2, "0")}`;
   const label = session.name ?? defaultLabel;
 
   const ring =
@@ -279,15 +282,17 @@ export const SessionPane = memo(function SessionPane({
           {isFullscreen ? <Minimize2 className="size-3" /> : <Maximize2 className="size-3" />}
         </button>
         <div className="w-px h-3 bg-border/40 mx-0.5 shrink-0" />
-        <button
-          type="button"
-          onClick={(e) => { e.stopPropagation(); void confirmReset({ title: "Reset session?", description: "The running process will be killed and the pane cleared.", confirmLabel: "Reset", destructive: true }).then((ok) => { if (ok) onReset(); }); }}
-          className="rounded p-0.5 text-muted-foreground/25 transition-colors hover:bg-muted/60 hover:text-foreground"
-          tabIndex={-1}
-          title="Reset session"
-        >
-          <RotateCcw className="size-3" />
-        </button>
+        {session.kind !== "file" && (
+          <button
+            type="button"
+            onClick={(e) => { e.stopPropagation(); void confirmReset({ title: "Reset session?", description: "The running process will be killed and the pane cleared.", confirmLabel: "Reset", destructive: true }).then((ok) => { if (ok) onReset(); }); }}
+            className="rounded p-0.5 text-muted-foreground/25 transition-colors hover:bg-muted/60 hover:text-foreground"
+            tabIndex={-1}
+            title="Reset session"
+          >
+            <RotateCcw className="size-3" />
+          </button>
+        )}
         <button
           type="button"
           onClick={(e) => { e.stopPropagation(); requestClose(session.status, onClose); }}
@@ -298,15 +303,17 @@ export const SessionPane = memo(function SessionPane({
           <X className="size-3" />
         </button>
         <div className="w-px h-3 bg-border/40 mx-0.5 shrink-0" />
-        <button
-          type="button"
-          onClick={(e) => { e.stopPropagation(); void handleExport(); }}
-          className="rounded p-0.5 text-muted-foreground/25 transition-colors hover:bg-muted/60 hover:text-foreground"
-          tabIndex={-1}
-          title="Export transcript"
-        >
-          <Download className="size-3" />
-        </button>
+        {session.kind !== "file" && (
+          <button
+            type="button"
+            onClick={(e) => { e.stopPropagation(); void handleExport(); }}
+            className="rounded p-0.5 text-muted-foreground/25 transition-colors hover:bg-muted/60 hover:text-foreground"
+            tabIndex={-1}
+            title="Export transcript"
+          >
+            <Download className="size-3" />
+          </button>
+        )}
         <button
           type="button"
           onClick={handleFlag}
@@ -352,33 +359,42 @@ export const SessionPane = memo(function SessionPane({
         />
       )}
 
-      {/* Terminal */}
+      {/* Terminal / file viewer */}
       <div className="min-h-0 flex-1 bg-[#050811] p-0.5">
-        <Terminal
-          ref={termRef}
-          sessionId={session.sessionId}
-          ptyId={ptyId}
-          kind={session.kind}
-          watchSessionId={session.watchSessionId}
-          workspaceId={workspaceId}
-          command={command}
-          args={args}
-          cwd={cwd}
-          env={env}
-          agentId={agentId}
-          remoteHost={remoteHost}
-          statusPath={statusPath}
-          fontSize={fontSize}
-          visible={visible}
-          onExit={onExit}
-          onEvent={onEvent}
-          onShortcut={onShortcut}
-          onTitle={onTitleDetected}
-          onCwdChange={onCwdChange}
-          onShellReady={onShellReady}
-          onControlChange={setControlState}
-          onFirstSubmit={onFirstSubmit}
-        />
+        {session.kind === "file" ? (
+          <CodeViewer
+            filename={session.name ?? ""}
+            path={session.filePath ?? ""}
+            remoteHost={remoteHost}
+            hideHeader
+          />
+        ) : (
+          <Terminal
+            ref={termRef}
+            sessionId={session.sessionId}
+            ptyId={ptyId}
+            kind={session.kind}
+            watchSessionId={session.watchSessionId}
+            workspaceId={workspaceId}
+            command={command}
+            args={args}
+            cwd={cwd}
+            env={env}
+            agentId={agentId}
+            remoteHost={remoteHost}
+            statusPath={statusPath}
+            fontSize={fontSize}
+            visible={visible}
+            onExit={onExit}
+            onEvent={onEvent}
+            onShortcut={onShortcut}
+            onTitle={onTitleDetected}
+            onCwdChange={onCwdChange}
+            onShellReady={onShellReady}
+            onControlChange={setControlState}
+            onFirstSubmit={onFirstSubmit}
+          />
+        )}
       </div>
 
       {resetConfirmDialogJsx}

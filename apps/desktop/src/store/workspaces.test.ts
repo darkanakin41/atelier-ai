@@ -955,6 +955,74 @@ describe("tree layout actions", () => {
     vi.useRealTimers();
   });
 
+  describe("openFile", () => {
+    it("creates a file-kind leaf carrying the path and name", () => {
+      const id = seedActiveWorkspace();
+      useWorkspaces.getState().openFile(id, { name: "App.tsx", path: "/repo/src/App.tsx" });
+      const leaf = leavesOf(id)[0];
+      expect(leaf.session.kind).toBe("file");
+      expect(leaf.session.name).toBe("App.tsx");
+      expect(leaf.session.filePath).toBe("/repo/src/App.tsx");
+      expect(leaf.session.status).toBe("idle");
+    });
+
+    it("splits the whole root, not the focused leaf", () => {
+      const id = seedActiveWorkspace();
+      useWorkspaces.getState().addSession(id); // seed an existing agent pane, focused
+      useWorkspaces.getState().openFile(id, { name: "App.tsx", path: "/repo/src/App.tsx" });
+      expect(layoutOf(id).root?.type).toBe("split");
+      const leaves = leavesOf(id);
+      expect(leaves).toHaveLength(2);
+      expect(leaves.some((l) => l.session.kind === "agent")).toBe(true);
+      expect(leaves.some((l) => l.session.kind === "file")).toBe(true);
+      expect(layoutOf(id).activeSessionId).toBe(leaves.find((l) => l.session.kind === "file")?.session.sessionId);
+    });
+
+    it("reuses the existing file pane and swaps its path instead of duplicating", () => {
+      const id = seedActiveWorkspace();
+      useWorkspaces.getState().openFile(id, { name: "App.tsx", path: "/repo/src/App.tsx" });
+      const fileSessionId = leavesOf(id)[0].session.sessionId;
+      useWorkspaces.getState().addSession(id); // steal focus onto a different pane
+
+      useWorkspaces.getState().openFile(id, { name: "utils.ts", path: "/repo/src/lib/utils.ts" });
+
+      expect(leavesOf(id)).toHaveLength(2); // no new pane created
+      const fileLeaf = leavesOf(id).find((l) => l.session.kind === "file")!;
+      expect(fileLeaf.session.sessionId).toBe(fileSessionId);
+      expect(fileLeaf.session.name).toBe("utils.ts");
+      expect(fileLeaf.session.filePath).toBe("/repo/src/lib/utils.ts");
+      expect(layoutOf(id).activeSessionId).toBe(fileSessionId);
+    });
+
+    it("is a no-op for a workspace absent from layouts", () => {
+      seedActiveWorkspace();
+      const layoutsBefore = useWorkspaces.getState().layouts;
+      const workspacesBefore = useWorkspaces.getState().workspaces;
+
+      expect(() =>
+        useWorkspaces.getState().openFile("nonexistent-workspace-id", { name: "a.ts", path: "/a.ts" }),
+      ).not.toThrow();
+
+      expect(useWorkspaces.getState().layouts).toBe(layoutsBefore);
+      expect(useWorkspaces.getState().workspaces).toBe(workspacesBefore);
+    });
+
+    it("schedules persistence when reusing the existing pane", () => {
+      vi.useFakeTimers();
+      const id = seedActiveWorkspace();
+      useWorkspaces.getState().openFile(id, { name: "App.tsx", path: "/repo/src/App.tsx" });
+      useWorkspaces.getState().addSession(id); // steal focus onto a different pane
+      mockSet.mockClear();
+
+      useWorkspaces.getState().openFile(id, { name: "utils.ts", path: "/repo/src/lib/utils.ts" });
+      expect(mockSet.mock.calls.filter(([k]) => k === "saved-sessions")).toHaveLength(0);
+
+      vi.advanceTimersByTime(900);
+      expect(mockSet.mock.calls.map(([k]) => k)).toContain("saved-sessions");
+      vi.useRealTimers();
+    });
+  });
+
   it("closeSession removes a leaf and reassigns active; last close empties root", () => {
     const id = seedActiveWorkspace();
     useWorkspaces.getState().addSession(id);
@@ -1433,6 +1501,37 @@ describe("persist side effects", () => {
     expect(mockSet.mock.calls.map(([k]) => k)).toContain("saved-sessions");
     const saved = setLastCallFor("saved-sessions");
     expect(saved["ws-1"].root).toBeNull();
+  });
+
+  it("persistSessions drops file leaves from the saved blueprint", () => {
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().open("ws-1");
+    mockSet.mockClear();
+
+    useWorkspaces.getState().openFile("ws-1", { name: "App.tsx", path: "/repo/src/App.tsx" });
+
+    expect(mockSet.mock.calls.map(([k]) => k)).toContain("saved-sessions");
+    const saved = setLastCallFor("saved-sessions");
+    expect(saved["ws-1"].root).toBeNull();
+  });
+
+  it("openFile persists synchronously on the new-pane path with an updated sessionCount cache", () => {
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().open("ws-1");
+    mockSet.mockClear();
+
+    // first openFile: no existing file leaf → the new-pane branch persists immediately (no debounce)
+    useWorkspaces.getState().openFile("ws-1", { name: "App.tsx", path: "/repo/src/App.tsx" });
+
+    const keys = mockSet.mock.calls.map(([k]) => k);
+    expect(keys).toContain("saved-sessions");
+    expect(keys).toContain("workspaces");
+
+    expect(useWorkspaces.getState().workspaces.find((w) => w.id === "ws-1")!.sessionCount).toBe(1);
+    const savedWorkspaces = setLastCallFor("workspaces");
+    expect(savedWorkspaces.find((w: { id: string }) => w.id === "ws-1").sessionCount).toBe(1);
   });
 
   it("persistSessions reconciles activeSessionId to the surviving pane when the active watch leaf is pruned", () => {

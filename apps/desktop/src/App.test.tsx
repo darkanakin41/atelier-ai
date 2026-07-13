@@ -1276,6 +1276,33 @@ describe("script session cmd resolution", () => {
   });
 });
 
+describe("file session cmd resolution", () => {
+  it("resolves an empty command for a file-kind session, same shape as watch", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = {
+      [WORKBENCH.id]: {
+        activeSessionId: "s1",
+        root: {
+          id: "r",
+          type: "leaf" as const,
+          session: {
+            sessionId: "s1",
+            kind: "file" as const,
+            status: "idle",
+            name: "App.tsx",
+            filePath: "/repo/src/App.tsx",
+          },
+        },
+      },
+    };
+    renderApp();
+    expect(paneApi.commandById["s1"]).toBe("");
+    expect(paneApi.argsById["s1"]).toEqual([]);
+    expect(paneApi.cwdById["s1"]).toBeUndefined();
+  });
+});
+
 describe("WorkspacePanel onRunScript wiring", () => {
   it("calls runScript with the active workspace id and the spec", () => {
     mockStore.workspaces = [WORKBENCH];
