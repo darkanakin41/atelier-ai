@@ -10,12 +10,16 @@ const {
   mockPreviewDetections,
   mockOpenPreview,
   mockClosePreview,
+  mockOpenFile,
+  mockLayouts,
   mockInvoke,
 } = vi.hoisted(() => ({
   mockWorkspaces: { current: [] as { id: string; preview?: { url: string } }[] },
   mockPreviewDetections: { current: {} as Record<string, string> },
   mockOpenPreview: vi.fn(),
   mockClosePreview: vi.fn(),
+  mockOpenFile: vi.fn(),
+  mockLayouts: { current: {} as Record<string, { root: unknown }> },
   mockInvoke: vi.fn().mockResolvedValue(null),
 }));
 
@@ -39,6 +43,8 @@ vi.mock("@/store/workspaces", () => ({
       previewDetections: mockPreviewDetections.current,
       openPreview: mockOpenPreview,
       closePreview: mockClosePreview,
+      layouts: mockLayouts.current,
+      openFile: mockOpenFile,
     }),
 }));
 
@@ -61,12 +67,15 @@ vi.mock("@/store/recentFiles", () => ({
     sel({ files: {}, add: vi.fn() }),
 }));
 
-vi.mock("@/components/organisms/FileExplorer", () => ({
-  FileExplorer: () => <div data-testid="file-explorer" />,
+const { capturedFileExplorerProps } = vi.hoisted(() => ({
+  capturedFileExplorerProps: { current: null as Record<string, unknown> | null },
 }));
 
-vi.mock("@/components/organisms/CodeViewer", () => ({
-  CodeViewer: () => <div data-testid="code-viewer" />,
+vi.mock("@/components/organisms/FileExplorer", () => ({
+  FileExplorer: (props: Record<string, unknown>) => {
+    capturedFileExplorerProps.current = props;
+    return <div data-testid="file-explorer" />;
+  },
 }));
 
 vi.mock("@/components/organisms/SkillList", () => ({
@@ -256,5 +265,65 @@ describe("atelier run panel", () => {
     const onRun = capturedRunPanelProps.current!.onRun as (label: string, command: string) => void;
     onRun("Run", "npm run dev");
     expect(DEFAULT_PROPS.onRunScript).not.toHaveBeenCalled();
+  });
+});
+
+describe("WorkspacePanel Files tab file open", () => {
+  beforeEach(() => {
+    mockOpenFile.mockClear();
+    mockLayouts.current = {};
+  });
+
+  it("calls openFile on the workspaces store when a file is selected", () => {
+    renderPanel();
+    fireEvent.click(screen.getByText("files"));
+    const onFileSelect = capturedFileExplorerProps.current?.onFileSelect as
+      | ((file: { name: string; path: string }) => void)
+      | undefined;
+    onFileSelect?.({ name: "App.tsx", path: "/repo/src/App.tsx" });
+    expect(mockOpenFile).toHaveBeenCalledWith("ws-1", { name: "App.tsx", path: "/repo/src/App.tsx" });
+  });
+
+  it("does not render an inline CodeViewer beside the file tree", () => {
+    renderPanel();
+    fireEvent.click(screen.getByText("files"));
+    expect(screen.queryByTestId("code-viewer")).not.toBeInTheDocument();
+  });
+
+  it("passes the open file leaf's filePath to FileExplorer as selectedPath", () => {
+    mockLayouts.current = {
+      "ws-1": {
+        root: {
+          id: "leaf-1",
+          type: "leaf",
+          session: { kind: "file", filePath: "/repo/src/App.tsx" },
+        },
+      },
+    };
+    renderPanel();
+    fireEvent.click(screen.getByText("files"));
+    expect(capturedFileExplorerProps.current?.selectedPath).toBe("/repo/src/App.tsx");
+  });
+
+  it("passes selectedPath undefined when no file-kind leaf is open", () => {
+    mockLayouts.current = {
+      "ws-1": {
+        root: {
+          id: "leaf-1",
+          type: "leaf",
+          session: { kind: "agent", agentId: "claude" },
+        },
+      },
+    };
+    renderPanel();
+    fireEvent.click(screen.getByText("files"));
+    expect(capturedFileExplorerProps.current?.selectedPath).toBeUndefined();
+  });
+
+  it("passes selectedPath undefined when the workspace has no layout root", () => {
+    mockLayouts.current = { "ws-1": { root: null } };
+    renderPanel();
+    fireEvent.click(screen.getByText("files"));
+    expect(capturedFileExplorerProps.current?.selectedPath).toBeUndefined();
   });
 });

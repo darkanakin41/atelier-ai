@@ -1,7 +1,8 @@
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { render, screen, fireEvent, act } from "@testing-library/react";
 import { SessionPane } from "./SessionPane";
 import { Terminal } from "@/components/Terminal";
+import { CodeViewer } from "@/components/organisms/CodeViewer";
 import type { Session } from "@/store/workspaces";
 
 const mockDndContext = vi.hoisted(() => ({
@@ -29,6 +30,7 @@ vi.mock("@dnd-kit/utilities", () => ({
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ save: vi.fn() }));
 vi.mock("@/components/Terminal", () => ({ Terminal: vi.fn(() => null) }));
+vi.mock("@/components/organisms/CodeViewer", () => ({ CodeViewer: vi.fn(() => null) }));
 
 const mockMachineState = vi.hoisted(() => ({ machineId: null as string | null }));
 vi.mock("@/store/machine", () => ({
@@ -379,6 +381,49 @@ describe("SessionPane script kind", () => {
     render(<SessionPane {...baseProps} session={makeSession({ kind: "script", name: "dev" })} />);
     expect(screen.getByText("dev")).toBeInTheDocument();
     expect(screen.queryByText("TOOL")).not.toBeInTheDocument();
+  });
+});
+
+describe("SessionPane file kind", () => {
+  beforeEach(() => {
+    vi.mocked(Terminal).mockClear();
+    vi.mocked(CodeViewer).mockClear();
+  });
+
+  it("renders CodeViewer instead of Terminal for a file-kind session", () => {
+    render(
+      <SessionPane
+        {...baseProps}
+        session={makeSession({ kind: "file", name: "App.tsx", filePath: "/repo/src/App.tsx" })}
+      />,
+    );
+    expect(CodeViewer).toHaveBeenCalledWith(
+      expect.objectContaining({ filename: "App.tsx", path: "/repo/src/App.tsx", hideHeader: true }),
+      undefined,
+    );
+    expect(Terminal).not.toHaveBeenCalled();
+  });
+
+  it("uses session.name as the label, same as other kinds", () => {
+    render(<SessionPane {...baseProps} session={makeSession({ kind: "file", name: "App.tsx" })} />);
+    expect(screen.getByText("App.tsx")).toBeInTheDocument();
+  });
+
+  it("renders the FILE label when session.kind is 'file' and no name is set", () => {
+    render(<SessionPane {...baseProps} session={makeSession({ kind: "file" })} />);
+    expect(screen.getByText("FILE")).toBeInTheDocument();
+  });
+
+  it("hides the Reset and Export buttons for a file-kind session", () => {
+    render(<SessionPane {...baseProps} session={makeSession({ kind: "file", name: "App.tsx" })} />);
+    expect(screen.queryByTitle("Reset session")).not.toBeInTheDocument();
+    expect(screen.queryByTitle("Export transcript")).not.toBeInTheDocument();
+  });
+
+  it("still shows Reset and Export buttons for non-file kinds", () => {
+    render(<SessionPane {...baseProps} session={makeSession({ kind: "agent" })} />);
+    expect(screen.getByTitle("Reset session")).toBeInTheDocument();
+    expect(screen.getByTitle("Export transcript")).toBeInTheDocument();
   });
 });
 

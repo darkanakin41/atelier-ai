@@ -54,10 +54,11 @@ type Props = {
   filename: string;
   path: string;
   remoteHost?: string;
-  onClose: () => void;
+  hideHeader?: boolean;
+  onClose?: () => void;
 };
 
-export function CodeViewer({ filename, path, remoteHost, onClose }: Props) {
+export function CodeViewer({ filename, path, remoteHost, hideHeader, onClose }: Props) {
   const [highlighted, setHighlighted] = useState<string[] | null>(null);
   const [mdHtml, setMdHtml] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -93,22 +94,24 @@ export function CodeViewer({ filename, path, remoteHost, onClose }: Props) {
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden">
-      <div className="flex shrink-0 items-center gap-1.5 border-b border-border px-2 py-1.5">
-        <span
-          className="min-w-0 flex-1 truncate font-mono text-[9px] text-muted-foreground/60"
-          title={path}
-        >
-          {filename}
-        </span>
-        <button
-          type="button"
-          onClick={onClose}
-          title="Close"
-          className="shrink-0 rounded p-0.5 text-muted-foreground/40 transition-colors hover:bg-muted/60 hover:text-foreground"
-        >
-          <X className="size-2.5" />
-        </button>
-      </div>
+      {!hideHeader && (
+        <div className="flex shrink-0 items-center gap-1.5 border-b border-border px-2 py-1.5">
+          <span
+            className="min-w-0 flex-1 truncate font-mono text-[9px] text-muted-foreground/60"
+            title={path}
+          >
+            {filename}
+          </span>
+          <button
+            type="button"
+            onClick={onClose}
+            title="Close"
+            className="shrink-0 rounded p-0.5 text-muted-foreground/40 transition-colors hover:bg-muted/60 hover:text-foreground"
+          >
+            <X className="size-2.5" />
+          </button>
+        </div>
+      )}
 
       {loading ? (
         <div className="flex justify-center px-4 py-3">
