@@ -260,6 +260,26 @@ export function pruneKind(root: PaneNode | null, kind: Session["kind"]): PaneNod
   return { ...root, children, sizes: sizes.map((s) => s / total) };
 }
 
+// Wraps the entire current root (whatever pane or split tree already exists)
+// and a new leaf for `newSession` in one split, sized [1 - newSize, newSize].
+// Unlike splitLeaf, this always targets the workspace root, not a focused leaf.
+export function appendRootSplit(
+  root: PaneNode | null,
+  direction: SplitDirection,
+  newSession: Session,
+  newSize: number,
+): PaneNode {
+  const newLeaf = makeLeaf(newSession);
+  if (!root) return newLeaf;
+  return {
+    id: crypto.randomUUID(),
+    type: "split",
+    direction,
+    children: [root, newLeaf],
+    sizes: [1 - newSize, newSize],
+  };
+}
+
 export function resizeChild(
   root: PaneNode,
   splitId: string,

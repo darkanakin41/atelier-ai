@@ -55,6 +55,14 @@ describe("reduceStatus (watch)", () => {
   });
 });
 
+describe("reduceStatus (script)", () => {
+  it("behaves like agent: started -> working, exited -> exited", () => {
+    expect(reduceStatus("idle", "started", "script")).toBe("working");
+    expect(reduceStatus("working", "exited", "script")).toBe("exited");
+    expect(reduceStatus("exited", "started", "script")).toBe("working");
+  });
+});
+
 describe("aggregateStatus", () => {
   const agent = (status: SessionStatus) => ({ status, kind: "agent" as const });
   it("blocked beats everything", () => {

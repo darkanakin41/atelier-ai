@@ -3,7 +3,7 @@ import type { LaunchOptions } from "@/lib/agents";
 
 export type Session = {
   sessionId: string;
-  kind: "agent" | "terminal" | "watch";
+  kind: "agent" | "terminal" | "watch" | "script";
   status: SessionStatus;
   flagged?: boolean; // persisted to the restore blueprint; cleared as undefined (not false) to keep blueprints clean
   unread?: boolean;
@@ -14,6 +14,11 @@ export type Session = {
   initialPrompt?: string;
   // The backend session id being mirrored; only set when kind === "watch".
   watchSessionId?: string;
+  // The tool invocation for a script-kind pane (an npm script, a make target,
+  // or an ssh-wrapped remote invocation); only set when kind === "script".
+  scriptCommand?: string;
+  scriptArgs?: string[];
+  scriptCwd?: string;
   // The Claude Code session UUID for this pane (agent-kind only); persisted to
   // the restore blueprint so app restart can --resume instead of starting fresh.
   claudeSessionId?: string;

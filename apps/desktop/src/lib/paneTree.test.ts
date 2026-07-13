@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { LeafNode, SplitNode, Session } from "@/lib/workspaceTypes";
-import { makeLeaf, collectLeaves, findLeaf, replaceSession, splitLeaf, removeLeaf, dropLeaf, resizeChild, pruneKind } from "@/lib/paneTree";
+import { makeLeaf, collectLeaves, findLeaf, replaceSession, splitLeaf, removeLeaf, dropLeaf, resizeChild, pruneKind, appendRootSplit } from "@/lib/paneTree";
 
 function session(id: string, kind: Session["kind"] = "agent"): Session {
   return { sessionId: id, kind, status: "working" };
@@ -300,5 +300,33 @@ describe("pruneKind", () => {
     expect(result.sizes.reduce((sum, s) => sum + s, 0)).toBeCloseTo(1);
     expect(result.sizes[0]).toBeCloseTo(0.2 / 0.7);
     expect(result.sizes[1]).toBeCloseTo(0.5 / 0.7);
+  });
+});
+
+describe("appendRootSplit", () => {
+  it("returns just the new leaf when root is null", () => {
+    const s = session("new");
+    const result = appendRootSplit(null, "vertical", s, 0.3);
+    expect(result.type).toBe("leaf");
+    expect((result as LeafNode).session).toBe(s);
+  });
+
+  it("wraps an existing single leaf and the new leaf in a split, sized [1 - newSize, newSize]", () => {
+    const existing = leaf("a");
+    const s = session("new");
+    const result = appendRootSplit(existing, "vertical", s, 0.3) as SplitNode;
+    expect(result.type).toBe("split");
+    expect(result.direction).toBe("vertical");
+    expect(result.children).toEqual([existing, expect.objectContaining({ type: "leaf", session: s })]);
+    expect(result.sizes).toEqual([0.7, 0.3]);
+  });
+
+  it("wraps an existing split tree whole, without touching its internal children", () => {
+    const existingSplit = split("horizontal", [leaf("a"), leaf("b")]);
+    const s = session("new");
+    const result = appendRootSplit(existingSplit, "vertical", s, 0.25) as SplitNode;
+    expect(result.direction).toBe("vertical");
+    expect(result.children[0]).toBe(existingSplit);
+    expect(result.sizes).toEqual([0.75, 0.25]);
   });
 });

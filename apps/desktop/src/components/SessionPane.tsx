@@ -145,7 +145,13 @@ export const SessionPane = memo(function SessionPane({
   const handleReleaseControl = () => changeControl(controlState?.ownerMachineId);
 
   const defaultLabel =
-    session.kind === "terminal" ? "SHELL" : session.kind === "watch" ? "WATCH" : `#${String(index + 1).padStart(2, "0")}`;
+    session.kind === "terminal"
+      ? "SHELL"
+      : session.kind === "watch"
+        ? "WATCH"
+        : session.kind === "script"
+          ? "TOOL"
+          : `#${String(index + 1).padStart(2, "0")}`;
   const label = session.name ?? defaultLabel;
 
   const ring =
