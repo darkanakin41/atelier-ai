@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, useCallback, forwardRef, useImperativeHandle } from "react";
 import { Terminal as XTerm } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
-import { WebLinksAddon } from "@xterm/addon-web-links";
 import { SearchAddon } from "@xterm/addon-search";
 import { UnicodeGraphemesAddon } from "@xterm/addon-unicode-graphemes";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -17,6 +16,7 @@ import { attachWebglRenderer } from "@/lib/webglRenderer";
 import { RendererPool } from "@/lib/rendererPool";
 import { getTerminalTheme } from "@/lib/terminalThemes";
 import { decodeOsc52, formatOsc52ToastMessage } from "@/lib/osc52";
+import { computeTerminalLinks, type LineReader } from "@/lib/terminalLinks";
 import {
   enterCopyMode,
   reduceCopyMode,
@@ -156,7 +156,27 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
 
     term.loadAddon(fitAddon);
     term.loadAddon(searchAddon);
-    term.loadAddon(new WebLinksAddon((_, url) => openUrl(url)));
+
+    // Stock WebLinksAddon only joins rows via xterm's own autowrap flag, which
+    // app-inserted hard wraps (e.g. Claude Code wrapping a long URL to the pane
+    // width with real newlines) never set — so a wrapped link would go
+    // undetected. computeTerminalLinks reimplements the join logic to also
+    // treat a row that fully fills the terminal width as a continuation.
+    const linkProvider = term.registerLinkProvider({
+      provideLinks: (y, callback) => {
+        const getLine: LineReader = (i) => {
+          const line = term.buffer.active.getLine(i);
+          if (!line) return undefined;
+          return { text: line.translateToString(true), isWrapped: line.isWrapped };
+        };
+        const links = computeTerminalLinks(y - 1, term.cols, getLine).map(({ range, text }) => ({
+          range,
+          text,
+          activate: () => { void openUrl(text); },
+        }));
+        callback(links);
+      },
+    });
 
     const unicodeAddon = new UnicodeGraphemesAddon();
     term.loadAddon(unicodeAddon);
@@ -324,6 +344,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       window.removeEventListener(`focus-terminal:${sessionId}`, focusHandler);
       rendererPool.unregister(ptyId);
       osc52Handler.dispose();
+      linkProvider.dispose();
       webglAddon?.dispose();
       term.dispose();
       xtermRef.current = null;

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, act } from "@testing-library/react";
 import { Terminal } from "./Terminal";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import type { SessionEvent } from "@/lib/sessionStatus";
 
 type PtyOpts = {
@@ -18,6 +19,9 @@ const h = vi.hoisted(() => {
     fit: vi.fn(),
     xtermInstance: null as null | { options: Record<string, unknown> },
     ptyOpts: null as null | PtyOpts,
+    getLine: vi.fn((_i: number) => null as null | { translateToString: () => string; isWrapped: boolean }),
+    linkProviderDispose: vi.fn(),
+    provideLinks: null as null | ((y: number, cb: (links: unknown[]) => void) => void),
     usePtySession: vi.fn((_id: string, _ref: unknown, opts: PtyOpts) => {
       state.ptyOpts = opts;
     }),
@@ -39,10 +43,14 @@ vi.mock("@xterm/xterm", () => ({
       },
     };
     unicode = { activeVersion: "" };
-    buffer = { active: { length: 0, baseY: 0, getLine: () => null } };
+    buffer = { active: { length: 0, baseY: 0, getLine: (i: number) => h.getLine(i) } };
     options = {} as Record<string, unknown>;
     rows = 24;
     cols = 80;
+    registerLinkProvider(provider: { provideLinks: (y: number, cb: (links: unknown[]) => void) => void }) {
+      h.provideLinks = provider.provideLinks;
+      return { dispose: h.linkProviderDispose };
+    }
     loadAddon() {}
     open() {}
     focus() {}
@@ -55,7 +63,6 @@ vi.mock("@xterm/xterm", () => ({
   },
 }));
 vi.mock("@xterm/addon-fit", () => ({ FitAddon: class { fit() { h.fit(); } } }));
-vi.mock("@xterm/addon-web-links", () => ({ WebLinksAddon: class {} }));
 vi.mock("@xterm/addon-search", () => ({
   SearchAddon: class { clearDecorations() {} findNext() {} findPrevious() {} },
 }));
@@ -103,6 +110,11 @@ beforeEach(() => {
   h.ptyOpts = null;
   h.usePtySession.mockClear();
   h.usePtyWatch.mockClear();
+  h.getLine.mockReset();
+  h.getLine.mockReturnValue(null);
+  h.linkProviderDispose.mockReset();
+  h.provideLinks = null;
+  vi.mocked(openUrl).mockReset();
 });
 
 describe("Terminal OSC 52 handler wiring", () => {
@@ -408,5 +420,46 @@ describe("Terminal onFirstSubmit prop", () => {
       h.ptyOpts!.onEvent?.("submitted");
       h.ptyOpts!.onEvent?.("done");
     })).not.toThrow();
+  });
+});
+
+describe("Terminal link provider wiring", () => {
+  it("registers a link provider on mount", () => {
+    render(<Terminal {...baseProps} />);
+    expect(h.provideLinks).not.toBeNull();
+  });
+
+  it("disposes the link provider on unmount", () => {
+    const { unmount } = render(<Terminal {...baseProps} />);
+    unmount();
+    expect(h.linkProviderDispose).toHaveBeenCalled();
+  });
+
+  it("detects a URL hard-wrapped across two rows with no isWrapped flag and opens it on activate", () => {
+    // Mirrors Claude Code hard-wrapping a long URL to the pane width with real
+    // newlines: xterm's own isWrapped autowrap flag is never set, so the link
+    // provider must join the rows itself (see terminalLinks.ts).
+    const fullUrl = `https://example.com/${"a".repeat(90)}`;
+    const row0 = fullUrl.slice(0, 80); // fills all 80 cols
+    const row1 = fullUrl.slice(80);
+
+    h.getLine.mockImplementation((i: number) => {
+      if (i === 0) return { translateToString: () => row0, isWrapped: false };
+      if (i === 1) return { translateToString: () => row1, isWrapped: false };
+      return null;
+    });
+
+    render(<Terminal {...baseProps} />);
+
+    const callback = vi.fn();
+    h.provideLinks!(2, callback);
+
+    expect(callback).toHaveBeenCalledTimes(1);
+    const links = callback.mock.calls[0][0] as Array<{ text: string; activate: () => void }>;
+    expect(links).toHaveLength(1);
+    expect(links[0].text).toBe(fullUrl);
+
+    links[0].activate();
+    expect(openUrl).toHaveBeenCalledWith(fullUrl);
   });
 });
