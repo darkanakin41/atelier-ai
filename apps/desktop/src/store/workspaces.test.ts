@@ -1413,6 +1413,113 @@ describe("tree layout actions", () => {
     expect(root.sizes[0]).toBeCloseTo(0.6);
     expect(root.sizes[1]).toBeCloseTo(0.4);
   });
+
+  describe("openPreviewPane", () => {
+    it("creates an idle preview-kind leaf with the given url", () => {
+      const id = seedActiveWorkspace();
+      useWorkspaces.getState().openPreviewPane(id, "http://localhost:5173");
+      const leaf = leavesOf(id)[0];
+      expect(leaf.session.kind).toBe("preview");
+      expect(leaf.session.previewUrl).toBe("http://localhost:5173");
+      expect(leaf.session.status).toBe("idle");
+    });
+
+    it("creates a blank preview pane when no url is given", () => {
+      const id = seedActiveWorkspace();
+      useWorkspaces.getState().openPreviewPane(id);
+      const leaf = leavesOf(id)[0];
+      expect(leaf.session.kind).toBe("preview");
+      expect(leaf.session.previewUrl).toBeUndefined();
+    });
+
+    it("splits the whole root, not the focused leaf, and focuses the new pane", () => {
+      const id = seedActiveWorkspace();
+      useWorkspaces.getState().addSession(id); // seed an existing agent pane, focused
+      useWorkspaces.getState().openPreviewPane(id, "http://localhost:5173");
+      expect(layoutOf(id).root?.type).toBe("split");
+      const leaves = leavesOf(id);
+      expect(leaves).toHaveLength(2);
+      expect(leaves.some((l) => l.session.kind === "agent")).toBe(true);
+      const previewLeaf = leaves.find((l) => l.session.kind === "preview")!;
+      expect(layoutOf(id).activeSessionId).toBe(previewLeaf.session.sessionId);
+    });
+
+    it("reuses the existing preview pane and updates its url instead of duplicating", () => {
+      const id = seedActiveWorkspace();
+      useWorkspaces.getState().openPreviewPane(id, "http://localhost:5173");
+      useWorkspaces.getState().addSession(id); // steal focus onto a different pane
+      const previewSessionId = leavesOf(id).find((l) => l.session.kind === "preview")!.session.sessionId;
+
+      useWorkspaces.getState().openPreviewPane(id, "http://localhost:3000");
+
+      expect(leavesOf(id)).toHaveLength(2); // no new pane created
+      const previewLeaf = leavesOf(id).find((l) => l.session.kind === "preview")!;
+      expect(previewLeaf.session.sessionId).toBe(previewSessionId);
+      expect(previewLeaf.session.previewUrl).toBe("http://localhost:3000");
+      expect(layoutOf(id).activeSessionId).toBe(previewSessionId);
+    });
+
+    it("focuses the existing preview pane without changing its url when called with no url", () => {
+      const id = seedActiveWorkspace();
+      useWorkspaces.getState().openPreviewPane(id, "http://localhost:5173");
+      useWorkspaces.getState().addSession(id); // steal focus onto a different pane
+      useWorkspaces.setState({ previewDetections: { [id]: "http://localhost:9999" } });
+
+      useWorkspaces.getState().openPreviewPane(id);
+
+      const previewLeaf = leavesOf(id).find((l) => l.session.kind === "preview")!;
+      expect(previewLeaf.session.previewUrl).toBe("http://localhost:5173");
+      expect(layoutOf(id).activeSessionId).toBe(previewLeaf.session.sessionId);
+      expect(useWorkspaces.getState().previewDetections[id]).toBeUndefined();
+    });
+
+    it("is a no-op for a workspace absent from layouts", () => {
+      seedActiveWorkspace();
+      const layoutsBefore = useWorkspaces.getState().layouts;
+      const workspacesBefore = useWorkspaces.getState().workspaces;
+
+      expect(() =>
+        useWorkspaces.getState().openPreviewPane("nonexistent-workspace-id", "http://localhost:5173"),
+      ).not.toThrow();
+
+      expect(useWorkspaces.getState().layouts).toBe(layoutsBefore);
+      expect(useWorkspaces.getState().workspaces).toBe(workspacesBefore);
+    });
+
+    it("schedules persistence when focusing an existing preview pane", () => {
+      vi.useFakeTimers();
+      const id = seedActiveWorkspace();
+      useWorkspaces.getState().openPreviewPane(id, "http://localhost:5173");
+      useWorkspaces.getState().addSession(id); // steal focus onto a different pane
+      mockSet.mockClear();
+
+      useWorkspaces.getState().openPreviewPane(id, "http://localhost:3000");
+      expect(mockSet.mock.calls.filter(([k]) => k === "saved-sessions")).toHaveLength(0);
+
+      vi.advanceTimersByTime(900);
+      expect(mockSet.mock.calls.map(([k]) => k)).toContain("saved-sessions");
+      vi.useRealTimers();
+    });
+
+    it("clears the workspace's stale dev-server detection when creating a new preview pane", () => {
+      const id = seedActiveWorkspace();
+      useWorkspaces.setState({ previewDetections: { [id]: "http://localhost:9999" } });
+
+      useWorkspaces.getState().openPreviewPane(id, "http://localhost:5173");
+
+      expect(useWorkspaces.getState().previewDetections[id]).toBeUndefined();
+    });
+
+    it("clears the workspace's stale dev-server detection when reusing an existing preview pane", () => {
+      const id = seedActiveWorkspace();
+      useWorkspaces.getState().openPreviewPane(id, "http://localhost:5173");
+      useWorkspaces.setState({ previewDetections: { [id]: "http://localhost:9999" } });
+
+      useWorkspaces.getState().openPreviewPane(id, "http://localhost:3000");
+
+      expect(useWorkspaces.getState().previewDetections[id]).toBeUndefined();
+    });
+  });
 });
 
 // --- persist side effects ---
@@ -1497,6 +1604,19 @@ describe("persist side effects", () => {
     mockSet.mockClear();
 
     useWorkspaces.getState().runScript("ws-1", { name: "dev", command: "pnpm", args: ["run", "dev"], cwd: "/repo" });
+
+    expect(mockSet.mock.calls.map(([k]) => k)).toContain("saved-sessions");
+    const saved = setLastCallFor("saved-sessions");
+    expect(saved["ws-1"].root).toBeNull();
+  });
+
+  it("persistSessions drops preview leaves from the saved blueprint", () => {
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().open("ws-1");
+    mockSet.mockClear();
+
+    useWorkspaces.getState().openPreviewPane("ws-1", "http://localhost:5173");
 
     expect(mockSet.mock.calls.map(([k]) => k)).toContain("saved-sessions");
     const saved = setLastCallFor("saved-sessions");
@@ -2302,97 +2422,11 @@ describe("preview actions", () => {
       expect(mockToast.dismiss).toHaveBeenCalledWith("toast-id-1");
     });
 
-    it("is a no-op when the workspace already has that URL open as its active preview", () => {
-      useWorkspaces.setState({
-        workspaces: [
-          {
-            id: "ws-1",
-            type: "workbench" as const,
-            name: "My Project",
-            folder: "/home/user/project",
-            agentId: "claude" as const,
-            createdAt: Date.now(),
-            sessionCount: 0,
-            preview: { url: "http://localhost:5173" },
-          },
-        ],
-      } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    it("is a no-op when the workspace already has that URL open as its active preview pane", () => {
+      useWorkspaces.getState().open("ws-1");
+      useWorkspaces.getState().openPreviewPane("ws-1", "http://localhost:5173");
       useWorkspaces.getState().setDetectedPreviewUrl("ws-1", "http://localhost:5173");
       expect(mockToast).not.toHaveBeenCalled();
-    });
-  });
-
-  describe("openPreview", () => {
-    it("persists preview.url on the workspace", async () => {
-      await useWorkspaces.getState().openPreview("ws-1", "http://localhost:5173");
-      const ws = useWorkspaces.getState().workspaces.find((w) => w.id === "ws-1");
-      expect(ws?.preview?.url).toBe("http://localhost:5173");
-    });
-
-    it("calls store.set and store.save to persist", async () => {
-      await useWorkspaces.getState().openPreview("ws-1", "http://localhost:5173");
-      expect(mockSet).toHaveBeenCalledWith("workspaces", expect.arrayContaining([
-        expect.objectContaining({ id: "ws-1", preview: { url: "http://localhost:5173" } }),
-      ]));
-      expect(mockSave).toHaveBeenCalled();
-    });
-
-    it("clears previewDetections for the workspace", async () => {
-      useWorkspaces.setState({
-        previewDetections: { "ws-1": "http://localhost:5173" },
-      } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
-      await useWorkspaces.getState().openPreview("ws-1", "http://localhost:5173");
-      expect(useWorkspaces.getState().previewDetections["ws-1"]).toBeUndefined();
-    });
-  });
-
-  describe("closePreview", () => {
-    it("removes preview from the workspace", async () => {
-      useWorkspaces.setState({
-        workspaces: [
-          {
-            id: "ws-1",
-            type: "workbench" as const,
-            name: "My Project",
-            folder: "/home/user/project",
-            agentId: "claude" as const,
-            createdAt: Date.now(),
-            sessionCount: 0,
-            preview: { url: "http://localhost:5173" },
-          },
-        ],
-      } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
-      await useWorkspaces.getState().closePreview("ws-1");
-      const ws = useWorkspaces.getState().workspaces.find((w) => w.id === "ws-1");
-      expect(ws?.preview).toBeUndefined();
-    });
-
-    it("calls store.set and store.save to persist", async () => {
-      useWorkspaces.setState({
-        workspaces: [
-          {
-            id: "ws-1",
-            type: "workbench" as const,
-            name: "My Project",
-            folder: "/home/user/project",
-            agentId: "claude" as const,
-            createdAt: Date.now(),
-            sessionCount: 0,
-            preview: { url: "http://localhost:5173" },
-          },
-        ],
-      } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
-      await useWorkspaces.getState().closePreview("ws-1");
-      expect(mockSet).toHaveBeenCalled();
-      expect(mockSave).toHaveBeenCalled();
-    });
-
-    it("clears previewDetections for the workspace", async () => {
-      useWorkspaces.setState({
-        previewDetections: { "ws-1": "http://localhost:5173" },
-      } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
-      await useWorkspaces.getState().closePreview("ws-1");
-      expect(useWorkspaces.getState().previewDetections["ws-1"]).toBeUndefined();
     });
   });
 });

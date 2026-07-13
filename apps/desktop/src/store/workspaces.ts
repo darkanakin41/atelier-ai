@@ -41,7 +41,6 @@ export type Workspace = {
   launchDefaults?: LaunchOptions;
   // Present only on board spaces.
   board?: BoardDescriptor;
-  preview?: { url: string };
   createdAt: number;
   lastOpenedAt?: number;
   sessionCount: number;
@@ -85,7 +84,7 @@ function makeSession(
   return {
     sessionId: crypto.randomUUID(),
     kind,
-    status: kind === "file" ? "idle" : "working",
+    status: kind === "preview" || kind === "file" ? "idle" : "working",
     launchOptions,
     initialPrompt,
     claudeSessionId: kind === "agent" ? crypto.randomUUID() : undefined,
@@ -108,8 +107,7 @@ type State = {
   pendingSync: string[];
   previewDetections: Record<string, string>;
   setDetectedPreviewUrl: (workspaceId: string, url: string) => void;
-  openPreview: (workspaceId: string, url: string) => Promise<void>;
-  closePreview: (workspaceId: string) => Promise<void>;
+  openPreviewPane: (workspaceId: string, url?: string) => void;
 
   load: () => Promise<void>;
   probe: () => Promise<void>;
@@ -161,7 +159,6 @@ function fromBackend(bw: BackendWorkspace, local?: Workspace): Workspace {
     env: local?.env,
     lastOpenedAt: local?.lastOpenedAt,
     sessionCount: local?.sessionCount ?? 0,
-    preview: local?.preview,
     pinned: local?.pinned,
   };
 }
@@ -197,7 +194,7 @@ async function persistSessions(
       saved[id] = restorable[id];
       continue;
     }
-    const root = pruneKind(pruneKind(pruneKind(layout.root, "watch"), "script"), "file");
+    const root = pruneKind(pruneKind(pruneKind(pruneKind(layout.root, "watch"), "script"), "preview"), "file");
     const remaining = collectLeaves(root);
     const activeSessionId = remaining.some((l) => l.session.sessionId === layout.activeSessionId)
       ? layout.activeSessionId
@@ -343,39 +340,53 @@ export const useWorkspaces = create<State>((set, get) => ({
 
   setDetectedPreviewUrl: (workspaceId, url) => {
     if (get().previewDetections[workspaceId] === url) return;
-    if (get().workspaces.find((w) => w.id === workspaceId)?.preview?.url === url) return;
+    const layout = get().layouts[workspaceId];
+    const activeUrl = layout
+      ? collectLeaves(layout.root).find((l) => l.session.kind === "preview")?.session.previewUrl
+      : undefined;
+    if (activeUrl === url) return;
     set({ previewDetections: { ...get().previewDetections, [workspaceId]: url } });
     const id = toast(`Dev server detected — ${url.replace(/^https?:\/\//, "")}`, {
       action: {
         label: "Open preview",
         onClick: () => {
-          useWorkspaces.getState().openPreview(workspaceId, url);
+          useWorkspaces.getState().openPreviewPane(workspaceId, url);
           toast.dismiss(id);
         },
       },
     });
   },
 
-  openPreview: async (workspaceId, url) => {
-    const workspaces = get().workspaces.map((ws) =>
-      ws.id === workspaceId ? { ...ws, preview: { url } } : ws,
-    );
-    const previewDetections = { ...get().previewDetections };
-    delete previewDetections[workspaceId];
-    set({ workspaces, previewDetections });
-    await persistCache(workspaces);
-  },
-
-  closePreview: async (workspaceId) => {
-    const workspaces = get().workspaces.map((ws) => {
-      if (ws.id !== workspaceId) return ws;
-      const { preview: _removed, ...rest } = ws;
-      return rest as Workspace;
+  openPreviewPane: (workspaceId, url) => {
+    let nextLayouts: Record<string, WorkspaceLayout> | undefined;
+    let nextWorkspaces: Workspace[] | undefined;
+    let focusedExisting = false;
+    set((s) => {
+      const layout = s.layouts[workspaceId];
+      if (!layout) return s;
+      const { [workspaceId]: _cleared, ...previewDetections } = s.previewDetections;
+      const existing = collectLeaves(layout.root).find((l) => l.session.kind === "preview");
+      if (existing) {
+        focusedExisting = true;
+        const root = url
+          ? replaceSession(layout.root!, existing.session.sessionId, (sess) => ({ ...sess, previewUrl: url }))
+          : layout.root!;
+        return {
+          layouts: { ...s.layouts, [workspaceId]: { root, activeSessionId: existing.session.sessionId } },
+          previewDetections,
+        };
+      }
+      const session: Session = { ...makeSession("preview"), previewUrl: url };
+      const root = appendRootSplit(layout.root, "horizontal", session, 0.35);
+      nextWorkspaces = s.workspaces.map((w) =>
+        w.id === workspaceId ? { ...w, sessionCount: sessionCountOf(root) } : w,
+      );
+      nextLayouts = { ...s.layouts, [workspaceId]: { root, activeSessionId: session.sessionId } };
+      return { workspaces: nextWorkspaces, layouts: nextLayouts, previewDetections };
     });
-    const previewDetections = { ...get().previewDetections };
-    delete previewDetections[workspaceId];
-    set({ workspaces, previewDetections });
-    await persistCache(workspaces);
+    if (nextWorkspaces) void persistCache(nextWorkspaces);
+    if (nextLayouts) void persistSessions(nextLayouts, get().restorable);
+    else if (focusedExisting) schedulePersist();
   },
 
   load: async () => {

@@ -8,16 +8,16 @@ type Props = {
   workspaceId: string;
   url: string | null;
   detectedUrl: string | null;
+  visible: boolean;
   onOpenUrl: (url: string) => void;
-  onClose: () => void;
 };
 
-export function PreviewTabBody({ workspaceId, url, detectedUrl, onOpenUrl, onClose }: Props) {
+export function PreviewPaneBody({ workspaceId, url, detectedUrl, visible, onOpenUrl }: Props) {
   const panelRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
 
-  usePreviewIpc(workspaceId, url, panelRef, setError);
+  usePreviewIpc(workspaceId, url, visible, panelRef, setError);
 
   const handleNavigate = () => {
     if (inputRef.current) onOpenUrl(inputRef.current.value);
@@ -56,15 +56,6 @@ export function PreviewTabBody({ workspaceId, url, detectedUrl, onOpenUrl, onClo
             <ExternalLink className="size-2.5" />
           </button>
         )}
-        <button
-          type="button"
-          onClick={onClose}
-          className="text-muted-foreground/40 transition-colors hover:text-destructive/60"
-          title="Close preview"
-          aria-label="Close preview"
-        >
-          <span className="text-[10px]">✕</span>
-        </button>
       </div>
 
       {detectedUrl !== null && detectedUrl !== url && (

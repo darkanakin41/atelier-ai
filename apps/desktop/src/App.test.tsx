@@ -82,6 +82,7 @@ const mockStore = vi.hoisted(() => ({
   markClaudeSessionStarted: vi.fn(),
   addWatchSession: vi.fn(),
   runScript: vi.fn(),
+  openPreviewPane: vi.fn(),
 }));
 
 vi.mock("@/store/workspaces", () => ({
@@ -270,6 +271,7 @@ beforeEach(() => {
   toastApi.toast.error.mockReset();
   toastApi.toast.info.mockReset();
   mockStore.addWatchSession.mockReset();
+  mockStore.openPreviewPane.mockReset();
   mockBackend.client.relayLaunch.mockReset();
   mockStore.applyDerivedTitle.mockReset();
   mockStore.updateLiveCwd.mockReset();
@@ -979,6 +981,27 @@ describe("workspace-machine launch gating", () => {
     mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
     renderApp();
     expect(screen.getByTitle("Watch a live session")).toBeInTheDocument();
+  });
+
+  it("still shows the preview pane button when launching from this machine is blocked", () => {
+    mockMachine.machineId = "this-machine";
+    mockStore.workspaces = [HOMED_ELSEWHERE];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    renderApp();
+    expect(screen.getByTitle("Open preview pane")).toBeInTheDocument();
+  });
+
+  it("clicking the preview pane button opens a preview pane for the active workspace", () => {
+    mockMachine.machineId = "this-machine";
+    mockStore.workspaces = [HOMED_ELSEWHERE];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    renderApp();
+
+    fireEvent.click(screen.getByTitle("Open preview pane"));
+
+    expect(mockStore.openPreviewPane).toHaveBeenCalledWith(WORKBENCH.id);
   });
 
   it("shows a 'Request remote launch' button in the header when the home machine is online", () => {
