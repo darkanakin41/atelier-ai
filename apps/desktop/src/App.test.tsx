@@ -11,6 +11,11 @@ vi.mock("@tauri-apps/api/window", () => ({
     onFocusChanged: vi.fn(() => Promise.resolve(() => {})),
     setTitle: vi.fn(() => Promise.resolve()),
     destroy: winApi.destroy,
+    minimize: vi.fn(() => Promise.resolve()),
+    toggleMaximize: vi.fn(() => Promise.resolve()),
+    close: vi.fn(() => Promise.resolve()),
+    isMaximized: vi.fn(() => Promise.resolve(false)),
+    onResized: vi.fn(() => Promise.resolve(() => {})),
   })),
 }));
 
@@ -1388,5 +1393,26 @@ describe("close-focused-pane shortcut (Ctrl+Alt+W)", () => {
     fireEvent.keyDown(window, { ctrlKey: true, altKey: true, key: "w" });
     expect(mockStore.closeSession).not.toHaveBeenCalled();
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+});
+
+describe("custom title bar", () => {
+  it("renders the workspace header as the drag region, with WindowControls inside it", () => {
+    render(<App />);
+    const header = document.querySelector("header[data-tauri-drag-region]");
+    expect(header).not.toBeNull();
+    expect(header?.querySelector('button[title="Minimize"]')).not.toBeNull();
+    expect(header?.querySelector('button[title="Maximize"]')).not.toBeNull();
+    expect(header?.querySelector('button[title="Close"]')).not.toBeNull();
+  });
+
+  it("places WindowControls after the keyboard-shortcuts help button in DOM order", () => {
+    render(<App />);
+    const header = document.querySelector("header[data-tauri-drag-region]")!;
+    const buttonTitles = Array.from(header.querySelectorAll("button")).map((b) => b.getAttribute("title"));
+    const helpIdx = buttonTitles.indexOf("Keyboard shortcuts (?)");
+    const minimizeIdx = buttonTitles.indexOf("Minimize");
+    expect(helpIdx).toBeGreaterThanOrEqual(0);
+    expect(minimizeIdx).toBeGreaterThan(helpIdx);
   });
 });

@@ -50,6 +50,7 @@ import { machineControlClient } from "@/lib/MachineControlClient";
 import { canLaunchWorkspace, resolveHomeMachine } from "@/lib/workspaceMachine";
 import { MachinePairingDialog } from "@/components/organisms/MachinePairingDialog";
 import { useAgentAvailability } from "@/store/agentAvailability";
+import { WindowControls } from "@/components/molecules/WindowControls";
 
 function App() {
   useNotificationWatcher();
@@ -404,358 +405,361 @@ function App() {
   });
 
   return (
-    <main className="flex h-screen bg-background">
-      <Sidebar
-        onNewWorkspace={deactivate}
-        width={effectiveSidebarWidth}
-        collapsed={sidebarCollapsed}
-        onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
-        onOpenSettings={(tab) => { setSettingsTab(tab ?? "general"); setSettingsOpen(true); }}
-      />
-      {!sidebarCollapsed && <ResizeHandle onResize={handleSidebarResize} />}
-
-      <section className="relative flex flex-1 flex-col overflow-hidden">
-        <div
-          className={`absolute inset-0 z-40 transition-[opacity,transform] duration-150 ${settingsOpen ? "opacity-100 translate-y-0" : "opacity-0 pointer-events-none translate-y-2"}`}
-          aria-hidden={!settingsOpen}
-        >
-          <SettingsScreen
-            onClose={() => { setSettingsOpen(false); if (activeSessionId) window.dispatchEvent(new Event(`focus-terminal:${activeSessionId}`)); }}
-            activeTab={settingsTab}
-            onTabChange={setSettingsTab}
-          />
-        </div>
-        {/* workspace header */}
-        <header className="flex items-center justify-between border-b border-border bg-card/60 px-4 py-2">
-          <div className="flex items-center gap-3">
-            {activeWorkspace ? (
-              <>
-                <span className="font-mono text-xs font-semibold">{activeWorkspace.name}</span>
-                <span className="hidden font-mono text-[10px] text-muted-foreground/50 sm:block">
-                  {activeWorkspace.folder}
-                </span>
-              </>
-            ) : (
-              <span
-                className="font-mono text-[10px] font-semibold tracking-[0.25em] uppercase"
-                style={{ color: "var(--amber-dim)" }}
-              >
-                ATELIER
-              </span>
-            )}
-          </div>
-
-          <div className="flex items-center gap-1">
-            {activeLayout && isWorkbenchSpace && (
-              <>
-                {canLaunchHere ? (
-                  <>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      title="New terminal session (Ctrl+Shift+S)"
-                      onClick={() => activeId && addTerminalSession(activeId)}
-                    >
-                      <SquareTerminal className="size-4" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      title="New session (Ctrl+Shift+T)"
-                      onClick={() => activeId && addSession(activeId)}
-                    >
-                      <Plus className="size-4" />
-                    </Button>
-                    {activeId && (
-                      <LaunchPopover
-                        agentId={activeWorkspace?.agentId ?? "claude"}
-                        defaults={activeWorkspace?.launchDefaults ?? {}}
-                        onLaunch={(opts) => addSession(activeId, opts)}
-                        onSaveDefault={(opts) => updateLaunchDefaults(activeId, opts)}
-                      />
-                    )}
-                  </>
-                ) : homeMachine?.online ? (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="font-mono text-[10px] text-muted-foreground/60"
-                    title={
-                      machineId
-                        ? `Trigger a session on ${homeMachine.name} and watch it from here`
-                        : "This machine isn't paired yet — pair it to request a remote launch"
-                    }
-                    disabled={relayLaunching || !machineId}
-                    onClick={() => void requestRemoteLaunch()}
-                  >
-                    <Radio className="size-3.5" />
-                    {relayLaunching ? "Requesting…" : `Request remote launch (${homeMachine.name})`}
-                  </Button>
-                ) : (
-                  <span
-                    className="font-mono text-[10px] text-muted-foreground/60"
-                    title={
-                      homeMachine
-                        ? `Homed on ${homeMachine.name} (offline) — launch from that machine`
-                        : "Homed on another machine — launch from that machine"
-                    }
-                  >
-                    Homed on {homeMachine?.name ?? "another machine"}
-                  </span>
-                )}
-                {activeId && (
-                  <WatchPopover
-                    workspaceId={activeId}
-                    onWatch={(sessionId) => addWatchSession(activeId, sessionId)}
-                  />
-                )}
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  title="Open preview pane"
-                  onClick={() => activeId && openPreviewPane(activeId)}
-                >
-                  <Globe className="size-4" />
-                </Button>
-              </>
-            )}
-            {isWorkbenchSpace && (
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                title={panelCollapsed ? "Show panel" : "Hide panel"}
-                onClick={() => setPanelCollapsed((c) => !c)}
-              >
-                {panelCollapsed ? <PanelRightOpen className="size-4" /> : <PanelRightClose className="size-4" />}
-              </Button>
-            )}
-            <NotificationCenter />
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              title="Keyboard shortcuts (?)"
-              onClick={() => setShortcutsOpen(true)}
-            >
-              <CircleHelp className="size-4" />
-            </Button>
-          </div>
-        </header>
-
-        {/* terminal area */}
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        <div className="relative flex min-h-0 flex-1 overflow-hidden bg-[#050811]">
-          {!loaded ? (
-            <div className="flex h-full w-full items-center justify-center font-mono text-xs text-muted-foreground/30 tracking-widest">
-              LOADING…
-            </div>
-          ) : (
+    <main className="flex h-screen flex-col bg-background">
+      <header data-tauri-drag-region className="flex h-9 shrink-0 items-center justify-between border-b border-border bg-card/60 px-3">
+        <div className="flex items-center gap-3">
+          {activeWorkspace ? (
             <>
-              {/* Launcher — shown when no workspace is active */}
-              {!activeId && <NewWorkspacePage />}
-
-              {/*
-               * All workspace sessions are rendered here always.
-               * Active workspace is visible; others use visibility:hidden so
-               * their DOM/PTY stays alive without unmounting between switches.
-               */}
-              {resizeMode && activeLayout && (
-                <div
-                  className="pointer-events-none absolute left-3 top-3 z-[100] flex items-center gap-1.5 rounded border bg-card/95 px-2 py-1 font-mono text-[9px] tracking-widest shadow-lg backdrop-blur-sm"
-                  style={{
-                    borderColor: "color-mix(in srgb, var(--amber) 45%, transparent)",
-                    color: "var(--amber)",
-                  }}
-                >
-                  <span
-                    className="inline-block size-1.5 shrink-0 rounded-full"
-                    style={{ backgroundColor: "var(--amber)", boxShadow: "0 0 4px var(--amber-glow)" }}
-                  />
-                  RESIZE MODE · h/l width · j/k height · esc exit
-                </div>
-              )}
-
-              {Object.entries(layouts).map(([wsId, layout]) => {
-                const isActiveWs = wsId === activeId;
-                const ws = workspaces.find((w) => w.id === wsId);
-                if (!ws) return null;
-                if (ws.type === "board") {
-                  return (
-                    <div
-                      key={wsId}
-                      className={`absolute inset-0 ${isActiveWs ? "" : "invisible pointer-events-none"}`}
-                      aria-hidden={!isActiveWs}
-                    >
-                      <BoardView workspaceId={wsId} mode="saved" />
-                    </div>
-                  );
-                }
-                const leaves = collectLeaves(layout.root);
-                const fsId = leaves.some((l) => l.session.sessionId === fullscreenSessionId)
-                  ? fullscreenSessionId
-                  : undefined;
-                return (
-                  <DndContext
-                    key={wsId}
-                    sensors={sensors}
-                    collisionDetection={closestCenter}
-                    onDragEnd={isActiveWs ? handleDragEnd : () => {}}
-                  >
-                    <div
-                      className={`absolute inset-0 gap-1 p-1 ${isActiveWs ? "flex" : "invisible pointer-events-none flex"}`}
-                      aria-hidden={!isActiveWs}
-                    >
-                      {!layout.root ? (
-                        <div className="flex h-full w-full flex-col items-center justify-center gap-4">
-                          <p className="font-mono text-xs tracking-widest text-muted-foreground/40 uppercase">
-                            No active sessions
-                          </p>
-                          {canLaunch(ws) ? (
-                            <div className="flex items-center gap-2">
-                              <Button variant="outline" size="sm" onClick={() => addSession(wsId)}>
-                                <Plus className="size-3.5" /> New session
-                              </Button>
-                              <Button variant="outline" size="sm" onClick={() => addTerminalSession(wsId)}>
-                                <SquareTerminal className="size-3.5" /> New terminal session
-                              </Button>
-                            </div>
-                          ) : (
-                            <p className="font-mono text-[10px] text-muted-foreground/60">
-                              Homed on {resolveHomeMachine(machines, ws.homeMachineId)?.name ?? "another machine"} — launch from that machine
-                            </p>
-                          )}
-                        </div>
-                      ) : (
-                        <PaneTreeView
-                          node={layout.root}
-                          workspaceId={wsId}
-                          fullscreenId={fsId}
-                          renderLeaf={(leaf) => {
-                            const session = leaf.session;
-                            const index = leaves.indexOf(leaf);
-                            const ptyId = `${session.sessionId}:${session.epoch ?? 0}`;
-                            const isAgentSession = session.kind === "agent";
-                            const remoteStatus =
-                              isAgentSession && ws.remoteHost ? remoteStatusFilePath(ptyId) : undefined;
-                            const cmd =
-                              session.kind === "terminal"
-                                ? buildTerminalCommand(ws.folder, ws.remoteHost)
-                                : session.kind === "watch"
-                                  ? { command: "", args: [] as string[], cwd: undefined }
-                                  : session.kind === "script"
-                                    ? { command: session.scriptCommand ?? "", args: session.scriptArgs ?? [], cwd: session.scriptCwd }
-                                    : session.kind === "preview" || session.kind === "file"
-                                      ? { command: "", args: [] as string[], cwd: undefined }
-                                      : buildCommand(
-                                          ws.agentId, ws.folder, ws.remoteHost, remoteStatus,
-                                          session.launchOptions, session.initialPrompt,
-                                          resolveClaudeSessionArg(session),
-                                        );
-                            return (
-                              <SessionPane
-                                key={`${session.sessionId}:${session.epoch ?? 0}`}
-                                session={session}
-                                index={index}
-                                isActive={session.sessionId === layout.activeSessionId && isActiveWs}
-                                workspaceId={wsId}
-                                ptyId={ptyId}
-                                command={cmd.command}
-                                args={cmd.args}
-                                cwd={cmd.cwd}
-                                agentId={ws.agentId}
-                                remoteHost={ws.remoteHost}
-                                statusPath={remoteStatus}
-                                fontSize={terminalFontSize}
-                                isFullscreen={session.sessionId === fsId}
-                                hidden={!!fsId && session.sessionId !== fsId}
-                                visible={isActiveWs && (!fsId || session.sessionId === fsId)}
-                                onSplit={(direction) => { if (canLaunch(ws)) splitPane(wsId, session.sessionId, direction, "agent"); }}
-                                onToggleFullscreen={() =>
-                                  setFullscreenSessionId((cur) =>
-                                    cur === session.sessionId ? undefined : session.sessionId,
-                                  )
-                                }
-                                onReset={() => resetSession(wsId, session.sessionId)}
-                                onFocus={() => {
-                                  if (!isActiveWs) return;
-                                  focusSession(wsId, session.sessionId);
-                                  applySessionEvent(wsId, session.sessionId, "focused");
-                                }}
-                                onClose={() => {
-                                  setFullscreenSessionId((cur) =>
-                                    cur === session.sessionId ? undefined : cur,
-                                  );
-                                  closeSession(wsId, session.sessionId);
-                                }}
-                                onExit={(code, elapsedMs) => {
-                                  applySessionEvent(wsId, session.sessionId, "exited");
-                                  const label = session.name ?? (session.kind === "terminal" ? "Shell" : `Session #${String(index + 1).padStart(2, "0")}`);
-                                  useNotifications.getState().push(
-                                    buildNotificationEvent({
-                                      type: "exited",
-                                      workspaceId: wsId,
-                                      paneId: session.sessionId,
-                                      workspaceName: ws.name,
-                                      label,
-                                      status: `Exited (code ${code})`,
-                                    }),
-                                  );
-                                  // A clean (code 0) exit is expected — the inline
-                                  // "[process exited]" line is enough; skip the toast.
-                                  if (code === 0) return;
-                                  // An agent that dies almost immediately usually means its
-                                  // binary isn't installed / on PATH — say so, actionably.
-                                  if (session.kind === "agent" && elapsedMs < 10_000) {
-                                    const agentLabel = AGENTS[ws.agentId]?.label ?? "Agent";
-                                    toast.error(`${agentLabel} exited immediately`, {
-                                      description: "Is `claude` installed and on PATH?",
-                                      duration: 8000,
-                                    });
-                                  } else {
-                                    toast(`${label} exited (code ${code})`, { description: ws.name, duration: 4000 });
-                                  }
-                                }}
-                                onEvent={(ev) => applySessionEvent(wsId, session.sessionId, ev)}
-                                env={ws.env}
-                                onRename={(name) => renameSession(wsId, session.sessionId, name)}
-                                onFlag={(flagged) => flagSession(wsId, session.sessionId, flagged)}
-                                onTitleDetected={
-                                  session.kind === "agent" && !session.name
-                                    ? (title) => {
-                                        const derived = deriveSessionTitle(title);
-                                        if (derived) applyDerivedTitle(wsId, session.sessionId, derived);
-                                      }
-                                    : undefined
-                                }
-                                onCwdChange={(cwd) => updateLiveCwd(wsId, session.sessionId, cwd)}
-                                onShellReady={() => markShellReady(wsId, session.sessionId)}
-                                onFirstSubmit={
-                                  shouldMarkClaudeSessionStarted(session)
-                                    ? () => markClaudeSessionStarted(wsId, session.sessionId)
-                                    : undefined
-                                }
-                                onShortcut={isActiveWs ? handleShortcut : () => false}
-                              />
-                            );
-                          }}
-                        />
-                      )}
-                    </div>
-                  </DndContext>
-                );
-              })}
+              <span className="font-mono text-xs font-semibold">{activeWorkspace.name}</span>
+              <span className="hidden font-mono text-[10px] text-muted-foreground/50 sm:block">
+                {activeWorkspace.folder}
+              </span>
             </>
+          ) : (
+            <span
+              className="font-mono text-[10px] font-semibold tracking-[0.25em] uppercase"
+              style={{ color: "var(--amber-dim)" }}
+            >
+              ATELIER
+            </span>
           )}
         </div>
 
-          <StatusBar
-            sessionCount={activeLayout ? collectLeaves(activeLayout.root).length : 0}
-            activeModel={activeWorkspace?.launchDefaults?.model}
-            backendConnected={backendOnline}
-            backendConfigured={backendConfigured}
-          />
-
+        <div className="flex items-center gap-1">
+          {activeLayout && isWorkbenchSpace && (
+            <>
+              {canLaunchHere ? (
+                <>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    title="New terminal session (Ctrl+Shift+S)"
+                    onClick={() => activeId && addTerminalSession(activeId)}
+                  >
+                    <SquareTerminal className="size-4" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    title="New session (Ctrl+Shift+T)"
+                    onClick={() => activeId && addSession(activeId)}
+                  >
+                    <Plus className="size-4" />
+                  </Button>
+                  {activeId && (
+                    <LaunchPopover
+                      agentId={activeWorkspace?.agentId ?? "claude"}
+                      defaults={activeWorkspace?.launchDefaults ?? {}}
+                      onLaunch={(opts) => addSession(activeId, opts)}
+                      onSaveDefault={(opts) => updateLaunchDefaults(activeId, opts)}
+                    />
+                  )}
+                </>
+              ) : homeMachine?.online ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="font-mono text-[10px] text-muted-foreground/60"
+                  title={
+                    machineId
+                      ? `Trigger a session on ${homeMachine.name} and watch it from here`
+                      : "This machine isn't paired yet — pair it to request a remote launch"
+                  }
+                  disabled={relayLaunching || !machineId}
+                  onClick={() => void requestRemoteLaunch()}
+                >
+                  <Radio className="size-3.5" />
+                  {relayLaunching ? "Requesting…" : `Request remote launch (${homeMachine.name})`}
+                </Button>
+              ) : (
+                <span
+                  className="font-mono text-[10px] text-muted-foreground/60"
+                  title={
+                    homeMachine
+                      ? `Homed on ${homeMachine.name} (offline) — launch from that machine`
+                      : "Homed on another machine — launch from that machine"
+                  }
+                >
+                  Homed on {homeMachine?.name ?? "another machine"}
+                </span>
+              )}
+              {activeId && (
+                <WatchPopover
+                  workspaceId={activeId}
+                  onWatch={(sessionId) => addWatchSession(activeId, sessionId)}
+                />
+              )}
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                title="Open preview pane"
+                onClick={() => activeId && openPreviewPane(activeId)}
+              >
+                <Globe className="size-4" />
+              </Button>
+            </>
+          )}
+          {isWorkbenchSpace && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              title={panelCollapsed ? "Show panel" : "Hide panel"}
+              onClick={() => setPanelCollapsed((c) => !c)}
+            >
+              {panelCollapsed ? <PanelRightOpen className="size-4" /> : <PanelRightClose className="size-4" />}
+            </Button>
+          )}
+          <NotificationCenter />
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            title="Keyboard shortcuts (?)"
+            onClick={() => setShortcutsOpen(true)}
+          >
+            <CircleHelp className="size-4" />
+          </Button>
+          <WindowControls />
         </div>
-      </section>
+      </header>
+
+      <div className="flex flex-1 overflow-hidden">
+        <Sidebar
+          onNewWorkspace={deactivate}
+          width={effectiveSidebarWidth}
+          collapsed={sidebarCollapsed}
+          onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
+          onOpenSettings={(tab) => { setSettingsTab(tab ?? "general"); setSettingsOpen(true); }}
+        />
+        {!sidebarCollapsed && <ResizeHandle onResize={handleSidebarResize} />}
+
+        <section className="relative flex flex-1 flex-col overflow-hidden">
+          <div
+            className={`absolute inset-0 z-40 transition-[opacity,transform] duration-150 ${settingsOpen ? "opacity-100 translate-y-0" : "opacity-0 pointer-events-none translate-y-2"}`}
+            aria-hidden={!settingsOpen}
+          >
+            <SettingsScreen
+              onClose={() => { setSettingsOpen(false); if (activeSessionId) window.dispatchEvent(new Event(`focus-terminal:${activeSessionId}`)); }}
+              activeTab={settingsTab}
+              onTabChange={setSettingsTab}
+            />
+          </div>
+
+          {/* terminal area */}
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <div className="relative flex min-h-0 flex-1 overflow-hidden bg-[#050811]">
+            {!loaded ? (
+              <div className="flex h-full w-full items-center justify-center font-mono text-xs text-muted-foreground/30 tracking-widest">
+                LOADING…
+              </div>
+            ) : (
+              <>
+                {/* Launcher — shown when no workspace is active */}
+                {!activeId && <NewWorkspacePage />}
+
+                {/*
+                 * All workspace sessions are rendered here always.
+                 * Active workspace is visible; others use visibility:hidden so
+                 * their DOM/PTY stays alive without unmounting between switches.
+                 */}
+                {resizeMode && activeLayout && (
+                  <div
+                    className="pointer-events-none absolute left-3 top-3 z-[100] flex items-center gap-1.5 rounded border bg-card/95 px-2 py-1 font-mono text-[9px] tracking-widest shadow-lg backdrop-blur-sm"
+                    style={{
+                      borderColor: "color-mix(in srgb, var(--amber) 45%, transparent)",
+                      color: "var(--amber)",
+                    }}
+                  >
+                    <span
+                      className="inline-block size-1.5 shrink-0 rounded-full"
+                      style={{ backgroundColor: "var(--amber)", boxShadow: "0 0 4px var(--amber-glow)" }}
+                    />
+                    RESIZE MODE · h/l width · j/k height · esc exit
+                  </div>
+                )}
+
+                {Object.entries(layouts).map(([wsId, layout]) => {
+                  const isActiveWs = wsId === activeId;
+                  const ws = workspaces.find((w) => w.id === wsId);
+                  if (!ws) return null;
+                  if (ws.type === "board") {
+                    return (
+                      <div
+                        key={wsId}
+                        className={`absolute inset-0 ${isActiveWs ? "" : "invisible pointer-events-none"}`}
+                        aria-hidden={!isActiveWs}
+                      >
+                        <BoardView workspaceId={wsId} mode="saved" />
+                      </div>
+                    );
+                  }
+                  const leaves = collectLeaves(layout.root);
+                  const fsId = leaves.some((l) => l.session.sessionId === fullscreenSessionId)
+                    ? fullscreenSessionId
+                    : undefined;
+                  return (
+                    <DndContext
+                      key={wsId}
+                      sensors={sensors}
+                      collisionDetection={closestCenter}
+                      onDragEnd={isActiveWs ? handleDragEnd : () => {}}
+                    >
+                      <div
+                        className={`absolute inset-0 gap-1 p-1 ${isActiveWs ? "flex" : "invisible pointer-events-none flex"}`}
+                        aria-hidden={!isActiveWs}
+                      >
+                        {!layout.root ? (
+                          <div className="flex h-full w-full flex-col items-center justify-center gap-4">
+                            <p className="font-mono text-xs tracking-widest text-muted-foreground/40 uppercase">
+                              No active sessions
+                            </p>
+                            {canLaunch(ws) ? (
+                              <div className="flex items-center gap-2">
+                                <Button variant="outline" size="sm" onClick={() => addSession(wsId)}>
+                                  <Plus className="size-3.5" /> New session
+                                </Button>
+                                <Button variant="outline" size="sm" onClick={() => addTerminalSession(wsId)}>
+                                  <SquareTerminal className="size-3.5" /> New terminal session
+                                </Button>
+                              </div>
+                            ) : (
+                              <p className="font-mono text-[10px] text-muted-foreground/60">
+                                Homed on {resolveHomeMachine(machines, ws.homeMachineId)?.name ?? "another machine"} — launch from that machine
+                              </p>
+                            )}
+                          </div>
+                        ) : (
+                          <PaneTreeView
+                            node={layout.root}
+                            workspaceId={wsId}
+                            fullscreenId={fsId}
+                            renderLeaf={(leaf) => {
+                              const session = leaf.session;
+                              const index = leaves.indexOf(leaf);
+                              const ptyId = `${session.sessionId}:${session.epoch ?? 0}`;
+                              const isAgentSession = session.kind === "agent";
+                              const remoteStatus =
+                                isAgentSession && ws.remoteHost ? remoteStatusFilePath(ptyId) : undefined;
+                              const cmd =
+                                session.kind === "terminal"
+                                  ? buildTerminalCommand(ws.folder, ws.remoteHost)
+                                  : session.kind === "watch"
+                                    ? { command: "", args: [] as string[], cwd: undefined }
+                                    : session.kind === "script"
+                                      ? { command: session.scriptCommand ?? "", args: session.scriptArgs ?? [], cwd: session.scriptCwd }
+                                      : session.kind === "preview" || session.kind === "file"
+                                        ? { command: "", args: [] as string[], cwd: undefined }
+                                        : buildCommand(
+                                            ws.agentId, ws.folder, ws.remoteHost, remoteStatus,
+                                            session.launchOptions, session.initialPrompt,
+                                            resolveClaudeSessionArg(session),
+                                          );
+                              return (
+                                <SessionPane
+                                  key={`${session.sessionId}:${session.epoch ?? 0}`}
+                                  session={session}
+                                  index={index}
+                                  isActive={session.sessionId === layout.activeSessionId && isActiveWs}
+                                  workspaceId={wsId}
+                                  ptyId={ptyId}
+                                  command={cmd.command}
+                                  args={cmd.args}
+                                  cwd={cmd.cwd}
+                                  agentId={ws.agentId}
+                                  remoteHost={ws.remoteHost}
+                                  statusPath={remoteStatus}
+                                  fontSize={terminalFontSize}
+                                  isFullscreen={session.sessionId === fsId}
+                                  hidden={!!fsId && session.sessionId !== fsId}
+                                  visible={isActiveWs && (!fsId || session.sessionId === fsId)}
+                                  onSplit={(direction) => { if (canLaunch(ws)) splitPane(wsId, session.sessionId, direction, "agent"); }}
+                                  onToggleFullscreen={() =>
+                                    setFullscreenSessionId((cur) =>
+                                      cur === session.sessionId ? undefined : session.sessionId,
+                                    )
+                                  }
+                                  onReset={() => resetSession(wsId, session.sessionId)}
+                                  onFocus={() => {
+                                    if (!isActiveWs) return;
+                                    focusSession(wsId, session.sessionId);
+                                    applySessionEvent(wsId, session.sessionId, "focused");
+                                  }}
+                                  onClose={() => {
+                                    setFullscreenSessionId((cur) =>
+                                      cur === session.sessionId ? undefined : cur,
+                                    );
+                                    closeSession(wsId, session.sessionId);
+                                  }}
+                                  onExit={(code, elapsedMs) => {
+                                    applySessionEvent(wsId, session.sessionId, "exited");
+                                    const label = session.name ?? (session.kind === "terminal" ? "Shell" : `Session #${String(index + 1).padStart(2, "0")}`);
+                                    useNotifications.getState().push(
+                                      buildNotificationEvent({
+                                        type: "exited",
+                                        workspaceId: wsId,
+                                        paneId: session.sessionId,
+                                        workspaceName: ws.name,
+                                        label,
+                                        status: `Exited (code ${code})`,
+                                      }),
+                                    );
+                                    // A clean (code 0) exit is expected — the inline
+                                    // "[process exited]" line is enough; skip the toast.
+                                    if (code === 0) return;
+                                    // An agent that dies almost immediately usually means its
+                                    // binary isn't installed / on PATH — say so, actionably.
+                                    if (session.kind === "agent" && elapsedMs < 10_000) {
+                                      const agentLabel = AGENTS[ws.agentId]?.label ?? "Agent";
+                                      toast.error(`${agentLabel} exited immediately`, {
+                                        description: "Is `claude` installed and on PATH?",
+                                        duration: 8000,
+                                      });
+                                    } else {
+                                      toast(`${label} exited (code ${code})`, { description: ws.name, duration: 4000 });
+                                    }
+                                  }}
+                                  onEvent={(ev) => applySessionEvent(wsId, session.sessionId, ev)}
+                                  env={ws.env}
+                                  onRename={(name) => renameSession(wsId, session.sessionId, name)}
+                                  onFlag={(flagged) => flagSession(wsId, session.sessionId, flagged)}
+                                  onTitleDetected={
+                                    session.kind === "agent" && !session.name
+                                      ? (title) => {
+                                          const derived = deriveSessionTitle(title);
+                                          if (derived) applyDerivedTitle(wsId, session.sessionId, derived);
+                                        }
+                                      : undefined
+                                  }
+                                  onCwdChange={(cwd) => updateLiveCwd(wsId, session.sessionId, cwd)}
+                                  onShellReady={() => markShellReady(wsId, session.sessionId)}
+                                  onFirstSubmit={
+                                    shouldMarkClaudeSessionStarted(session)
+                                      ? () => markClaudeSessionStarted(wsId, session.sessionId)
+                                      : undefined
+                                  }
+                                  onShortcut={isActiveWs ? handleShortcut : () => false}
+                                />
+                              );
+                            }}
+                          />
+                        )}
+                      </div>
+                    </DndContext>
+                  );
+                })}
+              </>
+            )}
+          </div>
+
+            <StatusBar
+              sessionCount={activeLayout ? collectLeaves(activeLayout.root).length : 0}
+              activeModel={activeWorkspace?.launchDefaults?.model}
+              backendConnected={backendOnline}
+              backendConfigured={backendConfigured}
+            />
+
+          </div>
+        </section>
+      </div>
 
       <CommandPalette
         open={paletteOpen}
