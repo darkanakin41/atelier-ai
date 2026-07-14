@@ -38,8 +38,9 @@ export const useMachine = create<State>((set) => ({
   },
 
   // The backend's record of this machine is gone (e.g. its DB was reset) —
-  // drop the stale local pairing so the pairing dialog reappears instead of
-  // heartbeating a 404 forever.
+  // drop the stale local pairing so the pairing dialog reappears. Called from
+  // MachineControlClient.onNotFound (wired in App.tsx), which fires when the
+  // backend closes the control socket with code 1008 (machine not found).
   clearPairing: async () => {
     await configStore.delete("machineId");
     await configStore.save();

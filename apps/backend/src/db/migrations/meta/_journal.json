@@ -29,6 +29,13 @@
       "when": 1783592779944,
       "tag": "0003_motionless_pyro",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1784031154077,
+      "tag": "0004_plain_stellaris",
+      "breakpoints": true
     }
   ]
 }

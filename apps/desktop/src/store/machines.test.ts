@@ -13,7 +13,6 @@ const MACHINE = {
   name: "Work laptop",
   hostname: "darka-laptop",
   pairedAt: "2024-01-01T00:00:00.000Z",
-  lastSeenAt: null,
   online: true,
 };
 

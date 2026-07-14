@@ -19,7 +19,6 @@ export const machines = pgTable("machines", {
   name: text("name").notNull(),
   hostname: text("hostname").notNull(),
   pairedAt: timestamp("paired_at", { withTimezone: true }).notNull().defaultNow(),
-  lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
 });
 
 export const workspaces = pgTable("workspaces", {

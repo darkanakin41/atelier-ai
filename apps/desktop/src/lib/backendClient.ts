@@ -85,7 +85,6 @@ export function makeBackendClient(baseUrl: string) {
       req<Ticket>("POST", "/tickets/get", { connectionId, id }),
     getMachines: () => req<Machine[]>("GET", "/machines"),
     pairMachine: (body: PairMachine) => req<Machine>("POST", "/machines", body),
-    heartbeat: (id: string) => req<void>("PATCH", `/machines/${id}/heartbeat`),
     relayLaunch: (workspaceId: string, requestingMachineId: string) =>
       req<Session>("POST", `/workspaces/${workspaceId}/relay-launch`, {
         requestingMachineId,

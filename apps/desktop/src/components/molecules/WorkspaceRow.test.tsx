@@ -18,7 +18,7 @@ vi.mock("@/store/machine", () => ({
 }));
 
 const mockMachinesState = vi.hoisted(() => ({
-  machines: [] as Array<{ id: string; name: string; hostname: string; pairedAt: string; lastSeenAt: string | null; online: boolean }>,
+  machines: [] as Array<{ id: string; name: string; hostname: string; pairedAt: string; online: boolean }>,
 }));
 vi.mock("@/store/machines", () => ({
   useMachines: (sel: (s: typeof mockMachinesState) => unknown) => sel(mockMachinesState),
@@ -114,7 +114,7 @@ describe("WorkspaceRow", () => {
   it("shows the home-machine icon when homed on a different, resolvable machine", () => {
     mockMachineState.machineId = "this-machine";
     mockMachinesState.machines = [
-      { id: "other-machine", name: "Homelab", hostname: "homelab", pairedAt: "2024-01-01", lastSeenAt: null, online: true },
+      { id: "other-machine", name: "Homelab", hostname: "homelab", pairedAt: "2024-01-01", online: true },
     ];
     const ws = makeWorkspace({ homeMachineId: "other-machine" });
     render(<WorkspaceRow {...DEFAULT_PROPS} workspace={ws} />);
@@ -124,7 +124,7 @@ describe("WorkspaceRow", () => {
   it("shows offline in the tooltip when the home machine is not online", () => {
     mockMachineState.machineId = "this-machine";
     mockMachinesState.machines = [
-      { id: "other-machine", name: "Homelab", hostname: "homelab", pairedAt: "2024-01-01", lastSeenAt: null, online: false },
+      { id: "other-machine", name: "Homelab", hostname: "homelab", pairedAt: "2024-01-01", online: false },
     ];
     const ws = makeWorkspace({ homeMachineId: "other-machine" });
     render(<WorkspaceRow {...DEFAULT_PROPS} workspace={ws} />);
@@ -134,7 +134,7 @@ describe("WorkspaceRow", () => {
   it("does not show the home-machine icon when homed on this machine", () => {
     mockMachineState.machineId = "this-machine";
     mockMachinesState.machines = [
-      { id: "this-machine", name: "This laptop", hostname: "this", pairedAt: "2024-01-01", lastSeenAt: null, online: true },
+      { id: "this-machine", name: "This laptop", hostname: "this", pairedAt: "2024-01-01", online: true },
     ];
     const ws = makeWorkspace({ homeMachineId: "this-machine" });
     render(<WorkspaceRow {...DEFAULT_PROPS} workspace={ws} />);
