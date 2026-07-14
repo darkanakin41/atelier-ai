@@ -759,6 +759,21 @@ function App() {
 
           </div>
         </section>
+
+        {isWorkbenchSpace && !panelCollapsed && (
+          <>
+            <ResizeHandle onResize={handlePanelResize} />
+            <ErrorBoundary label="Panel error">
+              <WorkspacePanel
+                workspaceId={activeWorkspace.id}
+                folder={activeWorkspace.folder}
+                remoteHost={activeWorkspace.remoteHost}
+                width={panelWidth}
+                onRunScript={(spec) => { if (activeId) runScript(activeId, spec); }}
+              />
+            </ErrorBoundary>
+          </>
+        )}
       </div>
 
       <CommandPalette
@@ -785,21 +800,6 @@ function App() {
       {quitConfirmDialogJsx}
       {closePaneConfirmDialogJsx}
       <Toaster position="bottom-right" />
-
-      {isWorkbenchSpace && !panelCollapsed && (
-        <>
-          <ResizeHandle onResize={handlePanelResize} />
-          <ErrorBoundary label="Panel error">
-            <WorkspacePanel
-              workspaceId={activeWorkspace.id}
-              folder={activeWorkspace.folder}
-              remoteHost={activeWorkspace.remoteHost}
-              width={panelWidth}
-              onRunScript={(spec) => { if (activeId) runScript(activeId, spec); }}
-            />
-          </ErrorBoundary>
-        </>
-      )}
     </main>
   );
 }
