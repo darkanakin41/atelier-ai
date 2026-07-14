@@ -332,7 +332,7 @@ export function WorkspacePanel({ workspaceId, folder, remoteHost, width, onRunSc
       </div>
 
       {/* Files tab — kept mounted so navigation state survives tab switches */}
-      <div className={cn("flex min-h-0 flex-1 overflow-hidden", activeTab !== "files" && "hidden")}>
+      <div className={cn("flex min-h-0 flex-1 flex-col overflow-hidden", activeTab !== "files" && "hidden")}>
         <ErrorBoundary label="Explorer error">
           <FileExplorer
             key={`${folder}:${remoteHost ?? ""}`}
