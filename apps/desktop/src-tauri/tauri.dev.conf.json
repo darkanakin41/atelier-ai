@@ -3,7 +3,8 @@
   "app": {
     "windows": [
       {
-        "title": "Atelier AI - Dev"
+        "title": "Atelier AI - Dev",
+        "decorations": false
       }
     ]
   }
