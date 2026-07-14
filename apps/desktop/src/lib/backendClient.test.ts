@@ -409,7 +409,7 @@ describe("makeBackendClient", () => {
   describe("getMachines()", () => {
     it("calls GET /machines and returns array", async () => {
       const machines = [
-        { id: "1", name: "Work laptop", hostname: "darka-laptop", pairedAt: "2024-01-01", lastSeenAt: null, online: false },
+        { id: "1", name: "Work laptop", hostname: "darka-laptop", pairedAt: "2024-01-01", online: false },
       ];
       mockFetch.mockResolvedValue(mockResponse(200, machines));
 
@@ -425,7 +425,7 @@ describe("makeBackendClient", () => {
 
   describe("pairMachine()", () => {
     it("calls POST /machines with the pairing payload", async () => {
-      const machine = { id: "1", name: "Work laptop", hostname: "darka-laptop", pairedAt: "2024-01-01", lastSeenAt: null, online: true };
+      const machine = { id: "1", name: "Work laptop", hostname: "darka-laptop", pairedAt: "2024-01-01", online: true };
       mockFetch.mockResolvedValue(mockResponse(201, machine));
 
       const client = makeBackendClient(BASE);
@@ -443,26 +443,6 @@ describe("makeBackendClient", () => {
 
       const client = makeBackendClient(BASE);
       await expect(client.pairMachine({ name: "", hostname: "darka-laptop" })).rejects.toMatchObject({ status: 400 });
-    });
-  });
-
-  describe("heartbeat()", () => {
-    it("calls PATCH /machines/:id/heartbeat", async () => {
-      mockFetch.mockResolvedValue(mockResponse(204));
-
-      const client = makeBackendClient(BASE);
-      await client.heartbeat("machine-1");
-
-      const [url, init] = mockFetch.mock.calls[0];
-      expect(url).toBe(`${BASE}/machines/machine-1/heartbeat`);
-      expect(init.method).toBe("PATCH");
-    });
-
-    it("rejects with a 404 status attached when the machine no longer exists", async () => {
-      mockFetch.mockResolvedValue(mockResponse(404, { error: "not found" }));
-
-      const client = makeBackendClient(BASE);
-      await expect(client.heartbeat("machine-1")).rejects.toMatchObject({ status: 404 });
     });
   });
 

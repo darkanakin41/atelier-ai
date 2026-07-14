@@ -6,19 +6,12 @@ const VALID_MACHINE = {
   name: "Work laptop",
   hostname: "darka-laptop",
   pairedAt: "2024-01-01T00:00:00.000Z",
-  lastSeenAt: null,
   online: false,
 };
 
 describe("MachineSchema", () => {
   it("accepts a valid machine", () => {
     expect(() => MachineSchema.parse(VALID_MACHINE)).not.toThrow();
-  });
-
-  it("accepts a non-null lastSeenAt", () => {
-    expect(() =>
-      MachineSchema.parse({ ...VALID_MACHINE, lastSeenAt: "2024-01-01T01:00:00.000Z" }),
-    ).not.toThrow();
   });
 
   it("rejects an invalid UUID for id", () => {

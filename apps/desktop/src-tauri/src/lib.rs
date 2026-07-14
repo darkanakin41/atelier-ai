@@ -35,7 +35,7 @@ pub fn run() {
 
             // The window stays alive (just hidden) on close instead of quitting
             // the process — see on_window_event below — so a relay-launch
-            // target machine's control socket/heartbeat keep running even when
+            // target machine's control socket keeps running even when
             // the window isn't open. The tray is the only way back in, and its
             // own "Quit" item is the sole path that actually terminates the app.
             let show_i = MenuItem::with_id(app, "show", "Show Atelier", true, None::<&str>)?;

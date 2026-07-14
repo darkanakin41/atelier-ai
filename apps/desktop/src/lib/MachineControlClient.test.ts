@@ -391,6 +391,27 @@ describe("MachineControlClient reconnect", () => {
     expect(instances).toHaveLength(1);
   });
 
+  it("calls onNotFound and does not reconnect on a 1008 (machine not found) close", () => {
+    const client = new MachineControlClient();
+    client.onNotFound = vi.fn();
+    client.connect(MACHINE_ID);
+    instances[0].onclose?.({ code: 1008 } as unknown as Event);
+
+    expect(client.onNotFound).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(60_000);
+    expect(instances).toHaveLength(1);
+  });
+
+  it("does not fire onNotFound for a deliberate close, even if the close event carries code 1008", () => {
+    const client = new MachineControlClient();
+    client.onNotFound = vi.fn();
+    client.connect(MACHINE_ID);
+    client.close();
+    instances[0].onclose?.({ code: 1008 } as unknown as Event);
+
+    expect(client.onNotFound).not.toHaveBeenCalled();
+  });
+
   it("ignores a stale socket's close event once a newer connection has replaced it", () => {
     const client = new MachineControlClient();
     client.connect(MACHINE_ID);

@@ -30,6 +30,11 @@ export class MachineControlClient {
   // class so it stays free of UI concerns.
   onLaunch?: (workspace: Workspace, spawned: SpawnedSession) => void;
 
+  // Set by App.tsx to clear local pairing when the backend no longer
+  // recognizes this machine id (e.g. its DB was reset) — mirrors the
+  // pre-existing REST-heartbeat 404 detection this replaces.
+  onNotFound?: () => void;
+
   // Maps a relay-launched session's backend id (what writeInput/resize/
   // killSession commands carry) back to the local ptySessionId spawnSession
   // minted for it — the two ids are deliberately distinct (see
@@ -84,10 +89,18 @@ export class MachineControlClient {
     ws.onclose = (ev) => {
       if (this.ws !== ws) return;
       this.ws = null;
+      const code = (ev as CloseEvent).code;
+      // Code 1008 = the backend no longer knows this machine id (see
+      // ws/machine-control.ts's machineExists check) — reconnecting would
+      // just get closed again forever, so surface it instead.
+      if (code === 1008) {
+        this.onNotFound?.();
+        return;
+      }
       // Code 4000 = superseded by another connection for this machine id
       // (see ws/machine-control.ts) — reconnecting would just re-supersede
       // and thrash forever, so treat it as terminal like a deliberate close.
-      if (!this.deliberateClose && (ev as CloseEvent).code !== 4000) this.scheduleReconnect();
+      if (!this.deliberateClose && code !== 4000) this.scheduleReconnect();
     };
 
     ws.onerror = () => {

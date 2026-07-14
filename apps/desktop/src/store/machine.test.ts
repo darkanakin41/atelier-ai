@@ -65,7 +65,6 @@ describe("useMachine.pair", () => {
       name: "Work laptop",
       hostname: "darka-laptop",
       pairedAt: "2024-01-01T00:00:00.000Z",
-      lastSeenAt: null,
       online: true,
     });
     mockSet.mockResolvedValue(undefined);
@@ -106,7 +105,6 @@ describe("useMachine.pair", () => {
       name: "Work laptop",
       hostname: "darka-laptop",
       pairedAt: "2024-01-01T00:00:00.000Z",
-      lastSeenAt: null,
       online: true,
     });
     mockSet.mockRejectedValue(new Error("disk write failed"));

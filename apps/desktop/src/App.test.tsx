@@ -105,7 +105,7 @@ const mockBackend = vi.hoisted(() => ({
   load: vi.fn(() => Promise.resolve()),
   online: false,
   url: "http://localhost:3000",
-  client: { heartbeat: vi.fn(() => Promise.resolve()), relayLaunch: vi.fn() },
+  client: { relayLaunch: vi.fn() },
 }));
 vi.mock("@/store/backend", () => ({
   DEFAULT_URL: "http://localhost:3000",
@@ -130,7 +130,7 @@ vi.mock("@/store/machine", () => ({
 }));
 
 const mockMachines = vi.hoisted(() => ({
-  machines: [] as Array<{ id: string; name: string; hostname: string; pairedAt: string; lastSeenAt: string | null; online: boolean }>,
+  machines: [] as Array<{ id: string; name: string; hostname: string; pairedAt: string; online: boolean }>,
   load: vi.fn(),
 }));
 vi.mock("@/store/machines", () => ({
@@ -154,6 +154,7 @@ const mockControlClient = vi.hoisted(() => ({
   connect: vi.fn(),
   close: vi.fn(),
   onLaunch: undefined as undefined | ((workspace: { name: string }, spawned: { sessionId: string }) => void),
+  onNotFound: undefined as undefined | (() => void),
 }));
 vi.mock("@/lib/MachineControlClient", () => ({ machineControlClient: mockControlClient }));
 
@@ -304,7 +305,6 @@ beforeEach(() => {
   mockMachine.load.mockClear();
   mockMachine.pair.mockClear();
   mockMachine.clearPairing.mockClear().mockResolvedValue(undefined);
-  mockBackend.client.heartbeat.mockClear().mockResolvedValue(undefined);
   mockMachines.machines = [];
   mockMachines.load.mockClear();
   mockControlClient.connect.mockClear();
@@ -823,70 +823,6 @@ describe("machine pairing", () => {
   });
 });
 
-describe("machine heartbeat", () => {
-  beforeEach(() => {
-    vi.useFakeTimers();
-    // Heartbeats only make sense against a configured (non-default) backend —
-    // see "does not heartbeat when the backend is unconfigured" below for the
-    // default-URL case.
-    mockBackend.url = "http://myserver:4000";
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
-    mockBackend.url = "http://localhost:3000";
-  });
-
-  it("heartbeats the paired machine every 30s", async () => {
-    mockMachine.machineId = "machine-1";
-    renderApp();
-    await vi.advanceTimersByTimeAsync(30_000);
-    expect(mockBackend.client.heartbeat).toHaveBeenCalledWith("machine-1");
-  });
-
-  it("heartbeats with a machine paired mid-session, without needing an effect restart", async () => {
-    mockMachine.machineId = null;
-    renderApp();
-    // Pairing happens after mount — the interval must read machineId fresh
-    // on each tick (useMachine.getState()) rather than close over the value
-    // captured at mount, so no remount/effect-restart is needed here.
-    mockMachine.machineId = "machine-2";
-    await vi.advanceTimersByTimeAsync(30_000);
-    expect(mockBackend.client.heartbeat).toHaveBeenCalledWith("machine-2");
-  });
-
-  it("does not heartbeat when unpaired", async () => {
-    mockMachine.machineId = null;
-    renderApp();
-    await vi.advanceTimersByTimeAsync(30_000);
-    expect(mockBackend.client.heartbeat).not.toHaveBeenCalled();
-  });
-
-  it("does not heartbeat when the backend is unconfigured (default URL), even if paired", async () => {
-    mockBackend.url = "http://localhost:3000";
-    mockMachine.machineId = "machine-1";
-    renderApp();
-    await vi.advanceTimersByTimeAsync(30_000);
-    expect(mockBackend.client.heartbeat).not.toHaveBeenCalled();
-  });
-
-  it("clears the stale pairing when the heartbeat 404s", async () => {
-    mockMachine.machineId = "machine-1";
-    mockBackend.client.heartbeat.mockRejectedValue(Object.assign(new Error("not found"), { status: 404 }));
-    renderApp();
-    await vi.advanceTimersByTimeAsync(30_000);
-    expect(mockMachine.clearPairing).toHaveBeenCalledTimes(1);
-  });
-
-  it("does not clear pairing on a non-404 heartbeat failure", async () => {
-    mockMachine.machineId = "machine-1";
-    mockBackend.client.heartbeat.mockRejectedValue(new Error("network error"));
-    renderApp();
-    await vi.advanceTimersByTimeAsync(30_000);
-    expect(mockMachine.clearPairing).not.toHaveBeenCalled();
-  });
-});
-
 describe("machine control socket", () => {
   it("connects once paired against a configured backend", () => {
     mockBackend.url = "http://myserver:4000";
@@ -929,6 +865,16 @@ describe("machine control socket", () => {
       expect.objectContaining({ description: expect.stringContaining("My WB") }),
     );
   });
+
+  it("clears the stale pairing when the control client reports the machine not found", () => {
+    mockBackend.url = "http://myserver:4000";
+    mockMachine.machineId = "machine-1";
+    renderApp();
+
+    mockControlClient.onNotFound?.();
+
+    expect(mockMachine.clearPairing).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("workspace-machine launch gating", () => {
@@ -970,7 +916,7 @@ describe("workspace-machine launch gating", () => {
   it("names the home machine in the message when it resolves from the machines list", () => {
     mockMachine.machineId = "this-machine";
     mockMachines.machines = [
-      { id: "other-machine", name: "Homelab", hostname: "homelab", pairedAt: "2024-01-01", lastSeenAt: null, online: true },
+      { id: "other-machine", name: "Homelab", hostname: "homelab", pairedAt: "2024-01-01", online: true },
     ];
     mockStore.workspaces = [HOMED_ELSEWHERE];
     mockStore.activeId = WORKBENCH.id;
@@ -1012,7 +958,7 @@ describe("workspace-machine launch gating", () => {
   it("shows a 'Request remote launch' button in the header when the home machine is online", () => {
     mockMachine.machineId = "this-machine";
     mockMachines.machines = [
-      { id: "other-machine", name: "Homelab", hostname: "homelab", pairedAt: "2024-01-01", lastSeenAt: null, online: true },
+      { id: "other-machine", name: "Homelab", hostname: "homelab", pairedAt: "2024-01-01", online: true },
     ];
     mockStore.workspaces = [HOMED_ELSEWHERE];
     mockStore.activeId = WORKBENCH.id;
@@ -1024,7 +970,7 @@ describe("workspace-machine launch gating", () => {
   it("disables 'Request remote launch' when this machine isn't paired", () => {
     mockMachine.machineId = null;
     mockMachines.machines = [
-      { id: "other-machine", name: "Homelab", hostname: "homelab", pairedAt: "2024-01-01", lastSeenAt: null, online: true },
+      { id: "other-machine", name: "Homelab", hostname: "homelab", pairedAt: "2024-01-01", online: true },
     ];
     mockStore.workspaces = [HOMED_ELSEWHERE];
     mockStore.activeId = WORKBENCH.id;
@@ -1036,7 +982,7 @@ describe("workspace-machine launch gating", () => {
   it("triggers relayLaunch and watches the returned session when 'Request remote launch' is clicked", async () => {
     mockMachine.machineId = "this-machine";
     mockMachines.machines = [
-      { id: "other-machine", name: "Homelab", hostname: "homelab", pairedAt: "2024-01-01", lastSeenAt: null, online: true },
+      { id: "other-machine", name: "Homelab", hostname: "homelab", pairedAt: "2024-01-01", online: true },
     ];
     mockStore.workspaces = [HOMED_ELSEWHERE];
     mockStore.activeId = WORKBENCH.id;
@@ -1056,7 +1002,7 @@ describe("workspace-machine launch gating", () => {
   it("does not call relayLaunch when this machine isn't paired", () => {
     mockMachine.machineId = null;
     mockMachines.machines = [
-      { id: "other-machine", name: "Homelab", hostname: "homelab", pairedAt: "2024-01-01", lastSeenAt: null, online: true },
+      { id: "other-machine", name: "Homelab", hostname: "homelab", pairedAt: "2024-01-01", online: true },
     ];
     mockStore.workspaces = [HOMED_ELSEWHERE];
     mockStore.activeId = WORKBENCH.id;
@@ -1071,7 +1017,7 @@ describe("workspace-machine launch gating", () => {
   it("disables the button and shows 'Requesting…' while the relay launch is in flight", async () => {
     mockMachine.machineId = "this-machine";
     mockMachines.machines = [
-      { id: "other-machine", name: "Homelab", hostname: "homelab", pairedAt: "2024-01-01", lastSeenAt: null, online: true },
+      { id: "other-machine", name: "Homelab", hostname: "homelab", pairedAt: "2024-01-01", online: true },
     ];
     mockStore.workspaces = [HOMED_ELSEWHERE];
     mockStore.activeId = WORKBENCH.id;
@@ -1099,7 +1045,7 @@ describe("workspace-machine launch gating", () => {
   it("shows an error toast when relayLaunch fails", async () => {
     mockMachine.machineId = "this-machine";
     mockMachines.machines = [
-      { id: "other-machine", name: "Homelab", hostname: "homelab", pairedAt: "2024-01-01", lastSeenAt: null, online: true },
+      { id: "other-machine", name: "Homelab", hostname: "homelab", pairedAt: "2024-01-01", online: true },
     ];
     mockStore.workspaces = [HOMED_ELSEWHERE];
     mockStore.activeId = WORKBENCH.id;

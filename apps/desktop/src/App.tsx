@@ -156,27 +156,9 @@ function App() {
     const t = setTimeout(() => { getHljs().catch(() => {}); }, 1500);
     // Probe backend every 30 s to detect reconnect and sync pending mutations
     const probeInterval = setInterval(() => { probe().catch(() => {}); }, 30_000);
-    // Heartbeat every 30 s once paired — best-effort, keeps other machines'
-    // "online" view of this one accurate. Read machineId and the backend URL
-    // fresh each tick rather than depending on them, so pairing mid-session
-    // (or reverting the backend URL to the default) doesn't need a separate
-    // effect restart — and doesn't wrongly heartbeat against a URL the user
-    // has since pointed away from pairing entirely. A 404 means the backend
-    // no longer knows this machine (e.g. its DB was reset) — drop the stale
-    // pairing so the dialog reappears instead of heartbeating a 404 forever.
-    const heartbeatInterval = setInterval(() => {
-      const id = useMachine.getState().machineId;
-      if (!id || useBackend.getState().url === DEFAULT_URL) return;
-      useBackend.getState().client.heartbeat(id).catch((err: unknown) => {
-        if ((err as { status?: number })?.status === 404) {
-          useMachine.getState().clearPairing().catch(() => {});
-        }
-      });
-    }, 30_000);
     return () => {
       clearTimeout(t);
       clearInterval(probeInterval);
-      clearInterval(heartbeatInterval);
     };
   }, [load, loadSettings, loadBackend, loadMachine, loadMachines, probe, checkAgentAvailability]);
 
@@ -191,9 +173,17 @@ function App() {
         description: `${workspace.name} was launched here on another machine's behalf.`,
       });
     };
+    // The backend closes the control socket with code 1008 when it no longer
+    // recognizes this machine id (e.g. its DB was reset) — drop the stale
+    // local pairing so the pairing dialog reappears, mirroring the old
+    // REST-heartbeat 404 handling this replaces.
+    machineControlClient.onNotFound = () => {
+      useMachine.getState().clearPairing().catch(() => {});
+    };
     machineControlClient.connect(machineId);
     return () => {
       machineControlClient.onLaunch = undefined;
+      machineControlClient.onNotFound = undefined;
       machineControlClient.close();
     };
   }, [machineId, backendConfigured]);
