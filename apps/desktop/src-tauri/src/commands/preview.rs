@@ -50,16 +50,47 @@ pub async fn preview_open(
         .get_window("main")
         .ok_or_else(|| "main window not found".to_string())?;
 
-    // Unconditional evict: if cleanup fired preview_close before this open's insert,
-    // the close was a no-op (map was empty); this removes any webview left from that window.
-    if let Some(existing) = lock(&state).remove(&id) {
+    // WebView2 shares one browser process per user-data folder, and silently fails
+    // to attach a controller when a second environment is created with different
+    // browser arguments: add_child still reports success, but the child stays an
+    // empty input-swallowing host that also leaks its HWND on close. Mirror the
+    // main window's configured args so the environments always match.
+    let main_args = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|w| w.label == "main")
+        .and_then(|w| w.additional_browser_args.clone());
+
+    let label = format!("preview-{id}-{}", PREVIEW_COUNTER.fetch_add(1, Ordering::Relaxed));
+    let mut builder = WebviewBuilder::new(label, WebviewUrl::External(parsed));
+    if let Some(args) = &main_args {
+        builder = builder.additional_browser_args(args);
+    }
+
+    // Hold the lock across evict + add_child + insert (no awaits, and the main
+    // thread never takes this lock, so blocking here is safe): two concurrent
+    // opens for the same id could otherwise interleave, and the loser's insert
+    // would replace the winner's entry — orphaning a live webview that nothing
+    // can ever close.
+    let mut map = lock(&state);
+    if map.get(&id).is_some_and(|e| e.gen > gen) {
+        // A newer open already won. Opening anyway would evict its webview, and
+        // this stale webview would then be closed by its own effect cleanup,
+        // leaving the pane blank.
+        return Ok(());
+    }
+    // Evict any previous webview for this id: if cleanup fired preview_close before
+    // this open's insert, the close was a no-op (map was empty); this removes any
+    // webview left from that window.
+    if let Some(existing) = map.remove(&id) {
         let _ = existing.webview.close();
     }
 
-    let label = format!("preview-{id}-{}", PREVIEW_COUNTER.fetch_add(1, Ordering::Relaxed));
     let webview = window
         .add_child(
-            WebviewBuilder::new(label, WebviewUrl::External(parsed)),
+            builder,
             tauri::LogicalPosition::new(x, y),
             tauri::LogicalSize::new(w, h),
         )
@@ -68,7 +99,6 @@ pub async fn preview_open(
     // add_child shows the webview immediately; hide it before returning so a pane
     // opened for a hidden workspace never paints over the active one. Insert first
     // so a failed hide still leaves the webview tracked and reachable for cleanup.
-    let mut map = lock(&state);
     map.insert(id.clone(), PreviewEntry { gen, webview });
     if !visible {
         map.get(&id).unwrap().webview.hide().map_err(|e| e.to_string())?;
