@@ -104,9 +104,12 @@ describe("CodeViewer", () => {
     );
     render(<CodeViewer {...DEFAULT_PROPS} filename="README.md" />);
 
+    // MarkdownHtml populates its container in its own effect, one commit after
+    // the wrapping .md-preview div mounts — wait for the content itself, not
+    // just the element, or this can read the div before it's populated.
     const preview = await waitFor(() => {
       const el = document.querySelector(".md-preview");
-      expect(el).toBeInTheDocument();
+      expect(el?.textContent).toContain("ok");
       return el!;
     });
 
@@ -114,7 +117,6 @@ describe("CodeViewer", () => {
     expect(preview.querySelector("[onerror]")).toBeNull();
     expect(preview.innerHTML).not.toContain("onerror");
     expect(preview.innerHTML).not.toContain("<script");
-    expect(preview.textContent).toContain("ok");
   });
 
   it("shows the error message when invoke rejects with a string", async () => {

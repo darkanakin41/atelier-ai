@@ -5,6 +5,7 @@ import { getHljs } from "@/lib/highlight";
 import { renderMarkdown } from "@/lib/markdown";
 import { parseError } from "@/lib/error";
 import { localOrRemote } from "@/lib/workspaceIpc";
+import { MarkdownHtml } from "@/components/molecules/MarkdownHtml";
 
 const EXT_LANG: Record<string, string> = {
   ts: "typescript", tsx: "typescript",
@@ -125,10 +126,7 @@ export function CodeViewer({ filename, path, remoteHost, hideHeader, onClose }: 
           {error}
         </p>
       ) : mdHtml !== null ? (
-        <div
-          className="md-preview flex-1 overflow-auto px-4 py-3 text-sm"
-          dangerouslySetInnerHTML={{ __html: mdHtml }}
-        />
+        <MarkdownHtml className="md-preview flex-1 overflow-auto px-4 py-3 text-sm" html={mdHtml} />
       ) : (
         <div className="flex-1 overflow-auto">
           <table className="w-full border-collapse">
