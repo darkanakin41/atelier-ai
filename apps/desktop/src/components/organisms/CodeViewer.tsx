@@ -1,14 +1,17 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { Check, Copy, X } from "lucide-react";
+import { Check, Copy, Search, X } from "lucide-react";
 import { getHljs } from "@/lib/highlight";
 import { renderMarkdown } from "@/lib/markdown";
 import { parseError, isBinaryFileError } from "@/lib/error";
 import { localOrRemote } from "@/lib/workspaceIpc";
 import { getFileExtension } from "@/lib/fileExtension";
+import { findMatchingLines } from "@/lib/codeSearch";
 import { MarkdownHtml } from "@/components/molecules/MarkdownHtml";
+import { CodeSearchBar } from "@/components/molecules/CodeSearchBar";
+import { IconButton } from "@/components/atoms/IconButton";
 
 const EXT_LANG: Record<string, string> = {
   ts: "typescript", tsx: "typescript",
@@ -82,6 +85,9 @@ export function CodeViewer({ filename, path, remoteHost, hideHeader, onClose, on
   const [error, setError] = useState<string | null>(null);
   const [isBinary, setIsBinary] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [matchIndex, setMatchIndex] = useState(0);
   const parentRef = useRef<HTMLDivElement>(null);
 
   const lines = highlighted ?? [];
@@ -92,6 +98,15 @@ export function CodeViewer({ filename, path, remoteHost, hideHeader, onClose, on
     overscan: 16,
   });
 
+  const contentLines = useMemo(() => content?.split("\n") ?? [], [content]);
+  const matches = useMemo(() => findMatchingLines(contentLines, searchQuery), [contentLines, searchQuery]);
+  const matchSet = useMemo(() => new Set(matches), [matches]);
+  const currentMatch = matches.length > 0 ? matches[Math.min(matchIndex, matches.length - 1)] : undefined;
+
+  useEffect(() => {
+    if (currentMatch !== undefined) virtualizer.scrollToIndex(currentMatch, { align: "center" });
+  }, [currentMatch, virtualizer]);
+
   useEffect(() => {
     let cancelled = false;
     setContent(null);
@@ -100,6 +115,9 @@ export function CodeViewer({ filename, path, remoteHost, hideHeader, onClose, on
     setLoading(true);
     setError(null);
     setIsBinary(false);
+    setSearchOpen(false);
+    setSearchQuery("");
+    setMatchIndex(0);
 
     const [cmd, args] = localOrRemote(remoteHost, "local_read_file", "remote_read_file", { path });
 
@@ -142,8 +160,37 @@ export function CodeViewer({ filename, path, remoteHost, hideHeader, onClose, on
       .catch(() => {});
   }
 
+  const canSearch = highlighted !== null;
+
+  function nextMatch() {
+    if (matches.length === 0) return;
+    setMatchIndex((i) => (i + 1) % matches.length);
+  }
+
+  function prevMatch() {
+    if (matches.length === 0) return;
+    setMatchIndex((i) => (i - 1 + matches.length) % matches.length);
+  }
+
+  function closeSearch() {
+    setSearchOpen(false);
+    setSearchQuery("");
+    setMatchIndex(0);
+    // The closed search bar's input/close button is unmounted, so the browser
+    // would otherwise drop focus to <body> — return it to the code pane so
+    // Ctrl+F can reopen search immediately without an extra click first.
+    parentRef.current?.focus();
+  }
+
+  function handleRootKeyDown(e: KeyboardEvent<HTMLDivElement>) {
+    if (canSearch && e.ctrlKey && e.key === "f") {
+      e.preventDefault();
+      setSearchOpen(true);
+    }
+  }
+
   return (
-    <div className="flex h-full w-full flex-col overflow-hidden">
+    <div className="flex h-full w-full flex-col overflow-hidden" onKeyDown={handleRootKeyDown}>
       {!hideHeader && (
         <div className="flex shrink-0 items-center gap-1.5 border-b border-border px-2 py-1.5">
           <span
@@ -152,25 +199,24 @@ export function CodeViewer({ filename, path, remoteHost, hideHeader, onClose, on
           >
             {filename}
           </span>
+          {canSearch && <IconButton icon={Search} onClick={() => setSearchOpen(true)} title="Find in file" />}
           {!loading && !error && !isBinary && content !== null && (
-            <button
-              type="button"
-              onClick={handleCopy}
-              title="Copy"
-              className="shrink-0 rounded p-0.5 text-muted-foreground/40 transition-colors hover:bg-muted/60 hover:text-foreground"
-            >
-              {copied ? <Check className="size-2.5" /> : <Copy className="size-2.5" />}
-            </button>
+            <IconButton icon={copied ? Check : Copy} onClick={handleCopy} title="Copy" />
           )}
-          <button
-            type="button"
-            onClick={onClose}
-            title="Close"
-            className="shrink-0 rounded p-0.5 text-muted-foreground/40 transition-colors hover:bg-muted/60 hover:text-foreground"
-          >
-            <X className="size-2.5" />
-          </button>
+          <IconButton icon={X} onClick={onClose} title="Close" />
         </div>
+      )}
+
+      {searchOpen && canSearch && (
+        <CodeSearchBar
+          query={searchQuery}
+          onQueryChange={(q) => { setSearchQuery(q); setMatchIndex(0); }}
+          matchCount={matches.length}
+          currentIndex={Math.min(matchIndex, Math.max(matches.length - 1, 0))}
+          onNext={nextMatch}
+          onPrev={prevMatch}
+          onClose={closeSearch}
+        />
       )}
 
       {loading ? (
@@ -195,12 +241,18 @@ export function CodeViewer({ filename, path, remoteHost, hideHeader, onClose, on
           onWikilinkClick={onWikilinkClick}
         />
       ) : (
-        <div ref={parentRef} className="flex-1 overflow-auto">
+        <div ref={parentRef} className="flex-1 overflow-auto outline-none" tabIndex={0}>
           <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
             {virtualizer.getVirtualItems().map((vItem) => (
               <div
                 key={vItem.key}
-                className="flex hover:bg-muted/20"
+                className={`flex hover:bg-muted/20 ${
+                  vItem.index === currentMatch
+                    ? "bg-[var(--amber)]/25"
+                    : matchSet.has(vItem.index)
+                      ? "bg-[var(--amber)]/10"
+                      : ""
+                }`}
                 // min-width fills short lines to the pane's width for the hover
                 // highlight; width: max-content lets long lines grow past it so
                 // the scroll container picks up horizontal scroll, same as the
