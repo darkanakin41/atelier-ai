@@ -325,14 +325,29 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       return true;
     });
 
-    // Fit synchronously on resize. rAF-based debouncing starves the fit during
-    // a continuous drag (esp. a live OS window resize, where rAF is throttled),
-    // leaving the grid the wrong size with torn WebGL artifacts until release.
-    // Safe to run inline: the observed element is flex-sized, so resizing the
-    // inner grid can't change it back (no feedback loop), and fit() only does
-    // real work when cols/rows cross a cell boundary.
+    // Coalesce fit() to at most once per animation frame: a continuous drag
+    // can fire the ResizeObserver callback multiple times before the next
+    // paint, so without this fit() (a synchronous layout read + xterm
+    // resize) runs unthrottled per event, which is real per-frame cost.
+    // A live OS window-resize drag on Windows runs inside a modal message
+    // loop that can suspend rAF entirely until the drag ends, which would
+    // starve the fit and reproduce the stale-grid/torn-WebGL artifacts a
+    // prior version of this code used a synchronous fit() to avoid — the
+    // setTimeout fallback below bounds that stall so fit() still runs even
+    // if rAF never fires mid-drag.
+    let fitFrame: number | null = null;
+    let fitTimer: ReturnType<typeof setTimeout> | null = null;
     const observer = new ResizeObserver(() => {
-      fitAddon.fit();
+      if (fitFrame !== null || fitTimer !== null) return;
+      const runFit = () => {
+        if (fitFrame !== null) cancelAnimationFrame(fitFrame);
+        if (fitTimer !== null) clearTimeout(fitTimer);
+        fitFrame = null;
+        fitTimer = null;
+        fitAddon.fit();
+      };
+      fitFrame = requestAnimationFrame(runFit);
+      fitTimer = setTimeout(runFit, 32);
     });
     observer.observe(containerRef.current);
 
@@ -341,6 +356,8 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
 
     return () => {
       observer.disconnect();
+      if (fitFrame !== null) cancelAnimationFrame(fitFrame);
+      if (fitTimer !== null) clearTimeout(fitTimer);
       window.removeEventListener(`focus-terminal:${sessionId}`, focusHandler);
       rendererPool.unregister(ptyId);
       osc52Handler.dispose();
