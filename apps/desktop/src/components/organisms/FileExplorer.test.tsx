@@ -131,6 +131,39 @@ describe("FileExplorer", () => {
     expect(button?.className).toContain("bg-muted/40");
   });
 
+  it("renders a distinct icon color for recognized file extensions", async () => {
+    mockInvoke.mockResolvedValue([
+      { name: "index.ts", is_dir: false },
+      { name: "README.md", is_dir: false },
+    ]);
+    render(<FileExplorer {...DEFAULT_PROPS} />);
+    await waitFor(() => expect(screen.getByText("index.ts")).toBeInTheDocument());
+
+    const tsIcon = screen.getByText("index.ts").closest("button")?.querySelector("svg");
+    const mdIcon = screen.getByText("README.md").closest("button")?.querySelector("svg");
+
+    expect(tsIcon).toBeTruthy();
+    expect(mdIcon).toBeTruthy();
+    expect(tsIcon?.style.color).not.toBe(mdIcon?.style.color);
+  });
+
+  it("renders a distinct icon color for recognized file extensions in the recent-files list", async () => {
+    mockInvoke.mockResolvedValue([]);
+    const recentFiles = [
+      { name: "index.ts", path: "/home/user/project/index.ts" },
+      { name: "README.md", path: "/home/user/project/README.md" },
+    ];
+    render(<FileExplorer {...DEFAULT_PROPS} recentFiles={recentFiles} />);
+    await waitFor(() => expect(screen.getByText("index.ts")).toBeInTheDocument());
+
+    const tsIcon = screen.getByText("index.ts").closest("button")?.querySelector("svg");
+    const mdIcon = screen.getByText("README.md").closest("button")?.querySelector("svg");
+
+    expect(tsIcon).toBeTruthy();
+    expect(mdIcon).toBeTruthy();
+    expect(tsIcon?.style.color).not.toBe(mdIcon?.style.color);
+  });
+
   it("navigating into a directory calls onNavigate with the appended path", async () => {
     mockInvoke.mockResolvedValue(DIRS_AND_FILES);
     const onNavigate = vi.fn();

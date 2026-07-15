@@ -5,3 +5,7 @@ export function parseError(e: unknown): string {
   }
   return String(e);
 }
+
+export function isBinaryFileError(e: unknown): boolean {
+  return e !== null && typeof e === "object" && (e as { code?: unknown }).code === "parse_error";
+}

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { ArrowLeft, Clock, File, Folder } from "lucide-react";
+import { ArrowLeft, Clock, Folder } from "lucide-react";
 import { parseError } from "@/lib/error";
+import { getFileIcon } from "@/lib/fileIcons";
 import { localOrRemote } from "@/lib/workspaceIpc";
 import { EmptyState } from "@/components/atoms/EmptyState";
 import { LoadingSpinner } from "@/components/atoms/LoadingSpinner";
@@ -163,18 +164,21 @@ export function FileExplorer({
                     </div>
                   )}
 
-                  {item.kind === "recent" && (
-                    <button
-                      type="button"
-                      onClick={() => onFileSelect?.(item.file)}
-                      className={`flex h-full w-full items-center gap-2 rounded px-4 text-left transition-colors hover:bg-muted/60 hover:text-foreground ${
-                        selectedPath === item.file.path ? "bg-muted/40 text-foreground" : "text-muted-foreground/40"
-                      }`}
-                    >
-                      <File className="size-3 shrink-0" />
-                      <span className="min-w-0 flex-1 truncate font-mono text-[10px]">{item.file.name}</span>
-                    </button>
-                  )}
+                  {item.kind === "recent" && (() => {
+                    const { Icon, color } = getFileIcon(item.file.name);
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => onFileSelect?.(item.file)}
+                        className={`flex h-full w-full items-center gap-2 rounded px-4 text-left transition-colors hover:bg-muted/60 hover:text-foreground ${
+                          selectedPath === item.file.path ? "bg-muted/40 text-foreground" : "text-muted-foreground/40"
+                        }`}
+                      >
+                        <Icon className="size-3 shrink-0" style={{ color }} />
+                        <span className="min-w-0 flex-1 truncate font-mono text-[10px]">{item.file.name}</span>
+                      </button>
+                    );
+                  })()}
 
                   {item.kind === "separator" && (
                     <div className="mx-4 my-1 h-px bg-border/50" />
@@ -194,6 +198,7 @@ export function FileExplorer({
                   {item.kind === "file" && (() => {
                     const relPath = [...currentPath, item.entry.name].join("/");
                     const fileStatus = gitStatus?.[relPath];
+                    const { Icon, color } = getFileIcon(item.entry.name);
                     return (
                       <button
                         type="button"
@@ -204,7 +209,7 @@ export function FileExplorer({
                             : "text-muted-foreground/40"
                         }`}
                       >
-                        <File className="size-3 shrink-0" />
+                        <Icon className="size-3 shrink-0" style={{ color }} />
                         {fileStatus && (
                           <span
                             className="shrink-0 font-mono text-[9px] font-bold leading-none"
