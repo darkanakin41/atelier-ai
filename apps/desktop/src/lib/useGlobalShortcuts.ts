@@ -1,0 +1,117 @@
+import { useCallback, useEffect, type Dispatch, type SetStateAction } from "react";
+import { collectLeaves } from "@/lib/paneTree";
+import type { WorkspaceLayout, SplitDirection } from "@/store/workspaces";
+import type { SessionStatus } from "@/lib/sessionStatus";
+
+type UseGlobalShortcutsOptions = {
+  activeId: string | undefined;
+  activeLayout: WorkspaceLayout | undefined;
+  isWorkbenchSpace: boolean;
+  canLaunchHere: boolean;
+  addSession: (workspaceId: string) => void;
+  addTerminalSession: (workspaceId: string) => void;
+  deactivate: () => void;
+  splitPane: (workspaceId: string, sessionId: string, direction: SplitDirection, kind: "agent") => void;
+  focusAdjacentPane: (direction: "left" | "right" | "up" | "down") => void;
+  closeSession: (workspaceId: string, sessionId: string) => void;
+  requestClosePane: (status: SessionStatus, onConfirmedClose: () => void) => void;
+  setShortcutsOpen: Dispatch<SetStateAction<boolean>>;
+  setPaletteOpen: Dispatch<SetStateAction<boolean>>;
+  setResizeMode: Dispatch<SetStateAction<boolean>>;
+  setFullscreenSessionId: Dispatch<SetStateAction<string | undefined>>;
+};
+
+// Registers the app-wide keyboard-shortcut handling and a global keydown
+// listener that skips terminals (they get raw keystrokes via xterm itself).
+// Returns handleShortcut so it can also be wired directly into a focused
+// SessionPane's onShortcut prop.
+export function useGlobalShortcuts({
+  activeId,
+  activeLayout,
+  isWorkbenchSpace,
+  canLaunchHere,
+  addSession,
+  addTerminalSession,
+  deactivate,
+  splitPane,
+  focusAdjacentPane,
+  closeSession,
+  requestClosePane,
+  setShortcutsOpen,
+  setPaletteOpen,
+  setResizeMode,
+  setFullscreenSessionId,
+}: UseGlobalShortcutsOptions) {
+  const handleShortcut = useCallback(
+    (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.ctrlKey && !e.altKey && !e.metaKey && activeLayout?.activeSessionId) {
+        window.dispatchEvent(new Event(`focus-terminal:${activeLayout.activeSessionId}`));
+        return true;
+      }
+      if (e.key === "?" && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        setShortcutsOpen(true);
+        return true;
+      }
+      if (e.ctrlKey && !e.shiftKey && e.key === "k") {
+        setPaletteOpen(true);
+        return true;
+      }
+      if (e.ctrlKey && e.shiftKey && e.key === "T") {
+        if (activeId && isWorkbenchSpace && canLaunchHere) addSession(activeId);
+        return true;
+      }
+      if (e.ctrlKey && e.shiftKey && e.key === "S") {
+        if (activeId && isWorkbenchSpace && canLaunchHere) addTerminalSession(activeId);
+        return true;
+      }
+      if (e.ctrlKey && e.shiftKey && e.key === "N") {
+        deactivate();
+        return true;
+      }
+      if (e.ctrlKey && e.shiftKey && e.key === "R" && isWorkbenchSpace) {
+        setResizeMode((m) => !m);
+        return true;
+      }
+      if (e.ctrlKey && e.altKey && (e.key === "ArrowRight" || e.key === "ArrowDown")) {
+        const sid = activeLayout?.activeSessionId;
+        if (activeId && sid && canLaunchHere) {
+          splitPane(activeId, sid, e.key === "ArrowRight" ? "horizontal" : "vertical", "agent");
+        }
+        return true;
+      }
+      if (e.ctrlKey && e.altKey && e.key === "h") { focusAdjacentPane("left"); return true; }
+      if (e.ctrlKey && e.altKey && e.key === "l") { focusAdjacentPane("right"); return true; }
+      if (e.ctrlKey && e.altKey && e.key === "k") { focusAdjacentPane("up"); return true; }
+      if (e.ctrlKey && e.altKey && e.key === "j") { focusAdjacentPane("down"); return true; }
+      if (e.ctrlKey && e.altKey && e.key === "w") {
+        const sid = activeLayout?.activeSessionId;
+        const activeSession =
+          activeLayout?.root && sid
+            ? collectLeaves(activeLayout.root).find((l) => l.session.sessionId === sid)?.session
+            : undefined;
+        if (activeId && sid && activeSession) {
+          const closeFocusedPane = () => {
+            setFullscreenSessionId((cur) => (cur === sid ? undefined : cur));
+            closeSession(activeId, sid);
+          };
+          requestClosePane(activeSession.status, closeFocusedPane);
+        }
+        return true;
+      }
+      return false;
+    },
+    [activeId, addSession, addTerminalSession, deactivate, activeLayout, splitPane, focusAdjacentPane, isWorkbenchSpace, canLaunchHere, closeSession, requestClosePane, setShortcutsOpen, setPaletteOpen, setResizeMode, setFullscreenSessionId],
+  );
+
+  // Catch shortcuts when focus is outside any terminal
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if ((document.activeElement as Element)?.classList.contains("xterm-helper-textarea")) return;
+      handleShortcut(e);
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [handleShortcut]);
+
+  return handleShortcut;
+}

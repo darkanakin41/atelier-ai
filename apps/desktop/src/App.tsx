@@ -1,6 +1,5 @@
-import { useEffect, useCallback, useState, useRef } from "react";
+import { useEffect, useCallback, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { listen } from "@tauri-apps/api/event";
 import {
   DndContext,
   PointerSensor,
@@ -37,19 +36,19 @@ import { useConfirm } from "@/lib/useConfirm";
 import { LaunchPopover } from "@/components/molecules/LaunchPopover";
 import { WatchPopover } from "@/components/molecules/WatchPopover";
 import { remoteStatusFilePath } from "@/lib/statusFile";
-import { getHljs } from "@/lib/highlight";
 import { useNotificationWatcher } from "@/lib/useNotificationWatcher";
 import { useResizeMode } from "@/lib/useResizeMode";
+import { useAppBootstrap } from "@/lib/useAppBootstrap";
+import { useGlobalShortcuts } from "@/lib/useGlobalShortcuts";
+import { useTrayLifecycle } from "@/lib/useTrayLifecycle";
 import { StatusBar } from "@/components/atoms/StatusBar";
 import { useWorkspaces, useActiveWorkspace, useActiveLayout } from "@/store/workspaces";
 import { useSettings } from "@/store/settings";
 import { useBackend, DEFAULT_URL } from "@/store/backend";
 import { useMachine } from "@/store/machine";
 import { useMachines } from "@/store/machines";
-import { machineControlClient } from "@/lib/MachineControlClient";
 import { canLaunchWorkspace, resolveHomeMachine } from "@/lib/workspaceMachine";
 import { MachinePairingDialog } from "@/components/organisms/MachinePairingDialog";
-import { useAgentAvailability } from "@/store/agentAvailability";
 import { WindowControls } from "@/components/molecules/WindowControls";
 
 function App() {
@@ -58,7 +57,6 @@ function App() {
   const activeId = useWorkspaces((s) => s.activeId);
   const layouts = useWorkspaces((s) => s.layouts);
   const loaded = useWorkspaces((s) => s.loaded);
-  const load = useWorkspaces((s) => s.load);
   const addSession = useWorkspaces((s) => s.addSession);
   const addTerminalSession = useWorkspaces((s) => s.addTerminalSession);
   const closeSession = useWorkspaces((s) => s.closeSession);
@@ -87,23 +85,18 @@ function App() {
   const activeSessionId = activeLayout?.activeSessionId;
   const isWorkbenchSpace = !!activeWorkspace && activeWorkspace.type !== "board";
 
-  const loadSettings = useSettings((s) => s.load);
   const terminalFontSize = useSettings((s) => s.terminalFontSize);
-  const checkAgentAvailability = useAgentAvailability((s) => s.checkAvailability);
   useThemeVars();
-  const loadBackend = useBackend((s) => s.load);
   const backendOnline = useBackend((s) => s.online);
   const backendUrl = useBackend((s) => s.url);
   // The backend is "configured" (and thus a real failure when down) only once the
   // user points it away from the default local URL — otherwise it's unused in 1.x.
   const backendConfigured = backendUrl !== DEFAULT_URL;
-  const probe = useWorkspaces((s) => s.probe);
-  const loadMachine = useMachine((s) => s.load);
   const pairMachine = useMachine((s) => s.pair);
   const machineId = useMachine((s) => s.machineId);
   const machineLoaded = useMachine((s) => s.loaded);
   const machines = useMachines((s) => s.machines);
-  const loadMachines = useMachines((s) => s.load);
+  useAppBootstrap();
   // Treat as launchable until this machine's own id has loaded — otherwise
   // every workspace briefly (mis)reports "homed on another machine" during
   // the async pairing-state read at boot, even when it's homed right here.
@@ -145,49 +138,6 @@ function App() {
     }
   }, [activeId, addWatchSession]);
 
-  useEffect(() => {
-    // Load backend config first so workspaces.load() uses the correct URL
-    loadBackend().then(() => load());
-    loadSettings();
-    loadMachine();
-    loadMachines();
-    checkAgentAvailability();
-    // Warm up highlight.js in the background so first file open is instant
-    const t = setTimeout(() => { getHljs().catch(() => {}); }, 1500);
-    // Probe backend every 30 s to detect reconnect and sync pending mutations
-    const probeInterval = setInterval(() => { probe().catch(() => {}); }, 30_000);
-    return () => {
-      clearTimeout(t);
-      clearInterval(probeInterval);
-    };
-  }, [load, loadSettings, loadBackend, loadMachine, loadMachines, probe, checkAgentAvailability]);
-
-  // Connect once paired against a configured backend; MachineControlClient
-  // handles its own reconnect-with-backoff on an unexpected drop, so this
-  // effect only needs to react to the small set of things that should
-  // actually open/close the connection outright.
-  useEffect(() => {
-    if (!machineId || !backendConfigured) return;
-    machineControlClient.onLaunch = (workspace) => {
-      toast.info("Hosting a remote session", {
-        description: `${workspace.name} was launched here on another machine's behalf.`,
-      });
-    };
-    // The backend closes the control socket with code 1008 when it no longer
-    // recognizes this machine id (e.g. its DB was reset) — drop the stale
-    // local pairing so the pairing dialog reappears, mirroring the old
-    // REST-heartbeat 404 handling this replaces.
-    machineControlClient.onNotFound = () => {
-      useMachine.getState().clearPairing().catch(() => {});
-    };
-    machineControlClient.connect(machineId);
-    return () => {
-      machineControlClient.onLaunch = undefined;
-      machineControlClient.onNotFound = undefined;
-      machineControlClient.close();
-    };
-  }, [machineId, backendConfigured]);
-
   const [resizeMode, setResizeMode] = useResizeMode(
     activeId,
     activeSessionId,
@@ -207,66 +157,23 @@ function App() {
     setPanelWidth((w) => Math.max(120, Math.min(Math.floor(window.innerWidth / 2), w - delta)));
   }, []);
 
-  const handleShortcut = useCallback(
-    (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !e.ctrlKey && !e.altKey && !e.metaKey && activeLayout?.activeSessionId) {
-        window.dispatchEvent(new Event(`focus-terminal:${activeLayout.activeSessionId}`));
-        return true;
-      }
-      if (e.key === "?" && !e.ctrlKey && !e.altKey && !e.metaKey) {
-        setShortcutsOpen(true);
-        return true;
-      }
-      if (e.ctrlKey && !e.shiftKey && e.key === "k") {
-        setPaletteOpen(true);
-        return true;
-      }
-      if (e.ctrlKey && e.shiftKey && e.key === "T") {
-        if (activeId && isWorkbenchSpace && canLaunchHere) addSession(activeId);
-        return true;
-      }
-      if (e.ctrlKey && e.shiftKey && e.key === "S") {
-        if (activeId && isWorkbenchSpace && canLaunchHere) addTerminalSession(activeId);
-        return true;
-      }
-      if (e.ctrlKey && e.shiftKey && e.key === "N") {
-        deactivate();
-        return true;
-      }
-      if (e.ctrlKey && e.shiftKey && e.key === "R" && isWorkbenchSpace) {
-        setResizeMode((m) => !m);
-        return true;
-      }
-      if (e.ctrlKey && e.altKey && (e.key === "ArrowRight" || e.key === "ArrowDown")) {
-        const sid = activeLayout?.activeSessionId;
-        if (activeId && sid && canLaunchHere) {
-          splitPane(activeId, sid, e.key === "ArrowRight" ? "horizontal" : "vertical", "agent");
-        }
-        return true;
-      }
-      if (e.ctrlKey && e.altKey && e.key === "h") { focusAdjacentPane("left"); return true; }
-      if (e.ctrlKey && e.altKey && e.key === "l") { focusAdjacentPane("right"); return true; }
-      if (e.ctrlKey && e.altKey && e.key === "k") { focusAdjacentPane("up"); return true; }
-      if (e.ctrlKey && e.altKey && e.key === "j") { focusAdjacentPane("down"); return true; }
-      if (e.ctrlKey && e.altKey && e.key === "w") {
-        const sid = activeLayout?.activeSessionId;
-        const activeSession =
-          activeLayout?.root && sid
-            ? collectLeaves(activeLayout.root).find((l) => l.session.sessionId === sid)?.session
-            : undefined;
-        if (activeId && sid && activeSession) {
-          const closeFocusedPane = () => {
-            setFullscreenSessionId((cur) => (cur === sid ? undefined : cur));
-            closeSession(activeId, sid);
-          };
-          requestClosePane(activeSession.status, closeFocusedPane);
-        }
-        return true;
-      }
-      return false;
-    },
-    [activeId, addSession, addTerminalSession, deactivate, activeLayout, splitPane, focusAdjacentPane, isWorkbenchSpace, canLaunchHere, closeSession, requestClosePane],
-  );
+  const handleShortcut = useGlobalShortcuts({
+    activeId,
+    activeLayout,
+    isWorkbenchSpace,
+    canLaunchHere,
+    addSession,
+    addTerminalSession,
+    deactivate,
+    splitPane,
+    focusAdjacentPane,
+    closeSession,
+    requestClosePane,
+    setShortcutsOpen,
+    setPaletteOpen,
+    setResizeMode,
+    setFullscreenSessionId,
+  });
 
   // Restore terminal focus whenever the active workspace or active session changes.
   // Workspaces switch via CSS visibility (not unmount), so xterm loses focus silently.
@@ -316,55 +223,7 @@ function App() {
     void win.setTitle(`${label}${statusSuffix} · ${activeWorkspace.name}`);
   }, [activeWorkspace, activeLayout]);
 
-  // Closing the window (the Rust side hides it to the tray instead of
-  // quitting — see src-tauri/src/lib.rs) never terminates anything, so it no
-  // longer needs a confirm gate. The tray's "Quit" item is the only path that
-  // actually exits the process, so THIS is where an in-flight-agent warning
-  // belongs: it asks the frontend (via this event) to confirm, then force-
-  // closes the window (destroy() bypasses the hide-instead-of-close
-  // interceptor, so the app actually exits).
-  const layoutsRef = useRef(layouts);
-  useEffect(() => { layoutsRef.current = layouts; }, [layouts]);
-  useEffect(() => {
-    let unlisten: (() => void) | undefined;
-    let disposed = false;
-    listen("tray://quit-requested", async () => {
-      const anyBusy = Object.values(layoutsRef.current).some(
-        (l) =>
-          l.root &&
-          collectLeaves(l.root).some(
-            (leaf) => leaf.session.status === "working" || leaf.session.status === "blocked",
-          ),
-      );
-      if (anyBusy) {
-        const ok = await confirmQuit({
-          title: "Agents are still running",
-          description: "Quit anyway? Running sessions will be terminated.",
-          confirmLabel: "Quit",
-          cancelLabel: "Cancel",
-          destructive: true,
-        });
-        if (!ok) return;
-      }
-      void getCurrentWindow().destroy();
-    }).then((fn) => {
-      unlisten = fn;
-      // Cleanup may run before the registration promise resolves; invoke the
-      // freshly-resolved unlisten immediately so no listener leaks.
-      if (disposed) fn();
-    });
-    return () => { disposed = true; unlisten?.(); };
-  }, [confirmQuit]);
-
-  // Catch shortcuts when focus is outside any terminal
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      if ((document.activeElement as Element)?.classList.contains("xterm-helper-textarea")) return;
-      handleShortcut(e);
-    };
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
-  }, [handleShortcut]);
+  useTrayLifecycle(layouts, confirmQuit);
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
 
