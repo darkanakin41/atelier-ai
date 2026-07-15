@@ -24,4 +24,17 @@ describe("renderMarkdown", () => {
     const html = renderMarkdown("<img src=x onerror=alert(1)>");
     expect(html).not.toContain("onerror");
   });
+
+  it("renders a mermaid fence as a pre.mermaid container with raw source", () => {
+    const html = renderMarkdown("```mermaid\ngraph TD;\nA-->B;\n```");
+    expect(html).toContain('<pre class="mermaid">');
+    expect(html).toContain("graph TD;");
+    expect(html).toContain("A--&gt;B;");
+  });
+
+  it("still highlights non-mermaid fences as before", () => {
+    const html = renderMarkdown("```ts\nconst x = 1;\n```");
+    expect(html).toContain("<pre><code");
+    expect(html).not.toContain('class="mermaid"');
+  });
 });

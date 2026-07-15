@@ -4,6 +4,23 @@ type Hljs = typeof import("highlight.js/lib/core")["default"];
 
 let _hljs: Hljs | null = null;
 
+function escapeHtml(text: string): string {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+// Registered eagerly (not gated on hljs finishing its lazy language load) so
+// ```mermaid fences render as diagram containers from the very first paint.
+marked.use({
+  renderer: {
+    code({ text, lang }) {
+      if (lang === "mermaid") return `<pre class="mermaid">${escapeHtml(text)}</pre>`;
+      const language = lang && _hljs?.getLanguage(lang) ? lang : undefined;
+      const body = language ? _hljs!.highlight(text, { language }).value : escapeHtml(text);
+      return `<pre><code class="hljs">${body}</code></pre>`;
+    },
+  },
+});
+
 export async function getHljs(): Promise<Hljs> {
   if (_hljs) return _hljs;
   const [
@@ -60,17 +77,6 @@ export async function getHljs(): Promise<Hljs> {
   hljs.registerLanguage("swift", swiftLang.default);
   hljs.registerLanguage("kotlin", kotlinLang.default);
   hljs.registerLanguage("cmake", makeLang.default);
-  marked.use({
-    renderer: {
-      code({ text, lang }) {
-        const language = lang && hljs.getLanguage(lang) ? lang : undefined;
-        const body = language
-          ? hljs.highlight(text, { language }).value
-          : text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-        return `<pre><code class="hljs">${body}</code></pre>`;
-      },
-    },
-  });
   _hljs = hljs;
   return hljs;
 }

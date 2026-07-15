@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { marked } from "marked";
 import { getHljs } from "./highlight";
 
 describe("getHljs", () => {
@@ -31,5 +32,17 @@ describe("getHljs", () => {
     const hljs = await getHljs();
     const result = hljs.highlight('{"key":"value"}', { language: "json" });
     expect(result.value).toContain("key");
+  });
+
+  it("renders mermaid fences as a pre.mermaid container, bypassing hljs", async () => {
+    await getHljs();
+    const html = String(marked.parse("```mermaid\ngraph TD;\n```"));
+    expect(html).toContain('<pre class="mermaid">');
+    expect(html).toContain("graph TD;");
+  });
+
+  it("registers the marked code renderer before getHljs resolves", () => {
+    const html = String(marked.parse("```mermaid\nA-->B;\n```"));
+    expect(html).toContain('<pre class="mermaid">');
   });
 });

@@ -1,5 +1,6 @@
 import { marked } from "marked";
 import DOMPurify from "dompurify";
+import "@/lib/highlight";
 
 // Markdown links should open in the external browser, not navigate the WebView.
 DOMPurify.addHook("afterSanitizeAttributes", (node) => {
