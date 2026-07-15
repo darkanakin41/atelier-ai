@@ -226,6 +226,10 @@
 .md-preview p  { margin: 0.6em 0; }
 .md-preview a  { color: oklch(0.70 0.14 225); text-decoration: underline; }
 .md-preview a:hover { color: oklch(0.80 0.12 225); }
+.md-preview a.wikilink {
+    text-decoration: none; border-bottom: 1px dashed currentColor; cursor: pointer;
+}
+.md-preview a.wikilink:hover { border-bottom-style: solid; }
 .md-preview strong { font-weight: 600; color: oklch(0.93 0.008 80); }
 .md-preview em     { font-style: italic; }
 .md-preview ul, .md-preview ol { padding-left: 1.4em; margin: 0.5em 0; }

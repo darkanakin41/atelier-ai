@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { marked } from "marked";
-import { getHljs } from "./highlight";
+import { getHljs, escapeHtml } from "./highlight";
 
 describe("getHljs", () => {
   it("resolves to an hljs instance with a highlight function", async () => {
@@ -44,5 +44,21 @@ describe("getHljs", () => {
   it("registers the marked code renderer before getHljs resolves", () => {
     const html = String(marked.parse("```mermaid\nA-->B;\n```"));
     expect(html).toContain('<pre class="mermaid">');
+  });
+
+  it("escapes an unregistered-language fence's HTML-significant characters, including quotes", async () => {
+    await getHljs();
+    const html = String(marked.parse('```unknownlang\n<tag attr="value">\n```'));
+    expect(html).toContain("&lt;tag attr=&quot;value&quot;&gt;");
+  });
+});
+
+describe("escapeHtml", () => {
+  it("escapes &, <, >, and \" for safe use in both HTML text and attributes", () => {
+    expect(escapeHtml(`<a href="x">&y</a>`)).toBe("&lt;a href=&quot;x&quot;&gt;&amp;y&lt;/a&gt;");
+  });
+
+  it("leaves plain text unchanged", () => {
+    expect(escapeHtml("hello world")).toBe("hello world");
   });
 });

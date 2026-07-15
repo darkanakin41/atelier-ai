@@ -4,8 +4,8 @@ type Hljs = typeof import("highlight.js/lib/core")["default"];
 
 let _hljs: Hljs | null = null;
 
-function escapeHtml(text: string): string {
-  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+export function escapeHtml(text: string): string {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
 // Registered eagerly (not gated on hljs finishing its lazy language load) so

@@ -4,6 +4,7 @@ import { MarkdownHtml } from "@/components/molecules/MarkdownHtml";
 const PROSE =
   "font-mono text-[10px] leading-relaxed break-words text-muted-foreground/80 " +
   "[&_strong]:text-foreground [&_a]:text-[var(--amber)] [&_a]:underline [&_a]:underline-offset-2 " +
+  "[&_a.wikilink]:text-muted-foreground/70 [&_a.wikilink]:no-underline [&_a.wikilink]:border-b [&_a.wikilink]:border-dashed [&_a.wikilink]:border-muted-foreground/30 [&_a.wikilink]:cursor-default " +
   "[&_p]:my-1.5 [&_ul]:my-1.5 [&_ul]:list-disc [&_ul]:pl-4 [&_ol]:my-1.5 [&_ol]:list-decimal [&_ol]:pl-4 [&_li]:my-0.5 " +
   "[&_code]:rounded [&_code]:bg-muted/50 [&_code]:px-1 [&_code]:py-px " +
   "[&_pre]:my-2 [&_pre]:overflow-x-auto [&_pre]:rounded [&_pre]:bg-muted/30 [&_pre]:p-2 [&_pre_code]:bg-transparent [&_pre_code]:p-0 " +

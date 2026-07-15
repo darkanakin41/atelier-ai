@@ -42,10 +42,24 @@ vi.mock("@/store/machine", () => ({
 }));
 
 const mockOpenPreviewPane = vi.hoisted(() => vi.fn());
+const mockOpenFile = vi.hoisted(() => vi.fn());
 const mockPreviewDetections = vi.hoisted(() => ({ current: {} as Record<string, string> }));
+const mockWorkspaces = vi.hoisted(() => ({ current: [] as { id: string; folder: string }[] }));
 vi.mock("@/store/workspaces", () => ({
-  useWorkspaces: (sel: (s: { openPreviewPane: typeof mockOpenPreviewPane; previewDetections: Record<string, string> }) => unknown) =>
-    sel({ openPreviewPane: mockOpenPreviewPane, previewDetections: mockPreviewDetections.current }),
+  useWorkspaces: (
+    sel: (s: {
+      openPreviewPane: typeof mockOpenPreviewPane;
+      previewDetections: Record<string, string>;
+      openFile: typeof mockOpenFile;
+      workspaces: { id: string; folder: string }[];
+    }) => unknown,
+  ) =>
+    sel({
+      openPreviewPane: mockOpenPreviewPane,
+      previewDetections: mockPreviewDetections.current,
+      openFile: mockOpenFile,
+      workspaces: mockWorkspaces.current,
+    }),
 }));
 
 const mockBackendClient = vi.hoisted(() => ({ takeControl: vi.fn() }));
@@ -469,6 +483,8 @@ describe("SessionPane file kind", () => {
   beforeEach(() => {
     vi.mocked(Terminal).mockClear();
     vi.mocked(CodeViewer).mockClear();
+    mockOpenFile.mockClear();
+    mockWorkspaces.current = [];
   });
 
   it("renders CodeViewer instead of Terminal for a file-kind session", () => {
@@ -505,6 +521,49 @@ describe("SessionPane file kind", () => {
     render(<SessionPane {...baseProps} session={makeSession({ kind: "agent" })} />);
     expect(screen.getByTitle("Reset session")).toBeInTheDocument();
     expect(screen.getByTitle("Export transcript")).toBeInTheDocument();
+  });
+
+  it("passes an onWikilinkClick that resolves the path against the workspace folder and calls openFile", () => {
+    mockWorkspaces.current = [{ id: "ws-1", folder: "/repo" }];
+    render(
+      <SessionPane
+        {...baseProps}
+        workspaceId="ws-1"
+        session={makeSession({ kind: "file", name: "App.tsx", filePath: "/repo/src/App.tsx" })}
+      />,
+    );
+    const onWikilinkClick = vi.mocked(CodeViewer).mock.calls[0][0].onWikilinkClick;
+    onWikilinkClick?.("designs/cross-service-hmac-request-signing");
+    expect(mockOpenFile).toHaveBeenCalledWith("ws-1", {
+      name: "cross-service-hmac-request-signing.md",
+      path: "/repo/designs/cross-service-hmac-request-signing.md",
+    });
+  });
+
+  it("does not call openFile when the wikilink path would escape the workspace root", () => {
+    mockWorkspaces.current = [{ id: "ws-1", folder: "/repo" }];
+    render(
+      <SessionPane
+        {...baseProps}
+        workspaceId="ws-1"
+        session={makeSession({ kind: "file", name: "App.tsx", filePath: "/repo/src/App.tsx" })}
+      />,
+    );
+    const onWikilinkClick = vi.mocked(CodeViewer).mock.calls[0][0].onWikilinkClick;
+    onWikilinkClick?.("../../etc/passwd");
+    expect(mockOpenFile).not.toHaveBeenCalled();
+  });
+
+  it("passes no onWikilinkClick when the workspace's folder is unknown", () => {
+    mockWorkspaces.current = [];
+    render(
+      <SessionPane
+        {...baseProps}
+        workspaceId="ws-missing"
+        session={makeSession({ kind: "file", name: "App.tsx", filePath: "/repo/src/App.tsx" })}
+      />,
+    );
+    expect(vi.mocked(CodeViewer).mock.calls[0][0].onWikilinkClick).toBeUndefined();
   });
 });
 
