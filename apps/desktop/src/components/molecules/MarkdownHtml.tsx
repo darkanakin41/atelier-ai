@@ -3,7 +3,13 @@ import { useEffect, useRef } from "react";
 // `html` must already be DOMPurify-sanitized (see lib/markdown.ts) — this
 // component assigns it to innerHTML unconditionally, with no sanitization
 // of its own.
-type Props = { html: string; className?: string };
+type Props = {
+  html: string;
+  className?: string;
+  // Called with a wikilink's raw path (e.g. "designs/foo") when a [[wikilink]]
+  // is clicked. Omit to render wikilinks as inert text — see Markdown.tsx.
+  onWikilinkClick?: (path: string) => void;
+};
 
 let mermaidInitialized = false;
 // mermaid.run() scopes its diagram-id generator to a single call, so two
@@ -20,8 +26,25 @@ function loadMermaid() {
   return mermaidModulePromise;
 }
 
-export function MarkdownHtml({ html, className }: Props) {
+export function MarkdownHtml({ html, className, onWikilinkClick }: Props) {
   const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const container = ref.current;
+    if (!container) return;
+    // Always prevent the default `href="#"` navigation, even with no
+    // onWikilinkClick — wikilinks are inert everywhere but CodeViewer, not
+    // real links, and shouldn't jump/scroll on click.
+    const handleClick = (e: MouseEvent) => {
+      const link = (e.target as HTMLElement).closest<HTMLElement>("a.wikilink");
+      if (!link) return;
+      e.preventDefault();
+      const path = link.dataset.wikilinkPath;
+      if (path) onWikilinkClick?.(path);
+    };
+    container.addEventListener("click", handleClick);
+    return () => container.removeEventListener("click", handleClick);
+  }, [onWikilinkClick]);
 
   useEffect(() => {
     const container = ref.current;

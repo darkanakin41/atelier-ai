@@ -37,4 +37,10 @@ describe("renderMarkdown", () => {
     expect(html).toContain("<pre><code");
     expect(html).not.toContain('class="mermaid"');
   });
+
+  it("renders a [[wikilink]] and survives DOMPurify sanitization", () => {
+    const html = renderMarkdown("See [[designs/cross-service-hmac-request-signing]] for details.");
+    expect(html).toContain('class="wikilink"');
+    expect(html).toContain('data-wikilink-path="designs/cross-service-hmac-request-signing"');
+  });
 });

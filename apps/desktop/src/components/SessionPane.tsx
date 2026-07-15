@@ -23,6 +23,7 @@ import { useMachine } from "@/store/machine";
 import { useBackend } from "@/store/backend";
 import { useWorkspaces } from "@/store/workspaces";
 import { PreviewPaneBody } from "@/components/organisms/PreviewPaneBody";
+import { resolveWikilinkPath } from "@/lib/wikilinks";
 
 type Props = {
   session: Session;
@@ -111,6 +112,8 @@ export const SessionPane = memo(function SessionPane({
   const backendClient = useBackend((s) => s.client);
   const openPreviewPane = useWorkspaces((s) => s.openPreviewPane);
   const previewDetectedUrl = useWorkspaces((s) => s.previewDetections[workspaceId]);
+  const workspaceFolder = useWorkspaces((s) => s.workspaces.find((w) => w.id === workspaceId)?.folder);
+  const openFile = useWorkspaces((s) => s.openFile);
   const { confirm: confirmReset, confirmDialogJsx: resetConfirmDialogJsx } = useConfirm();
   const { requestClose, confirmDialogJsx: closeConfirmDialogJsx } = useConfirmedPaneClose();
 
@@ -381,6 +384,14 @@ export const SessionPane = memo(function SessionPane({
               path={session.filePath ?? ""}
               remoteHost={remoteHost}
               hideHeader
+              onWikilinkClick={
+                workspaceFolder
+                  ? (relPath) => {
+                      const resolved = resolveWikilinkPath(workspaceFolder, relPath);
+                      if (resolved) openFile(workspaceId, resolved);
+                    }
+                  : undefined
+              }
             />
           ) : (
             <Terminal

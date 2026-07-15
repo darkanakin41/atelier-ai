@@ -97,4 +97,37 @@ describe("MarkdownHtml", () => {
     expect(container.querySelector("pre.mermaid")?.textContent).not.toContain("graph TD");
     expect(mockRun).toHaveBeenCalledTimes(1);
   });
+
+  describe("wikilinks", () => {
+    const wikilinkHtml = '<a href="#" class="wikilink" data-wikilink-path="designs/foo">designs/foo</a>';
+
+    it("calls onWikilinkClick with the link's path and prevents the default navigation", () => {
+      const onWikilinkClick = vi.fn();
+      const { container } = render(<MarkdownHtml html={wikilinkHtml} onWikilinkClick={onWikilinkClick} />);
+
+      const link = container.querySelector<HTMLAnchorElement>("a.wikilink")!;
+      const event = new MouseEvent("click", { bubbles: true, cancelable: true });
+      link.dispatchEvent(event);
+
+      expect(onWikilinkClick).toHaveBeenCalledWith("designs/foo");
+      expect(event.defaultPrevented).toBe(true);
+    });
+
+    it("does not call onWikilinkClick when the click is outside a wikilink", () => {
+      const onWikilinkClick = vi.fn();
+      const { container } = render(
+        <MarkdownHtml html={`<p>text</p>${wikilinkHtml}`} onWikilinkClick={onWikilinkClick} />,
+      );
+      container.querySelector("p")!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      expect(onWikilinkClick).not.toHaveBeenCalled();
+    });
+
+    it("still prevents default navigation (but calls nothing) when onWikilinkClick is omitted", () => {
+      const { container } = render(<MarkdownHtml html={wikilinkHtml} />);
+      const link = container.querySelector<HTMLAnchorElement>("a.wikilink")!;
+      const event = new MouseEvent("click", { bubbles: true, cancelable: true });
+      link.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(true);
+    });
+  });
 });

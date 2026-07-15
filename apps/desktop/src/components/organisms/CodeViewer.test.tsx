@@ -9,7 +9,10 @@ const { mockGetHljs } = vi.hoisted(() => ({ mockGetHljs: vi.fn() }));
 vi.mock("@/lib/highlight", () => ({ getHljs: mockGetHljs }));
 
 const { mockMarkedParse } = vi.hoisted(() => ({ mockMarkedParse: vi.fn() }));
-vi.mock("marked", () => ({ marked: { parse: mockMarkedParse } }));
+// use() is a no-op here: markdown.ts's side-effect imports (highlight.ts,
+// wikilinks.ts) register marked extensions eagerly at module load, but this
+// file mocks marked.parse itself, so those extensions are never exercised.
+vi.mock("marked", () => ({ marked: { parse: mockMarkedParse, use: vi.fn() } }));
 
 import { CodeViewer } from "./CodeViewer";
 
@@ -117,6 +120,24 @@ describe("CodeViewer", () => {
     expect(preview.querySelector("[onerror]")).toBeNull();
     expect(preview.innerHTML).not.toContain("onerror");
     expect(preview.innerHTML).not.toContain("<script");
+  });
+
+  it("forwards wikilink clicks to onWikilinkClick with the link's path", async () => {
+    mockInvoke.mockResolvedValue("See [[designs/foo]]");
+    mockMarkedParse.mockReturnValue(
+      '<p>See <a href="#" class="wikilink" data-wikilink-path="designs/foo">designs/foo</a></p>',
+    );
+    const onWikilinkClick = vi.fn();
+    render(<CodeViewer {...DEFAULT_PROPS} filename="README.md" onWikilinkClick={onWikilinkClick} />);
+
+    const link = await waitFor(() => {
+      const el = document.querySelector<HTMLAnchorElement>("a.wikilink");
+      expect(el).toBeInTheDocument();
+      return el!;
+    });
+    await userEvent.click(link);
+
+    expect(onWikilinkClick).toHaveBeenCalledWith("designs/foo");
   });
 
   it("shows the error message when invoke rejects with a string", async () => {

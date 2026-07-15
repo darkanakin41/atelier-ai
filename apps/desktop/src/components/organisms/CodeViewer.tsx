@@ -57,9 +57,10 @@ type Props = {
   remoteHost?: string;
   hideHeader?: boolean;
   onClose?: () => void;
+  onWikilinkClick?: (path: string) => void;
 };
 
-export function CodeViewer({ filename, path, remoteHost, hideHeader, onClose }: Props) {
+export function CodeViewer({ filename, path, remoteHost, hideHeader, onClose, onWikilinkClick }: Props) {
   const [highlighted, setHighlighted] = useState<string[] | null>(null);
   const [mdHtml, setMdHtml] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -126,7 +127,11 @@ export function CodeViewer({ filename, path, remoteHost, hideHeader, onClose }: 
           {error}
         </p>
       ) : mdHtml !== null ? (
-        <MarkdownHtml className="md-preview flex-1 overflow-auto px-4 py-3 text-sm" html={mdHtml} />
+        <MarkdownHtml
+          className="md-preview flex-1 overflow-auto px-4 py-3 text-sm"
+          html={mdHtml}
+          onWikilinkClick={onWikilinkClick}
+        />
       ) : (
         <div className="flex-1 overflow-auto">
           <table className="w-full border-collapse">
