@@ -1,4 +1,4 @@
-import { useRef, type ReactNode, type CSSProperties } from "react";
+import { useMemo, useRef, type ReactNode, type CSSProperties } from "react";
 import type { PaneNode, LeafNode } from "@/lib/workspaceTypes";
 import { ResizeHandle } from "@/components/atoms/ResizeHandle";
 import { useWorkspaces } from "@/store/workspaces";
@@ -30,7 +30,7 @@ const FULL_STYLE: CSSProperties = { left: 0, top: 0, width: "100%", height: "100
 export function PaneTreeView({ node, workspaceId, fullscreenId, renderLeaf }: Props) {
   const resizePane = useWorkspaces((s) => s.resizePane);
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const { cells, handles } = computeLayout(node);
+  const { cells, handles } = useMemo(() => computeLayout(node), [node]);
   const fullscreen =
     fullscreenId !== undefined && cells.some((c) => c.leaf.session.sessionId === fullscreenId);
 

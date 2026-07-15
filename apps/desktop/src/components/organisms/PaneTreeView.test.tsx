@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { render, screen, fireEvent } from "@testing-library/react";
 import type { LeafNode, SplitNode, PaneNode } from "@/lib/workspaceTypes";
 
@@ -8,6 +8,14 @@ const resizePane = vi.hoisted(() => vi.fn());
 vi.mock("@/store/workspaces", () => ({
   useWorkspaces: (selector: (s: { resizePane: () => void }) => unknown) => selector({ resizePane }),
 }));
+
+// Spy on computeLayout while keeping the real geometry so layout-dependent
+// assertions (calc() widths, etc.) still hold.
+const computeLayoutSpy = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/paneLayout", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/paneLayout")>();
+  return { ...actual, computeLayout: computeLayoutSpy.mockImplementation(actual.computeLayout) };
+});
 
 import { PaneTreeView } from "@/components/organisms/PaneTreeView";
 
@@ -30,6 +38,7 @@ function renderTree(node: PaneNode, onSplit = vi.fn()) {
 describe("PaneTreeView", () => {
   beforeEach(() => {
     resizePane.mockClear();
+    computeLayoutSpy.mockClear();
   });
 
   it("renders every leaf in a nested tree", () => {
@@ -141,5 +150,46 @@ describe("PaneTreeView", () => {
     rerender(<PaneTreeView node={leaf("a")} workspaceId="ws1" renderLeaf={renderLeaf} />);
 
     expect(mounts["a"]).toBe(1);
+  });
+
+  // Regression: computeLayout is memoized on `node`, so an unrelated state
+  // change in the parent (e.g. fullscreenId toggling) must not recompute it.
+  it("does not recompute layout when an unrelated prop changes but node stays the same", () => {
+    const tree: SplitNode = {
+      id: "s1", type: "split", direction: "horizontal",
+      children: [leaf("a"), leaf("b")], sizes: [0.5, 0.5],
+    };
+    const renderLeaf = makeRenderLeaf(vi.fn());
+
+    function Harness() {
+      const [fullscreenId, setFullscreenId] = useState<string | undefined>(undefined);
+      return (
+        <>
+          <button onClick={() => setFullscreenId("a")}>fullscreen</button>
+          <PaneTreeView node={tree} workspaceId="ws1" fullscreenId={fullscreenId} renderLeaf={renderLeaf} />
+        </>
+      );
+    }
+
+    render(<Harness />);
+    expect(computeLayoutSpy).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByText("fullscreen"));
+    expect(computeLayoutSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("recomputes layout when node changes", () => {
+    const treeA = leaf("a");
+    const treeB: SplitNode = {
+      id: "s1", type: "split", direction: "horizontal",
+      children: [leaf("a"), leaf("b")], sizes: [0.5, 0.5],
+    };
+    const { rerender } = render(
+      <PaneTreeView node={treeA} workspaceId="ws1" renderLeaf={makeRenderLeaf(vi.fn())} />,
+    );
+    expect(computeLayoutSpy).toHaveBeenCalledTimes(1);
+
+    rerender(<PaneTreeView node={treeB} workspaceId="ws1" renderLeaf={makeRenderLeaf(vi.fn())} />);
+    expect(computeLayoutSpy).toHaveBeenCalledTimes(2);
   });
 });
