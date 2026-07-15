@@ -2,6 +2,24 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 
+// jsdom reports a 0×0 layout, so @tanstack/react-virtual computes an empty
+// visible range. Stub it to render every item unconditionally.
+vi.mock("@tanstack/react-virtual", () => ({
+  useVirtualizer: ({ count, estimateSize }: { count: number; estimateSize: (i: number) => number }) => {
+    let offset = 0;
+    const items = Array.from({ length: count }, (_, index) => {
+      const size = estimateSize(index);
+      const item = { key: index, index, start: offset, size };
+      offset += size;
+      return item;
+    });
+    return {
+      getTotalSize: () => offset,
+      getVirtualItems: () => items,
+    };
+  },
+}));
+
 const { mockInvoke } = vi.hoisted(() => ({ mockInvoke: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mockInvoke }));
 
@@ -13,6 +31,9 @@ const { mockMarkedParse } = vi.hoisted(() => ({ mockMarkedParse: vi.fn() }));
 // wikilinks.ts) register marked extensions eagerly at module load, but this
 // file mocks marked.parse itself, so those extensions are never exercised.
 vi.mock("marked", () => ({ marked: { parse: mockMarkedParse, use: vi.fn() } }));
+
+const { mockWriteText } = vi.hoisted(() => ({ mockWriteText: vi.fn() }));
+vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({ writeText: mockWriteText }));
 
 import { CodeViewer } from "./CodeViewer";
 
@@ -31,6 +52,7 @@ beforeEach(() => {
   mockInvoke.mockReset();
   mockGetHljs.mockReset().mockResolvedValue(fakeHljs);
   mockMarkedParse.mockReset().mockReturnValue("<p>hello</p>");
+  mockWriteText.mockReset().mockResolvedValue(undefined);
   DEFAULT_PROPS.onClose.mockClear();
 });
 
@@ -64,13 +86,13 @@ describe("CodeViewer", () => {
     );
   });
 
-  it("renders code lines in a table after a non-markdown file loads", async () => {
+  it("renders code lines after a non-markdown file loads", async () => {
     mockInvoke.mockResolvedValue("line one\nline two\nline three");
     render(<CodeViewer {...DEFAULT_PROPS} filename="foo.ts" />);
     await waitFor(() => expect(screen.getByText("line one")).toBeInTheDocument());
     expect(screen.getByText("line two")).toBeInTheDocument();
     expect(screen.getByText("line three")).toBeInTheDocument();
-    expect(document.querySelector("table")).toBeInTheDocument();
+    expect(document.querySelector("table")).not.toBeInTheDocument();
   });
 
   it("renders line numbers alongside code lines", async () => {
@@ -79,6 +101,18 @@ describe("CodeViewer", () => {
     await waitFor(() => expect(screen.getByText("alpha")).toBeInTheDocument());
     expect(screen.getByText("1")).toBeInTheDocument();
     expect(screen.getByText("2")).toBeInTheDocument();
+  });
+
+  it("lets a virtualized row grow past the pane's width so long lines stay horizontally scrollable", async () => {
+    const longLine = "x".repeat(500);
+    mockInvoke.mockResolvedValue(longLine);
+    render(<CodeViewer {...DEFAULT_PROPS} filename="foo.ts" />);
+    const row = await waitFor(() => screen.getByText(longLine).closest("div")!);
+    // Absolutely-positioned rows default to their content's width (max-content)
+    // rather than clipping to 100% — a hard width:100% would cut off anything
+    // wider than the pane and the scroll container would never see the overflow.
+    expect(row.style.width).toBe("max-content");
+    expect(row.style.minWidth).toBe("100%");
   });
 
   it("renders markdown via dangerouslySetInnerHTML for .md files", async () => {
@@ -153,6 +187,21 @@ describe("CodeViewer", () => {
     await waitFor(() => expect(screen.getByText("file not found")).toBeInTheDocument());
   });
 
+  it("shows a distinct binary-file message when invoke rejects with a parse_error", async () => {
+    mockInvoke.mockRejectedValue({ code: "parse_error", message: "not a valid UTF-8 text file" });
+    render(<CodeViewer {...DEFAULT_PROPS} filename="image.png" />);
+    await waitFor(() => expect(screen.getByText("Binary file — preview not available")).toBeInTheDocument());
+    expect(screen.queryByText("not a valid UTF-8 text file")).not.toBeInTheDocument();
+    expect(document.querySelector("svg.animate-spin")).not.toBeInTheDocument();
+  });
+
+  it("shows the plain error text for a non-binary error like file too large", async () => {
+    mockInvoke.mockRejectedValue({ code: "io_error", message: "File too large (600 KB)" });
+    render(<CodeViewer {...DEFAULT_PROPS} />);
+    await waitFor(() => expect(screen.getByText("File too large (600 KB)")).toBeInTheDocument());
+    expect(screen.queryByText("Binary file — preview not available")).not.toBeInTheDocument();
+  });
+
   it("calls onClose when the close button is clicked", async () => {
     mockInvoke.mockResolvedValue("some content");
     render(<CodeViewer {...DEFAULT_PROPS} />);
@@ -193,5 +242,72 @@ describe("CodeViewer", () => {
     rerender(<CodeViewer {...DEFAULT_PROPS} path="/a/second.ts" />);
     await waitFor(() => expect(screen.getByText("second content")).toBeInTheDocument());
     expect(mockInvoke).toHaveBeenCalledTimes(2);
+  });
+
+  it("copies the raw file content to the clipboard when the copy button is clicked", async () => {
+    mockInvoke.mockResolvedValue("const x = 1;");
+    render(<CodeViewer {...DEFAULT_PROPS} filename="foo.ts" />);
+    const copyBtn = await waitFor(() => screen.getByTitle("Copy"));
+    await userEvent.click(copyBtn);
+    expect(mockWriteText).toHaveBeenCalledWith("const x = 1;");
+  });
+
+  it("copies the raw source, not the highlighted markup", async () => {
+    mockInvoke.mockResolvedValue("<script>alert(1)</script>");
+    render(<CodeViewer {...DEFAULT_PROPS} filename="foo.ts" />);
+    const copyBtn = await waitFor(() => screen.getByTitle("Copy"));
+    await userEvent.click(copyBtn);
+    expect(mockWriteText).toHaveBeenCalledWith("<script>alert(1)</script>");
+  });
+
+  it("does not show the copy button while loading", () => {
+    mockInvoke.mockReturnValue(new Promise(() => {}));
+    render(<CodeViewer {...DEFAULT_PROPS} />);
+    expect(screen.queryByTitle("Copy")).not.toBeInTheDocument();
+  });
+
+  it("does not show the copy button on error", async () => {
+    mockInvoke.mockRejectedValue("permission denied");
+    render(<CodeViewer {...DEFAULT_PROPS} />);
+    await waitFor(() => expect(screen.getByText("permission denied")).toBeInTheDocument());
+    expect(screen.queryByTitle("Copy")).not.toBeInTheDocument();
+  });
+
+  it("does not show the copy button for a binary file", async () => {
+    mockInvoke.mockRejectedValue({ code: "parse_error", message: "not a valid UTF-8 text file" });
+    render(<CodeViewer {...DEFAULT_PROPS} filename="image.png" />);
+    await waitFor(() => expect(screen.getByText("Binary file — preview not available")).toBeInTheDocument());
+    expect(screen.queryByTitle("Copy")).not.toBeInTheDocument();
+  });
+
+  it("swaps the copy icon to a checkmark after copying, then reverts after the confirmation window", async () => {
+    mockInvoke.mockResolvedValue("const x = 1;");
+    const { container } = render(<CodeViewer {...DEFAULT_PROPS} filename="foo.ts" />);
+    const copyBtn = await waitFor(() => screen.getByTitle("Copy"));
+    expect(container.querySelector(".lucide-copy")).toBeInTheDocument();
+
+    await userEvent.click(copyBtn);
+    await waitFor(() => expect(container.querySelector(".lucide-check")).toBeInTheDocument());
+
+    await waitFor(() => expect(container.querySelector(".lucide-copy")).toBeInTheDocument(), { timeout: 3000 });
+    expect(container.querySelector(".lucide-check")).not.toBeInTheDocument();
+  });
+
+  it("shows the copy button for a markdown file and copies its raw source, not the rendered HTML", async () => {
+    mockInvoke.mockResolvedValue("# Hello\n\nSome *text*.");
+    mockMarkedParse.mockReturnValue("<h1>Hello</h1><p>Some <em>text</em>.</p>");
+    render(<CodeViewer {...DEFAULT_PROPS} filename="README.md" />);
+    const copyBtn = await waitFor(() => screen.getByTitle("Copy"));
+    await userEvent.click(copyBtn);
+    expect(mockWriteText).toHaveBeenCalledWith("# Hello\n\nSome *text*.");
+  });
+
+  it("copies the full raw content of a long, virtualized file", async () => {
+    const manyLines = Array.from({ length: 200 }, (_, i) => `line ${i}`).join("\n");
+    mockInvoke.mockResolvedValue(manyLines);
+    render(<CodeViewer {...DEFAULT_PROPS} filename="big.ts" />);
+    const copyBtn = await waitFor(() => screen.getByTitle("Copy"));
+    await userEvent.click(copyBtn);
+    expect(mockWriteText).toHaveBeenCalledWith(manyLines);
   });
 });

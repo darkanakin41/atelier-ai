@@ -60,7 +60,13 @@ pub fn local_read_file(path: String) -> Result<String, AppError> {
     if meta.len() > MAX_FILE_BYTES {
         return Err(AppError::io(format!("File too large ({} KB)", meta.len() / 1024)));
     }
-    std::fs::read_to_string(&path).map_err(AppError::io)
+    std::fs::read_to_string(&path).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::InvalidData {
+            AppError::parse("not a valid UTF-8 text file")
+        } else {
+            AppError::io(e)
+        }
+    })
 }
 
 fn remote_read_file_blocking(host: &str, path: &str) -> Result<String, AppError> {
@@ -72,7 +78,7 @@ fn remote_read_file_blocking(host: &str, path: &str) -> Result<String, AppError>
     if output.stdout.len() as u64 > MAX_FILE_BYTES {
         return Err(AppError::io(format!("File too large ({} KB)", output.stdout.len() / 1024)));
     }
-    String::from_utf8(output.stdout).map_err(AppError::parse)
+    String::from_utf8(output.stdout).map_err(|_| AppError::parse("not a valid UTF-8 text file"))
 }
 
 #[tauri::command]
@@ -196,6 +202,26 @@ mod tests {
         ensure_gitignore_entry(&dir, ".atelier/").unwrap();
         let body = std::fs::read_to_string(dir.join(".gitignore")).unwrap();
         assert_eq!(body, "node_modules\n.atelier/\n");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn local_read_file_reports_parse_error_for_binary_content() {
+        let dir = temp_dir("read-binary");
+        let file = dir.join("image.bin");
+        std::fs::write(&file, [0xFF_u8, 0xFE, 0xFD, 0x00, 0x01]).unwrap();
+        let err = local_read_file(file.to_string_lossy().to_string()).unwrap_err();
+        assert_eq!(err.code, "parse_error");
+        assert_eq!(err.message, "not a valid UTF-8 text file");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn local_read_file_reports_io_error_for_missing_file() {
+        let dir = temp_dir("read-missing");
+        let file = dir.join("does-not-exist.txt");
+        let err = local_read_file(file.to_string_lossy().to_string()).unwrap_err();
+        assert_eq!(err.code, "io_error");
         std::fs::remove_dir_all(&dir).ok();
     }
 }

@@ -1,10 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { X } from "lucide-react";
+import { useVirtualizer } from "@tanstack/react-virtual";
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
+import { Check, Copy, X } from "lucide-react";
 import { getHljs } from "@/lib/highlight";
 import { renderMarkdown } from "@/lib/markdown";
-import { parseError } from "@/lib/error";
+import { parseError, isBinaryFileError } from "@/lib/error";
 import { localOrRemote } from "@/lib/workspaceIpc";
+import { getFileExtension } from "@/lib/fileExtension";
 import { MarkdownHtml } from "@/components/molecules/MarkdownHtml";
 
 const EXT_LANG: Record<string, string> = {
@@ -33,11 +36,22 @@ const EXT_LANG: Record<string, string> = {
   cmake: "cmake",
 };
 
+// Filenames with no extension that still map to a known language.
+const NAME_LANG: Record<string, string> = {
+  dockerfile: "dockerfile",
+};
+
 type Hljs = Awaited<ReturnType<typeof getHljs>>;
 
+function detectLanguage(filename: string): string | undefined {
+  const named = NAME_LANG[filename.toLowerCase()];
+  if (named) return named;
+  const ext = getFileExtension(filename);
+  return ext ? EXT_LANG[ext] : undefined;
+}
+
 function highlightCode(hljs: Hljs, content: string, filename: string): string {
-  const ext = filename.split(".").pop()?.toLowerCase() ?? "";
-  const lang = EXT_LANG[ext];
+  const lang = detectLanguage(filename);
   try {
     if (lang) return hljs.highlight(content, { language: lang }).value;
     return hljs.highlightAuto(content).value;
@@ -47,7 +61,7 @@ function highlightCode(hljs: Hljs, content: string, filename: string): string {
 }
 
 function isMarkdown(filename: string): boolean {
-  const ext = filename.split(".").pop()?.toLowerCase() ?? "";
+  const ext = getFileExtension(filename);
   return ext === "md" || ext === "mdx";
 }
 
@@ -61,17 +75,31 @@ type Props = {
 };
 
 export function CodeViewer({ filename, path, remoteHost, hideHeader, onClose, onWikilinkClick }: Props) {
+  const [content, setContent] = useState<string | null>(null);
   const [highlighted, setHighlighted] = useState<string[] | null>(null);
   const [mdHtml, setMdHtml] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [isBinary, setIsBinary] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const parentRef = useRef<HTMLDivElement>(null);
+
+  const lines = highlighted ?? [];
+  const virtualizer = useVirtualizer({
+    count: lines.length,
+    getScrollElement: () => parentRef.current,
+    estimateSize: () => 20,
+    overscan: 16,
+  });
 
   useEffect(() => {
     let cancelled = false;
+    setContent(null);
     setHighlighted(null);
     setMdHtml(null);
     setLoading(true);
     setError(null);
+    setIsBinary(false);
 
     const [cmd, args] = localOrRemote(remoteHost, "local_read_file", "remote_read_file", { path });
 
@@ -80,6 +108,7 @@ export function CodeViewer({ filename, path, remoteHost, hideHeader, onClose, on
         if (cancelled) return;
         const hljs = await getHljs();
         if (cancelled) return;
+        setContent(c);
         if (isMarkdown(filename)) {
           setMdHtml(renderMarkdown(c));
         } else {
@@ -88,11 +117,30 @@ export function CodeViewer({ filename, path, remoteHost, hideHeader, onClose, on
         setLoading(false);
       })
       .catch((e) => {
-        if (!cancelled) { setError(parseError(e)); setLoading(false); }
+        if (cancelled) return;
+        if (isBinaryFileError(e)) {
+          setIsBinary(true);
+        } else {
+          setError(parseError(e));
+        }
+        setLoading(false);
       });
 
     return () => { cancelled = true; };
   }, [path, remoteHost, filename]);
+
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 1500);
+    return () => clearTimeout(timer);
+  }, [copied]);
+
+  function handleCopy() {
+    if (content === null) return;
+    writeText(content)
+      .then(() => setCopied(true))
+      .catch(() => {});
+  }
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden">
@@ -104,6 +152,16 @@ export function CodeViewer({ filename, path, remoteHost, hideHeader, onClose, on
           >
             {filename}
           </span>
+          {!loading && !error && !isBinary && content !== null && (
+            <button
+              type="button"
+              onClick={handleCopy}
+              title="Copy"
+              className="shrink-0 rounded p-0.5 text-muted-foreground/40 transition-colors hover:bg-muted/60 hover:text-foreground"
+            >
+              {copied ? <Check className="size-2.5" /> : <Copy className="size-2.5" />}
+            </button>
+          )}
           <button
             type="button"
             onClick={onClose}
@@ -122,6 +180,10 @@ export function CodeViewer({ filename, path, remoteHost, hideHeader, onClose, on
             <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
           </svg>
         </div>
+      ) : isBinary ? (
+        <p className="px-3 py-2 font-mono text-[10px] text-muted-foreground/60">
+          Binary file — preview not available
+        </p>
       ) : error ? (
         <p className="px-3 py-2 font-mono text-[10px] text-destructive/60" title={error}>
           {error}
@@ -133,22 +195,34 @@ export function CodeViewer({ filename, path, remoteHost, hideHeader, onClose, on
           onWikilinkClick={onWikilinkClick}
         />
       ) : (
-        <div className="flex-1 overflow-auto">
-          <table className="w-full border-collapse">
-            <tbody>
-              {(highlighted ?? []).map((line, i) => (
-                <tr key={i} className="hover:bg-muted/20">
-                  <td className="w-8 select-none py-0 pl-2 pr-3 text-right font-mono text-[9px] leading-5 text-muted-foreground/25">
-                    {i + 1}
-                  </td>
-                  <td
-                    className="py-0 pr-4 font-mono text-[10px] leading-5 whitespace-pre"
-                    dangerouslySetInnerHTML={{ __html: line || " " }}
-                  />
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div ref={parentRef} className="flex-1 overflow-auto">
+          <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
+            {virtualizer.getVirtualItems().map((vItem) => (
+              <div
+                key={vItem.key}
+                className="flex hover:bg-muted/20"
+                // min-width fills short lines to the pane's width for the hover
+                // highlight; width: max-content lets long lines grow past it so
+                // the scroll container picks up horizontal scroll, same as the
+                // table this replaced.
+                style={{
+                  position: "absolute",
+                  top: vItem.start,
+                  minWidth: "100%",
+                  width: "max-content",
+                  height: vItem.size,
+                }}
+              >
+                <span className="w-8 shrink-0 select-none pl-2 pr-3 text-right font-mono text-[9px] leading-5 text-muted-foreground/25">
+                  {vItem.index + 1}
+                </span>
+                <span
+                  className="pr-4 font-mono text-[10px] leading-5 whitespace-pre"
+                  dangerouslySetInnerHTML={{ __html: lines[vItem.index] || " " }}
+                />
+              </div>
+            ))}
+          </div>
         </div>
       )}
     </div>
