@@ -210,23 +210,45 @@ unit:backend:
       - apps/backend/coverage/
     expire_in: 1 week
 
+.unit_desktop_rules: &unit_desktop_rules
+  - if: $CI_COMMIT_TAG
+    when: never
+  - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    when: always
+  - changes:
+      - apps/desktop/**/*
+      - packages/shared/**/*
+      - pnpm-lock.yaml
+    when: always
+  - when: never
+
+# Split across 4 shards so each job runs a quarter of the suite in parallel.
+# Each shard writes a Vitest blob report; unit:desktop:report merges them
+# back into a single JUnit + cobertura result for the MR/pipeline view.
 unit:desktop:
   <<: *node_base
   stage: test
-  rules:
-    - if: $CI_COMMIT_TAG
-      when: never
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-      when: always
-    - changes:
-        - apps/desktop/**/*
-        - packages/shared/**/*
-        - pnpm-lock.yaml
-      when: always
-    - when: never
+  parallel: 4
+  rules: *unit_desktop_rules
   script:
     - pnpm install --frozen-lockfile
-    - pnpm --filter @atelier/desktop test:ci
+    - pnpm --filter @atelier/desktop test:ci:shard --shard=$CI_NODE_INDEX/$CI_NODE_TOTAL --outputFile=.vitest-reports/blob-$CI_NODE_INDEX.json
+  artifacts:
+    when: always
+    paths:
+      - apps/desktop/.vitest-reports/
+    expire_in: 1 hour
+
+unit:desktop:report:
+  <<: *node_base
+  stage: test
+  rules: *unit_desktop_rules
+  needs:
+    - job: unit:desktop
+      artifacts: true
+  script:
+    - pnpm install --frozen-lockfile
+    - pnpm --filter @atelier/desktop test:ci:merge
   coverage: '/All files\s*\|\s*([\d.]+)/'
   artifacts:
     when: always
