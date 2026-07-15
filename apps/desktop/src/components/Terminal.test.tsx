@@ -22,6 +22,7 @@ const h = vi.hoisted(() => {
     getLine: vi.fn((_i: number) => null as null | { translateToString: () => string; isWrapped: boolean }),
     linkProviderDispose: vi.fn(),
     provideLinks: null as null | ((y: number, cb: (links: unknown[]) => void) => void),
+    resizeCallback: null as null | (() => void),
     usePtySession: vi.fn((_id: string, _ref: unknown, opts: PtyOpts) => {
       state.ptyOpts = opts;
     }),
@@ -82,6 +83,9 @@ vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({
 vi.mock("sonner", () => ({ toast: h.toast }));
 
 class FakeResizeObserver {
+  constructor(callback: () => void) {
+    h.resizeCallback = callback;
+  }
   observe() {}
   disconnect() {}
   unobserve() {}
@@ -114,6 +118,7 @@ beforeEach(() => {
   h.getLine.mockReturnValue(null);
   h.linkProviderDispose.mockReset();
   h.provideLinks = null;
+  h.resizeCallback = null;
   vi.mocked(openUrl).mockReset();
 });
 
@@ -420,6 +425,112 @@ describe("Terminal onFirstSubmit prop", () => {
       h.ptyOpts!.onEvent?.("submitted");
       h.ptyOpts!.onEvent?.("done");
     })).not.toThrow();
+  });
+});
+
+describe("Terminal resize-driven fit() throttling", () => {
+  let rafCallbacks: Map<number, FrameRequestCallback>;
+  let nextRafId: number;
+  let originalRaf: typeof requestAnimationFrame;
+  let originalCaf: typeof cancelAnimationFrame;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    rafCallbacks = new Map();
+    nextRafId = 1;
+    originalRaf = window.requestAnimationFrame;
+    originalCaf = window.cancelAnimationFrame;
+    window.requestAnimationFrame = (cb: FrameRequestCallback) => {
+      const id = nextRafId++;
+      rafCallbacks.set(id, cb);
+      return id;
+    };
+    window.cancelAnimationFrame = (id: number) => { rafCallbacks.delete(id); };
+  });
+
+  afterEach(() => {
+    window.requestAnimationFrame = originalRaf;
+    window.cancelAnimationFrame = originalCaf;
+    vi.useRealTimers();
+  });
+
+  const runPendingFrame = () => {
+    const entries = [...rafCallbacks.entries()];
+    rafCallbacks.clear();
+    for (const [, cb] of entries) cb(0);
+  };
+
+  it("coalesces multiple resize events within a frame into a single fit() call", () => {
+    render(<Terminal {...baseProps} />);
+    h.fit.mockClear();
+
+    h.resizeCallback!();
+    h.resizeCallback!();
+    h.resizeCallback!();
+    expect(h.fit).not.toHaveBeenCalled();
+
+    runPendingFrame();
+    expect(h.fit).toHaveBeenCalledTimes(1);
+  });
+
+  it("schedules a new frame for the next batch of resize events after one runs", () => {
+    render(<Terminal {...baseProps} />);
+    h.fit.mockClear();
+
+    h.resizeCallback!();
+    runPendingFrame();
+    expect(h.fit).toHaveBeenCalledTimes(1);
+
+    h.resizeCallback!();
+    h.resizeCallback!();
+    runPendingFrame();
+    expect(h.fit).toHaveBeenCalledTimes(2);
+  });
+
+  it("cancels a pending frame on unmount so fit() never runs on a disposed terminal", () => {
+    const { unmount } = render(<Terminal {...baseProps} />);
+    h.fit.mockClear();
+
+    h.resizeCallback!();
+    unmount();
+    runPendingFrame();
+    vi.advanceTimersByTime(32);
+
+    expect(h.fit).not.toHaveBeenCalled();
+  });
+
+  it("falls back to a timer-driven fit() if rAF never fires (e.g. stalled during a live OS resize drag)", () => {
+    render(<Terminal {...baseProps} />);
+    h.fit.mockClear();
+
+    h.resizeCallback!();
+    // rAF is deliberately never run here — only the timer fallback advances.
+    vi.advanceTimersByTime(32);
+
+    expect(h.fit).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears the pending timer fallback once rAF runs, avoiding a duplicate fit()", () => {
+    render(<Terminal {...baseProps} />);
+    h.fit.mockClear();
+
+    h.resizeCallback!();
+    runPendingFrame();
+    expect(h.fit).toHaveBeenCalledTimes(1);
+
+    vi.advanceTimersByTime(32);
+    expect(h.fit).toHaveBeenCalledTimes(1);
+  });
+
+  it("cancels the pending timer fallback on unmount", () => {
+    const { unmount } = render(<Terminal {...baseProps} />);
+    h.fit.mockClear();
+
+    h.resizeCallback!();
+    unmount();
+    vi.advanceTimersByTime(32);
+
+    expect(h.fit).not.toHaveBeenCalled();
   });
 });
 
