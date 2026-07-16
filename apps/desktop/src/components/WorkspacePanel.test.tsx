@@ -87,8 +87,8 @@ const { capturedRunPanelProps } = vi.hoisted(() => ({
   capturedRunPanelProps: { current: null as Record<string, unknown> | null },
 }));
 
-vi.mock("@/components/organisms/AtelierRunPanel", () => ({
-  AtelierRunPanel: (props: Record<string, unknown>) => {
+vi.mock("@/components/organisms/WorkspaceConfigPanel", () => ({
+  WorkspaceConfigPanel: (props: Record<string, unknown>) => {
     capturedRunPanelProps.current = props;
     return <div data-testid="atelier-run-panel" />;
   },
@@ -140,14 +140,15 @@ beforeEach(() => {
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
-describe("atelier run panel", () => {
-  it("renders AtelierRunPanel with the workspace folder for a local workspace", () => {
+describe("workspace config panel", () => {
+  it("renders WorkspaceConfigPanel with the workspace id and folder for a local workspace", () => {
     renderPanel();
     expect(screen.getByTestId("atelier-run-panel")).toBeInTheDocument();
     expect(capturedRunPanelProps.current!.folder).toBe("/home/user/project");
+    expect(capturedRunPanelProps.current!.workspaceId).toBe("ws-1");
   });
 
-  it("does not render AtelierRunPanel for a remote workspace", () => {
+  it("does not render WorkspaceConfigPanel for a remote workspace", () => {
     renderPanel({ remoteHost: "myserver" });
     expect(screen.queryByTestId("atelier-run-panel")).not.toBeInTheDocument();
   });

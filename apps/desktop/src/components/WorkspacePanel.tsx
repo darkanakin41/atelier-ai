@@ -16,7 +16,7 @@ import { SkillList } from "@/components/organisms/SkillList";
 import { SkillDetail } from "@/components/organisms/SkillDetail";
 import { useSkills } from "@/store/skills";
 import { useWorkspaces } from "@/store/workspaces";
-import { AtelierRunPanel } from "@/components/organisms/AtelierRunPanel";
+import { WorkspaceConfigPanel } from "@/components/organisms/WorkspaceConfigPanel";
 
 type NpmScript = { name: string; command: string };
 type NpmScriptsData = { package_manager: string; scripts: NpmScript[] };
@@ -281,7 +281,7 @@ export function WorkspacePanel({ workspaceId, folder, remoteHost, width, onRunSc
         <div className="flex-1 overflow-y-auto">
           {!remoteHost && (
             <div className="flex flex-col px-2 pt-2">
-              <AtelierRunPanel folder={folder} onRun={runInvocation} />
+              <WorkspaceConfigPanel workspaceId={workspaceId} folder={folder} onRun={runInvocation} />
             </div>
           )}
           {bothDoneEmpty ? (

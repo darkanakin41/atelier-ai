@@ -18,7 +18,7 @@ type Props = {
 };
 
 export function WorkspaceEnvDialog({ workspace, open, onOpenChange }: Props) {
-  const updateEnv = useWorkspaces((s) => s.updateEnv);
+  const updateConfig = useWorkspaces((s) => s.updateConfig);
   const [rows, setRows] = useState<EnvRow[]>(() => rowsFromEnv(workspace.env));
 
   useEffect(() => {
@@ -37,7 +37,7 @@ export function WorkspaceEnvDialog({ workspace, open, onOpenChange }: Props) {
     const env = Object.fromEntries(
       rows.map((r) => [r.key.trim(), r.value]).filter(([key]) => key.length > 0),
     );
-    await updateEnv(workspace.id, env);
+    await updateConfig(workspace.id, { env, setup: workspace.setup, run: workspace.run });
     onOpenChange(false);
   }
 

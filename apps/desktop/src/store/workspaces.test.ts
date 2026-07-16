@@ -456,14 +456,14 @@ describe("useWorkspaces.rename", () => {
   });
 });
 
-// --- updateEnv() ---
+// --- updateConfig() ---
 
-describe("useWorkspaces.updateEnv", () => {
+describe("useWorkspaces.updateConfig", () => {
   it("updates env locally without calling backend", async () => {
     const ws = makeWs({ id: "ws-1" });
     useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
 
-    await useWorkspaces.getState().updateEnv("ws-1", { KEY: "value" });
+    await useWorkspaces.getState().updateConfig("ws-1", { env: { KEY: "value" } });
 
     expect(useWorkspaces.getState().workspaces[0].env).toEqual({ KEY: "value" });
     expect(mockClient.updateWorkspace).not.toHaveBeenCalled();
@@ -474,8 +474,38 @@ describe("useWorkspaces.updateEnv", () => {
     const ws = makeWs({ id: "ws-1", env: { A: "1" } });
     useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
 
-    await useWorkspaces.getState().updateEnv("ws-1", {});
+    await useWorkspaces.getState().updateConfig("ws-1", { env: {} });
     expect(useWorkspaces.getState().workspaces[0].env).toBeUndefined();
+  });
+
+  it("sets setup and run commands", async () => {
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
+
+    await useWorkspaces.getState().updateConfig("ws-1", { setup: "npm install", run: "npm run dev" });
+
+    const updated = useWorkspaces.getState().workspaces[0];
+    expect(updated.setup).toBe("npm install");
+    expect(updated.run).toBe("npm run dev");
+  });
+
+  it("clears setup and run when omitted", async () => {
+    const ws = makeWs({ id: "ws-1", setup: "npm install", run: "npm run dev" });
+    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
+
+    await useWorkspaces.getState().updateConfig("ws-1", {});
+
+    const updated = useWorkspaces.getState().workspaces[0];
+    expect(updated.setup).toBeUndefined();
+    expect(updated.run).toBeUndefined();
+  });
+
+  it("marks the workspace as migrated", async () => {
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
+
+    await useWorkspaces.getState().updateConfig("ws-1", {});
+    expect(useWorkspaces.getState().workspaces[0].configMigrated).toBe(true);
   });
 });
 

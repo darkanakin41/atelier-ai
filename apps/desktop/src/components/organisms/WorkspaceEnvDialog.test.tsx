@@ -2,13 +2,13 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import type { Workspace } from "@/store/workspaces";
 
-const { mockUpdateEnv } = vi.hoisted(() => ({
-  mockUpdateEnv: vi.fn(),
+const { mockUpdateConfig } = vi.hoisted(() => ({
+  mockUpdateConfig: vi.fn(),
 }));
 
 vi.mock("@/store/workspaces", () => ({
-  useWorkspaces: (sel: (s: { updateEnv: typeof mockUpdateEnv }) => unknown) =>
-    sel({ updateEnv: mockUpdateEnv }),
+  useWorkspaces: (sel: (s: { updateConfig: typeof mockUpdateConfig }) => unknown) =>
+    sel({ updateConfig: mockUpdateConfig }),
 }));
 
 import { WorkspaceEnvDialog } from "./WorkspaceEnvDialog";
@@ -27,7 +27,7 @@ function makeWorkspace(overrides: Partial<Workspace> = {}): Workspace {
 }
 
 beforeEach(() => {
-  mockUpdateEnv.mockClear();
+  mockUpdateConfig.mockClear();
 });
 
 describe("WorkspaceEnvDialog", () => {
@@ -48,7 +48,7 @@ describe("WorkspaceEnvDialog", () => {
     expect(screen.getByDisplayValue("secret")).toBeInTheDocument();
   });
 
-  it("adds a new row on 'Add variable' and saves it via updateEnv", async () => {
+  it("adds a new row on 'Add variable' and saves it via updateConfig", async () => {
     const onOpenChange = vi.fn();
     render(<WorkspaceEnvDialog workspace={makeWorkspace()} open={true} onOpenChange={onOpenChange} />);
 
@@ -58,8 +58,31 @@ describe("WorkspaceEnvDialog", () => {
     fireEvent.click(screen.getByText("Save"));
 
     await Promise.resolve();
-    expect(mockUpdateEnv).toHaveBeenCalledWith("ws-1", { FOO: "bar" });
+    expect(mockUpdateConfig).toHaveBeenCalledWith("ws-1", { env: { FOO: "bar" }, setup: undefined, run: undefined });
     expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it("preserves the workspace's setup/run commands when saving env-only edits", async () => {
+    const onOpenChange = vi.fn();
+    render(
+      <WorkspaceEnvDialog
+        workspace={makeWorkspace({ setup: "npm install", run: "npm run dev" })}
+        open={true}
+        onOpenChange={onOpenChange}
+      />,
+    );
+
+    fireEvent.click(screen.getByText("Add variable"));
+    fireEvent.change(screen.getByLabelText("Environment variable 1 name"), { target: { value: "FOO" } });
+    fireEvent.change(screen.getByLabelText("Environment variable 1 value"), { target: { value: "bar" } });
+    fireEvent.click(screen.getByText("Save"));
+
+    await Promise.resolve();
+    expect(mockUpdateConfig).toHaveBeenCalledWith("ws-1", {
+      env: { FOO: "bar" },
+      setup: "npm install",
+      run: "npm run dev",
+    });
   });
 
   it("removes a row when its delete button is clicked", async () => {
@@ -76,7 +99,7 @@ describe("WorkspaceEnvDialog", () => {
     fireEvent.click(screen.getByText("Save"));
 
     await Promise.resolve();
-    expect(mockUpdateEnv).toHaveBeenCalledWith("ws-1", { B: "2" });
+    expect(mockUpdateConfig).toHaveBeenCalledWith("ws-1", { env: { B: "2" }, setup: undefined, run: undefined });
   });
 
   it("drops rows with a blank key on save", async () => {
@@ -88,6 +111,6 @@ describe("WorkspaceEnvDialog", () => {
     fireEvent.click(screen.getByText("Save"));
 
     await Promise.resolve();
-    expect(mockUpdateEnv).toHaveBeenCalledWith("ws-1", {});
+    expect(mockUpdateConfig).toHaveBeenCalledWith("ws-1", { env: {}, setup: undefined, run: undefined });
   });
 });
