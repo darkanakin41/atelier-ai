@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -6,15 +6,21 @@ import { UsageAccountCard } from "@/components/molecules/UsageAccountCard";
 import { LoadingSpinner } from "@/components/atoms/LoadingSpinner";
 import { ErrorBanner } from "@/components/molecules/ErrorBanner";
 import { readLocalAccount, readRemoteAccount } from "@/lib/claudeAccount";
+import { listLocalAccounts, listRemoteAccounts, type AccountMeta } from "@/lib/claudeAccounts";
 import {
   filterDays,
+  filterFileUsage,
   groupUsageByEmail,
+  groupUsageByAccount,
   readLocalUsage,
   readRemoteUsage,
   type DayModel,
+  type FileUsage,
   type Window,
 } from "@/lib/usage";
+import { sessionAccountMap } from "@/lib/sessionAccountMap";
 import { useAsyncList } from "@/lib/useAsyncList";
+import { useWorkspaces } from "@/store/workspaces";
 import type { SshHost } from "@/lib/agents";
 
 type MachineState = {
@@ -23,7 +29,11 @@ type MachineState = {
   status: "pending" | "done" | "error";
   email: string | null;
   days: DayModel[];
+  files: FileUsage[];
+  accounts: AccountMeta[];
 };
+
+type GroupBy = "email" | "account";
 
 const WINDOWS: { id: Window; label: string }[] = [
   { id: "today", label: "Today" },
@@ -45,6 +55,9 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
 export function UsageTab() {
   const [machines, setMachines] = useState<MachineState[]>([]);
   const [range, setRange] = useState<Window>("today");
+  const [groupBy, setGroupBy] = useState<GroupBy>("email");
+  const workspaces = useWorkspaces((s) => s.workspaces);
+  const layouts = useWorkspaces((s) => s.layouts);
 
   const resolveMachines = useCallback((hosts: SshHost[]) => {
     const update = (id: string, patch: Partial<MachineState>) =>
@@ -56,21 +69,32 @@ export function UsageTab() {
     const run = (
       id: string,
       account: Promise<{ status: string; email: string | null }>,
-      usage: Promise<{ days: DayModel[] }>,
+      usage: Promise<{ days: DayModel[]; files: FileUsage[] }>,
+      accounts: Promise<AccountMeta[]>,
     ) =>
-      withTimeout(Promise.all([account, usage]), MACHINE_TIMEOUT_MS)
-        .then(([acc, u]) =>
-          update(id, { status: "done", email: acc.status === "ok" ? acc.email : null, days: u.days }),
+      withTimeout(Promise.all([account, usage, accounts.catch(() => [])]), MACHINE_TIMEOUT_MS)
+        .then(([acc, u, accs]) =>
+          update(id, {
+            status: "done",
+            email: acc.status === "ok" ? acc.email : null,
+            days: u.days,
+            files: u.files,
+            accounts: accs,
+          }),
         )
-        .catch(() => update(id, { status: "error", email: null, days: [] }));
+        .catch(() => update(id, { status: "error", email: null, days: [], files: [], accounts: [] }));
 
     setMachines([
-      { id: "local", label: "This machine", status: "pending", email: null, days: [] },
-      ...hosts.map((h) => ({ id: h.alias, label: h.alias, status: "pending" as const, email: null, days: [] })),
+      { id: "local", label: "This machine", status: "pending", email: null, days: [], files: [], accounts: [] },
+      ...hosts.map((h) => ({
+        id: h.alias, label: h.alias, status: "pending" as const, email: null, days: [], files: [], accounts: [],
+      })),
     ]);
 
-    void run("local", readLocalAccount(), readLocalUsage());
-    for (const h of hosts) void run(h.alias, readRemoteAccount(h.alias), readRemoteUsage(h.alias));
+    void run("local", readLocalAccount(), readLocalUsage(), listLocalAccounts());
+    for (const h of hosts) {
+      void run(h.alias, readRemoteAccount(h.alias), readRemoteUsage(h.alias), listRemoteAccounts(h.alias));
+    }
   }, []);
 
   const { status: hostsStatus, reload: reloadHosts } = useAsyncList<SshHost>(
@@ -79,11 +103,34 @@ export function UsageTab() {
   );
 
   const now = Date.now();
-  const groups = groupUsageByEmail(
-    machines
-      .filter((m) => m.status === "done")
-      .map((m) => ({ email: m.email, days: filterDays(m.days, range, now) })),
-  ).filter((g) => g.days.length > 0);
+  const doneMachines = machines.filter((m) => m.status === "done");
+  const hasManagedAccounts = doneMachines.some((m) => m.accounts.length > 0);
+  const settled = machines.length > 0 && machines.every((m) => m.status !== "pending");
+
+  // If every managed account disappears while viewing "By account", the toggle
+  // that would switch back is gone — fall back to "By email" so the user isn't
+  // stranded in an Unattributed-only view. Only fire once the machine list has
+  // settled: mid-refresh, every machine is briefly "pending" (so
+  // hasManagedAccounts is transiently false), and reacting to that would drop
+  // the user's grouping choice even though no account was actually removed.
+  useEffect(() => {
+    if (settled && !hasManagedAccounts && groupBy === "account") setGroupBy("email");
+  }, [settled, hasManagedAccounts, groupBy]);
+
+  const groups: { key: string; label: string; days: DayModel[] }[] =
+    groupBy === "account"
+      ? groupUsageByAccount(
+          doneMachines.flatMap((m) => filterFileUsage(m.files, range, now)),
+          sessionAccountMap(workspaces, layouts),
+          doneMachines.flatMap((m) => m.accounts),
+        )
+          .filter((g) => g.days.length > 0)
+          .map((g) => ({ key: g.accountId, label: g.accountLabel, days: g.days }))
+      : groupUsageByEmail(
+          doneMachines.map((m) => ({ email: m.email, days: filterDays(m.days, range, now) })),
+        )
+          .filter((g) => g.days.length > 0)
+          .map((g) => ({ key: g.email, label: g.email, days: g.days }));
 
   const pending = machines.filter((m) => m.status === "pending").length;
   const errored = machines.filter((m) => m.status === "error").length;
@@ -108,6 +155,35 @@ export function UsageTab() {
         </Button>
       </div>
 
+      {hasManagedAccounts && (
+        <div className="flex items-center gap-1.5">
+          <div className="flex gap-1">
+            <Button
+              variant={groupBy === "email" ? "default" : "outline"}
+              size="xs"
+              onClick={() => setGroupBy("email")}
+            >
+              By email
+            </Button>
+            <Button
+              variant={groupBy === "account" ? "default" : "outline"}
+              size="xs"
+              onClick={() => setGroupBy("account")}
+            >
+              By account
+            </Button>
+          </div>
+          {groupBy === "account" && (
+            <span
+              className="font-mono text-[9px] text-muted-foreground/40"
+              title="Attribution is per Claude session (whichever account was active when a session was launched), not per message. Sessions started outside Atelier, or where the account wasn't selected before launch, appear as Unattributed."
+            >
+              per-session estimate
+            </span>
+          )}
+        </div>
+      )}
+
       {hostsStatus === "error" && (
         <ErrorBanner
           message="Failed to load remote machines — showing this machine only."
@@ -123,7 +199,7 @@ export function UsageTab() {
         ) : (
           <>
             {groups.map((g) => (
-              <UsageAccountCard key={g.email} email={g.email} days={g.days} />
+              <UsageAccountCard key={g.key} email={g.label} days={g.days} />
             ))}
 
             {pending > 0 && (

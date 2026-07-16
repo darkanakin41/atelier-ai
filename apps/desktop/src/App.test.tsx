@@ -101,6 +101,12 @@ vi.mock("@/store/settings", () => ({
     sel({ load: vi.fn(), terminalFontSize: 13, terminalTheme: "default" }),
 }));
 
+const mockClaudeAccounts = vi.hoisted(() => ({ hostActiveAccount: {} as Record<string, string> }));
+vi.mock("@/store/claudeAccounts", () => ({
+  useClaudeAccounts: (sel: (s: { load: ReturnType<typeof vi.fn>; hostActiveAccount: Record<string, string> }) => unknown) =>
+    sel({ load: vi.fn(), hostActiveAccount: mockClaudeAccounts.hostActiveAccount }),
+}));
+
 const mockBackend = vi.hoisted(() => ({
   load: vi.fn(() => Promise.resolve()),
   online: false,
@@ -279,6 +285,7 @@ beforeEach(() => {
   mockStore.workspaces = [];
   mockStore.activeId = null;
   mockStore.layouts = {};
+  mockClaudeAccounts.hostActiveAccount = {};
   eventApi.quitRequestedCb = undefined;
   eventApi.listen.mockClear();
   winApi.destroy.mockReset();
@@ -595,13 +602,63 @@ describe("isWorkbenchSpace — keyboard shortcuts", () => {
     expect(mockStore.addSession).not.toHaveBeenCalled();
   });
 
-  it("calls addSession on Ctrl+Shift+T when a workbench space is active", () => {
+  it("calls addSession on Ctrl+Shift+T when a workbench space is active", async () => {
     mockStore.workspaces = [WORKBENCH];
     mockStore.activeId = WORKBENCH.id;
     mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
     renderApp();
-    fireEvent.keyDown(window, { ctrlKey: true, shiftKey: true, key: "T" });
+    await act(async () => {
+      fireEvent.keyDown(window, { ctrlKey: true, shiftKey: true, key: "T" });
+    });
     expect(mockStore.addSession).toHaveBeenCalledWith(WORKBENCH.id);
+  });
+
+  it("warns before launching when another live session on the same host is under a different account", async () => {
+    const user = userEvent.setup();
+    const other = { ...WORKBENCH, id: "ws-other" };
+    const target = { ...WORKBENCH, accountId: "acc-2" };
+    mockStore.workspaces = [target, other];
+    mockStore.activeId = target.id;
+    mockStore.layouts = { [target.id]: LAYOUT, [other.id]: { activeSessionId: "s1", root: leafRoot("working") } };
+    mockClaudeAccounts.hostActiveAccount = { local: "acc-1" };
+    renderApp();
+    fireEvent.keyDown(window, { ctrlKey: true, shiftKey: true, key: "T" });
+    expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
+    expect(mockStore.addSession).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Switch anyway" }));
+    expect(mockStore.addSession).toHaveBeenCalledWith(target.id);
+  });
+
+  it("does not launch when the account-switch confirmation is dismissed", async () => {
+    const user = userEvent.setup();
+    const other = { ...WORKBENCH, id: "ws-other" };
+    const target = { ...WORKBENCH, accountId: "acc-2" };
+    mockStore.workspaces = [target, other];
+    mockStore.activeId = target.id;
+    mockStore.layouts = { [target.id]: LAYOUT, [other.id]: { activeSessionId: "s1", root: leafRoot("working") } };
+    mockClaudeAccounts.hostActiveAccount = { local: "acc-1" };
+    renderApp();
+    fireEvent.keyDown(window, { ctrlKey: true, shiftKey: true, key: "T" });
+    expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(mockStore.addSession).not.toHaveBeenCalled();
+  });
+
+  it("does not warn when re-selecting the host's already-active account", async () => {
+    const other = { ...WORKBENCH, id: "ws-other" };
+    const target = { ...WORKBENCH, accountId: "acc-1" };
+    mockStore.workspaces = [target, other];
+    mockStore.activeId = target.id;
+    mockStore.layouts = { [target.id]: LAYOUT, [other.id]: { activeSessionId: "s1", root: leafRoot("working") } };
+    mockClaudeAccounts.hostActiveAccount = { local: "acc-1" };
+    renderApp();
+    await act(async () => {
+      fireEvent.keyDown(window, { ctrlKey: true, shiftKey: true, key: "T" });
+    });
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(mockStore.addSession).toHaveBeenCalledWith(target.id);
   });
 
   it("does not call addTerminalSession on Ctrl+Shift+S when a board space is active", () => {

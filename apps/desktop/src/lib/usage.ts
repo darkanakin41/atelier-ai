@@ -16,7 +16,9 @@ export type DayModel = {
   sessionIds: string[];
 };
 
-export type UsageStats = { days: DayModel[] };
+export type FileUsage = { sessionId: string | null; days: DayModel[] };
+
+export type UsageStats = { days: DayModel[]; files: FileUsage[] };
 
 export type Window = "today" | "7d" | "30d" | "all";
 
@@ -69,6 +71,15 @@ export function filterDays(days: DayModel[], window: Window, now: number): DayMo
   const span = window === "7d" ? 7 : 30;
   const cutoff = isoDate(now - span * 86_400_000);
   return days.filter((d) => d.date >= cutoff);
+}
+
+// Same window filter as filterDays, applied per-file so files with no days
+// left in the window drop out entirely (their sessionId would otherwise
+// contribute an empty entry to a by-account grouping).
+export function filterFileUsage(files: FileUsage[], window: Window, now: number): FileUsage[] {
+  return files
+    .map((f) => ({ ...f, days: filterDays(f.days, window, now) }))
+    .filter((f) => f.days.length > 0);
 }
 
 export function sumTotals(days: DayModel[]): UsageTotals {
@@ -124,4 +135,31 @@ export function groupUsageByEmail(entries: { email: string | null; days: DayMode
     map.set(key, [...(map.get(key) ?? []), ...e.days]);
   }
   return [...map.entries()].map(([email, days]) => ({ email, days }));
+}
+
+export type AccountGroup = { accountId: string; accountLabel: string; days: DayModel[] };
+
+// Attribution is per Claude session (whichever account was active when a
+// session was launched), not per message — a whole transcript file maps to
+// one Session.accountId. Sessions with no entry in sessionAccountMap (run
+// outside Atelier, or launched before an account was selected) land in the
+// same "Unattributed" bucket groupUsageByEmail already uses for a null email.
+// Buckets by accountId (not the user-chosen, non-unique label) so two accounts
+// sharing a label stay distinct; accountLabel is carried alongside for display.
+export function groupUsageByAccount(
+  files: FileUsage[],
+  sessionAccountMap: Record<string, string>,
+  accounts: { id: string; label: string }[],
+): AccountGroup[] {
+  const labelById = new Map(accounts.map((a) => [a.id, a.label]));
+  const map = new Map<string, { accountLabel: string; days: DayModel[] }>();
+  for (const f of files) {
+    const accountId = f.sessionId ? sessionAccountMap[f.sessionId] : undefined;
+    const id = accountId ?? "unattributed";
+    const label = accountId ? (labelById.get(accountId) ?? accountId) : "Unattributed";
+    const bucket = map.get(id);
+    if (bucket) bucket.days.push(...f.days);
+    else map.set(id, { accountLabel: label, days: [...f.days] });
+  }
+  return [...map.entries()].map(([accountId, { accountLabel, days }]) => ({ accountId, accountLabel, days }));
 }

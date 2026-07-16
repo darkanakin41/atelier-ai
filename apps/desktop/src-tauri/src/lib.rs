@@ -29,6 +29,7 @@ pub fn run() {
             app.manage(commands::pty::PtyMap::default());
             app.manage(commands::watcher::WatcherMap::default());
             app.manage(commands::usage::UsageCache::default());
+            app.manage(commands::claude_accounts::AccountSwapLocks::default());
             app.manage(commands::status_watch::StatusWatcherMap::default());
             app.manage(commands::preview::PreviewState::default());
             app.manage(commands::scrollback::ScrollbackLocks::default());
@@ -94,6 +95,16 @@ pub fn run() {
             commands::ssh::remote_ls,
             commands::claude_account::read_local_claude_account,
             commands::claude_account::read_remote_claude_account,
+            commands::claude_accounts::list_local_accounts,
+            commands::claude_accounts::create_local_account,
+            commands::claude_accounts::snapshot_local_account,
+            commands::claude_accounts::delete_local_account,
+            commands::claude_accounts::activate_local_account,
+            commands::claude_accounts::list_remote_accounts,
+            commands::claude_accounts::create_remote_account,
+            commands::claude_accounts::snapshot_remote_account,
+            commands::claude_accounts::delete_remote_account,
+            commands::claude_accounts::activate_remote_account,
             commands::usage::read_local_usage,
             commands::usage::read_remote_usage,
             commands::workspace_tools::read_run_config,

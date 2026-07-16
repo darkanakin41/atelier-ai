@@ -38,6 +38,7 @@ type Props = {
   agentId: AgentId;
   remoteHost?: string;
   statusPath?: string;
+  accountId?: string;
   fontSize?: number;
   onFocus: () => void;
   onClose: () => void;
@@ -71,6 +72,7 @@ export const SessionPane = memo(function SessionPane({
   agentId,
   remoteHost,
   statusPath,
+  accountId,
   fontSize,
   onFocus,
   onClose,
@@ -409,6 +411,7 @@ export const SessionPane = memo(function SessionPane({
               agentId={agentId}
               remoteHost={remoteHost}
               statusPath={statusPath}
+              accountId={accountId}
               fontSize={fontSize}
               visible={visible}
               onExit={onExit}
@@ -441,6 +444,7 @@ export const SessionPane = memo(function SessionPane({
   prev.agentId === next.agentId &&
   prev.remoteHost === next.remoteHost &&
   prev.statusPath === next.statusPath &&
+  prev.accountId === next.accountId &&
   prev.fontSize === next.fontSize,
 );
 

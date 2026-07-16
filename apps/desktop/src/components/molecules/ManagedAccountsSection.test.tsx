@@ -1,0 +1,116 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { AccountMeta } from "@/lib/claudeAccounts";
+
+const { mockListLocal, mockListRemote, mockDeleteLocal, mockDeleteRemote } = vi.hoisted(() => ({
+  mockListLocal: vi.fn(),
+  mockListRemote: vi.fn(),
+  mockDeleteLocal: vi.fn(),
+  mockDeleteRemote: vi.fn(),
+}));
+vi.mock("@/lib/claudeAccounts", () => ({
+  listLocalAccounts: mockListLocal,
+  listRemoteAccounts: mockListRemote,
+  deleteLocalAccount: mockDeleteLocal,
+  deleteRemoteAccount: mockDeleteRemote,
+}));
+
+const { mockDialog } = vi.hoisted(() => ({ mockDialog: vi.fn() }));
+vi.mock("@/components/organisms/AddAccountDialog", () => ({
+  AddAccountDialog: (props: {
+    open: boolean;
+    onAccountAdded: (a: AccountMeta) => void;
+  }) => {
+    mockDialog(props);
+    return props.open ? (
+      <div
+        data-testid="add-dialog"
+        onClick={() => props.onAccountAdded({ id: "new", label: "New", email: null, organizationName: null, displayName: null, createdAt: "1" })}
+      >
+        add-dialog
+      </div>
+    ) : null;
+  },
+}));
+
+import { ManagedAccountsSection } from "./ManagedAccountsSection";
+
+const account = (over: Partial<AccountMeta>): AccountMeta => ({
+  id: "acc-1",
+  label: "Work",
+  email: null,
+  organizationName: null,
+  displayName: null,
+  createdAt: "2026-01-01T00:00:00Z",
+  ...over,
+});
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mockListLocal.mockResolvedValue([account({ id: "acc-1", label: "Work" })]);
+  mockListRemote.mockResolvedValue([account({ id: "acc-2", label: "Prod" })]);
+  mockDeleteLocal.mockResolvedValue(undefined);
+  mockDeleteRemote.mockResolvedValue(undefined);
+});
+
+describe("ManagedAccountsSection", () => {
+  it("renders local accounts once listLocalAccounts resolves", async () => {
+    render(<ManagedAccountsSection />);
+    expect(await screen.findByText("Work")).toBeInTheDocument();
+    expect(mockListLocal).toHaveBeenCalled();
+    expect(mockListRemote).not.toHaveBeenCalled();
+  });
+
+  it("renders remote accounts via listRemoteAccounts when a host is given", async () => {
+    render(<ManagedAccountsSection host="prod" />);
+    expect(await screen.findByText("Prod")).toBeInTheDocument();
+    expect(mockListRemote).toHaveBeenCalledWith("prod");
+    expect(mockListLocal).not.toHaveBeenCalled();
+  });
+
+  it("deletes a local account and reloads the list", async () => {
+    const user = userEvent.setup();
+    render(<ManagedAccountsSection />);
+    await screen.findByText("Work");
+
+    await user.click(screen.getByRole("button", { name: "Delete account Work" }));
+
+    expect(mockDeleteLocal).toHaveBeenCalledWith("acc-1");
+    expect(mockDeleteRemote).not.toHaveBeenCalled();
+    await waitFor(() => expect(mockListLocal).toHaveBeenCalledTimes(2));
+  });
+
+  it("deletes a remote account with the host and reloads the list", async () => {
+    const user = userEvent.setup();
+    render(<ManagedAccountsSection host="prod" />);
+    await screen.findByText("Prod");
+
+    await user.click(screen.getByRole("button", { name: "Delete account Prod" }));
+
+    expect(mockDeleteRemote).toHaveBeenCalledWith("prod", "acc-2");
+    expect(mockDeleteLocal).not.toHaveBeenCalled();
+    await waitFor(() => expect(mockListRemote).toHaveBeenCalledTimes(2));
+  });
+
+  it("opens the AddAccountDialog when 'Add account' is clicked", async () => {
+    const user = userEvent.setup();
+    render(<ManagedAccountsSection />);
+    await screen.findByText("Work");
+
+    expect(screen.queryByTestId("add-dialog")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /add account/i }));
+    expect(screen.getByTestId("add-dialog")).toBeInTheDocument();
+  });
+
+  it("reloads the account list when the dialog fires onAccountAdded", async () => {
+    const user = userEvent.setup();
+    render(<ManagedAccountsSection />);
+    await screen.findByText("Work");
+    await user.click(screen.getByRole("button", { name: /add account/i }));
+
+    await user.click(screen.getByTestId("add-dialog"));
+
+    await waitFor(() => expect(mockListLocal).toHaveBeenCalledTimes(2));
+  });
+});

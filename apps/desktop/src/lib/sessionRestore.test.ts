@@ -119,6 +119,23 @@ describe("sessionRestore tree blueprints", () => {
     expect(leaf2.session.claudeSessionStarted).toBeUndefined();
   });
 
+  it("round-trips accountId through blueprint + rehydrate, unchanged", () => {
+    const layout = {
+      root: makeLeaf({ sessionId: "s1", kind: "agent", status: "working", accountId: "acc-1" }),
+      activeSessionId: "s1",
+    };
+    const back = rehydrate(toBlueprint(layout));
+    const leaf2 = collectLeaves(back.root)[0];
+    expect(leaf2.session.accountId).toBe("acc-1");
+  });
+
+  it("leaves accountId undefined for a session that never had one", () => {
+    const layout = { root: makeLeaf({ sessionId: "s1", kind: "agent", status: "working" }), activeSessionId: "s1" };
+    const back = rehydrate(toBlueprint(layout));
+    const leaf2 = collectLeaves(back.root)[0];
+    expect(leaf2.session.accountId).toBeUndefined();
+  });
+
   it("round-trips scrollbackId through blueprint + rehydrate, unchanged", () => {
     const layout = {
       root: makeLeaf({

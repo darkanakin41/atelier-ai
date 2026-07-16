@@ -8,10 +8,12 @@ import { PtyStreamer, toBase64, fromBase64 } from "./ptyStreaming";
 import { classifyScreen } from "./classifyScreen";
 import { statusTransport } from "./statusTransport";
 import { sessionTitleTransport } from "./sessionTitleTransport";
+import { activateLocalAccount, activateRemoteAccount } from "./claudeAccounts";
 import type { SessionEvent } from "./sessionStatus";
 import { detectDevServer } from "./devServerDetector";
 import { isHoverMouseReport } from "./mouseReports";
 import { useWorkspaces } from "@/store/workspaces";
+import { useClaudeAccounts } from "@/store/claudeAccounts";
 
 // Reclassify shortly after output settles. The screen itself reports whether
 // the agent is still working (interrupt chrome / spinner / "still running"), so
@@ -47,6 +49,9 @@ type Options = {
   onFirstOutput?: () => void;
   remoteHost?: string;
   statusPath?: string;
+  /** The managed Claude account to swap in (see store/claudeAccounts.ts)
+   * before this session's PTY starts. Only applied for agent sessions. */
+  accountId?: string;
   enabled?: boolean;
   /** True only for `kind === "agent"` sessions; gates status-integration install/watch. */
   agentSession: boolean;
@@ -252,6 +257,19 @@ export function usePtySession(
           options.onTitle?.(title);
           sessionTitleTransport.stop(ptySessionId);
         });
+      }
+
+      if (options.agentSession && options.accountId) {
+        try {
+          await (options.remoteHost
+            ? activateRemoteAccount(options.remoteHost, options.accountId)
+            : activateLocalAccount(options.accountId));
+          if (disposed) return;
+          void useClaudeAccounts.getState().setHostActiveAccount(options.remoteHost ?? "local", options.accountId);
+        } catch (err) {
+          term.writeln(`\r\n[failed to switch Claude account: ${String(err)}]`);
+          return;
+        }
       }
 
       try {

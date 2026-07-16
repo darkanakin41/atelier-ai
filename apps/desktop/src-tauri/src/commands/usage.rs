@@ -43,6 +43,33 @@ pub struct FileStats {
 #[serde(rename_all = "camelCase")]
 pub struct UsageStats {
     pub days: Vec<DayModel>,
+    /// Per-transcript-file usage, for attributing a session's tokens to
+    /// whichever Claude account was active when that session was launched
+    /// (`session_id` is the file's stem, which matches the session UUID
+    /// Atelier assigns via `--session-id`/`--resume`).
+    pub files: Vec<FileUsage>,
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct FileUsage {
+    pub session_id: Option<String>,
+    pub days: Vec<DayModel>,
+}
+
+/// Derive a transcript's session id from its file path (the `<uuid>` in
+/// `<uuid>.jsonl`), independent of the OS path separator.
+fn session_id_from_path(path: &str) -> Option<String> {
+    std::path::Path::new(path)
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+}
+
+fn to_file_usage(submap: &HashMap<String, FileStats>) -> Vec<FileUsage> {
+    submap
+        .iter()
+        .map(|(path, stats)| FileUsage { session_id: session_id_from_path(path), days: stats.days.clone() })
+        .collect()
 }
 
 /// Fold a `HashMap<(date,model)>` accumulator into a sorted `Vec<DayModel>`.
@@ -134,10 +161,10 @@ pub fn parse_listing(stdout: &str) -> Vec<FileListing> {
 
 /// Marker emitted before each file in the remote `cat` stream. JSON transcript
 /// lines start with `{`, so this never collides with file content.
-pub const FILE_MARKER: &str = "::ATELIER_FILE::";
+pub(crate) const FILE_MARKER: &str = "::ATELIER_FILE::";
 
 /// Split a marker-delimited multi-file stream into `(path, content)` chunks.
-pub fn split_marked(stdout: &str) -> Vec<(String, String)> {
+pub(crate) fn split_marked(stdout: &str) -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = Vec::new();
     let mut current: Option<(String, String)> = None;
     for line in stdout.lines() {
@@ -188,7 +215,7 @@ pub fn merge(files: &[FileStats]) -> UsageStats {
             }
         }
     }
-    UsageStats { days: finish(map) }
+    UsageStats { days: finish(map), files: Vec::new() }
 }
 
 /// host ("local" or ssh alias) -> file path -> cached stats.
@@ -293,7 +320,8 @@ pub async fn read_local_usage(
     let submap = tauri::async_runtime::spawn_blocking(move || local_usage_inner(&old))
         .await
         .map_err(|e| e.to_string())?;
-    let stats = merge(&submap.values().cloned().collect::<Vec<_>>());
+    let mut stats = merge(&submap.values().cloned().collect::<Vec<_>>());
+    stats.files = to_file_usage(&submap);
 
     let mut guard = cache.0.lock().unwrap_or_else(|e| e.into_inner());
     if guard.is_empty() {
@@ -304,7 +332,7 @@ pub async fn read_local_usage(
     Ok(stats)
 }
 
-fn ssh_capture(host: &str, remote_cmd: &str, stdin_data: Option<&str>) -> Result<String, String> {
+pub(crate) fn ssh_capture(host: &str, remote_cmd: &str, stdin_data: Option<&str>) -> Result<String, String> {
     // `-C` compresses the stream; ServerAlive* aborts if the server stops
     // responding after connecting (wedged sshd, tarpit) so a host can't hang the
     // fetch past ~10s.
@@ -340,23 +368,30 @@ fn remote_listing(host: &str) -> Result<Vec<FileListing>, String> {
     Ok(parse_listing(&out))
 }
 
-fn remote_fetch(host: &str, paths: &[String]) -> Result<HashMap<String, Vec<DayModel>>, String> {
+/// Fetch several remote files in one SSH round trip, keyed by their remote
+/// path. For each path on stdin, the remote script emits a marker line then
+/// the file's contents; used both for transcript scans and for reading a
+/// managed Claude account's small identity files in one hop.
+pub(crate) fn fetch_marked(host: &str, paths: &[String]) -> Result<HashMap<String, String>, String> {
     if paths.is_empty() {
         return Ok(HashMap::new());
     }
-    // For each path on stdin, emit a marker line then the file's contents in one
-    // round trip. JSON lines start with '{', so the marker never collides.
+    // JSON transcript lines start with '{', so the marker never collides.
     let remote_cmd = format!(
         "while IFS= read -r f; do printf '{m}%s\\n' \"$f\"; cat \"$f\" 2>/dev/null; done",
         m = FILE_MARKER
     );
     let stdin = paths.join("\n");
     let out = ssh_capture(host, &remote_cmd, Some(&stdin))?;
-    let mut fresh = HashMap::new();
-    for (path, content) in split_marked(&out) {
-        fresh.insert(path, parse_file(std::io::Cursor::new(content)));
-    }
-    Ok(fresh)
+    Ok(split_marked(&out).into_iter().collect())
+}
+
+fn remote_fetch(host: &str, paths: &[String]) -> Result<HashMap<String, Vec<DayModel>>, String> {
+    let fetched = fetch_marked(host, paths)?;
+    Ok(fetched
+        .into_iter()
+        .map(|(path, content)| (path, parse_file(std::io::Cursor::new(content))))
+        .collect())
 }
 
 fn remote_usage_inner(host: &str, old: &HashMap<String, FileStats>) -> Result<HashMap<String, FileStats>, String> {
@@ -377,7 +412,8 @@ pub async fn read_remote_usage(
     let submap = tauri::async_runtime::spawn_blocking(move || remote_usage_inner(&h, &old))
         .await
         .map_err(|e| e.to_string())??;
-    let stats = merge(&submap.values().cloned().collect::<Vec<_>>());
+    let mut stats = merge(&submap.values().cloned().collect::<Vec<_>>());
+    stats.files = to_file_usage(&submap);
 
     // Re-load under the in-memory lock so concurrent hosts don't clobber each other.
     let mut guard = cache.0.lock().unwrap_or_else(|e| e.into_inner());
@@ -522,5 +558,45 @@ mod tests {
         assert_eq!(merged.days[0].totals.input_tokens, 20);
         assert_eq!(merged.days[0].totals.messages, 2);
         assert_eq!(merged.days[0].session_ids, vec!["s1".to_string(), "s2".to_string()]);
+    }
+
+    #[test]
+    fn session_id_from_path_strips_jsonl_suffix() {
+        assert_eq!(
+            session_id_from_path("/home/x/.claude/projects/proj/abc-123.jsonl"),
+            Some("abc-123".to_string())
+        );
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn session_id_from_path_handles_windows_separators() {
+        assert_eq!(
+            session_id_from_path("C:\\Users\\x\\.claude\\projects\\proj\\abc-123.jsonl"),
+            Some("abc-123".to_string())
+        );
+    }
+
+    #[test]
+    fn session_id_from_path_none_for_empty() {
+        assert_eq!(session_id_from_path(""), None);
+    }
+
+    #[test]
+    fn to_file_usage_maps_each_file_to_its_session_id() {
+        let mut submap = HashMap::new();
+        submap.insert(
+            "/a/s1.jsonl".to_string(),
+            fs_with(vec![DayModel {
+                date: "2026-05-01".into(),
+                model: "claude-opus-4-8".into(),
+                totals: UsageTotals { input_tokens: 5, ..Default::default() },
+                session_ids: vec!["s1".into()],
+            }], 1, "1"),
+        );
+        let files = to_file_usage(&submap);
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].session_id.as_deref(), Some("s1"));
+        assert_eq!(files[0].days.len(), 1);
     }
 }

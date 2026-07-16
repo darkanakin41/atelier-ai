@@ -21,7 +21,7 @@ pub struct ClaudeAccount {
 }
 
 /// Core state machine, shared by local and remote detection.
-fn build_account(
+pub(crate) fn build_account(
     installed: bool,
     email: Option<String>,
     organization_name: Option<String>,
@@ -51,14 +51,19 @@ fn build_account(
     }
 }
 
+/// Extract email/org/display from an already-isolated `oauthAccount` value
+/// (as stored standalone in a managed account's `oauth-account.json` snapshot).
+pub(crate) fn oauth_fields(acct: &Value) -> (Option<String>, Option<String>, Option<String>) {
+    let s = |key: &str| acct[key].as_str().map(str::to_string);
+    (s("emailAddress"), s("organizationName"), s("displayName"))
+}
+
 /// Extract the three fields from a full `~/.claude.json` (local path).
-fn parse_claude_json(content: &str) -> (Option<String>, Option<String>, Option<String>) {
+pub(crate) fn parse_claude_json(content: &str) -> (Option<String>, Option<String>, Option<String>) {
     let Ok(v) = serde_json::from_str::<Value>(content) else {
         return (None, None, None);
     };
-    let acct = &v["oauthAccount"];
-    let s = |key: &str| acct[key].as_str().map(str::to_string);
-    (s("emailAddress"), s("organizationName"), s("displayName"))
+    oauth_fields(&v["oauthAccount"])
 }
 
 #[tauri::command]

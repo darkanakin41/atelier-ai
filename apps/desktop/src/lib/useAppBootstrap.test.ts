@@ -14,6 +14,11 @@ vi.mock("@/store/settings", () => ({
   useSettings: (sel: (s: typeof mockSettings) => unknown) => sel(mockSettings),
 }));
 
+const mockClaudeAccounts = vi.hoisted(() => ({ load: vi.fn() }));
+vi.mock("@/store/claudeAccounts", () => ({
+  useClaudeAccounts: (sel: (s: typeof mockClaudeAccounts) => unknown) => sel(mockClaudeAccounts),
+}));
+
 const mockBackend = vi.hoisted(() => ({
   load: vi.fn(() => Promise.resolve()),
   url: "http://localhost:3000",
@@ -85,6 +90,7 @@ describe("useAppBootstrap", () => {
   it("loads settings, machine, machines, recent files, and checks agent availability on mount", () => {
     renderHook(() => useAppBootstrap());
     expect(mockSettings.load).toHaveBeenCalledOnce();
+    expect(mockClaudeAccounts.load).toHaveBeenCalledOnce();
     expect(mockMachine.load).toHaveBeenCalledOnce();
     expect(mockMachines.load).toHaveBeenCalledOnce();
     expect(mockRecentFiles.load).toHaveBeenCalledOnce();

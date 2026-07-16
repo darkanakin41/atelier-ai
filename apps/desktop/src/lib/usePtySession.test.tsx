@@ -55,6 +55,13 @@ vi.mock("@/store/workspaces", () => ({
   },
 }));
 
+const mockSetHostActiveAccount = vi.hoisted(() => vi.fn());
+vi.mock("@/store/claudeAccounts", () => ({
+  useClaudeAccounts: {
+    getState: () => ({ setHostActiveAccount: mockSetHostActiveAccount }),
+  },
+}));
+
 const mockStatus = vi.hoisted(() => ({
   startLocal: vi.fn(),
   stopLocal: vi.fn(),
@@ -1047,6 +1054,77 @@ describe("usePtySession", () => {
       await act(async () => {});
       expect(mockInvoke).not.toHaveBeenCalled();
       expect(mockStatus.startLocal).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("account swap", () => {
+    it("does not call activate_*_account when no accountId is given", async () => {
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      renderHook(() =>
+        usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [] }),
+      );
+      await act(async () => {});
+      expect(mockInvoke).not.toHaveBeenCalledWith("activate_local_account", expect.anything());
+      expect(mockInvoke).not.toHaveBeenCalledWith("activate_remote_account", expect.anything());
+    });
+
+    it("calls activate_local_account with the given accountId before pty_start, for a local session", async () => {
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      renderHook(() =>
+        usePtySession("s1", ref as any, {
+          agentId: "claude", agentSession: true, command: "pwsh", args: [], accountId: "acc-1",
+        }),
+      );
+      await act(async () => {});
+      expect(mockInvoke).toHaveBeenCalledWith("activate_local_account", { id: "acc-1" });
+      expect(mockTransport.start).toHaveBeenCalled();
+      expect(mockSetHostActiveAccount).toHaveBeenCalledWith("local", "acc-1");
+    });
+
+    it("calls activate_remote_account with host + accountId for a remote session", async () => {
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      renderHook(() =>
+        usePtySession("s1", ref as any, {
+          agentId: "claude", agentSession: true, command: "ssh", args: [],
+          remoteHost: "h1", statusPath: "$HOME/.atelier/status/s1.jsonl", accountId: "acc-1",
+        }),
+      );
+      await act(async () => {});
+      expect(mockInvoke).toHaveBeenCalledWith("activate_remote_account", { host: "h1", id: "acc-1" });
+      expect(mockSetHostActiveAccount).toHaveBeenCalledWith("h1", "acc-1");
+    });
+
+    it("does not swap accounts for non-agent sessions even if accountId is set", async () => {
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      renderHook(() =>
+        usePtySession("s1", ref as any, {
+          agentId: "claude", agentSession: false, command: "pwsh", args: [], accountId: "acc-1",
+        }),
+      );
+      await act(async () => {});
+      expect(mockInvoke).not.toHaveBeenCalledWith("activate_local_account", expect.anything());
+    });
+
+    it("aborts the launch and writes an error when the account swap fails", async () => {
+      mockInvoke.mockImplementation((cmd: string) =>
+        cmd === "activate_local_account" ? Promise.reject(new Error("account has no captured identity yet")) : Promise.resolve(undefined),
+      );
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      renderHook(() =>
+        usePtySession("s1", ref as any, {
+          agentId: "claude", agentSession: true, command: "pwsh", args: [], accountId: "acc-1",
+        }),
+      );
+      await act(async () => {});
+      expect(term.writeln).toHaveBeenCalledWith(
+        "\r\n[failed to switch Claude account: Error: account has no captured identity yet]",
+      );
+      expect(mockTransport.start).not.toHaveBeenCalled();
     });
   });
 
