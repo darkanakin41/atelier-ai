@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
 import { LazyStore } from "@tauri-apps/plugin-store";
+import { getPersisted, setPersisted } from "@/lib/lazyStorePersist";
 import { useBackend } from "@/store/backend";
 
 const configStore = new LazyStore("config.json");
@@ -20,7 +21,7 @@ export const useMachine = create<State>((set) => ({
 
   load: async () => {
     try {
-      const machineId = (await configStore.get<string>("machineId")) ?? null;
+      const machineId = await getPersisted<string | null>(configStore, "machineId", null);
       set({ machineId, loaded: true });
     } catch {
       // Disk read failed — stay unpaired rather than stranding callers on a
@@ -32,8 +33,7 @@ export const useMachine = create<State>((set) => ({
   pair: async (name) => {
     const hostname = await invoke<string>("get_hostname");
     const machine = await useBackend.getState().client.pairMachine({ name, hostname });
-    await configStore.set("machineId", machine.id);
-    await configStore.save();
+    await setPersisted(configStore, "machineId", machine.id);
     set({ machineId: machine.id });
   },
 

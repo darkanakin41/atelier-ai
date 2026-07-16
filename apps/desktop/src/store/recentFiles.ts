@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { LazyStore } from "@tauri-apps/plugin-store";
+import { getPersisted, setPersisted } from "@/lib/lazyStorePersist";
 
 export type RecentFile = { name: string; path: string };
 
@@ -20,7 +21,7 @@ export const useRecentFiles = create<State>((set, get) => ({
   loaded: false,
 
   load: async () => {
-    const saved = (await store.get<Record<string, RecentFile[]>>(KEY)) ?? {};
+    const saved = await getPersisted<Record<string, RecentFile[]>>(store, KEY, {});
     set({ files: saved, loaded: true });
   },
 
@@ -32,6 +33,6 @@ export const useRecentFiles = create<State>((set, get) => ({
       [workspaceId]: [file, ...deduped].slice(0, MAX_PER_WORKSPACE),
     };
     set({ files });
-    void store.set(KEY, files).then(() => store.save());
+    void setPersisted(store, KEY, files);
   },
 }));
