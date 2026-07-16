@@ -200,6 +200,23 @@ describe("SettingsScreen — default launch options", () => {
   });
 });
 
+describe("SettingsScreen — general tab scope grouping", () => {
+  it("labels the Appearance and Launch Options sections as machine-local", () => {
+    renderSettings();
+    expect(screen.getAllByText("This machine")).toHaveLength(2);
+  });
+
+  it("labels the Workspace Defaults section as synced", () => {
+    renderSettings();
+    expect(screen.getByText("Synced")).toBeInTheDocument();
+  });
+
+  it("labels the Connection section as connection-scoped", () => {
+    renderSettings();
+    expect(screen.getByText("Connection")).toBeInTheDocument();
+  });
+});
+
 describe("SettingsScreen — backend URL", () => {
   it("shows the current backend URL in the input", () => {
     mockBackendState.url = "http://myserver:4000";
