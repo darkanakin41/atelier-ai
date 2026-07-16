@@ -120,7 +120,7 @@ Account-detection commands (`src/commands/claude_account.rs`):
 | `types/workspace.ts` | `WorkspaceSchema`, `CreateWorkspaceSchema`, `UpdateWorkspaceSchema` (Zod). |
 | `types/session.ts` | `SessionSchema`, `CreateSessionSchema`, `TakeControlRequestSchema`. |
 | `types/machine.ts` | `MachineSchema`, `PairMachineSchema`. |
-| `types/machine-control.ts` | `MachineControlCommandSchema`/`MachineControlEventSchema` — the launch/write-input/resize/kill wire protocol between the backend and a machine's control socket. `writeInput` is wired end-to-end (see Relay input below); `resize`/`killSession` remain unwired scaffolding. |
+| `types/machine-control.ts` | `MachineControlCommandSchema`/`MachineControlEventSchema` — the launch/write-input/resize/kill wire protocol between the backend and a machine's control socket. `writeInput`, `resize`, and `killSession` are all wired end-to-end: the backend's `sendCommand` pushes them down the control socket, and `MachineControlClient` dispatches each to the relay-launched session's local PTY via `pty_write`/`pty_resize`/`pty_kill`. |
 | `types/ticket.ts` | Normalized `TicketSchema` + `TicketRefSchema` — the only ticket shape the desktop knows. |
 | `types/connection.ts` | `ConnectionSchema` (token-free), `CreateConnectionSchema` (token write-only), `ProviderSchema`. |
 | `types/board.ts` | `ListTicketsRequestSchema`, `GetTicketRequestSchema`, `BoardDescriptorSchema` (opaque `query`). |
