@@ -34,7 +34,7 @@ const LABEL_CLASS = "font-mono text-[9px] tracking-[0.2em] text-muted-foreground
 export function SendToAgentDialog({ ticket, open: isOpen, onOpenChange }: Props) {
   const workspaces = useWorkspaces((s) => s.workspaces);
   const sendTicketToAgent = useWorkspaces((s) => s.sendTicketToAgent);
-  const localWorkbenches = workspaces.filter((w) => w.type === "workbench" && !w.remoteHost);
+  const workbenches = workspaces.filter((w) => w.type === "workbench");
   const agentAvailability = useAgentAvailability((s) => s.availability);
 
   const [target, setTarget] = useState("");
@@ -86,8 +86,13 @@ export function SendToAgentDialog({ ticket, open: isOpen, onOpenChange }: Props)
                 <SelectValue placeholder="Choose a workbench…" />
               </SelectTrigger>
               <SelectContent>
-                {localWorkbenches.map((w) => (
-                  <SelectItem key={w.id} value={w.id}>
+                {workbenches.map((w) => (
+                  <SelectItem
+                    key={w.id}
+                    value={w.id}
+                    disabled={!!w.remoteHost}
+                    title={w.remoteHost ? "Send-to-agent isn't supported for remote workbenches yet" : undefined}
+                  >
                     {w.name}
                   </SelectItem>
                 ))}
