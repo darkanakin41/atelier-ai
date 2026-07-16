@@ -12,6 +12,11 @@ describe("IconButton", () => {
     expect(button.querySelector(".lucide-x")).toBeInTheDocument();
   });
 
+  it("exposes the title as the accessible name", () => {
+    render(<IconButton icon={X} title="Close" />);
+    expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument();
+  });
+
   it("calls onClick when clicked", async () => {
     const onClick = vi.fn();
     render(<IconButton icon={X} title="Close" onClick={onClick} />);

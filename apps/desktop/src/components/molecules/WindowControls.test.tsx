@@ -42,6 +42,13 @@ describe("WindowControls", () => {
     expect(winApi.close).toHaveBeenCalledTimes(1);
   });
 
+  it("exposes the minimize, maximize, and close buttons by accessible name", async () => {
+    render(<WindowControls />);
+    expect(await screen.findByRole("button", { name: "Minimize" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Maximize" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument();
+  });
+
   it("shows Maximize initially, then Restore once isMaximized() resolves true", async () => {
     winApi.isMaximized.mockResolvedValue(true);
     render(<WindowControls />);

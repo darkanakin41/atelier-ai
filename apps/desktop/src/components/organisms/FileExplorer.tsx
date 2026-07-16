@@ -6,6 +6,7 @@ import { parseError } from "@/lib/error";
 import { getFileIcon } from "@/lib/fileIcons";
 import { localOrRemote } from "@/lib/workspaceIpc";
 import { EmptyState } from "@/components/atoms/EmptyState";
+import { IconButton } from "@/components/atoms/IconButton";
 import { LoadingSpinner } from "@/components/atoms/LoadingSpinner";
 
 type FsEntry = { name: string; is_dir: boolean };
@@ -115,14 +116,7 @@ export function FileExplorer({
       <div className="flex shrink-0 items-center gap-2 px-4 pb-2 pt-3">
         {currentPath.length > 0 ? (
           <>
-            <button
-              type="button"
-              onClick={navigateUp}
-              title="Go up"
-              className="shrink-0 rounded p-0.5 text-muted-foreground/40 transition-colors hover:bg-muted/60 hover:text-foreground"
-            >
-              <ArrowLeft className="size-2.5" />
-            </button>
+            <IconButton icon={ArrowLeft} onClick={navigateUp} title="Go up" />
             <span
               className="min-w-0 flex-1 truncate font-mono text-[9px] text-muted-foreground/60"
               title={relativePath}

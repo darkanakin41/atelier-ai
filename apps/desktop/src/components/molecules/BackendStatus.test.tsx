@@ -47,6 +47,14 @@ describe("BackendStatus", () => {
     ).toBeInTheDocument();
   });
 
+  it("collapsed mode exposes the status as the accessible name", () => {
+    state.online = true;
+    render(<BackendStatus collapsed onOpenSettings={vi.fn()} />);
+    expect(
+      screen.getByRole("button", { name: "Backend: Connected (http://localhost:3000)" }),
+    ).toBeInTheDocument();
+  });
+
   it("falls back to the raw url when host parsing fails", () => {
     state.online = true;
     state.url = "not-a-url";

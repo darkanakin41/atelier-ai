@@ -316,7 +316,7 @@ describe("CodeViewer", () => {
     it("shows the Find in file button for a loaded code file, but not while loading", async () => {
       mockInvoke.mockReturnValue(new Promise(() => {}));
       render(<CodeViewer {...DEFAULT_PROPS} />);
-      expect(screen.queryByTitle("Find in file")).not.toBeInTheDocument();
+      expect(screen.queryByTitle("Search in file")).not.toBeInTheDocument();
     });
 
     it("does not show the Find in file button for a markdown file", async () => {
@@ -324,13 +324,13 @@ describe("CodeViewer", () => {
       mockMarkedParse.mockReturnValue("<h1>Hello</h1>");
       render(<CodeViewer {...DEFAULT_PROPS} filename="README.md" />);
       await waitFor(() => expect(document.querySelector(".md-preview")).toBeInTheDocument());
-      expect(screen.queryByTitle("Find in file")).not.toBeInTheDocument();
+      expect(screen.queryByTitle("Search in file")).not.toBeInTheDocument();
     });
 
     it("opens the search bar when the Find in file button is clicked", async () => {
       mockInvoke.mockResolvedValue("const x = 1;");
       render(<CodeViewer {...DEFAULT_PROPS} filename="foo.ts" />);
-      const findBtn = await waitFor(() => screen.getByTitle("Find in file"));
+      const findBtn = await waitFor(() => screen.getByTitle("Search in file"));
       await userEvent.click(findBtn);
       expect(screen.getByLabelText("Find in file")).toBeInTheDocument();
     });
@@ -361,7 +361,7 @@ describe("CodeViewer", () => {
     it("filters and highlights matching lines, and reports the match count", async () => {
       mockInvoke.mockResolvedValue("foo\nbar\nfoobar");
       render(<CodeViewer {...DEFAULT_PROPS} filename="foo.ts" />);
-      await userEvent.click(await waitFor(() => screen.getByTitle("Find in file")));
+      await userEvent.click(await waitFor(() => screen.getByTitle("Search in file")));
       await userEvent.type(screen.getByLabelText("Find in file"), "foo");
 
       expect(screen.getByText("1/2")).toBeInTheDocument();
@@ -380,7 +380,7 @@ describe("CodeViewer", () => {
     it("clears the match count and row highlights when the query no longer matches anything", async () => {
       mockInvoke.mockResolvedValue("foo\nbar\nfoobar");
       render(<CodeViewer {...DEFAULT_PROPS} filename="foo.ts" />);
-      await userEvent.click(await waitFor(() => screen.getByTitle("Find in file")));
+      await userEvent.click(await waitFor(() => screen.getByTitle("Search in file")));
       const input = screen.getByLabelText("Find in file");
       await userEvent.type(input, "foo");
       expect(screen.getByText("1/2")).toBeInTheDocument();
@@ -394,7 +394,7 @@ describe("CodeViewer", () => {
     it("cycles through matches with the next/previous buttons", async () => {
       mockInvoke.mockResolvedValue("foo\nbar\nfoobar");
       render(<CodeViewer {...DEFAULT_PROPS} filename="foo.ts" />);
-      await userEvent.click(await waitFor(() => screen.getByTitle("Find in file")));
+      await userEvent.click(await waitFor(() => screen.getByTitle("Search in file")));
       await userEvent.type(screen.getByLabelText("Find in file"), "foo");
       expect(screen.getByText("1/2")).toBeInTheDocument();
 
@@ -411,20 +411,20 @@ describe("CodeViewer", () => {
     it("closes the search bar and clears the query when closed", async () => {
       mockInvoke.mockResolvedValue("foo\nbar");
       render(<CodeViewer {...DEFAULT_PROPS} filename="foo.ts" />);
-      await userEvent.click(await waitFor(() => screen.getByTitle("Find in file")));
+      await userEvent.click(await waitFor(() => screen.getByTitle("Search in file")));
       await userEvent.type(screen.getByLabelText("Find in file"), "foo");
       await userEvent.click(screen.getByTitle("Close search"));
 
       expect(screen.queryByLabelText("Find in file")).not.toBeInTheDocument();
 
-      await userEvent.click(screen.getByTitle("Find in file"));
+      await userEvent.click(screen.getByTitle("Search in file"));
       expect(screen.getByLabelText("Find in file")).toHaveValue("");
     });
 
     it("resets the search when the file changes", async () => {
       mockInvoke.mockResolvedValue("foo\nbar");
       const { rerender } = render(<CodeViewer {...DEFAULT_PROPS} path="/a/first.ts" />);
-      await userEvent.click(await waitFor(() => screen.getByTitle("Find in file")));
+      await userEvent.click(await waitFor(() => screen.getByTitle("Search in file")));
       await userEvent.type(screen.getByLabelText("Find in file"), "foo");
       expect(screen.getByLabelText("Find in file")).toBeInTheDocument();
 
