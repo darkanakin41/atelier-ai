@@ -3,7 +3,6 @@ import { ChevronDown, ChevronRight, Play, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CommandField } from "@/components/molecules/CommandField";
-import { AccountPicker } from "@/components/molecules/AccountPicker";
 import { readAtelierConfig } from "@/lib/atelierConfig";
 import { useWorkspaces } from "@/store/workspaces";
 
@@ -108,7 +107,6 @@ export function WorkspaceConfigPanel({ workspaceId, folder, onRun }: Props) {
 
       {!collapsed && (
         <div className="mb-1 flex flex-col gap-2 px-2 py-1.5">
-          <AccountPicker workspaceId={workspaceId} remoteHost={workspace.remoteHost} accountId={workspace.accountId} />
           {editing ? (
             <>
               <div className="flex flex-col gap-1.5">

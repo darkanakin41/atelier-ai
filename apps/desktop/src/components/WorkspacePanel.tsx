@@ -17,6 +17,7 @@ import { SkillDetail } from "@/components/organisms/SkillDetail";
 import { useSkills } from "@/store/skills";
 import { useWorkspaces } from "@/store/workspaces";
 import { WorkspaceConfigPanel } from "@/components/organisms/WorkspaceConfigPanel";
+import { AccountPicker } from "@/components/molecules/AccountPicker";
 
 type NpmScript = { name: string; command: string };
 type NpmScriptsData = { package_manager: string; scripts: NpmScript[] };
@@ -62,6 +63,7 @@ export function WorkspacePanel({ workspaceId, folder, remoteHost, width, onRunSc
   const addRecentFile = useRecentFiles((s) => s.add);
 
   const openFile = useWorkspaces((s) => s.openFile);
+  const accountId = useWorkspaces((s) => s.workspaces.find((w) => w.id === workspaceId)?.accountId);
   const openFilePath = useWorkspaces((s) => {
     const root = s.layouts[workspaceId]?.root;
     if (!root) return undefined;
@@ -279,11 +281,12 @@ export function WorkspacePanel({ workspaceId, folder, remoteHost, width, onRunSc
           </div>
         )}
         <div className="flex-1 overflow-y-auto">
-          {!remoteHost && (
-            <div className="flex flex-col px-2 pt-2">
+          <div className="flex flex-col gap-2 px-2 pt-2">
+            <AccountPicker workspaceId={workspaceId} remoteHost={remoteHost} accountId={accountId} />
+            {!remoteHost && (
               <WorkspaceConfigPanel workspaceId={workspaceId} folder={folder} onRun={runInvocation} />
-            </div>
-          )}
+            )}
+          </div>
           {bothDoneEmpty ? (
             <p className="px-4 py-3 font-mono text-[10px] text-muted-foreground/30">
               {filter ? "No matches." : "No tools found."}
