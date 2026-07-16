@@ -1,3 +1,5 @@
+## [1.94.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.93.1...v1.94.0) (2026-07-16)
+
 ## [1.93.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.93.0...v1.93.1) (2026-07-16)
 
 ## [1.93.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.92.3...v1.93.0) (2026-07-16)
