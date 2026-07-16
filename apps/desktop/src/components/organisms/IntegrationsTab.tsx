@@ -15,6 +15,7 @@ import { LoadingSpinner } from "@/components/atoms/LoadingSpinner";
 import { ErrorBanner } from "@/components/molecules/ErrorBanner";
 import { useAsyncList } from "@/lib/useAsyncList";
 import { useBackend } from "@/store/backend";
+import { useConfirm } from "@/lib/useConfirm";
 import type { Connection, Provider } from "@atelier/shared";
 
 const labelClass = "font-mono text-[9px] tracking-[0.2em] text-muted-foreground/60 uppercase";
@@ -31,6 +32,7 @@ export function IntegrationsTab() {
   const [token, setToken] = useState("");
   const [email, setEmail] = useState("");
   const [addError, setAddError] = useState<string | null>(null);
+  const { confirm, confirmDialogJsx } = useConfirm();
 
   const canAdd =
     name.trim() !== "" &&
@@ -64,6 +66,7 @@ export function IntegrationsTab() {
 
   return (
     <div className="flex flex-col gap-6">
+      {confirmDialogJsx}
       <div className="flex flex-col gap-2">
         <span className={labelClass}>Connections</span>
         {status === "loading" ? (
@@ -82,6 +85,13 @@ export function IntegrationsTab() {
                 connection={c}
                 onTest={() => client.testConnection(c.id)}
                 onRemove={async () => {
+                  const ok = await confirm({
+                    title: "Remove connection?",
+                    description: `This will delete "${c.name}" and cannot be undone.`,
+                    confirmLabel: "Remove",
+                    destructive: true,
+                  });
+                  if (!ok) return;
                   try {
                     await client.deleteConnection(c.id);
                     reload();

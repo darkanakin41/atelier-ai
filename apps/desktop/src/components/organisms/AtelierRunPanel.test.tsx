@@ -122,7 +122,7 @@ describe("AtelierRunPanel", () => {
     expect(await screen.findByRole("button", { name: "Run" })).toBeInTheDocument();
   });
 
-  it("clears the save error when Cancel is clicked", async () => {
+  it("clears the save error when Cancel is clicked and discard is confirmed", async () => {
     mockWrite.mockRejectedValueOnce(new Error("disk full"));
     render(<AtelierRunPanel folder="/repo" onRun={vi.fn()} />);
     fireEvent.click(await screen.findByRole("button", { name: /configure/i }));
@@ -131,10 +131,24 @@ describe("AtelierRunPanel", () => {
     await screen.findByText(/failed to save/i);
 
     fireEvent.click(screen.getByRole("button", { name: /cancel/i }));
-    expect(screen.queryByText(/failed to save/i)).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "Discard" }));
+    await waitFor(() => expect(screen.queryByText(/failed to save/i)).not.toBeInTheDocument());
   });
 
-  it("cancels editing without saving", async () => {
+  it("cancels editing without saving once discard is confirmed", async () => {
+    mockRead.mockResolvedValue({ run: "npm run dev" });
+    render(<AtelierRunPanel folder="/repo" onRun={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: /edit/i }));
+
+    fireEvent.change(screen.getByLabelText(/run command/i), { target: { value: "make dev" } });
+    fireEvent.click(screen.getByRole("button", { name: /cancel/i }));
+    fireEvent.click(await screen.findByRole("button", { name: "Discard" }));
+
+    expect(mockWrite).not.toHaveBeenCalled();
+    expect(await screen.findByRole("button", { name: "Run" })).toBeInTheDocument();
+  });
+
+  it("clicking Cancel with unsaved edits opens a confirmation dialog instead of discarding immediately", async () => {
     mockRead.mockResolvedValue({ run: "npm run dev" });
     render(<AtelierRunPanel folder="/repo" onRun={vi.fn()} />);
     fireEvent.click(await screen.findByRole("button", { name: /edit/i }));
@@ -142,7 +156,30 @@ describe("AtelierRunPanel", () => {
     fireEvent.change(screen.getByLabelText(/run command/i), { target: { value: "make dev" } });
     fireEvent.click(screen.getByRole("button", { name: /cancel/i }));
 
-    expect(mockWrite).not.toHaveBeenCalled();
+    expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
+    expect(screen.getByLabelText(/run command/i)).toBeInTheDocument();
+  });
+
+  it("cancelling the discard confirmation keeps the edits", async () => {
+    mockRead.mockResolvedValue({ run: "npm run dev" });
+    render(<AtelierRunPanel folder="/repo" onRun={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: /edit/i }));
+
+    fireEvent.change(screen.getByLabelText(/run command/i), { target: { value: "make dev" } });
+    fireEvent.click(screen.getByRole("button", { name: /cancel/i }));
+    fireEvent.click(await screen.findByRole("button", { name: "Keep editing" }));
+
+    expect((screen.getByLabelText(/run command/i) as HTMLInputElement).value).toBe("make dev");
+  });
+
+  it("clicking Cancel with no unsaved edits discards immediately without a confirmation dialog", async () => {
+    mockRead.mockResolvedValue({ run: "npm run dev" });
+    render(<AtelierRunPanel folder="/repo" onRun={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: /edit/i }));
+
+    fireEvent.click(screen.getByRole("button", { name: /cancel/i }));
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "Run" })).toBeInTheDocument();
   });
 

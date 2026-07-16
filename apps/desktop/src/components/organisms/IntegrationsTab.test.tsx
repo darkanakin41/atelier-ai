@@ -161,6 +161,29 @@ describe("IntegrationsTab", () => {
     expect((screen.getByLabelText(/token/i) as HTMLInputElement).value).toBe("glpat-secret");
   });
 
+  it("clicking Remove opens a confirmation dialog instead of deleting immediately", async () => {
+    const user = userEvent.setup();
+    mockClient.getConnections.mockResolvedValue([conn()]);
+    render(<IntegrationsTab />);
+    await screen.findByText("Work GitLab");
+
+    await user.click(screen.getByRole("button", { name: /remove work gitlab/i }));
+    expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
+    expect(screen.getByText(/delete "Work GitLab" and cannot be undone/i)).toBeInTheDocument();
+    expect(mockClient.deleteConnection).not.toHaveBeenCalled();
+  });
+
+  it("cancelling the confirmation dialog does not delete the connection", async () => {
+    const user = userEvent.setup();
+    mockClient.getConnections.mockResolvedValue([conn()]);
+    render(<IntegrationsTab />);
+    await screen.findByText("Work GitLab");
+
+    await user.click(screen.getByRole("button", { name: /remove work gitlab/i }));
+    await user.click(await screen.findByRole("button", { name: "Cancel" }));
+    expect(mockClient.deleteConnection).not.toHaveBeenCalled();
+  });
+
   it("ignores a failed delete without crashing", async () => {
     const user = userEvent.setup();
     mockClient.getConnections.mockResolvedValue([conn()]);
@@ -169,17 +192,19 @@ describe("IntegrationsTab", () => {
     await screen.findByText("Work GitLab");
 
     await user.click(screen.getByRole("button", { name: /remove work gitlab/i }));
+    await user.click(await screen.findByRole("button", { name: "Remove" }));
     await waitFor(() => expect(mockClient.deleteConnection).toHaveBeenCalledWith("c1"));
     expect(screen.getByText("Work GitLab")).toBeInTheDocument();
   });
 
-  it("removing a connection calls deleteConnection then refetches", async () => {
+  it("confirming the dialog calls deleteConnection then refetches", async () => {
     const user = userEvent.setup();
     mockClient.getConnections.mockResolvedValue([conn()]);
     render(<IntegrationsTab />);
     await screen.findByText("Work GitLab");
 
     await user.click(screen.getByRole("button", { name: /remove work gitlab/i }));
+    await user.click(await screen.findByRole("button", { name: "Remove" }));
     await waitFor(() => expect(mockClient.deleteConnection).toHaveBeenCalledWith("c1"));
     await waitFor(() => expect(mockClient.getConnections).toHaveBeenCalledTimes(2));
   });
