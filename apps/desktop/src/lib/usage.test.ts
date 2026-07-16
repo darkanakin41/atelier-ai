@@ -1,13 +1,16 @@
 import { describe, it, expect } from "vitest";
 import {
   filterDays,
+  filterFileUsage,
   sumTotals,
   byModel,
   distinctSessions,
   costForDays,
   groupUsageByEmail,
+  groupUsageByAccount,
   emptyTotals,
   type DayModel,
+  type FileUsage,
 } from "./usage";
 
 const day = (date: string, model: string, input: number, sids: string[]): DayModel => ({
@@ -87,6 +90,75 @@ describe("groupUsageByEmail", () => {
     const x = groups.find((g) => g.email === "x@y.z")!;
     expect(sumTotals(x.days).inputTokens).toBe(30);
     expect(groups.find((g) => g.email === "Unattributed")).toBeTruthy();
+  });
+});
+
+describe("filterFileUsage", () => {
+  const NOW2 = Date.parse("2026-05-30T12:00:00Z");
+  const files: FileUsage[] = [
+    { sessionId: "s1", days: [day("2026-05-30", "m", 1, ["s1"])] },
+    { sessionId: "s2", days: [day("2026-04-01", "m", 1, ["s2"])] },
+  ];
+
+  it("keeps files with at least one day inside the window", () => {
+    const filtered = filterFileUsage(files, "today", NOW2);
+    expect(filtered).toEqual([files[0]]);
+  });
+
+  it("drops a file whose days all fall outside the window", () => {
+    const filtered = filterFileUsage(files, "today", NOW2);
+    expect(filtered.find((f) => f.sessionId === "s2")).toBeUndefined();
+  });
+
+  it("'all' keeps every file unchanged", () => {
+    expect(filterFileUsage(files, "all", NOW2)).toEqual(files);
+  });
+});
+
+describe("groupUsageByAccount", () => {
+  const fileFor = (sessionId: string, input: number): FileUsage => ({
+    sessionId,
+    days: [day("2026-05-30", "m", input, [sessionId])],
+  });
+  const accounts = [
+    { id: "acc-1", label: "Work" },
+    { id: "acc-2", label: "Personal" },
+  ];
+
+  it("buckets sessions by their mapped account label", () => {
+    const files = [fileFor("s1", 10), fileFor("s2", 20)];
+    const map = { s1: "acc-1", s2: "acc-2" };
+    const groups = groupUsageByAccount(files, map, accounts);
+    expect(groups.find((g) => g.accountLabel === "Work")).toBeTruthy();
+    expect(groups.find((g) => g.accountLabel === "Personal")).toBeTruthy();
+    expect(sumTotals(groups.find((g) => g.accountLabel === "Work")!.days).inputTokens).toBe(10);
+  });
+
+  it("falls back to the raw accountId when no matching account label exists", () => {
+    const groups = groupUsageByAccount([fileFor("s1", 5)], { s1: "acc-unknown" }, accounts);
+    expect(groups[0].accountLabel).toBe("acc-unknown");
+  });
+
+  it("buckets unmapped sessions and null sessionIds as Unattributed", () => {
+    const files = [fileFor("s1", 5), { sessionId: null, days: [day("2026-05-30", "m", 1, [])] }];
+    const groups = groupUsageByAccount(files, {}, accounts);
+    expect(groups).toHaveLength(1);
+    expect(groups[0].accountId).toBe("unattributed");
+    expect(groups[0].accountLabel).toBe("Unattributed");
+  });
+
+  it("keeps two accounts with the same label but different ids in separate groups", () => {
+    const sameLabel = [
+      { id: "acc-1", label: "Claude" },
+      { id: "acc-2", label: "Claude" },
+    ];
+    const files = [fileFor("s1", 10), fileFor("s2", 20)];
+    const map = { s1: "acc-1", s2: "acc-2" };
+    const groups = groupUsageByAccount(files, map, sameLabel);
+    expect(groups).toHaveLength(2);
+    expect(groups.map((g) => g.accountId).sort()).toEqual(["acc-1", "acc-2"]);
+    expect(sumTotals(groups.find((g) => g.accountId === "acc-1")!.days).inputTokens).toBe(10);
+    expect(sumTotals(groups.find((g) => g.accountId === "acc-2")!.days).inputTokens).toBe(20);
   });
 });
 

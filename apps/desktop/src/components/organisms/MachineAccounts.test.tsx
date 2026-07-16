@@ -20,6 +20,7 @@ describe("MachineAccounts", () => {
         return args?.host === "prod"
           ? Promise.resolve({ status: "not_installed", email: null, organizationName: null, displayName: null })
           : Promise.reject("ssh: connect timeout");
+      if (cmd === "list_local_accounts" || cmd === "list_remote_accounts") return Promise.resolve([]);
       return Promise.resolve(null);
     });
 
@@ -34,11 +35,38 @@ describe("MachineAccounts", () => {
     await waitFor(() => expect(screen.getByText("Connection failed")).toBeInTheDocument());
   });
 
+  it("queries local accounts for the local row and remote accounts per ssh host", async () => {
+    invoke.mockImplementation((cmd: string) => {
+      if (cmd === "read_ssh_hosts") return Promise.resolve([{ alias: "prod" }, { alias: "lab" }]);
+      if (cmd === "read_local_claude_account")
+        return Promise.resolve({ status: "ok", email: "me@home.dev", organizationName: null, displayName: null });
+      if (cmd === "read_remote_claude_account")
+        return Promise.resolve({ status: "ok", email: "team@home.dev", organizationName: null, displayName: null });
+      if (cmd === "list_local_accounts" || cmd === "list_remote_accounts") return Promise.resolve([]);
+      return Promise.resolve(null);
+    });
+
+    render(<MachineAccounts />);
+
+    expect(await screen.findByText("prod")).toBeInTheDocument();
+
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith("list_local_accounts"),
+    );
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith("list_remote_accounts", { host: "prod" }),
+    );
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith("list_remote_accounts", { host: "lab" }),
+    );
+  });
+
   it("renders only the local machine when there are no ssh hosts", async () => {
     invoke.mockImplementation((cmd: string) => {
       if (cmd === "read_ssh_hosts") return Promise.resolve([]);
       if (cmd === "read_local_claude_account")
         return Promise.resolve({ status: "not_logged_in", email: null, organizationName: null, displayName: null });
+      if (cmd === "list_local_accounts" || cmd === "list_remote_accounts") return Promise.resolve([]);
       return Promise.resolve(null);
     });
 
@@ -52,6 +80,7 @@ describe("MachineAccounts", () => {
       if (cmd === "read_ssh_hosts") return Promise.reject(new Error("boom"));
       if (cmd === "read_local_claude_account")
         return Promise.resolve({ status: "ok", email: "solo@home.dev", organizationName: null, displayName: null });
+      if (cmd === "list_local_accounts" || cmd === "list_remote_accounts") return Promise.resolve([]);
       return Promise.resolve(null);
     });
 
@@ -67,6 +96,7 @@ describe("MachineAccounts", () => {
       if (cmd === "read_ssh_hosts") return Promise.reject(new Error("boom"));
       if (cmd === "read_local_claude_account")
         return Promise.resolve({ status: "ok", email: "solo@home.dev", organizationName: null, displayName: null });
+      if (cmd === "list_local_accounts" || cmd === "list_remote_accounts") return Promise.resolve([]);
       return Promise.resolve(null);
     });
 
@@ -79,6 +109,7 @@ describe("MachineAccounts", () => {
         return Promise.resolve({ status: "ok", email: "solo@home.dev", organizationName: null, displayName: null });
       if (cmd === "read_remote_claude_account")
         return Promise.resolve({ status: "ok", email: "team@home.dev", organizationName: null, displayName: null });
+      if (cmd === "list_local_accounts" || cmd === "list_remote_accounts") return Promise.resolve([]);
       return Promise.resolve(null);
     });
 

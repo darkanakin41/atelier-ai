@@ -37,6 +37,11 @@ export type Session = {
   // Whether the shell wrapper's OSC 777 ready marker has fired for this pane's
   // current PTY. Runtime-only, resets on relaunch.
   shellReady?: boolean;
+  // The managed Claude account (see store/claudeAccounts.ts) active when this
+  // session was launched (agent-kind only) — stamped once the launch's account
+  // swap succeeds. Persisted so per-account usage attribution survives a
+  // restart; used to map this session's transcript file to an account.
+  accountId?: string;
   // Local-only key for this pane's persisted scrollback file (see
   // lib/usePtySession.ts). Persisted to the restore blueprint so a restarted
   // app can find the same file; regenerated on reset so a reset pane starts

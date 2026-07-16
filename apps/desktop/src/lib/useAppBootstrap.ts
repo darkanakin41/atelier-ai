@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { toast } from "sonner";
 import { useWorkspaces } from "@/store/workspaces";
 import { useSettings } from "@/store/settings";
+import { useClaudeAccounts } from "@/store/claudeAccounts";
 import { useBackend, DEFAULT_URL } from "@/store/backend";
 import { useMachine } from "@/store/machine";
 import { useMachines } from "@/store/machines";
@@ -17,6 +18,7 @@ export function useAppBootstrap() {
   const load = useWorkspaces((s) => s.load);
   const probe = useWorkspaces((s) => s.probe);
   const loadSettings = useSettings((s) => s.load);
+  const loadClaudeAccounts = useClaudeAccounts((s) => s.load);
   const loadBackend = useBackend((s) => s.load);
   const backendUrl = useBackend((s) => s.url);
   // The backend is "configured" (and thus a real failure when down) only once the
@@ -32,6 +34,7 @@ export function useAppBootstrap() {
     // Load backend config first so workspaces.load() uses the correct URL
     loadBackend().then(() => load());
     loadSettings();
+    loadClaudeAccounts();
     loadMachine();
     loadMachines();
     loadRecentFiles();
@@ -44,7 +47,17 @@ export function useAppBootstrap() {
       clearTimeout(t);
       clearInterval(probeInterval);
     };
-  }, [load, loadSettings, loadBackend, loadMachine, loadMachines, loadRecentFiles, probe, checkAgentAvailability]);
+  }, [
+    load,
+    loadSettings,
+    loadClaudeAccounts,
+    loadBackend,
+    loadMachine,
+    loadMachines,
+    loadRecentFiles,
+    probe,
+    checkAgentAvailability,
+  ]);
 
   // Connect once paired against a configured backend; MachineControlClient
   // handles its own reconnect-with-backoff on an unexpected drop, so this

@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { MachineAccountRow } from "@/components/molecules/MachineAccountRow";
+import { ManagedAccountsSection } from "@/components/molecules/ManagedAccountsSection";
 import { LoadingSpinner } from "@/components/atoms/LoadingSpinner";
 import { ErrorBanner } from "@/components/molecules/ErrorBanner";
 import {
@@ -60,9 +61,12 @@ export function MachineAccounts() {
       {status === "error" && (
         <ErrorBanner message="Failed to load remote machines — showing this machine only." onDismiss={reload} />
       )}
-      <div className="flex flex-col">
+      <div className="flex flex-col gap-1">
         {rows.map((row) => (
-          <MachineAccountRow key={row.id} row={row} />
+          <div key={row.id} className="flex flex-col gap-1">
+            <MachineAccountRow row={row} />
+            <ManagedAccountsSection host={row.id === "local" ? undefined : row.id} />
+          </div>
         ))}
       </div>
     </div>

@@ -905,6 +905,35 @@ describe("tree layout actions", () => {
     expect(leavesOf(id)[0].session).toEqual(before);
   });
 
+  it("markSessionAccount stamps the session's accountId", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    useWorkspaces.getState().markSessionAccount(id, sid, "acc-1");
+    expect(leavesOf(id)[0].session.accountId).toBe("acc-1");
+  });
+
+  it("markSessionAccount is idempotent — setting the same accountId again does not re-persist", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    useWorkspaces.getState().markSessionAccount(id, sid, "acc-1");
+
+    const before = leavesOf(id)[0].session;
+    useWorkspaces.getState().markSessionAccount(id, sid, "acc-1");
+    const after = leavesOf(id)[0].session;
+
+    expect(after).toBe(before); // same object reference: no state churn on the second call
+  });
+
+  it("markSessionAccount is a no-op for an unknown sessionId", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const before = leavesOf(id)[0].session;
+    useWorkspaces.getState().markSessionAccount(id, "nonexistent-session", "acc-1");
+    expect(leavesOf(id)[0].session).toEqual(before);
+  });
+
   it("splitPane splits a specific pane in the requested direction and kind", () => {
     const id = seedActiveWorkspace();
     useWorkspaces.getState().addSession(id);
@@ -2182,6 +2211,21 @@ describe("useWorkspaces.launchDefaults", () => {
     await useWorkspaces.getState().updateLaunchDefaults(id, {});
     const ws = useWorkspaces.getState().workspaces.find((w) => w.id === id)!;
     expect(ws.launchDefaults).toEqual({});
+  });
+
+  it("updateAccount stores the given accountId", async () => {
+    const id = await useWorkspaces.getState().create({ name: "w", folder: "/p", agentId: "claude" });
+    await useWorkspaces.getState().updateAccount(id, "acc-1");
+    const ws = useWorkspaces.getState().workspaces.find((w) => w.id === id)!;
+    expect(ws.accountId).toBe("acc-1");
+  });
+
+  it("updateAccount clears the accountId when passed undefined", async () => {
+    const id = await useWorkspaces.getState().create({ name: "w", folder: "/p", agentId: "claude" });
+    await useWorkspaces.getState().updateAccount(id, "acc-1");
+    await useWorkspaces.getState().updateAccount(id, undefined);
+    const ws = useWorkspaces.getState().workspaces.find((w) => w.id === id)!;
+    expect(ws.accountId).toBeUndefined();
   });
 
   it("addSession resolves a new agent pane's launchOptions from workspace defaults", async () => {

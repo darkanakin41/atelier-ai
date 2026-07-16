@@ -14,6 +14,7 @@ export type RestorableNode =
       launchOptions?: LaunchOptions;
       claudeSessionId?: string;
       claudeSessionStarted?: boolean;
+      accountId?: string;
       scrollbackId?: string;
     }
   | { type: "split"; direction: SplitDirection; sizes: number[]; children: RestorableNode[] };
@@ -42,6 +43,7 @@ function nodeToBlueprint(node: PaneNode): RestorableNode {
       launchOptions: node.session.launchOptions,
       claudeSessionId: node.session.claudeSessionId,
       claudeSessionStarted: node.session.claudeSessionStarted,
+      accountId: node.session.accountId,
       scrollbackId: node.session.scrollbackId,
     };
   }
@@ -76,6 +78,7 @@ function blueprintToNode(bp: RestorableNode): PaneNode {
       // every restart after it) actually gets a resumable Claude session.
       claudeSessionId: bp.claudeSessionId ?? (bp.kind === "agent" ? crypto.randomUUID() : undefined),
       claudeSessionStarted: bp.claudeSessionStarted,
+      accountId: bp.accountId,
       // Carried over as-is (not regenerated) so a restored pane keeps reading
       // the same scrollback file it wrote before the restart. Blueprints saved
       // before this field existed get a fresh id — there's no prior file for it.

@@ -44,6 +44,9 @@ import { useTrayLifecycle } from "@/lib/useTrayLifecycle";
 import { StatusBar } from "@/components/atoms/StatusBar";
 import { useWorkspaces, useActiveWorkspace, useActiveLayout } from "@/store/workspaces";
 import { useSettings } from "@/store/settings";
+import { useClaudeAccounts } from "@/store/claudeAccounts";
+import { hostKeyFor, hasLiveAgentSessionsOnHost, confirmAccountSwitchIfNeeded } from "@/lib/accountSwitchWarning";
+import type { LaunchOptions } from "@/lib/agents";
 import { useBackend, DEFAULT_URL } from "@/store/backend";
 import { useMachine } from "@/store/machine";
 import { useMachines } from "@/store/machines";
@@ -72,6 +75,7 @@ function App() {
   const resetSession = useWorkspaces((s) => s.resetSession);
   const flagSession = useWorkspaces((s) => s.flagSession);
   const markClaudeSessionStarted = useWorkspaces((s) => s.markClaudeSessionStarted);
+  const markSessionAccount = useWorkspaces((s) => s.markSessionAccount);
   const deactivate = useWorkspaces((s) => s.deactivate);
   const updateLaunchDefaults = useWorkspaces((s) => s.updateLaunchDefaults);
   const addWatchSession = useWorkspaces((s) => s.addWatchSession);
@@ -109,6 +113,8 @@ function App() {
   const homeMachine = resolveHomeMachine(machines, activeWorkspace?.homeMachineId);
   const { confirm: confirmQuit, confirmDialogJsx: quitConfirmDialogJsx } = useConfirm();
   const { requestClose: requestClosePane, confirmDialogJsx: closePaneConfirmDialogJsx } = useConfirmedPaneClose();
+  const { confirm: confirmAccountSwitch, confirmDialogJsx: accountSwitchConfirmDialogJsx } = useConfirm();
+  const hostActiveAccount = useClaudeAccounts((s) => s.hostActiveAccount);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState("general");
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -157,12 +163,36 @@ function App() {
     setPanelWidth((w) => Math.max(120, Math.min(Math.floor(window.innerWidth / 2), w - delta)));
   }, []);
 
+  // Swapping credentials for a workspace's account changes the shared identity
+  // for every process on that host — warn before launching (or re-launching)
+  // when doing so would displace an account another live session there is
+  // relying on. See docs/superpowers/specs/2026-07-16-claude-account-switch-design.md.
+  const launchAgentSession = useCallback(
+    async (wsId: string, opts?: LaunchOptions) => {
+      const ws = workspaces.find((w) => w.id === wsId);
+      if (!ws) return;
+      const hostKey = hostKeyFor(ws.remoteHost);
+      const proceed = await confirmAccountSwitchIfNeeded({
+        hostKey,
+        targetAccountId: ws.accountId,
+        hostActiveAccount,
+        // Exclude this workspace: every session in it shares the workspace's single accountId, so there's no intra-workspace identity conflict to warn about — only other workspaces on the same host could be affected.
+        hasLiveSessionsOnHost: hasLiveAgentSessionsOnHost(workspaces, layouts, hostKey, wsId),
+        confirm: confirmAccountSwitch,
+      });
+      if (!proceed) return;
+      if (opts) addSession(wsId, opts);
+      else addSession(wsId);
+    },
+    [workspaces, layouts, hostActiveAccount, confirmAccountSwitch, addSession],
+  );
+
   const handleShortcut = useGlobalShortcuts({
     activeId,
     activeLayout,
     isWorkbenchSpace,
     canLaunchHere,
-    addSession,
+    addSession: launchAgentSession,
     addTerminalSession,
     deactivate,
     splitPane,
@@ -291,7 +321,7 @@ function App() {
                     variant="ghost"
                     size="icon-sm"
                     title="New session (Ctrl+Shift+T)"
-                    onClick={() => activeId && addSession(activeId)}
+                    onClick={() => activeId && void launchAgentSession(activeId)}
                   >
                     <Plus className="size-4" />
                   </Button>
@@ -299,7 +329,7 @@ function App() {
                     <LaunchPopover
                       agentId={activeWorkspace?.agentId ?? "claude"}
                       defaults={activeWorkspace?.launchDefaults ?? {}}
-                      onLaunch={(opts) => addSession(activeId, opts)}
+                      onLaunch={(opts) => void launchAgentSession(activeId, opts)}
                       onSaveDefault={(opts) => updateLaunchDefaults(activeId, opts)}
                     />
                   )}
@@ -463,7 +493,7 @@ function App() {
                             </p>
                             {canLaunch(ws) ? (
                               <div className="flex items-center gap-2">
-                                <Button variant="outline" size="sm" onClick={() => addSession(wsId)}>
+                                <Button variant="outline" size="sm" onClick={() => void launchAgentSession(wsId)}>
                                   <Plus className="size-3.5" /> New session
                                 </Button>
                                 <Button variant="outline" size="sm" onClick={() => addTerminalSession(wsId)}>
@@ -516,6 +546,7 @@ function App() {
                                   agentId={ws.agentId}
                                   remoteHost={ws.remoteHost}
                                   statusPath={remoteStatus}
+                                  accountId={ws.accountId}
                                   fontSize={terminalFontSize}
                                   isFullscreen={session.sessionId === fsId}
                                   hidden={!!fsId && session.sessionId !== fsId}
@@ -579,7 +610,10 @@ function App() {
                                       : undefined
                                   }
                                   onCwdChange={(cwd) => updateLiveCwd(wsId, session.sessionId, cwd)}
-                                  onShellReady={() => markShellReady(wsId, session.sessionId)}
+                                  onShellReady={() => {
+                                    markShellReady(wsId, session.sessionId);
+                                    if (ws.accountId) markSessionAccount(wsId, session.sessionId, ws.accountId);
+                                  }}
                                   onFirstSubmit={
                                     shouldMarkClaudeSessionStarted(session)
                                       ? () => markClaudeSessionStarted(wsId, session.sessionId)
@@ -648,6 +682,7 @@ function App() {
       />
       {quitConfirmDialogJsx}
       {closePaneConfirmDialogJsx}
+      {accountSwitchConfirmDialogJsx}
       <Toaster position="bottom-right" />
     </main>
   );

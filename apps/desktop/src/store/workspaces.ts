@@ -57,6 +57,11 @@ export type Workspace = {
   // Local-only, like env/lastOpenedAt — pinned workspaces sort to the top of
   // the sidebar regardless of recency or status.
   pinned?: boolean;
+  // The managed Claude account (see store/claudeAccounts.ts) to swap in
+  // before launching a session in this workspace. Local-only, like env —
+  // not synced to the backend. Undefined = use whatever identity is
+  // currently live on the host, unchanged.
+  accountId?: string;
 };
 
 // Legacy persisted workspaces predate the `type` field; treat them as workbenches.
@@ -147,6 +152,7 @@ type State = {
   updateConfig: (workspaceId: string, config: { env?: Record<string, string>; setup?: string; run?: string }) => Promise<void>;
   updateLaunchDefaults: (workspaceId: string, launchDefaults: LaunchOptions) => Promise<void>;
   updateAgent: (workspaceId: string, agentId: AgentId) => Promise<void>;
+  updateAccount: (workspaceId: string, accountId: string | undefined) => Promise<void>;
   togglePin: (id: string) => Promise<void>;
   remove: (id: string) => Promise<void>;
 
@@ -171,6 +177,7 @@ type State = {
   resetSession: (workspaceId: string, sessionId: string) => void;
   flagSession: (workspaceId: string, sessionId: string, flagged: boolean) => void;
   markClaudeSessionStarted: (workspaceId: string, sessionId: string) => void;
+  markSessionAccount: (workspaceId: string, sessionId: string, accountId: string) => void;
   focusAdjacentPane: (direction: "left" | "right" | "up" | "down") => void;
 };
 
@@ -191,6 +198,7 @@ function fromBackend(bw: BackendWorkspace, local?: Workspace): Workspace {
     lastOpenedAt: local?.lastOpenedAt,
     sessionCount: local?.sessionCount ?? 0,
     pinned: local?.pinned,
+    accountId: local?.accountId,
   };
 }
 
@@ -639,6 +647,14 @@ export const useWorkspaces = create<State>((set, get) => ({
     await persistCache(next);
   },
 
+  updateAccount: async (workspaceId, accountId) => {
+    const next = get().workspaces.map((w) =>
+      w.id === workspaceId ? { ...w, accountId } : w,
+    );
+    set({ workspaces: next });
+    await persistCache(next);
+  },
+
   updateAgent: async (workspaceId, agentId) => {
     const next = get().workspaces.map((w) =>
       w.id === workspaceId ? { ...w, agentId } : w,
@@ -1058,6 +1074,25 @@ export const useWorkspaces = create<State>((set, get) => ({
       if (!layout || !layout.root) return s;
       const root = replaceSession(layout.root, sessionId, (sess) =>
         sess.claudeSessionStarted ? sess : { ...sess, claudeSessionStarted: true },
+      );
+      if (root === layout.root) return s;
+      nextLayouts = { ...s.layouts, [workspaceId]: { ...layout, root } };
+      return { layouts: nextLayouts };
+    });
+    if (nextLayouts) void persistSessions(nextLayouts, get().restorable);
+  },
+
+  markSessionAccount: (workspaceId, sessionId, accountId) => {
+    // accountId is part of the restore blueprint (usage attribution needs it
+    // after a restart too) — persist immediately, same as markClaudeSessionStarted.
+    // No-op (and no persist) if already set to this value or the session isn't
+    // found — replaceSession returns the same root reference.
+    let nextLayouts: Record<string, WorkspaceLayout> | undefined;
+    set((s) => {
+      const layout = s.layouts[workspaceId];
+      if (!layout || !layout.root) return s;
+      const root = replaceSession(layout.root, sessionId, (sess) =>
+        sess.accountId === accountId ? sess : { ...sess, accountId },
       );
       if (root === layout.root) return s;
       nextLayouts = { ...s.layouts, [workspaceId]: { ...layout, root } };
