@@ -3,6 +3,7 @@ import { LazyStore } from "@tauri-apps/plugin-store";
 import { invoke } from "@tauri-apps/api/core";
 import { toast } from "sonner";
 import type { BoardDescriptor, Ticket, Workspace as BackendWorkspace } from "@atelier/shared";
+import { getPersisted, setPersisted } from "@/lib/lazyStorePersist";
 import { resolveLaunchOptions, type AgentId, type LaunchOptions } from "@/lib/agents";
 import { composeTicketMarkdown } from "@/lib/ticketMarkdown";
 import { useBackend } from "./backend";
@@ -186,13 +187,11 @@ function toBackendPatch(ws: Workspace) {
 }
 
 async function persistCache(workspaces: Workspace[]) {
-  await store.set(CACHE_KEY, workspaces);
-  await store.save();
+  await setPersisted(store, CACHE_KEY, workspaces);
 }
 
 async function persistHistory(history: WorkspaceSnapshot[]) {
-  await store.set(HISTORY_KEY, history);
-  await store.save();
+  await setPersisted(store, HISTORY_KEY, history);
 }
 
 async function persistSessions(
@@ -215,8 +214,7 @@ async function persistSessions(
         : "";
     saved[id] = toBlueprint({ ...layout, root, activeSessionId });
   }
-  await store.set(SAVED_KEY, saved);
-  await store.save();
+  await setPersisted(store, SAVED_KEY, saved);
 }
 
 // High-frequency layout writes (focus on every pane click, resize on every
@@ -240,13 +238,11 @@ function deriveLegacyBlueprints(
 }
 
 async function persistPending(pending: string[]) {
-  await store.set(PENDING_KEY, pending);
-  await store.save();
+  await setPersisted(store, PENDING_KEY, pending);
 }
 
 async function persistActiveId(id: string | undefined) {
-  await store.set(ACTIVE_KEY, id ?? null);
-  await store.save();
+  await setPersisted(store, ACTIVE_KEY, id ?? null);
 }
 
 function upsertHistory(history: WorkspaceSnapshot[], ws: Workspace): WorkspaceSnapshot[] {
@@ -403,12 +399,12 @@ export const useWorkspaces = create<State>((set, get) => ({
 
   load: async () => {
     // Load local cache first for immediate display
-    const cached = ((await store.get<Workspace[]>(CACHE_KEY)) ?? []).map(migrateWorkspace);
+    const cached = (await getPersisted<Workspace[]>(store, CACHE_KEY, [])).map(migrateWorkspace);
     type RawSnapshot = Omit<WorkspaceSnapshot, "type"> & { type?: WorkspaceSnapshot["type"] };
-    const history = ((await store.get<RawSnapshot[]>(HISTORY_KEY)) ?? [])
+    const history = (await getPersisted<RawSnapshot[]>(store, HISTORY_KEY, []))
       .map((h): WorkspaceSnapshot => ({ type: "workbench", ...h }));
-    const pending = (await store.get<string[]>(PENDING_KEY)) ?? [];
-    const savedActiveId = (await store.get<string>(ACTIVE_KEY)) ?? undefined;
+    const pending = await getPersisted<string[]>(store, PENDING_KEY, []);
+    const savedActiveId = await getPersisted<string | undefined>(store, ACTIVE_KEY, undefined);
     const restoreActive = (list: Workspace[]) => {
       if (savedActiveId && list.some((w) => w.id === savedActiveId)) get().open(savedActiveId);
     };

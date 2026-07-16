@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { LazyStore } from "@tauri-apps/plugin-store";
+import { getPersisted, setPersisted } from "@/lib/lazyStorePersist";
 import type { AgentId, LaunchOptions } from "@/lib/agents";
 import type { NotificationSettings } from "@/lib/notifications";
 import { DEFAULT_TERMINAL_THEME } from "@/lib/terminalThemes";
@@ -43,7 +44,7 @@ export const useSettings = create<State>((set, get) => ({
   loaded: false,
 
   load: async () => {
-    const saved = (await store.get<Partial<Settings>>(KEY)) ?? {};
+    const saved = await getPersisted<Partial<Settings>>(store, KEY, {});
     set({
       ...DEFAULTS,
       ...saved,
@@ -67,14 +68,13 @@ export const useSettings = create<State>((set, get) => ({
   update: async (patch) => {
     set(patch);
     const current = get();
-    await store.set(KEY, {
+    await setPersisted(store, KEY, {
       defaultAgentId: current.defaultAgentId,
       terminalFontSize: current.terminalFontSize,
       terminalTheme: current.terminalTheme,
       notifications: current.notifications,
       defaultLaunchOptions: current.defaultLaunchOptions,
     });
-    await store.save();
 
     if (patch.defaultAgentId !== undefined) {
       const { client } = useBackend.getState();
