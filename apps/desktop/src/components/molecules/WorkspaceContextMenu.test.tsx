@@ -3,14 +3,16 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import type { Workspace } from "@/store/workspaces";
 import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
 
-const { mockUpdateAgent, mockTogglePin } = vi.hoisted(() => ({
+const { mockUpdateAgent, mockTogglePin, mockUpdateEnv } = vi.hoisted(() => ({
   mockUpdateAgent: vi.fn(),
   mockTogglePin: vi.fn(),
+  mockUpdateEnv: vi.fn(),
 }));
 
 vi.mock("@/store/workspaces", () => ({
-  useWorkspaces: (sel: (s: { updateAgent: typeof mockUpdateAgent; togglePin: typeof mockTogglePin }) => unknown) =>
-    sel({ updateAgent: mockUpdateAgent, togglePin: mockTogglePin }),
+  useWorkspaces: (
+    sel: (s: { updateAgent: typeof mockUpdateAgent; togglePin: typeof mockTogglePin; updateEnv: typeof mockUpdateEnv }) => unknown,
+  ) => sel({ updateAgent: mockUpdateAgent, togglePin: mockTogglePin, updateEnv: mockUpdateEnv }),
 }));
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
@@ -57,6 +59,7 @@ function renderMenu(onDelete?: () => void, onRename?: () => void, workspaceOverr
 beforeEach(() => {
   mockUpdateAgent.mockClear();
   mockTogglePin.mockClear();
+  mockUpdateEnv.mockClear();
   useAgentAvailability.setState({ availability: {}, checked: false });
 });
 
@@ -139,5 +142,11 @@ describe("WorkspaceContextMenu", () => {
     expect(screen.queryByText("Pin")).not.toBeInTheDocument();
     fireEvent.click(await screen.findByText("Unpin"));
     expect(mockTogglePin).toHaveBeenCalledWith("ws-1");
+  });
+
+  it("clicking Environment… opens the env dialog", async () => {
+    renderMenu();
+    fireEvent.click(await screen.findByText("Environment…"));
+    expect(await screen.findByText("Environment variables")).toBeInTheDocument();
   });
 });

@@ -1,4 +1,5 @@
-import { Pencil, Trash2, Check, Bot, Download, Pin, PinOff } from "lucide-react";
+import { useState } from "react";
+import { Pencil, Trash2, Check, Bot, Download, Pin, PinOff, Variable } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
 import {
@@ -13,6 +14,7 @@ import { AGENTS, type AgentId } from "@/lib/agents";
 import { useWorkspaces, type Workspace } from "@/store/workspaces";
 import { useAgentAvailability, agentAvailabilityDisplay, isAgentAvailable } from "@/store/agentAvailability";
 import { useConfirm } from "@/lib/useConfirm";
+import { WorkspaceEnvDialog } from "@/components/organisms/WorkspaceEnvDialog";
 
 const WORKSPACE_FILE_FILTER = { name: "Atelier Workspace", extensions: ["json"] };
 
@@ -27,6 +29,7 @@ export function WorkspaceContextMenu({ workspace, onRename, onDelete }: ContextM
   const togglePin = useWorkspaces((s) => s.togglePin);
   const agentAvailability = useAgentAvailability((s) => s.availability);
   const { confirm, confirmDialogJsx } = useConfirm();
+  const [envOpen, setEnvOpen] = useState(false);
 
   async function handleDelete(e: React.MouseEvent) {
     e.preventDefault();
@@ -97,6 +100,11 @@ export function WorkspaceContextMenu({ workspace, onRename, onDelete }: ContextM
         </ContextMenuSubContent>
       </ContextMenuSub>
 
+      <ContextMenuItem onClick={() => setEnvOpen(true)}>
+        <Variable className="size-3" />
+        Environment…
+      </ContextMenuItem>
+
       <ContextMenuItem onClick={() => void handleExport()}>
         <Download className="size-3" />
         Export…
@@ -116,6 +124,7 @@ export function WorkspaceContextMenu({ workspace, onRename, onDelete }: ContextM
       )}
     </ContextMenuContent>
     {confirmDialogJsx}
+    <WorkspaceEnvDialog workspace={workspace} open={envOpen} onOpenChange={setEnvOpen} />
     </>
   );
 }
