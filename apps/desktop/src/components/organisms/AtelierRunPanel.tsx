@@ -3,6 +3,7 @@ import { ChevronDown, ChevronRight, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CommandField } from "@/components/molecules/CommandField";
 import { readAtelierConfig, writeAtelierConfig, type AtelierConfig } from "@/lib/atelierConfig";
+import { useConfirm } from "@/lib/useConfirm";
 
 type Props = {
   folder: string;
@@ -17,6 +18,7 @@ export function AtelierRunPanel({ folder, onRun }: Props) {
   const [runDraft, setRunDraft] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const { confirm, confirmDialogJsx } = useConfirm();
 
   useEffect(() => {
     let cancelled = false;
@@ -49,7 +51,18 @@ export function AtelierRunPanel({ folder, onRun }: Props) {
     }
   };
 
-  const handleCancel = () => {
+  const handleCancel = async () => {
+    const dirty = setupDraft.trim() !== (config.setup ?? "") || runDraft.trim() !== (config.run ?? "");
+    if (dirty) {
+      const ok = await confirm({
+        title: "Discard changes?",
+        description: "Your edits to the run commands will be lost.",
+        confirmLabel: "Discard",
+        cancelLabel: "Keep editing",
+        destructive: true,
+      });
+      if (!ok) return;
+    }
     setSetupDraft(config.setup ?? "");
     setRunDraft(config.run ?? "");
     setSaveError(null);
@@ -63,6 +76,7 @@ export function AtelierRunPanel({ folder, onRun }: Props) {
 
   return (
     <div>
+      {confirmDialogJsx}
       <button
         type="button"
         onClick={() => setCollapsed((c) => !c)}
@@ -102,7 +116,7 @@ export function AtelierRunPanel({ folder, onRun }: Props) {
                 <Button size="xs" onClick={() => void handleSave()} disabled={saving}>
                   Save
                 </Button>
-                <Button size="xs" variant="ghost" onClick={handleCancel} disabled={saving}>
+                <Button size="xs" variant="ghost" onClick={() => void handleCancel()} disabled={saving}>
                   Cancel
                 </Button>
               </div>
