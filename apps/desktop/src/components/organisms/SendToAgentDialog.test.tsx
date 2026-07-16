@@ -67,14 +67,35 @@ describe("SendToAgentDialog", () => {
     expect(screen.getByText(/A ticket/)).toBeInTheDocument();
   });
 
-  it("lists only local workbenches as targets", async () => {
+  it("lists local workbenches as selectable targets, excludes non-workbench types", async () => {
     const user = userEvent.setup();
     renderDialog();
     await user.click(screen.getByRole("combobox"));
     expect(screen.getByRole("option", { name: "Local A" })).toBeInTheDocument();
     expect(screen.getByRole("option", { name: "Local B" })).toBeInTheDocument();
-    expect(screen.queryByRole("option", { name: "Remote X" })).not.toBeInTheDocument();
     expect(screen.queryByRole("option", { name: "A board" })).not.toBeInTheDocument();
+  });
+
+  it("shows remote workbenches as disabled with an explanatory title", async () => {
+    const user = userEvent.setup();
+    renderDialog();
+    await user.click(screen.getByRole("combobox"));
+    const remoteOption = screen.getByRole("option", { name: "Remote X" });
+    expect(remoteOption).toBeInTheDocument();
+    expect(remoteOption).toHaveAttribute("aria-disabled", "true");
+    expect(remoteOption).toHaveAttribute("title", "Send-to-agent isn't supported for remote workbenches yet");
+  });
+
+  it("clicking a disabled remote workbench does not select it", async () => {
+    const user = userEvent.setup();
+    renderDialog();
+    await user.click(screen.getByRole("combobox"));
+    const remoteOption = screen.getByRole("option", { name: "Remote X" });
+    await user.click(remoteOption);
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("button", { name: /send/i })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: /send/i }));
+    expect(mockStore.state.sendTicketToAgent).not.toHaveBeenCalled();
   });
 
   it("Send is disabled until a target is chosen", () => {
