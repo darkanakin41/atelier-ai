@@ -59,6 +59,7 @@ describe("useGlobalShortcuts", () => {
     ["h", "left"],
     ["l", "right"],
     ["j", "down"],
+    ["k", "up"],
   ] as const)("focuses %s pane direction on Ctrl+Alt+%s", (key, direction) => {
     const { result } = render();
     const handled = result.current(new KeyboardEvent("keydown", { key, ctrlKey: true, altKey: true }));
@@ -66,15 +67,12 @@ describe("useGlobalShortcuts", () => {
     expect(options.focusAdjacentPane).toHaveBeenCalledWith(direction);
   });
 
-  // The Ctrl+Alt+k "focus up" branch is unreachable: the earlier
-  // `ctrlKey && !shiftKey && key === "k"` palette branch matches first
-  // (altKey is not excluded), so Ctrl+Alt+k opens the palette instead.
-  it("Ctrl+Alt+k opens the palette (shadows focusAdjacentPane up)", () => {
+  it("Ctrl+Alt+k focuses the pane above without opening the palette", () => {
     const { result } = render();
     const handled = result.current(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, altKey: true }));
     expect(handled).toBe(true);
-    expect(options.setPaletteOpen).toHaveBeenCalledWith(true);
-    expect(options.focusAdjacentPane).not.toHaveBeenCalledWith("up");
+    expect(options.focusAdjacentPane).toHaveBeenCalledWith("up");
+    expect(options.setPaletteOpen).not.toHaveBeenCalled();
   });
 
   it("skips handleShortcut when focus is in an xterm helper textarea", () => {

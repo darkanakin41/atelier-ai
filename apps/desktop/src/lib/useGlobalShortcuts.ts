@@ -52,7 +52,7 @@ export function useGlobalShortcuts({
         setShortcutsOpen(true);
         return true;
       }
-      if (e.ctrlKey && !e.shiftKey && e.key === "k") {
+      if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key === "k") {
         setPaletteOpen(true);
         return true;
       }
