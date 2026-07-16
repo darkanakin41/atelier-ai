@@ -33,12 +33,14 @@ export function ImportWorkspaceButton() {
       toast.error("Could not import workspace", { description: "The file is missing required fields (name, folder)." });
       return;
     }
-    const { name, folder, agentId, remoteHost, env } = data as {
+    const { name, folder, agentId, remoteHost, env, setup, run } = data as {
       name: string;
       folder: string;
       agentId: unknown;
       remoteHost?: unknown;
       env?: unknown;
+      setup?: unknown;
+      run?: unknown;
     };
     if (typeof agentId !== "string" || !(agentId in AGENTS)) {
       toast.error("Could not import workspace", { description: `Unknown agent "${String(agentId)}".` });
@@ -58,6 +60,8 @@ export function ImportWorkspaceButton() {
       agentId: agentId as AgentId,
       remoteHost: typeof remoteHost === "string" ? remoteHost : undefined,
       env: cleanEnv,
+      setup: typeof setup === "string" ? setup : undefined,
+      run: typeof run === "string" ? run : undefined,
     });
     openWorkspace(id);
   }

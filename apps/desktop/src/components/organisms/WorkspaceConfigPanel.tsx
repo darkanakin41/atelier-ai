@@ -1,0 +1,222 @@
+import { useEffect, useState } from "react";
+import { ChevronDown, ChevronRight, Play, Plus, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { CommandField } from "@/components/molecules/CommandField";
+import { readAtelierConfig } from "@/lib/atelierConfig";
+import { useWorkspaces } from "@/store/workspaces";
+
+type Props = {
+  workspaceId: string;
+  folder: string;
+  onRun: (label: string, command: string) => void;
+};
+
+type EnvRow = { key: string; value: string };
+
+function rowsFromEnv(env: Record<string, string> | undefined): EnvRow[] {
+  return Object.entries(env ?? {}).map(([key, value]) => ({ key, value }));
+}
+
+function envFromRows(rows: EnvRow[]): Record<string, string> {
+  return Object.fromEntries(rows.filter((r) => r.key.trim()).map((r) => [r.key.trim(), r.value]));
+}
+
+export function WorkspaceConfigPanel({ workspaceId, folder, onRun }: Props) {
+  const workspace = useWorkspaces((s) => s.workspaces.find((w) => w.id === workspaceId));
+  const updateConfig = useWorkspaces((s) => s.updateConfig);
+
+  const [collapsed, setCollapsed] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [envRows, setEnvRows] = useState<EnvRow[]>([]);
+  const [setupDraft, setSetupDraft] = useState("");
+  const [runDraft, setRunDraft] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  // One-time migration from the legacy `.atelier/config.json` file into the
+  // workspace store — see Workspace.configMigrated.
+  const migrated = workspace?.configMigrated;
+  useEffect(() => {
+    if (migrated) return;
+    let cancelled = false;
+    readAtelierConfig(folder).then((legacy) => {
+      if (cancelled) return;
+      const current = useWorkspaces.getState().workspaces.find((w) => w.id === workspaceId);
+      void updateConfig(workspaceId, { env: current?.env, setup: legacy.setup, run: legacy.run });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [workspaceId, folder, migrated, updateConfig]);
+
+  if (!workspace) return null;
+
+  const openEdit = () => {
+    setEnvRows(rowsFromEnv(workspace.env));
+    setSetupDraft(workspace.setup ?? "");
+    setRunDraft(workspace.run ?? "");
+    setSaveError(null);
+    setEditing(true);
+  };
+
+  const handleSave = async () => {
+    setSaving(true);
+    setSaveError(null);
+    try {
+      await updateConfig(workspaceId, {
+        env: envFromRows(envRows),
+        setup: setupDraft.trim() || undefined,
+        run: runDraft.trim() || undefined,
+      });
+      setEditing(false);
+    } catch {
+      setSaveError("Failed to save. Try again.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleCancel = () => {
+    setSaveError(null);
+    setEditing(false);
+  };
+
+  const runnable = [
+    { label: "Setup", command: workspace.setup },
+    { label: "Run", command: workspace.run },
+  ].filter((entry): entry is { label: string; command: string } => !!entry.command);
+
+  const envEntries = Object.entries(workspace.env ?? {});
+
+  return (
+    <div>
+      <button
+        type="button"
+        onClick={() => setCollapsed((c) => !c)}
+        className="flex w-full items-center gap-1.5 rounded px-2 py-1 text-left hover:bg-muted/40"
+      >
+        {collapsed
+          ? <ChevronRight className="size-2.5 shrink-0 text-muted-foreground/40" />
+          : <ChevronDown className="size-2.5 shrink-0 text-muted-foreground/40" />
+        }
+        <span className="text-[9px] font-medium uppercase tracking-[0.2em] text-muted-foreground/50">
+          Workspace config
+        </span>
+      </button>
+
+      {!collapsed && (
+        <div className="mb-1 flex flex-col gap-2 px-2 py-1.5">
+          {editing ? (
+            <>
+              <div className="flex flex-col gap-1.5">
+                <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground/50">
+                  Environment variables
+                </span>
+                {envRows.map((row, i) => (
+                  <div key={i} className="flex items-center gap-1">
+                    <Input
+                      aria-label="Variable name"
+                      value={row.key}
+                      onChange={(e) =>
+                        setEnvRows((rows) => rows.map((r, ri) => (ri === i ? { ...r, key: e.target.value } : r)))
+                      }
+                      placeholder="KEY"
+                      className="h-6 flex-1 font-mono text-xs"
+                    />
+                    <Input
+                      aria-label="Variable value"
+                      value={row.value}
+                      onChange={(e) =>
+                        setEnvRows((rows) => rows.map((r, ri) => (ri === i ? { ...r, value: e.target.value } : r)))
+                      }
+                      placeholder="value"
+                      className="h-6 flex-1 font-mono text-xs"
+                    />
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      onClick={() => setEnvRows((rows) => rows.filter((_, ri) => ri !== i))}
+                      title="Remove variable"
+                    >
+                      <X className="size-3" />
+                    </Button>
+                  </div>
+                ))}
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  onClick={() => setEnvRows((rows) => [...rows, { key: "", value: "" }])}
+                >
+                  <Plus className="size-3" />
+                  Add variable
+                </Button>
+              </div>
+
+              <CommandField
+                id="atelier-setup-command"
+                label="Setup command"
+                value={setupDraft}
+                onChange={setSetupDraft}
+                placeholder="npm install"
+              />
+              <CommandField
+                id="atelier-run-command"
+                label="Run command"
+                value={runDraft}
+                onChange={setRunDraft}
+                placeholder="npm run dev"
+              />
+              {saveError && (
+                <p className="font-mono text-[10px] text-destructive/70">{saveError}</p>
+              )}
+              <div className="flex gap-1.5">
+                <Button size="xs" onClick={() => void handleSave()} disabled={saving}>
+                  Save
+                </Button>
+                <Button size="xs" variant="ghost" onClick={handleCancel} disabled={saving}>
+                  Cancel
+                </Button>
+              </div>
+            </>
+          ) : (
+            <>
+              {envEntries.length > 0 && (
+                <div className="flex flex-col gap-0.5">
+                  {envEntries.map(([key, value]) => (
+                    <p
+                      key={key}
+                      className="truncate font-mono text-[10px] text-muted-foreground/50"
+                      title={`${key}=${value}`}
+                    >
+                      {key}=<span className="text-muted-foreground/30">{value}</span>
+                    </p>
+                  ))}
+                </div>
+              )}
+              {runnable.length === 0 ? (
+                <p className="font-mono text-[10px] text-muted-foreground/30">No run command configured.</p>
+              ) : (
+                runnable.map(({ label, command }) => (
+                  <button
+                    key={label}
+                    type="button"
+                    onClick={() => onRun(label, command)}
+                    title={command}
+                    className="group flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+                  >
+                    <Play className="size-2.5 shrink-0 opacity-0 transition-opacity group-hover:opacity-100" style={{ color: "var(--amber)" }} />
+                    <span className="flex-1 truncate font-mono">{label}</span>
+                  </button>
+                ))
+              )}
+              <Button size="xs" variant="outline" onClick={openEdit}>
+                {runnable.length > 0 || envEntries.length > 0 ? "Edit…" : "Configure…"}
+              </Button>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

@@ -3,16 +3,16 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import type { Workspace } from "@/store/workspaces";
 import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
 
-const { mockUpdateAgent, mockTogglePin, mockUpdateEnv } = vi.hoisted(() => ({
+const { mockUpdateAgent, mockTogglePin, mockUpdateConfig } = vi.hoisted(() => ({
   mockUpdateAgent: vi.fn(),
   mockTogglePin: vi.fn(),
-  mockUpdateEnv: vi.fn(),
+  mockUpdateConfig: vi.fn(),
 }));
 
 vi.mock("@/store/workspaces", () => ({
   useWorkspaces: (
-    sel: (s: { updateAgent: typeof mockUpdateAgent; togglePin: typeof mockTogglePin; updateEnv: typeof mockUpdateEnv }) => unknown,
-  ) => sel({ updateAgent: mockUpdateAgent, togglePin: mockTogglePin, updateEnv: mockUpdateEnv }),
+    sel: (s: { updateAgent: typeof mockUpdateAgent; togglePin: typeof mockTogglePin; updateConfig: typeof mockUpdateConfig }) => unknown,
+  ) => sel({ updateAgent: mockUpdateAgent, togglePin: mockTogglePin, updateConfig: mockUpdateConfig }),
 }));
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
@@ -59,7 +59,7 @@ function renderMenu(onDelete?: () => void, onRename?: () => void, workspaceOverr
 beforeEach(() => {
   mockUpdateAgent.mockClear();
   mockTogglePin.mockClear();
-  mockUpdateEnv.mockClear();
+  mockUpdateConfig.mockClear();
   useAgentAvailability.setState({ availability: {}, checked: false });
 });
 

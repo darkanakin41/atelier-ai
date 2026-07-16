@@ -48,6 +48,8 @@ export function WorkspaceContextMenu({ workspace, onRename, onDelete }: ContextM
       agentId: workspace.agentId,
       remoteHost: workspace.remoteHost ?? null,
       env: workspace.env ?? {},
+      setup: workspace.setup ?? null,
+      run: workspace.run ?? null,
     };
     const path = await save({
       defaultPath: `${workspace.name}.atelier.json`,

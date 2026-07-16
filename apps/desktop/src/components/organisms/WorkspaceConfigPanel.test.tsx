@@ -1,0 +1,192 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+
+const { mockRead } = vi.hoisted(() => ({ mockRead: vi.fn() }));
+vi.mock("@/lib/atelierConfig", () => ({ readAtelierConfig: mockRead }));
+
+type MockWorkspace = {
+  id: string;
+  env?: Record<string, string>;
+  setup?: string;
+  run?: string;
+  configMigrated?: boolean;
+};
+
+const mockWorkspaces = vi.hoisted(() => ({
+  state: {
+    workspaces: [] as MockWorkspace[],
+    updateConfig: vi.fn(),
+  },
+}));
+
+vi.mock("@/store/workspaces", () => ({
+  useWorkspaces: Object.assign(
+    (sel: (s: typeof mockWorkspaces.state) => unknown) => sel(mockWorkspaces.state),
+    { getState: () => mockWorkspaces.state },
+  ),
+}));
+
+import { WorkspaceConfigPanel } from "./WorkspaceConfigPanel";
+
+function setWorkspace(ws: MockWorkspace) {
+  mockWorkspaces.state.workspaces = [ws];
+}
+
+beforeEach(() => {
+  mockRead.mockReset();
+  mockRead.mockResolvedValue({});
+  mockWorkspaces.state.updateConfig = vi.fn().mockResolvedValue(undefined);
+  mockWorkspaces.state.workspaces = [];
+});
+
+describe("WorkspaceConfigPanel", () => {
+  it("renders nothing when the workspace is not found", () => {
+    const { container } = render(
+      <WorkspaceConfigPanel workspaceId="ws-1" folder="/repo" onRun={vi.fn()} />,
+    );
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("shows an empty state when no run command is configured", () => {
+    setWorkspace({ id: "ws-1", configMigrated: true });
+    render(<WorkspaceConfigPanel workspaceId="ws-1" folder="/repo" onRun={vi.fn()} />);
+    expect(screen.getByText(/no run command configured/i)).toBeInTheDocument();
+  });
+
+  it("renders Setup and Run buttons and env vars when configured", () => {
+    setWorkspace({
+      id: "ws-1",
+      configMigrated: true,
+      setup: "npm install",
+      run: "npm run dev",
+      env: { FOO: "bar" },
+    });
+    render(<WorkspaceConfigPanel workspaceId="ws-1" folder="/repo" onRun={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Setup" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Run" })).toBeInTheDocument();
+    expect(screen.getByText(/FOO=/)).toBeInTheDocument();
+  });
+
+  it("renders only the Run button when setup is not configured", () => {
+    setWorkspace({ id: "ws-1", configMigrated: true, run: "npm run dev" });
+    render(<WorkspaceConfigPanel workspaceId="ws-1" folder="/repo" onRun={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Run" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Setup" })).not.toBeInTheDocument();
+  });
+
+  it("calls onRun with the run command when the Run button is clicked", () => {
+    setWorkspace({ id: "ws-1", configMigrated: true, run: "npm run dev" });
+    const onRun = vi.fn();
+    render(<WorkspaceConfigPanel workspaceId="ws-1" folder="/repo" onRun={onRun} />);
+    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    expect(onRun).toHaveBeenCalledWith("Run", "npm run dev");
+  });
+
+  it("collapses and expands the section", () => {
+    setWorkspace({ id: "ws-1", configMigrated: true, run: "npm run dev" });
+    render(<WorkspaceConfigPanel workspaceId="ws-1" folder="/repo" onRun={vi.fn()} />);
+    const header = screen.getByRole("button", { name: "Workspace config" });
+    fireEvent.click(header);
+    expect(screen.queryByRole("button", { name: "Run" })).not.toBeInTheDocument();
+    fireEvent.click(header);
+    expect(screen.getByRole("button", { name: "Run" })).toBeInTheDocument();
+  });
+
+  it("enters edit mode, adds an env var, edits both commands, and saves them", async () => {
+    setWorkspace({ id: "ws-1", configMigrated: true });
+    render(<WorkspaceConfigPanel workspaceId="ws-1" folder="/repo" onRun={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: /configure/i }));
+
+    fireEvent.click(screen.getByRole("button", { name: /add variable/i }));
+    fireEvent.change(screen.getByLabelText(/variable name/i), { target: { value: "FOO" } });
+    fireEvent.change(screen.getByLabelText(/variable value/i), { target: { value: "bar" } });
+
+    fireEvent.change(screen.getByLabelText(/setup command/i), { target: { value: "npm install" } });
+    fireEvent.change(screen.getByLabelText(/run command/i), { target: { value: "npm run dev" } });
+
+    fireEvent.click(screen.getByRole("button", { name: /save/i }));
+
+    await waitFor(() =>
+      expect(mockWorkspaces.state.updateConfig).toHaveBeenCalledWith("ws-1", {
+        env: { FOO: "bar" },
+        setup: "npm install",
+        run: "npm run dev",
+      }),
+    );
+  });
+
+  it("trims whitespace, drops empty commands, and skips rows with an empty key on save", async () => {
+    setWorkspace({ id: "ws-1", configMigrated: true });
+    render(<WorkspaceConfigPanel workspaceId="ws-1" folder="/repo" onRun={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: /configure/i }));
+
+    fireEvent.click(screen.getByRole("button", { name: /add variable/i }));
+    fireEvent.change(screen.getByLabelText(/variable value/i), { target: { value: "orphan" } });
+    fireEvent.change(screen.getByLabelText(/run command/i), { target: { value: "  npm run dev  " } });
+    fireEvent.click(screen.getByRole("button", { name: /save/i }));
+
+    await waitFor(() =>
+      expect(mockWorkspaces.state.updateConfig).toHaveBeenCalledWith("ws-1", {
+        env: {},
+        setup: undefined,
+        run: "npm run dev",
+      }),
+    );
+  });
+
+  it("removes an env row", () => {
+    setWorkspace({ id: "ws-1", configMigrated: true, env: { FOO: "bar" } });
+    render(<WorkspaceConfigPanel workspaceId="ws-1" folder="/repo" onRun={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: /edit/i }));
+    expect(screen.getByLabelText(/variable name/i)).toHaveValue("FOO");
+
+    fireEvent.click(screen.getByTitle("Remove variable"));
+    expect(screen.queryByLabelText(/variable name/i)).not.toBeInTheDocument();
+  });
+
+  it("shows an error and stays in edit mode when the save fails", async () => {
+    mockWorkspaces.state.updateConfig = vi.fn().mockRejectedValueOnce(new Error("disk full"));
+    setWorkspace({ id: "ws-1", configMigrated: true });
+    render(<WorkspaceConfigPanel workspaceId="ws-1" folder="/repo" onRun={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: /configure/i }));
+
+    fireEvent.change(screen.getByLabelText(/run command/i), { target: { value: "npm run dev" } });
+    fireEvent.click(screen.getByRole("button", { name: /save/i }));
+
+    expect(await screen.findByText(/failed to save/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/run command/i)).toBeInTheDocument();
+  });
+
+  it("cancels editing without saving", () => {
+    setWorkspace({ id: "ws-1", configMigrated: true, run: "npm run dev" });
+    render(<WorkspaceConfigPanel workspaceId="ws-1" folder="/repo" onRun={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: /edit/i }));
+
+    fireEvent.change(screen.getByLabelText(/run command/i), { target: { value: "make dev" } });
+    fireEvent.click(screen.getByRole("button", { name: /cancel/i }));
+
+    expect(mockWorkspaces.state.updateConfig).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Run" })).toBeInTheDocument();
+  });
+
+  it("migrates a legacy .atelier/config.json once when unmigrated", async () => {
+    mockRead.mockResolvedValue({ setup: "npm install", run: "npm run dev" });
+    setWorkspace({ id: "ws-1", env: { FOO: "bar" } });
+    render(<WorkspaceConfigPanel workspaceId="ws-1" folder="/repo" onRun={vi.fn()} />);
+
+    await waitFor(() => expect(mockRead).toHaveBeenCalledWith("/repo"));
+    await waitFor(() =>
+      expect(mockWorkspaces.state.updateConfig).toHaveBeenCalledWith("ws-1", {
+        env: { FOO: "bar" },
+        setup: "npm install",
+        run: "npm run dev",
+      }),
+    );
+  });
+
+  it("does not read the legacy config when already migrated", () => {
+    setWorkspace({ id: "ws-1", configMigrated: true });
+    render(<WorkspaceConfigPanel workspaceId="ws-1" folder="/repo" onRun={vi.fn()} />);
+    expect(mockRead).not.toHaveBeenCalled();
+  });
+});

@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const { mockInvoke } = vi.hoisted(() => ({ mockInvoke: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mockInvoke }));
 
-import { readAtelierConfig, writeAtelierConfig } from "./atelierConfig";
+import { readAtelierConfig } from "./atelierConfig";
 
 beforeEach(() => {
   mockInvoke.mockReset();
@@ -45,17 +45,5 @@ describe("readAtelierConfig", () => {
     mockInvoke.mockResolvedValueOnce(JSON.stringify({ run: "make dev" }));
     const config = await readAtelierConfig("/repo");
     expect(config).toEqual({ setup: undefined, run: "make dev" });
-  });
-});
-
-describe("writeAtelierConfig", () => {
-  it("writes the config as JSON under .atelier/config.json via write_ticket_file", async () => {
-    mockInvoke.mockResolvedValueOnce(undefined);
-    await writeAtelierConfig("/repo", { setup: "npm install", run: "npm run dev" });
-    expect(mockInvoke).toHaveBeenCalledWith("write_ticket_file", {
-      folder: "/repo",
-      relPath: ".atelier/config.json",
-      content: JSON.stringify({ setup: "npm install", run: "npm run dev" }, null, 2),
-    });
   });
 });

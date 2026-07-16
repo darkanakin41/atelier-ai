@@ -38,6 +38,15 @@ export type Workspace = {
   // workspaces created before machine pairing existed.
   homeMachineId?: string | null;
   env?: Record<string, string>;
+  // Shell commands for this workspace's "Setup" / "Run" buttons. Local-only,
+  // like env — not synced to the backend.
+  setup?: string;
+  run?: string;
+  // True once this workspace's config (env/setup/run) has been read or
+  // written through updateConfig — gates the one-time `.atelier/config.json`
+  // legacy-file migration so it doesn't re-run (and resurrect stale values)
+  // after a user intentionally clears setup/run.
+  configMigrated?: boolean;
   launchDefaults?: LaunchOptions;
   // Present only on board spaces.
   board?: BoardDescriptor;
@@ -111,12 +120,12 @@ type State = {
 
   load: () => Promise<void>;
   probe: () => Promise<void>;
-  create: (input: { name: string; folder: string; agentId: AgentId; remoteHost?: string; env?: Record<string, string>; launchDefaults?: LaunchOptions }) => Promise<string>;
+  create: (input: { name: string; folder: string; agentId: AgentId; remoteHost?: string; env?: Record<string, string>; setup?: string; run?: string; launchDefaults?: LaunchOptions }) => Promise<string>;
   createBoard: (input: { name: string } & BoardDescriptor) => Promise<string>;
   updateBoardQuery: (id: string, query: BoardDescriptor["query"]) => Promise<void>;
   sendTicketToAgent: (input: { ticket: Ticket; target: SendTarget }) => Promise<void>;
   rename: (id: string, name: string) => Promise<void>;
-  updateEnv: (workspaceId: string, env: Record<string, string>) => Promise<void>;
+  updateConfig: (workspaceId: string, config: { env?: Record<string, string>; setup?: string; run?: string }) => Promise<void>;
   updateLaunchDefaults: (workspaceId: string, launchDefaults: LaunchOptions) => Promise<void>;
   updateAgent: (workspaceId: string, agentId: AgentId) => Promise<void>;
   togglePin: (id: string) => Promise<void>;
@@ -157,6 +166,9 @@ function fromBackend(bw: BackendWorkspace, local?: Workspace): Workspace {
     homeMachineId: bw.homeMachineId,
     createdAt: new Date(bw.createdAt).getTime(),
     env: local?.env,
+    setup: local?.setup,
+    run: local?.run,
+    configMigrated: local?.configMigrated,
     lastOpenedAt: local?.lastOpenedAt,
     sessionCount: local?.sessionCount ?? 0,
     pinned: local?.pinned,
@@ -479,7 +491,7 @@ export const useWorkspaces = create<State>((set, get) => ({
     }
   },
 
-  create: async ({ name, folder, agentId, remoteHost, env, launchDefaults }) => {
+  create: async ({ name, folder, agentId, remoteHost, env, setup, run, launchDefaults }) => {
     const id = crypto.randomUUID();
     const ws: Workspace = {
       id,
@@ -492,6 +504,8 @@ export const useWorkspaces = create<State>((set, get) => ({
       // workspaces are homed on whichever machine creates them.
       homeMachineId: remoteHost ? null : useMachine.getState().machineId,
       env,
+      setup,
+      run,
       launchDefaults,
       createdAt: Date.now(),
       sessionCount: 0,
@@ -587,9 +601,17 @@ export const useWorkspaces = create<State>((set, get) => ({
     }
   },
 
-  updateEnv: async (workspaceId, env) => {
+  updateConfig: async (workspaceId, config) => {
     const next = get().workspaces.map((w) =>
-      w.id === workspaceId ? { ...w, env: Object.keys(env).length ? env : undefined } : w,
+      w.id === workspaceId
+        ? {
+            ...w,
+            env: config.env && Object.keys(config.env).length ? config.env : undefined,
+            setup: config.setup || undefined,
+            run: config.run || undefined,
+            configMigrated: true,
+          }
+        : w,
     );
     set({ workspaces: next });
     await persistCache(next);

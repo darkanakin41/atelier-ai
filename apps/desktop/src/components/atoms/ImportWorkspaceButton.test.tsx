@@ -87,6 +87,30 @@ describe("ImportWorkspaceButton", () => {
     expect(toastError).not.toHaveBeenCalled();
   });
 
+  it("passes through setup and run commands when present", async () => {
+    setFile(
+      JSON.stringify({
+        version: 1,
+        name: "WS",
+        folder: "/tmp",
+        agentId: "claude",
+        setup: "npm install",
+        run: "npm run dev",
+      }),
+    );
+    clickImport();
+    await waitFor(() => expect(mockStore.create).toHaveBeenCalled());
+    expect(mockStore.create).toHaveBeenCalledWith({
+      name: "WS",
+      folder: "/tmp",
+      agentId: "claude",
+      remoteHost: undefined,
+      env: undefined,
+      setup: "npm install",
+      run: "npm run dev",
+    });
+  });
+
   it("passes env: undefined when every entry is filtered out", async () => {
     setFile(
       JSON.stringify({

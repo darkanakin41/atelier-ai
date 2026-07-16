@@ -5,9 +5,10 @@ export type AtelierConfig = {
   run?: string;
 };
 
-// Lives under the existing `.atelier/` directory (already used for tickets and
-// already gitignored via write_ticket_file's ensure_gitignore_entry), rather
-// than a bare `.atelier` file, so the two conventions don't collide.
+// Legacy per-folder config, superseded by the workspace store's setup/run
+// fields (see WorkspaceConfigPanel). Read-only now — kept so existing
+// `.atelier/config.json` files can be migrated into the workspace on first
+// load; nothing writes this file anymore.
 const CONFIG_REL_PATH = ".atelier/config.json";
 
 function configPath(folder: string): string {
@@ -27,12 +28,4 @@ export async function readAtelierConfig(folder: string): Promise<AtelierConfig> 
   } catch {
     return {};
   }
-}
-
-export async function writeAtelierConfig(folder: string, config: AtelierConfig): Promise<void> {
-  await invoke("write_ticket_file", {
-    folder,
-    relPath: CONFIG_REL_PATH,
-    content: JSON.stringify(config, null, 2),
-  });
 }
