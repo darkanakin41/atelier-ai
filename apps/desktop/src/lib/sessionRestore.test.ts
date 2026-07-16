@@ -119,6 +119,29 @@ describe("sessionRestore tree blueprints", () => {
     expect(leaf2.session.claudeSessionStarted).toBeUndefined();
   });
 
+  it("round-trips scrollbackId through blueprint + rehydrate, unchanged", () => {
+    const layout = {
+      root: makeLeaf({
+        sessionId: "s1", kind: "terminal", status: "working",
+        scrollbackId: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+      }),
+      activeSessionId: "s1",
+    };
+    const bp = toBlueprint(layout);
+    const back = rehydrate(bp);
+    const leaf2 = collectLeaves(back.root)[0];
+    // Like claudeSessionId, scrollbackId must survive verbatim — it's the key a
+    // restarted app uses to find the same local scrollback file.
+    expect(leaf2.session.scrollbackId).toBe("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
+  });
+
+  it("backfills a fresh scrollbackId for a blueprint saved before scrollback persistence existed", () => {
+    const bp: RestorableLayout = { root: { type: "leaf", kind: "terminal" }, activeIndex: 0 };
+    const back = rehydrate(bp);
+    const leaf = collectLeaves(back.root)[0];
+    expect(leaf.session.scrollbackId).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
   it("backfills a fresh claudeSessionId for an agent blueprint saved before resume support existed", () => {
     const bp: RestorableLayout = { root: { type: "leaf", kind: "agent" }, activeIndex: 0 };
     const back = rehydrate(bp);

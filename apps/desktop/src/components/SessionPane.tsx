@@ -400,6 +400,7 @@ export const SessionPane = memo(function SessionPane({
               ptyId={ptyId}
               kind={session.kind}
               watchSessionId={session.watchSessionId}
+              scrollbackId={session.scrollbackId}
               workspaceId={workspaceId}
               command={command}
               args={args}

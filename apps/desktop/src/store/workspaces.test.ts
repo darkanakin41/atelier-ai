@@ -7,7 +7,10 @@ const { mockGet, mockSet, mockSave, mockInvoke } = vi.hoisted(() => ({
   mockGet: vi.fn(),
   mockSet: vi.fn(),
   mockSave: vi.fn(),
-  mockInvoke: vi.fn(),
+  // Real `invoke` always returns a Promise; default to a resolved one so
+  // fire-and-forget call sites (e.g. clearScrollback's `.catch()`) don't need
+  // every test that reaches them to stub a resolved value individually.
+  mockInvoke: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock("@tauri-apps/plugin-store", () => ({
@@ -861,6 +864,12 @@ describe("tree layout actions", () => {
     expect(leaf.session.claudeSessionStarted).toBeUndefined();
   });
 
+  it("addSession assigns a scrollbackId to every new leaf regardless of kind", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    expect(leavesOf(id)[0].session.scrollbackId).toEqual(expect.stringMatching(/^[0-9a-f-]{36}$/));
+  });
+
   it("addTerminalSession does not assign a claudeSessionId", () => {
     const id = seedActiveWorkspace();
     useWorkspaces.getState().addTerminalSession(id);
@@ -1064,6 +1073,18 @@ describe("tree layout actions", () => {
     useWorkspaces.getState().closeSession(id, a);
     expect(layoutOf(id).root).toBeNull();
     expect(layoutOf(id).activeSessionId).toBe("");
+  });
+
+  it("closeSession clears the closed pane's scrollback file", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    const scrollbackId = leavesOf(id)[0].session.scrollbackId;
+    mockInvoke.mockClear();
+
+    useWorkspaces.getState().closeSession(id, sid);
+
+    expect(mockInvoke).toHaveBeenCalledWith("scrollback_clear", { id: scrollbackId });
   });
 
   it("closeSession collapses a nested sub-split and reassigns active at depth > 1", () => {
@@ -1308,6 +1329,21 @@ describe("tree layout actions", () => {
     expect(after.claudeSessionId).not.toBe(before);
     expect(after.claudeSessionId).toEqual(expect.stringMatching(/^[0-9a-f-]{36}$/));
     expect(after.claudeSessionStarted).toBeUndefined();
+  });
+
+  it("resetSession rotates scrollbackId and clears the old scrollback file", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    const before = leavesOf(id)[0].session.scrollbackId;
+    mockInvoke.mockClear();
+
+    useWorkspaces.getState().resetSession(id, sid);
+
+    const after = leavesOf(id)[0].session.scrollbackId;
+    expect(after).not.toBe(before);
+    expect(after).toEqual(expect.stringMatching(/^[0-9a-f-]{36}$/));
+    expect(mockInvoke).toHaveBeenCalledWith("scrollback_clear", { id: before });
   });
 
   it("resetSession leaves claudeSessionId untouched for a terminal-kind session", () => {

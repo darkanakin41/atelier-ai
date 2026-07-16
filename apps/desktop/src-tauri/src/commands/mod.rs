@@ -6,6 +6,7 @@ pub mod jetbrains;
 pub mod osc;
 pub mod pty;
 pub mod remote_file;
+pub mod scrollback;
 pub mod session_title;
 pub mod skills;
 pub mod ssh;

@@ -46,6 +46,8 @@ type Props = {
   ptyId: string;
   kind: Session["kind"];
   watchSessionId?: string;
+  /** Local scrollback persistence key (see lib/usePtySession.ts). */
+  scrollbackId?: string;
   workspaceId?: string;
   command: string;
   args: string[];
@@ -81,7 +83,7 @@ type Props = {
 };
 
 export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
-  { sessionId, ptyId, kind, watchSessionId, workspaceId, command, args, cwd, env, agentId, remoteHost, statusPath, fontSize, visible, rendererPool = DEFAULT_RENDERER_POOL, onExit, onEvent, onShortcut, onTitle, onCwdChange, onShellReady, onControlChange, onFirstSubmit },
+  { sessionId, ptyId, kind, watchSessionId, scrollbackId, workspaceId, command, args, cwd, env, agentId, remoteHost, statusPath, fontSize, visible, rendererPool = DEFAULT_RENDERER_POOL, onExit, onEvent, onShortcut, onTitle, onCwdChange, onShellReady, onControlChange, onFirstSubmit },
   ref,
 ) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -384,6 +386,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     cwd,
     env,
     workspaceId,
+    scrollbackId,
     agentId,
     remoteHost,
     statusPath,

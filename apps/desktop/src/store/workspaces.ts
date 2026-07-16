@@ -98,7 +98,25 @@ function makeSession(
     launchOptions,
     initialPrompt,
     claudeSessionId: kind === "agent" ? crypto.randomUUID() : undefined,
+    scrollbackId: crypto.randomUUID(),
   };
+}
+
+// Best-effort: a missing/already-cleared scrollback file isn't an error worth
+// surfacing, and there's nothing the caller could do about an IPC failure here.
+function clearScrollback(scrollbackId: string | undefined) {
+  if (!scrollbackId) return;
+  void invoke("scrollback_clear", { id: scrollbackId }).catch(() => {});
+}
+
+// The scrollbackId of a pane, read before a state-mutating set() replaces or
+// removes it — so its on-disk scrollback can be cleared afterward.
+function scrollbackIdOf(
+  layouts: Record<string, WorkspaceLayout>,
+  workspaceId: string,
+  sessionId: string,
+): string | undefined {
+  return findLeaf(layouts[workspaceId]?.root ?? null, sessionId)?.session.scrollbackId;
 }
 
 // A target workbench for "send to agent". Local-only for v1 — the TICKET.md is
@@ -836,6 +854,7 @@ export const useWorkspaces = create<State>((set, get) => ({
   closeSession: (workspaceId, sessionId) => {
     let nextLayouts: Record<string, WorkspaceLayout> | undefined;
     let nextWorkspaces: Workspace[] | undefined;
+    const scrollbackId = scrollbackIdOf(get().layouts, workspaceId, sessionId);
     set((s) => {
       const layout = s.layouts[workspaceId];
       if (!layout || !layout.root) return s;
@@ -853,7 +872,10 @@ export const useWorkspaces = create<State>((set, get) => ({
       );
       return { layouts: nextLayouts, workspaces: nextWorkspaces };
     });
-    if (nextLayouts) void persistSessions(nextLayouts, get().restorable);
+    if (nextLayouts) {
+      void persistSessions(nextLayouts, get().restorable);
+      clearScrollback(scrollbackId);
+    }
     if (nextWorkspaces) void persistCache(nextWorkspaces);
   },
 
@@ -988,6 +1010,7 @@ export const useWorkspaces = create<State>((set, get) => ({
     // restore blueprint. claudeSessionId/claudeSessionStarted ARE persisted —
     // a reset means the next launch starts a genuinely new Claude conversation.
     let nextLayouts: Record<string, WorkspaceLayout> | undefined;
+    const oldScrollbackId = scrollbackIdOf(get().layouts, workspaceId, sessionId);
     set((s) => {
       const layout = s.layouts[workspaceId];
       if (!layout || !layout.root) return s;
@@ -998,11 +1021,15 @@ export const useWorkspaces = create<State>((set, get) => ({
         unread: false,
         claudeSessionId: sess.kind === "agent" ? crypto.randomUUID() : sess.claudeSessionId,
         claudeSessionStarted: undefined,
+        scrollbackId: crypto.randomUUID(),
       }));
       nextLayouts = { ...s.layouts, [workspaceId]: { ...layout, root } };
       return { layouts: nextLayouts };
     });
-    if (nextLayouts) void persistSessions(nextLayouts, get().restorable);
+    if (nextLayouts) {
+      void persistSessions(nextLayouts, get().restorable);
+      clearScrollback(oldScrollbackId);
+    }
   },
 
   flagSession: (workspaceId, sessionId, flagged) => {
