@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { StatusDot } from "@/components/atoms/StatusDot";
 import { ToggleRow } from "@/components/molecules/ToggleRow";
 import { LaunchControls } from "@/components/molecules/LaunchControls";
+import { SettingsSectionHeader } from "@/components/molecules/SettingsSectionHeader";
 import { MachineAccounts } from "@/components/organisms/MachineAccounts";
 import { UsageTab } from "@/components/organisms/UsageTab";
 import { IntegrationsTab } from "@/components/organisms/IntegrationsTab";
@@ -25,7 +26,6 @@ import { useSettings } from "@/store/settings";
 import { useBackend } from "@/store/backend";
 import { AgentPicker } from "@/components/molecules/AgentPicker";
 
-const SECTION_LABEL = "font-mono text-[10px] font-semibold tracking-[0.15em] text-foreground/70 uppercase";
 const FIELD_LABEL = "font-mono text-[9px] tracking-[0.2em] text-muted-foreground/60 uppercase";
 
 export function SettingsScreen({
@@ -104,7 +104,7 @@ export function SettingsScreen({
           <div className="min-h-[20rem] flex-1">
             <TabsContent value="general" className="flex max-w-md flex-col gap-6">
               <section className="flex flex-col gap-4">
-                <span className={SECTION_LABEL}>Appearance</span>
+                <SettingsSectionHeader title="Appearance" scope="machine" />
 
                 <div className="flex flex-col gap-2">
                   <Label className={FIELD_LABEL}>Terminal font size</Label>
@@ -162,7 +162,7 @@ export function SettingsScreen({
               </section>
 
               <section className="flex flex-col gap-4 border-t border-border/40 pt-5">
-                <span className={SECTION_LABEL}>Workspace Defaults</span>
+                <SettingsSectionHeader title="Workspace Defaults" scope="synced" />
 
                 <div className="flex flex-col gap-2">
                   <Label htmlFor="settings-default-agent" className={FIELD_LABEL}>
@@ -180,6 +180,10 @@ export function SettingsScreen({
                     </SelectContent>
                   </Select>
                 </div>
+              </section>
+
+              <section className="flex flex-col gap-4 border-t border-border/40 pt-5">
+                <SettingsSectionHeader title="Launch Options" scope="machine" />
 
                 <div className="flex flex-col gap-2">
                   <div className="flex items-center gap-1.5">
@@ -205,7 +209,7 @@ export function SettingsScreen({
               </section>
 
               <section className="flex flex-col gap-4 border-t border-border/40 pt-5">
-                <span className={SECTION_LABEL}>Connection</span>
+                <SettingsSectionHeader title="Backend" scope="connection" />
 
                 <div className="flex flex-col gap-2">
                   <Label htmlFor="settings-backend-url" className={FIELD_LABEL}>
