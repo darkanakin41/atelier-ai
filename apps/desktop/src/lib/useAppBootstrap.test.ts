@@ -45,6 +45,11 @@ vi.mock("@/store/agentAvailability", () => ({
   useAgentAvailability: (sel: (s: typeof mockAgentAvailability) => unknown) => sel(mockAgentAvailability),
 }));
 
+const mockRecentFiles = vi.hoisted(() => ({ load: vi.fn() }));
+vi.mock("@/store/recentFiles", () => ({
+  useRecentFiles: (sel: (s: typeof mockRecentFiles) => unknown) => sel(mockRecentFiles),
+}));
+
 vi.mock("@/lib/MachineControlClient", () => ({
   machineControlClient: {
     connect: vi.fn(),
@@ -77,11 +82,12 @@ describe("useAppBootstrap", () => {
     await vi.waitFor(() => expect(mockStore.load).toHaveBeenCalledOnce());
   });
 
-  it("loads settings, machine, machines, and checks agent availability on mount", () => {
+  it("loads settings, machine, machines, recent files, and checks agent availability on mount", () => {
     renderHook(() => useAppBootstrap());
     expect(mockSettings.load).toHaveBeenCalledOnce();
     expect(mockMachine.load).toHaveBeenCalledOnce();
     expect(mockMachines.load).toHaveBeenCalledOnce();
+    expect(mockRecentFiles.load).toHaveBeenCalledOnce();
     expect(mockAgentAvailability.checkAvailability).toHaveBeenCalledOnce();
   });
 
