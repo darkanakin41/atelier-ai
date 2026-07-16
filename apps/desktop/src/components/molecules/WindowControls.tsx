@@ -37,6 +37,7 @@ export function WindowControls() {
         variant="ghost"
         size="icon-sm"
         title="Minimize"
+        aria-label="Minimize"
         onClick={() => void win.minimize()}
       >
         <Minus className="size-4" />
@@ -45,6 +46,7 @@ export function WindowControls() {
         variant="ghost"
         size="icon-sm"
         title={maximized ? "Restore" : "Maximize"}
+        aria-label={maximized ? "Restore" : "Maximize"}
         onClick={() => void win.toggleMaximize()}
       >
         {maximized ? <Copy className="size-3.5" /> : <Square className="size-3.5" />}
@@ -53,6 +55,7 @@ export function WindowControls() {
         variant="ghost"
         size="icon-sm"
         title="Close"
+        aria-label="Close"
         className="hover:bg-amber hover:text-[oklch(0.1_0.01_17)]"
         onClick={() => void win.close()}
       >

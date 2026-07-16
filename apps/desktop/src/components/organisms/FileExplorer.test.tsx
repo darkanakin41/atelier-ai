@@ -84,6 +84,14 @@ describe("FileExplorer", () => {
     expect(screen.getByText("package.json")).toBeInTheDocument();
   });
 
+  it("calls onNavigate with the parent path when the Go up button is clicked", async () => {
+    mockInvoke.mockResolvedValue(DIRS_AND_FILES);
+    render(<FileExplorer {...DEFAULT_PROPS} currentPath={["src", "components"]} />);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Go up" })).toBeInTheDocument());
+    await userEvent.click(screen.getByRole("button", { name: "Go up" }));
+    expect(DEFAULT_PROPS.onNavigate).toHaveBeenCalledWith(["src"]);
+  });
+
   it("does not show recents when currentPath is not at root", async () => {
     mockInvoke.mockResolvedValue(DIRS_AND_FILES);
     const recentFiles = [{ name: "notes.md", path: "/home/user/project/notes.md" }];

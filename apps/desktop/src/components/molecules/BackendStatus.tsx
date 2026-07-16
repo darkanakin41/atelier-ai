@@ -25,6 +25,7 @@ export function BackendStatus({ collapsed, onOpenSettings }: BackendStatusProps)
         type="button"
         onClick={onOpenSettings}
         title={online ? `Backend: Connected (${url})` : "Backend: Disconnected"}
+        aria-label={online ? `Backend: Connected (${url})` : "Backend: Disconnected"}
         className="rounded p-1.5 text-muted-foreground/50 transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
       >
         <StatusDot status={online ? "working" : "idle"} />

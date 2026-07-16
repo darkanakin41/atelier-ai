@@ -12,6 +12,7 @@ export function IconButton({ icon: Icon, title, className, ...rest }: Props) {
     <button
       type="button"
       title={title}
+      aria-label={title}
       className={cn(
         "shrink-0 rounded p-0.5 text-muted-foreground/40 transition-colors hover:bg-muted/60 hover:text-foreground disabled:opacity-30 disabled:hover:bg-transparent",
         className,
