@@ -6,6 +6,7 @@ import { useBackend, DEFAULT_URL } from "@/store/backend";
 import { useMachine } from "@/store/machine";
 import { useMachines } from "@/store/machines";
 import { useAgentAvailability } from "@/store/agentAvailability";
+import { useRecentFiles } from "@/store/recentFiles";
 import { machineControlClient } from "@/lib/MachineControlClient";
 import { getHljs } from "@/lib/highlight";
 
@@ -25,6 +26,7 @@ export function useAppBootstrap() {
   const machineId = useMachine((s) => s.machineId);
   const loadMachines = useMachines((s) => s.load);
   const checkAgentAvailability = useAgentAvailability((s) => s.checkAvailability);
+  const loadRecentFiles = useRecentFiles((s) => s.load);
 
   useEffect(() => {
     // Load backend config first so workspaces.load() uses the correct URL
@@ -32,6 +34,7 @@ export function useAppBootstrap() {
     loadSettings();
     loadMachine();
     loadMachines();
+    loadRecentFiles();
     checkAgentAvailability();
     // Warm up highlight.js in the background so first file open is instant
     const t = setTimeout(() => { getHljs().catch(() => {}); }, 1500);
@@ -41,7 +44,7 @@ export function useAppBootstrap() {
       clearTimeout(t);
       clearInterval(probeInterval);
     };
-  }, [load, loadSettings, loadBackend, loadMachine, loadMachines, probe, checkAgentAvailability]);
+  }, [load, loadSettings, loadBackend, loadMachine, loadMachines, loadRecentFiles, probe, checkAgentAvailability]);
 
   // Connect once paired against a configured backend; MachineControlClient
   // handles its own reconnect-with-backoff on an unexpected drop, so this

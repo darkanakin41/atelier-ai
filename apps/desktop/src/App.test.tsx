@@ -137,6 +137,15 @@ vi.mock("@/store/machines", () => ({
   useMachines: (sel: (s: typeof mockMachines) => unknown) => sel(mockMachines),
 }));
 
+const mockRecentFiles = vi.hoisted(() => ({
+  files: {} as Record<string, unknown>,
+  load: vi.fn(),
+  add: vi.fn(),
+}));
+vi.mock("@/store/recentFiles", () => ({
+  useRecentFiles: (sel: (s: typeof mockRecentFiles) => unknown) => sel(mockRecentFiles),
+}));
+
 vi.mock("@/components/organisms/MachinePairingDialog", () => ({
   MachinePairingDialog: ({ open, onSkip }: { open: boolean; onSkip: () => void }) =>
     open ? (
@@ -307,6 +316,9 @@ beforeEach(() => {
   mockMachine.clearPairing.mockClear().mockResolvedValue(undefined);
   mockMachines.machines = [];
   mockMachines.load.mockClear();
+  mockRecentFiles.files = {};
+  mockRecentFiles.load.mockClear();
+  mockRecentFiles.add.mockClear();
   mockControlClient.connect.mockClear();
   mockControlClient.close.mockClear();
 });
@@ -813,6 +825,11 @@ describe("machine pairing", () => {
   it("calls loadMachine on mount", () => {
     renderApp();
     expect(mockMachine.load).toHaveBeenCalled();
+  });
+
+  it("calls loadRecentFiles on mount", () => {
+    renderApp();
+    expect(mockRecentFiles.load).toHaveBeenCalled();
   });
 
   it("does not show the pairing dialog when the backend is unconfigured (default URL), even if unpaired", () => {

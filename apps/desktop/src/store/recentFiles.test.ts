@@ -1,14 +1,71 @@
-import { describe, it, expect, beforeEach } from "vitest";
-import { useRecentFiles } from "./recentFiles";
+import { describe, it, expect, vi, beforeEach } from "vitest";
+
+const { mockGet, mockSet, mockSave } = vi.hoisted(() => ({
+  mockGet: vi.fn(),
+  mockSet: vi.fn(),
+  mockSave: vi.fn(),
+}));
+
+vi.mock("@tauri-apps/plugin-store", () => ({
+  LazyStore: class {
+    get = mockGet;
+    set = mockSet;
+    save = mockSave;
+  },
+}));
+
+const { useRecentFiles } = await import("./recentFiles");
 
 beforeEach(() => {
-  useRecentFiles.setState({ files: {} });
+  useRecentFiles.setState({ files: {}, loaded: false });
+  mockGet.mockReset();
+  mockSet.mockReset().mockResolvedValue(undefined);
+  mockSave.mockReset().mockResolvedValue(undefined);
+});
+
+describe("useRecentFiles.load", () => {
+  it("applies an empty record when nothing is saved", async () => {
+    mockGet.mockResolvedValue(null);
+    await useRecentFiles.getState().load();
+    expect(useRecentFiles.getState().files).toEqual({});
+    expect(useRecentFiles.getState().loaded).toBe(true);
+  });
+
+  it("restores persisted files", async () => {
+    const saved = { ws1: [{ name: "a.ts", path: "/a.ts" }] };
+    mockGet.mockResolvedValue(saved);
+    await useRecentFiles.getState().load();
+    expect(useRecentFiles.getState().files).toEqual(saved);
+    expect(mockGet).toHaveBeenCalledWith("files");
+  });
 });
 
 describe("useRecentFiles.add", () => {
   it("adds a file to the workspace list", () => {
     useRecentFiles.getState().add("ws1", { name: "foo.ts", path: "/project/foo.ts" });
     expect(useRecentFiles.getState().files["ws1"]).toHaveLength(1);
+  });
+
+  it("persists the updated files map to the store", async () => {
+    useRecentFiles.getState().add("ws1", { name: "foo.ts", path: "/project/foo.ts" });
+    expect(mockSet).toHaveBeenCalledWith("files", {
+      ws1: [{ name: "foo.ts", path: "/project/foo.ts" }],
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(mockSave).toHaveBeenCalledTimes(1);
+  });
+
+  it("saves only after set resolves, not concurrently", async () => {
+    let resolveSet!: () => void;
+    mockSet.mockReturnValue(new Promise<void>((res) => { resolveSet = res; }));
+    useRecentFiles.getState().add("ws1", { name: "foo.ts", path: "/project/foo.ts" });
+    await Promise.resolve();
+    expect(mockSave).not.toHaveBeenCalled();
+    resolveSet();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(mockSave).toHaveBeenCalledTimes(1);
   });
 
   it("prepends new files (most recent first)", () => {
