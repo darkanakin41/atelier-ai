@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { ArrowLeft, SlidersHorizontal, Server, Activity, Bell, Plug, Info } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowLeft, Check, SlidersHorizontal, Server, Activity, Bell, Plug, Info } from "lucide-react";
 import {
   Select,
   SelectContent,
@@ -43,6 +43,8 @@ export function SettingsScreen({
   const { url, online, setUrl } = useBackend();
   const [urlDraft, setUrlDraft] = useState(url);
   const agentAvailability = useAgentAvailability((s) => s.availability);
+  const [launchOptionsSaved, setLaunchOptionsSaved] = useState(false);
+  const launchOptionsSavedTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -51,6 +53,14 @@ export function SettingsScreen({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
+
+  useEffect(() => () => clearTimeout(launchOptionsSavedTimer.current), []);
+
+  function flashLaunchOptionsSaved() {
+    setLaunchOptionsSaved(true);
+    clearTimeout(launchOptionsSavedTimer.current);
+    launchOptionsSavedTimer.current = setTimeout(() => setLaunchOptionsSaved(false), 1500);
+  }
 
   return (
     <div className="absolute inset-0 z-40 flex flex-col bg-background">
@@ -183,11 +193,24 @@ export function SettingsScreen({
                 </div>
 
                 <div className="flex flex-col gap-2">
-                  <Label className={FIELD_LABEL}>Default launch options</Label>
+                  <div className="flex items-center gap-1.5">
+                    <Label className={FIELD_LABEL}>Default launch options</Label>
+                    <Check
+                      className={cn(
+                        "size-3 text-green-500 transition-opacity",
+                        launchOptionsSaved ? "opacity-100" : "opacity-0",
+                      )}
+                      aria-hidden={!launchOptionsSaved}
+                    />
+                    {launchOptionsSaved && <span className="sr-only">Saved</span>}
+                  </div>
                   <LaunchControls
                     agentId={settings.defaultAgentId}
                     value={settings.defaultLaunchOptions ?? {}}
-                    onChange={(next) => settings.update({ defaultLaunchOptions: next })}
+                    onChange={(next) => {
+                      settings.update({ defaultLaunchOptions: next });
+                      flashLaunchOptionsSaved();
+                    }}
                   />
                 </div>
               </section>

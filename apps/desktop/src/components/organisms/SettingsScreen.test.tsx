@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { describe, it, expect, vi, beforeAll, beforeEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 beforeAll(() => {
@@ -161,6 +161,42 @@ describe("SettingsScreen — existing settings", () => {
     renderSettings(onClose);
     fireEvent.keyDown(window, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("SettingsScreen — default launch options", () => {
+  it("shows a transient saved indicator after changing a launch option", async () => {
+    renderSettings();
+
+    expect(screen.queryByText("Saved")).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Extra arguments"), { target: { value: "--verbose" } });
+
+    expect(mockUpdate).toHaveBeenCalledWith({ defaultLaunchOptions: { extraArgs: "--verbose" } });
+    expect(screen.getByText("Saved")).toBeInTheDocument();
+
+    await waitFor(() => expect(screen.queryByText("Saved")).not.toBeInTheDocument(), { timeout: 2000 });
+  });
+
+  it("restarts the saved timer on a second change instead of hiding on the first change's schedule", async () => {
+    vi.useFakeTimers();
+    try {
+      renderSettings();
+
+      fireEvent.change(screen.getByLabelText("Extra arguments"), { target: { value: "--verbose" } });
+      expect(screen.getByText("Saved")).toBeInTheDocument();
+
+      act(() => vi.advanceTimersByTime(1000));
+      fireEvent.change(screen.getByLabelText("Extra arguments"), { target: { value: "--verbose --debug" } });
+
+      act(() => vi.advanceTimersByTime(1000));
+      expect(screen.getByText("Saved")).toBeInTheDocument();
+
+      act(() => vi.advanceTimersByTime(500));
+      expect(screen.queryByText("Saved")).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
