@@ -17,8 +17,8 @@ import { FormRow } from "@/components/molecules/FormRow";
 import { RecentCard } from "@/components/molecules/RecentCard";
 import { ErrorBanner } from "@/components/molecules/ErrorBanner";
 import { BoardDraftPanel } from "@/components/organisms/BoardDraftPanel";
-import { AGENTS, type AgentId, type SshHost, type LaunchOptions } from "@/lib/agents";
-import { useAgentAvailability, agentAvailabilityDisplay, isAgentAvailable } from "@/store/agentAvailability";
+import { type AgentId, type SshHost, type LaunchOptions } from "@/lib/agents";
+import { AgentPicker } from "@/components/molecules/AgentPicker";
 import { LaunchControls } from "@/components/molecules/LaunchControls";
 import { useAsyncList } from "@/lib/useAsyncList";
 import { useWorkspaces } from "@/store/workspaces";
@@ -37,7 +37,6 @@ export function NewWorkspacePage() {
 
   const defaultAgentId = useSettings((s) => s.defaultAgentId);
   const defaultLaunchOptions = useSettings((s) => s.defaultLaunchOptions);
-  const agentAvailability = useAgentAvailability((s) => s.availability);
   const [launchDefaults, setLaunchDefaults] = useState<LaunchOptions>(defaultLaunchOptions ?? {});
   const [showLaunch, setShowLaunch] = useState(false);
 
@@ -181,17 +180,7 @@ export function NewWorkspacePage() {
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      {Object.entries(AGENTS).map(([id, def]) => {
-                        const { label, disabled, title } = agentAvailabilityDisplay(
-                          def.label,
-                          isAgentAvailable(agentAvailability, id as AgentId),
-                        );
-                        return (
-                          <SelectItem key={id} value={id} disabled={disabled} title={title}>
-                            {label}
-                          </SelectItem>
-                        );
-                      })}
+                      <AgentPicker selectedId={agentId} />
                     </SelectContent>
                   </Select>
                 </FormRow>

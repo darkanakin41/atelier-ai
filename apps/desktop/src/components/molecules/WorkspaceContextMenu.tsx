@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Pencil, Trash2, Check, Bot, Download, Pin, PinOff, Variable } from "lucide-react";
+import { Pencil, Trash2, Bot, Download, Pin, PinOff, Variable } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
 import {
@@ -10,9 +10,8 @@ import {
   ContextMenuSubContent,
   ContextMenuSubTrigger,
 } from "@/components/ui/context-menu";
-import { AGENTS, type AgentId } from "@/lib/agents";
 import { useWorkspaces, type Workspace } from "@/store/workspaces";
-import { useAgentAvailability, agentAvailabilityDisplay, isAgentAvailable } from "@/store/agentAvailability";
+import { AgentPicker } from "@/components/molecules/AgentPicker";
 import { useConfirm } from "@/lib/useConfirm";
 import { WorkspaceEnvDialog } from "@/components/organisms/WorkspaceEnvDialog";
 
@@ -27,7 +26,6 @@ export type ContextMenuProps = {
 export function WorkspaceContextMenu({ workspace, onRename, onDelete }: ContextMenuProps) {
   const updateAgent = useWorkspaces((s) => s.updateAgent);
   const togglePin = useWorkspaces((s) => s.togglePin);
-  const agentAvailability = useAgentAvailability((s) => s.availability);
   const { confirm, confirmDialogJsx } = useConfirm();
   const [envOpen, setEnvOpen] = useState(false);
 
@@ -80,23 +78,11 @@ export function WorkspaceContextMenu({ workspace, onRename, onDelete }: ContextM
           Agent
         </ContextMenuSubTrigger>
         <ContextMenuSubContent>
-          {Object.entries(AGENTS).map(([id, def]) => {
-            const { label, disabled, title } = agentAvailabilityDisplay(
-              def.label,
-              isAgentAvailable(agentAvailability, id as AgentId),
-            );
-            return (
-              <ContextMenuItem
-                key={id}
-                disabled={disabled}
-                title={title}
-                onClick={() => { if (!disabled) void updateAgent(workspace.id, id as AgentId); }}
-              >
-                {id === workspace.agentId && <Check className="size-3" />}
-                <span className={id !== workspace.agentId ? "pl-[15px]" : ""}>{label}</span>
-              </ContextMenuItem>
-            );
-          })}
+          <AgentPicker
+            variant="menu"
+            selectedId={workspace.agentId}
+            onSelect={(id) => void updateAgent(workspace.id, id)}
+          />
         </ContextMenuSubContent>
       </ContextMenuSub>
 
