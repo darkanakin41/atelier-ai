@@ -19,6 +19,22 @@ const mockStreamerInstance = vi.hoisted(() => ({
   close: vi.fn(),
   constructedWith: undefined as string | undefined,
 }));
+// Real base64 codec so scrollback tests assert on actual decoded/encoded bytes,
+// not a stubbed pass-through. Mirrors the implementation in ./ptyStreaming.
+const b64 = vi.hoisted(() => {
+  const toBase64 = (bytes: Uint8Array): string => {
+    let binary = "";
+    for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+    return btoa(binary);
+  };
+  const fromBase64 = (base64: string): Uint8Array => {
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return bytes;
+  };
+  return { toBase64, fromBase64 };
+});
 vi.mock("./ptyStreaming", () => ({
   PtyStreamer: class {
     start = mockStreamerInstance.start;
@@ -28,6 +44,8 @@ vi.mock("./ptyStreaming", () => ({
       mockStreamerInstance.constructedWith = id;
     }
   },
+  toBase64: b64.toBase64,
+  fromBase64: b64.fromBase64,
 }));
 
 const mockSetDetectedPreviewUrl = vi.hoisted(() => vi.fn());
@@ -1105,6 +1123,115 @@ describe("usePtySession", () => {
       await act(async () => {});
       unmount();
       expect(mockTitle.unTitle).toHaveBeenCalled();
+    });
+  });
+
+  describe("local scrollback persistence", () => {
+    // "hi" — a distinctive non-trivial payload so the decode is verifiable.
+    const REPLAY_BYTES = new Uint8Array([104, 105]);
+    const REPLAY_B64 = b64.toBase64(REPLAY_BYTES); // "aGk="
+
+    // Route scrollback_read to a chosen result while every other invoke
+    // (ensure_status_integration, scrollback_append, …) keeps resolving undefined.
+    const readReturns = (value: unknown) => {
+      mockInvoke.mockImplementation((cmd: string) =>
+        cmd === "scrollback_read" ? Promise.resolve(value) : Promise.resolve(undefined),
+      );
+    };
+
+    it("replays stored scrollback into the terminal, decoded, before live output", async () => {
+      readReturns(REPLAY_B64);
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      renderHook(() =>
+        usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], scrollbackId: "sb-1" }),
+      );
+      await act(async () => {});
+      expect(mockInvoke).toHaveBeenCalledWith("scrollback_read", { id: "sb-1" });
+      // The very first write is the decoded replay — independent of any live
+      // PTY data (none was fired here), and it carries the real decoded bytes.
+      expect(term.write).toHaveBeenNthCalledWith(1, REPLAY_BYTES);
+    });
+
+    it("does not write a replay when stored scrollback is empty", async () => {
+      readReturns("");
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      renderHook(() =>
+        usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], scrollbackId: "sb-1" }),
+      );
+      await act(async () => {});
+      expect(mockInvoke).toHaveBeenCalledWith("scrollback_read", { id: "sb-1" });
+      expect(term.write).not.toHaveBeenCalled();
+    });
+
+    it("starts the pty normally when scrollback_read rejects (best-effort)", async () => {
+      mockInvoke.mockImplementation((cmd: string) =>
+        cmd === "scrollback_read"
+          ? Promise.reject(new Error("read failed"))
+          : Promise.resolve(undefined),
+      );
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      renderHook(() =>
+        usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], scrollbackId: "sb-1" }),
+      );
+      await act(async () => {});
+      expect(mockTransport.start).toHaveBeenCalledTimes(1);
+      expect(term.write).not.toHaveBeenCalled();
+    });
+
+    it("never reads scrollback when scrollbackId is absent", async () => {
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      renderHook(() =>
+        usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [] }),
+      );
+      await act(async () => {});
+      const readCalls = mockInvoke.mock.calls.filter((c) => c[0] === "scrollback_read");
+      expect(readCalls).toHaveLength(0);
+    });
+
+    it("appends each output chunk as base64 under the scrollbackId", async () => {
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      renderHook(() =>
+        usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], scrollbackId: "sb-1" }),
+      );
+      await act(async () => {});
+      const bytes = new Uint8Array([0xe2, 0x9d, 0xaf]);
+      act(() => { capturedDataHandler?.(bytes); });
+      expect(mockInvoke).toHaveBeenCalledWith("scrollback_append", { id: "sb-1", data: b64.toBase64(bytes) });
+    });
+
+    it("does not append scrollback when scrollbackId is absent", async () => {
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      renderHook(() =>
+        usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [] }),
+      );
+      await act(async () => {});
+      act(() => { capturedDataHandler?.(new Uint8Array([0xe2, 0x9d, 0xaf])); });
+      const appendCalls = mockInvoke.mock.calls.filter((c) => c[0] === "scrollback_append");
+      expect(appendCalls).toHaveLength(0);
+    });
+
+    it("does not replay if unmounted before scrollback_read resolves", async () => {
+      let resolveRead!: (value: string) => void;
+      mockInvoke.mockImplementation((cmd: string) =>
+        cmd === "scrollback_read"
+          ? new Promise<string>((res) => { resolveRead = res; })
+          : Promise.resolve(undefined),
+      );
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      const { unmount } = renderHook(() =>
+        usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], scrollbackId: "sb-1" }),
+      );
+      await act(async () => {}); // read dispatched, still pending
+      unmount();
+      await act(async () => { resolveRead(REPLAY_B64); });
+      expect(term.write).not.toHaveBeenCalled();
     });
   });
 });

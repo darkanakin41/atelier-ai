@@ -37,6 +37,11 @@ export type Session = {
   // Whether the shell wrapper's OSC 777 ready marker has fired for this pane's
   // current PTY. Runtime-only, resets on relaunch.
   shellReady?: boolean;
+  // Local-only key for this pane's persisted scrollback file (see
+  // lib/usePtySession.ts). Persisted to the restore blueprint so a restarted
+  // app can find the same file; regenerated on reset so a reset pane starts
+  // from an empty scrollback rather than replaying the killed process's output.
+  scrollbackId?: string;
 };
 
 export type SplitDirection = "horizontal" | "vertical";

@@ -31,6 +31,7 @@ pub fn run() {
             app.manage(commands::usage::UsageCache::default());
             app.manage(commands::status_watch::StatusWatcherMap::default());
             app.manage(commands::preview::PreviewState::default());
+            app.manage(commands::scrollback::ScrollbackLocks::default());
             app.manage(commands::session_title::TitleWatcherMap::default());
 
             // The window stays alive (just hidden) on close instead of quitting
@@ -129,6 +130,9 @@ pub fn run() {
             commands::preview::preview_resize,
             commands::preview::preview_set_visible,
             commands::preview::preview_close,
+            commands::scrollback::scrollback_append,
+            commands::scrollback::scrollback_read,
+            commands::scrollback::scrollback_clear,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

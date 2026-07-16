@@ -4,7 +4,7 @@ import type { Terminal as XTerm } from "@xterm/xterm";
 import { invoke } from "@tauri-apps/api/core";
 import { AGENTS, type AgentId } from "./agents";
 import tauriTransport from "./SessionManager";
-import { PtyStreamer } from "./ptyStreaming";
+import { PtyStreamer, toBase64, fromBase64 } from "./ptyStreaming";
 import { classifyScreen } from "./classifyScreen";
 import { statusTransport } from "./statusTransport";
 import { sessionTitleTransport } from "./sessionTitleTransport";
@@ -39,6 +39,8 @@ type Options = {
   cwd?: string;
   env?: Record<string, string>;
   workspaceId?: string;
+  /** Local scrollback persistence key — replayed on mount, appended to as output arrives. */
+  scrollbackId?: string;
   agentId: AgentId;
   onExit?: (code: number) => void;
   onEvent?: (event: SessionEvent) => void;
@@ -106,6 +108,20 @@ export function usePtySession(
       const term = termRef.current;
       if (!term) return;
 
+      // Replay this pane's local scrollback (if any) before the live process's
+      // own output starts arriving — restores what was on screen before the
+      // app last closed. Best-effort: a read failure just leaves the pane blank,
+      // same as a pane that's never had output persisted.
+      if (options.scrollbackId) {
+        try {
+          const stored = await invoke<string>("scrollback_read", { id: options.scrollbackId });
+          if (stored && !disposed) term.write(fromBase64(stored));
+        } catch {
+          // best-effort
+        }
+        if (disposed) return;
+      }
+
       let lastEmitted: "working" | "blocked" | "done" | undefined;
 
       const reclassify = () => {
@@ -142,6 +158,9 @@ export function usePtySession(
         }
         term.write(bytes);
         streamer.forward(bytes);
+        if (options.scrollbackId) {
+          void invoke("scrollback_append", { id: options.scrollbackId, data: toBase64(bytes) }).catch(() => {});
+        }
         if (shouldFallbackClassify()) scheduleClassify();
         if (options.workspaceId) {
           const chunk = textDecoder.decode(bytes);
