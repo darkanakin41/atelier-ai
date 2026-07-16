@@ -284,6 +284,92 @@ describe("MachineControlClient command handling", () => {
     });
   });
 
+  describe("resize", () => {
+    const BACKEND_SESSION_ID = "aa0e8400-e29b-41d4-a716-446655440005";
+
+    it("resizes the local pty mapped to a relay-launched session's backend id", async () => {
+      mockWorkspacesState.workspaces = [{ id: WORKSPACE_ID, agentId: "claude", folder: "/tmp/project" }];
+      mockMachineState.machineId = THIS_MACHINE_ID;
+      mockSpawnSession.mockResolvedValue({ ptySessionId: "pty-1", sessionId: BACKEND_SESSION_ID, stop: vi.fn() });
+
+      const client = new MachineControlClient();
+      client.connect(MACHINE_ID);
+      const ws = instances[0];
+      ws.onmessage?.(launchWorkspaceMessage());
+      await flush();
+
+      ws.onmessage?.(message({ type: "resize", sessionId: BACKEND_SESSION_ID, rows: 40, cols: 120 }));
+      await flush();
+
+      expect(mockTauriTransport.resize).toHaveBeenCalledWith("pty-1", 40, 120);
+    });
+
+    it("does nothing for an unknown sessionId", async () => {
+      const client = new MachineControlClient();
+      client.connect(MACHINE_ID);
+      const ws = instances[0];
+
+      ws.onmessage?.(message({ type: "resize", sessionId: BACKEND_SESSION_ID, rows: 40, cols: 120 }));
+      await flush();
+
+      expect(mockTauriTransport.resize).not.toHaveBeenCalled();
+    });
+
+    it("does not reply to a resize command", async () => {
+      const client = new MachineControlClient();
+      client.connect(MACHINE_ID);
+      const ws = instances[0];
+
+      ws.onmessage?.(message({ type: "resize", sessionId: BACKEND_SESSION_ID, rows: 40, cols: 120 }));
+      await flush();
+
+      expect(ws.send).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("killSession", () => {
+    const BACKEND_SESSION_ID = "bb0e8400-e29b-41d4-a716-446655440006";
+
+    it("kills the local pty mapped to a relay-launched session's backend id", async () => {
+      mockWorkspacesState.workspaces = [{ id: WORKSPACE_ID, agentId: "claude", folder: "/tmp/project" }];
+      mockMachineState.machineId = THIS_MACHINE_ID;
+      mockSpawnSession.mockResolvedValue({ ptySessionId: "pty-1", sessionId: BACKEND_SESSION_ID, stop: vi.fn() });
+
+      const client = new MachineControlClient();
+      client.connect(MACHINE_ID);
+      const ws = instances[0];
+      ws.onmessage?.(launchWorkspaceMessage());
+      await flush();
+
+      ws.onmessage?.(message({ type: "killSession", sessionId: BACKEND_SESSION_ID }));
+      await flush();
+
+      expect(mockTauriTransport.kill).toHaveBeenCalledWith("pty-1");
+    });
+
+    it("does nothing for an unknown sessionId", async () => {
+      const client = new MachineControlClient();
+      client.connect(MACHINE_ID);
+      const ws = instances[0];
+
+      ws.onmessage?.(message({ type: "killSession", sessionId: BACKEND_SESSION_ID }));
+      await flush();
+
+      expect(mockTauriTransport.kill).not.toHaveBeenCalled();
+    });
+
+    it("does not reply to a killSession command", async () => {
+      const client = new MachineControlClient();
+      client.connect(MACHINE_ID);
+      const ws = instances[0];
+
+      ws.onmessage?.(message({ type: "killSession", sessionId: BACKEND_SESSION_ID }));
+      await flush();
+
+      expect(ws.send).not.toHaveBeenCalled();
+    });
+  });
+
   it("ignores a message that isn't valid JSON", () => {
     const client = new MachineControlClient();
     client.connect(MACHINE_ID);

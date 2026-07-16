@@ -125,13 +125,22 @@ export class MachineControlClient {
     }, this.backoffMs);
   }
 
-  // resize/killSession are no-ops until a later phase — nothing sends those
-  // commands yet (the watch socket has no resize frame of its own), so
-  // wiring them now would be dead code.
+  private withPtySessionId(sessionId: string, fn: (ptySessionId: string) => void): void {
+    const ptySessionId = this.ptySessionIds.get(sessionId);
+    if (ptySessionId) fn(ptySessionId);
+  }
+
   private async handleCommand(command: MachineControlCommand): Promise<void> {
     if (command.type === "writeInput") {
-      const ptySessionId = this.ptySessionIds.get(command.sessionId);
-      if (ptySessionId) tauriTransport.write(ptySessionId, command.data);
+      this.withPtySessionId(command.sessionId, (id) => tauriTransport.write(id, command.data));
+      return;
+    }
+    if (command.type === "resize") {
+      this.withPtySessionId(command.sessionId, (id) => tauriTransport.resize(id, command.rows, command.cols));
+      return;
+    }
+    if (command.type === "killSession") {
+      this.withPtySessionId(command.sessionId, (id) => tauriTransport.kill(id));
       return;
     }
     if (command.type !== "launchWorkspace") return;
