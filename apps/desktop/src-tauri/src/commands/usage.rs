@@ -368,6 +368,31 @@ fn remote_listing(host: &str) -> Result<Vec<FileListing>, String> {
     Ok(parse_listing(&out))
 }
 
+/// Newline-join paths for the `while IFS= read -r f` remote script, WITH a
+/// trailing newline after the last one. POSIX `read` still captures a final
+/// line that has no trailing newline, but returns non-zero at EOF — and
+/// `while read` checks that exit status BEFORE running the loop body, so
+/// without the trailing newline the LAST path in the list is silently never
+/// read at all (`paths.join("\n")` alone reproduces exactly this bug).
+fn marker_stdin(paths: &[String]) -> String {
+    paths.join("\n") + "\n"
+}
+
+/// One `cat <path_expr> 2>/dev/null; printf '\n'` segment for a
+/// marker-delimited multi-file remote script (see `FILE_MARKER`). The forced
+/// trailing newline guarantees the NEXT marker always starts on a fresh
+/// line, regardless of whether `path_expr`'s own content ends in one —
+/// `~/.claude.json`, written via a single `serde_json::to_string` call with
+/// no final newline, does not. Without this, the last line of one file runs
+/// straight into the next marker, hiding it from `split_marked` and
+/// corrupting both files' reconstructed content. Shared by every
+/// marker-delimited script (`fetch_marked` here, and the account
+/// snapshot/activate scripts in `commands::claude_accounts`) so the fix
+/// lives in exactly one place.
+pub(crate) fn cat_forcing_newline(path_expr: &str) -> String {
+    format!("cat {path_expr} 2>/dev/null; printf '\\n'")
+}
+
 /// Fetch several remote files in one SSH round trip, keyed by their remote
 /// path. For each path on stdin, the remote script emits a marker line then
 /// the file's contents; used both for transcript scans and for reading a
@@ -377,11 +402,13 @@ pub(crate) fn fetch_marked(host: &str, paths: &[String]) -> Result<HashMap<Strin
         return Ok(HashMap::new());
     }
     // JSON transcript lines start with '{', so the marker never collides.
+    // See `cat_forcing_newline` for why the forced trailing newline matters.
     let remote_cmd = format!(
-        "while IFS= read -r f; do printf '{m}%s\\n' \"$f\"; cat \"$f\" 2>/dev/null; done",
-        m = FILE_MARKER
+        "while IFS= read -r f; do printf '{m}%s\\n' \"$f\"; {cat}; done",
+        m = FILE_MARKER,
+        cat = cat_forcing_newline("\"$f\"")
     );
-    let stdin = paths.join("\n");
+    let stdin = marker_stdin(paths);
     let out = ssh_capture(host, &remote_cmd, Some(&stdin))?;
     Ok(split_marked(&out).into_iter().collect())
 }
@@ -527,6 +554,53 @@ mod tests {
         assert_eq!(chunks.len(), 2);
         assert_eq!(chunks[0].0, "/a.jsonl");
         assert_eq!(parse_file(std::io::Cursor::new(&chunks[0].1)).len(), 1);
+    }
+
+    // Regression: a file with no trailing newline of its own (common for
+    // single-shot `serde_json::to_string` writes, e.g. Claude Code's own
+    // `~/.claude.json`) must not let the next marker run into its last line.
+    // `fetch_marked`'s remote script forces a `printf '\n'` after every `cat`
+    // specifically so this can't happen — these two tests pin the invariant
+    // at the `split_marked` level, independent of the remote shell script.
+    #[test]
+    fn split_marked_swallows_next_marker_without_a_separating_newline() {
+        let broken = format!("{m}a\nno-trailing-newline{m}b\nsecond\n", m = FILE_MARKER);
+        let chunks = split_marked(&broken);
+        assert_eq!(chunks.len(), 1, "the second marker was folded into the first file's content");
+    }
+
+    #[test]
+    fn split_marked_separates_correctly_once_a_newline_is_forced_before_the_next_marker() {
+        let fixed = format!("{m}a\nno-trailing-newline\n{m}b\nsecond\n", m = FILE_MARKER);
+        let chunks: HashMap<String, String> = split_marked(&fixed).into_iter().collect();
+        assert_eq!(chunks.get("a").map(|s| s.trim()), Some("no-trailing-newline"));
+        assert_eq!(chunks.get("b").map(|s| s.trim()), Some("second"));
+    }
+
+    // Regression: found live — `paths.join("\n")` alone drops the LAST path
+    // in any multi-file fetch, because a `while IFS= read -r f` loop's final
+    // iteration never runs when the last stdin line has no trailing newline
+    // (POSIX `read` returns non-zero at EOF, and `while` checks that status
+    // before running the body). This silently dropped `oauth-account.json`
+    // (always the last of the two paths per account) from every remote
+    // account listing.
+    #[test]
+    fn marker_stdin_always_ends_with_a_newline() {
+        assert!(marker_stdin(&["a".to_string()]).ends_with('\n'));
+        assert!(marker_stdin(&["a".to_string(), "b".to_string()]).ends_with('\n'));
+    }
+
+    #[test]
+    fn marker_stdin_preserves_every_path_including_the_last() {
+        let stdin = marker_stdin(&["a".to_string(), "b".to_string()]);
+        let lines: Vec<&str> = stdin.lines().collect();
+        assert_eq!(lines, vec!["a", "b"], "the last path must survive as its own line");
+    }
+
+    #[test]
+    fn cat_forcing_newline_always_forces_a_trailing_newline_printf() {
+        let seg = cat_forcing_newline("~/.claude.json");
+        assert_eq!(seg, "cat ~/.claude.json 2>/dev/null; printf '\\n'");
     }
 
     #[test]

@@ -11,10 +11,10 @@ const {
   mockLayouts,
   mockInvoke,
 } = vi.hoisted(() => ({
-  mockWorkspaces: { current: [] as { id: string }[] },
+  mockWorkspaces: { current: [] as { id: string; accountId?: string }[] },
   mockOpenFile: vi.fn(),
   mockLayouts: { current: {} as Record<string, { root: unknown }> },
-  mockInvoke: vi.fn().mockResolvedValue(null),
+  mockInvoke: vi.fn().mockResolvedValue([]),
 }));
 
 // ---------------------------------------------------------------------------
@@ -94,6 +94,17 @@ vi.mock("@/components/organisms/WorkspaceConfigPanel", () => ({
   },
 }));
 
+const { capturedAccountPickerProps } = vi.hoisted(() => ({
+  capturedAccountPickerProps: { current: null as Record<string, unknown> | null },
+}));
+
+vi.mock("@/components/molecules/AccountPicker", () => ({
+  AccountPicker: (props: Record<string, unknown>) => {
+    capturedAccountPickerProps.current = props;
+    return <div data-testid="account-picker" />;
+  },
+}));
+
 vi.mock("@/components/molecules/ToolSection", () => ({
   ToolSection: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
@@ -133,8 +144,9 @@ beforeEach(() => {
   mockWorkspaces.current = [{ id: "ws-1" }];
   DEFAULT_PROPS.onRunScript.mockClear();
   capturedRunPanelProps.current = null;
+  capturedAccountPickerProps.current = null;
   mockInvoke.mockReset();
-  mockInvoke.mockResolvedValue(null);
+  mockInvoke.mockResolvedValue([]);
 });
 
 // ---------------------------------------------------------------------------
@@ -158,6 +170,7 @@ describe("workspace config panel", () => {
       if (cmd === "read_run_config") {
         return Promise.resolve({ run_command: "pwsh.exe", run_args_prefix: ["-NoLogo", "-Command"] });
       }
+      if (cmd === "list_local_accounts" || cmd === "list_remote_accounts") return Promise.resolve([]);
       return Promise.resolve(null);
     });
     renderPanel();
@@ -181,6 +194,38 @@ describe("workspace config panel", () => {
     const onRun = capturedRunPanelProps.current!.onRun as (label: string, command: string) => void;
     onRun("Run", "npm run dev");
     expect(DEFAULT_PROPS.onRunScript).not.toHaveBeenCalled();
+  });
+});
+
+describe("account picker", () => {
+  it("renders AccountPicker for a local workspace", () => {
+    renderPanel();
+    expect(screen.getByTestId("account-picker")).toBeInTheDocument();
+    expect(capturedAccountPickerProps.current!.workspaceId).toBe("ws-1");
+    expect(capturedAccountPickerProps.current!.remoteHost).toBeUndefined();
+  });
+
+  it("renders AccountPicker for a remote workspace too — this is the fix", () => {
+    renderPanel({ remoteHost: "myserver" });
+    expect(screen.getByTestId("account-picker")).toBeInTheDocument();
+    expect(capturedAccountPickerProps.current!.remoteHost).toBe("myserver");
+    // WorkspaceConfigPanel stays local-only; AccountPicker must not.
+    expect(screen.queryByTestId("atelier-run-panel")).not.toBeInTheDocument();
+  });
+
+  it("passes the current workspace's own accountId, not another workspace's", () => {
+    mockWorkspaces.current = [
+      { id: "ws-1", accountId: "acc-1" },
+      { id: "ws-2", accountId: "acc-2" },
+    ];
+    renderPanel({ workspaceId: "ws-1" });
+    expect(capturedAccountPickerProps.current!.accountId).toBe("acc-1");
+  });
+
+  it("passes accountId undefined when the workspace has none set", () => {
+    mockWorkspaces.current = [{ id: "ws-1" }];
+    renderPanel();
+    expect(capturedAccountPickerProps.current!.accountId).toBeUndefined();
   });
 });
 

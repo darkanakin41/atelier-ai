@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from "react";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useConfirm } from "@/lib/useConfirm";
 import { listLocalAccounts, listRemoteAccounts, type AccountMeta } from "@/lib/claudeAccounts";
 import { hostKeyFor, hasLiveAgentSessionsOnHost, confirmAccountSwitchIfNeeded } from "@/lib/accountSwitchWarning";
@@ -7,6 +8,10 @@ import { useWorkspaces } from "@/store/workspaces";
 import { useClaudeAccounts } from "@/store/claudeAccounts";
 
 const LABEL_CLASS = "font-mono text-[9px] tracking-[0.2em] text-muted-foreground/60 uppercase";
+
+// Radix Select.Item forbids an empty string value, so "no account selected"
+// (host default) needs a sentinel distinct from any real account id.
+const HOST_DEFAULT = "__host_default__";
 
 type Props = {
   workspaceId: string;
@@ -32,7 +37,7 @@ export function AccountPicker({ workspaceId, remoteHost, accountId }: Props) {
   if (accounts.length === 0) return null;
 
   const handleChange = async (value: string) => {
-    const targetId = value || undefined;
+    const targetId = value === HOST_DEFAULT ? undefined : value;
     const hostKey = hostKeyFor(remoteHost);
     const { workspaces, layouts } = useWorkspaces.getState();
     const proceed = await confirmAccountSwitchIfNeeded({
@@ -52,19 +57,19 @@ export function AccountPicker({ workspaceId, remoteHost, accountId }: Props) {
       <Label htmlFor={selectId} className={LABEL_CLASS}>
         Claude account
       </Label>
-      <select
-        id={selectId}
-        value={accountId ?? ""}
-        onChange={(e) => void handleChange(e.target.value)}
-        className="h-6 rounded border border-border/40 bg-transparent px-1.5 font-mono text-xs text-foreground"
-      >
-        <option value="">Host default</option>
-        {accounts.map((a) => (
-          <option key={a.id} value={a.id}>
-            {a.label}
-          </option>
-        ))}
-      </select>
+      <Select value={accountId ?? HOST_DEFAULT} onValueChange={(v) => void handleChange(v)}>
+        <SelectTrigger id={selectId} size="sm" className="w-full font-mono text-xs">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value={HOST_DEFAULT}>Host default</SelectItem>
+          {accounts.map((a) => (
+            <SelectItem key={a.id} value={a.id}>
+              {a.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
       {confirmDialogJsx}
     </div>
   );

@@ -10,7 +10,7 @@ use tauri::{AppHandle, Manager, State};
 
 use super::claude_account::oauth_fields;
 use super::ssh::{check_ssh_output, ssh_exec};
-use super::usage::{fetch_marked, ssh_capture, FILE_MARKER};
+use super::usage::{cat_forcing_newline, fetch_marked, ssh_capture, FILE_MARKER};
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -347,17 +347,23 @@ pub async fn create_remote_account(host: String, id: String, label: String) -> R
         .map_err(|e| e.to_string())?
 }
 
+/// One round trip for the live identity + credentials, marker-delimited.
+/// See `cat_forcing_newline` for why each segment forces a trailing newline.
+fn snapshot_remote_cmd() -> String {
+    format!(
+        "printf '{m}live-claude-json\\n'; {c1}; printf '{m}live-credentials\\n'; {c2}",
+        m = FILE_MARKER,
+        c1 = cat_forcing_newline("~/.claude.json"),
+        c2 = cat_forcing_newline("~/.claude/.credentials.json"),
+    )
+}
+
 fn snapshot_remote_account_inner(host: &str, id: &str) -> Result<AccountMeta, String> {
     let dir = remote_account_dir(id);
     let meta_content = ssh_capture(host, &format!("cat {}/meta.json 2>/dev/null", shell_quote(&dir)), None)?;
     let meta: AccountMetaFile = serde_json::from_str(&meta_content).map_err(|_| "account not found".to_string())?;
 
-    // One round trip for the live identity + credentials, marker-delimited.
-    let remote_cmd = format!(
-        "printf '{m}live-claude-json\\n'; cat ~/.claude.json 2>/dev/null; printf '{m}live-credentials\\n'; cat ~/.claude/.credentials.json 2>/dev/null",
-        m = FILE_MARKER
-    );
-    let out = ssh_capture(host, &remote_cmd, None)?;
+    let out = ssh_capture(host, &snapshot_remote_cmd(), None)?;
     let files: HashMap<String, String> = super::usage::split_marked(&out).into_iter().collect();
 
     let live_json = files.get("live-claude-json").cloned().unwrap_or_default();
@@ -403,16 +409,22 @@ pub async fn delete_remote_account(host: String, id: String) -> Result<(), Strin
         .map_err(|e| e.to_string())?
 }
 
+/// One round trip for the live .claude.json + this account's stored
+/// oauth-account.json + credentials.json. See `cat_forcing_newline` for why
+/// each segment forces a trailing newline. `dir` must already be shell-quoted.
+fn activate_remote_cmd(quoted_dir: &str) -> String {
+    format!(
+        "printf '{m}live\\n'; {c1}; printf '{m}oauth\\n'; {c2}; printf '{m}creds\\n'; {c3}",
+        m = FILE_MARKER,
+        c1 = cat_forcing_newline("~/.claude.json"),
+        c2 = cat_forcing_newline(&format!("{quoted_dir}/oauth-account.json")),
+        c3 = cat_forcing_newline(&format!("{quoted_dir}/credentials.json")),
+    )
+}
+
 fn activate_remote_account_inner(host: &str, id: &str) -> Result<(), String> {
     let dir = remote_account_dir(id);
-
-    // One round trip for the live .claude.json + this account's stored
-    // oauth-account.json + credentials.json.
-    let remote_cmd = format!(
-        "printf '{m}live\\n'; cat ~/.claude.json 2>/dev/null; printf '{m}oauth\\n'; cat {d}/oauth-account.json 2>/dev/null; printf '{m}creds\\n'; cat {d}/credentials.json 2>/dev/null",
-        m = FILE_MARKER,
-        d = shell_quote(&dir)
-    );
+    let remote_cmd = activate_remote_cmd(&shell_quote(&dir));
     let out = ssh_capture(host, &remote_cmd, None)?;
     let files: HashMap<String, String> = super::usage::split_marked(&out).into_iter().collect();
 
@@ -562,6 +574,47 @@ mod tests {
         assert!(!cmd.contains('~'), "no tilde may appear: {cmd}");
         assert!(!cmd.contains("'~"), "a tilde must never be single-quoted: {cmd}");
         assert!(cmd.contains(".atelier-claude-accounts/abc-123"));
+    }
+
+    // --- Marker-delimited remote command construction ---
+
+    #[test]
+    fn snapshot_remote_cmd_forces_a_newline_after_every_cat() {
+        let cmd = snapshot_remote_cmd();
+        // Every `cat` in this script must be immediately followed by the
+        // forced-newline printf, or the next marker can run into its
+        // predecessor's last line (see cat_forcing_newline's doc comment).
+        assert_eq!(cmd.matches("cat ").count(), 2);
+        assert_eq!(cmd.matches("printf '\\n'").count(), 2);
+        assert!(cmd.contains("cat ~/.claude.json 2>/dev/null; printf '\\n'"));
+        assert!(cmd.contains("cat ~/.claude/.credentials.json 2>/dev/null; printf '\\n'"));
+    }
+
+    #[test]
+    fn snapshot_remote_cmd_emits_both_markers_in_order() {
+        let cmd = snapshot_remote_cmd();
+        let live_pos = cmd.find(&format!("{FILE_MARKER}live-claude-json")).unwrap();
+        let creds_pos = cmd.find(&format!("{FILE_MARKER}live-credentials")).unwrap();
+        assert!(live_pos < creds_pos, "markers must appear in the order their content is read");
+    }
+
+    #[test]
+    fn activate_remote_cmd_forces_a_newline_after_every_cat() {
+        let cmd = activate_remote_cmd(&shell_quote(&remote_account_dir("abc-123")));
+        assert_eq!(cmd.matches("cat ").count(), 3);
+        assert_eq!(cmd.matches("printf '\\n'").count(), 3);
+        assert!(cmd.contains("cat ~/.claude.json 2>/dev/null; printf '\\n'"));
+        assert!(cmd.contains("oauth-account.json 2>/dev/null; printf '\\n'"));
+        assert!(cmd.contains("credentials.json 2>/dev/null; printf '\\n'"));
+    }
+
+    #[test]
+    fn activate_remote_cmd_emits_all_three_markers_in_order() {
+        let cmd = activate_remote_cmd(&shell_quote(&remote_account_dir("abc-123")));
+        let live_pos = cmd.find(&format!("{FILE_MARKER}live")).unwrap();
+        let oauth_pos = cmd.find(&format!("{FILE_MARKER}oauth")).unwrap();
+        let creds_pos = cmd.find(&format!("{FILE_MARKER}creds")).unwrap();
+        assert!(live_pos < oauth_pos && oauth_pos < creds_pos);
     }
 
     // --- Account id validation ---
