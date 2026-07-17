@@ -1,4 +1,5 @@
 import { create, type StoreApi } from "zustand";
+import { subscribeWithSelector } from "zustand/middleware";
 import { LazyStore } from "@tauri-apps/plugin-store";
 import { invoke } from "@tauri-apps/api/core";
 import { toast } from "sonner";
@@ -407,7 +408,7 @@ function addSessionOfKind(
   if (nextLayouts) void persistSessions(nextLayouts, useWorkspaces.getState().restorable);
 }
 
-export const useWorkspaces = create<State>((set, get) => ({
+export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) => ({
   workspaces: [],
   history: [],
   activeId: undefined,
@@ -1159,7 +1160,7 @@ export const useWorkspaces = create<State>((set, get) => ({
     if (nextIdx < 0 || nextIdx >= leaves.length) return;
     get().focusSession(activeId, leaves[nextIdx].session.sessionId);
   },
-}));
+})));
 
 export const useActiveWorkspace = () =>
   useWorkspaces((s) => s.workspaces.find((w) => w.id === s.activeId));

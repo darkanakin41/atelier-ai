@@ -38,13 +38,15 @@ vi.mock("@tauri-apps/api/event", () => ({ listen: eventApi.listen }));
 // useSensors) pass through to the real implementation unchanged.
 const dndApi = vi.hoisted(() => ({
   onDragEnd: undefined as undefined | ((e: unknown) => void),
+  sensors: undefined as unknown,
 }));
 vi.mock("@dnd-kit/core", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@dnd-kit/core")>();
   return {
     ...actual,
-    DndContext: ({ onDragEnd, children }: { onDragEnd: (e: unknown) => void; children: ReactNode }) => {
+    DndContext: ({ onDragEnd, sensors, children }: { onDragEnd: (e: unknown) => void; sensors: unknown; children: ReactNode }) => {
       dndApi.onDragEnd = onDragEnd;
+      dndApi.sensors = sensors;
       return <>{children}</>;
     },
   };
@@ -92,7 +94,10 @@ const mockStore = vi.hoisted(() => ({
 }));
 
 vi.mock("@/store/workspaces", () => ({
-  useWorkspaces: (sel: (s: typeof mockStore) => unknown) => sel(mockStore),
+  useWorkspaces: Object.assign(
+    (sel: (s: typeof mockStore) => unknown) => sel(mockStore),
+    { getState: () => mockStore },
+  ),
   useActiveWorkspace: () => mockStore.workspaces.find((w) => w.id === mockStore.activeId),
   useActiveLayout: () => (mockStore.activeId ? mockStore.layouts[mockStore.activeId] : undefined),
 }));
@@ -318,6 +323,7 @@ beforeEach(() => {
   paneApi.onShellReadyById = {};
   paneApi.onSplitById = {};
   dndApi.onDragEnd = undefined;
+  dndApi.sensors = undefined;
   mockMachine.machineId = null;
   mockMachine.loaded = true;
   mockMachine.load.mockClear();
@@ -594,6 +600,35 @@ describe("App drag end wiring", () => {
   });
 });
 
+describe("App stable prop references for WorkspacePaneLayer", () => {
+  beforeEach(() => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: undefined } };
+  });
+
+  it("keeps sensors and handleDragEnd referentially stable across an unrelated App re-render", () => {
+    renderApp();
+    const sensorsFirst = dndApi.sensors;
+    const handleDragEndFirst = dndApi.onDragEnd;
+    expect(sensorsFirst).toBeDefined();
+    expect(handleDragEndFirst).toBeTypeOf("function");
+
+    // Swap layouts to a fresh reference — orthogonal to handleDragEnd's
+    // [activeId, dropSession] deps — so the memoized WorkspacePaneLayer actually
+    // re-renders and re-receives these props, then toggle resize mode to force
+    // App itself to re-render. A regression (inline SENSOR_OPTIONS or a
+    // non-useCallback handleDragEnd) would hand down fresh references here.
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: undefined } };
+    act(() => {
+      fireEvent.keyDown(window, { ctrlKey: true, shiftKey: true, key: "R" });
+    });
+
+    expect(dndApi.onDragEnd).toBe(handleDragEndFirst);
+    expect(dndApi.sensors).toBe(sensorsFirst);
+  });
+});
+
 describe("isWorkbenchSpace — keyboard shortcuts", () => {
   it("does not call addSession on Ctrl+Shift+T when a board space is active", () => {
     mockStore.workspaces = [BOARD];
@@ -661,6 +696,27 @@ describe("isWorkbenchSpace — keyboard shortcuts", () => {
     });
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(mockStore.addSession).toHaveBeenCalledWith(target.id);
+  });
+
+  it("reads layouts fresh at launch time, warning on a live session added after the last render", async () => {
+    // Regression guard: launchAgentSession must read layouts via
+    // useWorkspaces.getState() at call time, not close over the reactive
+    // `layouts` from a selector. We mutate layouts to a NEW object with a live
+    // session on the same host *without* re-rendering; a stale closed-over
+    // reference would miss it and skip the warning.
+    const other = { ...WORKBENCH, id: "ws-other" };
+    const target = { ...WORKBENCH, accountId: "acc-2" };
+    mockStore.workspaces = [target, other];
+    mockStore.activeId = target.id;
+    mockStore.layouts = { [target.id]: LAYOUT, [other.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
+    mockClaudeAccounts.hostActiveAccount = { local: "acc-1" };
+    renderApp();
+
+    mockStore.layouts = { [target.id]: LAYOUT, [other.id]: { activeSessionId: "s1", root: leafRoot("working") } };
+
+    fireEvent.keyDown(window, { ctrlKey: true, shiftKey: true, key: "T" });
+    expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
+    expect(mockStore.addSession).not.toHaveBeenCalled();
   });
 
   it("does not call addTerminalSession on Ctrl+Shift+S when a board space is active", () => {

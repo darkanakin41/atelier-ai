@@ -1,11 +1,10 @@
 import { useCallback, useEffect, type Dispatch, type SetStateAction } from "react";
 import { collectLeaves } from "@/lib/paneTree";
-import type { WorkspaceLayout, SplitDirection } from "@/store/workspaces";
+import { useWorkspaces, type SplitDirection } from "@/store/workspaces";
 import type { SessionStatus } from "@/lib/sessionStatus";
 
 type UseGlobalShortcutsOptions = {
   activeId: string | undefined;
-  activeLayout: WorkspaceLayout | undefined;
   isWorkbenchSpace: boolean;
   canLaunchHere: boolean;
   addSession: (workspaceId: string) => void;
@@ -27,7 +26,6 @@ type UseGlobalShortcutsOptions = {
 // SessionPane's onShortcut prop.
 export function useGlobalShortcuts({
   activeId,
-  activeLayout,
   isWorkbenchSpace,
   canLaunchHere,
   addSession,
@@ -44,6 +42,11 @@ export function useGlobalShortcuts({
 }: UseGlobalShortcutsOptions) {
   const handleShortcut = useCallback(
     (e: KeyboardEvent) => {
+      // Read the active layout fresh rather than closing over it — its
+      // reference changes on every PTY/status event, and depending on it here
+      // would make handleShortcut (a prop of every WorkspacePaneLayer) change
+      // identity just as often, defeating that component's React.memo.
+      const activeLayout = activeId ? useWorkspaces.getState().layouts[activeId] : undefined;
       if (e.key === "Escape" && !e.ctrlKey && !e.altKey && !e.metaKey && activeLayout?.activeSessionId) {
         window.dispatchEvent(new Event(`focus-terminal:${activeLayout.activeSessionId}`));
         return true;
@@ -100,7 +103,7 @@ export function useGlobalShortcuts({
       }
       return false;
     },
-    [activeId, addSession, addTerminalSession, deactivate, activeLayout, splitPane, focusAdjacentPane, isWorkbenchSpace, canLaunchHere, closeSession, requestClosePane, setShortcutsOpen, setPaletteOpen, setResizeMode, setFullscreenSessionId],
+    [activeId, addSession, addTerminalSession, deactivate, splitPane, focusAdjacentPane, isWorkbenchSpace, canLaunchHere, closeSession, requestClosePane, setShortcutsOpen, setPaletteOpen, setResizeMode, setFullscreenSessionId],
   );
 
   // Catch shortcuts when focus is outside any terminal
