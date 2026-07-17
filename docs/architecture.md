@@ -101,15 +101,16 @@ Account-detection commands (`src/commands/claude_account.rs`):
 | --- | --- |
 | `index.ts` | Fastify app entry point. Registers CORS (`@fastify/cors`, `origin: true` — reflects the request origin), the WebSocket plugin, and all route modules. Binds on `HOST:PORT` from env. |
 | `routes/workspaces.ts` | `GET/POST /workspaces`, `PATCH/DELETE /workspaces/:id`. |
-| `routes/sessions.ts` | `POST /sessions`, `PATCH /sessions/:id/close`. |
+| `routes/sessions.ts` | `POST /sessions`, `PATCH /sessions/:id/close`, `POST /sessions/:id/take-control`, `GET /sessions/:id/transcript`, `GET /sessions/search?q=` — full-text search over `sessions.search_text` (see below). |
 | `routes/preferences.ts` | `GET /preferences`, `PUT /preferences/:key`. |
 | `routes/connections.ts` | `GET/POST/PATCH/DELETE /connections` + `POST /connections/:id/test`. Token write-only (never returned). |
 | `routes/tickets.ts` | `POST /tickets/list`, `POST /tickets/get` — load the connection and dispatch to the provider connector. |
 | `routes/machines.ts` | `GET /machines` (with a computed `online` field), `POST /machines` (pairing, server-mints `id`). See Machine identity below. |
 | `connectors/` | `TicketConnector` interface + GitLab adapter + registry (ports & adapters; see Board Spaces below). |
-| `ws/pty-ingest.ts` | WebSocket handler at `/sessions/:id/stream`. Accepts `{ ts, data: base64 }` frames and appends to `pty_events`. |
+| `ws/pty-ingest.ts` | WebSocket handler at `/sessions/:id/stream`. Accepts `{ ts, data: base64 }` frames and appends to `pty_events`. Each frame is also ANSI-stripped (`lib/stripAnsi.ts`) and batched (`ws/searchTextBuffer.ts`, by time or size threshold) into `sessions.search_text`, flushed on socket close. |
 | `ws/machine-control.ts` | WebSocket handler at `/machines/:id/control`. 1:1 machine→socket registry (`registerControlSocket`, `isMachineOnline`, `sendCommand`) — see Machine identity below. |
-| `db/schema.ts` | Drizzle table definitions (`workspaces`, `sessions`, `pty_events`, `preferences`, `skills`, `skill_files`, `connections`, `machines`). |
+| `db/schema.ts` | Drizzle table definitions (`workspaces`, `sessions`, `pty_events`, `preferences`, `skills`, `skill_files`, `connections`, `machines`). `sessions.search_text` (Drizzle-managed) is paired with a generated `search_vector` tsvector column + GIN index added directly in the migration SQL — deliberately not modeled in `schema.ts`, since it's only ever read via the raw SQL in `db/sessionSearch.ts`, never through the query builder. |
+| `db/sessionSearch.ts` | `appendSearchText(sessionId, text)` (batched append from `ws/pty-ingest.ts`), `searchSessions(query)` — `plainto_tsquery`/`ts_rank`/`ts_headline` (empty `StartSel`/`StopSel`, so snippets are plain text) against `search_vector`, backing `GET /sessions/search`. |
 | `db/machines.ts` | `machineExists`. |
 | `db/client.ts` | Drizzle + pg client initialised from `DATABASE_URL`. |
 
@@ -118,7 +119,7 @@ Account-detection commands (`src/commands/claude_account.rs`):
 | File | Role |
 | --- | --- |
 | `types/workspace.ts` | `WorkspaceSchema`, `CreateWorkspaceSchema`, `UpdateWorkspaceSchema` (Zod). |
-| `types/session.ts` | `SessionSchema`, `CreateSessionSchema`, `TakeControlRequestSchema`. |
+| `types/session.ts` | `SessionSchema`, `CreateSessionSchema`, `TakeControlRequestSchema`, `SessionSearchQuerySchema`, `SessionSearchResultSchema`. |
 | `types/machine.ts` | `MachineSchema`, `PairMachineSchema`. |
 | `types/machine-control.ts` | `MachineControlCommandSchema`/`MachineControlEventSchema` — the launch/write-input/resize/kill wire protocol between the backend and a machine's control socket. `writeInput`, `resize`, and `killSession` are all wired end-to-end: the backend's `sendCommand` pushes them down the control socket, and `MachineControlClient` dispatches each to the relay-launched session's local PTY via `pty_write`/`pty_resize`/`pty_kill`. |
 | `types/ticket.ts` | Normalized `TicketSchema` + `TicketRefSchema` — the only ticket shape the desktop knows. |

@@ -18,6 +18,9 @@ vi.mock("../db/client.js", () => ({ db: mockDb }));
 const mockMachineExists = vi.hoisted(() => vi.fn());
 vi.mock("../db/machines.js", () => ({ machineExists: mockMachineExists }));
 
+const mockSearchSessions = vi.hoisted(() => vi.fn());
+vi.mock("../db/sessionSearch.js", () => ({ searchSessions: mockSearchSessions }));
+
 const SESS_ID = "00000000-0000-4000-8000-000000000011";
 const WS_ID = "00000000-0000-4000-8000-000000000001";
 const REQUESTING_MACHINE_ID = "00000000-0000-4000-8000-000000000052";
@@ -327,6 +330,42 @@ describe("sessionRoutes", () => {
       mockDb.select.mockReturnValueOnce(sessionChain).mockReturnValueOnce(eventsChain);
 
       const res = await app.inject({ method: "GET", url: `/sessions/${SESS_ID}/transcript` });
+
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual([]);
+    });
+  });
+
+  describe("GET /sessions/search", () => {
+    it("returns results from searchSessions", async () => {
+      const results = [{ sessionId: SESS_ID, workspaceId: WS_ID, snippet: "...matched text..." }];
+      mockSearchSessions.mockResolvedValue(results);
+
+      const res = await app.inject({ method: "GET", url: "/sessions/search?q=hello" });
+
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual(results);
+      expect(mockSearchSessions).toHaveBeenCalledWith("hello");
+    });
+
+    it("returns 400 when q is missing", async () => {
+      const res = await app.inject({ method: "GET", url: "/sessions/search" });
+
+      expect(res.statusCode).toBe(400);
+      expect(mockSearchSessions).not.toHaveBeenCalled();
+    });
+
+    it("returns 400 when q is shorter than 2 characters", async () => {
+      const res = await app.inject({ method: "GET", url: "/sessions/search?q=a" });
+
+      expect(res.statusCode).toBe(400);
+      expect(mockSearchSessions).not.toHaveBeenCalled();
+    });
+
+    it("returns an empty array when nothing matches", async () => {
+      mockSearchSessions.mockResolvedValue([]);
+
+      const res = await app.inject({ method: "GET", url: "/sessions/search?q=nomatch" });
 
       expect(res.statusCode).toBe(200);
       expect(res.json()).toEqual([]);

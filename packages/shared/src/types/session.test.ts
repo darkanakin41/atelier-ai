@@ -153,3 +153,44 @@ describe("TakeControlRequestSchema", () => {
     expect(() => TakeControlRequestSchema.parse({ requestingMachineId: "not-a-uuid" })).toThrow();
   });
 });
+
+import { SessionSearchQuerySchema, SessionSearchResultSchema } from "./session";
+
+describe("SessionSearchQuerySchema", () => {
+  it("accepts a query of 2 or more characters", () => {
+    expect(() => SessionSearchQuerySchema.parse({ q: "ab" })).not.toThrow();
+  });
+
+  it("rejects a query shorter than 2 characters", () => {
+    expect(() => SessionSearchQuerySchema.parse({ q: "a" })).toThrow();
+  });
+
+  it("rejects a missing q", () => {
+    expect(() => SessionSearchQuerySchema.parse({})).toThrow();
+  });
+});
+
+describe("SessionSearchResultSchema", () => {
+  const VALID_RESULT = {
+    sessionId: "550e8400-e29b-41d4-a716-446655440000",
+    workspaceId: "660e8400-e29b-41d4-a716-446655440001",
+    snippet: "...matched text...",
+  };
+
+  it("accepts a valid result", () => {
+    expect(() => SessionSearchResultSchema.parse(VALID_RESULT)).not.toThrow();
+  });
+
+  it("rejects an invalid sessionId", () => {
+    expect(() => SessionSearchResultSchema.parse({ ...VALID_RESULT, sessionId: "not-a-uuid" })).toThrow();
+  });
+
+  it("rejects an invalid workspaceId", () => {
+    expect(() => SessionSearchResultSchema.parse({ ...VALID_RESULT, workspaceId: "not-a-uuid" })).toThrow();
+  });
+
+  it("rejects a missing snippet", () => {
+    const { snippet: _omit, ...withoutSnippet } = VALID_RESULT;
+    expect(() => SessionSearchResultSchema.parse(withoutSnippet)).toThrow();
+  });
+});

@@ -6,6 +6,9 @@ import { sessions, ptyEvents } from "../db/schema.js";
 import { PtyChunkSchema } from "@atelier/shared";
 import { notify } from "../db/listener.js";
 import { attachHeartbeat } from "./heartbeat.js";
+import { stripAnsi } from "../lib/stripAnsi.js";
+import { createSearchTextBuffer } from "./searchTextBuffer.js";
+import { appendSearchText } from "../db/sessionSearch.js";
 
 export async function ptyIngestRoutes(app: FastifyInstance) {
   app.get<{ Params: { id: string } }>(
@@ -24,20 +27,24 @@ export async function ptyIngestRoutes(app: FastifyInstance) {
         return;
       }
 
+      const searchBuffer = createSearchTextBuffer((text) => appendSearchText(sessionId, text));
+
       socket.on("message", async (raw: Buffer) => {
         try {
           const chunk = PtyChunkSchema.parse(JSON.parse(raw.toString()));
+          const data = Buffer.from(chunk.data, "base64");
           await db.transaction(async (tx) => {
             const [inserted] = await tx
               .insert(ptyEvents)
               .values({
                 sessionId,
                 ts: new Date(chunk.ts),
-                data: Buffer.from(chunk.data, "base64"),
+                data,
               })
               .returning({ id: ptyEvents.id });
             await notify(tx, { sessionId, kind: "chunk", eventId: inserted.id });
           });
+          searchBuffer.append(stripAnsi(data.toString("utf8")));
         } catch (err) {
           if (err instanceof ZodError || err instanceof SyntaxError) {
             socket.close(1008, "invalid frame");
@@ -45,6 +52,10 @@ export async function ptyIngestRoutes(app: FastifyInstance) {
             app.log.error(err);
           }
         }
+      });
+
+      socket.on("close", () => {
+        void searchBuffer.flush();
       });
 
       attachHeartbeat(socket);

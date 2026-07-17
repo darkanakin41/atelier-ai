@@ -46,6 +46,12 @@ export const sessions = pgTable("sessions", {
   startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
   exitedAt: timestamp("exited_at", { withTimezone: true }),
   exitCode: integer("exit_code"),
+  // Cleaned (ANSI-stripped), append-only transcript text, batched in from
+  // ws/pty-ingest.ts via ws/searchTextBuffer.ts. A generated tsvector column
+  // (`search_vector`) and its GIN index are added directly in the migration
+  // SQL below — not modeled here, since application code only ever reads it
+  // through the raw query in sessionSearch.ts, never via the query builder.
+  searchText: text("search_text").notNull().default(""),
 });
 
 export const ptyEvents = pgTable("pty_events", {

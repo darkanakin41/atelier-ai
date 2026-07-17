@@ -491,4 +491,20 @@ describe("makeBackendClient", () => {
       await expect(client.takeControl("session-1", "machine-1")).rejects.toMatchObject({ status: 400 });
     });
   });
+
+  describe("searchSessionOutput()", () => {
+    it("calls GET /sessions/search with the URL-encoded query and returns the results", async () => {
+      const results = [{ sessionId: "s-1", workspaceId: "w-1", snippet: "...matched..." }];
+      mockFetch.mockResolvedValue(mockResponse(200, results));
+
+      const client = makeBackendClient(BASE);
+      const result = await client.searchSessionOutput("hello world");
+
+      expect(mockFetch).toHaveBeenCalledOnce();
+      const [url, init] = mockFetch.mock.calls[0];
+      expect(url).toBe(`${BASE}/sessions/search?q=hello%20world`);
+      expect(init.method).toBe("GET");
+      expect(result).toEqual(results);
+    });
+  });
 });

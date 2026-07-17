@@ -8,10 +8,23 @@ const mockState = vi.hoisted(() => ({
   history: [] as WorkspaceSnapshot[],
   create: vi.fn(),
   open: vi.fn(),
+  focusSession: vi.fn(),
 }));
 
 vi.mock("@/store/workspaces", () => ({
-  useWorkspaces: (sel: (s: typeof mockState) => unknown) => sel(mockState),
+  useWorkspaces: Object.assign(
+    (sel: (s: typeof mockState) => unknown) => sel(mockState),
+    { getState: () => mockState },
+  ),
+}));
+
+const mockBackendState = vi.hoisted(() => ({
+  online: false,
+  client: { searchSessionOutput: vi.fn() },
+}));
+
+vi.mock("@/store/backend", () => ({
+  useBackend: (sel: (s: typeof mockBackendState) => unknown) => sel(mockBackendState),
 }));
 
 import { CommandPalette } from "./CommandPalette";
@@ -63,6 +76,7 @@ beforeEach(() => {
   mockState.history = [];
   mockState.create.mockClear().mockResolvedValue("new-ws-id");
   mockState.open.mockClear();
+  mockState.focusSession.mockClear();
   DEFAULT_PROPS.onClose.mockClear();
   DEFAULT_PROPS.onSelectWorkspace.mockClear();
   DEFAULT_PROPS.onNewWorkspace.mockClear();
@@ -98,7 +112,7 @@ describe("CommandPalette", () => {
   it("shows empty state when no results match a query", () => {
     render(<CommandPalette {...DEFAULT_PROPS} />);
     fireEvent.change(screen.getByRole("textbox", { name: "Search workspaces" }), {
-      target: { value: "zzznomatch" },
+      target: { value: "zz" },
     });
     expect(screen.getByText("No workspaces found.")).toBeInTheDocument();
   });
@@ -362,5 +376,130 @@ describe("CommandPalette", () => {
     expect(screen.getByText("Split pane down")).toBeInTheDocument();
     expect(screen.queryByText("New terminal")).not.toBeInTheDocument();
     expect(screen.queryByText("Close focused pane")).not.toBeInTheDocument();
+  });
+
+  describe("Session output search", () => {
+    beforeEach(() => {
+      mockBackendState.online = false;
+      mockBackendState.client.searchSessionOutput = vi.fn();
+    });
+
+    it("shows a disabled hint when the backend is offline", () => {
+      mockBackendState.online = false;
+      render(<CommandPalette {...DEFAULT_PROPS} />);
+      fireEvent.change(screen.getByRole("textbox", { name: "Search workspaces" }), {
+        target: { value: "abc" },
+      });
+      expect(screen.getByText(/configure a backend/i)).toBeInTheDocument();
+    });
+
+    it("does not call searchSessionOutput while offline", async () => {
+      mockBackendState.online = false;
+      render(<CommandPalette {...DEFAULT_PROPS} />);
+      fireEvent.change(screen.getByRole("textbox", { name: "Search workspaces" }), {
+        target: { value: "abc" },
+      });
+      await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
+      expect(mockBackendState.client.searchSessionOutput).not.toHaveBeenCalled();
+    });
+
+    it("calls searchSessionOutput (debounced) once 3+ characters are typed while online", async () => {
+      mockBackendState.online = true;
+      mockBackendState.client.searchSessionOutput = vi.fn().mockResolvedValue([]);
+      render(<CommandPalette {...DEFAULT_PROPS} />);
+      fireEvent.change(screen.getByRole("textbox", { name: "Search workspaces" }), {
+        target: { value: "abc" },
+      });
+      await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
+      expect(mockBackendState.client.searchSessionOutput).toHaveBeenCalledWith("abc");
+    });
+
+    it("does not call searchSessionOutput for queries under 3 characters", async () => {
+      mockBackendState.online = true;
+      mockBackendState.client.searchSessionOutput = vi.fn().mockResolvedValue([]);
+      render(<CommandPalette {...DEFAULT_PROPS} />);
+      fireEvent.change(screen.getByRole("textbox", { name: "Search workspaces" }), {
+        target: { value: "ab" },
+      });
+      await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
+      expect(mockBackendState.client.searchSessionOutput).not.toHaveBeenCalled();
+    });
+
+    it("clears previously-shown results when a subsequent search request rejects", async () => {
+      mockBackendState.online = true;
+      mockState.workspaces = [makeWorkspace({ id: "ws-open", name: "Open Workspace" })];
+      mockState.layouts = {
+        "ws-open": {
+          root: { id: "leaf-1", type: "leaf", session: { sessionId: "open-sess", kind: "agent", status: "idle" } },
+          activeSessionId: "open-sess",
+        },
+      };
+      mockBackendState.client.searchSessionOutput = vi
+        .fn()
+        .mockResolvedValueOnce([{ sessionId: "open-sess", workspaceId: "ws-open", snippet: "match one" }])
+        .mockRejectedValueOnce(new Error("network error"));
+
+      render(<CommandPalette {...DEFAULT_PROPS} />);
+      const input = screen.getByRole("textbox", { name: "Search workspaces" });
+
+      fireEvent.change(input, { target: { value: "match" } });
+      await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
+      expect(screen.getByText("match one")).toBeInTheDocument();
+
+      fireEvent.change(input, { target: { value: "other" } });
+      await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
+
+      expect(mockBackendState.client.searchSessionOutput).toHaveBeenCalledWith("other");
+      expect(screen.queryByText("match one")).not.toBeInTheDocument();
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
+    });
+
+    it("shows a result only when its session has a currently-open pane, and filters out ones that don't", async () => {
+      mockBackendState.online = true;
+      mockBackendState.client.searchSessionOutput = vi.fn().mockResolvedValue([
+        { sessionId: "open-sess", workspaceId: "ws-open", snippet: "match one" },
+        { sessionId: "closed-sess", workspaceId: "ws-open", snippet: "match two" },
+      ]);
+      mockState.workspaces = [makeWorkspace({ id: "ws-open", name: "Open Workspace" })];
+      mockState.layouts = {
+        "ws-open": {
+          root: { id: "leaf-1", type: "leaf", session: { sessionId: "open-sess", kind: "agent", status: "idle" } },
+          activeSessionId: "open-sess",
+        },
+      };
+      render(<CommandPalette {...DEFAULT_PROPS} />);
+      fireEvent.change(screen.getByRole("textbox", { name: "Search workspaces" }), {
+        target: { value: "match" },
+      });
+      await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
+
+      expect(screen.getByText("match one")).toBeInTheDocument();
+      expect(screen.queryByText("match two")).not.toBeInTheDocument();
+    });
+
+    it("clicking a result focuses its pane's workspace and session, then closes", async () => {
+      mockBackendState.online = true;
+      mockBackendState.client.searchSessionOutput = vi.fn().mockResolvedValue([
+        { sessionId: "open-sess", workspaceId: "ws-open", snippet: "match one" },
+      ]);
+      mockState.workspaces = [makeWorkspace({ id: "ws-open", name: "Open Workspace" })];
+      mockState.layouts = {
+        "ws-open": {
+          root: { id: "leaf-1", type: "leaf", session: { sessionId: "open-sess", kind: "agent", status: "idle" } },
+          activeSessionId: "open-sess",
+        },
+      };
+      render(<CommandPalette {...DEFAULT_PROPS} />);
+      fireEvent.change(screen.getByRole("textbox", { name: "Search workspaces" }), {
+        target: { value: "match" },
+      });
+      await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
+
+      fireEvent.click(screen.getByText("match one"));
+
+      expect(DEFAULT_PROPS.onSelectWorkspace).toHaveBeenCalledWith("ws-open");
+      expect(mockState.focusSession).toHaveBeenCalledWith("ws-open", "open-sess");
+      expect(DEFAULT_PROPS.onClose).toHaveBeenCalledTimes(1);
+    });
   });
 });
