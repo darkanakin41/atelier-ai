@@ -6,6 +6,7 @@ export type Session = {
   kind: "agent" | "terminal" | "watch" | "script" | "preview" | "file";
   status: SessionStatus;
   flagged?: boolean; // persisted to the restore blueprint; cleared as undefined (not false) to keep blueprints clean
+  muted?: boolean; // persisted to the restore blueprint; cleared as undefined (not false) to keep blueprints clean
   unread?: boolean;
   name?: string;
   epoch?: number;

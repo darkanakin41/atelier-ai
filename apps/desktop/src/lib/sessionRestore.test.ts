@@ -186,4 +186,24 @@ describe("sessionRestore tree blueprints", () => {
     const { root } = rehydrate(toBlueprint(layout));
     expect((root as LeafNode).session.flagged).toBeUndefined();
   });
+
+  it("round-trips a muted session", () => {
+    const mutedLeaf: LeafNode = {
+      id: "n-a", type: "leaf",
+      session: { sessionId: "a", kind: "agent", status: "working", muted: true },
+    };
+    const layout: WorkspaceLayout = { root: mutedLeaf, activeSessionId: "a" };
+    const { root } = rehydrate(toBlueprint(layout));
+    expect((root as LeafNode).session.muted).toBe(true);
+  });
+
+  it("does not set muted on a session that was not muted", () => {
+    const unmutedLeaf: LeafNode = {
+      id: "n-a", type: "leaf",
+      session: { sessionId: "a", kind: "agent", status: "working" },
+    };
+    const layout: WorkspaceLayout = { root: unmutedLeaf, activeSessionId: "a" };
+    const { root } = rehydrate(toBlueprint(layout));
+    expect((root as LeafNode).session.muted).toBeUndefined();
+  });
 });

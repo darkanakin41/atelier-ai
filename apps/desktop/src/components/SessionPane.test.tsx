@@ -697,6 +697,32 @@ describe("SessionPane flag button", () => {
   });
 });
 
+describe("SessionPane mute button", () => {
+  it("shows the Mute notifications title for an unmuted session", () => {
+    render(<SessionPane {...baseProps} session={makeSession({ muted: false })} />);
+    expect(screen.getByTitle(/^Mute notifications$/)).toBeInTheDocument();
+  });
+
+  it("calls onMute(true) when session is not muted and button is clicked", () => {
+    const onMute = vi.fn();
+    render(<SessionPane {...baseProps} session={makeSession({ muted: false })} onMute={onMute} />);
+    fireEvent.click(screen.getByTitle(/^Mute notifications$/));
+    expect(onMute).toHaveBeenCalledWith(true);
+  });
+
+  it("calls onMute(false) when session is muted and button is clicked", () => {
+    const onMute = vi.fn();
+    render(<SessionPane {...baseProps} session={makeSession({ muted: true })} onMute={onMute} />);
+    fireEvent.click(screen.getByTitle(/^Unmute notifications$/));
+    expect(onMute).toHaveBeenCalledWith(false);
+  });
+
+  it("shows the Unmute notifications title for a muted session", () => {
+    render(<SessionPane {...baseProps} session={makeSession({ muted: true })} />);
+    expect(screen.getByTitle(/^Unmute notifications$/)).toBeInTheDocument();
+  });
+});
+
 describe("SessionPane drop-zone overlay", () => {
   afterEach(() => {
     mockDndContext.active = null;

@@ -1,6 +1,6 @@
 import { useDraggable, useDroppable, useDndContext } from "@dnd-kit/core";
 import { CSS } from "@dnd-kit/utilities";
-import { GripVertical, Download, X, RotateCcw, Maximize2, Minimize2, SplitSquareHorizontal, SplitSquareVertical, Bookmark, BookmarkCheck, Pencil } from "lucide-react";
+import { GripVertical, Download, X, RotateCcw, Maximize2, Minimize2, SplitSquareHorizontal, SplitSquareVertical, Bookmark, BookmarkCheck, Bell, BellOff, Pencil } from "lucide-react";
 import { useRef, memo } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
@@ -52,6 +52,7 @@ type Props = {
   onShortcut: (e: KeyboardEvent) => boolean;
   onRename?: (name: string) => void;
   onFlag?: (flagged: boolean) => void;
+  onMute?: (muted: boolean) => void;
   onEvent?: (event: SessionEvent) => void;
   onTitleDetected?: (title: string) => void;
   onCwdChange?: (cwd: string) => void;
@@ -86,6 +87,7 @@ export const SessionPane = memo(function SessionPane({
   onShortcut,
   onRename,
   onFlag,
+  onMute,
   onEvent,
   onTitleDetected,
   onCwdChange,
@@ -134,6 +136,11 @@ export const SessionPane = memo(function SessionPane({
   const handleFlag = (e: React.MouseEvent) => {
     e.stopPropagation();
     onFlag?.(!session.flagged);
+  };
+
+  const handleMute = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    onMute?.(!session.muted);
   };
 
   const changeControl = async (targetMachineId: string | null | undefined) => {
@@ -338,6 +345,21 @@ export const SessionPane = memo(function SessionPane({
           title={session.flagged ? "Clear follow-up flag" : "Flag for follow-up"}
         >
           {session.flagged ? <BookmarkCheck className="size-3" /> : <Bookmark className="size-3" />}
+        </button>
+
+        <button
+          type="button"
+          onClick={handleMute}
+          className={cn(
+            "rounded p-0.5 transition-colors hover:bg-muted/60",
+            session.muted
+              ? `${FLAGGED_COLOR} hover:text-sky-300`
+              : "text-muted-foreground/50 hover:text-foreground",
+          )}
+          tabIndex={-1}
+          title={session.muted ? "Unmute notifications" : "Mute notifications"}
+        >
+          {session.muted ? <BellOff className="size-3" /> : <Bell className="size-3" />}
         </button>
       </div>
 

@@ -183,6 +183,7 @@ type State = {
   applyDerivedTitle: (workspaceId: string, sessionId: string, title: string) => void;
   resetSession: (workspaceId: string, sessionId: string) => void;
   flagSession: (workspaceId: string, sessionId: string, flagged: boolean) => void;
+  muteSession: (workspaceId: string, sessionId: string, muted: boolean) => void;
   markClaudeSessionStarted: (workspaceId: string, sessionId: string) => void;
   markSessionAccount: (workspaceId: string, sessionId: string, accountId: string) => void;
   focusAdjacentPane: (direction: "left" | "right" | "up" | "down") => void;
@@ -354,6 +355,29 @@ async function toggleFlag(
   );
   set({ workspaces: next });
   await persistCache(next);
+}
+
+function toggleSessionField(
+  get: StoreApi<State>["getState"],
+  set: StoreApi<State>["setState"],
+  workspaceId: string,
+  sessionId: string,
+  field: "flagged" | "muted",
+  value: boolean,
+) {
+  // flagged/muted are part of the restore blueprint — persist immediately.
+  let nextLayouts: Record<string, WorkspaceLayout> | undefined;
+  set((s) => {
+    const layout = s.layouts[workspaceId];
+    if (!layout || !layout.root) return s;
+    const next = value || undefined;
+    const existing = findLeaf(layout.root, sessionId)?.session;
+    if (!existing || existing[field] === next) return s;
+    const root = replaceSession(layout.root, sessionId, (sess) => ({ ...sess, [field]: next }));
+    nextLayouts = { ...s.layouts, [workspaceId]: { ...layout, root } };
+    return { layouts: nextLayouts };
+  });
+  if (nextLayouts) void persistSessions(nextLayouts, get().restorable);
 }
 
 function addSessionOfKind(
@@ -1076,21 +1100,11 @@ export const useWorkspaces = create<State>((set, get) => ({
     }
   },
 
-  flagSession: (workspaceId, sessionId, flagged) => {
-    // flagged is part of the restore blueprint — persist immediately.
-    let nextLayouts: Record<string, WorkspaceLayout> | undefined;
-    set((s) => {
-      const layout = s.layouts[workspaceId];
-      if (!layout || !layout.root) return s;
-      const next = flagged || undefined;
-      const existing = findLeaf(layout.root, sessionId)?.session;
-      if (!existing || existing.flagged === next) return s;
-      const root = replaceSession(layout.root, sessionId, (sess) => ({ ...sess, flagged: next }));
-      nextLayouts = { ...s.layouts, [workspaceId]: { ...layout, root } };
-      return { layouts: nextLayouts };
-    });
-    if (nextLayouts) void persistSessions(nextLayouts, get().restorable);
-  },
+  flagSession: (workspaceId, sessionId, flagged) =>
+    toggleSessionField(get, set, workspaceId, sessionId, "flagged", flagged),
+
+  muteSession: (workspaceId, sessionId, muted) =>
+    toggleSessionField(get, set, workspaceId, sessionId, "muted", muted),
 
   markClaudeSessionStarted: (workspaceId, sessionId) => {
     // claudeSessionStarted is part of the restore blueprint — persist immediately,
