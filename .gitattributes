@@ -1,0 +1,11 @@
+# Normalize line endings to LF in the repo regardless of platform/core.autocrlf,
+# so Windows checkouts stop producing phantom CRLF diffs on tracked text files.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.woff binary
+*.woff2 binary
