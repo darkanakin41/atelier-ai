@@ -7,6 +7,7 @@ import { useSettings } from "@/store/settings";
 import { useNotifications, buildNotificationEvent } from "@/store/notifications";
 import { diffTransitions, shouldNotify, type Transition } from "./notifications";
 import { collectLeaves } from "@/lib/paneTree";
+import type { Session } from "@/lib/workspaceTypes";
 
 function beep() {
   try {
@@ -56,7 +57,13 @@ export function useNotificationWatcher() {
         // "restore" logging for muted workspaces.
         if (ws?.muted) continue;
 
-        const { title, body, workspaceName, label, status } = buildMessage(t, state, ws);
+        const sessions = collectLeaves(state.layouts[t.workspaceId]?.root ?? null).map((l) => l.session);
+        const session = sessions.find((s) => s.sessionId === t.sessionId);
+        // Same full-silence gate as workspace mute, one level down — independent
+        // of workspace mute, checked in sequence.
+        if (session?.muted) continue;
+
+        const { title, body, workspaceName, label, status } = buildMessage(t, ws, sessions);
         // The notification-center log is a persistent record of every trigger
         // transition — it must stay ungated so it can't fall behind, even when
         // the user has toasts/system/sound suppressed below.
@@ -85,10 +92,9 @@ export function useNotificationWatcher() {
 
 function buildMessage(
   t: Transition,
-  state: ReturnType<typeof useWorkspaces.getState>,
   ws: ReturnType<typeof useWorkspaces.getState>["workspaces"][number] | undefined,
+  sessions: Session[],
 ) {
-  const sessions = collectLeaves(state.layouts[t.workspaceId]?.root ?? null).map((l) => l.session);
   const idx = sessions.findIndex((s) => s.sessionId === t.sessionId);
   const session = sessions[idx];
   const label = session?.name ?? (sessions.length > 1 ? `#${String(idx + 1).padStart(2, "0")}` : "");

@@ -74,6 +74,7 @@ function App() {
   const markShellReady = useWorkspaces((s) => s.markShellReady);
   const resetSession = useWorkspaces((s) => s.resetSession);
   const flagSession = useWorkspaces((s) => s.flagSession);
+  const muteSession = useWorkspaces((s) => s.muteSession);
   const markClaudeSessionStarted = useWorkspaces((s) => s.markClaudeSessionStarted);
   const markSessionAccount = useWorkspaces((s) => s.markSessionAccount);
   const deactivate = useWorkspaces((s) => s.deactivate);
@@ -601,6 +602,7 @@ function App() {
                                   env={ws.env}
                                   onRename={(name) => renameSession(wsId, session.sessionId, name)}
                                   onFlag={(flagged) => flagSession(wsId, session.sessionId, flagged)}
+                                  onMute={(muted) => muteSession(wsId, session.sessionId, muted)}
                                   onTitleDetected={
                                     session.kind === "agent" && !session.name
                                       ? (title) => {

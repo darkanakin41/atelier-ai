@@ -84,6 +84,7 @@ const mockStore = vi.hoisted(() => ({
   updateLaunchDefaults: vi.fn(),
   probe: vi.fn(() => Promise.resolve()),
   flagSession: vi.fn(),
+  muteSession: vi.fn(),
   markClaudeSessionStarted: vi.fn(),
   addWatchSession: vi.fn(),
   runScript: vi.fn(),
@@ -299,6 +300,7 @@ beforeEach(() => {
   mockStore.updateLiveCwd.mockReset();
   mockStore.markShellReady.mockReset();
   mockStore.flagSession.mockReset();
+  mockStore.muteSession.mockReset();
   mockStore.markClaudeSessionStarted.mockReset();
   mockStore.splitPane.mockReset();
   mockStore.closeSession.mockReset();

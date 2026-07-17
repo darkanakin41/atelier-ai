@@ -213,6 +213,92 @@ describe("useNotificationWatcher", () => {
     expect(toast).toHaveBeenCalledTimes(1);
   });
 
+  it("does nothing for a transition on a muted session", () => {
+    renderHook(() => useNotificationWatcher());
+    const { state, prev } = makeTransition();
+    state.layouts.w2 = {
+      root: makeLeaf({ sessionId: "s1", status: "blocked", name: "agent", muted: true } as unknown as Session),
+      activeSessionId: "s1",
+    };
+    subscribeListener!(state, prev);
+
+    expect(mockPush).not.toHaveBeenCalled();
+    expect(toast).not.toHaveBeenCalled();
+    expect(sendNotification).not.toHaveBeenCalled();
+  });
+
+  it("stays fully silent on a muted session even when sound is enabled", () => {
+    setSettings({ sound: true });
+    renderHook(() => useNotificationWatcher());
+    const { state, prev } = makeTransition();
+    state.layouts.w2 = {
+      root: makeLeaf({ sessionId: "s1", status: "blocked", name: "agent", muted: true } as unknown as Session),
+      activeSessionId: "s1",
+    };
+    subscribeListener!(state, prev);
+
+    expect(mockPush).not.toHaveBeenCalled();
+    expect(toast).not.toHaveBeenCalled();
+    expect(sendNotification).not.toHaveBeenCalled();
+  });
+
+  it("does nothing for a muted session inside a muted workspace (both gates)", () => {
+    renderHook(() => useNotificationWatcher());
+    const { state, prev } = makeTransition();
+    state.workspaces = [{ id: "w2", name: "Workspace 2", muted: true }];
+    state.layouts.w2 = {
+      root: makeLeaf({ sessionId: "s1", status: "blocked", name: "agent", muted: true } as unknown as Session),
+      activeSessionId: "s1",
+    };
+    subscribeListener!(state, prev);
+
+    expect(mockPush).not.toHaveBeenCalled();
+    expect(toast).not.toHaveBeenCalled();
+    expect(sendNotification).not.toHaveBeenCalled();
+  });
+
+  it("still notifies an unmuted session (regression guard)", () => {
+    renderHook(() => useNotificationWatcher());
+    const { state, prev } = makeTransition();
+    state.layouts.w2 = {
+      root: makeLeaf({ sessionId: "s1", status: "blocked", name: "agent", muted: false } as unknown as Session),
+      activeSessionId: "s1",
+    };
+    subscribeListener!(state, prev);
+
+    expect(mockPush).toHaveBeenCalledTimes(1);
+    expect(toast).toHaveBeenCalledTimes(1);
+  });
+
+  it("mutes only the muted sibling when two sessions transition in the same call", () => {
+    renderHook(() => useNotificationWatcher());
+    const root = (status: string) => ({
+      id: "split",
+      type: "split" as const,
+      direction: "horizontal" as const,
+      children: [
+        makeLeaf({ sessionId: "s1", status, name: "loud", muted: false } as unknown as Session),
+        makeLeaf({ sessionId: "s2", status, name: "quiet", muted: true } as unknown as Session),
+      ],
+      sizes: [0.5, 0.5],
+    });
+    // Focus a session that isn't transitioning so the mute gate — not
+    // focus-suppression — is what silences the muted sibling.
+    const prev = { layouts: { w1: { root: root("working"), activeSessionId: "other" } } };
+    const state = {
+      activeId: "w1",
+      layouts: { w1: { root: root("blocked"), activeSessionId: "other" } },
+      workspaces: [{ id: "w1", name: "Workspace 1" }],
+    };
+    subscribeListener!(state, prev);
+
+    expect(mockPush).toHaveBeenCalledTimes(1);
+    expect(mockPush).toHaveBeenCalledWith(expect.objectContaining({ paneId: "s1" }));
+    expect(mockPush).not.toHaveBeenCalledWith(expect.objectContaining({ paneId: "s2" }));
+    expect(toast).toHaveBeenCalledTimes(1);
+    expect(toast).toHaveBeenCalledWith("Workspace 1", { description: "loud — Needs your input" });
+  });
+
   it("still notifies a non-focused pane in the active workspace even while the window is focused", () => {
     renderHook(() => useNotificationWatcher());
     const { state, prev } = makeSameWorkspaceOtherPaneTransition();
