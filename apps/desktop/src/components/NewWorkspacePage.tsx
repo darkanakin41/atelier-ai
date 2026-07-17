@@ -34,6 +34,8 @@ export function NewWorkspacePage() {
   const layouts = useWorkspaces((s) => s.layouts);
   const create = useWorkspaces((s) => s.create);
   const openWorkspace = useWorkspaces((s) => s.open);
+  const removeHistoryEntry = useWorkspaces((s) => s.removeHistoryEntry);
+  const clearHistory = useWorkspaces((s) => s.clearHistory);
 
   const defaultAgentId = useSettings((s) => s.defaultAgentId);
   const defaultLaunchOptions = useSettings((s) => s.defaultLaunchOptions);
@@ -226,13 +228,22 @@ export function NewWorkspacePage() {
 
       {/* ── Recent panel ────────────────────────────────────────────── */}
       <div className="flex w-68 shrink-0 flex-col overflow-hidden">
-        <div className="px-5 pt-6 pb-3">
+        <div className="flex items-center justify-between px-5 pt-6 pb-3">
           <p
             className="font-mono text-[9px] font-medium tracking-[0.25em] uppercase"
             style={{ color: "var(--amber-dim)" }}
           >
             Recent
           </p>
+          {history.length > 0 && (
+            <button
+              type="button"
+              onClick={clearHistory}
+              className="font-mono text-[9px] tracking-[0.1em] text-muted-foreground/40 uppercase hover:text-foreground"
+            >
+              Clear
+            </button>
+          )}
         </div>
 
         <div className="mx-4 h-px bg-border" />
@@ -267,6 +278,7 @@ export function NewWorkspacePage() {
                       }).then(openWorkspace);
                     }
                   }}
+                  onDismiss={() => removeHistoryEntry(snap.id)}
                 />
               );
             })

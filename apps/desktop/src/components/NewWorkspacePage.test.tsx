@@ -31,6 +31,8 @@ const mockWorkspaces = vi.hoisted(() => ({
     open: vi.fn(),
     createBoard: vi.fn(),
     updateBoardQuery: vi.fn(),
+    removeHistoryEntry: vi.fn(),
+    clearHistory: vi.fn(),
   },
 }));
 
@@ -334,5 +336,50 @@ describe("NewWorkspacePage", () => {
     const { container } = render(<NewWorkspacePage />);
 
     expect(container.querySelector(".lucide-pin")).not.toBeInTheDocument();
+  });
+
+  it("does not show a Clear button when history is empty", () => {
+    mockWorkspaces.state.history = [];
+
+    render(<NewWorkspacePage />);
+
+    expect(screen.queryByRole("button", { name: "Clear" })).not.toBeInTheDocument();
+  });
+
+  it("shows a Clear button when history has entries, and calls clearHistory on click", async () => {
+    const user = userEvent.setup();
+    mockWorkspaces.state.history = [{
+      id: "ws-1",
+      type: "workbench",
+      name: "My Project",
+      folder: "/home/user/project",
+      agentId: "claude",
+      lastOpenedAt: 1000,
+    }];
+
+    render(<NewWorkspacePage />);
+
+    await user.click(screen.getByRole("button", { name: "Clear" }));
+
+    expect(mockWorkspaces.state.clearHistory).toHaveBeenCalledTimes(1);
+  });
+
+  it("calls removeHistoryEntry with the entry's id when its dismiss button is clicked", async () => {
+    const user = userEvent.setup();
+    mockWorkspaces.state.history = [{
+      id: "ws-1",
+      type: "workbench",
+      name: "My Project",
+      folder: "/home/user/project",
+      agentId: "claude",
+      lastOpenedAt: 1000,
+    }];
+
+    render(<NewWorkspacePage />);
+
+    await user.click(screen.getByLabelText("Remove My Project from recent history"));
+
+    expect(mockWorkspaces.state.removeHistoryEntry).toHaveBeenCalledWith("ws-1");
+    expect(mockWorkspaces.state.open).not.toHaveBeenCalled();
   });
 });

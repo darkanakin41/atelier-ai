@@ -555,6 +555,68 @@ describe("useWorkspaces.togglePin", () => {
   });
 });
 
+// --- removeHistoryEntry() / clearHistory() ---
+
+function makeSnap(overrides = {}) {
+  return {
+    id: crypto.randomUUID(),
+    type: "workbench" as const,
+    name: "My Project",
+    folder: "/home/user/project",
+    agentId: "claude" as const,
+    lastOpenedAt: Date.now(),
+    ...overrides,
+  };
+}
+
+describe("useWorkspaces.removeHistoryEntry", () => {
+  it("removes only the matching entry from history", async () => {
+    const snap1 = makeSnap({ id: "snap-1" });
+    const snap2 = makeSnap({ id: "snap-2" });
+    useWorkspaces.setState({ history: [snap1, snap2] } as Parameters<typeof useWorkspaces.setState>[0]);
+
+    await useWorkspaces.getState().removeHistoryEntry("snap-1");
+
+    expect(useWorkspaces.getState().history).toEqual([snap2]);
+  });
+
+  it("persists the updated history", async () => {
+    const snap1 = makeSnap({ id: "snap-1" });
+    useWorkspaces.setState({ history: [snap1] } as Parameters<typeof useWorkspaces.setState>[0]);
+
+    await useWorkspaces.getState().removeHistoryEntry("snap-1");
+
+    expect(mockSet).toHaveBeenCalledWith("workspace-history", []);
+  });
+
+  it("is a no-op when the id isn't present", async () => {
+    const snap1 = makeSnap({ id: "snap-1" });
+    useWorkspaces.setState({ history: [snap1] } as Parameters<typeof useWorkspaces.setState>[0]);
+
+    await useWorkspaces.getState().removeHistoryEntry("missing");
+
+    expect(useWorkspaces.getState().history).toEqual([snap1]);
+  });
+});
+
+describe("useWorkspaces.clearHistory", () => {
+  it("empties the history", async () => {
+    useWorkspaces.setState({ history: [makeSnap(), makeSnap()] } as Parameters<typeof useWorkspaces.setState>[0]);
+
+    await useWorkspaces.getState().clearHistory();
+
+    expect(useWorkspaces.getState().history).toEqual([]);
+  });
+
+  it("persists the empty history", async () => {
+    useWorkspaces.setState({ history: [makeSnap()] } as Parameters<typeof useWorkspaces.setState>[0]);
+
+    await useWorkspaces.getState().clearHistory();
+
+    expect(mockSet).toHaveBeenCalledWith("workspace-history", []);
+  });
+});
+
 // --- updateAgent() ---
 
 describe("useWorkspaces.updateAgent", () => {
