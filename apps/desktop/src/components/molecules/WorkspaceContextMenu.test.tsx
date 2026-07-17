@@ -3,9 +3,10 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import type { Workspace } from "@/store/workspaces";
 import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
 
-const { mockUpdateAgent, mockTogglePin, mockUpdateConfig, mockUpdateLaunchDefaults } = vi.hoisted(() => ({
+const { mockUpdateAgent, mockTogglePin, mockToggleMute, mockUpdateConfig, mockUpdateLaunchDefaults } = vi.hoisted(() => ({
   mockUpdateAgent: vi.fn(),
   mockTogglePin: vi.fn(),
+  mockToggleMute: vi.fn(),
   mockUpdateConfig: vi.fn(),
   mockUpdateLaunchDefaults: vi.fn(),
 }));
@@ -15,6 +16,7 @@ vi.mock("@/store/workspaces", () => ({
     sel: (s: {
       updateAgent: typeof mockUpdateAgent;
       togglePin: typeof mockTogglePin;
+      toggleMute: typeof mockToggleMute;
       updateConfig: typeof mockUpdateConfig;
       updateLaunchDefaults: typeof mockUpdateLaunchDefaults;
     }) => unknown,
@@ -22,6 +24,7 @@ vi.mock("@/store/workspaces", () => ({
     sel({
       updateAgent: mockUpdateAgent,
       togglePin: mockTogglePin,
+      toggleMute: mockToggleMute,
       updateConfig: mockUpdateConfig,
       updateLaunchDefaults: mockUpdateLaunchDefaults,
     }),
@@ -71,6 +74,7 @@ function renderMenu(onDelete?: () => void, onRename?: () => void, workspaceOverr
 beforeEach(() => {
   mockUpdateAgent.mockClear();
   mockTogglePin.mockClear();
+  mockToggleMute.mockClear();
   mockUpdateConfig.mockClear();
   mockUpdateLaunchDefaults.mockClear();
   useAgentAvailability.setState({ availability: {}, checked: false });
@@ -155,6 +159,19 @@ describe("WorkspaceContextMenu", () => {
     expect(screen.queryByText("Pin")).not.toBeInTheDocument();
     fireEvent.click(await screen.findByText("Unpin"));
     expect(mockTogglePin).toHaveBeenCalledWith("ws-1");
+  });
+
+  it("shows a Mute notifications item for an unmuted workspace and calls toggleMute on click", async () => {
+    renderMenu(undefined, undefined, { muted: false });
+    fireEvent.click(await screen.findByText("Mute notifications"));
+    expect(mockToggleMute).toHaveBeenCalledWith("ws-1");
+  });
+
+  it("shows an Unmute notifications item for a muted workspace and calls toggleMute on click", async () => {
+    renderMenu(undefined, undefined, { muted: true });
+    expect(screen.queryByText("Mute notifications")).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByText("Unmute notifications"));
+    expect(mockToggleMute).toHaveBeenCalledWith("ws-1");
   });
 
   it("clicking Environment… opens the env dialog", async () => {

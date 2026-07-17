@@ -78,7 +78,7 @@ function makeTransition() {
       w1: { root: makeLeaf({ sessionId: "focused-in-w1", status: "working" } as unknown as Session), activeSessionId: "focused-in-w1" },
       w2: { root: makeLeaf({ sessionId: "s1", status: "blocked", name: "agent" } as unknown as Session), activeSessionId: "s1" },
     },
-    workspaces: [{ id: "w2", name: "Workspace 2" }],
+    workspaces: [{ id: "w2", name: "Workspace 2" }] as { id: string; name: string; muted?: boolean }[],
   };
   return { state, prev };
 }
@@ -175,6 +175,42 @@ describe("useNotificationWatcher", () => {
         message: "Workspace 2 — agent — Needs your input",
       }),
     );
+  });
+
+  it("does nothing for a transition on a muted workspace", () => {
+    renderHook(() => useNotificationWatcher());
+    const { state, prev } = makeTransition();
+    state.workspaces = [{ id: "w2", name: "Workspace 2", muted: true }];
+    subscribeListener!(state, prev);
+
+    expect(mockPush).not.toHaveBeenCalled();
+    expect(toast).not.toHaveBeenCalled();
+    expect(sendNotification).not.toHaveBeenCalled();
+  });
+
+  it("stays fully silent on a muted workspace even when sound is enabled", () => {
+    setSettings({ sound: true });
+    renderHook(() => useNotificationWatcher());
+    const { state, prev } = makeTransition();
+    state.workspaces = [{ id: "w2", name: "Workspace 2", muted: true }];
+    subscribeListener!(state, prev);
+
+    // The mute `continue` fires before shouldNotify (which gates sound) is
+    // ever computed, so no log/toast/system dispatch happens regardless of the
+    // sound setting.
+    expect(mockPush).not.toHaveBeenCalled();
+    expect(toast).not.toHaveBeenCalled();
+    expect(sendNotification).not.toHaveBeenCalled();
+  });
+
+  it("still notifies an unmuted workspace (regression guard)", () => {
+    renderHook(() => useNotificationWatcher());
+    const { state, prev } = makeTransition();
+    state.workspaces = [{ id: "w2", name: "Workspace 2", muted: false }];
+    subscribeListener!(state, prev);
+
+    expect(mockPush).toHaveBeenCalledTimes(1);
+    expect(toast).toHaveBeenCalledTimes(1);
   });
 
   it("still notifies a non-focused pane in the active workspace even while the window is focused", () => {

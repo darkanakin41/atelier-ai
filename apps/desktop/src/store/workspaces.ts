@@ -57,6 +57,10 @@ export type Workspace = {
   // Local-only, like env/lastOpenedAt — pinned workspaces sort to the top of
   // the sidebar regardless of recency or status.
   pinned?: boolean;
+  // Local-only, like pinned — fully silences this workspace's notifications
+  // (no Notification Center log entry, no unread-badge contribution, no
+  // toast/system/sound). Not synced to the backend.
+  muted?: boolean;
   // The managed Claude account (see store/claudeAccounts.ts) to swap in
   // before launching a session in this workspace. Local-only, like env —
   // not synced to the backend. Undefined = use whatever identity is
@@ -154,6 +158,7 @@ type State = {
   updateAgent: (workspaceId: string, agentId: AgentId) => Promise<void>;
   updateAccount: (workspaceId: string, accountId: string | undefined) => Promise<void>;
   togglePin: (id: string) => Promise<void>;
+  toggleMute: (id: string) => Promise<void>;
   remove: (id: string) => Promise<void>;
   removeHistoryEntry: (id: string) => Promise<void>;
   clearHistory: () => Promise<void>;
@@ -200,6 +205,7 @@ function fromBackend(bw: BackendWorkspace, local?: Workspace): Workspace {
     lastOpenedAt: local?.lastOpenedAt,
     sessionCount: local?.sessionCount ?? 0,
     pinned: local?.pinned,
+    muted: local?.muted,
     accountId: local?.accountId,
   };
 }
@@ -335,6 +341,19 @@ function splitOrSeed(
   session: Session,
 ): PaneNode {
   return layout.root ? splitLeaf(layout.root, targetSessionId, direction, session) : makeLeaf(session);
+}
+
+async function toggleFlag(
+  get: StoreApi<State>["getState"],
+  set: StoreApi<State>["setState"],
+  id: string,
+  field: "pinned" | "muted",
+) {
+  const next = get().workspaces.map((w) =>
+    w.id === id ? { ...w, [field]: !w[field] } : w,
+  );
+  set({ workspaces: next });
+  await persistCache(next);
 }
 
 function addSessionOfKind(
@@ -682,13 +701,9 @@ export const useWorkspaces = create<State>((set, get) => ({
     }
   },
 
-  togglePin: async (id) => {
-    const next = get().workspaces.map((w) =>
-      w.id === id ? { ...w, pinned: !w.pinned } : w,
-    );
-    set({ workspaces: next });
-    await persistCache(next);
-  },
+  togglePin: (id) => toggleFlag(get, set, id, "pinned"),
+
+  toggleMute: (id) => toggleFlag(get, set, id, "muted"),
 
   remove: async (id) => {
     const isBoard = get().workspaces.find((w) => w.id === id)?.type === "board";
