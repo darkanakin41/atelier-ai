@@ -1,7 +1,8 @@
-use crate::commands::skills::ssh_run;
+use crate::commands::pending_registry::{start_or_reject, stop_or_mark_pending};
+use crate::commands::ssh::{check_ssh_output, ssh_close_multiplexed, ssh_exec_multiplexed};
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -11,6 +12,12 @@ use tauri::{AppHandle, Emitter, Manager};
 #[derive(Default)]
 pub struct StatusWatcherMap {
     pub local: Mutex<HashMap<String, RecommendedWatcher>>,
+    // Ids for which `status_watch_stop` ran before the matching
+    // `status_watch_start` finished registering its watcher — shares
+    // `pending_registry`'s kill-before-start race-avoidance helpers with
+    // PtyMap (pty.rs) and TitleWatcherMap (session_title.rs) (a pane can
+    // unmount while the watcher setup is still in flight).
+    local_pending_stops: Mutex<HashSet<String>>,
     pub remote: Mutex<HashMap<String, Arc<AtomicBool>>>,
 }
 
@@ -81,18 +88,22 @@ pub fn status_watch_start(app: AppHandle, id: String) -> Result<String, String> 
     })
     .map_err(|e| e.to_string())?;
     watcher.watch(&path, RecursiveMode::NonRecursive).map_err(|e| e.to_string())?;
-    app.state::<StatusWatcherMap>()
-        .local
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .insert(id, watcher);
+
+    let map = app.state::<StatusWatcherMap>();
+    let mut local = map.local.lock().unwrap_or_else(|e| e.into_inner());
+    let mut pending = map.local_pending_stops.lock().unwrap_or_else(|e| e.into_inner());
+    let _ = start_or_reject(&mut local, &mut pending, id, watcher);
     Ok(path.to_string_lossy().to_string())
 }
 
 #[tauri::command]
 pub fn status_watch_stop(app: AppHandle, id: String) {
     let map = app.state::<StatusWatcherMap>();
-    map.local.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
+    {
+        let mut local = map.local.lock().unwrap_or_else(|e| e.into_inner());
+        let mut pending = map.local_pending_stops.lock().unwrap_or_else(|e| e.into_inner());
+        stop_or_mark_pending(&mut local, &mut pending, &id);
+    }
     if let Ok(p) = local_status_path(&app, &id) {
         let _ = std::fs::remove_file(p);
     }
@@ -107,6 +118,24 @@ fn is_safe_remote_path(path: &str) -> bool {
         && path.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '$' | '/' | '.' | '_' | '-'))
 }
 
+/// A short, stable control-socket path for `id`'s multiplexed ssh connection.
+/// Hashed (rather than the raw id) to keep the path well under the AF_UNIX
+/// socket path length limit regardless of how long the temp dir is.
+fn ssh_control_path(id: &str) -> PathBuf {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    id.hash(&mut hasher);
+    std::env::temp_dir().join(format!("atelier-ssh-{:x}.sock", hasher.finish()))
+}
+
+fn ssh_run_multiplexed(host: &str, remote_cmd: &str, control_path: &std::path::Path) -> Result<Vec<u8>, String> {
+    let output = ssh_exec_multiplexed(host, remote_cmd, control_path)
+        .output()
+        .map_err(|e| e.to_string())?;
+    check_ssh_output(&output)?;
+    Ok(output.stdout)
+}
+
 // SECURITY: `path` is the $HOME-relative expression produced by the frontend
 // `remoteStatusFilePath` (e.g. `$HOME/.atelier/status/<id>.jsonl`). It is
 // interpolated UNQUOTED so the remote shell expands `$HOME`. The id segment is
@@ -119,19 +148,28 @@ pub fn status_watch_remote_start(app: AppHandle, id: String, host: String, path:
         return; // refuse to poll an unexpected/unsafe remote path
     }
     let stop = Arc::new(AtomicBool::new(false));
-    app.state::<StatusWatcherMap>()
-        .remote
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .insert(id.clone(), stop.clone());
+    {
+        let map = app.state::<StatusWatcherMap>();
+        let mut remote = map.remote.lock().unwrap_or_else(|e| e.into_inner());
+        // A prior watch for this id (if any) is displaced here — stop it so its
+        // thread doesn't poll forever with an orphaned flag no one else can set.
+        if let Some(old) = remote.insert(id.clone(), stop.clone()) {
+            old.store(true, Ordering::Relaxed);
+        }
+    }
+    let control_path = ssh_control_path(&id);
     std::thread::spawn(move || {
         let mut offset: u64 = 0;
         // Best-effort: start from a clean file so a prior run doesn't replay.
-        let _ = ssh_run(&host, &format!("mkdir -p \"$(dirname {p})\" && : > {p}", p = path));
+        let _ = ssh_run_multiplexed(
+            &host,
+            &format!("mkdir -p \"$(dirname {p})\" && : > {p}", p = path),
+            &control_path,
+        );
         while !stop.load(Ordering::Relaxed) {
             // tail -c +N is 1-based, so request from offset+1.
             let cmd = format!("tail -c +{} {} 2>/dev/null", offset + 1, path);
-            if let Ok(bytes) = ssh_run(&host, &cmd) {
+            if let Ok(bytes) = ssh_run_multiplexed(&host, &cmd, &control_path) {
                 // Only consume up to the last newline so a line read mid-append
                 // isn't dropped; the rest is reread next tick from the same offset.
                 if let Some(idx) = bytes.iter().rposition(|&b| b == b'\n') {
@@ -147,6 +185,7 @@ pub fn status_watch_remote_start(app: AppHandle, id: String, host: String, path:
             }
             std::thread::sleep(std::time::Duration::from_secs(1));
         }
+        let _ = ssh_close_multiplexed(&host, &control_path);
     });
 }
 
@@ -166,6 +205,7 @@ pub fn status_watch_remote_stop(app: AppHandle, id: String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
     fn parse_event_maps_and_rejects() {
         assert_eq!(parse_event("{\"ts\":1,\"event\":\"started\"}"), Some("started".into()));
@@ -189,5 +229,72 @@ mod tests {
         assert!(!is_safe_remote_path("a|b"));
         assert!(!is_safe_remote_path("a b"));
         assert!(!is_safe_remote_path("$HOME/../etc/x"));
+    }
+
+    #[test]
+    fn ssh_control_path_is_stable_and_distinct_per_id() {
+        assert_eq!(ssh_control_path("a"), ssh_control_path("a"));
+        assert_ne!(ssh_control_path("a"), ssh_control_path("b"));
+    }
+
+    #[test]
+    fn ssh_control_path_stays_short_regardless_of_id_length() {
+        let long_id = "x".repeat(500);
+        let path = ssh_control_path(&long_id);
+        let filename = path.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(filename.len() < 64, "control socket filename too long: {filename}");
+    }
+
+    // Mirrors the map-mutation logic in status_watch_remote_start: inserting a
+    // new watch for an id that already has one must stop the displaced one,
+    // otherwise its thread polls forever with a flag nothing can set again.
+    #[test]
+    fn remote_start_stops_the_previously_displaced_watch() {
+        let map = StatusWatcherMap::default();
+        let old_stop = Arc::new(AtomicBool::new(false));
+        map.remote.lock().unwrap().insert("a".to_string(), old_stop.clone());
+
+        let new_stop = Arc::new(AtomicBool::new(false));
+        let displaced = map.remote.lock().unwrap().insert("a".to_string(), new_stop.clone());
+        if let Some(displaced) = displaced {
+            displaced.store(true, Ordering::Relaxed);
+        }
+
+        assert!(old_stop.load(Ordering::Relaxed), "displaced watch must be flagged stopped");
+        assert!(!new_stop.load(Ordering::Relaxed), "the new watch must not be flagged stopped");
+    }
+
+    // Regression for the local kill-before-start race, exercised through the
+    // real start_or_reject/stop_or_mark_pending calls status_watch_start/stop
+    // make (the generic race property itself is proven once in
+    // pending_registry's own tests): a stop that arrives before a watcher is
+    // registered must be remembered, and the eventual insert must be rejected
+    // instead of leaving an orphaned watcher registered.
+    #[test]
+    fn local_stop_before_start_is_remembered_and_start_drops_the_watcher() {
+        let map = StatusWatcherMap::default();
+        let mut local = map.local.lock().unwrap();
+        let mut pending = map.local_pending_stops.lock().unwrap();
+
+        // stop() runs first: nothing registered yet for this id.
+        assert!(stop_or_mark_pending(&mut local, &mut pending, "a").is_none());
+
+        // start()'s insert-time check must find the pending stop and refuse
+        // to leave the watcher live.
+        let watcher = notify::recommended_watcher(|_res: notify::Result<notify::Event>| {}).unwrap();
+        let _ = start_or_reject(&mut local, &mut pending, "a".to_string(), watcher);
+
+        assert!(!local.contains_key("a"));
+        assert!(pending.is_empty());
+    }
+
+    #[test]
+    fn local_start_without_a_pending_stop_inserts_normally() {
+        let map = StatusWatcherMap::default();
+        let mut local = map.local.lock().unwrap();
+        let mut pending = map.local_pending_stops.lock().unwrap();
+        let watcher = notify::recommended_watcher(|_res: notify::Result<notify::Event>| {}).unwrap();
+        let _ = start_or_reject(&mut local, &mut pending, "a".to_string(), watcher);
+        assert!(local.contains_key("a"));
     }
 }

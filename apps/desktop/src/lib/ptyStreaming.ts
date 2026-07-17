@@ -1,9 +1,14 @@
 import { useBackend } from "@/store/backend";
 
+// String.fromCharCode.apply chokes on huge argument lists, so encode in
+// chunks well under the engine's call-stack limit rather than one massive
+// char-by-char concat loop (which dominated CPU time on busy PTY output).
+const TO_BASE64_CHUNK_SIZE = 0x8000;
+
 export function toBase64(bytes: Uint8Array): string {
   let binary = "";
-  for (let i = 0; i < bytes.length; i++) {
-    binary += String.fromCharCode(bytes[i]);
+  for (let i = 0; i < bytes.length; i += TO_BASE64_CHUNK_SIZE) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + TO_BASE64_CHUNK_SIZE));
   }
   return btoa(binary);
 }

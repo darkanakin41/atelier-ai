@@ -732,8 +732,11 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
 
   remove: async (id) => {
     const isBoard = get().workspaces.find((w) => w.id === id)?.type === "board";
-    const { [id]: _layout, ...remainingLayouts } = get().layouts;
+    const { [id]: removedLayout, ...remainingLayouts } = get().layouts;
     const { [id]: _restorable, ...remainingRestorable } = get().restorable;
+    for (const leaf of collectLeaves(removedLayout?.root ?? null)) {
+      clearScrollback(leaf.session.scrollbackId);
+    }
     const wasActive = get().activeId === id;
     const next = get().workspaces.filter((w) => w.id !== id);
     const activeId = wasActive ? undefined : get().activeId;

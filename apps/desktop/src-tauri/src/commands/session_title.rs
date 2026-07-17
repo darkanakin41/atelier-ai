@@ -1,3 +1,4 @@
+use crate::commands::pending_registry::{start_or_reject, stop_or_mark_pending};
 use std::io::BufRead;
 use std::path::Path;
 
@@ -15,7 +16,14 @@ use tauri::{AppHandle, Emitter, Manager};
 const MAX_TITLE_LEN: usize = 4096;
 
 #[derive(Default)]
-pub struct TitleWatcherMap(pub std::sync::Mutex<HashMap<String, RecommendedWatcher>>);
+pub struct TitleWatcherMap {
+    watchers: std::sync::Mutex<HashMap<String, RecommendedWatcher>>,
+    // Ids for which `session_title_watch_stop` ran before the matching
+    // `session_title_watch_start` finished registering its watcher — mirrors
+    // the kill-before-start fix for PtyMap in pty.rs (a pane can unmount while
+    // the watcher setup is still in flight).
+    pending_stops: std::sync::Mutex<HashSet<String>>,
+}
 
 #[derive(Serialize, Clone)]
 struct SessionTitleEvent {
@@ -75,20 +83,24 @@ pub fn session_title_watch_start(app: AppHandle, id: String, cwd: String) {
     if watcher.watch(&dir, RecursiveMode::NonRecursive).is_err() {
         return;
     }
-    app.state::<TitleWatcherMap>()
-        .0
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .insert(id, watcher);
+
+    // A stop requested before this watcher finished registering drops it
+    // (ending the fs watch) instead of leaving it orphaned — check-and-insert
+    // under both locks held together so the stop can't be missed.
+    let map = app.state::<TitleWatcherMap>();
+    let mut watchers = map.watchers.lock().unwrap_or_else(|e| e.into_inner());
+    let mut pending = map.pending_stops.lock().unwrap_or_else(|e| e.into_inner());
+    let _ = start_or_reject(&mut watchers, &mut pending, id, watcher);
 }
 
 #[tauri::command]
 pub fn session_title_watch_stop(app: AppHandle, id: String) {
-    app.state::<TitleWatcherMap>()
-        .0
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .remove(&id);
+    // Remove the watcher (ending its fs watch); if start() hasn't inserted it
+    // yet, mark the id pending-stop so start() drops it the moment it's created.
+    let map = app.state::<TitleWatcherMap>();
+    let mut watchers = map.watchers.lock().unwrap_or_else(|e| e.into_inner());
+    let mut pending = map.pending_stops.lock().unwrap_or_else(|e| e.into_inner());
+    stop_or_mark_pending(&mut watchers, &mut pending, &id);
 }
 
 /// Claude Code encodes a project's absolute cwd into its transcript directory
@@ -217,5 +229,24 @@ mod tests {
     #[test]
     fn returns_none_for_missing_file() {
         assert_eq!(scan_first_user_message(std::path::Path::new("/no/such/file.jsonl")), None);
+    }
+
+    // Integration: this module's real watcher map, driven through the shared
+    // registry helpers (V = RecommendedWatcher), drops a watcher whose stop
+    // arrived before its start rather than leaving it orphaned. The generic
+    // race property itself is proven once in pending_registry.
+    #[test]
+    fn stop_before_start_drops_the_watcher_via_shared_registry() {
+        let map = TitleWatcherMap::default();
+        let mut watchers = map.watchers.lock().unwrap();
+        let mut pending = map.pending_stops.lock().unwrap();
+
+        assert!(stop_or_mark_pending(&mut watchers, &mut pending, "a").is_none());
+        assert!(pending.contains("a"));
+
+        let watcher = notify::recommended_watcher(|_res: notify::Result<notify::Event>| {}).unwrap();
+        let _ = start_or_reject(&mut watchers, &mut pending, "a".to_string(), watcher);
+        assert!(!watchers.contains_key("a"));
+        assert!(pending.is_empty());
     }
 }

@@ -5,6 +5,7 @@ import { db } from "../db/client.js";
 import { sessions, ptyEvents } from "../db/schema.js";
 import { PtyChunkSchema } from "@atelier/shared";
 import { notify } from "../db/listener.js";
+import { pruneOldEvents } from "../db/ptyEvents.js";
 import { attachHeartbeat } from "./heartbeat.js";
 import { stripAnsi } from "../lib/stripAnsi.js";
 import { createSearchTextBuffer } from "./searchTextBuffer.js";
@@ -54,7 +55,12 @@ export async function ptyIngestRoutes(app: FastifyInstance) {
         }
       });
 
+      // The ingest connection closing is the natural point a session's PTY
+      // stream ends, so it's also the natural point to prune that session's
+      // rows older than the retention window — no scheduler exists in this
+      // backend to do it periodically otherwise.
       socket.on("close", () => {
+        pruneOldEvents(sessionId).catch((err) => app.log.error(err));
         void searchBuffer.flush();
       });
 

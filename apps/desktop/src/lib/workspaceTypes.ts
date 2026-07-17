@@ -75,3 +75,11 @@ export type WorkspaceLayout = {
   root: PaneNode | null;
   activeSessionId: string;
 };
+
+// Stable key addressing a session's live PTY, shared by the frontend (as the
+// React key + Rust session id) and the Rust-side PtyMap. Bumping `epoch` (a
+// reset) changes this id, so a reset always addresses a fresh PTY rather than
+// the old (killed) one.
+export function ptyIdFor(session: Pick<Session, "sessionId" | "epoch">): string {
+  return `${session.sessionId}:${session.epoch ?? 0}`;
+}

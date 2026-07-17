@@ -1,0 +1,1 @@
+CREATE INDEX "pty_events_session_id_ts_idx" ON "pty_events" USING btree ("session_id","ts");

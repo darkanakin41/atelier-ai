@@ -1,6 +1,7 @@
 import {
   bigserial,
   customType,
+  index,
   integer,
   pgTable,
   text,
@@ -54,12 +55,16 @@ export const sessions = pgTable("sessions", {
   searchText: text("search_text").notNull().default(""),
 });
 
-export const ptyEvents = pgTable("pty_events", {
-  id: bigserial("id", { mode: "number" }).primaryKey(),
-  sessionId: uuid("session_id").notNull().references(() => sessions.id, { onDelete: "cascade" }),
-  ts: timestamp("ts", { withTimezone: true }).notNull(),
-  data: bytea("data").notNull(),
-});
+export const ptyEvents = pgTable(
+  "pty_events",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    sessionId: uuid("session_id").notNull().references(() => sessions.id, { onDelete: "cascade" }),
+    ts: timestamp("ts", { withTimezone: true }).notNull(),
+    data: bytea("data").notNull(),
+  },
+  (table) => [index("pty_events_session_id_ts_idx").on(table.sessionId, table.ts)],
+);
 
 export const preferences = pgTable("preferences", {
   key: text("key").primaryKey(),

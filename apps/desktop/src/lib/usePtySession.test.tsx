@@ -4,6 +4,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const mockTransport = vi.hoisted(() => ({
   start: vi.fn(),
+  attach: vi.fn(),
   write: vi.fn(),
   resize: vi.fn(),
   kill: vi.fn(),
@@ -49,9 +50,19 @@ vi.mock("./ptyStreaming", () => ({
 }));
 
 const mockSetDetectedPreviewUrl = vi.hoisted(() => vi.fn());
+// Empty by default: no session ever appears "still mounted" in some workspace's
+// layout, so cleanup's isPtySessionStillMounted check falls through to kill —
+// matching every existing "real close" test unchanged. Tests exercising the
+// keep-alive (background-unmount) path populate this per-test.
+const mockWorkspacesState = vi.hoisted(() => ({
+  layouts: {} as Record<string, { root: unknown }>,
+}));
 vi.mock("@/store/workspaces", () => ({
   useWorkspaces: {
-    getState: () => ({ setDetectedPreviewUrl: mockSetDetectedPreviewUrl }),
+    getState: () => ({
+      setDetectedPreviewUrl: mockSetDetectedPreviewUrl,
+      layouts: mockWorkspacesState.layouts,
+    }),
   },
 }));
 
@@ -104,8 +115,9 @@ let capturedDataHandler: ((bytes: Uint8Array) => void) | undefined;
 let capturedExitHandler: ((id: string, code: number | null) => void) | undefined;
 let capturedCwdHandler: ((id: string, cwd: string) => void) | undefined;
 let capturedReadyHandler: ((id: string) => void) | undefined;
-// The hook addresses the Rust session by a per-mount id, not the ptyId arg, so
-// tests resolve the actual id from the `start` call rather than hardcoding it.
+// The hook addresses the Rust session by the stable ptyId arg itself, but
+// tests still resolve the actual id from the `start` call rather than
+// hardcoding it, so a mistaken hardcode elsewhere in the hook shows up here.
 let capturedStartId: string | undefined;
 const mockUnlistenExit = vi.fn();
 const mockUnlistenCwd = vi.fn();
@@ -162,6 +174,8 @@ describe("usePtySession", () => {
     mockTitle.start.mockResolvedValue(undefined);
     mockTitle.onTitleCb = undefined;
     mockInvoke.mockReset().mockResolvedValue(undefined);
+    mockWorkspacesState.layouts = {};
+    mockTransport.attach.mockReset().mockResolvedValue(false);
     mockTransport.start.mockImplementation((params, onData) => { capturedStartId = params.id; capturedDataHandler = onData; return Promise.resolve(undefined); });
     mockTransport.onExit.mockImplementation((h) => { capturedExitHandler = h; return mockUnlistenExit; });
     mockTransport.onCwd.mockImplementation((h) => { capturedCwdHandler = h; return mockUnlistenCwd; });
@@ -186,11 +200,9 @@ describe("usePtySession", () => {
     await act(async () => {});
     expect(mockTransport.start).toHaveBeenCalledWith(
       {
-        // Per-mount id, decoupled from the ptyId so StrictMode's two mounts
-        // can't collide on the same Rust session key.
-        id: expect.stringMatching(
-          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
-        ),
+        // The stable ptyId IS the Rust session key — a reattach after a
+        // background-unmount must address the same id `pty_attach` sees.
+        id: "s1",
         command: "pwsh",
         args: ["-NoProfile"],
         cwd: "/home/user",
@@ -200,7 +212,7 @@ describe("usePtySession", () => {
       },
       expect.any(Function),
     );
-    expect(capturedStartId).not.toBe("s1");
+    expect(capturedStartId).toBe("s1");
   });
 
   it("constructs PtyStreamer with a fresh UUID, not the ptyId", async () => {
@@ -317,6 +329,17 @@ describe("usePtySession", () => {
     act(() => { capturedExitHandler?.(capturedStartId!, null); });
     expect(onExit).toHaveBeenCalledWith(0);
     expect(term.writeln).toHaveBeenCalledWith("\r\n[process exited with code 0]");
+  });
+
+  it("onExit does not call tauriTransport.kill — Rust self-reaps its map entry before emitting pty-exit", async () => {
+    const term = makeFakeTerm();
+    const ref = { current: term };
+    renderHook(() =>
+      usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [] }),
+    );
+    await act(async () => {});
+    act(() => { capturedExitHandler?.(capturedStartId!, 0); });
+    expect(mockTransport.kill).not.toHaveBeenCalled();
   });
 
   it("onExit calls streamer.close with the exitCode", async () => {
@@ -554,10 +577,12 @@ describe("usePtySession", () => {
   // Regression: StrictMode runs the effect mount → cleanup → mount with the same
   // ptyId. A microtask yield (`await Promise.resolve()`) at the top of the IIFE
   // lets StrictMode's synchronous cleanup set disposed=true before any process is
-  // spawned. The phantom (first) mount therefore exits before calling start(); only
-  // the live (second) mount reaches start(). The phantom mount's cleanup may kill
-  // its own (unused) session id, but it can never touch the live session's id.
-  it("StrictMode double-mount: only the live mount spawns a process", async () => {
+  // spawned. The phantom (first) mount therefore exits before calling attach/start;
+  // only the live (second) mount actually connects. The phantom mount's cleanup
+  // still runs unconditionally (same id, since it's now stable) and may fire a
+  // `kill` — but only before anything has been attached/started, so it can never
+  // tear down the live session once it exists.
+  it("StrictMode double-mount: only the live mount spawns a process, and it is never killed afterward", async () => {
     const term = makeFakeTerm();
     const ref = { current: term };
     renderHook(
@@ -568,9 +593,129 @@ describe("usePtySession", () => {
 
     expect(mockTransport.start).toHaveBeenCalledTimes(1);
 
-    const liveId = capturedStartId!;
-    const killIds = mockTransport.kill.mock.calls.map((c) => c[0] as string);
-    expect(killIds).not.toContain(liveId);
+    const startOrder = mockTransport.start.mock.invocationCallOrder[0];
+    const killedAfterStart = mockTransport.kill.mock.invocationCallOrder.some((order) => order > startOrder);
+    expect(killedAfterStart).toBe(false);
+  });
+
+  describe("attach vs respawn (background pane reattach)", () => {
+    it("attaches instead of spawning when a live session already exists for this ptyId", async () => {
+      mockTransport.attach.mockResolvedValue(true);
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      renderHook(() =>
+        usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [] }),
+      );
+      await act(async () => {});
+      expect(mockTransport.attach).toHaveBeenCalledWith("s1", expect.any(Function));
+      expect(mockTransport.start).not.toHaveBeenCalled();
+    });
+
+    it("does not re-run account activation when reattaching", async () => {
+      mockTransport.attach.mockResolvedValue(true);
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      renderHook(() =>
+        usePtySession("s1", ref as any, {
+          agentId: "claude", agentSession: true, command: "pwsh", args: [], accountId: "acc-1",
+        }),
+      );
+      await act(async () => {});
+      expect(mockInvoke).not.toHaveBeenCalledWith("activate_local_account", expect.anything());
+      expect(mockSetHostActiveAccount).not.toHaveBeenCalled();
+    });
+
+    it("flushes buffered input and wires resize immediately on a successful attach", async () => {
+      let resolveAttach!: (v: boolean) => void;
+      mockTransport.attach.mockReturnValue(new Promise<boolean>((res) => { resolveAttach = res; }));
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      renderHook(() =>
+        usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [] }),
+      );
+      await act(async () => {});
+      act(() => { term._fireData("buffered"); });
+      expect(mockTransport.write).not.toHaveBeenCalled();
+
+      await act(async () => { resolveAttach(true); });
+      expect(mockTransport.write).toHaveBeenCalledWith("s1", "buffered");
+
+      act(() => { term._fireResize(40, 100); });
+      expect(mockTransport.resize).toHaveBeenCalledWith("s1", 40, 100);
+    });
+
+    it("calls streamer.start(workspaceId) on a successful attach too", async () => {
+      mockTransport.attach.mockResolvedValue(true);
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      renderHook(() =>
+        usePtySession("s1", ref as any, {
+          agentId: "claude", agentSession: true, command: "pwsh", args: [], workspaceId: "ws-42",
+        }),
+      );
+      await act(async () => {});
+      expect(mockStreamerInstance.start).toHaveBeenCalledWith("ws-42");
+    });
+
+    it("falls back to a real start when attach reports no live session", async () => {
+      mockTransport.attach.mockResolvedValue(false);
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      renderHook(() =>
+        usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [] }),
+      );
+      await act(async () => {});
+      expect(mockTransport.start).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("keep-alive on background unmount", () => {
+    it("does not kill the pty on unmount when the session is still present in some workspace's layout", async () => {
+      mockWorkspacesState.layouts = {
+        ws1: { root: { type: "leaf", session: { sessionId: "s1", epoch: 0 } } },
+      };
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      const { unmount } = renderHook(() =>
+        usePtySession("s1:0", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [] }),
+      );
+      await act(async () => {});
+      unmount();
+      expect(mockTransport.kill).not.toHaveBeenCalled();
+      // Everything else still tears down — only the underlying process survives.
+      expect(mockUnlistenExit).toHaveBeenCalled();
+      expect(mockStreamerInstance.close).toHaveBeenCalledWith(null);
+    });
+
+    it("kills the pty on unmount once the session no longer appears in any layout (closed/reset/workspace removed)", async () => {
+      mockWorkspacesState.layouts = {
+        ws1: { root: { type: "leaf", session: { sessionId: "some-other-session", epoch: 0 } } },
+      };
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      const { unmount } = renderHook(() =>
+        usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [] }),
+      );
+      await act(async () => {});
+      unmount();
+      expect(mockTransport.kill).toHaveBeenCalledWith("s1");
+    });
+
+    it("treats a bumped epoch (reset) as a different ptyId, so the pre-reset instance is killed", async () => {
+      // The old leaf (epoch 0) is gone from the layout — only the post-reset
+      // leaf (epoch 1) remains, matching a real resetSession() mutation.
+      mockWorkspacesState.layouts = {
+        ws1: { root: { type: "leaf", session: { sessionId: "s1", epoch: 1 } } },
+      };
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      const { unmount } = renderHook(() =>
+        usePtySession("s1:0", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [] }),
+      );
+      await act(async () => {});
+      unmount();
+      expect(mockTransport.kill).toHaveBeenCalledWith("s1:0");
+    });
   });
 
   it("ignores channel data that arrives after unmount (in-flight message)", async () => {
@@ -1270,26 +1415,46 @@ describe("usePtySession", () => {
       expect(readCalls).toHaveLength(0);
     });
 
-    it("appends each output chunk as base64 under the scrollbackId", async () => {
+    // Scrollback persistence moved to the Rust reader thread (see pty.rs):
+    // it runs regardless of whether a frontend listener is attached, so
+    // output survives a pane being backgrounded. The frontend's only
+    // remaining responsibility is passing `scrollbackId` through to `start`.
+
+    it("passes scrollbackId through to the Rust start args so the reader thread persists directly", async () => {
       const term = makeFakeTerm();
       const ref = { current: term };
       renderHook(() =>
         usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], scrollbackId: "sb-1" }),
       );
       await act(async () => {});
-      const bytes = new Uint8Array([0xe2, 0x9d, 0xaf]);
-      act(() => { capturedDataHandler?.(bytes); });
-      expect(mockInvoke).toHaveBeenCalledWith("scrollback_append", { id: "sb-1", data: b64.toBase64(bytes) });
+      expect(mockTransport.start).toHaveBeenCalledWith(
+        expect.objectContaining({ scrollbackId: "sb-1" }),
+        expect.any(Function),
+      );
     });
 
-    it("does not append scrollback when scrollbackId is absent", async () => {
+    it("passes an undefined scrollbackId through untouched when absent", async () => {
       const term = makeFakeTerm();
       const ref = { current: term };
       renderHook(() =>
         usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [] }),
       );
       await act(async () => {});
+      expect(mockTransport.start).toHaveBeenCalledWith(
+        expect.objectContaining({ scrollbackId: undefined }),
+        expect.any(Function),
+      );
+    });
+
+    it("never calls scrollback_append from the frontend — persistence is Rust-side only", async () => {
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      renderHook(() =>
+        usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], scrollbackId: "sb-1" }),
+      );
+      await act(async () => {});
       act(() => { capturedDataHandler?.(new Uint8Array([0xe2, 0x9d, 0xaf])); });
+      act(() => { capturedExitHandler?.(capturedStartId!, 0); });
       const appendCalls = mockInvoke.mock.calls.filter((c) => c[0] === "scrollback_append");
       expect(appendCalls).toHaveLength(0);
     });

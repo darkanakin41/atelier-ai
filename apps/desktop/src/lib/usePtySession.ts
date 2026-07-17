@@ -4,7 +4,7 @@ import type { Terminal as XTerm } from "@xterm/xterm";
 import { invoke } from "@tauri-apps/api/core";
 import { AGENTS, type AgentId } from "./agents";
 import tauriTransport from "./SessionManager";
-import { PtyStreamer, toBase64, fromBase64 } from "./ptyStreaming";
+import { PtyStreamer, fromBase64 } from "./ptyStreaming";
 import { classifyScreen } from "./classifyScreen";
 import { statusTransport } from "./statusTransport";
 import { sessionTitleTransport } from "./sessionTitleTransport";
@@ -14,6 +14,8 @@ import { detectDevServer } from "./devServerDetector";
 import { isHoverMouseReport } from "./mouseReports";
 import { useWorkspaces } from "@/store/workspaces";
 import { useClaudeAccounts } from "@/store/claudeAccounts";
+import { collectLeaves } from "./paneTree";
+import { ptyIdFor } from "./workspaceTypes";
 
 // Reclassify shortly after output settles. The screen itself reports whether
 // the agent is still working (interrupt chrome / spinner / "still running"), so
@@ -62,6 +64,20 @@ type Options = {
   onShellReady?: () => void;
 };
 
+// True when `ptyId` still belongs to a leaf in some workspace's layout — i.e.
+// this pane is unmounting only because its workspace became inactive (App.tsx
+// no longer mounts inactive workspaces' pane trees), not because the session
+// was actually closed/reset/removed. Closing, resetting (bumps epoch), and
+// removing a workspace all drop the leaf from `layouts` immediately, so this
+// check distinguishes "just backgrounded" (keep the Rust PTY alive) from
+// "really gone" (kill it) without any extra prop plumbing.
+function isPtySessionStillMounted(ptyId: string): boolean {
+  const { layouts } = useWorkspaces.getState();
+  return Object.values(layouts).some(
+    (layout) => layout.root && collectLeaves(layout.root).some((l) => ptyIdFor(l.session) === ptyId),
+  );
+}
+
 function readScreen(term: XTerm): string {
   const buf = term.buffer.active;
   const start = buf.baseY;
@@ -78,14 +94,14 @@ export function usePtySession(
   options: Options,
 ) {
   useEffect(() => {
-    // Address the Rust PTY session by a fresh per-mount id, NOT the React `ptyId`.
-    // Under StrictMode the effect runs mount → cleanup → mount with the *same*
-    // `ptyId`, so a shared key lets the first mount's teardown race the second
-    // mount's spawn inside Tauri's unordered command pool: a late `kill`, or a
-    // concurrent `pty_start` displacing the live entry, removes the session the
-    // visible terminal is reading from — leaving it blank. Unique ids per mount
-    // never collide, so neither path can touch the other instance.
-    const ptySessionId = crypto.randomUUID();
+    // Address the Rust PTY session by the stable `ptyId` (passed as `sessionId`) —
+    // it must stay constant across a background-unmount/remount pair so the
+    // remount can attach to the still-running session instead of spawning a
+    // duplicate. Under StrictMode the effect runs mount → cleanup → mount with
+    // this same id; the microtask yield below (before anything is spawned)
+    // ensures the phantom (first) mount's cleanup runs before either an attach
+    // or a pty_start goes out, so it can never race the live mount's session.
+    const ptySessionId = sessionId;
     let disposed = false;
     let deterministic = false;
     let unlistenExit: (() => void) | undefined;
@@ -163,9 +179,6 @@ export function usePtySession(
         }
         term.write(bytes);
         streamer.forward(bytes);
-        if (options.scrollbackId) {
-          void invoke("scrollback_append", { id: options.scrollbackId, data: toBase64(bytes) }).catch(() => {});
-        }
         if (shouldFallbackClassify()) scheduleClassify();
         if (options.workspaceId) {
           const chunk = textDecoder.decode(bytes);
@@ -183,7 +196,10 @@ export function usePtySession(
         term.writeln(`\r\n[process exited with code ${code}]`);
         options.onExit?.(code);
         void streamer.close(exitCode);
-        tauriTransport.kill(ptySessionId);
+        // The Rust side now self-reaps its PtyMap entry the moment it detects
+        // the child exited (before emitting this event) — calling kill here
+        // would be a no-op that only leaks a pending-kill marker for an id
+        // that will never start again.
       });
       unlistenCwd = tauriTransport.onCwd((id, cwd) => {
         if (id !== ptySessionId || disposed) return;
@@ -259,6 +275,35 @@ export function usePtySession(
         });
       }
 
+      // Once connected (fresh spawn or reattach), flush any input queued while
+      // the PTY didn't exist yet and start watching resize/streaming.
+      const onConnected = () => {
+        ptyReady = true;
+        if (pendingInput.length) {
+          tauriTransport.write(ptySessionId, pendingInput.join(""));
+          pendingInput.length = 0;
+        }
+        resizeDisposable = term.onResize(({ rows, cols }) => {
+          tauriTransport.resize(ptySessionId, rows, cols);
+        });
+        if (options.workspaceId) {
+          void streamer.start(options.workspaceId);
+        }
+      };
+
+      // A backgrounded (unmounted-but-kept-alive) pane's PTY is still running in
+      // Rust under this same stable id — attach the new channel to it instead of
+      // spawning a duplicate child. Only a session that was never live, or was
+      // genuinely killed (close/reset/workspace removal), falls through to a
+      // real pty_start below.
+      const attached = await tauriTransport.attach(ptySessionId, onData);
+      if (disposed) return;
+
+      if (attached) {
+        onConnected();
+        return;
+      }
+
       if (options.agentSession && options.accountId) {
         try {
           await (options.remoteHost
@@ -285,23 +330,12 @@ export function usePtySession(
             },
             rows: term.rows,
             cols: term.cols,
+            scrollbackId: options.scrollbackId,
           },
           onData,
         );
         if (disposed) return;
-        ptyReady = true;
-        // Flush input queued before the PTY existed (the cursor-position reply above,
-        // plus any early keystrokes) so the TUI receives it and proceeds to draw.
-        if (pendingInput.length) {
-          tauriTransport.write(ptySessionId, pendingInput.join(""));
-          pendingInput.length = 0;
-        }
-        resizeDisposable = term.onResize(({ rows, cols }) => {
-          tauriTransport.resize(ptySessionId, rows, cols);
-        });
-        if (options.workspaceId) {
-          void streamer.start(options.workspaceId);
-        }
+        onConnected();
       } catch (err) {
         term.writeln(`\r\n[failed to start pty: ${String(err)}]`);
       }
@@ -322,11 +356,15 @@ export function usePtySession(
         if (options.remoteHost) statusTransport.stopRemote(ptySessionId);
         else statusTransport.stopLocal(ptySessionId);
       }
-      tauriTransport.kill(ptySessionId);
+      // Only kill the Rust PTY when this session is really gone (closed, reset,
+      // or its workspace removed) — a pane unmounting merely because its
+      // workspace was switched away from must leave the child process running.
+      if (!isPtySessionStillMounted(ptySessionId)) {
+        tauriTransport.kill(ptySessionId);
+      }
       void streamer.close(null);
     };
-    // `sessionId` (the ptyId) stays in the deps as the remount trigger even
-    // though the body now addresses the PTY by `ptySessionId` — don't let an
-    // exhaustive-deps autofix drop it. command/args/cwd/env are launch-time only.
+    // `sessionId` (the ptyId) is both the remount trigger and the Rust session
+    // key — command/args/cwd/env are launch-time only and intentionally excluded.
   }, [sessionId]);
 }

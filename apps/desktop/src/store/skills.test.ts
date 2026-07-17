@@ -17,7 +17,7 @@ import { useSkills } from "./skills";
 describe("useSkills", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    useSkills.setState({ rows: [], status: "idle", error: null, currentKey: null, serverAvailable: true, cache: {} });
+    useSkills.setState({ rows: [], status: "idle", error: null, currentKey: null, serverAvailable: true, cache: {}, cacheOrder: [] });
   });
 
   it("refresh merges server + local lists", async () => {
@@ -139,6 +139,33 @@ describe("useSkills", () => {
       folder: "/proj", scope: "user", name: "a",
       files: [{ relPath: "SKILL.md", content: "aGk=" }],
     });
+  });
+
+  it("evicts the least-recently-used cache entry once the cap is exceeded", async () => {
+    client.getSkills.mockResolvedValue([]);
+    invoke.mockResolvedValue([]);
+    for (let i = 0; i < 17; i++) {
+      await useSkills.getState().view("ws", `/proj-${i}`, null);
+    }
+    const cache = useSkills.getState().cache;
+    expect(Object.keys(cache)).toHaveLength(16);
+    expect(cache["/proj-0|"]).toBeUndefined();
+    expect(cache["/proj-16|"]).toBeDefined();
+  });
+
+  it("revisiting a cached entry keeps it from being evicted as the LRU", async () => {
+    client.getSkills.mockResolvedValue([]);
+    invoke.mockResolvedValue([]);
+    await useSkills.getState().view("ws", "/proj-0", null);
+    for (let i = 1; i < 16; i++) {
+      await useSkills.getState().view("ws", `/proj-${i}`, null);
+    }
+    // Re-view /proj-0 so it's no longer the least-recently-used.
+    await useSkills.getState().view("ws", "/proj-0", null);
+    await useSkills.getState().view("ws", "/proj-16", null);
+    const cache = useSkills.getState().cache;
+    expect(cache["/proj-0|"]).toBeDefined();
+    expect(cache["/proj-1|"]).toBeUndefined();
   });
 
   it("upload reads the local tree and POSTs it to the server", async () => {

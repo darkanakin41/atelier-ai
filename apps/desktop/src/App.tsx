@@ -209,11 +209,17 @@ function App() {
     focusActiveTerminal();
 
     let unlisten: (() => void) | undefined;
+    let disposed = false;
     getCurrentWindow()
       .onFocusChanged(({ payload: focused }) => { if (focused) focusActiveTerminal(); })
-      .then((fn) => { unlisten = fn; });
+      .then((fn) => {
+        unlisten = fn;
+        // Cleanup may run before this registration promise resolves; invoke the
+        // freshly-resolved unlisten immediately so no listener leaks.
+        if (disposed) fn();
+      });
 
-    return () => { unlisten?.(); };
+    return () => { disposed = true; unlisten?.(); };
   }, [activeId, activeSessionId]);
 
   // Keep the native window title in sync with the active session.
@@ -429,9 +435,14 @@ function App() {
                 {!activeId && <NewWorkspacePage />}
 
                 {/*
-                 * All workspace sessions are rendered here always.
-                 * Active workspace is visible; others use visibility:hidden so
-                 * their DOM/PTY stays alive without unmounting between switches.
+                 * Only the active workspace's pane tree is mounted — switching
+                 * away fully unmounts SessionPane/Terminal (xterm, WebGL,
+                 * ResizeObserver, dnd-kit, Tauri listeners) for every other
+                 * workspace ever opened, rather than leaving them alive forever
+                 * behind visibility:hidden. The underlying Rust PTY keeps
+                 * running regardless (see usePtySession's attach-not-respawn
+                 * logic); switching back remounts and reattaches to it, replaying
+                 * scrollback into the fresh xterm instance.
                  */}
                 {resizeMode && activeLayout && (
                   <div
@@ -449,8 +460,9 @@ function App() {
                   </div>
                 )}
 
-                {Object.entries(layouts).map(([wsId, layout]) => {
-                  const isActiveWs = wsId === activeId;
+                {activeId && layouts[activeId] && (() => {
+                  const wsId = activeId;
+                  const layout = layouts[wsId];
                   const ws = workspaces.find((w) => w.id === wsId);
                   if (!ws) return null;
                   return (
@@ -459,7 +471,7 @@ function App() {
                       wsId={wsId}
                       ws={ws}
                       layout={layout}
-                      isActiveWs={isActiveWs}
+                      isActiveWs={true}
                       fullscreenSessionId={fullscreenSessionId}
                       setFullscreenSessionId={setFullscreenSessionId}
                       sensors={sensors}
@@ -469,7 +481,7 @@ function App() {
                       handleShortcut={handleShortcut}
                     />
                   );
-                })}
+                })()}
               </>
             )}
           </div>

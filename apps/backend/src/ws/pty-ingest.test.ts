@@ -11,8 +11,10 @@ const mockDb = vi.hoisted(() => ({
   select: vi.fn(),
   transaction: vi.fn(),
 }));
+const mockPruneOldEvents = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 
 vi.mock("../db/client.js", () => ({ db: mockDb }));
+vi.mock("../db/ptyEvents.js", () => ({ pruneOldEvents: mockPruneOldEvents }));
 
 const mockAppendSearchText = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 vi.mock("../db/sessionSearch.js", () => ({ appendSearchText: mockAppendSearchText }));
@@ -252,6 +254,47 @@ describe("ptyIngestRoutes", () => {
 
       ws.close();
       await waitClose(ws);
+    });
+
+    it("prunes old events for the session once the ingest socket closes", async () => {
+      const sessionChain = { from: vi.fn(), where: vi.fn() };
+      sessionChain.from.mockReturnValue(sessionChain);
+      sessionChain.where.mockResolvedValue([sampleSession]);
+      mockDb.select.mockReturnValue(sessionChain);
+
+      const ws = await openWs(port, `/sessions/${SESS_ID}/stream`);
+      ws.close();
+      await waitClose(ws);
+
+      await vi.waitFor(() => expect(mockPruneOldEvents).toHaveBeenCalledWith(SESS_ID));
+    });
+
+    it("logs and swallows a rejected prune when the ingest socket closes", async () => {
+      // A distinct session id (not the shared SESS_ID other tests in this file
+      // use) plus a session-id-conditional rejection, rather than
+      // mockRejectedValueOnce: a straggling server-side close handler from a
+      // PRIOR test can fire after this test's setup (client-side "close" is
+      // observed before the server finishes tearing down its handler), and
+      // would otherwise consume an order-based "Once" rejection meant for
+      // this test's own socket, making the assertion flaky under full-suite runs.
+      const REJECT_SESS_ID = "00000000-0000-4000-8000-000000000099";
+      const rejectSession = { ...sampleSession, id: REJECT_SESS_ID };
+      const sessionChain = { from: vi.fn(), where: vi.fn() };
+      sessionChain.from.mockReturnValue(sessionChain);
+      sessionChain.where.mockResolvedValue([rejectSession]);
+      mockDb.select.mockReturnValue(sessionChain);
+
+      const pruneError = new Error("prune failed");
+      mockPruneOldEvents.mockImplementation((id: string) =>
+        id === REJECT_SESS_ID ? Promise.reject(pruneError) : Promise.resolve(undefined),
+      );
+      const logError = vi.spyOn(app.log, "error").mockImplementation(() => app.log);
+
+      const ws = await openWs(port, `/sessions/${REJECT_SESS_ID}/stream`);
+      ws.close();
+      await waitClose(ws);
+
+      await vi.waitFor(() => expect(logError).toHaveBeenCalledWith(pruneError));
     });
   });
 
