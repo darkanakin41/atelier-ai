@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Check, X, Bookmark } from "lucide-react";
+import { Check, X, Bookmark, BellOff } from "lucide-react";
 import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -158,6 +158,12 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, hasFlagg
             ) : (status === "done" || hasUnread) ? (
               <span className="size-2 rounded-full bg-sky-500/60 shrink-0" />
             ) : null}
+
+            {workspace.muted && (
+              <span title="Notifications muted">
+                <BellOff className="size-2.5 text-muted-foreground/40" />
+              </span>
+            )}
 
             {hasFlagged && (
               <span title="Flagged for follow-up">

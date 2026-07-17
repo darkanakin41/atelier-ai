@@ -314,4 +314,14 @@ describe("WorkspaceRow flag indicator", () => {
     render(<WorkspaceRow {...DEFAULT_PROPS} />);
     expect(screen.queryByTitle("Flagged for follow-up")).not.toBeInTheDocument();
   });
+
+  it("shows a muted icon when the workspace is muted", () => {
+    render(<WorkspaceRow {...DEFAULT_PROPS} workspace={makeWorkspace({ muted: true })} />);
+    expect(screen.getByTitle("Notifications muted")).toBeInTheDocument();
+  });
+
+  it("does not show a muted icon when the workspace is not muted", () => {
+    render(<WorkspaceRow {...DEFAULT_PROPS} workspace={makeWorkspace({ muted: false })} />);
+    expect(screen.queryByTitle("Notifications muted")).not.toBeInTheDocument();
+  });
 });

@@ -49,7 +49,14 @@ export function useNotificationWatcher() {
       const focused = focusedRef.current;
       const focusedSessionId = state.layouts[state.activeId ?? ""]?.activeSessionId;
       for (const t of transitions) {
-        const { title, body, workspaceName, label, status } = buildMessage(t, state);
+        const ws = state.workspaces.find((w) => w.id === t.workspaceId);
+        // Mute is a deliberate full-silence gate: it skips the workspace
+        // entirely (notification-center log included) before any of the
+        // "stays ungated" logging below runs. The skip is intentional — don't
+        // "restore" logging for muted workspaces.
+        if (ws?.muted) continue;
+
+        const { title, body, workspaceName, label, status } = buildMessage(t, state, ws);
         // The notification-center log is a persistent record of every trigger
         // transition — it must stay ungated so it can't fall behind, even when
         // the user has toasts/system/sound suppressed below.
@@ -76,8 +83,11 @@ export function useNotificationWatcher() {
   }, []);
 }
 
-function buildMessage(t: Transition, state: ReturnType<typeof useWorkspaces.getState>) {
-  const ws = state.workspaces.find((w) => w.id === t.workspaceId);
+function buildMessage(
+  t: Transition,
+  state: ReturnType<typeof useWorkspaces.getState>,
+  ws: ReturnType<typeof useWorkspaces.getState>["workspaces"][number] | undefined,
+) {
   const sessions = collectLeaves(state.layouts[t.workspaceId]?.root ?? null).map((l) => l.session);
   const idx = sessions.findIndex((s) => s.sessionId === t.sessionId);
   const session = sessions[idx];

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Pencil, Trash2, Bot, Download, Pin, PinOff, Variable, SlidersHorizontal } from "lucide-react";
+import { Pencil, Trash2, Bot, Download, Pin, PinOff, Variable, SlidersHorizontal, Bell, BellOff } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
 import {
@@ -27,6 +27,7 @@ export type ContextMenuProps = {
 export function WorkspaceContextMenu({ workspace, onRename, onDelete }: ContextMenuProps) {
   const updateAgent = useWorkspaces((s) => s.updateAgent);
   const togglePin = useWorkspaces((s) => s.togglePin);
+  const toggleMute = useWorkspaces((s) => s.toggleMute);
   const { confirm, confirmDialogJsx } = useConfirm();
   const [envOpen, setEnvOpen] = useState(false);
   const [launchDefaultsOpen, setLaunchDefaultsOpen] = useState(false);
@@ -74,6 +75,11 @@ export function WorkspaceContextMenu({ workspace, onRename, onDelete }: ContextM
       <ContextMenuItem onClick={() => void togglePin(workspace.id)}>
         {workspace.pinned ? <PinOff className="size-3" /> : <Pin className="size-3" />}
         {workspace.pinned ? "Unpin" : "Pin"}
+      </ContextMenuItem>
+
+      <ContextMenuItem onClick={() => void toggleMute(workspace.id)}>
+        {workspace.muted ? <Bell className="size-3" /> : <BellOff className="size-3" />}
+        {workspace.muted ? "Unmute notifications" : "Mute notifications"}
       </ContextMenuItem>
 
       <ContextMenuSub>

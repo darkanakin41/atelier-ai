@@ -617,6 +617,49 @@ describe("useWorkspaces.clearHistory", () => {
   });
 });
 
+// --- toggleMute() ---
+
+describe("useWorkspaces.toggleMute", () => {
+  it("mutes an unmuted workspace locally without calling backend", async () => {
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
+
+    await useWorkspaces.getState().toggleMute("ws-1");
+
+    expect(useWorkspaces.getState().workspaces[0].muted).toBe(true);
+    expect(mockClient.updateWorkspace).not.toHaveBeenCalled();
+    expect(mockClient.createWorkspace).not.toHaveBeenCalled();
+  });
+
+  it("unmutes a muted workspace", async () => {
+    const ws = makeWs({ id: "ws-1", muted: true });
+    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
+
+    await useWorkspaces.getState().toggleMute("ws-1");
+
+    expect(useWorkspaces.getState().workspaces[0].muted).toBe(false);
+  });
+
+  it("persists the updated workspaces to the local cache", async () => {
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
+
+    await useWorkspaces.getState().toggleMute("ws-1");
+
+    expect(mockSet).toHaveBeenCalledWith("workspaces", [{ ...ws, muted: true }]);
+  });
+
+  it("leaves other workspaces untouched", async () => {
+    const ws1 = makeWs({ id: "ws-1" });
+    const ws2 = makeWs({ id: "ws-2" });
+    useWorkspaces.setState({ workspaces: [ws1, ws2] } as Parameters<typeof useWorkspaces.setState>[0]);
+
+    await useWorkspaces.getState().toggleMute("ws-1");
+
+    expect(useWorkspaces.getState().workspaces.find((w) => w.id === "ws-2")?.muted).toBeUndefined();
+  });
+});
+
 // --- updateAgent() ---
 
 describe("useWorkspaces.updateAgent", () => {
