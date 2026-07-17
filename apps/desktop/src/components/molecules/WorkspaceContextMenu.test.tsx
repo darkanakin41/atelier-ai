@@ -3,16 +3,28 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import type { Workspace } from "@/store/workspaces";
 import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
 
-const { mockUpdateAgent, mockTogglePin, mockUpdateConfig } = vi.hoisted(() => ({
+const { mockUpdateAgent, mockTogglePin, mockUpdateConfig, mockUpdateLaunchDefaults } = vi.hoisted(() => ({
   mockUpdateAgent: vi.fn(),
   mockTogglePin: vi.fn(),
   mockUpdateConfig: vi.fn(),
+  mockUpdateLaunchDefaults: vi.fn(),
 }));
 
 vi.mock("@/store/workspaces", () => ({
   useWorkspaces: (
-    sel: (s: { updateAgent: typeof mockUpdateAgent; togglePin: typeof mockTogglePin; updateConfig: typeof mockUpdateConfig }) => unknown,
-  ) => sel({ updateAgent: mockUpdateAgent, togglePin: mockTogglePin, updateConfig: mockUpdateConfig }),
+    sel: (s: {
+      updateAgent: typeof mockUpdateAgent;
+      togglePin: typeof mockTogglePin;
+      updateConfig: typeof mockUpdateConfig;
+      updateLaunchDefaults: typeof mockUpdateLaunchDefaults;
+    }) => unknown,
+  ) =>
+    sel({
+      updateAgent: mockUpdateAgent,
+      togglePin: mockTogglePin,
+      updateConfig: mockUpdateConfig,
+      updateLaunchDefaults: mockUpdateLaunchDefaults,
+    }),
 }));
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
@@ -60,6 +72,7 @@ beforeEach(() => {
   mockUpdateAgent.mockClear();
   mockTogglePin.mockClear();
   mockUpdateConfig.mockClear();
+  mockUpdateLaunchDefaults.mockClear();
   useAgentAvailability.setState({ availability: {}, checked: false });
 });
 
@@ -148,5 +161,11 @@ describe("WorkspaceContextMenu", () => {
     renderMenu();
     fireEvent.click(await screen.findByText("Environment…"));
     expect(await screen.findByText("Environment variables")).toBeInTheDocument();
+  });
+
+  it("clicking Launch defaults… opens the launch defaults dialog", async () => {
+    renderMenu();
+    fireEvent.click(await screen.findByText("Launch defaults…"));
+    expect(await screen.findByText("Launch defaults")).toBeInTheDocument();
   });
 });

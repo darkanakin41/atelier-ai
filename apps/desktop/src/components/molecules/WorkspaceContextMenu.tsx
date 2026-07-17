@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Pencil, Trash2, Bot, Download, Pin, PinOff, Variable } from "lucide-react";
+import { Pencil, Trash2, Bot, Download, Pin, PinOff, Variable, SlidersHorizontal } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
 import {
@@ -14,6 +14,7 @@ import { useWorkspaces, type Workspace } from "@/store/workspaces";
 import { AgentPicker } from "@/components/molecules/AgentPicker";
 import { useConfirm } from "@/lib/useConfirm";
 import { WorkspaceEnvDialog } from "@/components/organisms/WorkspaceEnvDialog";
+import { WorkspaceLaunchDefaultsDialog } from "@/components/organisms/WorkspaceLaunchDefaultsDialog";
 
 const WORKSPACE_FILE_FILTER = { name: "Atelier Workspace", extensions: ["json"] };
 
@@ -28,6 +29,7 @@ export function WorkspaceContextMenu({ workspace, onRename, onDelete }: ContextM
   const togglePin = useWorkspaces((s) => s.togglePin);
   const { confirm, confirmDialogJsx } = useConfirm();
   const [envOpen, setEnvOpen] = useState(false);
+  const [launchDefaultsOpen, setLaunchDefaultsOpen] = useState(false);
 
   async function handleDelete(e: React.MouseEvent) {
     e.preventDefault();
@@ -93,6 +95,11 @@ export function WorkspaceContextMenu({ workspace, onRename, onDelete }: ContextM
         Environment…
       </ContextMenuItem>
 
+      <ContextMenuItem onClick={() => setLaunchDefaultsOpen(true)}>
+        <SlidersHorizontal className="size-3" />
+        Launch defaults…
+      </ContextMenuItem>
+
       <ContextMenuItem onClick={() => void handleExport()}>
         <Download className="size-3" />
         Export…
@@ -113,6 +120,7 @@ export function WorkspaceContextMenu({ workspace, onRename, onDelete }: ContextM
     </ContextMenuContent>
     {confirmDialogJsx}
     <WorkspaceEnvDialog workspace={workspace} open={envOpen} onOpenChange={setEnvOpen} />
+    <WorkspaceLaunchDefaultsDialog workspace={workspace} open={launchDefaultsOpen} onOpenChange={setLaunchDefaultsOpen} />
     </>
   );
 }
