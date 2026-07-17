@@ -5,9 +5,13 @@ import { EmptyState } from "@/components/atoms/EmptyState";
 import { CommandPaletteWorkspaceItem, type WorkspaceItem } from "@/components/molecules/CommandPaletteWorkspaceItem";
 import { CommandPaletteGhostItem } from "@/components/molecules/CommandPaletteGhostItem";
 import { CommandPaletteActionItem } from "@/components/molecules/CommandPaletteActionItem";
+import { CommandPaletteOutputItem, type OutputItem } from "@/components/molecules/CommandPaletteOutputItem";
 import { Dialog, DialogOverlay, DialogPortal, DialogTitle } from "@/components/ui/dialog";
 import { useWorkspaces } from "@/store/workspaces";
+import { useBackend } from "@/store/backend";
+import { findLeaf } from "@/lib/paneTree";
 import type { AgentId } from "@/lib/agents";
+import type { SessionSearchResult } from "@atelier/shared";
 
 type Props = {
   open: boolean;
@@ -27,7 +31,10 @@ type Props = {
 
 type GhostItem = { kind: "ghost"; id: string; name: string; folder: string; remoteHost?: string; agentId: string };
 type ActionItem = { kind: "action"; id: string; label: string; hint: string; onSelect: () => void };
-type Item = WorkspaceItem | GhostItem | ActionItem;
+type Item = WorkspaceItem | GhostItem | ActionItem | OutputItem;
+
+const OUTPUT_QUERY_MIN_LENGTH = 3;
+const OUTPUT_QUERY_DEBOUNCE_MS = 250;
 
 export function CommandPalette({
   open,
@@ -49,9 +56,12 @@ export function CommandPalette({
   const history = useWorkspaces((s) => s.history);
   const create = useWorkspaces((s) => s.create);
   const openWorkspace = useWorkspaces((s) => s.open);
+  const online = useBackend((s) => s.online);
+  const client = useBackend((s) => s.client);
 
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
+  const [outputResults, setOutputResults] = useState<SessionSearchResult[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
 
@@ -59,6 +69,7 @@ export function CommandPalette({
     if (open) {
       setQuery("");
       setActiveIndex(0);
+      setOutputResults([]);
       requestAnimationFrame(() => inputRef.current?.focus());
     }
   }, [open]);
@@ -71,6 +82,31 @@ export function CommandPalette({
     const item = listRef.current?.querySelector(`[data-index="${activeIndex}"]`) as HTMLElement | undefined;
     item?.scrollIntoView({ block: "nearest" });
   }, [activeIndex]);
+
+  // Debounced backend search for session-output matches — only runs while the
+  // palette is open, the backend is online, and the query clears a minimum
+  // length (avoids firing a request per keystroke or while offline).
+  useEffect(() => {
+    if (!open || !online || query.trim().length < OUTPUT_QUERY_MIN_LENGTH) {
+      setOutputResults([]);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      client
+        .searchSessionOutput(query.trim())
+        .then((results) => {
+          if (!cancelled) setOutputResults(results);
+        })
+        .catch(() => {
+          if (!cancelled) setOutputResults([]);
+        });
+    }, OUTPUT_QUERY_DEBOUNCE_MS);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [query, online, open, client]);
 
   const q = query.toLowerCase();
 
@@ -103,6 +139,23 @@ export function CommandPalette({
       agentId: h.agentId,
     }));
 
+  // Only sessions with a currently-open pane are navigable — there's no
+  // historical-transcript viewer, so a match on a closed session would have
+  // nowhere to jump to.
+  const outputItems: Item[] = outputResults.flatMap((r) => {
+    const leaf = findLeaf(layouts[r.workspaceId]?.root ?? null, r.sessionId);
+    const ws = workspaces.find((w) => w.id === r.workspaceId);
+    if (!leaf || !ws) return [];
+    return [{
+      kind: "output" as const,
+      id: `${r.workspaceId}:${r.sessionId}`,
+      sessionId: r.sessionId,
+      workspaceId: r.workspaceId,
+      workspaceName: ws.name,
+      snippet: r.snippet,
+    }];
+  });
+
   const mkAction = (id: string, label: string, hint: string, fn: () => void): ActionItem => ({
     kind: "action",
     id,
@@ -131,8 +184,14 @@ export function CommandPalette({
   ];
   const actionItems: Item[] = allActions.filter((a) => !q || a.label.toLowerCase().includes(q));
 
-  const items: Item[] = [...wsItems, ...ghostItems, ...actionItems];
+  const items: Item[] = [...wsItems, ...ghostItems, ...outputItems, ...actionItems];
   const selected = items.length > 0 ? Math.min(activeIndex, items.length - 1) : -1;
+
+  // Starting flat-index of each section in `items`, computed once so the
+  // per-section `.map()` calls below stay in sync with the `items` array.
+  const ghostStart = wsItems.length;
+  const outputStart = ghostStart + ghostItems.length;
+  const actionStart = outputStart + outputItems.length;
 
   function activate(i: number) {
     const item = items[i];
@@ -142,6 +201,11 @@ export function CommandPalette({
       const ghost = item as GhostItem;
       create({ name: ghost.name, folder: ghost.folder, agentId: ghost.agentId as AgentId, remoteHost: ghost.remoteHost })
         .then((id) => { openWorkspace(id); onClose(); });
+    }
+    else if (item.kind === "output") {
+      onSelectWorkspace(item.workspaceId);
+      useWorkspaces.getState().focusSession(item.workspaceId, item.sessionId);
+      onClose();
     }
     else item.onSelect();
   }
@@ -153,7 +217,9 @@ export function CommandPalette({
   }
 
   const showGhostDivider = (wsItems.length > 0 || ghostItems.length > 0) && ghostItems.length > 0 && wsItems.length > 0;
-  const showActionDivider = (wsItems.length > 0 || ghostItems.length > 0) && actionItems.length > 0;
+  const showOutputSection = query.trim().length >= OUTPUT_QUERY_MIN_LENGTH && (!online || outputItems.length > 0);
+  const showOutputDivider = (wsItems.length > 0 || ghostItems.length > 0) && showOutputSection;
+  const showActionDivider = (wsItems.length > 0 || ghostItems.length > 0 || showOutputSection) && actionItems.length > 0;
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
@@ -186,7 +252,7 @@ export function CommandPalette({
           </div>
 
           {/* Results */}
-          {items.length === 0 ? (
+          {items.length === 0 && !showOutputSection ? (
             <EmptyState title="No workspaces found." className="px-4 py-6 text-center" />
           ) : (
             <ul ref={listRef} className="max-h-72 overflow-y-auto py-1" role="listbox" aria-label="Workspaces">
@@ -217,7 +283,7 @@ export function CommandPalette({
 
               {ghostItems.map((item, offset) => {
                 const ghost = item as GhostItem;
-                const i = wsItems.length + offset;
+                const i = ghostStart + offset;
                 const isActive = i === selected;
                 return (
                   <li key={ghost.id} role="option" aria-selected={isActive} data-index={i}>
@@ -228,6 +294,38 @@ export function CommandPalette({
                         create({ name: ghost.name, folder: ghost.folder, agentId: ghost.agentId as AgentId, remoteHost: ghost.remoteHost })
                           .then((id) => { openWorkspace(id); onClose(); });
                       }}
+                      onHover={() => setActiveIndex(i)}
+                    />
+                  </li>
+                );
+              })}
+
+              {showOutputDivider && <li className="mx-4 my-1 h-px bg-border/60" role="separator" />}
+
+              {showOutputSection && (
+                <li className="px-4 pb-1 pt-1.5">
+                  <span className="font-mono text-[9px] font-medium tracking-[0.15em] uppercase text-muted-foreground/30">
+                    Session output
+                  </span>
+                </li>
+              )}
+
+              {showOutputSection && !online && (
+                <li className="px-4 py-2 font-mono text-[10px] text-muted-foreground/40">
+                  Configure a backend to search session output
+                </li>
+              )}
+
+              {online && outputItems.map((item, offset) => {
+                const out = item as OutputItem;
+                const i = outputStart + offset;
+                const isActive = i === selected;
+                return (
+                  <li key={out.id} role="option" aria-selected={isActive} data-index={i}>
+                    <CommandPaletteOutputItem
+                      item={out}
+                      isActive={isActive}
+                      onActivate={() => activate(i)}
                       onHover={() => setActiveIndex(i)}
                     />
                   </li>
@@ -246,7 +344,7 @@ export function CommandPalette({
 
               {actionItems.map((item, offset) => {
                 const act = item as ActionItem;
-                const i = wsItems.length + ghostItems.length + offset;
+                const i = actionStart + offset;
                 const isActive = i === selected;
                 return (
                   <li key={act.id} role="option" aria-selected={isActive} data-index={i}>

@@ -40,3 +40,18 @@ export type Session = z.infer<typeof SessionSchema>;
 export type CreateSession = z.infer<typeof CreateSessionSchema>;
 export type CloseSession = z.infer<typeof CloseSessionSchema>;
 export type TakeControlRequest = z.infer<typeof TakeControlRequestSchema>;
+
+// GET /sessions/search?q= — shared so the desktop client and backend route
+// validate against the same shape.
+export const SessionSearchQuerySchema = z.object({
+  q: z.string().min(2),
+});
+
+export const SessionSearchResultSchema = z.object({
+  sessionId: z.string().uuid(),
+  workspaceId: z.string().uuid(),
+  snippet: z.string(),
+});
+
+export type SessionSearchQuery = z.infer<typeof SessionSearchQuerySchema>;
+export type SessionSearchResult = z.infer<typeof SessionSearchResultSchema>;

@@ -17,6 +17,7 @@ import type {
   PairMachine,
   RelayLaunchRequest,
   TakeControlRequest,
+  SessionSearchResult,
 } from "@atelier/shared";
 
 async function request<T>(
@@ -93,6 +94,8 @@ export function makeBackendClient(baseUrl: string) {
       req<Session>("POST", `/sessions/${sessionId}/take-control`, {
         requestingMachineId,
       } satisfies TakeControlRequest),
+    searchSessionOutput: (q: string) =>
+      req<SessionSearchResult[]>("GET", `/sessions/search?q=${encodeURIComponent(q)}`),
   };
 }
 

@@ -2,8 +2,9 @@ import type { FastifyInstance } from "fastify";
 import { eq } from "drizzle-orm";
 import { db } from "../db/client.js";
 import { sessions } from "../db/schema.js";
-import { CreateSessionSchema, CloseSessionSchema, TakeControlRequestSchema } from "@atelier/shared";
+import { CreateSessionSchema, CloseSessionSchema, TakeControlRequestSchema, SessionSearchQuerySchema } from "@atelier/shared";
 import { sessionExists, getTranscript } from "../db/ptyEvents.js";
+import { searchSessions } from "../db/sessionSearch.js";
 import { notify } from "../db/listener.js";
 import { machineExists } from "../db/machines.js";
 import { takeControl } from "../db/sessions.js";
@@ -56,6 +57,11 @@ export async function sessionRoutes(app: FastifyInstance) {
     const updated = await takeControl(req.params.id, requestingMachineId);
     if (!updated) return reply.status(404).send({ error: "not found" });
     return updated;
+  });
+
+  app.get<{ Querystring: { q?: string } }>("/sessions/search", async (req) => {
+    const { q } = SessionSearchQuerySchema.parse(req.query);
+    return searchSessions(q);
   });
 
   app.get<{ Params: { id: string } }>("/sessions/:id/transcript", async (req, reply) => {

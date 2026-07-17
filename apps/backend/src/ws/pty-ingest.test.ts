@@ -14,6 +14,9 @@ const mockDb = vi.hoisted(() => ({
 
 vi.mock("../db/client.js", () => ({ db: mockDb }));
 
+const mockAppendSearchText = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
+vi.mock("../db/sessionSearch.js", () => ({ appendSearchText: mockAppendSearchText }));
+
 const SESS_ID = "00000000-0000-4000-8000-000000000011";
 const WS_ID = "00000000-0000-4000-8000-000000000001";
 
@@ -249,6 +252,46 @@ describe("ptyIngestRoutes", () => {
 
       ws.close();
       await waitClose(ws);
+    });
+  });
+
+  describe("search-text buffering", () => {
+    it("flushes ANSI-stripped chunk text to appendSearchText when the connection closes", async () => {
+      const sessionChain = { from: vi.fn(), where: vi.fn() };
+      sessionChain.from.mockReturnValue(sessionChain);
+      sessionChain.where.mockResolvedValue([sampleSession]);
+      mockDb.select.mockReturnValue(sessionChain);
+
+      const tx = makeMockTx();
+      mockDb.transaction.mockImplementation(async (cb: (tx: unknown) => Promise<void>) => {
+        await cb(tx);
+      });
+
+      const ws = await openWs(port, `/sessions/${SESS_ID}/stream`);
+      const coloredText = "\x1b[32mhello\x1b[0m";
+      ws.send(JSON.stringify({ ts: 1000000000000, data: Buffer.from(coloredText).toString("base64") }));
+
+      // Give the message handler's transaction a tick to resolve before closing.
+      await new Promise((r) => setTimeout(r, 10));
+      ws.close();
+      await waitClose(ws);
+
+      await vi.waitFor(() => {
+        expect(mockAppendSearchText).toHaveBeenCalledWith(SESS_ID, "hello");
+      });
+    });
+
+    it("does not call appendSearchText when the connection closes with nothing buffered", async () => {
+      const sessionChain = { from: vi.fn(), where: vi.fn() };
+      sessionChain.from.mockReturnValue(sessionChain);
+      sessionChain.where.mockResolvedValue([sampleSession]);
+      mockDb.select.mockReturnValue(sessionChain);
+
+      const ws = await openWs(port, `/sessions/${SESS_ID}/stream`);
+      ws.close();
+      await waitClose(ws);
+
+      expect(mockAppendSearchText).not.toHaveBeenCalled();
     });
   });
 });
