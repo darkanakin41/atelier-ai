@@ -26,13 +26,20 @@ vi.mock("@tauri-apps/api/window", () => ({
 }));
 
 const mockUnsub = vi.fn();
-let subscribeListener: ((state: any, prev: any) => void) | undefined;
+let subscribeListener: ((layouts: any, prevLayouts: any) => void) | undefined;
+let mockState: any;
+
+function fireTransition(state: any, prev: any) {
+  mockState = state;
+  subscribeListener!(state.layouts, prev.layouts);
+}
 vi.mock("@/store/workspaces", () => ({
   useWorkspaces: {
-    subscribe: vi.fn((listener: (state: any, prev: any) => void) => {
+    subscribe: vi.fn((_selector: (state: any) => any, listener: (layouts: any, prevLayouts: any) => void) => {
       subscribeListener = listener;
       return mockUnsub;
     }),
+    getState: vi.fn(() => mockState),
   },
 }));
 
@@ -118,7 +125,7 @@ describe("useNotificationWatcher", () => {
     expect(subscribeListener).toBeDefined();
 
     const { state, prev } = makeTransition();
-    subscribeListener!(state, prev);
+    fireTransition(state, prev);
 
     expect(toast).toHaveBeenCalledTimes(1);
     expect(toast).toHaveBeenCalledWith("Workspace 2", { description: "agent — Needs your input" });
@@ -134,7 +141,7 @@ describe("useNotificationWatcher", () => {
     focusHandler!({ payload: false });
 
     const { state, prev } = makeTransition();
-    subscribeListener!(state, prev);
+    fireTransition(state, prev);
     // systemNotify awaits the permission check before sendNotification
     await Promise.resolve();
     await Promise.resolve();
@@ -148,7 +155,7 @@ describe("useNotificationWatcher", () => {
     renderHook(() => useNotificationWatcher());
 
     const { state, prev } = makeTransition();
-    subscribeListener!(state, prev);
+    fireTransition(state, prev);
 
     expect(toast).not.toHaveBeenCalled();
     expect(sendNotification).not.toHaveBeenCalled();
@@ -164,7 +171,7 @@ describe("useNotificationWatcher", () => {
   it("pushes a notification-center event for every trigger transition", () => {
     renderHook(() => useNotificationWatcher());
     const { state, prev } = makeTransition();
-    subscribeListener!(state, prev);
+    fireTransition(state, prev);
 
     expect(mockPush).toHaveBeenCalledTimes(1);
     expect(mockPush).toHaveBeenCalledWith(
@@ -181,7 +188,7 @@ describe("useNotificationWatcher", () => {
     renderHook(() => useNotificationWatcher());
     const { state, prev } = makeTransition();
     state.workspaces = [{ id: "w2", name: "Workspace 2", muted: true }];
-    subscribeListener!(state, prev);
+    fireTransition(state, prev);
 
     expect(mockPush).not.toHaveBeenCalled();
     expect(toast).not.toHaveBeenCalled();
@@ -193,7 +200,7 @@ describe("useNotificationWatcher", () => {
     renderHook(() => useNotificationWatcher());
     const { state, prev } = makeTransition();
     state.workspaces = [{ id: "w2", name: "Workspace 2", muted: true }];
-    subscribeListener!(state, prev);
+    fireTransition(state, prev);
 
     // The mute `continue` fires before shouldNotify (which gates sound) is
     // ever computed, so no log/toast/system dispatch happens regardless of the
@@ -207,7 +214,7 @@ describe("useNotificationWatcher", () => {
     renderHook(() => useNotificationWatcher());
     const { state, prev } = makeTransition();
     state.workspaces = [{ id: "w2", name: "Workspace 2", muted: false }];
-    subscribeListener!(state, prev);
+    fireTransition(state, prev);
 
     expect(mockPush).toHaveBeenCalledTimes(1);
     expect(toast).toHaveBeenCalledTimes(1);
@@ -220,7 +227,7 @@ describe("useNotificationWatcher", () => {
       root: makeLeaf({ sessionId: "s1", status: "blocked", name: "agent", muted: true } as unknown as Session),
       activeSessionId: "s1",
     };
-    subscribeListener!(state, prev);
+    fireTransition(state, prev);
 
     expect(mockPush).not.toHaveBeenCalled();
     expect(toast).not.toHaveBeenCalled();
@@ -235,7 +242,7 @@ describe("useNotificationWatcher", () => {
       root: makeLeaf({ sessionId: "s1", status: "blocked", name: "agent", muted: true } as unknown as Session),
       activeSessionId: "s1",
     };
-    subscribeListener!(state, prev);
+    fireTransition(state, prev);
 
     expect(mockPush).not.toHaveBeenCalled();
     expect(toast).not.toHaveBeenCalled();
@@ -250,7 +257,7 @@ describe("useNotificationWatcher", () => {
       root: makeLeaf({ sessionId: "s1", status: "blocked", name: "agent", muted: true } as unknown as Session),
       activeSessionId: "s1",
     };
-    subscribeListener!(state, prev);
+    fireTransition(state, prev);
 
     expect(mockPush).not.toHaveBeenCalled();
     expect(toast).not.toHaveBeenCalled();
@@ -264,7 +271,7 @@ describe("useNotificationWatcher", () => {
       root: makeLeaf({ sessionId: "s1", status: "blocked", name: "agent", muted: false } as unknown as Session),
       activeSessionId: "s1",
     };
-    subscribeListener!(state, prev);
+    fireTransition(state, prev);
 
     expect(mockPush).toHaveBeenCalledTimes(1);
     expect(toast).toHaveBeenCalledTimes(1);
@@ -290,7 +297,7 @@ describe("useNotificationWatcher", () => {
       layouts: { w1: { root: root("blocked"), activeSessionId: "other" } },
       workspaces: [{ id: "w1", name: "Workspace 1" }],
     };
-    subscribeListener!(state, prev);
+    fireTransition(state, prev);
 
     expect(mockPush).toHaveBeenCalledTimes(1);
     expect(mockPush).toHaveBeenCalledWith(expect.objectContaining({ paneId: "s1" }));
@@ -302,7 +309,7 @@ describe("useNotificationWatcher", () => {
   it("still notifies a non-focused pane in the active workspace even while the window is focused", () => {
     renderHook(() => useNotificationWatcher());
     const { state, prev } = makeSameWorkspaceOtherPaneTransition();
-    subscribeListener!(state, prev);
+    fireTransition(state, prev);
 
     expect(toast).toHaveBeenCalledTimes(1);
     expect(mockPush).toHaveBeenCalledWith(

@@ -1,11 +1,20 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 import { useGlobalShortcuts } from "@/lib/useGlobalShortcuts";
+
+const mockStore = vi.hoisted(() => ({
+  layouts: {} as Record<string, { activeSessionId?: string; root?: unknown }>,
+}));
+vi.mock("@/store/workspaces", () => ({
+  useWorkspaces: Object.assign(
+    (sel: (s: typeof mockStore) => unknown) => sel(mockStore),
+    { getState: () => mockStore },
+  ),
+}));
 
 function makeOptions(overrides: Partial<Parameters<typeof useGlobalShortcuts>[0]> = {}) {
   return {
     activeId: "ws1",
-    activeLayout: undefined,
     isWorkbenchSpace: true,
     canLaunchHere: true,
     addSession: vi.fn(),
@@ -28,6 +37,7 @@ describe("useGlobalShortcuts", () => {
 
   beforeEach(() => {
     options = makeOptions();
+    mockStore.layouts = {};
   });
 
   function render() {
@@ -73,6 +83,52 @@ describe("useGlobalShortcuts", () => {
     expect(handled).toBe(true);
     expect(options.focusAdjacentPane).toHaveBeenCalledWith("up");
     expect(options.setPaletteOpen).not.toHaveBeenCalled();
+  });
+
+  describe("Escape focuses the active session's terminal", () => {
+    let dispatchSpy: ReturnType<typeof vi.spyOn>;
+
+    beforeEach(() => {
+      dispatchSpy = vi.spyOn(window, "dispatchEvent");
+    });
+
+    afterEach(() => {
+      dispatchSpy.mockRestore();
+    });
+
+    it("dispatches focus-terminal for the active layout's session", () => {
+      mockStore.layouts = { ws1: { activeSessionId: "s1" } };
+      const { result } = render();
+      const handled = result.current(new KeyboardEvent("keydown", { key: "Escape" }));
+      expect(handled).toBe(true);
+      const dispatched = dispatchSpy.mock.calls.map((c: unknown[]) => (c[0] as Event).type);
+      expect(dispatched).toContain("focus-terminal:s1");
+    });
+
+    it("is a no-op when the active layout has no active session", () => {
+      mockStore.layouts = { ws1: {} };
+      const { result } = render();
+      const handled = result.current(new KeyboardEvent("keydown", { key: "Escape" }));
+      expect(handled).toBe(false);
+      const dispatched = dispatchSpy.mock.calls.map((c: unknown[]) => (c[0] as Event).type);
+      expect(dispatched.some((t: string) => t.startsWith("focus-terminal:"))).toBe(false);
+    });
+
+    it("reads the active layout fresh, using a session added after the hook was set up", () => {
+      // Regression guard: handleShortcut must read layouts via
+      // useWorkspaces.getState() at call time, not close over a reactive value.
+      // We swap layouts for a NEW object with a different activeSessionId
+      // *without* re-rendering; a stale closed-over reference would miss it.
+      mockStore.layouts = { ws1: { activeSessionId: "s1" } };
+      const { result } = render();
+
+      mockStore.layouts = { ws1: { activeSessionId: "s2" } };
+
+      result.current(new KeyboardEvent("keydown", { key: "Escape" }));
+      const dispatched = dispatchSpy.mock.calls.map((c: unknown[]) => (c[0] as Event).type);
+      expect(dispatched).toContain("focus-terminal:s2");
+      expect(dispatched).not.toContain("focus-terminal:s1");
+    });
   });
 
   it("skips handleShortcut when focus is in an xterm helper textarea", () => {

@@ -43,12 +43,13 @@ export function useNotificationWatcher() {
       .then((fn) => { disposed ? fn() : (unfocus = fn); })
       .catch(() => {});
 
-    const unsub = useWorkspaces.subscribe((state, prev) => {
-      const transitions = diffTransitions(prev.layouts, state.layouts);
+    const unsub = useWorkspaces.subscribe((s) => s.layouts, (layouts, prevLayouts) => {
+      const transitions = diffTransitions(prevLayouts, layouts);
       if (transitions.length === 0) return;
+      const state = useWorkspaces.getState();
       const { notifications } = useSettings.getState();
       const focused = focusedRef.current;
-      const focusedSessionId = state.layouts[state.activeId ?? ""]?.activeSessionId;
+      const focusedSessionId = layouts[state.activeId ?? ""]?.activeSessionId;
       for (const t of transitions) {
         const ws = state.workspaces.find((w) => w.id === t.workspaceId);
         // Mute is a deliberate full-silence gate: it skips the workspace

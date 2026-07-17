@@ -2789,3 +2789,24 @@ describe("useWorkspaces.stepResize", () => {
   });
 });
 
+describe("subscribeWithSelector middleware", () => {
+  it("fires a selector-scoped subscription only when the selected slice changes", () => {
+    const listener = vi.fn();
+    const unsubscribe = useWorkspaces.subscribe((s) => s.layouts, listener);
+
+    useWorkspaces.setState((s) => ({
+      layouts: { ...s.layouts, ws1: { root: leaf("s1"), activeSessionId: "s1" } },
+    }));
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    useWorkspaces.setState({ activeId: "ws1" });
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    unsubscribe();
+    useWorkspaces.setState((s) => ({
+      layouts: { ...s.layouts, ws2: { root: leaf("s2"), activeSessionId: "s2" } },
+    }));
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+});
+

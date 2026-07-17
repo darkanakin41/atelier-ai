@@ -1,0 +1,78 @@
+import { describe, it, expect } from "vitest";
+import { resolveSessionCommand } from "./resolveSessionCommand";
+import type { Session } from "@/lib/workspaceTypes";
+
+const ws = { agentId: "claude" as const, folder: "/repo" };
+
+function session(overrides: Partial<Session> & Pick<Session, "kind">): Session {
+  return { sessionId: "s1", status: "idle", ...overrides } as Session;
+}
+
+describe("resolveSessionCommand", () => {
+  it("builds a plain shell for terminal panes", () => {
+    const cmd = resolveSessionCommand(ws, session({ kind: "terminal" }), undefined);
+    expect(cmd.command).toBe("pwsh.exe");
+    expect(cmd.cwd).toBe("/repo");
+  });
+
+  it("returns an empty command for watch, preview and file panes", () => {
+    for (const kind of ["watch", "preview", "file"] as const) {
+      const cmd = resolveSessionCommand(ws, session({ kind }), undefined);
+      expect(cmd).toEqual({ command: "", args: [], cwd: undefined });
+    }
+  });
+
+  it("returns the stored invocation for script panes", () => {
+    const cmd = resolveSessionCommand(
+      ws,
+      session({ kind: "script", scriptCommand: "npm", scriptArgs: ["run", "dev"], scriptCwd: "/pkg" }),
+      undefined,
+    );
+    expect(cmd).toEqual({ command: "npm", args: ["run", "dev"], cwd: "/pkg" });
+  });
+
+  it("falls back to empty args/command for a script pane missing its fields", () => {
+    const cmd = resolveSessionCommand(ws, session({ kind: "script" }), undefined);
+    expect(cmd).toEqual({ command: "", args: [], cwd: undefined });
+  });
+
+  it("builds the agent command via buildCommand for agent panes", () => {
+    const cmd = resolveSessionCommand(ws, session({ kind: "agent" }), undefined);
+    expect(cmd.command).toBe("pwsh.exe");
+    expect(cmd.cwd).toBe("/repo");
+    expect(cmd.args[cmd.args.length - 1]).toContain("claude");
+  });
+
+  it("omits --session-id and --resume for an agent pane without a claudeSessionId", () => {
+    const cmd = resolveSessionCommand(ws, session({ kind: "agent" }), undefined);
+    const launch = cmd.args[cmd.args.length - 1];
+    expect(launch).not.toContain("--session-id");
+    expect(launch).not.toContain("--resume");
+  });
+
+  it("assigns --session-id for a first agent launch and --resume once started", () => {
+    const first = resolveSessionCommand(
+      ws,
+      session({ kind: "agent", claudeSessionId: "uuid-1" }),
+      undefined,
+    );
+    expect(first.args[first.args.length - 1]).toContain("--session-id uuid-1");
+
+    const resumed = resolveSessionCommand(
+      ws,
+      session({ kind: "agent", claudeSessionId: "uuid-1", claudeSessionStarted: true }),
+      undefined,
+    );
+    expect(resumed.args[resumed.args.length - 1]).toContain("--resume uuid-1");
+  });
+
+  it("tunnels through ssh for a remote agent workspace", () => {
+    const cmd = resolveSessionCommand(
+      { agentId: "claude", folder: "/repo", remoteHost: "box" },
+      session({ kind: "agent" }),
+      "$HOME/.atelier/status/s1_0.jsonl",
+    );
+    expect(cmd.command).toBe("ssh");
+    expect(cmd.args).toContain("box");
+  });
+});
