@@ -17,7 +17,7 @@ const meta = {
   title: "Molecules/RecentCard",
   component: RecentCard,
   tags: ["autodocs"],
-  args: { onOpen: fn(), index: 0 },
+  args: { onOpen: fn(), onDismiss: fn(), index: 0 },
   parameters: { layout: "padded" },
   decorators: [(Story) => <ul className="w-56"><Story /></ul>],
 } satisfies Meta<typeof RecentCard>;

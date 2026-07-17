@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, fireEvent } from "@testing-library/react";
 import type { WorkspaceSnapshot } from "@/store/workspaces";
 
 import { RecentCard } from "./RecentCard";
@@ -22,6 +22,7 @@ const DEFAULT_PROPS = {
   running: false,
   index: 0,
   onOpen: vi.fn(),
+  onDismiss: vi.fn(),
 };
 
 describe("RecentCard", () => {
@@ -58,5 +59,21 @@ describe("RecentCard", () => {
   it("does not render a pin icon when pinned is false or omitted", () => {
     const { container } = render(<RecentCard {...DEFAULT_PROPS} />);
     expect(container.querySelector(".lucide-pin")).not.toBeInTheDocument();
+  });
+
+  it("calls onDismiss and not onOpen when the dismiss button is clicked", () => {
+    const onOpen = vi.fn();
+    const onDismiss = vi.fn();
+    render(<RecentCard {...DEFAULT_PROPS} onOpen={onOpen} onDismiss={onDismiss} />);
+    fireEvent.click(screen.getByLabelText("Remove My Project from recent history"));
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it("calls onOpen when the card body is clicked", () => {
+    const onOpen = vi.fn();
+    render(<RecentCard {...DEFAULT_PROPS} onOpen={onOpen} />);
+    fireEvent.click(screen.getByText("My Project"));
+    expect(onOpen).toHaveBeenCalledTimes(1);
   });
 });

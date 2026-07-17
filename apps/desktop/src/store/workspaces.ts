@@ -155,6 +155,8 @@ type State = {
   updateAccount: (workspaceId: string, accountId: string | undefined) => Promise<void>;
   togglePin: (id: string) => Promise<void>;
   remove: (id: string) => Promise<void>;
+  removeHistoryEntry: (id: string) => Promise<void>;
+  clearHistory: () => Promise<void>;
 
   open: (id: string) => void;
   deactivate: () => void;
@@ -716,6 +718,17 @@ export const useWorkspaces = create<State>((set, get) => ({
       set({ pendingSync: pendingWithDelete });
       await persistPending(pendingWithDelete);
     }
+  },
+
+  removeHistoryEntry: async (id) => {
+    const history = get().history.filter((h) => h.id !== id);
+    set({ history });
+    await persistHistory(history);
+  },
+
+  clearHistory: async () => {
+    set({ history: [] });
+    await persistHistory([]);
   },
 
   open: (id) => {
