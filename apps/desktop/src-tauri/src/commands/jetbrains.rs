@@ -24,6 +24,23 @@ fn toolbox_scripts_dir() -> Option<std::path::PathBuf> {
     }
 }
 
+// Launching an IDE/Gateway is meant to return immediately while the external
+// app starts up on its own, so the child is reaped on a detached thread
+// rather than waited on synchronously — leaving it un-reaped at all would
+// zombie the process on Unix/macOS once it exits (benign on Windows, but this
+// repo targets both).
+fn spawn_detached(mut cmd: std::process::Command) -> bool {
+    match cmd.spawn() {
+        Ok(mut child) => {
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
+            true
+        }
+        Err(_) => false,
+    }
+}
+
 fn launch_script(script: &std::path::Path, arg: Option<&str>) -> bool {
     #[cfg(target_os = "windows")]
     {
@@ -32,13 +49,13 @@ fn launch_script(script: &std::path::Path, arg: Option<&str>) -> bool {
         cmd.args(["/C", &script.to_string_lossy().into_owned()])
             .creation_flags(0x08000000);
         if let Some(a) = arg { cmd.arg(a); }
-        cmd.spawn().is_ok()
+        spawn_detached(cmd)
     }
     #[cfg(not(target_os = "windows"))]
     {
         let mut cmd = std::process::Command::new(script);
         if let Some(a) = arg { cmd.arg(a); }
-        cmd.spawn().is_ok()
+        spawn_detached(cmd)
     }
 }
 
@@ -65,7 +82,8 @@ fn launch_jetbrains_local(folder: &str) -> bool {
             use std::os::windows::process::CommandExt;
             cmd.creation_flags(0x08000000);
         }
-        if cmd.arg(folder).spawn().is_ok() {
+        cmd.arg(folder);
+        if spawn_detached(cmd) {
             return true;
         }
     }
@@ -91,7 +109,7 @@ fn launch_gateway_app() -> bool {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x08000000);
     }
-    cmd.spawn().is_ok()
+    spawn_detached(cmd)
 }
 
 #[tauri::command]
@@ -108,4 +126,33 @@ pub fn open_in_jetbrains(folder: String, remote_host: Option<String>) -> Result<
         );
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn trivial_command() -> std::process::Command {
+        #[cfg(target_os = "windows")]
+        {
+            let mut cmd = std::process::Command::new("cmd");
+            cmd.args(["/C", "exit", "0"]);
+            cmd
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            std::process::Command::new("true")
+        }
+    }
+
+    #[test]
+    fn spawn_detached_returns_true_and_reaps_the_child_without_blocking() {
+        assert!(spawn_detached(trivial_command()));
+    }
+
+    #[test]
+    fn spawn_detached_returns_false_for_a_missing_executable() {
+        let cmd = std::process::Command::new("atelier-jetbrains-test-nonexistent-binary");
+        assert!(!spawn_detached(cmd));
+    }
 }

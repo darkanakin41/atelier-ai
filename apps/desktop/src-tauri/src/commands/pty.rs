@@ -1,11 +1,12 @@
 use crate::commands::osc::{OscEvent, OscScanner};
+use crate::commands::pending_registry::{start_or_reject, stop_or_mark_pending, StartOutcome};
+use crate::commands::scrollback::{append_bytes_blocking, ScrollbackLocks};
 use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
-use std::fs::{self, File};
-use std::io::{BufWriter, Read, Write};
+use std::collections::{HashMap, HashSet};
+use std::io::{Read, Write};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -18,21 +19,40 @@ use tauri::{AppHandle, Emitter, Manager, State};
 static NEXT_GENERATION: AtomicU64 = AtomicU64::new(0);
 
 pub struct PtySession {
-    pub writer: Box<dyn Write + Send>,
-    pub master: Box<dyn MasterPty + Send>,
+    pub writer: Arc<Mutex<Box<dyn Write + Send>>>,
+    // Wrapped in a Mutex (even though `resize` only needs `&self`) purely so it
+    // can be cloned out from under the PtyMap lock like `writer` — Mutex<T> is
+    // Sync as long as T: Send, sidestepping the question of whether the
+    // portable_pty MasterPty impl is itself Sync.
+    pub master: Arc<Mutex<Box<dyn MasterPty + Send>>>,
     // Independent killer split off the child handle so we can terminate (and let
     // the reader thread reap) the process even while it sits in `child.wait()`.
     pub killer: Box<dyn ChildKiller + Send + Sync>,
     pub generation: u64,
+    // Swappable so a frontend pane that was unmounted (workspace backgrounded,
+    // not closed) can reattach a fresh Channel via `pty_attach` — the reader
+    // thread below always sends through whatever channel is currently here
+    // rather than the one captured when the child was spawned.
+    pub channel: Arc<Mutex<Channel<InvokeResponseBody>>>,
 }
 
 #[derive(Default)]
-pub struct PtyMap(pub Mutex<HashMap<String, PtySession>>);
+struct PtyMapInner {
+    sessions: HashMap<String, PtySession>,
+    // Ids for which `pty_kill` ran before the matching `pty_start` finished
+    // inserting its session (pane unmounted while the process was still
+    // spawning). Checked-and-consumed under the SAME lock acquisition as the
+    // insert in `pty_start`, so there's no window where a kill can be missed.
+    pending_kills: HashSet<String>,
+}
+
+#[derive(Default)]
+pub struct PtyMap(Mutex<PtyMapInner>);
 
 impl PtyMap {
     // Recover from a poisoned lock rather than propagate the panic: a panic in one
     // PTY command must not wedge every other pane's session ops.
-    fn lock(&self) -> MutexGuard<'_, HashMap<String, PtySession>> {
+    fn lock(&self) -> MutexGuard<'_, PtyMapInner> {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 }
@@ -49,7 +69,34 @@ fn close_session_detached(mut session: PtySession) {
     });
 }
 
+/// Remove `id`'s session iff `matches` holds for it (used for the reader
+/// thread's self-reap: only remove when this exit is still the live
+/// instance, not a stale generation superseded by a restart). Returns
+/// whether it matched (and was removed).
+fn reap_if<V>(sessions: &mut HashMap<String, V>, id: &str, matches: impl FnOnce(&V) -> bool) -> bool {
+    let is_match = sessions.get(id).is_some_and(matches);
+    if is_match {
+        sessions.remove(id);
+    }
+    is_match
+}
+
+/// Core of `pty_attach`: if a session is registered for `id`, run `swap` on it
+/// (used to replace its channel) and report true; otherwise report false so the
+/// caller falls back to `pty_start`. Generic over the stored value so the
+/// lookup/swap contract is unit-testable without a real PtySession/Channel.
+fn attach_if_present<V>(sessions: &HashMap<String, V>, id: &str, swap: impl FnOnce(&V)) -> bool {
+    match sessions.get(id) {
+        Some(v) => {
+            swap(v);
+            true
+        }
+        None => false,
+    }
+}
+
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct PtyStartArgs {
     id: String,
     command: String,
@@ -59,6 +106,10 @@ pub(crate) struct PtyStartArgs {
     cols: u16,
     #[serde(default)]
     env: HashMap<String, String>,
+    // When set, the reader thread below persists every chunk directly (rather
+    // than relying on the frontend to do it) — output survives a pane being
+    // backgrounded (workspace switched away from) with no listener attached.
+    scrollback_id: Option<String>,
 }
 
 #[derive(Serialize, Clone)]
@@ -88,8 +139,8 @@ pub fn pty_start(
     // Drop any stale session for this id (e.g. React StrictMode double-mount) under
     // the lock, closing it off-lock so a slow ConPTY teardown can't block.
     {
-        let mut map = state.lock();
-        if let Some(stale) = map.remove(&args.id) {
+        let mut inner = state.lock();
+        if let Some(stale) = inner.sessions.remove(&args.id) {
             close_session_detached(stale);
         }
     }
@@ -130,45 +181,57 @@ pub fn pty_start(
     let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
     let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
 
-    let log_writer: Option<BufWriter<File>> = app
-        .path()
-        .app_log_dir()
-        .ok()
-        .and_then(|dir| fs::create_dir_all(&dir).ok().map(|_| dir))
-        .and_then(|dir| File::create(dir.join(format!("{}.log", args.id))).ok())
-        .map(BufWriter::new);
-
     let generation = NEXT_GENERATION.fetch_add(1, Ordering::Relaxed);
+    let channel = Arc::new(Mutex::new(on_data));
+    let reader_channel = channel.clone();
+    let session = PtySession {
+        writer: Arc::new(Mutex::new(writer)),
+        master: Arc::new(Mutex::new(pair.master)),
+        killer,
+        generation,
+        channel,
+    };
 
-    // If a concurrent pty_start for the same id won the race, insert returns the
-    // displaced session — close it off-lock so it isn't leaked.
-    {
-        let mut map = state.lock();
-        if let Some(prev) = map.insert(
-            args.id.clone(),
-            PtySession {
-                writer,
-                master: pair.master,
-                killer,
-                generation,
-            },
-        ) {
-            close_session_detached(prev);
+    let outcome = {
+        let mut inner = state.lock();
+        let PtyMapInner { sessions, pending_kills } = &mut *inner;
+        start_or_reject(sessions, pending_kills, args.id.clone(), session)
+    };
+    match outcome {
+        // A kill was requested for this id while we were still spawning: tear
+        // down what we just built instead of leaving it live and unreachable
+        // (the frontend already unsubscribed its exit listener for this id) —
+        // and skip spawning the reader thread for a session that's already gone.
+        StartOutcome::RejectedPendingKill(session) => {
+            close_session_detached(session);
+            // The reader thread (which owns the child and calls child.wait())
+            // is never spawned on this early-return path, so reap the child
+            // here instead — a killed-but-never-waited child zombies on
+            // Unix/macOS until the app exits (Child::drop does not reap).
+            thread::spawn(move || {
+                let _ = child.wait();
+            });
+            return Ok(());
         }
+        // A concurrent pty_start for the same id won the race and inserted
+        // first — close the displaced (old) session off-lock so it isn't leaked.
+        StartOutcome::Displaced(prev) => close_session_detached(prev),
+        StartOutcome::Inserted => {}
     }
 
     let app_handle = app.clone();
     let id = args.id.clone();
+    let scrollback_id = args.scrollback_id.clone();
     thread::spawn(move || {
         let mut buf = [0u8; 4096];
-        let mut log = log_writer;
         let mut osc_scanner = OscScanner::new(is_remote);
         loop {
             match reader.read(&mut buf) {
                 Ok(0) => break,
                 Ok(n) => {
-                    if let Some(ref mut w) = log {
-                        let _ = w.write_all(&buf[..n]);
+                    if let Some(sb_id) = scrollback_id.as_deref() {
+                        let locks = app_handle.state::<ScrollbackLocks>();
+                        let _ = append_bytes_blocking(&app_handle, &locks, sb_id, &buf[..n]);
                     }
                     for event in osc_scanner.scan(&buf[..n]) {
                         match event {
@@ -186,29 +249,31 @@ pub fn pty_start(
                             }
                         }
                     }
-                    // Forward raw bytes over the per-session channel — no UTF-8
-                    // decode here, so multi-byte chars split across reads stay
-                    // intact for xterm's streaming decoder to reassemble.
-                    let _ = on_data.send(InvokeResponseBody::Raw(buf[..n].to_vec()));
+                    // Forward raw bytes over whichever channel is currently
+                    // attached — a pane reattaching after a background-unmount
+                    // swaps this via `pty_attach`. No UTF-8 decode here, so
+                    // multi-byte chars split across reads stay intact for
+                    // xterm's streaming decoder to reassemble.
+                    let ch = reader_channel.lock().unwrap_or_else(|e| e.into_inner());
+                    let _ = ch.send(InvokeResponseBody::Raw(buf[..n].to_vec()));
                 }
                 Err(_) => break,
             }
         }
-        if let Some(mut w) = log {
-            let _ = w.flush();
-        }
         let exit_code = child.wait().map(|s| s.exit_code() as i64).ok();
 
-        // Report the exit only if this instance is still the live session for `id`.
-        // Three cases collapse to one check: entry present with our generation = live
-        // (emit); entry absent = killed via pty_kill (suppress); entry present with a
-        // newer generation = replaced by a restart (suppress). Suppressing matters
-        // because pty-exit is keyed only by id, so a stale exit would otherwise be
-        // attributed to the live session and the frontend would kill it.
+        // Self-reap: remove this instance's PtyMap entry (if it's still the live
+        // one) right here, rather than waiting on a JS round trip that may never
+        // come (webview reload, HMR, or a listener race). Three cases collapse to
+        // one check: entry present with our generation = live (reap + emit);
+        // entry absent = already killed via pty_kill (suppress); entry present
+        // with a newer generation = replaced by a restart (suppress, don't touch
+        // the newer session). Suppressing matters because pty-exit is keyed only
+        // by id, so a stale exit would otherwise be attributed to the live session.
         let is_live = {
-            let map = app_handle.state::<PtyMap>();
-            let map = map.lock();
-            map.get(&id).is_some_and(|s| s.generation == generation)
+            let state = app_handle.state::<PtyMap>();
+            let mut inner = state.lock();
+            reap_if(&mut inner.sessions, &id, |s| s.generation == generation)
         };
         if is_live {
             let _ = app_handle.emit(
@@ -224,17 +289,38 @@ pub fn pty_start(
     Ok(())
 }
 
+// Attach a fresh channel to an already-running session (e.g. a pane whose
+// workspace was backgrounded and is now being remounted) without touching the
+// child process — the reader thread keeps running throughout, forwarding to
+// whatever channel is current. Returns false (not an error) when no live
+// session exists for `id`, so the caller falls back to `pty_start`.
+#[tauri::command]
+pub fn pty_attach(
+    state: State<'_, PtyMap>,
+    id: String,
+    on_data: Channel<InvokeResponseBody>,
+) -> Result<bool, String> {
+    let inner = state.lock();
+    Ok(attach_if_present(&inner.sessions, &id, |session| {
+        let mut ch = session.channel.lock().unwrap_or_else(|e| e.into_inner());
+        *ch = on_data;
+    }))
+}
+
 #[tauri::command]
 pub fn pty_write(state: State<'_, PtyMap>, id: String, data: String) -> Result<(), String> {
-    let mut map = state.lock();
-    let session = map
-        .get_mut(&id)
-        .ok_or_else(|| format!("no pty session: {id}"))?;
-    session
-        .writer
-        .write_all(data.as_bytes())
-        .map_err(|e| e.to_string())?;
-    session.writer.flush().map_err(|e| e.to_string())
+    // Clone the writer handle under the lock, then release it before the
+    // blocking write — mirroring the off-lock pattern already used for
+    // spawn/teardown (see close_session_detached above) so a wedged pane (child
+    // not draining stdin) can't stall every other pane's write/resize/start/kill.
+    let writer = {
+        let inner = state.lock();
+        inner.sessions.get(&id).map(|s| s.writer.clone())
+    }
+    .ok_or_else(|| format!("no pty session: {id}"))?;
+    let mut writer = writer.lock().unwrap_or_else(|e| e.into_inner());
+    writer.write_all(data.as_bytes()).map_err(|e| e.to_string())?;
+    writer.flush().map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -244,10 +330,13 @@ pub fn pty_resize(
     rows: u16,
     cols: u16,
 ) -> Result<(), String> {
-    let map = state.lock();
-    if let Some(session) = map.get(&id) {
-        session
-            .master
+    let master = {
+        let inner = state.lock();
+        inner.sessions.get(&id).map(|s| s.master.clone())
+    };
+    if let Some(master) = master {
+        let master = master.lock().unwrap_or_else(|e| e.into_inner());
+        master
             .resize(PtySize {
                 rows,
                 cols,
@@ -263,12 +352,105 @@ pub fn pty_resize(
 pub fn pty_kill(state: State<'_, PtyMap>, id: String) {
     // Take the session out under the lock, then release the lock before the
     // (potentially blocking) kill+drop so a slow ConPTY teardown can't stall
-    // other panes or the IPC worker thread.
+    // other panes or the IPC worker thread. If the session hasn't been
+    // inserted yet (pty_start is still spawning it), mark the id as pending-kill
+    // so pty_start tears it down the moment it's created instead of leaving it live.
     let session = {
-        let mut map = state.lock();
-        map.remove(&id)
+        let mut inner = state.lock();
+        let PtyMapInner { sessions, pending_kills } = &mut *inner;
+        stop_or_mark_pending(sessions, pending_kills, &id)
     };
     if let Some(session) = session {
         close_session_detached(session);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    // The generic race primitives (start_or_reject/stop_or_mark_pending) are
+    // unit-tested in pending_registry. Here we exercise the compositions the
+    // real pty_start/pty_kill/pty_attach/reader-thread produce TOGETHER, using
+    // plain stand-ins for the stored value instead of a real PtySession —
+    // spawning a real ConPTY here is unnecessary (the logic doesn't touch the
+    // PTY at all) and, worse, has hung the test binary in CI-like environments.
+
+    // pty_kill arriving between the reader-thread's absence and pty_start's
+    // insert (pane unmounted mid-spawn) must reject the start end-to-end, not
+    // leave a live, unreachable session — the exact sequence pty_kill then
+    // pty_start run against the shared registry.
+    #[test]
+    fn kill_arriving_between_stop_and_start_rejects_the_start() {
+        let mut sessions: HashMap<String, u64> = HashMap::new();
+        let mut pending_kills: HashSet<String> = HashSet::new();
+
+        assert!(stop_or_mark_pending(&mut sessions, &mut pending_kills, "a").is_none());
+        assert!(pending_kills.contains("a"));
+
+        match start_or_reject(&mut sessions, &mut pending_kills, "a".to_string(), 7u64) {
+            StartOutcome::RejectedPendingKill(session) => assert_eq!(session, 7),
+            _ => panic!("expected the interleaved kill to reject the start"),
+        }
+        assert!(!sessions.contains_key("a"));
+        assert!(pending_kills.is_empty());
+    }
+
+    // pty_attach against a live id runs its channel swap and reports true; once
+    // the reader thread has self-reaped that id (child exited), a later attach
+    // for the same id finds nothing and reports false — no stale entry, no
+    // panic — so the caller falls back to pty_start.
+    #[test]
+    fn attach_swaps_on_live_id_then_reports_missing_after_self_reap() {
+        use std::cell::Cell;
+        let mut sessions: HashMap<String, Cell<u64>> = HashMap::new();
+        sessions.insert("a".to_string(), Cell::new(1));
+
+        let swapped = attach_if_present(&sessions, "a", |cell| cell.set(2));
+        assert!(swapped);
+        assert_eq!(sessions.get("a").unwrap().get(), 2);
+
+        // Reader thread's self-reap removes the live instance.
+        assert!(reap_if(&mut sessions, "a", |_| true));
+
+        let swapped_again = attach_if_present(&sessions, "a", |cell| cell.set(3));
+        assert!(!swapped_again);
+    }
+
+    #[test]
+    fn self_reap_removes_only_the_matching_generation() {
+        let mut sessions: HashMap<String, u64> = HashMap::new();
+        sessions.insert("a".to_string(), 1);
+        // A restart replaces the entry before the first instance's exit is reaped.
+        sessions.insert("a".to_string(), 2);
+
+        // A stale (superseded) generation's exit must not remove the newer entry.
+        assert!(!reap_if(&mut sessions, "a", |gen| *gen == 1));
+        assert!(sessions.contains_key("a"));
+
+        // The current (matching) generation's exit does remove the entry.
+        assert!(reap_if(&mut sessions, "a", |gen| *gen == 2));
+        assert!(!sessions.contains_key("a"));
+    }
+
+    #[test]
+    fn reap_if_is_a_no_op_when_the_id_is_absent() {
+        let mut sessions: HashMap<String, u64> = HashMap::new();
+        assert!(!reap_if(&mut sessions, "missing", |_| true));
+    }
+
+    // Sanity check that Cursor (a plain in-memory Write+Read impl) is usable
+    // through the same Arc<Mutex<Box<dyn Write+Send>>> shape as the real writer,
+    // confirming the type narrowing in pty_write compiles the way it's exercised.
+    #[test]
+    fn writer_arc_mutex_shape_is_clonable_and_writable() {
+        let writer: Arc<Mutex<Box<dyn Write + Send>>> =
+            Arc::new(Mutex::new(Box::new(Cursor::new(Vec::new()))));
+        let cloned = writer.clone();
+        cloned.lock().unwrap().write_all(b"hi").unwrap();
+        drop(cloned);
+        // Ensure the write is visible through the original handle too.
+        writer.lock().unwrap().flush().unwrap();
     }
 }

@@ -9,11 +9,19 @@ export type SessionStartParams = {
   env?: Record<string, string>;
   rows: number;
   cols: number;
+  /** When set, the Rust reader thread persists every chunk to this scrollback id directly. */
+  scrollbackId?: string;
 };
 
 export interface PtyTransport {
   /** Start a session; raw output bytes are delivered to `onData` over a per-session channel. */
   start(params: SessionStartParams, onData: (bytes: Uint8Array) => void): Promise<void>;
+  /**
+   * Attach a fresh channel to an already-running session, without spawning a
+   * new child. Resolves `true` if a live session for `id` was found and
+   * attached; `false` if none exists (the caller should fall back to `start`).
+   */
+  attach(id: string, onData: (bytes: Uint8Array) => void): Promise<boolean>;
   write(id: string, data: string): void;
   resize(id: string, rows: number, cols: number): void;
   kill(id: string): void;
@@ -47,6 +55,12 @@ class TauriPtyTransport implements PtyTransport {
     const channel = new Channel<ArrayBuffer>();
     channel.onmessage = (message) => onData(new Uint8Array(message));
     await invoke("pty_start", { args: params, onData: channel });
+  }
+
+  async attach(id: string, onData: (bytes: Uint8Array) => void): Promise<boolean> {
+    const channel = new Channel<ArrayBuffer>();
+    channel.onmessage = (message) => onData(new Uint8Array(message));
+    return invoke<boolean>("pty_attach", { id, onData: channel });
   }
 
   write(id: string, data: string): void {

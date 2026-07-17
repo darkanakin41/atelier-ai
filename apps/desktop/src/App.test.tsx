@@ -5,10 +5,13 @@ import userEvent from "@testing-library/user-event";
 import { useNotifications } from "@/store/notifications";
 
 // --- Tauri stubs ---
-const winApi = vi.hoisted(() => ({ destroy: vi.fn() }));
+const winApi = vi.hoisted(() => ({
+  destroy: vi.fn(),
+  onFocusChanged: vi.fn(() => Promise.resolve(() => {})),
+}));
 vi.mock("@tauri-apps/api/window", () => ({
   getCurrentWindow: vi.fn(() => ({
-    onFocusChanged: vi.fn(() => Promise.resolve(() => {})),
+    onFocusChanged: winApi.onFocusChanged,
     setTitle: vi.fn(() => Promise.resolve()),
     destroy: winApi.destroy,
     minimize: vi.fn(() => Promise.resolve()),
@@ -244,7 +247,7 @@ vi.mock("@/components/SessionPane", () => ({
     paneApi.onCwdChangeById[props.session.sessionId] = props.onCwdChange;
     paneApi.onShellReadyById[props.session.sessionId] = props.onShellReady;
     paneApi.onSplitById[props.session.sessionId] = props.onSplit;
-    return <div data-testid="session-pane" />;
+    return <div data-testid="session-pane" data-session-id={props.session.sessionId} />;
   },
 }));
 vi.mock("@/components/organisms/SettingsScreen", () => ({ SettingsScreen: () => <div /> }));
@@ -295,6 +298,7 @@ beforeEach(() => {
   eventApi.quitRequestedCb = undefined;
   eventApi.listen.mockClear();
   winApi.destroy.mockReset();
+  winApi.onFocusChanged.mockReset().mockImplementation(() => Promise.resolve(() => {}));
   toastApi.toast.mockReset();
   toastApi.toast.error.mockReset();
   toastApi.toast.info.mockReset();
@@ -429,6 +433,24 @@ describe("resize mode", () => {
     fireEvent.keyDown(window, { key: "Escape" });
     expect(spy).toHaveBeenCalled();
     window.removeEventListener("focus-terminal:s1", spy);
+  });
+
+  it("does not leak the window focus listener when unmounted before onFocusChanged resolves", async () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { ...LAYOUT, activeSessionId: "s1" } };
+    const unlisten = vi.fn();
+    let resolveFocus!: (fn: () => void) => void;
+    winApi.onFocusChanged.mockImplementationOnce(
+      () => new Promise<() => void>((resolve) => { resolveFocus = resolve; }),
+    );
+
+    const { unmount } = renderApp();
+    unmount();
+    resolveFocus(unlisten);
+    await act(async () => { await Promise.resolve(); });
+
+    expect(unlisten).toHaveBeenCalledOnce();
   });
 });
 
@@ -1471,6 +1493,49 @@ describe("close-focused-pane shortcut (Ctrl+Alt+W)", () => {
     fireEvent.keyDown(window, { ctrlKey: true, altKey: true, key: "w" });
     expect(mockStore.closeSession).not.toHaveBeenCalled();
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+});
+
+describe("only the active workspace's pane tree is mounted", () => {
+  const wsB = { ...WORKBENCH, id: "ws-b", name: "WB B" };
+
+  it("renders exactly one SessionPane even when another workspace's layout also has sessions", () => {
+    mockStore.workspaces = [WORKBENCH, wsB];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = {
+      [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") },
+      [wsB.id]: { activeSessionId: "s2", root: { id: "r2", type: "leaf" as const, session: { sessionId: "s2", kind: "agent" as const, status: "idle" } } },
+    };
+    renderApp();
+    const panes = screen.getAllByTestId("session-pane");
+    expect(panes).toHaveLength(1);
+    expect(panes[0]).toHaveAttribute("data-session-id", "s1");
+  });
+
+  it("unmounts the previous workspace's pane and mounts the new one's when activeId switches", () => {
+    mockStore.workspaces = [WORKBENCH, wsB];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = {
+      [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") },
+      [wsB.id]: { activeSessionId: "s2", root: { id: "r2", type: "leaf" as const, session: { sessionId: "s2", kind: "agent" as const, status: "idle" } } },
+    };
+    const { rerender } = renderApp();
+    expect(screen.getByTestId("session-pane")).toHaveAttribute("data-session-id", "s1");
+
+    mockStore.activeId = wsB.id;
+    rerender(<App />);
+
+    const panes = screen.getAllByTestId("session-pane");
+    expect(panes).toHaveLength(1);
+    expect(panes[0]).toHaveAttribute("data-session-id", "s2");
+  });
+
+  it("renders no SessionPane when no workspace is active, even if layouts hold sessions", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = null;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
+    renderApp();
+    expect(screen.queryByTestId("session-pane")).not.toBeInTheDocument();
   });
 });
 

@@ -5,6 +5,7 @@ pub mod preview;
 pub mod fs;
 pub mod jetbrains;
 pub mod osc;
+pub mod pending_registry;
 pub mod pty;
 pub mod remote_file;
 pub mod scrollback;

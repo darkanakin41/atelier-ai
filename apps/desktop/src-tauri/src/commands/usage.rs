@@ -235,11 +235,9 @@ fn load_disk(app: &AppHandle) -> HashMap<String, HashMap<String, FileStats>> {
         .unwrap_or_default()
 }
 
-fn save_disk(app: &AppHandle, map: &HashMap<String, HashMap<String, FileStats>>) {
-    if let Some(p) = cache_file(app) {
-        if let Ok(s) = serde_json::to_string(map) {
-            let _ = fs::write(p, s);
-        }
+fn save_disk_at(path: &std::path::Path, map: &HashMap<String, HashMap<String, FileStats>>) {
+    if let Ok(s) = serde_json::to_string(map) {
+        let _ = fs::write(path, s);
     }
 }
 
@@ -308,15 +306,47 @@ fn local_usage_inner(old: &HashMap<String, FileStats>) -> HashMap<String, FileSt
     rebuild_submap(&listing, old, fresh)
 }
 
+/// Insert `submap` under `host` and persist to disk only if that host's
+/// entry actually changed — a bare "show me usage" call shouldn't rewrite the
+/// whole cache file when nothing on disk changed since the last read.
+fn save_if_changed_at(
+    path: &std::path::Path,
+    guard: &mut HashMap<String, HashMap<String, FileStats>>,
+    host: String,
+    submap: HashMap<String, FileStats>,
+) -> bool {
+    if guard.get(&host) != Some(&submap) {
+        guard.insert(host, submap);
+        save_disk_at(path, guard);
+        true
+    } else {
+        false
+    }
+}
+
+fn save_if_changed(
+    app: &AppHandle,
+    guard: &mut HashMap<String, HashMap<String, FileStats>>,
+    host: String,
+    submap: HashMap<String, FileStats>,
+) {
+    if let Some(p) = cache_file(app) {
+        save_if_changed_at(&p, guard, host, submap);
+    }
+}
+
 #[tauri::command]
 pub async fn read_local_usage(
     app: AppHandle,
     cache: State<'_, UsageCache>,
 ) -> Result<UsageStats, String> {
+    // One disk read shared by the "old" snapshot below and the in-memory cache
+    // seed, instead of parsing usage-cache.json twice per call.
+    let mut disk = load_disk(&app);
+    let old = disk.get("local").cloned().unwrap_or_default();
     // Parsing ~/.claude/projects can be hundreds of MB; run it off the IPC
     // thread so a heavy local scan never blocks the webview or delays the other
     // machines' results.
-    let old = load_disk(&app).remove("local").unwrap_or_default();
     let submap = tauri::async_runtime::spawn_blocking(move || local_usage_inner(&old))
         .await
         .map_err(|e| e.to_string())?;
@@ -325,10 +355,9 @@ pub async fn read_local_usage(
 
     let mut guard = cache.0.lock().unwrap_or_else(|e| e.into_inner());
     if guard.is_empty() {
-        *guard = load_disk(&app);
+        *guard = std::mem::take(&mut disk);
     }
-    guard.insert("local".to_string(), submap);
-    save_disk(&app, &guard);
+    save_if_changed(&app, &mut guard, "local".to_string(), submap);
     Ok(stats)
 }
 
@@ -434,7 +463,10 @@ pub async fn read_remote_usage(
     app: AppHandle,
     cache: State<'_, UsageCache>,
 ) -> Result<UsageStats, String> {
-    let old = load_disk(&app).remove(&host).unwrap_or_default();
+    // One disk read shared by the "old" snapshot below and the in-memory cache
+    // seed, instead of parsing usage-cache.json twice per call.
+    let mut disk = load_disk(&app);
+    let old = disk.get(&host).cloned().unwrap_or_default();
     let h = host.clone();
     let submap = tauri::async_runtime::spawn_blocking(move || remote_usage_inner(&h, &old))
         .await
@@ -445,10 +477,9 @@ pub async fn read_remote_usage(
     // Re-load under the in-memory lock so concurrent hosts don't clobber each other.
     let mut guard = cache.0.lock().unwrap_or_else(|e| e.into_inner());
     if guard.is_empty() {
-        *guard = load_disk(&app);
+        *guard = std::mem::take(&mut disk);
     }
-    guard.insert(host, submap);
-    save_disk(&app, &guard);
+    save_if_changed(&app, &mut guard, host, submap);
     Ok(stats)
 }
 
@@ -654,6 +685,61 @@ mod tests {
     #[test]
     fn session_id_from_path_none_for_empty() {
         assert_eq!(session_id_from_path(""), None);
+    }
+
+    // `save_if_changed` needs an `AppHandle` to call `save_disk`, which unit
+    // tests can't construct without standing up a Tauri app; these pin the
+    // `HashMap` equality semantics it gates the write on instead.
+    #[test]
+    fn identical_submaps_compare_equal_so_a_rewrite_is_skippable() {
+        let mut guard: HashMap<String, HashMap<String, FileStats>> = HashMap::new();
+        let submap = HashMap::from([("a".to_string(), fs_with(vec![], 1, "1"))]);
+        guard.insert("local".to_string(), submap.clone());
+        assert_eq!(guard.get("local"), Some(&submap));
+    }
+
+    #[test]
+    fn a_changed_submap_compares_unequal_so_a_rewrite_fires() {
+        let mut guard: HashMap<String, HashMap<String, FileStats>> = HashMap::new();
+        guard.insert("local".to_string(), HashMap::from([("a".to_string(), fs_with(vec![], 1, "1"))]));
+        let new_submap = HashMap::from([("a".to_string(), fs_with(vec![], 2, "2"))]);
+        assert_ne!(guard.get("local"), Some(&new_submap));
+    }
+
+    // Exercises the compare-then-write branch directly against a scratch file
+    // (the `AppHandle`-free core `save_if_changed` delegates to), pinning the
+    // actual behaviour the redundant-write fix introduced.
+    #[test]
+    fn save_if_changed_at_creates_then_skips_then_rewrites() {
+        let dir = std::env::temp_dir().join(format!("atelier-usage-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("usage-cache.json");
+        let _ = std::fs::remove_file(&path);
+
+        let read_disk = |p: &std::path::Path| -> HashMap<String, HashMap<String, FileStats>> {
+            serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap()
+        };
+
+        let mut guard: HashMap<String, HashMap<String, FileStats>> = HashMap::new();
+        let submap = HashMap::from([("a".to_string(), fs_with(vec![], 1, "1"))]);
+
+        // No file yet → writes and creates it with the right content.
+        assert!(save_if_changed_at(&path, &mut guard, "local".to_string(), submap.clone()));
+        assert!(path.exists());
+        assert_eq!(read_disk(&path).get("local"), Some(&submap));
+
+        // Same content again → no rewrite (return false, mtime unchanged).
+        let mtime_before = std::fs::metadata(&path).unwrap().modified().unwrap();
+        assert!(!save_if_changed_at(&path, &mut guard, "local".to_string(), submap.clone()));
+        let mtime_after = std::fs::metadata(&path).unwrap().modified().unwrap();
+        assert_eq!(mtime_before, mtime_after, "identical content must not rewrite the file");
+
+        // Different content → rewrites, disk reflects the new value.
+        let changed = HashMap::from([("a".to_string(), fs_with(vec![], 2, "2"))]);
+        assert!(save_if_changed_at(&path, &mut guard, "local".to_string(), changed.clone()));
+        assert_eq!(read_disk(&path).get("local"), Some(&changed));
+
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]

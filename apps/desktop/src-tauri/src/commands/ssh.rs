@@ -33,6 +33,38 @@ pub fn ssh_exec(host: &str, remote_cmd: &str) -> Command {
     ssh_exec_opts(host, remote_cmd, &[])
 }
 
+/// Build an ssh Command with connection multiplexing against `control_path`, so
+/// repeated calls against the same path reuse one TCP/auth handshake instead of
+/// paying for a fresh negotiation every time (used by status_watch_remote_start's
+/// 1s poll loop, which otherwise spawns a brand-new ssh process every tick).
+/// ControlMaster=auto degrades to a plain connection if the control socket can't
+/// be created (e.g. a platform/path without AF_UNIX support), so this is safe to
+/// use unconditionally.
+pub fn ssh_exec_multiplexed(host: &str, remote_cmd: &str, control_path: &Path) -> Command {
+    let control_opt = format!("ControlPath={}", control_path.display());
+    ssh_exec_opts(
+        host,
+        remote_cmd,
+        &["-o", "ControlMaster=auto", "-o", &control_opt, "-o", "ControlPersist=30"],
+    )
+}
+
+/// Best-effort: ask the multiplexed master for `control_path` to exit, so a
+/// stopped watch doesn't leave it lingering for the full ControlPersist window.
+pub fn ssh_close_multiplexed(host: &str, control_path: &Path) -> Result<(), String> {
+    let output = ssh_close_command(host, control_path)
+        .output()
+        .map_err(|e| e.to_string())?;
+    check_ssh_output(&output)
+}
+
+fn ssh_close_command(host: &str, control_path: &Path) -> Command {
+    let control_opt = format!("ControlPath={}", control_path.display());
+    let mut cmd = ssh_command();
+    cmd.args(["-o", "ControlMaster=auto", "-o", &control_opt, "-O", "exit", "--", host]);
+    cmd
+}
+
 /// Map a finished ssh process to `Ok(())` or the trimmed stderr (falling back to
 /// the exit status when stderr is empty).
 pub fn check_ssh_output(output: &Output) -> Result<(), String> {
@@ -193,6 +225,36 @@ mod tests {
         let dd = args.iter().position(|a| a == "--").expect("`--` present");
         assert_eq!(args[dd + 1], "-weirdhost");
         assert_eq!(args[dd + 2], "echo hi");
+    }
+
+    #[test]
+    fn ssh_exec_multiplexed_includes_control_master_options() {
+        let cmd = ssh_exec_multiplexed("host", "echo hi", Path::new("/tmp/atelier-ssh-test.sock"));
+        let args: Vec<String> = cmd
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert!(args.iter().any(|a| a == "ControlMaster=auto"));
+        assert!(args.iter().any(|a| a == "ControlPath=/tmp/atelier-ssh-test.sock"));
+        assert!(args.iter().any(|a| a == "ControlPersist=30"));
+        let dd = args.iter().position(|a| a == "--").expect("`--` present");
+        assert_eq!(args[dd + 1], "host");
+        assert_eq!(args[dd + 2], "echo hi");
+    }
+
+    #[test]
+    fn ssh_close_multiplexed_builds_exit_command() {
+        let cmd = ssh_close_command("host", Path::new("/tmp/atelier-ssh-test.sock"));
+        let args: Vec<String> = cmd
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert!(args.iter().any(|a| a == "ControlMaster=auto"));
+        assert!(args.iter().any(|a| a == "ControlPath=/tmp/atelier-ssh-test.sock"));
+        let o = args.iter().position(|a| a == "-O").expect("`-O` present");
+        assert_eq!(args[o + 1], "exit");
+        let dd = args.iter().position(|a| a == "--").expect("`--` present");
+        assert_eq!(args[dd + 1], "host");
     }
 
     #[test]

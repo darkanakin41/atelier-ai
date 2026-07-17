@@ -2,11 +2,17 @@ import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
 import { useBackend } from "@/store/backend";
 import { mergeSkills, type MergedSkill, type LocalSkill } from "@/lib/mergeSkills";
+import { bumpRecency, evictBeyondCap } from "@/lib/lruOrder";
 import type { SkillFile } from "@atelier/shared";
 
 type Scope = "user" | "project";
 
 const SKILLS_TTL = 5 * 60 * 1000;
+
+// Bounds the number of distinct folder|host workspaces cached (LRU cap-and-evict
+// via lib/lruOrder, shared with the WebGL renderer pool) so a user who visits
+// many workspaces over a session doesn't grow this forever.
+const CACHE_CAP = 16;
 
 type CacheEntry = { rows: MergedSkill[]; serverAvailable: boolean; fetchedAt: number };
 
@@ -17,6 +23,8 @@ type State = {
   currentKey: string | null;
   serverAvailable: boolean;
   cache: Record<string, CacheEntry>;
+  // Recency order, most-recently-used first; parallel to `cache`'s keys.
+  cacheOrder: string[];
   view: (workspaceId: string, folder: string, remoteHost: string | null) => Promise<void>;
   refresh: (workspaceId: string, folder: string, remoteHost: string | null) => Promise<void>;
   install: (name: string, scope: Scope, folder: string, remoteHost: string | null) => Promise<void>;
@@ -70,10 +78,16 @@ function fetchInto(
     .then(([local, server]) => {
       const rows = mergeSkills(server, local);
       const entry: CacheEntry = { rows, serverAvailable, fetchedAt: Date.now() };
-      set((s) => ({
-        cache: { ...s.cache, [key]: entry },
-        ...(s.currentKey === key ? { rows, serverAvailable, status: "done", error: null } : {}),
-      }));
+      set((s) => {
+        const cache = { ...s.cache, [key]: entry };
+        const { kept, evicted } = evictBeyondCap(bumpRecency(s.cacheOrder, key), CACHE_CAP);
+        for (const k of evicted) delete cache[k];
+        return {
+          cache,
+          cacheOrder: kept,
+          ...(s.currentKey === key ? { rows, serverAvailable, status: "done", error: null } : {}),
+        };
+      });
     })
     .catch((e) => {
       if (get().currentKey === key) set({ status: "error", error: e instanceof Error ? e.message : String(e) });
@@ -87,12 +101,20 @@ export const useSkills = create<State>((set, get) => ({
   currentKey: null,
   serverAvailable: true,
   cache: {},
+  cacheOrder: [],
 
   view: async (_workspaceId, folder, remoteHost) => {
     const key = `${folder}|${remoteHost ?? ""}`;
     const entry = get().cache[key];
     if (entry) {
-      set({ currentKey: key, rows: entry.rows, serverAvailable: entry.serverAvailable, status: "done", error: null });
+      set((s) => ({
+        currentKey: key,
+        rows: entry.rows,
+        serverAvailable: entry.serverAvailable,
+        status: "done",
+        error: null,
+        cacheOrder: bumpRecency(s.cacheOrder, key),
+      }));
       if (Date.now() - entry.fetchedAt > SKILLS_TTL) await fetchInto(set, get, key, folder, remoteHost, true);
       return;
     }

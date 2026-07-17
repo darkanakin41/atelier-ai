@@ -5,6 +5,8 @@
 //
 // Pure bookkeeping: the actual addon attach/dispose are injected as callbacks so
 // this has no xterm/DOM dependency and is unit-tested in isolation.
+import { bumpRecency, evictBeyondCap } from "./lruOrder";
+
 export type RendererSlot = {
   onAcquire: () => void;
   onEvict: () => void;
@@ -50,11 +52,11 @@ export class RendererPool {
   }
 
   private bump(key: string): void {
-    this.order = [key, ...this.order.filter((k) => k !== key)];
+    this.order = bumpRecency(this.order, key);
   }
 
   private reconcile(): void {
-    const winners = this.order.filter((k) => this.visible.has(k)).slice(0, this.cap);
+    const { kept: winners } = evictBeyondCap(this.order.filter((k) => this.visible.has(k)), this.cap);
     const desired = new Set(winners);
 
     for (const key of Array.from(this.active)) {

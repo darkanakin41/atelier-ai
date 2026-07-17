@@ -397,6 +397,21 @@ describe("PtyWatcher unexpected close", () => {
   });
 });
 
+describe("toBase64", () => {
+  it("encodes bytes losslessly for a buffer larger than the chunk size", async () => {
+    const { toBase64, fromBase64 } = await import("./ptyStreaming");
+    const original = new Uint8Array(70000);
+    for (let i = 0; i < original.length; i++) original[i] = i % 256;
+    const encoded = toBase64(original);
+    expect(Array.from(fromBase64(encoded))).toEqual(Array.from(original));
+  });
+
+  it("encodes an empty buffer as an empty string", async () => {
+    const { toBase64 } = await import("./ptyStreaming");
+    expect(toBase64(new Uint8Array())).toBe("");
+  });
+});
+
 describe("fromBase64", () => {
   it("round-trips through btoa", async () => {
     const { fromBase64 } = await import("./ptyStreaming");

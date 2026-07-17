@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook } from "@testing-library/react";
-import { collectLeaves, findLeaf } from "@/lib/paneTree";
-import type { PaneNode, LeafNode, SplitNode } from "@/lib/workspaceTypes";
+import { collectLeaves, findLeaf, makeLeaf } from "@/lib/paneTree";
+import type { PaneNode, LeafNode, SplitNode, Session } from "@/lib/workspaceTypes";
 
 const { mockGet, mockSet, mockSave, mockInvoke } = vi.hoisted(() => ({
   mockGet: vi.fn(),
@@ -762,6 +762,23 @@ describe("useWorkspaces.remove", () => {
 
     await useWorkspaces.getState().remove("ws-1");
     expect(useWorkspaces.getState().pendingSync).toContain("ws-1");
+  });
+
+  it("clears scrollback for every pane in the removed workspace's layout", async () => {
+    const ws = makeWs({ id: "ws-1" });
+    const leafA = makeLeaf({ sessionId: "s-a", kind: "agent", status: "idle", scrollbackId: "sb-a" } as Session);
+    const leafB = makeLeaf({ sessionId: "s-b", kind: "agent", status: "idle", scrollbackId: "sb-b" } as Session);
+    useWorkspaces.setState({
+      workspaces: [ws],
+      layouts: { "ws-1": { root: { id: "split", type: "split", direction: "horizontal", children: [leafA, leafB], sizes: [0.5, 0.5] } as PaneNode, activeSessionId: "s-a" } },
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    mockClient.deleteWorkspace.mockResolvedValue(undefined);
+    mockInvoke.mockClear();
+
+    await useWorkspaces.getState().remove("ws-1");
+
+    expect(mockInvoke).toHaveBeenCalledWith("scrollback_clear", { id: "sb-a" });
+    expect(mockInvoke).toHaveBeenCalledWith("scrollback_clear", { id: "sb-b" });
   });
 });
 

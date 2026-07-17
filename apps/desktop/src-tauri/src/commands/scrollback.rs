@@ -40,6 +40,21 @@ impl ScrollbackLocks {
             .or_insert_with(|| std::sync::Arc::new(tokio::sync::Mutex::new(())))
             .clone()
     }
+
+    // Removes `id`'s entry only if nothing besides this map currently holds a
+    // clone of its Arc (strong_count == 1) — i.e. no concurrent
+    // append/read/clear for this id is in flight. Safe against a race with a
+    // fresh `lock_for` for the same id because both lock the same outer
+    // std::sync::Mutex: a `lock_for` that's already cloned the Arc bumps the
+    // count before we can observe 1, and any `lock_for` that runs after we
+    // remove just creates a brand-new Mutex — which is fine, since removal
+    // only happens when no one was relying on the old one.
+    fn remove_if_unused(&self, id: &str) {
+        let mut map = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if map.get(id).is_some_and(|arc| std::sync::Arc::strong_count(arc) == 1) {
+            map.remove(id);
+        }
+    }
 }
 
 // `id` is a pane-generated UUID, never user input, but treat it as untrusted
@@ -71,42 +86,58 @@ fn should_trim(len: u64) -> bool {
     len > MAX_SCROLLBACK_BYTES + TRIM_SLACK_BYTES
 }
 
-#[tauri::command]
-pub async fn scrollback_append(
-    app: AppHandle,
-    locks: tauri::State<'_, ScrollbackLocks>,
-    id: String,
-    data: String,
+// Shared by the (blocking, reader-thread) and async append paths: write the
+// chunk, then amortized-trim if the file has grown past the cap.
+fn write_and_maybe_trim(path: &PathBuf, bytes: &[u8]) -> Result<(), AppError> {
+    use std::io::Write;
+    let mut opts = std::fs::OpenOptions::new();
+    opts.create(true).append(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut file = opts.open(path).map_err(AppError::io)?;
+    file.write_all(bytes).map_err(AppError::io)?;
+    drop(file);
+
+    let len = std::fs::metadata(path).map_err(AppError::io)?.len();
+    if should_trim(len) {
+        let existing = std::fs::read(path).map_err(AppError::io)?;
+        std::fs::write(path, trim_to_cap(&existing, MAX_SCROLLBACK_BYTES as usize))
+            .map_err(AppError::io)?;
+    }
+    Ok(())
+}
+
+// Persist a PTY chunk directly from the reader thread (a plain OS thread, not
+// an async task) so scrollback capture doesn't depend on the frontend having
+// a mounted listener — a backgrounded pane's output is still on disk when its
+// workspace is switched back to. `blocking_lock` (rather than `.lock_owned().await`)
+// is the tokio Mutex's documented escape hatch for exactly this: acquiring its
+// FIFO wait queue from outside the async runtime.
+pub fn append_bytes_blocking(
+    app: &AppHandle,
+    locks: &ScrollbackLocks,
+    id: &str,
+    bytes: &[u8],
 ) -> Result<(), AppError> {
-    let bytes = STANDARD.decode(&data).map_err(AppError::parse)?;
-    let path = scrollback_path(&app, &id)?;
-    let guard = locks.lock_for(&id).lock_owned().await;
+    let path = scrollback_path(app, id)?;
+    append_bytes_blocking_at(&path, locks, id, bytes)
+}
 
-    tauri::async_runtime::spawn_blocking(move || {
-        let _guard = guard;
-
-        use std::io::Write;
-        let mut opts = std::fs::OpenOptions::new();
-        opts.create(true).append(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            opts.mode(0o600);
-        }
-        let mut file = opts.open(&path).map_err(AppError::io)?;
-        file.write_all(&bytes).map_err(AppError::io)?;
-        drop(file);
-
-        let len = std::fs::metadata(&path).map_err(AppError::io)?.len();
-        if should_trim(len) {
-            let existing = std::fs::read(&path).map_err(AppError::io)?;
-            std::fs::write(&path, trim_to_cap(&existing, MAX_SCROLLBACK_BYTES as usize))
-                .map_err(AppError::io)?;
-        }
-        Ok(())
-    })
-    .await
-    .map_err(AppError::io)?
+// AppHandle-independent core of append_bytes_blocking: acquire id's FIFO lock,
+// then write. Split out so the lock+write path is testable without a real
+// AppHandle (path resolution is the only AppHandle-dependent step).
+fn append_bytes_blocking_at(
+    path: &PathBuf,
+    locks: &ScrollbackLocks,
+    id: &str,
+    bytes: &[u8],
+) -> Result<(), AppError> {
+    let lock = locks.lock_for(id);
+    let _guard = lock.blocking_lock();
+    write_and_maybe_trim(path, bytes)
 }
 
 // Keep only the last `cap` bytes — a session's scrollback is read back
@@ -150,7 +181,7 @@ pub async fn scrollback_clear(
     let path = scrollback_path(&app, &id)?;
     let guard = locks.lock_for(&id).lock_owned().await;
 
-    tauri::async_runtime::spawn_blocking(move || {
+    let result = tauri::async_runtime::spawn_blocking(move || {
         let _guard = guard;
         match std::fs::remove_file(&path) {
             Ok(()) => Ok(()),
@@ -159,7 +190,13 @@ pub async fn scrollback_clear(
         }
     })
     .await
-    .map_err(AppError::io)?
+    .map_err(AppError::io)?;
+
+    // The scrollback file (and this id) are gone for good once cleared — a
+    // pane's scrollbackId is never reused after a reset/close — so this is
+    // the right point to drop the id's lock entry instead of growing forever.
+    locks.remove_if_unused(&id);
+    result
 }
 
 #[cfg(test)]
@@ -190,6 +227,45 @@ mod tests {
         assert_eq!(trim_to_cap(b"abcdef", 3), b"def");
     }
 
+    // write_and_maybe_trim is the pure file-IO core shared by the blocking
+    // (reader-thread) and, previously, async append paths — exercised directly
+    // against a scratch file so it doesn't need a Tauri AppHandle.
+    #[test]
+    fn write_and_maybe_trim_appends_across_multiple_calls() {
+        let dir = std::env::temp_dir().join(format!("atelier-scrollback-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("append.bin");
+        let _ = std::fs::remove_file(&path);
+
+        write_and_maybe_trim(&path, b"hello ").unwrap();
+        write_and_maybe_trim(&path, b"world").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"hello world");
+
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn write_and_maybe_trim_trims_once_past_cap_plus_slack() {
+        let dir = std::env::temp_dir().join(format!("atelier-scrollback-test-trim-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("trim.bin");
+        let _ = std::fs::remove_file(&path);
+
+        // Prime the file just past the trim threshold in one write, then
+        // append one more byte to trigger the trim on the next call.
+        let filler = vec![b'a'; (MAX_SCROLLBACK_BYTES + TRIM_SLACK_BYTES) as usize];
+        write_and_maybe_trim(&path, &filler).unwrap();
+        assert_eq!(std::fs::metadata(&path).unwrap().len(), MAX_SCROLLBACK_BYTES + TRIM_SLACK_BYTES);
+
+        write_and_maybe_trim(&path, b"z").unwrap();
+        let len = std::fs::metadata(&path).unwrap().len();
+        assert_eq!(len, MAX_SCROLLBACK_BYTES, "must be trimmed back down to the cap");
+        let contents = std::fs::read(&path).unwrap();
+        assert_eq!(contents.last(), Some(&b'z'), "the newest byte must survive the trim");
+
+        let _ = std::fs::remove_file(&path);
+    }
+
     #[test]
     fn lock_for_returns_the_same_arc_for_the_same_id_and_distinct_arcs_for_others() {
         let locks = ScrollbackLocks::default();
@@ -198,6 +274,111 @@ mod tests {
         let b = locks.lock_for("session-b");
         assert!(std::sync::Arc::ptr_eq(&a1, &a2));
         assert!(!std::sync::Arc::ptr_eq(&a1, &b));
+    }
+
+    #[test]
+    fn remove_if_unused_removes_the_entry_when_no_other_clone_is_held() {
+        let locks = ScrollbackLocks::default();
+        let arc1 = locks.lock_for("id");
+        let ptr1 = std::sync::Arc::as_ptr(&arc1);
+        drop(arc1);
+        locks.remove_if_unused("id");
+        let arc2 = locks.lock_for("id");
+        assert_ne!(std::sync::Arc::as_ptr(&arc2), ptr1, "a fresh mutex must be created after removal");
+    }
+
+    #[test]
+    fn remove_if_unused_keeps_the_entry_when_another_clone_is_held() {
+        let locks = ScrollbackLocks::default();
+        let arc1 = locks.lock_for("id");
+        let ptr1 = std::sync::Arc::as_ptr(&arc1);
+        let _held = locks.lock_for("id"); // simulates a concurrent in-flight operation
+        locks.remove_if_unused("id");
+        let arc2 = locks.lock_for("id");
+        assert_eq!(std::sync::Arc::as_ptr(&arc2), ptr1, "must not remove while another clone is in use");
+    }
+
+    #[test]
+    fn remove_if_unused_is_a_no_op_for_an_absent_id() {
+        let locks = ScrollbackLocks::default();
+        locks.remove_if_unused("never-inserted");
+    }
+
+    // Exercises the real append_bytes_blocking_at (the AppHandle-independent
+    // core of append_bytes_blocking): the id lock is acquired and the chunk is
+    // written and appended across calls.
+    #[test]
+    fn append_bytes_blocking_at_appends_under_the_id_lock() {
+        let dir =
+            std::env::temp_dir().join(format!("atelier-scrollback-test-blk-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("blocking.bin");
+        let _ = std::fs::remove_file(&path);
+        let locks = ScrollbackLocks::default();
+
+        append_bytes_blocking_at(&path, &locks, "id", b"hello ").unwrap();
+        append_bytes_blocking_at(&path, &locks, "id", b"world").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"hello world");
+
+        let _ = std::fs::remove_file(&path);
+    }
+
+    // Two threads appending to the SAME id must serialize on the shared lock, so
+    // both large writes land intact rather than interleaving byte-for-byte.
+    #[test]
+    fn append_bytes_blocking_at_serializes_concurrent_same_id_writes() {
+        let dir = std::env::temp_dir()
+            .join(format!("atelier-scrollback-test-race-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("race.bin");
+        let _ = std::fs::remove_file(&path);
+        let locks = std::sync::Arc::new(ScrollbackLocks::default());
+
+        let chunk_a = vec![b'a'; 256 * 1024];
+        let chunk_b = vec![b'b'; 256 * 1024];
+
+        let (p1, l1, c1) = (path.clone(), locks.clone(), chunk_a.clone());
+        let (p2, l2, c2) = (path.clone(), locks.clone(), chunk_b.clone());
+        let t1 = std::thread::spawn(move || append_bytes_blocking_at(&p1, &l1, "same", &c1));
+        let t2 = std::thread::spawn(move || append_bytes_blocking_at(&p2, &l2, "same", &c2));
+        t1.join().unwrap().unwrap();
+        t2.join().unwrap().unwrap();
+
+        let contents = std::fs::read(&path).unwrap();
+        assert_eq!(contents.len(), chunk_a.len() + chunk_b.len());
+        // Each write is atomic under the lock: the file is one full chunk
+        // followed by the other, never interleaved.
+        let first_ok = contents[..chunk_a.len()].iter().all(|&b| b == b'a')
+            && contents[chunk_a.len()..].iter().all(|&b| b == b'b');
+        let second_ok = contents[..chunk_b.len()].iter().all(|&b| b == b'b')
+            && contents[chunk_b.len()..].iter().all(|&b| b == b'a');
+        assert!(first_ok || second_ok, "concurrent same-id writes interleaved");
+
+        let _ = std::fs::remove_file(&path);
+    }
+
+    // Different ids resolve to different lock Arcs, so they never block each
+    // other and each writes to its own file.
+    #[test]
+    fn append_bytes_blocking_at_uses_distinct_locks_per_id() {
+        let dir =
+            std::env::temp_dir().join(format!("atelier-scrollback-test-ids-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path_a = dir.join("a.bin");
+        let path_b = dir.join("b.bin");
+        let _ = std::fs::remove_file(&path_a);
+        let _ = std::fs::remove_file(&path_b);
+        let locks = ScrollbackLocks::default();
+
+        append_bytes_blocking_at(&path_a, &locks, "id-a", b"aaa").unwrap();
+        append_bytes_blocking_at(&path_b, &locks, "id-b", b"bbb").unwrap();
+
+        assert!(!std::sync::Arc::ptr_eq(&locks.lock_for("id-a"), &locks.lock_for("id-b")));
+        assert_eq!(std::fs::read(&path_a).unwrap(), b"aaa");
+        assert_eq!(std::fs::read(&path_b).unwrap(), b"bbb");
+
+        let _ = std::fs::remove_file(&path_a);
+        let _ = std::fs::remove_file(&path_b);
     }
 
     #[test]

@@ -302,10 +302,11 @@ describe("sessionRoutes", () => {
       sessionChain.from.mockReturnValue(sessionChain);
       sessionChain.where.mockResolvedValue([sampleSession]);
 
-      const eventsChain = { from: vi.fn(), where: vi.fn(), orderBy: vi.fn() };
+      const eventsChain = { from: vi.fn(), where: vi.fn(), orderBy: vi.fn(), limit: vi.fn() };
       eventsChain.from.mockReturnValue(eventsChain);
       eventsChain.where.mockReturnValue(eventsChain);
-      eventsChain.orderBy.mockResolvedValue([event]);
+      eventsChain.orderBy.mockReturnValue(eventsChain);
+      eventsChain.limit.mockResolvedValue([event]);
 
       mockDb.select.mockReturnValueOnce(sessionChain).mockReturnValueOnce(eventsChain);
 
@@ -322,10 +323,11 @@ describe("sessionRoutes", () => {
       sessionChain.from.mockReturnValue(sessionChain);
       sessionChain.where.mockResolvedValue([sampleSession]);
 
-      const eventsChain = { from: vi.fn(), where: vi.fn(), orderBy: vi.fn() };
+      const eventsChain = { from: vi.fn(), where: vi.fn(), orderBy: vi.fn(), limit: vi.fn() };
       eventsChain.from.mockReturnValue(eventsChain);
       eventsChain.where.mockReturnValue(eventsChain);
-      eventsChain.orderBy.mockResolvedValue([]);
+      eventsChain.orderBy.mockReturnValue(eventsChain);
+      eventsChain.limit.mockResolvedValue([]);
 
       mockDb.select.mockReturnValueOnce(sessionChain).mockReturnValueOnce(eventsChain);
 

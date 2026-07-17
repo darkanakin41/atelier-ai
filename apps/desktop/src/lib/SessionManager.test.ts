@@ -55,6 +55,34 @@ describe("TauriPtyTransport", () => {
     });
   });
 
+  describe("attach", () => {
+    it("calls invoke(pty_attach) with id and a fresh byte channel, returning its result", async () => {
+      mockInvoke.mockResolvedValue(true);
+      const attached = await transport.attach("s1", vi.fn());
+      const [cmd, payload] = mockInvoke.mock.calls[0];
+      expect(cmd).toBe("pty_attach");
+      expect(payload.id).toBe("s1");
+      expect(payload.onData).toBeInstanceOf(ChannelMock);
+      expect(attached).toBe(true);
+    });
+
+    it("resolves false when no live session exists for the id", async () => {
+      mockInvoke.mockResolvedValue(false);
+      const attached = await transport.attach("s1", vi.fn());
+      expect(attached).toBe(false);
+    });
+
+    it("delivers channel messages to the handler as a Uint8Array", async () => {
+      mockInvoke.mockResolvedValue(true);
+      const handler = vi.fn();
+      await transport.attach("s1", handler);
+      const channel = mockInvoke.mock.calls[0][1].onData;
+      channel.onmessage(new Uint8Array([0xe2, 0x9d, 0xaf]).buffer);
+      expect(handler).toHaveBeenCalledTimes(1);
+      expect(Array.from(handler.mock.calls[0][0] as Uint8Array)).toEqual([0xe2, 0x9d, 0xaf]);
+    });
+  });
+
   describe("write", () => {
     it("calls invoke(pty_write) with id and data", () => {
       mockInvoke.mockResolvedValue(undefined);
