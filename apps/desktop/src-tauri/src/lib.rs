@@ -144,6 +144,7 @@ pub fn run() {
             commands::preview::preview_close,
             commands::scrollback::scrollback_read,
             commands::scrollback::scrollback_clear,
+            commands::pi_session::discover_pi_session,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

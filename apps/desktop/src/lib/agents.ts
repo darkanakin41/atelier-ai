@@ -1,4 +1,4 @@
-export type AgentId = "claude" | "opencode" | "codex";
+export type AgentId = "claude" | "opencode" | "codex" | "pi";
 
 export type AgentCapabilities = {
   supportsModel: boolean;
@@ -8,6 +8,12 @@ export type AgentCapabilities = {
   supportsScreenClassifyFallback: boolean;
   // The CLI has a session-id/resume flag pair to reattach a prior conversation.
   supportsSessionResume: boolean;
+  // A flag to resume a session whose id must be *discovered* after the fact
+  // (the agent mints its own id and can't accept a pre-assigned one from
+  // Atelier), as opposed to supportsSessionResume's assign-then-resume model.
+  // Resolved by usePtySession.ts, not buildCommand — see agents.ts's own
+  // buildSessionArgs, which is untouched by this field.
+  discoverSessionFlag?: string;
 };
 
 export const AGENTS: Record<
@@ -57,6 +63,18 @@ export const AGENTS: Record<
       supportsPlanMode: false,
       supportsScreenClassifyFallback: false,
       supportsSessionResume: false,
+    },
+  },
+  pi: {
+    label: "Pi Coding Agent",
+    command: "pwsh.exe",
+    args: ["-NoLogo", "-NoProfile", "-Command", "pi"],
+    capabilities: {
+      supportsModel: true,
+      supportsPlanMode: false,
+      supportsScreenClassifyFallback: false,
+      supportsSessionResume: false,
+      discoverSessionFlag: "--session",
     },
   },
 };

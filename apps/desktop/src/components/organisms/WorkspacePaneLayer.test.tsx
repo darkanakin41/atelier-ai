@@ -56,6 +56,7 @@ const mockWorkspacesStore = vi.hoisted(() => ({
   flagSession: vi.fn(),
   muteSession: vi.fn(),
   markClaudeSessionStarted: vi.fn(),
+  markAgentSessionStarted: vi.fn(),
   markSessionAccount: vi.fn(),
 }));
 vi.mock("@/store/workspaces", () => ({
@@ -304,6 +305,41 @@ describe("WorkspacePaneLayer", () => {
         const pending = { ...leaf, session: { ...leaf.session, claudeSessionId: "uuid" } };
         renderLeafClosure()(pending).props.onFirstSubmit();
         expect(mockWorkspacesStore.markClaudeSessionStarted).toHaveBeenCalledWith("ws1", "s1");
+      });
+
+      it("marks the agent session started on first submit for a discover-mode agent (Pi)", () => {
+        const pending = {
+          ...leaf,
+          session: { ...leaf.session, claudeSessionId: undefined, agentSessionStarted: false },
+        };
+        renderLeafClosure({ ws: { ...ws, agentId: "pi" } })(pending).props.onFirstSubmit();
+        expect(mockWorkspacesStore.markAgentSessionStarted).toHaveBeenCalledWith("ws1", "s1");
+      });
+
+      it("does not call markAgentSessionStarted for an agent without discoverSessionFlag (Claude)", () => {
+        const pending = { ...leaf, session: { ...leaf.session, claudeSessionId: "uuid" } };
+        renderLeafClosure()(pending).props.onFirstSubmit();
+        expect(mockWorkspacesStore.markAgentSessionStarted).not.toHaveBeenCalled();
+      });
+
+      it("does not call markAgentSessionStarted once it is already true", () => {
+        const pending = {
+          ...leaf,
+          session: { ...leaf.session, claudeSessionId: undefined, agentSessionStarted: true },
+        };
+        const onFirstSubmit = renderLeafClosure({ ws: { ...ws, agentId: "pi" } })(pending).props.onFirstSubmit;
+        // agentSessionStarted already true AND no claudeSessionId pending — nothing left to mark.
+        expect(onFirstSubmit).toBeUndefined();
+      });
+
+      it("marks both the Claude session and the agent session on first submit when both apply", () => {
+        const pending = {
+          ...leaf,
+          session: { ...leaf.session, claudeSessionId: "uuid", agentSessionStarted: false },
+        };
+        renderLeafClosure({ ws: { ...ws, agentId: "pi" } })(pending).props.onFirstSubmit();
+        expect(mockWorkspacesStore.markClaudeSessionStarted).toHaveBeenCalledWith("ws1", "s1");
+        expect(mockWorkspacesStore.markAgentSessionStarted).toHaveBeenCalledWith("ws1", "s1");
       });
     });
 

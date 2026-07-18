@@ -58,6 +58,9 @@ type Props = {
   statusPath?: string;
   /** The managed Claude account to swap in before this session's PTY starts. */
   accountId?: string;
+  /** Whether this pane's agent process has been launched at least once before —
+   * see lib/usePtySession.ts's Options.agentSessionStarted. */
+  agentSessionStarted?: boolean;
   fontSize?: number;
   /** Whether this pane is currently on-screen; drives WebGL renderer acquisition. */
   visible: boolean;
@@ -85,7 +88,7 @@ type Props = {
 };
 
 export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
-  { sessionId, ptyId, kind, watchSessionId, scrollbackId, workspaceId, command, args, cwd, env, agentId, remoteHost, statusPath, accountId, fontSize, visible, rendererPool = DEFAULT_RENDERER_POOL, onExit, onEvent, onShortcut, onTitle, onCwdChange, onShellReady, onControlChange, onFirstSubmit },
+  { sessionId, ptyId, kind, watchSessionId, scrollbackId, workspaceId, command, args, cwd, env, agentId, remoteHost, statusPath, accountId, agentSessionStarted, fontSize, visible, rendererPool = DEFAULT_RENDERER_POOL, onExit, onEvent, onShortcut, onTitle, onCwdChange, onShellReady, onControlChange, onFirstSubmit },
   ref,
 ) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -393,6 +396,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     remoteHost,
     statusPath,
     accountId,
+    agentSessionStarted,
     enabled: kind !== "watch",
     agentSession: kind === "agent",
     onFirstOutput: () => setConnecting(false),

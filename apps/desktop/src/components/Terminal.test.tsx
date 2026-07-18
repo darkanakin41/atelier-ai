@@ -352,6 +352,11 @@ describe("Terminal watch kind wiring", () => {
     render(<Terminal {...baseProps} kind="watch" watchSessionId="remote-1" />);
     expect(h.usePtySession).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.objectContaining({ agentSession: false }));
   });
+
+  it("forwards agentSessionStarted to usePtySession", () => {
+    render(<Terminal {...baseProps} agentSessionStarted={true} />);
+    expect(h.usePtySession).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.objectContaining({ agentSessionStarted: true }));
+  });
 });
 
 describe("Terminal watch pane is view-only", () => {

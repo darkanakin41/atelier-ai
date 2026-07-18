@@ -12,6 +12,7 @@ import { remoteStatusFilePath } from "@/lib/statusFile";
 import { AGENTS, type LaunchOptions } from "@/lib/agents";
 import { resolveSessionCommand } from "@/lib/resolveSessionCommand";
 import { shouldMarkClaudeSessionStarted } from "@/lib/claudeSession";
+import { shouldMarkAgentSessionStarted } from "@/lib/agentSession";
 import { resolveHomeMachine } from "@/lib/workspaceMachine";
 import { useWorkspaces, type Workspace, type WorkspaceLayout } from "@/store/workspaces";
 import { useSettings } from "@/store/settings";
@@ -64,6 +65,7 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
   const flagSession = useWorkspaces((s) => s.flagSession);
   const muteSession = useWorkspaces((s) => s.muteSession);
   const markClaudeSessionStarted = useWorkspaces((s) => s.markClaudeSessionStarted);
+  const markAgentSessionStarted = useWorkspaces((s) => s.markAgentSessionStarted);
   const markSessionAccount = useWorkspaces((s) => s.markSessionAccount);
   const terminalFontSize = useSettings((s) => s.terminalFontSize);
   const machines = useMachines((s) => s.machines);
@@ -214,11 +216,21 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
                     markShellReady(wsId, session.sessionId);
                     if (ws.accountId) markSessionAccount(wsId, session.sessionId, ws.accountId);
                   }}
-                  onFirstSubmit={
-                    shouldMarkClaudeSessionStarted(session)
-                      ? () => markClaudeSessionStarted(wsId, session.sessionId)
-                      : undefined
-                  }
+                  onFirstSubmit={(() => {
+                    // Every agent-kind session carries a claudeSessionId (see makeSession),
+                    // so marksClaude is also true for a Pi pane here — harmless, since
+                    // buildSessionArgs never emits --session-id/--resume for an agent with
+                    // supportsSessionResume: false, leaving claudeSessionStarted dead state.
+                    const marksClaude = shouldMarkClaudeSessionStarted(session);
+                    const marksAgent =
+                      !!AGENTS[ws.agentId]?.capabilities.discoverSessionFlag &&
+                      shouldMarkAgentSessionStarted(session);
+                    if (!marksClaude && !marksAgent) return undefined;
+                    return () => {
+                      if (marksClaude) markClaudeSessionStarted(wsId, session.sessionId);
+                      if (marksAgent) markAgentSessionStarted(wsId, session.sessionId);
+                    };
+                  })()}
                   onShortcut={isActiveWs ? handleShortcut : () => false}
                 />
               );

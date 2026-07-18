@@ -770,3 +770,15 @@ describe("SessionPane onFirstSubmit", () => {
     expect(Terminal).toHaveBeenCalledWith(expect.objectContaining({ onFirstSubmit }), undefined);
   });
 });
+
+describe("SessionPane agentSessionStarted", () => {
+  it("forwards session.agentSessionStarted to Terminal", () => {
+    render(<SessionPane {...baseProps} session={makeSession({ agentSessionStarted: true })} />);
+    expect(Terminal).toHaveBeenCalledWith(expect.objectContaining({ agentSessionStarted: true }), undefined);
+  });
+
+  it("forwards undefined when the session has never started", () => {
+    render(<SessionPane {...baseProps} session={makeSession()} />);
+    expect(Terminal).toHaveBeenCalledWith(expect.objectContaining({ agentSessionStarted: undefined }), undefined);
+  });
+});

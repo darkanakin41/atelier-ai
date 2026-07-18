@@ -1027,6 +1027,35 @@ describe("tree layout actions", () => {
     expect(leavesOf(id)[0].session).toEqual(before);
   });
 
+  it("markAgentSessionStarted flips agentSessionStarted to true", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    useWorkspaces.getState().markAgentSessionStarted(id, sid);
+    expect(leavesOf(id)[0].session.agentSessionStarted).toBe(true);
+  });
+
+  it("markAgentSessionStarted is idempotent — a second call does not re-persist", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    useWorkspaces.getState().markAgentSessionStarted(id, sid);
+
+    const before = leavesOf(id)[0].session;
+    useWorkspaces.getState().markAgentSessionStarted(id, sid);
+    const after = leavesOf(id)[0].session;
+
+    expect(after).toBe(before);
+  });
+
+  it("markAgentSessionStarted is a no-op for an unknown sessionId", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const before = leavesOf(id)[0].session;
+    useWorkspaces.getState().markAgentSessionStarted(id, "nonexistent-session");
+    expect(leavesOf(id)[0].session).toEqual(before);
+  });
+
   it("markSessionAccount stamps the session's accountId", () => {
     const id = seedActiveWorkspace();
     useWorkspaces.getState().addSession(id);
@@ -1480,6 +1509,17 @@ describe("tree layout actions", () => {
     expect(after.claudeSessionId).not.toBe(before);
     expect(after.claudeSessionId).toEqual(expect.stringMatching(/^[0-9a-f-]{36}$/));
     expect(after.claudeSessionStarted).toBeUndefined();
+  });
+
+  it("resetSession clears agentSessionStarted", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    useWorkspaces.getState().markAgentSessionStarted(id, sid);
+    expect(leavesOf(id)[0].session.agentSessionStarted).toBe(true);
+
+    useWorkspaces.getState().resetSession(id, sid);
+    expect(leavesOf(id)[0].session.agentSessionStarted).toBeUndefined();
   });
 
   it("resetSession rotates scrollbackId and clears the old scrollback file", () => {

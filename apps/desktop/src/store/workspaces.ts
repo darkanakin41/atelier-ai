@@ -186,6 +186,7 @@ type State = {
   flagSession: (workspaceId: string, sessionId: string, flagged: boolean) => void;
   muteSession: (workspaceId: string, sessionId: string, muted: boolean) => void;
   markClaudeSessionStarted: (workspaceId: string, sessionId: string) => void;
+  markAgentSessionStarted: (workspaceId: string, sessionId: string) => void;
   markSessionAccount: (workspaceId: string, sessionId: string, accountId: string) => void;
   focusAdjacentPane: (direction: "left" | "right" | "up" | "down") => void;
 };
@@ -375,6 +376,30 @@ function toggleSessionField(
     const existing = findLeaf(layout.root, sessionId)?.session;
     if (!existing || existing[field] === next) return s;
     const root = replaceSession(layout.root, sessionId, (sess) => ({ ...sess, [field]: next }));
+    nextLayouts = { ...s.layouts, [workspaceId]: { ...layout, root } };
+    return { layouts: nextLayouts };
+  });
+  if (nextLayouts) void persistSessions(nextLayouts, get().restorable);
+}
+
+function markSessionFlagOnce(
+  get: StoreApi<State>["getState"],
+  set: StoreApi<State>["setState"],
+  workspaceId: string,
+  sessionId: string,
+  field: "claudeSessionStarted" | "agentSessionStarted",
+) {
+  // These flags are part of the restore blueprint — persist immediately, same
+  // as flagSession. No-op (and no persist) if already true or the session isn't
+  // found — replaceSession returns the same root reference.
+  let nextLayouts: Record<string, WorkspaceLayout> | undefined;
+  set((s) => {
+    const layout = s.layouts[workspaceId];
+    if (!layout || !layout.root) return s;
+    const root = replaceSession(layout.root, sessionId, (sess) =>
+      sess[field] ? sess : { ...sess, [field]: true },
+    );
+    if (root === layout.root) return s;
     nextLayouts = { ...s.layouts, [workspaceId]: { ...layout, root } };
     return { layouts: nextLayouts };
   });
@@ -1079,8 +1104,9 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
 
   resetSession: (workspaceId, sessionId) => {
     // epoch/status/unread are runtime-only; intentionally NOT persisted to the
-    // restore blueprint. claudeSessionId/claudeSessionStarted ARE persisted —
-    // a reset means the next launch starts a genuinely new Claude conversation.
+    // restore blueprint. claudeSessionId/claudeSessionStarted/agentSessionStarted
+    // ARE persisted — a reset means the next launch starts a genuinely new
+    // conversation, for any agent.
     let nextLayouts: Record<string, WorkspaceLayout> | undefined;
     const oldScrollbackId = scrollbackIdOf(get().layouts, workspaceId, sessionId);
     set((s) => {
@@ -1093,6 +1119,7 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
         unread: false,
         claudeSessionId: sess.kind === "agent" ? crypto.randomUUID() : sess.claudeSessionId,
         claudeSessionStarted: undefined,
+        agentSessionStarted: undefined,
         scrollbackId: crypto.randomUUID(),
       }));
       nextLayouts = { ...s.layouts, [workspaceId]: { ...layout, root } };
@@ -1110,23 +1137,11 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
   muteSession: (workspaceId, sessionId, muted) =>
     toggleSessionField(get, set, workspaceId, sessionId, "muted", muted),
 
-  markClaudeSessionStarted: (workspaceId, sessionId) => {
-    // claudeSessionStarted is part of the restore blueprint — persist immediately,
-    // same as flagSession. No-op (and no persist) if already true or the
-    // session isn't found — replaceSession returns the same root reference.
-    let nextLayouts: Record<string, WorkspaceLayout> | undefined;
-    set((s) => {
-      const layout = s.layouts[workspaceId];
-      if (!layout || !layout.root) return s;
-      const root = replaceSession(layout.root, sessionId, (sess) =>
-        sess.claudeSessionStarted ? sess : { ...sess, claudeSessionStarted: true },
-      );
-      if (root === layout.root) return s;
-      nextLayouts = { ...s.layouts, [workspaceId]: { ...layout, root } };
-      return { layouts: nextLayouts };
-    });
-    if (nextLayouts) void persistSessions(nextLayouts, get().restorable);
-  },
+  markClaudeSessionStarted: (workspaceId, sessionId) =>
+    markSessionFlagOnce(get, set, workspaceId, sessionId, "claudeSessionStarted"),
+
+  markAgentSessionStarted: (workspaceId, sessionId) =>
+    markSessionFlagOnce(get, set, workspaceId, sessionId, "agentSessionStarted"),
 
   markSessionAccount: (workspaceId, sessionId, accountId) => {
     // accountId is part of the restore blueprint (usage attribution needs it
