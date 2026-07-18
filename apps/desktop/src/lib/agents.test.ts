@@ -59,6 +59,10 @@ describe("agentBinaryName", () => {
   it("covers every AgentId, including agents added after this helper (e.g. codex)", () => {
     expect(agentBinaryName("codex")).toBe("codex");
   });
+
+  it("resolves pi's binary name", () => {
+    expect(agentBinaryName("pi")).toBe("pi");
+  });
 });
 
 describe("buildCommand", () => {
@@ -382,6 +386,41 @@ describe("codex agent", () => {
       resume: false,
     });
     expect(result.args[3]).toBe(wrapLocal("codex"));
+  });
+});
+
+describe("pi agent", () => {
+  it("local: bare launch runs pi", () => {
+    const result = buildCommand("pi", "/p");
+    expect(result.args).toEqual(["-NoLogo", "-NoProfile", "-Command", wrapLocal("pi")]);
+  });
+
+  it("local: model flag composes onto pi", () => {
+    const result = buildCommand("pi", "/p", undefined, undefined, { model: "anthropic/claude-sonnet-4-20250514" });
+    expect(result.args[3]).toBe(wrapLocal("pi --model anthropic/claude-sonnet-4-20250514"));
+  });
+
+  it("local: plan mode is silently dropped (pi has no equivalent)", () => {
+    const result = buildCommand("pi", "/p", undefined, undefined, { planMode: true });
+    expect(result.args[3]).toBe(wrapLocal("pi"));
+  });
+
+  it("remote: pi launches through the same ssh path as claude", () => {
+    const result = buildCommand("pi", "/srv", "host", undefined, { model: "openai/gpt-5" });
+    expect(result.command).toBe("ssh");
+    expect(decodeRemoteScript(result.args[5])).toContain("pi --model 'openai/gpt-5'");
+  });
+
+  it("has no supportsSessionResume (Claude-only assign/resume path doesn't apply)", () => {
+    expect(AGENTS.pi.capabilities.supportsSessionResume).toBe(false);
+  });
+
+  it("does not support the classifyScreen fallback (unverified TUI chrome)", () => {
+    expect(AGENTS.pi.capabilities.supportsScreenClassifyFallback).toBe(false);
+  });
+
+  it("exposes --session as its discover-mode resume flag", () => {
+    expect(AGENTS.pi.capabilities.discoverSessionFlag).toBe("--session");
   });
 });
 

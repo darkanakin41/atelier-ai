@@ -60,9 +60,10 @@ describe("AgentPicker", () => {
       renderSelectVariant(vi.fn());
       await user.click(screen.getByRole("combobox"));
 
-      expect(await screen.findAllByRole("option")).toHaveLength(3);
+      expect(await screen.findAllByRole("option")).toHaveLength(4);
       expect(screen.getByText("OpenCode")).toBeInTheDocument();
       expect(screen.getByText("Codex")).toBeInTheDocument();
+      expect(screen.getByText("Pi Coding Agent")).toBeInTheDocument();
     });
 
     it("grays out an agent whose binary isn't installed", async () => {

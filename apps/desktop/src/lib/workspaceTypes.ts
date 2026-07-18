@@ -31,6 +31,11 @@ export type Session = {
   // once. Undefined/false means the next launch should use --session-id;
   // true means it should use --resume.
   claudeSessionStarted?: boolean;
+  // Whether this pane's agent process has ever been launched before, for
+  // agents that resolve their resumable session id by discovery rather than
+  // Atelier pre-assigning one (see agents.ts's discoverSessionFlag). Generic
+  // and agent-agnostic, unlike claudeSessionId/claudeSessionStarted.
+  agentSessionStarted?: boolean;
   // The shell's live working directory (OSC 7), tracked as the shell reports
   // `cd`s. Runtime-only — NOT persisted to the restore blueprint (a restart
   // relaunches into the workspace's static `folder` and re-derives this).

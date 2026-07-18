@@ -6,6 +6,7 @@ pub mod fs;
 pub mod jetbrains;
 pub mod osc;
 pub mod pending_registry;
+pub mod pi_session;
 pub mod pty;
 pub mod remote_file;
 pub mod scrollback;

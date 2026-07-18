@@ -215,6 +215,123 @@ describe("usePtySession", () => {
     expect(capturedStartId).toBe("s1");
   });
 
+  describe("discover-mode session resume (Pi)", () => {
+    it("does not call discover_pi_session on a pane's first-ever launch", async () => {
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      renderHook(() =>
+        usePtySession("s1", ref as any, {
+          agentId: "pi", agentSession: true,
+          command: "pwsh", args: ["-NoLogo", "-NoProfile", "-Command", "<prologue>; pi"], cwd: "/home/user",
+          agentSessionStarted: false,
+        }),
+      );
+      await act(async () => {});
+      expect(mockInvoke).not.toHaveBeenCalledWith("discover_pi_session", expect.anything());
+      expect(mockTransport.start).toHaveBeenCalledWith(
+        expect.objectContaining({ args: ["-NoLogo", "-NoProfile", "-Command", "<prologue>; pi"] }),
+        expect.any(Function),
+      );
+    });
+
+    it("appends the discovered session id on a relaunch", async () => {
+      mockInvoke.mockImplementation((cmd: string) =>
+        cmd === "discover_pi_session" ? Promise.resolve("0190abcd-1234-7abc-8def-1234567890ab") : Promise.resolve(undefined),
+      );
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      renderHook(() =>
+        usePtySession("s1", ref as any, {
+          agentId: "pi", agentSession: true,
+          command: "pwsh", args: ["-NoLogo", "-NoProfile", "-Command", "<prologue>; pi"], cwd: "/home/user",
+          agentSessionStarted: true,
+        }),
+      );
+      await act(async () => {});
+      expect(mockInvoke).toHaveBeenCalledWith("discover_pi_session", { cwd: "/home/user" });
+      expect(mockTransport.start).toHaveBeenCalledWith(
+        expect.objectContaining({ args: ["-NoLogo", "-NoProfile", "-Command", "<prologue>; pi --session 0190abcd-1234-7abc-8def-1234567890ab"] }),
+        expect.any(Function),
+      );
+    });
+
+    it("leaves args unchanged when no prior session is discovered", async () => {
+      mockInvoke.mockImplementation((cmd: string) =>
+        cmd === "discover_pi_session" ? Promise.resolve(null) : Promise.resolve(undefined),
+      );
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      renderHook(() =>
+        usePtySession("s1", ref as any, {
+          agentId: "pi", agentSession: true,
+          command: "pwsh", args: ["-NoLogo", "-NoProfile", "-Command", "<prologue>; pi"], cwd: "/home/user",
+          agentSessionStarted: true,
+        }),
+      );
+      await act(async () => {});
+      expect(mockTransport.start).toHaveBeenCalledWith(
+        expect.objectContaining({ args: ["-NoLogo", "-NoProfile", "-Command", "<prologue>; pi"] }),
+        expect.any(Function),
+      );
+    });
+
+    it("never calls discover_pi_session for a remote (SSH) session, even when otherwise eligible", async () => {
+      mockInvoke.mockImplementation((cmd: string) =>
+        cmd === "discover_pi_session" ? Promise.resolve("0190abcd-1234-7abc-8def-1234567890ab") : Promise.resolve(undefined),
+      );
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      renderHook(() =>
+        usePtySession("s1", ref as any, {
+          agentId: "pi", agentSession: true,
+          command: "pwsh", args: ["-NoLogo", "-NoProfile", "-Command", "<prologue>; pi"], cwd: "/home/user",
+          agentSessionStarted: true,
+          remoteHost: "example.com",
+        }),
+      );
+      await act(async () => {});
+      expect(mockInvoke).not.toHaveBeenCalledWith("discover_pi_session", expect.anything());
+      expect(mockTransport.start).toHaveBeenCalledWith(
+        expect.objectContaining({ args: ["-NoLogo", "-NoProfile", "-Command", "<prologue>; pi"] }),
+        expect.any(Function),
+      );
+    });
+
+    it("leaves args unchanged when the discovered id isn't shape-valid (defense-in-depth)", async () => {
+      mockInvoke.mockImplementation((cmd: string) =>
+        cmd === "discover_pi_session" ? Promise.resolve("; rm -rf ~ ") : Promise.resolve(undefined),
+      );
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      renderHook(() =>
+        usePtySession("s1", ref as any, {
+          agentId: "pi", agentSession: true,
+          command: "pwsh", args: ["-NoLogo", "-NoProfile", "-Command", "<prologue>; pi"], cwd: "/home/user",
+          agentSessionStarted: true,
+        }),
+      );
+      await act(async () => {});
+      expect(mockTransport.start).toHaveBeenCalledWith(
+        expect.objectContaining({ args: ["-NoLogo", "-NoProfile", "-Command", "<prologue>; pi"] }),
+        expect.any(Function),
+      );
+    });
+
+    it("never calls discover_pi_session for an agent with no discoverSessionFlag (Claude)", async () => {
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      renderHook(() =>
+        usePtySession("s1", ref as any, {
+          agentId: "claude", agentSession: true,
+          command: "pwsh", args: ["-NoLogo", "-NoProfile", "-Command", "<prologue>; claude"], cwd: "/home/user",
+          agentSessionStarted: true,
+        }),
+      );
+      await act(async () => {});
+      expect(mockInvoke).not.toHaveBeenCalledWith("discover_pi_session", expect.anything());
+    });
+  });
+
   it("constructs PtyStreamer with a fresh UUID, not the ptyId", async () => {
     const term = makeFakeTerm();
     const ref = { current: term };

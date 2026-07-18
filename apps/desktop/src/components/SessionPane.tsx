@@ -434,6 +434,7 @@ export const SessionPane = memo(function SessionPane({
               remoteHost={remoteHost}
               statusPath={statusPath}
               accountId={accountId}
+              agentSessionStarted={session.agentSessionStarted}
               fontSize={fontSize}
               visible={visible}
               onExit={onExit}

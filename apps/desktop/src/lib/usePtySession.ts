@@ -23,6 +23,14 @@ import { ptyIdFor } from "./workspaceTypes";
 // longer implies "done" while working chrome is on screen.
 const CLASSIFY_DEBOUNCE_MS = 250;
 
+// Discovered Pi session ids are filenames read off disk (see pi_session.rs),
+// then spliced as raw text into a pwsh -Command string — shape-validate first
+// so a maliciously-named session file can't inject shell content. Pi's own
+// ids are UUIDs; this pattern is deliberately loose (any hex/hyphen string)
+// rather than a strict UUID regex, so a future Pi id format change doesn't
+// silently break resume.
+const PI_SESSION_ID_PATTERN = /^[0-9a-f-]{8,64}$/i;
+
 // Per-app-session dedup of confirmed status-hook installs, keyed on
 // `${agentId}:${host}`. Once a launch has confirmed hooks are on disk for a
 // given (agent, host) pair, subsequent launches skip the install round-trip —
@@ -57,6 +65,9 @@ type Options = {
   enabled?: boolean;
   /** True only for `kind === "agent"` sessions; gates status-integration install/watch. */
   agentSession: boolean;
+  /** Whether this pane's agent process has been launched at least once before —
+   * gates whether discover-mode session resume (Pi) attempts a lookup at all. */
+  agentSessionStarted?: boolean;
   onTitle?: (title: string) => void;
   /** Live cwd (OSC 7), re-fired every time the shell reports a new one. */
   onCwdChange?: (cwd: string) => void;
@@ -317,12 +328,23 @@ export function usePtySession(
         }
       }
 
+      let launchArgs = options.args;
+      const discoverFlag = AGENTS[options.agentId]?.capabilities.discoverSessionFlag;
+      if (discoverFlag && options.agentSessionStarted && options.cwd && !options.remoteHost) {
+        const discovered = await invoke<string | null>("discover_pi_session", { cwd: options.cwd });
+        if (disposed) return;
+        if (discovered && PI_SESSION_ID_PATTERN.test(discovered)) {
+          launchArgs = [...options.args];
+          launchArgs[launchArgs.length - 1] = `${launchArgs[launchArgs.length - 1]} ${discoverFlag} ${discovered}`;
+        }
+      }
+
       try {
         await tauriTransport.start(
           {
             id: ptySessionId,
             command: options.command,
-            args: options.args,
+            args: launchArgs,
             cwd: options.cwd,
             env: {
               ...(options.env ?? {}),
