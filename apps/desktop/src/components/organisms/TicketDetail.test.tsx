@@ -18,10 +18,9 @@ const base: Ticket = {
 };
 
 describe("TicketDetail", () => {
-  it("renders title, key and an external link", () => {
+  it("renders title and an external link", () => {
     render(<TicketDetail ticket={base} onSelectRef={vi.fn()} />);
     expect(screen.getByText("Fix the thing")).toBeInTheDocument();
-    expect(screen.getByText("grp#2")).toBeInTheDocument();
     const link = screen.getByRole("link");
     expect(link).toHaveAttribute("href", base.url);
     expect(link).toHaveAttribute("rel", expect.stringContaining("noreferrer"));

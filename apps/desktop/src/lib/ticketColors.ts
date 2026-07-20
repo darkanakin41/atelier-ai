@@ -19,18 +19,3 @@ const chip = (hue: number): CSSProperties => ({
 export function labelColor(name: string): CSSProperties {
   return chip(hueOf(name));
 }
-
-// Status badge color by provider status string.
-export function statusColor(status: string): CSSProperties {
-  switch (status.toLowerCase()) {
-    case "opened":
-    case "open":
-      return chip(140);
-    case "closed":
-      return chip(220);
-    case "merged":
-      return chip(270);
-    default:
-      return { backgroundColor: "hsl(0 0% 50% / 0.15)", color: "hsl(0 0% 70%)" };
-  }
-}

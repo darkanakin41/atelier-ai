@@ -100,6 +100,10 @@
     --pulse-glow:   oklch(0.72  0.19  148 / 25%);
     --sky:          rgb(56 189 248);          /* sky for done */
     --sky-glow:     rgb(56 189 248 / 0.5);
+    --violet:       oklch(0.72  0.16  300);  /* violet for board "in review" column */
+    --violet-glow:  oklch(0.72  0.16  300 / 20%);
+    --flame:        oklch(0.68  0.19  45);   /* flame for board "blocked" column */
+    --flame-glow:   oklch(0.68  0.19  45 / 20%);
 }
 
 /* Keep .dark in sync so shadcn sub-components that check for .dark work */
