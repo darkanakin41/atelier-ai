@@ -24,6 +24,7 @@ import { SettingsScreen } from "@/components/organisms/SettingsScreen";
 import { CommandPalette } from "@/components/organisms/CommandPalette";
 import { ShortcutsModal } from "@/components/organisms/ShortcutsModal";
 import { NotificationCenter } from "@/components/organisms/NotificationCenter";
+import { ActivityDigestPanel } from "@/components/organisms/ActivityDigestPanel";
 import { useConfirm } from "@/lib/useConfirm";
 import { LaunchPopover } from "@/components/molecules/LaunchPopover";
 import { WatchPopover } from "@/components/molecules/WatchPopover";
@@ -411,6 +412,7 @@ function App() {
         {!sidebarCollapsed && <ResizeHandle onResize={handleSidebarResize} />}
 
         <section className="relative flex flex-1 flex-col overflow-hidden">
+          <ActivityDigestPanel />
           <div
             className={`absolute inset-0 z-40 transition-[opacity,transform] duration-150 ${settingsOpen ? "opacity-100 translate-y-0" : "opacity-0 pointer-events-none translate-y-2"}`}
             aria-hidden={!settingsOpen}

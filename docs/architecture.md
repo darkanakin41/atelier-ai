@@ -106,12 +106,14 @@ Account-detection commands (`src/commands/claude_account.rs`):
 | `routes/connections.ts` | `GET/POST/PATCH/DELETE /connections` + `POST /connections/:id/test`. Token write-only (never returned). |
 | `routes/tickets.ts` | `POST /tickets/list`, `POST /tickets/get` — load the connection and dispatch to the provider connector. |
 | `routes/machines.ts` | `GET /machines` (with a computed `online` field), `POST /machines` (pairing, server-mints `id`). See Machine identity below. |
+| `routes/activityDigest.ts` | `GET /activity/digest?since=` — cross-machine "what happened while I was away" query (see `db/activityDigest.ts`). |
 | `connectors/` | `TicketConnector` interface + GitLab adapter + registry (ports & adapters; see Board Spaces below). |
 | `ws/pty-ingest.ts` | WebSocket handler at `/sessions/:id/stream`. Accepts `{ ts, data: base64 }` frames and appends to `pty_events`. Each frame is also ANSI-stripped (`lib/stripAnsi.ts`) and batched (`ws/searchTextBuffer.ts`, by time or size threshold) into `sessions.search_text`, flushed on socket close. |
 | `ws/machine-control.ts` | WebSocket handler at `/machines/:id/control`. 1:1 machine→socket registry (`registerControlSocket`, `isMachineOnline`, `sendCommand`) — see Machine identity below. |
 | `db/schema.ts` | Drizzle table definitions (`workspaces`, `sessions`, `pty_events`, `preferences`, `skills`, `skill_files`, `connections`, `machines`). `sessions.search_text` (Drizzle-managed) is paired with a generated `search_vector` tsvector column + GIN index added directly in the migration SQL — deliberately not modeled in `schema.ts`, since it's only ever read via the raw SQL in `db/sessionSearch.ts`, never through the query builder. |
 | `db/sessionSearch.ts` | `appendSearchText(sessionId, text)` (batched append from `ws/pty-ingest.ts`), `searchSessions(query)` — `plainto_tsquery`/`ts_rank`/`ts_headline` (empty `StartSel`/`StopSel`, so snippets are plain text) against `search_vector`, backing `GET /sessions/search`. |
 | `db/machines.ts` | `machineExists`. |
+| `db/activityDigest.ts` | `getActivityDigest(since)` — joins `sessions`/`workspaces`/`machines` with each session's last `pty_events` timestamp; the still-open/idle branch is additionally gated on `since` so an already-idle session isn't re-returned on every call. Rows are categorized in TS via the exported `categorizeDigestRow` (not a SQL `CASE`, so the finished/errored/awaitingInput boundary logic is unit-testable against real inputs) as `finished`/`errored` (from `exitedAt`/`exitCode` — reliable) or `awaitingInput` (a still-open session idle for `AWAITING_INPUT_IDLE_MINUTES`, a weak proxy — there's no persisted OSC/status marker for "actually waiting on you" vs. "quietly running"). Backs `GET /activity/digest`. |
 | `db/client.ts` | Drizzle + pg client initialised from `DATABASE_URL`. |
 
 ### Shared (`packages/shared/src/`)
@@ -121,6 +123,7 @@ Account-detection commands (`src/commands/claude_account.rs`):
 | `types/workspace.ts` | `WorkspaceSchema`, `CreateWorkspaceSchema`, `UpdateWorkspaceSchema` (Zod). |
 | `types/session.ts` | `SessionSchema`, `CreateSessionSchema`, `TakeControlRequestSchema`, `SessionSearchQuerySchema`, `SessionSearchResultSchema`. |
 | `types/machine.ts` | `MachineSchema`, `PairMachineSchema`. |
+| `types/activityDigest.ts` | `ActivityDigestQuerySchema`, `ActivityCategorySchema` (`finished`/`errored`/`awaitingInput`), `ActivityDigestEntrySchema`. |
 | `types/machine-control.ts` | `MachineControlCommandSchema`/`MachineControlEventSchema` — the launch/write-input/resize/kill wire protocol between the backend and a machine's control socket. `writeInput`, `resize`, and `killSession` are all wired end-to-end: the backend's `sendCommand` pushes them down the control socket, and `MachineControlClient` dispatches each to the relay-launched session's local PTY via `pty_write`/`pty_resize`/`pty_kill`. |
 | `types/ticket.ts` | Normalized `TicketSchema` + `TicketRefSchema` — the only ticket shape the desktop knows. |
 | `types/connection.ts` | `ConnectionSchema` (token-free), `CreateConnectionSchema` (token write-only), `ProviderSchema`. |
@@ -209,6 +212,8 @@ Both paths feed the same `onEvent → applySessionEvent → reduceStatus` pipeli
 ### Notifications
 
 Status *transitions* (not just current state) are consumed by `useNotificationWatcher` (mounted once in `App`). It subscribes to `useWorkspaces`, runs `diffTransitions(prev.layouts, next.layouts)` — edge detection, so a re-fired `blocked` event never re-notifies — and for each session that entered `blocked`/`done` calls `shouldNotify(...)` (`lib/notifications.ts`, pure). The decision is workspace- and focus-aware: it suppresses the workspace you're actively viewing, sends an in-app `sonner` toast when the window is focused, and an OS notification via `tauri-plugin-notification` when it isn't (configurable). All toggles live in the local `useSettings.notifications` prefs (per-machine, not backend-synced); the optional sound is a Web Audio beep. Window focus is tracked through Tauri's `onFocusChanged`.
+
+This local watcher only sees *this machine's* live panes. `ActivityDigestPanel` (`components/organisms/`, mounted once in `App`) is the cross-machine counterpart: on mount it calls `useActivityDigest.fetch()`, which asks the backend's `GET /activity/digest?since=` for what happened on *any* paired machine — including ones not currently open — since a locally-persisted `activityLastSeenAt` timestamp (`tauri-plugin-store`, falls back to a 24h lookback on first run). Detection is necessarily coarser than the live heuristic: `finished`/`errored` come straight from `sessions.exitedAt`/`exitCode`; `awaitingInput` is a weak idle-time proxy (no OSC/status marker is persisted in `pty_events` to say a session is actually sitting at a prompt). The panel is a dismissible overlay, not a new page. A successful fetch immediately advances `activityLastSeenAt` to now (dismiss only hides the current panel, it doesn't touch the timestamp) — combined with the awaitingInput branch's own `since` bound in `db/activityDigest.ts`, this is what keeps an already-idle session from resurfacing on every launch. Only relevant once the backend is configured (`useBackend.url !== DEFAULT_URL`); a no-op otherwise.
 
 ## Agent invocation
 

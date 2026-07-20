@@ -18,6 +18,7 @@ import type {
   RelayLaunchRequest,
   TakeControlRequest,
   SessionSearchResult,
+  ActivityDigestEntry,
 } from "@atelier/shared";
 
 async function request<T>(
@@ -96,6 +97,8 @@ export function makeBackendClient(baseUrl: string) {
       } satisfies TakeControlRequest),
     searchSessionOutput: (q: string) =>
       req<SessionSearchResult[]>("GET", `/sessions/search?q=${encodeURIComponent(q)}`),
+    getActivityDigest: (since: string) =>
+      req<ActivityDigestEntry[]>("GET", `/activity/digest?since=${encodeURIComponent(since)}`),
   };
 }
 

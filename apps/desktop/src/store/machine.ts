@@ -1,10 +1,8 @@
 import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
-import { LazyStore } from "@tauri-apps/plugin-store";
 import { getPersisted, setPersisted } from "@/lib/lazyStorePersist";
 import { useBackend } from "@/store/backend";
-
-const configStore = new LazyStore("config.json");
+import { configStore } from "@/lib/configStore";
 
 type State = {
   machineId: string | null;

@@ -1,8 +1,7 @@
 import { create } from "zustand";
-import { LazyStore } from "@tauri-apps/plugin-store";
 import { makeBackendClient, type BackendClient } from "@/lib/backendClient";
+import { configStore } from "@/lib/configStore";
 
-const configStore = new LazyStore("config.json");
 export const DEFAULT_URL = "http://localhost:3000";
 
 type State = {
