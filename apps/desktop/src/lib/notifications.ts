@@ -24,6 +24,12 @@ export function diffTransitions(
   const out: Transition[] = [];
   for (const [workspaceId, layout] of Object.entries(next)) {
     const before = prev[workspaceId];
+    // The store only ever replaces the entry for the workspace that actually
+    // changed (spread-on-write), so every other workspace's layout keeps the
+    // same object reference — skip it without walking its panes at all. This
+    // is what makes a single-workspace event (resize tick, OSC-7 cwd report,
+    // status transition) O(that workspace's panes) instead of O(all panes).
+    if (before === layout) continue;
     const beforeSessions = before ? collectLeaves(before.root).map((l) => l.session) : [];
     for (const session of collectLeaves(layout.root).map((l) => l.session)) {
       const prevStatus = beforeSessions.find((s) => s.sessionId === session.sessionId)?.status;
