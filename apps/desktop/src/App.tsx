@@ -115,6 +115,11 @@ function App() {
   const [pairingSkipped, setPairingSkipped] = useState(false);
   const [relayLaunching, setRelayLaunching] = useState(false);
 
+  const openSettings = useCallback((tab?: string) => {
+    setSettingsTab(tab ?? "general");
+    setSettingsOpen(true);
+  }, []);
+
   const requestRemoteLaunch = useCallback(async () => {
     const requestingMachineId = useMachine.getState().machineId;
     if (!activeId || !requestingMachineId) return;
@@ -407,7 +412,7 @@ function App() {
           width={effectiveSidebarWidth}
           collapsed={sidebarCollapsed}
           onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
-          onOpenSettings={(tab) => { setSettingsTab(tab ?? "general"); setSettingsOpen(true); }}
+          onOpenSettings={openSettings}
         />
         {!sidebarCollapsed && <ResizeHandle onResize={handleSidebarResize} />}
 
@@ -434,7 +439,11 @@ function App() {
             ) : (
               <>
                 {/* Launcher — shown when no workspace is active */}
-                {!activeId && <NewWorkspacePage />}
+                {!activeId && (
+                  <NewWorkspacePage
+                    onOpenSettings={() => openSettings()}
+                  />
+                )}
 
                 {/*
                  * Only the active workspace's pane tree is mounted — switching
@@ -519,7 +528,7 @@ function App() {
         onClose={() => { setPaletteOpen(false); if (activeSessionId) window.dispatchEvent(new Event(`focus-terminal:${activeSessionId}`)); }}
         onSelectWorkspace={(id) => { openWorkspace(id); setPaletteOpen(false); }}
         onNewWorkspace={() => { deactivate(); setPaletteOpen(false); }}
-        onOpenSettings={() => { setSettingsTab("general"); setSettingsOpen(true); setPaletteOpen(false); }}
+        onOpenSettings={() => { openSettings(); setPaletteOpen(false); }}
         onShowShortcuts={() => { setShortcutsOpen(true); setPaletteOpen(false); }}
         sessionActionsEnabled={isWorkbenchSpace && canLaunchHere && !!activeId}
         hasFocusedSession={!!activeSessionId}

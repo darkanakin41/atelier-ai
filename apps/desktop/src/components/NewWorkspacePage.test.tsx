@@ -88,7 +88,7 @@ beforeEach(() => {
 
 describe("NewWorkspacePage", () => {
   it("shows the Workbench tab by default with its form and LAUNCH button", () => {
-    render(<NewWorkspacePage />);
+    render(<NewWorkspacePage onOpenSettings={vi.fn()} />);
 
     // Workbench form fields are visible by default (NAME field + LAUNCH button)
     expect(screen.getByLabelText("NAME")).toBeInTheDocument();
@@ -99,7 +99,7 @@ describe("NewWorkspacePage", () => {
 
   it("Board tab shows the connection picker and renders the board draft form on pick", async () => {
     const user = userEvent.setup();
-    render(<NewWorkspacePage />);
+    render(<NewWorkspacePage onOpenSettings={vi.fn()} />);
 
     await user.click(screen.getByRole("tab", { name: /board/i }));
 
@@ -120,7 +120,7 @@ describe("NewWorkspacePage", () => {
   it("Board tab shows the add-connection hint when there are no connections", async () => {
     mockClient.getConnections.mockResolvedValue([]);
     const user = userEvent.setup();
-    render(<NewWorkspacePage />);
+    render(<NewWorkspacePage onOpenSettings={vi.fn()} />);
 
     await user.click(screen.getByRole("tab", { name: /board/i }));
 
@@ -131,7 +131,7 @@ describe("NewWorkspacePage", () => {
 
   it("Workbench LAUNCH creates the workspace and opens it (happy path)", async () => {
     const user = userEvent.setup();
-    render(<NewWorkspacePage />);
+    render(<NewWorkspacePage onOpenSettings={vi.fn()} />);
 
     await user.click(screen.getByRole("button", { name: /pick folder/i }));
     await waitFor(() =>
@@ -160,7 +160,7 @@ describe("NewWorkspacePage", () => {
 
   it("LAUNCH with no folder picked does not create a workspace", async () => {
     const user = userEvent.setup();
-    render(<NewWorkspacePage />);
+    render(<NewWorkspacePage onOpenSettings={vi.fn()} />);
 
     const nameInput = screen.getByLabelText("NAME");
     await user.type(nameInput, "Just a name");
@@ -175,7 +175,7 @@ describe("NewWorkspacePage", () => {
   it("cancelling the folder picker (non-string result) leaves folder/name unchanged", async () => {
     mockOpen.mockResolvedValue(null);
     const user = userEvent.setup();
-    render(<NewWorkspacePage />);
+    render(<NewWorkspacePage onOpenSettings={vi.fn()} />);
 
     await user.click(screen.getByRole("button", { name: /pick folder/i }));
 
@@ -187,7 +187,7 @@ describe("NewWorkspacePage", () => {
   it("grays out an agent whose binary isn't installed, with a not-installed label", async () => {
     useAgentAvailability.setState({ availability: { claude: true, opencode: false }, checked: true });
     const user = userEvent.setup();
-    render(<NewWorkspacePage />);
+    render(<NewWorkspacePage onOpenSettings={vi.fn()} />);
 
     const agentSelect = screen.getAllByRole("combobox")[1];
     await user.click(agentSelect);
@@ -200,7 +200,7 @@ describe("NewWorkspacePage", () => {
   it("clicking a grayed-out agent option does not change the selected agent", async () => {
     useAgentAvailability.setState({ availability: { claude: true, opencode: false }, checked: true });
     const user = userEvent.setup();
-    render(<NewWorkspacePage />);
+    render(<NewWorkspacePage onOpenSettings={vi.fn()} />);
 
     const agentSelect = screen.getAllByRole("combobox")[1];
     expect(agentSelect).toHaveTextContent("Claude Code");
@@ -213,7 +213,7 @@ describe("NewWorkspacePage", () => {
 
   it("Launch defaults toggle is hidden by default and reveals LaunchControls on click", async () => {
     const user = userEvent.setup();
-    render(<NewWorkspacePage />);
+    render(<NewWorkspacePage onOpenSettings={vi.fn()} />);
 
     // LaunchControls is hidden — Model label not yet in DOM
     expect(screen.queryByText("Model")).not.toBeInTheDocument();
@@ -226,7 +226,7 @@ describe("NewWorkspacePage", () => {
 
   it("Launch defaults toggle re-hides LaunchControls on second click", async () => {
     const user = userEvent.setup();
-    render(<NewWorkspacePage />);
+    render(<NewWorkspacePage onOpenSettings={vi.fn()} />);
 
     const toggle = screen.getByRole("button", { name: /launch defaults/i });
     await user.click(toggle);
@@ -238,7 +238,7 @@ describe("NewWorkspacePage", () => {
 
   it("launchDefaults changed via LaunchControls are forwarded to create()", async () => {
     const user = userEvent.setup();
-    render(<NewWorkspacePage />);
+    render(<NewWorkspacePage onOpenSettings={vi.fn()} />);
 
     // Open LaunchControls and pick Sonnet
     await user.click(screen.getByRole("button", { name: /launch defaults/i }));
@@ -266,7 +266,7 @@ describe("NewWorkspacePage", () => {
     mockInvoke.mockImplementation((cmd: string) =>
       cmd === "read_ssh_hosts" ? Promise.reject(new Error("boom")) : Promise.resolve([]),
     );
-    render(<NewWorkspacePage />);
+    render(<NewWorkspacePage onOpenSettings={vi.fn()} />);
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/failed to load remote machines/i);
 
@@ -288,7 +288,7 @@ describe("NewWorkspacePage", () => {
         : Promise.resolve([]),
     );
     const user = userEvent.setup();
-    render(<NewWorkspacePage />);
+    render(<NewWorkspacePage onOpenSettings={vi.fn()} />);
 
     await user.click(screen.getByRole("button", { name: /pick folder/i }));
     const nameInput = screen.getByLabelText("NAME");
@@ -317,7 +317,7 @@ describe("NewWorkspacePage", () => {
       lastOpenedAt: 1000,
     }];
 
-    const { container } = render(<NewWorkspacePage />);
+    const { container } = render(<NewWorkspacePage onOpenSettings={vi.fn()} />);
 
     expect(container.querySelector(".lucide-pin")).toBeInTheDocument();
   });
@@ -333,7 +333,7 @@ describe("NewWorkspacePage", () => {
       lastOpenedAt: 1000,
     }];
 
-    const { container } = render(<NewWorkspacePage />);
+    const { container } = render(<NewWorkspacePage onOpenSettings={vi.fn()} />);
 
     expect(container.querySelector(".lucide-pin")).not.toBeInTheDocument();
   });
@@ -341,7 +341,7 @@ describe("NewWorkspacePage", () => {
   it("does not show a Clear button when history is empty", () => {
     mockWorkspaces.state.history = [];
 
-    render(<NewWorkspacePage />);
+    render(<NewWorkspacePage onOpenSettings={vi.fn()} />);
 
     expect(screen.queryByRole("button", { name: "Clear" })).not.toBeInTheDocument();
   });
@@ -357,7 +357,7 @@ describe("NewWorkspacePage", () => {
       lastOpenedAt: 1000,
     }];
 
-    render(<NewWorkspacePage />);
+    render(<NewWorkspacePage onOpenSettings={vi.fn()} />);
 
     await user.click(screen.getByRole("button", { name: "Clear" }));
 
@@ -375,11 +375,58 @@ describe("NewWorkspacePage", () => {
       lastOpenedAt: 1000,
     }];
 
-    render(<NewWorkspacePage />);
+    render(<NewWorkspacePage onOpenSettings={vi.fn()} />);
 
     await user.click(screen.getByLabelText("Remove My Project from recent history"));
 
     expect(mockWorkspaces.state.removeHistoryEntry).toHaveBeenCalledWith("ws-1");
     expect(mockWorkspaces.state.open).not.toHaveBeenCalled();
+  });
+
+  it("shows the first-run hint when there are no workspaces and no history", () => {
+    mockWorkspaces.state.workspaces = [];
+    mockWorkspaces.state.history = [];
+
+    render(<NewWorkspacePage onOpenSettings={vi.fn()} />);
+
+    expect(screen.getByRole("button", { name: "Configure it in Settings" })).toBeInTheDocument();
+  });
+
+  it("forwards onOpenSettings to the first-run hint's Configure button", async () => {
+    mockWorkspaces.state.workspaces = [];
+    mockWorkspaces.state.history = [];
+    const onOpenSettings = vi.fn();
+    const user = userEvent.setup();
+
+    render(<NewWorkspacePage onOpenSettings={onOpenSettings} />);
+
+    await user.click(screen.getByRole("button", { name: "Configure it in Settings" }));
+
+    expect(onOpenSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it("hides the first-run hint when a workspace already exists", () => {
+    mockWorkspaces.state.workspaces = [{ id: "ws-1" }];
+    mockWorkspaces.state.history = [];
+
+    render(<NewWorkspacePage onOpenSettings={vi.fn()} />);
+
+    expect(screen.queryByRole("button", { name: "Configure it in Settings" })).not.toBeInTheDocument();
+  });
+
+  it("hides the first-run hint when history already has entries", () => {
+    mockWorkspaces.state.workspaces = [];
+    mockWorkspaces.state.history = [{
+      id: "ws-1",
+      type: "workbench",
+      name: "My Project",
+      folder: "/home/user/project",
+      agentId: "claude",
+      lastOpenedAt: 1000,
+    }];
+
+    render(<NewWorkspacePage onOpenSettings={vi.fn()} />);
+
+    expect(screen.queryByRole("button", { name: "Configure it in Settings" })).not.toBeInTheDocument();
   });
 });
