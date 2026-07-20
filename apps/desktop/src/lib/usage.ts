@@ -54,7 +54,7 @@ export function cacheHitRate(t: UsageTotals): number {
   return prompt > 0 ? (t.cacheReadTokens / prompt) * 100 : 0;
 }
 
-function isoDate(ms: number): string {
+export function isoDate(ms: number): string {
   const d = new Date(ms);
   const year = d.getFullYear();
   const month = String(d.getMonth() + 1).padStart(2, "0");
@@ -162,4 +162,48 @@ export function groupUsageByAccount(
     else map.set(id, { accountLabel: label, days: [...f.days] });
   }
   return [...map.entries()].map(([accountId, { accountLabel, days }]) => ({ accountId, accountLabel, days }));
+}
+
+// Claude Code exposes no plan/rate-limit API via the local usage files, so
+// "close to the limit" is approximated relative to the user's own recent
+// history: today counts as heavy usage once its token total reaches
+// USAGE_WARNING_THRESHOLD_PCT of the busiest day in the trailing 30 days
+// (today excluded, so a single big day can't chase itself). No history (or
+// no usage yet today) means nothing to compare against, so no warning fires.
+export const USAGE_WARNING_THRESHOLD_PCT = 80;
+
+export type UsageWarning = {
+  level: "none" | "warning";
+  percentOfPeak: number;
+  todayTokens: number;
+  peakTokens: number;
+};
+
+function peakDayTokens(days: DayModel[]): number {
+  const byDate = new Map<string, number>();
+  for (const d of days) {
+    byDate.set(d.date, (byDate.get(d.date) ?? 0) + totalTokens(d.totals));
+  }
+  return Math.max(0, ...byDate.values());
+}
+
+export function computeUsageWarning(
+  days: DayModel[],
+  now: number,
+  thresholdPct: number = USAGE_WARNING_THRESHOLD_PCT,
+): UsageWarning {
+  const today = isoDate(now);
+  const todayTokens = totalTokens(sumTotals(days.filter((d) => d.date === today)));
+  const peakTokens = peakDayTokens(filterDays(days, "30d", now).filter((d) => d.date !== today));
+
+  if (todayTokens === 0 || peakTokens === 0) {
+    return { level: "none", percentOfPeak: 0, todayTokens, peakTokens };
+  }
+  const percentOfPeak = (todayTokens / peakTokens) * 100;
+  return {
+    level: percentOfPeak >= thresholdPct ? "warning" : "none",
+    percentOfPeak,
+    todayTokens,
+    peakTokens,
+  };
 }

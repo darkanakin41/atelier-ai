@@ -62,7 +62,7 @@ const toastApi = vi.hoisted(() => {
 });
 vi.mock("sonner", () => ({ toast: toastApi.toast }));
 vi.mock("@/components/ui/sonner", () => ({ Toaster: () => <div /> }));
-vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn().mockResolvedValue(undefined) }));
 
 // --- Store mocks ---
 const mockStore = vi.hoisted(() => ({

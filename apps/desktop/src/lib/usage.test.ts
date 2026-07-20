@@ -9,6 +9,8 @@ import {
   groupUsageByEmail,
   groupUsageByAccount,
   emptyTotals,
+  computeUsageWarning,
+  USAGE_WARNING_THRESHOLD_PCT,
   type DayModel,
   type FileUsage,
 } from "./usage";
@@ -165,5 +167,69 @@ describe("groupUsageByAccount", () => {
 describe("emptyTotals", () => {
   it("is all zero", () => {
     expect(emptyTotals()).toEqual({ inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, messages: 0 });
+  });
+});
+
+describe("computeUsageWarning", () => {
+  const NOW3 = Date.parse("2026-05-30T12:00:00Z");
+
+  it("warns when today's tokens reach the threshold percent of the trailing-30d peak day", () => {
+    const days = [
+      day("2026-05-01", "m", 100, ["a"]), // peak day within the 30d window
+      day("2026-05-30", "m", 90, ["b"]), // today: 90% of peak, above the 80% default threshold
+    ];
+    const w = computeUsageWarning(days, NOW3);
+    expect(w.level).toBe("warning");
+    expect(w.todayTokens).toBe(90);
+    expect(w.peakTokens).toBe(100);
+    expect(w.percentOfPeak).toBeCloseTo(90, 6);
+  });
+
+  it("does not warn when today's tokens are below the threshold percent", () => {
+    const days = [day("2026-05-01", "m", 100, ["a"]), day("2026-05-30", "m", 50, ["b"])];
+    const w = computeUsageWarning(days, NOW3);
+    expect(w.level).toBe("none");
+    expect(w.percentOfPeak).toBeCloseTo(50, 6);
+  });
+
+  it("does not warn when there is no usage today, even with a high historical peak", () => {
+    const days = [day("2026-05-01", "m", 1_000, ["a"])];
+    const w = computeUsageWarning(days, NOW3);
+    expect(w.level).toBe("none");
+    expect(w.todayTokens).toBe(0);
+  });
+
+  it("does not warn on a first-ever day with no prior history to compare against", () => {
+    const days = [day("2026-05-30", "m", 1_000, ["a"])];
+    const w = computeUsageWarning(days, NOW3);
+    expect(w.level).toBe("none");
+    expect(w.peakTokens).toBe(0);
+  });
+
+  it("ignores days older than the trailing 30d window when finding the peak", () => {
+    const days = [day("2026-03-01", "m", 1_000_000, ["old"]), day("2026-05-30", "m", 90, ["b"])];
+    const w = computeUsageWarning(days, NOW3);
+    expect(w.level).toBe("none");
+    expect(w.peakTokens).toBe(0);
+  });
+
+  it("sums multiple models on the same day when finding the peak, not just one model", () => {
+    const days = [
+      day("2026-05-01", "model-a", 60, ["a"]),
+      day("2026-05-01", "model-b", 40, ["a2"]),
+      day("2026-05-30", "model-a", 90, ["b"]),
+    ];
+    const w = computeUsageWarning(days, NOW3);
+    expect(w.peakTokens).toBe(100);
+  });
+
+  it("respects a custom threshold percent", () => {
+    const days = [day("2026-05-01", "m", 100, ["a"]), day("2026-05-30", "m", 50, ["b"])];
+    expect(computeUsageWarning(days, NOW3, 40).level).toBe("warning");
+    expect(computeUsageWarning(days, NOW3, 60).level).toBe("none");
+  });
+
+  it("defaults the threshold to USAGE_WARNING_THRESHOLD_PCT", () => {
+    expect(USAGE_WARNING_THRESHOLD_PCT).toBe(80);
   });
 });
