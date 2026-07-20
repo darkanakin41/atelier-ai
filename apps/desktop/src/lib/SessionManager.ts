@@ -37,18 +37,41 @@ type PtyExitPayload = { id: string; exit_code: number | null };
 type PtyCwdPayload = { id: string; cwd: string };
 type PtyReadyPayload = { id: string };
 
-// Shared by every id-scoped Tauri event subscription below: listen() resolves
-// asynchronously, so a caller that unsubscribes before it resolves must still
-// have that unlisten fn called once it arrives — `cancelled` covers that race.
-function subscribeEvent<T>(event: string, handler: (payload: T) => void): () => void {
-  let cancelled = false;
-  let unlisten: (() => void) | undefined;
-  listen<T>(event, (e) => handler(e.payload)).then((fn) => {
-    if (cancelled) fn();
-    else unlisten = fn;
-  });
-  return () => { cancelled = true; unlisten?.(); };
+// Every mounted pane used to open its own Tauri `listen()` registration per
+// event type and filter by id in JS — with N panes mounted, every OSC-7/exit/
+// ready event fanned out to N native listener registrations instead of one.
+// This factory keeps a single `listen()` per event type and fans out in-process
+// to whichever handlers are currently registered, so mounting/unmounting panes
+// only adds/removes an entry in a Set rather than a fresh native registration.
+function createFanoutSubscriber<T>(event: string): (handler: (payload: T) => void) => () => void {
+  const handlers = new Set<(payload: T) => void>();
+  let unlistenPromise: Promise<() => void> | undefined;
+
+  return (handler) => {
+    handlers.add(handler);
+    if (!unlistenPromise) {
+      unlistenPromise = listen<T>(event, (e) => {
+        for (const h of handlers) h(e.payload);
+      });
+    }
+    let cancelled = false;
+    return () => {
+      if (cancelled) return;
+      cancelled = true;
+      handlers.delete(handler);
+      if (handlers.size > 0) return;
+      // Last handler gone — tear down the native listener so a future
+      // subscriber re-registers fresh instead of leaking it forever.
+      const promise = unlistenPromise;
+      unlistenPromise = undefined;
+      promise?.then((fn) => fn());
+    };
+  };
 }
+
+const subscribeExit = createFanoutSubscriber<PtyExitPayload>("pty-exit");
+const subscribeCwd = createFanoutSubscriber<PtyCwdPayload>("pty-cwd");
+const subscribeReady = createFanoutSubscriber<PtyReadyPayload>("pty-ready");
 
 class TauriPtyTransport implements PtyTransport {
   async start(params: SessionStartParams, onData: (bytes: Uint8Array) => void): Promise<void> {
@@ -78,15 +101,15 @@ class TauriPtyTransport implements PtyTransport {
   }
 
   onExit(handler: (id: string, code: number | null) => void): () => void {
-    return subscribeEvent<PtyExitPayload>("pty-exit", (p) => handler(p.id, p.exit_code));
+    return subscribeExit((p) => handler(p.id, p.exit_code));
   }
 
   onCwd(handler: (id: string, cwd: string) => void): () => void {
-    return subscribeEvent<PtyCwdPayload>("pty-cwd", (p) => handler(p.id, p.cwd));
+    return subscribeCwd((p) => handler(p.id, p.cwd));
   }
 
   onReady(handler: (id: string) => void): () => void {
-    return subscribeEvent<PtyReadyPayload>("pty-ready", (p) => handler(p.id));
+    return subscribeReady((p) => handler(p.id));
   }
 }
 

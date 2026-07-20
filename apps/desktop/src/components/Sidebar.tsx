@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Plus, PanelLeftClose, PanelLeftOpen, Search, Settings, Tag } from "lucide-react";
 import {
   ContextMenu,
@@ -53,13 +53,20 @@ export function Sidebar({ onNewWorkspace, width, collapsed, onToggleCollapse, on
   const openWorkspace = useWorkspaces((s) => s.open);
   const [filter, setFilter] = useState("");
 
-  const sessionsById = new Map(
-    workspaces.map((ws) => [ws.id, collectLeaves(layouts[ws.id]?.root ?? null).map((l) => l.session)]),
+  // Recomputed only when workspaces/layouts actually change — otherwise every
+  // unrelated re-render (e.g. typing in the filter box) would re-walk every
+  // workspace's pane tree and re-sort the whole list for no reason.
+  const sessionsById = useMemo(
+    () =>
+      new Map(
+        workspaces.map((ws) => [ws.id, collectLeaves(layouts[ws.id]?.root ?? null).map((l) => l.session)]),
+      ),
+    [workspaces, layouts],
   );
   const statusOf = (ws: Workspace): SessionStatus => aggregateStatus(sessionsById.get(ws.id) ?? []);
 
-  const sortedWorkspaces = sortWorkspaces(workspaces, statusOf);
-  const rollup = attentionSummary(workspaces, statusOf);
+  const sortedWorkspaces = useMemo(() => sortWorkspaces(workspaces, statusOf), [workspaces, sessionsById]);
+  const rollup = useMemo(() => attentionSummary(workspaces, statusOf), [workspaces, sessionsById]);
   const q = filter.toLowerCase();
   const visibleWorkspaces = q
     ? sortedWorkspaces.filter((ws) => ws.name.toLowerCase().includes(q))

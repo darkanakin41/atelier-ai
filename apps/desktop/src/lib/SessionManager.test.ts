@@ -129,8 +129,9 @@ describe("TauriPtyTransport", () => {
     it("calls listen with pty-exit event name", () => {
       const mockUnlisten = vi.fn();
       mockListen.mockResolvedValue(mockUnlisten);
-      transport.onExit(vi.fn());
+      const stop = transport.onExit(vi.fn());
       expect(mockListen).toHaveBeenCalledWith("pty-exit", expect.any(Function));
+      stop();
     });
 
     it("invokes the handler with id and exit_code from the event payload", async () => {
@@ -141,24 +142,108 @@ describe("TauriPtyTransport", () => {
         return Promise.resolve(mockUnlisten);
       });
       const handler = vi.fn();
-      transport.onExit(handler);
+      const stop = transport.onExit(handler);
       await Promise.resolve();
       capturedCb?.({ payload: { id: "s1", exit_code: 0 } });
       expect(handler).toHaveBeenCalledWith("s1", 0);
+      stop();
     });
 
-    it("calls the listener's unlisten when returned fn is called after listen resolves", async () => {
-      let capturedCb: ((e: { payload: unknown }) => void) | undefined;
+    it("reuses a single native listener across multiple subscribers instead of registering one each", async () => {
       const mockUnlisten = vi.fn();
+      mockListen.mockResolvedValue(mockUnlisten);
+      const stopA = transport.onExit(vi.fn());
+      const stopB = transport.onExit(vi.fn());
+      await Promise.resolve();
+      expect(mockListen).toHaveBeenCalledTimes(1);
+      stopA();
+      stopB();
+    });
+
+    it("fans a single event out to every currently-registered handler", async () => {
+      let capturedCb: ((e: { payload: unknown }) => void) | undefined;
       mockListen.mockImplementation((_name, cb) => {
         capturedCb = cb;
-        return Promise.resolve(mockUnlisten);
+        return Promise.resolve(vi.fn());
       });
+      const handlerA = vi.fn();
+      const handlerB = vi.fn();
+      const stopA = transport.onExit(handlerA);
+      const stopB = transport.onExit(handlerB);
+      await Promise.resolve();
+      capturedCb?.({ payload: { id: "s1", exit_code: 0 } });
+      expect(handlerA).toHaveBeenCalledWith("s1", 0);
+      expect(handlerB).toHaveBeenCalledWith("s1", 0);
+      stopA();
+      stopB();
+    });
+
+    it("calls the native unlisten only once the last subscriber is gone", async () => {
+      const mockUnlisten = vi.fn();
+      mockListen.mockResolvedValue(mockUnlisten);
+      const stopA = transport.onExit(vi.fn());
+      const stopB = transport.onExit(vi.fn());
+      await Promise.resolve();
+      stopA();
+      expect(mockUnlisten).not.toHaveBeenCalled();
+      stopB();
+      await Promise.resolve();
+      expect(mockUnlisten).toHaveBeenCalled();
+    });
+
+    it("re-registers a fresh native listener after every subscriber has unsubscribed", async () => {
+      const mockUnlisten = vi.fn();
+      mockListen.mockResolvedValue(mockUnlisten);
+      const stop1 = transport.onExit(vi.fn());
+      await Promise.resolve();
+      stop1();
+      await Promise.resolve();
+      mockListen.mockClear();
+      const stop2 = transport.onExit(vi.fn());
+      expect(mockListen).toHaveBeenCalledTimes(1);
+      stop2();
+    });
+
+    it("never delivers to an unsubscribed handler even when a new subscriber races in before the outgoing teardown settles", async () => {
+      // One pane closing and another opening on the same tick: the last
+      // handler's unsubscribe empties the Set and schedules the native
+      // listener's teardown, but a new subscriber can arrive before that
+      // teardown promise resolves, transiently registering a second native
+      // listener alongside the dying one. Regardless of how many native
+      // listeners are momentarily live, in-process dispatch must only ever
+      // reach handlers still in the Set.
+      const callbacks: Array<(e: { payload: unknown }) => void> = [];
+      const unlistens = [vi.fn(), vi.fn()];
+      let call = 0;
+      mockListen.mockImplementation((_name, cb) => {
+        callbacks.push(cb);
+        return Promise.resolve(unlistens[call++]);
+      });
+      const handlerA = vi.fn();
+      const stopA = transport.onExit(handlerA);
+      await Promise.resolve();
+
+      stopA();
+      const handlerB = vi.fn();
+      const stopB = transport.onExit(handlerB);
+      await Promise.resolve();
+
+      for (const cb of callbacks) cb({ payload: { id: "s1", exit_code: 1 } });
+      expect(handlerB).toHaveBeenCalledWith("s1", 1);
+      expect(handlerA).not.toHaveBeenCalled();
+
+      stopB();
+    });
+
+    it("stop() is idempotent — calling it a second time is a no-op", async () => {
+      const mockUnlisten = vi.fn();
+      mockListen.mockResolvedValue(mockUnlisten);
       const stop = transport.onExit(vi.fn());
       await Promise.resolve();
       stop();
-      expect(mockUnlisten).toHaveBeenCalled();
-      void capturedCb;
+      stop();
+      await Promise.resolve();
+      expect(mockUnlisten).toHaveBeenCalledTimes(1);
     });
 
     it("immediately calls fn when unlisten is invoked before listen resolves", async () => {
@@ -176,8 +261,9 @@ describe("TauriPtyTransport", () => {
   describe("onCwd", () => {
     it("calls listen with pty-cwd event name", () => {
       mockListen.mockResolvedValue(vi.fn());
-      transport.onCwd(vi.fn());
+      const stop = transport.onCwd(vi.fn());
       expect(mockListen).toHaveBeenCalledWith("pty-cwd", expect.any(Function));
+      stop();
     });
 
     it("invokes the handler with id and cwd from the event payload", async () => {
@@ -187,10 +273,11 @@ describe("TauriPtyTransport", () => {
         return Promise.resolve(vi.fn());
       });
       const handler = vi.fn();
-      transport.onCwd(handler);
+      const stop = transport.onCwd(handler);
       await Promise.resolve();
       capturedCb?.({ payload: { id: "s1", cwd: "/home/user/project" } });
       expect(handler).toHaveBeenCalledWith("s1", "/home/user/project");
+      stop();
     });
 
     it("calls the listener's unlisten when the returned fn is called", async () => {
@@ -199,6 +286,7 @@ describe("TauriPtyTransport", () => {
       const stop = transport.onCwd(vi.fn());
       await Promise.resolve();
       stop();
+      await Promise.resolve();
       expect(mockUnlisten).toHaveBeenCalled();
     });
   });
@@ -206,8 +294,9 @@ describe("TauriPtyTransport", () => {
   describe("onReady", () => {
     it("calls listen with pty-ready event name", () => {
       mockListen.mockResolvedValue(vi.fn());
-      transport.onReady(vi.fn());
+      const stop = transport.onReady(vi.fn());
       expect(mockListen).toHaveBeenCalledWith("pty-ready", expect.any(Function));
+      stop();
     });
 
     it("invokes the handler with id from the event payload", async () => {
@@ -217,10 +306,11 @@ describe("TauriPtyTransport", () => {
         return Promise.resolve(vi.fn());
       });
       const handler = vi.fn();
-      transport.onReady(handler);
+      const stop = transport.onReady(handler);
       await Promise.resolve();
       capturedCb?.({ payload: { id: "s1" } });
       expect(handler).toHaveBeenCalledWith("s1");
+      stop();
     });
 
     it("calls the listener's unlisten when the returned fn is called", async () => {
@@ -229,6 +319,7 @@ describe("TauriPtyTransport", () => {
       const stop = transport.onReady(vi.fn());
       await Promise.resolve();
       stop();
+      await Promise.resolve();
       expect(mockUnlisten).toHaveBeenCalled();
     });
   });

@@ -1,7 +1,12 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { diffTransitions, shouldNotify, type NotificationSettings } from "./notifications";
 import type { WorkspaceLayout, Session, PaneNode } from "@/lib/workspaceTypes";
-import { makeLeaf } from "@/lib/paneTree";
+import { makeLeaf, collectLeaves } from "@/lib/paneTree";
+
+vi.mock("@/lib/paneTree", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/paneTree")>();
+  return { ...actual, collectLeaves: vi.fn(actual.collectLeaves) };
+});
 
 const layout = (sessions: { sessionId: string; status: string }[]): WorkspaceLayout => {
   const leaves = sessions.map((s) => makeLeaf(s as unknown as Session));
@@ -52,6 +57,22 @@ describe("diffTransitions", () => {
       { workspaceId: "w1", sessionId: "s1", status: "blocked" },
       { workspaceId: "w2", sessionId: "s2", status: "done" },
     ]);
+  });
+
+  it("skips walking a workspace whose layout object reference is unchanged (e.g. an unrelated workspace's resize tick)", () => {
+    const unchanged = layout([{ sessionId: "s1", status: "working" }]);
+    const changed = layout([{ sessionId: "s2", status: "working" }]);
+    const prev = { w1: unchanged, w2: changed };
+    // w2 gets a new layout object (its actual store-write pattern); w1 keeps
+    // the exact same reference, as it does for every workspace the event
+    // didn't touch.
+    const next = { w1: unchanged, w2: layout([{ sessionId: "s2", status: "blocked" }]) };
+    vi.mocked(collectLeaves).mockClear();
+    expect(diffTransitions(prev, next)).toEqual([{ workspaceId: "w2", sessionId: "s2", status: "blocked" }]);
+    // Only w2's root(s) should have been walked — w1 was skipped entirely.
+    for (const call of vi.mocked(collectLeaves).mock.calls) {
+      expect(call[0]).not.toBe(unchanged.root);
+    }
   });
 });
 

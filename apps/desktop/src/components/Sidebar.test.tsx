@@ -12,7 +12,7 @@ const { mockOpen, leavesRef, rowProps, mockAggregateStatus } = vi.hoisted(() => 
 
 vi.mock("@/store/workspaces", () => ({
   useWorkspaces: (sel: (s: { workspaces: Workspace[]; activeId: string | null; layouts: Record<string, unknown>; open: typeof mockOpen }) => unknown) =>
-    sel({ workspaces: mockWorkspaces, activeId: null, layouts: {}, open: mockOpen }),
+    sel({ workspaces: mockWorkspaces, activeId: null, layouts: mockLayouts, open: mockOpen }),
 }));
 
 vi.mock("@/lib/sessionStatus", () => ({
@@ -67,6 +67,7 @@ import React from "react";
 import { Sidebar } from "./Sidebar";
 
 let mockWorkspaces: Workspace[] = [];
+let mockLayouts: Record<string, unknown> = {};
 
 function makeWorkspace(overrides: Partial<Workspace> = {}): Workspace {
   return {
@@ -108,6 +109,7 @@ function propsForWorkspace(id: string): Record<string, unknown> | undefined {
 
 beforeEach(() => {
   mockWorkspaces = [];
+  mockLayouts = {};
   leavesRef.value = [];
   rowProps.length = 0;
   mockChangelogEntries.length = 0;
@@ -186,6 +188,56 @@ describe("Sidebar (expanded) empty state", () => {
     render(<Sidebar {...EXPANDED_PROPS} />);
     screen.getByText("New workspace").click();
     expect(DEFAULT_PROPS.onNewWorkspace).toHaveBeenCalled();
+  });
+});
+
+describe("Sidebar memoization (perf: gitlab#165)", () => {
+  it("does not re-walk pane trees or re-sort on a re-render that doesn't change workspaces/layouts", async () => {
+    const { collectLeaves } = await import("@/lib/paneTree");
+    mockWorkspaces = [makeWorkspace({ id: "ws-1" }), makeWorkspace({ id: "ws-2" })];
+    leavesRef.value = [leaf(makeSession())];
+
+    const { rerender } = render(<Sidebar {...EXPANDED_PROPS} />);
+    vi.mocked(collectLeaves).mockClear();
+
+    // Same workspaces/layouts references, only an unrelated prop (width) changes —
+    // e.g. dragging the sidebar resize handle, or typing in the filter box.
+    rerender(<Sidebar {...EXPANDED_PROPS} width={260} />);
+
+    // The pane-tree walk (sessionsById) that feeds both sortWorkspaces and
+    // attentionSummary must not re-run — that's the O(workspaces) sweep this
+    // fix eliminates from unrelated re-renders.
+    expect(collectLeaves).not.toHaveBeenCalled();
+  });
+
+  it("does re-walk pane trees when workspaces changes", async () => {
+    const { collectLeaves } = await import("@/lib/paneTree");
+    mockWorkspaces = [makeWorkspace({ id: "ws-1" })];
+    leavesRef.value = [leaf(makeSession())];
+
+    const { rerender } = render(<Sidebar {...EXPANDED_PROPS} />);
+    vi.mocked(collectLeaves).mockClear();
+
+    mockWorkspaces = [makeWorkspace({ id: "ws-1" }), makeWorkspace({ id: "ws-2" })];
+    rerender(<Sidebar {...EXPANDED_PROPS} />);
+
+    expect(collectLeaves).toHaveBeenCalled();
+  });
+
+  it("does re-walk pane trees when layouts changes even though workspaces stays the same reference (the actual status-transition case)", async () => {
+    const { collectLeaves } = await import("@/lib/paneTree");
+    mockWorkspaces = [makeWorkspace({ id: "ws-1" })];
+    leavesRef.value = [leaf(makeSession())];
+
+    const { rerender } = render(<Sidebar {...EXPANDED_PROPS} />);
+    vi.mocked(collectLeaves).mockClear();
+
+    // Same `workspaces` array reference — only `layouts` gets a new object,
+    // exactly what a session status transition (applySessionEvent) produces.
+    mockLayouts = { "ws-1": {} };
+    rerender(<Sidebar {...EXPANDED_PROPS} />);
+
+    expect(collectLeaves).toHaveBeenCalled();
   });
 });
 
