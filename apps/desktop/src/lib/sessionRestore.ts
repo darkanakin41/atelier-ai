@@ -1,5 +1,5 @@
 import type {
-  PaneNode, Session, SplitDirection, WorkspaceLayout,
+  LinkedTicket, PaneNode, Session, SplitDirection, WorkspaceLayout,
 } from "@/lib/workspaceTypes";
 import type { LaunchOptions } from "@/lib/agents";
 import { normalize } from "@/lib/paneSizes";
@@ -18,6 +18,7 @@ export type RestorableNode =
       agentSessionStarted?: boolean;
       accountId?: string;
       scrollbackId?: string;
+      linkedTicket?: LinkedTicket;
     }
   | { type: "split"; direction: SplitDirection; sizes: number[]; children: RestorableNode[] };
 
@@ -49,6 +50,7 @@ function nodeToBlueprint(node: PaneNode): RestorableNode {
       agentSessionStarted: node.session.agentSessionStarted,
       accountId: node.session.accountId,
       scrollbackId: node.session.scrollbackId,
+      linkedTicket: node.session.linkedTicket,
     };
   }
   return {
@@ -91,6 +93,7 @@ function blueprintToNode(bp: RestorableNode): PaneNode {
       // the same scrollback file it wrote before the restart. Blueprints saved
       // before this field existed get a fresh id — there's no prior file for it.
       scrollbackId: bp.scrollbackId ?? crypto.randomUUID(),
+      linkedTicket: bp.linkedTicket,
     });
   }
   const children = bp.children.map(blueprintToNode);

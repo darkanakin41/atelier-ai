@@ -17,13 +17,14 @@ const ticket: Ticket = {
   labels: [],
   parent: undefined,
   children: [],
+  comments: [],
 };
 
 const meta = {
   title: "Organisms/SendToAgentDialog",
   component: SendToAgentDialog,
   tags: ["autodocs"],
-  args: { ticket, open: true, onOpenChange: fn() },
+  args: { ticket, connectionId: "conn1", provider: "gitlab", open: true, onOpenChange: fn() },
   decorators: [
     (Story) => {
       useWorkspaces.setState({

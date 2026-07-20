@@ -22,6 +22,7 @@ const placeholderTicket: Ticket = {
   labels: [],
   parent: undefined,
   children: [],
+  comments: [],
 };
 
 function makeFakeClient(overrides: Partial<BackendClient> = {}): BackendClient {

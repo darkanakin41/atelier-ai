@@ -42,6 +42,7 @@ const ticket: Ticket = {
   labels: [],
   parent: undefined,
   children: [],
+  comments: [],
 };
 
 beforeEach(() => {
@@ -57,7 +58,9 @@ beforeEach(() => {
 });
 
 function renderDialog() {
-  return render(<SendToAgentDialog ticket={ticket} open onOpenChange={() => {}} />);
+  return render(
+    <SendToAgentDialog ticket={ticket} connectionId="conn1" provider="gitlab" open onOpenChange={() => {}} />,
+  );
 }
 
 describe("SendToAgentDialog", () => {
@@ -106,13 +109,17 @@ describe("SendToAgentDialog", () => {
   it("choosing an existing workbench and clicking Send calls sendTicketToAgent", async () => {
     const user = userEvent.setup();
     const onOpenChange = vi.fn();
-    render(<SendToAgentDialog ticket={ticket} open onOpenChange={onOpenChange} />);
+    render(
+      <SendToAgentDialog ticket={ticket} connectionId="conn1" provider="gitlab" open onOpenChange={onOpenChange} />,
+    );
     await user.click(screen.getByRole("combobox"));
     await user.click(screen.getByRole("option", { name: "Local B" }));
     await user.click(screen.getByRole("button", { name: /send/i }));
     expect(mockStore.state.sendTicketToAgent).toHaveBeenCalledWith({
       ticket,
       target: { kind: "existing", workspaceId: "wb2" },
+      connectionId: "conn1",
+      provider: "gitlab",
     });
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
@@ -133,6 +140,8 @@ describe("SendToAgentDialog", () => {
     expect(mockStore.state.sendTicketToAgent).toHaveBeenCalledWith({
       ticket,
       target: { kind: "new", name: "Fresh", folder: "C:/work/new", agentId: "claude" },
+      connectionId: "conn1",
+      provider: "gitlab",
     });
   });
 
@@ -181,6 +190,8 @@ describe("SendToAgentDialog", () => {
     expect(mockStore.state.sendTicketToAgent).toHaveBeenCalledWith({
       ticket,
       target: { kind: "new", name: "Fresh", folder: "C:/work/new", agentId: "claude" },
+      connectionId: "conn1",
+      provider: "gitlab",
     });
   });
 

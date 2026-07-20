@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Ticket, TicketRef, ListTicketsResponse } from "@atelier/shared";
+import type { Ticket, TicketRef, TicketComment, ListTicketsResponse } from "@atelier/shared";
 import { buildJql, JiraQuerySchema } from "@atelier/shared";
 import type { ConnectionContext, TicketConnector } from "./types.js";
 import { adfToMarkdown } from "./adf.js";
@@ -63,11 +63,30 @@ export function normalizeIssue(raw: JiraIssue, baseUrl: string): Ticket {
     children: (raw.fields.subtasks ?? []).map(
       (s): TicketRef => ({ id: s.id, key: s.key, title: s.fields.summary }),
     ),
+    comments: [],
   };
 }
 
 const ISSUE_FIELDS =
   "summary,description,status,assignee,reporter,labels,parent,subtasks,customfield_10020";
+
+interface JiraCommentsResponse {
+  comments: Array<{ id: string; body: unknown; author?: { displayName: string } | null; created: string }>;
+}
+
+async function getIssueComments(conn: ConnectionContext, id: string): Promise<TicketComment[]> {
+  const res = await jiraFetch(`${conn.baseUrl}/rest/api/3/issue/${encodeURIComponent(id)}/comment?maxResults=100`, {
+    headers: { Authorization: authHeader(conn), Accept: "application/json" },
+  });
+  if (!res.ok) throw new Error(`Jira API error: ${res.status} ${res.statusText}`);
+  const data = (await res.json()) as JiraCommentsResponse;
+  return data.comments.map((c) => ({
+    id: c.id,
+    author: c.author?.displayName ?? null,
+    body: adfToMarkdown(c.body),
+    createdAt: c.created,
+  }));
+}
 
 export const jiraConnector: TicketConnector = {
   provider: "jira",
@@ -114,7 +133,9 @@ export const jiraConnector: TicketConnector = {
       },
     );
     if (!res.ok) throw new Error(`Jira API error: ${res.status} ${res.statusText}`);
-    return normalizeIssue((await res.json()) as JiraIssue, conn.baseUrl);
+    const ticket = normalizeIssue((await res.json()) as JiraIssue, conn.baseUrl);
+    ticket.comments = await getIssueComments(conn, id);
+    return ticket;
   },
 
   async testConnection(conn: ConnectionContext): Promise<void> {

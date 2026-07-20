@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { Folder } from "lucide-react";
-import type { Ticket } from "@atelier/shared";
+import type { Provider, Ticket } from "@atelier/shared";
 import { useWorkspaces } from "@/store/workspaces";
 import { type AgentId } from "@/lib/agents";
 import { AgentPicker } from "@/components/molecules/AgentPicker";
@@ -24,6 +24,8 @@ import { Label } from "@/components/ui/label";
 
 type Props = {
   ticket: Ticket;
+  connectionId: string;
+  provider: Provider;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 };
@@ -31,7 +33,7 @@ type Props = {
 const NEW = "__new__";
 const LABEL_CLASS = "font-mono text-[9px] tracking-[0.2em] text-muted-foreground/60 uppercase";
 
-export function SendToAgentDialog({ ticket, open: isOpen, onOpenChange }: Props) {
+export function SendToAgentDialog({ ticket, connectionId, provider, open: isOpen, onOpenChange }: Props) {
   const workspaces = useWorkspaces((s) => s.workspaces);
   const sendTicketToAgent = useWorkspaces((s) => s.sendTicketToAgent);
   const workbenches = workspaces.filter((w) => w.type === "workbench");
@@ -56,9 +58,9 @@ export function SendToAgentDialog({ ticket, open: isOpen, onOpenChange }: Props)
 
   function send() {
     if (isNew) {
-      void sendTicketToAgent({ ticket, target: { kind: "new", name: name.trim(), folder, agentId } });
+      void sendTicketToAgent({ ticket, target: { kind: "new", name: name.trim(), folder, agentId }, connectionId, provider });
     } else {
-      void sendTicketToAgent({ ticket, target: { kind: "existing", workspaceId: target } });
+      void sendTicketToAgent({ ticket, target: { kind: "existing", workspaceId: target }, connectionId, provider });
     }
     onOpenChange(false);
   }

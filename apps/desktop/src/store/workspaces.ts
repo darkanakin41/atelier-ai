@@ -3,7 +3,7 @@ import { subscribeWithSelector } from "zustand/middleware";
 import { LazyStore } from "@tauri-apps/plugin-store";
 import { invoke } from "@tauri-apps/api/core";
 import { toast } from "sonner";
-import type { BoardDescriptor, Ticket, Workspace as BackendWorkspace } from "@atelier/shared";
+import type { BoardDescriptor, Provider, Ticket, Workspace as BackendWorkspace } from "@atelier/shared";
 import { getPersisted, setPersisted } from "@/lib/lazyStorePersist";
 import { resolveLaunchOptions, type AgentId, type LaunchOptions } from "@/lib/agents";
 import { composeTicketMarkdown } from "@/lib/ticketMarkdown";
@@ -100,6 +100,7 @@ function makeSession(
   kind: Session["kind"] = "agent",
   launchOptions?: LaunchOptions,
   initialPrompt?: string,
+  linkedTicket?: Session["linkedTicket"],
 ): Session {
   return {
     sessionId: crypto.randomUUID(),
@@ -107,6 +108,7 @@ function makeSession(
     status: kind === "preview" || kind === "file" ? "idle" : "working",
     launchOptions,
     initialPrompt,
+    linkedTicket,
     claudeSessionId: kind === "agent" ? crypto.randomUUID() : undefined,
     scrollbackId: crypto.randomUUID(),
   };
@@ -152,7 +154,7 @@ type State = {
   create: (input: { name: string; folder: string; agentId: AgentId; remoteHost?: string; env?: Record<string, string>; setup?: string; run?: string; launchDefaults?: LaunchOptions }) => Promise<string>;
   createBoard: (input: { name: string } & BoardDescriptor) => Promise<string>;
   updateBoardQuery: (id: string, query: BoardDescriptor["query"]) => Promise<void>;
-  sendTicketToAgent: (input: { ticket: Ticket; target: SendTarget }) => Promise<void>;
+  sendTicketToAgent: (input: { ticket: Ticket; target: SendTarget; connectionId: string; provider: Provider }) => Promise<void>;
   rename: (id: string, name: string) => Promise<void>;
   updateConfig: (workspaceId: string, config: { env?: Record<string, string>; setup?: string; run?: string }) => Promise<void>;
   updateLaunchDefaults: (workspaceId: string, launchDefaults: LaunchOptions) => Promise<void>;
@@ -412,6 +414,7 @@ function addSessionOfKind(
   kind: Session["kind"],
   override?: LaunchOptions,
   initialPrompt?: string,
+  linkedTicket?: Session["linkedTicket"],
 ) {
   const direction: SplitDirection = kind === "terminal" ? "horizontal" : "vertical";
   let nextLayouts: Record<string, WorkspaceLayout> | undefined;
@@ -421,7 +424,7 @@ function addSessionOfKind(
     if (!layout) return s;
     const ws = s.workspaces.find((w) => w.id === workspaceId);
     const launchOptions = kind === "agent" ? resolveLaunchOptions(ws?.launchDefaults, override) : undefined;
-    const session = makeSession(kind, launchOptions, initialPrompt);
+    const session = makeSession(kind, launchOptions, initialPrompt, linkedTicket);
     const root: PaneNode = splitOrSeed(layout, layout.activeSessionId, direction, session);
     nextWorkspaces = s.workspaces.map((w) =>
       w.id === workspaceId ? { ...w, sessionCount: sessionCountOf(root) } : w,
@@ -649,7 +652,7 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
     await persistCache(next);
   },
 
-  sendTicketToAgent: async ({ ticket, target }) => {
+  sendTicketToAgent: async ({ ticket, target, connectionId, provider }) => {
     const { relPath, content, instruction } = composeTicketMarkdown(ticket);
 
     let workspaceId: string;
@@ -667,7 +670,12 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
 
     get().open(workspaceId);
     await invoke("write_ticket_file", { folder, relPath, content });
-    addSessionOfKind(set, workspaceId, "agent", undefined, instruction);
+    addSessionOfKind(set, workspaceId, "agent", undefined, instruction, {
+      connectionId,
+      provider,
+      key: ticket.key,
+      url: ticket.url,
+    });
   },
 
   rename: async (id, name) => {

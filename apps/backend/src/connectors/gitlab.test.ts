@@ -83,6 +83,7 @@ describe("normalizeIssue", () => {
       labels: ["bug", "backend"],
       parent: null,
       children: [],
+      comments: [],
     });
   });
 
@@ -201,11 +202,60 @@ describe("gitlabConnector.listTickets", () => {
 
 describe("gitlabConnector.getTicket", () => {
   it("splits the opaque id and fetches the single issue", async () => {
-    const fetchFn = mockFetch({ body: rawIssue });
+    const fetchFn = mockFetch({ body: rawIssue }, { body: [] });
     const ticket = await gitlabConnector.getTicket(conn, "7/42");
 
     expect(ticket.id).toBe("7/42");
     expect(fetchFn.mock.calls[0][0]).toContain("/api/v4/projects/7/issues/42");
+  });
+
+  it("fetches notes and includes them as comments", async () => {
+    const notes = [
+      { id: 1, body: "First comment", author: { username: "alice" }, created_at: "2026-01-01T00:00:00.000Z", system: false },
+    ];
+    mockFetch({ body: rawIssue }, { body: notes });
+    const ticket = await gitlabConnector.getTicket(conn, "7/42");
+
+    expect(ticket.comments).toEqual([
+      { id: "1", author: "alice", body: "First comment", createdAt: "2026-01-01T00:00:00.000Z" },
+    ]);
+  });
+
+  it("calls the notes endpoint for the same project/iid", async () => {
+    const fetchFn = mockFetch({ body: rawIssue }, { body: [] });
+    await gitlabConnector.getTicket(conn, "7/42");
+    expect(fetchFn.mock.calls[1][0]).toContain("/api/v4/projects/7/issues/42/notes");
+  });
+
+  it("requests notes ordered oldest-first to match Jira's comment ordering", async () => {
+    const fetchFn = mockFetch({ body: rawIssue }, { body: [] });
+    await gitlabConnector.getTicket(conn, "7/42");
+    const url = decodeURIComponent(fetchFn.mock.calls[1][0]);
+    expect(url).toContain("order_by=created_at");
+    expect(url).toContain("sort=asc");
+  });
+
+  it("excludes system-generated notes", async () => {
+    const notes = [
+      { id: 1, body: "changed the description", author: { username: "bob" }, created_at: "2026-01-01T00:00:00.000Z", system: true },
+      { id: 2, body: "A real comment", author: { username: "alice" }, created_at: "2026-01-02T00:00:00.000Z", system: false },
+    ];
+    mockFetch({ body: rawIssue }, { body: notes });
+    const ticket = await gitlabConnector.getTicket(conn, "7/42");
+    expect(ticket.comments).toHaveLength(1);
+    expect(ticket.comments[0].body).toBe("A real comment");
+  });
+
+  it("yields a null author for a note with no author", async () => {
+    mockFetch({ body: rawIssue }, { body: [{ id: 1, body: "x", created_at: null, system: false }] });
+    const ticket = await gitlabConnector.getTicket(conn, "7/42");
+    expect(ticket.comments[0].author).toBeNull();
+    expect(ticket.comments[0].createdAt).toBeNull();
+  });
+
+  it("throws when the notes request fails", async () => {
+    mockFetch({ body: rawIssue }, { body: { message: "500" }, ok: false, status: 500 });
+    await expect(gitlabConnector.getTicket(conn, "7/42")).rejects.toThrow();
   });
 });
 

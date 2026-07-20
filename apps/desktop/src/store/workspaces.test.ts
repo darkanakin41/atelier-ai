@@ -2635,6 +2635,7 @@ describe("sendTicketToAgent", () => {
     labels: [],
     parent: null,
     children: [],
+    comments: [],
   };
   const instruction = "Read ./.atelier/TICKET-PROJ-1.md and start working on it.";
 
@@ -2656,7 +2657,12 @@ describe("sendTicketToAgent", () => {
 
   it("writes TICKET.md and seeds an agent session in an existing workbench", async () => {
     seed([makeWs({ id: "wb1", folder: "/home/p" })]);
-    await useWorkspaces.getState().sendTicketToAgent({ ticket, target: { kind: "existing", workspaceId: "wb1" } });
+    await useWorkspaces.getState().sendTicketToAgent({
+      ticket,
+      target: { kind: "existing", workspaceId: "wb1" },
+      connectionId: "conn1",
+      provider: "gitlab",
+    });
 
     expect(mockInvoke).toHaveBeenCalledWith(
       "write_ticket_file",
@@ -2667,13 +2673,38 @@ describe("sendTicketToAgent", () => {
       }),
     );
     const leaves = collectLeaves(useWorkspaces.getState().layouts["wb1"].root);
-    expect(leaves.find((l) => l.session.kind === "agent")!.session.initialPrompt).toBe(instruction);
+    const agentLeaf = leaves.find((l) => l.session.kind === "agent")!;
+    expect(agentLeaf.session.initialPrompt).toBe(instruction);
     expect(useWorkspaces.getState().activeId).toBe("wb1");
+  });
+
+  it("stamps the created session with linkedTicket", async () => {
+    seed([makeWs({ id: "wb1", folder: "/home/p" })]);
+    await useWorkspaces.getState().sendTicketToAgent({
+      ticket,
+      target: { kind: "existing", workspaceId: "wb1" },
+      connectionId: "conn1",
+      provider: "gitlab",
+    });
+
+    const leaves = collectLeaves(useWorkspaces.getState().layouts["wb1"].root);
+    const agentLeaf = leaves.find((l) => l.session.kind === "agent")!;
+    expect(agentLeaf.session.linkedTicket).toEqual({
+      connectionId: "conn1",
+      provider: "gitlab",
+      key: "PROJ-1",
+      url: "https://gl/x",
+    });
   });
 
   it("does nothing for an unknown existing workspace id", async () => {
     seed([]);
-    await useWorkspaces.getState().sendTicketToAgent({ ticket, target: { kind: "existing", workspaceId: "nope" } });
+    await useWorkspaces.getState().sendTicketToAgent({
+      ticket,
+      target: { kind: "existing", workspaceId: "nope" },
+      connectionId: "conn1",
+      provider: "gitlab",
+    });
     expect(mockInvoke).not.toHaveBeenCalled();
   });
 
@@ -2683,24 +2714,38 @@ describe("sendTicketToAgent", () => {
     await useWorkspaces.getState().sendTicketToAgent({
       ticket,
       target: { kind: "new", name: "New", folder: "/tmp/x", agentId: "claude" },
+      connectionId: "conn1",
+      provider: "gitlab",
     });
 
     const ws = useWorkspaces.getState().workspaces.find((w) => w.folder === "/tmp/x");
     expect(ws).toBeDefined();
     expect(mockInvoke).toHaveBeenCalledWith("write_ticket_file", expect.objectContaining({ folder: "/tmp/x" }));
     const leaves = collectLeaves(useWorkspaces.getState().layouts[ws!.id].root);
-    expect(leaves.find((l) => l.session.kind === "agent")!.session.initialPrompt).toBe(instruction);
+    const agentLeaf = leaves.find((l) => l.session.kind === "agent")!;
+    expect(agentLeaf.session.initialPrompt).toBe(instruction);
+    expect(agentLeaf.session.linkedTicket?.key).toBe("PROJ-1");
   });
 
   it("refuses a remote workbench (local command can't write a remote folder)", async () => {
     seed([makeWs({ id: "wb1", folder: "/home/p", remoteHost: "host" })]);
-    await useWorkspaces.getState().sendTicketToAgent({ ticket, target: { kind: "existing", workspaceId: "wb1" } });
+    await useWorkspaces.getState().sendTicketToAgent({
+      ticket,
+      target: { kind: "existing", workspaceId: "wb1" },
+      connectionId: "conn1",
+      provider: "gitlab",
+    });
     expect(mockInvoke).not.toHaveBeenCalled();
   });
 
   it("refuses a board space target", async () => {
     seed([{ id: "b1", type: "board", name: "B", folder: "", agentId: "claude", board: { connectionId: "c", provider: "gitlab", query: {} }, createdAt: 1, sessionCount: 0 }]);
-    await useWorkspaces.getState().sendTicketToAgent({ ticket, target: { kind: "existing", workspaceId: "b1" } });
+    await useWorkspaces.getState().sendTicketToAgent({
+      ticket,
+      target: { kind: "existing", workspaceId: "b1" },
+      connectionId: "conn1",
+      provider: "gitlab",
+    });
     expect(mockInvoke).not.toHaveBeenCalled();
   });
 });

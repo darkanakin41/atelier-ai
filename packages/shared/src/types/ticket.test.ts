@@ -1,5 +1,16 @@
 import { describe, it, expect } from "vitest";
-import { TicketSchema, TicketRefSchema } from "./ticket.js";
+import { TicketSchema, TicketRefSchema, TicketCommentSchema } from "./ticket.js";
+
+const base = {
+  id: "9",
+  key: "#42",
+  title: "Fix the bug",
+  description: "Steps to reproduce…",
+  status: "opened",
+  url: "https://gitlab.example.com/foo/bar/-/issues/42",
+  labels: ["bug", "backend"],
+  children: [],
+};
 
 describe("TicketRefSchema", () => {
   it("accepts a full ref", () => {
@@ -13,17 +24,6 @@ describe("TicketRefSchema", () => {
 });
 
 describe("TicketSchema", () => {
-  const base = {
-    id: "9",
-    key: "#42",
-    title: "Fix the bug",
-    description: "Steps to reproduce…",
-    status: "opened",
-    url: "https://gitlab.example.com/foo/bar/-/issues/42",
-    labels: ["bug", "backend"],
-    children: [],
-  };
-
   it("accepts a full ticket with parent, children, and assignee", () => {
     const ticket = {
       ...base,
@@ -31,7 +31,7 @@ describe("TicketSchema", () => {
       parent: { id: "1", key: "&3", title: "Epic" },
       children: [{ id: "10", key: "#43", title: "Subtask" }],
     };
-    expect(TicketSchema.parse(ticket)).toEqual(ticket);
+    expect(TicketSchema.parse(ticket)).toEqual({ ...ticket, comments: [] });
   });
 
   it("accepts a ticket with no assignee and no parent", () => {
@@ -89,5 +89,47 @@ describe("TicketSchema", () => {
 
   it("rejects labels that are not strings", () => {
     expect(() => TicketSchema.parse({ ...base, labels: [1, 2] })).toThrow();
+  });
+});
+
+describe("TicketCommentSchema", () => {
+  it("accepts a full comment", () => {
+    expect(
+      TicketCommentSchema.parse({ id: "1", author: "alice", body: "hi", createdAt: "2026-01-01T00:00:00.000Z" }),
+    ).toEqual({ id: "1", author: "alice", body: "hi", createdAt: "2026-01-01T00:00:00.000Z" });
+  });
+
+  it("accepts a null author and createdAt", () => {
+    expect(TicketCommentSchema.parse({ id: "1", author: null, body: "hi", createdAt: null })).toMatchObject({
+      author: null,
+      createdAt: null,
+    });
+  });
+
+  it("rejects a comment missing body", () => {
+    expect(() => TicketCommentSchema.parse({ id: "1", author: null, createdAt: null })).toThrow();
+  });
+
+  it("rejects a comment missing id", () => {
+    expect(() => TicketCommentSchema.parse({ author: null, body: "hi", createdAt: null })).toThrow();
+  });
+
+  it("rejects a non-string body", () => {
+    expect(() => TicketCommentSchema.parse({ id: "1", author: null, body: 42, createdAt: null })).toThrow();
+  });
+});
+
+describe("TicketSchema.comments", () => {
+  it("defaults to an empty array when omitted", () => {
+    expect(TicketSchema.parse(base).comments).toEqual([]);
+  });
+
+  it("accepts a populated comments array", () => {
+    const withComments = { ...base, comments: [{ id: "1", author: "bob", body: "note", createdAt: null }] };
+    expect(TicketSchema.parse(withComments).comments).toHaveLength(1);
+  });
+
+  it("rejects an invalid comment inside the array", () => {
+    expect(() => TicketSchema.parse({ ...base, comments: [{ id: "1" }] })).toThrow();
   });
 });

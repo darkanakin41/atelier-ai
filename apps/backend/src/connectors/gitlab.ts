@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Ticket, ListTicketsResponse } from "@atelier/shared";
+import type { Ticket, TicketComment, ListTicketsResponse } from "@atelier/shared";
 import type { ConnectionContext, TicketConnector } from "./types.js";
 import { safeFetch } from "./ssrf.js";
 
@@ -56,6 +56,7 @@ export function normalizeIssue(raw: GitLabIssue): Ticket {
     labels: raw.labels ?? [],
     parent: raw.epic ? { id: String(raw.epic.id), key: `&${raw.epic.iid}`, title: raw.epic.title } : null,
     children: [],
+    comments: [],
   };
 }
 
@@ -65,6 +66,24 @@ async function gitlabFetch(url: string, token: string): Promise<Response> {
   const res = await safeFetch(url, { headers: { "PRIVATE-TOKEN": token } });
   if (!res.ok) throw new Error(`GitLab request failed: ${res.status}`);
   return res;
+}
+
+interface GitLabNote {
+  id: number;
+  body: string;
+  author?: { username: string } | null;
+  created_at?: string | null;
+  system: boolean;
+}
+
+async function getIssueNotes(conn: ConnectionContext, project: string, iid: string): Promise<TicketComment[]> {
+  const params = new URLSearchParams({ order_by: "created_at", sort: "asc", per_page: "100" });
+  const url = `${apiRoot(conn.baseUrl)}/projects/${encodeURIComponent(project)}/issues/${encodeURIComponent(iid)}/notes?${params.toString()}`;
+  const res = await gitlabFetch(url, conn.token);
+  const notes = (await res.json()) as GitLabNote[];
+  return notes
+    .filter((n) => !n.system)
+    .map((n) => ({ id: String(n.id), author: n.author?.username ?? null, body: n.body, createdAt: n.created_at ?? null }));
 }
 
 function issuesEndpoint(baseUrl: string, q: GitLabQuery): string {
@@ -108,7 +127,9 @@ export const gitlabConnector: TicketConnector = {
     const [project, iid] = String(id).split("/");
     const url = `${apiRoot(conn.baseUrl)}/projects/${encodeURIComponent(project)}/issues/${encodeURIComponent(iid)}`;
     const res = await gitlabFetch(url, conn.token);
-    return normalizeIssue((await res.json()) as GitLabIssue);
+    const ticket = normalizeIssue((await res.json()) as GitLabIssue);
+    ticket.comments = await getIssueNotes(conn, project, iid);
+    return ticket;
   },
 
   async testConnection(conn: ConnectionContext): Promise<void> {

@@ -1,5 +1,8 @@
 import type { SessionStatus } from "@/lib/sessionStatus";
 import type { LaunchOptions } from "@/lib/agents";
+import type { Provider } from "@atelier/shared";
+
+export type LinkedTicket = { connectionId: string; provider: Provider; key: string; url: string };
 
 export type Session = {
   sessionId: string;
@@ -53,6 +56,10 @@ export type Session = {
   // app can find the same file; regenerated on reset so a reset pane starts
   // from an empty scrollback rather than replaying the killed process's output.
   scrollbackId?: string;
+  // Set only on a session created via "Send to agent" (store/workspaces.ts's
+  // sendTicketToAgent). Persisted to the restore blueprint so the badge
+  // survives a restart; never re-derived or refreshed after creation.
+  linkedTicket?: LinkedTicket;
 };
 
 export type SplitDirection = "horizontal" | "vertical";

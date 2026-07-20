@@ -207,14 +207,50 @@ describe("jiraConnector.listTickets", () => {
 
 describe("jiraConnector.getTicket", () => {
   it("calls GET /rest/api/3/issue/:key", async () => {
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
-      new Response(JSON.stringify(minimalIssue), { status: 200 }),
-    );
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(JSON.stringify(minimalIssue), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ comments: [] }), { status: 200 }));
     const ticket = await jiraConnector.getTicket(conn, "FOO-1");
     expect(ticket.key).toBe("FOO-1");
     const [url] = fetchSpy.mock.calls[0] as [string];
     expect(url).toContain("/rest/api/3/issue/FOO-1");
     expect(url).toContain("fields=");
+  });
+
+  it("fetches comments and converts each ADF body to markdown", async () => {
+    const commentsResponse = {
+      comments: [
+        { id: "1", author: { displayName: "Alice" }, created: "2026-01-01T00:00:00.000Z", body: adfDoc },
+      ],
+    };
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(JSON.stringify(minimalIssue), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(commentsResponse), { status: 200 }));
+
+    const ticket = await jiraConnector.getTicket(conn, "FOO-1");
+
+    expect(ticket.comments).toEqual([
+      { id: "1", author: "Alice", body: "Fix the bug", createdAt: "2026-01-01T00:00:00.000Z" },
+    ]);
+    expect(fetchSpy.mock.calls[1][0]).toContain("/rest/api/3/issue/FOO-1/comment");
+  });
+
+  it("yields a null author when the comment has none", async () => {
+    const commentsResponse = { comments: [{ id: "1", created: "2026-01-01T00:00:00.000Z", body: adfDoc }] };
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(JSON.stringify(minimalIssue), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(commentsResponse), { status: 200 }));
+
+    const ticket = await jiraConnector.getTicket(conn, "FOO-1");
+    expect(ticket.comments[0].author).toBeNull();
+  });
+
+  it("throws when the comments request fails", async () => {
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(JSON.stringify(minimalIssue), { status: 200 }))
+      .mockResolvedValueOnce(new Response("", { status: 500, statusText: "Internal Server Error" }));
+
+    await expect(jiraConnector.getTicket(conn, "FOO-1")).rejects.toThrow("500");
   });
 
   it("throws on API error", async () => {

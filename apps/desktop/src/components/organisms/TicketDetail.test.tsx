@@ -14,6 +14,7 @@ const base: Ticket = {
   labels: ["bug"],
   parent: undefined,
   children: [],
+  comments: [],
 };
 
 describe("TicketDetail", () => {
