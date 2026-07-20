@@ -233,6 +233,69 @@ describe("IntegrationsTab", () => {
     expect(screen.queryByLabelText(/email/i)).not.toBeInTheDocument();
   });
 
+  it("pre-fills base URL to https://api.github.com when github provider is selected", async () => {
+    const user = userEvent.setup();
+    render(<IntegrationsTab />);
+    await screen.findByText(/no connections yet/i);
+    await user.click(screen.getAllByRole("combobox")[0]);
+    await user.click(screen.getByRole("option", { name: "github" }));
+    expect((screen.getByLabelText(/base url/i) as HTMLInputElement).value).toBe("https://api.github.com");
+  });
+
+  it("shows no email field for github provider", async () => {
+    const user = userEvent.setup();
+    render(<IntegrationsTab />);
+    await screen.findByText(/no connections yet/i);
+    await user.click(screen.getAllByRole("combobox")[0]);
+    await user.click(screen.getByRole("option", { name: "github" }));
+    expect(screen.queryByLabelText(/email/i)).not.toBeInTheDocument();
+  });
+
+  it("submits createConnection for github with the pre-filled base URL", async () => {
+    const user = userEvent.setup();
+    render(<IntegrationsTab />);
+    await screen.findByText(/no connections yet/i);
+
+    await user.click(screen.getAllByRole("combobox")[0]);
+    await user.click(screen.getByRole("option", { name: "github" }));
+    await user.type(screen.getByLabelText(/^name$/i), "My GitHub");
+    await user.type(screen.getByLabelText(/token/i), "ghp_secret");
+    await user.click(screen.getByRole("button", { name: /add connection/i }));
+
+    await waitFor(() => expect(mockClient.createConnection).toHaveBeenCalledTimes(1));
+    expect(mockClient.createConnection).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: "My GitHub",
+        provider: "github",
+        baseUrl: "https://api.github.com",
+        token: "ghp_secret",
+      }),
+    );
+  });
+
+  it("recommends a read-only token scope for github", async () => {
+    const user = userEvent.setup();
+    render(<IntegrationsTab />);
+    await screen.findByText(/no connections yet/i);
+    await user.click(screen.getAllByRole("combobox")[0]);
+    await user.click(screen.getByRole("option", { name: "github" }));
+    expect(screen.getByText(/read-only repo access/i)).toBeInTheDocument();
+  });
+
+  it("clears the base URL when switching away from github to another provider", async () => {
+    const user = userEvent.setup();
+    render(<IntegrationsTab />);
+    await screen.findByText(/no connections yet/i);
+    // select github: base URL is pre-filled
+    await user.click(screen.getAllByRole("combobox")[0]);
+    await user.click(screen.getByRole("option", { name: "github" }));
+    expect((screen.getByLabelText(/base url/i) as HTMLInputElement).value).toBe("https://api.github.com");
+    // switch to gitlab: base URL is cleared
+    await user.click(screen.getAllByRole("combobox")[0]);
+    await user.click(screen.getByRole("option", { name: "gitlab" }));
+    expect((screen.getByLabelText(/base url/i) as HTMLInputElement).value).toBe("");
+  });
+
   it("disables Add connection for jira when email is empty", async () => {
     const user = userEvent.setup();
     render(<IntegrationsTab />);

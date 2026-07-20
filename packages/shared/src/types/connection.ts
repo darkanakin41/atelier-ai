@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const ProviderSchema = z.enum(["gitlab", "jira"]);
+export const ProviderSchema = z.enum(["gitlab", "jira", "github"]);
 
 export const ConnectionSchema = z.object({
   id: z.string().uuid(),

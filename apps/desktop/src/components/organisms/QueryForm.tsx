@@ -1,6 +1,7 @@
 import type { Provider } from "@atelier/shared";
 import { GitLabBoardForm } from "./GitLabBoardForm";
 import { JiraBoardForm } from "./JiraBoardForm";
+import { GitHubBoardForm } from "./GitHubBoardForm";
 
 type Query = Record<string, unknown>;
 
@@ -19,5 +20,7 @@ export function QueryForm({
       return <GitLabBoardForm value={value} onChange={onChange} />;
     case "jira":
       return <JiraBoardForm value={value} onChange={onChange} />;
+    case "github":
+      return <GitHubBoardForm value={value} onChange={onChange} />;
   }
 }

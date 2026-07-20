@@ -2,7 +2,10 @@ import { useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { str, buildQuery, parseLabels, boardFieldClass, boardLabelClass } from "@/lib/boardQuery";
+import { BoardLabelsField } from "@/components/molecules/BoardLabelsField";
+import { BoardAssigneeField } from "@/components/molecules/BoardAssigneeField";
+import { BoardTextField } from "@/components/molecules/BoardTextField";
+import { str, buildQuery, boardFieldClass, boardLabelClass } from "@/lib/boardQuery";
 
 type Props = {
   value: Record<string, unknown>;
@@ -20,8 +23,6 @@ const labelClass = boardLabelClass;
 export function GitLabBoardForm({ value, onChange }: Props) {
   const [scope, setScope] = useState<Scope>(value.groupId ? "group" : "project");
 
-  const labels = Array.isArray(value.labels) ? (value.labels as string[]).join(", ") : "";
-
   function build(patch: Record<string, unknown>): void {
     onChange(buildQuery(value, patch));
   }
@@ -32,10 +33,6 @@ export function GitLabBoardForm({ value, onChange }: Props) {
     void projectId;
     void groupId;
     onChange({ ...rest, ...(id ? { [nextScope === "project" ? "projectId" : "groupId"]: id } : {}) });
-  }
-
-  function setLabels(raw: string): void {
-    build({ labels: parseLabels(raw) });
   }
 
   return (
@@ -105,32 +102,14 @@ export function GitLabBoardForm({ value, onChange }: Props) {
         </Select>
       </div>
 
-      <div className="flex flex-col gap-1">
-        <Label htmlFor="gitlab-labels" className={labelClass}>
-          Labels
-        </Label>
-        <Input
-          id="gitlab-labels"
-          type="text"
-          value={labels}
-          onChange={(e) => setLabels(e.target.value)}
-          placeholder="bug, p1"
-          className={fieldClass}
-        />
-      </div>
+      <BoardLabelsField id="gitlab-labels" value={value.labels} onChange={(labels) => build({ labels })} />
 
-      <div className="flex flex-col gap-1">
-        <Label htmlFor="gitlab-milestone" className={labelClass}>
-          Milestone
-        </Label>
-        <Input
-          id="gitlab-milestone"
-          type="text"
-          value={str(value.milestone)}
-          onChange={(e) => build({ milestone: e.target.value })}
-          className={fieldClass}
-        />
-      </div>
+      <BoardTextField
+        id="gitlab-milestone"
+        label="Milestone"
+        value={value.milestone}
+        onChange={(milestone) => build({ milestone })}
+      />
 
       <div className="flex flex-col gap-1">
         <Label htmlFor="gitlab-search" className={labelClass}>
@@ -145,32 +124,15 @@ export function GitLabBoardForm({ value, onChange }: Props) {
         />
       </div>
 
-      <div className="flex flex-col gap-1">
-        <Label htmlFor="gitlab-assignee" className={labelClass}>
-          Assignee
-        </Label>
-        <Input
-          id="gitlab-assignee"
-          type="text"
-          value={str(value.assignee)}
-          onChange={(e) => build({ assignee: e.target.value })}
-          className={fieldClass}
-        />
-      </div>
+      <BoardAssigneeField id="gitlab-assignee" value={value.assignee} onChange={(assignee) => build({ assignee })} />
 
-      <div className="flex flex-col gap-1">
-        <Label htmlFor="gitlab-ticket-number" className={labelClass}>
-          Ticket Number
-        </Label>
-        <Input
-          id="gitlab-ticket-number"
-          type="text"
-          value={str(value.ticketNumber)}
-          onChange={(e) => build({ ticketNumber: e.target.value })}
-          placeholder="39"
-          className={fieldClass}
-        />
-      </div>
+      <BoardTextField
+        id="gitlab-ticket-number"
+        label="Ticket Number"
+        value={value.ticketNumber}
+        onChange={(ticketNumber) => build({ ticketNumber })}
+        placeholder="39"
+      />
     </div>
   );
 }
