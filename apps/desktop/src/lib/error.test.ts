@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { parseError, isBinaryFileError } from "./error";
+import { parseError, isBinaryFileError, isNotFoundError } from "./error";
 
 describe("parseError", () => {
   it("extracts message from an Error object", () => {
@@ -55,5 +55,28 @@ describe("isBinaryFileError", () => {
   it("is false for null and undefined", () => {
     expect(isBinaryFileError(null)).toBe(false);
     expect(isBinaryFileError(undefined)).toBe(false);
+  });
+});
+
+describe("isNotFoundError", () => {
+  it("is true for a not_found code", () => {
+    expect(isNotFoundError({ code: "not_found", message: "file not found" })).toBe(true);
+  });
+
+  it("is false for an io_error code", () => {
+    expect(isNotFoundError({ code: "io_error", message: "permission denied" })).toBe(false);
+  });
+
+  it("is false for a plain string", () => {
+    expect(isNotFoundError("permission denied")).toBe(false);
+  });
+
+  it("is false for an Error object without a code", () => {
+    expect(isNotFoundError(new Error("file not found"))).toBe(false);
+  });
+
+  it("is false for null and undefined", () => {
+    expect(isNotFoundError(null)).toBe(false);
+    expect(isNotFoundError(undefined)).toBe(false);
   });
 });

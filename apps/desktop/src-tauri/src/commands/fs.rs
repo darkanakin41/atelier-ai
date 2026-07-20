@@ -1,11 +1,21 @@
 use crate::commands::ssh::{check_ssh_output, ssh_exec};
 use crate::AppError;
 use serde::Serialize;
+use std::io::Write;
+use std::process::Stdio;
 
 #[derive(Serialize)]
 pub struct FsEntry {
     pub name: String,
     pub is_dir: bool,
+}
+
+// Escapes embedded single quotes (the caller wraps the result in '...' itself)
+// for interpolation into a remote shell command. Named distinctly from
+// claude_accounts::shell_quote, which returns an already-quoted string —
+// the two are not interchangeable.
+fn quote_for_shell(s: &str) -> String {
+    s.replace('\'', "'\\''")
 }
 
 #[tauri::command]
@@ -24,7 +34,7 @@ pub fn local_read_dir(folder: String) -> Result<Vec<FsEntry>, AppError> {
 }
 
 fn remote_read_dir_blocking(host: &str, folder: &str) -> Result<Vec<FsEntry>, AppError> {
-    let safe = folder.replace('\'', "'\\''");
+    let safe = quote_for_shell(folder);
     let cmd = format!(
         "find '{}' -maxdepth 1 -mindepth 1 -printf '%y\\t%f\\n' 2>/dev/null",
         safe
@@ -54,9 +64,21 @@ pub async fn remote_read_dir(host: String, folder: String) -> Result<Vec<FsEntry
 
 const MAX_FILE_BYTES: u64 = 512 * 1024;
 
+fn not_found_error() -> AppError {
+    AppError::new("not_found", "file not found")
+}
+
+fn not_found_or_io(e: std::io::Error) -> AppError {
+    if e.kind() == std::io::ErrorKind::NotFound {
+        not_found_error()
+    } else {
+        AppError::io(e)
+    }
+}
+
 #[tauri::command]
 pub fn local_read_file(path: String) -> Result<String, AppError> {
-    let meta = std::fs::metadata(&path).map_err(AppError::io)?;
+    let meta = std::fs::metadata(&path).map_err(not_found_or_io)?;
     if meta.len() > MAX_FILE_BYTES {
         return Err(AppError::io(format!("File too large ({} KB)", meta.len() / 1024)));
     }
@@ -64,17 +86,24 @@ pub fn local_read_file(path: String) -> Result<String, AppError> {
         if e.kind() == std::io::ErrorKind::InvalidData {
             AppError::parse("not a valid UTF-8 text file")
         } else {
-            AppError::io(e)
+            not_found_or_io(e)
         }
     })
 }
 
+fn classify_remote_read_error(stderr: String) -> AppError {
+    if stderr.contains("No such file or directory") {
+        not_found_error()
+    } else {
+        AppError::ssh(stderr)
+    }
+}
+
 fn remote_read_file_blocking(host: &str, path: &str) -> Result<String, AppError> {
-    let safe = path.replace('\'', "'\\''");
-    let output = ssh_exec(host, &format!("cat '{}'", safe))
+    let output = ssh_exec(host, &format!("cat '{}'", quote_for_shell(path)))
         .output()
         .map_err(AppError::io)?;
-    check_ssh_output(&output).map_err(AppError::ssh)?;
+    check_ssh_output(&output).map_err(classify_remote_read_error)?;
     if output.stdout.len() as u64 > MAX_FILE_BYTES {
         return Err(AppError::io(format!("File too large ({} KB)", output.stdout.len() / 1024)));
     }
@@ -95,6 +124,34 @@ pub async fn write_text_file(path: String, content: String) -> Result<(), AppErr
     })
     .await
     .map_err(AppError::io)?
+}
+
+fn remote_write_command(path: &str) -> String {
+    format!("cat > '{}'", quote_for_shell(path))
+}
+
+fn remote_write_file_blocking(host: &str, path: &str, content: &str) -> Result<(), AppError> {
+    let mut child = ssh_exec(host, &remote_write_command(path))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(AppError::io)?;
+    child
+        .stdin
+        .take()
+        .expect("stdin was piped")
+        .write_all(content.as_bytes())
+        .map_err(AppError::io)?;
+    let output = child.wait_with_output().map_err(AppError::io)?;
+    check_ssh_output(&output).map_err(AppError::ssh)
+}
+
+#[tauri::command]
+pub async fn remote_write_text_file(host: String, path: String, content: String) -> Result<(), AppError> {
+    tauri::async_runtime::spawn_blocking(move || remote_write_file_blocking(&host, &path, &content))
+        .await
+        .map_err(AppError::io)?
 }
 
 fn ensure_gitignore_entry(folder: &std::path::Path, entry: &str) -> std::io::Result<()> {
@@ -163,6 +220,26 @@ mod tests {
     }
 
     #[test]
+    fn quote_for_shell_escapes_embedded_single_quotes() {
+        assert_eq!(quote_for_shell("it's/here.md"), "it'\\''s/here.md");
+    }
+
+    #[test]
+    fn quote_for_shell_leaves_plain_paths_untouched() {
+        assert_eq!(quote_for_shell("/home/user/CLAUDE.md"), "/home/user/CLAUDE.md");
+    }
+
+    #[test]
+    fn remote_write_command_wraps_the_quoted_path_in_a_redirect() {
+        assert_eq!(remote_write_command("/srv/app/CLAUDE.md"), "cat > '/srv/app/CLAUDE.md'");
+    }
+
+    #[test]
+    fn remote_write_command_escapes_a_path_with_a_single_quote() {
+        assert_eq!(remote_write_command("it's.md"), "cat > 'it'\\''s.md'");
+    }
+
+    #[test]
     fn rel_escapes_rejects_parent_and_absolute_paths() {
         assert!(rel_escapes(Path::new("../secret")));
         assert!(rel_escapes(Path::new("a/../../b")));
@@ -217,11 +294,45 @@ mod tests {
     }
 
     #[test]
-    fn local_read_file_reports_io_error_for_missing_file() {
+    fn local_read_file_reports_not_found_for_missing_file() {
         let dir = temp_dir("read-missing");
         let file = dir.join("does-not-exist.txt");
         let err = local_read_file(file.to_string_lossy().to_string()).unwrap_err();
-        assert_eq!(err.code, "io_error");
+        assert_eq!(err.code, "not_found");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn classify_remote_read_error_detects_missing_file() {
+        let err = classify_remote_read_error("cat: /tmp/x: No such file or directory".to_string());
+        assert_eq!(err.code, "not_found");
+    }
+
+    #[test]
+    fn classify_remote_read_error_falls_back_to_ssh_error_otherwise() {
+        let err = classify_remote_read_error("Permission denied".to_string());
+        assert_eq!(err.code, "ssh_error");
+        assert_eq!(err.message, "Permission denied");
+    }
+
+    #[test]
+    fn write_text_file_creates_a_new_file() {
+        let dir = temp_dir("write-create");
+        let file = dir.join("CLAUDE.md");
+        let path = file.to_string_lossy().to_string();
+        tauri::async_runtime::block_on(write_text_file(path, "# Hello".to_string())).unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "# Hello");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn write_text_file_overwrites_existing_content() {
+        let dir = temp_dir("write-overwrite");
+        let file = dir.join("CLAUDE.md");
+        std::fs::write(&file, "old content").unwrap();
+        let path = file.to_string_lossy().to_string();
+        tauri::async_runtime::block_on(write_text_file(path, "new content".to_string())).unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "new content");
         std::fs::remove_dir_all(&dir).ok();
     }
 }
