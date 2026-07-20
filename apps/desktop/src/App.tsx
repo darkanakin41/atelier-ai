@@ -27,7 +27,9 @@ import { NotificationCenter } from "@/components/organisms/NotificationCenter";
 import { ActivityDigestPanel } from "@/components/organisms/ActivityDigestPanel";
 import { useConfirm } from "@/lib/useConfirm";
 import { LaunchPopover } from "@/components/molecules/LaunchPopover";
+import { UsageWarningBadge } from "@/components/molecules/UsageWarningBadge";
 import { WatchPopover } from "@/components/molecules/WatchPopover";
+import { useUsageWarning } from "@/lib/useUsageWarning";
 import { useNotificationWatcher } from "@/lib/useNotificationWatcher";
 import { useResizeMode } from "@/lib/useResizeMode";
 import { useAppBootstrap } from "@/lib/useAppBootstrap";
@@ -87,6 +89,7 @@ function App() {
   const machineId = useMachine((s) => s.machineId);
   const machineLoaded = useMachine((s) => s.loaded);
   const machines = useMachines((s) => s.machines);
+  const usageWarning = useUsageWarning();
   useAppBootstrap();
   // Treat as launchable until this machine's own id has loaded — otherwise
   // every workspace briefly (mis)reports "homed on another machine" during
@@ -314,6 +317,7 @@ function App() {
             <>
               {canLaunchHere ? (
                 <>
+                  <UsageWarningBadge warning={usageWarning} />
                   <Button
                     variant="ghost"
                     size="icon-sm"
