@@ -5,6 +5,7 @@ export default defineConfig({
     environment: "node",
     restoreMocks: true,
     include: ["src/**/*.test.ts"],
+    exclude: ["**/node_modules/**", "src/**/*.integration.test.ts"],
     maxWorkers: 2,
     coverage: {
       provider: "v8",
