@@ -26,6 +26,9 @@ export function composeTicketMarkdown(ticket: Ticket): {
     lines.push("", "## Children", ...ticket.children.map((c) => `- ${c.key} — ${c.title}`));
   }
   lines.push("", "## Description", "", ticket.description || "_No description._");
+  if (ticket.comments.length) {
+    lines.push("", "## Comments", ...ticket.comments.flatMap((c) => [`**${c.author ?? "unknown"}:**`, c.body, ""]));
+  }
 
   return {
     relPath,

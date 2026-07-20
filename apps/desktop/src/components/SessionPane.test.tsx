@@ -35,6 +35,8 @@ vi.mock("@/components/organisms/PreviewPaneBody", () => ({
   PreviewPaneBody: vi.fn(() => <div data-testid="preview-pane-body" />),
 }));
 vi.mock("@/components/organisms/CodeViewer", () => ({ CodeViewer: vi.fn(() => null) }));
+const mockOpenUrl = vi.hoisted(() => vi.fn());
+vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: mockOpenUrl }));
 
 const mockMachineState = vi.hoisted(() => ({ machineId: null as string | null }));
 vi.mock("@/store/machine", () => ({
@@ -694,6 +696,38 @@ describe("SessionPane flag button", () => {
     const btn = screen.getByTitle(/flag for follow-up/i);
     expect(btn.className).toMatch(/50/);
     expect(btn.className).not.toMatch(/foreground\/25/);
+  });
+});
+
+describe("SessionPane linked ticket badge", () => {
+  beforeEach(() => {
+    mockOpenUrl.mockReset();
+  });
+
+  it("renders nothing when the session has no linked ticket", () => {
+    render(<SessionPane {...baseProps} session={makeSession()} />);
+    expect(screen.queryByTitle(/^Open /)).not.toBeInTheDocument();
+  });
+
+  it("shows the ticket key when linked", () => {
+    render(
+      <SessionPane
+        {...baseProps}
+        session={makeSession({ linkedTicket: { connectionId: "c1", provider: "gitlab", key: "PROJ-1", url: "https://gl/1" } })}
+      />,
+    );
+    expect(screen.getByTitle("Open PROJ-1")).toHaveTextContent("PROJ-1");
+  });
+
+  it("opens the ticket URL when clicked", () => {
+    render(
+      <SessionPane
+        {...baseProps}
+        session={makeSession({ linkedTicket: { connectionId: "c1", provider: "gitlab", key: "PROJ-1", url: "https://gl/1" } })}
+      />,
+    );
+    fireEvent.click(screen.getByTitle("Open PROJ-1"));
+    expect(mockOpenUrl).toHaveBeenCalledWith("https://gl/1");
   });
 });
 

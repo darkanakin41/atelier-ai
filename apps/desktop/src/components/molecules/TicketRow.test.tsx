@@ -15,6 +15,7 @@ const ticket = (over: Partial<Ticket> = {}): Ticket => ({
   labels: [],
   parent: undefined,
   children: [],
+  comments: [],
   ...over,
 });
 

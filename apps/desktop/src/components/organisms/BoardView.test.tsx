@@ -39,6 +39,16 @@ vi.mock("@/store/workspaces", () => ({
 
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
 
+const sendDialogMock = vi.hoisted(() => vi.fn());
+vi.mock("@/components/organisms/SendToAgentDialog", () => ({
+  // Renders a role="dialog" element so tests that only assert the dialog opened
+  // still pass, while exposing received props via the mock's call args.
+  SendToAgentDialog: (props: Record<string, unknown>) => {
+    sendDialogMock(props);
+    return <div role="dialog" />;
+  },
+}));
+
 import { BoardView } from "./BoardView";
 
 const ticket = (over: Partial<Ticket> = {}): Ticket => ({
@@ -52,6 +62,7 @@ const ticket = (over: Partial<Ticket> = {}): Ticket => ({
   labels: [],
   parent: undefined,
   children: [],
+  comments: [],
   ...over,
 });
 
@@ -64,6 +75,7 @@ beforeEach(() => {
   mockWorkspaces.state.open.mockReset();
   mockWorkspaces.state.updateBoardQuery.mockReset().mockResolvedValue(undefined);
   mockWorkspaces.state.sendTicketToAgent.mockReset().mockResolvedValue(undefined);
+  sendDialogMock.mockClear();
   mockWorkspaces.state.workspaces = [
     { id: "ws1", type: "board", name: "Board", board: { connectionId: "conn1", provider: "gitlab", query: { projectId: "7" } } },
   ];
@@ -109,6 +121,36 @@ describe("BoardView — saved mode", () => {
     await flush();
     fireEvent.click(screen.getByRole("button", { name: /send to agent/i }));
     expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("passes the board's connectionId, provider and ticket to SendToAgentDialog", async () => {
+    render(<BoardView workspaceId="ws1" mode="saved" />);
+    await flush();
+    fireEvent.click(screen.getByText("A ticket"));
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: /send to agent/i }));
+    expect(sendDialogMock).toHaveBeenCalled();
+    expect(sendDialogMock.mock.calls[sendDialogMock.mock.calls.length - 1][0]).toEqual(
+      expect.objectContaining({
+        connectionId: "conn1",
+        provider: "gitlab",
+        ticket: expect.objectContaining({ id: "1/2" }),
+      }),
+    );
+  });
+
+  it("passes the jira provider to SendToAgentDialog for a jira board", async () => {
+    mockWorkspaces.state.workspaces = [
+      { id: "ws-jira", type: "board", name: "Jira Board", board: { connectionId: "conn-j", provider: "jira", query: { project: "FOO" } } },
+    ];
+    render(<BoardView workspaceId="ws-jira" mode="saved" />);
+    await flush();
+    fireEvent.click(screen.getByText("A ticket"));
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: /send to agent/i }));
+    expect(sendDialogMock.mock.calls[sendDialogMock.mock.calls.length - 1][0]).toEqual(
+      expect.objectContaining({ connectionId: "conn-j", provider: "jira" }),
+    );
   });
 
   it("refetches when a child ref is clicked", async () => {

@@ -21,6 +21,7 @@ const baseTicket: Ticket = {
     { id: "1/3", key: "grp#3", title: "Add throttle to resize handler" },
     { id: "1/4", key: "grp#4", title: "Cover with a regression test" },
   ],
+  comments: [],
 };
 
 const meta = {
@@ -56,6 +57,7 @@ export const Minimal: Story = {
       labels: [],
       parent: undefined,
       children: [],
+      comments: [],
     },
   },
 };

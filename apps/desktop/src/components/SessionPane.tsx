@@ -4,6 +4,7 @@ import { GripVertical, Download, X, RotateCcw, Maximize2, Minimize2, SplitSquare
 import { useRef, memo } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { cn } from "@/lib/utils";
 import { FLAGGED_COLOR } from "@/lib/flagColors";
 import { Terminal, type TerminalHandle } from "@/components/Terminal";
@@ -232,6 +233,18 @@ export const SessionPane = memo(function SessionPane({
         </button>
 
         <StatusDot status={session.status} />
+
+        {session.linkedTicket && (
+          <button
+            type="button"
+            onClick={(e) => { e.stopPropagation(); void openUrl(session.linkedTicket!.url); }}
+            className="rounded px-1 font-mono text-[10px] text-muted-foreground/60 transition-colors hover:bg-muted/60 hover:text-foreground"
+            tabIndex={-1}
+            title={`Open ${session.linkedTicket.key}`}
+          >
+            {session.linkedTicket.key}
+          </button>
+        )}
 
         {session.status !== "idle" && (
           <span className="text-[10px] font-mono uppercase tracking-[0.12em] text-muted-foreground/60 select-none">

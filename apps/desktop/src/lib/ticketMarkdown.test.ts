@@ -13,6 +13,7 @@ const base: Ticket = {
   labels: [],
   parent: null,
   children: [],
+  comments: [],
 };
 
 describe("composeTicketMarkdown", () => {
@@ -51,5 +52,25 @@ describe("composeTicketMarkdown", () => {
     expect(content).not.toContain("**Parent:**");
     expect(content).not.toContain("## Children");
     expect(content).toContain("_No description._");
+  });
+
+  it("omits the Comments section when there are none", () => {
+    const { content } = composeTicketMarkdown({ ...base, comments: [] });
+    expect(content).not.toContain("## Comments");
+  });
+
+  it("renders each comment with its author under a Comments section", () => {
+    const { content } = composeTicketMarkdown({
+      ...base,
+      comments: [
+        { id: "1", author: "alice", body: "First note", createdAt: "2026-01-01T00:00:00.000Z" },
+        { id: "2", author: null, body: "Second note", createdAt: null },
+      ],
+    });
+    expect(content).toContain("## Comments");
+    expect(content).toContain("**alice:**");
+    expect(content).toContain("First note");
+    expect(content).toContain("**unknown:**");
+    expect(content).toContain("Second note");
   });
 });

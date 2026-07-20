@@ -316,6 +316,8 @@ export function BoardView({ workspaceId = "", mode, initialConnectionId }: Props
       {sendTicket && (
         <SendToAgentDialog
           ticket={sendTicket}
+          connectionId={connectionId!}
+          provider={provider}
           open
           onOpenChange={(o) => !o && setSendTicket(null)}
         />

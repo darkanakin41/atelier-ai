@@ -98,6 +98,7 @@ describe("ListTicketsResponseSchema", () => {
           labels: ["bug"],
           parent: null,
           children: [],
+          comments: [],
         },
       ],
       nextPageToken: "token123",
