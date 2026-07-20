@@ -8,6 +8,7 @@ import { skillRoutes } from "./routes/skills.js";
 import { connectionRoutes } from "./routes/connections.js";
 import { ticketRoutes } from "./routes/tickets.js";
 import { machineRoutes } from "./routes/machines.js";
+import { activityDigestRoutes } from "./routes/activityDigest.js";
 import { ptyIngestRoutes } from "./ws/pty-ingest.js";
 import { ptyWatchRoutes } from "./ws/pty-watch.js";
 import { machineControlRoutes } from "./ws/machine-control.js";
@@ -32,6 +33,7 @@ export async function buildApp(options: FastifyServerOptions = { logger: true })
   await app.register(connectionRoutes);
   await app.register(ticketRoutes);
   await app.register(machineRoutes);
+  await app.register(activityDigestRoutes);
   await app.register(ptyIngestRoutes);
   await app.register(ptyWatchRoutes);
   await app.register(machineControlRoutes);
