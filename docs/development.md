@@ -88,6 +88,26 @@ pnpm --filter @atelier/backend db:generate   # after changing schema.ts
 pnpm --filter @atelier/backend db:migrate    # applies pending migrations manually
 ```
 
+### Integration tests
+
+`src/db/sessionSearch.integration.test.ts` runs the real session-search SQL
+(`ts_headline`, `plainto_tsquery`, the generated `search_vector` tsvector)
+against a real Postgres — every other test for that feature mocks the layer
+beneath it. It's excluded from `pnpm test` / CI's `unit:backend` job and only
+runs via `test:integration` with `DATABASE_URL` set:
+
+```sh
+docker run -d --name atelier-pg -e POSTGRES_USER=atelier \
+  -e POSTGRES_PASSWORD=atelier -e POSTGRES_DB=atelier -p 5432:5432 postgres:15-alpine
+DATABASE_URL=postgresql://atelier:atelier@localhost:5432/atelier \
+  pnpm --filter @atelier/backend db:migrate
+DATABASE_URL=postgresql://atelier:atelier@localhost:5432/atelier \
+  pnpm --filter @atelier/backend test:integration
+```
+
+CI runs it in the `integration:backend` job, which provisions its own
+`postgres:15-alpine` service.
+
 Migration files live in `apps/backend/src/db/migrations/`. `db:generate` (drizzle-kit) is the way to author new migrations after editing `schema.ts`.
 
 The server does **not** migrate on boot. Migrations are applied as a **pre-deploy step**, so they run exactly once per release rather than racing across replicas (the target is multi-replica). The runtime migrator (`runMigrations` in `src/db/migrate.ts`) ships in the image and can be invoked standalone:

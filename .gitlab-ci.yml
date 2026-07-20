@@ -210,6 +210,38 @@ unit:backend:
       - apps/backend/coverage/
     expire_in: 1 week
 
+# Runs sessionSearch.integration.test.ts against a real Postgres service —
+# the only test that exercises the actual ts_headline/plainto_tsquery/
+# search_vector SQL rather than a mocked db. Excluded from unit:backend
+# (vitest.config.ts) and gated by test:integration + DATABASE_URL so it never
+# runs as part of the fast default suite.
+integration:backend:
+  <<: *node_base
+  stage: test
+  services:
+    - name: postgres:15-alpine
+      alias: postgres
+  variables:
+    POSTGRES_USER: atelier
+    POSTGRES_PASSWORD: atelier
+    POSTGRES_DB: atelier
+    DATABASE_URL: postgresql://atelier:atelier@postgres:5432/atelier
+  rules:
+    - if: $CI_COMMIT_TAG
+      when: never
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      when: always
+    - changes:
+        - apps/backend/**/*
+        - packages/shared/**/*
+        - pnpm-lock.yaml
+      when: always
+    - when: never
+  script:
+    - pnpm install --frozen-lockfile
+    - pnpm --filter @atelier/backend db:migrate
+    - pnpm --filter @atelier/backend test:integration
+
 .unit_desktop_rules: &unit_desktop_rules
   - if: $CI_COMMIT_TAG
     when: never
