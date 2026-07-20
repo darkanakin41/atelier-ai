@@ -1,4 +1,4 @@
-use crate::commands::ssh::{check_ssh_output, ssh_exec};
+use crate::commands::ssh::{check_ssh_output, shell_quote, ssh_exec};
 use crate::AppError;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::{Deserialize, Serialize};
@@ -164,11 +164,16 @@ pub(crate) fn ssh_run(host: &str, remote_cmd: &str) -> Result<Vec<u8>, AppError>
     Ok(output.stdout)
 }
 
+fn skill_dir(base_expr: &str, name: &str) -> String {
+    format!("{base}/.claude/skills/{name}", base = base_expr, name = shell_quote(name))
+}
+
+fn remote_read_tree_cmd(base_expr: &str, name: &str) -> String {
+    format!("cd {} 2>/dev/null && tar cf - . | base64 -w0", skill_dir(base_expr, name))
+}
+
 fn remote_read_tree(host: &str, base_expr: &str, name: &str) -> Result<Vec<(String, Vec<u8>)>, AppError> {
-    let cmd = format!(
-        "cd {base}/.claude/skills/'{name}' 2>/dev/null && tar cf - . | base64 -w0",
-        base = base_expr, name = name.replace('\'', "'\\''"),
-    );
+    let cmd = remote_read_tree_cmd(base_expr, name);
     let stdout = ssh_run(host, &cmd)?;
     let tar_bytes = STANDARD.decode(String::from_utf8_lossy(&stdout).trim().as_bytes())
         .map_err(|e| AppError::io(std::io::Error::new(std::io::ErrorKind::InvalidData, e)))?;
@@ -188,9 +193,8 @@ fn remote_read_tree(host: &str, base_expr: &str, name: &str) -> Result<Vec<(Stri
 #[tauri::command]
 pub async fn read_remote_skills(host: String, folder: String) -> Result<Vec<LocalSkill>, AppError> {
     tauri::async_runtime::spawn_blocking(move || {
-        let safe = folder.replace('\'', "'\\''");
         let mut out = Vec::new();
-        for (base_expr, scope) in [("$HOME".to_string(), "user"), (format!("'{}'", safe), "project")] {
+        for (base_expr, scope) in [("$HOME".to_string(), "user"), (shell_quote(&folder), "project")] {
             let cmd = format!(
                 "for d in {base}/.claude/skills/*/; do [ -d \"$d\" ] || continue; basename \"$d\"; done",
                 base = base_expr,
@@ -222,8 +226,7 @@ pub async fn read_remote_skills(host: String, folder: String) -> Result<Vec<Loca
 #[tauri::command]
 pub async fn read_remote_skill_tree(host: String, folder: String, scope: String, name: String) -> Result<Vec<SkillFilePayload>, AppError> {
     tauri::async_runtime::spawn_blocking(move || {
-        let safe = folder.replace('\'', "'\\''");
-        let base_expr = if scope == "user" { "$HOME".to_string() } else { format!("'{}'", safe) };
+        let base_expr = if scope == "user" { "$HOME".to_string() } else { shell_quote(&folder) };
         let files = remote_read_tree(&host, &base_expr, &name)?;
         Ok(files.into_iter().map(|(rel_path, bytes)| SkillFilePayload {
             rel_path, content: STANDARD.encode(bytes), mode: None,
@@ -236,9 +239,7 @@ pub async fn read_remote_skill_tree(host: String, folder: String, scope: String,
 #[tauri::command]
 pub async fn write_remote_skill_tree(host: String, folder: String, scope: String, name: String, files: Vec<SkillFilePayload>) -> Result<(), AppError> {
     tauri::async_runtime::spawn_blocking(move || {
-        let safe = folder.replace('\'', "'\\''");
-        let base_expr = if scope == "user" { "$HOME".to_string() } else { format!("'{}'", safe) };
-        let safe_name = name.replace('\'', "'\\''");
+        let base_expr = if scope == "user" { "$HOME".to_string() } else { shell_quote(&folder) };
         let mut builder = tar::Builder::new(Vec::new());
         for f in &files {
             let bytes = STANDARD.decode(&f.content)
@@ -251,7 +252,7 @@ pub async fn write_remote_skill_tree(host: String, folder: String, scope: String
         }
         let tar_bytes = builder.into_inner().map_err(AppError::io)?;
         let b64 = STANDARD.encode(&tar_bytes);
-        let dir = format!("{base}/.claude/skills/'{name}'", base = base_expr, name = safe_name);
+        let dir = skill_dir(&base_expr, &name);
         let remote_cmd = format!("rm -rf {dir} && mkdir -p {dir} && base64 -d | tar xf - -C {dir}", dir = dir);
         let mut child = ssh_exec(&host, &remote_cmd)
             .stdin(std::process::Stdio::piped())
@@ -304,6 +305,24 @@ mod tests {
     #[test]
     fn returns_empty_description_when_absent() {
         assert_eq!(parse_skill_description("no frontmatter here"), "");
+    }
+
+    #[test]
+    fn skill_dir_quotes_a_plain_name() {
+        assert_eq!(skill_dir("$HOME", "pdf-tools"), "$HOME/.claude/skills/'pdf-tools'");
+    }
+
+    #[test]
+    fn skill_dir_escapes_a_name_with_a_single_quote() {
+        assert_eq!(skill_dir("$HOME", "it's-a-skill"), "$HOME/.claude/skills/'it'\\''s-a-skill'");
+    }
+
+    #[test]
+    fn remote_read_tree_cmd_wraps_the_quoted_dir() {
+        assert_eq!(
+            remote_read_tree_cmd("$HOME", "it's-a-skill"),
+            "cd $HOME/.claude/skills/'it'\\''s-a-skill' 2>/dev/null && tar cf - . | base64 -w0"
+        );
     }
 
     #[test]

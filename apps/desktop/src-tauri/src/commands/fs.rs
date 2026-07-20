@@ -1,4 +1,4 @@
-use crate::commands::ssh::{check_ssh_output, ssh_exec};
+use crate::commands::ssh::{check_ssh_output, shell_escape, ssh_exec};
 use crate::AppError;
 use serde::Serialize;
 use std::io::Write;
@@ -8,14 +8,6 @@ use std::process::Stdio;
 pub struct FsEntry {
     pub name: String,
     pub is_dir: bool,
-}
-
-// Escapes embedded single quotes (the caller wraps the result in '...' itself)
-// for interpolation into a remote shell command. Named distinctly from
-// claude_accounts::shell_quote, which returns an already-quoted string —
-// the two are not interchangeable.
-fn quote_for_shell(s: &str) -> String {
-    s.replace('\'', "'\\''")
 }
 
 #[tauri::command]
@@ -34,7 +26,7 @@ pub fn local_read_dir(folder: String) -> Result<Vec<FsEntry>, AppError> {
 }
 
 fn remote_read_dir_blocking(host: &str, folder: &str) -> Result<Vec<FsEntry>, AppError> {
-    let safe = quote_for_shell(folder);
+    let safe = shell_escape(folder);
     let cmd = format!(
         "find '{}' -maxdepth 1 -mindepth 1 -printf '%y\\t%f\\n' 2>/dev/null",
         safe
@@ -100,7 +92,8 @@ fn classify_remote_read_error(stderr: String) -> AppError {
 }
 
 fn remote_read_file_blocking(host: &str, path: &str) -> Result<String, AppError> {
-    let output = ssh_exec(host, &format!("cat '{}'", quote_for_shell(path)))
+    let safe = shell_escape(path);
+    let output = ssh_exec(host, &format!("cat '{}'", safe))
         .output()
         .map_err(AppError::io)?;
     check_ssh_output(&output).map_err(classify_remote_read_error)?;
@@ -127,7 +120,7 @@ pub async fn write_text_file(path: String, content: String) -> Result<(), AppErr
 }
 
 fn remote_write_command(path: &str) -> String {
-    format!("cat > '{}'", quote_for_shell(path))
+    format!("cat > '{}'", shell_escape(path))
 }
 
 fn remote_write_file_blocking(host: &str, path: &str, content: &str) -> Result<(), AppError> {
@@ -217,16 +210,6 @@ mod tests {
         ));
         std::fs::create_dir_all(&dir).unwrap();
         dir
-    }
-
-    #[test]
-    fn quote_for_shell_escapes_embedded_single_quotes() {
-        assert_eq!(quote_for_shell("it's/here.md"), "it'\\''s/here.md");
-    }
-
-    #[test]
-    fn quote_for_shell_leaves_plain_paths_untouched() {
-        assert_eq!(quote_for_shell("/home/user/CLAUDE.md"), "/home/user/CLAUDE.md");
     }
 
     #[test]
