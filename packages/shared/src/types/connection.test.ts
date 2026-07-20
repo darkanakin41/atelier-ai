@@ -17,8 +17,12 @@ describe("ProviderSchema", () => {
     expect(ProviderSchema.safeParse("jira").success).toBe(true);
   });
 
+  it("accepts provider 'github'", () => {
+    expect(ProviderSchema.safeParse("github").success).toBe(true);
+  });
+
   it("rejects an unknown provider", () => {
-    expect(() => ProviderSchema.parse("github")).toThrow();
+    expect(() => ProviderSchema.parse("bitbucket")).toThrow();
   });
 });
 

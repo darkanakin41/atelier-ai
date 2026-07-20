@@ -34,6 +34,8 @@ export function IntegrationsTab() {
   const [addError, setAddError] = useState<string | null>(null);
   const { confirm, confirmDialogJsx } = useConfirm();
 
+  const isGenericProvider = provider !== "jira" && provider !== "github";
+
   const canAdd =
     name.trim() !== "" &&
     baseUrl.trim() !== "" &&
@@ -125,13 +127,22 @@ export function IntegrationsTab() {
           <Label htmlFor="integration-provider" className={labelClass}>
             Provider
           </Label>
-          <Select value={provider} onValueChange={(v) => setProvider(v as Provider)}>
+          <Select
+            value={provider}
+            onValueChange={(v) => {
+              const next = v as Provider;
+              setProvider(next);
+              if (next === "github") setBaseUrl("https://api.github.com");
+              else if (provider === "github") setBaseUrl("");
+            }}
+          >
             <SelectTrigger id="integration-provider" className="w-full">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="gitlab">gitlab</SelectItem>
               <SelectItem value="jira">jira</SelectItem>
+              <SelectItem value="github">github</SelectItem>
             </SelectContent>
           </Select>
         </div>
@@ -162,11 +173,13 @@ export function IntegrationsTab() {
             className="font-mono text-xs"
           />
           <span className="font-mono text-[10px] text-muted-foreground/50">
-            {provider === "jira"
-              ? "API token for Jira Cloud authentication."
-              : "Personal access token with the "}
-            {provider !== "jira" && <code className="text-muted-foreground/80">read_api</code>}
-            {provider !== "jira" && " scope."}
+            {provider === "jira" && "API token for Jira Cloud authentication."}
+            {provider === "github" && "Personal access token with read-only repo access (fine-grained, or classic public_repo)."}
+            {isGenericProvider && "Personal access token with the "}
+            {isGenericProvider && (
+              <code className="text-muted-foreground/80">read_api</code>
+            )}
+            {isGenericProvider && " scope."}
           </span>
         </div>
 

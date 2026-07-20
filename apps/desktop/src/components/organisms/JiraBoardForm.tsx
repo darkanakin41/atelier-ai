@@ -1,12 +1,13 @@
-import { useState } from "react";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { BoardLabelsField } from "@/components/molecules/BoardLabelsField";
+import { BoardAssigneeField } from "@/components/molecules/BoardAssigneeField";
+import { BoardTextField } from "@/components/molecules/BoardTextField";
 import { buildJql } from "@/lib/jiraQuery";
-import { str, buildQuery, parseLabels, boardFieldClass, boardLabelClass } from "@/lib/boardQuery";
+import { str, buildQuery, boardLabelClass } from "@/lib/boardQuery";
+import { useRawQueryToggle } from "@/lib/useRawQueryToggle";
 
-const fieldClass = boardFieldClass;
 const labelClass = boardLabelClass;
 
 type Props = {
@@ -15,35 +16,23 @@ type Props = {
 };
 
 export function JiraBoardForm({ value, onChange }: Props) {
-  const [jqlMode, setJqlMode] = useState(typeof value.jql === "string");
-  const [jqlText, setJqlText] = useState(str(value.jql));
+  const { mode: jqlMode, text: jqlText, toggle, setText: setJqlText } = useRawQueryToggle({
+    value,
+    onChange,
+    queryKey: "jql",
+    compose: (v) =>
+      buildJql({
+        project: str(v.project) || undefined,
+        status: str(v.status) || undefined,
+        assignee: str(v.assignee) || undefined,
+        sprint: str(v.sprint) || undefined,
+        labels: Array.isArray(v.labels) ? (v.labels as string[]) : undefined,
+        ticketKey: str(v.ticketKey) || undefined,
+      }),
+  });
 
   function build(patch: Record<string, unknown>): void {
     onChange(buildQuery(value, patch));
-  }
-
-  function setLabels(raw: string): void {
-    build({ labels: parseLabels(raw) });
-  }
-
-  function toggle(enabled: boolean): void {
-    if (enabled) {
-      const composed = buildJql({
-        project: str(value.project) || undefined,
-        status: str(value.status) || undefined,
-        assignee: str(value.assignee) || undefined,
-        sprint: str(value.sprint) || undefined,
-        labels: Array.isArray(value.labels) ? (value.labels as string[]) : undefined,
-        ticketKey: str(value.ticketKey) || undefined,
-      });
-      setJqlText(composed);
-      setJqlMode(true);
-      onChange({ jql: composed });
-    } else {
-      const { jql: _, ...rest } = value;
-      setJqlMode(false);
-      onChange(rest);
-    }
   }
 
   return (
@@ -65,91 +54,51 @@ export function JiraBoardForm({ value, onChange }: Props) {
             rows={4}
             className={`font-mono text-[10px] resize-none`}
             value={jqlText}
-            onChange={(e) => {
-              setJqlText(e.target.value);
-              onChange({ jql: e.target.value });
-            }}
+            onChange={(e) => setJqlText(e.target.value)}
           />
         </div>
       ) : (
         <>
-          <div className="flex flex-col gap-1">
-            <Label htmlFor="jira-project" className={labelClass}>
-              Project
-            </Label>
-            <Input
-              id="jira-project"
-              className={fieldClass}
-              placeholder="e.g. FOO"
-              value={str(value.project)}
-              onChange={(e) => build({ project: e.target.value })}
-            />
-          </div>
+          <BoardTextField
+            id="jira-project"
+            label="Project"
+            value={value.project}
+            onChange={(project) => build({ project })}
+            placeholder="e.g. FOO"
+          />
 
-          <div className="flex flex-col gap-1">
-            <Label htmlFor="jira-status" className={labelClass}>
-              Status
-            </Label>
-            <Input
-              id="jira-status"
-              className={fieldClass}
-              placeholder="e.g. In Progress"
-              value={str(value.status)}
-              onChange={(e) => build({ status: e.target.value })}
-            />
-          </div>
+          <BoardTextField
+            id="jira-status"
+            label="Status"
+            value={value.status}
+            onChange={(status) => build({ status })}
+            placeholder="e.g. In Progress"
+          />
 
-          <div className="flex flex-col gap-1">
-            <Label htmlFor="jira-assignee" className={labelClass}>
-              Assignee
-            </Label>
-            <Input
-              id="jira-assignee"
-              className={fieldClass}
-              placeholder="username or email"
-              value={str(value.assignee)}
-              onChange={(e) => build({ assignee: e.target.value })}
-            />
-          </div>
+          <BoardAssigneeField
+            id="jira-assignee"
+            value={value.assignee}
+            onChange={(assignee) => build({ assignee })}
+            placeholder="username or email"
+          />
 
-          <div className="flex flex-col gap-1">
-            <Label htmlFor="jira-sprint" className={labelClass}>
-              Sprint
-            </Label>
-            <Input
-              id="jira-sprint"
-              className={fieldClass}
-              placeholder="e.g. Sprint 3"
-              value={str(value.sprint)}
-              onChange={(e) => build({ sprint: e.target.value })}
-            />
-          </div>
+          <BoardTextField
+            id="jira-sprint"
+            label="Sprint"
+            value={value.sprint}
+            onChange={(sprint) => build({ sprint })}
+            placeholder="e.g. Sprint 3"
+          />
 
-          <div className="flex flex-col gap-1">
-            <Label htmlFor="jira-labels" className={labelClass}>
-              Labels
-            </Label>
-            <Input
-              id="jira-labels"
-              className={fieldClass}
-              placeholder="bug, p1"
-              value={Array.isArray(value.labels) ? (value.labels as string[]).join(", ") : ""}
-              onChange={(e) => setLabels(e.target.value)}
-            />
-          </div>
+          <BoardLabelsField id="jira-labels" value={value.labels} onChange={(labels) => build({ labels })} />
 
-          <div className="flex flex-col gap-1">
-            <Label htmlFor="jira-ticket-key" className={labelClass}>
-              Ticket Key
-            </Label>
-            <Input
-              id="jira-ticket-key"
-              className={fieldClass}
-              placeholder="TRS-1234"
-              value={str(value.ticketKey)}
-              onChange={(e) => build({ ticketKey: e.target.value })}
-            />
-          </div>
+          <BoardTextField
+            id="jira-ticket-key"
+            label="Ticket Key"
+            value={value.ticketKey}
+            onChange={(ticketKey) => build({ ticketKey })}
+            placeholder="TRS-1234"
+          />
         </>
       )}
     </div>
