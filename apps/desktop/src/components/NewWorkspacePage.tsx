@@ -20,6 +20,7 @@ import { BoardDraftPanel } from "@/components/organisms/BoardDraftPanel";
 import { type AgentId, type SshHost, type LaunchOptions } from "@/lib/agents";
 import { AgentPicker } from "@/components/molecules/AgentPicker";
 import { LaunchControls } from "@/components/molecules/LaunchControls";
+import { FirstRunHint } from "@/components/molecules/FirstRunHint";
 import { useAsyncList } from "@/lib/useAsyncList";
 import { useWorkspaces } from "@/store/workspaces";
 import { useSettings } from "@/store/settings";
@@ -28,7 +29,7 @@ import { cn } from "@/lib/utils";
 
 const LOCAL = "__local__";
 
-export function NewWorkspacePage() {
+export function NewWorkspacePage({ onOpenSettings }: { onOpenSettings: () => void }) {
   const workspaces = useWorkspaces((s) => s.workspaces);
   const history = useWorkspaces((s) => s.history);
   const layouts = useWorkspaces((s) => s.layouts);
@@ -81,6 +82,7 @@ export function NewWorkspacePage() {
 
   const liveIds = new Set(workspaces.map((w) => w.id));
   const workspaceById = new Map(workspaces.map((w) => [w.id, w]));
+  const isFirstRun = workspaces.length === 0 && history.length === 0;
 
   return (
     <div className="flex h-full w-full items-stretch bg-background bg-grid">
@@ -96,6 +98,8 @@ export function NewWorkspacePage() {
         <h2 className="mb-5 text-xl font-semibold tracking-tight">
           Configure &amp; launch
         </h2>
+
+        <FirstRunHint show={isFirstRun} onOpenSettings={onOpenSettings} />
 
         <Tabs value={tab} onValueChange={setTab} className="flex min-h-0 flex-1 flex-col">
           <TabsList>
