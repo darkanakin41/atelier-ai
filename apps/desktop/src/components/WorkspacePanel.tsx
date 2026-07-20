@@ -10,6 +10,7 @@ import { JetBrainsIcon } from "@/components/atoms/JetBrainsIcon";
 import { ToolItem } from "@/components/atoms/ToolItem";
 import { ToolSection } from "@/components/molecules/ToolSection";
 import { FileExplorer } from "@/components/organisms/FileExplorer";
+import { ClaudeMdEditor } from "@/components/organisms/ClaudeMdEditor";
 import { ErrorBoundary } from "@/components/atoms/ErrorBoundary";
 import { useRecentFiles } from "@/store/recentFiles";
 import { SkillList } from "@/components/organisms/SkillList";
@@ -31,8 +32,8 @@ type SectionState<T> = {
 
 const idle = <T,>(): SectionState<T> => ({ status: "idle", data: null, error: null });
 
-type Tab = "tools" | "files" | "skills";
-const TABS: Tab[] = ["tools", "files", "skills"];
+type Tab = "tools" | "files" | "skills" | "claude.md";
+const TABS: Tab[] = ["tools", "files", "skills", "claude.md"];
 
 type Props = {
   workspaceId: string;
@@ -351,6 +352,12 @@ export function WorkspacePanel({ workspaceId, folder, remoteHost, width, onRunSc
             gitStatus={gitStatus}
             recentFiles={recentFiles}
           />
+        </ErrorBoundary>
+      </div>
+      {/* CLAUDE.md tab — kept mounted so edits survive tab switches */}
+      <div className={cn("flex min-h-0 flex-1 flex-col overflow-hidden", activeTab !== "claude.md" && "hidden")}>
+        <ErrorBoundary label="CLAUDE.md editor error">
+          <ClaudeMdEditor folder={folder} remoteHost={remoteHost} />
         </ErrorBoundary>
       </div>
       {/* Skills tab */}

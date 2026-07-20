@@ -6,6 +6,14 @@ export function parseError(e: unknown): string {
   return String(e);
 }
 
+function hasErrorCode(e: unknown, code: string): boolean {
+  return e !== null && typeof e === "object" && (e as { code?: unknown }).code === code;
+}
+
 export function isBinaryFileError(e: unknown): boolean {
-  return e !== null && typeof e === "object" && (e as { code?: unknown }).code === "parse_error";
+  return hasErrorCode(e, "parse_error");
+}
+
+export function isNotFoundError(e: unknown): boolean {
+  return hasErrorCode(e, "not_found");
 }

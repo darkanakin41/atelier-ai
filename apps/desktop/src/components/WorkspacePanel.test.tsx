@@ -69,6 +69,17 @@ vi.mock("@/components/organisms/FileExplorer", () => ({
   },
 }));
 
+const { capturedClaudeMdEditorProps } = vi.hoisted(() => ({
+  capturedClaudeMdEditorProps: { current: null as Record<string, unknown> | null },
+}));
+
+vi.mock("@/components/organisms/ClaudeMdEditor", () => ({
+  ClaudeMdEditor: (props: Record<string, unknown>) => {
+    capturedClaudeMdEditorProps.current = props;
+    return <div data-testid="claude-md-editor" />;
+  },
+}));
+
 vi.mock("@/components/organisms/SkillList", () => ({
   SkillList: () => <div data-testid="skill-list" />,
 }));
@@ -286,5 +297,29 @@ describe("WorkspacePanel Files tab file open", () => {
     renderPanel();
     fireEvent.click(screen.getByText("files"));
     expect(capturedFileExplorerProps.current?.selectedPath).toBeUndefined();
+  });
+});
+
+describe("WorkspacePanel claude.md tab", () => {
+  it("renders a claude.md tab in the tab bar", () => {
+    renderPanel();
+    expect(screen.getByText("claude.md")).toBeInTheDocument();
+  });
+
+  it("passes folder and remoteHost to ClaudeMdEditor for a local workspace", () => {
+    renderPanel();
+    expect(capturedClaudeMdEditorProps.current?.folder).toBe("/home/user/project");
+    expect(capturedClaudeMdEditorProps.current?.remoteHost).toBeUndefined();
+  });
+
+  it("passes remoteHost to ClaudeMdEditor for a remote workspace", () => {
+    renderPanel({ remoteHost: "myserver" });
+    expect(capturedClaudeMdEditorProps.current?.remoteHost).toBe("myserver");
+  });
+
+  it("shows the ClaudeMdEditor when the claude.md tab is active", () => {
+    renderPanel();
+    fireEvent.click(screen.getByText("claude.md"));
+    expect(screen.getByTestId("claude-md-editor")).toBeInTheDocument();
   });
 });
