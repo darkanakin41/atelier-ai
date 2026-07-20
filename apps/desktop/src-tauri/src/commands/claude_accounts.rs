@@ -9,7 +9,7 @@ use serde_json::Value;
 use tauri::{AppHandle, Manager, State};
 
 use super::claude_account::oauth_fields;
-use super::ssh::{check_ssh_output, ssh_exec};
+use super::ssh::{check_ssh_output, shell_quote, ssh_exec};
 use super::usage::{cat_forcing_newline, fetch_marked, ssh_capture, FILE_MARKER};
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -283,10 +283,6 @@ pub fn activate_local_account(app: AppHandle, id: String, locks: State<'_, Accou
 /// every write to a literal `$HOME/~/...` directory.
 fn remote_account_dir(id: &str) -> String {
     format!(".atelier-claude-accounts/{id}")
-}
-
-fn shell_quote(id: &str) -> String {
-    format!("'{}'", id.replace('\'', "'\\''"))
 }
 
 fn list_remote_accounts_inner(host: &str) -> Result<Vec<AccountMeta>, String> {

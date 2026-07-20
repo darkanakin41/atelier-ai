@@ -33,6 +33,19 @@ pub fn ssh_exec(host: &str, remote_cmd: &str) -> Command {
     ssh_exec_opts(host, remote_cmd, &[])
 }
 
+/// Escape a string for embedding inside single quotes in a POSIX shell command
+/// (`'...'`). Returns the escaped content only — callers wrap it in the quotes
+/// themselves (e.g. `format!("'{}'", shell_escape(s))`).
+pub fn shell_escape(s: &str) -> String {
+    s.replace('\'', "'\\''")
+}
+
+/// Escape and wrap `s` in single quotes, for call sites that need a
+/// standalone pre-quoted value (e.g. passed whole to another function).
+pub fn shell_quote(s: &str) -> String {
+    format!("'{}'", shell_escape(s))
+}
+
 /// Build an ssh Command with connection multiplexing against `control_path`, so
 /// repeated calls against the same path reuse one TCP/auth handshake instead of
 /// paying for a fresh negotiation every time (used by status_watch_remote_start's
@@ -149,7 +162,7 @@ pub fn read_ssh_hosts() -> Vec<SshHost> {
 fn remote_ls_blocking(host: &str, path: &str) -> Result<Vec<String>, String> {
     let remote_cmd = format!(
         "find '{}' -maxdepth 1 -mindepth 1 -type d -printf '%P\\n' 2>/dev/null | sort",
-        path.replace('\'', "'\\''")
+        shell_escape(path)
     );
 
     let output = ssh_exec(host, &remote_cmd)
@@ -196,6 +209,37 @@ mod tests {
             stdout: stdout.as_bytes().to_vec(),
             stderr: stderr.as_bytes().to_vec(),
         }
+    }
+
+    #[test]
+    fn shell_escape_empty_string() {
+        assert_eq!(shell_escape(""), "");
+    }
+
+    #[test]
+    fn shell_escape_plain_string_is_unchanged() {
+        assert_eq!(shell_escape("plain/path"), "plain/path");
+    }
+
+    #[test]
+    fn shell_escape_single_quote() {
+        assert_eq!(shell_escape("it's"), "it'\\''s");
+    }
+
+    #[test]
+    fn shell_escape_double_quote_is_unchanged() {
+        assert_eq!(shell_escape("say \"hi\""), "say \"hi\"");
+    }
+
+    #[test]
+    fn shell_escape_mixed_single_and_double_quotes() {
+        assert_eq!(shell_escape("it's a \"test\""), "it'\\''s a \"test\"");
+    }
+
+    #[test]
+    fn shell_quote_wraps_escaped_content_in_single_quotes() {
+        assert_eq!(shell_quote("plain"), "'plain'");
+        assert_eq!(shell_quote("it's"), "'it'\\''s'");
     }
 
     #[test]

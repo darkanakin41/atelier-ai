@@ -1,4 +1,4 @@
-use crate::commands::ssh::{check_ssh_output, ssh_exec};
+use crate::commands::ssh::{check_ssh_output, shell_escape, ssh_exec};
 use crate::AppError;
 use serde::Serialize;
 use std::collections::HashSet;
@@ -98,7 +98,7 @@ fn collect_remote_makefile_targets(
         if !visited.insert(path.clone()) {
             continue;
         }
-        let safe = path.replace('\'', "'\\''");
+        let safe = shell_escape(&path);
         let Ok(out) = ssh_exec(host, &format!("cat '{}' 2>/dev/null", safe)).output()
         else { continue };
         if out.status.success() {
@@ -182,7 +182,7 @@ pub async fn read_make_targets(folder: String) -> Vec<String> {
 }
 
 fn read_remote_npm_scripts_blocking(host: &str, folder: &str) -> Result<NpmScriptsResult, AppError> {
-    let safe = folder.replace('\'', "'\\''");
+    let safe = shell_escape(folder);
     let cmd = format!(
         "pm=npm; [ -f '{f}/pnpm-lock.yaml' ] && pm=pnpm; [ -f '{f}/yarn.lock' ] && pm=yarn; echo \"$pm\"; cat '{f}/package.json' 2>/dev/null || echo '{{}}'",
         f = safe
@@ -211,7 +211,7 @@ pub async fn read_remote_npm_scripts(host: String, folder: String) -> Result<Npm
 }
 
 fn read_remote_make_targets_blocking(host: &str, folder: &str) -> Result<Vec<String>, AppError> {
-    let safe = folder.replace('\'', "'\\''");
+    let safe = shell_escape(folder);
     let output = ssh_exec(host, &format!("cat '{}/Makefile' 2>/dev/null", safe))
         .output()
         .map_err(AppError::io)?;
@@ -302,7 +302,7 @@ pub async fn read_git_status(folder: String) -> std::collections::HashMap<String
 }
 
 fn read_remote_git_status_inner(host: &str, folder: &str) -> Result<std::collections::HashMap<String, String>, AppError> {
-    let safe = folder.replace('\'', "'\\''");
+    let safe = shell_escape(folder);
     let output = ssh_exec(host, &format!("git -C '{}' status --porcelain 2>/dev/null", safe))
         .output()
         .map_err(AppError::io)?;
