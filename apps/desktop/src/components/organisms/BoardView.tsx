@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from "react";
-import type { Provider, Ticket, TicketRef } from "@atelier/shared";
+import type { ListTicketsResponse, Provider, Ticket, TicketRef } from "@atelier/shared";
+import { toast } from "sonner";
 import { useBackend } from "@/store/backend";
 import { useWorkspaces } from "@/store/workspaces";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
-import { Send, SlidersHorizontal, Ticket as TicketIcon } from "lucide-react";
+import { BOARD_COLUMNS, type ColumnKey } from "@/lib/boardColumns";
+import { SlidersHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { TicketRow } from "@/components/molecules/TicketRow";
-import { TicketDetail } from "@/components/organisms/TicketDetail";
+import { BoardColumns } from "@/components/organisms/BoardColumns";
+import { TicketDrawer } from "@/components/organisms/TicketDrawer";
 import { SendToAgentDialog } from "@/components/organisms/SendToAgentDialog";
 import { QueryForm } from "./QueryForm";
 import { cn } from "@/lib/utils";
@@ -21,7 +23,12 @@ type Props = {
 
 type Query = Record<string, unknown>;
 
-type ListStatus = "idle" | "loading" | "done" | "error" | "incomplete" | "loadingMore" | "errorMore";
+type ListStatus = "idle" | "loading" | "done" | "error" | "incomplete";
+
+// Grouping into columns needs the whole matching result set, not just the first page — so
+// pages are fetched back-to-back up to this cap rather than lazily on scroll. A single column's
+// scroll position no longer has a meaningful relationship to "how much of the board is loaded".
+const MAX_AUTO_PAGES = 20;
 
 export function BoardView({ workspaceId = "", mode, initialConnectionId }: Props) {
   const client = useBackend((s) => s.client);
@@ -56,8 +63,7 @@ export function BoardView({ workspaceId = "", mode, initialConnectionId }: Props
 
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [listStatus, setListStatus] = useState<ListStatus>("idle");
-  const [nextPageToken, setNextPageToken] = useState<string | undefined>(undefined);
-  const [isLast, setIsLast] = useState(true);
+  const [truncated, setTruncated] = useState(false);
   const loadSerial = useRef(0);
   const [selected, setSelected] = useState<Ticket | null>(null);
   const [sendTicket, setSendTicket] = useState<Ticket | null>(null);
@@ -72,62 +78,41 @@ export function BoardView({ workspaceId = "", mode, initialConnectionId }: Props
     const serial = ++loadSerial.current;
     setListStatus("loading");
     setTickets([]);
-    setNextPageToken(undefined);
-    setIsLast(true);
-    client
-      .listTickets(connectionId, debouncedQuery)
-      .then(({ tickets, nextPageToken, isLast }) => {
+    setTruncated(false);
+
+    async function loadAll() {
+      let collected: Ticket[] = [];
+      let pageToken: string | undefined;
+      for (let page = 0; page < MAX_AUTO_PAGES; page++) {
+        let res: ListTicketsResponse;
+        try {
+          res = await client.listTickets(connectionId!, debouncedQuery, pageToken);
+        } catch (err) {
+          // A later page failing must not blank an already-rendered board: keep what page 0+
+          // loaded and surface the failure via a toast. Only a first-page failure (nothing
+          // collected yet) propagates to the full-screen error/incomplete states.
+          if (collected.length === 0) throw err;
+          if (loadSerial.current === serial) toast.error("Failed to load the rest of the tickets.");
+          return;
+        }
         if (loadSerial.current !== serial) return;
-        setTickets(tickets);
-        setNextPageToken(nextPageToken);
-        setIsLast(isLast);
-        setListStatus("done");
+        collected = collected.concat(res.tickets);
+        setTickets(collected);
+        if (res.isLast || !res.nextPageToken) return;
+        pageToken = res.nextPageToken;
+        if (page === MAX_AUTO_PAGES - 1) setTruncated(true);
+      }
+    }
+
+    loadAll()
+      .then(() => {
+        if (loadSerial.current === serial) setListStatus("done");
       })
       .catch((err) => {
         if (loadSerial.current !== serial) return;
         setListStatus((err as { status?: number }).status === 400 ? "incomplete" : "error");
       });
-    return () => {
-      loadSerial.current++;
-    };
   }, [client, connectionId, debouncedQuery]);
-
-  const sentinelRef = useRef<HTMLDivElement>(null);
-  const loadMoreRef = useRef<(() => void) | null>(null);
-
-  function loadMore() {
-    if (!connectionId || !nextPageToken || isLast) return;
-    if (listStatus === "loading" || listStatus === "loadingMore") return;
-    const serial = ++loadSerial.current;
-    setListStatus("loadingMore");
-    client
-      .listTickets(connectionId, debouncedQuery, nextPageToken)
-      .then(({ tickets: newTickets, nextPageToken: newToken, isLast: newIsLast }) => {
-        if (loadSerial.current !== serial) return;
-        setTickets((prev) => [...prev, ...newTickets]);
-        setNextPageToken(newToken);
-        setIsLast(newIsLast);
-        setListStatus("done");
-      })
-      .catch(() => {
-        if (loadSerial.current !== serial) return;
-        setListStatus("errorMore");
-      });
-  }
-
-  loadMoreRef.current = loadMore;
-
-  useEffect(() => {
-    if (isLast || !sentinelRef.current) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0]?.isIntersecting) loadMoreRef.current?.();
-      },
-      { threshold: 0.1 },
-    );
-    observer.observe(sentinelRef.current);
-    return () => observer.disconnect();
-  }, [isLast]);
 
   const detailReq = useRef(0);
   function openTicket(id: string) {
@@ -140,6 +125,14 @@ export function BoardView({ workspaceId = "", mode, initialConnectionId }: Props
 
   function selectRef(ref: TicketRef) {
     openTicket(ref.id);
+  }
+
+  function moveTicket(ticket: Ticket, column: ColumnKey) {
+    const label = BOARD_COLUMNS.find((c) => c.key === column)?.label ?? column;
+    setTickets((prev) => prev.map((t) => (t.id === ticket.id ? { ...t, status: label } : t)));
+    toast.info(`Moved ${ticket.key} to ${label}`, {
+      description: "Preview only — no connector supports writing ticket status yet.",
+    });
   }
 
   return (
@@ -208,110 +201,51 @@ export function BoardView({ workspaceId = "", mode, initialConnectionId }: Props
         )}
       </div>
 
-      {/* Ticket list */}
-      <div className="flex w-72 shrink-0 flex-col border-r border-border overflow-hidden">
+      {/* Board */}
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <div className="flex h-8 shrink-0 items-center gap-2 border-b border-border px-3">
           <span className={cn("flex-1", sectionLabelClass)}>
-            Tickets
+            Board
           </span>
           {listStatus === "done" && tickets.length > 0 && (
             <span className="rounded bg-muted/50 px-1.5 py-px font-mono text-[8px] text-muted-foreground/40">
               {tickets.length}
+              {truncated ? "+" : ""}
             </span>
           )}
         </div>
 
-        <div className="flex flex-1 flex-col overflow-y-auto p-1.5">
-          {!connectionId ? (
-            <div className="flex flex-1 flex-col items-center justify-center gap-2 py-10">
-              <span className="font-mono text-[10px] text-muted-foreground/25">No connection.</span>
-            </div>
-          ) : tickets.length === 0 && listStatus === "loading" ? (
-            <div className="flex flex-col gap-1 p-1">
-              <span className="sr-only">Loading…</span>
-              {[...Array(6)].map((_, i) => (
-                <div
-                  key={i}
-                  className="h-11 animate-pulse rounded bg-muted/25"
-                  style={{ animationDelay: `${i * 60}ms` }}
-                />
-              ))}
-            </div>
-          ) : tickets.length === 0 && listStatus === "incomplete" ? (
-            <div className="flex flex-1 flex-col items-center justify-center gap-2 px-4 py-10 text-center">
-              <span className="font-mono text-[10px] leading-relaxed text-muted-foreground/30">
-                Set a project or group to load tickets.
-              </span>
-            </div>
-          ) : tickets.length === 0 && listStatus === "error" ? (
-            <div className="flex flex-1 flex-col items-center justify-center gap-2 py-10">
-              <span className="font-mono text-[10px] text-destructive/60">Failed to load tickets.</span>
-            </div>
-          ) : tickets.length === 0 ? (
-            <div className="flex flex-1 flex-col items-center justify-center gap-2 py-10">
-              <span className="font-mono text-[10px] text-muted-foreground/25">No tickets.</span>
-            </div>
-          ) : (
-            <>
-              {tickets.map((t) => (
-                <TicketRow
-                  key={t.id}
-                  ticket={t}
-                  selected={selected?.id === t.id}
-                  onSelect={() => openTicket(t.id)}
-                />
-              ))}
-              <div ref={sentinelRef} className="h-px" />
-              {listStatus === "loadingMore" && (
-                <div aria-live="polite" className="flex items-center justify-center py-2">
-                  <span className="sr-only">Loading more tickets…</span>
-                  <span className="font-mono text-[9px] text-muted-foreground/40">Loading…</span>
-                </div>
-              )}
-              {listStatus === "errorMore" && (
-                <div className="flex items-center justify-center gap-2 py-2">
-                  <span className="font-mono text-[9px] text-destructive/60">Failed to load more.</span>
-                  <button
-                    type="button"
-                    aria-label="Retry loading more tickets"
-                    onClick={() => loadMoreRef.current?.()}
-                    className="font-mono text-[9px] text-muted-foreground underline hover:text-foreground"
-                  >
-                    Retry
-                  </button>
-                </div>
-              )}
-            </>
-          )}
-        </div>
-      </div>
-
-      {/* Detail panel */}
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        {selected ? (
-          <>
-            <div className="flex h-8 shrink-0 items-center gap-2 border-b border-border px-3">
-              <span className="shrink-0 font-mono text-[9px] text-muted-foreground/40">{selected.key}</span>
-              <div className="flex-1" />
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-6 gap-1.5 px-2 font-mono text-[9px]"
-                onClick={() => setSendTicket(selected)}
-              >
-                <Send className="size-3" />
-                Send to agent
-              </Button>
-            </div>
-            <TicketDetail ticket={selected} onSelectRef={selectRef} />
-          </>
-        ) : (
-          <div className="flex h-full flex-col items-center justify-center gap-2">
-            <TicketIcon className="size-5 text-muted-foreground/15" />
-            <span className="font-mono text-[10px] text-muted-foreground/25">Select a ticket.</span>
+        {!connectionId ? (
+          <div className="flex flex-1 flex-col items-center justify-center gap-2 py-10">
+            <span className="font-mono text-[10px] text-muted-foreground/25">No connection.</span>
           </div>
+        ) : listStatus === "incomplete" ? (
+          <div className="flex flex-1 flex-col items-center justify-center gap-2 px-4 py-10 text-center">
+            <span className="font-mono text-[10px] leading-relaxed text-muted-foreground/30">
+              Set a project or group to load tickets.
+            </span>
+          </div>
+        ) : listStatus === "error" ? (
+          <div className="flex flex-1 flex-col items-center justify-center gap-2 py-10">
+            <span className="font-mono text-[10px] text-destructive/60">Failed to load tickets.</span>
+          </div>
+        ) : (
+          <BoardColumns
+            tickets={tickets}
+            selectedId={selected?.id}
+            onSelect={(t) => openTicket(t.id)}
+            onMove={moveTicket}
+            loading={listStatus === "loading"}
+          />
         )}
       </div>
+
+      <TicketDrawer
+        ticket={selected}
+        onOpenChange={(open) => !open && setSelected(null)}
+        onSelectRef={selectRef}
+        onSendToAgent={setSendTicket}
+      />
 
       {sendTicket && (
         <SendToAgentDialog

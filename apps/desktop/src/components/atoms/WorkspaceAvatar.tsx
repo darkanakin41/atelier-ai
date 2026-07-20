@@ -1,4 +1,5 @@
 import type { SessionStatus } from "@/lib/sessionStatus";
+import { hueForName } from "@/lib/nameHue";
 
 type Props = {
   name: string;
@@ -6,16 +7,8 @@ type Props = {
   size?: "sm" | "md";
 };
 
-function nameToHue(name: string): number {
-  let hash = 0;
-  for (let i = 0; i < name.length; i++) {
-    hash = (hash * 31 + name.charCodeAt(i)) & 0xfffff;
-  }
-  return hash % 360;
-}
-
 export function WorkspaceAvatar({ name, status = "idle", size = "sm" }: Props) {
-  const hue = nameToHue(name);
+  const hue = hueForName(name);
   const initial = (name[0] ?? "?").toUpperCase();
   const dim = size === "sm" ? "size-5 text-[9px]" : "size-6 text-[10px]";
 
