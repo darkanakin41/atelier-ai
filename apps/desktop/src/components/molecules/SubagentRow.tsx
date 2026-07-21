@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { StatusDot } from "@/components/atoms/StatusDot";
+import { CONSOLE_ROW_DIVIDER } from "@/lib/consoleStyles";
 import { subagentDisplayStatus, subagentStatusDot, type SubagentNode } from "@/lib/subagentTree";
 
 type Props = {
@@ -13,12 +14,12 @@ export function SubagentRow({ node, parentBlocked }: Props) {
   const display = subagentDisplayStatus(node, parentBlocked);
 
   return (
-    <li>
+    <li className={CONSOLE_ROW_DIVIDER}>
       <button
         type="button"
         onClick={() => setExpanded((v) => !v)}
         disabled={!node.detail}
-        className="flex w-full items-center gap-1.5 rounded px-2 py-1 text-left hover:bg-muted/40 disabled:hover:bg-transparent"
+        className="flex w-full items-center gap-2.5 px-3 py-2 text-left hover:bg-muted/40 disabled:hover:bg-transparent"
       >
         {node.detail ? (
           expanded ? (
@@ -30,13 +31,13 @@ export function SubagentRow({ node, parentBlocked }: Props) {
           <span className="size-2.5 shrink-0" />
         )}
         <StatusDot status={subagentStatusDot(display)} />
-        <span className="truncate font-mono text-[11px] text-foreground">{node.label}</span>
-        <span className="ml-auto shrink-0 font-mono text-[9px] uppercase tracking-[0.15em] text-muted-foreground/50">
+        <span className="truncate font-mono text-[11.5px] text-foreground">{node.label}</span>
+        <span className="ml-auto shrink-0 rounded-full border border-border/60 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-[0.1em] text-muted-foreground/60">
           {display}
         </span>
       </button>
       {expanded && node.detail && (
-        <p className="px-2 pb-1.5 pl-7 font-mono text-[9px] text-muted-foreground/50">{node.detail}</p>
+        <p className="px-3 pb-2 pl-8 font-mono text-[10px] text-muted-foreground/50">{node.detail}</p>
       )}
     </li>
   );

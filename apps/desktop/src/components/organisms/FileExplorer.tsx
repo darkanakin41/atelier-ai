@@ -2,10 +2,15 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowLeft, Clock, Folder } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { parseError } from "@/lib/error";
 import { getFileIcon } from "@/lib/fileIcons";
 import { localOrRemote } from "@/lib/workspaceIpc";
+import { ConsoleCard } from "@/components/atoms/ConsoleCard";
+import { ConsoleCardHeader } from "@/components/atoms/ConsoleCardHeader";
+import { CONSOLE_HEADER_LABEL, CONSOLE_ROW_TEXT } from "@/lib/consoleStyles";
 import { EmptyState } from "@/components/atoms/EmptyState";
+import { GitStatusChip } from "@/components/atoms/GitStatusChip";
 import { IconButton } from "@/components/atoms/IconButton";
 import { LoadingSpinner } from "@/components/atoms/LoadingSpinner";
 
@@ -21,10 +26,10 @@ type ListItem =
 
 const ITEM_HEIGHT: Record<ListItem["kind"], number> = {
   "recent-header": 20,
-  recent: 28,
+  recent: 32,
   separator: 9,
-  dir: 28,
-  file: 28,
+  dir: 32,
+  file: 32,
 };
 
 type Props = {
@@ -112,24 +117,24 @@ export function FileExplorer({
   const relativePath = currentPath.join("/");
 
   return (
-    <div className="flex h-full flex-col overflow-hidden">
-      <div className="flex shrink-0 items-center gap-2 px-4 pb-2 pt-3">
+    <ConsoleCard className="flex h-full flex-col">
+      <ConsoleCardHeader className="flex shrink-0 items-center gap-2">
         {currentPath.length > 0 ? (
           <>
             <IconButton icon={ArrowLeft} onClick={navigateUp} title="Go up" />
             <span
-              className="min-w-0 flex-1 truncate font-mono text-[9px] text-muted-foreground/60"
+              className="min-w-0 flex-1 truncate font-mono text-[10px] text-muted-foreground/60"
               title={relativePath}
             >
               {currentPath[currentPath.length - 1]}
             </span>
           </>
         ) : (
-          <span className="font-mono text-[9px] font-medium tracking-[0.2em] uppercase text-muted-foreground/50">
+          <span className={cn("font-mono", CONSOLE_HEADER_LABEL)}>
             Files
           </span>
         )}
-      </div>
+      </ConsoleCardHeader>
 
       {loading ? (
         <div className="flex justify-center px-4 py-3">
@@ -150,6 +155,7 @@ export function FileExplorer({
                 <div
                   key={vItem.key}
                   style={{ position: "absolute", top: vItem.start, width: "100%", height: vItem.size }}
+                  className={vItem.index === 0 || item.kind === "separator" || items[vItem.index - 1]?.kind === "separator" ? undefined : "border-t border-border/60"}
                 >
                   {item.kind === "recent-header" && (
                     <div className="flex items-center gap-1 px-4 pt-1">
@@ -164,12 +170,12 @@ export function FileExplorer({
                       <button
                         type="button"
                         onClick={() => onFileSelect?.(item.file)}
-                        className={`flex h-full w-full items-center gap-2 rounded px-4 text-left transition-colors hover:bg-muted/60 hover:text-foreground ${
+                        className={`flex h-full w-full items-center gap-2.5 px-4 text-left ${CONSOLE_ROW_TEXT} transition-colors hover:bg-muted/60 hover:text-foreground ${
                           selectedPath === item.file.path ? "bg-muted/40 text-foreground" : "text-muted-foreground/40"
                         }`}
                       >
                         <Icon className="size-3 shrink-0" style={{ color }} />
-                        <span className="min-w-0 flex-1 truncate font-mono text-[10px]">{item.file.name}</span>
+                        <span className="min-w-0 flex-1 truncate font-mono">{item.file.name}</span>
                       </button>
                     );
                   })()}
@@ -182,10 +188,10 @@ export function FileExplorer({
                     <button
                       type="button"
                       onClick={() => navigateInto(item.entry.name)}
-                      className="flex h-full w-full items-center gap-2 rounded px-4 text-left text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+                      className={`flex h-full w-full items-center gap-2.5 px-4 text-left ${CONSOLE_ROW_TEXT} text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground`}
                     >
                       <Folder className="size-3 shrink-0" style={{ color: "var(--amber)" }} />
-                      <span className="min-w-0 flex-1 truncate font-mono text-[10px]">{item.entry.name}</span>
+                      <span className="min-w-0 flex-1 truncate font-mono">{item.entry.name}</span>
                     </button>
                   )}
 
@@ -197,28 +203,15 @@ export function FileExplorer({
                       <button
                         type="button"
                         onClick={() => handleFileClick(item.entry.name)}
-                        className={`flex h-full w-full items-center gap-2 rounded px-4 text-left transition-colors hover:bg-muted/60 hover:text-foreground ${
+                        className={`flex h-full w-full items-center gap-2.5 px-4 text-left ${CONSOLE_ROW_TEXT} transition-colors hover:bg-muted/60 hover:text-foreground ${
                           selectedPath?.endsWith(`/${item.entry.name}`) || selectedPath === item.entry.name
                             ? "bg-muted/40 text-foreground"
                             : "text-muted-foreground/40"
                         }`}
                       >
                         <Icon className="size-3 shrink-0" style={{ color }} />
-                        {fileStatus && (
-                          <span
-                            className="shrink-0 font-mono text-[9px] font-bold leading-none"
-                            style={{
-                              color:
-                                fileStatus === "A" ? "oklch(0.72 0.19 148)" :
-                                fileStatus === "D" ? "var(--destructive)" :
-                                fileStatus === "?" ? "var(--muted-foreground)" :
-                                "var(--amber)",
-                            }}
-                          >
-                            {fileStatus}
-                          </span>
-                        )}
-                        <span className="min-w-0 flex-1 truncate font-mono text-[10px]">{item.entry.name}</span>
+                        {fileStatus && <GitStatusChip status={fileStatus} />}
+                        <span className="min-w-0 flex-1 truncate font-mono">{item.entry.name}</span>
                       </button>
                     );
                   })()}
@@ -228,6 +221,6 @@ export function FileExplorer({
           </div>
         </div>
       )}
-    </div>
+    </ConsoleCard>
   );
 }

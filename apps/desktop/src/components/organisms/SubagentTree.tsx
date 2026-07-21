@@ -1,4 +1,5 @@
 import { SubagentRow } from "@/components/molecules/SubagentRow";
+import { ConsoleCard } from "@/components/atoms/ConsoleCard";
 import type { SubagentNode } from "@/lib/subagentTree";
 
 type Props = {
@@ -16,10 +17,12 @@ export function SubagentTree({ nodes, parentBlocked }: Props) {
   }
 
   return (
-    <ul className="flex flex-col gap-0.5 px-2 pt-2">
-      {nodes.map((node) => (
-        <SubagentRow key={node.label} node={node} parentBlocked={parentBlocked} />
-      ))}
-    </ul>
+    <ConsoleCard>
+      <ul className="flex flex-col">
+        {nodes.map((node) => (
+          <SubagentRow key={node.label} node={node} parentBlocked={parentBlocked} />
+        ))}
+      </ul>
+    </ConsoleCard>
   );
 }

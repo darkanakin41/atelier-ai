@@ -2,6 +2,7 @@ import { useState } from "react";
 import { RefreshCw, Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { SkillRow } from "@/components/molecules/SkillRow";
+import { ConsoleCard } from "@/components/atoms/ConsoleCard";
 import type { MergedSkill } from "@/lib/mergeSkills";
 
 type Props = {
@@ -41,27 +42,31 @@ export function SkillList({ rows, status, onSelect, onRefresh }: Props) {
           <RefreshCw className={cn("size-2.5", status === "loading" && "animate-spin")} />
         </button>
       </div>
-      <div className="flex-1 overflow-y-auto px-2 pt-1">
-        {status === "loading" ? (
-          <p className="px-2 py-3 font-mono text-[10px] text-muted-foreground/30">Loading…</p>
-        ) : status === "error" ? (
-          <div className="flex flex-col items-start gap-1.5 px-2 py-3">
-            <p className="font-mono text-[10px] text-destructive/70">Couldn't load skills.</p>
-            <button
-              type="button"
-              onClick={onRefresh}
-              className="font-mono text-[10px] text-muted-foreground/60 underline underline-offset-2 hover:text-foreground"
-            >
-              Retry
-            </button>
-          </div>
-        ) : filtered.length === 0 ? (
-          <p className="px-2 py-3 font-mono text-[10px] text-muted-foreground/30">
-            {filter ? "No matches." : "No skills found."}
-          </p>
-        ) : (
-          filtered.map((r) => <SkillRow key={r.name} skill={r} onSelect={onSelect} />)
-        )}
+      <div className="flex-1 overflow-y-auto px-2 pb-2 pt-1.5">
+        <ConsoleCard>
+          {status === "loading" ? (
+            <p className="px-3 py-2 font-mono text-[10px] text-muted-foreground/30">Loading…</p>
+          ) : status === "error" ? (
+            <div className="flex flex-col items-start gap-1.5 px-3 py-2">
+              <p className="font-mono text-[10px] text-destructive/70">Couldn't load skills.</p>
+              <button
+                type="button"
+                onClick={onRefresh}
+                className="font-mono text-[10px] text-muted-foreground/60 underline underline-offset-2 hover:text-foreground"
+              >
+                Retry
+              </button>
+            </div>
+          ) : filtered.length === 0 ? (
+            <p className="px-3 py-2 font-mono text-[10px] text-muted-foreground/30">
+              {filter ? "No matches." : "No skills found."}
+            </p>
+          ) : (
+            <div className="flex flex-col">
+              {filtered.map((r) => <SkillRow key={r.name} skill={r} onSelect={onSelect} />)}
+            </div>
+          )}
+        </ConsoleCard>
       </div>
     </div>
   );
