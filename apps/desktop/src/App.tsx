@@ -146,7 +146,7 @@ function App() {
     stepResize,
     activeSessionId ? () => window.dispatchEvent(new Event(`focus-terminal:${activeSessionId}`)) : undefined,
   );
-  const [sidebarWidth, setSidebarWidth] = useState(208);
+  const [sidebarWidth, setSidebarWidth] = useState(320);
   const [panelWidth, setPanelWidth] = useState(176);
   const COLLAPSED_SIDEBAR_WIDTH = 48;
   const effectiveSidebarWidth = sidebarCollapsed ? COLLAPSED_SIDEBAR_WIDTH : sidebarWidth;
