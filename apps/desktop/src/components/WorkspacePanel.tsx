@@ -15,10 +15,13 @@ import { ErrorBoundary } from "@/components/atoms/ErrorBoundary";
 import { useRecentFiles } from "@/store/recentFiles";
 import { SkillList } from "@/components/organisms/SkillList";
 import { SkillDetail } from "@/components/organisms/SkillDetail";
+import { SubagentTree } from "@/components/organisms/SubagentTree";
 import { useSkills } from "@/store/skills";
+import { useSubagents } from "@/store/subagents";
 import { useWorkspaces } from "@/store/workspaces";
 import { WorkspaceConfigPanel } from "@/components/organisms/WorkspaceConfigPanel";
 import { AccountPicker } from "@/components/molecules/AccountPicker";
+import type { SubagentNode } from "@/lib/subagentTree";
 
 type NpmScript = { name: string; command: string };
 type NpmScriptsData = { package_manager: string; scripts: NpmScript[] };
@@ -32,18 +35,25 @@ type SectionState<T> = {
 
 const idle = <T,>(): SectionState<T> => ({ status: "idle", data: null, error: null });
 
-type Tab = "tools" | "files" | "skills" | "claude.md";
-const TABS: Tab[] = ["tools", "files", "skills", "claude.md"];
+type Tab = "tools" | "files" | "skills" | "agents" | "claude.md";
+const TABS: Tab[] = ["tools", "files", "skills", "agents", "claude.md"];
+
+const NO_SUBAGENTS: SubagentNode[] = [];
 
 type Props = {
   workspaceId: string;
   folder: string;
   remoteHost?: string;
   width: number;
+  /** The pane currently focused in this workspace — subagents are tracked
+   * per session (each pane runs its own Claude Code conversation), so the
+   * "agents" tab reflects whichever pane is active, not the workspace as a
+   * whole. */
+  activeSessionId?: string;
   onRunScript: (spec: { name: string; command: string; args: string[]; cwd: string | undefined }) => void;
 };
 
-export function WorkspacePanel({ workspaceId, folder, remoteHost, width, onRunScript }: Props) {
+export function WorkspacePanel({ workspaceId, folder, remoteHost, width, activeSessionId, onRunScript }: Props) {
   const [activeTab, setActiveTab] = useState<Tab>("tools");
   const [filter, setFilter] = useState("");
   const [jbError, setJbError] = useState<string | null>(null);
@@ -71,6 +81,14 @@ export function WorkspacePanel({ workspaceId, folder, remoteHost, width, onRunSc
     const leaves = collectLeaves(root);
     return leaves.find((l) => l.session.kind === "file")?.session.filePath;
   });
+  const activeSessionStatus = useWorkspaces((s) => {
+    if (!activeSessionId) return undefined;
+    const root = s.layouts[workspaceId]?.root;
+    if (!root) return undefined;
+    return collectLeaves(root).find((l) => l.session.sessionId === activeSessionId)?.session.status;
+  });
+  const subagentNodes =
+    useSubagents((s) => (activeSessionId ? s.bySession[activeSessionId] : undefined)) ?? NO_SUBAGENTS;
 
   const [runConfig, setRunConfig] = useState<RunConfig | null>(null);
   const [npmSection, setNpmSection] = useState<SectionState<NpmScriptsData>>(idle);
@@ -385,6 +403,10 @@ export function WorkspacePanel({ workspaceId, folder, remoteHost, width, onRunSc
             onRefresh={() => refreshSkills(workspaceId, folder, remoteHost ?? null)}
           />
         )}
+      </div>
+      {/* Agents tab — per-session subagent (Task tool) status tree */}
+      <div className={cn("flex min-h-0 flex-1 flex-col overflow-hidden", activeTab !== "agents" && "hidden")}>
+        <SubagentTree nodes={subagentNodes} parentBlocked={activeSessionStatus === "blocked"} />
       </div>
     </aside>
   );

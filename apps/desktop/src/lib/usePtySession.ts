@@ -6,6 +6,7 @@ import { AGENTS, type AgentId } from "./agents";
 import tauriTransport from "./SessionManager";
 import { PtyStreamer, fromBase64 } from "./ptyStreaming";
 import { classifyScreen } from "./classifyScreen";
+import { parseSubagentTree, type SubagentNode } from "./subagentTree";
 import { statusTransport } from "./statusTransport";
 import { sessionTitleTransport } from "./sessionTitleTransport";
 import { activateLocalAccount, activateRemoteAccount } from "./claudeAccounts";
@@ -73,6 +74,9 @@ type Options = {
   onCwdChange?: (cwd: string) => void;
   /** Fires once, when the shell wrapper's OSC 777 ready marker is seen. */
   onShellReady?: () => void;
+  /** Debounced, re-derived from the full rendered scrollback on each classify
+   * tick — see parseSubagentTree. Only invoked for Claude agent sessions. */
+  onSubagentTree?: (nodes: SubagentNode[]) => void;
 };
 
 // True when `ptyId` still belongs to a leaf in some workspace's layout — i.e.
@@ -94,6 +98,18 @@ function readScreen(term: XTerm): string {
   const start = buf.baseY;
   const lines: string[] = [];
   for (let i = start; i < start + term.rows; i++) {
+    lines.push(buf.getLine(i)?.translateToString(true) ?? "");
+  }
+  return lines.join("\n");
+}
+
+// Subagent spawn/complete markers can scroll off the viewport long before
+// the pane is closed, so tracking them needs the whole scrollback, not just
+// readScreen's visible rows.
+function readFullBuffer(term: XTerm): string {
+  const buf = term.buffer.active;
+  const lines: string[] = [];
+  for (let i = 0; i < buf.length; i++) {
     lines.push(buf.getLine(i)?.translateToString(true) ?? "");
   }
   return lines.join("\n");
@@ -165,15 +181,37 @@ export function usePtySession(
         );
       };
 
+      // Claude's hooks (see commands::status_integration) only cover
+      // UserPromptSubmit/Stop/Notification — no subagent-level event — so
+      // Task-tool spawns/completions are read off the same rendered screen
+      // classifyScreen already relies on, independent of whether deterministic
+      // status hooks are installed.
+      const trackSubagents = options.agentSession && options.agentId === "claude";
+      const scanSubagents = () => {
+        options.onSubagentTree?.(parseSubagentTree(readFullBuffer(term)));
+      };
+
+      const classifyTick = () => {
+        if (shouldFallbackClassify()) reclassify();
+        if (trackSubagents) scanSubagents();
+      };
+
       const scheduleClassify = () => {
         if (classifyTimer) clearTimeout(classifyTimer);
-        classifyTimer = setTimeout(reclassify, CLASSIFY_DEBOUNCE_MS);
+        classifyTimer = setTimeout(classifyTick, CLASSIFY_DEBOUNCE_MS);
       };
 
       // Re-read each call since `deterministic` is set later, once the
       // install attempt below resolves.
       const shouldFallbackClassify = () =>
         !deterministic && AGENTS[options.agentId]?.capabilities.supportsScreenClassifyFallback;
+
+      const shouldScheduleClassify = () => shouldFallbackClassify() || trackSubagents;
+
+      // Scrollback replay above writes directly into the terminal, bypassing
+      // onData — schedule one tick so a restored pane's already-present Task
+      // markers populate the tree without waiting for new output.
+      if (trackSubagents) scheduleClassify();
 
       const textDecoder = new TextDecoder();
       let detectionTail = "";          // rolling tail of last ~200 decoded chars
@@ -190,7 +228,7 @@ export function usePtySession(
         }
         term.write(bytes);
         streamer.forward(bytes);
-        if (shouldFallbackClassify()) scheduleClassify();
+        if (shouldScheduleClassify()) scheduleClassify();
         if (options.workspaceId) {
           const chunk = textDecoder.decode(bytes);
           // Keep a short tail so URLs split across chunk boundaries are still detected
@@ -244,7 +282,7 @@ export function usePtySession(
         if (data === "\r" || data === "\r\n") {
           lastEmitted = "working";
           options.onEvent?.("submitted");
-          if (shouldFallbackClassify()) scheduleClassify();
+          if (shouldScheduleClassify()) scheduleClassify();
         }
       });
 
