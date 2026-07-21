@@ -385,7 +385,7 @@ describe("SettingsScreen — tabs", () => {
       if (cmd === "read_ssh_hosts") return Promise.resolve([]);
       if (cmd === "read_local_claude_account")
         return Promise.resolve({ status: "not_logged_in", email: null, organizationName: null, displayName: null });
-      if (cmd === "read_local_usage") return Promise.resolve({ days: [] });
+      if (cmd === "read_local_usage") return Promise.resolve({ days: [], files: [] });
       if (cmd === "list_local_accounts" || cmd === "list_remote_accounts") return Promise.resolve([]);
       return Promise.resolve(null);
     });

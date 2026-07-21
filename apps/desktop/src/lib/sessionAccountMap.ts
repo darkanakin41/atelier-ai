@@ -1,4 +1,4 @@
-import { collectLeaves } from "@/lib/paneTree";
+import { sessionAttributeMap } from "@/lib/sessionAttributeMap";
 import type { WorkspaceLayout } from "@/lib/workspaceTypes";
 
 export type WorkspaceRef = { id: string };
@@ -14,13 +14,5 @@ export function sessionAccountMap(
   workspaces: WorkspaceRef[],
   layouts: Record<string, WorkspaceLayout>,
 ): Record<string, string> {
-  const map: Record<string, string> = {};
-  for (const ws of workspaces) {
-    const root = layouts[ws.id]?.root ?? null;
-    for (const leaf of collectLeaves(root)) {
-      const { claudeSessionId, accountId } = leaf.session;
-      if (claudeSessionId && accountId) map[claudeSessionId] = accountId;
-    }
-  }
-  return map;
+  return sessionAttributeMap(workspaces, layouts, (session) => session.accountId);
 }
