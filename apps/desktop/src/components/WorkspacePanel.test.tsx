@@ -280,9 +280,40 @@ describe("log pane field", () => {
     expect(DEFAULT_PROPS.onRunLog).toHaveBeenCalledWith({
       name: "tail -f build.log",
       command: "ssh",
-      args: ["-t", "myserver", "bash -il -c \"cd '/home/user/project' && tail -f build.log\""],
+      args: [
+        "-t",
+        "-o",
+        "ConnectTimeout=30",
+        "-o",
+        "StrictHostKeyChecking=accept-new",
+        "--",
+        "myserver",
+        "bash -il -c \"cd '/home/user/project' && tail -f build.log\"",
+      ],
       cwd: undefined,
     });
+  });
+
+  it("hardens the log pane's ssh with host-key auto-accept and a connect timeout", () => {
+    renderPanel({ remoteHost: "myserver" });
+
+    fireEvent.change(screen.getByLabelText("Log pane command"), { target: { value: "tail -f build.log" } });
+    fireEvent.click(screen.getByText("Add log pane"));
+
+    const args = DEFAULT_PROPS.onRunLog.mock.calls[0][0].args as string[];
+    expect(args).toContain("StrictHostKeyChecking=accept-new");
+    expect(args).toContain("ConnectTimeout=30");
+  });
+
+  it("keeps a flag-like remoteHost strictly after the -- separator", () => {
+    renderPanel({ remoteHost: "-oProxyCommand=evil" });
+
+    fireEvent.change(screen.getByLabelText("Log pane command"), { target: { value: "tail -f build.log" } });
+    fireEvent.click(screen.getByText("Add log pane"));
+
+    const args = DEFAULT_PROPS.onRunLog.mock.calls[0][0].args as string[];
+    expect(args.indexOf("-oProxyCommand=evil")).toBe(args.indexOf("--") + 1);
+    expect(args.indexOf("--")).toBeGreaterThan(-1);
   });
 });
 
