@@ -154,6 +154,9 @@ typecheck:
 unit:shared:
   <<: *node_base
   stage: test
+  cache:
+    <<: *pnpm_cache
+    policy: pull
   rules:
     - if: $CI_COMMIT_TAG
       when: never
@@ -183,6 +186,9 @@ unit:shared:
 unit:backend:
   <<: *node_base
   stage: test
+  cache:
+    <<: *pnpm_cache
+    policy: pull
   rules:
     - if: $CI_COMMIT_TAG
       when: never
@@ -226,6 +232,9 @@ integration:backend:
     POSTGRES_PASSWORD: atelier
     POSTGRES_DB: atelier
     DATABASE_URL: postgresql://atelier:atelier@postgres:5432/atelier
+  cache:
+    <<: *pnpm_cache
+    policy: pull
   rules:
     - if: $CI_COMMIT_TAG
       when: never
@@ -261,6 +270,9 @@ unit:desktop:
   <<: *node_base
   stage: test
   parallel: 4
+  cache:
+    <<: *pnpm_cache
+    policy: pull
   rules: *unit_desktop_rules
   script:
     - pnpm install --frozen-lockfile
@@ -274,6 +286,9 @@ unit:desktop:
 unit:desktop:report:
   <<: *node_base
   stage: test
+  cache:
+    <<: *pnpm_cache
+    policy: pull
   rules: *unit_desktop_rules
   needs:
     - job: unit:desktop
