@@ -1174,6 +1174,49 @@ describe("tree layout actions", () => {
     vi.useRealTimers();
   });
 
+  it("addLogSession creates a log-kind leaf carrying the invocation", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addLogSession(id, { name: "tail", command: "pwsh.exe", args: ["-Command", "tail -f build.log"], cwd: "/repo" });
+    const leaf = leavesOf(id)[0];
+    expect(leaf.session.kind).toBe("log");
+    expect(leaf.session.name).toBe("tail");
+    expect(leaf.session.logCommand).toBe("pwsh.exe");
+    expect(leaf.session.logArgs).toEqual(["-Command", "tail -f build.log"]);
+    expect(leaf.session.logCwd).toBe("/repo");
+  });
+
+  it("addLogSession splits the whole root, not the focused leaf, and focuses the new pane", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id); // seed an existing agent pane, focused
+    useWorkspaces.getState().addLogSession(id, { name: "tail", command: "pwsh.exe", args: [], cwd: "/repo" });
+    expect(layoutOf(id).root?.type).toBe("split");
+    const leaves = leavesOf(id);
+    expect(leaves).toHaveLength(2);
+    expect(layoutOf(id).activeSessionId).toBe(leaves.find((l) => l.session.kind === "log")?.session.sessionId);
+  });
+
+  it("addLogSession always creates a new pane, even with a duplicate command", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addLogSession(id, { name: "tail", command: "pwsh.exe", args: [], cwd: "/repo" });
+    useWorkspaces.getState().addLogSession(id, { name: "tail", command: "pwsh.exe", args: [], cwd: "/repo" });
+    expect(leavesOf(id)).toHaveLength(2);
+  });
+
+  it("addLogSession is a no-op for a workspace absent from layouts", () => {
+    seedActiveWorkspace();
+    const layoutsBefore = useWorkspaces.getState().layouts;
+    const workspacesBefore = useWorkspaces.getState().workspaces;
+
+    expect(() =>
+      useWorkspaces
+        .getState()
+        .addLogSession("nonexistent-workspace-id", { name: "tail", command: "pwsh.exe", args: [], cwd: "/repo" }),
+    ).not.toThrow();
+
+    expect(useWorkspaces.getState().layouts).toBe(layoutsBefore);
+    expect(useWorkspaces.getState().workspaces).toBe(workspacesBefore);
+  });
+
   describe("openFile", () => {
     it("creates a file-kind leaf carrying the path and name", () => {
       const id = seedActiveWorkspace();
@@ -1927,6 +1970,19 @@ describe("persist side effects", () => {
     expect(mockSet.mock.calls.map(([k]) => k)).toContain("saved-sessions");
     const saved = setLastCallFor("saved-sessions");
     expect(saved["ws-1"].root).toBeNull();
+  });
+
+  it("persistSessions keeps log leaves in the saved blueprint, unlike script", () => {
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().open("ws-1");
+    mockSet.mockClear();
+
+    useWorkspaces.getState().addLogSession("ws-1", { name: "tail", command: "pwsh.exe", args: ["-Command", "tail -f build.log"], cwd: "/repo" });
+
+    expect(mockSet.mock.calls.map(([k]) => k)).toContain("saved-sessions");
+    const saved = setLastCallFor("saved-sessions");
+    expect(saved["ws-1"].root).toEqual(expect.objectContaining({ type: "leaf", kind: "log" }));
   });
 
   it("openFile persists synchronously on the new-pane path with an updated sessionCount cache", () => {

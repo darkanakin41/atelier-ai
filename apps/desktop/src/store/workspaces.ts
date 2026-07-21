@@ -12,7 +12,7 @@ import { useMachine } from "./machine";
 import type { BackendClient } from "@/lib/backendClient";
 import { reduceStatus, type SessionEvent } from "@/lib/sessionStatus";
 import { toBlueprint, rehydrate, migrateBlueprint, type RestorableLayout } from "@/lib/sessionRestore";
-import type { Session, SplitDirection, WorkspaceLayout, PaneNode, DropZone } from "@/lib/workspaceTypes";
+import type { Session, SplitDirection, WorkspaceLayout, PaneNode, DropZone, PaneCommandSpec } from "@/lib/workspaceTypes";
 import { collectLeaves, makeLeaf, splitLeaf, removeLeaf, dropLeaf, resizeChild, replaceSession, pruneKind, findLeaf, appendRootSplit } from "@/lib/paneTree";
 import { findAncestorSplit } from "@/lib/resizeMode";
 
@@ -171,7 +171,8 @@ type State = {
   addSession: (workspaceId: string, override?: LaunchOptions) => void;
   addTerminalSession: (workspaceId: string) => void;
   addWatchSession: (workspaceId: string, watchSessionId: string) => void;
-  runScript: (workspaceId: string, spec: { name: string; command: string; args: string[]; cwd: string | undefined }) => void;
+  runScript: (workspaceId: string, spec: PaneCommandSpec) => void;
+  addLogSession: (workspaceId: string, spec: PaneCommandSpec) => void;
   openFile: (workspaceId: string, file: { name: string; path: string }) => void;
   splitPane: (workspaceId: string, sessionId: string, direction: SplitDirection, kind: Session["kind"]) => void;
   closeSession: (workspaceId: string, sessionId: string) => void;
@@ -244,6 +245,11 @@ async function persistSessions(
       saved[id] = restorable[id];
       continue;
     }
+    // watch/script/preview/file panes don't survive a restart: their command
+    // (script) or backing session (watch) isn't persisted, and preview/file
+    // are view-only. log panes DO survive — their invocation is carried in
+    // logCommand/logArgs/logCwd (see lib/sessionRestore.ts) — so "log" is
+    // deliberately absent from this chain.
     const root = pruneKind(pruneKind(pruneKind(pruneKind(layout.root, "watch"), "script"), "preview"), "file");
     const remaining = collectLeaves(root);
     const activeSessionId = remaining.some((l) => l.session.sessionId === layout.activeSessionId)
@@ -904,6 +910,30 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
     if (nextWorkspaces) void persistCache(nextWorkspaces);
     if (nextLayouts) void persistSessions(nextLayouts, get().restorable);
     else if (focusedExisting) schedulePersist();
+  },
+
+  addLogSession: (workspaceId, spec) => {
+    let nextLayouts: Record<string, WorkspaceLayout> | undefined;
+    let nextWorkspaces: Workspace[] | undefined;
+    set((s) => {
+      const layout = s.layouts[workspaceId];
+      if (!layout) return s;
+      const session: Session = {
+        ...makeSession("log"),
+        name: spec.name,
+        logCommand: spec.command,
+        logArgs: spec.args,
+        logCwd: spec.cwd,
+      };
+      const root = appendRootSplit(layout.root, "vertical", session, 0.3);
+      nextWorkspaces = s.workspaces.map((w) =>
+        w.id === workspaceId ? { ...w, sessionCount: sessionCountOf(root) } : w,
+      );
+      nextLayouts = { ...s.layouts, [workspaceId]: { root, activeSessionId: session.sessionId } };
+      return { workspaces: nextWorkspaces, layouts: nextLayouts };
+    });
+    if (nextWorkspaces) void persistCache(nextWorkspaces);
+    if (nextLayouts) void persistSessions(nextLayouts, get().restorable);
   },
 
   openFile: (workspaceId, file) => {

@@ -162,6 +162,7 @@ const DEFAULT_PROPS = {
   folder: "/home/user/project",
   width: 260,
   onRunScript: vi.fn(),
+  onRunLog: vi.fn(),
 };
 
 function renderPanel(propsOverride: Partial<React.ComponentProps<typeof WorkspacePanel>> = {}) {
@@ -171,6 +172,7 @@ function renderPanel(propsOverride: Partial<React.ComponentProps<typeof Workspac
 beforeEach(() => {
   mockWorkspaces.current = [{ id: "ws-1" }];
   DEFAULT_PROPS.onRunScript.mockClear();
+  DEFAULT_PROPS.onRunLog.mockClear();
   capturedRunPanelProps.current = null;
   capturedAccountPickerProps.current = null;
   capturedSubagentTreeProps.current = null;
@@ -224,6 +226,52 @@ describe("workspace config panel", () => {
     const onRun = capturedRunPanelProps.current!.onRun as (label: string, command: string) => void;
     onRun("Run", "npm run dev");
     expect(DEFAULT_PROPS.onRunScript).not.toHaveBeenCalled();
+  });
+});
+
+describe("log pane field", () => {
+  it("forwards a typed command to onRunLog wrapped with the OS run-config", async () => {
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "read_run_config") {
+        return Promise.resolve({ run_command: "pwsh.exe", run_args_prefix: ["-NoLogo", "-Command"] });
+      }
+      if (cmd === "list_local_accounts" || cmd === "list_remote_accounts") return Promise.resolve([]);
+      return Promise.resolve(null);
+    });
+    renderPanel();
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    fireEvent.change(screen.getByLabelText("Log pane command"), { target: { value: "tail -f build.log" } });
+    fireEvent.click(screen.getByText("Add log pane"));
+
+    expect(DEFAULT_PROPS.onRunLog).toHaveBeenCalledWith({
+      name: "tail -f build.log",
+      command: "pwsh.exe",
+      args: ["-NoLogo", "-Command", "tail -f build.log"],
+      cwd: "/home/user/project",
+    });
+  });
+
+  it("does not call onRunLog for a blank command", async () => {
+    renderPanel();
+    fireEvent.click(screen.getByText("Add log pane"));
+    expect(DEFAULT_PROPS.onRunLog).not.toHaveBeenCalled();
+  });
+
+  it("tunnels a log command through ssh for a remote workspace", () => {
+    renderPanel({ remoteHost: "myserver" });
+
+    fireEvent.change(screen.getByLabelText("Log pane command"), { target: { value: "tail -f build.log" } });
+    fireEvent.click(screen.getByText("Add log pane"));
+
+    expect(DEFAULT_PROPS.onRunLog).toHaveBeenCalledWith({
+      name: "tail -f build.log",
+      command: "ssh",
+      args: ["-t", "myserver", "bash -il -c \"cd '/home/user/project' && tail -f build.log\""],
+      cwd: undefined,
+    });
   });
 });
 

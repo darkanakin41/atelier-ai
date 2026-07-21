@@ -19,6 +19,13 @@ export type RestorableNode =
       accountId?: string;
       scrollbackId?: string;
       linkedTicket?: LinkedTicket;
+      // Only present for kind === "log" — see Session.logCommand. Unlike
+      // scriptCommand (deliberately dropped before persisting, see
+      // store/workspaces.ts's persistSessions), a log pane's invocation IS
+      // persisted so it relaunches across an app restart.
+      logCommand?: string;
+      logArgs?: string[];
+      logCwd?: string;
     }
   | { type: "split"; direction: SplitDirection; sizes: number[]; children: RestorableNode[] };
 
@@ -51,6 +58,9 @@ function nodeToBlueprint(node: PaneNode): RestorableNode {
       accountId: node.session.accountId,
       scrollbackId: node.session.scrollbackId,
       linkedTicket: node.session.linkedTicket,
+      logCommand: node.session.logCommand,
+      logArgs: node.session.logArgs,
+      logCwd: node.session.logCwd,
     };
   }
   return {
@@ -94,6 +104,9 @@ function blueprintToNode(bp: RestorableNode): PaneNode {
       // before this field existed get a fresh id — there's no prior file for it.
       scrollbackId: bp.scrollbackId ?? crypto.randomUUID(),
       linkedTicket: bp.linkedTicket,
+      logCommand: bp.logCommand,
+      logArgs: bp.logArgs,
+      logCwd: bp.logCwd,
     });
   }
   const children = bp.children.map(blueprintToNode);

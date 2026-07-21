@@ -36,6 +36,20 @@ describe("resolveSessionCommand", () => {
     expect(cmd).toEqual({ command: "", args: [], cwd: undefined });
   });
 
+  it("returns the stored invocation for log panes", () => {
+    const cmd = resolveSessionCommand(
+      ws,
+      session({ kind: "log", logCommand: "pwsh.exe", logArgs: ["-Command", "tail -f build.log"], logCwd: "/repo" }),
+      undefined,
+    );
+    expect(cmd).toEqual({ command: "pwsh.exe", args: ["-Command", "tail -f build.log"], cwd: "/repo" });
+  });
+
+  it("falls back to empty args/command for a log pane missing its fields", () => {
+    const cmd = resolveSessionCommand(ws, session({ kind: "log" }), undefined);
+    expect(cmd).toEqual({ command: "", args: [], cwd: undefined });
+  });
+
   it("builds the agent command via buildCommand for agent panes", () => {
     const cmd = resolveSessionCommand(ws, session({ kind: "agent" }), undefined);
     expect(cmd.command).toBe("pwsh.exe");

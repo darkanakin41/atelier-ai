@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { PaneCommandSpec } from "@/lib/workspaceTypes";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, act } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -93,6 +94,7 @@ const mockStore = vi.hoisted(() => ({
   markClaudeSessionStarted: vi.fn(),
   addWatchSession: vi.fn(),
   runScript: vi.fn(),
+  addLogSession: vi.fn(),
   openPreviewPane: vi.fn(),
 }));
 
@@ -186,7 +188,8 @@ vi.mock("@/lib/MachineControlClient", () => ({ machineControlClient: mockControl
 vi.mock("@/components/Sidebar", () => ({ Sidebar: () => <div data-testid="sidebar" /> }));
 const workspacePanelApi = vi.hoisted(() => ({
   props: undefined as undefined | {
-    onRunScript: (spec: { name: string; command: string; args: string[]; cwd: string | undefined }) => void;
+    onRunScript: (spec: PaneCommandSpec) => void;
+    onRunLog: (spec: PaneCommandSpec) => void;
   },
 }));
 vi.mock("@/components/WorkspacePanel", () => ({
@@ -324,6 +327,7 @@ beforeEach(() => {
   paneApi.onCwdChangeById = {};
   workspacePanelApi.props = undefined;
   mockStore.runScript.mockReset();
+  mockStore.addLogSession.mockReset();
   paneApi.onShellReadyById = {};
   paneApi.onSplitById = {};
   dndApi.onDragEnd = undefined;
@@ -1441,6 +1445,19 @@ describe("WorkspacePanel onRunScript wiring", () => {
     const spec = { name: "dev", command: "pnpm", args: ["run", "dev"], cwd: "/repo" };
     workspacePanelApi.props?.onRunScript(spec);
     expect(mockStore.runScript).toHaveBeenCalledWith(WORKBENCH.id, spec);
+  });
+});
+
+describe("WorkspacePanel onRunLog wiring", () => {
+  it("calls addLogSession with the active workspace id and the spec", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    renderApp();
+    fireEvent.click(screen.getByTitle("Show panel"));
+    const spec = { name: "tail -f build.log", command: "pwsh.exe", args: ["-Command", "tail -f build.log"], cwd: "/repo" };
+    workspacePanelApi.props?.onRunLog(spec);
+    expect(mockStore.addLogSession).toHaveBeenCalledWith(WORKBENCH.id, spec);
   });
 });
 
