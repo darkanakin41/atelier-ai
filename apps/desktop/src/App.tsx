@@ -520,6 +520,7 @@ function App() {
                 folder={activeWorkspace.folder}
                 remoteHost={activeWorkspace.remoteHost}
                 width={panelWidth}
+                activeSessionId={activeSessionId}
                 onRunScript={(spec) => { if (activeId) runScript(activeId, spec); }}
               />
             </ErrorBoundary>

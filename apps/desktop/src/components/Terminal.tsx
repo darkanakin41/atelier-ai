@@ -26,6 +26,7 @@ import {
   type CopyModeState,
 } from "@/lib/copyMode";
 import { useSettings } from "@/store/settings";
+import { useSubagents } from "@/store/subagents";
 import { readImage, writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { SOFT_NEWLINE, IMAGE_PASTE_TRIGGER, isSoftNewline, isPasteShortcut, consumeAppShortcut } from "@/lib/terminalInput";
 import "@xterm/xterm/css/xterm.css";
@@ -420,6 +421,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     onTitle,
     onCwdChange,
     onShellReady,
+    onSubagentTree: (nodes) => useSubagents.getState().setTree(sessionId, nodes),
   });
 
   usePtyWatch(ptyId, xtermRef, {

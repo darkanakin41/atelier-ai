@@ -10,11 +10,13 @@ const {
   mockOpenFile,
   mockLayouts,
   mockInvoke,
+  mockSubagentsBySession,
 } = vi.hoisted(() => ({
   mockWorkspaces: { current: [] as { id: string; accountId?: string }[] },
   mockOpenFile: vi.fn(),
   mockLayouts: { current: {} as Record<string, { root: unknown }> },
   mockInvoke: vi.fn().mockResolvedValue([]),
+  mockSubagentsBySession: { current: {} as Record<string, unknown[]> },
 }));
 
 // ---------------------------------------------------------------------------
@@ -58,6 +60,10 @@ vi.mock("@/store/recentFiles", () => ({
     sel({ files: {}, add: vi.fn() }),
 }));
 
+vi.mock("@/store/subagents", () => ({
+  useSubagents: (sel: (s: unknown) => unknown) => sel({ bySession: mockSubagentsBySession.current }),
+}));
+
 const { capturedFileExplorerProps } = vi.hoisted(() => ({
   capturedFileExplorerProps: { current: null as Record<string, unknown> | null },
 }));
@@ -86,6 +92,17 @@ vi.mock("@/components/organisms/SkillList", () => ({
 
 vi.mock("@/components/organisms/SkillDetail", () => ({
   SkillDetail: () => <div data-testid="skill-detail" />,
+}));
+
+const { capturedSubagentTreeProps } = vi.hoisted(() => ({
+  capturedSubagentTreeProps: { current: null as Record<string, unknown> | null },
+}));
+
+vi.mock("@/components/organisms/SubagentTree", () => ({
+  SubagentTree: (props: Record<string, unknown>) => {
+    capturedSubagentTreeProps.current = props;
+    return <div data-testid="subagent-tree" />;
+  },
 }));
 
 global.ResizeObserver = class ResizeObserver {
@@ -156,6 +173,8 @@ beforeEach(() => {
   DEFAULT_PROPS.onRunScript.mockClear();
   capturedRunPanelProps.current = null;
   capturedAccountPickerProps.current = null;
+  capturedSubagentTreeProps.current = null;
+  mockSubagentsBySession.current = {};
   mockInvoke.mockReset();
   mockInvoke.mockResolvedValue([]);
 });
@@ -321,5 +340,53 @@ describe("WorkspacePanel claude.md tab", () => {
     renderPanel();
     fireEvent.click(screen.getByText("claude.md"));
     expect(screen.getByTestId("claude-md-editor")).toBeInTheDocument();
+  });
+});
+
+describe("WorkspacePanel agents tab", () => {
+  beforeEach(() => {
+    mockLayouts.current = {};
+  });
+
+  it("renders an agents tab in the tab bar", () => {
+    renderPanel();
+    expect(screen.getByText("agents")).toBeInTheDocument();
+  });
+
+  it("shows the SubagentTree when the agents tab is active", () => {
+    renderPanel();
+    fireEvent.click(screen.getByText("agents"));
+    expect(screen.getByTestId("subagent-tree")).toBeInTheDocument();
+  });
+
+  it("passes an empty node list when there is no active session", () => {
+    renderPanel();
+    fireEvent.click(screen.getByText("agents"));
+    expect(capturedSubagentTreeProps.current?.nodes).toEqual([]);
+  });
+
+  it("passes the active session's subagent tree", () => {
+    mockSubagentsBySession.current = { "session-1": [{ label: "Fix bug", status: "running" }] };
+    renderPanel({ activeSessionId: "session-1" });
+    fireEvent.click(screen.getByText("agents"));
+    expect(capturedSubagentTreeProps.current?.nodes).toEqual([{ label: "Fix bug", status: "running" }]);
+  });
+
+  it("passes parentBlocked=false when the active session isn't blocked", () => {
+    mockLayouts.current = {
+      "ws-1": { root: { id: "leaf-1", type: "leaf", session: { sessionId: "session-1", kind: "agent", status: "working" } } },
+    };
+    renderPanel({ activeSessionId: "session-1" });
+    fireEvent.click(screen.getByText("agents"));
+    expect(capturedSubagentTreeProps.current?.parentBlocked).toBe(false);
+  });
+
+  it("passes parentBlocked=true when the active session is blocked", () => {
+    mockLayouts.current = {
+      "ws-1": { root: { id: "leaf-1", type: "leaf", session: { sessionId: "session-1", kind: "agent", status: "blocked" } } },
+    };
+    renderPanel({ activeSessionId: "session-1" });
+    fireEvent.click(screen.getByText("agents"));
+    expect(capturedSubagentTreeProps.current?.parentBlocked).toBe(true);
   });
 });
