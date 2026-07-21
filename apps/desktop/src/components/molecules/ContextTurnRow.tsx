@@ -1,4 +1,5 @@
 import { cn } from "@/lib/utils";
+import { CONSOLE_ROW_DIVIDER } from "@/lib/consoleStyles";
 
 const ROLE_STYLES: Record<string, string> = {
   user: "text-sky-400/70",
@@ -9,7 +10,7 @@ type Props = { role: string; text: string };
 
 export function ContextTurnRow({ role, text }: Props) {
   return (
-    <div className="rounded border border-border bg-muted/10 px-2 py-1.5">
+    <div className={cn(CONSOLE_ROW_DIVIDER, "px-3 py-2")}>
       <span
         className={cn(
           "font-mono text-[8px] uppercase tracking-[0.12em]",

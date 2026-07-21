@@ -1,8 +1,12 @@
 import { useEffect, useState } from "react";
-import { ChevronDown, ChevronRight, Play, Plus, X } from "lucide-react";
+import { Play, Plus, X } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CommandField } from "@/components/molecules/CommandField";
+import { ConsoleCard } from "@/components/atoms/ConsoleCard";
+import { ConsoleCardHeader } from "@/components/atoms/ConsoleCardHeader";
+import { CONSOLE_HEADER_LABEL, CONSOLE_ROW_DIVIDER, CONSOLE_ROW_TEXT } from "@/lib/consoleStyles";
 import { readAtelierConfig } from "@/lib/atelierConfig";
 import { useWorkspaces } from "@/store/workspaces";
 
@@ -90,27 +94,19 @@ export function WorkspaceConfigPanel({ workspaceId, folder, onRun }: Props) {
   const envEntries = Object.entries(workspace.env ?? {});
 
   return (
-    <div>
-      <button
-        type="button"
-        onClick={() => setCollapsed((c) => !c)}
-        className="flex w-full items-center gap-1.5 rounded px-2 py-1 text-left hover:bg-muted/40"
-      >
-        {collapsed
-          ? <ChevronRight className="size-2.5 shrink-0 text-muted-foreground/40" />
-          : <ChevronDown className="size-2.5 shrink-0 text-muted-foreground/40" />
-        }
-        <span className="text-[9px] font-medium uppercase tracking-[0.2em] text-muted-foreground/50">
-          Workspace config
-        </span>
-      </button>
+    <ConsoleCard>
+      <ConsoleCardHeader
+        label="Workspace config"
+        collapsed={collapsed}
+        onToggle={() => setCollapsed((c) => !c)}
+      />
 
       {!collapsed && (
-        <div className="mb-1 flex flex-col gap-2 px-2 py-1.5">
+        <div>
           {editing ? (
-            <>
+            <div className="flex flex-col gap-2 border-t border-border/60 px-3 py-2">
               <div className="flex flex-col gap-1.5">
-                <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground/50">
+                <span className={cn(CONSOLE_HEADER_LABEL, "font-mono")}>
                   Environment variables
                 </span>
                 {envRows.map((row, i) => (
@@ -178,11 +174,11 @@ export function WorkspaceConfigPanel({ workspaceId, folder, onRun }: Props) {
                   Cancel
                 </Button>
               </div>
-            </>
+            </div>
           ) : (
-            <>
+            <div className="flex flex-col">
               {envEntries.length > 0 && (
-                <div className="flex flex-col gap-0.5">
+                <div className={cn("flex flex-col gap-0.5 px-3 py-2", CONSOLE_ROW_DIVIDER)}>
                   {envEntries.map(([key, value]) => (
                     <p
                       key={key}
@@ -195,28 +191,41 @@ export function WorkspaceConfigPanel({ workspaceId, folder, onRun }: Props) {
                 </div>
               )}
               {runnable.length === 0 ? (
-                <p className="font-mono text-[10px] text-muted-foreground/30">No run command configured.</p>
+                <p className={cn("px-3 py-2 font-mono text-[10px] text-muted-foreground/30", CONSOLE_ROW_DIVIDER)}>
+                  No run command configured.
+                </p>
               ) : (
-                runnable.map(({ label, command }) => (
-                  <button
-                    key={label}
-                    type="button"
-                    onClick={() => onRun(label, command)}
-                    title={command}
-                    className="group flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
-                  >
-                    <Play className="size-2.5 shrink-0 opacity-0 transition-opacity group-hover:opacity-100" style={{ color: "var(--amber)" }} />
-                    <span className="flex-1 truncate font-mono">{label}</span>
-                  </button>
-                ))
+                <ul className={cn("flex flex-col", CONSOLE_ROW_DIVIDER)}>
+                  {runnable.map(({ label, command }) => (
+                    <li key={label}>
+                      <button
+                        type="button"
+                        onClick={() => onRun(label, command)}
+                        title={command}
+                        className={cn(
+                          "group flex w-full items-center gap-2.5 px-3 py-2 text-left text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground",
+                          CONSOLE_ROW_TEXT,
+                        )}
+                      >
+                        <Play
+                          className="size-2.5 shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
+                          style={{ color: "var(--amber)" }}
+                        />
+                        <span className="flex-1 truncate font-mono">{label}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
               )}
-              <Button size="xs" variant="outline" onClick={openEdit}>
-                {runnable.length > 0 || envEntries.length > 0 ? "Edit…" : "Configure…"}
-              </Button>
-            </>
+              <div className={cn("px-3 py-2", CONSOLE_ROW_DIVIDER)}>
+                <Button size="xs" variant="outline" onClick={openEdit}>
+                  {runnable.length > 0 || envEntries.length > 0 ? "Edit…" : "Configure…"}
+                </Button>
+              </div>
+            </div>
           )}
         </div>
       )}
-    </div>
+    </ConsoleCard>
   );
 }

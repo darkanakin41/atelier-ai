@@ -18,7 +18,7 @@ export function AddLogPaneField({ onAdd }: Props) {
   };
 
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="flex flex-col gap-2">
       <CommandField
         id="add-log-pane-command"
         label="Log pane command"

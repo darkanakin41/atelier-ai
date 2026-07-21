@@ -28,6 +28,7 @@ import type { SubagentNode } from "@/lib/subagentTree";
 import { AddLogPaneField } from "@/components/molecules/AddLogPaneField";
 import { buildSshWrapArgs } from "@/lib/agents";
 import type { PaneCommandSpec } from "@/lib/workspaceTypes";
+import { PaneTabRail, type PaneTab } from "@/components/molecules/PaneTabRail";
 
 type NpmScript = { name: string; command: string };
 type NpmScriptsData = { package_manager: string; scripts: NpmScript[] };
@@ -42,7 +43,15 @@ type SectionState<T> = {
 const idle = <T,>(): SectionState<T> => ({ status: "idle", data: null, error: null });
 
 type Tab = "tools" | "files" | "skills" | "agents" | "claude.md" | "context" | "diff";
-const TABS: Tab[] = ["tools", "files", "skills", "agents", "claude.md", "context", "diff"];
+const TABS: PaneTab[] = [
+  { id: "tools", glyph: ">" },
+  { id: "files", glyph: "/" },
+  { id: "skills", glyph: "*" },
+  { id: "agents", glyph: "◆" },
+  { id: "claude.md", glyph: "§" },
+  { id: "context", glyph: "≡" },
+  { id: "diff", glyph: "±" },
+];
 
 const NO_SUBAGENTS: SubagentNode[] = [];
 
@@ -261,44 +270,32 @@ export function WorkspacePanel({
     filteredTargets.length === 0;
 
   return (
-    <aside className="flex h-full shrink-0 flex-col overflow-hidden bg-card/40" style={{ width }}>
-      {/* Tab bar */}
-      <div className="flex shrink-0 items-center border-b border-border">
-        {TABS.map((tab) => (
-          <button
-            key={tab}
-            type="button"
-            onClick={() => {
-              setActiveTab(tab);
-              if (tab === "files" && filesCurrentPath.length === 0) {
-                const firstModified = Object.keys(gitStatus)[0];
-                if (firstModified) {
-                  const parts = firstModified.split("/");
-                  if (parts.length > 1) setFilesCurrentPath(parts.slice(0, -1));
-                }
-              }
-            }}
-            className={cn(
-              "px-3 py-2.5 font-mono text-[9px] font-medium tracking-[0.15em] uppercase transition-colors",
-              activeTab !== tab && "text-muted-foreground/40 hover:text-muted-foreground/70",
-            )}
-            style={activeTab === tab ? { color: "var(--amber)" } : undefined}
-          >
-            {tab}
-          </button>
-        ))}
-        <div className="ml-auto pr-2">
+    <aside className="flex h-full shrink-0 overflow-hidden bg-card/40" style={{ width }}>
+      <PaneTabRail
+        tabs={TABS}
+        activeTab={activeTab}
+        onSelect={(tab) => {
+          setActiveTab(tab as Tab);
+          if (tab === "files" && filesCurrentPath.length === 0) {
+            const firstModified = Object.keys(gitStatus)[0];
+            if (firstModified) {
+              const parts = firstModified.split("/");
+              if (parts.length > 1) setFilesCurrentPath(parts.slice(0, -1));
+            }
+          }
+        }}
+        utility={
           <button
             type="button"
             onClick={handleOpenJetBrains}
             title={remoteHost ? `Open in JetBrains Gateway (${remoteHost})` : "Open in JetBrains"}
-            className="rounded p-0.5 text-muted-foreground/40 transition-colors hover:bg-muted/60 hover:text-foreground"
+            className="mx-auto mb-1 rounded p-1 text-muted-foreground/40 transition-colors hover:bg-muted/60 hover:text-foreground"
           >
             <JetBrainsIcon className="size-3.5" />
           </button>
-        </div>
-      </div>
-
+        }
+      />
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
       {jbError && (
         <p className="shrink-0 px-4 pb-2 pt-1 font-mono text-[10px] text-destructive/60" title={jbError}>
           JetBrains not found.
@@ -346,7 +343,7 @@ export function WorkspacePanel({
               {filter ? "No matches." : "No tools found."}
             </p>
           ) : (
-            <div className="flex flex-col px-2 pt-2">
+            <div className="flex flex-col gap-2 px-2 pt-2">
               <ToolSection
                 label={`${npmSection.data?.package_manager ?? "npm"} scripts`}
                 status={npmSection.status}
@@ -467,6 +464,7 @@ export function WorkspacePanel({
             />
           )
         )}
+      </div>
       </div>
     </aside>
   );

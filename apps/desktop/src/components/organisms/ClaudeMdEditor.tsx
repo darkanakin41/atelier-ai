@@ -4,6 +4,7 @@ import { Check, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { parseError, isNotFoundError } from "@/lib/error";
 import { localOrRemote } from "@/lib/workspaceIpc";
+import { ConsoleCardHeader } from "@/components/atoms/ConsoleCardHeader";
 import { Button } from "@/components/ui/button";
 
 const EDITABLE_FILES = ["CLAUDE.md", "AGENTS.md", "GEMINI.md"] as const;
@@ -90,17 +91,18 @@ export function ClaudeMdEditor({ folder, remoteHost }: Props) {
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
-      <div className="flex shrink-0 items-center gap-1 border-b border-border px-2 py-1.5">
+      <ConsoleCardHeader className="flex shrink-0 items-center gap-1 border-b border-border">
         {EDITABLE_FILES.map((f) => (
           <button
             key={f}
             type="button"
             onClick={() => setSelectedFile(f)}
+            style={f === selectedFile ? { backgroundColor: "var(--amber-glow)", color: "var(--amber)" } : undefined}
             className={cn(
-              "rounded px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider transition-colors",
+              "rounded-sm px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider transition-colors",
               f === selectedFile
-                ? "bg-muted/60 text-foreground"
-                : "text-muted-foreground/40 hover:text-muted-foreground/70",
+                ? "border border-[var(--amber)]/30"
+                : "border border-transparent text-muted-foreground/40 hover:text-muted-foreground/70",
             )}
           >
             {f}
@@ -123,7 +125,7 @@ export function ClaudeMdEditor({ folder, remoteHost }: Props) {
             Save
           </Button>
         </div>
-      </div>
+      </ConsoleCardHeader>
 
       {status === "loading" ? (
         <div className="flex flex-1 items-center justify-center">
