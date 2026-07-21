@@ -194,6 +194,30 @@ export function resolveLaunchOptions(
   };
 }
 
+// The single place that assembles the hardened ssh argument list every remote
+// launch/terminal/tool path shares. `--` terminates ssh option parsing so a
+// host starting with `-` can't be read as an option (e.g. -oProxyCommand); it
+// always sits immediately before the untrusted host. ConnectTimeout bounds a
+// hung connect; StrictHostKeyChecking=accept-new auto-trusts a new host key so
+// the PTY never blocks on an interactive yes/no host-key prompt. `-t` (force a
+// TTY) is only added for interactive sessions.
+export function buildSshWrapArgs(
+  remoteHost: string,
+  remoteCommand: string,
+  opts?: { interactive?: boolean },
+): string[] {
+  return [
+    ...(opts?.interactive ? ["-t"] : []),
+    "-o",
+    "ConnectTimeout=30",
+    "-o",
+    "StrictHostKeyChecking=accept-new",
+    "--",
+    remoteHost,
+    remoteCommand,
+  ];
+}
+
 /**
  * Returns the command, args, and cwd needed to start an agent session for the
  * given workspace. Remote workspaces tunnel through SSH; local ones use the
@@ -226,10 +250,13 @@ export function buildCommand(
     const remoteLine = `${agentCmd}${remoteArgs.length ? ` ${remoteArgs.join(" ")}` : ""}${promptSuffix}`;
     return {
       command: "ssh",
-      // `--` terminates ssh option parsing so a host starting with `-` can't be
-      // read as an option (e.g. -oProxyCommand). The inner script is base64-encoded
-      // so folder metacharacters never reach a shell-parsed context.
-      args: ["-t", "-o", "ConnectTimeout=30", "--", remoteHost, remoteBashScript(`${prefix}cd '${escapeSingleQuotes(folder)}' && ${REMOTE_OSC_PROLOGUE} && ${remoteLine}`, true)],
+      // The inner script is base64-encoded so folder metacharacters never reach
+      // a shell-parsed context.
+      args: buildSshWrapArgs(
+        remoteHost,
+        remoteBashScript(`${prefix}cd '${escapeSingleQuotes(folder)}' && ${REMOTE_OSC_PROLOGUE} && ${remoteLine}`, true),
+        { interactive: true },
+      ),
       cwd: undefined,
     };
   }
@@ -254,7 +281,11 @@ export function buildTerminalCommand(folder: string, remoteHost?: string): Comma
   if (remoteHost) {
     return {
       command: "ssh",
-      args: ["-t", "-o", "ConnectTimeout=30", "--", remoteHost, remoteBashScript(`cd '${escapeSingleQuotes(folder)}' && ${REMOTE_OSC_PROLOGUE} && exec $SHELL -l`)],
+      args: buildSshWrapArgs(
+        remoteHost,
+        remoteBashScript(`cd '${escapeSingleQuotes(folder)}' && ${REMOTE_OSC_PROLOGUE} && exec $SHELL -l`),
+        { interactive: true },
+      ),
       cwd: undefined,
     };
   }

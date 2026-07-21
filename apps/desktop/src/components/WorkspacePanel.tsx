@@ -24,6 +24,7 @@ import { WorkspaceConfigPanel } from "@/components/organisms/WorkspaceConfigPane
 import { AccountPicker } from "@/components/molecules/AccountPicker";
 import type { SubagentNode } from "@/lib/subagentTree";
 import { AddLogPaneField } from "@/components/molecules/AddLogPaneField";
+import { buildSshWrapArgs } from "@/lib/agents";
 import type { PaneCommandSpec } from "@/lib/workspaceTypes";
 
 type NpmScript = { name: string; command: string };
@@ -204,7 +205,7 @@ export function WorkspacePanel({
       target({
         name,
         command: "ssh",
-        args: ["-t", remoteHost, `bash -il -c "cd '${safeFolder}' && ${invocation}"`],
+        args: buildSshWrapArgs(remoteHost, `bash -il -c "cd '${safeFolder}' && ${invocation}"`, { interactive: true }),
         cwd: undefined,
       });
     } else {
