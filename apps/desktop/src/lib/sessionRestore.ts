@@ -12,6 +12,7 @@ export type RestorableNode =
       name?: string;
       flagged?: boolean;
       muted?: boolean;
+      handoffNote?: string;
       launchOptions?: LaunchOptions;
       claudeSessionId?: string;
       claudeSessionStarted?: boolean;
@@ -51,6 +52,7 @@ function nodeToBlueprint(node: PaneNode): RestorableNode {
       name: node.session.name,
       flagged: node.session.flagged,
       muted: node.session.muted,
+      handoffNote: node.session.handoffNote,
       launchOptions: node.session.launchOptions,
       claudeSessionId: node.session.claudeSessionId,
       claudeSessionStarted: node.session.claudeSessionStarted,
@@ -88,6 +90,7 @@ function blueprintToNode(bp: RestorableNode): PaneNode {
       name: bp.name,
       flagged: bp.flagged,
       muted: bp.muted,
+      handoffNote: bp.handoffNote,
       epoch: 0,
       launchOptions: bp.launchOptions,
       // Older blueprints (saved before session-resume support was added) never

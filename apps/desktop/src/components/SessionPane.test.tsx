@@ -712,6 +712,82 @@ describe("SessionPane flag button", () => {
   });
 });
 
+describe("SessionPane handoff note editor", () => {
+  it("renders the sticky-note icon in its inactive state when no note is set", () => {
+    render(<SessionPane {...baseProps} session={makeSession()} />);
+    const btn = screen.getByTitle("Add handoff note");
+    expect(btn.className).toMatch(/foreground\/50/);
+  });
+
+  it("shows the active color on the sticky-note icon when a note is set", () => {
+    render(<SessionPane {...baseProps} session={makeSession({ handoffNote: "check the flaky test" })} />);
+    const btn = screen.getByTitle("Edit handoff note");
+    expect(btn.className).toMatch(/sky-400/);
+  });
+
+  it("pre-fills the popover textarea with the existing note when opened", () => {
+    render(<SessionPane {...baseProps} session={makeSession({ handoffNote: "check the flaky test" })} />);
+    fireEvent.click(screen.getByTitle("Edit handoff note"));
+    expect(screen.getByRole("textbox", { name: /handoff note/i })).toHaveValue("check the flaky test");
+  });
+
+  it("calls onSetHandoffNote with the edited text when Save is clicked", () => {
+    const onSetHandoffNote = vi.fn();
+    render(<SessionPane {...baseProps} session={makeSession()} onSetHandoffNote={onSetHandoffNote} />);
+    fireEvent.click(screen.getByTitle("Add handoff note"));
+    fireEvent.change(screen.getByLabelText(/handoff note/i), { target: { value: "watch the deploy" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(onSetHandoffNote).toHaveBeenCalledWith("watch the deploy");
+  });
+
+  it("calls onSetHandoffNote with an empty string when the note is cleared and saved", () => {
+    const onSetHandoffNote = vi.fn();
+    render(<SessionPane {...baseProps} session={makeSession({ handoffNote: "old note" })} onSetHandoffNote={onSetHandoffNote} />);
+    fireEvent.click(screen.getByTitle("Edit handoff note"));
+    fireEvent.change(screen.getByRole("textbox", { name: /handoff note/i }), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(onSetHandoffNote).toHaveBeenCalledWith("");
+  });
+});
+
+describe("SessionPane handoff note banner", () => {
+  it("renders the banner when session.handoffNote is set", () => {
+    render(<SessionPane {...baseProps} session={makeSession({ handoffNote: "check the flaky test" })} />);
+    expect(screen.getByRole("status")).toHaveTextContent("check the flaky test");
+  });
+
+  it("does not render the banner when session.handoffNote is unset", () => {
+    render(<SessionPane {...baseProps} session={makeSession()} />);
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
+  it("hides the banner for the current render when dismissed, without clearing the note", () => {
+    const onSetHandoffNote = vi.fn();
+    render(
+      <SessionPane
+        {...baseProps}
+        session={makeSession({ handoffNote: "check the flaky test" })}
+        onSetHandoffNote={onSetHandoffNote}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss handoff note" }));
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(onSetHandoffNote).not.toHaveBeenCalled();
+  });
+
+  it("reappears with the new note after being dismissed once the note content changes", () => {
+    const { rerender } = render(
+      <SessionPane {...baseProps} session={makeSession({ handoffNote: "check the flaky test" })} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss handoff note" }));
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+
+    rerender(<SessionPane {...baseProps} session={makeSession({ handoffNote: "watch the deploy" })} />);
+
+    expect(screen.getByRole("status")).toHaveTextContent("watch the deploy");
+  });
+});
+
 describe("SessionPane linked ticket badge", () => {
   beforeEach(() => {
     mockOpenUrl.mockReset();

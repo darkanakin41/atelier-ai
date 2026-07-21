@@ -64,6 +64,7 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
   const resetSession = useWorkspaces((s) => s.resetSession);
   const flagSession = useWorkspaces((s) => s.flagSession);
   const muteSession = useWorkspaces((s) => s.muteSession);
+  const setHandoffNote = useWorkspaces((s) => s.setHandoffNote);
   const markClaudeSessionStarted = useWorkspaces((s) => s.markClaudeSessionStarted);
   const markAgentSessionStarted = useWorkspaces((s) => s.markAgentSessionStarted);
   const markSessionAccount = useWorkspaces((s) => s.markSessionAccount);
@@ -203,6 +204,7 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
                   onRename={(name) => renameSession(wsId, session.sessionId, name)}
                   onFlag={(flagged) => flagSession(wsId, session.sessionId, flagged)}
                   onMute={(muted) => muteSession(wsId, session.sessionId, muted)}
+                  onSetHandoffNote={(note) => setHandoffNote(wsId, session.sessionId, note)}
                   onTitleDetected={
                     session.kind === "agent" && !session.name
                       ? (title) => {

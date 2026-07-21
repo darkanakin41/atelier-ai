@@ -10,6 +10,7 @@ export type Session = {
   status: SessionStatus;
   flagged?: boolean; // persisted to the restore blueprint; cleared as undefined (not false) to keep blueprints clean
   muted?: boolean; // persisted to the restore blueprint; cleared as undefined (not false) to keep blueprints clean
+  handoffNote?: string; // persisted to the restore blueprint; cleared as undefined (not "") to keep blueprints clean
   unread?: boolean;
   name?: string;
   epoch?: number;

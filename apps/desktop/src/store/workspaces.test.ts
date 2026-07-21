@@ -1623,6 +1623,46 @@ describe("tree layout actions", () => {
     expect(layoutOf(id).root).toBe(rootBefore);
   });
 
+  it("setHandoffNote sets the handoffNote field on the session", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    useWorkspaces.getState().setHandoffNote(id, sid, "check the flaky test before merging");
+    expect(findLeaf(layoutOf(id).root, sid)?.session.handoffNote).toBe("check the flaky test before merging");
+  });
+
+  it("setHandoffNote clears the handoffNote field when passed an empty string", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    useWorkspaces.getState().setHandoffNote(id, sid, "check the flaky test before merging");
+    useWorkspaces.getState().setHandoffNote(id, sid, "");
+    expect(findLeaf(layoutOf(id).root, sid)?.session.handoffNote).toBeUndefined();
+  });
+
+  it("setHandoffNote trims whitespace-only input to undefined", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    useWorkspaces.getState().setHandoffNote(id, sid, "   ");
+    expect(findLeaf(layoutOf(id).root, sid)?.session.handoffNote).toBeUndefined();
+  });
+
+  it("setHandoffNote is a no-op for an unknown workspaceId", () => {
+    const id = seedActiveWorkspace();
+    const before = layoutOf(id);
+    useWorkspaces.getState().setHandoffNote("nonexistent-ws", "any-session", "a note");
+    expect(layoutOf(id)).toBe(before);
+  });
+
+  it("setHandoffNote is a no-op for an unknown sessionId", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const rootBefore = layoutOf(id).root;
+    useWorkspaces.getState().setHandoffNote(id, "nonexistent-session", "a note");
+    expect(layoutOf(id).root).toBe(rootBefore);
+  });
+
   it("muteSession sets the muted field on the session", () => {
     const id = seedActiveWorkspace();
     useWorkspaces.getState().addSession(id);
@@ -2151,6 +2191,37 @@ describe("persist side effects", () => {
     mockSet.mockClear();
 
     useWorkspaces.getState().flagSession("ws-1", sid, true);
+
+    expect(mockSet).not.toHaveBeenCalled();
+    expect(useWorkspaces.getState()).toBe(stateBefore);
+  });
+
+  it("setHandoffNote persists the blueprint with the handoffNote field", () => {
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().open("ws-1");
+    useWorkspaces.getState().addSession("ws-1");
+    const sid = leavesOf("ws-1")[0].session.sessionId;
+    mockSet.mockClear();
+
+    useWorkspaces.getState().setHandoffNote("ws-1", sid, "check the flaky test before merging");
+
+    expect(mockSet.mock.calls.map(([k]) => k)).toContain("saved-sessions");
+    const saved = setLastCallFor("saved-sessions");
+    expect(saved["ws-1"].root.handoffNote).toBe("check the flaky test before merging");
+  });
+
+  it("setHandoffNote does not persist when the note is unchanged", () => {
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().open("ws-1");
+    useWorkspaces.getState().addSession("ws-1");
+    const sid = leavesOf("ws-1")[0].session.sessionId;
+    useWorkspaces.getState().setHandoffNote("ws-1", sid, "check the flaky test before merging");
+    const stateBefore = useWorkspaces.getState();
+    mockSet.mockClear();
+
+    useWorkspaces.getState().setHandoffNote("ws-1", sid, "check the flaky test before merging");
 
     expect(mockSet).not.toHaveBeenCalled();
     expect(useWorkspaces.getState()).toBe(stateBefore);
