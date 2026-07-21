@@ -70,6 +70,7 @@ function App() {
   const updateLaunchDefaults = useWorkspaces((s) => s.updateLaunchDefaults);
   const addWatchSession = useWorkspaces((s) => s.addWatchSession);
   const runScript = useWorkspaces((s) => s.runScript);
+  const addLogSession = useWorkspaces((s) => s.addLogSession);
   const openPreviewPane = useWorkspaces((s) => s.openPreviewPane);
   const stepResize = useWorkspaces((s) => s.stepResize);
   const focusAdjacentPane = useWorkspaces((s) => s.focusAdjacentPane);
@@ -522,6 +523,7 @@ function App() {
                 width={panelWidth}
                 activeSessionId={activeSessionId}
                 onRunScript={(spec) => { if (activeId) runScript(activeId, spec); }}
+                onRunLog={(spec) => { if (activeId) addLogSession(activeId, spec); }}
               />
             </ErrorBoundary>
           </>

@@ -411,6 +411,19 @@ describe("SessionPane script kind", () => {
   });
 });
 
+describe("SessionPane log kind", () => {
+  it("renders the LOG label when session.kind is 'log'", () => {
+    render(<SessionPane {...baseProps} session={makeSession({ kind: "log" })} />);
+    expect(screen.getByText("LOG")).toBeInTheDocument();
+  });
+
+  it("uses session.name instead of the LOG fallback when a name is set", () => {
+    render(<SessionPane {...baseProps} session={makeSession({ kind: "log", name: "tail" })} />);
+    expect(screen.getByText("tail")).toBeInTheDocument();
+    expect(screen.queryByText("LOG")).not.toBeInTheDocument();
+  });
+});
+
 describe("SessionPane preview kind", () => {
   it("renders the PREVIEW label when session.kind is 'preview'", () => {
     render(<SessionPane {...baseProps} session={makeSession({ kind: "preview" })} />);

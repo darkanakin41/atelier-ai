@@ -171,11 +171,13 @@ export const SessionPane = memo(function SessionPane({
         ? "WATCH"
         : session.kind === "script"
           ? "TOOL"
-          : session.kind === "preview"
-            ? "PREVIEW"
-            : session.kind === "file"
-              ? "FILE"
-              : `#${String(index + 1).padStart(2, "0")}`;
+          : session.kind === "log"
+            ? "LOG"
+            : session.kind === "preview"
+              ? "PREVIEW"
+              : session.kind === "file"
+                ? "FILE"
+                : `#${String(index + 1).padStart(2, "0")}`;
   const label = session.name ?? defaultLabel;
 
   const identity = derivePaneIdentity(session.linkedTicket?.key, session.liveCwd);

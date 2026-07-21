@@ -22,6 +22,8 @@ import { useWorkspaces } from "@/store/workspaces";
 import { WorkspaceConfigPanel } from "@/components/organisms/WorkspaceConfigPanel";
 import { AccountPicker } from "@/components/molecules/AccountPicker";
 import type { SubagentNode } from "@/lib/subagentTree";
+import { AddLogPaneField } from "@/components/molecules/AddLogPaneField";
+import type { PaneCommandSpec } from "@/lib/workspaceTypes";
 
 type NpmScript = { name: string; command: string };
 type NpmScriptsData = { package_manager: string; scripts: NpmScript[] };
@@ -50,10 +52,19 @@ type Props = {
    * "agents" tab reflects whichever pane is active, not the workspace as a
    * whole. */
   activeSessionId?: string;
-  onRunScript: (spec: { name: string; command: string; args: string[]; cwd: string | undefined }) => void;
+  onRunScript: (spec: PaneCommandSpec) => void;
+  onRunLog: (spec: PaneCommandSpec) => void;
 };
 
-export function WorkspacePanel({ workspaceId, folder, remoteHost, width, activeSessionId, onRunScript }: Props) {
+export function WorkspacePanel({
+  workspaceId,
+  folder,
+  remoteHost,
+  width,
+  activeSessionId,
+  onRunScript,
+  onRunLog,
+}: Props) {
   const [activeTab, setActiveTab] = useState<Tab>("tools");
   const [filter, setFilter] = useState("");
   const [jbError, setJbError] = useState<string | null>(null);
@@ -186,10 +197,10 @@ export function WorkspacePanel({ workspaceId, folder, remoteHost, width, activeS
     }
   };
 
-  const runInvocation = (name: string, invocation: string) => {
+  const runInvocation = (name: string, invocation: string, target: (spec: PaneCommandSpec) => void = onRunScript) => {
     if (remoteHost) {
       const safeFolder = folder.replace(/'/g, "'\\''");
-      onRunScript({
+      target({
         name,
         command: "ssh",
         args: ["-t", remoteHost, `bash -il -c "cd '${safeFolder}' && ${invocation}"`],
@@ -197,7 +208,7 @@ export function WorkspacePanel({ workspaceId, folder, remoteHost, width, activeS
       });
     } else {
       if (!runConfig) return;
-      onRunScript({
+      target({
         name,
         command: runConfig.run_command,
         args: [...runConfig.run_args_prefix, invocation],
@@ -211,6 +222,8 @@ export function WorkspacePanel({ workspaceId, folder, remoteHost, width, activeS
     const invocation = type === "make" ? `make ${name}` : `${pm} run ${name}`;
     runInvocation(name, invocation);
   };
+
+  const handleAddLog = (command: string) => runInvocation(command, command, onRunLog);
 
   const q = filter.toLowerCase();
   const filteredScripts = npmSection.data?.scripts.filter((s) => s.name.toLowerCase().includes(q)) ?? [];
@@ -305,6 +318,7 @@ export function WorkspacePanel({ workspaceId, folder, remoteHost, width, activeS
             {!remoteHost && (
               <WorkspaceConfigPanel workspaceId={workspaceId} folder={folder} onRun={runInvocation} />
             )}
+            <AddLogPaneField onAdd={handleAddLog} />
           </div>
           {bothDoneEmpty ? (
             <p className="px-4 py-3 font-mono text-[10px] text-muted-foreground/30">

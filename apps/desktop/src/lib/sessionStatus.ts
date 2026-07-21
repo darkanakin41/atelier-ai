@@ -2,7 +2,7 @@ export type SessionStatus = "blocked" | "working" | "done" | "idle" | "exited";
 
 export type SessionEvent = "started" | "blocked" | "done" | "submitted" | "focused" | "exited";
 
-export type SessionKind = "agent" | "terminal" | "watch" | "script" | "preview" | "file";
+export type SessionKind = "agent" | "terminal" | "watch" | "script" | "preview" | "file" | "log";
 
 export function reduceStatus(
   current: SessionStatus,

@@ -374,6 +374,18 @@ describe("Terminal watch pane is view-only", () => {
   });
 });
 
+describe("Terminal log pane is view-only", () => {
+  it("disables stdin for a log pane", () => {
+    render(<Terminal {...baseProps} kind="log" />);
+    expect(h.xtermInstance!.options.disableStdin).toBe(true);
+  });
+
+  it("still spawns its own PTY (unlike watch) for a log pane", () => {
+    render(<Terminal {...baseProps} kind="log" />);
+    expect(h.usePtySession).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.objectContaining({ enabled: true }));
+  });
+});
+
 describe("Terminal onFirstSubmit prop", () => {
   it("invokes onFirstSubmit once a turn completes after a submission (submitted -> done)", () => {
     const onFirstSubmit = vi.fn();

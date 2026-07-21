@@ -153,7 +153,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       fontFamily: "'Geist Mono Variable', 'Symbols Nerd Font Mono', ui-monospace, monospace",
       fontSize: fontSize ?? 14,
       theme: getTerminalTheme(terminalTheme),
-      disableStdin: kind === "watch",
+      disableStdin: kind === "watch" || kind === "log",
       scrollback: 10000,
     });
 

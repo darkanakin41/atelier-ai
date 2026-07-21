@@ -6,7 +6,7 @@ export type LinkedTicket = { connectionId: string; provider: Provider; key: stri
 
 export type Session = {
   sessionId: string;
-  kind: "agent" | "terminal" | "watch" | "script" | "preview" | "file";
+  kind: "agent" | "terminal" | "watch" | "script" | "preview" | "file" | "log";
   status: SessionStatus;
   flagged?: boolean; // persisted to the restore blueprint; cleared as undefined (not false) to keep blueprints clean
   muted?: boolean; // persisted to the restore blueprint; cleared as undefined (not false) to keep blueprints clean
@@ -23,6 +23,14 @@ export type Session = {
   scriptCommand?: string;
   scriptArgs?: string[];
   scriptCwd?: string;
+  // The tool invocation for a log-kind pane (tailing a build/test log or a
+  // watch command); only set when kind === "log". Read-only in the terminal —
+  // no input is ever forwarded to it. Unlike script panes, the invocation is
+  // persisted to the restore blueprint (see lib/sessionRestore.ts) so a log
+  // pane relaunches across an app restart instead of being pruned.
+  logCommand?: string;
+  logArgs?: string[];
+  logCwd?: string;
   // The URL currently loaded in this pane's webview; only set when kind === "preview".
   previewUrl?: string;
   // Absolute path to the file being viewed; only set when kind === "file".
@@ -61,6 +69,10 @@ export type Session = {
   // survives a restart; never re-derived or refreshed after creation.
   linkedTicket?: LinkedTicket;
 };
+
+// The shape of a script/log invocation, shared by store/workspaces.ts's
+// runScript/addLogSession actions and WorkspacePanel.tsx's runInvocation.
+export type PaneCommandSpec = { name: string; command: string; args: string[]; cwd: string | undefined };
 
 export type SplitDirection = "horizontal" | "vertical";
 

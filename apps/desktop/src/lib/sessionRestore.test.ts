@@ -258,4 +258,36 @@ describe("sessionRestore tree blueprints", () => {
 
     expect((root as LeafNode).session.linkedTicket).toBeUndefined();
   });
+
+  it("round-trips logCommand/logArgs/logCwd through blueprint + rehydrate, unlike scriptCommand", () => {
+    const session = makeLeaf({
+      sessionId: "s1",
+      kind: "log",
+      status: "working",
+      logCommand: "pwsh.exe",
+      logArgs: ["-Command", "tail -f build.log"],
+      logCwd: "/repo",
+    });
+    const layout: WorkspaceLayout = { root: session, activeSessionId: "s1" };
+
+    const bp = toBlueprint(layout);
+    const { root } = rehydrate(bp);
+
+    expect((root as LeafNode).session.kind).toBe("log");
+    expect((root as LeafNode).session.logCommand).toBe("pwsh.exe");
+    expect((root as LeafNode).session.logArgs).toEqual(["-Command", "tail -f build.log"]);
+    expect((root as LeafNode).session.logCwd).toBe("/repo");
+  });
+
+  it("omits logCommand/logArgs/logCwd when not set", () => {
+    const session = makeLeaf({ sessionId: "s1", kind: "terminal", status: "working" });
+    const layout: WorkspaceLayout = { root: session, activeSessionId: "s1" };
+
+    const bp = toBlueprint(layout);
+    const { root } = rehydrate(bp);
+
+    expect((root as LeafNode).session.logCommand).toBeUndefined();
+    expect((root as LeafNode).session.logArgs).toBeUndefined();
+    expect((root as LeafNode).session.logCwd).toBeUndefined();
+  });
 });
