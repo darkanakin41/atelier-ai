@@ -6,10 +6,9 @@ import {
   byModel,
   distinctSessions,
   costForDays,
-  groupUsageByEmail,
-  groupUsageByAccount,
   emptyTotals,
   computeUsageWarning,
+  sessionRows,
   USAGE_WARNING_THRESHOLD_PCT,
   type DayModel,
   type FileUsage,
@@ -79,22 +78,6 @@ describe("aggregation", () => {
   });
 });
 
-describe("groupUsageByEmail", () => {
-  it("sums machines with the same email and buckets logged-out as Unattributed", () => {
-    const m1 = [day("2026-05-30", "m", 10, ["a"])];
-    const m2 = [day("2026-05-30", "m", 20, ["b"])];
-    const m3 = [day("2026-05-30", "m", 5, ["c"])];
-    const groups = groupUsageByEmail([
-      { email: "x@y.z", days: m1 },
-      { email: "x@y.z", days: m2 },
-      { email: null, days: m3 },
-    ]);
-    const x = groups.find((g) => g.email === "x@y.z")!;
-    expect(sumTotals(x.days).inputTokens).toBe(30);
-    expect(groups.find((g) => g.email === "Unattributed")).toBeTruthy();
-  });
-});
-
 describe("filterFileUsage", () => {
   const NOW2 = Date.parse("2026-05-30T12:00:00Z");
   const files: FileUsage[] = [
@@ -114,53 +97,6 @@ describe("filterFileUsage", () => {
 
   it("'all' keeps every file unchanged", () => {
     expect(filterFileUsage(files, "all", NOW2)).toEqual(files);
-  });
-});
-
-describe("groupUsageByAccount", () => {
-  const fileFor = (sessionId: string, input: number): FileUsage => ({
-    sessionId,
-    days: [day("2026-05-30", "m", input, [sessionId])],
-  });
-  const accounts = [
-    { id: "acc-1", label: "Work" },
-    { id: "acc-2", label: "Personal" },
-  ];
-
-  it("buckets sessions by their mapped account label", () => {
-    const files = [fileFor("s1", 10), fileFor("s2", 20)];
-    const map = { s1: "acc-1", s2: "acc-2" };
-    const groups = groupUsageByAccount(files, map, accounts);
-    expect(groups.find((g) => g.accountLabel === "Work")).toBeTruthy();
-    expect(groups.find((g) => g.accountLabel === "Personal")).toBeTruthy();
-    expect(sumTotals(groups.find((g) => g.accountLabel === "Work")!.days).inputTokens).toBe(10);
-  });
-
-  it("falls back to the raw accountId when no matching account label exists", () => {
-    const groups = groupUsageByAccount([fileFor("s1", 5)], { s1: "acc-unknown" }, accounts);
-    expect(groups[0].accountLabel).toBe("acc-unknown");
-  });
-
-  it("buckets unmapped sessions and null sessionIds as Unattributed", () => {
-    const files = [fileFor("s1", 5), { sessionId: null, days: [day("2026-05-30", "m", 1, [])] }];
-    const groups = groupUsageByAccount(files, {}, accounts);
-    expect(groups).toHaveLength(1);
-    expect(groups[0].accountId).toBe("unattributed");
-    expect(groups[0].accountLabel).toBe("Unattributed");
-  });
-
-  it("keeps two accounts with the same label but different ids in separate groups", () => {
-    const sameLabel = [
-      { id: "acc-1", label: "Claude" },
-      { id: "acc-2", label: "Claude" },
-    ];
-    const files = [fileFor("s1", 10), fileFor("s2", 20)];
-    const map = { s1: "acc-1", s2: "acc-2" };
-    const groups = groupUsageByAccount(files, map, sameLabel);
-    expect(groups).toHaveLength(2);
-    expect(groups.map((g) => g.accountId).sort()).toEqual(["acc-1", "acc-2"]);
-    expect(sumTotals(groups.find((g) => g.accountId === "acc-1")!.days).inputTokens).toBe(10);
-    expect(sumTotals(groups.find((g) => g.accountId === "acc-2")!.days).inputTokens).toBe(20);
   });
 });
 
@@ -231,5 +167,57 @@ describe("computeUsageWarning", () => {
 
   it("defaults the threshold to USAGE_WARNING_THRESHOLD_PCT", () => {
     expect(USAGE_WARNING_THRESHOLD_PCT).toBe(80);
+  });
+});
+
+describe("sessionRows", () => {
+  const accounts = [{ id: "acc-1", label: "Work" }];
+
+  it("builds one row per file with resolved workspace and account labels", () => {
+    const files: FileUsage[] = [
+      { sessionId: "s1", days: [day("2026-05-30", "claude-sonnet-4-6", 1_000_000, ["s1"])] },
+    ];
+    const rows = sessionRows(files, { s1: "Frontend" }, { s1: "acc-1" }, accounts);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      sessionId: "s1",
+      workspaceLabel: "Frontend",
+      accountLabel: "Work",
+      models: ["claude-sonnet-4-6"],
+      lastActive: "2026-05-30",
+    });
+    expect(rows[0].cost.total).toBeCloseTo(3, 6);
+  });
+
+  it("lists distinct models across a session's days, sorted", () => {
+    const files: FileUsage[] = [
+      {
+        sessionId: "s1",
+        days: [
+          day("2026-05-29", "claude-opus-4-8", 1, ["s1"]),
+          day("2026-05-30", "claude-sonnet-4-6", 1, ["s1"]),
+        ],
+      },
+    ];
+    const rows = sessionRows(files, {}, {}, accounts);
+    expect(rows[0].models).toEqual(["claude-opus-4-8", "claude-sonnet-4-6"]);
+  });
+
+  it("falls back to Unattributed when a session has no workspace or account mapping", () => {
+    const files: FileUsage[] = [{ sessionId: "s1", days: [day("2026-05-30", "m", 1, ["s1"])] }];
+    const rows = sessionRows(files, {}, {}, accounts);
+    expect(rows[0].workspaceLabel).toBe("Unattributed");
+    expect(rows[0].accountLabel).toBe("Unattributed");
+  });
+
+  it("falls back to Unattributed for a null sessionId", () => {
+    const files: FileUsage[] = [{ sessionId: null, days: [day("2026-05-30", "m", 1, [])] }];
+    const rows = sessionRows(files, {}, {}, accounts);
+    expect(rows[0].workspaceLabel).toBe("Unattributed");
+    expect(rows[0].accountLabel).toBe("Unattributed");
+  });
+
+  it("returns an empty array for empty files", () => {
+    expect(sessionRows([], {}, {}, accounts)).toEqual([]);
   });
 });

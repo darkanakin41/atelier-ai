@@ -1,5 +1,14 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, beforeAll } from "vitest";
 import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+
+beforeAll(() => {
+  // jsdom lacks these APIs that Radix Select relies on for pointer interaction.
+  Element.prototype.hasPointerCapture = () => false;
+  Element.prototype.setPointerCapture = () => {};
+  Element.prototype.releasePointerCapture = () => {};
+  Element.prototype.scrollIntoView = () => {};
+});
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
@@ -9,12 +18,38 @@ import { useWorkspaces } from "@/store/workspaces";
 
 const TODAY = new Date().toISOString().slice(0, 10);
 
-const usageDay = (date: string, input: number, sid: string) => ({
+const usageDay = (date: string, model: string, input: number, sid: string) => ({
   date,
-  model: "claude-sonnet-4-6",
+  model,
   totals: { inputTokens: input, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, messages: 1 },
   sessionIds: [sid],
 });
+
+const fileFor = (sessionId: string, date: string, model: string, input: number) => ({
+  sessionId,
+  days: [usageDay(date, model, input, sessionId)],
+});
+
+function mockInvoke(overrides: {
+  hosts?: unknown[];
+  localUsage?: unknown;
+  remoteUsage?: unknown;
+  localAccounts?: unknown[];
+  remoteAccounts?: unknown[];
+} = {}) {
+  invoke.mockImplementation((cmd: string) => {
+    if (cmd === "read_ssh_hosts") return Promise.resolve(overrides.hosts ?? []);
+    if (cmd === "read_local_claude_account")
+      return Promise.resolve({ status: "ok", email: "x@y.z", organizationName: null, displayName: null });
+    if (cmd === "read_remote_claude_account")
+      return Promise.resolve({ status: "ok", email: "x@y.z", organizationName: null, displayName: null });
+    if (cmd === "read_local_usage") return Promise.resolve(overrides.localUsage ?? { days: [], files: [] });
+    if (cmd === "read_remote_usage") return Promise.resolve(overrides.remoteUsage ?? { days: [], files: [] });
+    if (cmd === "list_local_accounts") return Promise.resolve(overrides.localAccounts ?? []);
+    if (cmd === "list_remote_accounts") return Promise.resolve(overrides.remoteAccounts ?? []);
+    return Promise.resolve(null);
+  });
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -22,45 +57,110 @@ beforeEach(() => {
 });
 
 describe("UsageTab", () => {
-  it("sums two machines sharing one account email (default Today window)", async () => {
-    invoke.mockImplementation((cmd: string) => {
-      if (cmd === "read_ssh_hosts") return Promise.resolve([{ alias: "prod" }]);
-      if (cmd === "read_local_claude_account")
-        return Promise.resolve({ status: "ok", email: "x@y.z", organizationName: null, displayName: null });
-      if (cmd === "read_remote_claude_account")
-        return Promise.resolve({ status: "ok", email: "x@y.z", organizationName: null, displayName: null });
-      if (cmd === "read_local_usage") return Promise.resolve({ days: [usageDay(TODAY, 10, "a")] });
-      if (cmd === "read_remote_usage") return Promise.resolve({ days: [usageDay(TODAY, 20, "b")] });
-      if (cmd === "list_local_accounts" || cmd === "list_remote_accounts") return Promise.resolve([]);
-      return Promise.resolve(null);
+  it("renders one session row per transcript file, Unattributed when unmapped", async () => {
+    mockInvoke({ localUsage: { days: [], files: [fileFor("s1", TODAY, "claude-sonnet-4-6", 10)] } });
+    render(<UsageTab />);
+    await waitFor(() => expect(screen.getAllByText("Unattributed")).toHaveLength(2));
+  });
+
+  it("attributes a mapped session's tokens to its workspace label", async () => {
+    useWorkspaces.setState({
+      workspaces: [
+        { id: "ws-1", type: "workbench", name: "Frontend", folder: "/p", agentId: "claude", createdAt: 1, sessionCount: 0 },
+      ],
+      layouts: {
+        "ws-1": {
+          activeSessionId: "p1",
+          root: { id: "r", type: "leaf", session: { sessionId: "p1", kind: "agent", status: "working", claudeSessionId: "s1" } },
+        },
+      },
+    });
+    mockInvoke({ localUsage: { days: [], files: [fileFor("s1", TODAY, "claude-sonnet-4-6", 10)] } });
+
+    render(<UsageTab />);
+    expect(await screen.findByText("Frontend")).toBeInTheDocument();
+  });
+
+  it("filters rows by the selected workspace", async () => {
+    useWorkspaces.setState({
+      workspaces: [
+        { id: "ws-1", type: "workbench", name: "Frontend", folder: "/p", agentId: "claude", createdAt: 1, sessionCount: 0 },
+      ],
+      layouts: {
+        "ws-1": {
+          activeSessionId: "p1",
+          root: { id: "r", type: "leaf", session: { sessionId: "p1", kind: "agent", status: "working", claudeSessionId: "s1" } },
+        },
+      },
+    });
+    mockInvoke({
+      localUsage: {
+        days: [],
+        files: [fileFor("s1", TODAY, "claude-sonnet-4-6", 10), fileFor("s2", TODAY, "claude-sonnet-4-6", 20)],
+      },
+    });
+
+    const user = userEvent.setup();
+    render(<UsageTab />);
+    await screen.findByText("Frontend");
+    expect(screen.getAllByText("Unattributed").length).toBeGreaterThan(0);
+
+    await user.click(screen.getByRole("combobox", { name: "Filter by workspace" }));
+    await user.click(await screen.findByText("Frontend", { selector: "[role='option'] *" }));
+
+    await waitFor(() => expect(screen.getAllByRole("row")).toHaveLength(2));
+    expect(screen.getAllByText("Frontend").length).toBeGreaterThan(0);
+  });
+
+  it("sorts rows by column, toggling ascending then descending on repeat click", async () => {
+    useWorkspaces.setState({
+      workspaces: [
+        { id: "ws-1", type: "workbench", name: "Zeta", folder: "/p", agentId: "claude", createdAt: 1, sessionCount: 0 },
+        { id: "ws-2", type: "workbench", name: "Alpha", folder: "/p", agentId: "claude", createdAt: 1, sessionCount: 0 },
+      ],
+      layouts: {
+        "ws-1": {
+          activeSessionId: "p1",
+          root: { id: "r1", type: "leaf", session: { sessionId: "p1", kind: "agent", status: "working", claudeSessionId: "s1" } },
+        },
+        "ws-2": {
+          activeSessionId: "p2",
+          root: { id: "r2", type: "leaf", session: { sessionId: "p2", kind: "agent", status: "working", claudeSessionId: "s2" } },
+        },
+      },
+    });
+    mockInvoke({
+      localUsage: {
+        days: [],
+        files: [fileFor("s1", TODAY, "claude-sonnet-4-6", 10), fileFor("s2", TODAY, "claude-sonnet-4-6", 20)],
+      },
     });
 
     render(<UsageTab />);
-    expect(await screen.findByText("x@y.z")).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByText(/2 sessions/i)).toBeInTheDocument());
+    await screen.findByText("Zeta");
+
+    const rowOrder = () => screen.getAllByRole("row").slice(1).map((r) => r.textContent ?? "");
+
+    fireEvent.click(screen.getByRole("button", { name: /^Workspace/ }));
+    await waitFor(() => expect(rowOrder()[0]).toContain("Alpha"));
+
+    fireEvent.click(screen.getByRole("button", { name: /^Workspace/ }));
+    await waitFor(() => expect(rowOrder()[0]).toContain("Zeta"));
   });
 
-  it("renders the local machine even when read_ssh_hosts rejects", async () => {
+  it("shows the empty state when there is no usage in the window", async () => {
+    mockInvoke({ localUsage: { days: [], files: [] } });
+    render(<UsageTab />);
+    expect(await screen.findByText(/No usage in this window\./i)).toBeInTheDocument();
+  });
+
+  it("shows an error banner when read_ssh_hosts rejects", async () => {
     invoke.mockImplementation((cmd: string) => {
       if (cmd === "read_ssh_hosts") return Promise.reject("boom");
       if (cmd === "read_local_claude_account")
         return Promise.resolve({ status: "ok", email: "solo@home.dev", organizationName: null, displayName: null });
-      if (cmd === "read_local_usage") return Promise.resolve({ days: [usageDay(TODAY, 5, "a")] });
-      if (cmd === "list_local_accounts" || cmd === "list_remote_accounts") return Promise.resolve([]);
-      return Promise.resolve(null);
-    });
-
-    render(<UsageTab />);
-    expect(await screen.findByText("solo@home.dev")).toBeInTheDocument();
-  });
-
-  it("shows an error banner (not a silent fallback) when read_ssh_hosts rejects", async () => {
-    invoke.mockImplementation((cmd: string) => {
-      if (cmd === "read_ssh_hosts") return Promise.reject("boom");
-      if (cmd === "read_local_claude_account")
-        return Promise.resolve({ status: "ok", email: "solo@home.dev", organizationName: null, displayName: null });
-      if (cmd === "read_local_usage") return Promise.resolve({ days: [usageDay(TODAY, 5, "a")] });
-      if (cmd === "list_local_accounts" || cmd === "list_remote_accounts") return Promise.resolve([]);
+      if (cmd === "read_local_usage") return Promise.resolve({ days: [], files: [] });
+      if (cmd === "list_local_accounts") return Promise.resolve([]);
       return Promise.resolve(null);
     });
 
@@ -68,148 +168,14 @@ describe("UsageTab", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(/failed to load remote machines/i);
   });
 
-  it("retries read_ssh_hosts when the error banner is dismissed", async () => {
-    invoke.mockImplementation((cmd: string) => {
-      if (cmd === "read_ssh_hosts") return Promise.reject("boom");
-      if (cmd === "read_local_claude_account")
-        return Promise.resolve({ status: "ok", email: "solo@home.dev", organizationName: null, displayName: null });
-      if (cmd === "read_local_usage") return Promise.resolve({ days: [usageDay(TODAY, 5, "a")] });
-      if (cmd === "list_local_accounts" || cmd === "list_remote_accounts") return Promise.resolve([]);
-      return Promise.resolve(null);
-    });
-
-    render(<UsageTab />);
-    await screen.findByRole("alert");
-
-    invoke.mockImplementation((cmd: string) => {
-      if (cmd === "read_ssh_hosts") return Promise.resolve([{ alias: "prod" }]);
-      if (cmd === "read_local_claude_account")
-        return Promise.resolve({ status: "ok", email: "solo@home.dev", organizationName: null, displayName: null });
-      if (cmd === "read_remote_claude_account")
-        return Promise.resolve({ status: "ok", email: "solo@home.dev", organizationName: null, displayName: null });
-      if (cmd === "read_local_usage") return Promise.resolve({ days: [usageDay(TODAY, 5, "a")] });
-      if (cmd === "read_remote_usage") return Promise.resolve({ days: [usageDay(TODAY, 7, "b")] });
-      if (cmd === "list_local_accounts" || cmd === "list_remote_accounts") return Promise.resolve([]);
-      return Promise.resolve(null);
-    });
-
-    fireEvent.click(screen.getByRole("button", { name: "Dismiss error" }));
-
-    await waitFor(() => expect(screen.getByText(/2 sessions/i)).toBeInTheDocument());
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-  });
-
   it("switches window without re-fetching", async () => {
-    invoke.mockImplementation((cmd: string) => {
-      if (cmd === "read_ssh_hosts") return Promise.resolve([]);
-      if (cmd === "read_local_claude_account")
-        return Promise.resolve({ status: "ok", email: "x@y.z", organizationName: null, displayName: null });
-      if (cmd === "read_local_usage") return Promise.resolve({ days: [usageDay("2020-01-01", 99, "old")] });
-      if (cmd === "list_local_accounts" || cmd === "list_remote_accounts") return Promise.resolve([]);
-      return Promise.resolve(null);
-    });
+    mockInvoke({ localUsage: { days: [], files: [fileFor("old", "2020-01-01", "claude-sonnet-4-6", 99)] } });
 
     render(<UsageTab />);
     await screen.findByText(/No usage in this window\./i);
     const callsBefore = invoke.mock.calls.length;
     fireEvent.click(screen.getByRole("button", { name: "All" }));
     expect(invoke.mock.calls.length).toBe(callsBefore);
-  });
-
-  describe("By account grouping", () => {
-    const account = { id: "acc-1", label: "Work", email: "w@y.z", organizationName: null, displayName: null, createdAt: "1" };
-
-    beforeEach(() => {
-      invoke.mockImplementation((cmd: string) => {
-        if (cmd === "read_ssh_hosts") return Promise.resolve([]);
-        if (cmd === "read_local_claude_account")
-          return Promise.resolve({ status: "ok", email: "w@y.z", organizationName: null, displayName: null });
-        if (cmd === "read_local_usage") {
-          const day = usageDay(TODAY, 10, "s1");
-          return Promise.resolve({ days: [day], files: [{ sessionId: "s1", days: [day] }] });
-        }
-        if (cmd === "list_local_accounts") return Promise.resolve([account]);
-        return Promise.resolve(null);
-      });
-    });
-
-    it("does not show the toggle when no managed accounts exist anywhere", async () => {
-      invoke.mockImplementation((cmd: string) => {
-        if (cmd === "read_ssh_hosts") return Promise.resolve([]);
-        if (cmd === "read_local_claude_account")
-          return Promise.resolve({ status: "ok", email: "x@y.z", organizationName: null, displayName: null });
-        if (cmd === "read_local_usage") return Promise.resolve({ days: [usageDay(TODAY, 5, "a")] });
-        if (cmd === "list_local_accounts") return Promise.resolve([]);
-        return Promise.resolve(null);
-      });
-      render(<UsageTab />);
-      await screen.findByText("x@y.z");
-      expect(screen.queryByRole("button", { name: "By account" })).not.toBeInTheDocument();
-    });
-
-    it("attributes a mapped session's tokens to its account label", async () => {
-      useWorkspaces.setState({
-        workspaces: [{ id: "ws-1", type: "workbench", name: "W", folder: "/p", agentId: "claude", createdAt: 1, sessionCount: 0 }],
-        layouts: {
-          "ws-1": {
-            activeSessionId: "p1",
-            root: { id: "r", type: "leaf", session: { sessionId: "p1", kind: "agent", status: "working", claudeSessionId: "s1", accountId: "acc-1" } },
-          },
-        },
-      });
-
-      render(<UsageTab />);
-      await screen.findByText("w@y.z");
-      fireEvent.click(screen.getByRole("button", { name: "By account" }));
-      expect(await screen.findByText("Work")).toBeInTheDocument();
-    });
-
-    it("falls back to Unattributed for a session with no accountId mapping", async () => {
-      render(<UsageTab />);
-      await screen.findByText("w@y.z");
-      fireEvent.click(screen.getByRole("button", { name: "By account" }));
-      expect(await screen.findByText("Unattributed")).toBeInTheDocument();
-    });
-
-    it("keeps By account across a refresh when the same accounts are still present", async () => {
-      render(<UsageTab />);
-      await screen.findByText("w@y.z");
-      fireEvent.click(screen.getByRole("button", { name: "By account" }));
-      const byAccount = await screen.findByRole("button", { name: "By account" });
-      expect(byAccount.className).toContain("bg-primary");
-
-      // Same mock (from the describe's beforeEach) — accounts stay present.
-      fireEvent.click(screen.getByRole("button", { name: "Refresh usage" }));
-
-      await waitFor(() => expect(screen.getByText("Unattributed")).toBeInTheDocument());
-      expect(screen.getByRole("button", { name: "By account" }).className).toContain("bg-primary");
-      expect(screen.getByRole("button", { name: "By email" }).className).not.toContain("bg-primary");
-    });
-
-    it("falls back to By email when all managed accounts disappear on reload", async () => {
-      render(<UsageTab />);
-      await screen.findByText("w@y.z");
-      fireEvent.click(screen.getByRole("button", { name: "By account" }));
-      await screen.findByRole("button", { name: "By email" });
-
-      invoke.mockImplementation((cmd: string) => {
-        if (cmd === "read_ssh_hosts") return Promise.resolve([]);
-        if (cmd === "read_local_claude_account")
-          return Promise.resolve({ status: "ok", email: "w@y.z", organizationName: null, displayName: null });
-        if (cmd === "read_local_usage") {
-          const day = usageDay(TODAY, 10, "s1");
-          return Promise.resolve({ days: [day], files: [{ sessionId: "s1", days: [day] }] });
-        }
-        if (cmd === "list_local_accounts") return Promise.resolve([]);
-        return Promise.resolve(null);
-      });
-
-      fireEvent.click(screen.getByRole("button", { name: "Refresh usage" }));
-
-      await waitFor(() =>
-        expect(screen.queryByRole("button", { name: "By account" })).not.toBeInTheDocument(),
-      );
-      expect(await screen.findByText("w@y.z")).toBeInTheDocument();
-    });
+    expect(await screen.findByText("2020-01-01")).toBeInTheDocument();
   });
 });

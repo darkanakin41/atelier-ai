@@ -1,17 +1,18 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { UsageAccountCard } from "@/components/molecules/UsageAccountCard";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { SessionLedgerRow } from "@/components/molecules/SessionLedgerRow";
+import { SortableHeader } from "@/components/molecules/SortableHeader";
 import { LoadingSpinner } from "@/components/atoms/LoadingSpinner";
 import { ErrorBanner } from "@/components/molecules/ErrorBanner";
+import { compareRows, type SortKey } from "@/lib/sessionRowSort";
 import { readLocalAccount, readRemoteAccount } from "@/lib/claudeAccount";
 import { listLocalAccounts, listRemoteAccounts, type AccountMeta } from "@/lib/claudeAccounts";
 import {
-  filterDays,
   filterFileUsage,
-  groupUsageByEmail,
-  groupUsageByAccount,
+  sessionRows,
   readLocalUsage,
   readRemoteUsage,
   type DayModel,
@@ -19,6 +20,7 @@ import {
   type Window,
 } from "@/lib/usage";
 import { sessionAccountMap } from "@/lib/sessionAccountMap";
+import { sessionWorkspaceMap } from "@/lib/sessionWorkspaceMap";
 import { useAsyncList } from "@/lib/useAsyncList";
 import { useWorkspaces } from "@/store/workspaces";
 import type { SshHost } from "@/lib/agents";
@@ -33,8 +35,6 @@ type MachineState = {
   accounts: AccountMeta[];
 };
 
-type GroupBy = "email" | "account";
-
 const WINDOWS: { id: Window; label: string }[] = [
   { id: "today", label: "Today" },
   { id: "7d", label: "7d" },
@@ -43,6 +43,8 @@ const WINDOWS: { id: Window; label: string }[] = [
 ];
 
 const MACHINE_TIMEOUT_MS = 90_000;
+
+const ALL_WORKSPACES = "__all_workspaces__";
 
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout>;
@@ -55,7 +57,8 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
 export function UsageTab() {
   const [machines, setMachines] = useState<MachineState[]>([]);
   const [range, setRange] = useState<Window>("today");
-  const [groupBy, setGroupBy] = useState<GroupBy>("email");
+  const [workspaceFilter, setWorkspaceFilter] = useState<string>(ALL_WORKSPACES);
+  const [sort, setSort] = useState<{ key: SortKey; dir: "asc" | "desc" }>({ key: "cost", dir: "desc" });
   const workspaces = useWorkspaces((s) => s.workspaces);
   const layouts = useWorkspaces((s) => s.layouts);
 
@@ -104,33 +107,30 @@ export function UsageTab() {
 
   const now = Date.now();
   const doneMachines = machines.filter((m) => m.status === "done");
-  const hasManagedAccounts = doneMachines.some((m) => m.accounts.length > 0);
-  const settled = machines.length > 0 && machines.every((m) => m.status !== "pending");
 
-  // If every managed account disappears while viewing "By account", the toggle
-  // that would switch back is gone — fall back to "By email" so the user isn't
-  // stranded in an Unattributed-only view. Only fire once the machine list has
-  // settled: mid-refresh, every machine is briefly "pending" (so
-  // hasManagedAccounts is transiently false), and reacting to that would drop
-  // the user's grouping choice even though no account was actually removed.
-  useEffect(() => {
-    if (settled && !hasManagedAccounts && groupBy === "account") setGroupBy("email");
-  }, [settled, hasManagedAccounts, groupBy]);
+  const rows = useMemo(
+    () =>
+      sessionRows(
+        doneMachines.flatMap((m) => filterFileUsage(m.files, range, now)),
+        sessionWorkspaceMap(workspaces, layouts),
+        sessionAccountMap(workspaces, layouts),
+        doneMachines.flatMap((m) => m.accounts),
+      ),
+    [doneMachines, range, now, workspaces, layouts],
+  );
 
-  const groups: { key: string; label: string; days: DayModel[] }[] =
-    groupBy === "account"
-      ? groupUsageByAccount(
-          doneMachines.flatMap((m) => filterFileUsage(m.files, range, now)),
-          sessionAccountMap(workspaces, layouts),
-          doneMachines.flatMap((m) => m.accounts),
-        )
-          .filter((g) => g.days.length > 0)
-          .map((g) => ({ key: g.accountId, label: g.accountLabel, days: g.days }))
-      : groupUsageByEmail(
-          doneMachines.map((m) => ({ email: m.email, days: filterDays(m.days, range, now) })),
-        )
-          .filter((g) => g.days.length > 0)
-          .map((g) => ({ key: g.email, label: g.email, days: g.days }));
+  const workspaceOptions = useMemo(() => [...new Set(rows.map((r) => r.workspaceLabel))].sort(), [rows]);
+
+  const filteredRows =
+    workspaceFilter === ALL_WORKSPACES ? rows : rows.filter((r) => r.workspaceLabel === workspaceFilter);
+
+  const sortedRows = [...filteredRows].sort((a, b) => {
+    const cmp = compareRows(a, b, sort.key);
+    return sort.dir === "asc" ? cmp : -cmp;
+  });
+
+  const toggleSort = (key: SortKey) =>
+    setSort((s) => (s.key === key ? { key, dir: s.dir === "asc" ? "desc" : "asc" } : { key, dir: "asc" }));
 
   const pending = machines.filter((m) => m.status === "pending").length;
   const errored = machines.filter((m) => m.status === "error").length;
@@ -150,39 +150,25 @@ export function UsageTab() {
             </Button>
           ))}
         </div>
-        <Button variant="outline" size="icon-xs" onClick={reloadHosts} aria-label="Refresh usage">
-          <RefreshCw className={`size-3 ${pending > 0 ? "animate-spin" : ""}`} />
-        </Button>
-      </div>
-
-      {hasManagedAccounts && (
         <div className="flex items-center gap-1.5">
-          <div className="flex gap-1">
-            <Button
-              variant={groupBy === "email" ? "default" : "outline"}
-              size="xs"
-              onClick={() => setGroupBy("email")}
-            >
-              By email
-            </Button>
-            <Button
-              variant={groupBy === "account" ? "default" : "outline"}
-              size="xs"
-              onClick={() => setGroupBy("account")}
-            >
-              By account
-            </Button>
-          </div>
-          {groupBy === "account" && (
-            <span
-              className="font-mono text-[9px] text-muted-foreground/40"
-              title="Attribution is per Claude session (whichever account was active when a session was launched), not per message. Sessions started outside Atelier, or where the account wasn't selected before launch, appear as Unattributed."
-            >
-              per-session estimate
-            </span>
-          )}
+          <Select value={workspaceFilter} onValueChange={setWorkspaceFilter}>
+            <SelectTrigger size="sm" className="font-mono text-xs" aria-label="Filter by workspace">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL_WORKSPACES}>All workspaces</SelectItem>
+              {workspaceOptions.map((w) => (
+                <SelectItem key={w} value={w}>
+                  {w}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Button variant="outline" size="icon-xs" onClick={reloadHosts} aria-label="Refresh usage">
+            <RefreshCw className={`size-3 ${pending > 0 ? "animate-spin" : ""}`} />
+          </Button>
         </div>
-      )}
+      </div>
 
       {hostsStatus === "error" && (
         <ErrorBanner
@@ -191,33 +177,80 @@ export function UsageTab() {
         />
       )}
 
-      <div className="flex flex-col gap-2">
-        {hostsStatus === "loading" && machines.length === 0 ? (
-          <div className="flex justify-center py-2">
-            <LoadingSpinner className="size-4" />
-          </div>
-        ) : (
-          <>
-            {groups.map((g) => (
-              <UsageAccountCard key={g.key} email={g.label} days={g.days} />
-            ))}
+      {hostsStatus === "loading" && machines.length === 0 ? (
+        <div className="flex justify-center py-2">
+          <LoadingSpinner className="size-4" />
+        </div>
+      ) : (
+        <div className="flex flex-col gap-2">
+          {sortedRows.length > 0 && (
+            <table className="w-full border-collapse">
+              <thead>
+                <tr className="border-b border-border/50">
+                  <SortableHeader
+                    label="Workspace"
+                    active={sort.key === "workspaceLabel"}
+                    dir={sort.dir}
+                    onClick={() => toggleSort("workspaceLabel")}
+                  />
+                  <SortableHeader
+                    label="Account"
+                    active={sort.key === "accountLabel"}
+                    dir={sort.dir}
+                    onClick={() => toggleSort("accountLabel")}
+                  />
+                  <th className="px-2 py-1.5 text-left font-mono text-[9px] tracking-[0.1em] text-muted-foreground/60 uppercase">
+                    Model(s)
+                  </th>
+                  <SortableHeader
+                    label="Tokens"
+                    active={sort.key === "tokens"}
+                    dir={sort.dir}
+                    onClick={() => toggleSort("tokens")}
+                  />
+                  <SortableHeader
+                    label="Est. cost"
+                    active={sort.key === "cost"}
+                    dir={sort.dir}
+                    onClick={() => toggleSort("cost")}
+                  />
+                  <SortableHeader
+                    label="Messages"
+                    active={sort.key === "messages"}
+                    dir={sort.dir}
+                    onClick={() => toggleSort("messages")}
+                  />
+                  <SortableHeader
+                    label="Last active"
+                    active={sort.key === "lastActive"}
+                    dir={sort.dir}
+                    onClick={() => toggleSort("lastActive")}
+                  />
+                </tr>
+              </thead>
+              <tbody>
+                {sortedRows.map((r, i) => (
+                  <SessionLedgerRow key={`${r.sessionId}-${i}`} row={r} />
+                ))}
+              </tbody>
+            </table>
+          )}
 
-            {pending > 0 && (
-              <p className="px-1 py-2 font-mono text-[10px] text-muted-foreground/30">
-                Loading {pending} machine{pending > 1 ? "s" : ""}…
-              </p>
-            )}
-            {pending === 0 && groups.length === 0 && (
-              <p className="px-1 py-3 font-mono text-[10px] text-muted-foreground/30">No usage in this window.</p>
-            )}
-            {errored > 0 && (
-              <p className="px-1 font-mono text-[9px] text-destructive/50">
-                {errored} machine{errored > 1 ? "s" : ""} unreachable.
-              </p>
-            )}
-          </>
-        )}
-      </div>
+          {pending > 0 && (
+            <p className="px-1 py-2 font-mono text-[10px] text-muted-foreground/30">
+              Loading {pending} machine{pending > 1 ? "s" : ""}…
+            </p>
+          )}
+          {pending === 0 && sortedRows.length === 0 && (
+            <p className="px-1 py-3 font-mono text-[10px] text-muted-foreground/30">No usage in this window.</p>
+          )}
+          {errored > 0 && (
+            <p className="px-1 font-mono text-[9px] text-destructive/50">
+              {errored} machine{errored > 1 ? "s" : ""} unreachable.
+            </p>
+          )}
+        </div>
+      )}
     </div>
   );
 }

@@ -126,44 +126,6 @@ export function costForDays(days: DayModel[]): { total: number; hasUnpriced: boo
   return { total, hasUnpriced };
 }
 
-export type EmailGroup = { email: string; days: DayModel[] };
-
-export function groupUsageByEmail(entries: { email: string | null; days: DayModel[] }[]): EmailGroup[] {
-  const map = new Map<string, DayModel[]>();
-  for (const e of entries) {
-    const key = e.email ?? "Unattributed";
-    map.set(key, [...(map.get(key) ?? []), ...e.days]);
-  }
-  return [...map.entries()].map(([email, days]) => ({ email, days }));
-}
-
-export type AccountGroup = { accountId: string; accountLabel: string; days: DayModel[] };
-
-// Attribution is per Claude session (whichever account was active when a
-// session was launched), not per message — a whole transcript file maps to
-// one Session.accountId. Sessions with no entry in sessionAccountMap (run
-// outside Atelier, or launched before an account was selected) land in the
-// same "Unattributed" bucket groupUsageByEmail already uses for a null email.
-// Buckets by accountId (not the user-chosen, non-unique label) so two accounts
-// sharing a label stay distinct; accountLabel is carried alongside for display.
-export function groupUsageByAccount(
-  files: FileUsage[],
-  sessionAccountMap: Record<string, string>,
-  accounts: { id: string; label: string }[],
-): AccountGroup[] {
-  const labelById = new Map(accounts.map((a) => [a.id, a.label]));
-  const map = new Map<string, { accountLabel: string; days: DayModel[] }>();
-  for (const f of files) {
-    const accountId = f.sessionId ? sessionAccountMap[f.sessionId] : undefined;
-    const id = accountId ?? "unattributed";
-    const label = accountId ? (labelById.get(accountId) ?? accountId) : "Unattributed";
-    const bucket = map.get(id);
-    if (bucket) bucket.days.push(...f.days);
-    else map.set(id, { accountLabel: label, days: [...f.days] });
-  }
-  return [...map.entries()].map(([accountId, { accountLabel, days }]) => ({ accountId, accountLabel, days }));
-}
-
 // Claude Code exposes no plan/rate-limit API via the local usage files, so
 // "close to the limit" is approximated relative to the user's own recent
 // history: today counts as heavy usage once its token total reaches
@@ -206,4 +168,43 @@ export function computeUsageWarning(
     todayTokens,
     peakTokens,
   };
+}
+
+export type SessionRow = {
+  sessionId: string;
+  workspaceLabel: string;
+  accountLabel: string;
+  models: string[];
+  totals: UsageTotals;
+  cost: { total: number; hasUnpriced: boolean };
+  lastActive: string;
+};
+
+// One row per transcript file (i.e. per Claude session), attributing tokens
+// to the workspace and managed account resolved for that session. Sessions
+// absent from either map (launched outside Atelier, or whose workspace/
+// account has since been removed) render as "Unattributed".
+export function sessionRows(
+  files: FileUsage[],
+  workspaceMap: Record<string, string>,
+  accountMap: Record<string, string>,
+  accounts: { id: string; label: string }[],
+): SessionRow[] {
+  const labelById = new Map(accounts.map((a) => [a.id, a.label]));
+  return files.map((f, i) => {
+    const workspaceLabel = f.sessionId ? (workspaceMap[f.sessionId] ?? "Unattributed") : "Unattributed";
+    const accountId = f.sessionId ? accountMap[f.sessionId] : undefined;
+    const accountLabel = accountId ? (labelById.get(accountId) ?? accountId) : "Unattributed";
+    const models = [...new Set(f.days.map((d) => d.model))].sort();
+    const lastActive = f.days.reduce((max, d) => (d.date > max ? d.date : max), "");
+    return {
+      sessionId: f.sessionId ?? `unattributed-${i}`,
+      workspaceLabel,
+      accountLabel,
+      models,
+      totals: sumTotals(f.days),
+      cost: costForDays(f.days),
+      lastActive,
+    };
+  });
 }
