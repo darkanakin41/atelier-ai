@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { parseError } from "@/lib/error";
 import { localOrRemote } from "@/lib/workspaceIpc";
+import { readGitDiff, readRemoteGitDiff, type FileDiff } from "@/lib/gitDiff";
+import { DiffPanel } from "@/components/organisms/DiffPanel";
 import { collectLeaves } from "@/lib/paneTree";
 import { JetBrainsIcon } from "@/components/atoms/JetBrainsIcon";
 import { ToolItem } from "@/components/atoms/ToolItem";
@@ -39,8 +41,8 @@ type SectionState<T> = {
 
 const idle = <T,>(): SectionState<T> => ({ status: "idle", data: null, error: null });
 
-type Tab = "tools" | "files" | "skills" | "agents" | "claude.md" | "context";
-const TABS: Tab[] = ["tools", "files", "skills", "agents", "claude.md", "context"];
+type Tab = "tools" | "files" | "skills" | "agents" | "claude.md" | "context" | "diff";
+const TABS: Tab[] = ["tools", "files", "skills", "agents", "claude.md", "context", "diff"];
 
 const NO_SUBAGENTS: SubagentNode[] = [];
 
@@ -68,6 +70,10 @@ export function WorkspacePanel({
   onRunLog,
 }: Props) {
   const [activeTab, setActiveTab] = useState<Tab>("tools");
+  const activeTabRef = useRef(activeTab);
+  useEffect(() => {
+    activeTabRef.current = activeTab;
+  }, [activeTab]);
   const [filter, setFilter] = useState("");
   const [jbError, setJbError] = useState<string | null>(null);
   const [jbHint, setJbHint] = useState(false);
@@ -107,6 +113,7 @@ export function WorkspacePanel({
   const [npmSection, setNpmSection] = useState<SectionState<NpmScriptsData>>(idle);
   const [makeSection, setMakeSection] = useState<SectionState<string[]>>(idle);
   const [gitStatus, setGitStatus] = useState<Record<string, string>>({});
+  const [diffFiles, setDiffFiles] = useState<FileDiff[]>([]);
 
   // Fetch OS run-config once — it's a pure constant on the Rust side
   useEffect(() => {
@@ -136,6 +143,11 @@ export function WorkspacePanel({
       .catch(() => setGitStatus({}));
   }, [folder, remoteHost]);
 
+  const fetchGitDiff = useCallback(() => {
+    const fetcher = remoteHost ? readRemoteGitDiff(remoteHost, folder) : readGitDiff(folder);
+    fetcher.then(setDiffFiles).catch(() => setDiffFiles([]));
+  }, [folder, remoteHost]);
+
   // On workspace change: reset everything and auto-fetch npm (it starts expanded)
   useEffect(() => {
     setFilter("");
@@ -144,6 +156,7 @@ export function WorkspacePanel({
     setCollapsedGroups(new Set(["make"]));
     setMakeSection(idle());
     setGitStatus({});
+    setDiffFiles([]);
     fetchNpm();
     // Defer git status so it doesn't compete with the initial render
     const t = setTimeout(fetchGitStatus, 300);
@@ -154,7 +167,10 @@ export function WorkspacePanel({
     if (activeTab === "skills" || activeTab === "context") {
       viewSkills(workspaceId, folder, remoteHost ?? null);
     }
-  }, [activeTab, viewSkills, workspaceId, folder, remoteHost]);
+    if (activeTab === "diff") {
+      fetchGitDiff();
+    }
+  }, [activeTab, viewSkills, workspaceId, folder, remoteHost, fetchGitDiff]);
 
   // Watch local filesystem for changes and refresh git data automatically
   useEffect(() => {
@@ -164,14 +180,17 @@ export function WorkspacePanel({
     const unlistenPromise = listen<string>("git-changed", (event) => {
       if (event.payload !== folder) return;
       if (debounce) clearTimeout(debounce);
-      debounce = setTimeout(fetchGitStatus, 500);
+      debounce = setTimeout(() => {
+        fetchGitStatus();
+        if (activeTabRef.current === "diff") fetchGitDiff();
+      }, 500);
     });
     return () => {
       if (debounce) clearTimeout(debounce);
       invoke("stop_git_watch", { folder }).catch(() => {});
       unlistenPromise.then((fn) => fn());
     };
-  }, [folder, remoteHost, fetchGitStatus]);
+  }, [folder, remoteHost, fetchGitStatus, fetchGitDiff]);
 
   const handleToggleSection = (section: "npm" | "make") => {
     const wasCollapsed = collapsedGroups.has(section);
@@ -423,6 +442,10 @@ export function WorkspacePanel({
       {/* Agents tab — per-session subagent (Task tool) status tree */}
       <div className={cn("flex min-h-0 flex-1 flex-col overflow-hidden", activeTab !== "agents" && "hidden")}>
         <SubagentTree nodes={subagentNodes} parentBlocked={focusedSession?.status === "blocked"} />
+      </div>
+      {/* Diff tab — uncommitted working-tree changes for this pane's folder */}
+      <div className={cn("flex min-h-0 flex-1 flex-col overflow-hidden", activeTab !== "diff" && "hidden")}>
+        <DiffPanel files={diffFiles} />
       </div>
       {/* Context tab — read-only inspector, mounted only while active since it
           drives a live fs watch tied to the focused session's transcript. */}

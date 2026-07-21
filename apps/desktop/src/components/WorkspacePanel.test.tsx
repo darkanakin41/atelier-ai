@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, act, fireEvent } from "@testing-library/react";
 import React from "react";
 
@@ -22,8 +22,17 @@ const {
 // ---------------------------------------------------------------------------
 // Module mocks
 // ---------------------------------------------------------------------------
+const { gitChangedListener } = vi.hoisted(() => ({
+  gitChangedListener: { current: null as ((event: { payload: string }) => void) | null },
+}));
+
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mockInvoke }));
-vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(() => Promise.resolve(() => {})) }));
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: vi.fn((event: string, cb: (event: { payload: string }) => void) => {
+    if (event === "git-changed") gitChangedListener.current = cb;
+    return Promise.resolve(() => {});
+  }),
+}));
 vi.mock("@tauri-apps/plugin-store", () => ({
   LazyStore: class {
     get = vi.fn();
@@ -160,6 +169,16 @@ vi.mock("@/components/atoms/ErrorBoundary", () => ({
   ErrorBoundary: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 
+const { mockReadGitDiff, mockReadRemoteGitDiff } = vi.hoisted(() => ({
+  mockReadGitDiff: vi.fn().mockResolvedValue([]),
+  mockReadRemoteGitDiff: vi.fn().mockResolvedValue([]),
+}));
+
+vi.mock("@/lib/gitDiff", () => ({
+  readGitDiff: mockReadGitDiff,
+  readRemoteGitDiff: mockReadRemoteGitDiff,
+}));
+
 // ---------------------------------------------------------------------------
 // Component under test (imported after mocks)
 // ---------------------------------------------------------------------------
@@ -190,6 +209,10 @@ beforeEach(() => {
   mockSubagentsBySession.current = {};
   mockInvoke.mockReset();
   mockInvoke.mockResolvedValue([]);
+  mockReadGitDiff.mockReset();
+  mockReadGitDiff.mockResolvedValue([]);
+  mockReadRemoteGitDiff.mockReset();
+  mockReadRemoteGitDiff.mockResolvedValue([]);
 });
 
 // ---------------------------------------------------------------------------
@@ -526,5 +549,108 @@ describe("WorkspacePanel context tab", () => {
     fireEvent.click(screen.getByText("context"));
     expect(screen.queryByTestId("context-inspector")).not.toBeInTheDocument();
     expect(screen.getByText(/isn't available for remote sessions/)).toBeInTheDocument();
+  });
+});
+
+describe("WorkspacePanel diff tab", () => {
+  it("renders a diff tab in the tab bar", () => {
+    renderPanel();
+    expect(screen.getByText("diff")).toBeInTheDocument();
+  });
+
+  it("fetches and renders the diff panel when the diff tab is selected", async () => {
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "read_run_config") return Promise.resolve({ run_command: "sh", run_args_prefix: [] });
+      if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
+      return Promise.resolve(null);
+    });
+    mockReadGitDiff.mockResolvedValue([{ path: "a.txt", status: "M", hunks: [] }]);
+
+    renderPanel();
+    fireEvent.click(screen.getByText("diff"));
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(mockReadGitDiff).toHaveBeenCalledWith("/home/user/project");
+    expect(screen.getByText("a.txt")).toBeInTheDocument();
+  });
+
+  it("fetches via the remote diff reader for a remote workspace", async () => {
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "read_run_config") return Promise.resolve({ run_command: "sh", run_args_prefix: [] });
+      if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
+      return Promise.resolve(null);
+    });
+    mockReadRemoteGitDiff.mockResolvedValue([{ path: "b.txt", status: "A", hunks: [] }]);
+
+    renderPanel({ remoteHost: "myserver" });
+    fireEvent.click(screen.getByText("diff"));
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(mockReadRemoteGitDiff).toHaveBeenCalledWith("myserver", "/home/user/project");
+    expect(screen.getByText("b.txt")).toBeInTheDocument();
+  });
+
+  it("does not fetch the diff before the diff tab is selected", () => {
+    renderPanel();
+    expect(mockReadGitDiff).not.toHaveBeenCalled();
+  });
+});
+
+describe("WorkspacePanel git-changed watch", () => {
+  beforeEach(() => {
+    gitChangedListener.current = null;
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "read_run_config") return Promise.resolve({ run_command: "sh", run_args_prefix: [] });
+      if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
+      return Promise.resolve(null);
+    });
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("refetches the diff on a matching git-changed event when the diff tab is active", async () => {
+    renderPanel();
+    fireEvent.click(screen.getByText("diff"));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    mockReadGitDiff.mockClear();
+
+    act(() => {
+      gitChangedListener.current!({ payload: "/home/user/project" });
+      vi.advanceTimersByTime(500);
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(mockReadGitDiff).toHaveBeenCalledWith("/home/user/project");
+  });
+
+  it("does not refetch the diff on a git-changed event while the diff tab is inactive", async () => {
+    renderPanel();
+    await act(async () => {
+      await Promise.resolve();
+    });
+    mockReadGitDiff.mockClear();
+
+    act(() => {
+      gitChangedListener.current!({ payload: "/home/user/project" });
+      vi.advanceTimersByTime(500);
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(mockReadGitDiff).not.toHaveBeenCalled();
   });
 });
