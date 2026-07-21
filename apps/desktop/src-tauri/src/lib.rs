@@ -34,6 +34,7 @@ pub fn run() {
             app.manage(commands::preview::PreviewState::default());
             app.manage(commands::scrollback::ScrollbackLocks::default());
             app.manage(commands::session_title::TitleWatcherMap::default());
+            app.manage(commands::context_inspector::ContextWatcherMap::default());
 
             // The window stays alive (just hidden) on close instead of quitting
             // the process — see on_window_event below — so a relay-launch
@@ -139,6 +140,9 @@ pub fn run() {
             commands::status_watch::status_watch_remote_stop,
             commands::session_title::session_title_watch_start,
             commands::session_title::session_title_watch_stop,
+            commands::context_inspector::read_session_context,
+            commands::context_inspector::context_watch_start,
+            commands::context_inspector::context_watch_stop,
             commands::preview::preview_open,
             commands::preview::preview_resize,
             commands::preview::preview_set_visible,

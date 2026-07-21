@@ -14,7 +14,7 @@ const {
 } = vi.hoisted(() => ({
   mockWorkspaces: { current: [] as { id: string; accountId?: string }[] },
   mockOpenFile: vi.fn(),
-  mockLayouts: { current: {} as Record<string, { root: unknown }> },
+  mockLayouts: { current: {} as Record<string, { root: unknown; activeSessionId?: string }> },
   mockInvoke: vi.fn().mockResolvedValue([]),
   mockSubagentsBySession: { current: {} as Record<string, unknown[]> },
 }));
@@ -102,6 +102,17 @@ vi.mock("@/components/organisms/SubagentTree", () => ({
   SubagentTree: (props: Record<string, unknown>) => {
     capturedSubagentTreeProps.current = props;
     return <div data-testid="subagent-tree" />;
+  },
+}));
+
+const { capturedContextInspectorProps } = vi.hoisted(() => ({
+  capturedContextInspectorProps: { current: null as Record<string, unknown> | null },
+}));
+
+vi.mock("@/components/organisms/ContextInspector", () => ({
+  ContextInspector: (props: Record<string, unknown>) => {
+    capturedContextInspectorProps.current = props;
+    return <div data-testid="context-inspector" />;
   },
 }));
 
@@ -436,5 +447,53 @@ describe("WorkspacePanel agents tab", () => {
     renderPanel({ activeSessionId: "session-1" });
     fireEvent.click(screen.getByText("agents"));
     expect(capturedSubagentTreeProps.current?.parentBlocked).toBe(true);
+  });
+});
+
+describe("WorkspacePanel context tab", () => {
+  beforeEach(() => {
+    mockLayouts.current = {};
+    capturedContextInspectorProps.current = null;
+  });
+
+  it("renders a context tab in the tab bar", () => {
+    renderPanel();
+    expect(screen.getByText("context")).toBeInTheDocument();
+  });
+
+  it("passes the focused agent session's claudeSessionId and pane id to ContextInspector", () => {
+    mockLayouts.current = {
+      "ws-1": {
+        root: {
+          id: "leaf-1",
+          type: "leaf",
+          session: { sessionId: "s1", kind: "agent", claudeSessionId: "csid-1" },
+        },
+      },
+    };
+    renderPanel({ activeSessionId: "s1" });
+    fireEvent.click(screen.getByText("context"));
+    expect(screen.getByTestId("context-inspector")).toBeInTheDocument();
+    expect(capturedContextInspectorProps.current?.claudeSessionId).toBe("csid-1");
+    expect(capturedContextInspectorProps.current?.sessionId).toBe("s1");
+    expect(capturedContextInspectorProps.current?.cwd).toBe("/home/user/project");
+  });
+
+  it("passes claudeSessionId undefined for a non-agent focused session", () => {
+    mockLayouts.current = {
+      "ws-1": {
+        root: { id: "leaf-1", type: "leaf", session: { sessionId: "s1", kind: "terminal" } },
+      },
+    };
+    renderPanel({ activeSessionId: "s1" });
+    fireEvent.click(screen.getByText("context"));
+    expect(capturedContextInspectorProps.current?.claudeSessionId).toBeUndefined();
+  });
+
+  it("shows a not-available message instead of ContextInspector for remote workspaces", () => {
+    renderPanel({ remoteHost: "myserver" });
+    fireEvent.click(screen.getByText("context"));
+    expect(screen.queryByTestId("context-inspector")).not.toBeInTheDocument();
+    expect(screen.getByText(/isn't available for remote sessions/)).toBeInTheDocument();
   });
 });
