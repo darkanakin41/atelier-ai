@@ -16,6 +16,7 @@ import { useRecentFiles } from "@/store/recentFiles";
 import { SkillList } from "@/components/organisms/SkillList";
 import { SkillDetail } from "@/components/organisms/SkillDetail";
 import { SubagentTree } from "@/components/organisms/SubagentTree";
+import { ContextInspector } from "@/components/organisms/ContextInspector";
 import { useSkills } from "@/store/skills";
 import { useSubagents } from "@/store/subagents";
 import { useWorkspaces } from "@/store/workspaces";
@@ -35,8 +36,8 @@ type SectionState<T> = {
 
 const idle = <T,>(): SectionState<T> => ({ status: "idle", data: null, error: null });
 
-type Tab = "tools" | "files" | "skills" | "agents" | "claude.md";
-const TABS: Tab[] = ["tools", "files", "skills", "agents", "claude.md"];
+type Tab = "tools" | "files" | "skills" | "agents" | "claude.md" | "context";
+const TABS: Tab[] = ["tools", "files", "skills", "agents", "claude.md", "context"];
 
 const NO_SUBAGENTS: SubagentNode[] = [];
 
@@ -81,11 +82,11 @@ export function WorkspacePanel({ workspaceId, folder, remoteHost, width, activeS
     const leaves = collectLeaves(root);
     return leaves.find((l) => l.session.kind === "file")?.session.filePath;
   });
-  const activeSessionStatus = useWorkspaces((s) => {
+  const focusedSession = useWorkspaces((s) => {
     if (!activeSessionId) return undefined;
     const root = s.layouts[workspaceId]?.root;
     if (!root) return undefined;
-    return collectLeaves(root).find((l) => l.session.sessionId === activeSessionId)?.session.status;
+    return collectLeaves(root).find((l) => l.session.sessionId === activeSessionId)?.session;
   });
   const subagentNodes =
     useSubagents((s) => (activeSessionId ? s.bySession[activeSessionId] : undefined)) ?? NO_SUBAGENTS;
@@ -138,7 +139,7 @@ export function WorkspacePanel({ workspaceId, folder, remoteHost, width, activeS
   }, [fetchNpm, fetchGitStatus]);
 
   useEffect(() => {
-    if (activeTab === "skills") {
+    if (activeTab === "skills" || activeTab === "context") {
       viewSkills(workspaceId, folder, remoteHost ?? null);
     }
   }, [activeTab, viewSkills, workspaceId, folder, remoteHost]);
@@ -406,7 +407,28 @@ export function WorkspacePanel({ workspaceId, folder, remoteHost, width, activeS
       </div>
       {/* Agents tab — per-session subagent (Task tool) status tree */}
       <div className={cn("flex min-h-0 flex-1 flex-col overflow-hidden", activeTab !== "agents" && "hidden")}>
-        <SubagentTree nodes={subagentNodes} parentBlocked={activeSessionStatus === "blocked"} />
+        <SubagentTree nodes={subagentNodes} parentBlocked={focusedSession?.status === "blocked"} />
+      </div>
+      {/* Context tab — read-only inspector, mounted only while active since it
+          drives a live fs watch tied to the focused session's transcript. */}
+      <div className={cn("flex min-h-0 flex-1 flex-col overflow-hidden", activeTab !== "context" && "hidden")}>
+        {activeTab === "context" && (
+          remoteHost ? (
+            <div className="flex flex-1 items-center justify-center px-4">
+              <p className="text-center font-mono text-[10px] text-muted-foreground/30">
+                Context inspection isn't available for remote sessions yet.
+              </p>
+            </div>
+          ) : (
+            <ContextInspector
+              sessionId={focusedSession?.sessionId}
+              cwd={folder}
+              claudeSessionId={focusedSession?.kind === "agent" ? focusedSession.claudeSessionId : undefined}
+              skills={skillRows}
+              skillsStatus={skillStatus}
+            />
+          )
+        )}
       </div>
     </aside>
   );
