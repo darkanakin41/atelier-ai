@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, fireEvent } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
 import type { MergedSkill } from "@/lib/mergeSkills";
 
@@ -54,6 +54,43 @@ describe("ContextInspector", () => {
     expect(screen.getByText("On it.")).toBeInTheDocument();
     expect(screen.getByText("/repo/src/a.ts")).toBeInTheDocument();
     expect(screen.getByText("/repo/src/b.ts")).toBeInTheDocument();
+  });
+
+  it("caps recent turns to the last 5 by default and reveals the rest on expand", () => {
+    const turns = Array.from({ length: 7 }, (_, i) => ({ role: "user", text: `Turn ${i + 1}` }));
+    mocks.useSessionContext.mockReturnValue({ turns, files: [] });
+    render(
+      <ContextInspector sessionId="s1" cwd="/repo" claudeSessionId="csid" skills={[]} skillsStatus="done" />,
+    );
+
+    expect(screen.queryByText("Turn 1")).not.toBeInTheDocument();
+    expect(screen.queryByText("Turn 2")).not.toBeInTheDocument();
+    expect(screen.getByText("Turn 3")).toBeInTheDocument();
+    expect(screen.getByText("Turn 7")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("Show 2 more turns"));
+
+    expect(screen.getByText("Turn 1")).toBeInTheDocument();
+    expect(screen.getByText("Turn 2")).toBeInTheDocument();
+    expect(screen.getByText("Show less")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("Show less"));
+
+    expect(screen.queryByText("Turn 1")).not.toBeInTheDocument();
+    expect(screen.queryByText("Turn 2")).not.toBeInTheDocument();
+    expect(screen.getByText("Show 2 more turns")).toBeInTheDocument();
+    expect(screen.queryByText("Show less")).not.toBeInTheDocument();
+  });
+
+  it("uses singular grammar when exactly one turn is hidden", () => {
+    const turns = Array.from({ length: 6 }, (_, i) => ({ role: "user", text: `Turn ${i + 1}` }));
+    mocks.useSessionContext.mockReturnValue({ turns, files: [] });
+    render(
+      <ContextInspector sessionId="s1" cwd="/repo" claudeSessionId="csid" skills={[]} skillsStatus="done" />,
+    );
+
+    expect(screen.getByText("Show 1 more turn")).toBeInTheDocument();
+    expect(screen.queryByText("Show 1 more turns")).not.toBeInTheDocument();
   });
 
   it("shows empty-state hints when there are no turns or files", () => {
