@@ -10,7 +10,9 @@ import { FLAGGED_COLOR } from "@/lib/flagColors";
 import { Terminal, type TerminalHandle } from "@/components/Terminal";
 import { CodeViewer } from "@/components/organisms/CodeViewer";
 import { StatusDot } from "@/components/atoms/StatusDot";
+import { PaneIdentityBadge } from "@/components/atoms/PaneIdentityBadge";
 import { PaneDropZone } from "@/components/atoms/PaneDropZone";
+import { derivePaneIdentity } from "@/lib/paneIdentity";
 import { ControlHandoffBar } from "@/components/organisms/ControlHandoffBar";
 import { useConfirm } from "@/lib/useConfirm";
 import { useConfirmedPaneClose } from "@/lib/useConfirmedPaneClose";
@@ -176,6 +178,8 @@ export const SessionPane = memo(function SessionPane({
               : `#${String(index + 1).padStart(2, "0")}`;
   const label = session.name ?? defaultLabel;
 
+  const identity = derivePaneIdentity(session.linkedTicket?.key, session.liveCwd);
+
   const ring =
     session.status === "blocked"
       ? { color: "var(--amber)", glow: "var(--amber-glow)" }
@@ -210,6 +214,15 @@ export const SessionPane = memo(function SessionPane({
         />
       )}
 
+      {/* Derived pane identity accent — a thin edge strip, never a fill, so it
+          doesn't compete with the status ring/dot conventions. */}
+      {identity && (
+        <div
+          className="absolute inset-y-0 left-0 z-10 w-[3px]"
+          style={{ backgroundColor: identity.color }}
+        />
+      )}
+
       {dropZone && <PaneDropZone zone={dropZone} />}
 
       {/* Header */}
@@ -234,17 +247,15 @@ export const SessionPane = memo(function SessionPane({
 
         <StatusDot status={session.status} />
 
-        {session.linkedTicket && (
-          <button
-            type="button"
-            onClick={(e) => { e.stopPropagation(); void openUrl(session.linkedTicket!.url); }}
-            className="rounded px-1 font-mono text-[10px] text-muted-foreground/60 transition-colors hover:bg-muted/60 hover:text-foreground"
-            tabIndex={-1}
-            title={`Open ${session.linkedTicket.key}`}
-          >
-            {session.linkedTicket.key}
-          </button>
-        )}
+        <PaneIdentityBadge
+          identity={identity}
+          onClick={
+            session.linkedTicket
+              ? () => void openUrl(session.linkedTicket!.url)
+              : undefined
+          }
+          title={session.linkedTicket ? `Open ${session.linkedTicket.key}` : undefined}
+        />
 
         {session.status !== "idle" && (
           <span className="text-[10px] font-mono uppercase tracking-[0.12em] text-muted-foreground/60 select-none">

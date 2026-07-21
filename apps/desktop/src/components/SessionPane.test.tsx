@@ -731,6 +731,47 @@ describe("SessionPane linked ticket badge", () => {
   });
 });
 
+describe("SessionPane derived pane identity", () => {
+  it("shows the repo/folder short name when there is a live cwd but no linked ticket", () => {
+    render(<SessionPane {...baseProps} session={makeSession({ liveCwd: "/home/user/atelier-ai" })} />);
+    expect(screen.getByTitle("atelier-ai")).toHaveTextContent("atelier-ai");
+  });
+
+  it("prefers the linked ticket key over the live cwd", () => {
+    render(
+      <SessionPane
+        {...baseProps}
+        session={makeSession({
+          liveCwd: "/home/user/atelier-ai",
+          linkedTicket: { connectionId: "c1", provider: "gitlab", key: "PROJ-1", url: "https://gl/1" },
+        })}
+      />,
+    );
+    expect(screen.getByTitle("Open PROJ-1")).toHaveTextContent("PROJ-1");
+    expect(screen.queryByText("atelier-ai")).not.toBeInTheDocument();
+  });
+
+  it("shows neither a ticket nor a repo badge when there is no ticket and no live cwd", () => {
+    render(<SessionPane {...baseProps} session={makeSession()} />);
+    expect(screen.queryByTitle(/^Open /)).not.toBeInTheDocument();
+    expect(screen.queryByTitle("atelier-ai")).not.toBeInTheDocument();
+  });
+
+  it("renders an accent strip colored from the derived identity", () => {
+    const { container } = render(
+      <SessionPane {...baseProps} session={makeSession({ liveCwd: "/home/user/atelier-ai" })} />,
+    );
+    const strip = container.querySelector(".w-\\[3px\\]") as HTMLElement | null;
+    expect(strip).not.toBeNull();
+    expect(strip!.style.backgroundColor).toBeTruthy();
+  });
+
+  it("renders no accent strip when there is no derived identity", () => {
+    const { container } = render(<SessionPane {...baseProps} session={makeSession()} />);
+    expect(container.querySelector(".w-\\[3px\\]")).toBeNull();
+  });
+});
+
 describe("SessionPane mute button", () => {
   it("shows the Mute notifications title for an unmuted session", () => {
     render(<SessionPane {...baseProps} session={makeSession({ muted: false })} />);
