@@ -228,6 +228,26 @@ describe("sessionRestore tree blueprints", () => {
     expect((root as LeafNode).session.muted).toBeUndefined();
   });
 
+  it("round-trips a handoff note", () => {
+    const notedLeaf: LeafNode = {
+      id: "n-a", type: "leaf",
+      session: { sessionId: "a", kind: "agent", status: "working", handoffNote: "check the flaky test before merging" },
+    };
+    const layout: WorkspaceLayout = { root: notedLeaf, activeSessionId: "a" };
+    const { root } = rehydrate(toBlueprint(layout));
+    expect((root as LeafNode).session.handoffNote).toBe("check the flaky test before merging");
+  });
+
+  it("omits handoffNote when not set", () => {
+    const unnotedLeaf: LeafNode = {
+      id: "n-a", type: "leaf",
+      session: { sessionId: "a", kind: "agent", status: "working" },
+    };
+    const layout: WorkspaceLayout = { root: unnotedLeaf, activeSessionId: "a" };
+    const { root } = rehydrate(toBlueprint(layout));
+    expect((root as LeafNode).session.handoffNote).toBeUndefined();
+  });
+
   it("round-trips linkedTicket through toBlueprint and rehydrate", () => {
     const session = makeLeaf({
       sessionId: "s1",

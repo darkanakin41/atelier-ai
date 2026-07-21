@@ -188,6 +188,7 @@ type State = {
   resetSession: (workspaceId: string, sessionId: string) => void;
   flagSession: (workspaceId: string, sessionId: string, flagged: boolean) => void;
   muteSession: (workspaceId: string, sessionId: string, muted: boolean) => void;
+  setHandoffNote: (workspaceId: string, sessionId: string, note: string) => void;
   markClaudeSessionStarted: (workspaceId: string, sessionId: string) => void;
   markAgentSessionStarted: (workspaceId: string, sessionId: string) => void;
   markSessionAccount: (workspaceId: string, sessionId: string, accountId: string) => void;
@@ -367,20 +368,21 @@ async function toggleFlag(
   await persistCache(next);
 }
 
-function toggleSessionField(
+function toggleSessionField<F extends "flagged" | "muted" | "handoffNote">(
   get: StoreApi<State>["getState"],
   set: StoreApi<State>["setState"],
   workspaceId: string,
   sessionId: string,
-  field: "flagged" | "muted",
-  value: boolean,
+  field: F,
+  value: Session[F],
+  normalize: (value: Session[F]) => Session[F],
 ) {
-  // flagged/muted are part of the restore blueprint — persist immediately.
+  // flagged/muted/handoffNote are part of the restore blueprint — persist immediately.
   let nextLayouts: Record<string, WorkspaceLayout> | undefined;
   set((s) => {
     const layout = s.layouts[workspaceId];
     if (!layout || !layout.root) return s;
-    const next = value || undefined;
+    const next = normalize(value);
     const existing = findLeaf(layout.root, sessionId)?.session;
     if (!existing || existing[field] === next) return s;
     const root = replaceSession(layout.root, sessionId, (sess) => ({ ...sess, [field]: next }));
@@ -1170,10 +1172,13 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
   },
 
   flagSession: (workspaceId, sessionId, flagged) =>
-    toggleSessionField(get, set, workspaceId, sessionId, "flagged", flagged),
+    toggleSessionField(get, set, workspaceId, sessionId, "flagged", flagged, (v) => v || undefined),
 
   muteSession: (workspaceId, sessionId, muted) =>
-    toggleSessionField(get, set, workspaceId, sessionId, "muted", muted),
+    toggleSessionField(get, set, workspaceId, sessionId, "muted", muted, (v) => v || undefined),
+
+  setHandoffNote: (workspaceId, sessionId, note) =>
+    toggleSessionField(get, set, workspaceId, sessionId, "handoffNote", note, (v) => v?.trim() || undefined),
 
   markClaudeSessionStarted: (workspaceId, sessionId) =>
     markSessionFlagOnce(get, set, workspaceId, sessionId, "claudeSessionStarted"),

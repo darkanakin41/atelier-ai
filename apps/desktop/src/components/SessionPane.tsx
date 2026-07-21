@@ -1,12 +1,13 @@
 import { useDraggable, useDroppable, useDndContext } from "@dnd-kit/core";
 import { CSS } from "@dnd-kit/utilities";
-import { GripVertical, Download, X, RotateCcw, Maximize2, Minimize2, SplitSquareHorizontal, SplitSquareVertical, Bookmark, BookmarkCheck, Bell, BellOff, Pencil } from "lucide-react";
-import { useRef, memo } from "react";
+import { GripVertical, Download, X, RotateCcw, Maximize2, Minimize2, SplitSquareHorizontal, SplitSquareVertical, Bookmark, BookmarkCheck, Bell, BellOff, Pencil, StickyNote } from "lucide-react";
+import { useEffect, useRef, memo } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { cn } from "@/lib/utils";
 import { FLAGGED_COLOR } from "@/lib/flagColors";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Terminal, type TerminalHandle } from "@/components/Terminal";
 import { CodeViewer } from "@/components/organisms/CodeViewer";
 import { StatusDot } from "@/components/atoms/StatusDot";
@@ -14,6 +15,7 @@ import { PaneIdentityBadge } from "@/components/atoms/PaneIdentityBadge";
 import { PaneDropZone } from "@/components/atoms/PaneDropZone";
 import { derivePaneIdentity } from "@/lib/paneIdentity";
 import { ControlHandoffBar } from "@/components/organisms/ControlHandoffBar";
+import { HandoffNoteBanner } from "@/components/molecules/HandoffNoteBanner";
 import { useConfirm } from "@/lib/useConfirm";
 import { useConfirmedPaneClose } from "@/lib/useConfirmedPaneClose";
 import { computeDropZone } from "@/lib/dropZone";
@@ -56,6 +58,7 @@ type Props = {
   onRename?: (name: string) => void;
   onFlag?: (flagged: boolean) => void;
   onMute?: (muted: boolean) => void;
+  onSetHandoffNote?: (note: string) => void;
   onEvent?: (event: SessionEvent) => void;
   onTitleDetected?: (title: string) => void;
   onCwdChange?: (cwd: string) => void;
@@ -91,6 +94,7 @@ export const SessionPane = memo(function SessionPane({
   onRename,
   onFlag,
   onMute,
+  onSetHandoffNote,
   onEvent,
   onTitleDetected,
   onCwdChange,
@@ -112,6 +116,10 @@ export const SessionPane = memo(function SessionPane({
 
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
+  const [noteOpen, setNoteOpen] = useState(false);
+  const [noteDraft, setNoteDraft] = useState("");
+  const [noteDismissed, setNoteDismissed] = useState(false);
+  useEffect(() => setNoteDismissed(false), [session.handoffNote]);
   const termRef = useRef<TerminalHandle | null>(null);
   const [controlState, setControlState] = useState<ControlState | null>(null);
   const [controlBusy, setControlBusy] = useState(false);
@@ -144,6 +152,11 @@ export const SessionPane = memo(function SessionPane({
   const handleMute = (e: React.MouseEvent) => {
     e.stopPropagation();
     onMute?.(!session.muted);
+  };
+
+  const handleSaveNote = () => {
+    onSetHandoffNote?.(noteDraft);
+    setNoteOpen(false);
   };
 
   const changeControl = async (targetMachineId: string | null | undefined) => {
@@ -387,6 +400,54 @@ export const SessionPane = memo(function SessionPane({
         >
           {session.muted ? <BellOff className="size-3" /> : <Bell className="size-3" />}
         </button>
+
+        <Popover
+          open={noteOpen}
+          onOpenChange={(open) => {
+            setNoteOpen(open);
+            if (open) setNoteDraft(session.handoffNote ?? "");
+          }}
+        >
+          <PopoverTrigger asChild>
+            <button
+              type="button"
+              onClick={(e) => e.stopPropagation()}
+              className={cn(
+                "rounded p-0.5 transition-colors hover:bg-muted/60",
+                session.handoffNote
+                  ? `${FLAGGED_COLOR} hover:text-sky-300`
+                  : "text-muted-foreground/50 hover:text-foreground",
+              )}
+              tabIndex={-1}
+              title={session.handoffNote ? "Edit handoff note" : "Add handoff note"}
+            >
+              <StickyNote className="size-3" />
+            </button>
+          </PopoverTrigger>
+          <PopoverContent onClick={(e) => e.stopPropagation()} className="w-64" align="end">
+            <label
+              htmlFor={`handoff-note-${session.sessionId}`}
+              className="font-mono text-[10px] tracking-wider text-muted-foreground/70 uppercase"
+            >
+              Handoff note
+            </label>
+            <textarea
+              id={`handoff-note-${session.sessionId}`}
+              value={noteDraft}
+              onChange={(e) => setNoteDraft(e.target.value)}
+              rows={3}
+              placeholder="What's left, what to watch for…"
+              className="w-full resize-none rounded border border-border/40 bg-background p-1.5 text-xs outline-none focus:border-border"
+            />
+            <button
+              type="button"
+              onClick={handleSaveNote}
+              className="self-end rounded border border-border/40 px-2 py-0.5 text-[10px] font-medium transition-colors hover:bg-muted/60"
+            >
+              Save
+            </button>
+          </PopoverContent>
+        </Popover>
       </div>
 
       {/* Waiting-for-input banner — absolute overlay so toggling it never resizes
@@ -417,6 +478,11 @@ export const SessionPane = memo(function SessionPane({
           onReleaseControl={() => void handleReleaseControl()}
         />
       )}
+
+      <HandoffNoteBanner
+        note={noteDismissed ? undefined : session.handoffNote}
+        onDismiss={() => setNoteDismissed(true)}
+      />
 
       {session.kind === "preview" ? (
         <PreviewPaneBody

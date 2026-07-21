@@ -55,6 +55,7 @@ const mockWorkspacesStore = vi.hoisted(() => ({
   resetSession: vi.fn(),
   flagSession: vi.fn(),
   muteSession: vi.fn(),
+  setHandoffNote: vi.fn(),
   markClaudeSessionStarted: vi.fn(),
   markAgentSessionStarted: vi.fn(),
   markSessionAccount: vi.fn(),
@@ -250,7 +251,7 @@ describe("WorkspacePaneLayer", () => {
       expect(mockWorkspacesStore.applySessionEvent).toHaveBeenCalledWith("ws1", "s1", "working");
     });
 
-    it("renames and flags the session", () => {
+    it("renames, flags, and sets the handoff note on the session", () => {
       const el = renderLeafClosure()(leaf);
       el.props.onRename("New name");
       expect(mockWorkspacesStore.renameSession).toHaveBeenCalledWith("ws1", "s1", "New name");
@@ -258,6 +259,8 @@ describe("WorkspacePaneLayer", () => {
       expect(mockWorkspacesStore.flagSession).toHaveBeenCalledWith("ws1", "s1", true);
       el.props.onMute(true);
       expect(mockWorkspacesStore.muteSession).toHaveBeenCalledWith("ws1", "s1", true);
+      el.props.onSetHandoffNote("check the flaky test");
+      expect(mockWorkspacesStore.setHandoffNote).toHaveBeenCalledWith("ws1", "s1", "check the flaky test");
     });
 
     describe("onTitleDetected", () => {
