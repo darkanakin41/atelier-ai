@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  joinWrappedLines,
   parseSubagentTree,
   subagentDisplayStatus,
   subagentStatusDot,
@@ -86,6 +87,56 @@ describe("parseSubagentTree", () => {
   it("ignores ⎿ result lines that aren't paired with a spawn line", () => {
     const nodes = parseSubagentTree("some tool output\n  ⎿ Done (unrelated)");
     expect(nodes).toEqual([]);
+  });
+
+  it("detects a task whose description contains parentheses", () => {
+    const nodes = parseSubagentTree("⏺ Task(fix parseFoo() bug)");
+    expect(nodes).toEqual([{ label: "fix parseFoo() bug", status: "running" }]);
+  });
+
+  it("detects a task with nested parentheses in its description", () => {
+    const nodes = parseSubagentTree("⏺ Task(handle (edge case) in parser)");
+    expect(nodes).toEqual([{ label: "handle (edge case) in parser", status: "running" }]);
+  });
+});
+
+describe("joinWrappedLines", () => {
+  it("joins consecutive lines with a newline when none are wrapped", () => {
+    const lines = [
+      { text: "⏺ Task(First task)", isWrapped: false },
+      { text: "some other output", isWrapped: false },
+    ];
+    expect(joinWrappedLines(lines)).toBe("⏺ Task(First task)\nsome other output");
+  });
+
+  it("concatenates a wrapped continuation row onto the previous logical line", () => {
+    const lines = [
+      { text: "⏺ Task(Refactor the very long authentication ", isWrapped: false },
+      { text: "module across the codebase)", isWrapped: true },
+    ];
+    expect(joinWrappedLines(lines)).toBe(
+      "⏺ Task(Refactor the very long authentication module across the codebase)",
+    );
+  });
+
+  it("rejoins a wrapped Task line so parseSubagentTree can match it", () => {
+    const lines = [
+      { text: "⏺ Task(Refactor the very long authentication ", isWrapped: false },
+      { text: "module across the codebase)", isWrapped: true },
+    ];
+    const nodes = parseSubagentTree(joinWrappedLines(lines));
+    expect(nodes).toEqual([
+      { label: "Refactor the very long authentication module across the codebase", status: "running" },
+    ]);
+  });
+
+  it("does not treat the first line as wrapped even if isWrapped is true", () => {
+    const lines = [{ text: "continuation with nothing before it", isWrapped: true }];
+    expect(joinWrappedLines(lines)).toBe("continuation with nothing before it");
+  });
+
+  it("returns an empty string for no lines", () => {
+    expect(joinWrappedLines([])).toBe("");
   });
 });
 

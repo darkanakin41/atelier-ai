@@ -10,8 +10,8 @@ import type { SessionStatus } from "./sessionStatus";
 //   ⏺ Task(<description>)
 //     ⎿ Done (12 tool uses · 4.2k tokens · 45s)
 //
-// This is a best-effort heuristic, not a protocol: a wrapped/truncated
-// description line, or a future Claude Code UI change, can miss an entry.
+// This is a best-effort heuristic, not a protocol: a truncated description
+// line, or a future Claude Code UI change, can miss an entry.
 // Subagents are grouped by their description text (no stable id is rendered),
 // so two different invocations sharing the same description collapse into one
 // entry — an accepted limitation given the source data.
@@ -23,7 +23,7 @@ export type SubagentNode = {
   detail?: string;
 };
 
-const SPAWN_RE = /^⏺\s*Task\(([^()]*)\)\s*$/;
+const SPAWN_RE = /^⏺\s*Task\((.*)\)\s*$/;
 
 export function parseSubagentTree(content: string): SubagentNode[] {
   const lines = content.split("\n");
@@ -95,4 +95,21 @@ export function subagentTreesEqual(a: SubagentNode[], b: SubagentNode[]): boolea
     const other = b[i];
     return node.label === other.label && node.status === other.status && node.detail === other.detail;
   });
+}
+
+export type BufferLine = { text: string; isWrapped: boolean };
+
+// A narrow-pane Task line wraps onto a following terminal row that isn't a
+// new logical line — xterm marks that continuation row's isWrapped so it can
+// be rejoined onto the previous line before SPAWN_RE ever sees it.
+export function joinWrappedLines(lines: BufferLine[]): string {
+  const out: string[] = [];
+  for (const line of lines) {
+    if (line.isWrapped && out.length > 0) {
+      out[out.length - 1] += line.text;
+    } else {
+      out.push(line.text);
+    }
+  }
+  return out.join("\n");
 }

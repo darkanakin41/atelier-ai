@@ -6,7 +6,7 @@ import { AGENTS, type AgentId } from "./agents";
 import tauriTransport from "./SessionManager";
 import { PtyStreamer, fromBase64 } from "./ptyStreaming";
 import { classifyScreen } from "./classifyScreen";
-import { parseSubagentTree, type SubagentNode } from "./subagentTree";
+import { joinWrappedLines, parseSubagentTree, type BufferLine, type SubagentNode } from "./subagentTree";
 import { statusTransport } from "./statusTransport";
 import { sessionTitleTransport } from "./sessionTitleTransport";
 import { activateLocalAccount, activateRemoteAccount } from "./claudeAccounts";
@@ -105,14 +105,17 @@ function readScreen(term: XTerm): string {
 
 // Subagent spawn/complete markers can scroll off the viewport long before
 // the pane is closed, so tracking them needs the whole scrollback, not just
-// readScreen's visible rows.
+// readScreen's visible rows. Rows xterm marks as wrapped (a narrow pane
+// wrapping one logical line onto several rows) are rejoined via
+// joinWrappedLines so SPAWN_RE sees the Task line whole.
 function readFullBuffer(term: XTerm): string {
   const buf = term.buffer.active;
-  const lines: string[] = [];
+  const lines: BufferLine[] = [];
   for (let i = 0; i < buf.length; i++) {
-    lines.push(buf.getLine(i)?.translateToString(true) ?? "");
+    const line = buf.getLine(i);
+    lines.push({ text: line?.translateToString(true) ?? "", isWrapped: line?.isWrapped ?? false });
   }
-  return lines.join("\n");
+  return joinWrappedLines(lines);
 }
 
 export function usePtySession(
