@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, act } from "@testing-library/react";
 import { Terminal } from "./Terminal";
+import { RendererPool } from "@/lib/rendererPool";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type { SessionEvent } from "@/lib/sessionStatus";
 import type { SubagentNode } from "@/lib/subagentTree";
@@ -20,6 +21,8 @@ const h = vi.hoisted(() => {
     writeText: vi.fn(),
     toast: vi.fn(),
     fit: vi.fn(),
+    refresh: vi.fn(),
+    attachWebglRenderer: vi.fn((_term: unknown) => null as null | { dispose: () => void; onContextLoss: (cb: () => void) => void }),
     xtermInstance: null as null | { options: Record<string, unknown> },
     ptyOpts: null as null | PtyOpts,
     getLine: vi.fn((_i: number) => null as null | { translateToString: () => string; isWrapped: boolean }),
@@ -63,6 +66,7 @@ vi.mock("@xterm/xterm", () => ({
     getSelection() { return ""; }
     attachCustomKeyEventHandler() {}
     input() {}
+    refresh(start: number, end: number) { h.refresh(start, end); }
     dispose() {}
   },
 }));
@@ -71,7 +75,7 @@ vi.mock("@xterm/addon-search", () => ({
   SearchAddon: class { clearDecorations() {} findNext() {} findPrevious() {} },
 }));
 vi.mock("@xterm/addon-unicode-graphemes", () => ({ UnicodeGraphemesAddon: class {} }));
-vi.mock("@/lib/webglRenderer", () => ({ attachWebglRenderer: () => null }));
+vi.mock("@/lib/webglRenderer", () => ({ attachWebglRenderer: h.attachWebglRenderer }));
 vi.mock("@/lib/usePtySession", () => ({
   usePtySession: h.usePtySession,
 }));
@@ -113,6 +117,9 @@ beforeEach(() => {
   h.writeText.mockReset();
   h.toast.mockReset();
   h.fit.mockReset();
+  h.refresh.mockReset();
+  h.attachWebglRenderer.mockReset();
+  h.attachWebglRenderer.mockReturnValue(null);
   h.xtermInstance = null;
   h.ptyOpts = null;
   h.usePtySession.mockClear();
@@ -571,6 +578,26 @@ describe("Terminal resize-driven fit() throttling", () => {
     vi.advanceTimersByTime(32);
 
     expect(h.fit).not.toHaveBeenCalled();
+  });
+});
+
+describe("Terminal WebGL renderer attach repaint", () => {
+  it("forces a full repaint once the WebGL renderer actually attaches", () => {
+    const addon = { dispose: vi.fn(), onContextLoss: vi.fn() };
+    h.attachWebglRenderer.mockReturnValueOnce(addon);
+
+    render(<Terminal {...baseProps} rendererPool={new RendererPool(16)} />);
+
+    expect(h.attachWebglRenderer).toHaveBeenCalledTimes(1);
+    expect(h.refresh).toHaveBeenCalledWith(0, 23); // mock Terminal.rows = 24
+  });
+
+  it("does not repaint when the WebGL addon fails to attach", () => {
+    h.attachWebglRenderer.mockReturnValueOnce(null);
+
+    render(<Terminal {...baseProps} rendererPool={new RendererPool(16)} />);
+
+    expect(h.refresh).not.toHaveBeenCalled();
   });
 });
 

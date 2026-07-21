@@ -210,6 +210,11 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
         // On context loss the addon self-disposes; clear our ref so the next
         // acquire (a later show/focus) re-attaches instead of staying on DOM.
         addon?.onContextLoss(() => { if (webglAddon === addon) webglAddon = null; });
+        // fit() no-ops when rows/cols haven't changed (the common case on a
+        // workspace switch), so it won't repaint a WebGL context whose first
+        // frame attached stale/torn. Force the repaint directly instead of
+        // waiting for an unrelated resize to force a refit.
+        if (addon) term.refresh(0, term.rows - 1);
       },
       onEvict: () => { webglAddon?.dispose(); webglAddon = null; },
     });
