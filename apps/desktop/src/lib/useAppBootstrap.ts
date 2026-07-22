@@ -8,6 +8,7 @@ import { useMachine } from "@/store/machine";
 import { useMachines } from "@/store/machines";
 import { useAgentAvailability } from "@/store/agentAvailability";
 import { useRecentFiles } from "@/store/recentFiles";
+import { useSessionMru } from "@/store/sessionMru";
 import { machineControlClient } from "@/lib/MachineControlClient";
 import { getHljs } from "@/lib/highlight";
 
@@ -29,6 +30,7 @@ export function useAppBootstrap() {
   const loadMachines = useMachines((s) => s.load);
   const checkAgentAvailability = useAgentAvailability((s) => s.checkAvailability);
   const loadRecentFiles = useRecentFiles((s) => s.load);
+  const loadSessionMru = useSessionMru((s) => s.load);
 
   useEffect(() => {
     // Load backend config first so workspaces.load() uses the correct URL
@@ -38,6 +40,7 @@ export function useAppBootstrap() {
     loadMachine();
     loadMachines();
     loadRecentFiles();
+    loadSessionMru();
     checkAgentAvailability();
     // Warm up highlight.js in the background so first file open is instant
     const t = setTimeout(() => { getHljs().catch(() => {}); }, 1500);
@@ -55,6 +58,7 @@ export function useAppBootstrap() {
     loadMachine,
     loadMachines,
     loadRecentFiles,
+    loadSessionMru,
     probe,
     checkAgentAvailability,
   ]);

@@ -8,8 +8,10 @@ import { CommandPaletteActionItem } from "@/components/molecules/CommandPaletteA
 import { CommandPaletteOutputItem, type OutputItem } from "@/components/molecules/CommandPaletteOutputItem";
 import { CommandPaletteOutputSkeletonItem } from "@/components/molecules/CommandPaletteOutputSkeletonItem";
 import { CommandPaletteSectionHeader } from "@/components/molecules/CommandPaletteSectionHeader";
+import { CommandPaletteMruItem, type MruItem } from "@/components/molecules/CommandPaletteMruItem";
 import { Dialog, DialogOverlay, DialogPortal, DialogTitle } from "@/components/ui/dialog";
 import { useWorkspaces } from "@/store/workspaces";
+import { useSessionMru } from "@/store/sessionMru";
 import { useBackend } from "@/store/backend";
 import { useCommandPaletteStore } from "@/store/commandPalette";
 import { findLeaf } from "@/lib/paneTree";
@@ -35,10 +37,11 @@ type Props = {
 
 type GhostItem = { kind: "ghost"; id: string; name: string; folder: string; remoteHost?: string; agentId: string };
 type ActionItem = { kind: "action"; id: string; label: string; hint: string; icon: LucideIcon; onSelect: () => void };
-type Item = WorkspaceItem | GhostItem | ActionItem | OutputItem;
+type Item = WorkspaceItem | GhostItem | ActionItem | OutputItem | MruItem;
 
 const OUTPUT_QUERY_MIN_LENGTH = 3;
 const OUTPUT_QUERY_DEBOUNCE_MS = 250;
+const MRU_VISIBLE_LIMIT = 8;
 
 // Cumulative start index of each group within the flat keyboard-nav space,
 // derived from group sizes so adding/removing a group can't desync the
@@ -73,6 +76,8 @@ export function CommandPalette({
   const history = useWorkspaces((s) => s.history);
   const create = useWorkspaces((s) => s.create);
   const openWorkspace = useWorkspaces((s) => s.open);
+  const jumpToSession = useWorkspaces((s) => s.jumpToSession);
+  const mruEntries = useSessionMru((s) => s.entries);
   const online = useBackend((s) => s.online);
   const client = useBackend((s) => s.client);
 
@@ -141,6 +146,25 @@ export function CommandPalette({
   const q = query.toLowerCase();
 
   const liveIds = new Set(workspaces.map((w) => w.id));
+
+  // Only shown for an empty query — falls back to the existing filtered
+  // command list once the user starts typing.
+  const mruItems: Item[] = q
+    ? []
+    : mruEntries
+        .filter((e) => liveIds.has(e.workspaceId))
+        .sort((a, b) => b.timestamp - a.timestamp)
+        .slice(0, MRU_VISIBLE_LIMIT)
+        .map((e) => ({
+          kind: "mru",
+          id: `${e.workspaceId}:${e.sessionId}`,
+          workspaceId: e.workspaceId,
+          sessionId: e.sessionId,
+          workspaceName: e.workspaceName,
+          sessionKind: e.sessionKind,
+          sessionName: e.sessionName,
+          timestamp: e.timestamp,
+        }));
 
   // Sort active workspaces by most-recently-opened using history order
   const historyOrder = new Map(history.map((h, i) => [h.id, i]));
@@ -215,10 +239,11 @@ export function CommandPalette({
   ];
   const actionItems: Item[] = allActions.filter((a) => !q || a.label.toLowerCase().includes(q));
 
-  const items: Item[] = [...wsItems, ...ghostItems, ...outputItems, ...actionItems];
+  const items: Item[] = [...mruItems, ...wsItems, ...ghostItems, ...outputItems, ...actionItems];
   const selected = items.length > 0 ? Math.min(activeIndex, items.length - 1) : -1;
 
-  const [wsStart, ghostStart, outputStart, actionStart] = groupOffsets([
+  const [mruStart, wsStart, ghostStart, outputStart, actionStart] = groupOffsets([
+    mruItems.length,
     wsItems.length,
     ghostItems.length,
     outputItems.length,
@@ -228,7 +253,8 @@ export function CommandPalette({
   function activate(i: number) {
     const item = items[i];
     if (!item) return;
-    if (item.kind === "workspace") { onSelectWorkspace(item.id); onClose(); }
+    if (item.kind === "mru") { jumpToSession(item.workspaceId, item.sessionId); onClose(); }
+    else if (item.kind === "workspace") { onSelectWorkspace(item.id); onClose(); }
     else if (item.kind === "ghost") {
       const ghost = item as GhostItem;
       create({ name: ghost.name, folder: ghost.folder, agentId: ghost.agentId as AgentId, remoteHost: ghost.remoteHost })
@@ -248,6 +274,7 @@ export function CommandPalette({
     else if (e.key === "Enter") activate(selected);
   }
 
+  const showMruDivider = mruItems.length > 0 && (wsItems.length > 0 || ghostItems.length > 0 || actionItems.length > 0);
   const showGhostDivider = (wsItems.length > 0 || ghostItems.length > 0) && ghostItems.length > 0 && wsItems.length > 0;
   const showOutputSection = query.trim().length >= OUTPUT_QUERY_MIN_LENGTH && (!online || isSearching || outputItems.length > 0);
   const showOutputDivider = (wsItems.length > 0 || ghostItems.length > 0) && showOutputSection;
@@ -289,6 +316,26 @@ export function CommandPalette({
             <EmptyState title={`No matches for "${query.trim()}"`} className="px-4 py-6 text-center" />
           ) : (
             <ul ref={listRef} className="max-h-72 overflow-y-auto py-1" role="listbox" aria-label="Workspaces">
+              {mruItems.length > 0 && <CommandPaletteSectionHeader label="Recent sessions" />}
+
+              {mruItems.map((item, offset) => {
+                const mru = item as MruItem;
+                const i = mruStart + offset;
+                const isActive = i === selected;
+                return (
+                  <li key={mru.id} role="option" aria-selected={isActive} data-index={i}>
+                    <CommandPaletteMruItem
+                      item={mru}
+                      isActive={isActive}
+                      onActivate={() => { jumpToSession(mru.workspaceId, mru.sessionId); onClose(); }}
+                      onHover={() => setActiveIndex(i)}
+                    />
+                  </li>
+                );
+              })}
+
+              {showMruDivider && <li className="mx-4 my-1 h-px bg-border/60" role="separator" />}
+
               {wsItems.length > 0 && <CommandPaletteSectionHeader label="Workspaces" />}
 
               {wsItems.map((item, offset) => {

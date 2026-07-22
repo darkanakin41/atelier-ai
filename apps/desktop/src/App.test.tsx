@@ -103,11 +103,19 @@ const mockStore = vi.hoisted(() => ({
 vi.mock("@/store/workspaces", () => ({
   useWorkspaces: Object.assign(
     (sel: (s: typeof mockStore) => unknown) => sel(mockStore),
-    { getState: () => mockStore },
+    { getState: () => mockStore, subscribe: vi.fn(() => vi.fn()) },
   ),
   useActiveWorkspace: () => mockStore.workspaces.find((w) => w.id === mockStore.activeId),
   useActiveLayout: () => (mockStore.activeId ? mockStore.layouts[mockStore.activeId] : undefined),
   useBlockedSessionCount: () => mockStore.blockedSessionCount,
+}));
+
+vi.mock("@/store/sessionMru", () => ({
+  useSessionMru: Object.assign(
+    (sel: (s: { load: ReturnType<typeof vi.fn>; entries: unknown[] }) => unknown) =>
+      sel({ load: vi.fn(), entries: [] }),
+    { getState: () => ({ load: vi.fn(), entries: [], record: vi.fn() }) },
+  ),
 }));
 
 vi.mock("@/store/settings", () => ({
