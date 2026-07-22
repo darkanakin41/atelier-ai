@@ -29,15 +29,26 @@ const TRIM_SLACK_BYTES: u64 = 512 * 1024;
 // contend. Mirrors the Mutex-guarded managed-state pattern used by
 // PtyMap / WatcherMap, swapped to an async-aware primitive for the reason above.
 #[derive(Default)]
-pub struct ScrollbackLocks(
-    std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<tokio::sync::Mutex<()>>>>,
-);
+pub struct ScrollbackLocks {
+    // Each entry pairs its lock with the generation it was created at, so
+    // tests can tell a freshly-created mutex apart from a removed one
+    // without comparing raw pointer addresses — the allocator can (and does,
+    // under parallel `cargo test`) hand a fresh Arc's allocation the same
+    // address as one just freed, making address inequality flaky.
+    map: std::sync::Mutex<std::collections::HashMap<String, (std::sync::Arc<tokio::sync::Mutex<()>>, u64)>>,
+    next_generation: std::sync::atomic::AtomicU64,
+}
 
 impl ScrollbackLocks {
     fn lock_for(&self, id: &str) -> std::sync::Arc<tokio::sync::Mutex<()>> {
-        let mut map = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut map = self.map.lock().unwrap_or_else(|e| e.into_inner());
+        let next_generation = &self.next_generation;
         map.entry(id.to_string())
-            .or_insert_with(|| std::sync::Arc::new(tokio::sync::Mutex::new(())))
+            .or_insert_with(|| {
+                let generation = next_generation.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                (std::sync::Arc::new(tokio::sync::Mutex::new(())), generation)
+            })
+            .0
             .clone()
     }
 
@@ -50,10 +61,19 @@ impl ScrollbackLocks {
     // remove just creates a brand-new Mutex — which is fine, since removal
     // only happens when no one was relying on the old one.
     fn remove_if_unused(&self, id: &str) {
-        let mut map = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        if map.get(id).is_some_and(|arc| std::sync::Arc::strong_count(arc) == 1) {
+        let mut map = self.map.lock().unwrap_or_else(|e| e.into_inner());
+        if map.get(id).is_some_and(|(arc, _)| std::sync::Arc::strong_count(arc) == 1) {
             map.remove(id);
         }
+    }
+
+    #[cfg(test)]
+    fn generation_for(&self, id: &str) -> Option<u64> {
+        self.map
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(id)
+            .map(|(_, generation)| *generation)
     }
 }
 
@@ -280,11 +300,12 @@ mod tests {
     fn remove_if_unused_removes_the_entry_when_no_other_clone_is_held() {
         let locks = ScrollbackLocks::default();
         let arc1 = locks.lock_for("id");
-        let ptr1 = std::sync::Arc::as_ptr(&arc1);
+        let generation1 = locks.generation_for("id").unwrap();
         drop(arc1);
         locks.remove_if_unused("id");
-        let arc2 = locks.lock_for("id");
-        assert_ne!(std::sync::Arc::as_ptr(&arc2), ptr1, "a fresh mutex must be created after removal");
+        let _arc2 = locks.lock_for("id");
+        let generation2 = locks.generation_for("id").unwrap();
+        assert_ne!(generation2, generation1, "a fresh mutex must be created after removal");
     }
 
     #[test]
