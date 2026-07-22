@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { classifyScreen } from "./classifyScreen";
+import { classifyScreen, classifyYesNoOptionLine, isOptionCursorLine } from "./classifyScreen";
 
 // Mirrors herdr's `claude_code.rs` test helper: wraps content in the
 // two-border prompt box that Claude renders at the bottom of the screen.
@@ -113,6 +113,26 @@ describe("classifyScreen", () => {
       expect(classifyScreen(screen)).toBe("blocked");
     });
 
+    it("classifies a numbered selection under a plain '>' cursor as blocked, not just '❯'", () => {
+      const screen = "Do you want to create dummy_permission_test2.txt?\n> 1. Yes\n  2. Yes, allow all edits during this session (shift+tab)\n  3. No";
+      expect(classifyScreen(screen)).toBe("blocked");
+    });
+
+    it("does not stay 'blocked' once a resolved prompt's own answer is the only 'yes' left on screen", () => {
+      // Reproduces a real stuck pane: the resolved prompt's own chosen answer
+      // ("1. Yes") remains visible in the viewport with no active cursor next
+      // to it once Claude Code has moved on — that lingering text must not
+      // keep classifying the pane as still blocked.
+      const screen = [
+        "Do you want to create dummy_permission_test.txt?",
+        "1. Yes",
+        "2. No",
+        "",
+        "Wrote 1 line to dummy_permission_test.txt",
+      ].join("\n");
+      expect(classifyScreen(screen)).toBe("done");
+    });
+
     it("detects a live blocked form sitting below earlier output", () => {
       const screen =
         "● Here is a diff\n────────────────────────────────\nApply this change?\n❯ 1. Yes\n  2. No\nenter to select · esc to cancel · arrow keys to navigate";
@@ -160,5 +180,36 @@ describe("classifyScreen", () => {
       const screen = promptBoxBelow("✻ Worked for 4s · 1 local agent still running");
       expect(classifyScreen(screen)).toBe("working");
     });
+  });
+});
+
+describe("isOptionCursorLine", () => {
+  it("recognizes the '❯' cursor", () => {
+    expect(isOptionCursorLine("❯ 1. Yes")).toBe(true);
+  });
+
+  it("recognizes a plain '>' cursor — some builds render this instead of '❯'", () => {
+    expect(isOptionCursorLine("> 1. Yes")).toBe(true);
+  });
+
+  it("returns false for a non-cursor line", () => {
+    expect(isOptionCursorLine("  2. No")).toBe(false);
+  });
+});
+
+describe("classifyYesNoOptionLine", () => {
+  it("classifies an exact 'yes' option under a plain '>' cursor", () => {
+    expect(classifyYesNoOptionLine("> 1. Yes")).toEqual({ kind: "yes", isExact: true });
+  });
+
+  it("classifies a non-exact 'yes, allow all edits…' variant under a plain '>' cursor", () => {
+    expect(classifyYesNoOptionLine("> 1. Yes, allow all edits during this session (shift+tab)")).toEqual({
+      kind: "yes",
+      isExact: false,
+    });
+  });
+
+  it("classifies an exact 'no' option with no cursor at all", () => {
+    expect(classifyYesNoOptionLine("  3. No")).toEqual({ kind: "no", isExact: true });
   });
 });

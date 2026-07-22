@@ -149,7 +149,7 @@ function App() {
     activeSessionId ? () => window.dispatchEvent(new Event(`focus-terminal:${activeSessionId}`)) : undefined,
   );
   const [sidebarWidth, setSidebarWidth] = useState(320);
-  const [panelWidth, setPanelWidth] = useState(176);
+  const [panelWidth, setPanelWidth] = useState(320);
   const COLLAPSED_SIDEBAR_WIDTH = 48;
   const effectiveSidebarWidth = sidebarCollapsed ? COLLAPSED_SIDEBAR_WIDTH : sidebarWidth;
 
@@ -158,7 +158,7 @@ function App() {
   }, []);
 
   const handlePanelResize = useCallback((delta: number) => {
-    setPanelWidth((w) => Math.max(120, Math.min(Math.floor(window.innerWidth / 2), w - delta)));
+    setPanelWidth((w) => Math.max(220, Math.min(Math.floor(window.innerWidth / 2), w - delta)));
   }, []);
 
   // Swapping credentials for a workspace's account changes the shared identity

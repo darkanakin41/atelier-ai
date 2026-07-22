@@ -75,7 +75,14 @@ fn is_ours(group: &Value) -> bool {
 
 /// Non-destructively add our env-gated hooks. Idempotent: existing Atelier
 /// entries for an event are replaced, not duplicated. User hooks are preserved.
-pub fn merge_status_hooks(settings: &mut Value, os: &str, cfg: &JsonHookConfig) {
+///
+/// `skip_tool_relay` drops any `captures_tool_data` event (removing a
+/// previously-installed one, if present, rather than leaving it behind). The
+/// relay command re-invokes *this* executable — a Windows/local absolute path
+/// baked in at merge time — which doesn't exist on a remote host, so remote
+/// installs fall back to the boolean-only status hooks instead of installing
+/// a hook that would fail every time with "exe not found".
+pub fn merge_status_hooks(settings: &mut Value, os: &str, cfg: &JsonHookConfig, skip_tool_relay: bool) {
     if !settings.is_object() {
         *settings = Value::Object(Map::new());
     }
@@ -88,6 +95,12 @@ pub fn merge_status_hooks(settings: &mut Value, os: &str, cfg: &JsonHookConfig) 
     }
     let hooks = hooks.as_object_mut().unwrap();
     for event in cfg.managed_events {
+        if skip_tool_relay && event.captures_tool_data {
+            if let Some(slot) = hooks.get_mut(event.source_event).and_then(|s| s.as_array_mut()) {
+                slot.retain(|g| !is_ours(g));
+            }
+            continue;
+        }
         let slot = hooks
             .entry(event.source_event)
             .or_insert_with(|| Value::Array(vec![]));
@@ -153,7 +166,7 @@ pub async fn install(cfg: &'static JsonHookConfig, host: Option<String>) -> Resu
             let path = local_settings_path(cfg);
             let text = std::fs::read_to_string(&path).unwrap_or_default();
             let mut json = load_json(&text);
-            merge_status_hooks(&mut json, host_os(), cfg);
+            merge_status_hooks(&mut json, host_os(), cfg, false);
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent).map_err(AppError::io)?;
             }
@@ -168,7 +181,7 @@ pub async fn install(cfg: &'static JsonHookConfig, host: Option<String>) -> Resu
             )
             .to_string();
             let mut json = load_json(&text);
-            merge_status_hooks(&mut json, "unix", cfg);
+            merge_status_hooks(&mut json, "unix", cfg, true);
             let body = serde_json::to_string_pretty(&json)
                 .map_err(|e| AppError::io(std::io::Error::new(std::io::ErrorKind::Other, e)))?;
             write_remote_file(&host, &remote_path, &body)
@@ -248,7 +261,7 @@ mod tests {
                 ]
             }
         });
-        merge_status_hooks(&mut settings, "unix", &CLAUDE);
+        merge_status_hooks(&mut settings, "unix", &CLAUDE, false);
 
         let stop_arr = settings["hooks"]["Stop"].as_array().unwrap();
         let commands: Vec<&str> = stop_arr
@@ -272,7 +285,7 @@ mod tests {
     #[test]
     fn merge_coerces_non_object_hooks_value() {
         let mut settings = json!({ "hooks": [] });
-        merge_status_hooks(&mut settings, "unix", &CLAUDE);
+        merge_status_hooks(&mut settings, "unix", &CLAUDE, false);
         assert!(settings["hooks"].is_object());
         assert!(settings["hooks"]["Stop"]
             .as_array()
@@ -285,7 +298,7 @@ mod tests {
     #[test]
     fn merge_coerces_non_array_hook_value() {
         let mut settings = json!({ "hooks": { "Stop": {} } });
-        merge_status_hooks(&mut settings, "unix", &CLAUDE);
+        merge_status_hooks(&mut settings, "unix", &CLAUDE, false);
 
         let stop = &settings["hooks"]["Stop"];
         assert!(stop.is_array());
@@ -299,12 +312,12 @@ mod tests {
     #[test]
     fn windows_hooks_set_shell_unix_does_not() {
         let mut win = json!({});
-        merge_status_hooks(&mut win, "windows", &CLAUDE);
+        merge_status_hooks(&mut win, "windows", &CLAUDE, false);
         let win_cmd = &win["hooks"]["Stop"].as_array().unwrap()[0]["hooks"].as_array().unwrap()[0];
         assert_eq!(win_cmd["shell"].as_str().unwrap(), "powershell");
 
         let mut nix = json!({});
-        merge_status_hooks(&mut nix, "unix", &CLAUDE);
+        merge_status_hooks(&mut nix, "unix", &CLAUDE, false);
         let nix_cmd = &nix["hooks"]["Stop"].as_array().unwrap()[0]["hooks"].as_array().unwrap()[0];
         assert!(nix_cmd.get("shell").is_none());
     }
@@ -312,9 +325,9 @@ mod tests {
     #[test]
     fn merge_is_idempotent() {
         let mut settings = json!({});
-        merge_status_hooks(&mut settings, "unix", &CLAUDE);
+        merge_status_hooks(&mut settings, "unix", &CLAUDE, false);
         let after_first = settings.clone();
-        merge_status_hooks(&mut settings, "unix", &CLAUDE);
+        merge_status_hooks(&mut settings, "unix", &CLAUDE, false);
         assert_eq!(settings, after_first);
     }
 
@@ -329,7 +342,7 @@ mod tests {
                 ]
             }
         });
-        merge_status_hooks(&mut settings, "unix", &CLAUDE);
+        merge_status_hooks(&mut settings, "unix", &CLAUDE, false);
         unmerge_status_hooks(&mut settings, &CLAUDE);
 
         let stop_arr = settings["hooks"]["Stop"].as_array().unwrap();
@@ -366,11 +379,34 @@ mod tests {
     #[test]
     fn pre_tool_use_hook_uses_the_relay_command_not_the_static_echo() {
         let mut settings = json!({});
-        merge_status_hooks(&mut settings, "unix", &CLAUDE);
+        merge_status_hooks(&mut settings, "unix", &CLAUDE, false);
 
         let pre_tool_use = settings["hooks"]["PreToolUse"].as_array().unwrap();
         let command = pre_tool_use[0]["hooks"].as_array().unwrap()[0]["command"].as_str().unwrap();
         assert!(command.contains("--status-hook-tool"));
         assert!(!command.contains("\"event\":\"tool\""));
+    }
+
+    #[test]
+    fn skip_tool_relay_omits_the_pre_tool_use_hook_but_keeps_the_rest() {
+        let mut settings = json!({});
+        merge_status_hooks(&mut settings, "unix", &CLAUDE, true);
+
+        // Never installed at all on a fresh settings file — no "PreToolUse" entry.
+        let pre_tool_use = settings["hooks"]["PreToolUse"].as_array();
+        assert!(pre_tool_use.map_or(true, |arr| !arr.iter().any(is_ours)));
+
+        let stop = settings["hooks"]["Stop"].as_array().unwrap();
+        assert!(stop.iter().any(is_ours));
+    }
+
+    #[test]
+    fn skip_tool_relay_removes_a_previously_installed_relay_hook() {
+        let mut settings = json!({});
+        merge_status_hooks(&mut settings, "unix", &CLAUDE, false);
+        assert!(settings["hooks"]["PreToolUse"].as_array().unwrap().iter().any(is_ours));
+
+        merge_status_hooks(&mut settings, "unix", &CLAUDE, true);
+        assert!(!settings["hooks"]["PreToolUse"].as_array().unwrap().iter().any(is_ours));
     }
 }

@@ -128,11 +128,20 @@ export const SessionPane = memo(function SessionPane({
   // a plain-string "blocked" from the classifyScreen fallback) clears it, so
   // a stale tool/target can't linger into the next prompt.
   const [pendingTool, setPendingTool] = useState<{ toolName?: string; toolTarget?: string } | undefined>();
+  // Set the moment the human answers via PermissionGate's own buttons, so the
+  // bar disappears immediately rather than waiting on the terminal to
+  // re-render and get reclassified (which may lag, or — if Claude's hooks
+  // never fire a transition for this specific resolution — never happen at
+  // all). Reset on every fresh "blocked" so a later prompt isn't pre-dismissed.
+  const [permissionDismissed, setPermissionDismissed] = useState(false);
   const handleEvent = (event: SessionEvent) => {
     if (typeof event === "object" && event.type === "blocked") {
       setPendingTool({ toolName: event.toolName, toolTarget: event.toolTarget });
     } else {
       setPendingTool(undefined);
+    }
+    if (event === "blocked" || (typeof event === "object" && event.type === "blocked")) {
+      setPermissionDismissed(false);
     }
     onEvent?.(event);
   };
@@ -448,12 +457,13 @@ export const SessionPane = memo(function SessionPane({
 
       {/* Permission gate — absolute overlay so toggling it never resizes the
           terminal (a height change would trigger fit() and jump the viewport). */}
-      {session.status === "blocked" && (
+      {session.status === "blocked" && !permissionDismissed && (
         <PermissionGate
           ptyId={ptyId}
           toolName={pendingTool?.toolName}
           toolTarget={pendingTool?.toolTarget}
           getScreen={() => termRef.current?.getVisibleScreen() ?? ""}
+          onResolved={() => setPermissionDismissed(true)}
         />
       )}
 

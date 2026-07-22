@@ -2,54 +2,54 @@ import { describe, it, expect } from "vitest";
 import { computeApprovalKeystrokes } from "./permissionKeystrokes";
 
 describe("computeApprovalKeystrokes", () => {
-  it("approve sends Enter alone when Yes is already the cursor", () => {
+  it("selects a numbered 'Yes' option by its digit, not by replaying arrow presses", () => {
     const screen = "Do you want to proceed?\n❯ 1. Yes\n  2. No\n";
-    expect(computeApprovalKeystrokes(screen, "approve")).toBe("\r");
+    expect(computeApprovalKeystrokes(screen, "approve")).toBe("1\r");
   });
 
-  it("deny sends Down+Enter when Yes is the cursor and No is next", () => {
+  it("selects a numbered 'No' option by its digit even when the cursor is elsewhere", () => {
     const screen = "Do you want to proceed?\n❯ 1. Yes\n  2. No\n";
-    expect(computeApprovalKeystrokes(screen, "deny")).toBe("\x1b[B\r");
+    expect(computeApprovalKeystrokes(screen, "deny")).toBe("2\r");
   });
 
-  it("approve sends Up+Enter when No is the cursor and Yes is above", () => {
+  it("selects option 1 by digit when the cursor is already on option 2", () => {
     const screen = "Do you want to proceed?\n  1. Yes\n❯ 2. No\n";
-    expect(computeApprovalKeystrokes(screen, "approve")).toBe("\x1b[A\r");
+    expect(computeApprovalKeystrokes(screen, "approve")).toBe("1\r");
   });
 
-  it("deny sends Enter alone when No is already the cursor", () => {
+  it("selects option 2 by digit when it's already the cursor", () => {
     const screen = "Do you want to proceed?\n  1. Yes\n❯ 2. No\n";
-    expect(computeApprovalKeystrokes(screen, "deny")).toBe("\r");
+    expect(computeApprovalKeystrokes(screen, "deny")).toBe("2\r");
   });
 
-  it("handles the plain (unnumbered) yes/no shape", () => {
+  it("falls back to arrow navigation for the plain (unnumbered) yes/no shape", () => {
     const screen = "Proceed?\n❯ Yes\n  No\n";
     expect(computeApprovalKeystrokes(screen, "approve")).toBe("\r");
     expect(computeApprovalKeystrokes(screen, "deny")).toBe("\x1b[B\r");
   });
 
-  it("prefers the exact 'no' option over a 'no, and tell claude…' variant", () => {
+  it("prefers the exact numbered 'no' option over a 'no, and tell claude…' variant", () => {
     const screen = "❯ 1. Yes\n  2. No\n  3. No, and tell Claude what to do differently\n";
-    expect(computeApprovalKeystrokes(screen, "deny")).toBe("\x1b[B\r");
+    expect(computeApprovalKeystrokes(screen, "deny")).toBe("2\r");
   });
 
-  it("falls back to a 'yes, and…' variant when no exact 'yes' option exists", () => {
+  it("falls back to a numbered 'yes, and…' variant when no exact 'yes' option exists", () => {
     const screen = "❯ 1. Yes, and don't ask again\n  2. No\n";
-    expect(computeApprovalKeystrokes(screen, "approve")).toBe("\r");
+    expect(computeApprovalKeystrokes(screen, "approve")).toBe("1\r");
   });
 
-  it("falls back to a 'no, and tell claude…' variant when no exact 'no' option exists", () => {
+  it("falls back to an unnumbered 'no, and tell claude…' variant when no exact 'no' option exists", () => {
     const screen = "❯ Yes\n  No, and tell Claude what to do differently\n";
     expect(computeApprovalKeystrokes(screen, "deny")).toBe("\x1b[B\r");
   });
 
-  it("repeats Down the right number of times for a multi-line hop", () => {
-    const screen = "❯ 2. No\n  No, and tell Claude what to do differently\n  1. Yes\n";
+  it("repeats Down the right number of times for an unnumbered multi-line hop", () => {
+    const screen = "❯ No\n  No, and tell Claude what to do differently\n  Yes\n";
     expect(computeApprovalKeystrokes(screen, "approve")).toBe("\x1b[B\x1b[B\r");
   });
 
-  it("repeats Up the right number of times for a multi-line hop", () => {
-    const screen = "  1. Yes\n  No, and tell Claude what to do differently\n❯ 2. No\n";
+  it("repeats Up the right number of times for an unnumbered multi-line hop", () => {
+    const screen = "  Yes\n  No, and tell Claude what to do differently\n❯ No\n";
     expect(computeApprovalKeystrokes(screen, "approve")).toBe("\x1b[A\x1b[A\r");
   });
 
@@ -62,6 +62,33 @@ describe("computeApprovalKeystrokes", () => {
   it("returns null when an option list is present but nothing is visibly highlighted", () => {
     const screen = "  1. Yes\n  2. No\n";
     expect(computeApprovalKeystrokes(screen, "approve")).toBeNull();
+  });
+
+  it("recognizes a plain '>' cursor, not just '❯', and selects by digit", () => {
+    const screen = "Do you want to create dummy_permission_test2.txt?\n> 1. Yes\n  2. Yes, allow all edits during this session (shift+tab)\n  3. No\n";
+    expect(computeApprovalKeystrokes(screen, "approve")).toBe("1\r");
+    expect(computeApprovalKeystrokes(screen, "deny")).toBe("3\r");
+  });
+
+  it("ignores unrelated 'yes'/'no'-looking scrollback above the current prompt", () => {
+    // A long pane's visible viewport can hold an earlier resolved prompt and
+    // plain narration before the live one — none of it should shift the
+    // target-option lookup for the actual current question below it.
+    const screen = [
+      "Do you want to create dummy_permission_test.txt?",
+      "> 1. Yes",
+      "  2. No",
+      "",
+      "Wrote 1 line to dummy_permission_test.txt",
+      "Nothing to commit, working tree clean.",
+      "Not found: dummy_permission_test3.txt",
+      "",
+      "Do you want to create dummy_permission_test2.txt?",
+      "> 1. Yes",
+      "  2. Yes, allow all edits during this session (shift+tab)",
+      "  3. No",
+    ].join("\n");
+    expect(computeApprovalKeystrokes(screen, "deny")).toBe("3\r");
   });
 
   it("returns null when the wanted option isn't present at all", () => {

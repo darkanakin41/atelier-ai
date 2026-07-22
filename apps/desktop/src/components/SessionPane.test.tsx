@@ -35,6 +35,13 @@ vi.mock("@/components/organisms/PreviewPaneBody", () => ({
   PreviewPaneBody: vi.fn(() => <div data-testid="preview-pane-body" />),
 }));
 vi.mock("@/components/organisms/CodeViewer", () => ({ CodeViewer: vi.fn(() => null) }));
+const mockWrite = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/SessionManager", () => ({ default: { write: mockWrite } }));
+// Terminal is mocked with no ref forwarding (below), so PermissionGate's
+// getScreen() always reads "" in this file — stub the keystroke computation
+// itself so clicking Approve/Deny can be exercised without real screen text.
+const mockComputeApprovalKeystrokes = vi.hoisted(() => vi.fn((): string | null => "1\r"));
+vi.mock("@/lib/permissionKeystrokes", () => ({ computeApprovalKeystrokes: mockComputeApprovalKeystrokes }));
 const mockOpenUrl = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: mockOpenUrl }));
 
@@ -158,6 +165,43 @@ describe("SessionPane permission gate", () => {
     expect(screen.getByText("Needs you")).toBeInTheDocument();
     expect(screen.queryByText("Needs you — Write")).not.toBeInTheDocument();
     expect(screen.queryByText("SessionPane.tsx")).not.toBeInTheDocument();
+  });
+
+  it("dismisses immediately once Approve/Deny actually sends keystrokes, without waiting for a status change", () => {
+    mockWrite.mockClear();
+    mockComputeApprovalKeystrokes.mockClear().mockReturnValue("1\r");
+    render(<SessionPane {...baseProps} session={makeSession({ status: "blocked" })} />);
+    expect(screen.getByText("Needs you")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+
+    // session.status is still "blocked" (the parent hasn't changed it) — the
+    // bar must disappear anyway, from the click alone.
+    expect(screen.queryByText("Needs you")).not.toBeInTheDocument();
+    expect(mockWrite).toHaveBeenCalledWith("s1:0", "1\r");
+  });
+
+  it("does not dismiss when the click couldn't compute keystrokes for the current screen", () => {
+    mockWrite.mockClear();
+    mockComputeApprovalKeystrokes.mockClear().mockReturnValue(null);
+    render(<SessionPane {...baseProps} session={makeSession({ status: "blocked" })} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+
+    expect(screen.getByText("Needs you")).toBeInTheDocument();
+    expect(mockWrite).not.toHaveBeenCalled();
+  });
+
+  it("re-arms after a dismiss once a fresh 'blocked' event arrives", () => {
+    mockWrite.mockClear();
+    mockComputeApprovalKeystrokes.mockClear().mockReturnValue("1\r");
+    render(<SessionPane {...baseProps} session={makeSession({ status: "blocked" })} />);
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    expect(screen.queryByText("Needs you")).not.toBeInTheDocument();
+
+    act(() => emitEvent("blocked"));
+
+    expect(screen.getByText("Needs you")).toBeInTheDocument();
   });
 });
 

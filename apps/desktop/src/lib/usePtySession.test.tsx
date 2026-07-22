@@ -761,6 +761,26 @@ describe("usePtySession", () => {
       expect(mockTransport.resize).toHaveBeenCalledWith("s1", 40, 100);
     });
 
+    // Regression: Terminal.tsx's mount-time fitAddon.fit() resizes the fresh xterm
+    // instance before this hook's async setup reaches attach() and wires up
+    // term.onResize — that fit-driven resize fires with no listener attached yet
+    // and is lost. On reattach the real PTY (and the TUI inside it) is left sized
+    // for whatever it was before, rendering garbled until an unrelated later
+    // resize happens to sync it. Connecting must send the terminal's current
+    // size immediately, not only react to future onResize events.
+    it("syncs the PTY to the terminal's current size immediately on attach, before any onResize fires", async () => {
+      mockTransport.attach.mockResolvedValue(true);
+      const term = makeFakeTerm();
+      term.rows = 40;
+      term.cols = 120;
+      const ref = { current: term };
+      renderHook(() =>
+        usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [] }),
+      );
+      await act(async () => {});
+      expect(mockTransport.resize).toHaveBeenCalledWith("s1", 40, 120);
+    });
+
     it("calls streamer.start(workspaceId) on a successful attach too", async () => {
       mockTransport.attach.mockResolvedValue(true);
       const term = makeFakeTerm();
@@ -1162,6 +1182,52 @@ describe("usePtySession", () => {
     act(() => { term._setScreen(IDLE_COMPOSER); capturedDataHandler?.(BYTES); });
     act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
     expect(onEvent).not.toHaveBeenCalledWith("done");
+    vi.useRealTimers();
+  });
+
+  it("still emits 'blocked' from the rendered screen when deterministic and no hook event ever fires", async () => {
+    // Claude's Notification hook only covers certain idle/background notification
+    // subtypes — an inline interactive Yes/No permission prompt never triggers it,
+    // so the deterministic path needs this screen-scrape safety net for "blocked"
+    // specifically (started/done stay fully hook-owned; see the other test above).
+    vi.useFakeTimers();
+    const term = makeFakeTerm();
+    const ref = { current: term };
+    const onEvent = vi.fn();
+    renderHook(() =>
+      usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], onEvent }),
+    );
+    await act(async () => {});
+    act(() => { term._setScreen(BLOCKED_FORM); capturedDataHandler?.(BYTES); });
+    act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
+    expect(onEvent).toHaveBeenCalledWith("blocked");
+    vi.useRealTimers();
+  });
+
+  it("does not re-emit 'blocked' from the screen once already blocked, and re-arms after the screen clears", async () => {
+    vi.useFakeTimers();
+    const term = makeFakeTerm();
+    const ref = { current: term };
+    const onEvent = vi.fn();
+    renderHook(() =>
+      usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], onEvent }),
+    );
+    await act(async () => {});
+    act(() => { term._setScreen(BLOCKED_FORM); capturedDataHandler?.(BYTES); });
+    act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
+    expect(onEvent.mock.calls.filter((c) => c[0] === "blocked")).toHaveLength(1);
+
+    onEvent.mockClear();
+    act(() => { capturedDataHandler?.(BYTES); });
+    act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
+    expect(onEvent).not.toHaveBeenCalledWith("blocked");
+
+    act(() => { term._setScreen(IDLE_COMPOSER); capturedDataHandler?.(BYTES); });
+    act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
+    onEvent.mockClear();
+    act(() => { term._setScreen(BLOCKED_FORM); capturedDataHandler?.(BYTES); });
+    act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
+    expect(onEvent).toHaveBeenCalledWith("blocked");
     vi.useRealTimers();
   });
 

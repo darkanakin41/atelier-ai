@@ -184,6 +184,29 @@ export function usePtySession(
         );
       };
 
+      // Claude's hooks only fire "blocked" for certain idle/background
+      // notification subtypes — an inline interactive Yes/No permission
+      // prompt (the common case) never triggers a Notification hook at all,
+      // so a deterministic session would otherwise never leave "working" for
+      // it. This mirrors reclassify()'s screen read but only ever emits
+      // transitions into/out of "blocked", leaving working-vs-done fully
+      // owned by the hooks. The "out of blocked" half matters just as much as
+      // "into": resolving a permission prompt isn't a new turn, so it likely
+      // never fires UserPromptSubmit/Stop either — without this, approving or
+      // denying would leave the pane stuck showing "blocked" forever even
+      // after the prompt visibly clears from the screen.
+      const reclassifyBlockedOnly = () => {
+        const status = classifyScreen(readScreen(term));
+        if (status === lastEmitted) return;
+        const wasBlocked = lastEmitted === "blocked";
+        lastEmitted = status;
+        if (status === "blocked" && !wasBlocked) {
+          options.onEvent?.("blocked");
+        } else if (wasBlocked && status !== "blocked") {
+          options.onEvent?.(status === "done" ? "done" : "started");
+        }
+      };
+
       // Claude's hooks (see commands::status_integration) only cover
       // UserPromptSubmit/Stop/Notification — no subagent-level event — so
       // Task-tool spawns/completions are read off the same rendered screen
@@ -196,6 +219,7 @@ export function usePtySession(
 
       const classifyTick = () => {
         if (shouldFallbackClassify()) reclassify();
+        else if (deterministic && trackSubagents) reclassifyBlockedOnly();
         if (trackSubagents) scanSubagents();
       };
 
@@ -352,6 +376,15 @@ export function usePtySession(
           tauriTransport.write(ptySessionId, pendingInput.join(""));
           pendingInput.length = 0;
         }
+        // Terminal.tsx's mount-time fitAddon.fit() already resized this fresh
+        // xterm instance to the container before this async setup reached here,
+        // so that resize fired with no onResize listener attached yet and was
+        // lost. On a reattach (the common workspace-switch-back case) the
+        // actual OS-level PTY is still sized for whatever it was last — the
+        // shell/TUI inside it renders garbled at the stale size until a real
+        // user resize happens to sync it. Send the current size now so
+        // reattaching always syncs it immediately instead of waiting on that.
+        tauriTransport.resize(ptySessionId, term.rows, term.cols);
         resizeDisposable = term.onResize(({ rows, cols }) => {
           tauriTransport.resize(ptySessionId, rows, cols);
         });

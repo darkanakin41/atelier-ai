@@ -141,6 +141,17 @@ function isStillRunningStatusLine(line: string): boolean {
 
 export type YesNoOptionKind = "yes" | "no";
 
+// The cursor Claude Code draws on the currently-selected list option. Usually
+// "❯", but at least one build/config renders a plain ">" instead — confirmed
+// live (a real permission prompt whose options never classified because only
+// "❯" was recognized). Shared so option-cursor detection can't drift between
+// classifyScreen's own use and permissionKeystrokes' arrow-key targeting.
+const OPTION_CURSOR = /^[❯>]/;
+
+export function isOptionCursorLine(line: string): boolean {
+  return OPTION_CURSOR.test(line.trim());
+}
+
 // Recognizes the line shapes Claude Code renders for a Yes/No permission
 // choice. "Exact" matches (plain "yes"/"no" or numbered "1. yes"/"2. no") are
 // distinguished from the "yes, and …"/"no, and tell claude …" variants, which
@@ -149,11 +160,21 @@ export type YesNoOptionKind = "yes" | "no";
 export function classifyYesNoOptionLine(
   line: string,
 ): { kind: YesNoOptionKind; isExact: boolean } | null {
-  const trimmed = line.trim().replace(/^❯+/, "").trimStart().toLowerCase();
-  if (trimmed === "yes" || trimmed.startsWith("1. yes")) return { kind: "yes", isExact: true };
-  if (trimmed === "no" || trimmed.startsWith("2. no")) return { kind: "no", isExact: true };
-  if (trimmed.startsWith("yes, and ")) return { kind: "yes", isExact: false };
-  if (trimmed.startsWith("no, and tell claude")) return { kind: "no", isExact: false };
+  // Strip a leading cursor and an optional "N. " option number — Claude Code
+  // doesn't fix "yes" to option 1 or "no" to option 2, and its broader-scope
+  // variants aren't always worded "yes, and …"/"no, and tell claude …", so
+  // match on the leading word rather than the option's position or exact
+  // trailing text.
+  const trimmed = line
+    .trim()
+    .replace(/^[❯>]+/, "")
+    .trimStart()
+    .replace(/^\d+\.\s*/, "")
+    .toLowerCase();
+  if (trimmed === "yes") return { kind: "yes", isExact: true };
+  if (trimmed === "no") return { kind: "no", isExact: true };
+  if (trimmed.startsWith("yes")) return { kind: "yes", isExact: false };
+  if (trimmed.startsWith("no")) return { kind: "no", isExact: false };
   return null;
 }
 
@@ -175,18 +196,25 @@ function hasSpinnerActivity(content: string): boolean {
   return false;
 }
 
+// Anchored to the LAST occurrence of the question (not the first) and
+// requires an actual cursor-marked line after it, not just the word "yes"
+// appearing anywhere in the rest of the screen — a resolved prompt's own
+// answer text (e.g. a lingering "Yes" from an earlier, already-answered
+// choice still visible in the viewport) would otherwise keep this true
+// forever, leaving a pane stuck showing "blocked" after it was resolved.
 function hasConfirmationPrompt(lower: string): boolean {
-  let pos = lower.indexOf("do you want to");
-  if (pos === -1) pos = lower.indexOf("would you like to");
+  const pos = Math.max(lower.lastIndexOf("do you want to"), lower.lastIndexOf("would you like to"));
   if (pos === -1) return false;
-  const after = lower.slice(pos);
-  return after.includes("yes") || after.includes("❯");
+  return lower
+    .slice(pos)
+    .split("\n")
+    .some((line) => isOptionCursorLine(line));
 }
 
 function hasSelectionPrompt(content: string): boolean {
   return content.split("\n").some((line) => {
     const t = line.trim();
-    return t.startsWith("❯") && /\d/.test(t) && t.includes(".");
+    return isOptionCursorLine(t) && /\d/.test(t) && t.includes(".");
   });
 }
 

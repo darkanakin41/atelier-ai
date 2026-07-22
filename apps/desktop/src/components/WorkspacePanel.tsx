@@ -289,9 +289,10 @@ export function WorkspacePanel({
             type="button"
             onClick={handleOpenJetBrains}
             title={remoteHost ? `Open in JetBrains Gateway (${remoteHost})` : "Open in JetBrains"}
-            className="mx-auto mb-1 rounded p-1 text-muted-foreground/40 transition-colors hover:bg-muted/60 hover:text-foreground"
+            className="mx-2 mb-1 flex items-center gap-2 rounded px-1 py-1.5 font-mono text-muted-foreground/40 transition-colors hover:bg-muted/60 hover:text-foreground"
           >
-            <JetBrainsIcon className="size-3.5" />
+            <JetBrainsIcon className="size-3.5 shrink-0" />
+            <span className="truncate text-[9px] tracking-[0.08em] uppercase">Open in IDEA</span>
           </button>
         }
       />

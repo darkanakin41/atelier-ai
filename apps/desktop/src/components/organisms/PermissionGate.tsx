@@ -10,6 +10,11 @@ type Props = {
    * (not render-time) so the decision reflects whatever's on screen the
    * moment the human acts. */
   getScreen: () => string;
+  /** Called once real keystrokes were actually sent — the parent dismisses
+   * the bar immediately rather than waiting for the terminal to re-render and
+   * get reclassified, which can lag or (if Claude's hooks never fire a
+   * transition for this specific resolution) never happen at all. */
+  onResolved?: () => void;
 };
 
 // Long paths/commands are shown as their basename/tail rather than the full
@@ -20,11 +25,19 @@ function shortTarget(target: string): string {
   return last || target;
 }
 
-export function PermissionGate({ ptyId, toolName, toolTarget, getScreen }: Props) {
+export function PermissionGate({ ptyId, toolName, toolTarget, getScreen, onResolved }: Props) {
   const send = (action: "approve" | "deny") => {
-    const keys = computeApprovalKeystrokes(getScreen(), action);
-    if (!keys) return; // ambiguous prompt shape — don't guess, see permissionKeystrokes.ts
+    const screen = getScreen();
+    const keys = computeApprovalKeystrokes(screen, action);
+    if (!keys) {
+      // Ambiguous prompt shape — don't guess, see permissionKeystrokes.ts. Logged
+      // (not silent) so a real-world prompt shape we don't yet recognize is
+      // diagnosable instead of just "the button did nothing."
+      console.warn("[PermissionGate] couldn't compute keystrokes for the current screen", { action, screen });
+      return;
+    }
     tauriTransport.write(ptyId, keys);
+    onResolved?.();
   };
 
   return (
