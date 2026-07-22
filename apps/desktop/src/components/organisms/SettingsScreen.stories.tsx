@@ -49,7 +49,7 @@ function seedStores() {
       organizationName: null,
       displayName: null,
     }),
-    read_local_usage: () => ({ days: [] }),
+    read_local_usage: () => ({ days: [], files: [] }),
   });
 }
 

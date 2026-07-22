@@ -45,8 +45,8 @@ export const Default: Story = {
           organizationName: null,
           displayName: null,
         }),
-        read_local_usage: () => ({ days: [usageDay(TODAY, 12000, "a")] }),
-        read_remote_usage: () => ({ days: [usageDay(TODAY, 8000, "b")] }),
+        read_local_usage: () => ({ days: [usageDay(TODAY, 12000, "a")], files: [] }),
+        read_remote_usage: () => ({ days: [usageDay(TODAY, 8000, "b")], files: [] }),
       });
       return <Story />;
     },
@@ -64,7 +64,7 @@ export const Empty: Story = {
           organizationName: null,
           displayName: null,
         }),
-        read_local_usage: () => ({ days: [] }),
+        read_local_usage: () => ({ days: [], files: [] }),
       });
       return <Story />;
     },
@@ -84,7 +84,7 @@ export const SshHostsError: Story = {
           organizationName: null,
           displayName: null,
         }),
-        read_local_usage: () => ({ days: [usageDay(TODAY, 5000, "a")] }),
+        read_local_usage: () => ({ days: [usageDay(TODAY, 5000, "a")], files: [] }),
       });
       return <Story />;
     },
