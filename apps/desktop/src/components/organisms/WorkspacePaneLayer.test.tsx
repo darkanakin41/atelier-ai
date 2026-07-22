@@ -1,6 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, fireEvent } from "@testing-library/react";
+import { render, fireEvent, waitFor } from "@testing-library/react";
 import type { ComponentProps, ReactElement } from "react";
+
+const mockBuildMultiRootContext = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/multiRootContext", () => ({
+  buildMultiRootContext: mockBuildMultiRootContext,
+  isMultiRoot: (folders?: string[]) => (folders?.length ?? 0) > 1,
+}));
 
 const paneTreeApi = vi.hoisted(() => ({ collectLeaves: vi.fn() }));
 vi.mock("@/lib/paneTree", async (importOriginal) => {
@@ -128,6 +134,7 @@ beforeEach(() => {
   paneTreeProps.current = null;
   dndProps.current = null;
   machinesState.machines = [];
+  mockBuildMultiRootContext.mockResolvedValue("");
 });
 
 describe("WorkspacePaneLayer", () => {
@@ -173,6 +180,28 @@ describe("WorkspacePaneLayer", () => {
       expect(el.props.session).toBe(leaf.session);
       expect(el.props.index).toBe(0);
       expect(el.props.isActive).toBe(true);
+    });
+
+    it("does not fetch multi-root context and args are unchanged for a single-folder workspace", async () => {
+      const el = renderLeafClosure()(leaf);
+      const before = el.props.args[el.props.args.length - 1];
+      expect(mockBuildMultiRootContext).not.toHaveBeenCalled();
+      // No re-fetch/re-render happens, so re-reading the same closure is stable.
+      expect(renderLeafClosure()(leaf).props.args[el.props.args.length - 1]).toBe(before);
+    });
+
+    it("threads the fetched multi-root context into the launched agent command once resolved", async () => {
+      mockBuildMultiRootContext.mockResolvedValue("## Context from /repo/backend\n\nbackend rules");
+      const multiRootWs = { ...ws, folders: ["/repo/backend", "/repo/shared"] };
+      render(<WorkspacePaneLayer {...baseProps} ws={multiRootWs} />);
+
+      await waitFor(() => expect(mockBuildMultiRootContext).toHaveBeenCalledWith("/tmp", ["/repo/backend", "/repo/shared"]));
+
+      let el!: SessionPaneEl;
+      await waitFor(() => {
+        el = (paneTreeProps.current!.renderLeaf as (l: typeof leaf) => SessionPaneEl)(leaf);
+        expect(el.props.args[el.props.args.length - 1]).toContain("backend rules");
+      });
     });
 
     describe("onExit", () => {

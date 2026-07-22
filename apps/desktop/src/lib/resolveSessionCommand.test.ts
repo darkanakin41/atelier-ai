@@ -89,4 +89,33 @@ describe("resolveSessionCommand", () => {
     expect(cmd.command).toBe("ssh");
     expect(cmd.args).toContain("box");
   });
+
+  it("includes combinedContext in the agent prompt when folders.length > 1", () => {
+    const cmd = resolveSessionCommand(
+      { agentId: "claude", folder: "/repo/frontend", folders: ["/repo/backend", "/repo/shared"], combinedContext: "merged CLAUDE.md context" },
+      session({ kind: "agent" }),
+      undefined,
+    );
+    expect(cmd.args[cmd.args.length - 1]).toContain("merged CLAUDE.md context");
+  });
+
+  it("is unchanged when folders is absent — regression check for existing single-folder workspaces", () => {
+    const withFolders = resolveSessionCommand(
+      { agentId: "claude", folder: "/repo", combinedContext: "should be ignored" },
+      session({ kind: "agent" }),
+      undefined,
+    );
+    const withoutFolders = resolveSessionCommand(ws, session({ kind: "agent" }), undefined);
+    expect(withFolders).toEqual(withoutFolders);
+    expect(withFolders.args[withFolders.args.length - 1]).not.toContain("should be ignored");
+  });
+
+  it("does not use combinedContext when only one secondary folder is present", () => {
+    const cmd = resolveSessionCommand(
+      { agentId: "claude", folder: "/repo", folders: ["/repo/backend"], combinedContext: "should be ignored" },
+      session({ kind: "agent" }),
+      undefined,
+    );
+    expect(cmd.args[cmd.args.length - 1]).not.toContain("should be ignored");
+  });
 });

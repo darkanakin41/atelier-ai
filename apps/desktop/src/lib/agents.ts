@@ -231,10 +231,15 @@ export function buildCommand(
   launch?: LaunchOptions,
   initialPrompt?: string,
   claudeSession?: ClaudeSessionArg,
+  // Pre-synthesized multi-root context (see lib/multiRootContext.ts), prepended
+  // ahead of initialPrompt rather than replacing it — same mechanism as ticket
+  // instructions. The caller decides when to pass this (workspace has
+  // `folders` with length > 1); buildCommand stays a pure sync composer.
+  combinedContext?: string,
 ): CommandSpec {
   const agent = AGENTS[agentId];
   const agentCmd = agent.args[agent.args.length - 1];
-  const prompt = initialPrompt?.trim();
+  const prompt = composePrompt(initialPrompt, combinedContext);
 
   if (remoteHost) {
     // statusPath is a colon-sanitized $HOME-relative path with no shell
@@ -267,6 +272,13 @@ export function buildCommand(
   const claudeLine = `${agentCmd}${launchArgs.length ? ` ${launchArgs.join(" ")}` : ""}${promptSuffix}`;
   const args = [...agent.args.slice(0, -1), `${PWSH_OSC_PROLOGUE}; ${claudeLine}`];
   return { command: agent.command, args, cwd: folder };
+}
+
+function composePrompt(initialPrompt?: string, combinedContext?: string): string | undefined {
+  const context = combinedContext?.trim();
+  const base = initialPrompt?.trim();
+  if (!context) return base;
+  return base ? `${context}\n\n${base}` : context;
 }
 
 const flatten = (value: string): string => value.replace(/\r?\n/g, " ");

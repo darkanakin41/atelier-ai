@@ -158,6 +158,74 @@ describe("NewWorkspacePage", () => {
     );
   });
 
+  it("adds and removes secondary folders, forwarding survivors to create() on submit", async () => {
+    const user = userEvent.setup();
+    mockOpen
+      .mockResolvedValueOnce("/home/user/my-project")
+      .mockResolvedValueOnce("/home/user/frontend")
+      .mockResolvedValueOnce("/home/user/backend");
+    render(<NewWorkspacePage onOpenSettings={vi.fn()} />);
+
+    await user.click(screen.getByRole("button", { name: /pick folder/i }));
+    await waitFor(() => expect(screen.getByText("/home/user/my-project")).toBeInTheDocument());
+
+    await user.click(screen.getByRole("button", { name: /add folder/i }));
+    await waitFor(() => expect(screen.getByText("/home/user/frontend")).toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: /add folder/i }));
+    await waitFor(() => expect(screen.getByText("/home/user/backend")).toBeInTheDocument());
+
+    await user.click(screen.getByTitle("Remove /home/user/frontend"));
+    expect(screen.queryByText("/home/user/frontend")).not.toBeInTheDocument();
+    expect(screen.getByText("/home/user/backend")).toBeInTheDocument();
+
+    const nameInput = screen.getByLabelText("NAME");
+    await user.clear(nameInput);
+    await user.type(nameInput, "My Workspace");
+    await user.click(screen.getByRole("button", { name: "LAUNCH" }));
+
+    await waitFor(() =>
+      expect(mockWorkspaces.state.create).toHaveBeenCalledWith(
+        expect.objectContaining({ folder: "/home/user/my-project", folders: ["/home/user/backend"] }),
+      ),
+    );
+  });
+
+  it("does not include folders in create() when no secondary folders were added", async () => {
+    const user = userEvent.setup();
+    render(<NewWorkspacePage onOpenSettings={vi.fn()} />);
+
+    await user.click(screen.getByRole("button", { name: /pick folder/i }));
+    await waitFor(() => expect(screen.getByText("/home/user/my-project")).toBeInTheDocument());
+    const nameInput = screen.getByLabelText("NAME");
+    await user.clear(nameInput);
+    await user.type(nameInput, "My Workspace");
+    await user.click(screen.getByRole("button", { name: "LAUNCH" }));
+
+    await waitFor(() =>
+      expect(mockWorkspaces.state.create).toHaveBeenCalledWith(
+        expect.not.objectContaining({ folders: expect.anything() }),
+      ),
+    );
+  });
+
+  it("hides the secondary folders control when a remote machine is selected", async () => {
+    mockInvoke.mockImplementation((cmd: string) =>
+      cmd === "read_ssh_hosts"
+        ? Promise.resolve([{ alias: "prod", hostname: "10.0.0.1" }])
+        : Promise.resolve([]),
+    );
+    const user = userEvent.setup();
+    render(<NewWorkspacePage onOpenSettings={vi.fn()} />);
+
+    expect(screen.getByText("SECONDARY FOLDERS")).toBeInTheDocument();
+
+    const machineSelect = screen.getAllByRole("combobox")[0];
+    await user.click(machineSelect);
+    await user.click(await screen.findByRole("option", { name: /prod/i }));
+
+    expect(screen.queryByText("SECONDARY FOLDERS")).not.toBeInTheDocument();
+  });
+
   it("LAUNCH with no folder picked does not create a workspace", async () => {
     const user = userEvent.setup();
     render(<NewWorkspacePage onOpenSettings={vi.fn()} />);
