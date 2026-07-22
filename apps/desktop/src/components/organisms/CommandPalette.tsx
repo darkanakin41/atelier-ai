@@ -1,17 +1,21 @@
 import { useEffect, useRef, useState } from "react";
 import { Dialog as DialogPrimitive } from "radix-ui";
-import { Search } from "lucide-react";
+import { Search, Settings, Plus, SquareTerminal, Bot, SplitSquareHorizontal, SplitSquareVertical, X, CircleHelp } from "lucide-react";
 import { EmptyState } from "@/components/atoms/EmptyState";
 import { CommandPaletteWorkspaceItem, type WorkspaceItem } from "@/components/molecules/CommandPaletteWorkspaceItem";
 import { CommandPaletteGhostItem } from "@/components/molecules/CommandPaletteGhostItem";
 import { CommandPaletteActionItem } from "@/components/molecules/CommandPaletteActionItem";
 import { CommandPaletteOutputItem, type OutputItem } from "@/components/molecules/CommandPaletteOutputItem";
+import { CommandPaletteOutputSkeletonItem } from "@/components/molecules/CommandPaletteOutputSkeletonItem";
+import { CommandPaletteSectionHeader } from "@/components/molecules/CommandPaletteSectionHeader";
 import { Dialog, DialogOverlay, DialogPortal, DialogTitle } from "@/components/ui/dialog";
 import { useWorkspaces } from "@/store/workspaces";
 import { useBackend } from "@/store/backend";
+import { useCommandPaletteStore } from "@/store/commandPalette";
 import { findLeaf } from "@/lib/paneTree";
 import type { AgentId } from "@/lib/agents";
 import type { SessionSearchResult } from "@atelier/shared";
+import type { LucideIcon } from "lucide-react";
 
 type Props = {
   open: boolean;
@@ -30,11 +34,24 @@ type Props = {
 };
 
 type GhostItem = { kind: "ghost"; id: string; name: string; folder: string; remoteHost?: string; agentId: string };
-type ActionItem = { kind: "action"; id: string; label: string; hint: string; onSelect: () => void };
+type ActionItem = { kind: "action"; id: string; label: string; hint: string; icon: LucideIcon; onSelect: () => void };
 type Item = WorkspaceItem | GhostItem | ActionItem | OutputItem;
 
 const OUTPUT_QUERY_MIN_LENGTH = 3;
 const OUTPUT_QUERY_DEBOUNCE_MS = 250;
+
+// Cumulative start index of each group within the flat keyboard-nav space,
+// derived from group sizes so adding/removing a group can't desync the
+// per-item `data-index` values from `activeIndex`.
+function groupOffsets(sizes: number[]): number[] {
+  const offsets: number[] = [];
+  let total = 0;
+  for (const size of sizes) {
+    offsets.push(total);
+    total += size;
+  }
+  return offsets;
+}
 
 export function CommandPalette({
   open,
@@ -62,6 +79,7 @@ export function CommandPalette({
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
   const [outputResults, setOutputResults] = useState<SessionSearchResult[]>([]);
+  const [isSearching, setIsSearching] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
 
@@ -72,6 +90,12 @@ export function CommandPalette({
       setOutputResults([]);
       requestAnimationFrame(() => inputRef.current?.focus());
     }
+  }, [open]);
+
+  // Exposes open/closed state to useGlobalShortcuts so it can no-op while
+  // the palette owns keyboard input.
+  useEffect(() => {
+    useCommandPaletteStore.getState().setOpen(open);
   }, [open]);
 
   useEffect(() => {
@@ -89,9 +113,12 @@ export function CommandPalette({
   useEffect(() => {
     if (!open || !online || query.trim().length < OUTPUT_QUERY_MIN_LENGTH) {
       setOutputResults([]);
+      setIsSearching(false);
       return;
     }
     let cancelled = false;
+    setIsSearching(true);
+    setOutputResults([]);
     const timer = setTimeout(() => {
       client
         .searchSessionOutput(query.trim())
@@ -100,6 +127,9 @@ export function CommandPalette({
         })
         .catch(() => {
           if (!cancelled) setOutputResults([]);
+        })
+        .finally(() => {
+          if (!cancelled) setIsSearching(false);
         });
     }, OUTPUT_QUERY_DEBOUNCE_MS);
     return () => {
@@ -156,42 +186,44 @@ export function CommandPalette({
     }];
   });
 
-  const mkAction = (id: string, label: string, hint: string, fn: () => void): ActionItem => ({
+  const mkAction = (id: string, label: string, hint: string, icon: LucideIcon, fn: () => void): ActionItem => ({
     kind: "action",
     id,
     label,
     hint,
+    icon,
     onSelect: () => { fn(); onClose(); },
   });
 
   const allActions: ActionItem[] = [
-    mkAction("settings", "Open Settings", "", onOpenSettings),
-    mkAction("new", "New workspace", "Ctrl+Shift+N", onNewWorkspace),
+    mkAction("settings", "Open Settings", "", Settings, onOpenSettings),
+    mkAction("new", "New workspace", "Ctrl+Shift+N", Plus, onNewWorkspace),
     ...(sessionActionsEnabled
       ? [
-          mkAction("new-terminal", "New terminal", "Ctrl+Shift+S", onNewTerminalSession),
-          mkAction("new-agent-session", "New agent session", "Ctrl+Shift+T", onNewAgentSession),
+          mkAction("new-terminal", "New terminal", "Ctrl+Shift+S", SquareTerminal, onNewTerminalSession),
+          mkAction("new-agent-session", "New agent session", "Ctrl+Shift+T", Bot, onNewAgentSession),
         ]
       : []),
     ...(sessionActionsEnabled && hasFocusedSession
       ? [
-          mkAction("split-horizontal", "Split pane right", "Ctrl+Alt+→", onSplitHorizontal),
-          mkAction("split-vertical", "Split pane down", "Ctrl+Alt+↓", onSplitVertical),
-          mkAction("close-pane", "Close focused pane", "", onCloseFocusedPane),
+          mkAction("split-horizontal", "Split pane right", "Ctrl+Alt+→", SplitSquareHorizontal, onSplitHorizontal),
+          mkAction("split-vertical", "Split pane down", "Ctrl+Alt+↓", SplitSquareVertical, onSplitVertical),
+          mkAction("close-pane", "Close focused pane", "", X, onCloseFocusedPane),
         ]
       : []),
-    mkAction("shortcuts", "Show Keyboard Shortcuts", "?", onShowShortcuts),
+    mkAction("shortcuts", "Show Keyboard Shortcuts", "?", CircleHelp, onShowShortcuts),
   ];
   const actionItems: Item[] = allActions.filter((a) => !q || a.label.toLowerCase().includes(q));
 
   const items: Item[] = [...wsItems, ...ghostItems, ...outputItems, ...actionItems];
   const selected = items.length > 0 ? Math.min(activeIndex, items.length - 1) : -1;
 
-  // Starting flat-index of each section in `items`, computed once so the
-  // per-section `.map()` calls below stay in sync with the `items` array.
-  const ghostStart = wsItems.length;
-  const outputStart = ghostStart + ghostItems.length;
-  const actionStart = outputStart + outputItems.length;
+  const [wsStart, ghostStart, outputStart, actionStart] = groupOffsets([
+    wsItems.length,
+    ghostItems.length,
+    outputItems.length,
+    actionItems.length,
+  ]);
 
   function activate(i: number) {
     const item = items[i];
@@ -217,9 +249,10 @@ export function CommandPalette({
   }
 
   const showGhostDivider = (wsItems.length > 0 || ghostItems.length > 0) && ghostItems.length > 0 && wsItems.length > 0;
-  const showOutputSection = query.trim().length >= OUTPUT_QUERY_MIN_LENGTH && (!online || outputItems.length > 0);
+  const showOutputSection = query.trim().length >= OUTPUT_QUERY_MIN_LENGTH && (!online || isSearching || outputItems.length > 0);
   const showOutputDivider = (wsItems.length > 0 || ghostItems.length > 0) && showOutputSection;
   const showActionDivider = (wsItems.length > 0 || ghostItems.length > 0 || showOutputSection) && actionItems.length > 0;
+  const isEmpty = items.length === 0 && !showOutputSection;
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
@@ -252,18 +285,22 @@ export function CommandPalette({
           </div>
 
           {/* Results */}
-          {items.length === 0 && !showOutputSection ? (
-            <EmptyState title="No workspaces found." className="px-4 py-6 text-center" />
+          {isEmpty ? (
+            <EmptyState title={`No matches for "${query.trim()}"`} className="px-4 py-6 text-center" />
           ) : (
             <ul ref={listRef} className="max-h-72 overflow-y-auto py-1" role="listbox" aria-label="Workspaces">
-              {wsItems.map((item, i) => {
+              {wsItems.length > 0 && <CommandPaletteSectionHeader label="Workspaces" />}
+
+              {wsItems.map((item, offset) => {
                 const ws = item as WorkspaceItem;
+                const i = wsStart + offset;
                 const isActive = i === selected;
                 return (
                   <li key={ws.id} role="option" aria-selected={isActive} data-index={i}>
                     <CommandPaletteWorkspaceItem
                       item={ws}
                       isActive={isActive}
+                      query={query}
                       onActivate={() => { onSelectWorkspace(ws.id); onClose(); }}
                       onHover={() => setActiveIndex(i)}
                     />
@@ -273,13 +310,7 @@ export function CommandPalette({
 
               {showGhostDivider && <li className="mx-4 my-1 h-px bg-border/60" role="separator" />}
 
-              {ghostItems.length > 0 && (
-                <li className="px-4 pb-1 pt-1.5">
-                  <span className="font-mono text-[9px] font-medium tracking-[0.15em] uppercase text-muted-foreground/30">
-                    Recent
-                  </span>
-                </li>
-              )}
+              {ghostItems.length > 0 && <CommandPaletteSectionHeader label="Recent" />}
 
               {ghostItems.map((item, offset) => {
                 const ghost = item as GhostItem;
@@ -290,6 +321,7 @@ export function CommandPalette({
                     <CommandPaletteGhostItem
                       item={ghost}
                       isActive={isActive}
+                      query={query}
                       onActivate={() => {
                         create({ name: ghost.name, folder: ghost.folder, agentId: ghost.agentId as AgentId, remoteHost: ghost.remoteHost })
                           .then((id) => { openWorkspace(id); onClose(); });
@@ -302,13 +334,7 @@ export function CommandPalette({
 
               {showOutputDivider && <li className="mx-4 my-1 h-px bg-border/60" role="separator" />}
 
-              {showOutputSection && (
-                <li className="px-4 pb-1 pt-1.5">
-                  <span className="font-mono text-[9px] font-medium tracking-[0.15em] uppercase text-muted-foreground/30">
-                    Session output
-                  </span>
-                </li>
-              )}
+              {showOutputSection && <CommandPaletteSectionHeader label="Session output" />}
 
               {showOutputSection && !online && (
                 <li className="px-4 py-2 font-mono text-[10px] text-muted-foreground/40">
@@ -316,7 +342,14 @@ export function CommandPalette({
                 </li>
               )}
 
-              {online && outputItems.map((item, offset) => {
+              {online && isSearching && (
+                <>
+                  <li aria-hidden="true"><CommandPaletteOutputSkeletonItem /></li>
+                  <li aria-hidden="true"><CommandPaletteOutputSkeletonItem /></li>
+                </>
+              )}
+
+              {online && !isSearching && outputItems.map((item, offset) => {
                 const out = item as OutputItem;
                 const i = outputStart + offset;
                 const isActive = i === selected;
@@ -325,6 +358,7 @@ export function CommandPalette({
                     <CommandPaletteOutputItem
                       item={out}
                       isActive={isActive}
+                      query={query}
                       onActivate={() => activate(i)}
                       onHover={() => setActiveIndex(i)}
                     />
@@ -334,13 +368,7 @@ export function CommandPalette({
 
               {showActionDivider && <li className="mx-4 my-1 h-px bg-border/60" role="separator" />}
 
-              {actionItems.length > 0 && (
-                <li className="px-4 pb-1 pt-1.5">
-                  <span className="font-mono text-[9px] font-medium tracking-[0.15em] uppercase text-muted-foreground/30">
-                    Actions
-                  </span>
-                </li>
-              )}
+              {actionItems.length > 0 && <CommandPaletteSectionHeader label="Actions" />}
 
               {actionItems.map((item, offset) => {
                 const act = item as ActionItem;
@@ -351,6 +379,7 @@ export function CommandPalette({
                     <CommandPaletteActionItem
                       item={act}
                       isActive={isActive}
+                      query={query}
                       onHover={() => setActiveIndex(i)}
                     />
                   </li>

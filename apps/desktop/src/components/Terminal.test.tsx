@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { createRef } from "react";
 import { render, act } from "@testing-library/react";
-import { Terminal } from "./Terminal";
+import { Terminal, type TerminalHandle } from "./Terminal";
 import { RendererPool } from "@/lib/rendererPool";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type { SessionEvent } from "@/lib/sessionStatus";
@@ -411,6 +412,14 @@ describe("Terminal onFirstSubmit prop", () => {
     expect(onFirstSubmit).toHaveBeenCalledTimes(1);
   });
 
+  it("invokes onFirstSubmit when the first turn ends in an object-form blocked event", () => {
+    const onFirstSubmit = vi.fn();
+    render(<Terminal {...baseProps} onFirstSubmit={onFirstSubmit} />);
+    act(() => { h.ptyOpts!.onEvent?.("submitted"); });
+    act(() => { h.ptyOpts!.onEvent?.({ type: "blocked", toolName: "Bash", toolTarget: "ls -la" }); });
+    expect(onFirstSubmit).toHaveBeenCalledTimes(1);
+  });
+
   it("does not invoke onFirstSubmit for 'submitted' alone (no completed turn yet)", () => {
     const onFirstSubmit = vi.fn();
     render(<Terminal {...baseProps} onFirstSubmit={onFirstSubmit} />);
@@ -598,6 +607,57 @@ describe("Terminal WebGL renderer attach repaint", () => {
     render(<Terminal {...baseProps} rendererPool={new RendererPool(16)} />);
 
     expect(h.refresh).not.toHaveBeenCalled();
+  });
+});
+
+describe("Terminal getVisibleScreen imperative handle", () => {
+  it("joins the visible rows (baseY .. baseY+rows) into newline-separated text", () => {
+    h.getLine.mockImplementation((i: number) => {
+      if (i === 0) return { translateToString: () => "first row", isWrapped: false };
+      if (i === 1) return { translateToString: () => "second row", isWrapped: false };
+      return null;
+    });
+
+    const ref = createRef<TerminalHandle>();
+    render(<Terminal {...baseProps} ref={ref} />);
+
+    const screen = ref.current!.getVisibleScreen();
+    const rows = screen.split("\n");
+    // Mock Terminal.rows = 24, baseY = 0.
+    expect(rows).toHaveLength(24);
+    expect(rows[0]).toBe("first row");
+    expect(rows[1]).toBe("second row");
+    expect(rows.slice(2).every((r) => r === "")).toBe(true);
+  });
+
+  it("reads exactly `rows` lines starting at baseY", () => {
+    const ref = createRef<TerminalHandle>();
+    render(<Terminal {...baseProps} ref={ref} />);
+    h.getLine.mockClear();
+
+    ref.current!.getVisibleScreen();
+
+    const calledIndices = h.getLine.mock.calls.map((c) => c[0]);
+    expect(calledIndices[0]).toBe(0);
+    expect(calledIndices).toContain(23);
+    expect(calledIndices).not.toContain(24);
+  });
+
+  it("returns newline-joined empty rows for a blank buffer", () => {
+    // Default mocked getLine returns null for every row.
+    const ref = createRef<TerminalHandle>();
+    render(<Terminal {...baseProps} ref={ref} />);
+
+    const screen = ref.current!.getVisibleScreen();
+    expect(screen).toBe("\n".repeat(23));
+  });
+
+  it("returns an empty string once the terminal is disposed", () => {
+    const ref = createRef<TerminalHandle>();
+    const { unmount } = render(<Terminal {...baseProps} ref={ref} />);
+    const handle = ref.current!;
+    unmount();
+    expect(handle.getVisibleScreen()).toBe("");
   });
 });
 

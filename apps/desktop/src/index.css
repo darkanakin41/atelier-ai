@@ -49,6 +49,8 @@
     /* Custom design tokens */
     --color-amber: var(--amber);
     --color-amber-dim: var(--amber-dim);
+    --color-signal-amber: var(--signal-amber);
+    --color-signal-amber-glow: var(--signal-amber-glow);
     --color-pulse: var(--pulse);
 
     --radius-sm: calc(var(--radius) * 0.75);
@@ -96,6 +98,10 @@
     --amber:        oklch(0.65  0.23  17);   /* crimson */
     --amber-dim:    oklch(0.50  0.17  17);
     --amber-glow:   oklch(0.63  0.23  17 / 20%);
+    /* Reserved for "needs a human decision" (approvals, global attention count) only.
+       Fixed regardless of .dev/.themed so it never collides with the brand accent those swap in. */
+    --signal-amber:      oklch(0.75  0.16  70);
+    --signal-amber-glow: oklch(0.75  0.16  70 / 22%);
     --pulse:        oklch(0.72  0.19  148);  /* green for running */
     --pulse-glow:   oklch(0.72  0.19  148 / 25%);
     --sky:          rgb(56 189 248);          /* sky for done */

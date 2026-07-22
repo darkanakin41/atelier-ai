@@ -40,6 +40,9 @@ const DEFAULT_RENDERER_POOL = new RendererPool(16);
 export type TerminalHandle = {
   exportBuffer: () => string;
   focus: () => void;
+  /** The currently visible rows only (not the full scrollback) — used to read
+   * a blocked pane's rendered prompt shape, e.g. for PermissionGate. */
+  getVisibleScreen: () => string;
 };
 
 type Props = {
@@ -119,6 +122,17 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       return lines.join("\n");
     },
     focus: () => { xtermRef.current?.focus(); },
+    getVisibleScreen: () => {
+      const term = xtermRef.current;
+      if (!term) return "";
+      const buf = term.buffer.active;
+      const start = buf.baseY;
+      const lines: string[] = [];
+      for (let i = start; i < start + term.rows; i++) {
+        lines.push(buf.getLine(i)?.translateToString(true) ?? "");
+      }
+      return lines.join("\n");
+    },
   }), []);
 
   const [searchOpen, setSearchOpen] = useState(false);
@@ -411,10 +425,11 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       onExit?.(code, Date.now() - startedAtRef.current);
     },
     onEvent: (event) => {
-      if (event === "submitted") {
+      const type = typeof event === "object" ? event.type : event;
+      if (type === "submitted") {
         turnPendingRef.current = true;
       } else if (
-        (event === "done" || event === "blocked") &&
+        (type === "done" || type === "blocked") &&
         turnPendingRef.current &&
         !firstSubmitFiredRef.current
       ) {

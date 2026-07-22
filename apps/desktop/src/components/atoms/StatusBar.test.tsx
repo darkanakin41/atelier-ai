@@ -43,4 +43,19 @@ describe("StatusBar", () => {
     render(<StatusBar sessionCount={0} backendConnected={false} backendConfigured={true} />);
     expect(screen.getByText("Disconnected")).toBeDefined();
   });
+
+  it("omits the blocked chip when blockedCount is 0 or omitted", () => {
+    render(<StatusBar sessionCount={0} backendConnected={false} backendConfigured={false} />);
+    expect(screen.queryByText(/need you/)).toBeNull();
+  });
+
+  it("shows the blocked chip in the singular for 1", () => {
+    render(<StatusBar sessionCount={0} backendConnected={false} backendConfigured={false} blockedCount={1} />);
+    expect(screen.getByText("1 needs you")).toBeDefined();
+  });
+
+  it("shows the blocked chip in the plural for >1", () => {
+    render(<StatusBar sessionCount={0} backendConnected={false} backendConfigured={false} blockedCount={3} />);
+    expect(screen.getByText("3 need you")).toBeDefined();
+  });
 });

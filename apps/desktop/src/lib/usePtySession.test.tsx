@@ -78,7 +78,7 @@ const mockStatus = vi.hoisted(() => ({
   stopLocal: vi.fn(),
   startRemote: vi.fn(),
   stopRemote: vi.fn(),
-  onStatusCb: undefined as undefined | ((event: string) => void),
+  onStatusCb: undefined as undefined | ((event: string, detail?: { toolName?: string; toolTarget?: string }) => void),
   unStatus: vi.fn(),
 }));
 vi.mock("./statusTransport", () => ({
@@ -87,7 +87,7 @@ vi.mock("./statusTransport", () => ({
     stopLocal: mockStatus.stopLocal,
     startRemote: mockStatus.startRemote,
     stopRemote: mockStatus.stopRemote,
-    onStatus: (_id: string, cb: (e: string) => void) => { mockStatus.onStatusCb = cb; return mockStatus.unStatus; },
+    onStatus: (_id: string, cb: (e: string, detail?: { toolName?: string; toolTarget?: string }) => void) => { mockStatus.onStatusCb = cb; return mockStatus.unStatus; },
   },
 }));
 
@@ -1053,6 +1053,101 @@ describe("usePtySession", () => {
     await act(async () => {});
     act(() => { mockStatus.onStatusCb?.("blocked"); });
     expect(onEvent).toHaveBeenCalledWith("blocked");
+  });
+
+  describe("tool/blocked event correlation", () => {
+    it("merges a preceding 'tool' detail into the next 'blocked' event", async () => {
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      const onEvent = vi.fn();
+      renderHook(() =>
+        usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], onEvent }),
+      );
+      await act(async () => {});
+      act(() => {
+        mockStatus.onStatusCb?.("tool", { toolName: "Bash", toolTarget: "rm -rf /tmp" });
+        mockStatus.onStatusCb?.("blocked");
+      });
+      expect(onEvent).toHaveBeenCalledWith({ type: "blocked", toolName: "Bash", toolTarget: "rm -rf /tmp" });
+      expect(onEvent).not.toHaveBeenCalledWith("blocked");
+    });
+
+    it("does not emit the 'tool' event itself — it only caches detail", async () => {
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      const onEvent = vi.fn();
+      renderHook(() =>
+        usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], onEvent }),
+      );
+      await act(async () => {});
+      act(() => { mockStatus.onStatusCb?.("tool", { toolName: "Bash" }); });
+      expect(onEvent).not.toHaveBeenCalled();
+    });
+
+    it("leaves 'blocked' a plain string when no 'tool' event preceded it", async () => {
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      const onEvent = vi.fn();
+      renderHook(() =>
+        usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], onEvent }),
+      );
+      await act(async () => {});
+      act(() => { mockStatus.onStatusCb?.("blocked"); });
+      expect(onEvent).toHaveBeenCalledWith("blocked");
+    });
+
+    it("clears cached tool detail on 'started', so a later 'blocked' stays plain", async () => {
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      const onEvent = vi.fn();
+      renderHook(() =>
+        usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], onEvent }),
+      );
+      await act(async () => {});
+      act(() => {
+        mockStatus.onStatusCb?.("tool", { toolName: "Bash", toolTarget: "ls" });
+        mockStatus.onStatusCb?.("started");
+        mockStatus.onStatusCb?.("blocked");
+      });
+      expect(onEvent).toHaveBeenCalledWith("started");
+      expect(onEvent).toHaveBeenCalledWith("blocked");
+      expect(onEvent).not.toHaveBeenCalledWith(expect.objectContaining({ type: "blocked" }));
+    });
+
+    it("clears cached tool detail on 'done', so a later 'blocked' stays plain", async () => {
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      const onEvent = vi.fn();
+      renderHook(() =>
+        usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], onEvent }),
+      );
+      await act(async () => {});
+      act(() => {
+        mockStatus.onStatusCb?.("tool", { toolName: "Bash", toolTarget: "ls" });
+        mockStatus.onStatusCb?.("done");
+        mockStatus.onStatusCb?.("blocked");
+      });
+      expect(onEvent).toHaveBeenCalledWith("done");
+      expect(onEvent).toHaveBeenCalledWith("blocked");
+      expect(onEvent).not.toHaveBeenCalledWith(expect.objectContaining({ type: "blocked" }));
+    });
+
+    it("clears the cached detail once consumed, so a second bare 'blocked' does not inherit stale tool data", async () => {
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      const onEvent = vi.fn();
+      renderHook(() =>
+        usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], onEvent }),
+      );
+      await act(async () => {});
+      act(() => {
+        mockStatus.onStatusCb?.("tool", { toolName: "Bash", toolTarget: "ls" });
+        mockStatus.onStatusCb?.("blocked");
+        mockStatus.onStatusCb?.("blocked");
+      });
+      expect(onEvent).toHaveBeenNthCalledWith(1, { type: "blocked", toolName: "Bash", toolTarget: "ls" });
+      expect(onEvent).toHaveBeenNthCalledWith(2, "blocked");
+    });
   });
 
   it("does not classify (scrape screen) when deterministic", async () => {

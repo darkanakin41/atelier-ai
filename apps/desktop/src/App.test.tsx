@@ -96,6 +96,8 @@ const mockStore = vi.hoisted(() => ({
   runScript: vi.fn(),
   addLogSession: vi.fn(),
   openPreviewPane: vi.fn(),
+  focusNextBlockedSession: vi.fn(),
+  blockedSessionCount: 0,
 }));
 
 vi.mock("@/store/workspaces", () => ({
@@ -105,6 +107,7 @@ vi.mock("@/store/workspaces", () => ({
   ),
   useActiveWorkspace: () => mockStore.workspaces.find((w) => w.id === mockStore.activeId),
   useActiveLayout: () => (mockStore.activeId ? mockStore.layouts[mockStore.activeId] : undefined),
+  useBlockedSessionCount: () => mockStore.blockedSessionCount,
 }));
 
 vi.mock("@/store/settings", () => ({
@@ -297,6 +300,8 @@ beforeEach(() => {
   mockStore.workspaces = [];
   mockStore.activeId = null;
   mockStore.layouts = {};
+  mockStore.blockedSessionCount = 0;
+  mockStore.focusNextBlockedSession.mockReset();
   mockClaudeAccounts.hostActiveAccount = {};
   eventApi.quitRequestedCb = undefined;
   eventApi.listen.mockClear();
@@ -382,6 +387,45 @@ describe("isWorkbenchSpace — header controls visibility", () => {
     mockStore.activeId = null;
     renderApp();
     expect(screen.queryByTitle(/Show panel|Hide panel/i)).not.toBeInTheDocument();
+  });
+});
+
+describe("header — needs-you chip", () => {
+  it("does not render the chip when blockedSessionCount is 0", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    mockStore.blockedSessionCount = 0;
+    renderApp();
+    expect(screen.queryByText(/need/)).not.toBeInTheDocument();
+  });
+
+  it("renders '1 needs you' in the singular", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    mockStore.blockedSessionCount = 1;
+    renderApp();
+    expect(screen.getAllByText("1 needs you").length).toBeGreaterThan(0);
+  });
+
+  it("renders '2 need you' in the plural", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    mockStore.blockedSessionCount = 2;
+    renderApp();
+    expect(screen.getAllByText("2 need you").length).toBeGreaterThan(0);
+  });
+
+  it("calls focusNextBlockedSession when clicked", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    mockStore.blockedSessionCount = 1;
+    renderApp();
+    fireEvent.click(screen.getByRole("button", { name: "1 needs you" }));
+    expect(mockStore.focusNextBlockedSession).toHaveBeenCalledTimes(1);
   });
 });
 

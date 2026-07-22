@@ -26,6 +26,7 @@ function makeItem(overrides: Partial<OutputItem> = {}): OutputItem {
 const DEFAULT_PROPS = {
   item: makeItem(),
   isActive: false,
+  query: "",
   onActivate: vi.fn(),
   onHover: vi.fn(),
 };
@@ -53,5 +54,12 @@ describe("CommandPaletteOutputItem", () => {
     render(<CommandPaletteOutputItem {...DEFAULT_PROPS} onHover={onHover} />);
     fireEvent.mouseEnter(screen.getByRole("button"));
     expect(onHover).toHaveBeenCalledTimes(1);
+  });
+
+  it("highlights the matched substring of the snippet when a query is given", () => {
+    render(<CommandPaletteOutputItem {...DEFAULT_PROPS} item={makeItem({ snippet: "matched output text" })} query="output" />);
+    const highlighted = screen.getByText("output");
+    expect(highlighted.tagName).toBe("SPAN");
+    expect(highlighted).toHaveStyle({ color: "var(--amber)" });
   });
 });

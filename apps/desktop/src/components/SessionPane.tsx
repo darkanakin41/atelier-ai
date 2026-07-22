@@ -1,21 +1,22 @@
 import { useDraggable, useDroppable, useDndContext } from "@dnd-kit/core";
 import { CSS } from "@dnd-kit/utilities";
-import { GripVertical, Download, X, RotateCcw, Maximize2, Minimize2, SplitSquareHorizontal, SplitSquareVertical, Bookmark, BookmarkCheck, Bell, BellOff, Pencil, StickyNote } from "lucide-react";
+import { GripVertical, Download, X, RotateCcw, Maximize2, Minimize2, SplitSquareHorizontal, SplitSquareVertical, Bookmark, BookmarkCheck, Bell, BellOff, Pencil, StickyNote, MoreHorizontal } from "lucide-react";
 import { useEffect, useRef, memo } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { cn } from "@/lib/utils";
-import { FLAGGED_COLOR } from "@/lib/flagColors";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Terminal, type TerminalHandle } from "@/components/Terminal";
 import { CodeViewer } from "@/components/organisms/CodeViewer";
+import { PermissionGate } from "@/components/organisms/PermissionGate";
 import { StatusDot } from "@/components/atoms/StatusDot";
 import { PaneIdentityBadge } from "@/components/atoms/PaneIdentityBadge";
 import { PaneDropZone } from "@/components/atoms/PaneDropZone";
 import { derivePaneIdentity } from "@/lib/paneIdentity";
 import { ControlHandoffBar } from "@/components/organisms/ControlHandoffBar";
 import { HandoffNoteBanner } from "@/components/molecules/HandoffNoteBanner";
+import { OverflowMenuItem } from "@/components/molecules/OverflowMenuItem";
 import { useConfirm } from "@/lib/useConfirm";
 import { useConfirmedPaneClose } from "@/lib/useConfirmedPaneClose";
 import { computeDropZone } from "@/lib/dropZone";
@@ -119,6 +120,22 @@ export const SessionPane = memo(function SessionPane({
   const [noteOpen, setNoteOpen] = useState(false);
   const [noteDraft, setNoteDraft] = useState("");
   const [noteDismissed, setNoteDismissed] = useState(false);
+  const [overflowOpen, setOverflowOpen] = useState(false);
+  // Detail for the currently blocked prompt (if the status hooks captured
+  // it) — kept in local pane state rather than the workspace store, since
+  // it's ephemeral UI detail, not persisted session data. Only an
+  // object-form "blocked" event carries detail; every other event (including
+  // a plain-string "blocked" from the classifyScreen fallback) clears it, so
+  // a stale tool/target can't linger into the next prompt.
+  const [pendingTool, setPendingTool] = useState<{ toolName?: string; toolTarget?: string } | undefined>();
+  const handleEvent = (event: SessionEvent) => {
+    if (typeof event === "object" && event.type === "blocked") {
+      setPendingTool({ toolName: event.toolName, toolTarget: event.toolTarget });
+    } else {
+      setPendingTool(undefined);
+    }
+    onEvent?.(event);
+  };
   useEffect(() => setNoteDismissed(false), [session.handoffNote]);
   const termRef = useRef<TerminalHandle | null>(null);
   const [controlState, setControlState] = useState<ControlState | null>(null);
@@ -142,16 +159,6 @@ export const SessionPane = memo(function SessionPane({
     });
     if (!path) return;
     await invoke("write_text_file", { path, content });
-  };
-
-  const handleFlag = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    onFlag?.(!session.flagged);
-  };
-
-  const handleMute = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    onMute?.(!session.muted);
   };
 
   const handleSaveNote = () => {
@@ -246,6 +253,13 @@ export const SessionPane = memo(function SessionPane({
           "flex h-7 shrink-0 items-center gap-1 px-1.5",
           isActive ? "bg-muted/50" : "bg-muted/15",
         )}
+        style={{
+          // Opacity alone (bg-muted/50 vs /15) is a subtle signal across a
+          // multi-pane grid — an accent border on the focused pane's header
+          // makes focus legible at a glance, in addition to the pane-wide
+          // top-glow line above.
+          borderBottom: isActive ? "1px solid color-mix(in srgb, var(--amber) 55%, transparent)" : "1px solid transparent",
+        }}
       >
         <button
           type="button"
@@ -310,6 +324,9 @@ export const SessionPane = memo(function SessionPane({
           </span>
         )}
 
+        {/* Only the 3 actions used mid-flow stay always-visible; everything
+            else lives in the overflow menu below so the header never
+            reflows as a pane resizes. */}
         <button
           type="button"
           onClick={(e) => { e.stopPropagation(); onSplit("horizontal"); }}
@@ -321,16 +338,6 @@ export const SessionPane = memo(function SessionPane({
         </button>
         <button
           type="button"
-          onClick={(e) => { e.stopPropagation(); onSplit("vertical"); }}
-          className="rounded p-0.5 text-muted-foreground/25 transition-colors hover:bg-muted/60 hover:text-foreground"
-          tabIndex={-1}
-          title="Split down"
-        >
-          <SplitSquareVertical className="size-3" />
-        </button>
-        <div className="w-px h-3 bg-border/40 mx-0.5 shrink-0" />
-        <button
-          type="button"
           onClick={(e) => { e.stopPropagation(); onToggleFullscreen(); }}
           className="rounded p-0.5 text-muted-foreground/25 transition-colors hover:bg-muted/60 hover:text-foreground"
           tabIndex={-1}
@@ -338,18 +345,6 @@ export const SessionPane = memo(function SessionPane({
         >
           {isFullscreen ? <Minimize2 className="size-3" /> : <Maximize2 className="size-3" />}
         </button>
-        <div className="w-px h-3 bg-border/40 mx-0.5 shrink-0" />
-        {session.kind !== "preview" && session.kind !== "file" && (
-          <button
-            type="button"
-            onClick={(e) => { e.stopPropagation(); void confirmReset({ title: "Reset session?", description: "The running process will be killed and the pane cleared.", confirmLabel: "Reset", destructive: true }).then((ok) => { if (ok) onReset(); }); }}
-            className="rounded p-0.5 text-muted-foreground/25 transition-colors hover:bg-muted/60 hover:text-foreground"
-            tabIndex={-1}
-            title="Reset session"
-          >
-            <RotateCcw className="size-3" />
-          </button>
-        )}
         <button
           type="button"
           onClick={(e) => { e.stopPropagation(); requestClose(session.status, onClose); }}
@@ -360,113 +355,106 @@ export const SessionPane = memo(function SessionPane({
           <X className="size-3" />
         </button>
         <div className="w-px h-3 bg-border/40 mx-0.5 shrink-0" />
-        {session.kind !== "preview" && session.kind !== "file" && (
-          <button
-            type="button"
-            onClick={(e) => { e.stopPropagation(); void handleExport(); }}
-            className="rounded p-0.5 text-muted-foreground/25 transition-colors hover:bg-muted/60 hover:text-foreground"
-            tabIndex={-1}
-            title="Export transcript"
-          >
-            <Download className="size-3" />
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={handleFlag}
-          className={cn(
-            "rounded p-0.5 transition-colors hover:bg-muted/60",
-            session.flagged
-              ? `${FLAGGED_COLOR} hover:text-sky-300`
-              : "text-muted-foreground/50 hover:text-foreground",
-          )}
-          tabIndex={-1}
-          title={session.flagged ? "Clear follow-up flag" : "Flag for follow-up"}
-        >
-          {session.flagged ? <BookmarkCheck className="size-3" /> : <Bookmark className="size-3" />}
-        </button>
 
-        <button
-          type="button"
-          onClick={handleMute}
-          className={cn(
-            "rounded p-0.5 transition-colors hover:bg-muted/60",
-            session.muted
-              ? `${FLAGGED_COLOR} hover:text-sky-300`
-              : "text-muted-foreground/50 hover:text-foreground",
-          )}
-          tabIndex={-1}
-          title={session.muted ? "Unmute notifications" : "Mute notifications"}
-        >
-          {session.muted ? <BellOff className="size-3" /> : <Bell className="size-3" />}
-        </button>
-
-        <Popover
-          open={noteOpen}
-          onOpenChange={(open) => {
-            setNoteOpen(open);
-            if (open) setNoteDraft(session.handoffNote ?? "");
-          }}
-        >
+        <Popover open={overflowOpen} onOpenChange={setOverflowOpen}>
           <PopoverTrigger asChild>
             <button
               type="button"
               onClick={(e) => e.stopPropagation()}
-              className={cn(
-                "rounded p-0.5 transition-colors hover:bg-muted/60",
-                session.handoffNote
-                  ? `${FLAGGED_COLOR} hover:text-sky-300`
-                  : "text-muted-foreground/50 hover:text-foreground",
-              )}
+              className="flex size-4 shrink-0 items-center justify-center rounded text-muted-foreground/25 transition-colors hover:bg-muted/60 hover:text-foreground"
               tabIndex={-1}
-              title={session.handoffNote ? "Edit handoff note" : "Add handoff note"}
+              title="More actions"
             >
-              <StickyNote className="size-3" />
+              <MoreHorizontal className="size-3" />
             </button>
           </PopoverTrigger>
-          <PopoverContent onClick={(e) => e.stopPropagation()} className="w-64" align="end">
-            <label
-              htmlFor={`handoff-note-${session.sessionId}`}
-              className="font-mono text-[10px] tracking-wider text-muted-foreground/70 uppercase"
-            >
-              Handoff note
-            </label>
-            <textarea
-              id={`handoff-note-${session.sessionId}`}
-              value={noteDraft}
-              onChange={(e) => setNoteDraft(e.target.value)}
-              rows={3}
-              placeholder="What's left, what to watch for…"
-              className="w-full resize-none rounded border border-border/40 bg-background p-1.5 text-xs outline-none focus:border-border"
+          <PopoverContent onClick={(e) => e.stopPropagation()} className="w-44 p-1" align="end">
+            <OverflowMenuItem
+              icon={SplitSquareVertical}
+              label="Split down"
+              onClick={() => { setOverflowOpen(false); onSplit("vertical"); }}
             />
-            <button
-              type="button"
-              onClick={handleSaveNote}
-              className="self-end rounded border border-border/40 px-2 py-0.5 text-[10px] font-medium transition-colors hover:bg-muted/60"
+            {session.kind !== "preview" && session.kind !== "file" && (
+              <>
+                <OverflowMenuItem
+                  icon={RotateCcw}
+                  label="Reset session"
+                  onClick={() => { setOverflowOpen(false); void confirmReset({ title: "Reset session?", description: "The running process will be killed and the pane cleared.", confirmLabel: "Reset", destructive: true }).then((ok) => { if (ok) onReset(); }); }}
+                />
+                <OverflowMenuItem
+                  icon={Download}
+                  label="Export transcript"
+                  onClick={() => { setOverflowOpen(false); void handleExport(); }}
+                />
+              </>
+            )}
+            <OverflowMenuItem
+              icon={session.flagged ? BookmarkCheck : Bookmark}
+              label={session.flagged ? "Clear follow-up flag" : "Flag for follow-up"}
+              active={session.flagged}
+              onClick={() => { setOverflowOpen(false); onFlag?.(!session.flagged); }}
+            />
+            <OverflowMenuItem
+              icon={session.muted ? BellOff : Bell}
+              label={session.muted ? "Unmute notifications" : "Mute notifications"}
+              active={session.muted}
+              onClick={() => { setOverflowOpen(false); onMute?.(!session.muted); }}
+            />
+            <Popover
+              open={noteOpen}
+              onOpenChange={(open) => {
+                // Note: intentionally does NOT close the overflow menu — its
+                // PopoverContent is this popover's parent in the tree, so
+                // closing it here would unmount the note editor before it
+                // could open.
+                setNoteOpen(open);
+                if (open) setNoteDraft(session.handoffNote ?? "");
+              }}
             >
-              Save
-            </button>
+              <PopoverTrigger asChild>
+                <OverflowMenuItem
+                  icon={StickyNote}
+                  label={session.handoffNote ? "Edit handoff note" : "Add handoff note"}
+                  active={!!session.handoffNote}
+                />
+              </PopoverTrigger>
+              <PopoverContent onClick={(e) => e.stopPropagation()} className="w-64" align="end">
+                <label
+                  htmlFor={`handoff-note-${session.sessionId}`}
+                  className="font-mono text-[10px] tracking-wider text-muted-foreground/70 uppercase"
+                >
+                  Handoff note
+                </label>
+                <textarea
+                  id={`handoff-note-${session.sessionId}`}
+                  value={noteDraft}
+                  onChange={(e) => setNoteDraft(e.target.value)}
+                  rows={3}
+                  placeholder="What's left, what to watch for…"
+                  className="w-full resize-none rounded border border-border/40 bg-background p-1.5 text-xs outline-none focus:border-border"
+                />
+                <button
+                  type="button"
+                  onClick={handleSaveNote}
+                  className="self-end rounded border border-border/40 px-2 py-0.5 text-[10px] font-medium transition-colors hover:bg-muted/60"
+                >
+                  Save
+                </button>
+              </PopoverContent>
+            </Popover>
           </PopoverContent>
         </Popover>
       </div>
 
-      {/* Waiting-for-input banner — absolute overlay so toggling it never resizes
-          the terminal (a height change would trigger fit() and jump the viewport). */}
+      {/* Permission gate — absolute overlay so toggling it never resizes the
+          terminal (a height change would trigger fit() and jump the viewport). */}
       {session.status === "blocked" && (
-        <div
-          className="pointer-events-none absolute inset-x-0 top-7 z-20 flex items-center gap-1.5 px-2 py-1 font-mono text-[9px] tracking-widest"
-          style={{
-            borderBottom: "1px solid color-mix(in srgb, var(--amber) 45%, transparent)",
-            background: "color-mix(in srgb, var(--amber) 22%, #0a0a0a)",
-            color: "var(--amber)",
-          }}
-        >
-          <span
-            className="inline-block size-1.5 shrink-0 rounded-full pulse-running"
-            style={{ backgroundColor: "var(--amber)", boxShadow: "0 0 4px var(--amber-glow)" }}
-          />
-          WAITING FOR INPUT
-        </div>
+        <PermissionGate
+          ptyId={ptyId}
+          toolName={pendingTool?.toolName}
+          toolTarget={pendingTool?.toolTarget}
+          getScreen={() => termRef.current?.getVisibleScreen() ?? ""}
+        />
       )}
 
       {session.kind === "watch" && controlState && (
@@ -530,7 +518,7 @@ export const SessionPane = memo(function SessionPane({
               fontSize={fontSize}
               visible={visible}
               onExit={onExit}
-              onEvent={onEvent}
+              onEvent={handleEvent}
               onShortcut={onShortcut}
               onTitle={onTitleDetected}
               onCwdChange={onCwdChange}

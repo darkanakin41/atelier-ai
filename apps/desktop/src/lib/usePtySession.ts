@@ -309,7 +309,24 @@ export function usePtySession(
       }
 
       if (deterministic) {
-        unStatus = statusTransport.onStatus(ptySessionId, (e) => options.onEvent?.(e as SessionEvent));
+        // "tool" (from the PreToolUse hook relay) fires for every tool call,
+        // not just ones needing permission — cache its detail and attach it
+        // to the *next* "blocked" event rather than treating it as a status
+        // transition on its own (see status_integration.rs's CLAUDE_HOOKS).
+        let pendingTool: { toolName?: string; toolTarget?: string } | undefined;
+        unStatus = statusTransport.onStatus(ptySessionId, (e, detail) => {
+          if (e === "tool") {
+            pendingTool = detail;
+            return;
+          }
+          if (e === "blocked" && (pendingTool?.toolName || pendingTool?.toolTarget)) {
+            options.onEvent?.({ type: "blocked", ...pendingTool });
+            pendingTool = undefined;
+            return;
+          }
+          if (e === "started" || e === "done") pendingTool = undefined;
+          options.onEvent?.(e as SessionEvent);
+        });
         if (options.remoteHost) {
           statusTransport.startRemote(ptySessionId, options.remoteHost, options.statusPath!);
         } else {

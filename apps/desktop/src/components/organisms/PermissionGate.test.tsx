@@ -1,0 +1,66 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+
+const { mockWrite } = vi.hoisted(() => ({ mockWrite: vi.fn() }));
+vi.mock("@/lib/SessionManager", () => ({
+  default: { write: mockWrite },
+}));
+
+import { PermissionGate } from "./PermissionGate";
+
+const YES_NO_SCREEN = "Do you want to proceed?\n❯ 1. Yes\n  2. No\n";
+
+beforeEach(() => {
+  mockWrite.mockClear();
+});
+
+describe("PermissionGate", () => {
+  it("shows a generic label when toolName is unavailable", () => {
+    render(<PermissionGate ptyId="p1" getScreen={() => YES_NO_SCREEN} />);
+    expect(screen.getByText("Needs you")).toBeInTheDocument();
+  });
+
+  it("shows the tool name in the label when available", () => {
+    render(<PermissionGate ptyId="p1" toolName="Write" getScreen={() => YES_NO_SCREEN} />);
+    expect(screen.getByText("Needs you — Write")).toBeInTheDocument();
+  });
+
+  it("shows the basename of a file-path target", () => {
+    render(
+      <PermissionGate ptyId="p1" toolName="Write" toolTarget="/a/b/SessionPane.tsx" getScreen={() => YES_NO_SCREEN} />,
+    );
+    expect(screen.getByText("SessionPane.tsx")).toBeInTheDocument();
+  });
+
+  it("omits the target line entirely when toolTarget is unavailable", () => {
+    render(<PermissionGate ptyId="p1" toolName="Write" getScreen={() => YES_NO_SCREEN} />);
+    expect(screen.queryByText("SessionPane.tsx")).not.toBeInTheDocument();
+  });
+
+  it("approve writes the keystrokes computed from the current screen", async () => {
+    render(<PermissionGate ptyId="p1" getScreen={() => YES_NO_SCREEN} />);
+    await userEvent.click(screen.getByRole("button", { name: "Approve" }));
+    expect(mockWrite).toHaveBeenCalledWith("p1", "\r");
+  });
+
+  it("deny writes the down-arrow + enter sequence when Yes is the highlighted default", async () => {
+    render(<PermissionGate ptyId="p1" getScreen={() => YES_NO_SCREEN} />);
+    await userEvent.click(screen.getByRole("button", { name: "Deny" }));
+    expect(mockWrite).toHaveBeenCalledWith("p1", "\x1b[B\r");
+  });
+
+  it("does not write anything when the prompt shape can't be confidently read", async () => {
+    render(<PermissionGate ptyId="p1" getScreen={() => "Do you want to proceed? (y/n)\n"} />);
+    await userEvent.click(screen.getByRole("button", { name: "Approve" }));
+    expect(mockWrite).not.toHaveBeenCalled();
+  });
+
+  it("reads the screen fresh at click time, not at render time", async () => {
+    let screenText = "  1. Yes\n  2. No\n"; // no cursor yet
+    render(<PermissionGate ptyId="p1" getScreen={() => screenText} />);
+    screenText = YES_NO_SCREEN; // cursor now visible on Yes
+    await userEvent.click(screen.getByRole("button", { name: "Approve" }));
+    expect(mockWrite).toHaveBeenCalledWith("p1", "\r");
+  });
+});

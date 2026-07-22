@@ -9,14 +9,18 @@ pub const SENTINEL: &str = "atelier-status-hook";
 
 /// One event this integration manages: `source_event` is the harness's own
 /// hook-event name (e.g. Claude's "Stop"), `mapped` is the SessionEvent
-/// string written to the status file ("started"/"done"/"blocked"), `matcher`
-/// narrows the hook to a specific notification subtype when the harness
-/// supports it (e.g. Claude's "permission_prompt").
+/// string written to the status file ("started"/"done"/"blocked"/"tool"),
+/// `matcher` narrows the hook to a specific notification subtype when the
+/// harness supports it (e.g. Claude's "permission_prompt"). `captures_tool_data`
+/// marks an event (Claude's "PreToolUse") whose hook command must parse the
+/// tool-call JSON piped on stdin rather than just echo a static event blob —
+/// see `hook_command_tool_relay`.
 #[derive(Debug, PartialEq, Eq)]
 pub struct ManagedEvent {
     pub source_event: &'static str,
     pub mapped: &'static str,
     pub matcher: Option<&'static str>,
+    pub captures_tool_data: bool,
 }
 
 /// Describes one JSON-hook-array harness: where its hook config file lives
@@ -40,6 +44,26 @@ pub fn hook_command(mapped: &str, os: &str) -> String {
         format!(
             "[ -n \"$ATELIER_STATUS_FILE\" ] && printf '{{\"ts\":%s,\"event\":\"{mapped}\"}}\\n' \"$(date +%s%3N)\" >> \"$ATELIER_STATUS_FILE\" # {SENTINEL}"
         )
+    }
+}
+
+/// Hook command for an event that needs the tool-call JSON stdin parses with
+/// serde_json (not hand-rolled string/regex parsing) — so the command
+/// re-invokes this same binary (`<exe> --status-hook-tool`) rather than doing
+/// the parsing inline in shell. Stdin passes through untouched to the child
+/// process in both PowerShell's `&` and a plain POSIX command invocation, so
+/// Claude Code's piped JSON reaches the relay unchanged.
+pub fn hook_command_tool_relay(os: &str) -> String {
+    let exe = std::env::current_exe()
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| "atelier-ai".to_string());
+    // `exe` is interpolated unquoted-escaped into a shell command string. It is the
+    // app's own install path (not external input), so we assume it contains no literal
+    // `"` that would break out of the surrounding quotes — safe under the trust model.
+    if os == "windows" {
+        format!("if ($env:ATELIER_STATUS_FILE) {{ & \"{exe}\" --status-hook-tool }} # {SENTINEL}")
+    } else {
+        format!("[ -n \"$ATELIER_STATUS_FILE\" ] && \"{exe}\" --status-hook-tool # {SENTINEL}")
     }
 }
 
@@ -76,9 +100,14 @@ pub fn merge_status_hooks(settings: &mut Value, os: &str, cfg: &JsonHookConfig) 
         if let Some(m) = event.matcher {
             group.insert("matcher".into(), json!(m));
         }
+        let command = if event.captures_tool_data {
+            hook_command_tool_relay(os)
+        } else {
+            hook_command(event.mapped, os)
+        };
         let mut cmd_obj = Map::new();
         cmd_obj.insert("type".into(), json!("command"));
-        cmd_obj.insert("command".into(), json!(hook_command(event.mapped, os)));
+        cmd_obj.insert("command".into(), json!(command));
         if os == "windows" {
             cmd_obj.insert("shell".into(), json!("powershell"));
         }
@@ -185,9 +214,10 @@ mod tests {
     const CLAUDE: JsonHookConfig = JsonHookConfig {
         path_components: &[".claude", "settings.json"],
         managed_events: &[
-            ManagedEvent { source_event: "UserPromptSubmit", mapped: "started", matcher: None },
-            ManagedEvent { source_event: "Stop", mapped: "done", matcher: None },
-            ManagedEvent { source_event: "Notification", mapped: "blocked", matcher: Some("permission_prompt") },
+            ManagedEvent { source_event: "UserPromptSubmit", mapped: "started", matcher: None, captures_tool_data: false },
+            ManagedEvent { source_event: "Stop", mapped: "done", matcher: None, captures_tool_data: false },
+            ManagedEvent { source_event: "Notification", mapped: "blocked", matcher: Some("permission_prompt"), captures_tool_data: false },
+            ManagedEvent { source_event: "PreToolUse", mapped: "tool", matcher: None, captures_tool_data: true },
         ],
     };
 
@@ -318,5 +348,29 @@ mod tests {
     #[test]
     fn remote_settings_path_is_home_relative() {
         assert_eq!(remote_settings_path(&CLAUDE), "~/.claude/settings.json");
+    }
+
+    #[test]
+    fn tool_relay_command_is_env_gated_and_marked() {
+        let win = hook_command_tool_relay("windows");
+        assert!(win.contains("$env:ATELIER_STATUS_FILE"));
+        assert!(win.contains("--status-hook-tool"));
+        assert!(win.contains(SENTINEL));
+
+        let unix = hook_command_tool_relay("unix");
+        assert!(unix.contains("$ATELIER_STATUS_FILE"));
+        assert!(unix.contains("--status-hook-tool"));
+        assert!(unix.contains(SENTINEL));
+    }
+
+    #[test]
+    fn pre_tool_use_hook_uses_the_relay_command_not_the_static_echo() {
+        let mut settings = json!({});
+        merge_status_hooks(&mut settings, "unix", &CLAUDE);
+
+        let pre_tool_use = settings["hooks"]["PreToolUse"].as_array().unwrap();
+        let command = pre_tool_use[0]["hooks"].as_array().unwrap()[0]["command"].as_str().unwrap();
+        assert!(command.contains("--status-hook-tool"));
+        assert!(!command.contains("\"event\":\"tool\""));
     }
 }

@@ -1,5 +1,6 @@
 import { FileSearch } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { highlightMatch } from "@/lib/highlightMatch";
 
 export type OutputItem = {
   kind: "output";
@@ -13,11 +14,12 @@ export type OutputItem = {
 type Props = {
   item: OutputItem;
   isActive: boolean;
+  query: string;
   onActivate: () => void;
   onHover: () => void;
 };
 
-export function CommandPaletteOutputItem({ item, isActive, onActivate, onHover }: Props) {
+export function CommandPaletteOutputItem({ item, isActive, query, onActivate, onHover }: Props) {
   return (
     <button
       type="button"
@@ -37,7 +39,7 @@ export function CommandPaletteOutputItem({ item, isActive, onActivate, onHover }
           {item.workspaceName}
         </span>
         <span className="block truncate font-mono text-[10px] text-muted-foreground/50">
-          {item.snippet}
+          {highlightMatch(item.snippet, query)}
         </span>
       </span>
     </button>

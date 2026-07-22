@@ -2,6 +2,7 @@ import { StatusDot } from "@/components/atoms/StatusDot";
 import { WorkspaceTypeIcon } from "@/components/atoms/WorkspaceTypeIcon";
 import { RemoteHostIcon } from "@/components/atoms/RemoteHostIcon";
 import { workspaceFolderLabel } from "@/lib/workspaceType";
+import { highlightMatch } from "@/lib/highlightMatch";
 import { cn } from "@/lib/utils";
 
 export type WorkspaceItem = {
@@ -17,11 +18,12 @@ export type WorkspaceItem = {
 type Props = {
   item: WorkspaceItem;
   isActive: boolean;
+  query: string;
   onActivate: () => void;
   onHover: () => void;
 };
 
-export function CommandPaletteWorkspaceItem({ item, isActive, onActivate, onHover }: Props) {
+export function CommandPaletteWorkspaceItem({ item, isActive, query, onActivate, onHover }: Props) {
   return (
     <button
       type="button"
@@ -39,7 +41,7 @@ export function CommandPaletteWorkspaceItem({ item, isActive, onActivate, onHove
           style={{ color: isActive ? "var(--amber)" : undefined }}
         >
           <WorkspaceTypeIcon type={item.type} className="size-3 shrink-0 opacity-60" />
-          <span className="truncate">{item.name}</span>
+          <span className="truncate">{highlightMatch(item.name, query)}</span>
         </span>
         <span className="block truncate font-mono text-[10px] text-muted-foreground/40">
           {workspaceFolderLabel(item.type, item.folder)}

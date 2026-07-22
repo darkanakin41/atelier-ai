@@ -73,6 +73,20 @@ function makeSession(overrides?: Partial<Session>): Session {
   return { sessionId: "s1", kind: "agent", status: "working", ...overrides };
 }
 
+// Reset/Export/Split-down/Flag/Mute/Handoff-note now live inside the header's
+// overflow menu — open it before interacting with any of them.
+function openOverflow() {
+  fireEvent.click(screen.getByTitle("More actions"));
+}
+
+// Fire the latest Terminal's onEvent (the pane's handleEvent) — used to drive
+// the pane's blocked/tool-detail state machine from tests.
+function emitEvent(event: unknown) {
+  const calls = vi.mocked(Terminal).mock.calls;
+  const onEvent = calls[calls.length - 1]?.[0].onEvent as ((e: unknown) => void) | undefined;
+  onEvent?.(event);
+}
+
 const baseProps = {
   index: 0,
   isActive: false,
@@ -93,20 +107,57 @@ const baseProps = {
   visible: true,
 };
 
-describe("SessionPane waiting banner", () => {
+describe("SessionPane permission gate", () => {
   it("is hidden when status is working", () => {
     render(<SessionPane {...baseProps} session={makeSession({ status: "working" })} />);
-    expect(screen.queryByText(/waiting for input/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/needs you/i)).not.toBeInTheDocument();
   });
 
   it("is hidden when status is exited", () => {
     render(<SessionPane {...baseProps} session={makeSession({ status: "exited" })} />);
-    expect(screen.queryByText(/waiting for input/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/needs you/i)).not.toBeInTheDocument();
   });
 
-  it("is shown when status is blocked", () => {
+  it("is shown when status is blocked, with the generic label absent tool detail", () => {
     render(<SessionPane {...baseProps} session={makeSession({ status: "blocked" })} />);
-    expect(screen.getByText(/waiting for input/i)).toBeInTheDocument();
+    expect(screen.getByText("Needs you")).toBeInTheDocument();
+  });
+
+  it("shows the tool name and target once a blocked event carries them", () => {
+    render(<SessionPane {...baseProps} session={makeSession({ status: "blocked" })} />);
+    const calls = vi.mocked(Terminal).mock.calls;
+    const onEvent = calls[calls.length - 1]?.[0].onEvent as
+      | ((e: { type: "blocked"; toolName?: string; toolTarget?: string }) => void)
+      | undefined;
+    act(() => onEvent?.({ type: "blocked", toolName: "Write", toolTarget: "/a/b/SessionPane.tsx" }));
+    expect(screen.getByText("Needs you — Write")).toBeInTheDocument();
+    expect(screen.getByText("SessionPane.tsx")).toBeInTheDocument();
+  });
+
+  it("clears the cached tool detail when a subsequent non-blocked event arrives", () => {
+    render(<SessionPane {...baseProps} session={makeSession({ status: "blocked" })} />);
+    act(() => emitEvent({ type: "blocked", toolName: "Write", toolTarget: "/a/b/SessionPane.tsx" }));
+    expect(screen.getByText("Needs you — Write")).toBeInTheDocument();
+
+    act(() => emitEvent("done"));
+
+    // session.status is still "blocked" (a prop the parent owns), so the gate
+    // stays mounted — but the stale tool/target must no longer show.
+    expect(screen.getByText("Needs you")).toBeInTheDocument();
+    expect(screen.queryByText("Needs you — Write")).not.toBeInTheDocument();
+    expect(screen.queryByText("SessionPane.tsx")).not.toBeInTheDocument();
+  });
+
+  it("does not leak stale tool detail when a plain-string 'blocked' event follows a detailed one", () => {
+    render(<SessionPane {...baseProps} session={makeSession({ status: "blocked" })} />);
+    act(() => emitEvent({ type: "blocked", toolName: "Write", toolTarget: "/a/b/SessionPane.tsx" }));
+    expect(screen.getByText("Needs you — Write")).toBeInTheDocument();
+
+    act(() => emitEvent("blocked"));
+
+    expect(screen.getByText("Needs you")).toBeInTheDocument();
+    expect(screen.queryByText("Needs you — Write")).not.toBeInTheDocument();
+    expect(screen.queryByText("SessionPane.tsx")).not.toBeInTheDocument();
   });
 });
 
@@ -187,7 +238,8 @@ describe("SessionPane header controls", () => {
   it("reset asks for confirmation before calling onReset", async () => {
     const onReset = vi.fn();
     render(<SessionPane {...baseProps} onReset={onReset} session={makeSession()} />);
-    fireEvent.click(screen.getByTitle("Reset session"));
+    openOverflow();
+    fireEvent.click(screen.getByRole("button", { name: /reset session/i }));
     expect(onReset).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Reset" }));
     await Promise.resolve();
@@ -199,7 +251,8 @@ describe("SessionPane header controls", () => {
     render(<SessionPane {...baseProps} onSplit={onSplit} session={makeSession()} />);
     fireEvent.click(screen.getByTitle("Split right"));
     expect(onSplit).toHaveBeenCalledWith("horizontal");
-    fireEvent.click(screen.getByTitle("Split down"));
+    openOverflow();
+    fireEvent.click(screen.getByRole("button", { name: /split down/i }));
     expect(onSplit).toHaveBeenCalledWith("vertical");
   });
 
@@ -255,7 +308,8 @@ describe("SessionPane header controls", () => {
   it("reset dialog when cancelled does not call onReset", async () => {
     const onReset = vi.fn();
     render(<SessionPane {...baseProps} onReset={onReset} session={makeSession()} />);
-    fireEvent.click(screen.getByTitle("Reset session"));
+    openOverflow();
+    fireEvent.click(screen.getByRole("button", { name: /reset session/i }));
     // Dialog is open — click Cancel
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await Promise.resolve();
@@ -489,8 +543,9 @@ describe("SessionPane preview kind", () => {
 
   it("hides the Reset and Export transcript buttons for the preview kind", () => {
     render(<SessionPane {...baseProps} session={makeSession({ kind: "preview" })} />);
-    expect(screen.queryByTitle("Reset session")).not.toBeInTheDocument();
-    expect(screen.queryByTitle("Export transcript")).not.toBeInTheDocument();
+    openOverflow();
+    expect(screen.queryByRole("button", { name: /reset session/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /export transcript/i })).not.toBeInTheDocument();
   });
 });
 
@@ -528,14 +583,16 @@ describe("SessionPane file kind", () => {
 
   it("hides the Reset and Export buttons for a file-kind session", () => {
     render(<SessionPane {...baseProps} session={makeSession({ kind: "file", name: "App.tsx" })} />);
-    expect(screen.queryByTitle("Reset session")).not.toBeInTheDocument();
-    expect(screen.queryByTitle("Export transcript")).not.toBeInTheDocument();
+    openOverflow();
+    expect(screen.queryByRole("button", { name: /reset session/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /export transcript/i })).not.toBeInTheDocument();
   });
 
   it("still shows Reset and Export buttons for non-file kinds", () => {
     render(<SessionPane {...baseProps} session={makeSession({ kind: "agent" })} />);
-    expect(screen.getByTitle("Reset session")).toBeInTheDocument();
-    expect(screen.getByTitle("Export transcript")).toBeInTheDocument();
+    openOverflow();
+    expect(screen.getByRole("button", { name: /reset session/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /export transcript/i })).toBeInTheDocument();
   });
 
   it("passes an onWikilinkClick that resolves the path against the workspace folder and calls openFile", () => {
@@ -680,61 +737,61 @@ describe("SessionPane control handoff", () => {
 });
 
 describe("SessionPane flag button", () => {
-  it("renders a bookmark button", () => {
+  it("renders a flag row in the overflow menu", () => {
     render(<SessionPane {...baseProps} session={makeSession()} />);
-    expect(screen.getByTitle(/flag for follow-up/i)).toBeInTheDocument();
+    openOverflow();
+    expect(screen.getByRole("button", { name: /flag for follow-up/i })).toBeInTheDocument();
   });
 
-  it("calls onFlag(true) when session is not flagged and button is clicked", () => {
+  it("calls onFlag(true) when session is not flagged and the row is clicked", () => {
     const onFlag = vi.fn();
     render(<SessionPane {...baseProps} session={makeSession({ flagged: false })} onFlag={onFlag} />);
-    fireEvent.click(screen.getByTitle(/flag for follow-up/i));
+    openOverflow();
+    fireEvent.click(screen.getByRole("button", { name: /flag for follow-up/i }));
     expect(onFlag).toHaveBeenCalledWith(true);
   });
 
-  it("calls onFlag(false) when session is flagged and button is clicked", () => {
+  it("calls onFlag(false) when session is flagged and the row is clicked", () => {
     const onFlag = vi.fn();
     render(<SessionPane {...baseProps} session={makeSession({ flagged: true })} onFlag={onFlag} />);
-    fireEvent.click(screen.getByTitle(/clear follow-up flag/i));
+    openOverflow();
+    fireEvent.click(screen.getByRole("button", { name: /clear follow-up flag/i }));
     expect(onFlag).toHaveBeenCalledWith(false);
   });
 
-  it("shows the filled bookmark when session is flagged", () => {
+  it("shows the filled-bookmark label when session is flagged", () => {
     render(<SessionPane {...baseProps} session={makeSession({ flagged: true })} />);
-    expect(screen.getByTitle(/clear follow-up flag/i)).toBeInTheDocument();
-  });
-
-  it("flag button unflagged state uses /50 opacity class not /25", () => {
-    render(<SessionPane {...baseProps} session={makeSession({ flagged: false })} />);
-    const btn = screen.getByTitle(/flag for follow-up/i);
-    expect(btn.className).toMatch(/50/);
-    expect(btn.className).not.toMatch(/foreground\/25/);
+    openOverflow();
+    expect(screen.getByRole("button", { name: /clear follow-up flag/i })).toBeInTheDocument();
   });
 });
 
 describe("SessionPane handoff note editor", () => {
-  it("renders the sticky-note icon in its inactive state when no note is set", () => {
+  it("shows 'Add handoff note' in the overflow menu when no note is set", () => {
     render(<SessionPane {...baseProps} session={makeSession()} />);
-    const btn = screen.getByTitle("Add handoff note");
-    expect(btn.className).toMatch(/foreground\/50/);
+    openOverflow();
+    expect(screen.getByRole("button", { name: "Add handoff note" })).toBeInTheDocument();
   });
 
-  it("shows the active color on the sticky-note icon when a note is set", () => {
+  it("shows 'Edit handoff note' with the active color when a note is set", () => {
     render(<SessionPane {...baseProps} session={makeSession({ handoffNote: "check the flaky test" })} />);
-    const btn = screen.getByTitle("Edit handoff note");
+    openOverflow();
+    const btn = screen.getByRole("button", { name: "Edit handoff note" });
     expect(btn.className).toMatch(/sky-400/);
   });
 
   it("pre-fills the popover textarea with the existing note when opened", () => {
     render(<SessionPane {...baseProps} session={makeSession({ handoffNote: "check the flaky test" })} />);
-    fireEvent.click(screen.getByTitle("Edit handoff note"));
+    openOverflow();
+    fireEvent.click(screen.getByRole("button", { name: "Edit handoff note" }));
     expect(screen.getByRole("textbox", { name: /handoff note/i })).toHaveValue("check the flaky test");
   });
 
   it("calls onSetHandoffNote with the edited text when Save is clicked", () => {
     const onSetHandoffNote = vi.fn();
     render(<SessionPane {...baseProps} session={makeSession()} onSetHandoffNote={onSetHandoffNote} />);
-    fireEvent.click(screen.getByTitle("Add handoff note"));
+    openOverflow();
+    fireEvent.click(screen.getByRole("button", { name: "Add handoff note" }));
     fireEvent.change(screen.getByLabelText(/handoff note/i), { target: { value: "watch the deploy" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(onSetHandoffNote).toHaveBeenCalledWith("watch the deploy");
@@ -743,7 +800,8 @@ describe("SessionPane handoff note editor", () => {
   it("calls onSetHandoffNote with an empty string when the note is cleared and saved", () => {
     const onSetHandoffNote = vi.fn();
     render(<SessionPane {...baseProps} session={makeSession({ handoffNote: "old note" })} onSetHandoffNote={onSetHandoffNote} />);
-    fireEvent.click(screen.getByTitle("Edit handoff note"));
+    openOverflow();
+    fireEvent.click(screen.getByRole("button", { name: "Edit handoff note" }));
     fireEvent.change(screen.getByRole("textbox", { name: /handoff note/i }), { target: { value: "" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(onSetHandoffNote).toHaveBeenCalledWith("");
@@ -862,28 +920,32 @@ describe("SessionPane derived pane identity", () => {
 });
 
 describe("SessionPane mute button", () => {
-  it("shows the Mute notifications title for an unmuted session", () => {
+  it("shows the Mute notifications row for an unmuted session", () => {
     render(<SessionPane {...baseProps} session={makeSession({ muted: false })} />);
-    expect(screen.getByTitle(/^Mute notifications$/)).toBeInTheDocument();
+    openOverflow();
+    expect(screen.getByRole("button", { name: /^Mute notifications$/ })).toBeInTheDocument();
   });
 
-  it("calls onMute(true) when session is not muted and button is clicked", () => {
+  it("calls onMute(true) when session is not muted and the row is clicked", () => {
     const onMute = vi.fn();
     render(<SessionPane {...baseProps} session={makeSession({ muted: false })} onMute={onMute} />);
-    fireEvent.click(screen.getByTitle(/^Mute notifications$/));
+    openOverflow();
+    fireEvent.click(screen.getByRole("button", { name: /^Mute notifications$/ }));
     expect(onMute).toHaveBeenCalledWith(true);
   });
 
-  it("calls onMute(false) when session is muted and button is clicked", () => {
+  it("calls onMute(false) when session is muted and the row is clicked", () => {
     const onMute = vi.fn();
     render(<SessionPane {...baseProps} session={makeSession({ muted: true })} onMute={onMute} />);
-    fireEvent.click(screen.getByTitle(/^Unmute notifications$/));
+    openOverflow();
+    fireEvent.click(screen.getByRole("button", { name: /^Unmute notifications$/ }));
     expect(onMute).toHaveBeenCalledWith(false);
   });
 
-  it("shows the Unmute notifications title for a muted session", () => {
+  it("shows the Unmute notifications row for a muted session", () => {
     render(<SessionPane {...baseProps} session={makeSession({ muted: true })} />);
-    expect(screen.getByTitle(/^Unmute notifications$/)).toBeInTheDocument();
+    openOverflow();
+    expect(screen.getByRole("button", { name: /^Unmute notifications$/ })).toBeInTheDocument();
   });
 });
 

@@ -1,5 +1,6 @@
 import { Clock } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { highlightMatch } from "@/lib/highlightMatch";
 import { RemoteHostIcon } from "@/components/atoms/RemoteHostIcon";
 
 type GhostItem = {
@@ -14,11 +15,12 @@ type GhostItem = {
 type Props = {
   item: GhostItem;
   isActive: boolean;
+  query: string;
   onActivate: () => void;
   onHover: () => void;
 };
 
-export function CommandPaletteGhostItem({ item, isActive, onActivate, onHover }: Props) {
+export function CommandPaletteGhostItem({ item, isActive, query, onActivate, onHover }: Props) {
   return (
     <button
       type="button"
@@ -35,7 +37,7 @@ export function CommandPaletteGhostItem({ item, isActive, onActivate, onHover }:
           className="block truncate font-mono text-sm font-medium"
           style={{ color: isActive ? "var(--amber)" : undefined }}
         >
-          {item.name}
+          {highlightMatch(item.name, query)}
         </span>
         <span className="block truncate font-mono text-[10px] text-muted-foreground/40">
           {item.folder}

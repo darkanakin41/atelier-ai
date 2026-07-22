@@ -18,6 +18,13 @@ fn show_main_window(app: &tauri::AppHandle) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // A re-invocation of this same binary as a hook subprocess (see
+    // commands::status_hook_relay) — handle it and exit immediately instead
+    // of starting the GUI.
+    if let Some(code) = commands::status_hook_relay::handle_cli_args() {
+        std::process::exit(code);
+    }
+
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
