@@ -1,4 +1,5 @@
-import type { PaneNode, LeafNode, SplitNode, Session, SplitDirection, DropZone } from "@/lib/workspaceTypes";
+import type { PaneNode, LeafNode, SplitNode, Session, SplitDirection, DropZone, WorkspaceLayout } from "@/lib/workspaceTypes";
+import { ptyIdFor } from "@/lib/workspaceTypes";
 import { equalSizes, removeSize, resizeAt } from "@/lib/paneSizes";
 
 export function makeLeaf(session: Session): LeafNode {
@@ -13,6 +14,22 @@ export function collectLeaves(node: PaneNode | null): LeafNode[] {
 
 export function findLeaf(node: PaneNode | null, sessionId: string): LeafNode | undefined {
   return collectLeaves(node).find((l) => l.session.sessionId === sessionId);
+}
+
+// Reverse-lookup a live PTY id back to the workspace/session leaf that owns it,
+// across every open workspace's layout — not just the active one. Used wherever
+// something needs to act on a session by its Rust-side ptyId alone (background
+// process lifecycle, app-lifetime status listeners) without already knowing
+// which workspace it belongs to.
+export function findLeafByPtyId(
+  layouts: Record<string, WorkspaceLayout>,
+  ptyId: string,
+): { workspaceId: string; sessionId: string } | undefined {
+  for (const [workspaceId, layout] of Object.entries(layouts)) {
+    const leaf = collectLeaves(layout.root).find((l) => ptyIdFor(l.session) === ptyId);
+    if (leaf) return { workspaceId, sessionId: leaf.session.sessionId };
+  }
+  return undefined;
 }
 
 export function replaceSession(

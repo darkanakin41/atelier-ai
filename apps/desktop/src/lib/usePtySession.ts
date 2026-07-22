@@ -8,6 +8,8 @@ import { PtyStreamer, fromBase64 } from "./ptyStreaming";
 import { classifyScreen } from "./classifyScreen";
 import { joinWrappedLines, parseSubagentTree, type BufferLine, type SubagentNode } from "./subagentTree";
 import { statusTransport } from "./statusTransport";
+import { applyStatusEvent, clearPendingTool } from "./statusEventCorrelation";
+import { shouldStartStatusWatcher, shouldStopStatusWatcher } from "./statusWatcherLifecycle";
 import { sessionTitleTransport } from "./sessionTitleTransport";
 import { activateLocalAccount, activateRemoteAccount } from "./claudeAccounts";
 import type { SessionEvent } from "./sessionStatus";
@@ -15,8 +17,7 @@ import { detectDevServer } from "./devServerDetector";
 import { isHoverMouseReport } from "./mouseReports";
 import { useWorkspaces } from "@/store/workspaces";
 import { useClaudeAccounts } from "@/store/claudeAccounts";
-import { collectLeaves } from "./paneTree";
-import { ptyIdFor } from "./workspaceTypes";
+import { findLeafByPtyId } from "./paneTree";
 
 // Reclassify shortly after output settles. The screen itself reports whether
 // the agent is still working (interrupt chrome / spinner / "still running"), so
@@ -87,10 +88,7 @@ type Options = {
 // check distinguishes "just backgrounded" (keep the Rust PTY alive) from
 // "really gone" (kill it) without any extra prop plumbing.
 function isPtySessionStillMounted(ptyId: string): boolean {
-  const { layouts } = useWorkspaces.getState();
-  return Object.values(layouts).some(
-    (layout) => layout.root && collectLeaves(layout.root).some((l) => ptyIdFor(l.session) === ptyId),
-  );
+  return !!findLeafByPtyId(useWorkspaces.getState().layouts, ptyId);
 }
 
 function readScreen(term: XTerm): string {
@@ -337,26 +335,17 @@ export function usePtySession(
         // not just ones needing permission — cache its detail and attach it
         // to the *next* "blocked" event rather than treating it as a status
         // transition on its own (see status_integration.rs's CLAUDE_HOOKS).
-        let pendingTool: { toolName?: string; toolTarget?: string } | undefined;
+        // This subscription only drives pane-local UI (PermissionGate detail,
+        // onFirstSubmit via Terminal's onEvent) while mounted. Correlation
+        // shares its pendingTool cache (keyed by ptyId, see
+        // statusEventCorrelation.ts) with the app-lifetime globalStatusListener,
+        // which independently drives the store's canonical status even while
+        // this pane is unmounted — a single shared cache means the two can't
+        // disagree on whether a tool call is currently pending for this session.
         unStatus = statusTransport.onStatus(ptySessionId, (e, detail) => {
-          if (e === "tool") {
-            pendingTool = detail;
-            return;
-          }
-          if (e === "blocked" && (pendingTool?.toolName || pendingTool?.toolTarget)) {
-            options.onEvent?.({ type: "blocked", ...pendingTool });
-            pendingTool = undefined;
-            return;
-          }
-          if (e === "started" || e === "done") pendingTool = undefined;
-          options.onEvent?.(e as SessionEvent);
+          const sessionEvent = applyStatusEvent(ptySessionId, e, detail);
+          if (sessionEvent) options.onEvent?.(sessionEvent);
         });
-        if (options.remoteHost) {
-          statusTransport.startRemote(ptySessionId, options.remoteHost, options.statusPath!);
-        } else {
-          localStatusFile = await statusTransport.startLocal(ptySessionId);
-          if (disposed) return;
-        }
       }
 
       if (options.onTitle && options.cwd && !options.remoteHost) {
@@ -430,6 +419,23 @@ export function usePtySession(
         }
       }
 
+      // Only a genuinely fresh PTY needs its own status watcher registered —
+      // a reattach (the `attached` branch above, which already returned) means
+      // the watcher from the original spawn is still running under this same
+      // ptyId (see the cleanup below, which only stops it once the session is
+      // really gone). Re-registering here on every reattach would both
+      // re-truncate the status file (status_watch_start starts from an empty
+      // file) and churn a watcher that's already live — see
+      // shouldStartStatusWatcher's tests for the exact regression this guards.
+      if (shouldStartStatusWatcher(deterministic, attached)) {
+        if (options.remoteHost) {
+          statusTransport.startRemote(ptySessionId, options.remoteHost, options.statusPath!);
+        } else {
+          localStatusFile = await statusTransport.startLocal(ptySessionId);
+          if (disposed) return;
+        }
+      }
+
       try {
         await tauriTransport.start(
           {
@@ -465,14 +471,19 @@ export function usePtySession(
       unStatus?.();
       unTitle?.();
       sessionTitleTransport.stop(ptySessionId);
-      if (deterministic) {
+      // Only stop the status watcher (and kill the Rust PTY, below) when this
+      // session is really gone (closed, reset, or its workspace removed) — a
+      // pane unmounting merely because its workspace was switched away from
+      // must leave the child process AND its status watcher running, so
+      // globalStatusListener keeps receiving status transitions for it. See
+      // shouldStopStatusWatcher's tests for the exact regression this guards.
+      const stillMounted = isPtySessionStillMounted(ptySessionId);
+      if (shouldStopStatusWatcher(deterministic, stillMounted)) {
         if (options.remoteHost) statusTransport.stopRemote(ptySessionId);
         else statusTransport.stopLocal(ptySessionId);
+        clearPendingTool(ptySessionId);
       }
-      // Only kill the Rust PTY when this session is really gone (closed, reset,
-      // or its workspace removed) — a pane unmounting merely because its
-      // workspace was switched away from must leave the child process running.
-      if (!isPtySessionStillMounted(ptySessionId)) {
+      if (!stillMounted) {
         tauriTransport.kill(ptySessionId);
       }
       void streamer.close(null);
