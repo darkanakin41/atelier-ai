@@ -175,7 +175,7 @@ fn rel_escapes(rel: &std::path::Path) -> bool {
 }
 
 #[tauri::command]
-pub async fn write_ticket_file(folder: String, rel_path: String, content: String) -> Result<(), AppError> {
+pub async fn write_atelier_file(folder: String, rel_path: String, content: String) -> Result<(), AppError> {
     tauri::async_runtime::spawn_blocking(move || {
         let base = std::path::Path::new(&folder);
         let rel = std::path::Path::new(&rel_path);
