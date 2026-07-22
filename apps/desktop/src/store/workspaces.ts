@@ -194,6 +194,7 @@ type State = {
   markSessionAccount: (workspaceId: string, sessionId: string, accountId: string) => void;
   focusAdjacentPane: (direction: "left" | "right" | "up" | "down") => void;
   focusNextBlockedSession: () => void;
+  jumpToSession: (workspaceId: string, sessionId: string) => void;
 };
 
 function fromBackend(bw: BackendWorkspace, local?: Workspace): Workspace {
@@ -1239,6 +1240,11 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
     const next = blocked[(currentIdx + 1) % blocked.length];
     get().open(next.workspaceId);
     get().focusSession(next.workspaceId, next.sessionId);
+  },
+
+  jumpToSession: (workspaceId, sessionId) => {
+    get().open(workspaceId);
+    get().focusSession(workspaceId, sessionId);
   },
 })));
 

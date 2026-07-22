@@ -2655,6 +2655,29 @@ describe("useWorkspaces.focusNextBlockedSession", () => {
   });
 });
 
+describe("useWorkspaces.jumpToSession", () => {
+  it("opens the target workspace and focuses the given session", () => {
+    const ws1 = makeWs({ id: "ws-1" });
+    const ws2 = makeWs({ id: "ws-2" });
+    useWorkspaces.setState({
+      workspaces: [ws1, ws2],
+      activeId: "ws-1",
+      layouts: {
+        "ws-1": { root: null, activeSessionId: "" },
+        "ws-2": { root: null, activeSessionId: "" },
+      },
+      loaded: true,
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().addSession("ws-2");
+    const [sessionId] = leavesOf("ws-2").map((l) => l.session.sessionId);
+
+    useWorkspaces.getState().jumpToSession("ws-2", sessionId);
+
+    expect(useWorkspaces.getState().activeId).toBe("ws-2");
+    expect(layoutOf("ws-2").activeSessionId).toBe(sessionId);
+  });
+});
+
 // --- launchDefaults ---
 
 describe("useWorkspaces.launchDefaults", () => {

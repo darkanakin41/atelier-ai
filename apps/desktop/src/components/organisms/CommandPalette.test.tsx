@@ -9,6 +9,7 @@ const mockState = vi.hoisted(() => ({
   create: vi.fn(),
   open: vi.fn(),
   focusSession: vi.fn(),
+  jumpToSession: vi.fn(),
 }));
 
 vi.mock("@/store/workspaces", () => ({
@@ -16,6 +17,21 @@ vi.mock("@/store/workspaces", () => ({
     (sel: (s: typeof mockState) => unknown) => sel(mockState),
     { getState: () => mockState },
   ),
+}));
+
+type MruEntry = {
+  workspaceId: string;
+  sessionId: string;
+  workspaceName: string;
+  sessionKind: string;
+  sessionName?: string;
+  agentId: string;
+  timestamp: number;
+};
+
+const mockMruState = vi.hoisted(() => ({ entries: [] as MruEntry[] }));
+vi.mock("@/store/sessionMru", () => ({
+  useSessionMru: (sel: (s: typeof mockMruState) => unknown) => sel(mockMruState),
 }));
 
 const mockBackendState = vi.hoisted(() => ({
@@ -82,6 +98,8 @@ beforeEach(() => {
   mockState.create.mockClear().mockResolvedValue("new-ws-id");
   mockState.open.mockClear();
   mockState.focusSession.mockClear();
+  mockState.jumpToSession.mockClear();
+  mockMruState.entries = [];
   DEFAULT_PROPS.onClose.mockClear();
   DEFAULT_PROPS.onSelectWorkspace.mockClear();
   DEFAULT_PROPS.onNewWorkspace.mockClear();
@@ -592,6 +610,78 @@ describe("CommandPalette", () => {
       expect(DEFAULT_PROPS.onSelectWorkspace).toHaveBeenCalledWith("ws-open");
       expect(mockState.focusSession).toHaveBeenCalledWith("ws-open", "open-sess");
       expect(DEFAULT_PROPS.onClose).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("Recent sessions (MRU)", () => {
+    function makeEntry(overrides: Partial<MruEntry> = {}): MruEntry {
+      return {
+        workspaceId: "ws-1",
+        sessionId: "sess-1",
+        workspaceName: "My Project",
+        sessionKind: "agent",
+        agentId: "claude",
+        timestamp: Date.now(),
+        ...overrides,
+      };
+    }
+
+    it("shows a Recent sessions section when the query is empty", () => {
+      mockState.workspaces = [makeWorkspace({ id: "ws-1", name: "My Project" })];
+      mockMruState.entries = [makeEntry({ sessionName: "Fix the bug" })];
+      render(<CommandPalette {...DEFAULT_PROPS} />);
+      expect(screen.getByText("Recent sessions")).toBeInTheDocument();
+      expect(screen.getByText("Fix the bug")).toBeInTheDocument();
+    });
+
+    it("hides the Recent sessions section once a query is typed", () => {
+      mockState.workspaces = [makeWorkspace({ id: "ws-1", name: "My Project" })];
+      mockMruState.entries = [makeEntry({ sessionName: "Fix the bug" })];
+      render(<CommandPalette {...DEFAULT_PROPS} />);
+      fireEvent.change(screen.getByRole("textbox", { name: "Search workspaces" }), {
+        target: { value: "zzz-no-match" },
+      });
+      expect(screen.queryByText("Recent sessions")).not.toBeInTheDocument();
+      expect(screen.queryByText("Fix the bug")).not.toBeInTheDocument();
+    });
+
+    it("caps visible entries at 8, sorted most-recent first", () => {
+      mockState.workspaces = [makeWorkspace({ id: "ws-1", name: "My Project" })];
+      mockMruState.entries = Array.from({ length: 10 }, (_, i) =>
+        makeEntry({ sessionId: `sess-${i}`, sessionName: `Session ${i}`, timestamp: i }),
+      );
+      render(<CommandPalette {...DEFAULT_PROPS} />);
+      expect(screen.getByText("Session 9")).toBeInTheDocument();
+      expect(screen.getByText("Session 2")).toBeInTheDocument();
+      expect(screen.queryByText("Session 1")).not.toBeInTheDocument();
+      expect(screen.queryByText("Session 0")).not.toBeInTheDocument();
+    });
+
+    it("filters out entries whose workspace no longer exists", () => {
+      mockState.workspaces = [makeWorkspace({ id: "ws-live", name: "Live Project" })];
+      mockMruState.entries = [
+        makeEntry({ workspaceId: "ws-live", sessionId: "sess-live", sessionName: "Live session" }),
+        makeEntry({ workspaceId: "ws-gone", sessionId: "sess-gone", sessionName: "Stale session" }),
+      ];
+      render(<CommandPalette {...DEFAULT_PROPS} />);
+      expect(screen.getByText("Live session")).toBeInTheDocument();
+      expect(screen.queryByText("Stale session")).not.toBeInTheDocument();
+    });
+
+    it("clicking an MRU item calls jumpToSession and closes the palette", () => {
+      mockState.workspaces = [makeWorkspace({ id: "ws-1", name: "My Project" })];
+      mockMruState.entries = [makeEntry({ workspaceId: "ws-1", sessionId: "sess-1", sessionName: "Fix the bug" })];
+      render(<CommandPalette {...DEFAULT_PROPS} />);
+      fireEvent.click(screen.getByText("Fix the bug"));
+      expect(mockState.jumpToSession).toHaveBeenCalledWith("ws-1", "sess-1");
+      expect(DEFAULT_PROPS.onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not show a Recent sessions section when there are no MRU entries", () => {
+      mockState.workspaces = [makeWorkspace({ id: "ws-1", name: "My Project" })];
+      mockMruState.entries = [];
+      render(<CommandPalette {...DEFAULT_PROPS} />);
+      expect(screen.queryByText("Recent sessions")).not.toBeInTheDocument();
     });
   });
 });

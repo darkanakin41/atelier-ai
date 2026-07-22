@@ -1,0 +1,64 @@
+import { describe, it, expect, vi } from "vitest";
+import { render, screen, fireEvent } from "@testing-library/react";
+import { CommandPaletteMruItem, type MruItem } from "./CommandPaletteMruItem";
+
+function makeItem(overrides: Partial<MruItem> = {}): MruItem {
+  return {
+    kind: "mru",
+    id: "ws-1:sess-1",
+    workspaceId: "ws-1",
+    sessionId: "sess-1",
+    workspaceName: "My Project",
+    sessionKind: "agent",
+    timestamp: Date.now(),
+    ...overrides,
+  };
+}
+
+const DEFAULT_PROPS = {
+  item: makeItem(),
+  isActive: false,
+  onActivate: vi.fn(),
+  onHover: vi.fn(),
+};
+
+describe("CommandPaletteMruItem", () => {
+  it("shows the session name when set", () => {
+    render(<CommandPaletteMruItem {...DEFAULT_PROPS} item={makeItem({ sessionName: "Fix the bug" })} />);
+    expect(screen.getByText("Fix the bug")).toBeInTheDocument();
+  });
+
+  it("falls back to the session kind label when no name is set", () => {
+    render(<CommandPaletteMruItem {...DEFAULT_PROPS} item={makeItem({ sessionKind: "terminal", sessionName: undefined })} />);
+    expect(screen.getByText("Terminal")).toBeInTheDocument();
+  });
+
+  it("shows the workspace name", () => {
+    render(<CommandPaletteMruItem {...DEFAULT_PROPS} item={makeItem({ workspaceName: "Other Project" })} />);
+    expect(screen.getByText("Other Project")).toBeInTheDocument();
+  });
+
+  it("shows a relative time", () => {
+    render(<CommandPaletteMruItem {...DEFAULT_PROPS} item={makeItem({ timestamp: Date.now() })} />);
+    expect(screen.getByText("just now")).toBeInTheDocument();
+  });
+
+  it("clicking calls onActivate", () => {
+    const onActivate = vi.fn();
+    render(<CommandPaletteMruItem {...DEFAULT_PROPS} onActivate={onActivate} />);
+    fireEvent.click(screen.getByRole("button"));
+    expect(onActivate).toHaveBeenCalledTimes(1);
+  });
+
+  it("hovering calls onHover", () => {
+    const onHover = vi.fn();
+    render(<CommandPaletteMruItem {...DEFAULT_PROPS} onHover={onHover} />);
+    fireEvent.mouseEnter(screen.getByRole("button"));
+    expect(onHover).toHaveBeenCalledTimes(1);
+  });
+
+  it("applies active styling when isActive is true", () => {
+    render(<CommandPaletteMruItem {...DEFAULT_PROPS} isActive item={makeItem({ sessionName: "Active row" })} />);
+    expect(screen.getByText("Active row")).toHaveStyle({ color: "var(--primary)" });
+  });
+});
