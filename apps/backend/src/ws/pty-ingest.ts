@@ -8,6 +8,7 @@ import { notify } from "../db/listener.js";
 import { pruneOldEvents } from "../db/ptyEvents.js";
 import { attachHeartbeat } from "./heartbeat.js";
 import { stripAnsi } from "../lib/stripAnsi.js";
+import { redact } from "../lib/redact.js";
 import { createSearchTextBuffer } from "./searchTextBuffer.js";
 import { appendSearchText } from "../db/sessionSearch.js";
 
@@ -45,7 +46,13 @@ export async function ptyIngestRoutes(app: FastifyInstance) {
               .returning({ id: ptyEvents.id });
             await notify(tx, { sessionId, kind: "chunk", eventId: inserted.id });
           });
-          searchBuffer.append(stripAnsi(data.toString("utf8")));
+          // redact() runs per-flush-chunk (whatever stripAnsi'd text this single
+          // message contributes), not over the session's full accumulated
+          // history. A PEM private key block split across two PTY messages that
+          // land in different searchBuffer flushes will only partially match
+          // each half, leaking a fragment into search_text. Accepted as a known
+          // v1 gap — a carry-over buffer to close it is out of scope here.
+          searchBuffer.append(redact(stripAnsi(data.toString("utf8"))));
         } catch (err) {
           if (err instanceof ZodError || err instanceof SyntaxError) {
             socket.close(1008, "invalid frame");
