@@ -18,7 +18,7 @@ export function PaneTabRail({ tabs, activeTab, onSelect, utility }: Props) {
   return (
     <nav
       aria-label="Sections"
-      className="flex w-11 shrink-0 flex-col border-r border-border bg-muted/10 py-2"
+      className="flex w-28 shrink-0 flex-col border-r border-border bg-muted/10 py-2"
     >
       {tabs.map((tab) => {
         const active = tab.id === activeTab;
@@ -29,7 +29,7 @@ export function PaneTabRail({ tabs, activeTab, onSelect, utility }: Props) {
             onClick={() => onSelect(tab.id)}
             aria-current={active ? "true" : undefined}
             className={cn(
-              "relative flex flex-col items-center gap-1 py-2.5 font-mono transition-colors",
+              "relative flex items-center gap-2 px-3 py-2 font-mono transition-colors",
               active ? "text-foreground" : "text-muted-foreground/40 hover:text-muted-foreground/70",
             )}
           >
@@ -38,10 +38,14 @@ export function PaneTabRail({ tabs, activeTab, onSelect, utility }: Props) {
               style={active ? { backgroundColor: "var(--amber)", boxShadow: "0 0 8px var(--amber-glow)" } : undefined}
               aria-hidden="true"
             />
-            <span aria-hidden="true" className="text-[13px] leading-none" style={active ? { color: "var(--amber)" } : undefined}>
+            <span
+              aria-hidden="true"
+              className="w-4 shrink-0 text-center text-[13px] leading-none"
+              style={active ? { color: "var(--amber)" } : undefined}
+            >
               {tab.glyph}
             </span>
-            <span className="text-[8px] tracking-[0.1em]">{tab.id}</span>
+            <span className="truncate text-[9px] tracking-[0.12em] uppercase">{tab.id}</span>
           </button>
         );
       })}

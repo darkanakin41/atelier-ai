@@ -36,7 +36,7 @@ import { useAppBootstrap } from "@/lib/useAppBootstrap";
 import { useGlobalShortcuts } from "@/lib/useGlobalShortcuts";
 import { useTrayLifecycle } from "@/lib/useTrayLifecycle";
 import { StatusBar } from "@/components/atoms/StatusBar";
-import { useWorkspaces, useActiveWorkspace, useActiveLayout } from "@/store/workspaces";
+import { useWorkspaces, useActiveWorkspace, useActiveLayout, useBlockedSessionCount } from "@/store/workspaces";
 import { useClaudeAccounts } from "@/store/claudeAccounts";
 import { hostKeyFor, hasLiveAgentSessionsOnHost, confirmAccountSwitchIfNeeded } from "@/lib/accountSwitchWarning";
 import type { LaunchOptions } from "@/lib/agents";
@@ -74,6 +74,8 @@ function App() {
   const openPreviewPane = useWorkspaces((s) => s.openPreviewPane);
   const stepResize = useWorkspaces((s) => s.stepResize);
   const focusAdjacentPane = useWorkspaces((s) => s.focusAdjacentPane);
+  const focusNextBlockedSession = useWorkspaces((s) => s.focusNextBlockedSession);
+  const blockedSessionCount = useBlockedSessionCount();
 
   const activeWorkspace = useActiveWorkspace();
   const activeLayout = useActiveLayout();
@@ -398,6 +400,16 @@ function App() {
               {panelCollapsed ? <PanelRightOpen className="size-4" /> : <PanelRightClose className="size-4" />}
             </Button>
           )}
+          {blockedSessionCount > 0 && (
+            <button
+              type="button"
+              onClick={focusNextBlockedSession}
+              title="Cycle to the next session that needs you"
+              className="rounded bg-signal-amber-glow px-1.5 py-0.5 font-mono text-[10px] font-semibold text-signal-amber transition-colors hover:brightness-110"
+            >
+              {blockedSessionCount} need{blockedSessionCount === 1 ? "s" : ""} you
+            </button>
+          )}
           <NotificationCenter />
           <Button
             variant="ghost"
@@ -507,6 +519,7 @@ function App() {
               activeModel={activeWorkspace?.launchDefaults?.model}
               backendConnected={backendOnline}
               backendConfigured={backendConfigured}
+              blockedCount={blockedSessionCount}
             />
 
           </div>

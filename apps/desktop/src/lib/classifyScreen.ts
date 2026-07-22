@@ -139,18 +139,26 @@ function isStillRunningStatusLine(line: string): boolean {
   return false;
 }
 
+export type YesNoOptionKind = "yes" | "no";
+
+// Recognizes the line shapes Claude Code renders for a Yes/No permission
+// choice. "Exact" matches (plain "yes"/"no" or numbered "1. yes"/"2. no") are
+// distinguished from the "yes, and …"/"no, and tell claude …" variants, which
+// broaden scope or expect a follow-up message. Shared by classifyScreen's
+// blocked-prompt detection and permissionKeystrokes' arrow-key targeting.
+export function classifyYesNoOptionLine(
+  line: string,
+): { kind: YesNoOptionKind; isExact: boolean } | null {
+  const trimmed = line.trim().replace(/^❯+/, "").trimStart().toLowerCase();
+  if (trimmed === "yes" || trimmed.startsWith("1. yes")) return { kind: "yes", isExact: true };
+  if (trimmed === "no" || trimmed.startsWith("2. no")) return { kind: "no", isExact: true };
+  if (trimmed.startsWith("yes, and ")) return { kind: "yes", isExact: false };
+  if (trimmed.startsWith("no, and tell claude")) return { kind: "no", isExact: false };
+  return null;
+}
+
 function hasClaudeYesNoChoice(content: string): boolean {
-  return content.split("\n").some((line) => {
-    const trimmed = line.trim().replace(/^❯+/, "").trimStart().toLowerCase();
-    return (
-      trimmed === "yes" ||
-      trimmed === "no" ||
-      trimmed.startsWith("1. yes") ||
-      trimmed.startsWith("2. no") ||
-      trimmed.startsWith("yes, and ") ||
-      trimmed.startsWith("no, and tell claude")
-    );
-  });
+  return content.split("\n").some((line) => classifyYesNoOptionLine(line) !== null);
 }
 
 function hasSpinnerActivity(content: string): boolean {

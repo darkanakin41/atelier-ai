@@ -1,6 +1,7 @@
 import { useCallback, useEffect, type Dispatch, type SetStateAction } from "react";
 import { collectLeaves } from "@/lib/paneTree";
 import { useWorkspaces, type SplitDirection } from "@/store/workspaces";
+import { useCommandPaletteStore } from "@/store/commandPalette";
 import type { SessionStatus } from "@/lib/sessionStatus";
 
 type UseGlobalShortcutsOptions = {
@@ -42,6 +43,11 @@ export function useGlobalShortcuts({
 }: UseGlobalShortcutsOptions) {
   const handleShortcut = useCallback(
     (e: KeyboardEvent) => {
+      // The palette owns keyboard input while it's open (its own onKeyDown
+      // handles Arrow/Enter, Radix handles Escape) — don't let global
+      // shortcuts fire behind it.
+      if (useCommandPaletteStore.getState().isOpen) return false;
+
       // Read the active layout fresh rather than closing over it — its
       // reference changes on every PTY/status event, and depending on it here
       // would make handleShortcut (a prop of every WorkspacePaneLayer) change

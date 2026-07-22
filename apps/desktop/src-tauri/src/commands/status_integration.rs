@@ -5,9 +5,14 @@ use crate::AppError;
 const CLAUDE_HOOKS: JsonHookConfig = JsonHookConfig {
     path_components: &[".claude", "settings.json"],
     managed_events: &[
-        ManagedEvent { source_event: "UserPromptSubmit", mapped: "started", matcher: None },
-        ManagedEvent { source_event: "Stop", mapped: "done", matcher: None },
-        ManagedEvent { source_event: "Notification", mapped: "blocked", matcher: Some("permission_prompt") },
+        ManagedEvent { source_event: "UserPromptSubmit", mapped: "started", matcher: None, captures_tool_data: false },
+        ManagedEvent { source_event: "Stop", mapped: "done", matcher: None, captures_tool_data: false },
+        ManagedEvent { source_event: "Notification", mapped: "blocked", matcher: Some("permission_prompt"), captures_tool_data: false },
+        // Fires for every tool call (not just ones needing permission), so it's
+        // mapped to its own "tool" event rather than "blocked" — the frontend
+        // correlates it with a later "blocked" Notification to know which tool
+        // triggered the prompt (see usePtySession.ts).
+        ManagedEvent { source_event: "PreToolUse", mapped: "tool", matcher: None, captures_tool_data: true },
     ],
 };
 
@@ -24,8 +29,8 @@ const OPENCODE_PLUGIN: JsPluginConfig = JsPluginConfig {
 const CODEX_HOOKS: JsonHookConfig = JsonHookConfig {
     path_components: &[".codex", "hooks.json"],
     managed_events: &[
-        ManagedEvent { source_event: "Stop", mapped: "done", matcher: None },
-        ManagedEvent { source_event: "PermissionRequest", mapped: "blocked", matcher: None },
+        ManagedEvent { source_event: "Stop", mapped: "done", matcher: None, captures_tool_data: false },
+        ManagedEvent { source_event: "PermissionRequest", mapped: "blocked", matcher: None, captures_tool_data: false },
     ],
 };
 

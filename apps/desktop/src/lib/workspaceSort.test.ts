@@ -49,12 +49,14 @@ describe("sortWorkspaces", () => {
 });
 
 describe("attentionSummary", () => {
+  const noBlocked = () => 0;
+
   it("returns an empty string when nothing needs attention", () => {
     const workspaces = [makeWs(), makeWs()];
-    expect(attentionSummary(workspaces, () => "idle")).toBe("");
+    expect(attentionSummary(workspaces, () => "idle", noBlocked)).toBe("");
   });
 
-  it("counts blocked, working, and done workspaces, ignoring idle/exited", () => {
+  it("sums blocked *session* counts (not workspace counts) for the blocked label", () => {
     const workspaces = [makeWs({ id: "a" }), makeWs({ id: "b" }), makeWs({ id: "c" }), makeWs({ id: "d" }), makeWs({ id: "e" })];
     const statusById: Record<string, SessionStatus> = {
       a: "blocked",
@@ -63,13 +65,18 @@ describe("attentionSummary", () => {
       d: "done",
       e: "exited",
     };
-    const result = attentionSummary(workspaces, (w) => statusById[w.id]);
-    expect(result).toBe("2 blocked · 1 running · 1 done");
+    const blockedCountById: Record<string, number> = { a: 2, b: 1 };
+    const result = attentionSummary(
+      workspaces,
+      (w) => statusById[w.id],
+      (w) => blockedCountById[w.id] ?? 0,
+    );
+    expect(result).toBe("3 blocked · 1 running · 1 done");
   });
 
   it("omits statuses with zero count", () => {
     const workspaces = [makeWs({ id: "a" })];
-    const result = attentionSummary(workspaces, () => "working");
+    const result = attentionSummary(workspaces, () => "working", noBlocked);
     expect(result).toBe("1 running");
   });
 });

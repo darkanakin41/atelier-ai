@@ -13,7 +13,7 @@ import { WorkspaceRow } from "@/components/molecules/WorkspaceRow";
 import { WorkspaceContextMenu } from "@/components/molecules/WorkspaceContextMenu";
 import { cn } from "@/lib/utils";
 import { useWorkspaces, type Workspace } from "@/store/workspaces";
-import { aggregateStatus, type SessionStatus } from "@/lib/sessionStatus";
+import { aggregateStatus, countByStatus, type SessionStatus } from "@/lib/sessionStatus";
 import { collectLeaves } from "@/lib/paneTree";
 import { sortWorkspaces, attentionSummary } from "@/lib/workspaceSort";
 import { CHANGELOG_ENTRIES } from "@/lib/changelog";
@@ -64,9 +64,10 @@ export function Sidebar({ onNewWorkspace, width, collapsed, onToggleCollapse, on
     [workspaces, layouts],
   );
   const statusOf = (ws: Workspace): SessionStatus => aggregateStatus(sessionsById.get(ws.id) ?? []);
+  const blockedCountOf = (ws: Workspace): number => countByStatus(sessionsById.get(ws.id) ?? [], "blocked");
 
   const sortedWorkspaces = useMemo(() => sortWorkspaces(workspaces, statusOf), [workspaces, sessionsById]);
-  const rollup = useMemo(() => attentionSummary(workspaces, statusOf), [workspaces, sessionsById]);
+  const rollup = useMemo(() => attentionSummary(workspaces, statusOf, blockedCountOf), [workspaces, sessionsById]);
   const q = filter.toLowerCase();
   const visibleWorkspaces = q
     ? sortedWorkspaces.filter((ws) => ws.name.toLowerCase().includes(q))
@@ -221,6 +222,7 @@ export function Sidebar({ onNewWorkspace, width, collapsed, onToggleCollapse, on
                   active={ws.id === activeId}
                   sessionCount={sessions.length}
                   status={status}
+                  blockedCount={countByStatus(sessions, "blocked")}
                   hasFlagged={hasFlagged}
                   hasExited={hasExited}
                   hasUnread={hasUnread}

@@ -182,14 +182,19 @@ describe("WorkspaceRow", () => {
     expect(subtitle.textContent).toContain("run");
   });
 
-  it("shows the blocked badge when status=blocked", () => {
-    render(<WorkspaceRow {...DEFAULT_PROPS} status="blocked" />);
-    expect(screen.getByText("!")).toBeInTheDocument();
+  it("shows the numeric blocked badge when blockedCount > 0", () => {
+    render(<WorkspaceRow {...DEFAULT_PROPS} status="blocked" blockedCount={2} />);
+    expect(screen.getByText("2")).toBeInTheDocument();
   });
 
-  it("does not show the blocked badge when status is not blocked", () => {
+  it("does not show the blocked badge when blockedCount is 0", () => {
+    render(<WorkspaceRow {...DEFAULT_PROPS} status="idle" blockedCount={0} />);
+    expect(screen.queryByTitle(/need you/)).not.toBeInTheDocument();
+  });
+
+  it("does not show the blocked badge when blockedCount is omitted (defaults to 0)", () => {
     render(<WorkspaceRow {...DEFAULT_PROPS} status="idle" />);
-    expect(screen.queryByText("!")).not.toBeInTheDocument();
+    expect(screen.queryByTitle(/need you/)).not.toBeInTheDocument();
   });
 
   it("shows × badge when hasExited is true", () => {
@@ -197,10 +202,10 @@ describe("WorkspaceRow", () => {
     expect(container.textContent).toContain("×");
   });
 
-  it("shows × badge instead of blocked badge when both hasExited and status=blocked", () => {
-    const { container } = render(<WorkspaceRow {...DEFAULT_PROPS} hasExited={true} status="blocked" />);
+  it("shows × badge instead of the blocked badge when both hasExited and blockedCount > 0", () => {
+    const { container } = render(<WorkspaceRow {...DEFAULT_PROPS} hasExited={true} status="blocked" blockedCount={2} />);
     expect(container.textContent).toContain("×");
-    expect(screen.queryByText("!")).not.toBeInTheDocument();
+    expect(screen.queryByTitle(/need you/)).not.toBeInTheDocument();
   });
 
   it("shows sky dot when status=done and no exited or blocked", () => {
@@ -215,9 +220,9 @@ describe("WorkspaceRow", () => {
     expect(dot).toBeInTheDocument();
   });
 
-  it("shows no status badge when status=idle and no exited/unread", () => {
+  it("shows no status badge when status=idle and no exited/unread/blocked", () => {
     const { container } = render(<WorkspaceRow {...DEFAULT_PROPS} status="idle" />);
-    expect(screen.queryByText("!")).not.toBeInTheDocument();
+    expect(screen.queryByTitle(/need you/)).not.toBeInTheDocument();
     expect(screen.queryByText("×")).not.toBeInTheDocument();
     expect(container.querySelector(".bg-sky-500\\/60")).not.toBeInTheDocument();
   });

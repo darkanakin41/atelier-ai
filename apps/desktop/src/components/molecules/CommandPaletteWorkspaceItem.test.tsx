@@ -28,6 +28,7 @@ function makeItem(overrides: Partial<WorkspaceItem> = {}): WorkspaceItem {
 const DEFAULT_PROPS = {
   item: makeItem(),
   isActive: false,
+  query: "",
   onActivate: vi.fn(),
   onHover: vi.fn(),
 };
@@ -56,5 +57,19 @@ describe("CommandPaletteWorkspaceItem", () => {
     const item = makeItem({ type: "workbench" });
     const { container } = render(<CommandPaletteWorkspaceItem {...DEFAULT_PROPS} item={item} />);
     expect(container.querySelector(".lucide-kanban")).not.toBeInTheDocument();
+  });
+
+  it("highlights the matched substring of the name when a query is given", () => {
+    const item = makeItem({ name: "My Project" });
+    render(<CommandPaletteWorkspaceItem {...DEFAULT_PROPS} item={item} query="proj" />);
+    const highlighted = screen.getByText("Proj");
+    expect(highlighted.tagName).toBe("SPAN");
+    expect(highlighted).toHaveStyle({ color: "var(--amber)" });
+  });
+
+  it("renders the name as plain text when the query is empty", () => {
+    const item = makeItem({ name: "My Project" });
+    const { container } = render(<CommandPaletteWorkspaceItem {...DEFAULT_PROPS} item={item} query="" />);
+    expect(container.querySelector("span[style*='amber']")).not.toBeInTheDocument();
   });
 });

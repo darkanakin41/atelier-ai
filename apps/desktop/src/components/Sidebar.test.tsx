@@ -3,11 +3,12 @@ import { render, screen } from "@testing-library/react";
 import type { Workspace } from "@/store/workspaces";
 import type { LeafNode, Session } from "@/lib/workspaceTypes";
 
-const { mockOpen, leavesRef, rowProps, mockAggregateStatus } = vi.hoisted(() => ({
+const { mockOpen, leavesRef, rowProps, mockAggregateStatus, mockCountByStatus } = vi.hoisted(() => ({
   mockOpen: vi.fn(),
   leavesRef: { value: [] as LeafNode[] },
   rowProps: [] as Array<Record<string, unknown>>,
   mockAggregateStatus: vi.fn(() => "idle" as string),
+  mockCountByStatus: vi.fn((sessions: Session[], status: string) => sessions.filter((s) => s.status === status).length),
 }));
 
 vi.mock("@/store/workspaces", () => ({
@@ -17,6 +18,7 @@ vi.mock("@/store/workspaces", () => ({
 
 vi.mock("@/lib/sessionStatus", () => ({
   aggregateStatus: mockAggregateStatus,
+  countByStatus: mockCountByStatus,
 }));
 
 const { mockChangelogEntries } = vi.hoisted(() => ({ mockChangelogEntries: [] as unknown[] }));
@@ -118,6 +120,7 @@ beforeEach(() => {
   DEFAULT_PROPS.onOpenSettings.mockClear();
   mockOpen.mockClear();
   mockAggregateStatus.mockReset().mockReturnValue("idle");
+  mockCountByStatus.mockClear();
 });
 
 describe("Sidebar (collapsed)", () => {
@@ -179,6 +182,31 @@ describe("Sidebar (expanded) hasFlagged", () => {
     render(<Sidebar {...EXPANDED_PROPS} />);
 
     expect(propsForWorkspace("ws-empty")?.hasFlagged).toBe(false);
+  });
+});
+
+describe("Sidebar (expanded) blockedCount", () => {
+  it("passes blockedCount equal to the number of blocked session leaves", () => {
+    mockWorkspaces = [makeWorkspace({ id: "ws-mixed" })];
+    leavesRef.value = [
+      leaf(makeSession({ status: "blocked" })),
+      leaf(makeSession({ status: "idle" })),
+      leaf(makeSession({ status: "blocked" })),
+      leaf(makeSession({ status: "working" })),
+    ];
+
+    render(<Sidebar {...EXPANDED_PROPS} />);
+
+    expect(propsForWorkspace("ws-mixed")?.blockedCount).toBe(2);
+  });
+
+  it("passes blockedCount=0 when no session is blocked", () => {
+    mockWorkspaces = [makeWorkspace({ id: "ws-none" })];
+    leavesRef.value = [leaf(makeSession({ status: "idle" })), leaf(makeSession({ status: "working" }))];
+
+    render(<Sidebar {...EXPANDED_PROPS} />);
+
+    expect(propsForWorkspace("ws-none")?.blockedCount).toBe(0);
   });
 });
 
@@ -245,6 +273,7 @@ describe("Sidebar (expanded) attention rollup", () => {
   it("shows a rollup summary when workspaces need attention", () => {
     mockAggregateStatus.mockReturnValue("blocked");
     mockWorkspaces = [makeWorkspace({ id: "ws-1" }), makeWorkspace({ id: "ws-2" })];
+    leavesRef.value = [leaf(makeSession({ status: "blocked" }))];
 
     render(<Sidebar {...EXPANDED_PROPS} />);
 

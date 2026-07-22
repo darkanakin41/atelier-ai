@@ -12,6 +12,11 @@ vi.mock("@/store/workspaces", () => ({
   ),
 }));
 
+const mockPaletteStore = vi.hoisted(() => ({ isOpen: false }));
+vi.mock("@/store/commandPalette", () => ({
+  useCommandPaletteStore: { getState: () => mockPaletteStore },
+}));
+
 function makeOptions(overrides: Partial<Parameters<typeof useGlobalShortcuts>[0]> = {}) {
   return {
     activeId: "ws1",
@@ -38,6 +43,7 @@ describe("useGlobalShortcuts", () => {
   beforeEach(() => {
     options = makeOptions();
     mockStore.layouts = {};
+    mockPaletteStore.isOpen = false;
   });
 
   function render() {
@@ -129,6 +135,26 @@ describe("useGlobalShortcuts", () => {
       expect(dispatched).toContain("focus-terminal:s2");
       expect(dispatched).not.toContain("focus-terminal:s1");
     });
+  });
+
+  it("no-ops when the command palette is open", () => {
+    mockPaletteStore.isOpen = true;
+    const { result } = render();
+    const handled = result.current(new KeyboardEvent("keydown", { key: "N", ctrlKey: true, shiftKey: true }));
+    expect(handled).toBe(false);
+    expect(options.deactivate).not.toHaveBeenCalled();
+  });
+
+  it("handles shortcuts again once the palette closes", () => {
+    mockPaletteStore.isOpen = true;
+    const { result } = render();
+    result.current(new KeyboardEvent("keydown", { key: "N", ctrlKey: true, shiftKey: true }));
+    expect(options.deactivate).not.toHaveBeenCalled();
+
+    mockPaletteStore.isOpen = false;
+    const handled = result.current(new KeyboardEvent("keydown", { key: "N", ctrlKey: true, shiftKey: true }));
+    expect(handled).toBe(true);
+    expect(options.deactivate).toHaveBeenCalledOnce();
   });
 
   it("skips handleShortcut when focus is in an xterm helper textarea", () => {

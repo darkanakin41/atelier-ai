@@ -1,26 +1,38 @@
 export type SessionStatus = "blocked" | "working" | "done" | "idle" | "exited";
 
-export type SessionEvent = "started" | "blocked" | "done" | "submitted" | "focused" | "exited";
+/** A "blocked" event optionally carries what it's blocked on — the pending
+ * tool call's name/target, correlated on the frontend from the hooks'
+ * separate "tool" status-file line (see usePtySession.ts). Plain "blocked"
+ * covers the classifyScreen fallback path and hook installs that predate
+ * PreToolUse capture, where no tool detail is available. */
+export type BlockedEvent = { type: "blocked"; toolName?: string; toolTarget?: string };
+
+export type SessionEvent = "started" | "blocked" | "done" | "submitted" | "focused" | "exited" | BlockedEvent;
 
 export type SessionKind = "agent" | "terminal" | "watch" | "script" | "preview" | "file" | "log";
+
+function eventKind(event: SessionEvent): Exclude<SessionEvent, BlockedEvent> {
+  return typeof event === "string" ? event : event.type;
+}
 
 export function reduceStatus(
   current: SessionStatus,
   event: SessionEvent,
   kind: SessionKind,
 ): SessionStatus {
-  if (event === "exited") return "exited";
-  if (event === "started") return "working";
+  const type = eventKind(event);
+  if (type === "exited") return "exited";
+  if (type === "started") return "working";
   if (current === "exited") return "exited";
 
   if (kind === "terminal") {
-    return event === "submitted" ? "working" : current;
+    return type === "submitted" ? "working" : current;
   }
   if (kind === "watch") {
     return current;
   }
 
-  switch (event) {
+  switch (type) {
     case "blocked":
       return "blocked";
     case "submitted":
@@ -54,6 +66,13 @@ export function statusAccentColor(status: SessionStatus): string {
     case "idle":
       return "transparent";
   }
+}
+
+// Shared by every "how many sessions need attention" consumer (WorkspaceRow's
+// per-workspace badge, the global header/status-bar chip, the sidebar rollup)
+// so they can't drift into disagreeing counts.
+export function countByStatus(sessions: { status: SessionStatus }[], status: SessionStatus): number {
+  return sessions.filter((s) => s.status === status).length;
 }
 
 const PRIORITY: SessionStatus[] = ["blocked", "done", "working", "idle"];

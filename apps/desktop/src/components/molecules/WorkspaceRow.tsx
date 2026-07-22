@@ -23,6 +23,7 @@ export type RowProps = {
   active: boolean;
   sessionCount: number;
   status: SessionStatus;
+  blockedCount?: number;
   hasFlagged?: boolean;
   hasExited?: boolean;
   hasUnread?: boolean;
@@ -30,7 +31,7 @@ export type RowProps = {
   onOpen: () => void;
 };
 
-export function WorkspaceRow({ workspace, active, sessionCount, status, hasFlagged, hasExited, hasUnread, style, onOpen }: RowProps) {
+export function WorkspaceRow({ workspace, active, sessionCount, status, blockedCount = 0, hasFlagged, hasExited, hasUnread, style, onOpen }: RowProps) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(workspace.name);
   const rename = useWorkspaces((s) => s.rename);
@@ -148,12 +149,12 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, hasFlagg
 
             {hasExited ? (
               <span className="inline-flex size-3 items-center justify-center rounded-full bg-destructive/70 text-[8px] font-bold text-destructive-foreground leading-none select-none">×</span>
-            ) : status === "blocked" ? (
+            ) : blockedCount > 0 ? (
               <span
-                className="rounded px-1 font-mono text-[9px] pulse-running"
-                style={{ background: "var(--amber-glow)", color: "var(--amber)" }}
+                className="rounded bg-signal-amber-glow px-1 font-mono text-[9px] font-semibold tabular-nums text-signal-amber pulse-running"
+                title={`${blockedCount} session${blockedCount !== 1 ? "s" : ""} need you`}
               >
-                !
+                {blockedCount}
               </span>
             ) : (status === "done" || hasUnread) ? (
               <span className="size-2 rounded-full bg-sky-500/60 shrink-0" />

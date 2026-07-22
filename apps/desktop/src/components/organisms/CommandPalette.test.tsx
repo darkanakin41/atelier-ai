@@ -27,6 +27,11 @@ vi.mock("@/store/backend", () => ({
   useBackend: (sel: (s: typeof mockBackendState) => unknown) => sel(mockBackendState),
 }));
 
+const mockPaletteStore = vi.hoisted(() => ({ isOpen: false, setOpen: vi.fn() }));
+vi.mock("@/store/commandPalette", () => ({
+  useCommandPaletteStore: { getState: () => mockPaletteStore },
+}));
+
 import { CommandPalette } from "./CommandPalette";
 
 const DEFAULT_PROPS = {
@@ -109,18 +114,30 @@ describe("CommandPalette", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
-  it("shows empty state when no results match a query", () => {
+  it("shows an accurate empty state message with the query when no results match anywhere", () => {
     render(<CommandPalette {...DEFAULT_PROPS} />);
     fireEvent.change(screen.getByRole("textbox", { name: "Search workspaces" }), {
       target: { value: "zz" },
     });
-    expect(screen.getByText("No workspaces found.")).toBeInTheDocument();
+    expect(screen.getByText('No matches for "zz"')).toBeInTheDocument();
   });
 
   it("shows workspace items", () => {
     mockState.workspaces = [makeWorkspace({ name: "Alpha" })];
     render(<CommandPalette {...DEFAULT_PROPS} />);
     expect(screen.getByText("Alpha")).toBeInTheDocument();
+  });
+
+  it("shows a Workspaces section header when there are workspace items", () => {
+    mockState.workspaces = [makeWorkspace({ name: "Alpha" })];
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    expect(screen.getByText("Workspaces")).toBeInTheDocument();
+  });
+
+  it("does not show a Workspaces section header when there are no workspace items", () => {
+    mockState.workspaces = [];
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    expect(screen.queryByText("Workspaces")).not.toBeInTheDocument();
   });
 
   it("filters workspaces by name case-insensitively", () => {
@@ -132,8 +149,8 @@ describe("CommandPalette", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Search workspaces" }), {
       target: { value: "alpha" },
     });
-    expect(screen.getByText("Alpha Project")).toBeInTheDocument();
-    expect(screen.queryByText("Beta Project")).not.toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /alpha project/i })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /beta project/i })).not.toBeInTheDocument();
   });
 
   it("filters workspaces by folder path", () => {
@@ -170,7 +187,7 @@ describe("CommandPalette", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Search workspaces" }), {
       target: { value: "new" },
     });
-    expect(screen.getByText("New workspace")).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /new workspace/i })).toBeInTheDocument();
   });
 
   it("hides the New workspace action when query does not match", () => {
@@ -198,6 +215,29 @@ describe("CommandPalette", () => {
     const options = screen.getAllByRole("option");
     expect(options[0]).toHaveAttribute("aria-selected", "false");
     expect(options[1]).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("ArrowDown keyboard nav crosses from the workspace group into the ghost group seamlessly", () => {
+    mockState.workspaces = [makeWorkspace({ id: "ws-1", name: "Alpha" })];
+    mockState.history = [makeSnapshot({ id: "ghost-1", name: "Ghost Project" })];
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    const input = screen.getByRole("textbox", { name: "Search workspaces" });
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    const ghostOption = screen.getByRole("option", { name: /ghost project/i });
+    expect(ghostOption).toHaveAttribute("aria-selected", "true");
+    expect(ghostOption).toHaveAttribute("data-index", "1");
+  });
+
+  it("pressing Enter after ArrowDown into the ghost group activates that ghost item", async () => {
+    mockState.workspaces = [makeWorkspace({ id: "ws-1", name: "Alpha" })];
+    mockState.history = [makeSnapshot({ id: "ghost-1", name: "Ghost Project", folder: "/old", agentId: "claude" })];
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    const input = screen.getByRole("textbox", { name: "Search workspaces" });
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    await act(async () => {
+      fireEvent.keyDown(input, { key: "Enter" });
+    });
+    expect(mockState.create).toHaveBeenCalledWith({ name: "Ghost Project", folder: "/old", agentId: "claude", remoteHost: undefined });
   });
 
   it("pressing ArrowUp does not go below the first item", () => {
@@ -288,9 +328,9 @@ describe("CommandPalette", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Search workspaces" }), {
       target: { value: "settings" },
     });
-    expect(screen.getByText("Open Settings")).toBeInTheDocument();
-    expect(screen.queryByText("New workspace")).not.toBeInTheDocument();
-    expect(screen.queryByText("Show Keyboard Shortcuts")).not.toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /open settings/i })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /new workspace/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /show keyboard shortcuts/i })).not.toBeInTheDocument();
   });
 
   it("hovering over the New workspace action item marks it active", () => {
@@ -372,10 +412,10 @@ describe("CommandPalette", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Search workspaces" }), {
       target: { value: "split" },
     });
-    expect(screen.getByText("Split pane right")).toBeInTheDocument();
-    expect(screen.getByText("Split pane down")).toBeInTheDocument();
-    expect(screen.queryByText("New terminal")).not.toBeInTheDocument();
-    expect(screen.queryByText("Close focused pane")).not.toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /split pane right/i })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /split pane down/i })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /new terminal/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /close focused pane/i })).not.toBeInTheDocument();
   });
 
   describe("Session output search", () => {
@@ -401,6 +441,25 @@ describe("CommandPalette", () => {
       });
       await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
       expect(mockBackendState.client.searchSessionOutput).not.toHaveBeenCalled();
+    });
+
+    it("shows loading skeleton rows while the debounce timer is pending, then replaces them with results", async () => {
+      mockBackendState.online = true;
+      let resolveSearch!: (results: unknown[]) => void;
+      mockBackendState.client.searchSessionOutput = vi.fn(
+        () => new Promise((resolve) => { resolveSearch = resolve; }),
+      );
+      render(<CommandPalette {...DEFAULT_PROPS} />);
+      fireEvent.change(screen.getByRole("textbox", { name: "Search workspaces" }), {
+        target: { value: "abc" },
+      });
+
+      // Advance past the debounce delay but before the request resolves.
+      await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
+      expect(document.querySelectorAll(".animate-pulse").length).toBeGreaterThan(0);
+
+      await act(async () => { resolveSearch([]); await Promise.resolve(); });
+      expect(document.querySelectorAll(".animate-pulse").length).toBe(0);
     });
 
     it("calls searchSessionOutput (debounced) once 3+ characters are typed while online", async () => {
@@ -444,14 +503,47 @@ describe("CommandPalette", () => {
 
       fireEvent.change(input, { target: { value: "match" } });
       await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
-      expect(screen.getByText("match one")).toBeInTheDocument();
+      expect(screen.getByRole("option", { name: /match one/i })).toBeInTheDocument();
 
       fireEvent.change(input, { target: { value: "other" } });
       await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
 
       expect(mockBackendState.client.searchSessionOutput).toHaveBeenCalledWith("other");
-      expect(screen.queryByText("match one")).not.toBeInTheDocument();
+      expect(screen.queryByRole("option", { name: /match one/i })).not.toBeInTheDocument();
       expect(screen.getByRole("dialog")).toBeInTheDocument();
+    });
+
+    it("clears previously-shown results when a new search starts, before the new ones resolve", async () => {
+      mockBackendState.online = true;
+      mockState.workspaces = [makeWorkspace({ id: "ws-open", name: "Open Workspace" })];
+      mockState.layouts = {
+        "ws-open": {
+          root: { id: "leaf-1", type: "leaf", session: { sessionId: "open-sess", kind: "agent", status: "idle" } },
+          activeSessionId: "open-sess",
+        },
+      };
+      let resolveSecond!: (results: unknown[]) => void;
+      mockBackendState.client.searchSessionOutput = vi
+        .fn()
+        .mockResolvedValueOnce([{ sessionId: "open-sess", workspaceId: "ws-open", snippet: "match one" }])
+        .mockImplementationOnce(() => new Promise((resolve) => { resolveSecond = resolve; }));
+
+      render(<CommandPalette {...DEFAULT_PROPS} />);
+      const input = screen.getByRole("textbox", { name: "Search workspaces" });
+
+      fireEvent.change(input, { target: { value: "match" } });
+      await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
+      expect(screen.getByRole("option", { name: /match one/i })).toBeInTheDocument();
+
+      // Start a second search: the stale result must be gone during the loading
+      // window (skeletons render in its place), not linger in the flat item list.
+      fireEvent.change(input, { target: { value: "other" } });
+      await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
+
+      expect(screen.queryByRole("option", { name: /match one/i })).not.toBeInTheDocument();
+      expect(document.querySelectorAll(".animate-pulse").length).toBeGreaterThan(0);
+
+      await act(async () => { resolveSecond([]); await Promise.resolve(); });
     });
 
     it("shows a result only when its session has a currently-open pane, and filters out ones that don't", async () => {
@@ -473,8 +565,8 @@ describe("CommandPalette", () => {
       });
       await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
 
-      expect(screen.getByText("match one")).toBeInTheDocument();
-      expect(screen.queryByText("match two")).not.toBeInTheDocument();
+      expect(screen.getByRole("option", { name: /match one/i })).toBeInTheDocument();
+      expect(screen.queryByRole("option", { name: /match two/i })).not.toBeInTheDocument();
     });
 
     it("clicking a result focuses its pane's workspace and session, then closes", async () => {
@@ -495,7 +587,7 @@ describe("CommandPalette", () => {
       });
       await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
 
-      fireEvent.click(screen.getByText("match one"));
+      fireEvent.click(screen.getByRole("option", { name: /match one/i }).querySelector("button")!);
 
       expect(DEFAULT_PROPS.onSelectWorkspace).toHaveBeenCalledWith("ws-open");
       expect(mockState.focusSession).toHaveBeenCalledWith("ws-open", "open-sess");

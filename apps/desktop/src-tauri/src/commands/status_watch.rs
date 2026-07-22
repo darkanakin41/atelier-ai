@@ -22,16 +22,39 @@ pub struct StatusWatcherMap {
 }
 
 #[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
 struct StatusEvent {
     id: String,
     event: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tool_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tool_target: Option<String>,
 }
 
-/// Mirror of the TS parseStatusLine: line -> event string or None.
-fn parse_event(line: &str) -> Option<String> {
+/// One parsed line from the status file. "tool" is a metadata-only event
+/// written by the PreToolUse hook relay (see status_hook_relay.rs) — it fires
+/// for every tool call, not just ones needing permission, so the frontend
+/// caches it and correlates it with a later "blocked" event rather than
+/// treating it as a status transition on its own.
+struct ParsedStatusEvent {
+    event: String,
+    tool_name: Option<String>,
+    tool_target: Option<String>,
+}
+
+/// Mirror of the TS parseStatusLine: line -> parsed event, or None.
+fn parse_event(line: &str) -> Option<ParsedStatusEvent> {
     let v: serde_json::Value = serde_json::from_str(line.trim()).ok()?;
     let e = v.get("event")?.as_str()?;
-    matches!(e, "started" | "done" | "blocked").then(|| e.to_string())
+    if !matches!(e, "started" | "done" | "blocked" | "tool") {
+        return None;
+    }
+    Some(ParsedStatusEvent {
+        event: e.to_string(),
+        tool_name: v.get("tool_name").and_then(|x| x.as_str()).map(String::from),
+        tool_target: v.get("tool_target").and_then(|x| x.as_str()).map(String::from),
+    })
 }
 
 /// Read new bytes from `offset`, emit one status-event per parsed line, update offset.
@@ -58,8 +81,16 @@ fn drain(app: &AppHandle, id: &str, path: &PathBuf, offset: &mut u64) {
     let consumed = idx + 1;
     *offset += consumed as u64;
     for line in buf[..consumed].lines() {
-        if let Some(event) = parse_event(line) {
-            let _ = app.emit("status-event", StatusEvent { id: id.to_string(), event });
+        if let Some(parsed) = parse_event(line) {
+            let _ = app.emit(
+                "status-event",
+                StatusEvent {
+                    id: id.to_string(),
+                    event: parsed.event,
+                    tool_name: parsed.tool_name,
+                    tool_target: parsed.tool_target,
+                },
+            );
         }
     }
 }
@@ -177,8 +208,16 @@ pub fn status_watch_remote_start(app: AppHandle, id: String, host: String, path:
                     offset += consumed as u64;
                     let chunk = String::from_utf8_lossy(&bytes[..consumed]);
                     for line in chunk.lines() {
-                        if let Some(event) = parse_event(line) {
-                            let _ = app.emit("status-event", StatusEvent { id: id.clone(), event });
+                        if let Some(parsed) = parse_event(line) {
+                            let _ = app.emit(
+                                "status-event",
+                                StatusEvent {
+                                    id: id.clone(),
+                                    event: parsed.event,
+                                    tool_name: parsed.tool_name,
+                                    tool_target: parsed.tool_target,
+                                },
+                            );
                         }
                     }
                 }
@@ -208,11 +247,26 @@ mod tests {
 
     #[test]
     fn parse_event_maps_and_rejects() {
-        assert_eq!(parse_event("{\"ts\":1,\"event\":\"started\"}"), Some("started".into()));
-        assert_eq!(parse_event("{\"ts\":1,\"event\":\"done\"}"), Some("done".into()));
-        assert_eq!(parse_event("{\"ts\":1,\"event\":\"blocked\"}"), Some("blocked".into()));
-        assert_eq!(parse_event("garbage"), None);
-        assert_eq!(parse_event("{\"event\":\"nope\"}"), None);
+        assert_eq!(parse_event("{\"ts\":1,\"event\":\"started\"}").unwrap().event, "started");
+        assert_eq!(parse_event("{\"ts\":1,\"event\":\"done\"}").unwrap().event, "done");
+        assert_eq!(parse_event("{\"ts\":1,\"event\":\"blocked\"}").unwrap().event, "blocked");
+        assert!(parse_event("garbage").is_none());
+        assert!(parse_event("{\"event\":\"nope\"}").is_none());
+    }
+
+    #[test]
+    fn parse_event_accepts_tool_event_with_name_and_target() {
+        let parsed = parse_event("{\"ts\":1,\"event\":\"tool\",\"tool_name\":\"Edit\",\"tool_target\":\"foo.rs\"}").unwrap();
+        assert_eq!(parsed.event, "tool");
+        assert_eq!(parsed.tool_name.unwrap(), "Edit");
+        assert_eq!(parsed.tool_target.unwrap(), "foo.rs");
+    }
+
+    #[test]
+    fn parse_event_tool_data_absent_when_not_present() {
+        let parsed = parse_event("{\"ts\":1,\"event\":\"blocked\"}").unwrap();
+        assert!(parsed.tool_name.is_none());
+        assert!(parsed.tool_target.is_none());
     }
 
     #[test]

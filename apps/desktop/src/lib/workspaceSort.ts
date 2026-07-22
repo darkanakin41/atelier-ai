@@ -32,16 +32,20 @@ const ATTENTION_LABELS: Partial<Record<SessionStatus, string>> = {
 };
 
 // Terse cross-workspace rollup, e.g. "2 blocked · 1 running". Idle/exited
-// workspaces don't need attention so they're omitted.
+// workspaces don't need attention so they're omitted. "blocked" sums actual
+// blocked *session* counts (via blockedCountOf, the same tree-walk logic
+// backing the header chip and WorkspaceRow's badge) rather than counting
+// blocked workspaces, so this rollup can't disagree with those.
 export function attentionSummary(
   workspaces: Workspace[],
   statusOf: (workspace: Workspace) => SessionStatus,
+  blockedCountOf: (workspace: Workspace) => number,
 ): string {
   const counts: Partial<Record<SessionStatus, number>> = {};
   for (const ws of workspaces) {
     const status = statusOf(ws);
     if (!ATTENTION_LABELS[status]) continue;
-    counts[status] = (counts[status] ?? 0) + 1;
+    counts[status] = (counts[status] ?? 0) + (status === "blocked" ? blockedCountOf(ws) : 1);
   }
   return (Object.keys(ATTENTION_LABELS) as SessionStatus[])
     .filter((status) => counts[status])

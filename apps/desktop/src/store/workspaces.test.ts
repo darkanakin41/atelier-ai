@@ -53,7 +53,7 @@ const { mockToast } = vi.hoisted(() => ({
 }));
 vi.mock("sonner", () => ({ toast: mockToast }));
 
-const { useWorkspaces, useActiveWorkspace, useActiveLayout } = await import("./workspaces");
+const { useWorkspaces, useActiveWorkspace, useActiveLayout, useBlockedSessionCount } = await import("./workspaces");
 
 const layoutOf = (wsId: string) => useWorkspaces.getState().layouts[wsId];
 const leavesOf = (wsId: string) => collectLeaves(layoutOf(wsId).root);
@@ -2535,6 +2535,123 @@ describe("useActiveLayout", () => {
     const { result } = renderHook(() => useActiveLayout());
     expect(result.current).toBeDefined();
     expect(result.current?.root).toBeNull();
+  });
+});
+
+describe("useBlockedSessionCount", () => {
+  it("returns 0 when no session is blocked", () => {
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({
+      workspaces: [ws],
+      activeId: "ws-1",
+      layouts: { "ws-1": { root: null, activeSessionId: "" } },
+      loaded: true,
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().addSession("ws-1");
+    const { result } = renderHook(() => useBlockedSessionCount());
+    expect(result.current).toBe(0);
+  });
+
+  it("sums blocked sessions across every open workspace, not just the active one", () => {
+    const ws1 = makeWs({ id: "ws-1" });
+    const ws2 = makeWs({ id: "ws-2" });
+    useWorkspaces.setState({
+      workspaces: [ws1, ws2],
+      activeId: "ws-1",
+      layouts: {
+        "ws-1": { root: null, activeSessionId: "" },
+        "ws-2": { root: null, activeSessionId: "" },
+      },
+      loaded: true,
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().addSession("ws-1");
+    useWorkspaces.getState().addSession("ws-1");
+    useWorkspaces.getState().addSession("ws-2");
+    const [s1a] = leavesOf("ws-1").map((l) => l.session.sessionId);
+    const [s2a] = leavesOf("ws-2").map((l) => l.session.sessionId);
+    useWorkspaces.getState().applySessionEvent("ws-1", s1a, "blocked");
+    useWorkspaces.getState().applySessionEvent("ws-2", s2a, "blocked");
+
+    const { result } = renderHook(() => useBlockedSessionCount());
+    expect(result.current).toBe(2);
+  });
+});
+
+describe("useWorkspaces.focusNextBlockedSession", () => {
+  it("does nothing when there are no blocked sessions", () => {
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({
+      workspaces: [ws],
+      activeId: "ws-1",
+      layouts: { "ws-1": { root: null, activeSessionId: "" } },
+      loaded: true,
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().addSession("ws-1");
+    const before = layoutOf("ws-1").activeSessionId;
+    expect(() => useWorkspaces.getState().focusNextBlockedSession()).not.toThrow();
+    expect(layoutOf("ws-1").activeSessionId).toBe(before);
+  });
+
+  it("opens the owning workspace and focuses the blocked session", () => {
+    const ws1 = makeWs({ id: "ws-1" });
+    const ws2 = makeWs({ id: "ws-2" });
+    useWorkspaces.setState({
+      workspaces: [ws1, ws2],
+      activeId: "ws-1",
+      layouts: {
+        "ws-1": { root: null, activeSessionId: "" },
+        "ws-2": { root: null, activeSessionId: "" },
+      },
+      loaded: true,
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().addSession("ws-2");
+    const [blockedId] = leavesOf("ws-2").map((l) => l.session.sessionId);
+    useWorkspaces.getState().applySessionEvent("ws-2", blockedId, "blocked");
+
+    useWorkspaces.getState().focusNextBlockedSession();
+
+    expect(useWorkspaces.getState().activeId).toBe("ws-2");
+    expect(layoutOf("ws-2").activeSessionId).toBe(blockedId);
+  });
+
+  it("cycles to the next blocked session when already focused on one", () => {
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({
+      workspaces: [ws],
+      activeId: "ws-1",
+      layouts: { "ws-1": { root: null, activeSessionId: "" } },
+      loaded: true,
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().addSession("ws-1");
+    useWorkspaces.getState().addSession("ws-1");
+    const [first, second] = leavesOf("ws-1").map((l) => l.session.sessionId);
+    useWorkspaces.getState().applySessionEvent("ws-1", first, "blocked");
+    useWorkspaces.getState().applySessionEvent("ws-1", second, "blocked");
+    useWorkspaces.getState().focusSession("ws-1", first);
+
+    useWorkspaces.getState().focusNextBlockedSession();
+
+    expect(layoutOf("ws-1").activeSessionId).toBe(second);
+  });
+
+  it("wraps around from the last blocked session back to the first", () => {
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({
+      workspaces: [ws],
+      activeId: "ws-1",
+      layouts: { "ws-1": { root: null, activeSessionId: "" } },
+      loaded: true,
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().addSession("ws-1");
+    useWorkspaces.getState().addSession("ws-1");
+    const [first, second] = leavesOf("ws-1").map((l) => l.session.sessionId);
+    useWorkspaces.getState().applySessionEvent("ws-1", first, "blocked");
+    useWorkspaces.getState().applySessionEvent("ws-1", second, "blocked");
+    useWorkspaces.getState().focusSession("ws-1", second);
+
+    useWorkspaces.getState().focusNextBlockedSession();
+
+    expect(layoutOf("ws-1").activeSessionId).toBe(first);
   });
 });
 

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { reduceStatus, aggregateStatus, needsCloseConfirm, statusAccentColor, type SessionStatus } from "./sessionStatus";
+import { reduceStatus, aggregateStatus, needsCloseConfirm, statusAccentColor, countByStatus, type SessionStatus, type SessionEvent, type SessionKind } from "./sessionStatus";
 
 describe("reduceStatus (agent)", () => {
   it("started -> working", () => {
@@ -32,6 +32,45 @@ describe("reduceStatus (agent)", () => {
     expect(reduceStatus("working", "exited", "agent")).toBe("exited");
     expect(reduceStatus("exited", "submitted", "agent")).toBe("exited");
     expect(reduceStatus("exited", "started", "agent")).toBe("working"); // restart/reset
+  });
+});
+
+describe("reduceStatus (object-form blocked event)", () => {
+  const blockedObj: SessionEvent = { type: "blocked", toolName: "Edit", toolTarget: "foo.rs" };
+
+  it("extracts 'blocked' from the object form (same result as the plain string)", () => {
+    expect(reduceStatus("working", blockedObj, "agent")).toBe(reduceStatus("working", "blocked", "agent"));
+    expect(reduceStatus("working", blockedObj, "agent")).toBe("blocked");
+  });
+
+  it("object form with no tool detail also reduces like the plain string", () => {
+    expect(reduceStatus("working", { type: "blocked" }, "agent")).toBe("blocked");
+  });
+
+  it("respects kind-specific handling for the object form (terminal ignores blocked)", () => {
+    expect(reduceStatus("working", blockedObj, "terminal")).toBe("working");
+  });
+
+  it("respects kind-specific handling for the object form (watch stays unchanged)", () => {
+    expect(reduceStatus("idle", blockedObj, "watch")).toBe("idle");
+  });
+
+  it("blocked object + done is ignored (stays blocked), matching string semantics", () => {
+    expect(reduceStatus("blocked", blockedObj, "agent")).toBe("blocked");
+    expect(reduceStatus(reduceStatus("working", blockedObj, "agent"), "done", "agent")).toBe("blocked");
+  });
+
+  it("reduces a sequence mixing string and object event forms to the expected final status", () => {
+    const kind: SessionKind = "agent";
+    const events: SessionEvent[] = [
+      "started",
+      { type: "blocked", toolName: "Bash", toolTarget: "npm test" },
+      "submitted",
+      "done",
+      "focused",
+    ];
+    const final = events.reduce<SessionStatus>((status, event) => reduceStatus(status, event, kind), "idle");
+    expect(final).toBe("idle");
   });
 });
 
@@ -119,5 +158,18 @@ describe("statusAccentColor", () => {
   });
   it("returns transparent for idle", () => {
     expect(statusAccentColor("idle")).toBe("transparent");
+  });
+});
+
+describe("countByStatus", () => {
+  const s = (status: SessionStatus) => ({ status });
+  it("counts only sessions matching the requested status", () => {
+    expect(countByStatus([s("blocked"), s("working"), s("blocked")], "blocked")).toBe(2);
+  });
+  it("returns 0 when nothing matches", () => {
+    expect(countByStatus([s("working"), s("idle")], "blocked")).toBe(0);
+  });
+  it("returns 0 for an empty list", () => {
+    expect(countByStatus([], "blocked")).toBe(0);
   });
 });

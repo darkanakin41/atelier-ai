@@ -10,7 +10,7 @@ import { composeTicketMarkdown } from "@/lib/ticketMarkdown";
 import { useBackend } from "./backend";
 import { useMachine } from "./machine";
 import type { BackendClient } from "@/lib/backendClient";
-import { reduceStatus, type SessionEvent } from "@/lib/sessionStatus";
+import { reduceStatus, countByStatus, type SessionEvent } from "@/lib/sessionStatus";
 import { toBlueprint, rehydrate, migrateBlueprint, type RestorableLayout } from "@/lib/sessionRestore";
 import type { Session, SplitDirection, WorkspaceLayout, PaneNode, DropZone, PaneCommandSpec } from "@/lib/workspaceTypes";
 import { collectLeaves, makeLeaf, splitLeaf, removeLeaf, dropLeaf, resizeChild, replaceSession, pruneKind, findLeaf, appendRootSplit } from "@/lib/paneTree";
@@ -193,6 +193,7 @@ type State = {
   markAgentSessionStarted: (workspaceId: string, sessionId: string) => void;
   markSessionAccount: (workspaceId: string, sessionId: string, accountId: string) => void;
   focusAdjacentPane: (direction: "left" | "right" | "up" | "down") => void;
+  focusNextBlockedSession: () => void;
 };
 
 function fromBackend(bw: BackendWorkspace, local?: Workspace): Workspace {
@@ -1221,6 +1222,24 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
     if (nextIdx < 0 || nextIdx >= leaves.length) return;
     get().focusSession(activeId, leaves[nextIdx].session.sessionId);
   },
+
+  focusNextBlockedSession: () => {
+    const { workspaces, layouts, activeId } = get();
+    const blocked = workspaces.flatMap((ws) => {
+      const layout = layouts[ws.id];
+      if (!layout) return [];
+      return collectLeaves(layout.root)
+        .filter((l) => l.session.status === "blocked")
+        .map((l) => ({ workspaceId: ws.id, sessionId: l.session.sessionId }));
+    });
+    if (blocked.length === 0) return;
+    const currentIdx = blocked.findIndex(
+      (b) => b.workspaceId === activeId && b.sessionId === layouts[activeId ?? ""]?.activeSessionId,
+    );
+    const next = blocked[(currentIdx + 1) % blocked.length];
+    get().open(next.workspaceId);
+    get().focusSession(next.workspaceId, next.sessionId);
+  },
 })));
 
 export const useActiveWorkspace = () =>
@@ -1228,3 +1247,15 @@ export const useActiveWorkspace = () =>
 
 export const useActiveLayout = () =>
   useWorkspaces((s) => (s.activeId ? s.layouts[s.activeId] : undefined));
+
+// Global "needs a human" count — sums blocked sessions (leaves in the pane
+// tree, not workspaces) across every open workspace. Single source of truth
+// for the header chip, StatusBar chip, and (via Sidebar/WorkspaceRow) the
+// per-workspace badge, so they can't disagree with each other.
+export const useBlockedSessionCount = () =>
+  useWorkspaces((s) =>
+    Object.values(s.layouts).reduce(
+      (sum, layout) => sum + countByStatus(collectLeaves(layout.root).map((l) => l.session), "blocked"),
+      0,
+    ),
+  );
