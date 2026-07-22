@@ -336,5 +336,69 @@ describe("ptyIngestRoutes", () => {
 
       expect(mockAppendSearchText).not.toHaveBeenCalled();
     });
+
+    it("masks a secret before it reaches appendSearchText, while the raw pty_events insert stays unmodified", async () => {
+      const sessionChain = { from: vi.fn(), where: vi.fn() };
+      sessionChain.from.mockReturnValue(sessionChain);
+      sessionChain.where.mockResolvedValue([sampleSession]);
+      mockDb.select.mockReturnValue(sessionChain);
+
+      const tx = makeMockTx();
+      mockDb.transaction.mockImplementation(async (cb: (tx: unknown) => Promise<void>) => {
+        await cb(tx);
+      });
+
+      const ws = await openWs(port, `/sessions/${SESS_ID}/stream`);
+      const secretLine = "AWS key: AKIAIOSFODNN7EXAMPLE";
+      const rawBytes = Buffer.from(secretLine);
+      ws.send(JSON.stringify({ ts: 1000000000000, data: rawBytes.toString("base64") }));
+
+      await new Promise((r) => setTimeout(r, 10));
+      ws.close();
+      await waitClose(ws);
+
+      expect(tx.values.mock.calls[0][0]).toMatchObject({ data: rawBytes });
+
+      await vi.waitFor(() => {
+        expect(mockAppendSearchText).toHaveBeenCalledWith(SESS_ID, "AWS key: [redacted:aws-access-key]");
+      });
+    });
+
+    it("only partially redacts a PEM private key block split across two flush batches (known v1 boundary gap)", async () => {
+      const sessionChain = { from: vi.fn(), where: vi.fn() };
+      sessionChain.from.mockReturnValue(sessionChain);
+      sessionChain.where.mockResolvedValue([sampleSession]);
+      mockDb.select.mockReturnValue(sessionChain);
+
+      const tx = makeMockTx();
+      mockDb.transaction.mockImplementation(async (cb: (tx: unknown) => Promise<void>) => {
+        await cb(tx);
+      });
+
+      const ws = await openWs(port, `/sessions/${SESS_ID}/stream`);
+      const firstHalf = "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA...\n";
+      const secondHalf = "-----END RSA PRIVATE KEY-----\n";
+      ws.send(JSON.stringify({ ts: 1000000000000, data: Buffer.from(firstHalf).toString("base64") }));
+
+      // Wait past the searchTextBuffer's flush interval (1.5s) so the first
+      // half is redact()ed and flushed to appendSearchText on its own, before
+      // the second half arrives in a separate buffer/flush cycle — reproducing
+      // the documented cross-flush split.
+      await vi.waitFor(() => expect(mockAppendSearchText).toHaveBeenCalledWith(SESS_ID, firstHalf), {
+        timeout: 3000,
+        interval: 100,
+      });
+
+      ws.send(JSON.stringify({ ts: 1000000000001, data: Buffer.from(secondHalf).toString("base64") }));
+      await new Promise((r) => setTimeout(r, 10));
+      ws.close();
+      await waitClose(ws);
+
+      // Neither half alone contains both BEGIN and END, so the private-key
+      // pattern can't match in either flush and both halves reach
+      // appendSearchText unredacted — the gap the code-site comment documents.
+      await vi.waitFor(() => expect(mockAppendSearchText).toHaveBeenCalledWith(SESS_ID, secondHalf));
+      expect(mockAppendSearchText).toHaveBeenCalledTimes(2);
+    }, 5000);
   });
 });
