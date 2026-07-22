@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { LeafNode, SplitNode, Session } from "@/lib/workspaceTypes";
-import { makeLeaf, collectLeaves, findLeaf, replaceSession, splitLeaf, removeLeaf, dropLeaf, resizeChild, pruneKind, appendRootSplit } from "@/lib/paneTree";
+import { makeLeaf, collectLeaves, findLeaf, findLeafByPtyId, replaceSession, splitLeaf, removeLeaf, dropLeaf, resizeChild, pruneKind, appendRootSplit } from "@/lib/paneTree";
 
 function session(id: string, kind: Session["kind"] = "agent"): Session {
   return { sessionId: id, kind, status: "working" };
@@ -35,6 +35,28 @@ describe("paneTree traversal", () => {
     const tree = split("horizontal", [leaf("a"), leaf("b")]);
     expect(findLeaf(tree, "b")?.session.sessionId).toBe("b");
     expect(findLeaf(tree, "zzz")).toBeUndefined();
+  });
+
+  it("findLeafByPtyId resolves a ptyId to its owning workspace/session across every layout", () => {
+    const layouts = {
+      w1: { root: split("horizontal", [leaf("a"), leaf("b")]), activeSessionId: "a" },
+      w2: { root: leaf("c"), activeSessionId: "c" },
+    };
+    expect(findLeafByPtyId(layouts, "b:0")).toEqual({ workspaceId: "w1", sessionId: "b" });
+    expect(findLeafByPtyId(layouts, "c:0")).toEqual({ workspaceId: "w2", sessionId: "c" });
+  });
+
+  it("findLeafByPtyId matches on epoch, not just sessionId", () => {
+    const bumped: Session = { ...session("a"), epoch: 2 };
+    const layouts = { w1: { root: makeLeaf(bumped), activeSessionId: "a" } };
+    expect(findLeafByPtyId(layouts, "a:0")).toBeUndefined();
+    expect(findLeafByPtyId(layouts, "a:2")).toEqual({ workspaceId: "w1", sessionId: "a" });
+  });
+
+  it("findLeafByPtyId returns undefined for an unknown id or empty layouts", () => {
+    expect(findLeafByPtyId({}, "a:0")).toBeUndefined();
+    const layouts = { w1: { root: leaf("a"), activeSessionId: "a" } };
+    expect(findLeafByPtyId(layouts, "zzz:0")).toBeUndefined();
   });
 
   it("replaceSession immutably updates one leaf", () => {

@@ -31,6 +31,7 @@ import { UsageWarningBadge } from "@/components/molecules/UsageWarningBadge";
 import { WatchPopover } from "@/components/molecules/WatchPopover";
 import { useUsageWarning } from "@/lib/useUsageWarning";
 import { useNotificationWatcher } from "@/lib/useNotificationWatcher";
+import { useGlobalStatusListener } from "@/lib/globalStatusListener";
 import { useResizeMode } from "@/lib/useResizeMode";
 import { useAppBootstrap } from "@/lib/useAppBootstrap";
 import { useGlobalShortcuts } from "@/lib/useGlobalShortcuts";
@@ -56,6 +57,7 @@ const SENSOR_OPTIONS = { activationConstraint: { distance: 5 } };
 
 function App() {
   useNotificationWatcher();
+  useGlobalStatusListener();
   const workspaces = useWorkspaces((s) => s.workspaces);
   const activeId = useWorkspaces((s) => s.activeId);
   const layouts = useWorkspaces((s) => s.layouts);
