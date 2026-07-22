@@ -269,6 +269,21 @@ local-only) → per-launch override (the "+" split-button popover). The resolved
 on the `Session` and appended to the `claude` invocation by `buildCommand` (local `pwsh -Command`
 string and the remote base64 bash script). Default launch (no options) is byte-for-byte unchanged.
 
+## Multi-root workspaces (v1)
+
+A workspace can declare secondary root folders alongside its primary `folder` — for monorepo/microservice work spanning several directories (e.g. `frontend/`, `backend/`, `shared-proto/`) without forcing one pane per folder. No agent CLI supports multiple roots natively, so Atelier synthesizes a merged launch context itself rather than changing what `cwd` the agent process runs in.
+
+- **Data model.** `Workspace.folders?: string[]` (`store/workspaces.ts`) is optional and local-only, same tier as `env`/`setup`/`run` — not synced to the backend. `folder` remains the single primary/launch folder, unchanged in meaning: OSC live-cwd tracking, ticket-file writes (`write_ticket_file`), and the PTY's actual `cwd` all still key off it alone. Multi-root behavior only activates when `folders` is present with length > 1; a lone secondary folder is stored but does not trigger context synthesis.
+- **UI.** Secondary folders are picked in `NewWorkspacePage` (`components/molecules/SecondaryFoldersField.tsx`), local machine only — not offered for remote/SSH workspaces.
+- **Context synthesis.** `lib/multiRootContext.ts`'s `buildMultiRootContext(folder, folders)` reads each root's `CLAUDE.md` (via `local_read_file`, the same command `ClaudeMdEditor` uses) and concatenates them, each section headed `## Context from <folder>`. A missing `CLAUDE.md` in any root is skipped silently. With `folders` empty/undefined it returns the primary folder's raw content alone (or `""`), matching `ClaudeMdEditor`'s existing single-folder read exactly.
+- **Wiring.** `lib/useMultiRootContext.ts` is a small hook (used by `WorkspacePaneLayer`) that fetches and caches the synthesized string whenever `folders.length > 1`, keyed by folder set. `lib/resolveSessionCommand.ts` passes it to `buildCommand` (`lib/agents.ts`) only when that gate holds; `buildCommand` prepends it ahead of the session's `initialPrompt` (same mechanism ticket instructions already use — never replacing it) via a new optional trailing `combinedContext` parameter. Launch mechanics are otherwise unchanged; the PTY's `cwd` stays the primary `folder`.
+
+**Explicitly deferred (not implemented):**
+- OSC live-cwd root-awareness — `osc.rs` is untouched; `liveCwd` still only reflects the primary folder.
+- Remote/SSH multi-root — `ssh.rs` is untouched; `folders` only applies to local, single-host workspaces.
+- Per-root Setup/Run/ticket-file targeting — those commands only ever target the primary `folder`.
+- Any backend/sync schema change — `folders` stays local-only, like `env`/`setup` today.
+
 ## Skills (2.0.0+)
 
 Skills are Claude Code skill folders (a `SKILL.md` with `name`/`description` frontmatter plus optional supporting files) stored on the backend and installable into a workspace's Claude Code from the right drawer's `skills` tab. Requires the deployed backend.

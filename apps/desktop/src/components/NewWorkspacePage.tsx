@@ -14,6 +14,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { RemoteFolderPicker } from "@/components/RemoteFolderPicker";
 import { FormRow } from "@/components/molecules/FormRow";
+import { SecondaryFoldersField } from "@/components/molecules/SecondaryFoldersField";
 import { RecentCard } from "@/components/molecules/RecentCard";
 import { ErrorBanner } from "@/components/molecules/ErrorBanner";
 import { BoardDraftPanel } from "@/components/organisms/BoardDraftPanel";
@@ -48,6 +49,7 @@ export function NewWorkspacePage({ onOpenSettings }: { onOpenSettings: () => voi
   );
   const [machine, setMachine] = useState<string>(LOCAL);
   const [folder, setFolder] = useState<string>("");
+  const [secondaryFolders, setSecondaryFolders] = useState<string[]>([]);
   const [name, setName] = useState<string>("");
   const [agentId, setAgentId] = useState<AgentId>(defaultAgentId);
   const [nameTouched, setNameTouched] = useState(false);
@@ -67,16 +69,28 @@ export function NewWorkspacePage({ onOpenSettings }: { onOpenSettings: () => voi
     handleFolderChange(result);
   }
 
+  async function addSecondaryFolder() {
+    const result = await open({ directory: true, multiple: false });
+    if (typeof result !== "string") return;
+    setSecondaryFolders((fs) => [...fs, result]);
+  }
+
+  function removeSecondaryFolder(index: number) {
+    setSecondaryFolders((fs) => fs.filter((_, i) => i !== index));
+  }
+
   function handleMachineChange(value: string) {
     setMachine(value);
     setFolder("");
+    setSecondaryFolders([]);
     if (!nameTouched) setName("");
   }
 
   async function submit() {
     if (!folder || !name.trim()) return;
     const remoteHost = isRemote ? machine : undefined;
-    const id = await create({ name: name.trim(), folder, agentId, remoteHost, launchDefaults });
+    const folders = secondaryFolders.length > 0 ? secondaryFolders : undefined;
+    const id = await create({ name: name.trim(), folder, folders, agentId, remoteHost, launchDefaults });
     openWorkspace(id);
   }
 
@@ -167,6 +181,19 @@ export function NewWorkspacePage({ onOpenSettings }: { onOpenSettings: () => voi
                     </Button>
                   )}
                 </FormRow>
+
+                {/* Secondary folders — local-only; a multi-root workspace gets a
+                    synthesized combined CLAUDE.md context on launch (see
+                    lib/multiRootContext.ts). Not offered for remote/SSH machines. */}
+                {!isRemote && (
+                  <FormRow label="SECONDARY FOLDERS">
+                    <SecondaryFoldersField
+                      folders={secondaryFolders}
+                      onAdd={() => void addSecondaryFolder()}
+                      onRemove={removeSecondaryFolder}
+                    />
+                  </FormRow>
+                )}
 
                 {/* Name */}
                 <FormRow label="NAME" htmlFor="workspace-name">

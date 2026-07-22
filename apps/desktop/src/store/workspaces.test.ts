@@ -140,6 +140,34 @@ describe("useWorkspaces.load", () => {
     expect(useWorkspaces.getState().loaded).toBe(true);
   });
 
+  it("loads pre-multi-root cached workspaces (no `folders` key) without error", async () => {
+    const legacy = makeWs();
+    delete (legacy as { folders?: string[] }).folders;
+    mockGet.mockImplementation((key: string) => {
+      if (key === "workspaces") return Promise.resolve([legacy]);
+      return Promise.resolve(null);
+    });
+    mockClient.getWorkspaces.mockRejectedValue(new Error("offline"));
+
+    await useWorkspaces.getState().load();
+
+    expect(useWorkspaces.getState().loaded).toBe(true);
+    expect(useWorkspaces.getState().workspaces[0].folders).toBeUndefined();
+  });
+
+  it("preserves a cached workspace's `folders` through the backend-unreachable fallback", async () => {
+    const cached = [makeWs({ folders: ["/repo/frontend", "/repo/backend"] })];
+    mockGet.mockImplementation((key: string) => {
+      if (key === "workspaces") return Promise.resolve(cached);
+      return Promise.resolve(null);
+    });
+    mockClient.getWorkspaces.mockRejectedValue(new Error("offline"));
+
+    await useWorkspaces.getState().load();
+
+    expect(useWorkspaces.getState().workspaces[0].folders).toEqual(["/repo/frontend", "/repo/backend"]);
+  });
+
   it("merges backend workspaces with local env/sessionCount", async () => {
     const id = crypto.randomUUID();
     const cached = [makeWs({ id, env: { FOO: "bar" }, sessionCount: 3 })];
@@ -425,6 +453,30 @@ describe("useWorkspaces.create", () => {
     expect(mockClient.createWorkspace).toHaveBeenCalledWith(
       expect.objectContaining({ homeMachineId: null }),
     );
+  });
+
+  it("stores `folders` locally without sending it to the backend", async () => {
+    mockClient.createWorkspace.mockResolvedValue({});
+    const id = await useWorkspaces.getState().create({
+      name: "W",
+      folder: "/repo/frontend",
+      folders: ["/repo/backend", "/repo/shared"],
+      agentId: "claude",
+    });
+    expect(useWorkspaces.getState().workspaces[0].folders).toEqual(["/repo/backend", "/repo/shared"]);
+    expect(mockClient.createWorkspace).toHaveBeenCalledWith(
+      expect.not.objectContaining({ folders: expect.anything() }),
+    );
+    expect(mockSet).toHaveBeenCalledWith(
+      "workspaces",
+      expect.arrayContaining([expect.objectContaining({ id, folders: ["/repo/backend", "/repo/shared"] })]),
+    );
+  });
+
+  it("leaves folders undefined when not provided", async () => {
+    mockClient.createWorkspace.mockResolvedValue({});
+    await useWorkspaces.getState().create({ name: "W", folder: "/f", agentId: "claude" });
+    expect(useWorkspaces.getState().workspaces[0].folders).toBeUndefined();
   });
 });
 

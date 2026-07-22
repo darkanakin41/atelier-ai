@@ -392,6 +392,67 @@ describe("buildCommand initial prompt", () => {
   });
 });
 
+describe("buildCommand combinedContext (multi-root)", () => {
+  it("prepends the combined context ahead of the initial prompt locally", () => {
+    const result = buildCommand(
+      "claude",
+      "/p",
+      undefined,
+      undefined,
+      undefined,
+      "do the thing",
+      undefined,
+      "## Context from /repo/backend\n\nbackend rules",
+    );
+    // buildCommand flattens the composed prompt to one shell token, same as
+    // it already does for a plain multi-line initialPrompt — each newline
+    // (including the blank-line separator) becomes a single space.
+    expect(result.args[3]).toBe(
+      wrapLocal('claude "## Context from /repo/backend  backend rules  do the thing"'),
+    );
+  });
+
+  it("uses the combined context alone when there is no initial prompt", () => {
+    const result = buildCommand(
+      "claude",
+      "/p",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      "## Context from /repo/backend\n\nbackend rules",
+    );
+    expect(result.args[3]).toBe(wrapLocal('claude "## Context from /repo/backend  backend rules"'));
+  });
+
+  it("prepends the combined context on the remote (bash) path too", () => {
+    const result = buildCommand(
+      "claude",
+      "/p",
+      "host",
+      undefined,
+      undefined,
+      "do the thing",
+      undefined,
+      "ctx",
+    );
+    expect(decodeRemoteScript(result.args[7])).toContain("claude 'ctx  do the thing'");
+  });
+
+  it("is unchanged (no combinedContext, no behavior change) when omitted — regression check for existing single-folder workspaces", () => {
+    const withoutContext = buildCommand("claude", "/p", undefined, undefined, undefined, "do the thing");
+    const explicitlyUndefined = buildCommand("claude", "/p", undefined, undefined, undefined, "do the thing", undefined, undefined);
+    expect(withoutContext).toEqual(explicitlyUndefined);
+    expect(withoutContext.args[3]).toBe(wrapLocal('claude "do the thing"'));
+  });
+
+  it("treats a whitespace-only combinedContext as absent", () => {
+    const result = buildCommand("claude", "/p", undefined, undefined, undefined, "do the thing", undefined, "   ");
+    expect(result.args[3]).toBe(wrapLocal('claude "do the thing"'));
+  });
+});
+
 describe("opencode agent", () => {
   it("local: bare launch runs opencode tui", () => {
     const result = buildCommand("opencode", "/p");

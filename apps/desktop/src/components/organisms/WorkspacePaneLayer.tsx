@@ -11,6 +11,7 @@ import { deriveSessionTitle } from "@/lib/sessionTitle";
 import { remoteStatusFilePath } from "@/lib/statusFile";
 import { AGENTS, type LaunchOptions } from "@/lib/agents";
 import { resolveSessionCommand } from "@/lib/resolveSessionCommand";
+import { useMultiRootContext } from "@/lib/useMultiRootContext";
 import { shouldMarkClaudeSessionStarted } from "@/lib/claudeSession";
 import { shouldMarkAgentSessionStarted } from "@/lib/agentSession";
 import { resolveHomeMachine } from "@/lib/workspaceMachine";
@@ -70,6 +71,7 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
   const markSessionAccount = useWorkspaces((s) => s.markSessionAccount);
   const terminalFontSize = useSettings((s) => s.terminalFontSize);
   const machines = useMachines((s) => s.machines);
+  const combinedContext = useMultiRootContext(ws.folder, ws.folders);
 
   const leaves = useMemo(
     () => (ws.type === "board" ? [] : collectLeaves(layout.root)),
@@ -133,7 +135,7 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
               const isAgentSession = session.kind === "agent";
               const remoteStatus =
                 isAgentSession && ws.remoteHost ? remoteStatusFilePath(ptyId) : undefined;
-              const cmd = resolveSessionCommand(ws, session, remoteStatus);
+              const cmd = resolveSessionCommand({ ...ws, combinedContext }, session, remoteStatus);
               return (
                 <SessionPane
                   key={`${session.sessionId}:${session.epoch ?? 0}`}

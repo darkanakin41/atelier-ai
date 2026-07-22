@@ -33,6 +33,15 @@ export type Workspace = {
   type: "workbench" | "board";
   name: string;
   folder: string;
+  // Additional local root folders for a multi-root workspace (v1: monorepo/
+  // microservice sessions spanning several folders). Local-only, like env —
+  // not synced to the backend. `folder` remains the primary/launch folder:
+  // OSC live-cwd tracking, ticket-file writes, and PTY cwd all still key off
+  // it unchanged. Multi-root context synthesis (see lib/multiRootContext.ts)
+  // only activates when `folders` is present with length > 1. Deferred:
+  // remote/SSH multi-root, OSC root-awareness, per-root Setup/Run commands —
+  // see docs/architecture.md.
+  folders?: string[];
   agentId: AgentId;
   remoteHost?: string;
   // Which paired machine's filesystem this workspace's folder lives on. Null
@@ -79,6 +88,7 @@ export type WorkspaceSnapshot = {
   type: "workbench" | "board";
   name: string;
   folder: string;
+  folders?: string[];
   agentId: AgentId;
   remoteHost?: string;
   lastOpenedAt: number;
@@ -151,7 +161,7 @@ type State = {
 
   load: () => Promise<void>;
   probe: () => Promise<void>;
-  create: (input: { name: string; folder: string; agentId: AgentId; remoteHost?: string; env?: Record<string, string>; setup?: string; run?: string; launchDefaults?: LaunchOptions }) => Promise<string>;
+  create: (input: { name: string; folder: string; folders?: string[]; agentId: AgentId; remoteHost?: string; env?: Record<string, string>; setup?: string; run?: string; launchDefaults?: LaunchOptions }) => Promise<string>;
   createBoard: (input: { name: string } & BoardDescriptor) => Promise<string>;
   updateBoardQuery: (id: string, query: BoardDescriptor["query"]) => Promise<void>;
   sendTicketToAgent: (input: { ticket: Ticket; target: SendTarget; connectionId: string; provider: Provider }) => Promise<void>;
@@ -207,6 +217,7 @@ function fromBackend(bw: BackendWorkspace, local?: Workspace): Workspace {
     remoteHost: bw.remoteHost ?? undefined,
     homeMachineId: bw.homeMachineId,
     createdAt: new Date(bw.createdAt).getTime(),
+    folders: local?.folders,
     env: local?.env,
     setup: local?.setup,
     run: local?.run,
@@ -299,6 +310,7 @@ function upsertHistory(history: WorkspaceSnapshot[], ws: Workspace): WorkspaceSn
     type: ws.type,
     name: ws.name,
     folder: ws.folder,
+    folders: ws.folders,
     agentId: ws.agentId,
     remoteHost: ws.remoteHost,
     lastOpenedAt: Date.now(),
@@ -609,13 +621,14 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
     }
   },
 
-  create: async ({ name, folder, agentId, remoteHost, env, setup, run, launchDefaults }) => {
+  create: async ({ name, folder, folders, agentId, remoteHost, env, setup, run, launchDefaults }) => {
     const id = crypto.randomUUID();
     const ws: Workspace = {
       id,
       type: "workbench",
       name,
       folder,
+      folders,
       agentId,
       remoteHost,
       // SSH workspaces stay launchable from anywhere (no home machine); local

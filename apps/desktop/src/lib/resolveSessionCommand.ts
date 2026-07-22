@@ -1,11 +1,17 @@
 import { buildCommand, buildTerminalCommand, type AgentId, type CommandSpec } from "@/lib/agents";
 import { resolveClaudeSessionArg } from "@/lib/claudeSession";
+import { isMultiRoot } from "@/lib/multiRootContext";
 import type { Session } from "@/lib/workspaceTypes";
 
 type WorkspaceCommandContext = {
   agentId: AgentId;
   folder: string;
   remoteHost?: string;
+  // Secondary root folders (see store/workspaces.ts Workspace.folders) and
+  // the pre-synthesized combined CLAUDE.md context for them (see
+  // lib/multiRootContext.ts) — only used when folders.length > 1.
+  folders?: string[];
+  combinedContext?: string;
 };
 
 // Maps a pane's session kind to the command/args/cwd its PTY should launch with.
@@ -46,6 +52,7 @@ export function resolveSessionCommand(
         session.launchOptions,
         session.initialPrompt,
         resolveClaudeSessionArg(session),
+        isMultiRoot(ws.folders) ? ws.combinedContext : undefined,
       );
   }
 }
