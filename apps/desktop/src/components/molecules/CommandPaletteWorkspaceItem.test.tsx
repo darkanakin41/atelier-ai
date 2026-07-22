@@ -64,12 +64,12 @@ describe("CommandPaletteWorkspaceItem", () => {
     render(<CommandPaletteWorkspaceItem {...DEFAULT_PROPS} item={item} query="proj" />);
     const highlighted = screen.getByText("Proj");
     expect(highlighted.tagName).toBe("SPAN");
-    expect(highlighted).toHaveStyle({ color: "var(--amber)" });
+    expect(highlighted).toHaveStyle({ color: "var(--primary)" });
   });
 
   it("renders the name as plain text when the query is empty", () => {
     const item = makeItem({ name: "My Project" });
     const { container } = render(<CommandPaletteWorkspaceItem {...DEFAULT_PROPS} item={item} query="" />);
-    expect(container.querySelector("span[style*='amber']")).not.toBeInTheDocument();
+    expect(container.querySelector("span[style*='primary']")).not.toBeInTheDocument();
   });
 });

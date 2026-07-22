@@ -56,7 +56,7 @@ export function DiffPanel({ files }: Props) {
                   ? "bg-muted/60 text-foreground"
                   : "text-muted-foreground/40 hover:text-muted-foreground",
               )}
-              style={layout === "unified" ? { boxShadow: "inset 0 0 0 1px var(--amber-dim)" } : undefined}
+              style={layout === "unified" ? { boxShadow: "inset 0 0 0 1px var(--primary-dim)" } : undefined}
             >
               Unified
             </button>
@@ -69,7 +69,7 @@ export function DiffPanel({ files }: Props) {
                   ? "bg-muted/60 text-foreground"
                   : "text-muted-foreground/40 hover:text-muted-foreground",
               )}
-              style={layout === "split" ? { boxShadow: "inset 0 0 0 1px var(--amber-dim)" } : undefined}
+              style={layout === "split" ? { boxShadow: "inset 0 0 0 1px var(--primary-dim)" } : undefined}
             >
               Split
             </button>

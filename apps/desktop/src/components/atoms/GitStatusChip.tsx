@@ -9,7 +9,7 @@ function colorFor(status: string) {
   if (status === "A") return "var(--pulse)";
   if (status === "D") return "var(--destructive)";
   if (status === "?") return "var(--muted-foreground)";
-  return "var(--amber)";
+  return "var(--primary)";
 }
 
 /** Git status as a chip (form + color), not color-only text — reused by

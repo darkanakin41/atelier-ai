@@ -17,7 +17,7 @@ export function StatusDot({ status, className }: { status: SessionStatus; classN
         status === "working"
           ? { backgroundColor: statusAccentColor("working"), boxShadow: "0 0 5px var(--pulse-glow)" }
           : status === "blocked"
-          ? { backgroundColor: statusAccentColor("blocked"), boxShadow: "0 0 0 2px var(--amber), 0 0 6px 1px var(--amber-glow)" }
+          ? { backgroundColor: statusAccentColor("blocked"), boxShadow: "0 0 0 2px var(--primary), 0 0 6px 1px var(--primary-glow)" }
           : status === "done"
           ? { boxShadow: "0 0 5px rgb(56 189 248 / 0.6)" }
           : undefined

@@ -60,6 +60,6 @@ describe("CommandPaletteOutputItem", () => {
     render(<CommandPaletteOutputItem {...DEFAULT_PROPS} item={makeItem({ snippet: "matched output text" })} query="output" />);
     const highlighted = screen.getByText("output");
     expect(highlighted.tagName).toBe("SPAN");
-    expect(highlighted).toHaveStyle({ color: "var(--amber)" });
+    expect(highlighted).toHaveStyle({ color: "var(--primary)" });
   });
 });

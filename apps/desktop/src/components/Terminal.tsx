@@ -485,13 +485,13 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
         <div
           className="pointer-events-none absolute left-3 top-2 z-20 flex items-center gap-1.5 rounded border bg-card/95 px-2 py-1 font-mono text-[9px] tracking-widest shadow-lg backdrop-blur-sm"
           style={{
-            borderColor: "color-mix(in srgb, var(--amber) 45%, transparent)",
-            color: "var(--amber)",
+            borderColor: "color-mix(in srgb, var(--primary) 45%, transparent)",
+            color: "var(--primary)",
           }}
         >
           <span
             className="inline-block size-1.5 rounded-full"
-            style={{ backgroundColor: "var(--amber)", boxShadow: "0 0 4px var(--amber-glow)" }}
+            style={{ backgroundColor: "var(--primary)", boxShadow: "0 0 4px var(--primary-glow)" }}
           />
           COPY MODE · hjkl move · v select · y yank · esc exit
         </div>

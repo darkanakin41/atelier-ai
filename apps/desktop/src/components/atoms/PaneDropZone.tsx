@@ -33,8 +33,8 @@ export function PaneDropZone({ zone }: Props) {
       data-testid="pane-drop-zone"
       className={cn("pointer-events-none absolute z-20", EDGE_CLASS[zone])}
       style={{
-        background: "color-mix(in srgb, var(--amber) 22%, transparent)",
-        boxShadow: "inset 0 0 0 1px var(--amber)",
+        background: "color-mix(in srgb, var(--primary) 22%, transparent)",
+        boxShadow: "inset 0 0 0 1px var(--primary)",
       }}
     />
   );

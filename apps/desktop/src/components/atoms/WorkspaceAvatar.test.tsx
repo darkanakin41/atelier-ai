@@ -31,7 +31,7 @@ describe("WorkspaceAvatar", () => {
     expect(container.querySelector(".bg-sky-400")).not.toBeInTheDocument();
   });
 
-  it("shows amber pulsing dot when status=blocked", () => {
+  it("shows a primary-accent pulsing dot when status=blocked", () => {
     const { container } = render(<WorkspaceAvatar name="test" status="blocked" />);
     expect(container.querySelector(".pulse-running")).toBeInTheDocument();
     expect(container.querySelector(".bg-emerald-400")).not.toBeInTheDocument();

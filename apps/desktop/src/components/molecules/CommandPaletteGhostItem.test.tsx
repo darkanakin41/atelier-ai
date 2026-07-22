@@ -56,6 +56,6 @@ describe("CommandPaletteGhostItem", () => {
     render(<CommandPaletteGhostItem {...DEFAULT_PROPS} item={makeItem({ name: "Old Project" })} query="old" />);
     const highlighted = screen.getByText("Old");
     expect(highlighted.tagName).toBe("SPAN");
-    expect(highlighted).toHaveStyle({ color: "var(--amber)" });
+    expect(highlighted).toHaveStyle({ color: "var(--primary)" });
   });
 });

@@ -111,7 +111,7 @@ export function Sidebar({ onNewWorkspace, width, collapsed, onToggleCollapse, on
                   title={ws.type === "board" ? `${ws.name} (Board)` : ws.name}
                   className={cn(
                     "rounded p-1 transition-colors",
-                    active ? "bg-amber/10" : "hover:bg-muted/60",
+                    active ? "bg-primary/10" : "hover:bg-muted/60",
                   )}
                 >
                   {/* boards have no PTY sessions so the avatar's status signal is irrelevant; icon replaces it */}
@@ -148,14 +148,14 @@ export function Sidebar({ onNewWorkspace, width, collapsed, onToggleCollapse, on
         <span className="flex items-center gap-2">
           <span
             className="font-mono text-[11px] font-semibold tracking-[0.3em] uppercase"
-            style={{ color: "var(--amber)" }}
+            style={{ color: "var(--primary)" }}
           >
             ATELIER
           </span>
           {import.meta.env.DEV && (
             <span
               className="rounded px-1 font-mono text-[8px] font-semibold tracking-[0.15em] uppercase"
-              style={{ background: "var(--amber-glow)", color: "var(--amber)" }}
+              style={{ background: "var(--primary-glow)", color: "var(--primary)" }}
             >
               DEV
             </span>

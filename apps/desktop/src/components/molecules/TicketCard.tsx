@@ -39,10 +39,10 @@ export function TicketCard({ ticket, selected, onSelect, onDragStart, onDragEnd,
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
       onClick={onSelect}
-      style={selected ? { borderLeftColor: "var(--amber)" } : undefined}
+      style={selected ? { borderLeftColor: "var(--primary)" } : undefined}
       className={cn(
         "flex w-full flex-col items-start gap-2 rounded-md border border-l-2 border-border bg-card px-3 py-2.5 text-left shadow-sm transition-all",
-        selected ? "border-l-amber bg-amber/5" : "border-l-transparent hover:-translate-y-px hover:border-border/70 hover:bg-muted/20 hover:shadow-md",
+        selected ? "border-l-primary bg-primary/5" : "border-l-transparent hover:-translate-y-px hover:border-border/70 hover:bg-muted/20 hover:shadow-md",
         dragging && "opacity-40",
       )}
     >

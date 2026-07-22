@@ -73,7 +73,7 @@ export function SendToAgentDialog({ ticket, connectionId, provider, open: isOpen
             Send to agent
           </DialogTitle>
           <p className="font-mono text-[10px] text-muted-foreground">
-            <span style={{ color: "var(--amber)" }}>{ticket.key}</span> {ticket.title}
+            <span style={{ color: "var(--primary)" }}>{ticket.key}</span> {ticket.title}
           </p>
         </DialogHeader>
 

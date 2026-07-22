@@ -47,8 +47,8 @@
     --color-background: var(--background);
 
     /* Custom design tokens */
-    --color-amber: var(--amber);
-    --color-amber-dim: var(--amber-dim);
+    --color-primary-dim: var(--primary-dim);
+    --color-primary-glow: var(--primary-glow);
     --color-signal-amber: var(--signal-amber);
     --color-signal-amber-glow: var(--signal-amber-glow);
     --color-pulse: var(--pulse);
@@ -94,10 +94,11 @@
     --sidebar-border:           var(--border);
     --sidebar-ring:             var(--ring);
 
-    /* Custom tokens — "amber" variable names kept so no component edits needed */
-    --amber:        oklch(0.65  0.23  17);   /* crimson */
-    --amber-dim:    oklch(0.50  0.17  17);
-    --amber-glow:   oklch(0.63  0.23  17 / 20%);
+    /* Dimmer/translucent variants of --primary, for borders/glows that need to
+       stay in sync with whatever --primary currently is (default crimson, .dev
+       amber, or a user theme's accent) without a second, differently-named token. */
+    --primary-dim:  oklch(0.50  0.17  17);
+    --primary-glow: oklch(0.63  0.23  17 / 20%);
     /* Reserved for "needs a human decision" (approvals, global attention count) only.
        Fixed regardless of .dev/.themed so it never collides with the brand accent those swap in. */
     --signal-amber:      oklch(0.75  0.16  70);
@@ -148,9 +149,9 @@
 
 /* ── Utility classes ───────────────────────────────────────────────────── */
 
-/* Amber glow for active/focus borders */
-.glow-amber {
-    box-shadow: 0 0 0 1px var(--amber-glow), 0 0 12px var(--amber-glow);
+/* Primary-accent glow for active/focus borders */
+.glow-primary {
+    box-shadow: 0 0 0 1px var(--primary-glow), 0 0 12px var(--primary-glow);
 }
 
 /* Running status pulse */
@@ -185,9 +186,8 @@
     --primary-foreground:  oklch(0.10  0.02  75);
     --destructive:         oklch(0.78  0.17  75);
     --ring:                oklch(0.78  0.17  75 / 45%);
-    --amber:               oklch(0.78  0.17  75);
-    --amber-dim:           oklch(0.62  0.14  75);
-    --amber-glow:          oklch(0.78  0.17  75 / 20%);
+    --primary-dim:         oklch(0.62  0.14  75);
+    --primary-glow:        oklch(0.78  0.17  75 / 20%);
 }
 
 /* ── App-wide theme — derive every semantic token from 5 base colors ───────
@@ -214,9 +214,8 @@
     --input:                color-mix(in srgb, var(--theme-fg) 12%, transparent);
     --ring:                 color-mix(in srgb, var(--theme-accent) 45%, transparent);
 
-    --amber:                var(--theme-accent);
-    --amber-dim:            color-mix(in srgb, var(--theme-accent) 70%, var(--theme-bg));
-    --amber-glow:           color-mix(in srgb, var(--theme-accent) 20%, transparent);
+    --primary-dim:          color-mix(in srgb, var(--theme-accent) 70%, var(--theme-bg));
+    --primary-glow:         color-mix(in srgb, var(--theme-accent) 20%, transparent);
     --pulse:                var(--theme-green);
     --pulse-glow:           color-mix(in srgb, var(--theme-green) 25%, transparent);
     --sky:                  var(--theme-blue);

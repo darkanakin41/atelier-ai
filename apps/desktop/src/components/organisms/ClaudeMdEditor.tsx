@@ -97,11 +97,11 @@ export function ClaudeMdEditor({ folder, remoteHost }: Props) {
             key={f}
             type="button"
             onClick={() => setSelectedFile(f)}
-            style={f === selectedFile ? { backgroundColor: "var(--amber-glow)", color: "var(--amber)" } : undefined}
+            style={f === selectedFile ? { backgroundColor: "var(--primary-glow)", color: "var(--primary)" } : undefined}
             className={cn(
               "rounded-sm px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider transition-colors",
               f === selectedFile
-                ? "border border-[var(--amber)]/30"
+                ? "border border-[var(--primary)]/30"
                 : "border border-transparent text-muted-foreground/40 hover:text-muted-foreground/70",
             )}
           >

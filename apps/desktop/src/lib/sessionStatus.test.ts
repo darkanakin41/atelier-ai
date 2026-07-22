@@ -144,8 +144,8 @@ describe("needsCloseConfirm", () => {
 });
 
 describe("statusAccentColor", () => {
-  it("returns the amber var for blocked", () => {
-    expect(statusAccentColor("blocked")).toBe("var(--amber)");
+  it("returns the primary accent var for blocked", () => {
+    expect(statusAccentColor("blocked")).toBe("var(--primary)");
   });
   it("returns the pulse var for working", () => {
     expect(statusAccentColor("working")).toBe("var(--pulse)");

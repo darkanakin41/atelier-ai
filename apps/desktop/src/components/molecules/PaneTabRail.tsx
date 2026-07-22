@@ -35,13 +35,13 @@ export function PaneTabRail({ tabs, activeTab, onSelect, utility }: Props) {
           >
             <span
               className="absolute inset-y-1.5 left-0 w-[2px] rounded-full transition-colors"
-              style={active ? { backgroundColor: "var(--amber)", boxShadow: "0 0 8px var(--amber-glow)" } : undefined}
+              style={active ? { backgroundColor: "var(--primary)", boxShadow: "0 0 8px var(--primary-glow)" } : undefined}
               aria-hidden="true"
             />
             <span
               aria-hidden="true"
               className="w-4 shrink-0 text-center text-[13px] leading-none"
-              style={active ? { color: "var(--amber)" } : undefined}
+              style={active ? { color: "var(--primary)" } : undefined}
             >
               {tab.glyph}
             </span>

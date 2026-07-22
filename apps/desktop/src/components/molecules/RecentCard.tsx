@@ -51,7 +51,7 @@ export function RecentCard({ snapshot, exists, running, pinned, index, onOpen, o
               <RemoteHostIcon host={snapshot.remoteHost} className="size-2.5 text-muted-foreground/35" />
             )}
             {pinned && (
-              <Pin className="size-2.5 shrink-0" style={{ color: "var(--amber)" }} />
+              <Pin className="size-2.5 shrink-0" style={{ color: "var(--primary)" }} />
             )}
           </div>
           <span className="mt-0.5 truncate pl-3.5 font-mono text-[10px] text-muted-foreground/40">

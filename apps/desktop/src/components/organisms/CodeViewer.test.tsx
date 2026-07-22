@@ -370,11 +370,11 @@ describe("CodeViewer", () => {
       const foobarRow = screen.getByText("foobar").closest("div")!;
       // Current match gets the stronger highlight; other matches get the
       // weaker one; non-matching rows get neither.
-      expect(fooRow.className).toContain("bg-[var(--amber)]/25");
-      expect(fooRow.className).not.toContain("bg-[var(--amber)]/10");
-      expect(foobarRow.className).toContain("bg-[var(--amber)]/10");
-      expect(foobarRow.className).not.toContain("bg-[var(--amber)]/25");
-      expect(barRow.className).not.toContain("bg-[var(--amber)]");
+      expect(fooRow.className).toContain("bg-[var(--primary)]/25");
+      expect(fooRow.className).not.toContain("bg-[var(--primary)]/10");
+      expect(foobarRow.className).toContain("bg-[var(--primary)]/10");
+      expect(foobarRow.className).not.toContain("bg-[var(--primary)]/25");
+      expect(barRow.className).not.toContain("bg-[var(--primary)]");
     });
 
     it("clears the match count and row highlights when the query no longer matches anything", async () => {
@@ -387,8 +387,8 @@ describe("CodeViewer", () => {
 
       await userEvent.type(input, "xyz");
       expect(screen.getByText("0/0")).toBeInTheDocument();
-      expect(screen.getByText("foo").closest("div")!.className).not.toContain("bg-[var(--amber)]");
-      expect(screen.getByText("foobar").closest("div")!.className).not.toContain("bg-[var(--amber)]");
+      expect(screen.getByText("foo").closest("div")!.className).not.toContain("bg-[var(--primary)]");
+      expect(screen.getByText("foobar").closest("div")!.className).not.toContain("bg-[var(--primary)]");
     });
 
     it("cycles through matches with the next/previous buttons", async () => {

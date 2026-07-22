@@ -204,7 +204,7 @@ export const SessionPane = memo(function SessionPane({
 
   const ring =
     session.status === "blocked"
-      ? { color: "var(--amber)", glow: "var(--amber-glow)" }
+      ? { color: "var(--primary)", glow: "var(--primary-glow)" }
       : session.status === "done"
       ? { color: "var(--sky)", glow: "var(--sky-glow)" }
       : null;
@@ -232,7 +232,7 @@ export const SessionPane = memo(function SessionPane({
       {isActive && (
         <div
           className="absolute inset-x-0 top-0 z-10 h-px"
-          style={{ background: "var(--amber)", boxShadow: "0 0 8px var(--amber-glow)" }}
+          style={{ background: "var(--primary)", boxShadow: "0 0 8px var(--primary-glow)" }}
         />
       )}
 
@@ -258,7 +258,7 @@ export const SessionPane = memo(function SessionPane({
           // multi-pane grid — an accent border on the focused pane's header
           // makes focus legible at a glance, in addition to the pane-wide
           // top-glow line above.
-          borderBottom: isActive ? "1px solid color-mix(in srgb, var(--amber) 55%, transparent)" : "1px solid transparent",
+          borderBottom: isActive ? "1px solid color-mix(in srgb, var(--primary) 55%, transparent)" : "1px solid transparent",
         }}
       >
         <button
@@ -310,12 +310,12 @@ export const SessionPane = memo(function SessionPane({
               e.stopPropagation();
             }}
             className="w-16 bg-transparent font-mono text-[10px] font-medium tracking-wider outline-none"
-            style={{ color: isActive ? "var(--amber)" : undefined }}
+            style={{ color: isActive ? "var(--primary)" : undefined }}
           />
         ) : (
           <span
             className="group flex items-center select-none font-mono text-[10px] font-medium tracking-wider cursor-text"
-            style={{ color: isActive ? "var(--amber)" : undefined }}
+            style={{ color: isActive ? "var(--primary)" : undefined }}
             onDoubleClick={() => { setDraft(label); setEditing(true); }}
             title="Double-click to rename"
           >

@@ -23,7 +23,7 @@ export function WorkspaceAvatar({ name, status = "idle", size = "sm" }: Props) {
       {status === "blocked" ? (
         <div
           className="absolute -bottom-0.5 -right-0.5 size-1.5 rounded-full pulse-running ring-1 ring-card"
-          style={{ backgroundColor: "var(--amber)", boxShadow: "0 0 4px var(--amber-glow)" }}
+          style={{ backgroundColor: "var(--primary)", boxShadow: "0 0 4px var(--primary-glow)" }}
         />
       ) : status === "done" ? (
         <div className="absolute -bottom-0.5 -right-0.5 size-1.5 rounded-full bg-sky-400 ring-1 ring-card" />

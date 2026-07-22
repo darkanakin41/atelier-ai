@@ -83,6 +83,6 @@ describe("BoardColumns", () => {
   it("highlights the selected ticket", () => {
     const t = ticket({ title: "Selected one" });
     render(<BoardColumns tickets={[t]} selectedId={t.id} onSelect={vi.fn()} onMove={vi.fn()} loading={false} />);
-    expect(screen.getByText("Selected one").closest("button")).toHaveClass("border-l-amber");
+    expect(screen.getByText("Selected one").closest("button")).toHaveClass("border-l-primary");
   });
 });

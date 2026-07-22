@@ -113,10 +113,10 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, blockedC
             className={cn(
               "flex w-full items-center gap-2 border-l-2 px-3 py-2 text-left text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
               active
-                ? "border-l-amber bg-amber/5 text-foreground"
+                ? "border-l-primary bg-primary/5 text-foreground"
                 : "border-l-transparent text-muted-foreground hover:bg-muted/60 hover:text-foreground",
             )}
-            style={active ? { borderLeftColor: "var(--amber)" } : undefined}
+            style={active ? { borderLeftColor: "var(--primary)" } : undefined}
           >
             <WorkspaceAvatar name={workspace.name} status={status} />
 
@@ -175,7 +175,7 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, blockedC
             {sessionCount > 1 && (
               <span
                 className="rounded px-1 font-mono text-[11px]"
-                style={{ background: "var(--amber-glow)", color: "var(--amber)" }}
+                style={{ background: "var(--primary-glow)", color: "var(--primary)" }}
               >
                 {sessionCount}
               </span>

@@ -56,7 +56,7 @@ export function WindowControls() {
         size="icon-sm"
         title="Close"
         aria-label="Close"
-        className="hover:bg-amber hover:text-[oklch(0.1_0.01_17)]"
+        className="hover:bg-primary hover:text-[oklch(0.1_0.01_17)]"
         onClick={() => void win.close()}
       >
         <X className="size-4" />

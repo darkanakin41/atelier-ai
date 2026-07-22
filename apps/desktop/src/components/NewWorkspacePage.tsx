@@ -91,7 +91,7 @@ export function NewWorkspacePage({ onOpenSettings }: { onOpenSettings: () => voi
         {/* Section label */}
         <p
           className="mb-1 font-mono text-[10px] font-medium tracking-[0.25em] uppercase"
-          style={{ color: "var(--amber-dim)" }}
+          style={{ color: "var(--primary-dim)" }}
         >
           New workspace
         </p>
@@ -210,9 +210,9 @@ export function NewWorkspacePage({ onOpenSettings }: { onOpenSettings: () => voi
                     "enabled:hover:brightness-110 enabled:active:translate-y-px",
                   )}
                   style={{
-                    background: "var(--amber-glow)",
-                    borderColor: "var(--amber-dim)",
-                    color: "var(--amber)",
+                    background: "var(--primary-glow)",
+                    borderColor: "var(--primary-dim)",
+                    color: "var(--primary)",
                   }}
                 >
                   LAUNCH
@@ -235,7 +235,7 @@ export function NewWorkspacePage({ onOpenSettings }: { onOpenSettings: () => voi
         <div className="flex items-center justify-between px-5 pt-6 pb-3">
           <p
             className="font-mono text-[9px] font-medium tracking-[0.25em] uppercase"
-            style={{ color: "var(--amber-dim)" }}
+            style={{ color: "var(--primary-dim)" }}
           >
             Recent
           </p>

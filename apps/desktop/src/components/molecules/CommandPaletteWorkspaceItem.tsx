@@ -38,7 +38,7 @@ export function CommandPaletteWorkspaceItem({ item, isActive, query, onActivate,
       <span className="min-w-0 flex-1">
         <span
           className="flex items-center gap-1 truncate font-mono text-sm font-medium"
-          style={{ color: isActive ? "var(--amber)" : undefined }}
+          style={{ color: isActive ? "var(--primary)" : undefined }}
         >
           <WorkspaceTypeIcon type={item.type} className="size-3 shrink-0 opacity-60" />
           <span className="truncate">{highlightMatch(item.name, query)}</span>

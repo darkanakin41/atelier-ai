@@ -33,7 +33,7 @@ export function CommandPaletteActionItem({ item, isActive, query, onHover }: Pro
       <Icon className="size-3 shrink-0 text-muted-foreground/40" />
       <span
         className="flex-1 font-mono text-sm"
-        style={{ color: isActive ? "var(--amber)" : undefined }}
+        style={{ color: isActive ? "var(--primary)" : undefined }}
       >
         {highlightMatch(item.label, query)}
       </span>

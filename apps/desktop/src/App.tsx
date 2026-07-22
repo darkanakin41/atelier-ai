@@ -308,7 +308,7 @@ function App() {
           ) : (
             <span
               className="font-mono text-[10px] font-semibold tracking-[0.25em] uppercase"
-              style={{ color: "var(--amber-dim)" }}
+              style={{ color: "var(--primary-dim)" }}
             >
               ATELIER
             </span>
@@ -476,13 +476,13 @@ function App() {
                   <div
                     className="pointer-events-none absolute left-3 top-3 z-[100] flex items-center gap-1.5 rounded border bg-card/95 px-2 py-1 font-mono text-[9px] tracking-widest shadow-lg backdrop-blur-sm"
                     style={{
-                      borderColor: "color-mix(in srgb, var(--amber) 45%, transparent)",
-                      color: "var(--amber)",
+                      borderColor: "color-mix(in srgb, var(--primary) 45%, transparent)",
+                      color: "var(--primary)",
                     }}
                   >
                     <span
                       className="inline-block size-1.5 shrink-0 rounded-full"
-                      style={{ backgroundColor: "var(--amber)", boxShadow: "0 0 4px var(--amber-glow)" }}
+                      style={{ backgroundColor: "var(--primary)", boxShadow: "0 0 4px var(--primary-glow)" }}
                     />
                     RESIZE MODE · h/l width · j/k height · esc exit
                   </div>

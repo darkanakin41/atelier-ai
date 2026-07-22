@@ -190,7 +190,7 @@ export function FileExplorer({
                       onClick={() => navigateInto(item.entry.name)}
                       className={`flex h-full w-full items-center gap-2.5 px-4 text-left ${CONSOLE_ROW_TEXT} text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground`}
                     >
-                      <Folder className="size-3 shrink-0" style={{ color: "var(--amber)" }} />
+                      <Folder className="size-3 shrink-0" style={{ color: "var(--primary)" }} />
                       <span className="min-w-0 flex-1 truncate font-mono">{item.entry.name}</span>
                     </button>
                   )}

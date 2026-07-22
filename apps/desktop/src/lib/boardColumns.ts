@@ -4,7 +4,7 @@ export type ColumnKey = "open" | "progress" | "review" | "blocked" | "done";
 
 export const BOARD_COLUMNS: { key: ColumnKey; label: string; color: string; glow: string }[] = [
   { key: "open", label: "Open", color: "var(--sky)", glow: "var(--sky-glow)" },
-  { key: "progress", label: "In Progress", color: "var(--amber)", glow: "var(--amber-glow)" },
+  { key: "progress", label: "In Progress", color: "var(--primary)", glow: "var(--primary-glow)" },
   { key: "review", label: "In Review", color: "var(--violet)", glow: "var(--violet-glow)" },
   { key: "blocked", label: "Blocked", color: "var(--flame)", glow: "var(--flame-glow)" },
   { key: "done", label: "Done", color: "var(--pulse)", glow: "var(--pulse-glow)" },

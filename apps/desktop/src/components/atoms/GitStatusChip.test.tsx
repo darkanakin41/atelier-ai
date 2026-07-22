@@ -23,15 +23,15 @@ describe("GitStatusChip", () => {
     expect(screen.getByText("?")).toHaveStyle({ color: "var(--muted-foreground)" });
   });
 
-  it("falls back to the amber color for other statuses", () => {
+  it("falls back to the primary accent color for other statuses", () => {
     render(<GitStatusChip status="R" />);
-    expect(screen.getByText("R")).toHaveStyle({ color: "var(--amber)" });
+    expect(screen.getByText("R")).toHaveStyle({ color: "var(--primary)" });
   });
 
   it("tints the background with a color-mix of the status color", () => {
     render(<GitStatusChip status="M" />);
     expect(screen.getByText("M")).toHaveStyle({
-      backgroundColor: "color-mix(in srgb, var(--amber) 16%, transparent)",
+      backgroundColor: "color-mix(in srgb, var(--primary) 16%, transparent)",
     });
   });
 

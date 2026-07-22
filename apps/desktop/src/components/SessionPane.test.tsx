@@ -162,7 +162,7 @@ describe("SessionPane permission gate", () => {
 });
 
 describe("SessionPane status ring", () => {
-  it("rings the pane amber when blocked", () => {
+  it("rings the pane in the primary accent when blocked", () => {
     const { container } = render(<SessionPane {...baseProps} session={makeSession({ status: "blocked" })} />);
     expect(container.querySelector('[data-status-ring="blocked"]')).not.toBeNull();
   });

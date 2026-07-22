@@ -6,8 +6,8 @@
 
 export type PaneIdentity = { label: string; color: string };
 
-// Kept out of the amber/pulse/sky/destructive hue ranges used by StatusDot's
-// status ring and the "done"/"blocked" conventions (see index.css: amber/
+// Kept out of the primary/pulse/sky/destructive hue ranges used by StatusDot's
+// status ring and the "done"/"blocked" conventions (see index.css: primary/
 // destructive ~17°, pulse ~148°, sky is blue-cyan) so the accent never reads
 // as a status signal.
 const ACCENT_PALETTE: readonly string[] = [

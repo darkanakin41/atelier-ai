@@ -19,11 +19,11 @@ describe("highlightMatch", () => {
     expect(screen.getByText("My Project")).toBeInTheDocument();
   });
 
-  it("wraps the matched substring in an amber-colored span, case-insensitively", () => {
+  it("wraps the matched substring in a primary-accent-colored span, case-insensitively", () => {
     render(<>{highlightMatch("My Project", "proj")}</>);
     const match = screen.getByText("Proj");
     expect(match.tagName).toBe("SPAN");
-    expect(match).toHaveStyle({ color: "var(--amber)" });
+    expect(match).toHaveStyle({ color: "var(--primary)" });
   });
 
   it("preserves the surrounding text around the match", () => {

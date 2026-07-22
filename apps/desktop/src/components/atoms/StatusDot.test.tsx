@@ -66,7 +66,7 @@ describe("StatusDot", () => {
     expect(el.className).toContain("pulse-running");
   });
 
-  it("sets amber inline style for blocked status", () => {
+  it("sets the primary-accent inline style for blocked status", () => {
     render(<StatusDot status="blocked" />);
     const el = screen.getByRole("generic", { name: "blocked" }) as HTMLElement;
     expect(el.style.backgroundColor).toBeTruthy();

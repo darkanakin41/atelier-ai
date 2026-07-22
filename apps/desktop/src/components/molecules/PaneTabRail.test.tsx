@@ -41,10 +41,10 @@ describe("PaneTabRail", () => {
     expect(screen.getByText("tools")).toBeInTheDocument();
   });
 
-  it("applies the amber accent to the active tab's glyph", () => {
+  it("applies the primary accent to the active tab's glyph", () => {
     render(<PaneTabRail tabs={[...TABS]} activeTab="tools" onSelect={vi.fn()} />);
     const glyph = screen.getByText(">");
-    expect(glyph).toHaveStyle({ color: "var(--amber)" });
+    expect(glyph).toHaveStyle({ color: "var(--primary)" });
 
     const inactiveGlyph = screen.getByText("/");
     expect(inactiveGlyph.getAttribute("style")).toBeFalsy();

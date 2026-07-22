@@ -209,7 +209,7 @@ export function WorkspaceConfigPanel({ workspaceId, folder, onRun }: Props) {
                       >
                         <Play
                           className="size-2.5 shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
-                          style={{ color: "var(--amber)" }}
+                          style={{ color: "var(--primary)" }}
                         />
                         <span className="flex-1 truncate font-mono">{label}</span>
                       </button>

@@ -56,7 +56,7 @@ export function needsCloseConfirm(status: SessionStatus): boolean {
 export function statusAccentColor(status: SessionStatus): string {
   switch (status) {
     case "blocked":
-      return "var(--amber)";
+      return "var(--primary)";
     case "working":
       return "var(--pulse)";
     case "done":

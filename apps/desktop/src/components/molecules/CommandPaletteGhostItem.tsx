@@ -35,7 +35,7 @@ export function CommandPaletteGhostItem({ item, isActive, query, onActivate, onH
       <span className="min-w-0 flex-1">
         <span
           className="block truncate font-mono text-sm font-medium"
-          style={{ color: isActive ? "var(--amber)" : undefined }}
+          style={{ color: isActive ? "var(--primary)" : undefined }}
         >
           {highlightMatch(item.name, query)}
         </span>

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 /** Wraps the first case-insensitive occurrence of `query` in `text` with an
- * amber-colored span, for highlighting command palette search matches. */
+ * primary-accent-colored span, for highlighting command palette search matches. * */
 export function highlightMatch(text: string, query: string): ReactNode {
   const trimmed = query.trim();
   if (!trimmed) return text;
@@ -16,7 +16,7 @@ export function highlightMatch(text: string, query: string): ReactNode {
   return (
     <>
       {before}
-      <span style={{ color: "var(--amber)" }}>{match}</span>
+      <span style={{ color: "var(--primary)" }}>{match}</span>
       {after}
     </>
   );

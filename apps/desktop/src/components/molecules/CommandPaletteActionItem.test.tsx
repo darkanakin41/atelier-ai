@@ -62,6 +62,6 @@ describe("CommandPaletteActionItem", () => {
     render(<CommandPaletteActionItem {...DEFAULT_PROPS} item={makeItem({ label: "Open Settings" })} query="settings" />);
     const highlighted = screen.getByText("Settings");
     expect(highlighted.tagName).toBe("SPAN");
-    expect(highlighted).toHaveStyle({ color: "var(--amber)" });
+    expect(highlighted).toHaveStyle({ color: "var(--primary)" });
   });
 });

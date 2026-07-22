@@ -35,7 +35,7 @@ export function BoardColumns({ tickets, selectedId, onSelect, onMove, loading }:
             <div
               className={cn(
                 "flex flex-1 flex-col gap-2 overflow-y-auto rounded-lg bg-muted/15 p-1.5 pb-8 transition-colors",
-                dragOverColumn === col.key && "bg-amber/5 outline-2 outline-offset-[-2px] outline-dashed outline-amber-dim/50",
+                dragOverColumn === col.key && "bg-primary/5 outline-2 outline-offset-[-2px] outline-dashed outline-primary-dim/50",
               )}
               onDragOver={(e) => {
                 e.preventDefault();

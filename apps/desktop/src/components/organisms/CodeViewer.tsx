@@ -248,9 +248,9 @@ export function CodeViewer({ filename, path, remoteHost, hideHeader, onClose, on
                 key={vItem.key}
                 className={`flex hover:bg-muted/20 ${
                   vItem.index === currentMatch
-                    ? "bg-[var(--amber)]/25"
+                    ? "bg-[var(--primary)]/25"
                     : matchSet.has(vItem.index)
-                      ? "bg-[var(--amber)]/10"
+                      ? "bg-[var(--primary)]/10"
                       : ""
                 }`}
                 // min-width fills short lines to the pane's width for the hover
