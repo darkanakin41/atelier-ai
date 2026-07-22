@@ -37,7 +37,7 @@ export type TauriMockSeed = {
  * directly; Tauri's native webview normally injects that function before app
  * code runs. This mock reimplements just enough of it — plus the plugin
  * commands the app actually calls (store, dialog, http) — to unblock real
- * user flows. Everything else (pty_*, write_ticket_file, ensure_status_integration,
+ * user flows. Everything else (pty_*, write_atelier_file, ensure_status_integration,
  * ...) resolves to a generic `null` unless special-cased below.
  */
 export async function installTauriMock(page: Page, seed: TauriMockSeed = {}): Promise<void> {

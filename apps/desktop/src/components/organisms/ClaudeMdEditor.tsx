@@ -7,8 +7,13 @@ import { localOrRemote } from "@/lib/workspaceIpc";
 import { ConsoleCardHeader } from "@/components/atoms/ConsoleCardHeader";
 import { Button } from "@/components/ui/button";
 
-const EDITABLE_FILES = ["CLAUDE.md", "AGENTS.md", "GEMINI.md"] as const;
-type EditableFile = (typeof EDITABLE_FILES)[number];
+const EDITABLE_FILES = [
+  { label: "CLAUDE.md", relPath: "CLAUDE.md" },
+  { label: "AGENTS.md", relPath: "AGENTS.md" },
+  { label: "GEMINI.md", relPath: "GEMINI.md" },
+  { label: "scratch-memory.md", relPath: ".atelier/scratch-memory.md" },
+] as const;
+type EditableFile = (typeof EDITABLE_FILES)[number]["label"];
 
 type Status = "loading" | "ready" | "error";
 
@@ -26,7 +31,8 @@ export function ClaudeMdEditor({ folder, remoteHost }: Props) {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  const path = `${folder}/${selectedFile}`;
+  const relPath = EDITABLE_FILES.find((f) => f.label === selectedFile)!.relPath;
+  const path = `${folder}/${relPath}`;
   const currentPathRef = useRef(path);
   currentPathRef.current = path;
 
@@ -68,10 +74,13 @@ export function ClaudeMdEditor({ folder, remoteHost }: Props) {
     const savingContent = content;
     setSaving(true);
     setSaveError(null);
-    const [cmd, args] = localOrRemote(remoteHost, "write_text_file", "remote_write_text_file", {
-      path: savingPath,
-      content: savingContent,
-    });
+    const [cmd, args] =
+      !remoteHost && selectedFile === "scratch-memory.md"
+        ? (["write_atelier_file", { folder, relPath, content: savingContent }] as const)
+        : localOrRemote(remoteHost, "write_text_file", "remote_write_text_file", {
+            path: savingPath,
+            content: savingContent,
+          });
     invoke(cmd, args)
       .then(() => {
         if (currentPathRef.current === savingPath) setSavedContent(savingContent);
@@ -80,7 +89,7 @@ export function ClaudeMdEditor({ folder, remoteHost }: Props) {
         if (currentPathRef.current === savingPath) setSaveError(parseError(e));
       })
       .finally(() => setSaving(false));
-  }, [remoteHost, path, content]);
+  }, [remoteHost, path, content, selectedFile, folder, relPath]);
 
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if ((e.ctrlKey || e.metaKey) && e.key === "s") {
@@ -94,18 +103,18 @@ export function ClaudeMdEditor({ folder, remoteHost }: Props) {
       <ConsoleCardHeader className="flex shrink-0 items-center gap-1 border-b border-border">
         {EDITABLE_FILES.map((f) => (
           <button
-            key={f}
+            key={f.label}
             type="button"
-            onClick={() => setSelectedFile(f)}
-            style={f === selectedFile ? { backgroundColor: "var(--primary-glow)", color: "var(--primary)" } : undefined}
+            onClick={() => setSelectedFile(f.label)}
+            style={f.label === selectedFile ? { backgroundColor: "var(--primary-glow)", color: "var(--primary)" } : undefined}
             className={cn(
               "rounded-sm px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider transition-colors",
-              f === selectedFile
+              f.label === selectedFile
                 ? "border border-[var(--primary)]/30"
                 : "border border-transparent text-muted-foreground/40 hover:text-muted-foreground/70",
             )}
           >
-            {f}
+            {f.label}
           </button>
         ))}
         <div className="ml-auto flex items-center gap-2">

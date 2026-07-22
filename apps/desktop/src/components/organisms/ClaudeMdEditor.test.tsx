@@ -168,6 +168,87 @@ describe("ClaudeMdEditor", () => {
     expect(textarea.value).toBe("agents content");
   });
 
+  it("loads scratch-memory.md from the .atelier/ subfolder when its tab is selected", async () => {
+    mockInvoke.mockResolvedValueOnce("claude content");
+    render(<ClaudeMdEditor {...DEFAULT_PROPS} />);
+    await waitFor(() => expect(screen.getByLabelText("Edit CLAUDE.md")).toBeInTheDocument());
+
+    mockInvoke.mockResolvedValueOnce("- learned X");
+    await userEvent.click(screen.getByRole("button", { name: "scratch-memory.md" }));
+
+    await waitFor(() =>
+      expect(mockInvoke).toHaveBeenCalledWith("local_read_file", {
+        path: "/repo/.atelier/scratch-memory.md",
+      }),
+    );
+    const textarea = await waitFor(
+      () => screen.getByLabelText("Edit scratch-memory.md") as HTMLTextAreaElement,
+    );
+    expect(textarea.value).toBe("- learned X");
+  });
+
+  it("starts with an empty textarea when scratch-memory.md does not exist yet", async () => {
+    mockInvoke.mockResolvedValueOnce("claude content");
+    render(<ClaudeMdEditor {...DEFAULT_PROPS} />);
+    await waitFor(() => expect(screen.getByLabelText("Edit CLAUDE.md")).toBeInTheDocument());
+
+    mockInvoke.mockRejectedValueOnce({ code: "not_found", message: "file not found" });
+    await userEvent.click(screen.getByRole("button", { name: "scratch-memory.md" }));
+
+    const textarea = await waitFor(
+      () => screen.getByLabelText("Edit scratch-memory.md") as HTMLTextAreaElement,
+    );
+    expect(textarea.value).toBe("");
+  });
+
+  it("saves scratch-memory.md locally via write_atelier_file so .atelier/ gets gitignored", async () => {
+    mockInvoke.mockResolvedValueOnce("claude content");
+    render(<ClaudeMdEditor {...DEFAULT_PROPS} />);
+    await waitFor(() => expect(screen.getByLabelText("Edit CLAUDE.md")).toBeInTheDocument());
+
+    mockInvoke.mockResolvedValueOnce("");
+    await userEvent.click(screen.getByRole("button", { name: "scratch-memory.md" }));
+    const textarea = await waitFor(
+      () => screen.getByLabelText("Edit scratch-memory.md") as HTMLTextAreaElement,
+    );
+    await userEvent.type(textarea, "- learned X");
+
+    mockInvoke.mockResolvedValueOnce(undefined);
+    await userEvent.click(screen.getByRole("button", { name: /save/i }));
+
+    await waitFor(() =>
+      expect(mockInvoke).toHaveBeenCalledWith("write_atelier_file", {
+        folder: "/repo",
+        relPath: ".atelier/scratch-memory.md",
+        content: "- learned X",
+      }),
+    );
+  });
+
+  it("saves scratch-memory.md via remote_write_text_file (not write_atelier_file) on a remote workbench", async () => {
+    mockInvoke.mockResolvedValueOnce("claude content");
+    render(<ClaudeMdEditor folder="/srv/app" remoteHost="dev.example.com" />);
+    await waitFor(() => expect(screen.getByLabelText("Edit CLAUDE.md")).toBeInTheDocument());
+
+    mockInvoke.mockResolvedValueOnce("");
+    await userEvent.click(screen.getByRole("button", { name: "scratch-memory.md" }));
+    const textarea = await waitFor(
+      () => screen.getByLabelText("Edit scratch-memory.md") as HTMLTextAreaElement,
+    );
+    await userEvent.type(textarea, "- learned X");
+
+    mockInvoke.mockResolvedValueOnce(undefined);
+    await userEvent.click(screen.getByRole("button", { name: /save/i }));
+
+    await waitFor(() =>
+      expect(mockInvoke).toHaveBeenCalledWith("remote_write_text_file", {
+        host: "dev.example.com",
+        path: "/srv/app/.atelier/scratch-memory.md",
+        content: "- learned X",
+      }),
+    );
+  });
+
   it("supports saving with Ctrl+S", async () => {
     mockInvoke.mockResolvedValueOnce("# Hello");
     render(<ClaudeMdEditor {...DEFAULT_PROPS} />);
