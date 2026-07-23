@@ -121,6 +121,7 @@ export function PreviewPaneBody({ paneId, url, detectedUrl, visible, remoteHost,
           // once those land.
           onCopy={() => {}}
           onAttach={() => {}}
+          onError={setError}
         />
       )}
 

@@ -63,13 +63,15 @@ function grabSelectedPayload(overrides: Partial<GrabSelectedPayload> & Pick<Grab
   };
 }
 
-const { mockInvoke, mockOpenUrl, mockSubscribeById } = vi.hoisted(() => ({
+const { mockInvoke, mockOpenUrl, mockSaveDialog, mockSubscribeById } = vi.hoisted(() => ({
   mockInvoke: vi.fn().mockResolvedValue(undefined),
   mockOpenUrl: vi.fn().mockResolvedValue(undefined),
+  mockSaveDialog: vi.fn().mockResolvedValue(null),
   mockSubscribeById: vi.fn((_event: string, _id: string, _onMatch: (p: PreviewNavigatedPayload | GrabSelectedPayload) => void) => () => {}),
 }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mockInvoke }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: mockOpenUrl }));
+vi.mock("@tauri-apps/plugin-dialog", () => ({ save: mockSaveDialog }));
 vi.mock("@/lib/tauriEventSubscription", () => ({ subscribeById: mockSubscribeById }));
 
 /** Finds the onMatch callback the preview-navigated subscription registered, and invokes
@@ -447,6 +449,30 @@ describe("PreviewPaneBody", () => {
       expect(screen.getByText(/Grabbed element/)).toBeInTheDocument();
       expect(screen.getByText(/div:nth-of-type\(2\)/)).toBeInTheDocument();
       expect(screen.getByText(/120×40/)).toBeInTheDocument();
+    });
+
+    it("surfaces a Save Screenshot write failure via the error banner", async () => {
+      render(<PreviewPaneBody {...baseProps} />);
+      fireEvent.click(screen.getByRole("button", { name: /enter grab mode/i }));
+      emitGrabSelected(
+        grabSelectedPayload({
+          id: "s1",
+          selector: "div:nth-of-type(2)",
+          screenshot: { dataUrl: "data:image/png;base64,abc123", byteSize: 42 },
+        }),
+      );
+
+      mockSaveDialog.mockResolvedValueOnce("/tmp/shot.png");
+      mockInvoke.mockImplementation((cmd: string) => {
+        if (cmd === "write_binary_file") return Promise.reject({ code: "io_error", message: "disk full" });
+        return Promise.resolve(undefined);
+      });
+
+      fireEvent.click(screen.getByRole("button", { name: /save screenshot/i }));
+      // The sheet is still open (a Radix modal), which marks the rest of the tree
+      // aria-hidden — so the ErrorBanner isn't reachable via role="alert" here; assert on
+      // its text instead.
+      await waitFor(() => expect(screen.getByText("disk full")).toBeInTheDocument());
     });
   });
 

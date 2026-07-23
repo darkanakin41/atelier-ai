@@ -1,7 +1,13 @@
-import { describe, it, expect, vi, beforeAll } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { describe, it, expect, vi, beforeAll, beforeEach } from "vitest";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { GrabConfirmationSheet } from "./GrabConfirmationSheet";
 import type { GrabSelection } from "@/lib/usePreviewGrabMode";
+
+const invoke = vi.hoisted(() => vi.fn());
+vi.mock("@tauri-apps/api/core", () => ({ invoke }));
+
+const saveDialog = vi.hoisted(() => vi.fn());
+vi.mock("@tauri-apps/plugin-dialog", () => ({ save: saveDialog }));
 
 beforeAll(() => {
   // jsdom lacks these APIs that Radix Select relies on for pointer interaction.
@@ -58,6 +64,7 @@ function renderSheet(overrides: Partial<React.ComponentProps<typeof GrabConfirma
   const onOpenChange = vi.fn();
   const onCopy = vi.fn();
   const onAttach = vi.fn();
+  const onError = vi.fn();
   const utils = render(
     <GrabConfirmationSheet
       open
@@ -66,13 +73,19 @@ function renderSheet(overrides: Partial<React.ComponentProps<typeof GrabConfirma
       pageContext={pageContext}
       onCopy={onCopy}
       onAttach={onAttach}
+      onError={onError}
       {...overrides}
     />,
   );
-  return { ...utils, onOpenChange, onCopy, onAttach };
+  return { ...utils, onOpenChange, onCopy, onAttach, onError };
 }
 
 describe("GrabConfirmationSheet", () => {
+  beforeEach(() => {
+    invoke.mockReset();
+    saveDialog.mockReset();
+  });
+
   it("renders the page url/title, selector, dimensions, and HTML snippet as escaped text", () => {
     renderSheet();
     expect(screen.getByText("Checkout")).toBeInTheDocument();
@@ -214,5 +227,73 @@ describe("GrabConfirmationSheet", () => {
 
     expect(screen.getByRole("textbox", { name: /comment/i })).toHaveValue("");
     expect(screen.getByRole("combobox", { name: /intent/i })).toHaveTextContent("Change");
+  });
+
+  it("disables Save Screenshot when there is no screenshot", () => {
+    renderSheet({ selection: baseSelection({ screenshot: null }) });
+    expect(screen.getByRole("button", { name: /save screenshot/i })).toBeDisabled();
+  });
+
+  it("disables Save Screenshot when the screenshot fails validation", () => {
+    renderSheet({
+      selection: baseSelection({
+        screenshot: { dataUrl: "data:text/html,<script>alert(1)</script>", byteSize: 10 },
+      }),
+    });
+    expect(screen.getByRole("button", { name: /save screenshot/i })).toBeDisabled();
+  });
+
+  it("enables Save Screenshot when a valid screenshot is present", () => {
+    renderSheet({
+      selection: baseSelection({ screenshot: { dataUrl: "data:image/png;base64,abc123", byteSize: 42 } }),
+    });
+    expect(screen.getByRole("button", { name: /save screenshot/i })).toBeEnabled();
+  });
+
+  it("writes the decoded screenshot bytes to the chosen path and shows no error", async () => {
+    saveDialog.mockResolvedValue("/tmp/shot.png");
+    invoke.mockResolvedValue(undefined);
+    const { onError } = renderSheet({
+      selection: baseSelection({ screenshot: { dataUrl: "data:image/png;base64,abc123", byteSize: 42 } }),
+    });
+    fireEvent.click(screen.getByRole("button", { name: /save screenshot/i }));
+    await waitFor(() => expect(invoke).toHaveBeenCalled());
+    expect(invoke).toHaveBeenCalledWith("write_binary_file", { path: "/tmp/shot.png", base64Data: "abc123" });
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it("passes a sensible default filename derived from the page URL to the save dialog", () => {
+    saveDialog.mockResolvedValue(null);
+    renderSheet({
+      selection: baseSelection({ screenshot: { dataUrl: "data:image/png;base64,abc123", byteSize: 42 } }),
+    });
+    fireEvent.click(screen.getByRole("button", { name: /save screenshot/i }));
+    expect(saveDialog).toHaveBeenCalledWith(
+      expect.objectContaining({
+        defaultPath: expect.stringMatching(/^localhost-form_.*\.png$/),
+        filters: [{ name: "PNG Image", extensions: ["png"] }],
+      }),
+    );
+  });
+
+  it("does nothing when the user cancels the save dialog", async () => {
+    saveDialog.mockResolvedValue(null);
+    const { onError } = renderSheet({
+      selection: baseSelection({ screenshot: { dataUrl: "data:image/png;base64,abc123", byteSize: 42 } }),
+    });
+    fireEvent.click(screen.getByRole("button", { name: /save screenshot/i }));
+    await waitFor(() => expect(saveDialog).toHaveBeenCalled());
+    expect(invoke).not.toHaveBeenCalled();
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it("surfaces a write failure via onError", async () => {
+    saveDialog.mockResolvedValue("/tmp/shot.png");
+    invoke.mockRejectedValue({ code: "io_error", message: "disk full" });
+    const { onError } = renderSheet({
+      selection: baseSelection({ screenshot: { dataUrl: "data:image/png;base64,abc123", byteSize: 42 } }),
+    });
+    fireEvent.click(screen.getByRole("button", { name: /save screenshot/i }));
+    await waitFor(() => expect(onError).toHaveBeenCalledWith("disk full"));
   });
 });

@@ -135,6 +135,7 @@ pub fn run() {
             commands::fs::local_read_file,
             commands::fs::remote_read_file,
             commands::fs::write_text_file,
+            commands::fs::write_binary_file,
             commands::fs::remote_write_text_file,
             commands::fs::write_atelier_file,
             commands::watcher::start_git_watch,

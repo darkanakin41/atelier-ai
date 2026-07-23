@@ -1,12 +1,18 @@
 import { useEffect, useId, useMemo, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { BrowserGrabScreenshotSchema, GRAB_BUDGET, type BrowserGrabPayload, type GrabIntent, type GrabPriority } from "@atelier/shared";
 import { buildGrabPayload, type GrabPageContext } from "@/lib/buildGrabPayload";
+import { defaultScreenshotFilename } from "@/lib/screenshotFilename";
+import { parseError } from "@/lib/error";
 import type { GrabSelection } from "@/lib/usePreviewGrabMode";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from "@/components/ui/sheet";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+
+const SCREENSHOT_FILTER = { name: "PNG Image", extensions: ["png"] };
 
 const LABEL_CLASS = "font-mono text-[9px] tracking-[0.2em] text-muted-foreground/60 uppercase";
 const DEFAULT_INTENT: GrabIntent = "change";
@@ -32,9 +38,10 @@ type Props = {
   pageContext: GrabPageContext;
   onCopy: (payload: BrowserGrabPayload) => void;
   onAttach: (payload: BrowserGrabPayload) => void;
+  onError?: (message: string) => void;
 };
 
-export function GrabConfirmationSheet({ open, onOpenChange, selection, pageContext, onCopy, onAttach }: Props) {
+export function GrabConfirmationSheet({ open, onOpenChange, selection, pageContext, onCopy, onAttach, onError }: Props) {
   const [intent, setIntent] = useState<GrabIntent>(DEFAULT_INTENT);
   const [priority, setPriority] = useState<GrabPriority>(DEFAULT_PRIORITY);
   const [userComment, setUserComment] = useState("");
@@ -67,6 +74,21 @@ export function GrabConfirmationSheet({ open, onOpenChange, selection, pageConte
 
   function handleAttach() {
     if (payload) onAttach(payload);
+  }
+
+  async function handleSaveScreenshot() {
+    if (!validScreenshot) return;
+    const path = await saveDialog({
+      defaultPath: defaultScreenshotFilename(pageContext.url),
+      filters: [SCREENSHOT_FILTER],
+    });
+    if (!path) return;
+    const base64Data = validScreenshot.dataUrl.slice(validScreenshot.dataUrl.indexOf(",") + 1);
+    try {
+      await invoke("write_binary_file", { path, base64Data });
+    } catch (e) {
+      onError?.(parseError(e));
+    }
   }
 
   return (
@@ -178,6 +200,9 @@ export function GrabConfirmationSheet({ open, onOpenChange, selection, pageConte
           </Button>
           <Button variant="outline" onClick={handleCopy} disabled={!payload}>
             Copy
+          </Button>
+          <Button variant="outline" onClick={() => void handleSaveScreenshot()} disabled={!validScreenshot}>
+            Save Screenshot
           </Button>
           <Button onClick={handleAttach} disabled={!payload}>
             Attach to AI
