@@ -43,6 +43,9 @@ export type TerminalHandle = {
   /** The currently visible rows only (not the full scrollback) — used to read
    * a blocked pane's rendered prompt shape, e.g. for PermissionGate. */
   getVisibleScreen: () => string;
+  /** Inserts text at the cursor as if typed, without submitting — used for
+   * e.g. dropping a file path from FileExplorer into the PTY input. */
+  insertText: (text: string) => void;
 };
 
 type Props = {
@@ -132,6 +135,12 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
         lines.push(buf.getLine(i)?.translateToString(true) ?? "");
       }
       return lines.join("\n");
+    },
+    insertText: (text: string) => {
+      const term = xtermRef.current;
+      if (!term) return;
+      term.focus();
+      term.input(text);
     },
   }), []);
 

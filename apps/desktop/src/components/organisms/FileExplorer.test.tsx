@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 
 const { mockInvoke } = vi.hoisted(() => ({ mockInvoke: vi.fn() }));
@@ -24,6 +24,15 @@ vi.mock("@tanstack/react-virtual", () => ({
 }));
 
 import { FileExplorer } from "./FileExplorer";
+import { FILE_DRAG_MIME } from "@/lib/terminalInput";
+
+class FakeDataTransfer {
+  private store = new Map<string, string>();
+  effectAllowed = "";
+  setData(type: string, value: string) { this.store.set(type, value); }
+  getData(type: string) { return this.store.get(type) ?? ""; }
+  get types() { return Array.from(this.store.keys()); }
+}
 
 const DIRS_AND_FILES = [
   { name: "src", is_dir: true },
@@ -199,5 +208,67 @@ describe("FileExplorer", () => {
 
     expect(screen.queryByText("package.json")).not.toBeInTheDocument();
     expect(screen.getByText("second.txt")).toBeInTheDocument();
+  });
+
+  it("makes a file row draggable and sets its absolute path on drag start", async () => {
+    mockInvoke.mockResolvedValue(DIRS_AND_FILES);
+    render(<FileExplorer {...DEFAULT_PROPS} />);
+    await waitFor(() => expect(screen.getByText("package.json")).toBeInTheDocument());
+
+    const button = screen.getByText("package.json").closest("button")!;
+    expect(button).toHaveAttribute("draggable", "true");
+
+    const dataTransfer = new FakeDataTransfer();
+    fireEvent.dragStart(button, { dataTransfer });
+    expect(dataTransfer.getData(FILE_DRAG_MIME)).toBe("/home/user/project/package.json");
+    expect(dataTransfer.getData("text/plain")).toBe("/home/user/project/package.json");
+    expect(dataTransfer.effectAllowed).toBe("copy");
+  });
+
+  it("sets the path under the current directory when dragging a nested file", async () => {
+    mockInvoke.mockResolvedValue(DIRS_AND_FILES);
+    render(<FileExplorer {...DEFAULT_PROPS} currentPath={["src"]} />);
+    await waitFor(() => expect(screen.getByText("package.json")).toBeInTheDocument());
+
+    const dataTransfer = new FakeDataTransfer();
+    fireEvent.dragStart(screen.getByText("package.json").closest("button")!, { dataTransfer });
+    expect(dataTransfer.getData(FILE_DRAG_MIME)).toBe("/home/user/project/src/package.json");
+  });
+
+  it("does not make a directory row draggable", async () => {
+    mockInvoke.mockResolvedValue(DIRS_AND_FILES);
+    render(<FileExplorer {...DEFAULT_PROPS} />);
+    await waitFor(() => expect(screen.getByText("src")).toBeInTheDocument());
+
+    const button = screen.getByText("src").closest("button")!;
+    expect(button).not.toHaveAttribute("draggable", "true");
+  });
+
+  it("makes a recent-file row draggable and sets its stored path on drag start", async () => {
+    mockInvoke.mockResolvedValue([]);
+    const recentFiles = [{ name: "notes.md", path: "/home/user/project/notes.md" }];
+    render(<FileExplorer {...DEFAULT_PROPS} recentFiles={recentFiles} />);
+    await waitFor(() => expect(screen.getByText("notes.md")).toBeInTheDocument());
+
+    const dataTransfer = new FakeDataTransfer();
+    fireEvent.dragStart(screen.getByText("notes.md").closest("button")!, { dataTransfer });
+    expect(dataTransfer.getData(FILE_DRAG_MIME)).toBe("/home/user/project/notes.md");
+  });
+
+  it("computes the same absolute path for the dragged file whether the workspace is local or remote", async () => {
+    mockInvoke.mockResolvedValue(DIRS_AND_FILES);
+    const { rerender } = render(<FileExplorer {...DEFAULT_PROPS} />);
+    await waitFor(() => expect(screen.getByText("package.json")).toBeInTheDocument());
+
+    const localDt = new FakeDataTransfer();
+    fireEvent.dragStart(screen.getByText("package.json").closest("button")!, { dataTransfer: localDt });
+
+    rerender(<FileExplorer {...DEFAULT_PROPS} remoteHost="dev.example.com" />);
+    await waitFor(() => expect(screen.getByText("package.json")).toBeInTheDocument());
+
+    const remoteDt = new FakeDataTransfer();
+    fireEvent.dragStart(screen.getByText("package.json").closest("button")!, { dataTransfer: remoteDt });
+
+    expect(remoteDt.getData(FILE_DRAG_MIME)).toBe(localDt.getData(FILE_DRAG_MIME));
   });
 });

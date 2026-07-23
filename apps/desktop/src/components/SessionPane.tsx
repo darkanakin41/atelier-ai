@@ -20,6 +20,7 @@ import { OverflowMenuItem } from "@/components/molecules/OverflowMenuItem";
 import { useConfirm } from "@/lib/useConfirm";
 import { useConfirmedPaneClose } from "@/lib/useConfirmedPaneClose";
 import { computeDropZone } from "@/lib/dropZone";
+import { FILE_DRAG_MIME, extractDroppedFilePath, quotePathForShell } from "@/lib/terminalInput";
 import { useState } from "react";
 import type { Session, SplitDirection } from "@/store/workspaces";
 import type { SessionEvent } from "@/lib/sessionStatus";
@@ -115,6 +116,11 @@ export const SessionPane = memo(function SessionPane({
   const translated = active?.rect.current.translated;
   const dropZone = isDropTarget && translated ? computeDropZone(over.rect, translated) : null;
 
+  const [fileDragOver, setFileDragOver] = useState(false);
+  // dragenter/dragleave bubble from child elements as the cursor crosses them;
+  // a depth counter keeps the overlay stable until the drag truly leaves the pane.
+  const fileDragDepth = useRef(0);
+
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const [noteOpen, setNoteOpen] = useState(false);
@@ -168,6 +174,38 @@ export const SessionPane = memo(function SessionPane({
     });
     if (!path) return;
     await invoke("write_text_file", { path, content });
+  };
+
+  const isFileDrag = (e: React.DragEvent) => e.dataTransfer.types.includes(FILE_DRAG_MIME);
+
+  const handleFileDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!isFileDrag(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+  };
+
+  const handleFileDragEnter = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!isFileDrag(e)) return;
+    fileDragDepth.current += 1;
+    setFileDragOver(true);
+  };
+
+  const handleFileDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!isFileDrag(e)) return;
+    fileDragDepth.current -= 1;
+    if (fileDragDepth.current <= 0) {
+      fileDragDepth.current = 0;
+      setFileDragOver(false);
+    }
+  };
+
+  const handleFileDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    const path = extractDroppedFilePath(e.dataTransfer);
+    fileDragDepth.current = 0;
+    setFileDragOver(false);
+    if (!path) return;
+    e.preventDefault();
+    termRef.current?.insertText(quotePathForShell(path));
   };
 
   const handleSaveNote = () => {
@@ -227,6 +265,10 @@ export const SessionPane = memo(function SessionPane({
       }}
       data-status-ring={ring ? session.status : undefined}
       onClick={onFocus}
+      onDragOver={handleFileDragOver}
+      onDragEnter={handleFileDragEnter}
+      onDragLeave={handleFileDragLeave}
+      onDrop={handleFileDrop}
       className={cn(
         "min-w-0 flex-1 flex-col overflow-hidden rounded border transition-colors",
         hidden ? "hidden" : "flex",
@@ -255,6 +297,7 @@ export const SessionPane = memo(function SessionPane({
       )}
 
       {dropZone && <PaneDropZone zone={dropZone} />}
+      {fileDragOver && <PaneDropZone zone="center" />}
 
       {/* Header */}
       <div
