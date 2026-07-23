@@ -577,6 +577,20 @@ describe("SessionPane preview kind", () => {
     expect(call).toMatchObject({ detectedUrl: null });
   });
 
+  it("passes the workspace's remoteHost through to PreviewPaneBody", () => {
+    render(
+      <SessionPane
+        {...baseProps}
+        workspaceId="ws-7"
+        remoteHost="myhost"
+        session={makeSession({ kind: "preview" })}
+      />,
+    );
+    const calls = vi.mocked(PreviewPaneBody).mock.calls;
+    const call = calls[calls.length - 1]?.[0];
+    expect(call).toMatchObject({ remoteHost: "myhost" });
+  });
+
   it("calls openPreviewPane when PreviewPaneBody's onOpenUrl fires", () => {
     render(<SessionPane {...baseProps} workspaceId="ws-1" session={makeSession({ kind: "preview" })} />);
     const calls = vi.mocked(PreviewPaneBody).mock.calls;
