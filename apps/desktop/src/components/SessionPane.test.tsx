@@ -1,9 +1,11 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
+import { useImperativeHandle } from "react";
 import { render, screen, fireEvent, act } from "@testing-library/react";
 import { SessionPane } from "./SessionPane";
 import { Terminal } from "@/components/Terminal";
 import { PreviewPaneBody } from "@/components/organisms/PreviewPaneBody";
 import { CodeViewer } from "@/components/organisms/CodeViewer";
+import { quotePathForShell } from "@/lib/terminalInput";
 import type { Session } from "@/store/workspaces";
 
 const mockDndContext = vi.hoisted(() => ({
@@ -30,16 +32,29 @@ vi.mock("@dnd-kit/utilities", () => ({
 }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ save: vi.fn() }));
-vi.mock("@/components/Terminal", () => ({ Terminal: vi.fn(() => null) }));
+const mockInsertText = vi.hoisted(() => vi.fn());
+// The mock forwards its ref (React 19 ref-as-prop) to a spyable TerminalHandle so
+// drop tests can assert insertText, and PermissionGate can call getVisibleScreen.
+vi.mock("@/components/Terminal", () => ({
+  Terminal: vi.fn((props: { ref?: React.Ref<unknown> }) => {
+    useImperativeHandle(props.ref, () => ({
+      exportBuffer: () => "",
+      focus: () => {},
+      getVisibleScreen: () => "",
+      insertText: mockInsertText,
+    }));
+    return null;
+  }),
+}));
 vi.mock("@/components/organisms/PreviewPaneBody", () => ({
   PreviewPaneBody: vi.fn(() => <div data-testid="preview-pane-body" />),
 }));
 vi.mock("@/components/organisms/CodeViewer", () => ({ CodeViewer: vi.fn(() => null) }));
 const mockWrite = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/SessionManager", () => ({ default: { write: mockWrite } }));
-// Terminal is mocked with no ref forwarding (below), so PermissionGate's
-// getScreen() always reads "" in this file — stub the keystroke computation
-// itself so clicking Approve/Deny can be exercised without real screen text.
+// The mocked Terminal's getVisibleScreen() returns "" (above), so PermissionGate's
+// getScreen() reads "" in this file — stub the keystroke computation itself so
+// clicking Approve/Deny can be exercised without real screen text.
 const mockComputeApprovalKeystrokes = vi.hoisted(() => vi.fn((): string | null => "1\r"));
 vi.mock("@/lib/permissionKeystrokes", () => ({ computeApprovalKeystrokes: mockComputeApprovalKeystrokes }));
 const mockOpenUrl = vi.hoisted(() => vi.fn());
@@ -1099,5 +1114,133 @@ describe("SessionPane agentSessionStarted", () => {
   it("forwards undefined when the session has never started", () => {
     render(<SessionPane {...baseProps} session={makeSession()} />);
     expect(Terminal).toHaveBeenCalledWith(expect.objectContaining({ agentSessionStarted: undefined }), undefined);
+  });
+});
+
+describe("SessionPane file drag-and-drop", () => {
+  const FILE_DRAG_MIME = "application/x-atelier-file-path";
+
+  beforeEach(() => {
+    mockInsertText.mockClear();
+  });
+
+  function fakeDataTransfer(types: string[], data: Record<string, string> = {}) {
+    return {
+      types,
+      getData: (type: string) => data[type] ?? "",
+      dropEffect: "none",
+    };
+  }
+
+  it("shows the center overlay on dragenter of a dragged file path", () => {
+    const { getByTestId, container } = render(<SessionPane {...baseProps} session={makeSession()} />);
+    fireEvent.dragEnter(container.firstChild as Element, {
+      dataTransfer: fakeDataTransfer([FILE_DRAG_MIME]),
+    });
+    expect(getByTestId("pane-drop-zone").className).toMatch(/inset-0/);
+  });
+
+  it("does not show the overlay on dragenter of an unrelated drag (e.g. a URL)", () => {
+    const { queryByTestId, container } = render(<SessionPane {...baseProps} session={makeSession()} />);
+    fireEvent.dragEnter(container.firstChild as Element, {
+      dataTransfer: fakeDataTransfer(["text/uri-list"], { "text/uri-list": "https://example.com" }),
+    });
+    expect(queryByTestId("pane-drop-zone")).not.toBeInTheDocument();
+  });
+
+  it("clears the overlay on dragleave", () => {
+    const { queryByTestId, container } = render(<SessionPane {...baseProps} session={makeSession()} />);
+    const root = container.firstChild as Element;
+    fireEvent.dragEnter(root, { dataTransfer: fakeDataTransfer([FILE_DRAG_MIME]) });
+    fireEvent.dragLeave(root, { dataTransfer: fakeDataTransfer([FILE_DRAG_MIME]) });
+    expect(queryByTestId("pane-drop-zone")).not.toBeInTheDocument();
+  });
+
+  it("keeps the overlay shown through a bubbled dragenter/dragleave pair (depth counter, not a boolean)", () => {
+    // Regression test for the flicker bug: a child element's dragenter/dragleave
+    // bubbles to the root while the cursor moves within the pane during a drag.
+    // A plain boolean toggle would hide the overlay after the first dragleave
+    // even though the drag is still over the pane overall.
+    const { getByTestId, queryByTestId, container } = render(
+      <SessionPane {...baseProps} session={makeSession()} />,
+    );
+    const root = container.firstChild as Element;
+    const dt = fakeDataTransfer([FILE_DRAG_MIME]);
+
+    fireEvent.dragEnter(root, { dataTransfer: dt }); // depth 0 -> 1 (root)
+    fireEvent.dragEnter(root, { dataTransfer: dt }); // depth 1 -> 2 (bubbled child enter)
+    fireEvent.dragLeave(root, { dataTransfer: dt }); // depth 2 -> 1 (bubbled child leave)
+    expect(getByTestId("pane-drop-zone")).toBeInTheDocument();
+
+    fireEvent.dragLeave(root, { dataTransfer: dt }); // depth 1 -> 0 (drag truly leaves)
+    expect(queryByTestId("pane-drop-zone")).not.toBeInTheDocument();
+  });
+
+  it("prevents default and requests a copy dropEffect on dragover of a dragged file path", () => {
+    const { container } = render(<SessionPane {...baseProps} session={makeSession()} />);
+    const dataTransfer = fakeDataTransfer([FILE_DRAG_MIME]);
+    const event = fireEvent.dragOver(container.firstChild as Element, { dataTransfer });
+    expect(event).toBe(false); // fireEvent returns false when preventDefault was called
+    expect(dataTransfer.dropEffect).toBe("copy");
+  });
+
+  it("does not prevent default on dragover of an unrelated drag", () => {
+    const { container } = render(<SessionPane {...baseProps} session={makeSession()} />);
+    const event = fireEvent.dragOver(container.firstChild as Element, {
+      dataTransfer: fakeDataTransfer(["text/uri-list"]),
+    });
+    expect(event).toBe(true);
+  });
+
+  it("clears the overlay on drop and does not throw when the terminal isn't mounted (e.g. a file-viewer pane)", () => {
+    // kind: "file" renders CodeViewer instead of Terminal, so termRef.current
+    // stays null — this is the real null-ref case handleFileDrop's optional
+    // chaining guards against (kind: "agent" always has a live Terminal ref).
+    const { queryByTestId, container } = render(
+      <SessionPane {...baseProps} session={makeSession({ kind: "file", filePath: "/tmp/readme.md" })} />,
+    );
+    const root = container.firstChild as Element;
+    fireEvent.dragEnter(root, { dataTransfer: fakeDataTransfer([FILE_DRAG_MIME]) });
+    expect(() =>
+      fireEvent.drop(root, {
+        dataTransfer: fakeDataTransfer([FILE_DRAG_MIME], { [FILE_DRAG_MIME]: "/home/user/project/file.txt" }),
+      }),
+    ).not.toThrow();
+    expect(queryByTestId("pane-drop-zone")).not.toBeInTheDocument();
+    expect(mockInsertText).not.toHaveBeenCalled();
+  });
+
+  it("ignores a drop that doesn't carry a recognized file path", () => {
+    const { queryByTestId, container } = render(<SessionPane {...baseProps} session={makeSession()} />);
+    const root = container.firstChild as Element;
+    fireEvent.dragEnter(root, { dataTransfer: fakeDataTransfer([FILE_DRAG_MIME]) });
+    fireEvent.drop(root, { dataTransfer: fakeDataTransfer(["text/plain"], { "text/plain": "hello" }) });
+    expect(queryByTestId("pane-drop-zone")).not.toBeInTheDocument();
+    expect(mockInsertText).not.toHaveBeenCalled();
+  });
+
+  it("inserts the quoted dropped path into the terminal on a valid drop", () => {
+    const { container } = render(<SessionPane {...baseProps} session={makeSession()} />);
+    const path = "/home/user/My Project/file.txt";
+    fireEvent.drop(container.firstChild as Element, {
+      dataTransfer: fakeDataTransfer([FILE_DRAG_MIME], { [FILE_DRAG_MIME]: path }),
+    });
+    expect(mockInsertText).toHaveBeenCalledWith(quotePathForShell(path));
+  });
+
+  it("prevents default on a valid recognized-path drop", () => {
+    const { container } = render(<SessionPane {...baseProps} session={makeSession()} />);
+    const event = fireEvent.drop(container.firstChild as Element, {
+      dataTransfer: fakeDataTransfer([FILE_DRAG_MIME], { [FILE_DRAG_MIME]: "/home/user/file.txt" }),
+    });
+    expect(event).toBe(false); // fireEvent returns false when preventDefault was called
+  });
+
+  it("does not prevent default on a drop without a recognized path", () => {
+    const { container } = render(<SessionPane {...baseProps} session={makeSession()} />);
+    const event = fireEvent.drop(container.firstChild as Element, {
+      dataTransfer: fakeDataTransfer(["text/plain"], { "text/plain": "hello" }),
+    });
+    expect(event).toBe(true);
   });
 });

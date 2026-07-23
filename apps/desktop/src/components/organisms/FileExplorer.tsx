@@ -5,6 +5,7 @@ import { ArrowLeft, Clock, Folder } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { parseError } from "@/lib/error";
 import { getFileIcon } from "@/lib/fileIcons";
+import { FILE_DRAG_MIME } from "@/lib/terminalInput";
 import { localOrRemote } from "@/lib/workspaceIpc";
 import { ConsoleCard } from "@/components/atoms/ConsoleCard";
 import { ConsoleCardHeader } from "@/components/atoms/ConsoleCardHeader";
@@ -31,6 +32,11 @@ const ITEM_HEIGHT: Record<ListItem["kind"], number> = {
   dir: 32,
   file: 32,
 };
+
+function absoluteEntryPath(folder: string, currentPath: string[], name?: string): string {
+  const parts = name ? [...currentPath, name] : currentPath;
+  return parts.length === 0 ? folder : `${folder}/${parts.join("/")}`;
+}
 
 type Props = {
   folder: string;
@@ -63,8 +69,7 @@ export function FileExplorer({
     setLoading(true);
     setError(null);
 
-    const absPath =
-      currentPath.length === 0 ? folder : `${folder}/${currentPath.join("/")}`;
+    const absPath = absoluteEntryPath(folder, currentPath);
 
     const [cmd, args] = localOrRemote(remoteHost, "local_read_dir", "remote_read_dir", { folder: absPath });
 
@@ -110,8 +115,13 @@ export function FileExplorer({
 
   const handleFileClick = (name: string) => {
     if (!onFileSelect) return;
-    const pathParts = currentPath.length === 0 ? [name] : [...currentPath, name];
-    onFileSelect({ name, path: `${folder}/${pathParts.join("/")}` });
+    onFileSelect({ name, path: absoluteEntryPath(folder, currentPath, name) });
+  };
+
+  const handleFileDragStart = (path: string) => (e: React.DragEvent<HTMLButtonElement>) => {
+    e.dataTransfer.setData(FILE_DRAG_MIME, path);
+    e.dataTransfer.setData("text/plain", path);
+    e.dataTransfer.effectAllowed = "copy";
   };
 
   const relativePath = currentPath.join("/");
@@ -169,6 +179,8 @@ export function FileExplorer({
                     return (
                       <button
                         type="button"
+                        draggable
+                        onDragStart={handleFileDragStart(item.file.path)}
                         onClick={() => onFileSelect?.(item.file)}
                         className={`flex h-full w-full items-center gap-2.5 px-4 text-left ${CONSOLE_ROW_TEXT} transition-colors hover:bg-muted/60 hover:text-foreground ${
                           selectedPath === item.file.path ? "bg-muted/40 text-foreground" : "text-muted-foreground/40"
@@ -199,9 +211,12 @@ export function FileExplorer({
                     const relPath = [...currentPath, item.entry.name].join("/");
                     const fileStatus = gitStatus?.[relPath];
                     const { Icon, color } = getFileIcon(item.entry.name);
+                    const filePath = absoluteEntryPath(folder, currentPath, item.entry.name);
                     return (
                       <button
                         type="button"
+                        draggable
+                        onDragStart={handleFileDragStart(filePath)}
                         onClick={() => handleFileClick(item.entry.name)}
                         className={`flex h-full w-full items-center gap-2.5 px-4 text-left ${CONSOLE_ROW_TEXT} transition-colors hover:bg-muted/60 hover:text-foreground ${
                           selectedPath?.endsWith(`/${item.entry.name}`) || selectedPath === item.entry.name

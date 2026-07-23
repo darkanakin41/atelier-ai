@@ -30,6 +30,8 @@ const h = vi.hoisted(() => {
     linkProviderDispose: vi.fn(),
     provideLinks: null as null | ((y: number, cb: (links: unknown[]) => void) => void),
     resizeCallback: null as null | (() => void),
+    focus: vi.fn(),
+    input: vi.fn(),
     usePtySession: vi.fn((_id: string, _ref: unknown, opts: PtyOpts) => {
       state.ptyOpts = opts;
     }),
@@ -61,12 +63,12 @@ vi.mock("@xterm/xterm", () => ({
     }
     loadAddon() {}
     open() {}
-    focus() {}
+    focus() { h.focus(); }
     select() {}
     clearSelection() {}
     getSelection() { return ""; }
     attachCustomKeyEventHandler() {}
-    input() {}
+    input(text: string) { h.input(text); }
     refresh(start: number, end: number) { h.refresh(start, end); }
     dispose() {}
   },
@@ -130,6 +132,8 @@ beforeEach(() => {
   h.linkProviderDispose.mockReset();
   h.provideLinks = null;
   h.resizeCallback = null;
+  h.focus.mockReset();
+  h.input.mockReset();
   vi.mocked(openUrl).mockReset();
 });
 
@@ -676,6 +680,28 @@ describe("Terminal getVisibleScreen imperative handle", () => {
     const handle = ref.current!;
     unmount();
     expect(handle.getVisibleScreen()).toBe("");
+  });
+});
+
+describe("Terminal insertText imperative handle", () => {
+  it("focuses the terminal and forwards the text via xterm's input()", () => {
+    const ref = createRef<TerminalHandle>();
+    render(<Terminal {...baseProps} ref={ref} />);
+
+    ref.current!.insertText("/home/user/project/file.txt");
+
+    expect(h.focus).toHaveBeenCalledOnce();
+    expect(h.input).toHaveBeenCalledWith("/home/user/project/file.txt");
+  });
+
+  it("does nothing once the terminal is disposed", () => {
+    const ref = createRef<TerminalHandle>();
+    const { unmount } = render(<Terminal {...baseProps} ref={ref} />);
+    const handle = ref.current!;
+    unmount();
+
+    expect(() => handle.insertText("/tmp/foo")).not.toThrow();
+    expect(h.input).not.toHaveBeenCalled();
   });
 });
 
