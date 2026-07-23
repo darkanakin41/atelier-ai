@@ -28,7 +28,7 @@ const NON_ZERO_RECT: DOMRect = {
 };
 
 const baseProps = {
-  workspaceId: "ws-1",
+  paneId: "s1",
   url: "http://localhost:5173",
   detectedUrl: null,
   visible: true,
@@ -103,7 +103,7 @@ describe("PreviewPaneBody", () => {
   it("calls invoke preview_open when a url is provided", () => {
     render(<PreviewPaneBody {...baseProps} />);
     expect(mockInvoke).toHaveBeenCalledWith("preview_open", expect.objectContaining({
-      id: "ws-1",
+      id: "s1",
       url: "http://localhost:5173",
     }));
   });
@@ -111,7 +111,7 @@ describe("PreviewPaneBody", () => {
   it("calls invoke preview_close on unmount", () => {
     const { unmount } = render(<PreviewPaneBody {...baseProps} />);
     unmount();
-    expect(mockInvoke).toHaveBeenCalledWith("preview_close", expect.objectContaining({ id: "ws-1" }));
+    expect(mockInvoke).toHaveBeenCalledWith("preview_close", expect.objectContaining({ id: "s1" }));
   });
 
   it("passes the same gen to preview_close as was sent to preview_open on unmount", async () => {
@@ -315,7 +315,7 @@ describe("PreviewPaneBody", () => {
     await waitFor(() =>
       expect(mockInvoke).toHaveBeenCalledWith(
         "preview_open",
-        expect.objectContaining({ id: "ws-1", visible: false }),
+        expect.objectContaining({ id: "s1", visible: false }),
       ),
     );
     mockInvoke.mockClear();
@@ -323,7 +323,7 @@ describe("PreviewPaneBody", () => {
     await waitFor(() =>
       expect(mockInvoke).toHaveBeenCalledWith(
         "preview_set_visible",
-        expect.objectContaining({ id: "ws-1", visible: true }),
+        expect.objectContaining({ id: "s1", visible: true }),
       ),
     );
   });
@@ -345,7 +345,7 @@ describe("PreviewPaneBody", () => {
       render(<PreviewPaneBody {...baseProps} remoteHost="myhost" url="http://localhost:5173" />);
 
       expect(mockInvoke).toHaveBeenCalledWith("preview_ssh_forward_open", {
-        id: "ws-1",
+        id: "s1",
         host: "myhost",
         remotePort: 5173,
       });
@@ -390,7 +390,7 @@ describe("PreviewPaneBody", () => {
       );
       unmount();
       await waitFor(() =>
-        expect(mockInvoke).toHaveBeenCalledWith("preview_ssh_forward_close", { id: "ws-1" }),
+        expect(mockInvoke).toHaveBeenCalledWith("preview_ssh_forward_close", { id: "s1" }),
       );
     });
 
@@ -417,6 +417,58 @@ describe("PreviewPaneBody", () => {
       );
       fireEvent.click(screen.getByRole("button", { name: /open in default browser/i }));
       expect(mockOpenUrl).toHaveBeenCalledWith("http://127.0.0.1:15000");
+    });
+  });
+
+  describe("multiple panes in the same workspace", () => {
+    it("scopes preview_open by paneId, not workspaceId — two panes sharing a workspaceId open distinct ids", () => {
+      render(<PreviewPaneBody {...baseProps} paneId="pane-a" />);
+      render(<PreviewPaneBody {...baseProps} paneId="pane-b" />);
+
+      const openCalls = mockInvoke.mock.calls.filter(([cmd]) => cmd === "preview_open");
+      const openedIds = openCalls.map(([, args]) => (args as { id: string }).id);
+      expect(openedIds).toContain("pane-a");
+      expect(openedIds).toContain("pane-b");
+      expect(new Set(openedIds).size).toBe(openedIds.length);
+    });
+
+    it("closing one pane only calls preview_close for its own paneId, not the other pane's", () => {
+      const { unmount: unmountA } = render(<PreviewPaneBody {...baseProps} paneId="pane-a" />);
+      render(<PreviewPaneBody {...baseProps} paneId="pane-b" />);
+
+      unmountA();
+
+      const closeCalls = mockInvoke.mock.calls.filter(([cmd]) => cmd === "preview_close");
+      expect(closeCalls).toHaveLength(1);
+      expect((closeCalls[0][1] as { id: string }).id).toBe("pane-a");
+    });
+
+    it("scopes preview_ssh_forward_open/close by paneId for two remote panes in the same workspace", async () => {
+      mockInvoke.mockImplementation((cmd: string) => {
+        if (cmd === "preview_ssh_forward_open") return Promise.resolve(15000);
+        return Promise.resolve(undefined);
+      });
+      const { unmount: unmountA } = render(
+        <PreviewPaneBody {...baseProps} paneId="pane-a" remoteHost="myhost" url="http://localhost:5173" />,
+      );
+      render(<PreviewPaneBody {...baseProps} paneId="pane-b" remoteHost="myhost" url="http://localhost:5173" />);
+
+      expect(mockInvoke).toHaveBeenCalledWith("preview_ssh_forward_open", {
+        id: "pane-a",
+        host: "myhost",
+        remotePort: 5173,
+      });
+      expect(mockInvoke).toHaveBeenCalledWith("preview_ssh_forward_open", {
+        id: "pane-b",
+        host: "myhost",
+        remotePort: 5173,
+      });
+
+      unmountA();
+      await waitFor(() =>
+        expect(mockInvoke).toHaveBeenCalledWith("preview_ssh_forward_close", { id: "pane-a" }),
+      );
+      expect(mockInvoke).not.toHaveBeenCalledWith("preview_ssh_forward_close", { id: "pane-b" });
     });
   });
 });
