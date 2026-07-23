@@ -128,30 +128,38 @@
   }
 
   function resolveLabelledBy(el) {
-    var ids = (el.getAttribute("aria-labelledby") || "").split(/\s+/).filter(Boolean);
-    if (ids.length === 0) return null;
-    var text = ids
-      .map(function (id) {
-        var ref = document.getElementById(id);
-        return ref ? ref.textContent : "";
-      })
-      .join(" ")
-      .trim();
-    return text.length > 0 ? text : null;
+    try {
+      var ids = (el.getAttribute("aria-labelledby") || "").split(/\s+/).filter(Boolean);
+      if (ids.length === 0) return null;
+      var text = ids
+        .map(function (id) {
+          var ref = document.getElementById(id);
+          return ref ? ref.textContent : "";
+        })
+        .join(" ")
+        .trim();
+      return text.length > 0 ? text : null;
+    } catch (_e) {
+      return null;
+    }
   }
 
   function getAccessibility(el) {
-    var role = el.getAttribute("role") || IMPLICIT_ROLES[el.tagName.toLowerCase()] || null;
+    try {
+      var role = el.getAttribute("role") || IMPLICIT_ROLES[el.tagName.toLowerCase()] || null;
 
-    var accessibleName =
-      el.getAttribute("aria-label") ||
-      resolveLabelledBy(el) ||
-      (el.textContent ? el.textContent.trim() : "") ||
-      el.getAttribute("alt") ||
-      el.getAttribute("title") ||
-      null;
+      var accessibleName =
+        el.getAttribute("aria-label") ||
+        resolveLabelledBy(el) ||
+        (el.textContent ? el.textContent.trim() : "") ||
+        el.getAttribute("alt") ||
+        el.getAttribute("title") ||
+        null;
 
-    return { role: role, accessibleName: accessibleName || null };
+      return { role: role, accessibleName: accessibleName || null };
+    } catch (_e) {
+      return { role: null, accessibleName: null };
+    }
   }
 
   function getComputedStyles(el) {
@@ -217,12 +225,13 @@
       var depth = 0;
       while (fiber && depth < 30) {
         var type = fiber.type;
-        var name = typeof type === "function" ? type.displayName || type.name : typeof type === "string" ? null : null;
+        var name = typeof type === "function" ? type.displayName || type.name : null;
         if (name) {
           var source = fiber._debugSource;
+          var basename = source && source.fileName ? source.fileName.split(/[\\/]/).pop() : null;
           return {
             name: name,
-            sourceFile: source && source.fileName ? source.fileName + (source.lineNumber ? ":" + source.lineNumber : "") : null,
+            sourceFile: basename ? basename + (source.lineNumber ? ":" + source.lineNumber : "") : null,
           };
         }
         fiber = fiber.return;

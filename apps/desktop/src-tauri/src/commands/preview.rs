@@ -555,6 +555,17 @@ mod tests {
     }
 
     #[test]
+    fn parse_grab_message_parses_null_accessibility_fields() {
+        let json = FULL_GRAB_PAYLOAD.replace(
+            r#""accessibility":{"role":"button","accessibleName":"Submit"}"#,
+            r#""accessibility":{"role":null,"accessibleName":null}"#,
+        );
+        let parsed = parse_grab_message(&json).unwrap();
+        assert_eq!(parsed.accessibility.role, None);
+        assert_eq!(parsed.accessibility.accessible_name, None);
+    }
+
+    #[test]
     fn parse_grab_message_rejects_garbage_and_missing_fields() {
         assert!(parse_grab_message("not json").is_none());
         assert!(parse_grab_message("{}").is_none());

@@ -188,6 +188,13 @@ describe("usePreviewGrabMode", () => {
           selector: "a".repeat(GRAB_BUDGET.maxSelectorLength + 100),
           domPath: "b".repeat(GRAB_BUDGET.maxDomPathLength + 100),
           classes: Array.from({ length: GRAB_BUDGET.maxClassesCount + 10 }, (_, i) => `class-${i}-${"x".repeat(200)}`),
+          accessibility: {
+            role: "r ".repeat(GRAB_BUDGET.maxRoleLength + 50),
+            accessibleName: "n ".repeat(GRAB_BUDGET.maxAccessibleNameLength + 50),
+          },
+          computedStyles: Object.fromEntries(
+            Object.keys(baseComputedStyles).map((key) => [key, "s ".repeat(GRAB_BUDGET.maxComputedStyleValueLength + 50)]),
+          ) as GrabSelection["computedStyles"],
           htmlSnippet: "c ".repeat(GRAB_BUDGET.maxHtmlSnippetLength + 500),
           textSnippet: "d ".repeat(GRAB_BUDGET.maxTextSnippetLength + 500),
           nearbyText: Array.from({ length: GRAB_BUDGET.maxNearbyTextEntries + 5 }, (_, i) => `e${i} `.repeat(200)),
@@ -202,12 +209,53 @@ describe("usePreviewGrabMode", () => {
     expect(sel.domPath.length).toBe(GRAB_BUDGET.maxDomPathLength);
     expect(sel.classes.length).toBe(GRAB_BUDGET.maxClassesCount);
     expect(sel.classes.every((c) => c.length <= GRAB_BUDGET.maxClassNameLength)).toBe(true);
+    expect(sel.accessibility.role?.length).toBe(GRAB_BUDGET.maxRoleLength);
+    expect(sel.accessibility.accessibleName?.length).toBe(GRAB_BUDGET.maxAccessibleNameLength);
+    expect(Object.values(sel.computedStyles).every((v) => v.length <= GRAB_BUDGET.maxComputedStyleValueLength)).toBe(true);
     expect(sel.htmlSnippet.length).toBe(GRAB_BUDGET.maxHtmlSnippetLength);
     expect(sel.textSnippet.length).toBe(GRAB_BUDGET.maxTextSnippetLength);
     expect(sel.nearbyText.length).toBe(GRAB_BUDGET.maxNearbyTextEntries);
     expect(sel.nearbyText.every((t) => t.length <= GRAB_BUDGET.maxNearbyTextEntryLength)).toBe(true);
     expect(sel.reactComponentName?.length).toBe(GRAB_BUDGET.maxReactComponentNameLength);
     expect(sel.reactSourceFile?.length).toBe(GRAB_BUDGET.maxReactSourceFileLength);
+  });
+
+  it("redacts secret-shaped substrings in accessibility.accessibleName", async () => {
+    const handler = renderWithHandler();
+    const secret = "AKIAABCDEFGHIJKLMNOP";
+
+    const { result } = renderHook(() => usePreviewGrabMode("ws-1"));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    act(() => {
+      handler({
+        payload: fullSelectionPayload({
+          accessibility: { role: "button", accessibleName: `Copy ${secret}` },
+        }),
+      });
+    });
+
+    expect(result.current.lastSelection?.accessibility.accessibleName).not.toContain(secret);
+    expect(result.current.lastSelection?.accessibility.accessibleName).toContain("[redacted]");
+  });
+
+  it("preserves null accessibility.role/accessibleName", async () => {
+    const handler = renderWithHandler();
+
+    const { result } = renderHook(() => usePreviewGrabMode("ws-1"));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    act(() => {
+      handler({
+        payload: fullSelectionPayload({ accessibility: { role: null, accessibleName: null } }),
+      });
+    });
+
+    expect(result.current.lastSelection?.accessibility).toEqual({ role: null, accessibleName: null });
   });
 
   it("preserves null reactComponentName/reactSourceFile", async () => {

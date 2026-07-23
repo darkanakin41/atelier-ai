@@ -58,6 +58,15 @@ function sanitizeSelection(selection: GrabSelection): GrabSelection {
     selector: selection.selector.slice(0, GRAB_BUDGET.maxSelectorLength),
     domPath: selection.domPath.slice(0, GRAB_BUDGET.maxDomPathLength),
     classes: selection.classes.slice(0, GRAB_BUDGET.maxClassesCount).map((c) => c.slice(0, GRAB_BUDGET.maxClassNameLength)),
+    accessibility: {
+      role: selection.accessibility.role?.slice(0, GRAB_BUDGET.maxRoleLength) ?? null,
+      accessibleName: selection.accessibility.accessibleName
+        ? redactSecretsInText(selection.accessibility.accessibleName).slice(0, GRAB_BUDGET.maxAccessibleNameLength)
+        : null,
+    },
+    computedStyles: Object.fromEntries(
+      Object.entries(selection.computedStyles).map(([key, value]) => [key, value.slice(0, GRAB_BUDGET.maxComputedStyleValueLength)]),
+    ) as GrabComputedStyles,
     htmlSnippet: redactSecretsInText(selection.htmlSnippet).slice(0, GRAB_BUDGET.maxHtmlSnippetLength),
     textSnippet: redactSecretsInText(selection.textSnippet).slice(0, GRAB_BUDGET.maxTextSnippetLength),
     nearbyText: selection.nearbyText
