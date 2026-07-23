@@ -488,6 +488,7 @@ export const SessionPane = memo(function SessionPane({
           url={session.previewUrl ?? null}
           detectedUrl={previewDetectedUrl ?? null}
           visible={visible}
+          remoteHost={remoteHost}
           onOpenUrl={(url) => openPreviewPane(workspaceId, url)}
         />
       ) : (

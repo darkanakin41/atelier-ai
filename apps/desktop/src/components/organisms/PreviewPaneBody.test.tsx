@@ -335,4 +335,88 @@ describe("PreviewPaneBody", () => {
     rerender(<PreviewPaneBody {...baseProps} url="http://localhost:3000" />);
     expect(screen.getByRole("textbox", { name: /preview url/i })).toHaveValue("http://localhost:3000");
   });
+
+  describe("remote (SSH) workspace", () => {
+    it("opens an SSH forward and passes the forwarded local url to preview_open, not the raw remote url", async () => {
+      mockInvoke.mockImplementation((cmd: string) => {
+        if (cmd === "preview_ssh_forward_open") return Promise.resolve(15000);
+        return Promise.resolve(undefined);
+      });
+      render(<PreviewPaneBody {...baseProps} remoteHost="myhost" url="http://localhost:5173" />);
+
+      expect(mockInvoke).toHaveBeenCalledWith("preview_ssh_forward_open", {
+        id: "ws-1",
+        host: "myhost",
+        remotePort: 5173,
+      });
+      await waitFor(() =>
+        expect(mockInvoke).toHaveBeenCalledWith(
+          "preview_open",
+          expect.objectContaining({ url: "http://127.0.0.1:15000" }),
+        ),
+      );
+    });
+
+    it("never calls preview_open for a local (non-remote) url — regression guard for the forwarding branch", () => {
+      render(<PreviewPaneBody {...baseProps} remoteHost={undefined} url="http://localhost:5173" />);
+      expect(mockInvoke).toHaveBeenCalledWith(
+        "preview_open",
+        expect.objectContaining({ url: "http://localhost:5173" }),
+      );
+      expect(mockInvoke).not.toHaveBeenCalledWith("preview_ssh_forward_open", expect.anything());
+    });
+
+    it("shows a forward error banner and never calls preview_open when the forward fails", async () => {
+      mockInvoke.mockImplementation((cmd: string) => {
+        if (cmd === "preview_ssh_forward_open") return Promise.reject("connection refused");
+        return Promise.resolve(undefined);
+      });
+      render(<PreviewPaneBody {...baseProps} remoteHost="myhost" url="http://localhost:5173" />);
+
+      await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("connection refused"));
+      expect(mockInvoke).not.toHaveBeenCalledWith("preview_open", expect.anything());
+    });
+
+    it("closes the SSH forward on unmount", async () => {
+      mockInvoke.mockImplementation((cmd: string) => {
+        if (cmd === "preview_ssh_forward_open") return Promise.resolve(15000);
+        return Promise.resolve(undefined);
+      });
+      const { unmount } = render(
+        <PreviewPaneBody {...baseProps} remoteHost="myhost" url="http://localhost:5173" />,
+      );
+      await waitFor(() =>
+        expect(mockInvoke).toHaveBeenCalledWith("preview_ssh_forward_open", expect.anything()),
+      );
+      unmount();
+      await waitFor(() =>
+        expect(mockInvoke).toHaveBeenCalledWith("preview_ssh_forward_close", { id: "ws-1" }),
+      );
+    });
+
+    it("dismisses the forward error banner when dismiss is clicked", async () => {
+      mockInvoke.mockImplementation((cmd: string) => {
+        if (cmd === "preview_ssh_forward_open") return Promise.reject("connection refused");
+        return Promise.resolve(undefined);
+      });
+      render(<PreviewPaneBody {...baseProps} remoteHost="myhost" url="http://localhost:5173" />);
+      await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("connection refused"));
+
+      fireEvent.click(screen.getByRole("button", { name: /dismiss error/i }));
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it("opens the forwarded (not raw) url in the default browser", async () => {
+      mockInvoke.mockImplementation((cmd: string) => {
+        if (cmd === "preview_ssh_forward_open") return Promise.resolve(15000);
+        return Promise.resolve(undefined);
+      });
+      render(<PreviewPaneBody {...baseProps} remoteHost="myhost" url="http://localhost:5173" />);
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: /open in default browser/i })).toBeInTheDocument(),
+      );
+      fireEvent.click(screen.getByRole("button", { name: /open in default browser/i }));
+      expect(mockOpenUrl).toHaveBeenCalledWith("http://127.0.0.1:15000");
+    });
+  });
 });

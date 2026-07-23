@@ -3,21 +3,24 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { ExternalLink } from "lucide-react";
 import { ErrorBanner } from "@/components/molecules/ErrorBanner";
 import { usePreviewIpc } from "@/lib/usePreviewIpc";
+import { usePreviewSshForward } from "@/lib/usePreviewSshForward";
 
 type Props = {
   workspaceId: string;
   url: string | null;
   detectedUrl: string | null;
   visible: boolean;
+  remoteHost?: string;
   onOpenUrl: (url: string) => void;
 };
 
-export function PreviewPaneBody({ workspaceId, url, detectedUrl, visible, onOpenUrl }: Props) {
+export function PreviewPaneBody({ workspaceId, url, detectedUrl, visible, remoteHost, onOpenUrl }: Props) {
   const panelRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
+  const { resolvedUrl, error: forwardError, dismissError: dismissForwardError } = usePreviewSshForward(workspaceId, remoteHost, url);
 
-  usePreviewIpc(workspaceId, url, visible, panelRef, setError);
+  usePreviewIpc(workspaceId, resolvedUrl, visible, panelRef, setError);
 
   const handleNavigate = () => {
     if (inputRef.current) onOpenUrl(inputRef.current.value);
@@ -45,10 +48,10 @@ export function PreviewPaneBody({ workspaceId, url, detectedUrl, visible, onOpen
           onKeyDown={(e) => { if (e.key === "Enter") handleNavigate(); }}
           className="min-w-0 flex-1 bg-transparent font-mono text-[9px] text-foreground outline-none placeholder:text-muted-foreground/30"
         />
-        {url && (
+        {resolvedUrl && (
           <button
             type="button"
-            onClick={() => void openUrl(url)}
+            onClick={() => void openUrl(resolvedUrl)}
             className="text-muted-foreground/40 transition-colors hover:text-foreground"
             title="Open in default browser"
             aria-label="Open in default browser"
@@ -86,7 +89,12 @@ export function PreviewPaneBody({ workspaceId, url, detectedUrl, visible, onOpen
         </div>
       )}
 
-      {error !== null && <ErrorBanner message={error} onDismiss={() => setError(null)} />}
+      {(forwardError ?? error) !== null && (
+        <ErrorBanner
+          message={forwardError ?? error!}
+          onDismiss={forwardError !== null ? dismissForwardError : () => setError(null)}
+        />
+      )}
 
       {/* WebView2 anchor — native child webview overlays this div */}
       <div ref={panelRef} className="min-h-0 flex-1" />
