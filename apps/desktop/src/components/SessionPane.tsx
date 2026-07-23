@@ -528,6 +528,7 @@ export const SessionPane = memo(function SessionPane({
       {session.kind === "preview" ? (
         <PreviewPaneBody
           paneId={session.sessionId}
+          workspaceId={workspaceId}
           url={session.previewUrl ?? null}
           detectedUrl={previewDetectedUrl ?? null}
           visible={visible}

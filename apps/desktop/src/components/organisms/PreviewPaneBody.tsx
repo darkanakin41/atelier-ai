@@ -1,14 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ExternalLink, MousePointerClick } from "lucide-react";
+import type { BrowserGrabPayload } from "@atelier/shared";
 import { ErrorBanner } from "@/components/molecules/ErrorBanner";
 import { GrabConfirmationSheet } from "@/components/organisms/GrabConfirmationSheet";
 import { usePreviewIpc } from "@/lib/usePreviewIpc";
 import { usePreviewSshForward } from "@/lib/usePreviewSshForward";
 import { usePreviewGrabMode } from "@/lib/usePreviewGrabMode";
+import { formatGrabPayloadAsMarkdown } from "@/lib/formatGrabPayloadAsMarkdown";
+import { SOFT_NEWLINE } from "@/lib/terminalInput";
+import tauriTransport from "@/lib/SessionManager";
+import { useLastFocusedTerminalPane } from "@/store/workspaces";
 
 type Props = {
   paneId: string;
+  workspaceId: string;
   url: string | null;
   detectedUrl: string | null;
   visible: boolean;
@@ -16,7 +22,7 @@ type Props = {
   onOpenUrl: (url: string) => void;
 };
 
-export function PreviewPaneBody({ paneId, url, detectedUrl, visible, remoteHost, onOpenUrl }: Props) {
+export function PreviewPaneBody({ paneId, workspaceId, url, detectedUrl, visible, remoteHost, onOpenUrl }: Props) {
   const panelRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
@@ -32,6 +38,22 @@ export function PreviewPaneBody({ paneId, url, detectedUrl, visible, remoteHost,
   const { armed: grabArmed, toggle: toggleGrabMode, lastSelection: grabSelection } = usePreviewGrabMode(paneId);
   const [grabSheetOpen, setGrabSheetOpen] = useState(false);
   const grabPageContext = useMemo(() => ({ url: currentUrl ?? url ?? "", title: "" }), [currentUrl, url]);
+  const lastFocusedTerminalPane = useLastFocusedTerminalPane(workspaceId);
+
+  function handleAttach(payload: BrowserGrabPayload) {
+    if (!lastFocusedTerminalPane) {
+      setError("No active AI pane to attach to — focus a terminal pane first.");
+      return;
+    }
+    // Plain "\n" between the formatted markdown's lines would each read as a raw CR to
+    // the shell/agent reading the PTY and submit prematurely, one line at a time — SOFT_NEWLINE
+    // (Claude Code's own "insert a line break without submitting" sequence) keeps the
+    // whole block as one reviewable, unsubmitted piece of input, same as Shift+Enter.
+    const markdown = formatGrabPayloadAsMarkdown(payload).replace(/\n/g, SOFT_NEWLINE);
+    tauriTransport.write(lastFocusedTerminalPane, markdown);
+    setError(null);
+    setGrabSheetOpen(false);
+  }
 
   useEffect(() => {
     if (grabSelection) setGrabSheetOpen(true);
@@ -117,10 +139,9 @@ export function PreviewPaneBody({ paneId, url, detectedUrl, visible, remoteHost,
           onOpenChange={setGrabSheetOpen}
           selection={grabSelection}
           pageContext={grabPageContext}
-          // Copy (#207) and Attach-to-AI (#205) are separate, later tickets — wired here
-          // once those land.
+          // Copy (#207) is a separate, later ticket — wired here once it lands.
           onCopy={() => {}}
-          onAttach={() => {}}
+          onAttach={handleAttach}
           onError={setError}
         />
       )}
