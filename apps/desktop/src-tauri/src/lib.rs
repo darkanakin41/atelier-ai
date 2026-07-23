@@ -42,6 +42,7 @@ pub fn run() {
             app.manage(commands::scrollback::ScrollbackLocks::default());
             app.manage(commands::session_title::TitleWatcherMap::default());
             app.manage(commands::context_inspector::ContextWatcherMap::default());
+            app.manage(commands::ssh::SshForwardMap::default());
 
             // The window stays alive (just hidden) on close instead of quitting
             // the process — see on_window_event below — so a relay-launch
@@ -102,6 +103,8 @@ pub fn run() {
             commands::system::get_hostname,
             commands::ssh::read_ssh_hosts,
             commands::ssh::remote_ls,
+            commands::ssh::preview_ssh_forward_open,
+            commands::ssh::preview_ssh_forward_close,
             commands::claude_account::read_local_claude_account,
             commands::claude_account::read_remote_claude_account,
             commands::claude_accounts::list_local_accounts,

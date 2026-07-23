@@ -1,6 +1,13 @@
 use serde::Serialize;
+use std::collections::HashMap;
+use std::io::Read;
+use std::net::{TcpListener, TcpStream};
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::{Child, Command, Output, Stdio};
+use std::sync::{Mutex, MutexGuard};
+use std::thread;
+use std::time::{Duration, Instant};
+use tauri::State;
 
 pub fn ssh_command() -> Command {
     let mut cmd = Command::new("ssh");
@@ -46,6 +53,21 @@ pub fn shell_quote(s: &str) -> String {
     format!("'{}'", shell_escape(s))
 }
 
+fn control_path_opt(control_path: &Path) -> String {
+    format!("ControlPath={}", control_path.display())
+}
+
+/// The shared `-o ControlMaster=auto -o ControlPath=<path>` option pair used by
+/// every multiplexed ssh invocation in this module.
+fn control_master_args(control_path: &Path) -> [String; 4] {
+    [
+        "-o".into(),
+        "ControlMaster=auto".into(),
+        "-o".into(),
+        control_path_opt(control_path),
+    ]
+}
+
 /// Build an ssh Command with connection multiplexing against `control_path`, so
 /// repeated calls against the same path reuse one TCP/auth handshake instead of
 /// paying for a fresh negotiation every time (used by status_watch_remote_start's
@@ -54,7 +76,7 @@ pub fn shell_quote(s: &str) -> String {
 /// be created (e.g. a platform/path without AF_UNIX support), so this is safe to
 /// use unconditionally.
 pub fn ssh_exec_multiplexed(host: &str, remote_cmd: &str, control_path: &Path) -> Command {
-    let control_opt = format!("ControlPath={}", control_path.display());
+    let control_opt = control_path_opt(control_path);
     ssh_exec_opts(
         host,
         remote_cmd,
@@ -72,10 +94,22 @@ pub fn ssh_close_multiplexed(host: &str, control_path: &Path) -> Result<(), Stri
 }
 
 fn ssh_close_command(host: &str, control_path: &Path) -> Command {
-    let control_opt = format!("ControlPath={}", control_path.display());
     let mut cmd = ssh_command();
-    cmd.args(["-o", "ControlMaster=auto", "-o", &control_opt, "-O", "exit", "--", host]);
+    cmd.args(control_master_args(control_path));
+    cmd.args(["-O", "exit", "--", host]);
     cmd
+}
+
+/// Format a failed ssh process's error: the trimmed stderr, or a fallback to the
+/// exit status when stderr is empty. Shared by `check_ssh_output` (buffered
+/// `Output`) and `wait_for_forward_ready` (early-exiting foreground `Child`).
+fn ssh_error_message(stderr: &str, status: impl std::fmt::Display) -> String {
+    let stderr = stderr.trim();
+    if stderr.is_empty() {
+        format!("ssh exited with status {status}")
+    } else {
+        stderr.to_string()
+    }
 }
 
 /// Map a finished ssh process to `Ok(())` or the trimmed stderr (falling back to
@@ -84,12 +118,194 @@ pub fn check_ssh_output(output: &Output) -> Result<(), String> {
     if output.status.success() {
         return Ok(());
     }
-    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-    Err(if stderr.is_empty() {
-        format!("ssh exited with status {}", output.status)
-    } else {
-        stderr
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    Err(ssh_error_message(&stderr, output.status))
+}
+
+// ---------------------------------------------------------------------------
+// Local port forwarding — spike (#197)
+//
+// Deliberately does NOT reuse the ControlMaster pattern above: an earlier
+// version of this spike did (background `-f` master + `-O exit` teardown),
+// but ControlMaster=auto silently degrades to a plain connection when the
+// control socket can't be created (the common case on Windows, this app's
+// own runtime) — and in that degraded mode there is no master to signal and
+// no PID captured to reap, so the forward leaked with no way to close it.
+// Instead this spawns ssh in the FOREGROUND (`-N`, no `-f`) and keeps the
+// `Child` handle directly, mirroring how `PtySession` owns its process via a
+// `killer` (pty.rs) — teardown is a direct `Child::kill()`, not dependent on
+// any ssh-side multiplexing feature.
+// ---------------------------------------------------------------------------
+
+/// Ask the OS for an unused local port by binding to port 0 and reading back
+/// what was assigned, then releasing it immediately. There's a small window
+/// between releasing the listener and ssh binding the same port where another
+/// process could grab it first — acceptable for this spike; a production
+/// version should retry on "address already in use" from the ssh call below.
+fn pick_free_local_port() -> Result<u16, String> {
+    TcpListener::bind(("127.0.0.1", 0))
+        .and_then(|listener| listener.local_addr())
+        .map(|addr| addr.port())
+        .map_err(|e| e.to_string())
+}
+
+/// Build the foreground `ssh -N -L` command for a single local port forward.
+/// No `-f`/ControlMaster: the caller keeps the returned `Child` alive and
+/// kills it directly to tear the forward down.
+fn ssh_forward_command(host: &str, local_port: u16, remote_port: u16) -> Command {
+    let forward_opt = format!("127.0.0.1:{local_port}:127.0.0.1:{remote_port}");
+    let mut cmd = ssh_command();
+    cmd.args([
+        "-N",
+        "-o", "ConnectTimeout=5",
+        "-o", "StrictHostKeyChecking=accept-new",
+        "-L", &forward_opt,
+        "--",
+        host,
+    ]);
+    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
+    cmd
+}
+
+/// How long to wait for the forward to come up (connect-probe the local port)
+/// before giving up — matches the `ConnectTimeout=5` passed to ssh itself.
+const FORWARD_READY_TIMEOUT: Duration = Duration::from_secs(5);
+const FORWARD_READY_POLL_INTERVAL: Duration = Duration::from_millis(50);
+
+/// Spawn the forward and block until it's ready (see `wait_for_forward_ready`).
+fn spawn_forward_and_wait_ready(host: &str, local_port: u16, remote_port: u16) -> Result<Child, String> {
+    let child = ssh_forward_command(host, local_port, remote_port)
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    wait_for_forward_ready(child, local_port, FORWARD_READY_TIMEOUT)
+}
+
+/// Block on an already-spawned forward `child` until either the local port
+/// accepts a connection (tunnel is up) or the child exits early (auth/connection
+/// failure) or `timeout` elapses (in which case the child is killed before
+/// returning). Takes ownership of `child` and returns it on success.
+fn wait_for_forward_ready(mut child: Child, local_port: u16, timeout: Duration) -> Result<Child, String> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
+            let mut stderr = String::new();
+            if let Some(mut pipe) = child.stderr.take() {
+                let _ = pipe.read_to_string(&mut stderr);
+            }
+            return Err(ssh_error_message(&stderr, status));
+        }
+        if TcpStream::connect(("127.0.0.1", local_port)).is_ok() {
+            return Ok(child);
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("timed out waiting for the forward to come up".to_string());
+        }
+        thread::sleep(FORWARD_READY_POLL_INTERVAL);
+    }
+}
+
+/// A forward slot in `SshForwardMap`. `Reserving` marks an id whose spawn is
+/// still in flight — it holds the slot so a second concurrent open for the same
+/// id is rejected before it can spawn a second (orphanable) ssh child.
+enum SshForwardSlot {
+    Reserving,
+    Ready(Child),
+}
+
+/// Live forwards keyed by a caller-provided id (the same convention as
+/// `PtyMap`/`PreviewState` — the frontend owns id generation, scoped to
+/// whatever pane/workspace the forward belongs to).
+#[derive(Default)]
+pub struct SshForwardMap(Mutex<HashMap<String, SshForwardSlot>>);
+
+impl SshForwardMap {
+    fn lock(&self) -> MutexGuard<'_, HashMap<String, SshForwardSlot>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn take(&self, id: &str) -> Option<SshForwardSlot> {
+        self.lock().remove(id)
+    }
+
+    /// Reserve `id` for an in-flight open, rejecting if the id is already
+    /// reserved or has a live forward. Holds the slot with `Reserving` so a
+    /// second concurrent open for the same id can't spawn an orphanable child.
+    fn reserve(&self, id: &str) -> Result<(), String> {
+        let mut guard = self.lock();
+        if guard.contains_key(id) {
+            return Err(format!("a forward for id '{id}' is already open"));
+        }
+        guard.insert(id.to_string(), SshForwardSlot::Reserving);
+        Ok(())
+    }
+
+    /// Resolve a reservation made by `reserve`: promote it to a live `Ready`
+    /// slot on success, or drop the reservation on failure. Returns the
+    /// spawn outcome (minus the child) for the caller to propagate.
+    fn finalize(&self, id: String, result: Result<Child, String>) -> Result<(), String> {
+        match result {
+            Ok(child) => {
+                self.lock().insert(id, SshForwardSlot::Ready(child));
+                Ok(())
+            }
+            Err(e) => {
+                self.take(&id);
+                Err(e)
+            }
+        }
+    }
+}
+
+/// Open a local forward to `remote_port` on `host`, returning the local port
+/// it was bound to. Proof-of-concept for #197 — evaluates a foreground,
+/// directly-owned-child forwarding strategy end to end.
+#[tauri::command]
+pub async fn preview_ssh_forward_open(
+    id: String,
+    host: String,
+    remote_port: u16,
+    map: State<'_, SshForwardMap>,
+) -> Result<u16, String> {
+    map.reserve(&id)?;
+
+    let local_port = match pick_free_local_port() {
+        Ok(port) => port,
+        Err(e) => {
+            map.take(&id);
+            return Err(e);
+        }
+    };
+
+    let spawned = tauri::async_runtime::spawn_blocking(move || {
+        spawn_forward_and_wait_ready(&host, local_port, remote_port)
     })
+    .await
+    .map_err(|e| e.to_string())
+    .and_then(|r| r);
+
+    map.finalize(id, spawned)?;
+    Ok(local_port)
+}
+
+/// Close a forward opened by `preview_ssh_forward_open` by killing its ssh
+/// child directly — no ssh-side teardown feature to rely on. A no-op (not an
+/// error) if `id` isn't tracked, matching `pty_kill`'s tolerance of closing
+/// an already-gone session.
+#[tauri::command]
+pub async fn preview_ssh_forward_close(id: String, map: State<'_, SshForwardMap>) -> Result<(), String> {
+    let Some(SshForwardSlot::Ready(mut child)) = map.take(&id) else {
+        // Absent, or still `Reserving` (open in flight, no process spawned yet):
+        // nothing to kill — treat as a successful no-op.
+        return Ok(());
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let _ = child.kill();
+        let _ = child.wait();
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -284,6 +500,179 @@ mod tests {
         let dd = args.iter().position(|a| a == "--").expect("`--` present");
         assert_eq!(args[dd + 1], "host");
         assert_eq!(args[dd + 2], "echo hi");
+    }
+
+    #[test]
+    fn pick_free_local_port_returns_a_bindable_port() {
+        let port = pick_free_local_port().expect("a free port");
+        assert!(port > 0);
+        // The listener from pick_free_local_port was dropped before returning,
+        // so the port should be immediately re-bindable.
+        TcpListener::bind(("127.0.0.1", port)).expect("port should be free again");
+    }
+
+    #[test]
+    fn ssh_forward_command_includes_forward_options_and_no_control_master() {
+        let cmd = ssh_forward_command("host", 15000, 5173);
+        let args: Vec<String> = cmd
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert!(args.iter().any(|a| a == "-N"));
+        assert!(!args.iter().any(|a| a == "-f"));
+        assert!(!args.iter().any(|a| a == "ControlMaster=auto"));
+        let l = args.iter().position(|a| a == "-L").expect("`-L` present");
+        assert_eq!(args[l + 1], "127.0.0.1:15000:127.0.0.1:5173");
+        let dd = args.iter().position(|a| a == "--").expect("`--` present");
+        assert_eq!(args[dd + 1], "host");
+    }
+
+    #[cfg(windows)]
+    fn spawn_noop_child() -> Child {
+        Command::new("cmd").args(["/C", "exit", "0"]).spawn().expect("spawn noop")
+    }
+
+    #[cfg(unix)]
+    fn spawn_noop_child() -> Child {
+        Command::new("true").spawn().expect("spawn noop")
+    }
+
+    /// A child that exits quickly writing `failure` to (piped) stderr — models
+    /// ssh failing early (auth/connection error).
+    #[cfg(windows)]
+    fn spawn_failing_child() -> Child {
+        Command::new("cmd")
+            .args(["/C", "echo failure 1>&2 & exit 1"])
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn failing")
+    }
+
+    #[cfg(unix)]
+    fn spawn_failing_child() -> Child {
+        Command::new("sh")
+            .args(["-c", "echo failure >&2; exit 1"])
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn failing")
+    }
+
+    /// A child that stays alive well past the test's probe window — models a
+    /// running `ssh -N` forward. `timeout`/`sleep` avoided in favour of `ping`
+    /// on Windows (`timeout` refuses piped/non-console stdio).
+    #[cfg(windows)]
+    fn spawn_long_lived_child() -> Child {
+        Command::new("cmd")
+            .args(["/C", "ping", "-n", "5", "127.0.0.1"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn long-lived")
+    }
+
+    #[cfg(unix)]
+    fn spawn_long_lived_child() -> Child {
+        Command::new("sleep")
+            .arg("5")
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn long-lived")
+    }
+
+    #[test]
+    fn ssh_forward_map_take_removes_and_returns_slot() {
+        let map = SshForwardMap::default();
+        assert!(map.take("missing").is_none());
+
+        map.lock().insert("pane-1".into(), SshForwardSlot::Ready(spawn_noop_child()));
+        let taken = map.take("pane-1").expect("inserted slot round-trips");
+        let SshForwardSlot::Ready(mut child) = taken else {
+            panic!("expected a Ready slot");
+        };
+        // Real spawned process — reap it so the test doesn't leak a zombie/handle.
+        let _ = child.kill();
+        let _ = child.wait();
+        assert!(map.take("pane-1").is_none());
+    }
+
+    #[test]
+    fn reserve_rejects_a_second_open_for_the_same_id() {
+        let map = SshForwardMap::default();
+        map.reserve("pane-1").expect("first reserve succeeds");
+        let err = map.reserve("pane-1").expect_err("duplicate open is rejected");
+        assert!(err.contains("already open"), "unexpected message: {err}");
+    }
+
+    #[test]
+    fn finalize_rolls_back_reservation_on_failure() {
+        let map = SshForwardMap::default();
+        map.reserve("pane-1").expect("reserve succeeds");
+        let err = map
+            .finalize("pane-1".into(), Err("spawn failed".into()))
+            .expect_err("failure propagates");
+        assert_eq!(err, "spawn failed");
+        assert!(map.take("pane-1").is_none(), "reservation must be gone");
+    }
+
+    #[test]
+    fn finalize_promotes_reservation_to_ready_on_success() {
+        let map = SshForwardMap::default();
+        map.reserve("pane-1").expect("reserve succeeds");
+        map.finalize("pane-1".into(), Ok(spawn_noop_child()))
+            .expect("success promotes the slot");
+        let SshForwardSlot::Ready(mut child) = map.take("pane-1").expect("slot is present") else {
+            panic!("expected a Ready slot");
+        };
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+
+    #[test]
+    fn taking_a_reserving_slot_is_a_close_no_op() {
+        // preview_ssh_forward_close only kills a `Ready` slot; a still-`Reserving`
+        // id it takes must not be a `Ready`, so close treats it as a no-op.
+        let map = SshForwardMap::default();
+        map.reserve("pane-1").expect("reserve succeeds");
+        let slot = map.take("pane-1").expect("reserving slot is present");
+        assert!(
+            matches!(slot, SshForwardSlot::Reserving),
+            "a reserved id must not present as Ready"
+        );
+        assert!(map.take("pane-1").is_none(), "take also removes the slot");
+    }
+
+    #[test]
+    fn wait_for_forward_ready_returns_stderr_when_child_exits_early() {
+        let mut child = spawn_failing_child();
+        // Let the child fully exit before probing so the first `try_wait` catches
+        // the early exit — connecting to a closed 127.0.0.1 port can block for
+        // seconds on Windows, which would otherwise mask the exit.
+        let _ = child.wait();
+        let err = wait_for_forward_ready(child, 1, Duration::from_secs(2))
+            .expect_err("early-exiting child is an error");
+        assert!(err.contains("failure"), "expected stderr in error, got: {err}");
+    }
+
+    #[test]
+    fn wait_for_forward_ready_returns_ok_when_local_port_accepts() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bind listener");
+        let port = listener.local_addr().expect("addr").port();
+        let child = spawn_long_lived_child();
+        let ready = wait_for_forward_ready(child, port, Duration::from_secs(2));
+        let mut child = ready.expect("open listener should be detected as ready");
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+
+    #[test]
+    fn wait_for_forward_ready_times_out_on_unreachable_port() {
+        // A port nobody is listening on: pick one and drop the listener so it's free.
+        let port = pick_free_local_port().expect("free port");
+        let child = spawn_long_lived_child();
+        let err = wait_for_forward_ready(child, port, Duration::from_millis(300))
+            .expect_err("no listener means timeout");
+        assert!(err.contains("timed out"), "expected timeout message, got: {err}");
     }
 
     #[test]
