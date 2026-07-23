@@ -563,13 +563,13 @@ describe("PreviewPaneBody", () => {
       emitGrabSelected(grabSelectedPayload({ id: "s1", selector: "div:nth-of-type(2)", htmlSnippet: "<div>hi</div>" }));
     }
 
-    it("writes the exact markdown formatGrabPayloadAsMarkdown would produce to the clipboard", () => {
+    it("writes the exact markdown formatGrabPayloadAsMarkdown would produce to the clipboard", async () => {
       render(<PreviewPaneBody {...baseProps} />);
       armAndSelect();
 
       fireEvent.click(screen.getByRole("button", { name: /^copy$/i }));
+      await waitFor(() => expect(mockWriteText).toHaveBeenCalledTimes(1));
 
-      expect(mockWriteText).toHaveBeenCalledTimes(1);
       const written: string = mockWriteText.mock.calls[0][0];
       expect(written).toContain("div:nth-of-type(2)");
       expect(written).toContain("<div>hi</div>");
@@ -596,25 +596,42 @@ describe("PreviewPaneBody", () => {
       }));
     });
 
-    it("works with zero panes/sessions running — writes to the clipboard without any active-pane check", () => {
+    it("works with zero panes/sessions running — writes to the clipboard without any active-pane check", async () => {
       mockUseLastFocusedTerminalPane.mockReturnValue(undefined);
       render(<PreviewPaneBody {...baseProps} />);
       armAndSelect();
 
       fireEvent.click(screen.getByRole("button", { name: /^copy$/i }));
+      await waitFor(() => expect(mockWriteText).toHaveBeenCalledTimes(1));
 
-      expect(mockWriteText).toHaveBeenCalledTimes(1);
       expect(screen.queryByText(/no active ai pane/i)).not.toBeInTheDocument();
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     });
 
-    it("keeps the sheet open after a successful copy", () => {
+    it("keeps the sheet open after a successful copy", async () => {
       render(<PreviewPaneBody {...baseProps} />);
       armAndSelect();
 
       fireEvent.click(screen.getByRole("button", { name: /^copy$/i }));
+      await waitFor(() => expect(mockWriteText).toHaveBeenCalledTimes(1));
 
       expect(screen.getByText(/Grabbed element/)).toBeInTheDocument();
+    });
+
+    it("allows a subsequent Attach after a Copy in the same sheet session", async () => {
+      mockUseLastFocusedTerminalPane.mockReturnValue("agent-session-1");
+      render(<PreviewPaneBody {...baseProps} />);
+      armAndSelect();
+
+      fireEvent.click(screen.getByRole("button", { name: /^copy$/i }));
+      await waitFor(() => expect(mockWriteText).toHaveBeenCalledTimes(1));
+      expect(screen.getByText(/Grabbed element/)).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: /attach to ai/i }));
+
+      expect(mockPtyWrite).toHaveBeenCalledTimes(1);
+      expect(mockPtyWrite.mock.calls[0][0]).toBe("agent-session-1");
+      expect(screen.queryByText(/Grabbed element/)).not.toBeInTheDocument();
     });
 
     it("surfaces a clipboard write failure via the error banner and keeps the sheet open", async () => {
