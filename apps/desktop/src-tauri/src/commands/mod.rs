@@ -9,6 +9,7 @@ pub mod osc;
 pub mod pending_registry;
 pub mod pi_session;
 pub mod pty;
+pub mod rate_limits;
 pub mod remote_file;
 pub mod scrollback;
 pub mod session_title;

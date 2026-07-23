@@ -7,9 +7,17 @@ import { SessionLedgerRow } from "@/components/molecules/SessionLedgerRow";
 import { SortableHeader } from "@/components/molecules/SortableHeader";
 import { LoadingSpinner } from "@/components/atoms/LoadingSpinner";
 import { ErrorBanner } from "@/components/molecules/ErrorBanner";
+import { MachineRateLimitBadge } from "@/components/molecules/MachineRateLimitBadge";
 import { compareRows, type SortKey } from "@/lib/sessionRowSort";
 import { readLocalAccount, readRemoteAccount } from "@/lib/claudeAccount";
 import { listLocalAccounts, listRemoteAccounts, type AccountMeta } from "@/lib/claudeAccounts";
+import {
+  readLocalRateLimits,
+  readRemoteRateLimits,
+  hasRenderableQuota,
+  resolveRateLimit,
+  type RateLimitStatus,
+} from "@/lib/rateLimits";
 import {
   filterFileUsage,
   sessionRows,
@@ -22,6 +30,7 @@ import {
 import { sessionAccountMap } from "@/lib/sessionAccountMap";
 import { sessionWorkspaceMap } from "@/lib/sessionWorkspaceMap";
 import { useAsyncList } from "@/lib/useAsyncList";
+import { withTimeout } from "@/lib/withTimeout";
 import { useWorkspaces } from "@/store/workspaces";
 import type { SshHost } from "@/lib/agents";
 
@@ -33,6 +42,10 @@ type MachineState = {
   days: DayModel[];
   files: FileUsage[];
   accounts: AccountMeta[];
+  // Fetched independently of `status` (below) — a machine can be "done" for
+  // usage/account purposes while its quota fetch is still pending, failed, or
+  // simply unavailable (e.g. API-key-only). `null` means "not resolved yet".
+  rateLimit: RateLimitStatus | null;
 };
 
 const WINDOWS: { id: Window; label: string }[] = [
@@ -45,14 +58,6 @@ const WINDOWS: { id: Window; label: string }[] = [
 const MACHINE_TIMEOUT_MS = 90_000;
 
 const ALL_WORKSPACES = "__all_workspaces__";
-
-function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
-  let timer: ReturnType<typeof setTimeout>;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error("timeout")), ms);
-  });
-  return Promise.race([p.finally(() => clearTimeout(timer)), timeout]);
-}
 
 export function UsageTab() {
   const [machines, setMachines] = useState<MachineState[]>([]);
@@ -87,16 +92,31 @@ export function UsageTab() {
         )
         .catch(() => update(id, { status: "error", email: null, days: [], files: [], accounts: [] }));
 
+    // Deliberately independent of `run` above: the OAuth usage endpoint is
+    // undocumented and can fail on its own without that meaning the machine
+    // itself is unreachable, so a quota failure never flips `status` to
+    // "error" or blocks the session table from rendering. The timeout→
+    // "unavailable" mapping lives in `resolveRateLimit` (rateLimits.ts),
+    // where it's unit-tested directly.
+    const runRateLimit = (id: string, rateLimit: Promise<RateLimitStatus>) =>
+      resolveRateLimit(rateLimit, MACHINE_TIMEOUT_MS).then((rl) => update(id, { rateLimit: rl }));
+
     setMachines([
-      { id: "local", label: "This machine", status: "pending", email: null, days: [], files: [], accounts: [] },
+      {
+        id: "local", label: "This machine", status: "pending", email: null,
+        days: [], files: [], accounts: [], rateLimit: null,
+      },
       ...hosts.map((h) => ({
-        id: h.alias, label: h.alias, status: "pending" as const, email: null, days: [], files: [], accounts: [],
+        id: h.alias, label: h.alias, status: "pending" as const, email: null,
+        days: [], files: [], accounts: [], rateLimit: null,
       })),
     ]);
 
     void run("local", readLocalAccount(), readLocalUsage(), listLocalAccounts());
+    void runRateLimit("local", readLocalRateLimits());
     for (const h of hosts) {
       void run(h.alias, readRemoteAccount(h.alias), readRemoteUsage(h.alias), listRemoteAccounts(h.alias));
+      void runRateLimit(h.alias, readRemoteRateLimits(h.alias));
     }
   }, []);
 
@@ -134,9 +154,17 @@ export function UsageTab() {
 
   const pending = machines.filter((m) => m.status === "pending").length;
   const errored = machines.filter((m) => m.status === "error").length;
+  const rateLimitBadges = machines.filter((m) => hasRenderableQuota(m.rateLimit));
 
   return (
     <div className="flex flex-col gap-3">
+      {rateLimitBadges.length > 0 && (
+        <div className="flex flex-wrap items-center gap-3">
+          {rateLimitBadges.map((m) => (
+            <MachineRateLimitBadge key={m.id} label={m.label} status={m.rateLimit} />
+          ))}
+        </div>
+      )}
       <div className="flex items-center justify-between">
         <div className="flex gap-1">
           {WINDOWS.map((w) => (

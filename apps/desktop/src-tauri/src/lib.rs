@@ -116,6 +116,8 @@ pub fn run() {
             commands::claude_accounts::activate_remote_account,
             commands::usage::read_local_usage,
             commands::usage::read_remote_usage,
+            commands::rate_limits::read_local_rate_limits,
+            commands::rate_limits::read_remote_rate_limits,
             commands::workspace_tools::read_run_config,
             commands::workspace_tools::read_npm_scripts,
             commands::workspace_tools::read_make_targets,

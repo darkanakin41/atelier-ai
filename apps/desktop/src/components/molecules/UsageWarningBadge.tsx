@@ -1,19 +1,27 @@
 import { TriangleAlert } from "lucide-react";
-import type { UsageWarning } from "@/lib/usage";
+import { formatResetsAt } from "@/lib/rateLimits";
+import type { UsageIndicator } from "@/lib/useUsageWarning";
 
-export function UsageWarningBadge({ warning }: { warning: UsageWarning }) {
-  if (warning.level !== "warning") return null;
+function titleFor(indicator: UsageIndicator): string {
+  if (indicator.source === "quota") {
+    const pct = Math.round(indicator.percent);
+    const formatted = formatResetsAt(indicator.resetsAt);
+    const reset = formatted ? `, resets ${formatted}` : "";
+    return `Heavy usage — ${pct}% of your Claude rate-limit window${reset}.`;
+  }
+  const pct = Math.round(indicator.percentOfPeak);
+  return `Heavy usage today — ${pct}% of your recent peak day. You may be close to a plan or rate limit.`;
+}
 
-  const pct = Math.round(warning.percentOfPeak);
+export function UsageWarningBadge({ indicator }: { indicator: UsageIndicator }) {
+  if (indicator.level !== "warning") return null;
+
+  const title = titleFor(indicator);
 
   return (
-    <span
-      role="status"
-      title={`Heavy usage today — ${pct}% of your recent peak day. You may be close to a plan or rate limit.`}
-      className="flex items-center text-amber-500"
-    >
+    <span role="status" title={title} className="flex items-center text-amber-500">
       <TriangleAlert className="size-3.5" aria-hidden="true" />
-      <span className="sr-only">Heavy usage today — {pct}% of your recent peak day.</span>
+      <span className="sr-only">{title}</span>
     </span>
   );
 }
