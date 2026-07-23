@@ -78,13 +78,13 @@ export function GrabConfirmationSheet({ open, onOpenChange, selection, pageConte
 
   async function handleSaveScreenshot() {
     if (!validScreenshot) return;
-    const path = await saveDialog({
-      defaultPath: defaultScreenshotFilename(pageContext.url),
-      filters: [SCREENSHOT_FILTER],
-    });
-    if (!path) return;
-    const base64Data = validScreenshot.dataUrl.slice(validScreenshot.dataUrl.indexOf(",") + 1);
     try {
+      const path = await saveDialog({
+        defaultPath: defaultScreenshotFilename(pageContext.url),
+        filters: [SCREENSHOT_FILTER],
+      });
+      if (!path) return;
+      const base64Data = validScreenshot.dataUrl.slice(validScreenshot.dataUrl.indexOf(",") + 1);
       await invoke("write_binary_file", { path, base64Data });
     } catch (e) {
       onError?.(parseError(e));

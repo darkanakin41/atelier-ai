@@ -296,4 +296,14 @@ describe("GrabConfirmationSheet", () => {
     fireEvent.click(screen.getByRole("button", { name: /save screenshot/i }));
     await waitFor(() => expect(onError).toHaveBeenCalledWith("disk full"));
   });
+
+  it("surfaces a save-dialog failure via onError instead of an unhandled rejection", async () => {
+    saveDialog.mockRejectedValue(new Error("dialog plugin unavailable"));
+    const { onError } = renderSheet({
+      selection: baseSelection({ screenshot: { dataUrl: "data:image/png;base64,abc123", byteSize: 42 } }),
+    });
+    fireEvent.click(screen.getByRole("button", { name: /save screenshot/i }));
+    await waitFor(() => expect(onError).toHaveBeenCalledWith("dialog plugin unavailable"));
+    expect(invoke).not.toHaveBeenCalled();
+  });
 });

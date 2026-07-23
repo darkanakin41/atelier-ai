@@ -35,6 +35,12 @@ describe("defaultScreenshotFilename", () => {
     );
   });
 
+  it("falls back to the raw (still-encoded) path when decodeURIComponent would throw on malformed percent-encoding", () => {
+    expect(defaultScreenshotFilename("https://example.com/100%off", FIXED_DATE)).toBe(
+      "example-com-100-off_2026-07-23T18-30-05-123Z.png",
+    );
+  });
+
   it("defaults `now` to the current time when omitted", () => {
     const name = defaultScreenshotFilename("https://example.com");
     expect(name).toMatch(/^example-com_\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z\.png$/);

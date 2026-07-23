@@ -371,4 +371,16 @@ mod tests {
         assert!(!file.exists());
         std::fs::remove_dir_all(&dir).ok();
     }
+
+    #[test]
+    fn write_binary_file_reports_io_error_when_the_parent_directory_is_missing() {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        let dir = temp_dir("write-binary-missing-parent");
+        let file = dir.join("does-not-exist").join("screenshot.png");
+        let path = file.to_string_lossy().to_string();
+        let encoded = STANDARD.encode([0x89, 0x50, 0x4E, 0x47]);
+        let err = tauri::async_runtime::block_on(write_binary_file(path, encoded)).unwrap_err();
+        assert_eq!(err.code, "io_error");
+        std::fs::remove_dir_all(&dir).ok();
+    }
 }
