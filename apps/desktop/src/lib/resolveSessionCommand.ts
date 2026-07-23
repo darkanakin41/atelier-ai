@@ -23,6 +23,7 @@ export function resolveSessionCommand(
   ws: WorkspaceCommandContext,
   session: Session,
   remoteStatus: string | undefined,
+  backend?: { sessionId?: string; url?: string },
 ): CommandSpec {
   switch (session.kind) {
     case "terminal":
@@ -53,6 +54,7 @@ export function resolveSessionCommand(
         session.initialPrompt,
         resolveClaudeSessionArg(session),
         isMultiRoot(ws.folders) ? ws.combinedContext : undefined,
+        backend,
       );
   }
 }

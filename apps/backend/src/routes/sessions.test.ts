@@ -21,6 +21,24 @@ vi.mock("../db/machines.js", () => ({ machineExists: mockMachineExists }));
 const mockSearchSessions = vi.hoisted(() => vi.fn());
 vi.mock("../db/sessionSearch.js", () => ({ searchSessions: mockSearchSessions }));
 
+// Mirrors ws/pty-ingest.test.ts's makeMockTx: mockDb.transaction(tx => tx.insert(...).values(...).returning(...))
+// resolves to the given row, and tx.execute() (used by notify()) is a spy.
+function makeMockInsertTx(row: Record<string, unknown>) {
+  const execute = vi.fn().mockResolvedValue(undefined);
+  const returning = vi.fn().mockResolvedValue([row]);
+  const values = vi.fn().mockReturnValue({ returning });
+  const insert = vi.fn().mockReturnValue({ values });
+  const tx = { insert, execute };
+  return { tx, insert, values, returning, execute };
+}
+
+function mockSessionExistsCheck(exists: boolean) {
+  const chain = { from: vi.fn(), where: vi.fn() };
+  chain.from.mockReturnValue(chain);
+  chain.where.mockResolvedValue(exists ? [sampleSession] : []);
+  mockDb.select.mockReturnValue(chain);
+}
+
 const SESS_ID = "00000000-0000-4000-8000-000000000011";
 const WS_ID = "00000000-0000-4000-8000-000000000001";
 const REQUESTING_MACHINE_ID = "00000000-0000-4000-8000-000000000052";
@@ -278,6 +296,102 @@ describe("sessionRoutes", () => {
       expect(res.statusCode).toBe(404);
       expect(res.json()).toEqual({ error: "not found" });
       expect(execute).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("POST /sessions/:id/status-event", () => {
+    function post(body: unknown) {
+      return app.inject({
+        method: "POST",
+        url: `/sessions/${SESS_ID}/status-event`,
+        headers: { "content-type": "application/json" },
+        payload: JSON.stringify(body),
+      });
+    }
+
+    it("returns 404 and does not open a transaction when the session does not exist", async () => {
+      mockSessionExistsCheck(false);
+
+      const res = await post({ event: "started", ts: 1704067200000 });
+
+      expect(res.statusCode).toBe(404);
+      expect(res.json()).toEqual({ error: "not found" });
+      expect(mockDb.transaction).not.toHaveBeenCalled();
+    });
+
+    it("returns 400 when the body is missing required fields", async () => {
+      mockSessionExistsCheck(true);
+
+      const res = await post({});
+
+      expect(res.statusCode).toBe(400);
+    });
+
+    it("returns 400 for an unknown event kind", async () => {
+      mockSessionExistsCheck(true);
+
+      const res = await post({ event: "bogus", ts: 1704067200000 });
+
+      expect(res.statusCode).toBe(400);
+    });
+
+    it("inserts a session_status_events row and returns 201 with the created record", async () => {
+      mockSessionExistsCheck(true);
+      const created = { id: 1, sessionId: SESS_ID, ts: "2024-01-01T00:00:00.000Z", event: "started", toolName: null, toolTarget: null };
+      const { tx } = makeMockInsertTx(created);
+      mockDb.transaction.mockImplementation(async (cb: (tx: unknown) => unknown) => cb(tx));
+
+      const res = await post({ event: "started", ts: 1704067200000 });
+
+      expect(res.statusCode).toBe(201);
+      expect(res.json()).toEqual(created);
+    });
+
+    it("passes toolName/toolTarget through to the insert values, defaulting to null when absent", async () => {
+      mockSessionExistsCheck(true);
+      const created = { id: 2, sessionId: SESS_ID, ts: "2024-01-01T00:00:00.000Z", event: "tool", toolName: "Edit", toolTarget: "foo.rs" };
+      const { tx, values } = makeMockInsertTx(created);
+      mockDb.transaction.mockImplementation(async (cb: (tx: unknown) => unknown) => cb(tx));
+
+      await post({ event: "tool", ts: 1704067200000, toolName: "Edit", toolTarget: "foo.rs" });
+
+      expect(values).toHaveBeenCalledWith({
+        sessionId: SESS_ID,
+        ts: new Date(1704067200000),
+        event: "tool",
+        toolName: "Edit",
+        toolTarget: "foo.rs",
+      });
+
+      const { tx: tx2, values: values2 } = makeMockInsertTx({ ...created, toolName: null, toolTarget: null });
+      mockDb.transaction.mockImplementation(async (cb: (tx: unknown) => unknown) => cb(tx2));
+
+      await post({ event: "started", ts: 1704067200000 });
+
+      expect(values2).toHaveBeenCalledWith({
+        sessionId: SESS_ID,
+        ts: new Date(1704067200000),
+        event: "started",
+        toolName: null,
+        toolTarget: null,
+      });
+    });
+
+    it("notifies the statusEvent channel with the inserted row's id", async () => {
+      mockSessionExistsCheck(true);
+      const created = { id: 5, sessionId: SESS_ID, ts: "2024-01-01T00:00:00.000Z", event: "blocked", toolName: null, toolTarget: null };
+      const { tx, execute } = makeMockInsertTx(created);
+      mockDb.transaction.mockImplementation(async (cb: (tx: unknown) => unknown) => cb(tx));
+
+      await post({ event: "blocked", ts: 1704067200000 });
+
+      expect(execute).toHaveBeenCalledTimes(1);
+      const [sqlArg] = execute.mock.calls[0];
+      const flattened = flattenSqlQueryChunks(sqlArg);
+      expect(flattened.text).toContain("pg_notify");
+      expect(flattened.params).toContain(CHANNEL);
+      const expectedPayload = JSON.stringify({ sessionId: SESS_ID, kind: "statusEvent", eventId: 5 });
+      expect(flattened.params).toContain(expectedPayload);
     });
   });
 

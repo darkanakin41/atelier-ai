@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { STATUS_EVENT_KINDS } from "./statusEvent.js";
 
 export const PtyChunkSchema = z.object({
   ts: z.number().int().positive(),
@@ -62,12 +63,26 @@ export const PtyWatchControlDeniedSchema = z.object({
   type: z.literal("controlDenied"),
 });
 
+// Server -> client frame on /sessions/:id/watch carrying an agent status
+// event (started/blocked/done/tool), broadcast on the same channel/socket as
+// PTY chunks so a watcher gets both terminal output and status from one
+// connection — see ws/broadcast.ts's "statusEvent" notify kind.
+export const PtyWatchStatusEventMessageSchema = z.object({
+  type: z.literal("statusEvent"),
+  eventId: z.number().int(),
+  ts: z.string().datetime(),
+  event: z.enum(STATUS_EVENT_KINDS),
+  toolName: z.string().nullable(),
+  toolTarget: z.string().nullable(),
+});
+
 export const PtyWatchMessageSchema = z.discriminatedUnion("type", [
   PtyWatchBacklogMessageSchema,
   PtyWatchChunkMessageSchema,
   PtyWatchClosedMessageSchema,
   PtyWatchControlChangedMessageSchema,
   PtyWatchControlDeniedSchema,
+  PtyWatchStatusEventMessageSchema,
 ]);
 
 export type PtyChunk = z.infer<typeof PtyChunkSchema>;
@@ -76,3 +91,4 @@ export type PtyWatchMessage = z.infer<typeof PtyWatchMessageSchema>;
 export type PtyWatchInput = z.infer<typeof PtyWatchInputSchema>;
 export type PtyWatchControlDenied = z.infer<typeof PtyWatchControlDeniedSchema>;
 export type PtyWatchControlChangedMessage = z.infer<typeof PtyWatchControlChangedMessageSchema>;
+export type PtyWatchStatusEventMessage = z.infer<typeof PtyWatchStatusEventMessageSchema>;

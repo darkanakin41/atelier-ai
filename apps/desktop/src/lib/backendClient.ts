@@ -19,6 +19,8 @@ import type {
   TakeControlRequest,
   SessionSearchResult,
   ActivityDigestEntry,
+  StatusEventBody,
+  StatusEvent,
 } from "@atelier/shared";
 
 async function request<T>(
@@ -95,6 +97,8 @@ export function makeBackendClient(baseUrl: string) {
       req<Session>("POST", `/sessions/${sessionId}/take-control`, {
         requestingMachineId,
       } satisfies TakeControlRequest),
+    postStatusEvent: (sessionId: string, body: StatusEventBody) =>
+      req<StatusEvent>("POST", `/sessions/${sessionId}/status-event`, body),
     searchSessionOutput: (q: string) =>
       req<SessionSearchResult[]>("GET", `/sessions/search?q=${encodeURIComponent(q)}`),
     getActivityDigest: (since: string) =>

@@ -11,6 +11,7 @@ import { statusTransport } from "./statusTransport";
 import { applyStatusEvent, clearPendingTool } from "./statusEventCorrelation";
 import { shouldStartStatusWatcher, shouldStopStatusWatcher } from "./statusWatcherLifecycle";
 import { sessionTitleTransport } from "./sessionTitleTransport";
+import { derivePtyBackendSessionId } from "./ptyBackendSessionId";
 import { activateLocalAccount, activateRemoteAccount } from "./claudeAccounts";
 import type { SessionEvent } from "./sessionStatus";
 import { detectDevServer } from "./devServerDetector";
@@ -141,7 +142,12 @@ export function usePtySession(
     let localStatusFile: string | undefined;
     let unStatus: (() => void) | undefined;
     let unTitle: (() => void) | undefined;
-    const streamer = new PtyStreamer(crypto.randomUUID());
+    // Deterministic, not crypto.randomUUID(): statusEventBackendPush.ts (and
+    // eventually the remote launch command, which needs this id before the
+    // PTY even exists) independently derive the same value from ptySessionId
+    // — see ptyBackendSessionId.ts. ptySessionId already changes across a
+    // reset (epoch bump), so this still gets a fresh id per real relaunch.
+    const streamer = new PtyStreamer(derivePtyBackendSessionId(ptySessionId));
 
     (async () => {
       // Yield one microtask so React StrictMode's synchronous effect cleanup

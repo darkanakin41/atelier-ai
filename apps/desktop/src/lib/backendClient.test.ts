@@ -492,6 +492,39 @@ describe("makeBackendClient", () => {
     });
   });
 
+  describe("postStatusEvent(sessionId, body)", () => {
+    it("sends POST to /sessions/:id/status-event with the event body", async () => {
+      const created = { id: 1, sessionId: "session-1", ts: "2024-01-01T00:00:00.000Z", event: "started", toolName: null, toolTarget: null };
+      mockFetch.mockResolvedValue(mockResponse(201, created));
+
+      const client = makeBackendClient(BASE);
+      const result = await client.postStatusEvent("session-1", { event: "started", ts: 1704067200000 });
+
+      const [url, init] = mockFetch.mock.calls[0];
+      expect(url).toBe(`${BASE}/sessions/session-1/status-event`);
+      expect(init.method).toBe("POST");
+      expect(JSON.parse(init.body as string)).toEqual({ event: "started", ts: 1704067200000 });
+      expect(result).toEqual(created);
+    });
+
+    it("includes toolName/toolTarget when provided", async () => {
+      mockFetch.mockResolvedValue(mockResponse(201, {}));
+
+      const client = makeBackendClient(BASE);
+      await client.postStatusEvent("session-1", { event: "tool", ts: 1704067200000, toolName: "Edit", toolTarget: "foo.rs" });
+
+      const body = JSON.parse(mockFetch.mock.calls[0][1].body as string);
+      expect(body).toEqual({ event: "tool", ts: 1704067200000, toolName: "Edit", toolTarget: "foo.rs" });
+    });
+
+    it("rejects with the response status attached when the session is not found", async () => {
+      mockFetch.mockResolvedValue(mockResponse(404, { error: "not found" }));
+
+      const client = makeBackendClient(BASE);
+      await expect(client.postStatusEvent("session-1", { event: "started", ts: 1704067200000 })).rejects.toMatchObject({ status: 404 });
+    });
+  });
+
   describe("searchSessionOutput()", () => {
     it("calls GET /sessions/search with the URL-encoded query and returns the results", async () => {
       const results = [{ sessionId: "s-1", workspaceId: "w-1", snippet: "...matched..." }];

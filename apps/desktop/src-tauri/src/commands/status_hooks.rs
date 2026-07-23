@@ -32,6 +32,15 @@ pub struct JsonHookConfig {
     pub managed_events: &'static [ManagedEvent],
 }
 
+/// Env-gated `sh` fragment that appends one mapped SessionEvent to the local
+/// status file. Shared by `hook_command`'s unix branch and
+/// `hook_command_remote` so the on-disk line format lives in exactly one place.
+fn local_file_append_fragment(mapped: &str) -> String {
+    format!(
+        "[ -n \"$ATELIER_STATUS_FILE\" ] && printf '{{\"ts\":%s,\"event\":\"{mapped}\"}}\\n' \"$(date +%s%3N)\" >> \"$ATELIER_STATUS_FILE\""
+    )
+}
+
 /// Hook command for one mapped SessionEvent. `os` is "windows" (PowerShell)
 /// or "unix" (sh). The command is env-gated on ATELIER_STATUS_FILE so it
 /// no-ops outside Atelier.
@@ -41,9 +50,7 @@ pub fn hook_command(mapped: &str, os: &str) -> String {
             "if ($env:ATELIER_STATUS_FILE) {{ Add-Content -LiteralPath $env:ATELIER_STATUS_FILE -Value ('{{\"ts\":' + [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() + ',\"event\":\"{mapped}\"}}') }} # {SENTINEL}"
         )
     } else {
-        format!(
-            "[ -n \"$ATELIER_STATUS_FILE\" ] && printf '{{\"ts\":%s,\"event\":\"{mapped}\"}}\\n' \"$(date +%s%3N)\" >> \"$ATELIER_STATUS_FILE\" # {SENTINEL}"
-        )
+        format!("{} # {SENTINEL}", local_file_append_fragment(mapped))
     }
 }
 
@@ -65,6 +72,54 @@ pub fn hook_command_tool_relay(os: &str) -> String {
     } else {
         format!("[ -n \"$ATELIER_STATUS_FILE\" ] && \"{exe}\" --status-hook-tool # {SENTINEL}")
     }
+}
+
+/// Hook command for a REMOTE install's mapped SessionEvent. This is a
+/// **dual-write**: it ALWAYS appends to the local status file AND additionally
+/// attempts a best-effort POST to the backend using
+/// $ATELIER_BACKEND_URL/$ATELIER_BACKEND_SESSION_ID (exported into the remote
+/// launch script by agents.ts's buildCommand — see
+/// resolveSessionCommand.ts/WorkspacePaneLayer.tsx for where those values come
+/// from). The curl POST's success or failure does NOT gate the file write.
+///
+/// Why remote dual-writes but local (`hook_command`) doesn't: the machine that
+/// LAUNCHED a remote session has an `agent`-kind pane whose status comes
+/// exclusively from the local status file via SSH-tail-poll (status_watch.rs's
+/// remote poll path, consumed by usePtySession.ts) — it is never wired to the
+/// backend's WS broadcast (only a *different* machine's `watch`-kind pane
+/// consumes that, via usePtyWatch.ts). If the file write were gated on the POST
+/// failing, then once the backend became reachable the file would stop being
+/// written and the launcher's own status indicator would freeze. So the file
+/// append is unconditional (preserving the launcher's own status exactly as
+/// before), and the POST is layered on top so other paired machines still get
+/// the backend-broadcast status. The local case needs no such POST here because
+/// the frontend's globalStatusListener.ts already forwards local events to the
+/// backend as a *separate*, additive best-effort push — local file delivery
+/// there was never conditional to begin with.
+///
+/// `-f` makes curl exit non-zero on an HTTP error status (not just a connection
+/// failure) — harmless now that the exit status no longer gates anything, kept
+/// so the attempt cleanly no-ops on a 404 (backend up but session row missing).
+/// This runs synchronously inline with the agent's own hook invocation (unlike
+/// hook_command_tool_relay's binary re-invocation, not available on a remote
+/// host), so its timeouts are added latency the user feels directly on every
+/// mapped hook fire — not just once per session. PreToolUse is excluded for
+/// remote installs (skip_tool_relay), so the worst case is bounded by turns,
+/// not tool calls: at most 3 fires per turn (started, an optional blocked,
+/// done). --connect-timeout 0.3 covers a LAN/VPN connect (sub-50ms RTT even
+/// under load) with 6x headroom while capping a dropped-SYN/firewalled backend
+/// at 300ms instead of 1s; --max-time 0.8 gives a tiny JSON POST room to
+/// complete against a briefly slow backend (GC pause, DB contention) without
+/// treating "slow" as "down", while still capping a hung backend at 800ms
+/// instead of 2s. Together that keeps the worst-case added delay per turn at
+/// ~2.4s (3 fires x 0.8s) versus 6s at the original 1/2s values, with no
+/// realistic false-negative risk added since reachable backends resolve in low
+/// tens of ms.
+pub fn hook_command_remote(mapped: &str) -> String {
+    format!(
+        "{}; if [ -n \"$ATELIER_BACKEND_URL\" ] && [ -n \"$ATELIER_BACKEND_SESSION_ID\" ]; then curl -sS -f -X POST \"$ATELIER_BACKEND_URL/sessions/$ATELIER_BACKEND_SESSION_ID/status-event\" -H 'Content-Type: application/json' --connect-timeout 0.3 --max-time 0.8 -d \"{{\\\"event\\\":\\\"{mapped}\\\",\\\"ts\\\":$(date +%s%3N)}}\" -o /dev/null || :; fi # {SENTINEL}",
+        local_file_append_fragment(mapped)
+    )
 }
 
 fn is_ours(group: &Value) -> bool {
@@ -115,6 +170,12 @@ pub fn merge_status_hooks(settings: &mut Value, os: &str, cfg: &JsonHookConfig, 
         }
         let command = if event.captures_tool_data {
             hook_command_tool_relay(os)
+        } else if skip_tool_relay {
+            // skip_tool_relay is only ever true for a remote install (see
+            // install()'s Some(host) branch) — reused here as the "this is
+            // remote" signal rather than adding a second flag, since the two
+            // conditions always coincide.
+            hook_command_remote(event.mapped)
         } else {
             hook_command(event.mapped, os)
         };
@@ -398,6 +459,74 @@ mod tests {
 
         let stop = settings["hooks"]["Stop"].as_array().unwrap();
         assert!(stop.iter().any(is_ours));
+    }
+
+    #[test]
+    fn remote_hook_command_guards_on_both_backend_env_vars() {
+        let cmd = hook_command_remote("started");
+        assert!(cmd.contains("[ -n \"$ATELIER_BACKEND_URL\" ]"));
+        assert!(cmd.contains("[ -n \"$ATELIER_BACKEND_SESSION_ID\" ]"));
+        assert!(cmd.contains(SENTINEL));
+    }
+
+    #[test]
+    fn remote_hook_command_posts_the_mapped_event_with_a_short_timeout() {
+        let cmd = hook_command_remote("blocked");
+        assert!(cmd.contains("curl -sS -f -X POST"));
+        assert!(cmd.contains("$ATELIER_BACKEND_URL/sessions/$ATELIER_BACKEND_SESSION_ID/status-event"));
+        assert!(cmd.contains("\\\"event\\\":\\\"blocked\\\""));
+        assert!(cmd.contains("--connect-timeout 0.3"));
+        assert!(cmd.contains("--max-time 0.8"));
+    }
+
+    #[test]
+    fn remote_hook_command_always_appends_locally_regardless_of_curl_outcome() {
+        let cmd = hook_command_remote("done");
+        // The file append is unconditional — it precedes the curl attempt and is
+        // never nested inside an `else`/failure branch of the POST.
+        assert!(cmd.starts_with("[ -n \"$ATELIER_STATUS_FILE\" ]"));
+        assert!(!cmd.contains("else [ -n \"$ATELIER_STATUS_FILE\" ]"));
+        assert!(cmd.contains("\"event\":\"done\""));
+        assert!(cmd.contains(">> \"$ATELIER_STATUS_FILE\""));
+    }
+
+    #[test]
+    fn remote_hook_command_still_attempts_the_backend_post_without_gating_the_file_write() {
+        let cmd = hook_command_remote("done");
+        // Best-effort POST is present but its exit status doesn't gate anything:
+        // the curl runs in its own `if <env vars set>` block, ORed with `:`.
+        assert!(cmd.contains("curl -sS -f -X POST"));
+        assert!(cmd.contains("-o /dev/null || :"));
+        assert!(!cmd.contains("; then :; else"));
+    }
+
+    #[test]
+    fn remote_install_dual_writes_the_backend_push_and_the_local_file() {
+        let mut settings = json!({});
+        // skip_tool_relay=true is exactly what install() passes for a remote host.
+        merge_status_hooks(&mut settings, "unix", &CLAUDE, true);
+
+        let stop = settings["hooks"]["Stop"].as_array().unwrap();
+        let command = stop.iter().find(|g| is_ours(g)).unwrap()["hooks"].as_array().unwrap()[0]["command"]
+            .as_str()
+            .unwrap();
+        assert!(command.contains("curl -sS -f -X POST"));
+        assert!(command.contains("ATELIER_BACKEND_URL"));
+        assert!(command.contains(">> \"$ATELIER_STATUS_FILE\""));
+    }
+
+    #[test]
+    fn local_install_keeps_the_unconditional_file_write_unchanged() {
+        let mut settings = json!({});
+        merge_status_hooks(&mut settings, "unix", &CLAUDE, false);
+
+        let stop = settings["hooks"]["Stop"].as_array().unwrap();
+        let command = stop.iter().find(|g| is_ours(g)).unwrap()["hooks"].as_array().unwrap()[0]["command"]
+            .as_str()
+            .unwrap();
+        assert!(!command.contains("curl"));
+        assert!(!command.contains("ATELIER_BACKEND_URL"));
+        assert!(command.contains(">> \"$ATELIER_STATUS_FILE\""));
     }
 
     #[test]

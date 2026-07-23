@@ -4,6 +4,8 @@ import type { Terminal as XTerm } from "@xterm/xterm";
 import { PtyWatcher, fromBase64 } from "./ptyStreaming";
 import { useMachine } from "@/store/machine";
 import { PtyWatchMessageSchema } from "@atelier/shared";
+import { applyStatusEvent, clearPendingTool } from "./statusEventCorrelation";
+import type { SessionEvent } from "@/lib/sessionStatus";
 
 export type ControlState = { isController: boolean; ownerMachineId: string | null };
 
@@ -17,6 +19,11 @@ type Options = {
   // controllerMachineId — the server never reveals the real controller/owner
   // id to a connection that isn't the controller.
   onControlChange?: (state: ControlState) => void;
+  // Fired on a "statusEvent" backend broadcast frame (see ws/broadcast.ts) —
+  // the only way a watched session (launched on another machine) surfaces
+  // live status at all, since its own status_watch.rs/file delivery never
+  // reaches this machine.
+  onEvent?: (event: SessionEvent) => void;
 };
 
 export function usePtyWatch(paneId: string, termRef: RefObject<XTerm | null>, options: Options) {
@@ -60,6 +67,12 @@ export function usePtyWatch(paneId: string, termRef: RefObject<XTerm | null>, op
             applyControl({ isController: message.isController, ownerMachineId: message.ownerMachineId });
           } else if (message.type === "controlDenied") {
             term.writeln("\r\n[not in control — input ignored]");
+          } else if (message.type === "statusEvent") {
+            const sessionEvent = applyStatusEvent(paneId, message.event, {
+              toolName: message.toolName ?? undefined,
+              toolTarget: message.toolTarget ?? undefined,
+            });
+            if (sessionEvent) options.onEvent?.(sessionEvent);
           } else {
             term.writeln("\r\n[session ended]");
           }
@@ -77,6 +90,7 @@ export function usePtyWatch(paneId: string, termRef: RefObject<XTerm | null>, op
       disposed = true;
       dataDisposable?.dispose();
       watcher.close();
+      clearPendingTool(paneId);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [paneId, options.watchSessionId]);

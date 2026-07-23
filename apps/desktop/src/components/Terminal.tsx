@@ -447,6 +447,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
   usePtyWatch(ptyId, xtermRef, {
     watchSessionId: kind === "watch" ? watchSessionId : undefined,
     onControlChange,
+    onEvent,
   });
 
   // Live-apply theme changes to the existing terminal (no remount needed).

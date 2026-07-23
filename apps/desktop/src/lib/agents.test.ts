@@ -1,13 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { AGENTS, agentBinaryName, buildCommand, buildSshWrapArgs, buildTerminalCommand, resolveLaunchOptions, PWSH_OSC_PROLOGUE } from "./agents";
-
-// Decodes the base64 payload embedded in the remote ssh command so tests can
-// assert on the actual script that runs on the remote host.
-function decodeRemoteScript(arg: string): string {
-  const match = arg.match(/echo (\S+) \| base64 -d/);
-  if (!match) throw new Error(`no base64 payload in: ${arg}`);
-  return new TextDecoder().decode(Uint8Array.from(atob(match[1]), (c) => c.charCodeAt(0)));
-}
+import { decodeRemoteScript } from "@/test/decodeRemoteScript";
 
 // Every local -Command string is prefixed with the OSC marker prologue (see
 // agents.ts) — tests assert on the agent line itself via this wrapper rather
@@ -152,6 +145,55 @@ describe("buildCommand", () => {
     it("omits the export when no statusPath", () => {
       const decoded = decodeRemoteScript(buildCommand("claude", "/srv/app", "myhost").args[7]);
       expect(decoded).not.toContain("ATELIER_STATUS_FILE");
+    });
+
+    it("injects ATELIER_BACKEND_SESSION_ID single-quoted when given alongside statusPath", () => {
+      const result = buildCommand(
+        "claude", "/srv/app", "myhost", "$HOME/.atelier/status/s1_0.jsonl",
+        undefined, undefined, undefined, undefined,
+        { sessionId: "11111111-1111-4111-8111-111111111111" },
+      );
+      const decoded = decodeRemoteScript(result.args[7]);
+      expect(decoded).toContain("export ATELIER_BACKEND_SESSION_ID='11111111-1111-4111-8111-111111111111';");
+    });
+
+    it("injects ATELIER_BACKEND_URL single-quoted when given alongside statusPath", () => {
+      const result = buildCommand(
+        "claude", "/srv/app", "myhost", "$HOME/.atelier/status/s1_0.jsonl",
+        undefined, undefined, undefined, undefined,
+        { url: "http://localhost:3000" },
+      );
+      const decoded = decodeRemoteScript(result.args[7]);
+      expect(decoded).toContain("export ATELIER_BACKEND_URL='http://localhost:3000';");
+    });
+
+    it("escapes single quotes in backendUrl", () => {
+      const result = buildCommand(
+        "claude", "/srv/app", "myhost", "$HOME/.atelier/status/s1_0.jsonl",
+        undefined, undefined, undefined, undefined,
+        { url: "http://ho'st:3000" },
+      );
+      const decoded = decodeRemoteScript(result.args[7]);
+      expect(decoded).toContain("export ATELIER_BACKEND_URL='http://ho'\\''st:3000';");
+    });
+
+    it("omits both backend exports when statusPath is absent, even if ids are passed", () => {
+      const result = buildCommand(
+        "claude", "/srv/app", "myhost", undefined,
+        undefined, undefined, undefined, undefined,
+        { sessionId: "11111111-1111-4111-8111-111111111111", url: "http://localhost:3000" },
+      );
+      const decoded = decodeRemoteScript(result.args[7]);
+      expect(decoded).not.toContain("ATELIER_BACKEND_SESSION_ID");
+      expect(decoded).not.toContain("ATELIER_BACKEND_URL");
+    });
+
+    it("omits both backend exports when neither is passed, even with statusPath set", () => {
+      const decoded = decodeRemoteScript(
+        buildCommand("claude", "/srv/app", "myhost", "$HOME/.atelier/status/s1_0.jsonl").args[7],
+      );
+      expect(decoded).not.toContain("ATELIER_BACKEND_SESSION_ID");
+      expect(decoded).not.toContain("ATELIER_BACKEND_URL");
     });
   });
 });

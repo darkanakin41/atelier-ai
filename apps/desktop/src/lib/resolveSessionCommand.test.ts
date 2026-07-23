@@ -90,6 +90,19 @@ describe("resolveSessionCommand", () => {
     expect(cmd.args).toContain("box");
   });
 
+  it("threads backendSessionId/backendUrl through to buildCommand for a remote agent workspace", () => {
+    const cmd = resolveSessionCommand(
+      { agentId: "claude", folder: "/repo", remoteHost: "box" },
+      session({ kind: "agent" }),
+      "$HOME/.atelier/status/s1_0.jsonl",
+      { sessionId: "11111111-1111-4111-8111-111111111111", url: "http://localhost:3000" },
+    );
+    const encoded = cmd.args[cmd.args.length - 1].match(/echo (\S+) \| base64 -d/)?.[1] ?? "";
+    const decoded = new TextDecoder().decode(Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0)));
+    expect(decoded).toContain("export ATELIER_BACKEND_SESSION_ID='11111111-1111-4111-8111-111111111111';");
+    expect(decoded).toContain("export ATELIER_BACKEND_URL='http://localhost:3000';");
+  });
+
   it("includes combinedContext in the agent prompt when folders.length > 1", () => {
     const cmd = resolveSessionCommand(
       { agentId: "claude", folder: "/repo/frontend", folders: ["/repo/backend", "/repo/shared"], combinedContext: "merged CLAUDE.md context" },

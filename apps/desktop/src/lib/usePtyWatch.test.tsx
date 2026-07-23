@@ -216,6 +216,100 @@ describe("usePtyWatch", () => {
     expect(onControlChange).toHaveBeenLastCalledWith({ isController: false, ownerMachineId: null });
   });
 
+  describe("statusEvent messages", () => {
+    it("fires onEvent with the mapped status instead of treating it as a closed session", async () => {
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      const onEvent = vi.fn();
+      mockConnect.mockImplementation(async (_sessionId: string, onMessage: (raw: string) => void) => {
+        onMessage(JSON.stringify({
+          type: "statusEvent", eventId: 1, ts: "2024-01-01T00:00:00.000Z",
+          event: "started", toolName: null, toolTarget: null,
+        }));
+      });
+
+      renderHook(() => usePtyWatch("pane-status-1", ref as any, { watchSessionId: "sess-1", onEvent }));
+      await flushMicrotasks();
+
+      expect(onEvent).toHaveBeenCalledWith("started");
+      expect(term.writeln).not.toHaveBeenCalledWith("\r\n[session ended]");
+    });
+
+    it("correlates a tool statusEvent with the next blocked event, attaching tool detail", async () => {
+      const ref = { current: makeFakeTerm() };
+      const onEvent = vi.fn();
+      mockConnect.mockImplementation(async (_sessionId: string, onMessage: (raw: string) => void) => {
+        onMessage(JSON.stringify({
+          type: "statusEvent", eventId: 1, ts: "2024-01-01T00:00:00.000Z",
+          event: "tool", toolName: "Edit", toolTarget: "foo.rs",
+        }));
+        onMessage(JSON.stringify({
+          type: "statusEvent", eventId: 2, ts: "2024-01-01T00:00:01.000Z",
+          event: "blocked", toolName: null, toolTarget: null,
+        }));
+      });
+
+      renderHook(() => usePtyWatch("pane-status-2", ref as any, { watchSessionId: "sess-1", onEvent }));
+      await flushMicrotasks();
+
+      // "tool" alone never fires onEvent — it's cached until the next "blocked".
+      expect(onEvent).toHaveBeenCalledTimes(1);
+      expect(onEvent).toHaveBeenCalledWith({ type: "blocked", toolName: "Edit", toolTarget: "foo.rs" });
+    });
+
+    it("clears the cached pending tool on unmount so it does not leak into a later mount with the same paneId", async () => {
+      const paneId = "pane-status-cleanup";
+
+      const onEventFirst = vi.fn();
+      mockConnect.mockImplementation(async (_sessionId: string, onMessage: (raw: string) => void) => {
+        onMessage(JSON.stringify({
+          type: "statusEvent", eventId: 1, ts: "2024-01-01T00:00:00.000Z",
+          event: "tool", toolName: "Edit", toolTarget: "foo.rs",
+        }));
+      });
+      const first = renderHook(() =>
+        usePtyWatch(paneId, { current: makeFakeTerm() } as any, { watchSessionId: "sess-1", onEvent: onEventFirst }),
+      );
+      await flushMicrotasks();
+
+      // "tool" alone is cached, never fired — the tool detail now sits in the
+      // shared pendingToolByPtyId map keyed by this paneId.
+      expect(onEventFirst).not.toHaveBeenCalled();
+
+      first.unmount();
+
+      const onEventSecond = vi.fn();
+      mockConnect.mockImplementation(async (_sessionId: string, onMessage: (raw: string) => void) => {
+        onMessage(JSON.stringify({
+          type: "statusEvent", eventId: 2, ts: "2024-01-01T00:00:01.000Z",
+          event: "blocked", toolName: null, toolTarget: null,
+        }));
+      });
+      renderHook(() =>
+        usePtyWatch(paneId, { current: makeFakeTerm() } as any, { watchSessionId: "sess-1", onEvent: onEventSecond }),
+      );
+      await flushMicrotasks();
+
+      // The unmount cleanup ran clearPendingTool(paneId): the stale "Edit"/"foo.rs"
+      // detail must not survive into this fresh mount, so "blocked" fires plain.
+      expect(onEventSecond).toHaveBeenCalledWith("blocked");
+      expect(onEventSecond).not.toHaveBeenCalledWith(expect.objectContaining({ type: "blocked" }));
+    });
+
+    it("does not throw when onEvent is not provided", async () => {
+      const ref = { current: makeFakeTerm() };
+      mockConnect.mockImplementation(async (_sessionId: string, onMessage: (raw: string) => void) => {
+        onMessage(JSON.stringify({
+          type: "statusEvent", eventId: 1, ts: "2024-01-01T00:00:00.000Z",
+          event: "done", toolName: null, toolTarget: null,
+        }));
+      });
+
+      renderHook(() => usePtyWatch("pane-status-3", ref as any, { watchSessionId: "sess-1" }));
+      await expect(flushMicrotasks()).resolves.toBeUndefined();
+    });
+  });
+
   it("writes an inline note on a controlDenied message", async () => {
     const term = makeFakeTerm();
     const ref = { current: term };

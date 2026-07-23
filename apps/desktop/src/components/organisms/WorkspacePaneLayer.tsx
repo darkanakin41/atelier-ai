@@ -15,9 +15,11 @@ import { useMultiRootContext } from "@/lib/useMultiRootContext";
 import { shouldMarkClaudeSessionStarted } from "@/lib/claudeSession";
 import { shouldMarkAgentSessionStarted } from "@/lib/agentSession";
 import { resolveHomeMachine } from "@/lib/workspaceMachine";
+import { derivePtyBackendSessionId } from "@/lib/ptyBackendSessionId";
 import { useWorkspaces, type Workspace, type WorkspaceLayout } from "@/store/workspaces";
 import { useSettings } from "@/store/settings";
 import { useMachines } from "@/store/machines";
+import { useBackend } from "@/store/backend";
 import { useNotifications, buildNotificationEvent } from "@/store/notifications";
 
 type Props = {
@@ -71,6 +73,7 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
   const markSessionAccount = useWorkspaces((s) => s.markSessionAccount);
   const terminalFontSize = useSettings((s) => s.terminalFontSize);
   const machines = useMachines((s) => s.machines);
+  const backendUrl = useBackend((s) => s.url);
   const combinedContext = useMultiRootContext(ws.folder, ws.folders);
 
   const leaves = useMemo(
@@ -133,9 +136,21 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
               const index = leaves.indexOf(leaf);
               const ptyId = `${session.sessionId}:${session.epoch ?? 0}`;
               const isAgentSession = session.kind === "agent";
-              const remoteStatus =
-                isAgentSession && ws.remoteHost ? remoteStatusFilePath(ptyId) : undefined;
-              const cmd = resolveSessionCommand({ ...ws, combinedContext }, session, remoteStatus);
+              const isRemoteAgentSession = isAgentSession && !!ws.remoteHost;
+              const remoteStatus = isRemoteAgentSession ? remoteStatusFilePath(ptyId) : undefined;
+              // Only meaningful for a remote launch — the remote host's
+              // installed hook needs both to POST status events directly to
+              // the backend (see agents.ts's buildCommand, status_hooks.rs's
+              // hook_command_remote). Computed here (render time), before the
+              // PTY exists, since the launch script embeds them.
+              const cmd = resolveSessionCommand(
+                { ...ws, combinedContext },
+                session,
+                remoteStatus,
+                isRemoteAgentSession
+                  ? { sessionId: derivePtyBackendSessionId(ptyId), url: backendUrl }
+                  : undefined,
+              );
               return (
                 <SessionPane
                   key={`${session.sessionId}:${session.epoch ?? 0}`}

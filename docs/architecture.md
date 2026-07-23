@@ -2,7 +2,53 @@
 
 How Atelier is wired together. Update this file whenever the structure changes.
 
-## High-level (2.0.0+)
+## Stack
+
+- Tauri 2 (Rust) on the desktop side
+- React 19 + TypeScript + Vite on the frontend
+- Tailwind v4 + shadcn/ui (radix-nova preset, neutral base)
+- xterm.js (WebGL renderer) for the terminal
+- `portable-pty` for spawning/streaming the agent process
+- Zustand for state
+- Node.js + Fastify + Drizzle ORM on the backend
+- PostgreSQL for backend storage
+- pnpm 11 for packages (monorepo: `apps/*` + `packages/*`)
+
+## Monorepo layout
+
+| Package | Path | Role |
+| --- | --- | --- |
+| `@atelier/desktop` | `apps/desktop/` | Tauri 2 + React desktop app |
+| `@atelier/web` | `apps/web/` | Vite + React 19 browser client (no Tauri), mirrors the desktop UI (SessionList, SessionView, Terminal, WorkspaceList) against the backend — evaluating whether a web client makes sense alongside native |
+| `@atelier/backend` | `apps/backend/` | Fastify REST + WebSocket storage service |
+| `@atelier/shared` | `packages/shared/` | TypeScript types + Zod schemas shared by desktop and backend |
+
+## Where things live
+
+| Concern | Path |
+| --- | --- |
+| Atoms (primitives, ShadCN wrappers) | `apps/desktop/src/components/atoms/` |
+| Molecules (small atom compositions) | `apps/desktop/src/components/molecules/` |
+| Organisms (self-contained UI blocks) | `apps/desktop/src/components/organisms/` |
+| Templates (page-level layouts) | `apps/desktop/src/components/templates/` |
+| Zustand stores | `apps/desktop/src/store/` |
+| Utility helpers (cn, etc.) | `apps/desktop/src/lib/` |
+| Tauri commands + plugin registration | `apps/desktop/src-tauri/src/lib.rs` |
+| Rust deps | `apps/desktop/src-tauri/Cargo.toml` |
+| Permission grants | `apps/desktop/src-tauri/capabilities/default.json` |
+| Agent definitions | `apps/desktop/src/lib/agents.ts` (the `AGENTS` map) |
+| Workspace persistence | `apps/desktop/src/store/workspaces.ts` |
+| Backend routes | `apps/backend/src/routes/` |
+| Backend DB schema | `apps/backend/src/db/schema.ts` |
+| Shared types + schemas | `packages/shared/src/types/` |
+| SSH connection + remote fs | `apps/desktop/src-tauri/src/commands/ssh.rs`, `commands::remote_file` |
+| Agent status hooks (install/uninstall) | `apps/desktop/src-tauri/src/commands/status_hooks.rs` |
+| Agent status watch (local file + remote SSH poll) | `apps/desktop/src-tauri/src/commands/status_watch.rs`, `apps/desktop/src/lib/statusTransport.ts` |
+| Status-event schema | `packages/shared/src/types/statusEvent.ts` |
+| Deterministic backend session id (ptyId → UUID) | `apps/desktop/src/lib/ptyBackendSessionId.ts` |
+| Local status-event backend push | `apps/desktop/src/lib/statusEventBackendPush.ts` |
+
+## High-level
 
 ```mermaid
 flowchart LR
@@ -227,6 +273,18 @@ Remote: 1 s SSH poll                              → status-event Tauri event �
 
 Both paths feed the same `onEvent → applySessionEvent → reduceStatus` pipeline already used by `classifyScreen`. When `ensure_status_integration` succeeds for a session, `classifyScreen` is skipped — the hook/plugin source is authoritative. If the install fails, `classifyScreen` is the fallback for Claude only; OpenCode (and any future non-Claude agent) never runs it, since it's tuned to Claude's exact TUI rendering.
 
+### Backend-first status delivery
+
+Status events (`started`/`blocked`/`done`/`tool`) also get pushed to the backend, so a paired machine that didn't launch a session can see its live status — the local file/`status_watch.rs` path above is unchanged and remains the permanent per-event fallback whenever the backend push fails.
+
+- **Shared schema.** `packages/shared/src/types/statusEvent.ts` — `StatusEventBodySchema` (the POST body: `event`/`ts`/`toolName?`/`toolTarget?`) and `StatusEventSchema` (the persisted/broadcast shape, `id`/`sessionId`/`ts`/`event`/`toolName`/`toolTarget`), sharing `STATUS_EVENT_KINDS` with `sessionStatus.ts`.
+- **Backend.** `POST /sessions/:id/status-event` (`apps/backend/src/routes/sessions.ts`) inserts into `sessionStatusEvents` (`apps/backend/src/db/schema.ts`) and `notify`s a `statusEvent` kind (`apps/backend/src/db/listener.ts`). `ws/broadcast.ts`'s `processNotification` handles that kind the same way it handles `chunk` — it loads the row and fans it out via `sendToWatchers` — reusing the **same** per-session watcher registry as PTY-chunk broadcasts, so status events are multiplexed onto the existing `/sessions/:id/watch` socket rather than a new endpoint. The wire frame is `PtyWatchStatusEventMessageSchema` (`packages/shared/src/types/pty.ts`), a new member of the `PtyWatchMessageSchema` discriminated union.
+- **Local push (`apps/desktop/src/lib/globalStatusListener.ts` + `statusEventBackendPush.ts`).** Every locally-observed status event — from the unmodified, always-firing `status_watch.rs` file-watcher path — is best-effort forwarded to the backend from the one `status-event` Tauri listener kept alive for the app's whole lifetime, so a backgrounded pane's status still reaches the backend even though its own `usePtySession` subscription has already torn down.
+- **Remote push (`apps/desktop/src-tauri/src/commands/status_hooks.rs`, `hook_command_remote`).** On a remote SSH install, the hook command itself attempts a direct `curl` POST to `$ATELIER_BACKEND_URL/sessions/$ATELIER_BACKEND_SESSION_ID/status-event` (short `--connect-timeout`/`--max-time`), falling back to the existing unconditional local-file append on any failure — missing env vars, unreachable backend, or an HTTP error.
+- **Shared session id, no registry.** Both push paths need the backend's session UUID for a pane whose `ptyId` is all they have. `apps/desktop/src/lib/ptyBackendSessionId.ts`'s `derivePtyBackendSessionId(ptyId)` deterministically hashes the ptyId into a UUID, so the local push path and the remote launch-command builder can each compute the same id independently, with no shared registry or async round trip.
+- **Backend URL/session id reach the remote host via the launch script.** `WorkspacePaneLayer.tsx` computes `derivePtyBackendSessionId(ptyId)` and reads the current `useBackend` URL at render time — before the SSH launch command is even built — and `resolveSessionCommand.ts`/`agents.ts`'s `buildCommand` embed them as `export ATELIER_BACKEND_SESSION_ID=...`/`export ATELIER_BACKEND_URL='...'` lines in the remote launch script. Both are recomputed fresh on every launch; there is no stale install-time config.
+- **Consuming side (`lib/usePtyWatch.ts`).** A pane watching a session launched on another paired machine (`SessionKind === "watch"`) now handles the `statusEvent` broadcast frame, correlating it through the same `applyStatusEvent` helper the local hook path uses, and reports it up via `onEvent`. `sessionStatus.ts`'s `reduceStatus` runs the same switch for `"watch"` as for `"agent"` instead of a frozen no-op — a watched session's displayed status now reflects reality instead of staying stuck at whatever it was when the watch connection opened.
+
 ### Subagent tree
 
 Claude Code's Task tool spawns subagents, but none of the deterministic hook events above (`UserPromptSubmit`/`Stop`/`Notification`) carry subagent-level granularity — a Task invocation and its completion never touch `ATELIER_STATUS_FILE`. Instead, `lib/subagentTree.ts`'s `parseSubagentTree` heuristically parses the same rendered-screen text `classifyScreen` already relies on, looking for the tool-call chrome Claude Code renders around a Task call (`⏺ Task(<description>)` followed by a `⎿ Done/Error/…` result line). It's a pure, full re-derivation on each debounced classify tick (not an incremental event stream): given the whole scrollback (not just the visible viewport, since a subagent's spawn/result lines commonly scroll off-screen before it finishes), it returns the complete current `SubagentNode[]` — `{ label, status: "running" | "done" | "failed", detail? }` — deduped by label (no stable id is rendered, so two invocations sharing a description collapse into one entry).
@@ -298,7 +356,7 @@ A workspace can declare secondary root folders alongside its primary `folder` �
 - Per-root Setup/Run/ticket-file targeting — those commands only ever target the primary `folder`.
 - Any backend/sync schema change — `folders` stays local-only, like `env`/`setup` today.
 
-## Skills (2.0.0+)
+## Skills
 
 Skills are Claude Code skill folders (a `SKILL.md` with `name`/`description` frontmatter plus optional supporting files) stored on the backend and installable into a workspace's Claude Code from the right drawer's `skills` tab. Requires the deployed backend.
 
@@ -330,7 +388,7 @@ A durable, agent- and user-editable notes file per workspace folder, sitting bet
 - **Staleness/size.** No auto-summarization, rotation, or TTL — the existing read commands' `MAX_FILE_BYTES` (512 KB, `commands/fs.rs`) is the hard ceiling; curation is manual via the editor.
 - **UI.** `ClaudeMdEditor` (organism) gained a 4th tab for `scratch-memory.md`, whose `relPath` is `.atelier/scratch-memory.md` (relative to the workspace folder, not the workspace root, unlike the other three files). Its local saves route through `write_atelier_file` instead of `write_text_file` so the gitignore entry gets ensured; remote saves are unchanged (`remote_write_text_file`).
 
-## Machine identity (3.0.0, in progress)
+## Machine identity
 
 Each of the 3 personal machines gets a stable identity in the shared backend, via explicit pairing (not auto-registration from hostname) — the first launch on a new machine shows `MachinePairingDialog`, which reads the OS hostname (Rust `get_hostname` command, shells out to `hostname` since no plugin exposes it) and calls `POST /machines` with a user-chosen name. The backend mints `id` (deliberately not client-minted, unlike `workspaces`/`connections` — pairing is inherently an online, server-arbitrated operation). The result persists in the desktop's `config.json` (`store/machine.ts`, alongside `backendUrl`). `GET /machines` computes an `online` field directly from the control-socket registry (`isMachineOnline`, below) — no separate heartbeat or timestamp heuristic.
 
@@ -352,6 +410,4 @@ On the desktop, `usePtyWatch` tracks control state from the backlog/`controlChan
 
 **Tray/background support** keeps the app reachable (control socket connected) even when its window isn't open — a prerequisite for relay-launch actually working against a machine nobody's looking at. `apps/desktop/src-tauri/src/lib.rs` registers a system tray icon (`tray-icon` Cargo feature) with a "Show Atelier" / "Quit" menu, plus an `on_window_event` hook that intercepts every `CloseRequested` and calls `window.hide()` + `api.prevent_close()` instead of letting the window (and, since it's the only window, the process) close — so the X button always backgrounds the app rather than exiting it. The tray icon's left-click and its "Show Atelier" item both unminimize/show/focus the main window. Because hiding the window never terminates anything, the previous close-time "Agents are still running, quit anyway?" confirm dialog no longer applies to the X button; that check moved to the tray's "Quit" item instead, which is the only path that actually exits — a Rust-side `app.emit("tray://quit-requested", ())` asks the frontend (`App.tsx`) to run the same busy-check-and-confirm flow it used to run on close, then `getCurrentWindow().destroy()`s the window (which bypasses the hide-intercept, since `destroy()` doesn't fire `CloseRequested`) to actually exit.
 
-## Future phases
-
-See [`project-plan.md`](project-plan.md) for the full roadmap. 3.0.0 (multi-machine) is complete: machine identity/pairing, workspace-machine binding, the per-machine control socket, relay launch, relay input/exclusive control, and tray/background support above.
+Multi-machine support (machine identity/pairing, workspace-machine binding, the per-machine control socket, relay launch, relay input/exclusive control, and tray/background support above) is in place. Current scope and what's still open live in [GitLab milestones](https://gitlab.local.darkanakin41.com/project/atelier-ai/-/milestones), not here.
