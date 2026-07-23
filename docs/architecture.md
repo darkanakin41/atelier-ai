@@ -95,6 +95,20 @@ Account-detection commands (`src/commands/claude_account.rs`):
   refresh only transfers/parses changed files: remote lists metadata via `find
   -printf`, then `cat`s only stale files (marker-delimited) in one SSH round trip.
 
+- `read_local_rate_limits` / `read_remote_rate_limits(host)` — real Claude
+  rate-limit windows (`commands/rate_limits.rs`), read from the undocumented
+  `/api/oauth/usage` endpoint the Claude Code CLI itself calls. The OAuth
+  access token is read from `~/.claude/.credentials.json` (local: directly;
+  remote: streamed over SSH via the same `cat`+marker helpers as
+  `commands/usage.rs`), but the actual HTTP request is always made from the
+  local machine — auth is by bearer token, not source IP, so a remote-sourced
+  token works identically to a local one and no outbound call is needed from
+  the remote host. Degrades to a typed `Unavailable { reason }` (never a hard
+  error) on a missing/API-key-only token, a network failure, or a non-2xx/
+  malformed response, since the endpoint is unversioned and can change without
+  notice. Feeds `useUsageWarning` (prefers this over the peak-day heuristic
+  when available) and a per-machine badge in `UsageTab`.
+
 ### Backend service (`apps/backend/src/`)
 
 | File | Role |

@@ -322,7 +322,7 @@ function App() {
             <>
               {canLaunchHere ? (
                 <>
-                  <UsageWarningBadge warning={usageWarning} />
+                  <UsageWarningBadge indicator={usageWarning} />
                   <Button
                     variant="ghost"
                     size="icon-sm"

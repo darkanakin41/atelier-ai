@@ -143,7 +143,12 @@ fn local_claude_json_path() -> PathBuf {
     local_home().join(".claude.json")
 }
 
-fn local_credentials_path() -> PathBuf {
+/// Home-relative `~`-prefixed path to Claude Code's OAuth credentials file, as
+/// passed to remote `cat` commands. The local filesystem path is built from
+/// split components in `local_credentials_path()` instead.
+pub(crate) const CREDENTIALS_RELATIVE_PATH: &str = "~/.claude/.credentials.json";
+
+pub(crate) fn local_credentials_path() -> PathBuf {
     local_home().join(".claude").join(".credentials.json")
 }
 
@@ -350,7 +355,7 @@ fn snapshot_remote_cmd() -> String {
         "printf '{m}live-claude-json\\n'; {c1}; printf '{m}live-credentials\\n'; {c2}",
         m = FILE_MARKER,
         c1 = cat_forcing_newline("~/.claude.json"),
-        c2 = cat_forcing_newline("~/.claude/.credentials.json"),
+        c2 = cat_forcing_newline(CREDENTIALS_RELATIVE_PATH),
     )
 }
 

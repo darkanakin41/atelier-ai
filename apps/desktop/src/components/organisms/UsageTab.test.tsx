@@ -30,12 +30,16 @@ const fileFor = (sessionId: string, date: string, model: string, input: number) 
   days: [usageDay(date, model, input, sessionId)],
 });
 
+const UNAVAILABLE = { status: "unavailable", reason: "no token" };
+
 function mockInvoke(overrides: {
   hosts?: unknown[];
   localUsage?: unknown;
   remoteUsage?: unknown;
   localAccounts?: unknown[];
   remoteAccounts?: unknown[];
+  localRateLimits?: unknown;
+  remoteRateLimits?: unknown;
 } = {}) {
   invoke.mockImplementation((cmd: string) => {
     if (cmd === "read_ssh_hosts") return Promise.resolve(overrides.hosts ?? []);
@@ -47,6 +51,8 @@ function mockInvoke(overrides: {
     if (cmd === "read_remote_usage") return Promise.resolve(overrides.remoteUsage ?? { days: [], files: [] });
     if (cmd === "list_local_accounts") return Promise.resolve(overrides.localAccounts ?? []);
     if (cmd === "list_remote_accounts") return Promise.resolve(overrides.remoteAccounts ?? []);
+    if (cmd === "read_local_rate_limits") return Promise.resolve(overrides.localRateLimits ?? UNAVAILABLE);
+    if (cmd === "read_remote_rate_limits") return Promise.resolve(overrides.remoteRateLimits ?? UNAVAILABLE);
     return Promise.resolve(null);
   });
 }
@@ -166,6 +172,51 @@ describe("UsageTab", () => {
 
     render(<UsageTab />);
     expect(await screen.findByRole("alert")).toHaveTextContent(/failed to load remote machines/i);
+  });
+
+  it("shows a rate-limit badge once the quota endpoint resolves", async () => {
+    mockInvoke({
+      localUsage: { days: [], files: [] },
+      localRateLimits: {
+        status: "available",
+        fiveHour: { percent: 42, resetsAt: null },
+        sevenDay: null,
+      },
+    });
+    render(<UsageTab />);
+    expect(await screen.findByText(/This machine: 42%/)).toBeInTheDocument();
+  });
+
+  it("shows no rate-limit badge when the quota endpoint is unavailable", async () => {
+    mockInvoke({ localUsage: { days: [], files: [] } });
+    render(<UsageTab />);
+    await screen.findByText(/No usage in this window\./i);
+    expect(screen.queryByText(/This machine: \d+%/)).not.toBeInTheDocument();
+  });
+
+  // The runRateLimit timeout-catch branch shares its timeout mechanism with
+  // `run`'s — both go through withTimeout, which has its own direct unit
+  // tests (withTimeout.test.ts) proving it rejects when the input never
+  // settles. A UsageTab-level test can't distinguish "timeout fired" from
+  // "the promise is still pending" here, since both render no badge — so
+  // that assertion would pass even with the .catch() handler deleted. The
+  // "unavailable" test below already covers the rendering side once the
+  // state actually becomes unavailable.
+
+  it("shows independent per-host rate-limit badges, one host's unavailable quota not affecting another's", async () => {
+    mockInvoke({
+      hosts: [{ alias: "vps", hostname: "vps", user: "u" }],
+      localUsage: { days: [], files: [] },
+      localRateLimits: {
+        status: "available",
+        fiveHour: { percent: 10, resetsAt: null },
+        sevenDay: null,
+      },
+      remoteRateLimits: UNAVAILABLE,
+    });
+    render(<UsageTab />);
+    expect(await screen.findByText(/This machine: 10%/)).toBeInTheDocument();
+    expect(screen.queryByText(/vps: \d+%/)).not.toBeInTheDocument();
   });
 
   it("switches window without re-fetching", async () => {
