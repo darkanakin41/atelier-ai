@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
 import { PreviewPaneBody } from "./PreviewPaneBody";
+import { formatGrabPayloadAsMarkdown } from "@/lib/formatGrabPayloadAsMarkdown";
+import type { BrowserGrabComputedStyles } from "@atelier/shared";
 
 type PreviewNavigatedPayload = { id: string; url: string; canGoBack: boolean; canGoForward: boolean; gen: number };
 type GrabSelectedPayload = {
@@ -23,7 +25,7 @@ type GrabSelectedPayload = {
   screenshot: { dataUrl: string; byteSize: number } | null;
 };
 
-const GRAB_COMPUTED_STYLES: Record<string, string> = {
+const GRAB_COMPUTED_STYLES: BrowserGrabComputedStyles = {
   display: "block",
   position: "static",
   width: "0px",
@@ -63,17 +65,19 @@ function grabSelectedPayload(overrides: Partial<GrabSelectedPayload> & Pick<Grab
   };
 }
 
-const { mockInvoke, mockOpenUrl, mockSaveDialog, mockSubscribeById, mockPtyWrite, mockUseLastFocusedTerminalPane } = vi.hoisted(() => ({
+const { mockInvoke, mockOpenUrl, mockSaveDialog, mockSubscribeById, mockPtyWrite, mockUseLastFocusedTerminalPane, mockWriteText } = vi.hoisted(() => ({
   mockInvoke: vi.fn().mockResolvedValue(undefined),
   mockOpenUrl: vi.fn().mockResolvedValue(undefined),
   mockSaveDialog: vi.fn().mockResolvedValue(null),
   mockSubscribeById: vi.fn((_event: string, _id: string, _onMatch: (p: PreviewNavigatedPayload | GrabSelectedPayload) => void) => () => {}),
   mockPtyWrite: vi.fn(),
   mockUseLastFocusedTerminalPane: vi.fn(() => undefined as string | undefined),
+  mockWriteText: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mockInvoke }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: mockOpenUrl }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ save: mockSaveDialog }));
+vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({ writeText: mockWriteText }));
 vi.mock("@/lib/tauriEventSubscription", () => ({ subscribeById: mockSubscribeById }));
 vi.mock("@/lib/SessionManager", () => ({ default: { write: mockPtyWrite } }));
 vi.mock("@/store/workspaces", () => ({ useLastFocusedTerminalPane: mockUseLastFocusedTerminalPane }));
@@ -549,6 +553,98 @@ describe("PreviewPaneBody", () => {
       // The sheet stays open on error, and Radix marks background content
       // aria-hidden while a modal is open — so query by text, not role.
       expect(screen.getByText(/no active ai pane/i)).toBeInTheDocument();
+      expect(screen.getByText(/Grabbed element/)).toBeInTheDocument();
+    });
+  });
+
+  describe("copy as markdown (#207)", () => {
+    function armAndSelect() {
+      fireEvent.click(screen.getByRole("button", { name: /enter grab mode/i }));
+      emitGrabSelected(grabSelectedPayload({ id: "s1", selector: "div:nth-of-type(2)", htmlSnippet: "<div>hi</div>" }));
+    }
+
+    it("writes the exact markdown formatGrabPayloadAsMarkdown would produce to the clipboard", async () => {
+      render(<PreviewPaneBody {...baseProps} />);
+      armAndSelect();
+
+      fireEvent.click(screen.getByRole("button", { name: /^copy$/i }));
+      await waitFor(() => expect(mockWriteText).toHaveBeenCalledTimes(1));
+
+      const written: string = mockWriteText.mock.calls[0][0];
+      expect(written).toContain("div:nth-of-type(2)");
+      expect(written).toContain("<div>hi</div>");
+      expect(written).toBe(formatGrabPayloadAsMarkdown({
+        target: {
+          selector: "div:nth-of-type(2)",
+          domPath: "div:nth-of-type(2)",
+          classes: [],
+          accessibility: { role: null, accessibleName: null },
+          computedStyles: GRAB_COMPUTED_STYLES,
+          htmlSnippet: "<div>hi</div>",
+          textSnippet: "",
+          nearbyText: [],
+          reactComponentName: null,
+          reactSourceFile: null,
+          rect: { x: 0, y: 0, width: 0, height: 0 },
+        },
+        screenshot: null,
+        pageContext: { url: baseProps.url, title: "" },
+        intent: "change",
+        priority: "suggestion",
+        userComment: "",
+        timestamp: "2024-01-01T00:00:00.000Z",
+      }));
+    });
+
+    it("works with zero panes/sessions running — writes to the clipboard without any active-pane check", async () => {
+      mockUseLastFocusedTerminalPane.mockReturnValue(undefined);
+      render(<PreviewPaneBody {...baseProps} />);
+      armAndSelect();
+
+      fireEvent.click(screen.getByRole("button", { name: /^copy$/i }));
+      await waitFor(() => expect(mockWriteText).toHaveBeenCalledTimes(1));
+
+      expect(screen.queryByText(/no active ai pane/i)).not.toBeInTheDocument();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it("keeps the sheet open after a successful copy", async () => {
+      render(<PreviewPaneBody {...baseProps} />);
+      armAndSelect();
+
+      fireEvent.click(screen.getByRole("button", { name: /^copy$/i }));
+      await waitFor(() => expect(mockWriteText).toHaveBeenCalledTimes(1));
+
+      expect(screen.getByText(/Grabbed element/)).toBeInTheDocument();
+    });
+
+    it("allows a subsequent Attach after a Copy in the same sheet session", async () => {
+      mockUseLastFocusedTerminalPane.mockReturnValue("agent-session-1");
+      render(<PreviewPaneBody {...baseProps} />);
+      armAndSelect();
+
+      fireEvent.click(screen.getByRole("button", { name: /^copy$/i }));
+      await waitFor(() => expect(mockWriteText).toHaveBeenCalledTimes(1));
+      expect(screen.getByText(/Grabbed element/)).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: /attach to ai/i }));
+
+      expect(mockPtyWrite).toHaveBeenCalledTimes(1);
+      expect(mockPtyWrite.mock.calls[0][0]).toBe("agent-session-1");
+      expect(screen.queryByText(/Grabbed element/)).not.toBeInTheDocument();
+    });
+
+    it("surfaces a clipboard write failure via the error banner and keeps the sheet open", async () => {
+      mockWriteText.mockRejectedValueOnce({ message: "clipboard access denied" });
+      render(<PreviewPaneBody {...baseProps} />);
+      armAndSelect();
+
+      fireEvent.click(screen.getByRole("button", { name: /^copy$/i }));
+
+      // The sheet is still open (a Radix modal), which marks the rest of the tree
+      // aria-hidden — so the ErrorBanner isn't reachable via role="alert" here; assert on
+      // its text instead.
+      await waitFor(() => expect(screen.getByText("clipboard access denied")).toBeInTheDocument());
       expect(screen.getByText(/Grabbed element/)).toBeInTheDocument();
     });
   });

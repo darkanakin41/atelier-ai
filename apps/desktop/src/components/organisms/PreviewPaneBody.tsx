@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { ExternalLink, MousePointerClick } from "lucide-react";
 import type { BrowserGrabPayload } from "@atelier/shared";
 import { ErrorBanner } from "@/components/molecules/ErrorBanner";
@@ -8,6 +9,7 @@ import { usePreviewIpc } from "@/lib/usePreviewIpc";
 import { usePreviewSshForward } from "@/lib/usePreviewSshForward";
 import { usePreviewGrabMode } from "@/lib/usePreviewGrabMode";
 import { formatGrabPayloadAsMarkdown } from "@/lib/formatGrabPayloadAsMarkdown";
+import { parseError } from "@/lib/error";
 import { SOFT_NEWLINE } from "@/lib/terminalInput";
 import tauriTransport from "@/lib/SessionManager";
 import { useLastFocusedTerminalPane } from "@/store/workspaces";
@@ -39,6 +41,15 @@ export function PreviewPaneBody({ paneId, workspaceId, url, detectedUrl, visible
   const [grabSheetOpen, setGrabSheetOpen] = useState(false);
   const grabPageContext = useMemo(() => ({ url: currentUrl ?? url ?? "", title: "" }), [currentUrl, url]);
   const lastFocusedTerminalPane = useLastFocusedTerminalPane(workspaceId);
+
+  function handleCopy(payload: BrowserGrabPayload) {
+    // Unlike Attach, Copy doesn't hand the grab off to an agent session — it's a
+    // lower-commitment, repeatable action, so the sheet stays open in case the user
+    // also wants to Attach or Save Screenshot for the same grab.
+    writeText(formatGrabPayloadAsMarkdown(payload))
+      .then(() => setError(null))
+      .catch((e) => setError(parseError(e)));
+  }
 
   function handleAttach(payload: BrowserGrabPayload) {
     if (!lastFocusedTerminalPane) {
@@ -139,8 +150,7 @@ export function PreviewPaneBody({ paneId, workspaceId, url, detectedUrl, visible
           onOpenChange={setGrabSheetOpen}
           selection={grabSelection}
           pageContext={grabPageContext}
-          // Copy (#207) is a separate, later ticket — wired here once it lands.
-          onCopy={() => {}}
+          onCopy={handleCopy}
           onAttach={handleAttach}
           onError={setError}
         />
