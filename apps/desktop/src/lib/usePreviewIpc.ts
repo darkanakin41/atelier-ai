@@ -1,5 +1,6 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { subscribeById } from "./tauriEventSubscription";
 
 let nextPreviewGen = 0;
 
@@ -10,20 +11,36 @@ export function computeBounds(el: HTMLDivElement, paneId: string) {
   return { id: paneId, x: rect.left, y: rect.top, w: rect.width, h: rect.height };
 }
 
+type PreviewNavigatedPayload = { id: string; url: string; canGoBack: boolean; canGoForward: boolean; gen: number };
+
+export type PreviewNavControls = {
+  goBack: () => void;
+  goForward: () => void;
+  canGoBack: boolean;
+  canGoForward: boolean;
+  currentUrl: string | null;
+};
+
 export function usePreviewIpc(
   paneId: string,
   url: string | null,
   visible: boolean,
   panelRef: React.RefObject<HTMLDivElement | null>,
   onError: (msg: string | null) => void,
-): void {
+): PreviewNavControls {
   const genRef = useRef(0);
   const openedRef = useRef(false);
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
+  const [canGoBack, setCanGoBack] = useState(false);
+  const [canGoForward, setCanGoForward] = useState(false);
+  const [currentUrl, setCurrentUrl] = useState<string | null>(null);
 
   useEffect(() => {
     openedRef.current = false;
+    setCanGoBack(false);
+    setCanGoForward(false);
+    setCurrentUrl(null);
     const el = panelRef.current;
     if (!el || !url) return;
     onError(null);
@@ -116,4 +133,24 @@ export function usePreviewIpc(
     // refs (panelRef, openedRef via genRef) are intentionally excluded — they aren't reactive
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, paneId]);
+
+  useEffect(() => {
+    return subscribeById<PreviewNavigatedPayload>("preview-navigated", paneId, (p) => {
+      // Ignore events from a webview that was already replaced by a fast close→reopen
+      // of the same id — genRef points at the current session.
+      if (p.gen !== genRef.current) return;
+      setCanGoBack(p.canGoBack);
+      setCanGoForward(p.canGoForward);
+      setCurrentUrl(p.url);
+    });
+  }, [paneId]);
+
+  const navigate = (back: boolean) => {
+    if (!openedRef.current) return;
+    invoke("preview_navigate", { id: paneId, gen: genRef.current, back }).catch(() => {});
+  };
+  const goBack = () => navigate(true);
+  const goForward = () => navigate(false);
+
+  return { goBack, goForward, canGoBack, canGoForward, currentUrl };
 }

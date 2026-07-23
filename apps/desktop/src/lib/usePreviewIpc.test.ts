@@ -1,10 +1,16 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { renderHook, waitFor } from "@testing-library/react";
+import { renderHook, waitFor, act } from "@testing-library/react";
 import { useRef } from "react";
 import { usePreviewIpc, computeBounds } from "./usePreviewIpc";
 
-const { mockInvoke } = vi.hoisted(() => ({ mockInvoke: vi.fn().mockResolvedValue(undefined) }));
+type PreviewNavigatedPayload = { id: string; url: string; canGoBack: boolean; canGoForward: boolean; gen: number };
+
+const { mockInvoke, mockSubscribeById } = vi.hoisted(() => ({
+  mockInvoke: vi.fn().mockResolvedValue(undefined),
+  mockSubscribeById: vi.fn((_event: string, _id: string, _onMatch: (p: PreviewNavigatedPayload) => void) => () => {}),
+}));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mockInvoke }));
+vi.mock("./tauriEventSubscription", () => ({ subscribeById: mockSubscribeById }));
 
 global.ResizeObserver = class ResizeObserver {
   observe() {}
@@ -196,6 +202,110 @@ describe("usePreviewIpc", () => {
     rerender({ url: "http://localhost:3000" });
 
     await waitFor(() => expect(onError).toHaveBeenCalledWith(null));
+  });
+});
+
+describe("usePreviewIpc navigation state", () => {
+  function makePanel() {
+    const div = document.createElement("div");
+    vi.spyOn(div, "getBoundingClientRect").mockReturnValue(NON_ZERO_RECT);
+    return { current: div } as any;
+  }
+  function navCallback() {
+    const call = mockSubscribeById.mock.calls.find(([event]) => event === "preview-navigated");
+    return call![2] as (p: PreviewNavigatedPayload) => void;
+  }
+  function openGen() {
+    return mockInvoke.mock.calls.find(([cmd]) => cmd === "preview_open")![1].gen as number;
+  }
+
+  it("subscribes to preview-navigated scoped to the workspace id", () => {
+    renderHook(() => usePreviewIpc("ws-1", "http://localhost:5173", true, makePanel(), vi.fn()));
+    expect(mockSubscribeById).toHaveBeenCalledWith("preview-navigated", "ws-1", expect.any(Function));
+  });
+
+  it("updates canGoBack/canGoForward/currentUrl when a matching preview-navigated event fires", async () => {
+    const { result } = renderHook(() =>
+      usePreviewIpc("ws-1", "http://localhost:5173", true, makePanel(), vi.fn()),
+    );
+    await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith("preview_open", expect.anything()));
+
+    act(() =>
+      navCallback()({
+        id: "ws-1",
+        url: "http://localhost:5173/page2",
+        canGoBack: true,
+        canGoForward: false,
+        gen: openGen(),
+      }),
+    );
+
+    expect(result.current.canGoBack).toBe(true);
+    expect(result.current.canGoForward).toBe(false);
+    expect(result.current.currentUrl).toBe("http://localhost:5173/page2");
+  });
+
+  it("ignores a preview-navigated event whose gen does not match the current session", async () => {
+    const { result } = renderHook(() =>
+      usePreviewIpc("ws-1", "http://localhost:5173", true, makePanel(), vi.fn()),
+    );
+    await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith("preview_open", expect.anything()));
+
+    act(() =>
+      navCallback()({
+        id: "ws-1",
+        url: "http://stale/page",
+        canGoBack: true,
+        canGoForward: true,
+        gen: openGen() + 999,
+      }),
+    );
+
+    expect(result.current.canGoBack).toBe(false);
+    expect(result.current.canGoForward).toBe(false);
+    expect(result.current.currentUrl).toBeNull();
+  });
+
+  it("resets nav state to its initial values when the url prop changes", async () => {
+    const panelRef = makePanel();
+    const { result, rerender } = renderHook(
+      ({ url }: { url: string }) => usePreviewIpc("ws-1", url, true, panelRef, vi.fn()),
+      { initialProps: { url: "http://localhost:5173" } },
+    );
+    await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith("preview_open", expect.anything()));
+
+    act(() =>
+      navCallback()({
+        id: "ws-1",
+        url: "http://localhost:5173/page2",
+        canGoBack: true,
+        canGoForward: true,
+        gen: openGen(),
+      }),
+    );
+    expect(result.current.canGoBack).toBe(true);
+    expect(result.current.currentUrl).toBe("http://localhost:5173/page2");
+
+    rerender({ url: "http://localhost:3000" });
+
+    expect(result.current.canGoBack).toBe(false);
+    expect(result.current.canGoForward).toBe(false);
+    expect(result.current.currentUrl).toBeNull();
+  });
+
+  it("does not invoke preview_navigate on goBack/goForward before preview_open resolves", async () => {
+    mockInvoke.mockReturnValueOnce(new Promise(() => {})); // preview_open never resolves
+    const { result } = renderHook(() =>
+      usePreviewIpc("ws-1", "http://localhost:5173", true, makePanel(), vi.fn()),
+    );
+    await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith("preview_open", expect.anything()));
+
+    act(() => {
+      result.current.goBack();
+      result.current.goForward();
+    });
+
+    expect(mockInvoke).not.toHaveBeenCalledWith("preview_navigate", expect.anything());
   });
 });
 

@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ExternalLink } from "lucide-react";
 import { ErrorBanner } from "@/components/molecules/ErrorBanner";
@@ -20,7 +20,18 @@ export function PreviewPaneBody({ paneId, url, detectedUrl, visible, remoteHost,
   const [error, setError] = useState<string | null>(null);
   const { resolvedUrl, error: forwardError, dismissError: dismissForwardError } = usePreviewSshForward(paneId, remoteHost, url);
 
-  usePreviewIpc(paneId, resolvedUrl, visible, panelRef, setError);
+  const { goBack, goForward, canGoBack, canGoForward, currentUrl } = usePreviewIpc(
+    paneId,
+    resolvedUrl,
+    visible,
+    panelRef,
+    setError,
+  );
+
+  useEffect(() => {
+    if (currentUrl !== null && inputRef.current && document.activeElement !== inputRef.current)
+      inputRef.current.value = currentUrl;
+  }, [currentUrl]);
 
   const handleNavigate = () => {
     if (inputRef.current) onOpenUrl(inputRef.current.value);
@@ -29,6 +40,26 @@ export function PreviewPaneBody({ paneId, url, detectedUrl, visible, remoteHost,
   return (
     <div className="flex flex-1 flex-col">
       <div className="flex shrink-0 items-center gap-1 border-b border-border px-2 py-1">
+        <button
+          type="button"
+          onClick={goBack}
+          disabled={!canGoBack}
+          className="text-muted-foreground/40 transition-colors hover:text-foreground disabled:pointer-events-none disabled:opacity-30"
+          title="Back"
+          aria-label="Go back"
+        >
+          <span className="text-[10px]">‹</span>
+        </button>
+        <button
+          type="button"
+          onClick={goForward}
+          disabled={!canGoForward}
+          className="text-muted-foreground/40 transition-colors hover:text-foreground disabled:pointer-events-none disabled:opacity-30"
+          title="Forward"
+          aria-label="Go forward"
+        >
+          <span className="text-[10px]">›</span>
+        </button>
         <button
           type="button"
           onClick={handleNavigate}

@@ -161,6 +161,7 @@ pub fn run() {
             commands::preview::preview_resize,
             commands::preview::preview_set_visible,
             commands::preview::preview_close,
+            commands::preview::preview_navigate,
             commands::scrollback::scrollback_read,
             commands::scrollback::scrollback_clear,
             commands::pi_session::discover_pi_session,

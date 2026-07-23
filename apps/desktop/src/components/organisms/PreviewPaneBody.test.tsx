@@ -1,13 +1,26 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
 import { PreviewPaneBody } from "./PreviewPaneBody";
 
-const { mockInvoke, mockOpenUrl } = vi.hoisted(() => ({
+type PreviewNavigatedPayload = { id: string; url: string; canGoBack: boolean; canGoForward: boolean; gen: number };
+
+const { mockInvoke, mockOpenUrl, mockSubscribeById } = vi.hoisted(() => ({
   mockInvoke: vi.fn().mockResolvedValue(undefined),
   mockOpenUrl: vi.fn().mockResolvedValue(undefined),
+  mockSubscribeById: vi.fn((_event: string, _id: string, _onMatch: (p: PreviewNavigatedPayload) => void) => () => {}),
 }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mockInvoke }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: mockOpenUrl }));
+vi.mock("@/lib/tauriEventSubscription", () => ({ subscribeById: mockSubscribeById }));
+
+/** Finds the onMatch callback the preview-navigated subscription registered, and invokes
+ * it — simulating the native WebView2 NavigationCompleted event reaching the frontend.
+ * Injects the gen the current preview_open used so the hook's gen filter accepts it. */
+function emitNavigated(payload: Omit<PreviewNavigatedPayload, "gen"> & { gen?: number }) {
+  const gen = payload.gen ?? mockInvoke.mock.calls.find(([cmd]) => cmd === "preview_open")?.[1]?.gen;
+  const call = mockSubscribeById.mock.calls.find(([event]) => event === "preview-navigated");
+  act(() => call?.[2]({ ...payload, gen }));
+}
 
 global.ResizeObserver = class ResizeObserver {
   observe() {}
@@ -334,6 +347,78 @@ describe("PreviewPaneBody", () => {
 
     rerender(<PreviewPaneBody {...baseProps} url="http://localhost:3000" />);
     expect(screen.getByRole("textbox", { name: /preview url/i })).toHaveValue("http://localhost:3000");
+  });
+
+  describe("back/forward navigation", () => {
+    it("renders Back and Forward disabled before any navigation state is known", () => {
+      render(<PreviewPaneBody {...baseProps} />);
+      expect(screen.getByRole("button", { name: "Go back" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Go forward" })).toBeDisabled();
+    });
+
+    it("enables Back/Forward per a preview-navigated event and updates the URL input", async () => {
+      render(<PreviewPaneBody {...baseProps} />);
+      await waitFor(() =>
+        expect(mockInvoke).toHaveBeenCalledWith("preview_open", expect.anything()),
+      );
+
+      emitNavigated({ id: "s1", url: "http://localhost:5173/page2", canGoBack: true, canGoForward: true });
+
+      expect(screen.getByRole("button", { name: "Go back" })).not.toBeDisabled();
+      expect(screen.getByRole("button", { name: "Go forward" })).not.toBeDisabled();
+      expect(screen.getByRole("textbox", { name: /preview url/i })).toHaveValue("http://localhost:5173/page2");
+    });
+
+    it("disables Forward again when a subsequent event reports no forward history", async () => {
+      render(<PreviewPaneBody {...baseProps} />);
+      await waitFor(() =>
+        expect(mockInvoke).toHaveBeenCalledWith("preview_open", expect.anything()),
+      );
+
+      emitNavigated({ id: "s1", url: "http://localhost:5173/page2", canGoBack: true, canGoForward: true });
+      emitNavigated({ id: "s1", url: "http://localhost:5173/page3", canGoBack: true, canGoForward: false });
+
+      expect(screen.getByRole("button", { name: "Go forward" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Go back" })).not.toBeDisabled();
+    });
+
+    it("clicking Back invokes preview_navigate(back:true) with the same id/gen as preview_open", async () => {
+      render(<PreviewPaneBody {...baseProps} />);
+      await waitFor(() =>
+        expect(mockInvoke).toHaveBeenCalledWith("preview_open", expect.anything()),
+      );
+      const openGen = mockInvoke.mock.calls.find(([cmd]) => cmd === "preview_open")![1].gen;
+
+      emitNavigated({ id: "s1", url: "http://localhost:5173/page2", canGoBack: true, canGoForward: false });
+      fireEvent.click(screen.getByRole("button", { name: "Go back" }));
+
+      expect(mockInvoke).toHaveBeenCalledWith("preview_navigate", { id: "s1", gen: openGen, back: true });
+    });
+
+    it("clicking Forward invokes preview_navigate(back:false) with the same id/gen as preview_open", async () => {
+      render(<PreviewPaneBody {...baseProps} />);
+      await waitFor(() =>
+        expect(mockInvoke).toHaveBeenCalledWith("preview_open", expect.anything()),
+      );
+      const openGen = mockInvoke.mock.calls.find(([cmd]) => cmd === "preview_open")![1].gen;
+
+      emitNavigated({ id: "s1", url: "http://localhost:5173/page2", canGoBack: false, canGoForward: true });
+      fireEvent.click(screen.getByRole("button", { name: "Go forward" }));
+
+      expect(mockInvoke).toHaveBeenCalledWith("preview_navigate", { id: "s1", gen: openGen, back: false });
+    });
+
+    it("does not regress Reload / URL entry when navigation state has been reported", async () => {
+      const onOpenUrl = vi.fn();
+      render(<PreviewPaneBody {...baseProps} onOpenUrl={onOpenUrl} />);
+      await waitFor(() =>
+        expect(mockInvoke).toHaveBeenCalledWith("preview_open", expect.anything()),
+      );
+      emitNavigated({ id: "s1", url: "http://localhost:5173/page2", canGoBack: true, canGoForward: true });
+
+      fireEvent.click(screen.getByRole("button", { name: /reload preview/i }));
+      expect(onOpenUrl).toHaveBeenCalledWith("http://localhost:5173/page2");
+    });
   });
 
   describe("remote (SSH) workspace", () => {
