@@ -633,6 +633,15 @@ mod tests {
         assert!(!within_screenshot_budget(MAX_SCREENSHOT_BYTES + 1));
     }
 
+    // Pins MAX_SCREENSHOT_BYTES to the value GRAB_BUDGET.maxScreenshotBytes declares in
+    // packages/shared/src/types/grabPayload.ts (#200) — the two constants can't be shared
+    // across the Rust/TS boundary, so this test is what actually catches drift if either
+    // side changes without the other.
+    #[test]
+    fn max_screenshot_bytes_matches_grab_budget_max_screenshot_bytes() {
+        assert_eq!(MAX_SCREENSHOT_BYTES, 2 * 1024 * 1024);
+    }
+
     #[test]
     fn build_screenshot_data_url_is_well_formed() {
         let data_url = build_screenshot_data_url(&[1, 2, 3, 4]);
@@ -667,10 +676,21 @@ mod tests {
     }
 
     #[test]
+    fn compute_crop_rect_clamps_only_the_right_edge() {
+        assert_eq!(compute_crop_rect(100, 100, 50.0, 10.0, 60.0, 20.0), Some((50, 10, 50, 20)));
+    }
+
+    #[test]
+    fn compute_crop_rect_clamps_only_the_bottom_edge() {
+        assert_eq!(compute_crop_rect(100, 100, 10.0, 50.0, 20.0, 60.0), Some((10, 50, 20, 50)));
+    }
+
+    #[test]
     fn compute_crop_rect_rejects_zero_and_negative_size_rects() {
         assert_eq!(compute_crop_rect(100, 100, 10.0, 10.0, 0.0, 10.0), None);
         assert_eq!(compute_crop_rect(100, 100, 10.0, 10.0, 10.0, 0.0), None);
         assert_eq!(compute_crop_rect(100, 100, 10.0, 10.0, -5.0, 10.0), None);
+        assert_eq!(compute_crop_rect(100, 100, 10.0, 10.0, 10.0, -5.0), None);
     }
 
     #[test]
@@ -714,5 +734,32 @@ mod tests {
     #[test]
     fn build_captured_screenshot_returns_none_for_invalid_png_bytes() {
         assert!(build_captured_screenshot(b"not a png", 0.0, 0.0, 10.0, 10.0).is_none());
+    }
+
+    // A pseudo-random noise fill compresses poorly, so an image this size re-encodes to a
+    // PNG larger than MAX_SCREENSHOT_BYTES — used to prove build_captured_screenshot's
+    // budget check is actually wired to the re-encoded crop size, not just tested in
+    // isolation via within_screenshot_budget.
+    fn encode_noisy_test_png(width: u32, height: u32) -> Vec<u8> {
+        let mut img = image::RgbaImage::new(width, height);
+        let mut state: u32 = 0x2545F491;
+        for pixel in img.pixels_mut() {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            let bytes = state.to_le_bytes();
+            *pixel = image::Rgba([bytes[0], bytes[1], bytes[2], 255]);
+        }
+        let mut bytes = Vec::new();
+        image::DynamicImage::ImageRgba8(img)
+            .write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png)
+            .unwrap();
+        bytes
+    }
+
+    #[test]
+    fn build_captured_screenshot_returns_none_when_the_cropped_png_exceeds_the_budget() {
+        let png = encode_noisy_test_png(1200, 1200);
+        assert!(build_captured_screenshot(&png, 0.0, 0.0, 1200.0, 1200.0).is_none());
     }
 }
