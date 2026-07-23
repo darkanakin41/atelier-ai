@@ -25,6 +25,26 @@ const MIN_PANE_PX = 120;
 const KEYBOARD_STEP_FRACTION = 0.05;
 const KEYBOARD_MIN_FRACTION = 0.1;
 
+// Session kinds that own a live PTY a user can type into — the candidates for
+// "last-focused terminal pane" routing (grab-mode Attach, #205). "preview"
+// and "file" have no PTY at all; "log" has one but is read-only (no input is
+// ever forwarded to it, see workspaceTypes.ts's Session.logCommand), so it's
+// excluded too even though it's process-backed.
+const TERMINAL_PANE_KINDS = new Set<Session["kind"]>(["agent", "terminal", "watch", "script"]);
+
+// Records `sessionId` as the last-focused terminal pane for `workspaceId`,
+// but only when it's a terminal-kind session — a focus/create/split of a
+// preview/file/log pane leaves the previous tracked terminal pane in place.
+function trackTerminalFocus(
+  lastFocused: Record<string, string>,
+  workspaceId: string,
+  kind: Session["kind"],
+  sessionId: string,
+): Record<string, string> {
+  if (!TERMINAL_PANE_KINDS.has(kind) || lastFocused[workspaceId] === sessionId) return lastFocused;
+  return { ...lastFocused, [workspaceId]: sessionId };
+}
+
 export type { Session, SplitDirection, WorkspaceLayout, DropZone };
 
 export type Workspace = {
@@ -153,6 +173,12 @@ type State = {
   activeId?: string;
   layouts: Record<string, WorkspaceLayout>;
   restorable: Record<string, RestorableLayout>;
+  // The most recently focused terminal-kind (see TERMINAL_PANE_KINDS) session
+  // per workspace — distinct from layouts[workspaceId].activeSessionId, which
+  // tracks the active pane of ANY kind (including preview/file). Runtime-only,
+  // not persisted: used to route grab-mode Attach feedback (#205) to the
+  // agent/terminal session the user was actually working with.
+  lastFocusedTerminalPane: Record<string, string>;
   loaded: boolean;
   pendingSync: string[];
   previewDetections: Record<string, string>;
@@ -464,7 +490,8 @@ function addSessionOfKind(
       w.id === workspaceId ? { ...w, sessionCount: sessionCountOf(root) } : w,
     );
     nextLayouts = { ...s.layouts, [workspaceId]: { root, activeSessionId: session.sessionId } };
-    return { workspaces: nextWorkspaces, layouts: nextLayouts };
+    const lastFocusedTerminalPane = trackTerminalFocus(s.lastFocusedTerminalPane, workspaceId, kind, session.sessionId);
+    return { workspaces: nextWorkspaces, layouts: nextLayouts, lastFocusedTerminalPane };
   });
   if (nextWorkspaces) void persistCache(nextWorkspaces);
   if (nextLayouts) void persistSessions(nextLayouts, useWorkspaces.getState().restorable);
@@ -476,6 +503,7 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
   activeId: undefined,
   layouts: {},
   restorable: {},
+  lastFocusedTerminalPane: {},
   loaded: false,
   pendingSync: [],
   previewDetections: {},
@@ -802,6 +830,7 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
     const isBoard = get().workspaces.find((w) => w.id === id)?.type === "board";
     const { [id]: removedLayout, ...remainingLayouts } = get().layouts;
     const { [id]: _restorable, ...remainingRestorable } = get().restorable;
+    const { [id]: _lastFocused, ...remainingLastFocused } = get().lastFocusedTerminalPane;
     for (const leaf of collectLeaves(removedLayout?.root ?? null)) {
       clearScrollback(leaf.session.scrollbackId);
     }
@@ -809,7 +838,7 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
     const next = get().workspaces.filter((w) => w.id !== id);
     const activeId = wasActive ? undefined : get().activeId;
     const pending = get().pendingSync.filter((p) => p !== id);
-    set({ workspaces: next, layouts: remainingLayouts, restorable: remainingRestorable, activeId, pendingSync: pending });
+    set({ workspaces: next, layouts: remainingLayouts, restorable: remainingRestorable, lastFocusedTerminalPane: remainingLastFocused, activeId, pendingSync: pending });
     await persistCache(next);
     await persistSessions(remainingLayouts, remainingRestorable);
     await persistPending(pending);
@@ -871,8 +900,20 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
       if (root !== layout.root) layout = { ...layout, root };
     }
 
+    // Seed the terminal-pane tracker from the rehydrated/active layout, so
+    // grab-mode Attach (#205) has a target right after a restart — before the
+    // user explicitly focuses any pane. No-ops if the active pane isn't
+    // terminal-kind (see trackTerminalFocus).
+    let lastFocusedTerminalPane = s.lastFocusedTerminalPane;
+    if (layout.root && layout.activeSessionId) {
+      const activeLeaf = findLeaf(layout.root, layout.activeSessionId);
+      if (activeLeaf) {
+        lastFocusedTerminalPane = trackTerminalFocus(s.lastFocusedTerminalPane, id, activeLeaf.session.kind, layout.activeSessionId);
+      }
+    }
+
     const layouts = { ...s.layouts, [id]: layout };
-    set({ activeId: id, workspaces, history, layouts, restorable });
+    set({ activeId: id, workspaces, history, layouts, restorable, lastFocusedTerminalPane });
     if (history !== s.history) void persistHistory(history);
     void persistCache(workspaces);
     void persistSessions(layouts, restorable);
@@ -900,7 +941,8 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
         w.id === workspaceId ? { ...w, sessionCount: sessionCountOf(root) } : w,
       );
       nextLayouts = { ...s.layouts, [workspaceId]: { root, activeSessionId: session.sessionId } };
-      return { workspaces: nextWorkspaces, layouts: nextLayouts };
+      const lastFocusedTerminalPane = trackTerminalFocus(s.lastFocusedTerminalPane, workspaceId, "watch", session.sessionId);
+      return { workspaces: nextWorkspaces, layouts: nextLayouts, lastFocusedTerminalPane };
     });
     if (nextWorkspaces) void persistCache(nextWorkspaces);
     if (nextLayouts) void persistSessions(nextLayouts, get().restorable);
@@ -920,6 +962,7 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
         focusedExisting = true;
         return {
           layouts: { ...s.layouts, [workspaceId]: { ...layout, activeSessionId: existing.session.sessionId } },
+          lastFocusedTerminalPane: trackTerminalFocus(s.lastFocusedTerminalPane, workspaceId, "script", existing.session.sessionId),
         };
       }
       const session: Session = {
@@ -934,7 +977,8 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
         w.id === workspaceId ? { ...w, sessionCount: sessionCountOf(root) } : w,
       );
       nextLayouts = { ...s.layouts, [workspaceId]: { root, activeSessionId: session.sessionId } };
-      return { workspaces: nextWorkspaces, layouts: nextLayouts };
+      const lastFocusedTerminalPane = trackTerminalFocus(s.lastFocusedTerminalPane, workspaceId, "script", session.sessionId);
+      return { workspaces: nextWorkspaces, layouts: nextLayouts, lastFocusedTerminalPane };
     });
     if (nextWorkspaces) void persistCache(nextWorkspaces);
     if (nextLayouts) void persistSessions(nextLayouts, get().restorable);
@@ -975,6 +1019,9 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
       const existing = collectLeaves(layout.root).find((l) => l.session.kind === "file");
       if (existing) {
         focusedExisting = true;
+        // File panes aren't terminal panes, so the last-focused-terminal-pane
+        // tracker is intentionally left untouched here (trackTerminalFocus
+        // would no-op on the "file" kind anyway).
         const root = replaceSession(layout.root!, existing.session.sessionId, (sess) => ({
           ...sess,
           name: file.name,
@@ -1009,7 +1056,8 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
         w.id === workspaceId ? { ...w, sessionCount: sessionCountOf(root) } : w,
       );
       nextLayouts = { ...s.layouts, [workspaceId]: { root, activeSessionId: session.sessionId } };
-      return { workspaces: nextWorkspaces, layouts: nextLayouts };
+      const lastFocusedTerminalPane = trackTerminalFocus(s.lastFocusedTerminalPane, workspaceId, kind, session.sessionId);
+      return { workspaces: nextWorkspaces, layouts: nextLayouts, lastFocusedTerminalPane };
     });
     if (nextWorkspaces) void persistCache(nextWorkspaces);
     if (nextLayouts) void persistSessions(nextLayouts, get().restorable);
@@ -1034,7 +1082,18 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
       nextWorkspaces = s.workspaces.map((w) =>
         w.id === workspaceId ? { ...w, sessionCount: sessionCountOf(root) } : w,
       );
-      return { layouts: nextLayouts, workspaces: nextWorkspaces };
+      let lastFocusedTerminalPane = s.lastFocusedTerminalPane;
+      if (lastFocusedTerminalPane[workspaceId] === sessionId) {
+        // The closed pane was the tracked one — fall back to another live
+        // terminal-kind pane in the same workspace (preferring the leaf the
+        // layout just re-activated), or clear the entry so nothing dangles.
+        const fallback =
+          remaining.find((l) => l.session.sessionId === activeSessionId && TERMINAL_PANE_KINDS.has(l.session.kind)) ??
+          remaining.find((l) => TERMINAL_PANE_KINDS.has(l.session.kind));
+        const { [workspaceId]: _cleared, ...rest } = lastFocusedTerminalPane;
+        lastFocusedTerminalPane = fallback ? { ...rest, [workspaceId]: fallback.session.sessionId } : rest;
+      }
+      return { layouts: nextLayouts, workspaces: nextWorkspaces, lastFocusedTerminalPane };
     });
     if (nextLayouts) {
       void persistSessions(nextLayouts, get().restorable);
@@ -1047,7 +1106,14 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
     set((s) => {
       const layout = s.layouts[workspaceId];
       if (!layout) return s;
-      return { layouts: { ...s.layouts, [workspaceId]: { ...layout, activeSessionId: sessionId } } };
+      const leaf = findLeaf(layout.root, sessionId);
+      const lastFocusedTerminalPane = leaf
+        ? trackTerminalFocus(s.lastFocusedTerminalPane, workspaceId, leaf.session.kind, sessionId)
+        : s.lastFocusedTerminalPane;
+      return {
+        layouts: { ...s.layouts, [workspaceId]: { ...layout, activeSessionId: sessionId } },
+        lastFocusedTerminalPane,
+      };
     });
     schedulePersist();
   },
@@ -1278,6 +1344,14 @@ export const useActiveWorkspace = () =>
 
 export const useActiveLayout = () =>
   useWorkspaces((s) => (s.activeId ? s.layouts[s.activeId] : undefined));
+
+// The last-focused terminal-kind pane for a given workspace (see
+// TERMINAL_PANE_KINDS/trackTerminalFocus) — undefined if none has been
+// focused yet, or the tracked pane was closed with no live fallback.
+// Returns the raw string | undefined from state, never a new literal, so
+// it's stable across renders per the project's Zustand selector convention.
+export const useLastFocusedTerminalPane = (workspaceId: string) =>
+  useWorkspaces((s) => s.lastFocusedTerminalPane[workspaceId]);
 
 // Global "needs a human" count — sums blocked sessions (leaves in the pane
 // tree, not workspaces) across every open workspace. Single source of truth
