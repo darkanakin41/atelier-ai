@@ -29,7 +29,7 @@ pub struct RateLimitWindow {
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase", tag = "status")]
 pub enum RateLimitStatus {
-    #[serde(rename = "available")]
+    #[serde(rename = "available", rename_all = "camelCase")]
     Available { five_hour: Option<RateLimitWindow>, seven_day: Option<RateLimitWindow> },
     #[serde(rename = "unavailable")]
     Unavailable { reason: String },
@@ -45,14 +45,14 @@ fn unavailable(reason: impl Into<String>) -> RateLimitStatus {
 #[derive(Deserialize, Debug, Default)]
 #[serde(rename_all = "snake_case")]
 struct RawUsageWindow {
-    percent: Option<f64>,
+    utilization: Option<f64>,
     resets_at: Option<Value>,
 }
 
 impl From<RawUsageWindow> for RateLimitWindow {
     fn from(raw: RawUsageWindow) -> Self {
         RateLimitWindow {
-            percent: raw.percent,
+            percent: raw.utilization,
             resets_at: raw.resets_at.map(|v| match v {
                 Value::String(s) => s,
                 other => other.to_string(),
@@ -168,8 +168,8 @@ mod tests {
     #[test]
     fn parses_successful_response_with_both_windows() {
         let body = r#"{
-            "five_hour": {"percent": 42.5, "resets_at": "2026-07-23T18:00:00Z"},
-            "seven_day": {"percent": 10.0, "resets_at": "2026-07-28T00:00:00Z"}
+            "five_hour": {"utilization": 42.5, "resets_at": "2026-07-23T18:00:00Z"},
+            "seven_day": {"utilization": 10.0, "resets_at": "2026-07-28T00:00:00Z"}
         }"#;
         let status = parse_usage_response(200, body);
         assert_eq!(
@@ -189,7 +189,7 @@ mod tests {
 
     #[test]
     fn normalizes_numeric_resets_at_to_a_string() {
-        let body = r#"{"five_hour": {"percent": 5.0, "resets_at": 1785000000}}"#;
+        let body = r#"{"five_hour": {"utilization": 5.0, "resets_at": 1785000000}}"#;
         let status = parse_usage_response(200, body);
         let RateLimitStatus::Available { five_hour, .. } = status else {
             panic!("expected Available");

@@ -42,7 +42,7 @@ export async function resolveRateLimit(rateLimit: Promise<RateLimitStatus>, time
 export function tightestWindow(status: RateLimitStatus): RateLimitWindow | null {
   if (status.status !== "available") return null;
   const windows = [status.fiveHour, status.sevenDay].filter(
-    (w): w is RateLimitWindow => w !== null && w.percent !== null,
+    (w): w is RateLimitWindow => w != null && w.percent !== null,
   );
   if (windows.length === 0) return null;
   return windows.reduce((tightest, w) => ((w.percent ?? 0) > (tightest.percent ?? 0) ? w : tightest));
