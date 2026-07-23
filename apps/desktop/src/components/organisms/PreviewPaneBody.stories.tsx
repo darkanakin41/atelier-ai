@@ -7,7 +7,7 @@ const meta = {
   component: PreviewPaneBody,
   tags: ["autodocs"],
   args: {
-    workspaceId: "ws-1",
+    paneId: "pane-1",
     url: "http://localhost:5173",
     detectedUrl: null,
     visible: true,

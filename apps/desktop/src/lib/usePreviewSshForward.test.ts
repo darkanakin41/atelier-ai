@@ -169,6 +169,35 @@ describe("usePreviewSshForward", () => {
     );
   });
 
+  it("scopes forwards by paneId — two hooks with different paneIds open independent forwards and don't collide", async () => {
+    mockInvoke.mockImplementation((cmd: string, args: { id?: string }) => {
+      if (cmd === "preview_ssh_forward_open") return Promise.resolve(args.id === "pane-a" ? 15000 : 15001);
+      return Promise.resolve(undefined);
+    });
+
+    const { unmount: unmountA } = renderHook(() =>
+      usePreviewSshForward("pane-a", "myhost", "http://localhost:5173"),
+    );
+    renderHook(() => usePreviewSshForward("pane-b", "myhost", "http://localhost:5173"));
+
+    expect(mockInvoke).toHaveBeenCalledWith("preview_ssh_forward_open", {
+      id: "pane-a",
+      host: "myhost",
+      remotePort: 5173,
+    });
+    expect(mockInvoke).toHaveBeenCalledWith("preview_ssh_forward_open", {
+      id: "pane-b",
+      host: "myhost",
+      remotePort: 5173,
+    });
+
+    unmountA();
+    await waitFor(() =>
+      expect(mockInvoke).toHaveBeenCalledWith("preview_ssh_forward_close", { id: "pane-a" }),
+    );
+    expect(mockInvoke).not.toHaveBeenCalledWith("preview_ssh_forward_close", { id: "pane-b" });
+  });
+
   it("dismissError clears the error", async () => {
     mockInvoke.mockRejectedValueOnce("connection refused");
     const { result } = renderHook(() => usePreviewSshForward("ws-1", "myhost", "http://localhost:5173"));

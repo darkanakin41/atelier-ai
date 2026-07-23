@@ -9,9 +9,14 @@ import { extractPreviewPort, rewritePreviewUrl } from "./previewUrl";
  * `127.0.0.1:<localPort>` address, since the remote's own `localhost:PORT` is
  * unreachable from this machine's WebView2. The forward is torn down whenever
  * `url`/`remoteHost` change and on unmount.
+ *
+ * `paneId` scopes the forward's identity — it must match the id used by
+ * `usePreviewIpc` for the same pane (`PreviewPaneBody` passes both the same
+ * per-pane id) so that two Preview panes in the same remote workspace get
+ * independent forwards instead of colliding on `SshForwardMap::reserve`.
  */
 export function usePreviewSshForward(
-  workspaceId: string,
+  paneId: string,
   remoteHost: string | undefined,
   url: string | null,
 ): { resolvedUrl: string | null; error: string | null; dismissError: () => void } {
@@ -40,7 +45,7 @@ export function usePreviewSshForward(
     // before open finishes server-side can leak the forward and get the next open
     // rejected by #197's "already open" guard.
     const openSettled = invoke<number>("preview_ssh_forward_open", {
-      id: workspaceId,
+      id: paneId,
       host: remoteHost,
       remotePort,
     })
@@ -56,10 +61,10 @@ export function usePreviewSshForward(
     return () => {
       cancelled = true;
       openSettled.finally(() => {
-        invoke("preview_ssh_forward_close", { id: workspaceId }).catch(() => {});
+        invoke("preview_ssh_forward_close", { id: paneId }).catch(() => {});
       });
     };
-  }, [workspaceId, remoteHost, url]);
+  }, [paneId, remoteHost, url]);
 
   return { resolvedUrl, error, dismissError: () => setError(null) };
 }

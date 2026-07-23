@@ -6,7 +6,7 @@ import { usePreviewIpc } from "@/lib/usePreviewIpc";
 import { usePreviewSshForward } from "@/lib/usePreviewSshForward";
 
 type Props = {
-  workspaceId: string;
+  paneId: string;
   url: string | null;
   detectedUrl: string | null;
   visible: boolean;
@@ -14,13 +14,13 @@ type Props = {
   onOpenUrl: (url: string) => void;
 };
 
-export function PreviewPaneBody({ workspaceId, url, detectedUrl, visible, remoteHost, onOpenUrl }: Props) {
+export function PreviewPaneBody({ paneId, url, detectedUrl, visible, remoteHost, onOpenUrl }: Props) {
   const panelRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
-  const { resolvedUrl, error: forwardError, dismissError: dismissForwardError } = usePreviewSshForward(workspaceId, remoteHost, url);
+  const { resolvedUrl, error: forwardError, dismissError: dismissForwardError } = usePreviewSshForward(paneId, remoteHost, url);
 
-  usePreviewIpc(workspaceId, resolvedUrl, visible, panelRef, setError);
+  usePreviewIpc(paneId, resolvedUrl, visible, panelRef, setError);
 
   const handleNavigate = () => {
     if (inputRef.current) onOpenUrl(inputRef.current.value);
@@ -41,7 +41,7 @@ export function PreviewPaneBody({ workspaceId, url, detectedUrl, visible, remote
         <input
           key={url ?? ""}
           ref={inputRef}
-          id={`preview-url-${workspaceId}`}
+          id={`preview-url-${paneId}`}
           aria-label="Preview URL"
           defaultValue={url ?? detectedUrl ?? ""}
           placeholder="http://localhost:3000"

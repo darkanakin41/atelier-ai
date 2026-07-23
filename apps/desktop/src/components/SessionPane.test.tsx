@@ -546,7 +546,42 @@ describe("SessionPane preview kind", () => {
     );
     const calls = vi.mocked(PreviewPaneBody).mock.calls;
     const call = calls[calls.length - 1]?.[0];
-    expect(call).toMatchObject({ workspaceId: "ws-7", url: "http://localhost:5173", visible: false });
+    expect(call).toMatchObject({ url: "http://localhost:5173", visible: false });
+  });
+
+  it("passes session.sessionId as paneId to PreviewPaneBody", () => {
+    render(
+      <SessionPane
+        {...baseProps}
+        workspaceId="ws-7"
+        session={makeSession({ kind: "preview", sessionId: "session-abc" })}
+      />,
+    );
+    const calls = vi.mocked(PreviewPaneBody).mock.calls;
+    const call = calls[calls.length - 1]?.[0];
+    expect(call).toMatchObject({ paneId: "session-abc" });
+  });
+
+  it("passes distinct paneId props for two preview panes sharing the same workspaceId", () => {
+    const { rerender } = render(
+      <SessionPane
+        {...baseProps}
+        workspaceId="ws-7"
+        session={makeSession({ kind: "preview", sessionId: "session-a" })}
+      />,
+    );
+    let calls = vi.mocked(PreviewPaneBody).mock.calls;
+    expect(calls[calls.length - 1]?.[0]).toMatchObject({ paneId: "session-a" });
+
+    rerender(
+      <SessionPane
+        {...baseProps}
+        workspaceId="ws-7"
+        session={makeSession({ kind: "preview", sessionId: "session-b" })}
+      />,
+    );
+    calls = vi.mocked(PreviewPaneBody).mock.calls;
+    expect(calls[calls.length - 1]?.[0]).toMatchObject({ paneId: "session-b" });
   });
 
   it("passes the workspace's detected dev-server url through to PreviewPaneBody", () => {

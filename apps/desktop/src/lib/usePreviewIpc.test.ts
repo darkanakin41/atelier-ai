@@ -134,6 +134,45 @@ describe("usePreviewIpc", () => {
     });
   });
 
+  it("scopes calls by paneId — two hooks with different paneIds open and close independently", async () => {
+    const divA = document.createElement("div");
+    const divB = document.createElement("div");
+    vi.spyOn(divA, "getBoundingClientRect").mockReturnValue(NON_ZERO_RECT);
+    vi.spyOn(divB, "getBoundingClientRect").mockReturnValue(NON_ZERO_RECT);
+    const panelRefA = { current: divA } as any;
+    const panelRefB = { current: divB } as any;
+
+    const { unmount: unmountA } = renderHook(() =>
+      usePreviewIpc("pane-a", "http://localhost:5173", true, panelRefA, vi.fn()),
+    );
+    renderHook(() => usePreviewIpc("pane-b", "http://localhost:5173", true, panelRefB, vi.fn()));
+
+    await waitFor(() =>
+      expect(mockInvoke).toHaveBeenCalledWith(
+        "preview_open",
+        expect.objectContaining({ id: "pane-a" }),
+      ),
+    );
+    await waitFor(() =>
+      expect(mockInvoke).toHaveBeenCalledWith(
+        "preview_open",
+        expect.objectContaining({ id: "pane-b" }),
+      ),
+    );
+
+    unmountA();
+    await waitFor(() =>
+      expect(mockInvoke).toHaveBeenCalledWith(
+        "preview_close",
+        expect.objectContaining({ id: "pane-a" }),
+      ),
+    );
+    expect(mockInvoke).not.toHaveBeenCalledWith(
+      "preview_close",
+      expect.objectContaining({ id: "pane-b" }),
+    );
+  });
+
   it("clears the error via onError(null) when url changes after a failed open", async () => {
     mockInvoke.mockRejectedValueOnce("WebView2 init failed");
     const onError = vi.fn();

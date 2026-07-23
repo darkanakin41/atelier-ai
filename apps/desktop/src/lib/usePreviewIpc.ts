@@ -3,15 +3,15 @@ import { invoke } from "@tauri-apps/api/core";
 
 let nextPreviewGen = 0;
 
-export function computeBounds(el: HTMLDivElement, workspaceId: string) {
+export function computeBounds(el: HTMLDivElement, paneId: string) {
   const rect = el.getBoundingClientRect();
   // a 0×0 rect means layout hasn't settled yet.
   if (rect.width === 0 || rect.height === 0) return null;
-  return { id: workspaceId, x: rect.left, y: rect.top, w: rect.width, h: rect.height };
+  return { id: paneId, x: rect.left, y: rect.top, w: rect.width, h: rect.height };
 }
 
 export function usePreviewIpc(
-  workspaceId: string,
+  paneId: string,
   url: string | null,
   visible: boolean,
   panelRef: React.RefObject<HTMLDivElement | null>,
@@ -36,7 +36,7 @@ export function usePreviewIpc(
     let pendingResize = false;
 
     const sendBounds = async () => {
-      const bounds = computeBounds(el, workspaceId);
+      const bounds = computeBounds(el, paneId);
       if (!bounds) return;
       try {
         if (!openedRef.current) {
@@ -49,13 +49,13 @@ export function usePreviewIpc(
           await invoke("preview_open", { ...bounds, url, gen, visible: openedVisible });
           openedRef.current = true;
           if (cancelled) {
-            invoke("preview_close", { id: workspaceId, gen }).catch(() => {});
+            invoke("preview_close", { id: paneId, gen }).catch(() => {});
             return;
           }
           // visible may have flipped in either direction while preview_open was
           // in-flight — reconcile against the value it was actually opened with.
           if (visibleRef.current !== openedVisible) {
-            invoke("preview_set_visible", { id: workspaceId, visible: visibleRef.current, gen }).catch(() => {});
+            invoke("preview_set_visible", { id: paneId, visible: visibleRef.current, gen }).catch(() => {});
           }
           if (!visibleRef.current) return;
           void sendBounds();
@@ -98,22 +98,22 @@ export function usePreviewIpc(
       ro.disconnect();
       window.removeEventListener("resize", onWindowEvent);
       window.removeEventListener("scroll", onWindowEvent, true);
-      invoke("preview_close", { id: workspaceId, gen }).catch(() => {});
+      invoke("preview_close", { id: paneId, gen }).catch(() => {});
     };
-  }, [workspaceId, url]);
+  }, [paneId, url]);
 
   useEffect(() => {
     if (!openedRef.current) return;
     // Best-effort show/hide/resize — a stale webview here is already being torn down
     // by effect 1's cleanup, so failures aren't surfaced via onError.
-    invoke("preview_set_visible", { id: workspaceId, visible, gen: genRef.current }).catch(() => {});
+    invoke("preview_set_visible", { id: paneId, visible, gen: genRef.current }).catch(() => {});
     if (!visible) return;
     const el = panelRef.current;
     if (!el) return;
-    const bounds = computeBounds(el, workspaceId);
+    const bounds = computeBounds(el, paneId);
     if (!bounds) return;
     invoke("preview_resize", { ...bounds, gen: genRef.current }).catch(() => {});
     // refs (panelRef, openedRef via genRef) are intentionally excluded — they aren't reactive
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, workspaceId]);
+  }, [visible, paneId]);
 }
