@@ -12,11 +12,24 @@ export const GRAB_BUDGET = {
   maxNearbyTextEntryLength: 200,
   maxScreenshotBytes: 2 * 1024 * 1024,
   maxUserCommentLength: 4000,
+  maxClassesCount: 50,
+  maxClassNameLength: 100,
+  maxComputedStyleValueLength: 200,
+  maxUrlLength: 2000,
+  maxTitleLength: 500,
+  maxRoleLength: 100,
+  maxAccessibleNameLength: 500,
+  maxReactComponentNameLength: 200,
+  maxReactSourceFileLength: 500,
 } as const;
 
+// Base64 encodes at ~4/3 the raw byte size; the *2 factor leaves headroom for
+// the "data:image/png;base64," prefix without needing an exact computation.
+const MAX_SCREENSHOT_DATA_URL_LENGTH = GRAB_BUDGET.maxScreenshotBytes * 2;
+
 // Attribute names allowed to pass through capture untouched. Anything not on
-// this list — or whose name/value matches GRAB_SECRET_PATTERNS — is dropped
-// or redacted by redactGrabAttributes.
+// this list — or whose name/value looks like a secret — is dropped or
+// redacted by sanitizeGrabAttributes.
 export const GRAB_SAFE_ATTRIBUTE_NAMES = [
   "id",
   "class",
@@ -40,42 +53,63 @@ export const GRAB_SAFE_ATTRIBUTE_NAMES = [
   "data-testid",
 ] as const;
 
-// Case-insensitive patterns matched against both attribute names and values
-// to catch anything that looks like a credential/token/secret, even on
-// attributes not otherwise on the safe allowlist (e.g. custom `data-*`
-// attributes a site author added).
-export const GRAB_SECRET_PATTERNS: RegExp[] = [
-  /access[_-]?token/i,
-  /api[_-]?key/i,
-  /auth(orization)?/i,
-  /bearer/i,
-  /client[_-]?secret/i,
-  /credential/i,
-  /csrf/i,
-  /password/i,
-  /private[_-]?key/i,
-  /secret/i,
-  /session[_-]?id/i,
-  /token/i,
-];
+// Word-boundary-anchored, case-insensitive patterns matched against
+// attribute *names* to catch anything that looks like a credential/token
+// field, even on attributes not otherwise on the safe allowlist (e.g.
+// custom `data-*` attributes a site author added). Anchored so e.g. `author`
+// doesn't false-positive on `auth`.
+export const GRAB_SECRET_NAME_PATTERNS: readonly RegExp[] = Object.freeze([
+  /\baccess[_-]?token\b/i,
+  /\bapi[_-]?key\b/i,
+  /\bauth(orization)?\b/i,
+  /\bbearer\b/i,
+  /\bclient[_-]?secret\b/i,
+  /\bcredential\b/i,
+  /\bcsrf(?:[_-]?token)?\b/i,
+  /\bpassword\b/i,
+  /\bprivate[_-]?key\b/i,
+  /\bsecret\b/i,
+  /\bsession[_-]?id\b/i,
+  /\btoken\b/i,
+]);
+
+// Shape-based patterns matched against attribute/text *values* to catch
+// actual secrets regardless of the surrounding attribute name — keyword
+// matching on values alone is both too broad (redacts ordinary prose like
+// `title="Reset your password"`) and too narrow (misses a bare JWT/AWS/
+// Stripe key with no nearby keyword), so real secrets are caught by shape.
+export const GRAB_SECRET_VALUE_PATTERNS: readonly RegExp[] = Object.freeze([
+  /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/, // JWT
+  /\bAKIA[0-9A-Z]{16}\b/, // AWS access key id
+  /\b(sk|pk|rk)_(live|test)_[A-Za-z0-9]{16,}\b/, // Stripe-style secret/publishable key
+  /\bghp_[A-Za-z0-9]{36}\b/, // GitHub personal access token
+  /\b[A-Za-z0-9+/]{40,}={0,2}\b/, // long base64 blob (session/opaque token)
+  /\b[0-9a-f]{40,}\b/i, // long hex blob (session/opaque token)
+]);
 
 const REDACTED = "[redacted]";
 
-function looksSecret(name: string, value: string): boolean {
-  return GRAB_SECRET_PATTERNS.some((pattern) => pattern.test(name) || pattern.test(value));
+function looksLikeSecretName(name: string): boolean {
+  return GRAB_SECRET_NAME_PATTERNS.some((pattern) => pattern.test(name));
+}
+
+function looksLikeSecretValue(value: string): boolean {
+  return GRAB_SECRET_VALUE_PATTERNS.some((pattern) => pattern.test(value));
 }
 
 // Filters a raw DOM attribute map down to the safe allowlist, redacting any
-// value whose attribute name or value looks like a secret. Non-allowlisted
+// attribute whose name looks like a credential field or whose value looks
+// like an actual secret (JWT/AWS/Stripe/opaque-token shaped), regardless of
+// whether the attribute name is otherwise allowlisted. Non-allowlisted
 // attributes are dropped entirely (not just unredacted-but-omitted) unless
-// they match a secret pattern, in which case they're kept but redacted so
-// capture output still communicates "this attribute existed".
-export function redactGrabAttributes(attributes: Record<string, string>): Record<string, string> {
+// they look secret, in which case they're kept but redacted so capture
+// output still communicates "this attribute existed".
+export function sanitizeGrabAttributes(attributes: Record<string, string>): Record<string, string> {
   const result: Record<string, string> = {};
 
   for (const [name, value] of Object.entries(attributes)) {
     const isSafe = (GRAB_SAFE_ATTRIBUTE_NAMES as readonly string[]).includes(name);
-    const isSecret = looksSecret(name, value);
+    const isSecret = looksLikeSecretName(name) || looksLikeSecretValue(value);
 
     if (isSecret) {
       result[name] = REDACTED;
@@ -84,6 +118,18 @@ export function redactGrabAttributes(attributes: Record<string, string>): Record
     }
   }
 
+  return result;
+}
+
+// Scrubs secret-shaped substrings (JWT/AWS/Stripe/opaque-token) out of free
+// text — for #201/#202 to apply to htmlSnippet/textSnippet/nearbyText before
+// they enter a BrowserGrabTarget, since those fields carry raw page content
+// that sanitizeGrabAttributes (attribute-map-only) never sees.
+export function redactSecretsInText(text: string): string {
+  let result = text;
+  for (const pattern of GRAB_SECRET_VALUE_PATTERNS) {
+    result = result.replace(new RegExp(pattern.source, pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`), REDACTED);
+  }
   return result;
 }
 
@@ -102,55 +148,60 @@ export const BrowserGrabRectSchema = z.object({
 export type BrowserGrabRect = z.infer<typeof BrowserGrabRectSchema>;
 
 export const BrowserGrabAccessibilitySchema = z.object({
-  role: z.string().nullable(),
-  accessibleName: z.string().nullable(),
+  role: z.string().max(GRAB_BUDGET.maxRoleLength).nullable(),
+  accessibleName: z.string().max(GRAB_BUDGET.maxAccessibleNameLength).nullable(),
 });
 export type BrowserGrabAccessibility = z.infer<typeof BrowserGrabAccessibilitySchema>;
 
+const computedStyleValue = z.string().max(GRAB_BUDGET.maxComputedStyleValueLength);
+
 export const BrowserGrabComputedStylesSchema = z.object({
-  display: z.string(),
-  position: z.string(),
-  width: z.string(),
-  height: z.string(),
-  margin: z.string(),
-  padding: z.string(),
-  color: z.string(),
-  backgroundColor: z.string(),
-  border: z.string(),
-  borderRadius: z.string(),
-  fontFamily: z.string(),
-  fontSize: z.string(),
-  fontWeight: z.string(),
-  lineHeight: z.string(),
-  textAlign: z.string(),
-  zIndex: z.string(),
+  display: computedStyleValue,
+  position: computedStyleValue,
+  width: computedStyleValue,
+  height: computedStyleValue,
+  margin: computedStyleValue,
+  padding: computedStyleValue,
+  color: computedStyleValue,
+  backgroundColor: computedStyleValue,
+  border: computedStyleValue,
+  borderRadius: computedStyleValue,
+  fontFamily: computedStyleValue,
+  fontSize: computedStyleValue,
+  fontWeight: computedStyleValue,
+  lineHeight: computedStyleValue,
+  textAlign: computedStyleValue,
+  zIndex: computedStyleValue,
 });
 export type BrowserGrabComputedStyles = z.infer<typeof BrowserGrabComputedStylesSchema>;
 
 export const BrowserGrabTargetSchema = z.object({
   selector: z.string().max(GRAB_BUDGET.maxSelectorLength),
   domPath: z.string().max(GRAB_BUDGET.maxDomPathLength),
-  classes: z.array(z.string()),
+  classes: z.array(z.string().max(GRAB_BUDGET.maxClassNameLength)).max(GRAB_BUDGET.maxClassesCount),
   accessibility: BrowserGrabAccessibilitySchema,
   computedStyles: BrowserGrabComputedStylesSchema,
   htmlSnippet: z.string().max(GRAB_BUDGET.maxHtmlSnippetLength),
   textSnippet: z.string().max(GRAB_BUDGET.maxTextSnippetLength),
   nearbyText: z.array(z.string().max(GRAB_BUDGET.maxNearbyTextEntryLength)).max(GRAB_BUDGET.maxNearbyTextEntries),
-  reactComponentName: z.string().nullable(),
-  reactSourceFile: z.string().nullable(),
+  reactComponentName: z.string().max(GRAB_BUDGET.maxReactComponentNameLength).nullable(),
+  reactSourceFile: z.string().max(GRAB_BUDGET.maxReactSourceFileLength).nullable(),
   rect: BrowserGrabRectSchema,
 });
 export type BrowserGrabTarget = z.infer<typeof BrowserGrabTargetSchema>;
 
 export const BrowserGrabScreenshotSchema = z.object({
-  dataUrl: z.string().regex(/^data:image\/png;base64,/),
+  dataUrl: z
+    .string()
+    .max(MAX_SCREENSHOT_DATA_URL_LENGTH)
+    .regex(/^data:image\/png;base64,/),
   byteSize: z.number().int().nonnegative().max(GRAB_BUDGET.maxScreenshotBytes),
 });
 export type BrowserGrabScreenshot = z.infer<typeof BrowserGrabScreenshotSchema>;
 
 export const BrowserGrabPageContextSchema = z.object({
-  url: z.string(),
-  title: z.string(),
+  url: z.string().max(GRAB_BUDGET.maxUrlLength),
+  title: z.string().max(GRAB_BUDGET.maxTitleLength),
 });
 export type BrowserGrabPageContext = z.infer<typeof BrowserGrabPageContextSchema>;
 
