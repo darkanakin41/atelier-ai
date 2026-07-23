@@ -1,0 +1,143 @@
+import { describe, it, expect } from "vitest";
+import type { BrowserGrabPayload, GrabIntent, GrabPriority } from "@atelier/shared";
+import { formatGrabPayloadAsMarkdown } from "./formatGrabPayloadAsMarkdown";
+
+const baseComputedStyles = {
+  display: "flex",
+  position: "static",
+  width: "10px",
+  height: "20px",
+  margin: "0px",
+  padding: "0px",
+  color: "rgb(0,0,0)",
+  backgroundColor: "rgb(255,255,255)",
+  border: "0px",
+  borderRadius: "0px",
+  fontFamily: "sans-serif",
+  fontSize: "14px",
+  fontWeight: "400",
+  lineHeight: "20px",
+  textAlign: "left",
+  zIndex: "auto",
+};
+
+function basePayload(overrides: Partial<BrowserGrabPayload> = {}): BrowserGrabPayload {
+  return {
+    target: {
+      selector: "div:nth-of-type(1)",
+      domPath: "div:nth-of-type(1)",
+      classes: ["foo", "bar"],
+      accessibility: { role: "button", accessibleName: "Submit" },
+      computedStyles: baseComputedStyles,
+      htmlSnippet: "<div>hi</div>",
+      textSnippet: "hi",
+      nearbyText: ["before", "after"],
+      reactComponentName: "MyButton",
+      reactSourceFile: "src/Button.tsx:10",
+      rect: { x: 1, y: 2, width: 3, height: 4 },
+    },
+    screenshot: { dataUrl: "data:image/png;base64,abc123", byteSize: 42 },
+    pageContext: { url: "http://localhost:5173/page", title: "My Page" },
+    intent: "fix",
+    priority: "blocking",
+    userComment: "This button is broken",
+    timestamp: "2026-07-23T12:00:00.000Z",
+    ...overrides,
+  };
+}
+
+describe("formatGrabPayloadAsMarkdown", () => {
+  it("puts the user comment first, prefixed by intent/priority", () => {
+    const md = formatGrabPayloadAsMarkdown(basePayload());
+    const lines = md.split("\n");
+    expect(lines[0]).toBe("**Fix** (blocking):");
+    expect(lines[1]).toBe("This button is broken");
+  });
+
+  it("trims whitespace from the user comment", () => {
+    const md = formatGrabPayloadAsMarkdown(basePayload({ userComment: "  spaced  " }));
+    expect(md).toContain("\nspaced\n");
+  });
+
+  it("falls back to a placeholder when userComment is empty", () => {
+    const md = formatGrabPayloadAsMarkdown(basePayload({ userComment: "" }));
+    expect(md).toContain("_(no comment provided)_");
+  });
+
+  it("falls back to a placeholder when userComment is only whitespace", () => {
+    const md = formatGrabPayloadAsMarkdown(basePayload({ userComment: "   " }));
+    expect(md).toContain("_(no comment provided)_");
+  });
+
+  it("includes the selector and page url", () => {
+    const md = formatGrabPayloadAsMarkdown(basePayload());
+    expect(md).toContain("Element: `div:nth-of-type(1)`");
+    expect(md).toContain("Page: http://localhost:5173/page");
+  });
+
+  it("includes accessible name and role when both present", () => {
+    const md = formatGrabPayloadAsMarkdown(basePayload());
+    expect(md).toContain("Accessible name/role: Submit / button");
+  });
+
+  it("includes accessible name/role with a dash placeholder for the missing half when only role is present", () => {
+    const md = formatGrabPayloadAsMarkdown(
+      basePayload({ target: { ...basePayload().target, accessibility: { role: "button", accessibleName: null } } }),
+    );
+    expect(md).toContain("Accessible name/role: — / button");
+  });
+
+  it("includes accessible name/role with a dash placeholder for the missing half when only accessibleName is present", () => {
+    const md = formatGrabPayloadAsMarkdown(
+      basePayload({ target: { ...basePayload().target, accessibility: { role: null, accessibleName: "Submit" } } }),
+    );
+    expect(md).toContain("Accessible name/role: Submit / —");
+  });
+
+  it("omits the accessible name/role line when both are null", () => {
+    const md = formatGrabPayloadAsMarkdown(
+      basePayload({ target: { ...basePayload().target, accessibility: { role: null, accessibleName: null } } }),
+    );
+    expect(md).not.toContain("Accessible name/role");
+  });
+
+  it("notes a screenshot is attached without dumping the data URI", () => {
+    const md = formatGrabPayloadAsMarkdown(basePayload());
+    expect(md).toContain("(screenshot attached)");
+    expect(md).not.toContain("data:image/png;base64,abc123");
+  });
+
+  it("omits the screenshot note when there is no screenshot", () => {
+    const md = formatGrabPayloadAsMarkdown(basePayload({ screenshot: null }));
+    expect(md).not.toContain("screenshot attached");
+  });
+
+  it("includes the html snippet in a fenced code block", () => {
+    const md = formatGrabPayloadAsMarkdown(basePayload());
+    expect(md).toContain("```html\n<div>hi</div>\n```");
+  });
+
+  it("includes nearby text as a bulleted list when present", () => {
+    const md = formatGrabPayloadAsMarkdown(basePayload());
+    expect(md).toContain("Nearby text:");
+    expect(md).toContain("- before");
+    expect(md).toContain("- after");
+  });
+
+  it("omits the nearby text section when empty", () => {
+    const md = formatGrabPayloadAsMarkdown(basePayload({ target: { ...basePayload().target, nearbyText: [] } }));
+    expect(md).not.toContain("Nearby text:");
+  });
+
+  const intents: GrabIntent[] = ["fix", "change", "question", "approve"];
+  it.each(intents)("labels the %s intent correctly", (intent) => {
+    const md = formatGrabPayloadAsMarkdown(basePayload({ intent }));
+    expect(md.split("\n")[0]).toMatch(/^\*\*\w+\*\* \(blocking\):$/);
+  });
+
+  const priorities: GrabPriority[] = ["blocking", "important", "suggestion"];
+  it.each(priorities)("labels the %s priority correctly", (priority) => {
+    const md = formatGrabPayloadAsMarkdown(basePayload({ priority }));
+    expect(md.split("\n")[0]).toBe(`**Fix** (${priority}):`);
+  });
+});

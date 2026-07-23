@@ -561,7 +561,7 @@ describe("SessionPane preview kind", () => {
     );
     const calls = vi.mocked(PreviewPaneBody).mock.calls;
     const call = calls[calls.length - 1]?.[0];
-    expect(call).toMatchObject({ url: "http://localhost:5173", visible: false });
+    expect(call).toMatchObject({ url: "http://localhost:5173", workspaceId: "ws-7", visible: false });
   });
 
   it("passes session.sessionId as paneId to PreviewPaneBody", () => {

@@ -8,6 +8,7 @@ const meta = {
   tags: ["autodocs"],
   args: {
     paneId: "pane-1",
+    workspaceId: "workspace-1",
     url: "http://localhost:5173",
     detectedUrl: null,
     visible: true,
