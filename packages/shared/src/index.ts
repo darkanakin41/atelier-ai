@@ -12,3 +12,4 @@ export * from "./types/machine.js";
 export * from "./types/machine-control.js";
 export * from "./types/activityDigest.js";
 export * from "./types/statusEvent.js";
+export * from "./types/grabPayload.js";
