@@ -142,6 +142,7 @@ export function PreviewPaneBody({ paneId, workspaceId, url, detectedUrl, visible
           // Copy (#207) is a separate, later ticket — wired here once it lands.
           onCopy={() => {}}
           onAttach={handleAttach}
+          onError={setError}
         />
       )}
 
