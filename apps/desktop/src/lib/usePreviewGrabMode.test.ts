@@ -53,6 +53,7 @@ function fullSelectionPayload(overrides: Partial<GrabSelection> = {}): GrabSelec
     y: 2,
     width: 3,
     height: 4,
+    screenshot: { dataUrl: "data:image/png;base64,abc123", byteSize: 42 },
     ...overrides,
   };
 }
@@ -130,7 +131,28 @@ describe("usePreviewGrabMode", () => {
       y: 2,
       width: 3,
       height: 4,
+      screenshot: { dataUrl: "data:image/png;base64,abc123", byteSize: 42 },
     });
+  });
+
+  it("passes screenshot through sanitizeSelection unchanged", async () => {
+    const handler = renderWithHandler();
+
+    const { result } = renderHook(() => usePreviewGrabMode("ws-1"));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    act(() => {
+      handler({ payload: fullSelectionPayload({ screenshot: null }) });
+    });
+    expect(result.current.lastSelection?.screenshot).toBeNull();
+
+    const screenshot = { dataUrl: "data:image/png;base64,xyz789", byteSize: 99 };
+    act(() => {
+      handler({ payload: fullSelectionPayload({ screenshot }) });
+    });
+    expect(result.current.lastSelection?.screenshot).toEqual(screenshot);
   });
 
   it("ignores events for a different workspace id", async () => {

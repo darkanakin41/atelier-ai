@@ -1,0 +1,218 @@
+import { describe, it, expect, vi, beforeAll } from "vitest";
+import { render, screen, fireEvent } from "@testing-library/react";
+import { GrabConfirmationSheet } from "./GrabConfirmationSheet";
+import type { GrabSelection } from "@/lib/usePreviewGrabMode";
+
+beforeAll(() => {
+  // jsdom lacks these APIs that Radix Select relies on for pointer interaction.
+  Element.prototype.hasPointerCapture = () => false;
+  Element.prototype.setPointerCapture = () => {};
+  Element.prototype.releasePointerCapture = () => {};
+  Element.prototype.scrollIntoView = () => {};
+});
+
+const baseComputedStyles = {
+  display: "flex",
+  position: "static",
+  width: "10px",
+  height: "20px",
+  margin: "0px",
+  padding: "0px",
+  color: "rgb(0,0,0)",
+  backgroundColor: "rgb(255,255,255)",
+  border: "0px",
+  borderRadius: "0px",
+  fontFamily: "sans-serif",
+  fontSize: "14px",
+  fontWeight: "400",
+  lineHeight: "20px",
+  textAlign: "left",
+  zIndex: "auto",
+};
+
+function baseSelection(overrides: Partial<GrabSelection> = {}): GrabSelection {
+  return {
+    type: "select",
+    selector: "div.card > button",
+    domPath: "div.card > button",
+    classes: ["card", "primary"],
+    accessibility: { role: "button", accessibleName: "Submit form" },
+    computedStyles: baseComputedStyles,
+    htmlSnippet: "<button class=\"card primary\">Submit</button>",
+    textSnippet: "Submit",
+    nearbyText: ["Are you sure?", "Discard changes?"],
+    reactComponentName: "SubmitButton",
+    reactSourceFile: "src/SubmitButton.tsx:12",
+    x: 10,
+    y: 20,
+    width: 120,
+    height: 40,
+    screenshot: null,
+    ...overrides,
+  };
+}
+
+const pageContext = { url: "http://localhost:5173/form", title: "Checkout" };
+
+function renderSheet(overrides: Partial<React.ComponentProps<typeof GrabConfirmationSheet>> = {}) {
+  const onOpenChange = vi.fn();
+  const onCopy = vi.fn();
+  const onAttach = vi.fn();
+  const utils = render(
+    <GrabConfirmationSheet
+      open
+      onOpenChange={onOpenChange}
+      selection={baseSelection()}
+      pageContext={pageContext}
+      onCopy={onCopy}
+      onAttach={onAttach}
+      {...overrides}
+    />,
+  );
+  return { ...utils, onOpenChange, onCopy, onAttach };
+}
+
+describe("GrabConfirmationSheet", () => {
+  it("renders the page url/title, selector, dimensions, and HTML snippet as escaped text", () => {
+    renderSheet();
+    expect(screen.getByText("Checkout")).toBeInTheDocument();
+    expect(screen.getByText("http://localhost:5173/form")).toBeInTheDocument();
+    expect(screen.getByText("div.card > button")).toBeInTheDocument();
+    expect(screen.getByText(/120×40/)).toBeInTheDocument();
+    expect(screen.getByText('<button class="card primary">Submit</button>')).toBeInTheDocument();
+  });
+
+  it("renders nearby text entries", () => {
+    renderSheet();
+    expect(screen.getByText("Are you sure?")).toBeInTheDocument();
+    expect(screen.getByText("Discard changes?")).toBeInTheDocument();
+  });
+
+  it("never renders htmlSnippet as parsed HTML — it stays as literal escaped text", () => {
+    renderSheet({
+      selection: baseSelection({ htmlSnippet: '<img src=x onerror="window.__pwned = true">' }),
+    });
+    expect(screen.getByText('<img src=x onerror="window.__pwned = true">')).toBeInTheDocument();
+    expect(document.querySelector('img[src="x"]')).not.toBeInTheDocument();
+    expect((window as unknown as { __pwned?: boolean }).__pwned).toBeUndefined();
+  });
+
+  it("renders a valid screenshot as an img", () => {
+    renderSheet({
+      selection: baseSelection({ screenshot: { dataUrl: "data:image/png;base64,abc123", byteSize: 42 } }),
+    });
+    const img = screen.getByRole("img", { name: /captured screenshot/i });
+    expect(img).toHaveAttribute("src", "data:image/png;base64,abc123");
+  });
+
+  it("omits the screenshot image when the dataUrl does not validate", () => {
+    renderSheet({
+      selection: baseSelection({
+        screenshot: { dataUrl: "data:text/html,<script>alert(1)</script>", byteSize: 10 },
+      }),
+    });
+    expect(screen.queryByRole("img", { name: /captured screenshot/i })).not.toBeInTheDocument();
+  });
+
+  it("omits the screenshot image when there is none", () => {
+    renderSheet({ selection: baseSelection({ screenshot: null }) });
+    expect(screen.queryByRole("img", { name: /captured screenshot/i })).not.toBeInTheDocument();
+  });
+
+  it("defaults intent to change and priority to suggestion", () => {
+    renderSheet();
+    expect(screen.getByRole("combobox", { name: /intent/i })).toHaveTextContent("Change");
+    expect(screen.getByRole("combobox", { name: /priority/i })).toHaveTextContent("Suggestion");
+  });
+
+  it("Copy and Attach are enabled by default (sensible defaults, no forced extra interaction)", () => {
+    renderSheet();
+    expect(screen.getByRole("button", { name: /^copy$/i })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /attach to ai/i })).toBeEnabled();
+  });
+
+  it("calls onCopy with the assembled payload when Copy is clicked", () => {
+    const { onCopy } = renderSheet();
+    fireEvent.click(screen.getByRole("button", { name: /^copy$/i }));
+    expect(onCopy).toHaveBeenCalledTimes(1);
+    const payload = onCopy.mock.calls[0][0];
+    expect(payload.target.selector).toBe("div.card > button");
+    expect(payload.intent).toBe("change");
+    expect(payload.priority).toBe("suggestion");
+    expect(payload.pageContext).toEqual(pageContext);
+  });
+
+  it("calls onAttach with the assembled payload when Attach to AI is clicked", () => {
+    const { onAttach } = renderSheet();
+    fireEvent.click(screen.getByRole("button", { name: /attach to ai/i }));
+    expect(onAttach).toHaveBeenCalledTimes(1);
+    expect(onAttach.mock.calls[0][0].target.selector).toBe("div.card > button");
+  });
+
+  it("includes the typed comment in the assembled payload", () => {
+    const { onCopy } = renderSheet();
+    fireEvent.change(screen.getByRole("textbox", { name: /comment/i }), { target: { value: "please fix the spacing" } });
+    fireEvent.click(screen.getByRole("button", { name: /^copy$/i }));
+    expect(onCopy.mock.calls[0][0].userComment).toBe("please fix the spacing");
+  });
+
+  it("calls onOpenChange(false) when Cancel is clicked", () => {
+    const { onOpenChange } = renderSheet();
+    fireEvent.click(screen.getByRole("button", { name: /cancel/i }));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it("does not call onCopy/onAttach when Cancel is clicked", () => {
+    const { onCopy, onAttach } = renderSheet();
+    fireEvent.click(screen.getByRole("button", { name: /cancel/i }));
+    expect(onCopy).not.toHaveBeenCalled();
+    expect(onAttach).not.toHaveBeenCalled();
+  });
+
+  it("renders nothing visible when closed", () => {
+    renderSheet({ open: false });
+    expect(screen.queryByText("Grabbed element")).not.toBeInTheDocument();
+  });
+
+  it("disables Copy and Attach when the assembled payload fails validation", () => {
+    renderSheet();
+    fireEvent.change(screen.getByRole("textbox", { name: /comment/i }), {
+      target: { value: "x".repeat(5000) },
+    });
+    expect(screen.getByRole("button", { name: /^copy$/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /attach to ai/i })).toBeDisabled();
+  });
+
+  it("includes a selected intent and priority in the assembled payload", () => {
+    const { onCopy } = renderSheet();
+    fireEvent.click(screen.getByRole("combobox", { name: /intent/i }));
+    fireEvent.click(screen.getByRole("option", { name: "Fix" }));
+    fireEvent.click(screen.getByRole("combobox", { name: /priority/i }));
+    fireEvent.click(screen.getByRole("option", { name: "Blocking" }));
+    fireEvent.click(screen.getByRole("button", { name: /^copy$/i }));
+    expect(onCopy.mock.calls[0][0].intent).toBe("fix");
+    expect(onCopy.mock.calls[0][0].priority).toBe("blocking");
+  });
+
+  it("resets intent, priority, and comment when a new selection arrives", () => {
+    const { rerender } = renderSheet();
+    fireEvent.change(screen.getByRole("textbox", { name: /comment/i }), { target: { value: "notes on element A" } });
+    fireEvent.click(screen.getByRole("combobox", { name: /intent/i }));
+    fireEvent.click(screen.getByRole("option", { name: "Fix" }));
+    expect(screen.getByRole("textbox", { name: /comment/i })).toHaveValue("notes on element A");
+
+    rerender(
+      <GrabConfirmationSheet
+        open
+        onOpenChange={vi.fn()}
+        selection={baseSelection({ selector: "div.card > button.other" })}
+        pageContext={pageContext}
+        onCopy={vi.fn()}
+        onAttach={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole("textbox", { name: /comment/i })).toHaveValue("");
+    expect(screen.getByRole("combobox", { name: /intent/i })).toHaveTextContent("Change");
+  });
+});
