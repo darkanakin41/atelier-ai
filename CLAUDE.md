@@ -1,6 +1,6 @@
 # Atelier — Claude Code instructions
 
-Atelier is a Tauri 2 + React desktop app — a self-hosted Agent Development Environment. The 1.x line is a single-machine local app: pick a folder, pick an agent, launch it in an embedded terminal. The long-term goal is a k8s-hosted backend with thin clients per machine (2.0.0+), but that work has not started.
+Atelier is a Tauri 2 + React desktop app — a self-hosted Agent Development Environment. Pick a folder, pick an agent, launch it in an embedded terminal — local or over SSH to a remote host. A centralized backend (Fastify + Postgres, on a k8s homelab) syncs conversations, sessions, and workspace state across machines — see `docs/project-plan.md` for the vision (single source of truth across machines, provider-agnostic core) and the roadmap (2.0.0 centralized storage backend and 3.0.0 multi-machine are both **complete**; 4.0.0 tooling parity and 5.0.0 provider abstraction are not started).
 
 ## Documentation
 
@@ -22,8 +22,8 @@ Project documentation lives in `docs/`:
 - xterm.js (WebGL renderer) for the terminal
 - `portable-pty` for spawning/streaming the agent process
 - Zustand for state
-- Node.js + Fastify + Drizzle ORM on the backend (2.0.0+)
-- PostgreSQL for backend storage (2.0.0+)
+- Node.js + Fastify + Drizzle ORM on the backend
+- PostgreSQL for backend storage
 - pnpm 11 for packages (monorepo: `apps/*` + `packages/*`)
 
 ## Monorepo layout
@@ -31,7 +31,7 @@ Project documentation lives in `docs/`:
 | Package | Path | Role |
 | --- | --- | --- |
 | `@atelier/desktop` | `apps/desktop/` | Tauri 2 + React desktop app |
-| `@atelier/web` | `apps/web/` | Vite + React 19 browser client (no Tauri), mirrors the desktop UI (SessionList, SessionView, Terminal, WorkspaceList) against the backend — early/exploratory, evaluating the "client form factor" question ahead of 3.0.0 |
+| `@atelier/web` | `apps/web/` | Vite + React 19 browser client (no Tauri), mirrors the desktop UI (SessionList, SessionView, Terminal, WorkspaceList) against the backend — evaluating the "client form factor" open question from `docs/project-plan.md` |
 | `@atelier/backend` | `apps/backend/` | Fastify REST + WebSocket storage service |
 | `@atelier/shared` | `packages/shared/` | TypeScript types + Zod schemas shared by desktop and backend |
 
@@ -50,6 +50,9 @@ Project documentation lives in `docs/`:
 | Permission grants | `apps/desktop/src-tauri/capabilities/default.json` |
 | Agent definitions | `apps/desktop/src/lib/agents.ts` (the `AGENTS` map) |
 | Workspace persistence | `apps/desktop/src/store/workspaces.ts` |
+| SSH connection + remote fs | `apps/desktop/src-tauri/src/commands/ssh.rs`, `commands::remote_file` |
+| Agent status hooks (install/uninstall) | `apps/desktop/src-tauri/src/commands/status_hooks.rs` |
+| Agent status watch (local file + remote SSH poll) | `apps/desktop/src-tauri/src/commands/status_watch.rs`, `apps/desktop/src/lib/statusTransport.ts` |
 | Backend routes | `apps/backend/src/routes/` |
 | Backend DB schema | `apps/backend/src/db/schema.ts` |
 | Shared types + schemas | `packages/shared/src/types/` |
@@ -156,10 +159,12 @@ Do not spawn subagents for tasks that share state mid-flight (e.g. two agents ed
 - The frontend Terminal component is keyed on `sessionKey` from the session store — clicking Launch bumps the key, which remounts the terminal and starts a fresh PTY (the old one is killed during unmount).
 - Tauri commands live in `src-tauri/src/commands/*` modules (e.g. `commands::pty`, `commands::ssh`, `commands::fs`), registered via `tauri::generate_handler![...]` in `lib.rs`.
 - 1.2.0 shipped multi-session workspaces (split panes): a workspace can host multiple concurrent panes/terminals, not just one.
+- **Agent status hooks** (`status_hooks.rs`) install env-gated Claude Code hooks (`UserPromptSubmit`→started, `Stop`→done, `Notification`/`permission_prompt`→blocked, `PreToolUse`→tool, captured via a `--status-hook-tool` relay for tool name/target) into `~/.claude/settings.json`, locally or on a remote host over SSH. `status_watch.rs` tails the resulting JSONL status file — a `notify` file watcher locally, a 1s multiplexed-SSH `tail` poll loop remotely — and both emit the same `status-event` Tauri event consumed by `statusTransport.ts` and the sidebar/workspace-row UI.
+- **SSH remote sessions** (`commands::ssh`): host parsing from `~/.ssh/config`, connection-multiplexed exec, remote `ls`, and remote status watching (shipped in 1.3.0).
+- **Backend sync** (`apps/backend`, shipped in 2.0.0/3.0.0): Fastify + Postgres service holding sessions/workspaces/machines, with a `db/listener.ts` (Postgres LISTEN/NOTIFY) + `ws/broadcast.ts` push path to paired clients, and a raw PTY-output ingest/watch pipeline (`ws/pty-ingest.ts`, `db/ptyEvents.ts`) for cross-machine session streaming and take-control. It does not yet carry agent status events (started/blocked/done/tool) — those still only flow through the local file + `status_watch.rs` path.
 
 ## Out of scope for now
 
-- Backend services, sync, remote execution — 2.0.0+
 - Multi-provider abstraction (only Claude Code for now)
 - Mobile client
 - **Agent-driven control of Atelier.** Atelier is a tool an agent runs *inside*; agents must not be able to drive Atelier itself (no socket/CLI/MCP control surface for creating workspaces/panes, reading other panes' output, or waiting on session state). The human stays in control of the app. Don't propose features in this direction.
