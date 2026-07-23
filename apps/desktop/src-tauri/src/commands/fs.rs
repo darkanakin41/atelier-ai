@@ -119,6 +119,19 @@ pub async fn write_text_file(path: String, content: String) -> Result<(), AppErr
     .map_err(AppError::io)?
 }
 
+#[tauri::command]
+pub async fn write_binary_file(path: String, base64_data: String) -> Result<(), AppError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        let bytes = STANDARD
+            .decode(base64_data.as_bytes())
+            .map_err(|e| AppError::parse(e.to_string()))?;
+        std::fs::write(&path, bytes).map_err(AppError::io)
+    })
+    .await
+    .map_err(AppError::io)?
+}
+
 fn remote_write_command(path: &str) -> String {
     format!("cat > '{}'", shell_escape(path))
 }
@@ -316,6 +329,58 @@ mod tests {
         let path = file.to_string_lossy().to_string();
         tauri::async_runtime::block_on(write_text_file(path, "new content".to_string())).unwrap();
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "new content");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn write_binary_file_decodes_base64_and_writes_the_exact_bytes() {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        let dir = temp_dir("write-binary-create");
+        let file = dir.join("screenshot.png");
+        let path = file.to_string_lossy().to_string();
+        // Not a full PNG, just byte content covering the full 0..255 range to catch any
+        // accidental text/UTF-8 handling of what must stay raw binary.
+        let png_like_bytes: Vec<u8> = (0..=255).collect();
+        let encoded = STANDARD.encode(&png_like_bytes);
+        tauri::async_runtime::block_on(write_binary_file(path, encoded)).unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), png_like_bytes);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn write_binary_file_overwrites_existing_content() {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        let dir = temp_dir("write-binary-overwrite");
+        let file = dir.join("screenshot.png");
+        std::fs::write(&file, [0xAA_u8, 0xBB, 0xCC]).unwrap();
+        let path = file.to_string_lossy().to_string();
+        let new_bytes: Vec<u8> = vec![0x89, 0x50, 0x4E, 0x47];
+        let encoded = STANDARD.encode(&new_bytes);
+        tauri::async_runtime::block_on(write_binary_file(path, encoded)).unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), new_bytes);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn write_binary_file_rejects_invalid_base64() {
+        let dir = temp_dir("write-binary-invalid");
+        let file = dir.join("screenshot.png");
+        let path = file.to_string_lossy().to_string();
+        let err = tauri::async_runtime::block_on(write_binary_file(path, "not-valid-base64!!".to_string())).unwrap_err();
+        assert_eq!(err.code, "parse_error");
+        assert!(!file.exists());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn write_binary_file_reports_io_error_when_the_parent_directory_is_missing() {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        let dir = temp_dir("write-binary-missing-parent");
+        let file = dir.join("does-not-exist").join("screenshot.png");
+        let path = file.to_string_lossy().to_string();
+        let encoded = STANDARD.encode([0x89, 0x50, 0x4E, 0x47]);
+        let err = tauri::async_runtime::block_on(write_binary_file(path, encoded)).unwrap_err();
+        assert_eq!(err.code, "io_error");
         std::fs::remove_dir_all(&dir).ok();
     }
 }
