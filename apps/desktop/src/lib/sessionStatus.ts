@@ -28,9 +28,12 @@ export function reduceStatus(
   if (kind === "terminal") {
     return type === "submitted" ? "working" : current;
   }
-  if (kind === "watch") {
-    return current;
-  }
+  // "watch" (a view into a session launched on another machine) falls through
+  // to the same switch as "agent" below rather than getting its own
+  // no-op branch: its only status source is a backend statusEvent broadcast
+  // (see usePtyWatch.ts), correlated the same way as a local hook event —
+  // "submitted"/"focused" never reach here for a watch pane (those are
+  // usePtySession-only synthetic events), so nothing needs excluding.
 
   switch (type) {
     case "blocked":
@@ -38,7 +41,13 @@ export function reduceStatus(
     case "submitted":
       return "working";
     case "done":
-      return current === "working" ? "done" : current;
+      // A watch pane has no local recovery path (usePtySession re-emits
+      // "started"/"done" out of a block for local panes, bumping `current`
+      // back to "working"; usePtyWatch does not — see the finding), so a
+      // backend blocked → done sequence would otherwise leave it stuck on
+      // "blocked". Local agent panes deliberately ignore done-while-blocked
+      // (a stray/delayed Stop hook mustn't override an active prompt).
+      return current === "working" || (kind === "watch" && current === "blocked") ? "done" : current;
     case "focused":
       return current === "done" ? "idle" : current;
     default:

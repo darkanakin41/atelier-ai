@@ -81,7 +81,11 @@ vi.mock("@/store/notifications", () => ({
   useNotifications: { getState: () => ({ push: notificationsApi.push }) },
   buildNotificationEvent: vi.fn((e: unknown) => e),
 }));
+vi.mock("@/store/backend", () => ({
+  useBackend: (sel: (s: { url: string }) => unknown) => sel({ url: "http://localhost:3000" }),
+}));
 
+import { decodeRemoteScript } from "@/test/decodeRemoteScript";
 import { WorkspacePaneLayer } from "./WorkspacePaneLayer";
 
 const leaf = {
@@ -180,6 +184,38 @@ describe("WorkspacePaneLayer", () => {
       expect(el.props.session).toBe(leaf.session);
       expect(el.props.index).toBe(0);
       expect(el.props.isActive).toBe(true);
+    });
+
+    it("does not inject backend export lines for a local (non-remote) agent session", () => {
+      const el = renderLeafClosure()(leaf);
+      expect(el.props.command).toBe("pwsh.exe");
+      expect(el.props.args.join(" ")).not.toContain("ATELIER_BACKEND");
+    });
+
+    it("injects a deterministic backend session id and the backend url for a remote agent session", () => {
+      const el = renderLeafClosure({ ws: { ...ws, remoteHost: "myhost" } })(leaf);
+      expect(el.props.command).toBe("ssh");
+      const decoded = decodeRemoteScript(el.props.args[el.props.args.length - 1]);
+      expect(decoded).toMatch(/export ATELIER_BACKEND_SESSION_ID='[0-9a-f-]{36}';/);
+      expect(decoded).toContain("export ATELIER_BACKEND_URL='http://localhost:3000';");
+    });
+
+    it("derives the same backend session id across renders for the same ptyId", () => {
+      const first = decodeRemoteScript(
+        renderLeafClosure({ ws: { ...ws, remoteHost: "myhost" } })(leaf).props.args.at(-1),
+      );
+      const second = decodeRemoteScript(
+        renderLeafClosure({ ws: { ...ws, remoteHost: "myhost" } })(leaf).props.args.at(-1),
+      );
+      const idOf = (s: string) => s.match(/ATELIER_BACKEND_SESSION_ID='([0-9a-f-]{36})'/)?.[1];
+      expect(idOf(first)).toBe(idOf(second));
+    });
+
+    it("does not inject backend export lines for a non-agent session even remotely", () => {
+      const terminalLeaf = { ...leaf, session: { ...leaf.session, kind: "terminal" as const } } as unknown as typeof leaf;
+      const el = renderLeafClosure({ ws: { ...ws, remoteHost: "myhost" } })(terminalLeaf);
+      const decoded = decodeRemoteScript(el.props.args[el.props.args.length - 1]);
+      expect(decoded).not.toContain("ATELIER_BACKEND");
     });
 
     it("does not fetch multi-root context and args are unchanged for a single-folder workspace", async () => {

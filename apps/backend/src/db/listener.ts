@@ -12,6 +12,7 @@ export const NotifyPayloadSchema = z.union([
     kind: z.literal("controlChanged"),
     controllerMachineId: z.string().uuid().nullable(),
   }),
+  z.object({ sessionId: z.string(), kind: z.literal("statusEvent"), eventId: z.number() }),
 ]);
 
 export type NotifyPayload = z.infer<typeof NotifyPayloadSchema>;

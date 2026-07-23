@@ -349,6 +349,24 @@ describe("Terminal watch kind wiring", () => {
     });
   });
 
+  it("passes the onEvent prop through to usePtyWatch unchanged", () => {
+    const onEvent = vi.fn();
+    render(
+      <Terminal
+        {...baseProps}
+        kind="watch"
+        watchSessionId="remote-1"
+        onEvent={onEvent}
+      />,
+    );
+
+    expect(h.usePtyWatch).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({ watchSessionId: "remote-1", onEvent }),
+    );
+  });
+
   it("passes agentSession: true only when kind is agent", () => {
     render(<Terminal {...baseProps} kind="agent" />);
     expect(h.usePtySession).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.objectContaining({ agentSession: true }));

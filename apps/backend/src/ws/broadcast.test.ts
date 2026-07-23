@@ -6,6 +6,9 @@ vi.mock("pg-listen", () => ({ default: vi.fn(() => mockSubscriber) }));
 const mockGetEventById = vi.hoisted(() => vi.fn());
 vi.mock("../db/ptyEvents.js", () => ({ getEventById: mockGetEventById }));
 
+const mockGetStatusEventById = vi.hoisted(() => vi.fn());
+vi.mock("../db/statusEvents.js", () => ({ getStatusEventById: mockGetStatusEventById }));
+
 const WS_OPEN = 1;
 
 function fakeSocket(readyState: number = WS_OPEN) {
@@ -76,6 +79,46 @@ describe("ws/broadcast", () => {
     expect(socket.send).toHaveBeenCalledWith(
       JSON.stringify({ type: "controlChanged", controllerMachineId: null }),
     );
+  });
+
+  it("sends a statusEvent frame to registered watchers of that session", async () => {
+    mockGetStatusEventById.mockResolvedValue({ ts: "2024-01-01T00:00:00.000Z", event: "tool", toolName: "Edit", toolTarget: "foo.rs" });
+    const { registerWatcher, handleNotification } = await import("./broadcast.js");
+    const socket = fakeSocket();
+    registerWatcher("sess-status", socket as never);
+
+    await handleNotification({ sessionId: "sess-status", kind: "statusEvent", eventId: 7 });
+
+    expect(mockGetStatusEventById).toHaveBeenCalledWith(7);
+    expect(socket.send).toHaveBeenCalledWith(
+      JSON.stringify({
+        type: "statusEvent",
+        eventId: 7,
+        ts: "2024-01-01T00:00:00.000Z",
+        event: "tool",
+        toolName: "Edit",
+        toolTarget: "foo.rs",
+      }),
+    );
+  });
+
+  it("does not fetch the status event when the session has no watchers", async () => {
+    const { handleNotification } = await import("./broadcast.js");
+
+    await handleNotification({ sessionId: "sess-status-no-watchers", kind: "statusEvent", eventId: 8 });
+
+    expect(mockGetStatusEventById).not.toHaveBeenCalled();
+  });
+
+  it("does not send a statusEvent frame when no row is found", async () => {
+    mockGetStatusEventById.mockResolvedValue(undefined);
+    const { registerWatcher, handleNotification } = await import("./broadcast.js");
+    const socket = fakeSocket();
+    registerWatcher("sess-status-missing", socket as never);
+
+    await handleNotification({ sessionId: "sess-status-missing", kind: "statusEvent", eventId: 9 });
+
+    expect(socket.send).not.toHaveBeenCalled();
   });
 
   it("closes and clears watchers on a closed notification", async () => {

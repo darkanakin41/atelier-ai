@@ -6,6 +6,7 @@ import {
   PtyWatchInputSchema,
   PtyWatchControlDeniedSchema,
   PtyWatchControlChangedMessageSchema,
+  PtyWatchStatusEventMessageSchema,
 } from "./pty";
 
 const VALID_CHUNK = { ts: 1000, data: "aGVsbG8=" };
@@ -135,6 +136,19 @@ describe("PtyWatchMessageSchema", () => {
   it("accepts a controlDenied message", () => {
     expect(() => PtyWatchMessageSchema.parse({ type: "controlDenied" })).not.toThrow();
   });
+
+  it("accepts a statusEvent message", () => {
+    expect(() =>
+      PtyWatchMessageSchema.parse({
+        type: "statusEvent",
+        eventId: 1,
+        ts: "2024-01-01T00:00:00.000Z",
+        event: "tool",
+        toolName: "Edit",
+        toolTarget: "foo.rs",
+      }),
+    ).not.toThrow();
+  });
 });
 
 describe("PtyWatchInputSchema", () => {
@@ -194,5 +208,39 @@ describe("PtyWatchControlChangedMessageSchema", () => {
     expect(() =>
       PtyWatchControlChangedMessageSchema.parse({ type: "controlChanged", isController: true, ownerMachineId: "not-a-uuid" }),
     ).toThrow();
+  });
+});
+
+describe("PtyWatchStatusEventMessageSchema", () => {
+  const VALID = {
+    type: "statusEvent",
+    eventId: 1,
+    ts: "2024-01-01T00:00:00.000Z",
+    event: "blocked",
+    toolName: null,
+    toolTarget: null,
+  };
+
+  it("accepts a valid statusEvent frame", () => {
+    expect(() => PtyWatchStatusEventMessageSchema.parse(VALID)).not.toThrow();
+  });
+
+  it("accepts non-null toolName/toolTarget", () => {
+    expect(() =>
+      PtyWatchStatusEventMessageSchema.parse({ ...VALID, event: "tool", toolName: "Edit", toolTarget: "foo.rs" }),
+    ).not.toThrow();
+  });
+
+  it("rejects an unknown event kind", () => {
+    expect(() => PtyWatchStatusEventMessageSchema.parse({ ...VALID, event: "bogus" })).toThrow();
+  });
+
+  it("rejects a missing toolName", () => {
+    const { toolName, ...rest } = VALID;
+    expect(() => PtyWatchStatusEventMessageSchema.parse(rest)).toThrow();
+  });
+
+  it("rejects an invalid ts datetime string", () => {
+    expect(() => PtyWatchStatusEventMessageSchema.parse({ ...VALID, ts: "not-a-date" })).toThrow();
   });
 });

@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { renderHook, act } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { derivePtyBackendSessionId } from "./ptyBackendSessionId";
 
 const mockTransport = vi.hoisted(() => ({
   start: vi.fn(),
@@ -332,11 +333,12 @@ describe("usePtySession", () => {
     });
   });
 
-  it("constructs PtyStreamer with a fresh UUID, not the ptyId", async () => {
+  it("constructs PtyStreamer with a UUID deterministically derived from the ptyId, not the ptyId itself", async () => {
+    const PTY_ID = "a3b1c2d4-0000-4000-8000-000000000000:0";
     const term = makeFakeTerm();
     const ref = { current: term };
     renderHook(() =>
-      usePtySession("a3b1c2d4-0000-4000-8000-000000000000:0", ref as any, { agentId: "claude", agentSession: true,
+      usePtySession(PTY_ID, ref as any, { agentId: "claude", agentSession: true,
         command: "pwsh",
         args: [],
         workspaceId: "ws-42",
@@ -344,10 +346,11 @@ describe("usePtySession", () => {
     );
     await act(async () => {});
     const id = mockStreamerInstance.constructedWith;
-    expect(id).not.toBe("a3b1c2d4-0000-4000-8000-000000000000:0");
+    expect(id).not.toBe(PTY_ID);
     expect(id).toMatch(
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
     );
+    expect(id).toBe(derivePtyBackendSessionId(PTY_ID));
   });
 
   it("calls streamer.start(workspaceId) when workspaceId is provided", async () => {

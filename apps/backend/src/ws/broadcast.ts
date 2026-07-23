@@ -1,6 +1,7 @@
 import { WebSocket } from "ws";
 import { subscriber, CHANNEL, NotifyPayloadSchema, type NotifyPayload } from "../db/listener.js";
 import { getEventById } from "../db/ptyEvents.js";
+import { getStatusEventById } from "../db/statusEvents.js";
 
 const watchers = new Map<string, Set<WebSocket>>();
 const inFlight = new Map<string, Promise<void>>();
@@ -37,6 +38,21 @@ async function processNotification(event: NotifyPayload): Promise<void> {
 
   if (event.kind === "controlChanged") {
     sendToWatchers(event.sessionId, { type: "controlChanged", controllerMachineId: event.controllerMachineId });
+    return;
+  }
+
+  if (event.kind === "statusEvent") {
+    if (!watchers.get(event.sessionId)?.size) return;
+    const row = await getStatusEventById(event.eventId);
+    if (!row) return;
+    sendToWatchers(event.sessionId, {
+      type: "statusEvent",
+      eventId: event.eventId,
+      ts: row.ts,
+      event: row.event,
+      toolName: row.toolName,
+      toolTarget: row.toolTarget,
+    });
     return;
   }
 
