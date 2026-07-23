@@ -39,9 +39,23 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 tokio = { version = "1", features = ["sync"] }
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
 
+# PNG decode/crop/re-encode for grab-mode screenshot capture (#202). Not Windows-specific
+# on its own (only the CapturePreview call that produces the source bytes is); `image` is
+# already resolved transitively via arboard (tauri-plugin-clipboard-manager), so this adds
+# no new crate to the dependency tree, just a direct version pin with a minimal feature set.
+image = { version = "0.25", default-features = false, features = ["png"] }
+
 # WebView2 grab-mode overlay injection (#199) — Windows-only, matches the versions
 # already resolved transitively through tauri's "wry" feature (see Cargo.lock).
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.38"
-windows = "0.61"
+# Win32_System_Com(_StructuredStorage)/Win32_System_Memory/Win32_Foundation: needed for
+# CapturePreview's IStream output (#202) — CreateStreamOnHGlobal/GetHGlobalFromStream to
+# create and read back the growable memory-backed stream WebView2 writes the PNG into.
+windows = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Memory",
+] }
 
