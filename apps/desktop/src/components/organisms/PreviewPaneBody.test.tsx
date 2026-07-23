@@ -3,7 +3,63 @@ import { render, screen, fireEvent, waitFor, act } from "@testing-library/react"
 import { PreviewPaneBody } from "./PreviewPaneBody";
 
 type PreviewNavigatedPayload = { id: string; url: string; canGoBack: boolean; canGoForward: boolean; gen: number };
-type GrabSelectedPayload = { id: string; type: "select" | "context"; selector: string; x: number; y: number; width: number; height: number };
+type GrabSelectedPayload = {
+  id: string;
+  type: "select" | "context";
+  selector: string;
+  domPath: string;
+  classes: string[];
+  accessibility: { role: string | null; accessibleName: string | null };
+  computedStyles: Record<string, string>;
+  htmlSnippet: string;
+  textSnippet: string;
+  nearbyText: string[];
+  reactComponentName: string | null;
+  reactSourceFile: string | null;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+
+const GRAB_COMPUTED_STYLES: Record<string, string> = {
+  display: "block",
+  position: "static",
+  width: "0px",
+  height: "0px",
+  margin: "0px",
+  padding: "0px",
+  color: "",
+  backgroundColor: "",
+  border: "",
+  borderRadius: "",
+  fontFamily: "",
+  fontSize: "",
+  fontWeight: "",
+  lineHeight: "",
+  textAlign: "",
+  zIndex: "",
+};
+
+function grabSelectedPayload(overrides: Partial<GrabSelectedPayload> & Pick<GrabSelectedPayload, "id" | "selector">): GrabSelectedPayload {
+  return {
+    type: "select",
+    domPath: overrides.selector,
+    classes: [],
+    accessibility: { role: null, accessibleName: null },
+    computedStyles: GRAB_COMPUTED_STYLES,
+    htmlSnippet: "",
+    textSnippet: "",
+    nearbyText: [],
+    reactComponentName: null,
+    reactSourceFile: null,
+    x: 0,
+    y: 0,
+    width: 0,
+    height: 0,
+    ...overrides,
+  };
+}
 
 const { mockInvoke, mockOpenUrl, mockSubscribeById } = vi.hoisted(() => ({
   mockInvoke: vi.fn().mockResolvedValue(undefined),
@@ -380,11 +436,11 @@ describe("PreviewPaneBody", () => {
       render(<PreviewPaneBody {...baseProps} />);
 
       // A selection while still disarmed must not render the banner.
-      emitGrabSelected({ id: "s1", type: "select", selector: "div:nth-of-type(2)", x: 0, y: 0, width: 120, height: 40 });
+      emitGrabSelected(grabSelectedPayload({ id: "s1", selector: "div:nth-of-type(2)", width: 120, height: 40 }));
       expect(screen.queryByText(/div:nth-of-type\(2\)/)).not.toBeInTheDocument();
 
       fireEvent.click(screen.getByRole("button", { name: /enter grab mode/i }));
-      emitGrabSelected({ id: "s1", type: "select", selector: "div:nth-of-type(2)", x: 0, y: 0, width: 120, height: 40 });
+      emitGrabSelected(grabSelectedPayload({ id: "s1", selector: "div:nth-of-type(2)", width: 120, height: 40 }));
 
       expect(screen.getByText(/Selected/)).toBeInTheDocument();
       expect(screen.getByText(/div:nth-of-type\(2\)/)).toBeInTheDocument();

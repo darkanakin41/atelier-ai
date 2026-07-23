@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook, act } from "@testing-library/react";
-import { usePreviewGrabMode } from "./usePreviewGrabMode";
+import { GRAB_BUDGET } from "@atelier/shared";
+import { usePreviewGrabMode, type GrabSelection } from "./usePreviewGrabMode";
 
 const { mockInvoke, mockListen } = vi.hoisted(() => ({
   mockInvoke: vi.fn(),
@@ -14,6 +15,56 @@ beforeEach(() => {
   mockInvoke.mockResolvedValue(undefined);
   mockListen.mockResolvedValue(vi.fn());
 });
+
+const baseComputedStyles = {
+  display: "flex",
+  position: "static",
+  width: "10px",
+  height: "20px",
+  margin: "0px",
+  padding: "0px",
+  color: "rgb(0,0,0)",
+  backgroundColor: "rgb(255,255,255)",
+  border: "0px",
+  borderRadius: "0px",
+  fontFamily: "sans-serif",
+  fontSize: "14px",
+  fontWeight: "400",
+  lineHeight: "20px",
+  textAlign: "left",
+  zIndex: "auto",
+};
+
+function fullSelectionPayload(overrides: Partial<GrabSelection> = {}): GrabSelection & { id: string } {
+  return {
+    id: "ws-1",
+    type: "select",
+    selector: "div:nth-of-type(1)",
+    domPath: "div:nth-of-type(1)",
+    classes: ["foo", "bar"],
+    accessibility: { role: "button", accessibleName: "Submit" },
+    computedStyles: baseComputedStyles,
+    htmlSnippet: "<div>hi</div>",
+    textSnippet: "hi",
+    nearbyText: ["before", "after"],
+    reactComponentName: "MyButton",
+    reactSourceFile: "src/Button.tsx:10",
+    x: 1,
+    y: 2,
+    width: 3,
+    height: 4,
+    ...overrides,
+  };
+}
+
+function renderWithHandler() {
+  const box: { current?: (e: { payload: unknown }) => void } = {};
+  mockListen.mockImplementation((_event: string, cb: (e: { payload: unknown }) => void) => {
+    box.current = cb;
+    return Promise.resolve(vi.fn());
+  });
+  return (e: { payload: unknown }) => box.current!(e);
+}
 
 describe("usePreviewGrabMode", () => {
   it("starts disarmed with no selection", () => {
@@ -51,12 +102,8 @@ describe("usePreviewGrabMode", () => {
     expect(mockInvoke).toHaveBeenCalledWith("preview_grab_set_armed", { id: "ws-1", armed: false });
   });
 
-  it("updates lastSelection when a matching preview-grab-selected event fires", async () => {
-    let handler!: (e: { payload: unknown }) => void;
-    mockListen.mockImplementation((_event: string, cb: (e: { payload: unknown }) => void) => {
-      handler = cb;
-      return Promise.resolve(vi.fn());
-    });
+  it("updates lastSelection with the full captured payload when a matching event fires", async () => {
+    const handler = renderWithHandler();
 
     const { result } = renderHook(() => usePreviewGrabMode("ws-1"));
     await act(async () => {
@@ -64,14 +111,21 @@ describe("usePreviewGrabMode", () => {
     });
 
     act(() => {
-      handler({
-        payload: { id: "ws-1", type: "select", selector: "div:nth-of-type(1)", x: 1, y: 2, width: 3, height: 4 },
-      });
+      handler({ payload: fullSelectionPayload() });
     });
 
     expect(result.current.lastSelection).toEqual({
       type: "select",
       selector: "div:nth-of-type(1)",
+      domPath: "div:nth-of-type(1)",
+      classes: ["foo", "bar"],
+      accessibility: { role: "button", accessibleName: "Submit" },
+      computedStyles: baseComputedStyles,
+      htmlSnippet: "<div>hi</div>",
+      textSnippet: "hi",
+      nearbyText: ["before", "after"],
+      reactComponentName: "MyButton",
+      reactSourceFile: "src/Button.tsx:10",
       x: 1,
       y: 2,
       width: 3,
@@ -80,11 +134,23 @@ describe("usePreviewGrabMode", () => {
   });
 
   it("ignores events for a different workspace id", async () => {
-    let handler!: (e: { payload: unknown }) => void;
-    mockListen.mockImplementation((_event: string, cb: (e: { payload: unknown }) => void) => {
-      handler = cb;
-      return Promise.resolve(vi.fn());
+    const handler = renderWithHandler();
+
+    const { result } = renderHook(() => usePreviewGrabMode("ws-1"));
+    await act(async () => {
+      await Promise.resolve();
     });
+
+    act(() => {
+      handler({ payload: { ...fullSelectionPayload(), id: "ws-2" } });
+    });
+
+    expect(result.current.lastSelection).toBeNull();
+  });
+
+  it("redacts secret-shaped substrings in htmlSnippet, textSnippet, and nearbyText", async () => {
+    const handler = renderWithHandler();
+    const secret = "AKIAABCDEFGHIJKLMNOP";
 
     const { result } = renderHook(() => usePreviewGrabMode("ws-1"));
     await act(async () => {
@@ -93,10 +159,72 @@ describe("usePreviewGrabMode", () => {
 
     act(() => {
       handler({
-        payload: { id: "ws-2", type: "select", selector: "div", x: 0, y: 0, width: 0, height: 0 },
+        payload: fullSelectionPayload({
+          htmlSnippet: `<div data-key="${secret}">hi</div>`,
+          textSnippet: `token is ${secret}`,
+          nearbyText: [`near ${secret}`, "clean text"],
+        }),
       });
     });
 
-    expect(result.current.lastSelection).toBeNull();
+    expect(result.current.lastSelection?.htmlSnippet).not.toContain(secret);
+    expect(result.current.lastSelection?.textSnippet).not.toContain(secret);
+    expect(result.current.lastSelection?.nearbyText[0]).not.toContain(secret);
+    expect(result.current.lastSelection?.nearbyText[1]).toBe("clean text");
+    expect(result.current.lastSelection?.htmlSnippet).toContain("[redacted]");
+  });
+
+  it("caps captured string/array fields to GRAB_BUDGET limits", async () => {
+    const handler = renderWithHandler();
+
+    const { result } = renderHook(() => usePreviewGrabMode("ws-1"));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    act(() => {
+      handler({
+        payload: fullSelectionPayload({
+          selector: "a".repeat(GRAB_BUDGET.maxSelectorLength + 100),
+          domPath: "b".repeat(GRAB_BUDGET.maxDomPathLength + 100),
+          classes: Array.from({ length: GRAB_BUDGET.maxClassesCount + 10 }, (_, i) => `class-${i}-${"x".repeat(200)}`),
+          htmlSnippet: "c ".repeat(GRAB_BUDGET.maxHtmlSnippetLength + 500),
+          textSnippet: "d ".repeat(GRAB_BUDGET.maxTextSnippetLength + 500),
+          nearbyText: Array.from({ length: GRAB_BUDGET.maxNearbyTextEntries + 5 }, (_, i) => `e${i} `.repeat(200)),
+          reactComponentName: "f".repeat(GRAB_BUDGET.maxReactComponentNameLength + 50),
+          reactSourceFile: "g".repeat(GRAB_BUDGET.maxReactSourceFileLength + 50),
+        }),
+      });
+    });
+
+    const sel = result.current.lastSelection!;
+    expect(sel.selector.length).toBe(GRAB_BUDGET.maxSelectorLength);
+    expect(sel.domPath.length).toBe(GRAB_BUDGET.maxDomPathLength);
+    expect(sel.classes.length).toBe(GRAB_BUDGET.maxClassesCount);
+    expect(sel.classes.every((c) => c.length <= GRAB_BUDGET.maxClassNameLength)).toBe(true);
+    expect(sel.htmlSnippet.length).toBe(GRAB_BUDGET.maxHtmlSnippetLength);
+    expect(sel.textSnippet.length).toBe(GRAB_BUDGET.maxTextSnippetLength);
+    expect(sel.nearbyText.length).toBe(GRAB_BUDGET.maxNearbyTextEntries);
+    expect(sel.nearbyText.every((t) => t.length <= GRAB_BUDGET.maxNearbyTextEntryLength)).toBe(true);
+    expect(sel.reactComponentName?.length).toBe(GRAB_BUDGET.maxReactComponentNameLength);
+    expect(sel.reactSourceFile?.length).toBe(GRAB_BUDGET.maxReactSourceFileLength);
+  });
+
+  it("preserves null reactComponentName/reactSourceFile", async () => {
+    const handler = renderWithHandler();
+
+    const { result } = renderHook(() => usePreviewGrabMode("ws-1"));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    act(() => {
+      handler({
+        payload: fullSelectionPayload({ reactComponentName: null, reactSourceFile: null }),
+      });
+    });
+
+    expect(result.current.lastSelection?.reactComponentName).toBeNull();
+    expect(result.current.lastSelection?.reactSourceFile).toBeNull();
   });
 });
