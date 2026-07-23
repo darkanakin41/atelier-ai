@@ -20,6 +20,7 @@ type GrabSelectedPayload = {
   y: number;
   width: number;
   height: number;
+  screenshot: { dataUrl: string; byteSize: number } | null;
 };
 
 const GRAB_COMPUTED_STYLES: Record<string, string> = {
@@ -57,6 +58,7 @@ function grabSelectedPayload(overrides: Partial<GrabSelectedPayload> & Pick<Grab
     y: 0,
     width: 0,
     height: 0,
+    screenshot: null,
     ...overrides,
   };
 }
@@ -427,22 +429,22 @@ describe("PreviewPaneBody", () => {
       expect(screen.getByRole("button", { name: /exit grab mode/i })).toHaveAttribute("aria-pressed", "true");
     });
 
-    it("does not render the selection banner while disarmed", () => {
+    it("does not render the confirmation sheet while disarmed", () => {
       render(<PreviewPaneBody {...baseProps} />);
-      expect(screen.queryByText(/Selected/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Grabbed element/)).not.toBeInTheDocument();
     });
 
-    it("renders the selection banner with selector and dimensions once armed and a selection arrives", () => {
+    it("renders the confirmation sheet with selector and dimensions once armed and a selection arrives", () => {
       render(<PreviewPaneBody {...baseProps} />);
 
-      // A selection while still disarmed must not render the banner.
+      // A selection while still disarmed must not render the sheet.
       emitGrabSelected(grabSelectedPayload({ id: "s1", selector: "div:nth-of-type(2)", width: 120, height: 40 }));
       expect(screen.queryByText(/div:nth-of-type\(2\)/)).not.toBeInTheDocument();
 
       fireEvent.click(screen.getByRole("button", { name: /enter grab mode/i }));
       emitGrabSelected(grabSelectedPayload({ id: "s1", selector: "div:nth-of-type(2)", width: 120, height: 40 }));
 
-      expect(screen.getByText(/Selected/)).toBeInTheDocument();
+      expect(screen.getByText(/Grabbed element/)).toBeInTheDocument();
       expect(screen.getByText(/div:nth-of-type\(2\)/)).toBeInTheDocument();
       expect(screen.getByText(/120×40/)).toBeInTheDocument();
     });

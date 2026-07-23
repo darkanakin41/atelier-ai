@@ -27,6 +27,11 @@ export type GrabComputedStyles = {
   zIndex: string;
 };
 
+export type GrabScreenshot = {
+  dataUrl: string;
+  byteSize: number;
+};
+
 export type GrabSelection = {
   type: "select" | "context";
   selector: string;
@@ -43,6 +48,7 @@ export type GrabSelection = {
   y: number;
   width: number;
   height: number;
+  screenshot: GrabScreenshot | null;
 };
 
 type GrabSelectedPayload = GrabSelection & { id: string };

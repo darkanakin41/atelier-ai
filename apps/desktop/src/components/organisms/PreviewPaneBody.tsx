@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ExternalLink, MousePointerClick } from "lucide-react";
 import { ErrorBanner } from "@/components/molecules/ErrorBanner";
+import { GrabConfirmationSheet } from "@/components/organisms/GrabConfirmationSheet";
 import { usePreviewIpc } from "@/lib/usePreviewIpc";
 import { usePreviewSshForward } from "@/lib/usePreviewSshForward";
 import { usePreviewGrabMode } from "@/lib/usePreviewGrabMode";
@@ -29,6 +30,11 @@ export function PreviewPaneBody({ paneId, url, detectedUrl, visible, remoteHost,
     setError,
   );
   const { armed: grabArmed, toggle: toggleGrabMode, lastSelection: grabSelection } = usePreviewGrabMode(paneId);
+  const [grabSheetOpen, setGrabSheetOpen] = useState(false);
+
+  useEffect(() => {
+    if (grabSelection) setGrabSheetOpen(true);
+  }, [grabSelection]);
 
   useEffect(() => {
     if (currentUrl !== null && inputRef.current && document.activeElement !== inputRef.current)
@@ -105,12 +111,14 @@ export function PreviewPaneBody({ paneId, url, detectedUrl, visible, remoteHost,
       </div>
 
       {grabArmed && grabSelection && (
-        <div className="flex shrink-0 items-center gap-2 border-b border-orange-900/40 bg-orange-950/30 px-2 py-1">
-          <span className="truncate font-mono text-[9px] text-orange-300">
-            {grabSelection.type === "select" ? "Selected" : "Context"} — {grabSelection.selector} (
-            {Math.round(grabSelection.width)}×{Math.round(grabSelection.height)})
-          </span>
-        </div>
+        <GrabConfirmationSheet
+          open={grabSheetOpen}
+          onOpenChange={setGrabSheetOpen}
+          selection={grabSelection}
+          pageContext={{ url: currentUrl ?? url ?? "", title: "" }}
+          onCopy={() => {}}
+          onAttach={() => {}}
+        />
       )}
 
       {detectedUrl !== null && detectedUrl !== url && (
