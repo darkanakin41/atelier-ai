@@ -39,6 +39,8 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 tokio = { version = "1", features = ["sync"] }
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
 
+# WebView2 grab-mode overlay injection (#199) — Windows-only, matches the versions
+# already resolved transitively through tauri's "wry" feature (see Cargo.lock).
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.38"
 windows = "0.61"

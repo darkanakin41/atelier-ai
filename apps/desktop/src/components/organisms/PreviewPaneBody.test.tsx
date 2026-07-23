@@ -3,11 +3,12 @@ import { render, screen, fireEvent, waitFor, act } from "@testing-library/react"
 import { PreviewPaneBody } from "./PreviewPaneBody";
 
 type PreviewNavigatedPayload = { id: string; url: string; canGoBack: boolean; canGoForward: boolean; gen: number };
+type GrabSelectedPayload = { id: string; type: "select" | "context"; selector: string; x: number; y: number; width: number; height: number };
 
 const { mockInvoke, mockOpenUrl, mockSubscribeById } = vi.hoisted(() => ({
   mockInvoke: vi.fn().mockResolvedValue(undefined),
   mockOpenUrl: vi.fn().mockResolvedValue(undefined),
-  mockSubscribeById: vi.fn((_event: string, _id: string, _onMatch: (p: PreviewNavigatedPayload) => void) => () => {}),
+  mockSubscribeById: vi.fn((_event: string, _id: string, _onMatch: (p: PreviewNavigatedPayload | GrabSelectedPayload) => void) => () => {}),
 }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mockInvoke }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: mockOpenUrl }));
@@ -20,6 +21,13 @@ function emitNavigated(payload: Omit<PreviewNavigatedPayload, "gen"> & { gen?: n
   const gen = payload.gen ?? mockInvoke.mock.calls.find(([cmd]) => cmd === "preview_open")?.[1]?.gen;
   const call = mockSubscribeById.mock.calls.find(([event]) => event === "preview-navigated");
   act(() => call?.[2]({ ...payload, gen }));
+}
+
+/** Finds the onMatch callback the preview-grab-selected subscription registered, and
+ * invokes it — simulating the injected overlay script's selection reaching the frontend. */
+function emitGrabSelected(payload: GrabSelectedPayload) {
+  const call = mockSubscribeById.mock.calls.find(([event]) => event === "preview-grab-selected");
+  act(() => call?.[2](payload));
 }
 
 global.ResizeObserver = class ResizeObserver {
@@ -347,6 +355,41 @@ describe("PreviewPaneBody", () => {
 
     rerender(<PreviewPaneBody {...baseProps} url="http://localhost:3000" />);
     expect(screen.getByRole("textbox", { name: /preview url/i })).toHaveValue("http://localhost:3000");
+  });
+
+  describe("grab mode (#199)", () => {
+    it("renders the grab-mode toggle disarmed by default", () => {
+      render(<PreviewPaneBody {...baseProps} />);
+      const btn = screen.getByRole("button", { name: /enter grab mode/i });
+      expect(btn).toHaveAttribute("aria-pressed", "false");
+    });
+
+    it("arms grab mode and flips the toggle when clicked", () => {
+      render(<PreviewPaneBody {...baseProps} />);
+      fireEvent.click(screen.getByRole("button", { name: /enter grab mode/i }));
+      expect(mockInvoke).toHaveBeenCalledWith("preview_grab_set_armed", { id: "s1", armed: true });
+      expect(screen.getByRole("button", { name: /exit grab mode/i })).toHaveAttribute("aria-pressed", "true");
+    });
+
+    it("does not render the selection banner while disarmed", () => {
+      render(<PreviewPaneBody {...baseProps} />);
+      expect(screen.queryByText(/Selected/)).not.toBeInTheDocument();
+    });
+
+    it("renders the selection banner with selector and dimensions once armed and a selection arrives", () => {
+      render(<PreviewPaneBody {...baseProps} />);
+
+      // A selection while still disarmed must not render the banner.
+      emitGrabSelected({ id: "s1", type: "select", selector: "div:nth-of-type(2)", x: 0, y: 0, width: 120, height: 40 });
+      expect(screen.queryByText(/div:nth-of-type\(2\)/)).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: /enter grab mode/i }));
+      emitGrabSelected({ id: "s1", type: "select", selector: "div:nth-of-type(2)", x: 0, y: 0, width: 120, height: 40 });
+
+      expect(screen.getByText(/Selected/)).toBeInTheDocument();
+      expect(screen.getByText(/div:nth-of-type\(2\)/)).toBeInTheDocument();
+      expect(screen.getByText(/120×40/)).toBeInTheDocument();
+    });
   });
 
   describe("back/forward navigation", () => {

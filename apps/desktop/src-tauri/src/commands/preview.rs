@@ -73,6 +73,11 @@ fn register_navigation_handler(_app: &AppHandle, _id: &str, _gen: u64, _webview:
 pub(crate) struct PreviewEntry {
     gen: u64,
     webview: tauri::Webview<tauri::Wry>,
+    // Grab-mode armed flag — the source of truth (#199). The JS-side
+    // `window.__atelierGrabArmed` resets whenever the guest document reloads or the
+    // webview is recreated, so this Rust-held value is re-seeded into every injected
+    // document (see inject_grab_mode) and gates the native WebMessageReceived handler.
+    armed: bool,
 }
 
 pub struct PreviewState(pub Mutex<HashMap<String, PreviewEntry>>);
@@ -147,10 +152,16 @@ pub async fn preview_open(
     }
     // Evict any previous webview for this id: if cleanup fired preview_close before
     // this open's insert, the close was a no-op (map was empty); this removes any
-    // webview left from that window.
-    if let Some(existing) = map.remove(&id) {
-        let _ = existing.webview.close();
-    }
+    // webview left from that window. Carry its armed flag forward so reopening a pane
+    // (a fresh webview for the same id) restores grab mode instead of silently
+    // reverting to disarmed while the React side still shows it armed.
+    let carried_armed = map
+        .remove(&id)
+        .map(|existing| {
+            let _ = existing.webview.close();
+            existing.armed
+        })
+        .unwrap_or(false);
 
     let webview = window
         .add_child(
@@ -160,14 +171,182 @@ pub async fn preview_open(
         )
         .map_err(|e| e.to_string())?;
 
+    // Inject the grab-mode overlay script into this same webview handle — no
+    // second WebviewBuilder/child webview is created here, so the
+    // additionalBrowserArgs gotcha above (issue #125 / MR !141) does not apply:
+    // there is only ever one environment for this preview, created once above.
+    #[cfg(windows)]
+    inject_grab_mode(&app, &webview, id.clone(), carried_armed);
     register_navigation_handler(&app, &id, gen, &webview);
 
     // add_child shows the webview immediately; hide it before returning so a pane
     // opened for a hidden workspace never paints over the active one. Insert first
     // so a failed hide still leaves the webview tracked and reachable for cleanup.
-    map.insert(id.clone(), PreviewEntry { gen, webview });
+    map.insert(id.clone(), PreviewEntry { gen, webview, armed: carried_armed });
     if !visible {
         map.get(&id).unwrap().webview.hide().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Grab-mode overlay — spike (#199)
+//
+// Injection technique: `ICoreWebView2::AddScriptToExecuteOnDocumentCreated` on
+// the *existing* preview webview's underlying `ICoreWebView2` (reached via
+// `Webview::with_webview` -> `PlatformWebview::controller()`), not a new
+// `WebviewBuilder`. AddScriptToExecuteOnDocumentCreated persists for the life
+// of the ICoreWebView2 and re-runs on every document load in it (reload, same-
+// webview navigation), so this only needs to run once, right after the webview
+// is created in preview_open.
+//
+// Message channel: `ICoreWebView2::add_WebMessageReceived`, mirroring the exact
+// pattern wry itself uses for its own IPC bridge (see
+// wry::webview2::InnerWebView::attach_ipc_handler) — the injected script calls
+// `window.chrome.webview.postMessage(JSON.stringify(...))`, and the handler
+// here parses it and re-emits it as the "preview-grab-selected" Tauri event,
+// scoped by `id` (same id/gen convention as the rest of this module) for the
+// frontend to attribute to the right preview pane.
+//
+// Armed/disarmed state lives in JS (`window.__atelierGrabArmed`, see
+// grab_overlay.js), toggled from Rust with a plain `Webview::eval()` call in
+// preview_grab_set_armed rather than a second message channel: Rust -> JS only
+// ever needs to flip one boolean, so a round trip through postMessage would be
+// pure overhead. JS -> Rust (the selection payload) is the one direction that
+// actually needs the WebMessageReceived channel.
+// ---------------------------------------------------------------------------
+
+#[cfg(windows)]
+const GRAB_OVERLAY_JS: &str = include_str!("grab_overlay.js");
+
+/// One selection posted from the injected overlay script. `kind` is "select"
+/// (left-click) or "context" (right-click) — see grab_overlay.js.
+#[derive(Debug, PartialEq, serde::Deserialize)]
+struct GrabMessage {
+    #[serde(rename = "type")]
+    kind: String,
+    selector: String,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+/// Parse one `window.chrome.webview.postMessage` payload from grab_overlay.js.
+/// Pure/testable in isolation from the WebView2 plumbing around it.
+fn parse_grab_message(json: &str) -> Option<GrabMessage> {
+    // Defense-in-depth: the payload is page-authored (a guest page could post an
+    // arbitrarily large string). Reject anything oversized before handing it to serde.
+    if json.len() > 8192 {
+        return None;
+    }
+    serde_json::from_str(json).ok()
+}
+
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GrabSelectedEvent {
+    id: String,
+    #[serde(rename = "type")]
+    kind: String,
+    selector: String,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+/// Register the overlay script + message handler on `webview`'s underlying
+/// `ICoreWebView2`. Runs on the main thread via `with_webview`; best-effort
+/// (COM setup failures here are non-fatal to the preview itself, same spirit
+/// as the other `let _ =`-guarded calls in this module).
+#[cfg(windows)]
+fn inject_grab_mode(app: &AppHandle, webview: &tauri::Webview<tauri::Wry>, id: String, armed: bool) {
+    use webview2_com::{AddScriptToExecuteOnDocumentCreatedCompletedHandler, WebMessageReceivedEventHandler};
+    use windows::core::{HSTRING, PWSTR};
+
+    let app = app.clone();
+    let _ = webview.with_webview(move |platform| {
+        let controller = platform.controller();
+        let Ok(core) = (unsafe { controller.CoreWebView2() }) else {
+            return;
+        };
+
+        // Seed the JS armed flag from the Rust-held state so every document load in
+        // this webview (initial, reload, same-webview navigation) restores it —
+        // grab_overlay.js's `?? false` then keeps whatever this line set.
+        let js = HSTRING::from(format!("window.__atelierGrabArmed = {armed};\n{GRAB_OVERLAY_JS}"));
+        let _ = unsafe {
+            core.AddScriptToExecuteOnDocumentCreated(
+                &js,
+                // Deliberate best-effort swallow: a failed registration only means grab
+                // mode won't inject here — non-fatal to the preview, nothing to recover.
+                // Matches the `let _ =`-guarded style used throughout this module.
+                &AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(|_hr, _script_id| Ok(()))),
+            )
+        };
+
+        let mut token: i64 = 0;
+        let _ = unsafe {
+            core.add_WebMessageReceived(
+                &WebMessageReceivedEventHandler::create(Box::new(move |_sender, args| {
+                    let Some(args) = args else { return Ok(()) };
+                    // Only accept selections while armed for this id: the channel is always
+                    // live, so a guest page could postMessage directly even when disarmed.
+                    let armed = {
+                        let state = app.state::<PreviewState>();
+                        lock(state.inner()).get(&id).is_some_and(|e| e.armed)
+                    };
+                    if !armed {
+                        return Ok(());
+                    }
+                    let mut raw = PWSTR::null();
+                    if args.TryGetWebMessageAsString(&mut raw).is_ok() {
+                        let message = webview2_com::take_pwstr(raw);
+                        if let Some(parsed) = parse_grab_message(&message) {
+                            let _ = app.emit(
+                                "preview-grab-selected",
+                                GrabSelectedEvent {
+                                    id: id.clone(),
+                                    kind: parsed.kind,
+                                    selector: parsed.selector,
+                                    x: parsed.x,
+                                    y: parsed.y,
+                                    width: parsed.width,
+                                    height: parsed.height,
+                                },
+                            );
+                        }
+                    }
+                    Ok(())
+                })),
+                &mut token,
+            )
+        };
+    });
+}
+
+/// Arm/disarm grab mode for `id`'s preview webview by flipping a JS-side flag
+/// (see grab_overlay.js and the module doc comment above for why this is a
+/// plain eval rather than a second message channel). Unlike preview_resize/
+/// preview_set_visible this takes no `gen`: it always targets whichever
+/// webview is currently live for `id` rather than a specific generation of
+/// it — arming is a direct user action (the toggle button), not bounds from a
+/// possibly-superseded layout effect, so there is no stale-write race to
+/// guard against. No-op if the id has no live webview.
+// async required: see preview_open — webview.eval() dispatches to the main
+// thread and would deadlock if this command already ran there synchronously.
+#[tauri::command]
+pub async fn preview_grab_set_armed(state: State<'_, PreviewState>, id: String, armed: bool) -> Result<(), String> {
+    if let Some(entry) = lock(&state).get_mut(&id) {
+        // Update the Rust-held source of truth first (re-seeded on reload/recreate and
+        // checked by the WebMessageReceived handler), then flip the flag in the live
+        // document so the current page arms/disarms without needing a reload.
+        entry.armed = armed;
+        entry
+            .webview
+            .eval(format!("window.__atelierGrabArmed = {armed};"))
+            .map_err(|e| e.to_string())?;
     }
     Ok(())
 }
@@ -250,4 +429,44 @@ pub async fn preview_navigate(state: State<'_, PreviewState>, id: String, gen: u
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_grab_message_parses_a_select_payload() {
+        let json = r#"{"type":"select","selector":"div:nth-of-type(1) > span:nth-of-type(2)","x":1.5,"y":2.5,"width":10.0,"height":20.0}"#;
+        let parsed = parse_grab_message(json).unwrap();
+        assert_eq!(parsed.kind, "select");
+        assert_eq!(parsed.selector, "div:nth-of-type(1) > span:nth-of-type(2)");
+        assert_eq!(parsed.x, 1.5);
+        assert_eq!(parsed.y, 2.5);
+        assert_eq!(parsed.width, 10.0);
+        assert_eq!(parsed.height, 20.0);
+    }
+
+    #[test]
+    fn parse_grab_message_parses_a_context_payload() {
+        let json = r#"{"type":"context","selector":"button:nth-of-type(1)","x":0.0,"y":0.0,"width":1.0,"height":1.0}"#;
+        assert_eq!(parse_grab_message(json).unwrap().kind, "context");
+    }
+
+    #[test]
+    fn parse_grab_message_rejects_garbage_and_missing_fields() {
+        assert!(parse_grab_message("not json").is_none());
+        assert!(parse_grab_message("{}").is_none());
+        assert!(parse_grab_message(r#"{"type":"select","selector":"div"}"#).is_none());
+    }
+
+    #[test]
+    fn parse_grab_message_rejects_oversized_payloads() {
+        let huge_selector = "a".repeat(9000);
+        let json = format!(
+            r#"{{"type":"select","selector":"{huge_selector}","x":0.0,"y":0.0,"width":1.0,"height":1.0}}"#
+        );
+        assert!(json.len() > 8192);
+        assert!(parse_grab_message(&json).is_none());
+    }
 }
