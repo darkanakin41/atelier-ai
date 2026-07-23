@@ -1,8 +1,8 @@
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { BrowserGrabScreenshotSchema, GRAB_BUDGET, type BrowserGrabPayload, type GrabIntent, type GrabPriority } from "@atelier/shared";
 import { buildGrabPayload, type GrabPageContext } from "@/lib/buildGrabPayload";
 import type { GrabSelection } from "@/lib/usePreviewGrabMode";
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetFooter } from "@/components/ui/sheet";
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from "@/components/ui/sheet";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -39,6 +39,15 @@ export function GrabConfirmationSheet({ open, onOpenChange, selection, pageConte
   const [priority, setPriority] = useState<GrabPriority>(DEFAULT_PRIORITY);
   const [userComment, setUserComment] = useState("");
 
+  // The sheet doesn't unmount between selections while grab mode stays armed (only
+  // `selection`'s reference changes), so without this the intent/priority/comment from a
+  // previously grabbed element would leak into the next one.
+  useEffect(() => {
+    setIntent(DEFAULT_INTENT);
+    setPriority(DEFAULT_PRIORITY);
+    setUserComment("");
+  }, [selection]);
+
   const baseId = useId();
   const intentId = `${baseId}-intent`;
   const priorityId = `${baseId}-priority`;
@@ -65,6 +74,7 @@ export function GrabConfirmationSheet({ open, onOpenChange, selection, pageConte
       <SheetContent side="right" className="w-full sm:max-w-md">
         <SheetHeader>
           <SheetTitle>Grabbed element</SheetTitle>
+          <SheetDescription>Review the captured element, pick an intent and priority, then attach or copy it.</SheetDescription>
         </SheetHeader>
 
         <div className="flex flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4">

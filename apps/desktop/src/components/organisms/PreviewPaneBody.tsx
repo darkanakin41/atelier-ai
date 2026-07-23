@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ExternalLink, MousePointerClick } from "lucide-react";
 import { ErrorBanner } from "@/components/molecules/ErrorBanner";
@@ -31,6 +31,7 @@ export function PreviewPaneBody({ paneId, url, detectedUrl, visible, remoteHost,
   );
   const { armed: grabArmed, toggle: toggleGrabMode, lastSelection: grabSelection } = usePreviewGrabMode(paneId);
   const [grabSheetOpen, setGrabSheetOpen] = useState(false);
+  const grabPageContext = useMemo(() => ({ url: currentUrl ?? url ?? "", title: "" }), [currentUrl, url]);
 
   useEffect(() => {
     if (grabSelection) setGrabSheetOpen(true);
@@ -115,7 +116,9 @@ export function PreviewPaneBody({ paneId, url, detectedUrl, visible, remoteHost,
           open={grabSheetOpen}
           onOpenChange={setGrabSheetOpen}
           selection={grabSelection}
-          pageContext={{ url: currentUrl ?? url ?? "", title: "" }}
+          pageContext={grabPageContext}
+          // Copy (#207) and Attach-to-AI (#205) are separate, later tickets — wired here
+          // once those land.
           onCopy={() => {}}
           onAttach={() => {}}
         />

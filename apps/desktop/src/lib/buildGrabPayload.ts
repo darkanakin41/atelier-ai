@@ -1,4 +1,4 @@
-import { BrowserGrabPayloadSchema, GRAB_BUDGET, type BrowserGrabPayload, type GrabIntent, type GrabPriority } from "@atelier/shared";
+import { BrowserGrabPayloadSchema, BrowserGrabScreenshotSchema, GRAB_BUDGET, type BrowserGrabPayload, type GrabIntent, type GrabPriority } from "@atelier/shared";
 import type { GrabSelection } from "@/lib/usePreviewGrabMode";
 
 export type GrabPageContext = {
@@ -19,6 +19,12 @@ export function buildGrabPayload(
   userComment: string,
   timestamp: string = new Date().toISOString(),
 ): BrowserGrabPayload | null {
+  // An invalid/oversized screenshot degrades to no screenshot rather than failing the
+  // whole payload — BrowserGrabPayloadSchema declares screenshot nullable specifically so
+  // the rest of a well-formed capture isn't held hostage by one bad image.
+  const screenshotResult = selection.screenshot ? BrowserGrabScreenshotSchema.safeParse(selection.screenshot) : null;
+  const screenshot = screenshotResult?.success ? screenshotResult.data : null;
+
   const candidate = {
     target: {
       selector: selection.selector,
@@ -33,7 +39,7 @@ export function buildGrabPayload(
       reactSourceFile: selection.reactSourceFile,
       rect: { x: selection.x, y: selection.y, width: selection.width, height: selection.height },
     },
-    screenshot: selection.screenshot,
+    screenshot,
     pageContext: {
       url: pageContext.url.slice(0, GRAB_BUDGET.maxUrlLength),
       title: pageContext.title.slice(0, GRAB_BUDGET.maxTitleLength),

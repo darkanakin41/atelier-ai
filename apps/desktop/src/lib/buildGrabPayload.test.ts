@@ -129,4 +129,54 @@ describe("buildGrabPayload", () => {
     const payload = buildGrabPayload(baseSelection(), pageContext, "fix", "blocking", "", "not-a-date");
     expect(payload).toBeNull();
   });
+
+  it("degrades an invalid screenshot to null instead of failing the whole payload", () => {
+    const payload = buildGrabPayload(
+      baseSelection({ screenshot: { dataUrl: "data:text/html,<script>alert(1)</script>", byteSize: 10 } }),
+      pageContext,
+      "fix",
+      "blocking",
+      "",
+      timestamp,
+    );
+    expect(payload).not.toBeNull();
+    expect(payload!.screenshot).toBeNull();
+  });
+
+  it("degrades an oversized screenshot to null instead of failing the whole payload", () => {
+    const payload = buildGrabPayload(
+      baseSelection({ screenshot: { dataUrl: "data:image/png;base64,abc", byteSize: GRAB_BUDGET.maxScreenshotBytes + 1 } }),
+      pageContext,
+      "fix",
+      "blocking",
+      "",
+      timestamp,
+    );
+    expect(payload).not.toBeNull();
+    expect(payload!.screenshot).toBeNull();
+  });
+
+  it("returns null when a target field exceeds its budget cap", () => {
+    const payload = buildGrabPayload(
+      baseSelection({ selector: "x".repeat(GRAB_BUDGET.maxSelectorLength + 1) }),
+      pageContext,
+      "fix",
+      "blocking",
+      "",
+      timestamp,
+    );
+    expect(payload).toBeNull();
+  });
+
+  it("returns null when classes exceeds the count cap", () => {
+    const payload = buildGrabPayload(
+      baseSelection({ classes: Array.from({ length: GRAB_BUDGET.maxClassesCount + 1 }, (_, i) => `c${i}`) }),
+      pageContext,
+      "fix",
+      "blocking",
+      "",
+      timestamp,
+    );
+    expect(payload).toBeNull();
+  });
 });

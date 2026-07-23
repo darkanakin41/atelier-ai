@@ -1,7 +1,15 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeAll } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { GrabConfirmationSheet } from "./GrabConfirmationSheet";
 import type { GrabSelection } from "@/lib/usePreviewGrabMode";
+
+beforeAll(() => {
+  // jsdom lacks these APIs that Radix Select relies on for pointer interaction.
+  Element.prototype.hasPointerCapture = () => false;
+  Element.prototype.setPointerCapture = () => {};
+  Element.prototype.releasePointerCapture = () => {};
+  Element.prototype.scrollIntoView = () => {};
+});
 
 const baseComputedStyles = {
   display: "flex",
@@ -164,5 +172,47 @@ describe("GrabConfirmationSheet", () => {
   it("renders nothing visible when closed", () => {
     renderSheet({ open: false });
     expect(screen.queryByText("Grabbed element")).not.toBeInTheDocument();
+  });
+
+  it("disables Copy and Attach when the assembled payload fails validation", () => {
+    renderSheet();
+    fireEvent.change(screen.getByRole("textbox", { name: /comment/i }), {
+      target: { value: "x".repeat(5000) },
+    });
+    expect(screen.getByRole("button", { name: /^copy$/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /attach to ai/i })).toBeDisabled();
+  });
+
+  it("includes a selected intent and priority in the assembled payload", () => {
+    const { onCopy } = renderSheet();
+    fireEvent.click(screen.getByRole("combobox", { name: /intent/i }));
+    fireEvent.click(screen.getByRole("option", { name: "Fix" }));
+    fireEvent.click(screen.getByRole("combobox", { name: /priority/i }));
+    fireEvent.click(screen.getByRole("option", { name: "Blocking" }));
+    fireEvent.click(screen.getByRole("button", { name: /^copy$/i }));
+    expect(onCopy.mock.calls[0][0].intent).toBe("fix");
+    expect(onCopy.mock.calls[0][0].priority).toBe("blocking");
+  });
+
+  it("resets intent, priority, and comment when a new selection arrives", () => {
+    const { rerender } = renderSheet();
+    fireEvent.change(screen.getByRole("textbox", { name: /comment/i }), { target: { value: "notes on element A" } });
+    fireEvent.click(screen.getByRole("combobox", { name: /intent/i }));
+    fireEvent.click(screen.getByRole("option", { name: "Fix" }));
+    expect(screen.getByRole("textbox", { name: /comment/i })).toHaveValue("notes on element A");
+
+    rerender(
+      <GrabConfirmationSheet
+        open
+        onOpenChange={vi.fn()}
+        selection={baseSelection({ selector: "div.card > button.other" })}
+        pageContext={pageContext}
+        onCopy={vi.fn()}
+        onAttach={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole("textbox", { name: /comment/i })).toHaveValue("");
+    expect(screen.getByRole("combobox", { name: /intent/i })).toHaveTextContent("Change");
   });
 });
