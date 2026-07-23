@@ -4,7 +4,8 @@
     "windows": [
       {
         "title": "Atelier AI - Dev",
-        "decorations": false
+        "decorations": false,
+        "dragDropEnabled": false
       }
     ]
   }
