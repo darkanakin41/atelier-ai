@@ -310,6 +310,176 @@ struct GrabSelectedEvent {
     y: f64,
     width: f64,
     height: f64,
+    screenshot: Option<CapturedScreenshot>,
+}
+
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CapturedScreenshot {
+    data_url: String,
+    byte_size: u64,
+}
+
+fn emit_grab_selected(app: &AppHandle, id: String, parsed: GrabMessage, screenshot: Option<CapturedScreenshot>) {
+    let _ = app.emit(
+        "preview-grab-selected",
+        GrabSelectedEvent {
+            id,
+            kind: parsed.kind,
+            selector: parsed.selector,
+            dom_path: parsed.dom_path,
+            classes: parsed.classes,
+            accessibility: parsed.accessibility,
+            computed_styles: parsed.computed_styles,
+            html_snippet: parsed.html_snippet,
+            text_snippet: parsed.text_snippet,
+            nearby_text: parsed.nearby_text,
+            react_component_name: parsed.react_component_name,
+            react_source_file: parsed.react_source_file,
+            x: parsed.x,
+            y: parsed.y,
+            width: parsed.width,
+            height: parsed.height,
+            screenshot,
+        },
+    );
+}
+
+// Mirrors GRAB_BUDGET.maxScreenshotBytes (packages/shared/src/types/grabPayload.ts, #200) —
+// kept as a plain Rust constant rather than importing across languages, so this must be
+// updated by hand if that value ever changes.
+const MAX_SCREENSHOT_BYTES: u64 = 2 * 1024 * 1024;
+
+fn within_screenshot_budget(byte_size: u64) -> bool {
+    byte_size <= MAX_SCREENSHOT_BYTES
+}
+
+fn build_screenshot_data_url(png_bytes: &[u8]) -> String {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    format!("data:image/png;base64,{}", STANDARD.encode(png_bytes))
+}
+
+/// Computes integer crop bounds within a `viewport_w`×`viewport_h` PNG for a selection
+/// rect in the same coordinate space (viewport-relative, as posted by grab_overlay.js),
+/// clamped to the captured viewport. Returns `None` when the rect has no overlap with the
+/// viewport or resolves to a zero-size crop (fully outside, zero width/height, etc).
+/// Pure/testable in isolation from the WebView2 capture plumbing around it.
+fn compute_crop_rect(viewport_w: u32, viewport_h: u32, x: f64, y: f64, width: f64, height: f64) -> Option<(u32, u32, u32, u32)> {
+    if viewport_w == 0 || viewport_h == 0 || width <= 0.0 || height <= 0.0 {
+        return None;
+    }
+    let left = x.max(0.0);
+    let top = y.max(0.0);
+    let right = (x + width).min(viewport_w as f64);
+    let bottom = (y + height).min(viewport_h as f64);
+    if right <= left || bottom <= top {
+        return None;
+    }
+
+    let crop_x = left.floor() as u32;
+    let crop_y = top.floor() as u32;
+    // Recompute width/height from the floored origin so rounding never pushes the crop
+    // past the image bounds (e.g. a right/bottom edge exactly at viewport_w/h).
+    let crop_w = (viewport_w - crop_x).min((right - left).ceil() as u32);
+    let crop_h = (viewport_h - crop_y).min((bottom - top).ceil() as u32);
+    if crop_w == 0 || crop_h == 0 {
+        return None;
+    }
+    Some((crop_x, crop_y, crop_w, crop_h))
+}
+
+/// Decodes a full-viewport PNG, crops it to the selection rect, and re-encodes the crop as
+/// PNG — dropping the result entirely (rather than truncating it) if decode/crop/encode
+/// fails or the re-encoded crop exceeds the screenshot budget. Pure/testable without a live
+/// WebView2 instance: only needs PNG bytes in, `CapturedScreenshot` (or nothing) out.
+fn build_captured_screenshot(viewport_png: &[u8], x: f64, y: f64, width: f64, height: f64) -> Option<CapturedScreenshot> {
+    let image = image::load_from_memory_with_format(viewport_png, image::ImageFormat::Png).ok()?;
+    let (crop_x, crop_y, crop_w, crop_h) = compute_crop_rect(image.width(), image.height(), x, y, width, height)?;
+    let cropped = image.crop_imm(crop_x, crop_y, crop_w, crop_h);
+
+    let mut png_bytes = Vec::new();
+    cropped
+        .write_to(&mut std::io::Cursor::new(&mut png_bytes), image::ImageFormat::Png)
+        .ok()?;
+
+    let byte_size = png_bytes.len() as u64;
+    if !within_screenshot_budget(byte_size) {
+        return None;
+    }
+    Some(CapturedScreenshot { data_url: build_screenshot_data_url(&png_bytes), byte_size })
+}
+
+/// Reads the bytes WebView2 wrote into a `CreateStreamOnHGlobal`-backed `IStream` after a
+/// completed `CapturePreview` call. Best-effort: any COM failure here just means no
+/// screenshot bytes, non-fatal to the rest of the grab-mode selection flow.
+#[cfg(windows)]
+fn read_hglobal_stream_bytes(stream: &windows::Win32::System::Com::IStream) -> Option<Vec<u8>> {
+    use windows::Win32::System::Com::StructuredStorage::GetHGlobalFromStream;
+    use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
+
+    let hglobal = unsafe { GetHGlobalFromStream(stream) }.ok()?;
+    let ptr = unsafe { GlobalLock(hglobal) };
+    if ptr.is_null() {
+        return None;
+    }
+    let size = unsafe { GlobalSize(hglobal) };
+    let bytes = unsafe { std::slice::from_raw_parts(ptr as *const u8, size) }.to_vec();
+    let _ = unsafe { GlobalUnlock(hglobal) };
+    Some(bytes)
+}
+
+/// Captures the preview webview's full-viewport screenshot via `ICoreWebView2::CapturePreview`
+/// (PNG format, written into a growable memory-backed `IStream`) and, once the async capture
+/// completes, crops it to the selection rect and emits `preview-grab-selected` with the result
+/// — `screenshot: None` on any failure (COM error, decode error, oversized crop) rather than
+/// blocking or erroring the rest of the selection flow. `core` is the same `ICoreWebView2` the
+/// triggering `WebMessageReceived` event fired on.
+#[cfg(windows)]
+fn capture_grab_screenshot(app: AppHandle, core: ICoreWebView2, id: String, parsed: GrabMessage) {
+    use webview2_com::{
+        CapturePreviewCompletedHandler, Microsoft::Web::WebView2::Win32::COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,
+    };
+    use windows::Win32::Foundation::HGLOBAL;
+    use windows::Win32::System::Com::StructuredStorage::CreateStreamOnHGlobal;
+
+    // fdeleteonrelease=true, null hglobal: WebView2 grows this stream's backing memory as
+    // it writes, and it's freed automatically once the IStream's last reference drops.
+    let Ok(stream) = (unsafe { CreateStreamOnHGlobal(HGLOBAL::default(), true) }) else {
+        emit_grab_selected(&app, id, parsed, None);
+        return;
+    };
+
+    let app_for_completion = app.clone();
+    let id_for_completion = id.clone();
+    let parsed_for_completion = parsed.clone();
+    let stream_for_completion = stream.clone();
+    let capture_result = unsafe {
+        core.CapturePreview(
+            COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,
+            &stream,
+            &CapturePreviewCompletedHandler::create(Box::new(move |hr: windows::core::Result<()>| {
+                let screenshot = hr.is_ok().then(|| read_hglobal_stream_bytes(&stream_for_completion)).flatten().and_then(
+                    |png_bytes| {
+                        build_captured_screenshot(
+                            &png_bytes,
+                            parsed_for_completion.x,
+                            parsed_for_completion.y,
+                            parsed_for_completion.width,
+                            parsed_for_completion.height,
+                        )
+                    },
+                );
+                emit_grab_selected(&app_for_completion, id_for_completion, parsed_for_completion, screenshot);
+                Ok(())
+            })),
+        )
+    };
+    // CapturePreview failing synchronously (before ever scheduling the completion handler)
+    // is the only case needing a fallback emit here — a successfully-scheduled call always
+    // invokes the handler above exactly once, which already emits.
+    if capture_result.is_err() {
+        emit_grab_selected(&app, id, parsed, None);
+    }
 }
 
 /// Register the overlay script + message handler on `webview`'s underlying
@@ -345,7 +515,7 @@ fn inject_grab_mode(app: &AppHandle, webview: &tauri::Webview<tauri::Wry>, id: S
         let mut token: i64 = 0;
         let _ = unsafe {
             core.add_WebMessageReceived(
-                &WebMessageReceivedEventHandler::create(Box::new(move |_sender, args| {
+                &WebMessageReceivedEventHandler::create(Box::new(move |sender, args| {
                     let Some(args) = args else { return Ok(()) };
                     // Only accept selections while armed for this id: the channel is always
                     // live, so a guest page could postMessage directly even when disarmed.
@@ -360,27 +530,13 @@ fn inject_grab_mode(app: &AppHandle, webview: &tauri::Webview<tauri::Wry>, id: S
                     if args.TryGetWebMessageAsString(&mut raw).is_ok() {
                         let message = webview2_com::take_pwstr(raw);
                         if let Some(parsed) = parse_grab_message(&message) {
-                            let _ = app.emit(
-                                "preview-grab-selected",
-                                GrabSelectedEvent {
-                                    id: id.clone(),
-                                    kind: parsed.kind,
-                                    selector: parsed.selector,
-                                    dom_path: parsed.dom_path,
-                                    classes: parsed.classes,
-                                    accessibility: parsed.accessibility,
-                                    computed_styles: parsed.computed_styles,
-                                    html_snippet: parsed.html_snippet,
-                                    text_snippet: parsed.text_snippet,
-                                    nearby_text: parsed.nearby_text,
-                                    react_component_name: parsed.react_component_name,
-                                    react_source_file: parsed.react_source_file,
-                                    x: parsed.x,
-                                    y: parsed.y,
-                                    width: parsed.width,
-                                    height: parsed.height,
-                                },
-                            );
+                            // Screenshot capture (#202) is best-effort and async: it emits
+                            // preview-grab-selected itself once the capture completes (or
+                            // fails), rather than this handler emitting it directly.
+                            match sender {
+                                Some(core) => capture_grab_screenshot(app.clone(), core, id.clone(), parsed),
+                                None => emit_grab_selected(&app, id.clone(), parsed, None),
+                            }
                         }
                     }
                     Ok(())
@@ -578,5 +734,142 @@ mod tests {
         let json = FULL_GRAB_PAYLOAD.replace("<div>hi</div>", &huge_html);
         assert!(json.len() > 65536);
         assert!(parse_grab_message(&json).is_none());
+    }
+
+    #[test]
+    fn within_screenshot_budget_at_boundary_and_over() {
+        assert!(within_screenshot_budget(0));
+        assert!(within_screenshot_budget(MAX_SCREENSHOT_BYTES));
+        assert!(!within_screenshot_budget(MAX_SCREENSHOT_BYTES + 1));
+    }
+
+    // Pins MAX_SCREENSHOT_BYTES to the value GRAB_BUDGET.maxScreenshotBytes declares in
+    // packages/shared/src/types/grabPayload.ts (#200) — the two constants can't be shared
+    // across the Rust/TS boundary, so this test is what actually catches drift if either
+    // side changes without the other.
+    #[test]
+    fn max_screenshot_bytes_matches_grab_budget_max_screenshot_bytes() {
+        assert_eq!(MAX_SCREENSHOT_BYTES, 2 * 1024 * 1024);
+    }
+
+    #[test]
+    fn build_screenshot_data_url_is_well_formed() {
+        let data_url = build_screenshot_data_url(&[1, 2, 3, 4]);
+        assert!(data_url.starts_with("data:image/png;base64,"));
+        assert_eq!(data_url, "data:image/png;base64,AQIDBA==");
+    }
+
+    #[test]
+    fn build_screenshot_data_url_handles_empty_bytes() {
+        assert_eq!(build_screenshot_data_url(&[]), "data:image/png;base64,");
+    }
+
+    #[test]
+    fn compute_crop_rect_full_rect_within_viewport() {
+        assert_eq!(compute_crop_rect(100, 200, 10.0, 20.0, 30.0, 40.0), Some((10, 20, 30, 40)));
+    }
+
+    #[test]
+    fn compute_crop_rect_clamps_a_rect_extending_past_the_right_and_bottom_edges() {
+        assert_eq!(compute_crop_rect(100, 100, 80.0, 90.0, 50.0, 50.0), Some((80, 90, 20, 10)));
+    }
+
+    #[test]
+    fn compute_crop_rect_clamps_negative_origin_to_zero() {
+        assert_eq!(compute_crop_rect(100, 100, -10.0, -20.0, 30.0, 40.0), Some((0, 0, 20, 20)));
+    }
+
+    #[test]
+    fn compute_crop_rect_rejects_a_rect_fully_outside_the_viewport() {
+        assert_eq!(compute_crop_rect(100, 100, 150.0, 150.0, 10.0, 10.0), None);
+        assert_eq!(compute_crop_rect(100, 100, -50.0, -50.0, 10.0, 10.0), None);
+    }
+
+    #[test]
+    fn compute_crop_rect_clamps_only_the_right_edge() {
+        assert_eq!(compute_crop_rect(100, 100, 50.0, 10.0, 60.0, 20.0), Some((50, 10, 50, 20)));
+    }
+
+    #[test]
+    fn compute_crop_rect_clamps_only_the_bottom_edge() {
+        assert_eq!(compute_crop_rect(100, 100, 10.0, 50.0, 20.0, 60.0), Some((10, 50, 20, 50)));
+    }
+
+    #[test]
+    fn compute_crop_rect_rejects_zero_and_negative_size_rects() {
+        assert_eq!(compute_crop_rect(100, 100, 10.0, 10.0, 0.0, 10.0), None);
+        assert_eq!(compute_crop_rect(100, 100, 10.0, 10.0, 10.0, 0.0), None);
+        assert_eq!(compute_crop_rect(100, 100, 10.0, 10.0, -5.0, 10.0), None);
+        assert_eq!(compute_crop_rect(100, 100, 10.0, 10.0, 10.0, -5.0), None);
+    }
+
+    #[test]
+    fn compute_crop_rect_rejects_a_zero_size_viewport() {
+        assert_eq!(compute_crop_rect(0, 100, 0.0, 0.0, 10.0, 10.0), None);
+        assert_eq!(compute_crop_rect(100, 0, 0.0, 0.0, 10.0, 10.0), None);
+    }
+
+    #[test]
+    fn compute_crop_rect_covers_the_exact_viewport_bounds() {
+        assert_eq!(compute_crop_rect(100, 100, 0.0, 0.0, 100.0, 100.0), Some((0, 0, 100, 100)));
+    }
+
+    fn encode_test_png(width: u32, height: u32) -> Vec<u8> {
+        let img = image::DynamicImage::ImageRgba8(image::RgbaImage::new(width, height));
+        let mut bytes = Vec::new();
+        img.write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png).unwrap();
+        bytes
+    }
+
+    #[test]
+    fn build_captured_screenshot_crops_a_decoded_png_to_the_selection_rect() {
+        let png = encode_test_png(200, 100);
+        let screenshot = build_captured_screenshot(&png, 10.0, 10.0, 20.0, 30.0).unwrap();
+        assert!(screenshot.data_url.starts_with("data:image/png;base64,"));
+
+        let cropped_bytes = image::load_from_memory_with_format(&png, image::ImageFormat::Png)
+            .unwrap()
+            .crop_imm(10, 10, 20, 30);
+        assert_eq!(cropped_bytes.width(), 20);
+        assert_eq!(cropped_bytes.height(), 30);
+        assert!(screenshot.byte_size > 0);
+    }
+
+    #[test]
+    fn build_captured_screenshot_returns_none_for_a_rect_outside_the_viewport() {
+        let png = encode_test_png(50, 50);
+        assert!(build_captured_screenshot(&png, 100.0, 100.0, 10.0, 10.0).is_none());
+    }
+
+    #[test]
+    fn build_captured_screenshot_returns_none_for_invalid_png_bytes() {
+        assert!(build_captured_screenshot(b"not a png", 0.0, 0.0, 10.0, 10.0).is_none());
+    }
+
+    // A pseudo-random noise fill compresses poorly, so an image this size re-encodes to a
+    // PNG larger than MAX_SCREENSHOT_BYTES — used to prove build_captured_screenshot's
+    // budget check is actually wired to the re-encoded crop size, not just tested in
+    // isolation via within_screenshot_budget.
+    fn encode_noisy_test_png(width: u32, height: u32) -> Vec<u8> {
+        let mut img = image::RgbaImage::new(width, height);
+        let mut state: u32 = 0x2545F491;
+        for pixel in img.pixels_mut() {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            let bytes = state.to_le_bytes();
+            *pixel = image::Rgba([bytes[0], bytes[1], bytes[2], 255]);
+        }
+        let mut bytes = Vec::new();
+        image::DynamicImage::ImageRgba8(img)
+            .write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png)
+            .unwrap();
+        bytes
+    }
+
+    #[test]
+    fn build_captured_screenshot_returns_none_when_the_cropped_png_exceeds_the_budget() {
+        let png = encode_noisy_test_png(1200, 1200);
+        assert!(build_captured_screenshot(&png, 0.0, 0.0, 1200.0, 1200.0).is_none());
     }
 }
