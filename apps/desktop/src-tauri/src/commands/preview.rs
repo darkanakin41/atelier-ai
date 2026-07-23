@@ -1,10 +1,74 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
-use tauri::{AppHandle, Manager, State, WebviewBuilder, WebviewUrl};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewBuilder, WebviewUrl};
 use url::Url;
 
+#[cfg(windows)]
+use webview2_com::{
+    take_pwstr, Microsoft::Web::WebView2::Win32::ICoreWebView2, NavigationCompletedEventHandler,
+};
+#[cfg(windows)]
+use windows::core::{BOOL, PWSTR};
+
 static PREVIEW_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PreviewNavigatedEvent {
+    id: String,
+    url: String,
+    can_go_back: bool,
+    can_go_forward: bool,
+    gen: u64,
+}
+
+// WebView2 tracks navigation history natively per webview instance — GoBack/GoForward
+// and CanGoBack/CanGoForward below just delegate to it, and this listens for the
+// NavigationCompleted event it fires (on any navigation, including ones triggered by
+// GoBack/GoForward) to push the resulting url + history state to the frontend rather
+// than having it poll.
+#[cfg(windows)]
+fn register_navigation_handler(app: &AppHandle, id: &str, gen: u64, webview: &tauri::Webview<tauri::Wry>) {
+    let app = app.clone();
+    let id = id.to_string();
+    let _ = webview.with_webview(move |platform| {
+        let Ok(core) = (unsafe { platform.controller().CoreWebView2() }) else {
+            return;
+        };
+        let handler = NavigationCompletedEventHandler::create(Box::new(
+            move |sender: Option<ICoreWebView2>, _args| {
+                let Some(core) = sender else { return Ok(()) };
+
+                // Skip emitting without a real url: a blank string would clear the
+                // frontend's url bar rather than leave the last known url in place.
+                let mut raw_url = PWSTR::null();
+                if unsafe { core.Source(&mut raw_url) }.is_err() {
+                    return Ok(());
+                }
+                let url = take_pwstr(raw_url);
+
+                let mut can_go_back = BOOL(0);
+                let can_go_back = unsafe { core.CanGoBack(&mut can_go_back) }.is_ok() && can_go_back.as_bool();
+
+                let mut can_go_forward = BOOL(0);
+                let can_go_forward =
+                    unsafe { core.CanGoForward(&mut can_go_forward) }.is_ok() && can_go_forward.as_bool();
+
+                let _ = app.emit(
+                    "preview-navigated",
+                    PreviewNavigatedEvent { id: id.clone(), url, can_go_back, can_go_forward, gen },
+                );
+                Ok(())
+            },
+        ));
+        let mut token: i64 = 0;
+        let _ = unsafe { core.add_NavigationCompleted(&handler, &mut token) };
+    });
+}
+
+#[cfg(not(windows))]
+fn register_navigation_handler(_app: &AppHandle, _id: &str, _gen: u64, _webview: &tauri::Webview<tauri::Wry>) {}
 
 pub(crate) struct PreviewEntry {
     gen: u64,
@@ -96,6 +160,8 @@ pub async fn preview_open(
         )
         .map_err(|e| e.to_string())?;
 
+    register_navigation_handler(&app, &id, gen, &webview);
+
     // add_child shows the webview immediately; hide it before returning so a pane
     // opened for a hidden workspace never paints over the active one. Insert first
     // so a failed hide still leaves the webview tracked and reachable for cleanup.
@@ -157,6 +223,30 @@ pub async fn preview_close(state: State<'_, PreviewState>, id: String, gen: u64)
     if map.get(&id).map_or(false, |e| e.gen == gen) {
         if let Some(entry) = map.remove(&id) {
             let _ = entry.webview.close();
+        }
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn navigate_history(webview: &tauri::Webview<tauri::Wry>, back: bool) {
+    let _ = webview.with_webview(move |platform| {
+        if let Ok(core) = unsafe { platform.controller().CoreWebView2() } {
+            let _ = unsafe { if back { core.GoBack() } else { core.GoForward() } };
+        }
+    });
+}
+
+#[cfg(not(windows))]
+fn navigate_history(_webview: &tauri::Webview<tauri::Wry>, _back: bool) {}
+
+// async required: see preview_open — webview.with_webview dispatches to the main
+// thread and would deadlock if this command already ran there synchronously.
+#[tauri::command]
+pub async fn preview_navigate(state: State<'_, PreviewState>, id: String, gen: u64, back: bool) -> Result<(), String> {
+    if let Some(entry) = lock(&state).get(&id) {
+        if entry.gen == gen {
+            navigate_history(&entry.webview, back);
         }
     }
     Ok(())
