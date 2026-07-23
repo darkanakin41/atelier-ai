@@ -53,7 +53,8 @@ const { mockToast } = vi.hoisted(() => ({
 }));
 vi.mock("sonner", () => ({ toast: mockToast }));
 
-const { useWorkspaces, useActiveWorkspace, useActiveLayout, useBlockedSessionCount } = await import("./workspaces");
+const { useWorkspaces, useActiveWorkspace, useActiveLayout, useBlockedSessionCount, useLastFocusedTerminalPane } =
+  await import("./workspaces");
 
 const layoutOf = (wsId: string) => useWorkspaces.getState().layouts[wsId];
 const leavesOf = (wsId: string) => collectLeaves(layoutOf(wsId).root);
@@ -68,6 +69,7 @@ function reset() {
     activeId: undefined,
     layouts: {},
     restorable: {},
+    lastFocusedTerminalPane: {},
     loaded: false,
     pendingSync: [],
     previewDetections: {},
@@ -1439,6 +1441,207 @@ describe("tree layout actions", () => {
     const first = leavesOf(id)[0].session.sessionId;
     useWorkspaces.getState().focusSession(id, first);
     expect(layoutOf(id).activeSessionId).toBe(first);
+  });
+
+  describe("lastFocusedTerminalPane tracking", () => {
+    it("addSession/addTerminalSession seed the tracker for terminal-kind panes", () => {
+      const id = seedActiveWorkspace();
+      useWorkspaces.getState().addSession(id); // agent-kind
+      const agent = leavesOf(id)[0].session.sessionId;
+      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(agent);
+
+      useWorkspaces.getState().addTerminalSession(id); // terminal-kind
+      const terminal = leavesOf(id)[1].session.sessionId;
+      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(terminal);
+    });
+
+    it("addWatchSession seeds the tracker for the new watch-kind pane", () => {
+      const id = seedActiveWorkspace();
+      useWorkspaces.getState().addWatchSession(id, "remote-sess-1");
+      const watch = leavesOf(id)[0].session.sessionId;
+      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(watch);
+    });
+
+    it("focusing a terminal-kind pane updates the tracker", () => {
+      const id = seedActiveWorkspace();
+      useWorkspaces.getState().addSession(id);
+      useWorkspaces.getState().addTerminalSession(id);
+      const [agent] = leavesOf(id).map((l) => l.session.sessionId);
+
+      useWorkspaces.getState().focusSession(id, agent);
+      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(agent);
+    });
+
+    it("focusing a non-terminal-kind pane (preview) does not update the tracker", () => {
+      const id = seedActiveWorkspace();
+      useWorkspaces.getState().addSession(id);
+      const agent = leavesOf(id)[0].session.sessionId;
+      useWorkspaces.getState().openPreviewPane(id, "http://localhost:5173");
+      const preview = leavesOf(id).find((l) => l.session.kind === "preview")!.session.sessionId;
+
+      useWorkspaces.getState().focusSession(id, preview);
+      expect(layoutOf(id).activeSessionId).toBe(preview);
+      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(agent);
+    });
+
+    it("focusing an unknown session id in a workspace with no layout is a no-op", () => {
+      useWorkspaces.getState().focusSession("ghost-ws", "ghost-session");
+      expect(useWorkspaces.getState().lastFocusedTerminalPane["ghost-ws"]).toBeUndefined();
+    });
+
+    it("splitPane tracks the newly created terminal-kind pane", () => {
+      const id = seedActiveWorkspace();
+      useWorkspaces.getState().addSession(id);
+      const first = leavesOf(id)[0].session.sessionId;
+      useWorkspaces.getState().splitPane(id, first, "horizontal", "terminal");
+      const split = leavesOf(id).find((l) => l.session.sessionId !== first)!.session.sessionId;
+      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(split);
+    });
+
+    it("splitPane does not track a newly created non-terminal-kind pane", () => {
+      const id = seedActiveWorkspace();
+      useWorkspaces.getState().addSession(id);
+      const first = leavesOf(id)[0].session.sessionId;
+      useWorkspaces.getState().splitPane(id, first, "horizontal", "file");
+      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(first);
+    });
+
+    it("runScript tracks both a newly created and a refocused existing script pane", () => {
+      const id = seedActiveWorkspace();
+      const spec = { name: "build", command: "npm", args: ["run", "build"], cwd: undefined };
+      useWorkspaces.getState().runScript(id, spec);
+      const script = leavesOf(id).find((l) => l.session.kind === "script")!.session.sessionId;
+      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(script);
+
+      useWorkspaces.getState().addSession(id); // steal the tracker with an agent pane
+      const agent = leavesOf(id).find((l) => l.session.kind === "agent")!.session.sessionId;
+      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(agent);
+
+      useWorkspaces.getState().runScript(id, spec); // re-runs the same script → refocuses existing
+      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(script);
+    });
+
+    it("addLogSession does not update the tracker (log panes are read-only)", () => {
+      const id = seedActiveWorkspace();
+      useWorkspaces.getState().addSession(id);
+      const agent = leavesOf(id)[0].session.sessionId;
+      useWorkspaces.getState().addLogSession(id, { name: "watch", command: "npm", args: ["run", "watch"], cwd: undefined });
+      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(agent);
+    });
+
+    it("closing a non-tracked pane leaves the tracker untouched", () => {
+      const id = seedActiveWorkspace();
+      useWorkspaces.getState().addSession(id);
+      useWorkspaces.getState().addTerminalSession(id);
+      const [agent, terminal] = leavesOf(id).map((l) => l.session.sessionId);
+      useWorkspaces.getState().focusSession(id, agent);
+
+      useWorkspaces.getState().closeSession(id, terminal);
+      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(agent);
+    });
+
+    it("closing the tracked pane falls back to the layout's new active pane when it's terminal-kind", () => {
+      const id = seedActiveWorkspace();
+      useWorkspaces.getState().addSession(id);
+      useWorkspaces.getState().addTerminalSession(id);
+      const [agent, terminal] = leavesOf(id).map((l) => l.session.sessionId);
+      useWorkspaces.getState().focusSession(id, terminal);
+      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(terminal);
+
+      useWorkspaces.getState().closeSession(id, terminal);
+      expect(layoutOf(id).activeSessionId).toBe(agent);
+      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(agent);
+    });
+
+    it("closing the tracked pane falls back to another live terminal-kind pane when the new active pane isn't one", () => {
+      const id = seedActiveWorkspace();
+      useWorkspaces.getState().addSession(id); // agent
+      const agent = leavesOf(id)[0].session.sessionId;
+      useWorkspaces.getState().addTerminalSession(id); // terminal, becomes active + tracked
+      const terminal = leavesOf(id)[1].session.sessionId;
+      useWorkspaces.getState().openPreviewPane(id, "http://localhost:5173"); // preview, becomes active
+      const preview = leavesOf(id).find((l) => l.session.kind === "preview")!.session.sessionId;
+      expect(layoutOf(id).activeSessionId).toBe(preview);
+      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(terminal);
+
+      useWorkspaces.getState().closeSession(id, terminal);
+      // new active pane (whatever remains) need not be terminal-kind, but the
+      // tracker must still fall back to the remaining live terminal-kind pane.
+      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(agent);
+    });
+
+    it("closing the tracked pane clears the entry when no terminal-kind pane remains", () => {
+      const id = seedActiveWorkspace();
+      useWorkspaces.getState().addTerminalSession(id);
+      const terminal = leavesOf(id)[0].session.sessionId;
+      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(terminal);
+
+      useWorkspaces.getState().closeSession(id, terminal);
+      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBeUndefined();
+      expect(Object.prototype.hasOwnProperty.call(useWorkspaces.getState().lastFocusedTerminalPane, id)).toBe(false);
+    });
+
+    it("closeSession on an unknown workspace/session is a no-op for the tracker", () => {
+      expect(() => useWorkspaces.getState().closeSession("ghost-ws", "ghost-session")).not.toThrow();
+      expect(useWorkspaces.getState().lastFocusedTerminalPane["ghost-ws"]).toBeUndefined();
+    });
+
+    it("removing a workspace clears its tracker entry", async () => {
+      const id = seedActiveWorkspace();
+      useWorkspaces.getState().addTerminalSession(id);
+      const terminal = leavesOf(id)[0].session.sessionId;
+      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(terminal);
+      mockClient.deleteWorkspace.mockResolvedValue(undefined);
+
+      await useWorkspaces.getState().remove(id);
+      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBeUndefined();
+      expect(Object.prototype.hasOwnProperty.call(useWorkspaces.getState().lastFocusedTerminalPane, id)).toBe(false);
+    });
+
+    it("open seeds the tracker from a terminal-kind active session", () => {
+      const id = seedActiveWorkspace();
+      useWorkspaces.getState().addTerminalSession(id);
+      const terminal = leavesOf(id)[0].session.sessionId;
+      useWorkspaces.setState({ lastFocusedTerminalPane: {} } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBeUndefined();
+
+      useWorkspaces.getState().open(id);
+      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(terminal);
+    });
+
+    it("open does not seed the tracker when the active session is non-terminal-kind (preview)", () => {
+      const id = seedActiveWorkspace();
+      useWorkspaces.getState().openPreviewPane(id, "http://localhost:5173");
+      const preview = leavesOf(id).find((l) => l.session.kind === "preview")!.session.sessionId;
+      expect(layoutOf(id).activeSessionId).toBe(preview);
+      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBeUndefined();
+
+      useWorkspaces.getState().open(id);
+      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBeUndefined();
+    });
+  });
+
+  describe("useLastFocusedTerminalPane selector", () => {
+    it("returns undefined when nothing has been tracked for the workspace", () => {
+      const { result } = renderHook(() => useLastFocusedTerminalPane("ws-none"));
+      expect(result.current).toBeUndefined();
+    });
+
+    it("returns the tracked session id for the workspace", () => {
+      const id = seedActiveWorkspace();
+      useWorkspaces.getState().addSession(id);
+      const agent = leavesOf(id)[0].session.sessionId;
+      const { result } = renderHook(() => useLastFocusedTerminalPane(id));
+      expect(result.current).toBe(agent);
+    });
+
+    it("does not return a new literal on repeated calls with an unchanged value", () => {
+      const id = seedActiveWorkspace();
+      useWorkspaces.getState().addSession(id);
+      const first = useWorkspaces.getState().lastFocusedTerminalPane[id];
+      const second = useWorkspaces.getState().lastFocusedTerminalPane[id];
+      expect(first).toBe(second);
+    });
   });
 
   it("applySessionEvent updates a leaf's status in place", () => {
