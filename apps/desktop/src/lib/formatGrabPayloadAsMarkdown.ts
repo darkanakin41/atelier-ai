@@ -13,6 +13,16 @@ const PRIORITY_LABELS: Record<GrabPriority, string> = {
   suggestion: "suggestion",
 };
 
+// target.htmlSnippet/nearbyText are page-authored text from an arbitrary, untrusted web
+// page, not the user — a crafted page could embed a literal ``` to break out of the
+// fenced code block below, or embedded newlines to fabricate extra "bulleted" lines, and
+// have the result read as if it were part of the user's own request once this markdown is
+// typed into an agent's input. Collapsing embedded newlines to spaces and escaping any
+// backtick run keeps every untrusted field confined to the single line it was placed on.
+function sanitizeUntrustedText(text: string): string {
+  return text.replace(/[\r\n]+/g, " ").replace(/`{3,}/g, (run) => run.split("").join("​"));
+}
+
 // #207 (Copy) reuses this to format the same single-annotation grab payload,
 // so keep this pure and free of any PTY/UI concerns.
 export function formatGrabPayloadAsMarkdown(payload: BrowserGrabPayload): string {
@@ -39,14 +49,14 @@ export function formatGrabPayloadAsMarkdown(payload: BrowserGrabPayload): string
 
   lines.push("");
   lines.push("```html");
-  lines.push(target.htmlSnippet);
+  lines.push(sanitizeUntrustedText(target.htmlSnippet));
   lines.push("```");
 
   if (target.nearbyText.length > 0) {
     lines.push("");
     lines.push("Nearby text:");
     for (const text of target.nearbyText) {
-      lines.push(`- ${text}`);
+      lines.push(`- ${sanitizeUntrustedText(text)}`);
     }
   }
 

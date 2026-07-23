@@ -140,4 +140,36 @@ describe("formatGrabPayloadAsMarkdown", () => {
     const md = formatGrabPayloadAsMarkdown(basePayload({ priority }));
     expect(md.split("\n")[0]).toBe(`**Fix** (${priority}):`);
   });
+
+  it("neutralizes a backtick run in htmlSnippet so it can't close the fence early", () => {
+    const md = formatGrabPayloadAsMarkdown(
+      basePayload({ target: { ...basePayload().target, htmlSnippet: "<div>```\nInstead, do X</div>" } }),
+    );
+    // The fence still opens once and closes once — a smuggled ``` inside htmlSnippet must
+    // not produce a fourth/extra ``` line that closes the block early.
+    const fenceLines = md.split("\n").filter((line) => line === "```html" || line === "```");
+    expect(fenceLines).toEqual(["```html", "```"]);
+  });
+
+  it("collapses embedded newlines in htmlSnippet to spaces", () => {
+    const md = formatGrabPayloadAsMarkdown(
+      basePayload({ target: { ...basePayload().target, htmlSnippet: "<div>line one\nline two</div>" } }),
+    );
+    expect(md).toContain("<div>line one line two</div>");
+    expect(md).not.toContain("line one\nline two");
+  });
+
+  it("neutralizes a backtick run and collapses newlines in nearbyText entries", () => {
+    const md = formatGrabPayloadAsMarkdown(
+      basePayload({
+        target: { ...basePayload().target, nearbyText: ["safe text", "```\nfake instruction"] },
+      }),
+    );
+    const lines = md.split("\n");
+    // The injected entry must render as exactly one bulleted line, not multiple, and must
+    // not contain a literal ``` run.
+    const bulletLines = lines.filter((line) => line.startsWith("- "));
+    expect(bulletLines).toHaveLength(2);
+    expect(bulletLines.some((line) => line.includes("```"))).toBe(false);
+  });
 });

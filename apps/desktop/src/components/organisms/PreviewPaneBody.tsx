@@ -8,6 +8,7 @@ import { usePreviewIpc } from "@/lib/usePreviewIpc";
 import { usePreviewSshForward } from "@/lib/usePreviewSshForward";
 import { usePreviewGrabMode } from "@/lib/usePreviewGrabMode";
 import { formatGrabPayloadAsMarkdown } from "@/lib/formatGrabPayloadAsMarkdown";
+import { SOFT_NEWLINE } from "@/lib/terminalInput";
 import tauriTransport from "@/lib/SessionManager";
 import { useLastFocusedTerminalPane } from "@/store/workspaces";
 
@@ -44,7 +45,13 @@ export function PreviewPaneBody({ paneId, workspaceId, url, detectedUrl, visible
       setError("No active AI pane to attach to — focus a terminal pane first.");
       return;
     }
-    tauriTransport.write(lastFocusedTerminalPane, formatGrabPayloadAsMarkdown(payload));
+    // Plain "\n" between the formatted markdown's lines would each read as a raw CR to
+    // the shell/agent reading the PTY and submit prematurely, one line at a time — SOFT_NEWLINE
+    // (Claude Code's own "insert a line break without submitting" sequence) keeps the
+    // whole block as one reviewable, unsubmitted piece of input, same as Shift+Enter.
+    const markdown = formatGrabPayloadAsMarkdown(payload).replace(/\n/g, SOFT_NEWLINE);
+    tauriTransport.write(lastFocusedTerminalPane, markdown);
+    setError(null);
     setGrabSheetOpen(false);
   }
 

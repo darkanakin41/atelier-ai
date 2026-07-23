@@ -476,6 +476,32 @@ describe("PreviewPaneBody", () => {
       expect(screen.queryByText(/Grabbed element/)).not.toBeInTheDocument();
     });
 
+    it("writes soft newlines, not raw \\n, so the shell/agent can't treat a line break as Enter", () => {
+      mockUseLastFocusedTerminalPane.mockReturnValue("agent-session-1");
+      render(<PreviewPaneBody {...baseProps} />);
+      armAndSelect();
+
+      fireEvent.click(screen.getByRole("button", { name: /attach to ai/i }));
+
+      const data: string = mockPtyWrite.mock.calls[0][1];
+      expect(data).not.toContain("\n");
+      expect(data).toContain("\x1b\r");
+    });
+
+    it("clears a previous no-pane error once a retried attach succeeds", () => {
+      mockUseLastFocusedTerminalPane.mockReturnValue(undefined);
+      const { rerender } = render(<PreviewPaneBody {...baseProps} />);
+      armAndSelect();
+      fireEvent.click(screen.getByRole("button", { name: /attach to ai/i }));
+      expect(screen.getByText(/no active ai pane/i)).toBeInTheDocument();
+
+      mockUseLastFocusedTerminalPane.mockReturnValue("agent-session-1");
+      rerender(<PreviewPaneBody {...baseProps} />);
+      fireEvent.click(screen.getByRole("button", { name: /attach to ai/i }));
+
+      expect(screen.queryByText(/no active ai pane/i)).not.toBeInTheDocument();
+    });
+
     it("resolves the last-focused pane by workspaceId, not paneId", () => {
       mockUseLastFocusedTerminalPane.mockReturnValue("agent-session-1");
       render(<PreviewPaneBody {...baseProps} workspaceId="ws-42" />);
