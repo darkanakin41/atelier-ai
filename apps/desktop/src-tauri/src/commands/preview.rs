@@ -219,13 +219,57 @@ pub async fn preview_open(
 #[cfg(windows)]
 const GRAB_OVERLAY_JS: &str = include_str!("grab_overlay.js");
 
+/// Accessibility subset from the clicked element — mirrors
+/// `BrowserGrabAccessibilitySchema` in packages/shared/src/types/grabPayload.ts.
+#[derive(Debug, Clone, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GrabAccessibility {
+    role: Option<String>,
+    accessible_name: Option<String>,
+}
+
+/// Computed-style subset from the clicked element — mirrors
+/// `BrowserGrabComputedStylesSchema` in packages/shared/src/types/grabPayload.ts.
+#[derive(Debug, Clone, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GrabComputedStyles {
+    display: String,
+    position: String,
+    width: String,
+    height: String,
+    margin: String,
+    padding: String,
+    color: String,
+    background_color: String,
+    border: String,
+    border_radius: String,
+    font_family: String,
+    font_size: String,
+    font_weight: String,
+    line_height: String,
+    text_align: String,
+    z_index: String,
+}
+
 /// One selection posted from the injected overlay script. `kind` is "select"
-/// (left-click) or "context" (right-click) — see grab_overlay.js.
+/// (left-click) or "context" (right-click) — see grab_overlay.js. Field names/
+/// casing mirror `BrowserGrabTarget` (packages/shared/src/types/grabPayload.ts)
+/// so the frontend can forward this straight into that shape without renaming.
 #[derive(Debug, Clone, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct GrabMessage {
     #[serde(rename = "type")]
     kind: String,
     selector: String,
+    dom_path: String,
+    classes: Vec<String>,
+    accessibility: GrabAccessibility,
+    computed_styles: GrabComputedStyles,
+    html_snippet: String,
+    text_snippet: String,
+    nearby_text: Vec<String>,
+    react_component_name: Option<String>,
+    react_source_file: Option<String>,
     x: f64,
     y: f64,
     width: f64,
@@ -237,7 +281,10 @@ struct GrabMessage {
 fn parse_grab_message(json: &str) -> Option<GrabMessage> {
     // Defense-in-depth: the payload is page-authored (a guest page could post an
     // arbitrarily large string). Reject anything oversized before handing it to serde.
-    if json.len() > 8192 {
+    // Raised from 8192 to 65536 (#201): the payload now carries an HTML snippet
+    // (client-capped to ~4000 chars) plus text/nearby-text/computed-styles, all of
+    // which comfortably fit under this ceiling even with UTF-16-heavy content.
+    if json.len() > 65536 {
         return None;
     }
     serde_json::from_str(json).ok()
@@ -250,6 +297,15 @@ struct GrabSelectedEvent {
     #[serde(rename = "type")]
     kind: String,
     selector: String,
+    dom_path: String,
+    classes: Vec<String>,
+    accessibility: GrabAccessibility,
+    computed_styles: GrabComputedStyles,
+    html_snippet: String,
+    text_snippet: String,
+    nearby_text: Vec<String>,
+    react_component_name: Option<String>,
+    react_source_file: Option<String>,
     x: f64,
     y: f64,
     width: f64,
@@ -271,6 +327,15 @@ fn emit_grab_selected(app: &AppHandle, id: String, parsed: GrabMessage, screensh
             id,
             kind: parsed.kind,
             selector: parsed.selector,
+            dom_path: parsed.dom_path,
+            classes: parsed.classes,
+            accessibility: parsed.accessibility,
+            computed_styles: parsed.computed_styles,
+            html_snippet: parsed.html_snippet,
+            text_snippet: parsed.text_snippet,
+            nearby_text: parsed.nearby_text,
+            react_component_name: parsed.react_component_name,
+            react_source_file: parsed.react_source_file,
             x: parsed.x,
             y: parsed.y,
             width: parsed.width,
@@ -591,12 +656,42 @@ pub async fn preview_navigate(state: State<'_, PreviewState>, id: String, gen: u
 mod tests {
     use super::*;
 
+    const FULL_GRAB_PAYLOAD: &str = r##"{
+        "type":"select",
+        "selector":"#my-id",
+        "domPath":"div:nth-of-type(1) > span:nth-of-type(2)",
+        "classes":["foo","bar"],
+        "accessibility":{"role":"button","accessibleName":"Submit"},
+        "computedStyles":{
+            "display":"flex","position":"static","width":"10px","height":"20px",
+            "margin":"0px","padding":"0px","color":"rgb(0,0,0)","backgroundColor":"rgb(255,255,255)",
+            "border":"0px","borderRadius":"0px","fontFamily":"sans-serif","fontSize":"14px",
+            "fontWeight":"400","lineHeight":"20px","textAlign":"left","zIndex":"auto"
+        },
+        "htmlSnippet":"<div>hi</div>",
+        "textSnippet":"hi",
+        "nearbyText":["before","after"],
+        "reactComponentName":"MyButton",
+        "reactSourceFile":"src/Button.tsx:10",
+        "x":1.5,"y":2.5,"width":10.0,"height":20.0
+    }"##;
+
     #[test]
     fn parse_grab_message_parses_a_select_payload() {
-        let json = r#"{"type":"select","selector":"div:nth-of-type(1) > span:nth-of-type(2)","x":1.5,"y":2.5,"width":10.0,"height":20.0}"#;
-        let parsed = parse_grab_message(json).unwrap();
+        let parsed = parse_grab_message(FULL_GRAB_PAYLOAD).unwrap();
         assert_eq!(parsed.kind, "select");
-        assert_eq!(parsed.selector, "div:nth-of-type(1) > span:nth-of-type(2)");
+        assert_eq!(parsed.selector, "#my-id");
+        assert_eq!(parsed.dom_path, "div:nth-of-type(1) > span:nth-of-type(2)");
+        assert_eq!(parsed.classes, vec!["foo".to_string(), "bar".to_string()]);
+        assert_eq!(parsed.accessibility.role.as_deref(), Some("button"));
+        assert_eq!(parsed.accessibility.accessible_name.as_deref(), Some("Submit"));
+        assert_eq!(parsed.computed_styles.display, "flex");
+        assert_eq!(parsed.computed_styles.background_color, "rgb(255,255,255)");
+        assert_eq!(parsed.html_snippet, "<div>hi</div>");
+        assert_eq!(parsed.text_snippet, "hi");
+        assert_eq!(parsed.nearby_text, vec!["before".to_string(), "after".to_string()]);
+        assert_eq!(parsed.react_component_name.as_deref(), Some("MyButton"));
+        assert_eq!(parsed.react_source_file.as_deref(), Some("src/Button.tsx:10"));
         assert_eq!(parsed.x, 1.5);
         assert_eq!(parsed.y, 2.5);
         assert_eq!(parsed.width, 10.0);
@@ -604,9 +699,26 @@ mod tests {
     }
 
     #[test]
-    fn parse_grab_message_parses_a_context_payload() {
-        let json = r#"{"type":"context","selector":"button:nth-of-type(1)","x":0.0,"y":0.0,"width":1.0,"height":1.0}"#;
-        assert_eq!(parse_grab_message(json).unwrap().kind, "context");
+    fn parse_grab_message_parses_a_context_payload_with_null_react_fields() {
+        let json = FULL_GRAB_PAYLOAD
+            .replace(r#""type":"select""#, r#""type":"context""#)
+            .replace(r#""reactComponentName":"MyButton""#, r#""reactComponentName":null"#)
+            .replace(r#""reactSourceFile":"src/Button.tsx:10""#, r#""reactSourceFile":null"#);
+        let parsed = parse_grab_message(&json).unwrap();
+        assert_eq!(parsed.kind, "context");
+        assert_eq!(parsed.react_component_name, None);
+        assert_eq!(parsed.react_source_file, None);
+    }
+
+    #[test]
+    fn parse_grab_message_parses_null_accessibility_fields() {
+        let json = FULL_GRAB_PAYLOAD.replace(
+            r#""accessibility":{"role":"button","accessibleName":"Submit"}"#,
+            r#""accessibility":{"role":null,"accessibleName":null}"#,
+        );
+        let parsed = parse_grab_message(&json).unwrap();
+        assert_eq!(parsed.accessibility.role, None);
+        assert_eq!(parsed.accessibility.accessible_name, None);
     }
 
     #[test]
@@ -618,11 +730,9 @@ mod tests {
 
     #[test]
     fn parse_grab_message_rejects_oversized_payloads() {
-        let huge_selector = "a".repeat(9000);
-        let json = format!(
-            r#"{{"type":"select","selector":"{huge_selector}","x":0.0,"y":0.0,"width":1.0,"height":1.0}}"#
-        );
-        assert!(json.len() > 8192);
+        let huge_html = "a".repeat(70000);
+        let json = FULL_GRAB_PAYLOAD.replace("<div>hi</div>", &huge_html);
+        assert!(json.len() > 65536);
         assert!(parse_grab_message(&json).is_none());
     }
 
