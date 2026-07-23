@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { ExternalLink } from "lucide-react";
+import { ExternalLink, MousePointerClick } from "lucide-react";
 import { ErrorBanner } from "@/components/molecules/ErrorBanner";
 import { usePreviewIpc } from "@/lib/usePreviewIpc";
 import { usePreviewSshForward } from "@/lib/usePreviewSshForward";
+import { usePreviewGrabMode } from "@/lib/usePreviewGrabMode";
 
 type Props = {
   paneId: string;
@@ -27,6 +28,7 @@ export function PreviewPaneBody({ paneId, url, detectedUrl, visible, remoteHost,
     panelRef,
     setError,
   );
+  const { armed: grabArmed, toggle: toggleGrabMode, lastSelection: grabSelection } = usePreviewGrabMode(paneId);
 
   useEffect(() => {
     if (currentUrl !== null && inputRef.current && document.activeElement !== inputRef.current)
@@ -90,7 +92,26 @@ export function PreviewPaneBody({ paneId, url, detectedUrl, visible, remoteHost,
             <ExternalLink className="size-2.5" />
           </button>
         )}
+        <button
+          type="button"
+          onClick={toggleGrabMode}
+          className={`transition-colors ${grabArmed ? "text-orange-400 hover:text-orange-300" : "text-muted-foreground/40 hover:text-foreground"}`}
+          title={grabArmed ? "Exit grab mode" : "Enter grab mode"}
+          aria-label={grabArmed ? "Exit grab mode" : "Enter grab mode"}
+          aria-pressed={grabArmed}
+        >
+          <MousePointerClick className="size-2.5" />
+        </button>
       </div>
+
+      {grabArmed && grabSelection && (
+        <div className="flex shrink-0 items-center gap-2 border-b border-orange-900/40 bg-orange-950/30 px-2 py-1">
+          <span className="truncate font-mono text-[9px] text-orange-300">
+            {grabSelection.type === "select" ? "Selected" : "Context"} — {grabSelection.selector} (
+            {Math.round(grabSelection.width)}×{Math.round(grabSelection.height)})
+          </span>
+        </div>
+      )}
 
       {detectedUrl !== null && detectedUrl !== url && (
         <div className="flex shrink-0 items-center gap-2 border-b border-green-900/40 bg-green-950/30 px-2 py-1">
