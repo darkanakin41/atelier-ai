@@ -1,156 +1,142 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { subscribeById } from "./tauriEventSubscription";
+import { subscribeByPaneId } from "./tauriEventSubscription";
 
-let nextPreviewGen = 0;
+export type PreviewStatus = "idle" | "launching" | "connected" | "crashed-disconnected";
 
-export function computeBounds(el: HTMLDivElement, paneId: string) {
-  const rect = el.getBoundingClientRect();
-  // a 0×0 rect means layout hasn't settled yet.
-  if (rect.width === 0 || rect.height === 0) return null;
-  return { id: paneId, x: rect.left, y: rect.top, w: rect.width, h: rect.height };
-}
+type PreviewNavigatedPayload = { paneId: string; url: string; canGoBack: boolean; canGoForward: boolean };
+type PreviewClosedPayload = { paneId: string };
+type PreviewCrashedPayload = { paneId: string };
 
-type PreviewNavigatedPayload = { id: string; url: string; canGoBack: boolean; canGoForward: boolean; gen: number };
-
-export type PreviewNavControls = {
+export type PreviewControls = {
+  status: PreviewStatus;
+  open: (url: string, browserPath?: string) => void;
+  navigate: (url: string, browserPath?: string) => void;
   goBack: () => void;
   goForward: () => void;
+  reload: () => void;
   canGoBack: boolean;
   canGoForward: boolean;
   currentUrl: string | null;
 };
 
-export function usePreviewIpc(
-  paneId: string,
-  url: string | null,
-  visible: boolean,
-  panelRef: React.RefObject<HTMLDivElement | null>,
-  onError: (msg: string | null) => void,
-): PreviewNavControls {
-  const genRef = useRef(0);
-  const openedRef = useRef(false);
-  const visibleRef = useRef(visible);
-  visibleRef.current = visible;
+// CDP-driven preview (#224): no bounds/ResizeObserver/visibility wiring — the
+// preview is a floating OS window the user positions themselves, not a
+// bounds-synced child surface. `browserPath` is read by the caller (PreviewPaneBody,
+// via useSettings) and threaded through open(); undefined means "let Rust
+// auto-detect Edge".
+export function usePreviewIpc(paneId: string, onError: (msg: string | null) => void): PreviewControls {
+  const [status, setStatus] = useState<PreviewStatus>("idle");
   const [canGoBack, setCanGoBack] = useState(false);
   const [canGoForward, setCanGoForward] = useState(false);
   const [currentUrl, setCurrentUrl] = useState<string | null>(null);
+  const openedRef = useRef(false);
+  const launchingRef = useRef(false);
+  const unmountedRef = useRef(false);
+  const pendingUrlRef = useRef<{ url: string; browserPath?: string } | null>(null);
 
-  useEffect(() => {
+  const resetNavState = useCallback((nextStatus: PreviewStatus) => {
     openedRef.current = false;
     setCanGoBack(false);
     setCanGoForward(false);
-    setCurrentUrl(null);
-    const el = panelRef.current;
-    if (!el || !url) return;
+    setStatus(nextStatus);
+  }, []);
+
+  const open = useCallback((url: string, browserPath?: string) => {
+    // A launch already in flight will resolve into "connected" or
+    // "crashed-disconnected" on its own; firing a second preview_open for the
+    // same pane_id while the first is still pending would orphan the first
+    // browser window (#224). Remember the latest requested URL instead of
+    // dropping it, and apply it once the in-flight launch resolves.
+    if (launchingRef.current) {
+      pendingUrlRef.current = { url, browserPath };
+      return;
+    }
+    launchingRef.current = true;
     onError(null);
-    const gen = ++nextPreviewGen;
-    genRef.current = gen;
-
-    let attempted = false;
-    let cancelled = false;
-    let resizing = false;
-    let pendingResize = false;
-
-    const sendBounds = async () => {
-      const bounds = computeBounds(el, paneId);
-      if (!bounds) return;
-      try {
-        if (!openedRef.current) {
-          // Open unconditionally even while hidden — otherwise a preview pane created
-          // for a background (invisible) workspace would never open its webview, since
-          // this effect never re-runs on a later visibility change (see effect 2).
-          if (attempted) return;
-          attempted = true;
-          const openedVisible = visibleRef.current;
-          await invoke("preview_open", { ...bounds, url, gen, visible: openedVisible });
-          openedRef.current = true;
-          if (cancelled) {
-            invoke("preview_close", { id: paneId, gen }).catch(() => {});
-            return;
-          }
-          // visible may have flipped in either direction while preview_open was
-          // in-flight — reconcile against the value it was actually opened with.
-          if (visibleRef.current !== openedVisible) {
-            invoke("preview_set_visible", { id: paneId, visible: visibleRef.current, gen }).catch(() => {});
-          }
-          if (!visibleRef.current) return;
-          void sendBounds();
-        } else {
-          if (!visibleRef.current) return;
-          if (resizing) {
-            pendingResize = true;
-            return;
-          }
-          resizing = true;
-          await invoke("preview_resize", { ...bounds, gen });
-          resizing = false;
-          if (cancelled) return;
-          if (pendingResize) {
-            pendingResize = false;
-            void sendBounds();
-          }
+    setStatus("launching");
+    invoke("preview_open", { paneId, url, browserPath })
+      .then(() => {
+        // The component unmounted while this launch was in flight. Rust has now
+        // inserted a PreviewEntry and spawned a real floating window that nothing
+        // else owns, so close it here rather than touching dead component state (#224).
+        if (unmountedRef.current) {
+          invoke("preview_close", { paneId }).catch(() => {});
+          return;
         }
-      } catch (e) {
-        resizing = false;
-        if (cancelled) return;
-        if (pendingResize) {
-          pendingResize = false;
-          void sendBounds();
+        openedRef.current = true;
+        setStatus("connected");
+        setCurrentUrl(url);
+        const pending = pendingUrlRef.current;
+        pendingUrlRef.current = null;
+        if (pending && pending.url !== url) {
+          invoke("preview_navigate", { paneId, url: pending.url }).catch((e) => onError(String(e)));
+          setCurrentUrl(pending.url);
         }
+      })
+      .catch((e) => {
+        pendingUrlRef.current = null;
+        if (unmountedRef.current) return;
+        setStatus("crashed-disconnected");
         onError(String(e));
-      }
-    };
+      })
+      .finally(() => {
+        launchingRef.current = false;
+      });
+  }, [paneId, onError]);
 
-    const ro = new ResizeObserver(sendBounds);
-    ro.observe(el);
-    sendBounds();
+  const navigate = useCallback((url: string, browserPath?: string) => {
+    if (!openedRef.current) { open(url, browserPath); return; }
+    invoke("preview_navigate", { paneId, url }).catch((e) => onError(String(e)));
+  }, [paneId, open, onError]);
 
-    const onWindowEvent = () => { void sendBounds(); };
-    window.addEventListener("resize", onWindowEvent);
-    window.addEventListener("scroll", onWindowEvent, true);
-
-    return () => {
-      cancelled = true;
-      ro.disconnect();
-      window.removeEventListener("resize", onWindowEvent);
-      window.removeEventListener("scroll", onWindowEvent, true);
-      invoke("preview_close", { id: paneId, gen }).catch(() => {});
-    };
-  }, [paneId, url]);
-
-  useEffect(() => {
+  const goBack = useCallback(() => {
     if (!openedRef.current) return;
-    // Best-effort show/hide/resize — a stale webview here is already being torn down
-    // by effect 1's cleanup, so failures aren't surfaced via onError.
-    invoke("preview_set_visible", { id: paneId, visible, gen: genRef.current }).catch(() => {});
-    if (!visible) return;
-    const el = panelRef.current;
-    if (!el) return;
-    const bounds = computeBounds(el, paneId);
-    if (!bounds) return;
-    invoke("preview_resize", { ...bounds, gen: genRef.current }).catch(() => {});
-    // refs (panelRef, openedRef via genRef) are intentionally excluded — they aren't reactive
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, paneId]);
+    invoke("preview_back", { paneId }).catch(() => {});
+  }, [paneId]);
+
+  const goForward = useCallback(() => {
+    if (!openedRef.current) return;
+    invoke("preview_forward", { paneId }).catch(() => {});
+  }, [paneId]);
+
+  const reload = useCallback(() => {
+    if (!openedRef.current) return;
+    invoke("preview_reload", { paneId }).catch(() => {});
+  }, [paneId]);
 
   useEffect(() => {
-    return subscribeById<PreviewNavigatedPayload>("preview-navigated", paneId, (p) => {
-      // Ignore events from a webview that was already replaced by a fast close→reopen
-      // of the same id — genRef points at the current session.
-      if (p.gen !== genRef.current) return;
+    return subscribeByPaneId<PreviewNavigatedPayload>("preview-navigated", paneId, (p) => {
       setCanGoBack(p.canGoBack);
       setCanGoForward(p.canGoForward);
       setCurrentUrl(p.url);
     });
   }, [paneId]);
 
-  const navigate = (back: boolean) => {
-    if (!openedRef.current) return;
-    invoke("preview_navigate", { id: paneId, gen: genRef.current, back }).catch(() => {});
-  };
-  const goBack = () => navigate(true);
-  const goForward = () => navigate(false);
+  useEffect(() => {
+    // The user manually closed the floating window (Target.targetDestroyed) — not
+    // an error state, just "closed"; reopening creates a fresh target (#224 §6).
+    return subscribeByPaneId<PreviewClosedPayload>("preview-closed", paneId, () => {
+      resetNavState("idle");
+    });
+  }, [paneId, resetNavState]);
 
-  return { goBack, goForward, canGoBack, canGoForward, currentUrl };
+  useEffect(() => {
+    // The browser process died after a successful connect (post-connection crash),
+    // distinct from a user-initiated close — surface it as crashed-disconnected
+    // rather than resetting to idle. No live connection remains, so clear nav state.
+    return subscribeByPaneId<PreviewCrashedPayload>("preview-crashed", paneId, () => {
+      resetNavState("crashed-disconnected");
+    });
+  }, [paneId, resetNavState]);
+
+  useEffect(() => {
+    unmountedRef.current = false;
+    return () => {
+      unmountedRef.current = true;
+      if (openedRef.current) invoke("preview_close", { paneId }).catch(() => {});
+    };
+  }, [paneId]);
+
+  return { status, open, navigate, goBack, goForward, reload, canGoBack, canGoForward, currentUrl };
 }

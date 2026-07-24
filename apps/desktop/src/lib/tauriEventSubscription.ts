@@ -1,14 +1,15 @@
 import { listen } from "@tauri-apps/api/event";
 
-export function subscribeById<TPayload extends { id: string }>(
+function subscribeByField<T>(
   event: string,
-  id: string,
-  onMatch: (payload: TPayload) => void,
+  matchValue: string,
+  keyOf: (payload: T) => string,
+  onMatch: (payload: T) => void,
 ): () => void {
   let off: (() => void) | undefined;
   let cancelled = false;
-  listen<TPayload>(event, (e) => {
-    if (e.payload.id === id) onMatch(e.payload);
+  listen<T>(event, (e) => {
+    if (keyOf(e.payload) === matchValue) onMatch(e.payload);
   }).then((fn) => {
     if (cancelled) fn();
     else off = fn;
@@ -17,4 +18,20 @@ export function subscribeById<TPayload extends { id: string }>(
     cancelled = true;
     off?.();
   };
+}
+
+export function subscribeById<TPayload extends { id: string }>(
+  event: string,
+  id: string,
+  onMatch: (payload: TPayload) => void,
+): () => void {
+  return subscribeByField<TPayload>(event, id, (p) => p.id, onMatch);
+}
+
+export function subscribeByPaneId<TPayload extends { paneId: string }>(
+  event: string,
+  paneId: string,
+  onMatch: (payload: TPayload) => void,
+): () => void {
+  return subscribeByField<TPayload>(event, paneId, (p) => p.paneId, onMatch);
 }

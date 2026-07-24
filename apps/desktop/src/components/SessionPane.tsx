@@ -29,7 +29,6 @@ import type { ControlState } from "@/lib/usePtyWatch";
 import { useMachine } from "@/store/machine";
 import { useBackend } from "@/store/backend";
 import { useWorkspaces } from "@/store/workspaces";
-import { PreviewPaneBody } from "@/components/organisms/PreviewPaneBody";
 import { resolveWikilinkPath } from "@/lib/wikilinks";
 
 type Props = {
@@ -157,8 +156,6 @@ export const SessionPane = memo(function SessionPane({
   const [controlBusy, setControlBusy] = useState(false);
   const myMachineId = useMachine((s) => s.machineId);
   const backendClient = useBackend((s) => s.client);
-  const openPreviewPane = useWorkspaces((s) => s.openPreviewPane);
-  const previewDetectedUrl = useWorkspaces((s) => s.previewDetections[workspaceId]);
   const workspaceFolder = useWorkspaces((s) => s.workspaces.find((w) => w.id === workspaceId)?.folder);
   const openFile = useWorkspaces((s) => s.openFile);
   const { confirm: confirmReset, confirmDialogJsx: resetConfirmDialogJsx } = useConfirm();
@@ -240,11 +237,9 @@ export const SessionPane = memo(function SessionPane({
           ? "TOOL"
           : session.kind === "log"
             ? "LOG"
-            : session.kind === "preview"
-              ? "PREVIEW"
-              : session.kind === "file"
-                ? "FILE"
-                : `#${String(index + 1).padStart(2, "0")}`;
+            : session.kind === "file"
+              ? "FILE"
+              : `#${String(index + 1).padStart(2, "0")}`;
   const label = session.name ?? defaultLabel;
 
   const identity = derivePaneIdentity(session.linkedTicket?.key, session.liveCwd);
@@ -426,7 +421,7 @@ export const SessionPane = memo(function SessionPane({
               label="Split down"
               onClick={() => { setOverflowOpen(false); onSplit("vertical"); }}
             />
-            {session.kind !== "preview" && session.kind !== "file" && (
+            {session.kind !== "file" && (
               <>
                 <OverflowMenuItem
                   icon={RotateCcw}
@@ -525,65 +520,53 @@ export const SessionPane = memo(function SessionPane({
         onDismiss={() => setNoteDismissed(true)}
       />
 
-      {session.kind === "preview" ? (
-        <PreviewPaneBody
-          paneId={session.sessionId}
-          workspaceId={workspaceId}
-          url={session.previewUrl ?? null}
-          detectedUrl={previewDetectedUrl ?? null}
-          visible={visible}
-          remoteHost={remoteHost}
-          onOpenUrl={(url) => openPreviewPane(workspaceId, url)}
-        />
-      ) : (
-        <div className="min-h-0 flex-1 bg-[#050811] p-0.5">
-          {session.kind === "file" ? (
-            <CodeViewer
-              filename={session.name ?? ""}
-              path={session.filePath ?? ""}
-              remoteHost={remoteHost}
-              hideHeader
-              onWikilinkClick={
-                workspaceFolder
-                  ? (relPath) => {
-                      const resolved = resolveWikilinkPath(workspaceFolder, relPath);
-                      if (resolved) openFile(workspaceId, resolved);
-                    }
-                  : undefined
-              }
-            />
-          ) : (
-            <Terminal
-              ref={termRef}
-              sessionId={session.sessionId}
-              ptyId={ptyId}
-              kind={session.kind}
-              watchSessionId={session.watchSessionId}
-              scrollbackId={session.scrollbackId}
-              workspaceId={workspaceId}
-              command={command}
-              args={args}
-              cwd={cwd}
-              env={env}
-              agentId={agentId}
-              remoteHost={remoteHost}
-              statusPath={statusPath}
-              accountId={accountId}
-              agentSessionStarted={session.agentSessionStarted}
-              fontSize={fontSize}
-              visible={visible}
-              onExit={onExit}
-              onEvent={handleEvent}
-              onShortcut={onShortcut}
-              onTitle={onTitleDetected}
-              onCwdChange={onCwdChange}
-              onShellReady={onShellReady}
-              onControlChange={setControlState}
-              onFirstSubmit={onFirstSubmit}
-            />
-          )}
-        </div>
-      )}
+      <div className="min-h-0 flex-1 bg-[#050811] p-0.5">
+        {session.kind === "file" ? (
+          <CodeViewer
+            filename={session.name ?? ""}
+            path={session.filePath ?? ""}
+            remoteHost={remoteHost}
+            hideHeader
+            onWikilinkClick={
+              workspaceFolder
+                ? (relPath) => {
+                    const resolved = resolveWikilinkPath(workspaceFolder, relPath);
+                    if (resolved) openFile(workspaceId, resolved);
+                  }
+                : undefined
+            }
+          />
+        ) : (
+          <Terminal
+            ref={termRef}
+            sessionId={session.sessionId}
+            ptyId={ptyId}
+            kind={session.kind}
+            watchSessionId={session.watchSessionId}
+            scrollbackId={session.scrollbackId}
+            workspaceId={workspaceId}
+            command={command}
+            args={args}
+            cwd={cwd}
+            env={env}
+            agentId={agentId}
+            remoteHost={remoteHost}
+            statusPath={statusPath}
+            accountId={accountId}
+            agentSessionStarted={session.agentSessionStarted}
+            fontSize={fontSize}
+            visible={visible}
+            onExit={onExit}
+            onEvent={handleEvent}
+            onShortcut={onShortcut}
+            onTitle={onTitleDetected}
+            onCwdChange={onCwdChange}
+            onShellReady={onShellReady}
+            onControlChange={setControlState}
+            onFirstSubmit={onFirstSubmit}
+          />
+        )}
+      </div>
 
       {resetConfirmDialogJsx}
       {closeConfirmDialogJsx}

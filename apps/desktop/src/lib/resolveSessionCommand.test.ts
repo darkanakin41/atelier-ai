@@ -15,8 +15,8 @@ describe("resolveSessionCommand", () => {
     expect(cmd.cwd).toBe("/repo");
   });
 
-  it("returns an empty command for watch, preview and file panes", () => {
-    for (const kind of ["watch", "preview", "file"] as const) {
+  it("returns an empty command for watch and file panes", () => {
+    for (const kind of ["watch", "file"] as const) {
       const cmd = resolveSessionCommand(ws, session({ kind }), undefined);
       expect(cmd).toEqual({ command: "", args: [], cwd: undefined });
     }

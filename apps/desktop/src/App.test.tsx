@@ -1171,6 +1171,19 @@ describe("workspace-machine launch gating", () => {
     expect(mockStore.openPreviewPane).toHaveBeenCalledWith(WORKBENCH.id);
   });
 
+  it("uncollapses the side panel when the preview pane button is clicked", () => {
+    mockMachine.machineId = "this-machine";
+    mockStore.workspaces = [HOMED_ELSEWHERE];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    renderApp();
+    expect(screen.getByTitle("Show panel")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTitle("Open preview pane"));
+
+    expect(screen.getByTitle("Hide panel")).toBeInTheDocument();
+  });
+
   it("shows a 'Request remote launch' button in the header when the home machine is online", () => {
     mockMachine.machineId = "this-machine";
     mockMachines.machines = [

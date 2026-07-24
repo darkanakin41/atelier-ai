@@ -11,12 +11,20 @@ const {
   mockLayouts,
   mockInvoke,
   mockSubagentsBySession,
+  mockOpenPreviewPane,
+  mockPreviewUrls,
+  mockPreviewDetections,
+  mockPreviewFocusRequest,
 } = vi.hoisted(() => ({
   mockWorkspaces: { current: [] as { id: string; accountId?: string }[] },
   mockOpenFile: vi.fn(),
   mockLayouts: { current: {} as Record<string, { root: unknown; activeSessionId?: string }> },
   mockInvoke: vi.fn().mockResolvedValue([]),
   mockSubagentsBySession: { current: {} as Record<string, unknown[]> },
+  mockOpenPreviewPane: vi.fn(),
+  mockPreviewUrls: { current: {} as Record<string, string | null> },
+  mockPreviewDetections: { current: {} as Record<string, string> },
+  mockPreviewFocusRequest: { current: {} as Record<string, number> },
 }));
 
 // ---------------------------------------------------------------------------
@@ -47,6 +55,10 @@ vi.mock("@/store/workspaces", () => ({
       workspaces: mockWorkspaces.current,
       layouts: mockLayouts.current,
       openFile: mockOpenFile,
+      previewUrls: mockPreviewUrls.current,
+      previewDetections: mockPreviewDetections.current,
+      previewFocusRequest: mockPreviewFocusRequest.current,
+      openPreviewPane: mockOpenPreviewPane,
     }),
 }));
 
@@ -122,6 +134,17 @@ vi.mock("@/components/organisms/ContextInspector", () => ({
   ContextInspector: (props: Record<string, unknown>) => {
     capturedContextInspectorProps.current = props;
     return <div data-testid="context-inspector" />;
+  },
+}));
+
+const { capturedPreviewPaneBodyProps } = vi.hoisted(() => ({
+  capturedPreviewPaneBodyProps: { current: null as Record<string, unknown> | null },
+}));
+
+vi.mock("@/components/organisms/PreviewPaneBody", () => ({
+  PreviewPaneBody: (props: Record<string, unknown>) => {
+    capturedPreviewPaneBodyProps.current = props;
+    return <input aria-label="Preview URL" defaultValue="" />;
   },
 }));
 
@@ -206,6 +229,7 @@ beforeEach(() => {
   capturedRunPanelProps.current = null;
   capturedAccountPickerProps.current = null;
   capturedSubagentTreeProps.current = null;
+  capturedPreviewPaneBodyProps.current = null;
   mockSubagentsBySession.current = {};
   mockInvoke.mockReset();
   mockInvoke.mockResolvedValue([]);
@@ -213,6 +237,10 @@ beforeEach(() => {
   mockReadGitDiff.mockResolvedValue([]);
   mockReadRemoteGitDiff.mockReset();
   mockReadRemoteGitDiff.mockResolvedValue([]);
+  mockOpenPreviewPane.mockClear();
+  mockPreviewUrls.current = {};
+  mockPreviewDetections.current = {};
+  mockPreviewFocusRequest.current = {};
 });
 
 // ---------------------------------------------------------------------------
@@ -652,5 +680,49 @@ describe("WorkspacePanel git-changed watch", () => {
     });
 
     expect(mockReadGitDiff).not.toHaveBeenCalled();
+  });
+});
+
+describe("WorkspacePanel preview tab", () => {
+  it("renders a preview tab that shows PreviewPaneBody", () => {
+    renderPanel();
+    fireEvent.click(screen.getByRole("button", { name: /preview/i }));
+    expect(screen.getByRole("textbox", { name: /preview url/i })).toBeInTheDocument();
+  });
+
+  it("switches to the preview tab when previewFocusRequest increments for this workspace", () => {
+    mockLayouts.current = { "ws-1": { root: null, activeSessionId: undefined } };
+    const { rerender } = renderPanel();
+    // PreviewPaneBody is always mounted (Task 13) so its unmount cleanup never
+    // closes the floating preview window on tab switch — assert visibility via
+    // the wrapper's `hidden` class rather than presence in the DOM.
+    const wrapper = screen.getByRole("textbox", { name: /preview url/i }).parentElement;
+    expect(wrapper).toHaveClass("hidden");
+
+    mockPreviewFocusRequest.current = { "ws-1": 1 };
+    rerender(<WorkspacePanel {...DEFAULT_PROPS} />);
+    expect(wrapper).not.toHaveClass("hidden");
+  });
+
+  it("passes the workspace's preview url, detected url and remoteHost to PreviewPaneBody", () => {
+    mockPreviewUrls.current = { "ws-1": "http://localhost:3000" };
+    mockPreviewDetections.current = { "ws-1": "http://localhost:4000" };
+    renderPanel({ remoteHost: "myserver" });
+    fireEvent.click(screen.getByRole("button", { name: /preview/i }));
+
+    expect(capturedPreviewPaneBodyProps.current?.paneId).toBe("ws-1");
+    expect(capturedPreviewPaneBodyProps.current?.workspaceId).toBe("ws-1");
+    expect(capturedPreviewPaneBodyProps.current?.url).toBe("http://localhost:3000");
+    expect(capturedPreviewPaneBodyProps.current?.detectedUrl).toBe("http://localhost:4000");
+    expect(capturedPreviewPaneBodyProps.current?.remoteHost).toBe("myserver");
+  });
+
+  it("forwards onOpenUrl to openPreviewPane for this workspace", () => {
+    renderPanel();
+    fireEvent.click(screen.getByRole("button", { name: /preview/i }));
+
+    const onOpenUrl = capturedPreviewPaneBodyProps.current?.onOpenUrl as (url: string) => void;
+    onOpenUrl("http://localhost:5000");
+    expect(mockOpenPreviewPane).toHaveBeenCalledWith("ws-1", "http://localhost:5000");
   });
 });

@@ -386,7 +386,11 @@ function App() {
                 variant="ghost"
                 size="icon-sm"
                 title="Open preview pane"
-                onClick={() => activeId && openPreviewPane(activeId)}
+                onClick={() => {
+                  if (!activeId) return;
+                  setPanelCollapsed(false);
+                  openPreviewPane(activeId);
+                }}
               >
                 <Globe className="size-4" />
               </Button>

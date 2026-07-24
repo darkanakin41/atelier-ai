@@ -6,49 +6,57 @@ import { ExternalLink, MousePointerClick } from "lucide-react";
 import type { BrowserGrabPayload } from "@atelier/shared";
 import { ErrorBanner } from "@/components/molecules/ErrorBanner";
 import { GrabConfirmationSheet } from "@/components/organisms/GrabConfirmationSheet";
-import { usePreviewIpc } from "@/lib/usePreviewIpc";
+import { type PreviewStatus, usePreviewIpc } from "@/lib/usePreviewIpc";
 import { usePreviewSshForward } from "@/lib/usePreviewSshForward";
 import { usePreviewGrabMode } from "@/lib/usePreviewGrabMode";
 import { formatGrabPayloadAsMarkdown } from "@/lib/formatGrabPayloadAsMarkdown";
 import { parseError } from "@/lib/error";
 import { SOFT_NEWLINE } from "@/lib/terminalInput";
-import { useAnyOverlayOpen } from "@/lib/useAnyOverlayOpen";
 import { useLastFocusedTerminalPane } from "@/store/workspaces";
+import { useSettings } from "@/store/settings";
 
 type Props = {
   paneId: string;
   workspaceId: string;
   url: string | null;
   detectedUrl: string | null;
-  visible: boolean;
   remoteHost?: string;
   onOpenUrl: (url: string) => void;
 };
 
-export function PreviewPaneBody({ paneId, workspaceId, url, detectedUrl, visible, remoteHost, onOpenUrl }: Props) {
-  const panelRef = useRef<HTMLDivElement>(null);
+const STATUS_LABEL: Record<PreviewStatus, string> = {
+  idle: "Idle",
+  launching: "Launching…",
+  connected: "Connected",
+  "crashed-disconnected": "Crashed-disconnected",
+};
+
+export function PreviewPaneBody({ paneId, workspaceId, url, detectedUrl, remoteHost, onOpenUrl }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
   const { resolvedUrl, error: forwardError, dismissError: dismissForwardError } = usePreviewSshForward(paneId, remoteHost, url);
   const [grabSheetOpen, setGrabSheetOpen] = useState(false);
-  const anyOverlayOpen = useAnyOverlayOpen();
+  const previewBrowserPath = useSettings((s) => s.previewBrowserPath);
 
-  // The preview webview is a native WebView2 child window, composited by the OS above
-  // all regular HTML content regardless of z-index — any overlay (the grab confirmation
-  // sheet, a toast, a header dropdown, a context menu, ...) would otherwise render
-  // invisibly underneath it. Hiding the webview whenever any is open reuses the same
-  // visible-prop path already used for workspace/fullscreen eclipsing (usePreviewIpc
-  // re-sends bounds and un-hides on the next true transition).
-  const { goBack, goForward, canGoBack, canGoForward, currentUrl } = usePreviewIpc(
-    paneId,
-    resolvedUrl,
-    visible && !anyOverlayOpen,
-    panelRef,
-    setError,
-  );
+  const { status, open, navigate, goBack, goForward, reload, canGoBack, canGoForward, currentUrl } = usePreviewIpc(paneId, setError);
   const { armed: grabArmed, toggle: toggleGrabMode, lastSelection: grabSelection } = usePreviewGrabMode(paneId);
   const grabPageContext = useMemo(() => ({ url: currentUrl ?? url ?? "", title: "" }), [currentUrl, url]);
   const lastFocusedTerminalPane = useLastFocusedTerminalPane(workspaceId);
+
+  // Open/re-navigate whenever the resolved (SSH-forward-aware) url changes —
+  // mirrors the old bounds-driven effect's open-on-mount behavior, minus bounds.
+  // Also re-fires on previewBrowserPath alone so fixing a bad path in Settings retries
+  // a failed launch — but only while idle/crashed-disconnected, so an already-connected
+  // preview isn't spuriously re-navigated to the same url.
+  const prevResolvedUrlRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!resolvedUrl) return;
+    const urlChanged = prevResolvedUrlRef.current !== resolvedUrl;
+    prevResolvedUrlRef.current = resolvedUrl;
+    if (status === "idle" || status === "crashed-disconnected") open(resolvedUrl, previewBrowserPath);
+    else if (urlChanged) navigate(resolvedUrl, previewBrowserPath);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resolvedUrl, previewBrowserPath]);
 
   function handleCopy(payload: BrowserGrabPayload) {
     // Unlike Attach, Copy doesn't hand the grab off to an agent session — it's a
@@ -119,7 +127,7 @@ export function PreviewPaneBody({ paneId, workspaceId, url, detectedUrl, visible
         </button>
         <button
           type="button"
-          onClick={handleNavigate}
+          onClick={reload}
           className="text-muted-foreground/40 transition-colors hover:text-foreground"
           title="Reload"
           aria-label="Reload preview"
@@ -157,6 +165,9 @@ export function PreviewPaneBody({ paneId, workspaceId, url, detectedUrl, visible
         >
           <MousePointerClick className="size-2.5" />
         </button>
+        <span className="ml-1 shrink-0 font-mono text-[9px] uppercase tracking-wider text-muted-foreground/40">
+          {STATUS_LABEL[status]}
+        </span>
       </div>
 
       {grabArmed && grabSelection && (
@@ -210,8 +221,11 @@ export function PreviewPaneBody({ paneId, workspaceId, url, detectedUrl, visible
         />
       )}
 
-      {/* WebView2 anchor — native child webview overlays this div */}
-      <div ref={panelRef} className="min-h-0 flex-1" />
+      <div className="flex flex-1 items-center justify-center px-4">
+        <p className="text-center font-mono text-[10px] text-muted-foreground/30">
+          The preview opens in a separate browser window — position it alongside Atelier.
+        </p>
+      </div>
     </div>
   );
 }

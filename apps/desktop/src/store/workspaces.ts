@@ -138,7 +138,7 @@ function makeSession(
   return {
     sessionId: crypto.randomUUID(),
     kind,
-    status: kind === "preview" || kind === "file" ? "idle" : "working",
+    status: kind === "file" ? "idle" : "working",
     launchOptions,
     initialPrompt,
     linkedTicket,
@@ -185,6 +185,11 @@ type State = {
   loaded: boolean;
   pendingSync: string[];
   previewDetections: Record<string, string>;
+  // The active preview URL per workspace, and a bump counter WorkspacePanel
+  // (#224) watches to switch its active tab to "preview" — replaces the old
+  // pane-tree "preview" Session kind (no PTY, no layout leaf involved).
+  previewUrls: Record<string, string>;
+  previewFocusRequest: Record<string, number>;
   setDetectedPreviewUrl: (workspaceId: string, url: string) => void;
   openPreviewPane: (workspaceId: string, url?: string) => void;
 
@@ -288,12 +293,12 @@ async function persistSessions(
       saved[id] = restorable[id];
       continue;
     }
-    // watch/script/preview/file panes don't survive a restart: their command
-    // (script) or backing session (watch) isn't persisted, and preview/file
-    // are view-only. log panes DO survive — their invocation is carried in
+    // watch/script/file panes don't survive a restart: their command
+    // (script) or backing session (watch) isn't persisted, and file
+    // is view-only. log panes DO survive — their invocation is carried in
     // logCommand/logArgs/logCwd (see lib/sessionRestore.ts) — so "log" is
     // deliberately absent from this chain.
-    const root = pruneKind(pruneKind(pruneKind(pruneKind(layout.root, "watch"), "script"), "preview"), "file");
+    const root = pruneKind(pruneKind(pruneKind(layout.root, "watch"), "script"), "file");
     const remaining = collectLeaves(root);
     const activeSessionId = remaining.some((l) => l.session.sessionId === layout.activeSessionId)
       ? layout.activeSessionId
@@ -510,14 +515,12 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
   loaded: false,
   pendingSync: [],
   previewDetections: {},
+  previewUrls: {},
+  previewFocusRequest: {},
 
   setDetectedPreviewUrl: (workspaceId, url) => {
     if (get().previewDetections[workspaceId] === url) return;
-    const layout = get().layouts[workspaceId];
-    const activeUrl = layout
-      ? collectLeaves(layout.root).find((l) => l.session.kind === "preview")?.session.previewUrl
-      : undefined;
-    if (activeUrl === url) return;
+    if (get().previewUrls[workspaceId] === url) return;
     set({ previewDetections: { ...get().previewDetections, [workspaceId]: url } });
     const id = toast(`Dev server detected — ${url.replace(/^https?:\/\//, "")}`, {
       action: {
@@ -531,35 +534,15 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
   },
 
   openPreviewPane: (workspaceId, url) => {
-    let nextLayouts: Record<string, WorkspaceLayout> | undefined;
-    let nextWorkspaces: Workspace[] | undefined;
-    let focusedExisting = false;
     set((s) => {
-      const layout = s.layouts[workspaceId];
-      if (!layout) return s;
+      if (!s.layouts[workspaceId]) return s;
       const { [workspaceId]: _cleared, ...previewDetections } = s.previewDetections;
-      const existing = collectLeaves(layout.root).find((l) => l.session.kind === "preview");
-      if (existing) {
-        focusedExisting = true;
-        const root = url
-          ? replaceSession(layout.root!, existing.session.sessionId, (sess) => ({ ...sess, previewUrl: url }))
-          : layout.root!;
-        return {
-          layouts: { ...s.layouts, [workspaceId]: { root, activeSessionId: existing.session.sessionId } },
-          previewDetections,
-        };
-      }
-      const session: Session = { ...makeSession("preview"), previewUrl: url };
-      const root = appendRootSplit(layout.root, "horizontal", session, 0.35);
-      nextWorkspaces = s.workspaces.map((w) =>
-        w.id === workspaceId ? { ...w, sessionCount: sessionCountOf(root) } : w,
-      );
-      nextLayouts = { ...s.layouts, [workspaceId]: { root, activeSessionId: session.sessionId } };
-      return { workspaces: nextWorkspaces, layouts: nextLayouts, previewDetections };
+      return {
+        previewUrls: url !== undefined ? { ...s.previewUrls, [workspaceId]: url } : s.previewUrls,
+        previewFocusRequest: { ...s.previewFocusRequest, [workspaceId]: (s.previewFocusRequest[workspaceId] ?? 0) + 1 },
+        previewDetections,
+      };
     });
-    if (nextWorkspaces) void persistCache(nextWorkspaces);
-    if (nextLayouts) void persistSessions(nextLayouts, get().restorable);
-    else if (focusedExisting) schedulePersist();
   },
 
   load: async () => {

@@ -6,7 +6,7 @@ export type LinkedTicket = { connectionId: string; provider: Provider; key: stri
 
 export type Session = {
   sessionId: string;
-  kind: "agent" | "terminal" | "watch" | "script" | "preview" | "file" | "log";
+  kind: "agent" | "terminal" | "watch" | "script" | "file" | "log";
   status: SessionStatus;
   flagged?: boolean; // persisted to the restore blueprint; cleared as undefined (not false) to keep blueprints clean
   muted?: boolean; // persisted to the restore blueprint; cleared as undefined (not false) to keep blueprints clean
@@ -32,8 +32,6 @@ export type Session = {
   logCommand?: string;
   logArgs?: string[];
   logCwd?: string;
-  // The URL currently loaded in this pane's webview; only set when kind === "preview".
-  previewUrl?: string;
   // Absolute path to the file being viewed; only set when kind === "file".
   filePath?: string;
   // The Claude Code session UUID for this pane (agent-kind only); persisted to

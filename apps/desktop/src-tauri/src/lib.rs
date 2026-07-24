@@ -39,6 +39,7 @@ pub fn run() {
             app.manage(commands::claude_accounts::AccountSwapLocks::default());
             app.manage(commands::status_watch::StatusWatcherMap::default());
             app.manage(commands::preview::PreviewState::default());
+            app.manage(commands::preview::BrowserProcessState::default());
             app.manage(commands::scrollback::ScrollbackLocks::default());
             app.manage(commands::session_title::TitleWatcherMap::default());
             app.manage(commands::context_inspector::ContextWatcherMap::default());
@@ -180,11 +181,13 @@ pub fn run() {
             commands::context_inspector::context_watch_start,
             commands::context_inspector::context_watch_stop,
             commands::preview::preview_open,
-            commands::preview::preview_resize,
-            commands::preview::preview_set_visible,
             commands::preview::preview_close,
-            commands::preview::preview_grab_set_armed,
             commands::preview::preview_navigate,
+            commands::preview::preview_back,
+            commands::preview::preview_forward,
+            commands::preview::preview_reload,
+            commands::preview::preview_grab_set_armed,
+            commands::preview::detect_edge_path,
             commands::scrollback::scrollback_read,
             commands::scrollback::scrollback_clear,
             commands::pi_session::discover_pi_session,

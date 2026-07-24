@@ -233,3 +233,23 @@ describe("useSettings defaultLaunchOptions", () => {
     expect(useSettings.getState().defaultLaunchOptions).toEqual({ model: "haiku", planMode: true });
   });
 });
+
+describe("previewBrowserPath", () => {
+  it("defaults to undefined", () => {
+    expect(useSettings.getState().previewBrowserPath).toBeUndefined();
+  });
+
+  it("persists previewBrowserPath through update()", async () => {
+    mockSet.mockResolvedValue(undefined);
+    mockSave.mockResolvedValue(undefined);
+    await useSettings.getState().update({ previewBrowserPath: "C:\\custom\\msedge.exe" });
+    expect(useSettings.getState().previewBrowserPath).toBe("C:\\custom\\msedge.exe");
+    expect(mockSet).toHaveBeenCalledWith("settings", expect.objectContaining({ previewBrowserPath: "C:\\custom\\msedge.exe" }));
+  });
+
+  it("restores a saved previewBrowserPath on load()", async () => {
+    mockGet.mockResolvedValueOnce({ previewBrowserPath: "C:\\saved\\msedge.exe" });
+    await useSettings.getState().load();
+    expect(useSettings.getState().previewBrowserPath).toBe("C:\\saved\\msedge.exe");
+  });
+});

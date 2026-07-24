@@ -100,7 +100,7 @@ export function usePreviewGrabMode(workspaceId: string) {
   const toggle = useCallback(() => {
     const next = !armed;
     setArmed(next);
-    invoke("preview_grab_set_armed", { id: workspaceId, armed: next }).catch(() => {});
+    invoke("preview_grab_set_armed", { paneId: workspaceId, armed: next }).catch(() => {});
   }, [armed, workspaceId]);
 
   return { armed, toggle, lastSelection };

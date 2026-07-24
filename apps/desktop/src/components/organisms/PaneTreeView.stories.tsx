@@ -48,7 +48,7 @@ const splitTree: SplitNode = {
       id: "s2",
       type: "split",
       direction: "vertical",
-      children: [leaf("b", "terminal"), leaf("c", "preview")],
+      children: [leaf("b", "terminal"), leaf("c", "file")],
       sizes: [0.5, 0.5],
     },
   ],

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { Bot, SquareTerminal, Eye, Play, Globe, FileText, ScrollText } from "lucide-react";
+import { Bot, SquareTerminal, Eye, Play, FileText, ScrollText } from "lucide-react";
 import { sessionKindIcon, sessionKindLabel } from "./sessionKindIcon";
 import type { Session } from "./workspaceTypes";
 
@@ -9,7 +9,6 @@ describe("sessionKindIcon", () => {
     ["terminal", SquareTerminal],
     ["watch", Eye],
     ["script", Play],
-    ["preview", Globe],
     ["file", FileText],
     ["log", ScrollText],
   ];
@@ -23,7 +22,6 @@ describe("sessionKindIcon", () => {
     ["terminal", "Terminal"],
     ["watch", "Watch"],
     ["script", "Script"],
-    ["preview", "Preview"],
     ["file", "File"],
     ["log", "Log"],
   ];
