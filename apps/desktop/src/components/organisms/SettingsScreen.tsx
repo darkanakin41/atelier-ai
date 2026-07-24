@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Check, SlidersHorizontal, Server, Activity, Bell, Plug, Info } from "lucide-react";
+import { ArrowLeft, Check, SlidersHorizontal, Server, KeyRound, Activity, Bell, Plug, Info } from "lucide-react";
 import {
   Select,
   SelectContent,
@@ -16,6 +16,7 @@ import { ToggleRow } from "@/components/molecules/ToggleRow";
 import { LaunchControls } from "@/components/molecules/LaunchControls";
 import { SettingsSectionHeader } from "@/components/molecules/SettingsSectionHeader";
 import { MachineAccounts } from "@/components/organisms/MachineAccounts";
+import { SshHostsTab } from "@/components/organisms/SshHostsTab";
 import { UsageTab } from "@/components/organisms/UsageTab";
 import { IntegrationsTab } from "@/components/organisms/IntegrationsTab";
 import { ChangelogPanel } from "@/components/organisms/ChangelogPanel";
@@ -82,6 +83,10 @@ export function SettingsScreen({
             <TabsTrigger value="machines" className="gap-2">
               <Server className="size-3.5" />
               Machines
+            </TabsTrigger>
+            <TabsTrigger value="sshHosts" className="gap-2">
+              <KeyRound className="size-3.5" />
+              SSH Hosts
             </TabsTrigger>
             <TabsTrigger value="usage" className="gap-2">
               <Activity className="size-3.5" />
@@ -245,6 +250,10 @@ export function SettingsScreen({
 
             <TabsContent value="machines" className="max-w-2xl">
               <MachineAccounts />
+            </TabsContent>
+
+            <TabsContent value="sshHosts" className="max-w-2xl">
+              <SshHostsTab />
             </TabsContent>
 
             <TabsContent value="usage" className="max-w-2xl">

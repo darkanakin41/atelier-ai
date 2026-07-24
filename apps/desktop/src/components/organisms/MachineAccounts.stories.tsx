@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { MachineAccounts } from "./MachineAccounts";
 import { mockTauriInvoke } from "@/lib/storybookTauriMock";
+import { useSshHosts } from "@/store/sshHosts";
 
 const meta = {
   title: "Organisms/MachineAccounts",
@@ -22,8 +23,8 @@ type Story = StoryObj<typeof meta>;
 export const Default: Story = {
   decorators: [
     (Story) => {
+      useSshHosts.setState({ hosts: [{ alias: "prod" }, { alias: "lab" }] });
       mockTauriInvoke({
-        read_ssh_hosts: () => [{ alias: "prod" }, { alias: "lab" }],
         read_local_claude_account: () => ({
           status: "ok",
           email: "me@home.dev",
@@ -43,30 +44,11 @@ export const Default: Story = {
 export const LocalOnly: Story = {
   decorators: [
     (Story) => {
+      useSshHosts.setState({ hosts: [] });
       mockTauriInvoke({
-        read_ssh_hosts: () => [],
         read_local_claude_account: () => ({
           status: "not_logged_in",
           email: null,
-          organizationName: null,
-          displayName: null,
-        }),
-      });
-      return <Story />;
-    },
-  ],
-};
-
-export const SshHostsError: Story = {
-  decorators: [
-    (Story) => {
-      mockTauriInvoke({
-        read_ssh_hosts: () => {
-          throw new Error("boom");
-        },
-        read_local_claude_account: () => ({
-          status: "ok",
-          email: "solo@home.dev",
           organizationName: null,
           displayName: null,
         }),

@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { useWorkspaces } from "@/store/workspaces";
 import { useSettings } from "@/store/settings";
 import { useClaudeAccounts } from "@/store/claudeAccounts";
+import { useSshHosts } from "@/store/sshHosts";
 import { useBackend, DEFAULT_URL } from "@/store/backend";
 import { useMachine } from "@/store/machine";
 import { useMachines } from "@/store/machines";
@@ -20,6 +21,7 @@ export function useAppBootstrap() {
   const probe = useWorkspaces((s) => s.probe);
   const loadSettings = useSettings((s) => s.load);
   const loadClaudeAccounts = useClaudeAccounts((s) => s.load);
+  const loadSshHosts = useSshHosts((s) => s.load);
   const loadBackend = useBackend((s) => s.load);
   const backendUrl = useBackend((s) => s.url);
   // The backend is "configured" (and thus a real failure when down) only once the
@@ -37,6 +39,7 @@ export function useAppBootstrap() {
     loadBackend().then(() => load());
     loadSettings();
     loadClaudeAccounts();
+    loadSshHosts();
     loadMachine();
     loadMachines();
     loadRecentFiles();
@@ -54,6 +57,7 @@ export function useAppBootstrap() {
     load,
     loadSettings,
     loadClaudeAccounts,
+    loadSshHosts,
     loadBackend,
     loadMachine,
     loadMachines,

@@ -14,6 +14,14 @@ beforeAll(() => {
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 
+vi.mock("@tauri-apps/plugin-store", () => ({
+  LazyStore: class {
+    get = vi.fn().mockResolvedValue(null);
+    set = vi.fn();
+    save = vi.fn();
+  },
+}));
+
 const toastError = vi.hoisted(() => vi.fn());
 vi.mock("sonner", () => ({ toast: { error: toastError } }));
 
@@ -365,7 +373,6 @@ describe("SettingsScreen notifications tab", () => {
 describe("SettingsScreen — tabs", () => {
   it("shows General controls by default and switches to Machines", async () => {
     invoke.mockImplementation((cmd: string) => {
-      if (cmd === "read_ssh_hosts") return Promise.resolve([]);
       if (cmd === "read_local_claude_account")
         return Promise.resolve({ status: "not_logged_in", email: null, organizationName: null, displayName: null });
       if (cmd === "list_local_accounts" || cmd === "list_remote_accounts") return Promise.resolve([]);
@@ -382,7 +389,6 @@ describe("SettingsScreen — tabs", () => {
 
   it("switches to the Usage tab", async () => {
     invoke.mockImplementation((cmd: string) => {
-      if (cmd === "read_ssh_hosts") return Promise.resolve([]);
       if (cmd === "read_local_claude_account")
         return Promise.resolve({ status: "not_logged_in", email: null, organizationName: null, displayName: null });
       if (cmd === "read_local_usage") return Promise.resolve({ days: [], files: [] });
@@ -404,7 +410,6 @@ describe("SettingsScreen — tabs", () => {
       body: "### Features\n\n* something new",
     });
     invoke.mockImplementation((cmd: string) => {
-      if (cmd === "read_ssh_hosts") return Promise.resolve([]);
       if (cmd === "read_local_claude_account")
         return Promise.resolve({ status: "not_logged_in", email: null, organizationName: null, displayName: null });
       if (cmd === "list_local_accounts" || cmd === "list_remote_accounts") return Promise.resolve([]);
@@ -426,7 +431,6 @@ describe("SettingsScreen — tabs", () => {
       body: "### Features\n\n* something new",
     });
     invoke.mockImplementation((cmd: string) => {
-      if (cmd === "read_ssh_hosts") return Promise.resolve([]);
       if (cmd === "read_local_claude_account")
         return Promise.resolve({ status: "not_logged_in", email: null, organizationName: null, displayName: null });
       if (cmd === "list_local_accounts" || cmd === "list_remote_accounts") return Promise.resolve([]);
@@ -437,5 +441,13 @@ describe("SettingsScreen — tabs", () => {
     expect(await screen.findByText("Current version")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "3.1.4" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "About" })).toHaveAttribute("aria-selected", "true");
+  });
+});
+
+describe("SettingsScreen — SSH Hosts tab", () => {
+  it("renders the SshHostsTab organism when the sshHosts tab is active", () => {
+    setupSettings(14);
+    renderSettings(vi.fn(), "sshHosts");
+    expect(screen.getByText("No remote hosts registered yet.")).toBeInTheDocument();
   });
 });

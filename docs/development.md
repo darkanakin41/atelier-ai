@@ -280,13 +280,26 @@ The Board Spaces ticketing layer is ports & adapters — a new provider is a bac
 
 The normalized `Ticket`, the opaque board `query`, the `/tickets` routes, `BoardView`, and the send-to-agent flow are all provider-agnostic and need no changes.
 
+## Settings → SSH Hosts tab
+
+Remote hosts are explicitly registered, not auto-discovered — no host is
+registered by default. `store/sshHosts.ts` (`useSshHosts`, persisted via
+`LazyStore("ssh-hosts.json")`) is the single source of truth for every host
+list in the app (Machines tab, Usage tab, New Workspace host picker). The
+`SshHostsTab` organism manages the registry: "Add host" opens `SshHostDialog`
+for manual entry (alias/hostname/user/port, edit and remove supported);
+"Import from SSH config" opens `ImportSshHostsDialog`, which calls
+`read_ssh_hosts` to parse `~/.ssh/config` and lets the user check off which
+of the not-yet-registered hosts to import.
+
 ## Settings → Machines tab
 
-Lists this machine plus every `~/.ssh/config` host (`read_ssh_hosts`) and shows
-each one's logged-in Claude account. The `MachineAccounts` organism fans
-detection out concurrently so a slow/dead host never blocks the list; the
-Refresh button re-runs it. Indicators: green = logged in, amber = not logged
-in, grey = Claude Code not installed, red = connection failed.
+Lists this machine plus every registered SSH host (from the registry above)
+and shows each one's logged-in Claude account. The `MachineAccounts` organism
+fans detection out concurrently so a slow/dead host never blocks the list;
+the Refresh button re-runs detection (it no longer re-fetches the host list —
+that comes from the registry). Indicators: green = logged in, amber = not
+logged in, grey = Claude Code not installed, red = connection failed.
 
 - **Settings → Usage tab.** Per-account Claude usage (tokens / est. cost /
   sessions / model breakdown) across the same machines, grouped by account email

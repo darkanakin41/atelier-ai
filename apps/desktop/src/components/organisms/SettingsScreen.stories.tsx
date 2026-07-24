@@ -42,7 +42,6 @@ function seedStores() {
     checkAvailability: async () => {},
   });
   mockTauriInvoke({
-    read_ssh_hosts: () => [],
     read_local_claude_account: () => ({
       status: "ok",
       email: "me@home.dev",

@@ -174,6 +174,11 @@ vi.mock("@/store/recentFiles", () => ({
   useRecentFiles: (sel: (s: typeof mockRecentFiles) => unknown) => sel(mockRecentFiles),
 }));
 
+vi.mock("@/store/sshHosts", () => ({
+  useSshHosts: (sel: (s: { load: ReturnType<typeof vi.fn>; hosts: unknown[] }) => unknown) =>
+    sel({ load: vi.fn(), hosts: [] }),
+}));
+
 vi.mock("@/components/organisms/MachinePairingDialog", () => ({
   MachinePairingDialog: ({ open, onSkip }: { open: boolean; onSkip: () => void }) =>
     open ? (

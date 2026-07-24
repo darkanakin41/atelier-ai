@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { UsageTab } from "./UsageTab";
 import { mockTauriInvoke } from "@/lib/storybookTauriMock";
+import { useSshHosts } from "@/store/sshHosts";
 
 const TODAY = new Date().toISOString().slice(0, 10);
 
@@ -31,8 +32,8 @@ type Story = StoryObj<typeof meta>;
 export const Default: Story = {
   decorators: [
     (Story) => {
+      useSshHosts.setState({ hosts: [{ alias: "prod" }] });
       mockTauriInvoke({
-        read_ssh_hosts: () => [{ alias: "prod" }],
         read_local_claude_account: () => ({
           status: "ok",
           email: "me@home.dev",
@@ -56,8 +57,8 @@ export const Default: Story = {
 export const Empty: Story = {
   decorators: [
     (Story) => {
+      useSshHosts.setState({ hosts: [] });
       mockTauriInvoke({
-        read_ssh_hosts: () => [],
         read_local_claude_account: () => ({
           status: "ok",
           email: "me@home.dev",
@@ -65,26 +66,6 @@ export const Empty: Story = {
           displayName: null,
         }),
         read_local_usage: () => ({ days: [], files: [] }),
-      });
-      return <Story />;
-    },
-  ],
-};
-
-export const SshHostsError: Story = {
-  decorators: [
-    (Story) => {
-      mockTauriInvoke({
-        read_ssh_hosts: () => {
-          throw new Error("boom");
-        },
-        read_local_claude_account: () => ({
-          status: "ok",
-          email: "solo@home.dev",
-          organizationName: null,
-          displayName: null,
-        }),
-        read_local_usage: () => ({ days: [usageDay(TODAY, 5000, "a")], files: [] }),
       });
       return <Story />;
     },
