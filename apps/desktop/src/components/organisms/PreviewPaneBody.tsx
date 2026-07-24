@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { ExternalLink, MousePointerClick } from "lucide-react";
@@ -11,7 +12,6 @@ import { usePreviewGrabMode } from "@/lib/usePreviewGrabMode";
 import { formatGrabPayloadAsMarkdown } from "@/lib/formatGrabPayloadAsMarkdown";
 import { parseError } from "@/lib/error";
 import { SOFT_NEWLINE } from "@/lib/terminalInput";
-import tauriTransport from "@/lib/SessionManager";
 import { useLastFocusedTerminalPane } from "@/store/workspaces";
 
 type Props = {
@@ -29,16 +29,21 @@ export function PreviewPaneBody({ paneId, workspaceId, url, detectedUrl, visible
   const inputRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
   const { resolvedUrl, error: forwardError, dismissError: dismissForwardError } = usePreviewSshForward(paneId, remoteHost, url);
+  const [grabSheetOpen, setGrabSheetOpen] = useState(false);
 
+  // The preview webview is a native WebView2 child window, composited by the OS above
+  // all regular HTML content regardless of z-index — the confirmation sheet (ordinary
+  // DOM) would otherwise render underneath it. Hiding the webview while the sheet is
+  // open reuses the same visible-prop path already used for workspace/fullscreen
+  // eclipsing (usePreviewIpc re-sends bounds and un-hides on the next true transition).
   const { goBack, goForward, canGoBack, canGoForward, currentUrl } = usePreviewIpc(
     paneId,
     resolvedUrl,
-    visible,
+    visible && !grabSheetOpen,
     panelRef,
     setError,
   );
   const { armed: grabArmed, toggle: toggleGrabMode, lastSelection: grabSelection } = usePreviewGrabMode(paneId);
-  const [grabSheetOpen, setGrabSheetOpen] = useState(false);
   const grabPageContext = useMemo(() => ({ url: currentUrl ?? url ?? "", title: "" }), [currentUrl, url]);
   const lastFocusedTerminalPane = useLastFocusedTerminalPane(workspaceId);
 
@@ -51,7 +56,7 @@ export function PreviewPaneBody({ paneId, workspaceId, url, detectedUrl, visible
       .catch((e) => setError(parseError(e)));
   }
 
-  function handleAttach(payload: BrowserGrabPayload) {
+  async function handleAttach(payload: BrowserGrabPayload) {
     if (!lastFocusedTerminalPane) {
       setError("No active AI pane to attach to — focus a terminal pane first.");
       return;
@@ -61,9 +66,16 @@ export function PreviewPaneBody({ paneId, workspaceId, url, detectedUrl, visible
     // (Claude Code's own "insert a line break without submitting" sequence) keeps the
     // whole block as one reviewable, unsubmitted piece of input, same as Shift+Enter.
     const markdown = formatGrabPayloadAsMarkdown(payload).replace(/\n/g, SOFT_NEWLINE);
-    tauriTransport.write(lastFocusedTerminalPane, markdown);
-    setError(null);
-    setGrabSheetOpen(false);
+    // Awaited directly (bypassing SessionManager's fire-and-forget write) so a stale/dead
+    // pane id — e.g. its session exited without going through closeSession — surfaces as a
+    // visible error instead of the sheet silently closing as if the attach had worked.
+    try {
+      await invoke("pty_write", { id: lastFocusedTerminalPane, data: markdown });
+      setError(null);
+      setGrabSheetOpen(false);
+    } catch (e) {
+      setError(parseError(e));
+    }
   }
 
   useEffect(() => {
@@ -153,6 +165,8 @@ export function PreviewPaneBody({ paneId, workspaceId, url, detectedUrl, visible
           onCopy={handleCopy}
           onAttach={handleAttach}
           onError={setError}
+          error={error}
+          onDismissError={() => setError(null)}
         />
       )}
 
@@ -184,7 +198,9 @@ export function PreviewPaneBody({ paneId, workspaceId, url, detectedUrl, visible
         </div>
       )}
 
-      {(forwardError ?? error) !== null && (
+      {/* While the grab sheet is open, `error` is shown inside it instead — this banner
+          would otherwise sit behind the sheet's fixed, backdrop-blurred overlay. */}
+      {(forwardError ?? (grabSheetOpen ? null : error)) !== null && (
         <ErrorBanner
           message={forwardError ?? error!}
           onDismiss={forwardError !== null ? dismissForwardError : () => setError(null)}

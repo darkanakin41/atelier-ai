@@ -112,10 +112,14 @@ export function useGlobalShortcuts({
     [activeId, addSession, addTerminalSession, deactivate, splitPane, focusAdjacentPane, isWorkbenchSpace, canLaunchHere, closeSession, requestClosePane, setShortcutsOpen, setPaletteOpen, setResizeMode, setFullscreenSessionId],
   );
 
-  // Catch shortcuts when focus is outside any terminal
+  // Catch shortcuts when focus is outside any terminal or other text-entry field —
+  // otherwise a bare key like "?" typed into a form field (e.g. the grab-mode
+  // confirmation sheet's comment textarea) opens the shortcuts modal instead of
+  // being typed. xterm's own hidden input is itself a <textarea>, so this
+  // generalized check also covers the terminal case the isolated check used to.
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if ((document.activeElement as Element)?.classList.contains("xterm-helper-textarea")) return;
+      if (isTypingTarget(document.activeElement)) return;
       handleShortcut(e);
     };
     window.addEventListener("keydown", handler);
@@ -123,4 +127,10 @@ export function useGlobalShortcuts({
   }, [handleShortcut]);
 
   return handleShortcut;
+}
+
+function isTypingTarget(el: Element | null): boolean {
+  if (!el) return false;
+  if (el instanceof HTMLElement && el.isContentEditable) return true;
+  return el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT";
 }

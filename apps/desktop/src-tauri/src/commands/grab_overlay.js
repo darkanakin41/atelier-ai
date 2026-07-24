@@ -244,6 +244,10 @@
   }
 
   function postSelection(type, el) {
+    // The orange hover-highlight box must not appear in the screenshot (#202) captured
+    // from this selection — hide it before posting so the guest page repaints without it
+    // during the async round trip to Rust's CapturePreview call.
+    hideOverlay();
     var rect = el.getBoundingClientRect();
     var react = getReactInfo(el);
     var outerHtml = "";
