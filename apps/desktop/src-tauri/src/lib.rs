@@ -44,6 +44,27 @@ pub fn run() {
             app.manage(commands::context_inspector::ContextWatcherMap::default());
             app.manage(commands::ssh::SshForwardMap::default());
 
+            // WebView2 intercepts Ctrl+F/Ctrl+P/F3/etc. as native "browser accelerator
+            // keys" (its own find-in-page, print, etc.) before they ever reach the DOM,
+            // so no amount of JS preventDefault() stops them. Disable them app-wide so
+            // our own in-app search (Terminal/CodeViewer) is the only Ctrl+F handler.
+            #[cfg(windows)]
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.with_webview(|platform| {
+                    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings3;
+                    use windows::core::Interface;
+                    unsafe {
+                        if let Ok(core) = platform.controller().CoreWebView2() {
+                            if let Ok(settings) = core.Settings() {
+                                if let Ok(settings3) = settings.cast::<ICoreWebView2Settings3>() {
+                                    let _ = settings3.SetAreBrowserAcceleratorKeysEnabled(false);
+                                }
+                            }
+                        }
+                    }
+                });
+            }
+
             // The window stays alive (just hidden) on close instead of quitting
             // the process — see on_window_event below — so a relay-launch
             // target machine's control socket keeps running even when

@@ -344,6 +344,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
         return false;
       }
       if (e.ctrlKey && e.key === "f") {
+        e.preventDefault();
         setSearchOpen(true);
         return false;
       }
