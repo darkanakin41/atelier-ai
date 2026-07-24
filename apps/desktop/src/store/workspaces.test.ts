@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook } from "@testing-library/react";
 import { collectLeaves, findLeaf, makeLeaf } from "@/lib/paneTree";
-import type { PaneNode, LeafNode, SplitNode, Session } from "@/lib/workspaceTypes";
+import { ptyIdFor, type PaneNode, type LeafNode, type SplitNode, type Session } from "@/lib/workspaceTypes";
 
 const { mockGet, mockSet, mockSave, mockInvoke } = vi.hoisted(() => ({
   mockGet: vi.fn(),
@@ -1448,18 +1448,18 @@ describe("tree layout actions", () => {
       const id = seedActiveWorkspace();
       useWorkspaces.getState().addSession(id); // agent-kind
       const agent = leavesOf(id)[0].session.sessionId;
-      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(agent);
+      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(ptyIdFor({ sessionId: agent }));
 
       useWorkspaces.getState().addTerminalSession(id); // terminal-kind
       const terminal = leavesOf(id)[1].session.sessionId;
-      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(terminal);
+      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(ptyIdFor({ sessionId: terminal }));
     });
 
     it("addWatchSession seeds the tracker for the new watch-kind pane", () => {
       const id = seedActiveWorkspace();
       useWorkspaces.getState().addWatchSession(id, "remote-sess-1");
       const watch = leavesOf(id)[0].session.sessionId;
-      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(watch);
+      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(ptyIdFor({ sessionId: watch }));
     });
 
     it("focusing a terminal-kind pane updates the tracker", () => {
@@ -1469,7 +1469,7 @@ describe("tree layout actions", () => {
       const [agent] = leavesOf(id).map((l) => l.session.sessionId);
 
       useWorkspaces.getState().focusSession(id, agent);
-      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(agent);
+      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(ptyIdFor({ sessionId: agent }));
     });
 
     it("focusing a non-terminal-kind pane (preview) does not update the tracker", () => {
@@ -1481,7 +1481,7 @@ describe("tree layout actions", () => {
 
       useWorkspaces.getState().focusSession(id, preview);
       expect(layoutOf(id).activeSessionId).toBe(preview);
-      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(agent);
+      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(ptyIdFor({ sessionId: agent }));
     });
 
     it("focusing an unknown session id in a workspace with no layout is a no-op", () => {
@@ -1495,7 +1495,7 @@ describe("tree layout actions", () => {
       const first = leavesOf(id)[0].session.sessionId;
       useWorkspaces.getState().splitPane(id, first, "horizontal", "terminal");
       const split = leavesOf(id).find((l) => l.session.sessionId !== first)!.session.sessionId;
-      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(split);
+      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(ptyIdFor({ sessionId: split }));
     });
 
     it("splitPane does not track a newly created non-terminal-kind pane", () => {
@@ -1503,7 +1503,7 @@ describe("tree layout actions", () => {
       useWorkspaces.getState().addSession(id);
       const first = leavesOf(id)[0].session.sessionId;
       useWorkspaces.getState().splitPane(id, first, "horizontal", "file");
-      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(first);
+      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(ptyIdFor({ sessionId: first }));
     });
 
     it("runScript tracks both a newly created and a refocused existing script pane", () => {
@@ -1511,14 +1511,14 @@ describe("tree layout actions", () => {
       const spec = { name: "build", command: "npm", args: ["run", "build"], cwd: undefined };
       useWorkspaces.getState().runScript(id, spec);
       const script = leavesOf(id).find((l) => l.session.kind === "script")!.session.sessionId;
-      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(script);
+      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(ptyIdFor({ sessionId: script }));
 
       useWorkspaces.getState().addSession(id); // steal the tracker with an agent pane
       const agent = leavesOf(id).find((l) => l.session.kind === "agent")!.session.sessionId;
-      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(agent);
+      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(ptyIdFor({ sessionId: agent }));
 
       useWorkspaces.getState().runScript(id, spec); // re-runs the same script → refocuses existing
-      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(script);
+      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(ptyIdFor({ sessionId: script }));
     });
 
     it("addLogSession does not update the tracker (log panes are read-only)", () => {
@@ -1526,7 +1526,7 @@ describe("tree layout actions", () => {
       useWorkspaces.getState().addSession(id);
       const agent = leavesOf(id)[0].session.sessionId;
       useWorkspaces.getState().addLogSession(id, { name: "watch", command: "npm", args: ["run", "watch"], cwd: undefined });
-      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(agent);
+      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(ptyIdFor({ sessionId: agent }));
     });
 
     it("closing a non-tracked pane leaves the tracker untouched", () => {
@@ -1537,7 +1537,7 @@ describe("tree layout actions", () => {
       useWorkspaces.getState().focusSession(id, agent);
 
       useWorkspaces.getState().closeSession(id, terminal);
-      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(agent);
+      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(ptyIdFor({ sessionId: agent }));
     });
 
     it("closing the tracked pane falls back to the layout's new active pane when it's terminal-kind", () => {
@@ -1546,11 +1546,11 @@ describe("tree layout actions", () => {
       useWorkspaces.getState().addTerminalSession(id);
       const [agent, terminal] = leavesOf(id).map((l) => l.session.sessionId);
       useWorkspaces.getState().focusSession(id, terminal);
-      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(terminal);
+      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(ptyIdFor({ sessionId: terminal }));
 
       useWorkspaces.getState().closeSession(id, terminal);
       expect(layoutOf(id).activeSessionId).toBe(agent);
-      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(agent);
+      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(ptyIdFor({ sessionId: agent }));
     });
 
     it("closing the tracked pane falls back to another live terminal-kind pane when the new active pane isn't one", () => {
@@ -1562,19 +1562,19 @@ describe("tree layout actions", () => {
       useWorkspaces.getState().openPreviewPane(id, "http://localhost:5173"); // preview, becomes active
       const preview = leavesOf(id).find((l) => l.session.kind === "preview")!.session.sessionId;
       expect(layoutOf(id).activeSessionId).toBe(preview);
-      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(terminal);
+      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(ptyIdFor({ sessionId: terminal }));
 
       useWorkspaces.getState().closeSession(id, terminal);
       // new active pane (whatever remains) need not be terminal-kind, but the
       // tracker must still fall back to the remaining live terminal-kind pane.
-      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(agent);
+      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(ptyIdFor({ sessionId: agent }));
     });
 
     it("closing the tracked pane clears the entry when no terminal-kind pane remains", () => {
       const id = seedActiveWorkspace();
       useWorkspaces.getState().addTerminalSession(id);
       const terminal = leavesOf(id)[0].session.sessionId;
-      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(terminal);
+      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(ptyIdFor({ sessionId: terminal }));
 
       useWorkspaces.getState().closeSession(id, terminal);
       expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBeUndefined();
@@ -1590,7 +1590,7 @@ describe("tree layout actions", () => {
       const id = seedActiveWorkspace();
       useWorkspaces.getState().addTerminalSession(id);
       const terminal = leavesOf(id)[0].session.sessionId;
-      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(terminal);
+      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(ptyIdFor({ sessionId: terminal }));
       mockClient.deleteWorkspace.mockResolvedValue(undefined);
 
       await useWorkspaces.getState().remove(id);
@@ -1606,7 +1606,7 @@ describe("tree layout actions", () => {
       expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBeUndefined();
 
       useWorkspaces.getState().open(id);
-      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(terminal);
+      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(ptyIdFor({ sessionId: terminal }));
     });
 
     it("open does not seed the tracker when the active session is non-terminal-kind (preview)", () => {
@@ -1632,7 +1632,7 @@ describe("tree layout actions", () => {
       useWorkspaces.getState().addSession(id);
       const agent = leavesOf(id)[0].session.sessionId;
       const { result } = renderHook(() => useLastFocusedTerminalPane(id));
-      expect(result.current).toBe(agent);
+      expect(result.current).toBe(ptyIdFor({ sessionId: agent }));
     });
 
     it("does not return a new literal on repeated calls with an unchanged value", () => {
@@ -1811,6 +1811,30 @@ describe("tree layout actions", () => {
     const session = findLeaf(layoutOf(id).root, sid)?.session;
     expect(session?.epoch).toBe(1);
     expect(session?.status).toBe("working");
+  });
+
+  it("resetSession refreshes lastFocusedTerminalPane to the bumped-epoch pty id when this session was tracked", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(ptyIdFor({ sessionId: sid, epoch: 0 }));
+
+    useWorkspaces.getState().resetSession(id, sid);
+
+    expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(ptyIdFor({ sessionId: sid, epoch: 1 }));
+  });
+
+  it("resetSession does not touch lastFocusedTerminalPane when the reset session wasn't the tracked one", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id); // tracked
+    useWorkspaces.getState().addTerminalSession(id); // becomes tracked instead
+    const untracked = leavesOf(id)[0].session.sessionId;
+    const tracked = leavesOf(id)[1].session.sessionId;
+    expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(ptyIdFor({ sessionId: tracked }));
+
+    useWorkspaces.getState().resetSession(id, untracked);
+
+    expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(ptyIdFor({ sessionId: tracked }));
   });
 
   it("resetSession clears unread", () => {

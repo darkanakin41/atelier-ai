@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
 import { PreviewPaneBody } from "./PreviewPaneBody";
 import { formatGrabPayloadAsMarkdown } from "@/lib/formatGrabPayloadAsMarkdown";
+import { useOverlayVisibility } from "@/store/overlayVisibility";
 import type { BrowserGrabComputedStyles } from "@atelier/shared";
 
 type PreviewNavigatedPayload = { id: string; url: string; canGoBack: boolean; canGoForward: boolean; gen: number };
@@ -65,12 +66,11 @@ function grabSelectedPayload(overrides: Partial<GrabSelectedPayload> & Pick<Grab
   };
 }
 
-const { mockInvoke, mockOpenUrl, mockSaveDialog, mockSubscribeById, mockPtyWrite, mockUseLastFocusedTerminalPane, mockWriteText } = vi.hoisted(() => ({
+const { mockInvoke, mockOpenUrl, mockSaveDialog, mockSubscribeById, mockUseLastFocusedTerminalPane, mockWriteText } = vi.hoisted(() => ({
   mockInvoke: vi.fn().mockResolvedValue(undefined),
   mockOpenUrl: vi.fn().mockResolvedValue(undefined),
   mockSaveDialog: vi.fn().mockResolvedValue(null),
   mockSubscribeById: vi.fn((_event: string, _id: string, _onMatch: (p: PreviewNavigatedPayload | GrabSelectedPayload) => void) => () => {}),
-  mockPtyWrite: vi.fn(),
   mockUseLastFocusedTerminalPane: vi.fn(() => undefined as string | undefined),
   mockWriteText: vi.fn().mockResolvedValue(undefined),
 }));
@@ -79,8 +79,11 @@ vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: mockOpenUrl }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ save: mockSaveDialog }));
 vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({ writeText: mockWriteText }));
 vi.mock("@/lib/tauriEventSubscription", () => ({ subscribeById: mockSubscribeById }));
-vi.mock("@/lib/SessionManager", () => ({ default: { write: mockPtyWrite } }));
 vi.mock("@/store/workspaces", () => ({ useLastFocusedTerminalPane: mockUseLastFocusedTerminalPane }));
+
+function ptyWriteCalls() {
+  return mockInvoke.mock.calls.filter(([cmd]) => cmd === "pty_write");
+}
 
 /** Finds the onMatch callback the preview-navigated subscription registered, and invokes
  * it — simulating the native WebView2 NavigationCompleted event reaching the frontend.
@@ -127,7 +130,17 @@ const baseProps = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // clearAllMocks resets call history but not a custom mockImplementation a test may have
+  // set (e.g. to reject pty_write) — restore the shared default so that override can't
+  // leak into later tests.
+  mockInvoke.mockResolvedValue(undefined);
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(NON_ZERO_RECT);
+  // GrabConfirmationSheet's Radix Sheet portals into document.body, outside RTL's
+  // per-render container — clear any leftover content, and reset the module-level
+  // overlay store, so useAnyOverlayOpen's real MutationObserver (unmocked here)
+  // doesn't carry a stale "open" state over from a prior test in this file.
+  document.body.innerHTML = "";
+  useOverlayVisibility.setState({ anyOverlayOpen: false });
 });
 
 afterEach(() => {
@@ -460,6 +473,36 @@ describe("PreviewPaneBody", () => {
       expect(screen.getByText(/120×40/)).toBeInTheDocument();
     });
 
+    it("hides the native preview webview while the confirmation sheet is open, and shows it again on close", async () => {
+      render(<PreviewPaneBody {...baseProps} />);
+      await waitFor(() =>
+        expect(mockInvoke).toHaveBeenCalledWith("preview_open", expect.objectContaining({ id: "s1", visible: true })),
+      );
+      mockInvoke.mockClear();
+
+      fireEvent.click(screen.getByRole("button", { name: /enter grab mode/i }));
+      emitGrabSelected(grabSelectedPayload({ id: "s1", selector: "div:nth-of-type(2)" }));
+
+      // The sheet (ordinary DOM) can never paint above a native WebView2 child window,
+      // so opening it must hide the webview rather than leave it on top of the sheet.
+      await waitFor(() =>
+        expect(mockInvoke).toHaveBeenCalledWith(
+          "preview_set_visible",
+          expect.objectContaining({ id: "s1", visible: false }),
+        ),
+      );
+      mockInvoke.mockClear();
+
+      fireEvent.click(screen.getByRole("button", { name: /cancel/i }));
+
+      await waitFor(() =>
+        expect(mockInvoke).toHaveBeenCalledWith(
+          "preview_set_visible",
+          expect.objectContaining({ id: "s1", visible: true }),
+        ),
+      );
+    });
+
     it("surfaces a Save Screenshot write failure via the error banner", async () => {
       render(<PreviewPaneBody {...baseProps} />);
       fireEvent.click(screen.getByRole("button", { name: /enter grab mode/i }));
@@ -491,34 +534,35 @@ describe("PreviewPaneBody", () => {
       emitGrabSelected(grabSelectedPayload({ id: "s1", selector: "div:nth-of-type(2)", htmlSnippet: "<div>hi</div>" }));
     }
 
-    it("writes the formatted markdown into the last-focused pane's PTY input and closes the sheet", () => {
+    it("writes the formatted markdown into the last-focused pane's PTY input and closes the sheet", async () => {
       mockUseLastFocusedTerminalPane.mockReturnValue("agent-session-1");
       render(<PreviewPaneBody {...baseProps} />);
       armAndSelect();
 
       fireEvent.click(screen.getByRole("button", { name: /attach to ai/i }));
 
-      expect(mockPtyWrite).toHaveBeenCalledTimes(1);
-      const [id, data] = mockPtyWrite.mock.calls[0];
+      await waitFor(() => expect(ptyWriteCalls()).toHaveLength(1));
+      const [, { id, data }] = ptyWriteCalls()[0];
       expect(id).toBe("agent-session-1");
       expect(data).toContain("div:nth-of-type(2)");
       expect(data).not.toMatch(/\n$/);
-      expect(screen.queryByText(/Grabbed element/)).not.toBeInTheDocument();
+      await waitFor(() => expect(screen.queryByText(/Grabbed element/)).not.toBeInTheDocument());
     });
 
-    it("writes soft newlines, not raw \\n, so the shell/agent can't treat a line break as Enter", () => {
+    it("writes soft newlines, not raw \\n, so the shell/agent can't treat a line break as Enter", async () => {
       mockUseLastFocusedTerminalPane.mockReturnValue("agent-session-1");
       render(<PreviewPaneBody {...baseProps} />);
       armAndSelect();
 
       fireEvent.click(screen.getByRole("button", { name: /attach to ai/i }));
 
-      const data: string = mockPtyWrite.mock.calls[0][1];
+      await waitFor(() => expect(ptyWriteCalls()).toHaveLength(1));
+      const data: string = ptyWriteCalls()[0][1].data;
       expect(data).not.toContain("\n");
       expect(data).toContain("\x1b\r");
     });
 
-    it("clears a previous no-pane error once a retried attach succeeds", () => {
+    it("clears a previous no-pane error once a retried attach succeeds", async () => {
       mockUseLastFocusedTerminalPane.mockReturnValue(undefined);
       const { rerender } = render(<PreviewPaneBody {...baseProps} />);
       armAndSelect();
@@ -529,7 +573,7 @@ describe("PreviewPaneBody", () => {
       rerender(<PreviewPaneBody {...baseProps} />);
       fireEvent.click(screen.getByRole("button", { name: /attach to ai/i }));
 
-      expect(screen.queryByText(/no active ai pane/i)).not.toBeInTheDocument();
+      await waitFor(() => expect(screen.queryByText(/no active ai pane/i)).not.toBeInTheDocument());
     });
 
     it("resolves the last-focused pane by workspaceId, not paneId", () => {
@@ -549,10 +593,28 @@ describe("PreviewPaneBody", () => {
 
       fireEvent.click(screen.getByRole("button", { name: /attach to ai/i }));
 
-      expect(mockPtyWrite).not.toHaveBeenCalled();
-      // The sheet stays open on error, and Radix marks background content
-      // aria-hidden while a modal is open — so query by text, not role.
-      expect(screen.getByText(/no active ai pane/i)).toBeInTheDocument();
+      expect(ptyWriteCalls()).toHaveLength(0);
+      expect(screen.getByText(/Grabbed element/)).toBeInTheDocument();
+
+      // Exactly one error surface, not two: the outer sibling ErrorBanner must stay
+      // suppressed (it would sit invisibly behind the sheet's overlay) while the
+      // in-sheet one shows the message — this is the actual bug this branch fixes.
+      const errorMatches = screen.getAllByText(/no active ai pane/i);
+      expect(errorMatches).toHaveLength(1);
+      expect(screen.queryAllByLabelText("Dismiss error")).toHaveLength(1);
+    });
+
+    it("surfaces a pty_write failure via the in-sheet error banner instead of silently closing", async () => {
+      mockUseLastFocusedTerminalPane.mockReturnValue("stale-session");
+      mockInvoke.mockImplementation((cmd: string) =>
+        cmd === "pty_write" ? Promise.reject({ message: "no pty session: stale-session" }) : Promise.resolve(undefined),
+      );
+      render(<PreviewPaneBody {...baseProps} />);
+      armAndSelect();
+
+      fireEvent.click(screen.getByRole("button", { name: /attach to ai/i }));
+
+      await waitFor(() => expect(screen.getByText("no pty session: stale-session")).toBeInTheDocument());
       expect(screen.getByText(/Grabbed element/)).toBeInTheDocument();
     });
   });
@@ -629,9 +691,9 @@ describe("PreviewPaneBody", () => {
 
       fireEvent.click(screen.getByRole("button", { name: /attach to ai/i }));
 
-      expect(mockPtyWrite).toHaveBeenCalledTimes(1);
-      expect(mockPtyWrite.mock.calls[0][0]).toBe("agent-session-1");
-      expect(screen.queryByText(/Grabbed element/)).not.toBeInTheDocument();
+      await waitFor(() => expect(ptyWriteCalls()).toHaveLength(1));
+      expect(ptyWriteCalls()[0][1].id).toBe("agent-session-1");
+      await waitFor(() => expect(screen.queryByText(/Grabbed element/)).not.toBeInTheDocument());
     });
 
     it("surfaces a clipboard write failure via the error banner and keeps the sheet open", async () => {

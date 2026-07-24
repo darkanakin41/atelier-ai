@@ -306,4 +306,23 @@ describe("GrabConfirmationSheet", () => {
     await waitFor(() => expect(onError).toHaveBeenCalledWith("dialog plugin unavailable"));
     expect(invoke).not.toHaveBeenCalled();
   });
+
+  describe("error prop (rendered inside the sheet's own portal, above its overlay)", () => {
+    it("does not render an error banner when error is unset", () => {
+      renderSheet();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it("renders the error message when the error prop is set", () => {
+      renderSheet({ error: "No active AI pane to attach to — focus a terminal pane first." });
+      expect(screen.getByText(/no active ai pane/i)).toBeInTheDocument();
+    });
+
+    it("calls onDismissError when the error banner's dismiss button is clicked", () => {
+      const onDismissError = vi.fn();
+      renderSheet({ error: "something failed", onDismissError });
+      fireEvent.click(screen.getByRole("button", { name: /dismiss error/i }));
+      expect(onDismissError).toHaveBeenCalledOnce();
+    });
+  });
 });

@@ -11,6 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { ErrorBanner } from "@/components/molecules/ErrorBanner";
 
 const SCREENSHOT_FILTER = { name: "PNG Image", extensions: ["png"] };
 
@@ -39,9 +40,26 @@ type Props = {
   onCopy: (payload: BrowserGrabPayload) => void;
   onAttach: (payload: BrowserGrabPayload) => void;
   onError?: (message: string) => void;
+  /**
+   * Rendered inside the sheet's own portal, above its overlay — the sibling
+   * ErrorBanner PreviewPaneBody also renders sits behind the sheet's fixed,
+   * backdrop-blurred overlay while the sheet is open and is effectively invisible.
+   */
+  error?: string | null;
+  onDismissError?: () => void;
 };
 
-export function GrabConfirmationSheet({ open, onOpenChange, selection, pageContext, onCopy, onAttach, onError }: Props) {
+export function GrabConfirmationSheet({
+  open,
+  onOpenChange,
+  selection,
+  pageContext,
+  onCopy,
+  onAttach,
+  onError,
+  error,
+  onDismissError,
+}: Props) {
   const [intent, setIntent] = useState<GrabIntent>(DEFAULT_INTENT);
   const [priority, setPriority] = useState<GrabPriority>(DEFAULT_PRIORITY);
   const [userComment, setUserComment] = useState("");
@@ -194,17 +212,21 @@ export function GrabConfirmationSheet({ open, onOpenChange, selection, pageConte
           </div>
         </div>
 
-        <SheetFooter className="flex-row justify-end gap-2">
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
-            Cancel
-          </Button>
-          <Button variant="outline" onClick={handleCopy} disabled={!payload}>
-            Copy
-          </Button>
-          <Button variant="outline" onClick={() => void handleSaveScreenshot()} disabled={!validScreenshot}>
-            Save Screenshot
-          </Button>
-          <Button onClick={handleAttach} disabled={!payload}>
+        {error && <ErrorBanner message={error} onDismiss={onDismissError ?? (() => {})} />}
+
+        <SheetFooter className="gap-2">
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button variant="outline" onClick={() => onOpenChange(false)}>
+              Cancel
+            </Button>
+            <Button variant="outline" onClick={handleCopy} disabled={!payload}>
+              Copy
+            </Button>
+            <Button variant="outline" onClick={() => void handleSaveScreenshot()} disabled={!validScreenshot}>
+              Save Screenshot
+            </Button>
+          </div>
+          <Button className="w-full" onClick={handleAttach} disabled={!payload}>
             Attach to AI
           </Button>
         </SheetFooter>

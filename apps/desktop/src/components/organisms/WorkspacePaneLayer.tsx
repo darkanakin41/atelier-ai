@@ -16,6 +16,7 @@ import { shouldMarkClaudeSessionStarted } from "@/lib/claudeSession";
 import { shouldMarkAgentSessionStarted } from "@/lib/agentSession";
 import { resolveHomeMachine } from "@/lib/workspaceMachine";
 import { derivePtyBackendSessionId } from "@/lib/ptyBackendSessionId";
+import { ptyIdFor } from "@/lib/workspaceTypes";
 import { useWorkspaces, type Workspace, type WorkspaceLayout } from "@/store/workspaces";
 import { useSettings } from "@/store/settings";
 import { useMachines } from "@/store/machines";
@@ -134,7 +135,7 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
             renderLeaf={(leaf) => {
               const session = leaf.session;
               const index = leaves.indexOf(leaf);
-              const ptyId = `${session.sessionId}:${session.epoch ?? 0}`;
+              const ptyId = ptyIdFor(session);
               const isAgentSession = session.kind === "agent";
               const isRemoteAgentSession = isAgentSession && !!ws.remoteHost;
               const remoteStatus = isRemoteAgentSession ? remoteStatusFilePath(ptyId) : undefined;

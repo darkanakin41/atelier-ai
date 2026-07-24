@@ -172,4 +172,78 @@ describe("useGlobalShortcuts", () => {
 
     textarea.remove();
   });
+
+  it("does not open the shortcuts modal on '?' while focus is in an ordinary textarea (e.g. a form field)", () => {
+    const textarea = document.createElement("textarea");
+    document.body.appendChild(textarea);
+    textarea.focus();
+
+    render();
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "?", bubbles: true }));
+    });
+
+    expect(options.setShortcutsOpen).not.toHaveBeenCalled();
+
+    textarea.remove();
+  });
+
+  it("does not open the shortcuts modal on '?' while focus is in a plain text input", () => {
+    const input = document.createElement("input");
+    document.body.appendChild(input);
+    input.focus();
+
+    render();
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "?", bubbles: true }));
+    });
+
+    expect(options.setShortcutsOpen).not.toHaveBeenCalled();
+
+    input.remove();
+  });
+
+  it("still opens the shortcuts modal on '?' when focus is outside any form field", () => {
+    render();
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "?", bubbles: true }));
+    });
+
+    expect(options.setShortcutsOpen).toHaveBeenCalledWith(true);
+  });
+
+  it("does not open the shortcuts modal on '?' while focus is in a contentEditable element", () => {
+    const div = document.createElement("div");
+    // jsdom doesn't implement contentEditable/isContentEditable at all (setting the
+    // contentEditable property, or the attribute, never affects isContentEditable —
+    // it stays undefined), so the property is stubbed directly to exercise this branch.
+    Object.defineProperty(div, "isContentEditable", { value: true });
+    div.tabIndex = 0;
+    document.body.appendChild(div);
+    div.focus();
+
+    render();
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "?", bubbles: true }));
+    });
+
+    expect(options.setShortcutsOpen).not.toHaveBeenCalled();
+
+    div.remove();
+  });
+
+  it("does not open the shortcuts modal on '?' while focus is in a <select>", () => {
+    const select = document.createElement("select");
+    document.body.appendChild(select);
+    select.focus();
+
+    render();
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "?", bubbles: true }));
+    });
+
+    expect(options.setShortcutsOpen).not.toHaveBeenCalled();
+
+    select.remove();
+  });
 });
