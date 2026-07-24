@@ -11,7 +11,6 @@ const meta = {
     workspaceId: "workspace-1",
     url: "http://localhost:5173",
     detectedUrl: null,
-    visible: true,
     onOpenUrl: fn(),
   },
   parameters: { layout: "padded" },

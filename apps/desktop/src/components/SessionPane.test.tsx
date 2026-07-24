@@ -3,7 +3,6 @@ import { useImperativeHandle } from "react";
 import { render, screen, fireEvent, act } from "@testing-library/react";
 import { SessionPane } from "./SessionPane";
 import { Terminal } from "@/components/Terminal";
-import { PreviewPaneBody } from "@/components/organisms/PreviewPaneBody";
 import { CodeViewer } from "@/components/organisms/CodeViewer";
 import { quotePathForShell } from "@/lib/terminalInput";
 import type { Session } from "@/store/workspaces";
@@ -46,9 +45,6 @@ vi.mock("@/components/Terminal", () => ({
     return null;
   }),
 }));
-vi.mock("@/components/organisms/PreviewPaneBody", () => ({
-  PreviewPaneBody: vi.fn(() => <div data-testid="preview-pane-body" />),
-}));
 vi.mock("@/components/organisms/CodeViewer", () => ({ CodeViewer: vi.fn(() => null) }));
 const mockWrite = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/SessionManager", () => ({ default: { write: mockWrite } }));
@@ -65,22 +61,16 @@ vi.mock("@/store/machine", () => ({
   useMachine: (sel: (s: typeof mockMachineState) => unknown) => sel(mockMachineState),
 }));
 
-const mockOpenPreviewPane = vi.hoisted(() => vi.fn());
 const mockOpenFile = vi.hoisted(() => vi.fn());
-const mockPreviewDetections = vi.hoisted(() => ({ current: {} as Record<string, string> }));
 const mockWorkspaces = vi.hoisted(() => ({ current: [] as { id: string; folder: string }[] }));
 vi.mock("@/store/workspaces", () => ({
   useWorkspaces: (
     sel: (s: {
-      openPreviewPane: typeof mockOpenPreviewPane;
-      previewDetections: Record<string, string>;
       openFile: typeof mockOpenFile;
       workspaces: { id: string; folder: string }[];
     }) => unknown,
   ) =>
     sel({
-      openPreviewPane: mockOpenPreviewPane,
-      previewDetections: mockPreviewDetections.current,
       openFile: mockOpenFile,
       workspaces: mockWorkspaces.current,
     }),
@@ -534,126 +524,6 @@ describe("SessionPane log kind", () => {
     render(<SessionPane {...baseProps} session={makeSession({ kind: "log", name: "tail" })} />);
     expect(screen.getByText("tail")).toBeInTheDocument();
     expect(screen.queryByText("LOG")).not.toBeInTheDocument();
-  });
-});
-
-describe("SessionPane preview kind", () => {
-  it("renders the PREVIEW label when session.kind is 'preview'", () => {
-    render(<SessionPane {...baseProps} session={makeSession({ kind: "preview" })} />);
-    expect(screen.getByText("PREVIEW")).toBeInTheDocument();
-  });
-
-  it("renders PreviewPaneBody instead of Terminal for the preview kind", () => {
-    vi.mocked(Terminal).mockClear();
-    render(<SessionPane {...baseProps} session={makeSession({ kind: "preview" })} />);
-    expect(screen.getByTestId("preview-pane-body")).toBeInTheDocument();
-    expect(vi.mocked(Terminal)).not.toHaveBeenCalled();
-  });
-
-  it("passes session.previewUrl, workspaceId, and visible through to PreviewPaneBody", () => {
-    render(
-      <SessionPane
-        {...baseProps}
-        workspaceId="ws-7"
-        visible={false}
-        session={makeSession({ kind: "preview", previewUrl: "http://localhost:5173" })}
-      />,
-    );
-    const calls = vi.mocked(PreviewPaneBody).mock.calls;
-    const call = calls[calls.length - 1]?.[0];
-    expect(call).toMatchObject({ url: "http://localhost:5173", workspaceId: "ws-7", visible: false });
-  });
-
-  it("passes session.sessionId as paneId to PreviewPaneBody", () => {
-    render(
-      <SessionPane
-        {...baseProps}
-        workspaceId="ws-7"
-        session={makeSession({ kind: "preview", sessionId: "session-abc" })}
-      />,
-    );
-    const calls = vi.mocked(PreviewPaneBody).mock.calls;
-    const call = calls[calls.length - 1]?.[0];
-    expect(call).toMatchObject({ paneId: "session-abc" });
-  });
-
-  it("passes distinct paneId props for two preview panes sharing the same workspaceId", () => {
-    const { rerender } = render(
-      <SessionPane
-        {...baseProps}
-        workspaceId="ws-7"
-        session={makeSession({ kind: "preview", sessionId: "session-a" })}
-      />,
-    );
-    let calls = vi.mocked(PreviewPaneBody).mock.calls;
-    expect(calls[calls.length - 1]?.[0]).toMatchObject({ paneId: "session-a" });
-
-    rerender(
-      <SessionPane
-        {...baseProps}
-        workspaceId="ws-7"
-        session={makeSession({ kind: "preview", sessionId: "session-b" })}
-      />,
-    );
-    calls = vi.mocked(PreviewPaneBody).mock.calls;
-    expect(calls[calls.length - 1]?.[0]).toMatchObject({ paneId: "session-b" });
-  });
-
-  it("passes the workspace's detected dev-server url through to PreviewPaneBody", () => {
-    mockPreviewDetections.current = { "ws-7": "http://localhost:5173" };
-    render(
-      <SessionPane
-        {...baseProps}
-        workspaceId="ws-7"
-        session={makeSession({ kind: "preview" })}
-      />,
-    );
-    const calls = vi.mocked(PreviewPaneBody).mock.calls;
-    const call = calls[calls.length - 1]?.[0];
-    expect(call).toMatchObject({ detectedUrl: "http://localhost:5173" });
-  });
-
-  it("passes null detectedUrl to PreviewPaneBody when there is no detection for the workspace", () => {
-    mockPreviewDetections.current = {};
-    render(
-      <SessionPane
-        {...baseProps}
-        workspaceId="ws-7"
-        session={makeSession({ kind: "preview" })}
-      />,
-    );
-    const calls = vi.mocked(PreviewPaneBody).mock.calls;
-    const call = calls[calls.length - 1]?.[0];
-    expect(call).toMatchObject({ detectedUrl: null });
-  });
-
-  it("passes the workspace's remoteHost through to PreviewPaneBody", () => {
-    render(
-      <SessionPane
-        {...baseProps}
-        workspaceId="ws-7"
-        remoteHost="myhost"
-        session={makeSession({ kind: "preview" })}
-      />,
-    );
-    const calls = vi.mocked(PreviewPaneBody).mock.calls;
-    const call = calls[calls.length - 1]?.[0];
-    expect(call).toMatchObject({ remoteHost: "myhost" });
-  });
-
-  it("calls openPreviewPane when PreviewPaneBody's onOpenUrl fires", () => {
-    render(<SessionPane {...baseProps} workspaceId="ws-1" session={makeSession({ kind: "preview" })} />);
-    const calls = vi.mocked(PreviewPaneBody).mock.calls;
-    const onOpenUrl = calls[calls.length - 1]![0].onOpenUrl as (url: string) => void;
-    onOpenUrl("http://localhost:3000");
-    expect(mockOpenPreviewPane).toHaveBeenCalledWith("ws-1", "http://localhost:3000");
-  });
-
-  it("hides the Reset and Export transcript buttons for the preview kind", () => {
-    render(<SessionPane {...baseProps} session={makeSession({ kind: "preview" })} />);
-    openOverflow();
-    expect(screen.queryByRole("button", { name: /reset session/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /export transcript/i })).not.toBeInTheDocument();
   });
 });
 

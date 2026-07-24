@@ -12,6 +12,9 @@ export type Settings = {
   terminalTheme: string;
   notifications: NotificationSettings;
   defaultLaunchOptions?: LaunchOptions;
+  // Overrides Edge auto-detection (#224 §4) — undefined means "let Rust's
+  // detect_edge_path pick the default install location".
+  previewBrowserPath?: string;
 };
 
 const DEFAULTS: Settings = {
@@ -28,6 +31,7 @@ const DEFAULTS: Settings = {
     sound: false,
   },
   defaultLaunchOptions: undefined,
+  previewBrowserPath: undefined,
 };
 
 const KEY = "settings";
@@ -74,6 +78,7 @@ export const useSettings = create<State>((set, get) => ({
       terminalTheme: current.terminalTheme,
       notifications: current.notifications,
       defaultLaunchOptions: current.defaultLaunchOptions,
+      previewBrowserPath: current.previewBrowserPath,
     });
 
     if (patch.defaultAgentId !== undefined) {

@@ -96,11 +96,11 @@ describe("usePreviewGrabMode", () => {
 
     act(() => result.current.toggle());
     expect(result.current.armed).toBe(true);
-    expect(mockInvoke).toHaveBeenCalledWith("preview_grab_set_armed", { id: "ws-1", armed: true });
+    expect(mockInvoke).toHaveBeenCalledWith("preview_grab_set_armed", { paneId: "ws-1", armed: true });
 
     act(() => result.current.toggle());
     expect(result.current.armed).toBe(false);
-    expect(mockInvoke).toHaveBeenCalledWith("preview_grab_set_armed", { id: "ws-1", armed: false });
+    expect(mockInvoke).toHaveBeenCalledWith("preview_grab_set_armed", { paneId: "ws-1", armed: false });
   });
 
   it("updates lastSelection with the full captured payload when a matching event fires", async () => {

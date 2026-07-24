@@ -1,4 +1,4 @@
-import { Bot, SquareTerminal, Eye, Play, Globe, FileText, ScrollText, type LucideIcon } from "lucide-react";
+import { Bot, SquareTerminal, Eye, Play, FileText, ScrollText, type LucideIcon } from "lucide-react";
 import type { Session } from "./workspaceTypes";
 
 const ICONS: Record<Session["kind"], LucideIcon> = {
@@ -6,7 +6,6 @@ const ICONS: Record<Session["kind"], LucideIcon> = {
   terminal: SquareTerminal,
   watch: Eye,
   script: Play,
-  preview: Globe,
   file: FileText,
   log: ScrollText,
 };
@@ -20,7 +19,6 @@ const LABELS: Record<Session["kind"], string> = {
   terminal: "Terminal",
   watch: "Watch",
   script: "Script",
-  preview: "Preview",
   file: "File",
   log: "Log",
 };

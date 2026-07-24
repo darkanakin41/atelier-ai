@@ -1472,15 +1472,15 @@ describe("tree layout actions", () => {
       expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(ptyIdFor({ sessionId: agent }));
     });
 
-    it("focusing a non-terminal-kind pane (preview) does not update the tracker", () => {
+    it("focusing a non-terminal-kind pane (file) does not update the tracker", () => {
       const id = seedActiveWorkspace();
       useWorkspaces.getState().addSession(id);
       const agent = leavesOf(id)[0].session.sessionId;
-      useWorkspaces.getState().openPreviewPane(id, "http://localhost:5173");
-      const preview = leavesOf(id).find((l) => l.session.kind === "preview")!.session.sessionId;
+      useWorkspaces.getState().openFile(id, { name: "App.tsx", path: "/repo/src/App.tsx" });
+      const file = leavesOf(id).find((l) => l.session.kind === "file")!.session.sessionId;
 
-      useWorkspaces.getState().focusSession(id, preview);
-      expect(layoutOf(id).activeSessionId).toBe(preview);
+      useWorkspaces.getState().focusSession(id, file);
+      expect(layoutOf(id).activeSessionId).toBe(file);
       expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(ptyIdFor({ sessionId: agent }));
     });
 
@@ -1559,9 +1559,9 @@ describe("tree layout actions", () => {
       const agent = leavesOf(id)[0].session.sessionId;
       useWorkspaces.getState().addTerminalSession(id); // terminal, becomes active + tracked
       const terminal = leavesOf(id)[1].session.sessionId;
-      useWorkspaces.getState().openPreviewPane(id, "http://localhost:5173"); // preview, becomes active
-      const preview = leavesOf(id).find((l) => l.session.kind === "preview")!.session.sessionId;
-      expect(layoutOf(id).activeSessionId).toBe(preview);
+      useWorkspaces.getState().openFile(id, { name: "App.tsx", path: "/repo/src/App.tsx" }); // file, becomes active
+      const file = leavesOf(id).find((l) => l.session.kind === "file")!.session.sessionId;
+      expect(layoutOf(id).activeSessionId).toBe(file);
       expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(ptyIdFor({ sessionId: terminal }));
 
       useWorkspaces.getState().closeSession(id, terminal);
@@ -1609,11 +1609,11 @@ describe("tree layout actions", () => {
       expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(ptyIdFor({ sessionId: terminal }));
     });
 
-    it("open does not seed the tracker when the active session is non-terminal-kind (preview)", () => {
+    it("open does not seed the tracker when the active session is non-terminal-kind (file)", () => {
       const id = seedActiveWorkspace();
-      useWorkspaces.getState().openPreviewPane(id, "http://localhost:5173");
-      const preview = leavesOf(id).find((l) => l.session.kind === "preview")!.session.sessionId;
-      expect(layoutOf(id).activeSessionId).toBe(preview);
+      useWorkspaces.getState().openFile(id, { name: "App.tsx", path: "/repo/src/App.tsx" });
+      const file = leavesOf(id).find((l) => l.session.kind === "file")!.session.sessionId;
+      expect(layoutOf(id).activeSessionId).toBe(file);
       expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBeUndefined();
 
       useWorkspaces.getState().open(id);
@@ -2099,109 +2099,37 @@ describe("tree layout actions", () => {
   });
 
   describe("openPreviewPane", () => {
-    it("creates an idle preview-kind leaf with the given url", () => {
+    it("sets previewUrls[workspaceId] to the given url", () => {
       const id = seedActiveWorkspace();
       useWorkspaces.getState().openPreviewPane(id, "http://localhost:5173");
-      const leaf = leavesOf(id)[0];
-      expect(leaf.session.kind).toBe("preview");
-      expect(leaf.session.previewUrl).toBe("http://localhost:5173");
-      expect(leaf.session.status).toBe("idle");
+      expect(useWorkspaces.getState().previewUrls[id]).toBe("http://localhost:5173");
     });
 
-    it("creates a blank preview pane when no url is given", () => {
+    it("bumps previewFocusRequest[workspaceId] so the panel can switch to the preview tab", () => {
       const id = seedActiveWorkspace();
+      const before = useWorkspaces.getState().previewFocusRequest[id] ?? 0;
+      useWorkspaces.getState().openPreviewPane(id, "http://localhost:5173");
+      expect(useWorkspaces.getState().previewFocusRequest[id]).toBeGreaterThan(before);
+    });
+
+    it("bumps previewFocusRequest without changing the url when called with no url", () => {
+      const id = seedActiveWorkspace();
+      useWorkspaces.getState().openPreviewPane(id, "http://localhost:5173");
+      const before = useWorkspaces.getState().previewFocusRequest[id];
       useWorkspaces.getState().openPreviewPane(id);
-      const leaf = leavesOf(id)[0];
-      expect(leaf.session.kind).toBe("preview");
-      expect(leaf.session.previewUrl).toBeUndefined();
+      expect(useWorkspaces.getState().previewUrls[id]).toBe("http://localhost:5173");
+      expect(useWorkspaces.getState().previewFocusRequest[id]).toBeGreaterThan(before);
     });
 
-    it("splits the whole root, not the focused leaf, and focuses the new pane", () => {
+    it("clears the workspace's stale dev-server detection when a url is opened", () => {
       const id = seedActiveWorkspace();
-      useWorkspaces.getState().addSession(id); // seed an existing agent pane, focused
-      useWorkspaces.getState().openPreviewPane(id, "http://localhost:5173");
-      expect(layoutOf(id).root?.type).toBe("split");
-      const leaves = leavesOf(id);
-      expect(leaves).toHaveLength(2);
-      expect(leaves.some((l) => l.session.kind === "agent")).toBe(true);
-      const previewLeaf = leaves.find((l) => l.session.kind === "preview")!;
-      expect(layoutOf(id).activeSessionId).toBe(previewLeaf.session.sessionId);
-    });
-
-    it("reuses the existing preview pane and updates its url instead of duplicating", () => {
-      const id = seedActiveWorkspace();
-      useWorkspaces.getState().openPreviewPane(id, "http://localhost:5173");
-      useWorkspaces.getState().addSession(id); // steal focus onto a different pane
-      const previewSessionId = leavesOf(id).find((l) => l.session.kind === "preview")!.session.sessionId;
-
-      useWorkspaces.getState().openPreviewPane(id, "http://localhost:3000");
-
-      expect(leavesOf(id)).toHaveLength(2); // no new pane created
-      const previewLeaf = leavesOf(id).find((l) => l.session.kind === "preview")!;
-      expect(previewLeaf.session.sessionId).toBe(previewSessionId);
-      expect(previewLeaf.session.previewUrl).toBe("http://localhost:3000");
-      expect(layoutOf(id).activeSessionId).toBe(previewSessionId);
-    });
-
-    it("focuses the existing preview pane without changing its url when called with no url", () => {
-      const id = seedActiveWorkspace();
-      useWorkspaces.getState().openPreviewPane(id, "http://localhost:5173");
-      useWorkspaces.getState().addSession(id); // steal focus onto a different pane
       useWorkspaces.setState({ previewDetections: { [id]: "http://localhost:9999" } });
-
-      useWorkspaces.getState().openPreviewPane(id);
-
-      const previewLeaf = leavesOf(id).find((l) => l.session.kind === "preview")!;
-      expect(previewLeaf.session.previewUrl).toBe("http://localhost:5173");
-      expect(layoutOf(id).activeSessionId).toBe(previewLeaf.session.sessionId);
+      useWorkspaces.getState().openPreviewPane(id, "http://localhost:5173");
       expect(useWorkspaces.getState().previewDetections[id]).toBeUndefined();
     });
 
-    it("is a no-op for a workspace absent from layouts", () => {
-      seedActiveWorkspace();
-      const layoutsBefore = useWorkspaces.getState().layouts;
-      const workspacesBefore = useWorkspaces.getState().workspaces;
-
-      expect(() =>
-        useWorkspaces.getState().openPreviewPane("nonexistent-workspace-id", "http://localhost:5173"),
-      ).not.toThrow();
-
-      expect(useWorkspaces.getState().layouts).toBe(layoutsBefore);
-      expect(useWorkspaces.getState().workspaces).toBe(workspacesBefore);
-    });
-
-    it("schedules persistence when focusing an existing preview pane", () => {
-      vi.useFakeTimers();
-      const id = seedActiveWorkspace();
-      useWorkspaces.getState().openPreviewPane(id, "http://localhost:5173");
-      useWorkspaces.getState().addSession(id); // steal focus onto a different pane
-      mockSet.mockClear();
-
-      useWorkspaces.getState().openPreviewPane(id, "http://localhost:3000");
-      expect(mockSet.mock.calls.filter(([k]) => k === "saved-sessions")).toHaveLength(0);
-
-      vi.advanceTimersByTime(900);
-      expect(mockSet.mock.calls.map(([k]) => k)).toContain("saved-sessions");
-      vi.useRealTimers();
-    });
-
-    it("clears the workspace's stale dev-server detection when creating a new preview pane", () => {
-      const id = seedActiveWorkspace();
-      useWorkspaces.setState({ previewDetections: { [id]: "http://localhost:9999" } });
-
-      useWorkspaces.getState().openPreviewPane(id, "http://localhost:5173");
-
-      expect(useWorkspaces.getState().previewDetections[id]).toBeUndefined();
-    });
-
-    it("clears the workspace's stale dev-server detection when reusing an existing preview pane", () => {
-      const id = seedActiveWorkspace();
-      useWorkspaces.getState().openPreviewPane(id, "http://localhost:5173");
-      useWorkspaces.setState({ previewDetections: { [id]: "http://localhost:9999" } });
-
-      useWorkspaces.getState().openPreviewPane(id, "http://localhost:3000");
-
-      expect(useWorkspaces.getState().previewDetections[id]).toBeUndefined();
+    it("is a no-op for a nonexistent workspace id", () => {
+      expect(() => useWorkspaces.getState().openPreviewPane("nonexistent-workspace-id", "http://localhost:5173")).not.toThrow();
     });
   });
 });
@@ -2288,19 +2216,6 @@ describe("persist side effects", () => {
     mockSet.mockClear();
 
     useWorkspaces.getState().runScript("ws-1", { name: "dev", command: "pnpm", args: ["run", "dev"], cwd: "/repo" });
-
-    expect(mockSet.mock.calls.map(([k]) => k)).toContain("saved-sessions");
-    const saved = setLastCallFor("saved-sessions");
-    expect(saved["ws-1"].root).toBeNull();
-  });
-
-  it("persistSessions drops preview leaves from the saved blueprint", () => {
-    const ws = makeWs({ id: "ws-1" });
-    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
-    useWorkspaces.getState().open("ws-1");
-    mockSet.mockClear();
-
-    useWorkspaces.getState().openPreviewPane("ws-1", "http://localhost:5173");
 
     expect(mockSet.mock.calls.map(([k]) => k)).toContain("saved-sessions");
     const saved = setLastCallFor("saved-sessions");

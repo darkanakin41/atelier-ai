@@ -2,10 +2,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
 import { PreviewPaneBody } from "./PreviewPaneBody";
 import { formatGrabPayloadAsMarkdown } from "@/lib/formatGrabPayloadAsMarkdown";
-import { useOverlayVisibility } from "@/store/overlayVisibility";
 import type { BrowserGrabComputedStyles } from "@atelier/shared";
 
-type PreviewNavigatedPayload = { id: string; url: string; canGoBack: boolean; canGoForward: boolean; gen: number };
+type PreviewNavigatedPayload = { paneId: string; url: string; canGoBack: boolean; canGoForward: boolean };
 type GrabSelectedPayload = {
   id: string;
   type: "select" | "context";
@@ -66,32 +65,47 @@ function grabSelectedPayload(overrides: Partial<GrabSelectedPayload> & Pick<Grab
   };
 }
 
-const { mockInvoke, mockOpenUrl, mockSaveDialog, mockSubscribeById, mockUseLastFocusedTerminalPane, mockWriteText } = vi.hoisted(() => ({
+const {
+  mockInvoke,
+  mockOpenUrl,
+  mockSaveDialog,
+  mockSubscribeById,
+  mockSubscribeByPaneId,
+  mockUseLastFocusedTerminalPane,
+  mockWriteText,
+  mockSettingsState,
+} = vi.hoisted(() => ({
   mockInvoke: vi.fn().mockResolvedValue(undefined),
   mockOpenUrl: vi.fn().mockResolvedValue(undefined),
   mockSaveDialog: vi.fn().mockResolvedValue(null),
-  mockSubscribeById: vi.fn((_event: string, _id: string, _onMatch: (p: PreviewNavigatedPayload | GrabSelectedPayload) => void) => () => {}),
+  mockSubscribeById: vi.fn((_event: string, _id: string, _onMatch: (p: GrabSelectedPayload) => void) => () => {}),
+  mockSubscribeByPaneId: vi.fn((_event: string, _paneId: string, _onMatch: (p: PreviewNavigatedPayload) => void) => () => {}),
   mockUseLastFocusedTerminalPane: vi.fn(() => undefined as string | undefined),
   mockWriteText: vi.fn().mockResolvedValue(undefined),
+  mockSettingsState: { previewBrowserPath: undefined as string | undefined },
 }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mockInvoke }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: mockOpenUrl }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ save: mockSaveDialog }));
 vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({ writeText: mockWriteText }));
-vi.mock("@/lib/tauriEventSubscription", () => ({ subscribeById: mockSubscribeById }));
+vi.mock("@/lib/tauriEventSubscription", () => ({
+  subscribeById: mockSubscribeById,
+  subscribeByPaneId: mockSubscribeByPaneId,
+}));
 vi.mock("@/store/workspaces", () => ({ useLastFocusedTerminalPane: mockUseLastFocusedTerminalPane }));
+vi.mock("@/store/settings", () => ({
+  useSettings: (sel: (s: { previewBrowserPath?: string }) => unknown) => sel(mockSettingsState),
+}));
 
 function ptyWriteCalls() {
   return mockInvoke.mock.calls.filter(([cmd]) => cmd === "pty_write");
 }
 
 /** Finds the onMatch callback the preview-navigated subscription registered, and invokes
- * it — simulating the native WebView2 NavigationCompleted event reaching the frontend.
- * Injects the gen the current preview_open used so the hook's gen filter accepts it. */
-function emitNavigated(payload: Omit<PreviewNavigatedPayload, "gen"> & { gen?: number }) {
-  const gen = payload.gen ?? mockInvoke.mock.calls.find(([cmd]) => cmd === "preview_open")?.[1]?.gen;
-  const call = mockSubscribeById.mock.calls.find(([event]) => event === "preview-navigated");
-  act(() => call?.[2]({ ...payload, gen }));
+ * it — simulating a CDP navigation event reaching the frontend. */
+function emitNavigated(payload: PreviewNavigatedPayload) {
+  const call = mockSubscribeByPaneId.mock.calls.find(([event]) => event === "preview-navigated");
+  act(() => call?.[2](payload));
 }
 
 /** Finds the onMatch callback the preview-grab-selected subscription registered, and
@@ -101,46 +115,21 @@ function emitGrabSelected(payload: GrabSelectedPayload) {
   act(() => call?.[2](payload));
 }
 
-global.ResizeObserver = class ResizeObserver {
-  observe() {}
-  unobserve() {}
-  disconnect() {}
-};
-
-const NON_ZERO_RECT: DOMRect = {
-  left: 100,
-  top: 200,
-  width: 300,
-  height: 400,
-  right: 400,
-  bottom: 600,
-  x: 100,
-  y: 200,
-  toJSON: () => ({}),
-};
-
 const baseProps = {
   paneId: "s1",
   workspaceId: "ws1",
   url: "http://localhost:5173",
   detectedUrl: null,
-  visible: true,
   onOpenUrl: vi.fn(),
 };
 
 beforeEach(() => {
   vi.clearAllMocks();
-  // clearAllMocks resets call history but not a custom mockImplementation a test may have
-  // set (e.g. to reject pty_write) — restore the shared default so that override can't
-  // leak into later tests.
   mockInvoke.mockResolvedValue(undefined);
-  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(NON_ZERO_RECT);
+  mockSettingsState.previewBrowserPath = undefined;
   // GrabConfirmationSheet's Radix Sheet portals into document.body, outside RTL's
-  // per-render container — clear any leftover content, and reset the module-level
-  // overlay store, so useAnyOverlayOpen's real MutationObserver (unmocked here)
-  // doesn't carry a stale "open" state over from a prior test in this file.
+  // per-render container — clear any leftover content between tests.
   document.body.innerHTML = "";
-  useOverlayVisibility.setState({ anyOverlayOpen: false });
 });
 
 afterEach(() => {
@@ -148,10 +137,49 @@ afterEach(() => {
 });
 
 describe("PreviewPaneBody", () => {
+  it("does not render a webview anchor div", () => {
+    const { container } = render(<PreviewPaneBody {...baseProps} />);
+    expect(container.querySelector("[data-preview-anchor]")).not.toBeInTheDocument();
+  });
+
+  it("shows a launching status while preview_open is in-flight", async () => {
+    mockInvoke.mockReturnValueOnce(new Promise(() => {}));
+    render(<PreviewPaneBody {...baseProps} />);
+    expect(screen.getByText(/launching/i)).toBeInTheDocument();
+  });
+
+  it("shows a connected status once preview_open resolves", async () => {
+    render(<PreviewPaneBody {...baseProps} />);
+    await waitFor(() => expect(screen.getByText(/connected/i)).toBeInTheDocument());
+  });
+
+  it("shows a crashed-disconnected status and error banner when preview_open rejects", async () => {
+    mockInvoke.mockRejectedValueOnce("no browser found — set a path in settings");
+    render(<PreviewPaneBody {...baseProps} />);
+    await waitFor(() => expect(screen.getByText(/crashed.disconnected/i)).toBeInTheDocument());
+    expect(screen.getByRole("alert")).toHaveTextContent("no browser found");
+  });
+
+  it("dismisses the error banner when the dismiss button is clicked", async () => {
+    mockInvoke.mockRejectedValueOnce("some error");
+    render(<PreviewPaneBody {...baseProps} />);
+    await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /dismiss error/i }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("renders the active URL in the URL bar input", () => {
     render(<PreviewPaneBody {...baseProps} />);
     const input = screen.getByRole("textbox", { name: /preview url/i });
     expect(input).toHaveValue("http://localhost:5173");
+  });
+
+  it("calls invoke preview_open scoped by paneId when a url is provided", () => {
+    render(<PreviewPaneBody {...baseProps} />);
+    expect(mockInvoke).toHaveBeenCalledWith("preview_open", expect.objectContaining({
+      paneId: "s1",
+      url: "http://localhost:5173",
+    }));
   });
 
   it("does not show detection banner when detectedUrl is null", () => {
@@ -203,60 +231,6 @@ describe("PreviewPaneBody", () => {
     expect(onOpenUrl).toHaveBeenCalledWith("http://localhost:3000");
   });
 
-  it("calls invoke preview_open when a url is provided", () => {
-    render(<PreviewPaneBody {...baseProps} />);
-    expect(mockInvoke).toHaveBeenCalledWith("preview_open", expect.objectContaining({
-      id: "s1",
-      url: "http://localhost:5173",
-    }));
-  });
-
-  it("calls invoke preview_close on unmount", () => {
-    const { unmount } = render(<PreviewPaneBody {...baseProps} />);
-    unmount();
-    expect(mockInvoke).toHaveBeenCalledWith("preview_close", expect.objectContaining({ id: "s1" }));
-  });
-
-  it("passes the same gen to preview_close as was sent to preview_open on unmount", async () => {
-    const { unmount } = render(<PreviewPaneBody {...baseProps} />);
-    await waitFor(() =>
-      expect(mockInvoke).toHaveBeenCalledWith("preview_open", expect.anything()),
-    );
-    const openCall = mockInvoke.mock.calls.find(([cmd]) => cmd === "preview_open");
-    const openGen = openCall![1].gen;
-    unmount();
-    const closeCall = mockInvoke.mock.calls.find(([cmd]) => cmd === "preview_close");
-    expect(closeCall![1].gen).toBe(openGen);
-  });
-
-  it("uses a higher gen for preview_open after the url prop changes", async () => {
-    const { rerender } = render(
-      <PreviewPaneBody {...baseProps} url="http://localhost:5173" />,
-    );
-    await waitFor(() =>
-      expect(mockInvoke).toHaveBeenCalledWith(
-        "preview_open",
-        expect.objectContaining({ url: "http://localhost:5173" }),
-      ),
-    );
-    const gen1 = mockInvoke.mock.calls.find(
-      ([cmd, a]) => cmd === "preview_open" && a?.url === "http://localhost:5173",
-    )![1].gen as number;
-
-    rerender(<PreviewPaneBody {...baseProps} url="http://localhost:3000" />);
-    await waitFor(() =>
-      expect(mockInvoke).toHaveBeenCalledWith(
-        "preview_open",
-        expect.objectContaining({ url: "http://localhost:3000" }),
-      ),
-    );
-    const gen2 = mockInvoke.mock.calls.find(
-      ([cmd, a]) => cmd === "preview_open" && a?.url === "http://localhost:3000",
-    )![1].gen as number;
-
-    expect(gen2).toBeGreaterThan(gen1);
-  });
-
   it("pre-fills input with detectedUrl when url is null", () => {
     render(<PreviewPaneBody {...baseProps} url={null} detectedUrl="http://localhost:5173" />);
     const input = screen.getByRole("textbox", { name: /preview url/i });
@@ -267,168 +241,6 @@ describe("PreviewPaneBody", () => {
     render(<PreviewPaneBody {...baseProps} url={null} detectedUrl={null} />);
     const input = screen.getByRole("textbox", { name: /preview url/i });
     expect(input).toHaveValue("");
-  });
-
-  it("calls onOpenUrl with current input value when reload button is clicked", () => {
-    const onOpenUrl = vi.fn();
-    render(<PreviewPaneBody {...baseProps} onOpenUrl={onOpenUrl} />);
-    const input = screen.getByRole("textbox", { name: /preview url/i });
-    fireEvent.change(input, { target: { value: "http://localhost:8000" } });
-    fireEvent.click(screen.getByRole("button", { name: /reload preview/i }));
-    expect(onOpenUrl).toHaveBeenCalledWith("http://localhost:8000");
-  });
-
-  it("does not call invoke preview_open when the panel element has zero dimensions", () => {
-    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
-      ...NON_ZERO_RECT,
-      width: 0,
-      height: 0,
-    });
-    render(<PreviewPaneBody {...baseProps} />);
-    expect(mockInvoke).not.toHaveBeenCalledWith("preview_open", expect.anything());
-  });
-
-  it("shows an error banner when preview_open rejects", async () => {
-    mockInvoke.mockRejectedValueOnce("WebView2 init failed");
-    render(<PreviewPaneBody {...baseProps} />);
-    await waitFor(() => {
-      expect(screen.getByRole("alert")).toBeInTheDocument();
-    });
-    expect(screen.getByRole("alert")).toHaveTextContent("WebView2 init failed");
-  });
-
-  it("dismisses the error banner when the dismiss button is clicked", async () => {
-    mockInvoke.mockRejectedValueOnce("some error");
-    render(<PreviewPaneBody {...baseProps} />);
-    await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
-    fireEvent.click(screen.getByRole("button", { name: /dismiss error/i }));
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-  });
-
-  it("calls preview_open exactly once while the first open is still in-flight", () => {
-    mockInvoke.mockReturnValueOnce(new Promise(() => {}));
-    render(<PreviewPaneBody {...baseProps} />);
-    window.dispatchEvent(new Event("resize"));
-    const openCalls = mockInvoke.mock.calls.filter(([cmd]) => cmd === "preview_open");
-    expect(openCalls).toHaveLength(1);
-  });
-
-  it("does not retry preview_open on subsequent events after the first open rejects", async () => {
-    mockInvoke.mockRejectedValueOnce("WebView2 init failed");
-    render(<PreviewPaneBody {...baseProps} />);
-    await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
-    window.dispatchEvent(new Event("resize"));
-    const openCalls = mockInvoke.mock.calls.filter(([cmd]) => cmd === "preview_open");
-    expect(openCalls).toHaveLength(1);
-  });
-
-  it("shows an error banner when preview_resize rejects after a successful open", async () => {
-    mockInvoke
-      .mockResolvedValueOnce(undefined)
-      .mockRejectedValueOnce("resize failed");
-    render(<PreviewPaneBody {...baseProps} />);
-    await waitFor(() =>
-      expect(mockInvoke).toHaveBeenCalledWith("preview_open", expect.anything()),
-    );
-    window.dispatchEvent(new Event("resize"));
-    await waitFor(() => {
-      expect(mockInvoke).toHaveBeenCalledWith("preview_resize", expect.anything());
-    });
-    await waitFor(() => {
-      expect(screen.getByRole("alert")).toHaveTextContent("resize failed");
-    });
-  });
-
-  it("calls preview_resize exactly once while a resize is still in-flight", async () => {
-    mockInvoke
-      .mockResolvedValueOnce(undefined)
-      .mockReturnValueOnce(new Promise(() => {}));
-    render(<PreviewPaneBody {...baseProps} />);
-    await waitFor(() =>
-      expect(mockInvoke).toHaveBeenCalledWith("preview_open", expect.anything()),
-    );
-    window.dispatchEvent(new Event("resize"));
-    await waitFor(() => {
-      expect(mockInvoke).toHaveBeenCalledWith("preview_resize", expect.anything());
-    });
-    window.dispatchEvent(new Event("resize"));
-    const resizeCalls = mockInvoke.mock.calls.filter(([cmd]) => cmd === "preview_resize");
-    expect(resizeCalls).toHaveLength(1);
-  });
-
-  it("fires a second preview_resize after the first settles while a second resize was pending", async () => {
-    let resolveFirstResize: () => void = () => {};
-    mockInvoke
-      .mockResolvedValueOnce(undefined)
-      .mockReturnValueOnce(new Promise<void>((resolve) => { resolveFirstResize = resolve; }));
-    render(<PreviewPaneBody {...baseProps} />);
-    await waitFor(() =>
-      expect(mockInvoke).toHaveBeenCalledWith("preview_open", expect.anything()),
-    );
-
-    window.dispatchEvent(new Event("resize"));
-    await waitFor(() => {
-      expect(mockInvoke).toHaveBeenCalledWith("preview_resize", expect.anything());
-    });
-
-    window.dispatchEvent(new Event("resize"));
-    expect(
-      mockInvoke.mock.calls.filter(([cmd]) => cmd === "preview_resize"),
-    ).toHaveLength(1);
-
-    resolveFirstResize();
-    await waitFor(() => {
-      expect(
-        mockInvoke.mock.calls.filter(([cmd]) => cmd === "preview_resize"),
-      ).toHaveLength(2);
-    });
-  });
-
-  it("fires another preview_resize after the first one rejects while a second resize was pending", async () => {
-    let rejectFirstResize: (reason: string) => void = () => {};
-    mockInvoke
-      .mockResolvedValueOnce(undefined)
-      .mockReturnValueOnce(new Promise<void>((_, reject) => { rejectFirstResize = reject; }))
-      .mockResolvedValueOnce(undefined);
-    render(<PreviewPaneBody {...baseProps} />);
-    await waitFor(() =>
-      expect(mockInvoke).toHaveBeenCalledWith("preview_open", expect.anything()),
-    );
-
-    window.dispatchEvent(new Event("resize"));
-    await waitFor(() => {
-      expect(mockInvoke).toHaveBeenCalledWith("preview_resize", expect.anything());
-    });
-
-    window.dispatchEvent(new Event("resize"));
-    expect(
-      mockInvoke.mock.calls.filter(([cmd]) => cmd === "preview_resize"),
-    ).toHaveLength(1);
-
-    rejectFirstResize("resize failed");
-    await waitFor(() => {
-      expect(
-        mockInvoke.mock.calls.filter(([cmd]) => cmd === "preview_resize"),
-      ).toHaveLength(2);
-    });
-  });
-
-  it("threads visible=false through to preview_open, and shows it once visible flips to true", async () => {
-    const { rerender } = render(<PreviewPaneBody {...baseProps} visible={false} />);
-    await waitFor(() =>
-      expect(mockInvoke).toHaveBeenCalledWith(
-        "preview_open",
-        expect.objectContaining({ id: "s1", visible: false }),
-      ),
-    );
-    mockInvoke.mockClear();
-    rerender(<PreviewPaneBody {...baseProps} visible={true} />);
-    await waitFor(() =>
-      expect(mockInvoke).toHaveBeenCalledWith(
-        "preview_set_visible",
-        expect.objectContaining({ id: "s1", visible: true }),
-      ),
-    );
   });
 
   it("input shows the new url when the url prop changes", () => {
@@ -449,7 +261,7 @@ describe("PreviewPaneBody", () => {
     it("arms grab mode and flips the toggle when clicked", () => {
       render(<PreviewPaneBody {...baseProps} />);
       fireEvent.click(screen.getByRole("button", { name: /enter grab mode/i }));
-      expect(mockInvoke).toHaveBeenCalledWith("preview_grab_set_armed", { id: "s1", armed: true });
+      expect(mockInvoke).toHaveBeenCalledWith("preview_grab_set_armed", { paneId: "s1", armed: true });
       expect(screen.getByRole("button", { name: /exit grab mode/i })).toHaveAttribute("aria-pressed", "true");
     });
 
@@ -471,36 +283,6 @@ describe("PreviewPaneBody", () => {
       expect(screen.getByText(/Grabbed element/)).toBeInTheDocument();
       expect(screen.getByText(/div:nth-of-type\(2\)/)).toBeInTheDocument();
       expect(screen.getByText(/120×40/)).toBeInTheDocument();
-    });
-
-    it("hides the native preview webview while the confirmation sheet is open, and shows it again on close", async () => {
-      render(<PreviewPaneBody {...baseProps} />);
-      await waitFor(() =>
-        expect(mockInvoke).toHaveBeenCalledWith("preview_open", expect.objectContaining({ id: "s1", visible: true })),
-      );
-      mockInvoke.mockClear();
-
-      fireEvent.click(screen.getByRole("button", { name: /enter grab mode/i }));
-      emitGrabSelected(grabSelectedPayload({ id: "s1", selector: "div:nth-of-type(2)" }));
-
-      // The sheet (ordinary DOM) can never paint above a native WebView2 child window,
-      // so opening it must hide the webview rather than leave it on top of the sheet.
-      await waitFor(() =>
-        expect(mockInvoke).toHaveBeenCalledWith(
-          "preview_set_visible",
-          expect.objectContaining({ id: "s1", visible: false }),
-        ),
-      );
-      mockInvoke.mockClear();
-
-      fireEvent.click(screen.getByRole("button", { name: /cancel/i }));
-
-      await waitFor(() =>
-        expect(mockInvoke).toHaveBeenCalledWith(
-          "preview_set_visible",
-          expect.objectContaining({ id: "s1", visible: true }),
-        ),
-      );
     });
 
     it("surfaces a Save Screenshot write failure via the error banner", async () => {
@@ -724,7 +506,7 @@ describe("PreviewPaneBody", () => {
         expect(mockInvoke).toHaveBeenCalledWith("preview_open", expect.anything()),
       );
 
-      emitNavigated({ id: "s1", url: "http://localhost:5173/page2", canGoBack: true, canGoForward: true });
+      emitNavigated({ paneId: "s1", url: "http://localhost:5173/page2", canGoBack: true, canGoForward: true });
 
       expect(screen.getByRole("button", { name: "Go back" })).not.toBeDisabled();
       expect(screen.getByRole("button", { name: "Go forward" })).not.toBeDisabled();
@@ -737,49 +519,45 @@ describe("PreviewPaneBody", () => {
         expect(mockInvoke).toHaveBeenCalledWith("preview_open", expect.anything()),
       );
 
-      emitNavigated({ id: "s1", url: "http://localhost:5173/page2", canGoBack: true, canGoForward: true });
-      emitNavigated({ id: "s1", url: "http://localhost:5173/page3", canGoBack: true, canGoForward: false });
+      emitNavigated({ paneId: "s1", url: "http://localhost:5173/page2", canGoBack: true, canGoForward: true });
+      emitNavigated({ paneId: "s1", url: "http://localhost:5173/page3", canGoBack: true, canGoForward: false });
 
       expect(screen.getByRole("button", { name: "Go forward" })).toBeDisabled();
       expect(screen.getByRole("button", { name: "Go back" })).not.toBeDisabled();
     });
 
-    it("clicking Back invokes preview_navigate(back:true) with the same id/gen as preview_open", async () => {
+    it("clicking Back invokes preview_back scoped by paneId", async () => {
       render(<PreviewPaneBody {...baseProps} />);
       await waitFor(() =>
         expect(mockInvoke).toHaveBeenCalledWith("preview_open", expect.anything()),
       );
-      const openGen = mockInvoke.mock.calls.find(([cmd]) => cmd === "preview_open")![1].gen;
 
-      emitNavigated({ id: "s1", url: "http://localhost:5173/page2", canGoBack: true, canGoForward: false });
+      emitNavigated({ paneId: "s1", url: "http://localhost:5173/page2", canGoBack: true, canGoForward: false });
       fireEvent.click(screen.getByRole("button", { name: "Go back" }));
 
-      expect(mockInvoke).toHaveBeenCalledWith("preview_navigate", { id: "s1", gen: openGen, back: true });
+      expect(mockInvoke).toHaveBeenCalledWith("preview_back", { paneId: "s1" });
     });
 
-    it("clicking Forward invokes preview_navigate(back:false) with the same id/gen as preview_open", async () => {
+    it("clicking Forward invokes preview_forward scoped by paneId", async () => {
       render(<PreviewPaneBody {...baseProps} />);
       await waitFor(() =>
         expect(mockInvoke).toHaveBeenCalledWith("preview_open", expect.anything()),
       );
-      const openGen = mockInvoke.mock.calls.find(([cmd]) => cmd === "preview_open")![1].gen;
 
-      emitNavigated({ id: "s1", url: "http://localhost:5173/page2", canGoBack: false, canGoForward: true });
+      emitNavigated({ paneId: "s1", url: "http://localhost:5173/page2", canGoBack: false, canGoForward: true });
       fireEvent.click(screen.getByRole("button", { name: "Go forward" }));
 
-      expect(mockInvoke).toHaveBeenCalledWith("preview_navigate", { id: "s1", gen: openGen, back: false });
+      expect(mockInvoke).toHaveBeenCalledWith("preview_forward", { paneId: "s1" });
     });
 
-    it("does not regress Reload / URL entry when navigation state has been reported", async () => {
-      const onOpenUrl = vi.fn();
-      render(<PreviewPaneBody {...baseProps} onOpenUrl={onOpenUrl} />);
+    it("clicking Reload invokes preview_reload scoped by paneId", async () => {
+      render(<PreviewPaneBody {...baseProps} />);
       await waitFor(() =>
         expect(mockInvoke).toHaveBeenCalledWith("preview_open", expect.anything()),
       );
-      emitNavigated({ id: "s1", url: "http://localhost:5173/page2", canGoBack: true, canGoForward: true });
 
       fireEvent.click(screen.getByRole("button", { name: /reload preview/i }));
-      expect(onOpenUrl).toHaveBeenCalledWith("http://localhost:5173/page2");
+      expect(mockInvoke).toHaveBeenCalledWith("preview_reload", { paneId: "s1" });
     });
   });
 
@@ -867,27 +645,106 @@ describe("PreviewPaneBody", () => {
     });
   });
 
+  describe("open vs navigate (#224)", () => {
+    it("calls preview_open (not preview_navigate) on initial mount while status is idle", () => {
+      render(<PreviewPaneBody {...baseProps} url="http://localhost:5173" />);
+      expect(mockInvoke).toHaveBeenCalledWith(
+        "preview_open",
+        expect.objectContaining({ paneId: "s1", url: "http://localhost:5173" }),
+      );
+      expect(mockInvoke).not.toHaveBeenCalledWith("preview_navigate", expect.anything());
+    });
+
+    it("navigates rather than re-opening when the url changes after the preview is connected", async () => {
+      const { rerender } = render(<PreviewPaneBody {...baseProps} url="http://localhost:5173" />);
+      // Let the initial preview_open resolve so status becomes "connected" (openedRef set).
+      await waitFor(() => expect(screen.getByText(/connected/i)).toBeInTheDocument());
+      const openCallsBefore = mockInvoke.mock.calls.filter(([cmd]) => cmd === "preview_open").length;
+
+      rerender(<PreviewPaneBody {...baseProps} url="http://localhost:3000" />);
+
+      await waitFor(() =>
+        expect(mockInvoke).toHaveBeenCalledWith("preview_navigate", { paneId: "s1", url: "http://localhost:3000" }),
+      );
+      const openCallsAfter = mockInvoke.mock.calls.filter(([cmd]) => cmd === "preview_open").length;
+      expect(openCallsAfter).toBe(openCallsBefore);
+    });
+
+    it("re-opens rather than navigating when the url changes after a crashed-disconnected launch", async () => {
+      mockInvoke.mockImplementation((cmd: string) =>
+        cmd === "preview_open" ? Promise.reject("no browser found") : Promise.resolve(undefined),
+      );
+      const { rerender } = render(<PreviewPaneBody {...baseProps} url="http://localhost:5173" />);
+      await waitFor(() => expect(screen.getByText(/crashed.disconnected/i)).toBeInTheDocument());
+
+      rerender(<PreviewPaneBody {...baseProps} url="http://localhost:3000" />);
+
+      await waitFor(() =>
+        expect(mockInvoke).toHaveBeenCalledWith(
+          "preview_open",
+          expect.objectContaining({ url: "http://localhost:3000" }),
+        ),
+      );
+      expect(mockInvoke).not.toHaveBeenCalledWith("preview_navigate", expect.anything());
+    });
+
+    it("retries preview_open with the new path when previewBrowserPath is set after a crashed-disconnected launch", async () => {
+      mockInvoke.mockImplementation((cmd: string) =>
+        cmd === "preview_open" ? Promise.reject("no browser found") : Promise.resolve(undefined),
+      );
+      const { rerender } = render(<PreviewPaneBody {...baseProps} url="http://localhost:5173" />);
+      await waitFor(() => expect(screen.getByText(/crashed.disconnected/i)).toBeInTheDocument());
+      mockInvoke.mockClear();
+      mockInvoke.mockResolvedValue(undefined);
+
+      mockSettingsState.previewBrowserPath = "/opt/browser";
+      rerender(<PreviewPaneBody {...baseProps} url="http://localhost:5173" />);
+
+      await waitFor(() =>
+        expect(mockInvoke).toHaveBeenCalledWith(
+          "preview_open",
+          expect.objectContaining({ paneId: "s1", url: "http://localhost:5173", browserPath: "/opt/browser" }),
+        ),
+      );
+    });
+
+    it("does not re-navigate when previewBrowserPath changes while already connected", async () => {
+      const { rerender } = render(<PreviewPaneBody {...baseProps} url="http://localhost:5173" />);
+      await waitFor(() => expect(screen.getByText(/connected/i)).toBeInTheDocument());
+      mockInvoke.mockClear();
+
+      mockSettingsState.previewBrowserPath = "/opt/browser";
+      rerender(<PreviewPaneBody {...baseProps} url="http://localhost:5173" />);
+
+      expect(mockInvoke).not.toHaveBeenCalledWith("preview_navigate", expect.anything());
+      expect(mockInvoke).not.toHaveBeenCalledWith("preview_open", expect.anything());
+    });
+  });
+
   describe("multiple panes in the same workspace", () => {
-    it("scopes preview_open by paneId, not workspaceId — two panes sharing a workspaceId open distinct ids", () => {
+    it("scopes preview_open by paneId — two panes sharing a workspaceId open distinct ids", () => {
       render(<PreviewPaneBody {...baseProps} paneId="pane-a" />);
       render(<PreviewPaneBody {...baseProps} paneId="pane-b" />);
 
       const openCalls = mockInvoke.mock.calls.filter(([cmd]) => cmd === "preview_open");
-      const openedIds = openCalls.map(([, args]) => (args as { id: string }).id);
+      const openedIds = openCalls.map(([, args]) => (args as { paneId: string }).paneId);
       expect(openedIds).toContain("pane-a");
       expect(openedIds).toContain("pane-b");
       expect(new Set(openedIds).size).toBe(openedIds.length);
     });
 
-    it("closing one pane only calls preview_close for its own paneId, not the other pane's", () => {
+    it("closing one pane only calls preview_close for its own paneId, not the other pane's", async () => {
       const { unmount: unmountA } = render(<PreviewPaneBody {...baseProps} paneId="pane-a" />);
       render(<PreviewPaneBody {...baseProps} paneId="pane-b" />);
+      await waitFor(() =>
+        expect(mockInvoke).toHaveBeenCalledWith("preview_open", expect.objectContaining({ paneId: "pane-a" })),
+      );
 
       unmountA();
 
       const closeCalls = mockInvoke.mock.calls.filter(([cmd]) => cmd === "preview_close");
       expect(closeCalls).toHaveLength(1);
-      expect((closeCalls[0][1] as { id: string }).id).toBe("pane-a");
+      expect((closeCalls[0][1] as { paneId: string }).paneId).toBe("pane-a");
     });
 
     it("scopes preview_ssh_forward_open/close by paneId for two remote panes in the same workspace", async () => {

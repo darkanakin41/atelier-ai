@@ -9,7 +9,7 @@ export type BlockedEvent = { type: "blocked"; toolName?: string; toolTarget?: st
 
 export type SessionEvent = "started" | "blocked" | "done" | "submitted" | "focused" | "exited" | BlockedEvent;
 
-export type SessionKind = "agent" | "terminal" | "watch" | "script" | "preview" | "file" | "log";
+export type SessionKind = "agent" | "terminal" | "watch" | "script" | "file" | "log";
 
 function eventKind(event: SessionEvent): Exclude<SessionEvent, BlockedEvent> {
   return typeof event === "string" ? event : event.type;

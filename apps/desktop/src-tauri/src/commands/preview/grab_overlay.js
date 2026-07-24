@@ -257,7 +257,7 @@
       outerHtml = "";
     }
 
-    window.chrome.webview.postMessage(
+    window.__atelierGrabPost(
       JSON.stringify({
         type: type,
         selector: buildSelector(el),
@@ -274,6 +274,7 @@
         y: rect.top,
         width: rect.width,
         height: rect.height,
+        devicePixelRatio: window.devicePixelRatio || 1,
       }),
     );
   }

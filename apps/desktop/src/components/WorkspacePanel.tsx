@@ -19,6 +19,7 @@ import { SkillList } from "@/components/organisms/SkillList";
 import { SkillDetail } from "@/components/organisms/SkillDetail";
 import { SubagentTree } from "@/components/organisms/SubagentTree";
 import { ContextInspector } from "@/components/organisms/ContextInspector";
+import { PreviewPaneBody } from "@/components/organisms/PreviewPaneBody";
 import { useSkills } from "@/store/skills";
 import { useSubagents } from "@/store/subagents";
 import { useWorkspaces } from "@/store/workspaces";
@@ -42,7 +43,7 @@ type SectionState<T> = {
 
 const idle = <T,>(): SectionState<T> => ({ status: "idle", data: null, error: null });
 
-type Tab = "tools" | "files" | "skills" | "agents" | "claude.md" | "context" | "diff";
+type Tab = "tools" | "files" | "skills" | "agents" | "claude.md" | "context" | "diff" | "preview";
 const TABS: PaneTab[] = [
   { id: "tools", glyph: ">" },
   { id: "files", glyph: "/" },
@@ -51,6 +52,7 @@ const TABS: PaneTab[] = [
   { id: "claude.md", glyph: "§" },
   { id: "context", glyph: "≡" },
   { id: "diff", glyph: "±" },
+  { id: "preview", glyph: "◎" },
 ];
 
 const NO_SUBAGENTS: SubagentNode[] = [];
@@ -117,6 +119,18 @@ export function WorkspacePanel({
   });
   const subagentNodes =
     useSubagents((s) => (activeSessionId ? s.bySession[activeSessionId] : undefined)) ?? NO_SUBAGENTS;
+
+  const previewUrl = useWorkspaces((s) => s.previewUrls[workspaceId] ?? null);
+  const previewDetectedUrl = useWorkspaces((s) => s.previewDetections[workspaceId] ?? null);
+  const previewFocusRequest = useWorkspaces((s) => s.previewFocusRequest[workspaceId] ?? 0);
+  const openPreviewPane = useWorkspaces((s) => s.openPreviewPane);
+  const previewFocusRequestRef = useRef(previewFocusRequest);
+  useEffect(() => {
+    if (previewFocusRequest !== previewFocusRequestRef.current) {
+      previewFocusRequestRef.current = previewFocusRequest;
+      setActiveTab("preview");
+    }
+  }, [previewFocusRequest]);
 
   const [runConfig, setRunConfig] = useState<RunConfig | null>(null);
   const [npmSection, setNpmSection] = useState<SectionState<NpmScriptsData>>(idle);
@@ -444,6 +458,20 @@ export function WorkspacePanel({
       {/* Diff tab — uncommitted working-tree changes for this pane's folder */}
       <div className={cn("flex min-h-0 flex-1 flex-col overflow-hidden", activeTab !== "diff" && "hidden")}>
         <DiffPanel files={diffFiles} />
+      </div>
+      {/* Preview tab — floating-browser controls only; the rendered page itself
+          lives in a separate OS window (#224), not inside this panel. Always
+          mounted (CSS-hidden only) so switching tabs doesn't tear down the
+          preview window via usePreviewIpc's unmount cleanup. */}
+      <div className={cn("flex min-h-0 flex-1 flex-col overflow-hidden", activeTab !== "preview" && "hidden")}>
+        <PreviewPaneBody
+          paneId={workspaceId}
+          workspaceId={workspaceId}
+          url={previewUrl}
+          detectedUrl={previewDetectedUrl}
+          remoteHost={remoteHost}
+          onOpenUrl={(url) => openPreviewPane(workspaceId, url)}
+        />
       </div>
       {/* Context tab — read-only inspector, mounted only while active since it
           drives a live fs watch tied to the focused session's transcript. */}

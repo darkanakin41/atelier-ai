@@ -15,7 +15,7 @@ type WorkspaceCommandContext = {
 };
 
 // Maps a pane's session kind to the command/args/cwd its PTY should launch with.
-// watch/preview/file panes never spawn a process (empty command); script and
+// watch/file panes never spawn a process (empty command); script and
 // log panes run their stored invocation; agent panes go through buildCommand
 // (session resume, launch options, status file); terminal panes get the plain
 // shell.
@@ -29,7 +29,6 @@ export function resolveSessionCommand(
     case "terminal":
       return buildTerminalCommand(ws.folder, ws.remoteHost);
     case "watch":
-    case "preview":
     case "file":
       return { command: "", args: [], cwd: undefined };
     case "script":
