@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
 import { PreviewPaneBody } from "./PreviewPaneBody";
 import { formatGrabPayloadAsMarkdown } from "@/lib/formatGrabPayloadAsMarkdown";
+import { useOverlayVisibility } from "@/store/overlayVisibility";
 import type { BrowserGrabComputedStyles } from "@atelier/shared";
 
 type PreviewNavigatedPayload = { id: string; url: string; canGoBack: boolean; canGoForward: boolean; gen: number };
@@ -134,6 +135,12 @@ beforeEach(() => {
   // leak into later tests.
   mockInvoke.mockResolvedValue(undefined);
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(NON_ZERO_RECT);
+  // GrabConfirmationSheet's Radix Sheet portals into document.body, outside RTL's
+  // per-render container — clear any leftover content, and reset the module-level
+  // overlay store, so useAnyOverlayOpen's real MutationObserver (unmocked here)
+  // doesn't carry a stale "open" state over from a prior test in this file.
+  document.body.innerHTML = "";
+  useOverlayVisibility.setState({ anyOverlayOpen: false });
 });
 
 afterEach(() => {

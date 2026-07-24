@@ -12,6 +12,7 @@ import { usePreviewGrabMode } from "@/lib/usePreviewGrabMode";
 import { formatGrabPayloadAsMarkdown } from "@/lib/formatGrabPayloadAsMarkdown";
 import { parseError } from "@/lib/error";
 import { SOFT_NEWLINE } from "@/lib/terminalInput";
+import { useAnyOverlayOpen } from "@/lib/useAnyOverlayOpen";
 import { useLastFocusedTerminalPane } from "@/store/workspaces";
 
 type Props = {
@@ -30,16 +31,18 @@ export function PreviewPaneBody({ paneId, workspaceId, url, detectedUrl, visible
   const [error, setError] = useState<string | null>(null);
   const { resolvedUrl, error: forwardError, dismissError: dismissForwardError } = usePreviewSshForward(paneId, remoteHost, url);
   const [grabSheetOpen, setGrabSheetOpen] = useState(false);
+  const anyOverlayOpen = useAnyOverlayOpen();
 
   // The preview webview is a native WebView2 child window, composited by the OS above
-  // all regular HTML content regardless of z-index — the confirmation sheet (ordinary
-  // DOM) would otherwise render underneath it. Hiding the webview while the sheet is
-  // open reuses the same visible-prop path already used for workspace/fullscreen
-  // eclipsing (usePreviewIpc re-sends bounds and un-hides on the next true transition).
+  // all regular HTML content regardless of z-index — any overlay (the grab confirmation
+  // sheet, a toast, a header dropdown, a context menu, ...) would otherwise render
+  // invisibly underneath it. Hiding the webview whenever any is open reuses the same
+  // visible-prop path already used for workspace/fullscreen eclipsing (usePreviewIpc
+  // re-sends bounds and un-hides on the next true transition).
   const { goBack, goForward, canGoBack, canGoForward, currentUrl } = usePreviewIpc(
     paneId,
     resolvedUrl,
-    visible && !grabSheetOpen,
+    visible && !anyOverlayOpen,
     panelRef,
     setError,
   );
