@@ -34,6 +34,10 @@ let refCount = 0;
 export function subscribeOverlayObserver(): () => void {
   refCount++;
   if (!observer) {
+    // Recompute immediately: after a prior full teardown the store may still hold a
+    // stale value (e.g. a toast was open when the last subscriber unmounted) that a
+    // MutationObserver — which only reports future mutations — would never correct.
+    useOverlayVisibility.setState({ anyOverlayOpen: computeAnyOverlayOpen() });
     observer = new MutationObserver(() => {
       useOverlayVisibility.setState({ anyOverlayOpen: computeAnyOverlayOpen() });
     });
@@ -44,7 +48,10 @@ export function subscribeOverlayObserver(): () => void {
       subtree: true,
     });
   }
+  let cancelled = false;
   return () => {
+    if (cancelled) return;
+    cancelled = true;
     refCount--;
     if (refCount <= 0) {
       observer?.disconnect();

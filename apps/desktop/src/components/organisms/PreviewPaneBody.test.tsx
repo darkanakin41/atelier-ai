@@ -594,10 +594,14 @@ describe("PreviewPaneBody", () => {
       fireEvent.click(screen.getByRole("button", { name: /attach to ai/i }));
 
       expect(ptyWriteCalls()).toHaveLength(0);
-      // The error is rendered inside the sheet itself (not the sibling ErrorBanner, which
-      // would sit behind the sheet's fixed overlay) — both stay in the same document either way.
-      expect(screen.getByText(/no active ai pane/i)).toBeInTheDocument();
       expect(screen.getByText(/Grabbed element/)).toBeInTheDocument();
+
+      // Exactly one error surface, not two: the outer sibling ErrorBanner must stay
+      // suppressed (it would sit invisibly behind the sheet's overlay) while the
+      // in-sheet one shows the message — this is the actual bug this branch fixes.
+      const errorMatches = screen.getAllByText(/no active ai pane/i);
+      expect(errorMatches).toHaveLength(1);
+      expect(screen.queryAllByLabelText("Dismiss error")).toHaveLength(1);
     });
 
     it("surfaces a pty_write failure via the in-sheet error banner instead of silently closing", async () => {

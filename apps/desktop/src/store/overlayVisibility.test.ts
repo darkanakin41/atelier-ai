@@ -112,4 +112,53 @@ describe("overlayVisibility", () => {
 
     unsubscribeB();
   });
+
+  it("stops reacting to mutations once the last subscriber unsubscribes", async () => {
+    const unsubscribe = subscribeOverlayObserver();
+    unsubscribe();
+
+    const el = document.createElement("div");
+    el.setAttribute("data-slot", "popover-content");
+    el.setAttribute("data-state", "open");
+    document.body.appendChild(el);
+    await flushMicrotasks();
+
+    expect(useOverlayVisibility.getState().anyOverlayOpen).toBe(false);
+  });
+
+  it("recomputes immediately on re-subscribe so a stale value from before full teardown doesn't linger", async () => {
+    const first = subscribeOverlayObserver();
+    const el = document.createElement("div");
+    el.setAttribute("data-slot", "popover-content");
+    el.setAttribute("data-state", "open");
+    document.body.appendChild(el);
+    await flushMicrotasks();
+    expect(useOverlayVisibility.getState().anyOverlayOpen).toBe(true);
+
+    // Full teardown while the overlay element is still (unrealistically) present —
+    // the store must not still claim it's open once the observer restarts.
+    first();
+    el.remove();
+    const second = subscribeOverlayObserver();
+
+    expect(useOverlayVisibility.getState().anyOverlayOpen).toBe(false);
+    second();
+  });
+
+  it("unsubscribe is idempotent — calling it twice does not double-decrement the ref count", async () => {
+    const keepAlive = subscribeOverlayObserver();
+    const unsubscribe = subscribeOverlayObserver();
+    unsubscribe();
+    unsubscribe(); // second call must be a no-op, not an extra decrement
+
+    const el = document.createElement("div");
+    el.setAttribute("data-slot", "popover-content");
+    el.setAttribute("data-state", "open");
+    document.body.appendChild(el);
+    await flushMicrotasks();
+
+    // If the double-decrement had torn the observer down, this would still be false.
+    expect(useOverlayVisibility.getState().anyOverlayOpen).toBe(true);
+    keepAlive();
+  });
 });
