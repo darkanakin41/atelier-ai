@@ -58,9 +58,17 @@ const mockOpen = vi.hoisted(() => vi.fn());
 const mockInvoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: mockOpen }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mockInvoke }));
+vi.mock("@tauri-apps/plugin-store", () => ({
+  LazyStore: class {
+    get = vi.fn().mockResolvedValue(null);
+    set = vi.fn();
+    save = vi.fn();
+  },
+}));
 
 import { NewWorkspacePage } from "./NewWorkspacePage";
 import { useAgentAvailability } from "@/store/agentAvailability";
+import { useSshHosts } from "@/store/sshHosts";
 
 const conn = (over: Partial<Connection> = {}): Connection => ({
   id: "conn1",
@@ -84,6 +92,7 @@ beforeEach(() => {
   mockOpen.mockResolvedValue("/home/user/my-project");
   mockInvoke.mockResolvedValue([]);
   useAgentAvailability.setState({ availability: {}, checked: false });
+  useSshHosts.setState({ hosts: [] });
 });
 
 describe("NewWorkspacePage", () => {
@@ -209,11 +218,7 @@ describe("NewWorkspacePage", () => {
   });
 
   it("hides the secondary folders control when a remote machine is selected", async () => {
-    mockInvoke.mockImplementation((cmd: string) =>
-      cmd === "read_ssh_hosts"
-        ? Promise.resolve([{ alias: "prod", hostname: "10.0.0.1" }])
-        : Promise.resolve([]),
-    );
+    useSshHosts.setState({ hosts: [{ alias: "prod", hostname: "10.0.0.1" }] });
     const user = userEvent.setup();
     render(<NewWorkspacePage onOpenSettings={vi.fn()} />);
 
@@ -329,32 +334,8 @@ describe("NewWorkspacePage", () => {
     );
   });
 
-  it("shows an error banner and retries read_ssh_hosts when dismissed", async () => {
-    const user = userEvent.setup();
-    mockInvoke.mockImplementation((cmd: string) =>
-      cmd === "read_ssh_hosts" ? Promise.reject(new Error("boom")) : Promise.resolve([]),
-    );
-    render(<NewWorkspacePage onOpenSettings={vi.fn()} />);
-
-    expect(await screen.findByRole("alert")).toHaveTextContent(/failed to load remote machines/i);
-
-    mockInvoke.mockImplementation((cmd: string) =>
-      cmd === "read_ssh_hosts" ? Promise.resolve([{ alias: "prod", hostname: "10.0.0.1" }]) : Promise.resolve([]),
-    );
-    await user.click(screen.getByRole("button", { name: "Dismiss error" }));
-
-    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
-    const machineSelect = screen.getAllByRole("combobox")[0];
-    await user.click(machineSelect);
-    expect(await screen.findByRole("option", { name: /prod/i })).toBeInTheDocument();
-  });
-
   it("switching MACHINE clears the picked folder and name", async () => {
-    mockInvoke.mockImplementation((cmd: string) =>
-      cmd === "read_ssh_hosts"
-        ? Promise.resolve([{ alias: "prod", hostname: "10.0.0.1" }])
-        : Promise.resolve([]),
-    );
+    useSshHosts.setState({ hosts: [{ alias: "prod", hostname: "10.0.0.1" }] });
     const user = userEvent.setup();
     render(<NewWorkspacePage onOpenSettings={vi.fn()} />);
 

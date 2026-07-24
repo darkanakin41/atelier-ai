@@ -60,6 +60,11 @@ vi.mock("@/store/sessionMru", () => ({
   useSessionMru: (sel: (s: typeof mockSessionMru) => unknown) => sel(mockSessionMru),
 }));
 
+const mockSshHosts = vi.hoisted(() => ({ load: vi.fn() }));
+vi.mock("@/store/sshHosts", () => ({
+  useSshHosts: (sel: (s: typeof mockSshHosts) => unknown) => sel(mockSshHosts),
+}));
+
 vi.mock("@/lib/MachineControlClient", () => ({
   machineControlClient: {
     connect: vi.fn(),
@@ -100,6 +105,7 @@ describe("useAppBootstrap", () => {
     expect(mockMachines.load).toHaveBeenCalledOnce();
     expect(mockRecentFiles.load).toHaveBeenCalledOnce();
     expect(mockSessionMru.load).toHaveBeenCalledOnce();
+    expect(mockSshHosts.load).toHaveBeenCalledOnce();
     expect(mockAgentAvailability.checkAvailability).toHaveBeenCalledOnce();
   });
 

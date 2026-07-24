@@ -10,11 +10,20 @@ beforeAll(() => {
   Element.prototype.scrollIntoView = () => {};
 });
 
+vi.mock("@tauri-apps/plugin-store", () => ({
+  LazyStore: class {
+    get = vi.fn().mockResolvedValue(null);
+    set = vi.fn();
+    save = vi.fn();
+  },
+}));
+
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 
 import { UsageTab } from "./UsageTab";
 import { useWorkspaces } from "@/store/workspaces";
+import { useSshHosts } from "@/store/sshHosts";
 
 const TODAY = new Date().toISOString().slice(0, 10);
 
@@ -33,7 +42,6 @@ const fileFor = (sessionId: string, date: string, model: string, input: number) 
 const UNAVAILABLE = { status: "unavailable", reason: "no token" };
 
 function mockInvoke(overrides: {
-  hosts?: unknown[];
   localUsage?: unknown;
   remoteUsage?: unknown;
   localAccounts?: unknown[];
@@ -42,7 +50,6 @@ function mockInvoke(overrides: {
   remoteRateLimits?: unknown;
 } = {}) {
   invoke.mockImplementation((cmd: string) => {
-    if (cmd === "read_ssh_hosts") return Promise.resolve(overrides.hosts ?? []);
     if (cmd === "read_local_claude_account")
       return Promise.resolve({ status: "ok", email: "x@y.z", organizationName: null, displayName: null });
     if (cmd === "read_remote_claude_account")
@@ -60,6 +67,7 @@ function mockInvoke(overrides: {
 beforeEach(() => {
   vi.clearAllMocks();
   useWorkspaces.setState({ workspaces: [], layouts: {} });
+  useSshHosts.setState({ hosts: [] });
 });
 
 describe("UsageTab", () => {
@@ -160,20 +168,6 @@ describe("UsageTab", () => {
     expect(await screen.findByText(/No usage in this window\./i)).toBeInTheDocument();
   });
 
-  it("shows an error banner when read_ssh_hosts rejects", async () => {
-    invoke.mockImplementation((cmd: string) => {
-      if (cmd === "read_ssh_hosts") return Promise.reject("boom");
-      if (cmd === "read_local_claude_account")
-        return Promise.resolve({ status: "ok", email: "solo@home.dev", organizationName: null, displayName: null });
-      if (cmd === "read_local_usage") return Promise.resolve({ days: [], files: [] });
-      if (cmd === "list_local_accounts") return Promise.resolve([]);
-      return Promise.resolve(null);
-    });
-
-    render(<UsageTab />);
-    expect(await screen.findByRole("alert")).toHaveTextContent(/failed to load remote machines/i);
-  });
-
   it("shows a rate-limit badge once the quota endpoint resolves", async () => {
     mockInvoke({
       localUsage: { days: [], files: [] },
@@ -204,8 +198,8 @@ describe("UsageTab", () => {
   // state actually becomes unavailable.
 
   it("shows independent per-host rate-limit badges, one host's unavailable quota not affecting another's", async () => {
+    useSshHosts.setState({ hosts: [{ alias: "vps", hostname: "vps", user: "u" }] });
     mockInvoke({
-      hosts: [{ alias: "vps", hostname: "vps", user: "u" }],
       localUsage: { days: [], files: [] },
       localRateLimits: {
         status: "available",

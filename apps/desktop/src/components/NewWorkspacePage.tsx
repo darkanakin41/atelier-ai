@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { invoke } from "@tauri-apps/api/core";
 import { Folder, Monitor, Server } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,13 +15,12 @@ import { RemoteFolderPicker } from "@/components/RemoteFolderPicker";
 import { FormRow } from "@/components/molecules/FormRow";
 import { SecondaryFoldersField } from "@/components/molecules/SecondaryFoldersField";
 import { RecentCard } from "@/components/molecules/RecentCard";
-import { ErrorBanner } from "@/components/molecules/ErrorBanner";
 import { BoardDraftPanel } from "@/components/organisms/BoardDraftPanel";
-import { type AgentId, type SshHost, type LaunchOptions } from "@/lib/agents";
+import { type AgentId, type LaunchOptions } from "@/lib/agents";
 import { AgentPicker } from "@/components/molecules/AgentPicker";
 import { LaunchControls } from "@/components/molecules/LaunchControls";
 import { FirstRunHint } from "@/components/molecules/FirstRunHint";
-import { useAsyncList } from "@/lib/useAsyncList";
+import { useSshHosts } from "@/store/sshHosts";
 import { useWorkspaces } from "@/store/workspaces";
 import { useSettings } from "@/store/settings";
 import { basename } from "@/lib/basename";
@@ -44,9 +42,7 @@ export function NewWorkspacePage({ onOpenSettings }: { onOpenSettings: () => voi
   const [launchDefaults, setLaunchDefaults] = useState<LaunchOptions>(defaultLaunchOptions ?? {});
   const [showLaunch, setShowLaunch] = useState(false);
 
-  const { data: sshHosts, status: sshHostsStatus, reload: reloadSshHosts } = useAsyncList<SshHost>(() =>
-    invoke<SshHost[]>("read_ssh_hosts"),
-  );
+  const sshHosts = useSshHosts((s) => s.hosts);
   const [machine, setMachine] = useState<string>(LOCAL);
   const [folder, setFolder] = useState<string>("");
   const [secondaryFolders, setSecondaryFolders] = useState<string[]>([]);
@@ -150,12 +146,6 @@ export function NewWorkspacePage({ onOpenSettings }: { onOpenSettings: () => voi
                       ))}
                     </SelectContent>
                   </Select>
-                  {sshHostsStatus === "error" && (
-                    <ErrorBanner
-                      message="Failed to load remote machines — only this machine is available."
-                      onDismiss={reloadSshHosts}
-                    />
-                  )}
                 </FormRow>
 
                 {/* Folder */}

@@ -1,12 +1,10 @@
-import { useCallback, useMemo, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { SessionLedgerRow } from "@/components/molecules/SessionLedgerRow";
 import { SortableHeader } from "@/components/molecules/SortableHeader";
 import { LoadingSpinner } from "@/components/atoms/LoadingSpinner";
-import { ErrorBanner } from "@/components/molecules/ErrorBanner";
 import { MachineRateLimitBadge } from "@/components/molecules/MachineRateLimitBadge";
 import { compareRows, type SortKey } from "@/lib/sessionRowSort";
 import { readLocalAccount, readRemoteAccount } from "@/lib/claudeAccount";
@@ -29,9 +27,9 @@ import {
 } from "@/lib/usage";
 import { sessionAccountMap } from "@/lib/sessionAccountMap";
 import { sessionWorkspaceMap } from "@/lib/sessionWorkspaceMap";
-import { useAsyncList } from "@/lib/useAsyncList";
 import { withTimeout } from "@/lib/withTimeout";
 import { useWorkspaces } from "@/store/workspaces";
+import { useSshHosts } from "@/store/sshHosts";
 import type { SshHost } from "@/lib/agents";
 
 type MachineState = {
@@ -120,10 +118,8 @@ export function UsageTab() {
     }
   }, []);
 
-  const { status: hostsStatus, reload: reloadHosts } = useAsyncList<SshHost>(
-    () => invoke<SshHost[]>("read_ssh_hosts"),
-    { onSettled: resolveMachines },
-  );
+  const hosts = useSshHosts((s) => s.hosts);
+  useEffect(() => resolveMachines(hosts), [hosts, resolveMachines]);
 
   const now = Date.now();
   const doneMachines = machines.filter((m) => m.status === "done");
@@ -192,20 +188,13 @@ export function UsageTab() {
               ))}
             </SelectContent>
           </Select>
-          <Button variant="outline" size="icon-xs" onClick={reloadHosts} aria-label="Refresh usage">
+          <Button variant="outline" size="icon-xs" onClick={() => resolveMachines(hosts)} aria-label="Refresh usage">
             <RefreshCw className={`size-3 ${pending > 0 ? "animate-spin" : ""}`} />
           </Button>
         </div>
       </div>
 
-      {hostsStatus === "error" && (
-        <ErrorBanner
-          message="Failed to load remote machines — showing this machine only."
-          onDismiss={reloadHosts}
-        />
-      )}
-
-      {hostsStatus === "loading" && machines.length === 0 ? (
+      {machines.length === 0 ? (
         <div className="flex justify-center py-2">
           <LoadingSpinner className="size-4" />
         </div>
