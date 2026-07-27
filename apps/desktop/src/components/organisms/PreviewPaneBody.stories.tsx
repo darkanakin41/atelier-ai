@@ -9,6 +9,7 @@ const meta = {
   args: {
     paneId: "pane-1",
     workspaceId: "workspace-1",
+    folder: "/home/dev/project",
     url: "http://localhost:5173",
     detectedUrl: null,
     onOpenUrl: fn(),

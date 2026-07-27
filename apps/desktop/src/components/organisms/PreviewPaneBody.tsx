@@ -10,6 +10,9 @@ import { type PreviewStatus, usePreviewIpc } from "@/lib/usePreviewIpc";
 import { usePreviewSshForward } from "@/lib/usePreviewSshForward";
 import { usePreviewGrabMode } from "@/lib/usePreviewGrabMode";
 import { formatGrabPayloadAsMarkdown } from "@/lib/formatGrabPayloadAsMarkdown";
+import { defaultScreenshotFilename } from "@/lib/screenshotFilename";
+import { dataUrlToBase64 } from "@/lib/dataUrlBase64";
+import { localOrRemote } from "@/lib/workspaceIpc";
 import { parseError } from "@/lib/error";
 import { SOFT_NEWLINE } from "@/lib/terminalInput";
 import { useLastFocusedTerminalPane } from "@/store/workspaces";
@@ -18,6 +21,7 @@ import { useSettings } from "@/store/settings";
 type Props = {
   paneId: string;
   workspaceId: string;
+  folder: string;
   url: string | null;
   detectedUrl: string | null;
   remoteHost?: string;
@@ -31,7 +35,7 @@ const STATUS_LABEL: Record<PreviewStatus, string> = {
   "crashed-disconnected": "Crashed-disconnected",
 };
 
-export function PreviewPaneBody({ paneId, workspaceId, url, detectedUrl, remoteHost, onOpenUrl }: Props) {
+export function PreviewPaneBody({ paneId, workspaceId, folder, url, detectedUrl, remoteHost, onOpenUrl }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
   const { resolvedUrl, error: forwardError, dismissError: dismissForwardError } = usePreviewSshForward(paneId, remoteHost, url);
@@ -72,11 +76,29 @@ export function PreviewPaneBody({ paneId, workspaceId, url, detectedUrl, remoteH
       setError("No active AI pane to attach to — focus a terminal pane first.");
       return;
     }
+    // The agent can only look at the screenshot if it exists as a file it can open, so it
+    // is written into the workspace (remotely when the agent runs there) before the
+    // markdown that points at it is typed into the PTY.
+    let screenshotPath: string | undefined;
+    if (payload.screenshot) {
+      const relPath = `.atelier/screenshots/${defaultScreenshotFilename(payload.pageContext.url)}`;
+      const [cmd, args] = localOrRemote(remoteHost, "write_atelier_binary_file", "remote_write_atelier_binary_file", {
+        folder,
+        relPath,
+        base64Data: dataUrlToBase64(payload.screenshot.dataUrl),
+      });
+      try {
+        screenshotPath = await invoke<string>(cmd, args);
+      } catch (e) {
+        setError(parseError(e));
+        return;
+      }
+    }
     // Plain "\n" between the formatted markdown's lines would each read as a raw CR to
     // the shell/agent reading the PTY and submit prematurely, one line at a time — SOFT_NEWLINE
     // (Claude Code's own "insert a line break without submitting" sequence) keeps the
     // whole block as one reviewable, unsubmitted piece of input, same as Shift+Enter.
-    const markdown = formatGrabPayloadAsMarkdown(payload).replace(/\n/g, SOFT_NEWLINE);
+    const markdown = formatGrabPayloadAsMarkdown(payload, screenshotPath).replace(/\n/g, SOFT_NEWLINE);
     // Awaited directly (bypassing SessionManager's fire-and-forget write) so a stale/dead
     // pane id — e.g. its session exited without going through closeSession — surfaces as a
     // visible error instead of the sheet silently closing as if the attach had worked.

@@ -4,6 +4,7 @@ import { save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { BrowserGrabScreenshotSchema, GRAB_BUDGET, type BrowserGrabPayload, type GrabIntent, type GrabPriority } from "@atelier/shared";
 import { buildGrabPayload, type GrabPageContext } from "@/lib/buildGrabPayload";
 import { defaultScreenshotFilename } from "@/lib/screenshotFilename";
+import { dataUrlToBase64 } from "@/lib/dataUrlBase64";
 import { parseError } from "@/lib/error";
 import type { GrabSelection } from "@/lib/usePreviewGrabMode";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from "@/components/ui/sheet";
@@ -102,7 +103,7 @@ export function GrabConfirmationSheet({
         filters: [SCREENSHOT_FILTER],
       });
       if (!path) return;
-      const base64Data = validScreenshot.dataUrl.slice(validScreenshot.dataUrl.indexOf(",") + 1);
+      const base64Data = dataUrlToBase64(validScreenshot.dataUrl);
       await invoke("write_binary_file", { path, base64Data });
     } catch (e) {
       onError?.(parseError(e));

@@ -187,23 +187,163 @@ fn rel_escapes(rel: &std::path::Path) -> bool {
         })
 }
 
+fn prepare_atelier_write(folder: &str, rel_path: &str) -> Result<(), AppError> {
+    let base = std::path::Path::new(folder);
+    let rel = std::path::Path::new(rel_path);
+    if rel_escapes(rel) {
+        return Err(AppError::io("rel_path must be relative and contain no '..'"));
+    }
+    if let Some(parent) = base.join(rel).parent() {
+        std::fs::create_dir_all(parent).map_err(AppError::io)?;
+    }
+    ensure_gitignore_entry(base, ".atelier/").map_err(AppError::io)
+}
+
 #[tauri::command]
 pub async fn write_atelier_file(folder: String, rel_path: String, content: String) -> Result<(), AppError> {
     tauri::async_runtime::spawn_blocking(move || {
-        let base = std::path::Path::new(&folder);
-        let rel = std::path::Path::new(&rel_path);
-        if rel_escapes(rel) {
-            return Err(AppError::io("rel_path must be relative and contain no '..'"));
-        }
-        let full = base.join(rel);
-        if let Some(parent) = full.parent() {
-            std::fs::create_dir_all(parent).map_err(AppError::io)?;
-        }
-        std::fs::write(&full, content.as_bytes()).map_err(AppError::io)?;
-        ensure_gitignore_entry(base, ".atelier/").map_err(AppError::io)
+        prepare_atelier_write(&folder, &rel_path)?;
+        std::fs::write(std::path::Path::new(&folder).join(&rel_path), content.as_bytes()).map_err(AppError::io)
     })
     .await
     .map_err(AppError::io)?
+}
+
+/// Split a `/`-separated path into (stem, extension-including-dot), looking only at the
+/// last segment so a dotted directory (`.atelier/…`) can't be mistaken for the extension.
+fn split_extension(rel_path: &str) -> (&str, &str) {
+    let name_start = rel_path.rfind('/').map(|i| i + 1).unwrap_or(0);
+    match rel_path[name_start..].rfind('.').filter(|&i| i > 0) {
+        Some(i) => rel_path.split_at(name_start + i),
+        None => (rel_path, ""),
+    }
+}
+
+fn unique_rel_path(base: &std::path::Path, rel_path: &str) -> String {
+    if !base.join(rel_path).exists() {
+        return rel_path.to_string();
+    }
+    let (stem, ext) = split_extension(rel_path);
+    (2..)
+        .map(|n| format!("{stem}-{n}{ext}"))
+        .find(|candidate| !base.join(candidate).exists())
+        .expect("an unbounded range always reaches a free name")
+}
+
+/// Writes base64 image bytes under the workspace's `.atelier/`, returning the
+/// workspace-relative path actually written — which gains a `-2`/`-3` suffix rather than
+/// overwriting an existing file.
+#[tauri::command]
+pub async fn write_atelier_binary_file(folder: String, rel_path: String, base64_data: String) -> Result<String, AppError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        let bytes = STANDARD
+            .decode(base64_data.as_bytes())
+            .map_err(|e| AppError::parse(e.to_string()))?;
+        prepare_atelier_write(&folder, &rel_path)?;
+        let base = std::path::Path::new(&folder);
+        let written = unique_rel_path(base, &rel_path);
+        std::fs::write(base.join(&written), bytes).map_err(AppError::io)?;
+        Ok(written)
+    })
+    .await
+    .map_err(AppError::io)?
+}
+
+/// Prefixes the echoed path so `parse_remote_written_path` can pick it out of a login
+/// shell's own banner/logout chatter on the same stdout.
+const REMOTE_PATH_MARKER: &str = "ATELIER_SCREENSHOT_PATH:";
+
+/// The decoder preflight has to be the first clause: shell redirection creates the target
+/// file before the command on its left runs, so `base64 -d > f.png` on a host without
+/// `base64` would leave a zero-byte PNG behind. Decoding into `<path>.tmp` and renaming on
+/// success likewise keeps a dropped connection from leaving a truncated file at the real
+/// path. The chosen name is echoed back because the collision loop picks it remotely.
+/// The `.gitignore` entry `ensure_gitignore_entry` maintains locally is ensured here in
+/// the same round trip — that helper is local-fs only, and a screenshot of whatever was
+/// on screen must not become an untracked file an agent can `git add -A`.
+fn remote_write_binary_command(folder: &str, rel_path: &str) -> String {
+    let folder = folder.trim_end_matches('/');
+    let path = format!("{folder}/{rel_path}");
+    let (stem, ext) = split_extension(&path);
+    let (parent, _) = path.rsplit_once('/').expect("path is built around a '/' separator");
+    format!(
+        "command -v base64 >/dev/null 2>&1 || exit 127; \
+         mkdir -p '{parent}' || exit 1; \
+         gi='{folder}/.gitignore'; grep -qxF '.atelier/' \"$gi\" 2>/dev/null || {{ [ -s \"$gi\" ] && [ -n \"$(tail -c1 \"$gi\")\" ] && printf '\\n' >> \"$gi\"; printf '%s\\n' '.atelier/' >> \"$gi\"; }}; \
+         p='{stem}{ext}'; n=2; while [ -e \"$p\" ]; do p='{stem}'\"-$n\"'{ext}'; n=$((n+1)); done; \
+         base64 -d > \"$p.tmp\" && mv \"$p.tmp\" \"$p\" && printf '{marker}%s\\n' \"$p\"",
+        marker = REMOTE_PATH_MARKER,
+        parent = shell_escape(parent),
+        folder = shell_escape(folder),
+        stem = shell_escape(stem),
+        ext = shell_escape(ext),
+    )
+}
+
+fn classify_remote_write_error(host: &str, code: Option<i32>, stderr: String) -> AppError {
+    if code == Some(127) {
+        AppError::new(
+            "missing_remote_tool",
+            format!("`base64` is not available on {host} — install coreutils there to attach screenshots."),
+        )
+    } else {
+        AppError::ssh(stderr)
+    }
+}
+
+fn parse_remote_written_path(stdout: &str, folder: &str) -> Option<String> {
+    let path = stdout
+        .split(['\n', '\r'])
+        .find_map(|line| line.trim().strip_prefix(REMOTE_PATH_MARKER))?;
+    let prefix = format!("{}/", folder.trim_end_matches('/'));
+    Some(path.strip_prefix(&prefix).unwrap_or(path).to_string())
+}
+
+fn remote_write_binary_blocking(host: &str, folder: &str, rel_path: &str, base64_data: &str) -> Result<String, AppError> {
+    if rel_escapes(std::path::Path::new(rel_path)) {
+        return Err(AppError::io("rel_path must be relative and contain no '..'"));
+    }
+
+    let mut child = ssh_exec(host, &remote_write_binary_command(folder, rel_path))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(AppError::io)?;
+    // The payload is megabytes, so it can't be written inline: it blocks until the remote
+    // drains it, while a chatty login shell can fill the stderr pipe in the meantime and
+    // deadlock both ends. Writing on its own thread lets `wait_with_output` drain the
+    // output pipes concurrently. Dropping the handle there is also what signals EOF, which
+    // `base64 -d` needs to terminate.
+    let mut stdin = child.stdin.take().expect("stdin was piped");
+    let payload = base64_data.to_string();
+    let writer = std::thread::spawn(move || stdin.write_all(payload.as_bytes()));
+
+    let output = child.wait_with_output().map_err(AppError::io)?;
+    // A failed preflight exits before reading stdin, so the payload write breaks the pipe.
+    // The exit status is the more informative failure, so it is checked first.
+    if let Err(stderr) = check_ssh_output(&output) {
+        return Err(classify_remote_write_error(host, output.status.code(), stderr));
+    }
+    writer.join().expect("stdin writer thread panicked").map_err(AppError::io)?;
+
+    parse_remote_written_path(&String::from_utf8_lossy(&output.stdout), folder)
+        .ok_or_else(|| AppError::ssh("the remote host reported no written screenshot path"))
+}
+
+/// Remote counterpart of `write_atelier_binary_file`: the agent runs on the far side, so
+/// the screenshot has to land in the remote workspace folder to be openable at all.
+#[tauri::command]
+pub async fn remote_write_atelier_binary_file(
+    host: String,
+    folder: String,
+    rel_path: String,
+    base64_data: String,
+) -> Result<String, AppError> {
+    tauri::async_runtime::spawn_blocking(move || remote_write_binary_blocking(&host, &folder, &rel_path, &base64_data))
+        .await
+        .map_err(AppError::io)?
 }
 
 #[cfg(test)]
@@ -370,6 +510,175 @@ mod tests {
         assert_eq!(err.code, "parse_error");
         assert!(!file.exists());
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn split_extension_ignores_dots_in_directory_segments() {
+        assert_eq!(split_extension(".atelier/screenshots/host_2026.png"), (".atelier/screenshots/host_2026", ".png"));
+        assert_eq!(split_extension("noext"), ("noext", ""));
+        assert_eq!(split_extension(".atelier/screenshots/noext"), (".atelier/screenshots/noext", ""));
+        assert_eq!(split_extension(".gitignore"), (".gitignore", ""));
+    }
+
+    #[test]
+    fn unique_rel_path_keeps_a_free_name_and_suffixes_taken_ones() {
+        let dir = temp_dir("unique-rel");
+        std::fs::create_dir_all(dir.join(".atelier/screenshots")).unwrap();
+        let rel = ".atelier/screenshots/shot.png";
+        assert_eq!(unique_rel_path(&dir, rel), rel);
+
+        std::fs::write(dir.join(rel), "x").unwrap();
+        assert_eq!(unique_rel_path(&dir, rel), ".atelier/screenshots/shot-2.png");
+
+        std::fs::write(dir.join(".atelier/screenshots/shot-2.png"), "x").unwrap();
+        assert_eq!(unique_rel_path(&dir, rel), ".atelier/screenshots/shot-3.png");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn write_atelier_binary_file_creates_the_directory_gitignore_and_exact_bytes() {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        let dir = temp_dir("atelier-binary-create");
+        let bytes: Vec<u8> = (0..=255).collect();
+        let written = tauri::async_runtime::block_on(write_atelier_binary_file(
+            dir.to_string_lossy().to_string(),
+            ".atelier/screenshots/shot.png".to_string(),
+            STANDARD.encode(&bytes),
+        ))
+        .unwrap();
+        assert_eq!(written, ".atelier/screenshots/shot.png");
+        assert_eq!(std::fs::read(dir.join(&written)).unwrap(), bytes);
+        assert_eq!(std::fs::read_to_string(dir.join(".gitignore")).unwrap(), ".atelier/\n");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn write_atelier_binary_file_suffixes_instead_of_overwriting() {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        let dir = temp_dir("atelier-binary-collide");
+        std::fs::create_dir_all(dir.join(".atelier/screenshots")).unwrap();
+        std::fs::write(dir.join(".atelier/screenshots/shot.png"), b"original").unwrap();
+        let written = tauri::async_runtime::block_on(write_atelier_binary_file(
+            dir.to_string_lossy().to_string(),
+            ".atelier/screenshots/shot.png".to_string(),
+            STANDARD.encode([0x89, 0x50, 0x4E, 0x47]),
+        ))
+        .unwrap();
+        assert_eq!(written, ".atelier/screenshots/shot-2.png");
+        assert_eq!(std::fs::read(dir.join(".atelier/screenshots/shot.png")).unwrap(), b"original");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn write_atelier_binary_file_rejects_a_rel_path_escaping_the_workspace() {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        let dir = temp_dir("atelier-binary-escape");
+        let err = tauri::async_runtime::block_on(write_atelier_binary_file(
+            dir.to_string_lossy().to_string(),
+            "../outside.png".to_string(),
+            STANDARD.encode([0x89]),
+        ))
+        .unwrap_err();
+        assert_eq!(err.code, "io_error");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    const REL_SHOT: &str = ".atelier/screenshots/shot.png";
+
+    #[test]
+    fn remote_write_binary_command_preflights_the_decoder_before_any_redirection() {
+        let cmd = remote_write_binary_command("/srv/app", REL_SHOT);
+        assert!(cmd.starts_with("command -v base64 >/dev/null 2>&1 || exit 127;"));
+        assert!(cmd.find("|| exit 127").unwrap() < cmd.find("base64 -d >").unwrap());
+    }
+
+    #[test]
+    fn remote_write_binary_command_decodes_to_a_temp_path_then_renames() {
+        let cmd = remote_write_binary_command("/srv/app", REL_SHOT);
+        assert!(cmd.contains("mkdir -p '/srv/app/.atelier/screenshots'"));
+        assert!(cmd.contains("p='/srv/app/.atelier/screenshots/shot.png'"));
+        assert!(cmd.contains("base64 -d > \"$p.tmp\" && mv \"$p.tmp\" \"$p\""));
+        assert!(cmd.trim_end().ends_with("printf 'ATELIER_SCREENSHOT_PATH:%s\\n' \"$p\""));
+    }
+
+    #[test]
+    fn parse_remote_written_path_returns_the_marked_line_relative_to_the_folder() {
+        let stdout = format!("{REMOTE_PATH_MARKER}/srv/app/.atelier/screenshots/shot.png\n");
+        assert_eq!(
+            parse_remote_written_path(&stdout, "/srv/app").unwrap(),
+            ".atelier/screenshots/shot.png"
+        );
+        assert_eq!(
+            parse_remote_written_path(&stdout, "/srv/app/").unwrap(),
+            ".atelier/screenshots/shot.png"
+        );
+    }
+
+    #[test]
+    fn parse_remote_written_path_ignores_login_shell_chatter_around_it() {
+        let stdout = format!(
+            "Welcome to build-box\r\nnvm: v20\n{REMOTE_PATH_MARKER}/srv/app/.atelier/screenshots/shot-2.png\nlogout banner\n"
+        );
+        assert_eq!(
+            parse_remote_written_path(&stdout, "/srv/app").unwrap(),
+            ".atelier/screenshots/shot-2.png"
+        );
+    }
+
+    #[test]
+    fn parse_remote_written_path_returns_none_when_the_marker_is_absent() {
+        assert!(parse_remote_written_path("Welcome to build-box\n", "/srv/app").is_none());
+    }
+
+    #[test]
+    fn remote_write_binary_command_ensures_the_gitignore_entry_before_writing() {
+        let cmd = remote_write_binary_command("/srv/app", REL_SHOT);
+        assert!(cmd.contains("gi='/srv/app/.gitignore'"));
+        assert!(cmd.contains("grep -qxF '.atelier/' \"$gi\""));
+        assert!(cmd.contains("printf '%s\\n' '.atelier/' >> \"$gi\""));
+        assert!(cmd.find("gi=").unwrap() < cmd.find("base64 -d >").unwrap());
+    }
+
+    #[test]
+    fn remote_write_binary_command_suffixes_a_taken_name_remotely() {
+        let cmd = remote_write_binary_command("/srv/app", "shot.png");
+        assert!(cmd.contains("while [ -e \"$p\" ]; do p='/srv/app/shot'\"-$n\"'.png'; n=$((n+1)); done"));
+    }
+
+    #[test]
+    fn remote_write_binary_command_escapes_a_folder_with_a_single_quote() {
+        let cmd = remote_write_binary_command("/srv/it's", REL_SHOT);
+        assert!(cmd.contains("mkdir -p '/srv/it'\\''s/.atelier/screenshots'"));
+        assert!(cmd.contains("gi='/srv/it'\\''s/.gitignore'"));
+        assert!(cmd.contains("p='/srv/it'\\''s/.atelier/screenshots/shot.png'"));
+    }
+
+    #[test]
+    fn remote_write_binary_command_does_not_double_the_folder_separator() {
+        let cmd = remote_write_binary_command("/srv/app/", REL_SHOT);
+        assert!(cmd.contains("p='/srv/app/.atelier/screenshots/shot.png'"));
+        assert!(!cmd.contains("//"));
+    }
+
+    #[test]
+    fn classify_remote_write_error_names_the_host_and_the_missing_tool() {
+        let err = classify_remote_write_error("build-box", Some(127), String::new());
+        assert_eq!(err.code, "missing_remote_tool");
+        assert!(err.message.contains("build-box"));
+        assert!(err.message.contains("base64"));
+    }
+
+    #[test]
+    fn classify_remote_write_error_falls_back_to_ssh_error_otherwise() {
+        let err = classify_remote_write_error("build-box", Some(1), "mkdir: permission denied".to_string());
+        assert_eq!(err.code, "ssh_error");
+        assert_eq!(err.message, "mkdir: permission denied");
+    }
+
+    #[test]
+    fn remote_write_atelier_binary_file_rejects_a_rel_path_escaping_the_workspace() {
+        let err = remote_write_binary_blocking("host", "/srv/app", "../outside.png", "AA==").unwrap_err();
+        assert_eq!(err.code, "io_error");
     }
 
     #[test]
