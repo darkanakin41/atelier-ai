@@ -1,4 +1,12 @@
-import { BrowserGrabPayloadSchema, BrowserGrabScreenshotSchema, GRAB_BUDGET, type BrowserGrabPayload, type GrabIntent, type GrabPriority } from "@atelier/shared";
+import {
+  BrowserGrabPayloadSchema,
+  BrowserGrabScreenshotSchema,
+  GRAB_BUDGET,
+  type BrowserGrabPayload,
+  type BrowserGrabScreenshot,
+  type GrabIntent,
+  type GrabPriority,
+} from "@atelier/shared";
 import type { GrabSelection } from "@/lib/usePreviewGrabMode";
 
 export type GrabPageContext = {
@@ -17,13 +25,17 @@ export function buildGrabPayload(
   intent: GrabIntent,
   priority: GrabPriority,
   userComment: string,
-  timestamp: string = new Date().toISOString(),
+  // Named rather than two more positional slots: `screenshotOverride` is the annotated
+  // composite the grab sheet produces (already validated; null means "use whatever the
+  // selection carries"), and `timestamp` only ever moves for tests, so no caller should have
+  // to pass a filler value to reach the other.
+  { timestamp = new Date().toISOString(), screenshotOverride = null }: { timestamp?: string; screenshotOverride?: BrowserGrabScreenshot | null } = {},
 ): BrowserGrabPayload | null {
   // An invalid/oversized screenshot degrades to no screenshot rather than failing the
   // whole payload — BrowserGrabPayloadSchema declares screenshot nullable specifically so
   // the rest of a well-formed capture isn't held hostage by one bad image.
   const screenshotResult = selection.screenshot ? BrowserGrabScreenshotSchema.safeParse(selection.screenshot) : null;
-  const screenshot = screenshotResult?.success ? screenshotResult.data : null;
+  const screenshot = screenshotOverride ?? (screenshotResult?.success ? screenshotResult.data : null);
 
   const candidate = {
     target: {

@@ -118,6 +118,19 @@ describe("formatGrabPayloadAsMarkdown", () => {
     expect(md).not.toContain("(screenshot attached)");
   });
 
+  it("says the screenshot is annotated when the payload's screenshot carries markup", () => {
+    const md = formatGrabPayloadAsMarkdown(basePayload({ screenshot: { dataUrl: "data:image/png;base64,abc123", byteSize: 42, annotated: true } }));
+    expect(md).toContain("(annotated screenshot attached)");
+  });
+
+  it("says the written file is annotated when the payload's screenshot carries markup", () => {
+    const md = formatGrabPayloadAsMarkdown(
+      basePayload({ screenshot: { dataUrl: "data:image/png;base64,abc123", byteSize: 42, annotated: true } }),
+      ".atelier/screenshots/shot.png",
+    );
+    expect(md).toContain("Annotated screenshot: .atelier/screenshots/shot.png");
+  });
+
   it("omits the screenshot line entirely when a path is given but there is no screenshot", () => {
     const md = formatGrabPayloadAsMarkdown(basePayload({ screenshot: null }), ".atelier/screenshots/shot.png");
     expect(md).not.toContain("Screenshot:");

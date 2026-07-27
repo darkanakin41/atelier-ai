@@ -45,8 +45,11 @@ export function formatGrabPayloadAsMarkdown(payload: BrowserGrabPayload, screens
 
   if (screenshot) {
     // Copy (#207) has nowhere to put the image, so it keeps the placeholder; Attach (#229)
-    // writes the PNG into the workspace first and passes the path the agent can open.
-    lines.push(screenshotPath ? `Screenshot: ${screenshotPath}` : "(screenshot attached)");
+    // writes the PNG into the workspace first and passes the path the agent can open. Saying
+    // the image is annotated tells the agent the marks are the user pointing at something,
+    // not part of the page.
+    const noun = screenshot.annotated ? "Annotated screenshot" : "Screenshot";
+    lines.push(screenshotPath ? `${noun}: ${screenshotPath}` : `(${noun.toLowerCase()} attached)`);
   }
 
   lines.push("");

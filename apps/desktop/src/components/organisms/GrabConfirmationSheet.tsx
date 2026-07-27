@@ -2,11 +2,21 @@ import { useEffect, useId, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { writeImage } from "@tauri-apps/plugin-clipboard-manager";
-import { BrowserGrabScreenshotSchema, GRAB_BUDGET, type BrowserGrabPayload, type GrabIntent, type GrabPriority } from "@atelier/shared";
+import {
+  BrowserGrabScreenshotSchema,
+  GRAB_BUDGET,
+  type BrowserGrabPayload,
+  type BrowserGrabScreenshot,
+  type GrabIntent,
+  type GrabPriority,
+} from "@atelier/shared";
 import { buildGrabPayload, type GrabPageContext } from "@/lib/buildGrabPayload";
 import { defaultScreenshotFilename } from "@/lib/screenshotFilename";
-import { base64ToBytes, dataUrlToBase64 } from "@/lib/dataUrlBase64";
+import { base64ByteLength, base64ToBytes, dataUrlToBase64 } from "@/lib/dataUrlBase64";
+import { compositeAnnotatedPng } from "@/lib/compositeMarkup";
+import { useMarkupEditor } from "@/lib/useMarkupEditor";
 import { parseError } from "@/lib/error";
+import { cn } from "@/lib/utils";
 import type { GrabSelection } from "@/lib/usePreviewGrabMode";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from "@/components/ui/sheet";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -14,8 +24,14 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { ErrorBanner } from "@/components/molecules/ErrorBanner";
+import { MarkupToolbar } from "@/components/molecules/MarkupToolbar";
+import { ScreenshotMarkupCanvas } from "@/components/organisms/ScreenshotMarkupCanvas";
 
 const SCREENSHOT_FILTER = { name: "PNG Image", extensions: ["png"] };
+
+const OVER_BUDGET_MESSAGE =
+  `The annotated screenshot is larger than the ${GRAB_BUDGET.maxScreenshotBytes / (1024 * 1024)} MiB limit — ` +
+  "the original, un-annotated capture was used instead. Remove some marks and try again.";
 
 const LABEL_CLASS = "font-mono text-[9px] tracking-[0.2em] text-muted-foreground/60 uppercase";
 const DEFAULT_INTENT: GrabIntent = "change";
@@ -65,14 +81,24 @@ export function GrabConfirmationSheet({
   const [intent, setIntent] = useState<GrabIntent>(DEFAULT_INTENT);
   const [priority, setPriority] = useState<GrabPriority>(DEFAULT_PRIORITY);
   const [userComment, setUserComment] = useState("");
+  const [annotating, setAnnotating] = useState(false);
+  const markup = useMarkupEditor();
 
   // The sheet doesn't unmount between selections while grab mode stays armed (only
-  // `selection`'s reference changes), so without this the intent/priority/comment from a
-  // previously grabbed element would leak into the next one.
+  // `selection`'s reference changes), so without this the intent/priority/comment/markup from
+  // a previously grabbed element would leak into the next one.
   useEffect(() => {
     setIntent(DEFAULT_INTENT);
     setPriority(DEFAULT_PRIORITY);
     setUserComment("");
+    setAnnotating(false);
+    markup.clear();
+    // Collapsing unmounts the drawing surface, which is what would otherwise have cancelled an
+    // in-flight stroke; a selection carrying no screenshot unmounts it before it ever runs.
+    markup.cancelStroke();
+    // `markup`'s actions are re-created every render, so listing them here would re-run the
+    // reset on every keystroke.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selection]);
 
   const baseId = useId();
@@ -83,51 +109,83 @@ export function GrabConfirmationSheet({
   const screenshotValidation = selection.screenshot ? BrowserGrabScreenshotSchema.safeParse(selection.screenshot) : null;
   const validScreenshot = screenshotValidation?.success ? screenshotValidation.data : null;
 
+  // Backs the Copy/Attach enabled state only. What is actually delivered is rebuilt at click
+  // time with the composited screenshot — markup can only shrink what validates, never grow it.
   const payload = useMemo(
     () => buildGrabPayload(selection, pageContext, intent, priority, userComment),
     [selection, pageContext, intent, priority, userComment],
   );
 
-  function handleCopy() {
-    if (payload) onCopy(payload);
+  // The single point every delivery path composites through, so Save Screenshot, Copy Image,
+  // Copy and Attach all ship the same bytes. The composite is re-validated instead of reusing
+  // the crop's byteSize because toDataURL re-encodes from RGBA and can push a PNG that fitted
+  // the budget past it. Over budget errors and keeps the raw crop — settled policy (#209): no
+  // downscale, no lower-quality re-encode, no dropping marks to fit.
+  async function annotatedForDelivery(source: BrowserGrabScreenshot): Promise<{ screenshot: BrowserGrabScreenshot; overBudget: boolean }> {
+    if (markup.shapes.length === 0) return { screenshot: source, overBudget: false };
+
+    const dataUrl = await compositeAnnotatedPng(source.dataUrl, markup.shapes);
+    const composited = BrowserGrabScreenshotSchema.safeParse({
+      dataUrl,
+      byteSize: base64ByteLength(dataUrlToBase64(dataUrl)),
+      annotated: true,
+    });
+    if (composited.success) return { screenshot: composited.data, overBudget: false };
+
+    onError?.(OVER_BUDGET_MESSAGE);
+    return { screenshot: source, overBudget: true };
   }
 
-  function handleAttach() {
-    if (payload) onAttach(payload);
+  async function deliverPayload(send: (payload: BrowserGrabPayload) => void) {
+    try {
+      // Dismissed up front, not on success: a banner raised further down — the over-budget
+      // notice, or the delivery handler's own failure — describes this very attempt, so
+      // clearing afterwards would wipe the message the user needs to see.
+      onDismissError?.();
+      const screenshotOverride = validScreenshot ? (await annotatedForDelivery(validScreenshot)).screenshot : null;
+      const delivered = buildGrabPayload(selection, pageContext, intent, priority, userComment, { screenshotOverride });
+      if (delivered) send(delivered);
+    } catch (e) {
+      onError?.(parseError(e));
+    }
+  }
+
+  // Save Screenshot and Copy Image put the same bytes in different places; sharing the
+  // composite-act-report sequence is what stops them drifting onto different images or
+  // different error behaviour. Landing the bytes is invisible to the user, so a banner from an
+  // earlier attempt would still read as the current state — except the over-budget one just
+  // raised, which describes exactly what was written.
+  async function exportAnnotated(source: BrowserGrabScreenshot, write: (dataUrl: string) => Promise<unknown>) {
+    try {
+      const { screenshot, overBudget } = await annotatedForDelivery(source);
+      await write(screenshot.dataUrl);
+      if (!overBudget) onDismissError?.();
+    } catch (e) {
+      onError?.(parseError(e));
+    }
   }
 
   async function handleSaveScreenshot() {
     if (!validScreenshot) return;
-    try {
-      const path = await saveDialog({
-        defaultPath: defaultScreenshotFilename(pageContext.url),
-        filters: [SCREENSHOT_FILTER],
-      });
-      if (!path) return;
-      const base64Data = dataUrlToBase64(validScreenshot.dataUrl);
-      await invoke("write_binary_file", { path, base64Data });
-    } catch (e) {
-      onError?.(parseError(e));
-    }
+    // Reported here rather than inside exportAnnotated so that nothing is composited until a
+    // path exists — cancelling the dialog then costs no canvas re-encode.
+    const path = await saveDialog({ defaultPath: defaultScreenshotFilename(pageContext.url), filters: [SCREENSHOT_FILTER] }).catch(
+      (e) => void onError?.(parseError(e)),
+    );
+    if (!path) return;
+    await exportAnnotated(validScreenshot, (dataUrl) => invoke("write_binary_file", { path, base64Data: dataUrlToBase64(dataUrl) }));
   }
 
   // The PNG bytes go straight to tauri's JsImage, which only decodes them with the
   // `image-png` cargo feature on — see the note next to it in Cargo.toml.
   async function handleCopyImage() {
     if (!validScreenshot) return;
-    try {
-      await writeImage(base64ToBytes(dataUrlToBase64(validScreenshot.dataUrl)));
-      // A successful clipboard write is invisible, so a banner left over from an earlier
-      // failed attempt would otherwise still read as the current state.
-      onDismissError?.();
-    } catch (e) {
-      onError?.(parseError(e));
-    }
+    await exportAnnotated(validScreenshot, (dataUrl) => writeImage(base64ToBytes(dataUrlToBase64(dataUrl))));
   }
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="right" className="w-full sm:max-w-md">
+      <SheetContent side="right" className={cn("w-full", annotating ? "sm:max-w-2xl" : "sm:max-w-md")}>
         <SheetHeader>
           <SheetTitle>Grabbed element</SheetTitle>
           <SheetDescription>Review the captured element, pick an intent and priority, then attach or copy it.</SheetDescription>
@@ -135,11 +193,60 @@ export function GrabConfirmationSheet({
 
         <div className="flex flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4">
           {validScreenshot && (
-            <img
-              src={validScreenshot.dataUrl}
-              alt="Captured screenshot of the selected element"
-              className="max-h-48 w-full rounded border border-border object-contain"
-            />
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className={LABEL_CLASS}>Screenshot</span>
+                <div className="flex items-center gap-2">
+                  {annotating && (
+                    <MarkupToolbar
+                      tool={markup.tool}
+                      onToolChange={markup.setTool}
+                      onUndo={markup.undo}
+                      onClear={markup.clear}
+                      hasShapes={markup.shapes.length > 0}
+                    />
+                  )}
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={annotating ? "secondary" : "outline"}
+                    aria-pressed={annotating}
+                    onClick={() => {
+                      // Toggling off unmounts the drawing surface, so a stroke still in flight
+                      // would never receive its pointerup and would reappear as a stale draft.
+                      markup.cancelStroke();
+                      setAnnotating((on) => !on);
+                    }}
+                  >
+                    {/* The collapsed preview shows the raw crop while the marks it hides are
+                        still burned into every export, so the count is what keeps that state
+                        honest about what will actually ship. */}
+                    {markup.shapes.length > 0 ? `Annotate (${markup.shapes.length})` : "Annotate"}
+                  </Button>
+                </div>
+              </div>
+
+              {/* No height cap while annotating: the overlay maps pointers through the <img>'s
+                  box, which only matches the svg's while the image is free to take its natural
+                  aspect ratio. */}
+              {annotating ? (
+                <ScreenshotMarkupCanvas
+                  dataUrl={validScreenshot.dataUrl}
+                  shapes={markup.shapes}
+                  draft={markup.draft}
+                  onStrokeBegin={markup.beginStroke}
+                  onStrokeExtend={markup.extendStroke}
+                  onStrokeEnd={markup.endStroke}
+                  onStrokeCancel={markup.cancelStroke}
+                />
+              ) : (
+                <img
+                  src={validScreenshot.dataUrl}
+                  alt="Captured screenshot of the selected element"
+                  className="max-h-48 w-full rounded border border-border object-contain"
+                />
+              )}
+            </div>
           )}
 
           <div className="flex flex-col gap-1">
@@ -235,7 +342,7 @@ export function GrabConfirmationSheet({
             <Button variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
-            <Button variant="outline" onClick={handleCopy} disabled={!payload}>
+            <Button variant="outline" onClick={() => void deliverPayload(onCopy)} disabled={!payload}>
               Copy
             </Button>
             <Button variant="outline" onClick={() => void handleCopyImage()} disabled={!validScreenshot}>
@@ -245,7 +352,7 @@ export function GrabConfirmationSheet({
               Save Screenshot
             </Button>
           </div>
-          <Button className="w-full" onClick={handleAttach} disabled={!payload}>
+          <Button className="w-full" onClick={() => void deliverPayload(onAttach)} disabled={!payload}>
             Attach to AI
           </Button>
         </SheetFooter>

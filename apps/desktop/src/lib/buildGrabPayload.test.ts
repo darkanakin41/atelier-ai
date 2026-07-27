@@ -49,7 +49,7 @@ const timestamp = "2026-07-23T12:00:00.000Z";
 
 describe("buildGrabPayload", () => {
   it("assembles a valid payload from a full selection", () => {
-    const payload = buildGrabPayload(baseSelection(), pageContext, "fix", "blocking", "please fix this", timestamp);
+    const payload = buildGrabPayload(baseSelection(), pageContext, "fix", "blocking", "please fix this", { timestamp });
 
     expect(payload).not.toBeNull();
     expect(payload).toEqual({
@@ -76,7 +76,7 @@ describe("buildGrabPayload", () => {
   });
 
   it("carries a null screenshot through unchanged", () => {
-    const payload = buildGrabPayload(baseSelection({ screenshot: null }), pageContext, "change", "suggestion", "", timestamp);
+    const payload = buildGrabPayload(baseSelection({ screenshot: null }), pageContext, "change", "suggestion", "", { timestamp });
     expect(payload?.screenshot).toBeNull();
   });
 
@@ -87,7 +87,7 @@ describe("buildGrabPayload", () => {
       "question",
       "important",
       "",
-      timestamp,
+      { timestamp },
     );
     expect(payload?.target.reactComponentName).toBeNull();
     expect(payload?.target.reactSourceFile).toBeNull();
@@ -106,7 +106,7 @@ describe("buildGrabPayload", () => {
   it("truncates an over-long page url/title instead of failing validation", () => {
     const longUrl = "http://localhost/" + "a".repeat(GRAB_BUDGET.maxUrlLength + 100);
     const longTitle = "t".repeat(GRAB_BUDGET.maxTitleLength + 100);
-    const payload = buildGrabPayload(baseSelection(), { url: longUrl, title: longTitle }, "fix", "blocking", "", timestamp);
+    const payload = buildGrabPayload(baseSelection(), { url: longUrl, title: longTitle }, "fix", "blocking", "", { timestamp });
 
     expect(payload).not.toBeNull();
     expect(payload!.pageContext.url.length).toBe(GRAB_BUDGET.maxUrlLength);
@@ -120,13 +120,13 @@ describe("buildGrabPayload", () => {
       "fix",
       "blocking",
       "x".repeat(GRAB_BUDGET.maxUserCommentLength + 1),
-      timestamp,
+      { timestamp },
     );
     expect(payload).toBeNull();
   });
 
   it("returns null when the timestamp is not a valid ISO datetime", () => {
-    const payload = buildGrabPayload(baseSelection(), pageContext, "fix", "blocking", "", "not-a-date");
+    const payload = buildGrabPayload(baseSelection(), pageContext, "fix", "blocking", "", { timestamp: "not-a-date" });
     expect(payload).toBeNull();
   });
 
@@ -137,7 +137,7 @@ describe("buildGrabPayload", () => {
       "fix",
       "blocking",
       "",
-      timestamp,
+      { timestamp },
     );
     expect(payload).not.toBeNull();
     expect(payload!.screenshot).toBeNull();
@@ -150,7 +150,7 @@ describe("buildGrabPayload", () => {
       "fix",
       "blocking",
       "",
-      timestamp,
+      { timestamp },
     );
     expect(payload).not.toBeNull();
     expect(payload!.screenshot).toBeNull();
@@ -163,9 +163,28 @@ describe("buildGrabPayload", () => {
       "fix",
       "blocking",
       "",
-      timestamp,
+      { timestamp },
     );
     expect(payload).toBeNull();
+  });
+
+  describe("screenshotOverride", () => {
+    const annotated = { dataUrl: "data:image/png;base64,marked", byteSize: 99, annotated: true };
+
+    it("replaces the captured crop with the override", () => {
+      const payload = buildGrabPayload(baseSelection(), pageContext, "fix", "blocking", "", { timestamp, screenshotOverride: annotated });
+      expect(payload!.screenshot).toEqual(annotated);
+    });
+
+    it("carries the override even when the selection has no screenshot of its own", () => {
+      const payload = buildGrabPayload(baseSelection({ screenshot: null }), pageContext, "fix", "blocking", "", { timestamp, screenshotOverride: annotated });
+      expect(payload!.screenshot).toEqual(annotated);
+    });
+
+    it("falls back to the captured crop when no override is given", () => {
+      const payload = buildGrabPayload(baseSelection(), pageContext, "fix", "blocking", "", { timestamp });
+      expect(payload!.screenshot).toEqual({ dataUrl: "data:image/png;base64,abc123", byteSize: 42 });
+    });
   });
 
   it("returns null when classes exceeds the count cap", () => {
@@ -175,7 +194,7 @@ describe("buildGrabPayload", () => {
       "fix",
       "blocking",
       "",
-      timestamp,
+      { timestamp },
     );
     expect(payload).toBeNull();
   });

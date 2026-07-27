@@ -66,9 +66,9 @@ export function PreviewPaneBody({ paneId, workspaceId, folder, url, detectedUrl,
     // Unlike Attach, Copy doesn't hand the grab off to an agent session — it's a
     // lower-commitment, repeatable action, so the sheet stays open in case the user
     // also wants to Attach or Save Screenshot for the same grab.
-    writeText(formatGrabPayloadAsMarkdown(payload))
-      .then(() => setError(null))
-      .catch((e) => setError(parseError(e)));
+    // Clearing a stale banner on success is the sheet's call (it may have just raised one about
+    // this very payload), so this only reports its own failure.
+    writeText(formatGrabPayloadAsMarkdown(payload)).catch((e) => setError(parseError(e)));
   }
 
   async function handleAttach(payload: BrowserGrabPayload) {
@@ -104,7 +104,6 @@ export function PreviewPaneBody({ paneId, workspaceId, folder, url, detectedUrl,
     // visible error instead of the sheet silently closing as if the attach had worked.
     try {
       await invoke("pty_write", { id: lastFocusedTerminalPane, data: markdown });
-      setError(null);
       setGrabSheetOpen(false);
     } catch (e) {
       setError(parseError(e));
