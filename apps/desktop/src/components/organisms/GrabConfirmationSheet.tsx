@@ -1,10 +1,11 @@
 import { useEffect, useId, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { save as saveDialog } from "@tauri-apps/plugin-dialog";
+import { writeImage } from "@tauri-apps/plugin-clipboard-manager";
 import { BrowserGrabScreenshotSchema, GRAB_BUDGET, type BrowserGrabPayload, type GrabIntent, type GrabPriority } from "@atelier/shared";
 import { buildGrabPayload, type GrabPageContext } from "@/lib/buildGrabPayload";
 import { defaultScreenshotFilename } from "@/lib/screenshotFilename";
-import { dataUrlToBase64 } from "@/lib/dataUrlBase64";
+import { base64ToBytes, dataUrlToBase64 } from "@/lib/dataUrlBase64";
 import { parseError } from "@/lib/error";
 import type { GrabSelection } from "@/lib/usePreviewGrabMode";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from "@/components/ui/sheet";
@@ -105,6 +106,20 @@ export function GrabConfirmationSheet({
       if (!path) return;
       const base64Data = dataUrlToBase64(validScreenshot.dataUrl);
       await invoke("write_binary_file", { path, base64Data });
+    } catch (e) {
+      onError?.(parseError(e));
+    }
+  }
+
+  // The PNG bytes go straight to tauri's JsImage, which only decodes them with the
+  // `image-png` cargo feature on — see the note next to it in Cargo.toml.
+  async function handleCopyImage() {
+    if (!validScreenshot) return;
+    try {
+      await writeImage(base64ToBytes(dataUrlToBase64(validScreenshot.dataUrl)));
+      // A successful clipboard write is invisible, so a banner left over from an earlier
+      // failed attempt would otherwise still read as the current state.
+      onDismissError?.();
     } catch (e) {
       onError?.(parseError(e));
     }
@@ -222,6 +237,9 @@ export function GrabConfirmationSheet({
             </Button>
             <Button variant="outline" onClick={handleCopy} disabled={!payload}>
               Copy
+            </Button>
+            <Button variant="outline" onClick={() => void handleCopyImage()} disabled={!validScreenshot}>
+              Copy Image
             </Button>
             <Button variant="outline" onClick={() => void handleSaveScreenshot()} disabled={!validScreenshot}>
               Save Screenshot

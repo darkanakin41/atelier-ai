@@ -9,6 +9,9 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 const saveDialog = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/plugin-dialog", () => ({ save: saveDialog }));
 
+const writeImage = vi.hoisted(() => vi.fn());
+vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({ writeImage }));
+
 beforeAll(() => {
   // jsdom lacks these APIs that Radix Select relies on for pointer interaction.
   Element.prototype.hasPointerCapture = () => false;
@@ -84,6 +87,7 @@ describe("GrabConfirmationSheet", () => {
   beforeEach(() => {
     invoke.mockReset();
     saveDialog.mockReset();
+    writeImage.mockReset();
   });
 
   it("renders the page url/title, selector, dimensions, and HTML snippet as escaped text", () => {
@@ -305,6 +309,64 @@ describe("GrabConfirmationSheet", () => {
     fireEvent.click(screen.getByRole("button", { name: /save screenshot/i }));
     await waitFor(() => expect(onError).toHaveBeenCalledWith("dialog plugin unavailable"));
     expect(invoke).not.toHaveBeenCalled();
+  });
+
+  describe("Copy Image", () => {
+    // "aGVsbG8=" is not a real PNG — what is under test is the base64 -> bytes handoff;
+    // the PNG decode happens in Rust, behind the mocked plugin boundary.
+    const screenshot = { dataUrl: "data:image/png;base64,aGVsbG8=", byteSize: 5 };
+
+    it("is disabled when there is no screenshot", () => {
+      renderSheet({ selection: baseSelection({ screenshot: null }) });
+      expect(screen.getByRole("button", { name: /copy image/i })).toBeDisabled();
+    });
+
+    it("is disabled when the screenshot fails validation", () => {
+      renderSheet({
+        selection: baseSelection({
+          screenshot: { dataUrl: "data:text/html,<script>alert(1)</script>", byteSize: 10 },
+        }),
+      });
+      expect(screen.getByRole("button", { name: /copy image/i })).toBeDisabled();
+    });
+
+    it("writes the decoded screenshot bytes to the clipboard", async () => {
+      writeImage.mockResolvedValue(undefined);
+      const { onError } = renderSheet({ selection: baseSelection({ screenshot }) });
+      fireEvent.click(screen.getByRole("button", { name: /copy image/i }));
+      await waitFor(() => expect(writeImage).toHaveBeenCalledTimes(1));
+      expect(Array.from(writeImage.mock.calls[0][0] as Uint8Array)).toEqual([104, 101, 108, 108, 111]);
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    it("does not close the sheet, save to disk, or emit a payload", async () => {
+      writeImage.mockResolvedValue(undefined);
+      const { onOpenChange, onCopy, onAttach } = renderSheet({ selection: baseSelection({ screenshot }) });
+      fireEvent.click(screen.getByRole("button", { name: /copy image/i }));
+      await waitFor(() => expect(writeImage).toHaveBeenCalled());
+      expect(onOpenChange).not.toHaveBeenCalled();
+      expect(onCopy).not.toHaveBeenCalled();
+      expect(onAttach).not.toHaveBeenCalled();
+      expect(saveDialog).not.toHaveBeenCalled();
+      expect(invoke).not.toHaveBeenCalled();
+    });
+
+    it("clears a banner left over from an earlier failure once the copy succeeds", async () => {
+      writeImage.mockResolvedValue(undefined);
+      const onDismissError = vi.fn();
+      renderSheet({ selection: baseSelection({ screenshot }), error: "clipboard unavailable", onDismissError });
+      fireEvent.click(screen.getByRole("button", { name: /copy image/i }));
+      await waitFor(() => expect(onDismissError).toHaveBeenCalledTimes(1));
+    });
+
+    it("surfaces a clipboard failure via onError and leaves the banner alone", async () => {
+      writeImage.mockRejectedValue(new Error("clipboard unavailable"));
+      const onDismissError = vi.fn();
+      const { onError } = renderSheet({ selection: baseSelection({ screenshot }), onDismissError });
+      fireEvent.click(screen.getByRole("button", { name: /copy image/i }));
+      await waitFor(() => expect(onError).toHaveBeenCalledWith("clipboard unavailable"));
+      expect(onDismissError).not.toHaveBeenCalled();
+    });
   });
 
   describe("error prop (rendered inside the sheet's own portal, above its overlay)", () => {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { dataUrlToBase64 } from "./dataUrlBase64";
+import { base64ToBytes, dataUrlToBase64 } from "./dataUrlBase64";
 
 describe("dataUrlToBase64", () => {
   it("strips the data-url prefix", () => {
@@ -12,5 +12,19 @@ describe("dataUrlToBase64", () => {
 
   it("only strips up to the first comma", () => {
     expect(dataUrlToBase64("data:image/png;base64,aa,bb")).toBe("aa,bb");
+  });
+});
+
+describe("base64ToBytes", () => {
+  it("decodes base64 into the original bytes", () => {
+    expect(Array.from(base64ToBytes("aGVsbG8="))).toEqual([104, 101, 108, 108, 111]);
+  });
+
+  it("preserves high bytes that are not valid UTF-8", () => {
+    expect(Array.from(base64ToBytes("AP+AAf4="))).toEqual([0, 255, 128, 1, 254]);
+  });
+
+  it("decodes the empty string to an empty array", () => {
+    expect(base64ToBytes("")).toHaveLength(0);
   });
 });
