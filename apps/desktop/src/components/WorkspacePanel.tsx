@@ -467,6 +467,7 @@ export function WorkspacePanel({
         <PreviewPaneBody
           paneId={workspaceId}
           workspaceId={workspaceId}
+          folder={folder}
           url={previewUrl}
           detectedUrl={previewDetectedUrl}
           remoteHost={remoteHost}

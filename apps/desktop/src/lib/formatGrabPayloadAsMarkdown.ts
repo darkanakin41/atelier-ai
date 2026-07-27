@@ -25,7 +25,7 @@ function sanitizeUntrustedText(text: string): string {
 
 // #207 (Copy) reuses this to format the same single-annotation grab payload,
 // so keep this pure and free of any PTY/UI concerns.
-export function formatGrabPayloadAsMarkdown(payload: BrowserGrabPayload): string {
+export function formatGrabPayloadAsMarkdown(payload: BrowserGrabPayload, screenshotPath?: string): string {
   const { target, screenshot, pageContext, intent, priority, userComment } = payload;
 
   const lines: string[] = [];
@@ -44,7 +44,9 @@ export function formatGrabPayloadAsMarkdown(payload: BrowserGrabPayload): string
   }
 
   if (screenshot) {
-    lines.push("(screenshot attached)");
+    // Copy (#207) has nowhere to put the image, so it keeps the placeholder; Attach (#229)
+    // writes the PNG into the workspace first and passes the path the agent can open.
+    lines.push(screenshotPath ? `Screenshot: ${screenshotPath}` : "(screenshot attached)");
   }
 
   lines.push("");

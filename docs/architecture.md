@@ -155,6 +155,28 @@ Account-detection commands (`src/commands/claude_account.rs`):
   notice. Feeds `useUsageWarning` (prefers this over the peak-day heuristic
   when available) and a per-machine badge in `UsageTab`.
 
+Grab-screenshot delivery (`src/commands/fs.rs`):
+
+- `write_atelier_binary_file(folder, rel_path, base64_data)` /
+  `remote_write_atelier_binary_file(host, …)` — write a preview-grab screenshot
+  into `<folder>/.atelier/screenshots/` so the Attach markdown can point the
+  agent at a real file. Both return the workspace-relative path actually
+  written: an existing name gains a `-2`/`-3` suffix rather than being
+  overwritten. The local one reuses `ensure_gitignore_entry` (`.atelier/`); the
+  remote one exists because the agent runs on the far side (`remoteBashScript`
+  cwds into the *remote* folder), where a locally written path is unopenable,
+  and `remote_write_text_file`'s `cat >` would corrupt PNG bytes. Its command
+  (`remote_write_binary_command`) preflights `command -v base64 … || exit 127`
+  **before any redirection** — redirection creates the target file before the
+  command on its left runs, so without it a host lacking `base64` would leave a
+  zero-byte PNG — and decodes into `<path>.tmp`, renaming only on success. Exit
+  127 is classified as a `missing_remote_tool` AppError naming the host; nothing
+  is written and no markdown referencing a file is sent. It also ensures the
+  `.atelier/` `.gitignore` entry in the same round trip — `ensure_gitignore_entry`
+  is local-fs only, and a screenshot of whatever was on screen must not become an
+  untracked file an agent can `git add -A`. Written files are never swept
+  automatically — an agent may read one long after the attach.
+
 ### Backend service (`apps/backend/src/`)
 
 | File | Role |

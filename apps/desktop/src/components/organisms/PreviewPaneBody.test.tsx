@@ -118,6 +118,7 @@ function emitGrabSelected(payload: GrabSelectedPayload) {
 const baseProps = {
   paneId: "s1",
   workspaceId: "ws1",
+  folder: "/work/project",
   url: "http://localhost:5173",
   detectedUrl: null,
   onOpenUrl: vi.fn(),
@@ -398,6 +399,107 @@ describe("PreviewPaneBody", () => {
 
       await waitFor(() => expect(screen.getByText("no pty session: stale-session")).toBeInTheDocument());
       expect(screen.getByText(/Grabbed element/)).toBeInTheDocument();
+    });
+  });
+
+  describe("attach screenshot as a file (#229)", () => {
+    function armAndSelectWithScreenshot() {
+      fireEvent.click(screen.getByRole("button", { name: /enter grab mode/i }));
+      emitGrabSelected(
+        grabSelectedPayload({
+          id: "s1",
+          selector: "div:nth-of-type(2)",
+          htmlSnippet: "<div>hi</div>",
+          screenshot: { dataUrl: "data:image/png;base64,abc123", byteSize: 42 },
+        }),
+      );
+    }
+
+    function writeCalls(cmd: string) {
+      return mockInvoke.mock.calls.filter(([c]) => c === cmd);
+    }
+
+    function resolveWriteWith(cmd: string, writtenRelPath: string) {
+      mockInvoke.mockImplementation((invoked: string) =>
+        invoked === cmd ? Promise.resolve(writtenRelPath) : Promise.resolve(undefined),
+      );
+    }
+
+    beforeEach(() => {
+      mockUseLastFocusedTerminalPane.mockReturnValue("agent-session-1");
+    });
+
+    it("writes the PNG under the workspace's .atelier/screenshots and sends its path into the PTY", async () => {
+      resolveWriteWith("write_atelier_binary_file", ".atelier/screenshots/localhost_2026.png");
+      render(<PreviewPaneBody {...baseProps} />);
+      armAndSelectWithScreenshot();
+
+      fireEvent.click(screen.getByRole("button", { name: /attach to ai/i }));
+
+      await waitFor(() => expect(writeCalls("write_atelier_binary_file")).toHaveLength(1));
+      const [, args] = writeCalls("write_atelier_binary_file")[0];
+      expect(args.folder).toBe("/work/project");
+      expect(args.relPath).toMatch(/^\.atelier\/screenshots\/localhost_.*\.png$/);
+      expect(args.base64Data).toBe("abc123");
+      expect(args.host).toBeUndefined();
+
+      await waitFor(() => expect(ptyWriteCalls()).toHaveLength(1));
+      expect(ptyWriteCalls()[0][1].data).toContain("Screenshot: .atelier/screenshots/localhost_2026.png");
+    });
+
+    it("uses the path the backend actually wrote, so a suffixed collision is what the agent is told to open", async () => {
+      resolveWriteWith("write_atelier_binary_file", ".atelier/screenshots/localhost_2026-2.png");
+      render(<PreviewPaneBody {...baseProps} />);
+      armAndSelectWithScreenshot();
+
+      fireEvent.click(screen.getByRole("button", { name: /attach to ai/i }));
+
+      await waitFor(() => expect(ptyWriteCalls()).toHaveLength(1));
+      expect(ptyWriteCalls()[0][1].data).toContain("Screenshot: .atelier/screenshots/localhost_2026-2.png");
+    });
+
+    it("writes to the remote host for a remote workspace", async () => {
+      resolveWriteWith("remote_write_atelier_binary_file", ".atelier/screenshots/remote.png");
+      render(<PreviewPaneBody {...baseProps} remoteHost="build-box" />);
+      armAndSelectWithScreenshot();
+
+      fireEvent.click(screen.getByRole("button", { name: /attach to ai/i }));
+
+      await waitFor(() => expect(writeCalls("remote_write_atelier_binary_file")).toHaveLength(1));
+      expect(writeCalls("write_atelier_binary_file")).toHaveLength(0);
+      expect(writeCalls("remote_write_atelier_binary_file")[0][1].host).toBe("build-box");
+
+      await waitFor(() => expect(ptyWriteCalls()).toHaveLength(1));
+      expect(ptyWriteCalls()[0][1].data).toContain("Screenshot: .atelier/screenshots/remote.png");
+    });
+
+    it("aborts the attach and shows the write failure instead of pointing at a file that does not exist", async () => {
+      mockInvoke.mockImplementation((cmd: string) =>
+        cmd === "write_atelier_binary_file"
+          ? Promise.reject({ code: "missing_remote_tool", message: "`base64` is not available on build-box" })
+          : Promise.resolve(undefined),
+      );
+      render(<PreviewPaneBody {...baseProps} />);
+      armAndSelectWithScreenshot();
+
+      fireEvent.click(screen.getByRole("button", { name: /attach to ai/i }));
+
+      await waitFor(() => expect(screen.getByText("`base64` is not available on build-box")).toBeInTheDocument());
+      expect(ptyWriteCalls()).toHaveLength(0);
+      expect(screen.getByText(/Grabbed element/)).toBeInTheDocument();
+    });
+
+    it("writes no file and keeps today's behaviour when the payload has no screenshot", async () => {
+      render(<PreviewPaneBody {...baseProps} />);
+      fireEvent.click(screen.getByRole("button", { name: /enter grab mode/i }));
+      emitGrabSelected(grabSelectedPayload({ id: "s1", selector: "div:nth-of-type(2)", htmlSnippet: "<div>hi</div>" }));
+
+      fireEvent.click(screen.getByRole("button", { name: /attach to ai/i }));
+
+      await waitFor(() => expect(ptyWriteCalls()).toHaveLength(1));
+      expect(writeCalls("write_atelier_binary_file")).toHaveLength(0);
+      expect(writeCalls("remote_write_atelier_binary_file")).toHaveLength(0);
+      expect(ptyWriteCalls()[0][1].data).not.toContain("Screenshot:");
     });
   });
 

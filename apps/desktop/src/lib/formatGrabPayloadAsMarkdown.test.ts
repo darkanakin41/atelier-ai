@@ -112,6 +112,17 @@ describe("formatGrabPayloadAsMarkdown", () => {
     expect(md).not.toContain("screenshot attached");
   });
 
+  it("points at the written file when a screenshot path is given", () => {
+    const md = formatGrabPayloadAsMarkdown(basePayload(), ".atelier/screenshots/shot.png");
+    expect(md).toContain("Screenshot: .atelier/screenshots/shot.png");
+    expect(md).not.toContain("(screenshot attached)");
+  });
+
+  it("omits the screenshot line entirely when a path is given but there is no screenshot", () => {
+    const md = formatGrabPayloadAsMarkdown(basePayload({ screenshot: null }), ".atelier/screenshots/shot.png");
+    expect(md).not.toContain("Screenshot:");
+  });
+
   it("includes the html snippet in a fenced code block", () => {
     const md = formatGrabPayloadAsMarkdown(basePayload());
     expect(md).toContain("```html\n<div>hi</div>\n```");
