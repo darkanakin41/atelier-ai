@@ -316,6 +316,12 @@ unit:desktop:report:
 # the runners are upgraded or the job is moved to beefier hardware.
 # TODO: re-enable once the runner fleet can handle a Rust build.
 #
+# Until then the only Rust gate is local: any branch touching src-tauri/ must
+# merge origin/main and pass `pnpm check:rust` on Windows before merge (see
+# "Pre-merge checks" in docs/development.md). Note this job would not replace
+# that even if re-enabled — it runs on Linux, which strips #[cfg(windows)]
+# code at parse time.
+#
 # rust:check:
 #   stage: test
 #   image: harbor.local.darkanakin41.com/docker-hub/library/node:22-bookworm

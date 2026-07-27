@@ -8,6 +8,7 @@
     "dev:all": "concurrently -k -n backend,desktop -c blue,green \"pnpm --filter @atelier/backend dev\" \"pnpm --filter @atelier/desktop tauri:dev\"",
     "test": "pnpm -r --workspace-concurrency=1 test",
     "typecheck": "pnpm -r typecheck",
+    "check:rust": "pnpm --filter @atelier/desktop check:rust",
     "storybook": "pnpm --filter @atelier/desktop storybook",
     "test:e2e": "pnpm --filter @atelier/desktop test:e2e",
     "build:desktop:linux": "pnpm --filter @atelier/desktop tauri:build:linux",

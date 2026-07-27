@@ -49,6 +49,26 @@ The first `pnpm tauri dev` downloads and compiles the full Rust dependency tree 
 - **Backend changes** (`apps/backend/src/**`) — `tsx watch` picks them up automatically.
 - **Schema changes** (`apps/backend/src/db/schema.ts`) — run `pnpm --filter @atelier/backend db:generate` then `db:migrate`.
 
+## Pre-merge checks
+
+Before pushing, always:
+
+```sh
+pnpm typecheck
+pnpm test
+```
+
+**If the branch touches `apps/desktop/src-tauri/` (Rust source, `Cargo.toml`, or `Cargo.lock`), also run, on Windows:**
+
+```sh
+git fetch origin main && git merge origin/main   # or rebase — the check must run on the merged result
+pnpm check:rust
+```
+
+This is a hard requirement, not a nicety: **CI never compiles Rust.** The `rust:check` job in `.gitlab-ci.yml` is commented out (the runner fleet can't handle the ~600-crate dependency graph), and even re-enabled it would run on Linux — which strips `#[cfg(windows)]` blocks at parse time and would compile a broken Windows build clean. `pnpm check:rust` on a Windows host is the only thing that compiles that code.
+
+Merging main in first is the part that actually matters. A Rust break can be *semantic*: `v1.118.0` shipped a `main` that didn't build because one branch removed the `webview2-com` / `windows` deps from `Cargo.toml` while another added `#[cfg(windows)]` code using them. Neither branch was broken on its own, git found no textual conflict, and both pipelines were green — only the merged result failed with `error[E0433]: cannot find module or crate 'webview2_com'`. Checking a stale branch would not have caught it.
+
 ## Backend
 
 ### Running locally
