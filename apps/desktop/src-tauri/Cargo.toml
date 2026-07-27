@@ -51,3 +51,12 @@ futures = "0.3"
 # no new crate to the dependency tree, just a direct version pin with a minimal feature set.
 image = { version = "0.25", default-features = false, features = ["png"] }
 
+# Needed by lib.rs's ICoreWebView2Settings3::SetAreBrowserAcceleratorKeysEnabled call, which
+# stops WebView2 from swallowing Ctrl+F/Ctrl+P/F3 before they reach our own in-app search.
+# Versions match what tauri's "wry" feature already resolves transitively (see Cargo.lock).
+# No Win32_* features: only `windows::core::Interface` is used (for the settings cast), not
+# the Win32 API modules — the CapturePreview/IStream code that needed those is gone (#224).
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.38"
+windows = "0.61"
+

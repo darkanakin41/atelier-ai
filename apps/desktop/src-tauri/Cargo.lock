@@ -242,6 +242,8 @@ dependencies = [
  "tauri-plugin-store",
  "tokio",
  "url",
+ "webview2-com",
+ "windows",
 ]
 
 [[package]]
