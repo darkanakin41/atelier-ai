@@ -375,6 +375,18 @@ describe("BrowserGrabScreenshotSchema", () => {
     expect(() => BrowserGrabScreenshotSchema.parse({ ...VALID_SCREENSHOT, byteSize: 1.5 })).toThrow();
   });
 
+  it("leaves annotated absent when it is not supplied", () => {
+    expect(BrowserGrabScreenshotSchema.parse(VALID_SCREENSHOT)).not.toHaveProperty("annotated");
+  });
+
+  it("accepts an annotated flag", () => {
+    expect(BrowserGrabScreenshotSchema.parse({ ...VALID_SCREENSHOT, annotated: true }).annotated).toBe(true);
+  });
+
+  it("rejects a non-boolean annotated flag", () => {
+    expect(() => BrowserGrabScreenshotSchema.parse({ ...VALID_SCREENSHOT, annotated: "yes" })).toThrow();
+  });
+
   it("rejects a dataUrl far longer than the byte-size budget could account for", () => {
     const oversized = "data:image/png;base64," + "A".repeat(GRAB_BUDGET.maxScreenshotBytes * 3);
     expect(() =>

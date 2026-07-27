@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { base64ToBytes, dataUrlToBase64 } from "./dataUrlBase64";
+import { base64ByteLength, base64ToBytes, dataUrlToBase64 } from "./dataUrlBase64";
 
 describe("dataUrlToBase64", () => {
   it("strips the data-url prefix", () => {
@@ -26,5 +26,15 @@ describe("base64ToBytes", () => {
 
   it("decodes the empty string to an empty array", () => {
     expect(base64ToBytes("")).toHaveLength(0);
+  });
+});
+
+describe("base64ByteLength", () => {
+  it.each(["", "aGVsbG8=", "AP+AAf4=", "aGVsbG8hIQ==", "YWJjZA=="])("matches the decoded length for %s", (base64) => {
+    expect(base64ByteLength(base64)).toBe(base64ToBytes(base64).length);
+  });
+
+  it("measures a large payload without decoding it", () => {
+    expect(base64ByteLength("A".repeat(4_000_000))).toBe(3_000_000);
   });
 });

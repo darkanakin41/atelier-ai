@@ -196,6 +196,10 @@ export const BrowserGrabScreenshotSchema = z.object({
     .max(MAX_SCREENSHOT_DATA_URL_LENGTH)
     .regex(/^data:image\/png;base64,/),
   byteSize: z.number().int().nonnegative().max(GRAB_BUDGET.maxScreenshotBytes),
+  // Set only when the user drew markup over the crop, so the markdown handed to the agent can
+  // say the image is annotated. Absent on every raw capture, which is why it is optional
+  // rather than defaulted — a default would rewrite the shape of already-valid payloads.
+  annotated: z.boolean().optional(),
 });
 export type BrowserGrabScreenshot = z.infer<typeof BrowserGrabScreenshotSchema>;
 

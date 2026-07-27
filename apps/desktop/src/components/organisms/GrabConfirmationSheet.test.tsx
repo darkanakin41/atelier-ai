@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeAll, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { GRAB_BUDGET } from "@atelier/shared";
 import { GrabConfirmationSheet } from "./GrabConfirmationSheet";
 import type { GrabSelection } from "@/lib/usePreviewGrabMode";
 
@@ -11,6 +12,11 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({ save: saveDialog }));
 
 const writeImage = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({ writeImage }));
+
+// jsdom has no canvas 2D implementation, so the real compositor cannot run here; the burn-in
+// itself is covered by compositeMarkup.test.ts.
+const compositeAnnotatedPng = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/compositeMarkup", () => ({ compositeAnnotatedPng }));
 
 beforeAll(() => {
   // jsdom lacks these APIs that Radix Select relies on for pointer interaction.
@@ -88,6 +94,8 @@ describe("GrabConfirmationSheet", () => {
     invoke.mockReset();
     saveDialog.mockReset();
     writeImage.mockReset();
+    compositeAnnotatedPng.mockReset();
+    compositeAnnotatedPng.mockImplementation((dataUrl: string) => Promise.resolve(dataUrl));
   });
 
   it("renders the page url/title, selector, dimensions, and HTML snippet as escaped text", () => {
@@ -148,10 +156,10 @@ describe("GrabConfirmationSheet", () => {
     expect(screen.getByRole("button", { name: /attach to ai/i })).toBeEnabled();
   });
 
-  it("calls onCopy with the assembled payload when Copy is clicked", () => {
+  it("calls onCopy with the assembled payload when Copy is clicked", async () => {
     const { onCopy } = renderSheet();
     fireEvent.click(screen.getByRole("button", { name: /^copy$/i }));
-    expect(onCopy).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(onCopy).toHaveBeenCalledTimes(1));
     const payload = onCopy.mock.calls[0][0];
     expect(payload.target.selector).toBe("div.card > button");
     expect(payload.intent).toBe("change");
@@ -159,17 +167,26 @@ describe("GrabConfirmationSheet", () => {
     expect(payload.pageContext).toEqual(pageContext);
   });
 
-  it("calls onAttach with the assembled payload when Attach to AI is clicked", () => {
+  it("clears a banner left over from an earlier failure before Copy delivers", async () => {
+    const onDismissError = vi.fn();
+    const { onCopy } = renderSheet({ error: "clipboard unavailable", onDismissError });
+    fireEvent.click(screen.getByRole("button", { name: /^copy$/i }));
+    await waitFor(() => expect(onCopy).toHaveBeenCalled());
+    expect(onDismissError.mock.invocationCallOrder[0]).toBeLessThan(onCopy.mock.invocationCallOrder[0]);
+  });
+
+  it("calls onAttach with the assembled payload when Attach to AI is clicked", async () => {
     const { onAttach } = renderSheet();
     fireEvent.click(screen.getByRole("button", { name: /attach to ai/i }));
-    expect(onAttach).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(onAttach).toHaveBeenCalledTimes(1));
     expect(onAttach.mock.calls[0][0].target.selector).toBe("div.card > button");
   });
 
-  it("includes the typed comment in the assembled payload", () => {
+  it("includes the typed comment in the assembled payload", async () => {
     const { onCopy } = renderSheet();
     fireEvent.change(screen.getByRole("textbox", { name: /comment/i }), { target: { value: "please fix the spacing" } });
     fireEvent.click(screen.getByRole("button", { name: /^copy$/i }));
+    await waitFor(() => expect(onCopy).toHaveBeenCalled());
     expect(onCopy.mock.calls[0][0].userComment).toBe("please fix the spacing");
   });
 
@@ -179,9 +196,10 @@ describe("GrabConfirmationSheet", () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
-  it("does not call onCopy/onAttach when Cancel is clicked", () => {
+  it("does not call onCopy/onAttach when Cancel is clicked", async () => {
     const { onCopy, onAttach } = renderSheet();
     fireEvent.click(screen.getByRole("button", { name: /cancel/i }));
+    await Promise.resolve();
     expect(onCopy).not.toHaveBeenCalled();
     expect(onAttach).not.toHaveBeenCalled();
   });
@@ -200,13 +218,14 @@ describe("GrabConfirmationSheet", () => {
     expect(screen.getByRole("button", { name: /attach to ai/i })).toBeDisabled();
   });
 
-  it("includes a selected intent and priority in the assembled payload", () => {
+  it("includes a selected intent and priority in the assembled payload", async () => {
     const { onCopy } = renderSheet();
     fireEvent.click(screen.getByRole("combobox", { name: /intent/i }));
     fireEvent.click(screen.getByRole("option", { name: "Fix" }));
     fireEvent.click(screen.getByRole("combobox", { name: /priority/i }));
     fireEvent.click(screen.getByRole("option", { name: "Blocking" }));
     fireEvent.click(screen.getByRole("button", { name: /^copy$/i }));
+    await waitFor(() => expect(onCopy).toHaveBeenCalled());
     expect(onCopy.mock.calls[0][0].intent).toBe("fix");
     expect(onCopy.mock.calls[0][0].priority).toBe("blocking");
   });
@@ -264,6 +283,19 @@ describe("GrabConfirmationSheet", () => {
     await waitFor(() => expect(invoke).toHaveBeenCalled());
     expect(invoke).toHaveBeenCalledWith("write_binary_file", { path: "/tmp/shot.png", base64Data: "abc123" });
     expect(onError).not.toHaveBeenCalled();
+  });
+
+  it("clears a banner left over from an earlier failure once the write succeeds", async () => {
+    saveDialog.mockResolvedValue("/tmp/shot.png");
+    invoke.mockResolvedValue(undefined);
+    const onDismissError = vi.fn();
+    renderSheet({
+      selection: baseSelection({ screenshot: { dataUrl: "data:image/png;base64,abc123", byteSize: 42 } }),
+      error: "disk full",
+      onDismissError,
+    });
+    fireEvent.click(screen.getByRole("button", { name: /save screenshot/i }));
+    await waitFor(() => expect(onDismissError).toHaveBeenCalledTimes(1));
   });
 
   it("passes a sensible default filename derived from the page URL to the save dialog", () => {
@@ -366,6 +398,298 @@ describe("GrabConfirmationSheet", () => {
       fireEvent.click(screen.getByRole("button", { name: /copy image/i }));
       await waitFor(() => expect(onError).toHaveBeenCalledWith("clipboard unavailable"));
       expect(onDismissError).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("Annotate", () => {
+    const screenshot = { dataUrl: "data:image/png;base64,aGVsbG8=", byteSize: 5 };
+    const COMPOSITED = "data:image/png;base64,bWFya2Vk";
+    // Decodes to one byte more than the cap while the data URL itself stays well inside
+    // MAX_SCREENSHOT_DATA_URL_LENGTH, so only the recomputed byteSize can reject it — a
+    // composite that reused the crop's byteSize would sail through.
+    const OVER_BUDGET = "data:image/png;base64," + "A".repeat(Math.ceil((GRAB_BUDGET.maxScreenshotBytes + 1) / 3) * 4);
+
+    function annotate() {
+      fireEvent.click(screen.getByRole("button", { name: /annotate/i }));
+    }
+
+    function surface(): Element {
+      const img = screen.getByRole("img", { name: /captured screenshot/i });
+      Object.defineProperty(img, "naturalWidth", { value: 800, configurable: true });
+      Object.defineProperty(img, "naturalHeight", { value: 400, configurable: true });
+      img.getBoundingClientRect = () =>
+        ({ left: 0, top: 0, width: 800, height: 400, right: 800, bottom: 400, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+      fireEvent.load(img);
+      return screen.getByLabelText("Markup drawing surface");
+    }
+
+    const PRIMARY = { pointerId: 1, isPrimary: true, button: 0 };
+
+    function drawRect() {
+      const svg = surface();
+      fireEvent.pointerDown(svg, { ...PRIMARY, clientX: 10, clientY: 10 });
+      fireEvent.pointerMove(svg, { ...PRIMARY, clientX: 60, clientY: 60 });
+      fireEvent.pointerUp(svg, { ...PRIMARY, clientX: 60, clientY: 60 });
+    }
+
+    function marks(): Element[] {
+      return [...screen.getByLabelText("Markup drawing surface").querySelectorAll("path")];
+    }
+
+    it("is not offered when there is no valid screenshot to draw on", () => {
+      renderSheet({ selection: baseSelection({ screenshot: null }) });
+      expect(screen.queryByRole("button", { name: /annotate/i })).not.toBeInTheDocument();
+    });
+
+    it("is not offered when the screenshot fails validation", () => {
+      renderSheet({
+        selection: baseSelection({ screenshot: { dataUrl: "data:text/html,<script>alert(1)</script>", byteSize: 10 } }),
+      });
+      expect(screen.queryByRole("button", { name: /annotate/i })).not.toBeInTheDocument();
+    });
+
+    it("swaps the capped preview for an uncapped drawing surface and back again", () => {
+      renderSheet({ selection: baseSelection({ screenshot }) });
+      expect(screen.getByRole("img", { name: /captured screenshot/i })).toHaveClass("max-h-48");
+      expect(screen.queryByLabelText("Markup drawing surface")).not.toBeInTheDocument();
+
+      annotate();
+      surface();
+      expect(screen.getByRole("group", { name: /markup tools/i })).toBeInTheDocument();
+      // A height cap here would make the img box and the svg box different rectangles, and the
+      // overlay maps pointers through the img's — see ScreenshotMarkupCanvas.
+      const img = screen.getByRole("img", { name: /captured screenshot/i });
+      expect(img.className).not.toMatch(/max-h-/);
+      expect(img.parentElement!.className).not.toMatch(/max-h-/);
+
+      annotate();
+      expect(screen.queryByLabelText("Markup drawing surface")).not.toBeInTheDocument();
+      expect(screen.getByRole("img", { name: /captured screenshot/i })).toHaveClass("max-h-48");
+    });
+
+    it("widens the sheet while annotating and narrows it again on toggle off", () => {
+      renderSheet({ selection: baseSelection({ screenshot }) });
+      expect(screen.getByRole("dialog")).toHaveClass("sm:max-w-md");
+
+      annotate();
+      expect(screen.getByRole("dialog")).toHaveClass("sm:max-w-2xl");
+      expect(screen.getByRole("dialog")).not.toHaveClass("sm:max-w-md");
+
+      annotate();
+      expect(screen.getByRole("dialog")).toHaveClass("sm:max-w-md");
+    });
+
+    it("discards an in-flight stroke when Annotate is toggled off mid-drag", () => {
+      renderSheet({ selection: baseSelection({ screenshot }) });
+      annotate();
+      const svg = surface();
+      fireEvent.pointerDown(svg, { ...PRIMARY, clientX: 10, clientY: 10 });
+      fireEvent.pointerMove(svg, { ...PRIMARY, clientX: 60, clientY: 60 });
+
+      annotate();
+      annotate();
+      surface();
+
+      expect(marks()).toHaveLength(0);
+    });
+
+    it("discards a stroke still in flight when a new selection arrives", () => {
+      const { rerender } = renderSheet({ selection: baseSelection({ screenshot }) });
+      annotate();
+      const svg = surface();
+      fireEvent.pointerDown(svg, { ...PRIMARY, clientX: 10, clientY: 10 });
+      fireEvent.pointerMove(svg, { ...PRIMARY, clientX: 60, clientY: 60 });
+
+      // No screenshot on the replacement, so the drawing surface unmounts outright and the
+      // pointerup that would have ended the stroke never lands anywhere.
+      rerender(
+        <GrabConfirmationSheet
+          open
+          onOpenChange={vi.fn()}
+          selection={baseSelection({ screenshot: null, selector: "div.card > button.other" })}
+          pageContext={pageContext}
+          onCopy={vi.fn()}
+          onAttach={vi.fn()}
+        />,
+      );
+      rerender(
+        <GrabConfirmationSheet
+          open
+          onOpenChange={vi.fn()}
+          selection={baseSelection({ screenshot, selector: "div.card > button.third" })}
+          pageContext={pageContext}
+          onCopy={vi.fn()}
+          onAttach={vi.fn()}
+        />,
+      );
+
+      annotate();
+      surface();
+      expect(marks()).toHaveLength(0);
+    });
+
+    it("counts the marks on the toggle, so the collapsed preview cannot hide what will ship", () => {
+      renderSheet({ selection: baseSelection({ screenshot }) });
+      annotate();
+      drawRect();
+      annotate();
+
+      expect(screen.queryByLabelText("Markup drawing surface")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Annotate (1)" })).toBeInTheDocument();
+    });
+
+    it("delivers the composited screenshot through Attach as well as Copy", async () => {
+      compositeAnnotatedPng.mockResolvedValue(COMPOSITED);
+      const { onAttach } = renderSheet({ selection: baseSelection({ screenshot }) });
+      annotate();
+      drawRect();
+
+      fireEvent.click(screen.getByRole("button", { name: /attach to ai/i }));
+
+      await waitFor(() => expect(onAttach).toHaveBeenCalled());
+      expect(onAttach.mock.calls[0][0].screenshot).toEqual({ dataUrl: COMPOSITED, byteSize: 6, annotated: true });
+    });
+
+    it("clears the marks and collapses the preview when a new selection arrives", () => {
+      const { rerender } = renderSheet({ selection: baseSelection({ screenshot }) });
+      annotate();
+      drawRect();
+      expect(marks()).toHaveLength(1);
+
+      rerender(
+        <GrabConfirmationSheet
+          open
+          onOpenChange={vi.fn()}
+          selection={baseSelection({ screenshot, selector: "div.card > button.other" })}
+          pageContext={pageContext}
+          onCopy={vi.fn()}
+          onAttach={vi.fn()}
+        />,
+      );
+
+      expect(screen.queryByLabelText("Markup drawing surface")).not.toBeInTheDocument();
+      annotate();
+      surface();
+      expect(marks()).toHaveLength(0);
+    });
+
+    it("leaves the saved bytes untouched when nothing has been drawn", async () => {
+      saveDialog.mockResolvedValue("/tmp/shot.png");
+      invoke.mockResolvedValue(undefined);
+      renderSheet({ selection: baseSelection({ screenshot }) });
+      annotate();
+
+      fireEvent.click(screen.getByRole("button", { name: /save screenshot/i }));
+
+      await waitFor(() => expect(invoke).toHaveBeenCalled());
+      expect(invoke).toHaveBeenCalledWith("write_binary_file", { path: "/tmp/shot.png", base64Data: "aGVsbG8=" });
+      expect(compositeAnnotatedPng).not.toHaveBeenCalled();
+    });
+
+    it("saves the composited PNG once a mark exists", async () => {
+      compositeAnnotatedPng.mockResolvedValue(COMPOSITED);
+      saveDialog.mockResolvedValue("/tmp/shot.png");
+      invoke.mockResolvedValue(undefined);
+      const { onError } = renderSheet({ selection: baseSelection({ screenshot }) });
+      annotate();
+      drawRect();
+
+      fireEvent.click(screen.getByRole("button", { name: /save screenshot/i }));
+
+      await waitFor(() => expect(invoke).toHaveBeenCalled());
+      expect(compositeAnnotatedPng).toHaveBeenCalledWith(screenshot.dataUrl, [{ kind: "rect", x: 10, y: 10, width: 50, height: 50 }]);
+      expect(invoke).toHaveBeenCalledWith("write_binary_file", { path: "/tmp/shot.png", base64Data: "bWFya2Vk" });
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    it("copies the composited image to the clipboard once a mark exists", async () => {
+      compositeAnnotatedPng.mockResolvedValue(COMPOSITED);
+      writeImage.mockResolvedValue(undefined);
+      renderSheet({ selection: baseSelection({ screenshot }) });
+      annotate();
+      drawRect();
+
+      fireEvent.click(screen.getByRole("button", { name: /copy image/i }));
+
+      await waitFor(() => expect(writeImage).toHaveBeenCalled());
+      expect(Array.from(writeImage.mock.calls[0][0] as Uint8Array)).toEqual([109, 97, 114, 107, 101, 100]);
+    });
+
+    it("delivers the composited screenshot, flagged as annotated, in the Copy payload", async () => {
+      compositeAnnotatedPng.mockResolvedValue(COMPOSITED);
+      const { onCopy } = renderSheet({ selection: baseSelection({ screenshot }) });
+      annotate();
+      drawRect();
+
+      fireEvent.click(screen.getByRole("button", { name: /^copy$/i }));
+
+      await waitFor(() => expect(onCopy).toHaveBeenCalled());
+      expect(onCopy.mock.calls[0][0].screenshot).toEqual({ dataUrl: COMPOSITED, byteSize: 6, annotated: true });
+    });
+
+    it("surfaces a compositing failure via onError instead of an unhandled rejection", async () => {
+      compositeAnnotatedPng.mockRejectedValue(new Error("Failed to decode the screenshot for markup compositing"));
+      const { onCopy, onError } = renderSheet({ selection: baseSelection({ screenshot }) });
+      annotate();
+      drawRect();
+
+      fireEvent.click(screen.getByRole("button", { name: /^copy$/i }));
+
+      await waitFor(() => expect(onError).toHaveBeenCalledWith("Failed to decode the screenshot for markup compositing"));
+      expect(onCopy).not.toHaveBeenCalled();
+    });
+
+    describe("over the screenshot byte budget", () => {
+      beforeEach(() => {
+        compositeAnnotatedPng.mockResolvedValue(OVER_BUDGET);
+      });
+
+      it("saves the raw crop and reports the overflow", async () => {
+        saveDialog.mockResolvedValue("/tmp/shot.png");
+        invoke.mockResolvedValue(undefined);
+        const onDismissError = vi.fn();
+        const { onError } = renderSheet({ selection: baseSelection({ screenshot }), onDismissError });
+        annotate();
+        drawRect();
+
+        fireEvent.click(screen.getByRole("button", { name: /save screenshot/i }));
+
+        await waitFor(() => expect(invoke).toHaveBeenCalled());
+        expect(invoke).toHaveBeenCalledWith("write_binary_file", { path: "/tmp/shot.png", base64Data: "aGVsbG8=" });
+        expect(onError).toHaveBeenCalledWith(expect.stringMatching(/larger than the 2 MiB limit/));
+        // The write succeeding must not retract the notice that its marks were dropped.
+        expect(onDismissError).not.toHaveBeenCalled();
+      });
+
+      it("delivers the raw crop, unflagged, in the Copy payload and reports the overflow", async () => {
+        const onDismissError = vi.fn();
+        const { onCopy, onError } = renderSheet({ selection: baseSelection({ screenshot }), onDismissError });
+        annotate();
+        drawRect();
+
+        fireEvent.click(screen.getByRole("button", { name: /^copy$/i }));
+
+        await waitFor(() => expect(onCopy).toHaveBeenCalled());
+        expect(onCopy.mock.calls[0][0].screenshot).toEqual(screenshot);
+        expect(onError).toHaveBeenCalledWith(expect.stringMatching(/larger than the 2 MiB limit/));
+        // The stale-banner dismissal has to precede it, or the overflow notice never survives.
+        expect(onDismissError.mock.invocationCallOrder[0]).toBeLessThan(onError.mock.invocationCallOrder[0]);
+      });
+
+      it("copies the raw crop's bytes and leaves the overflow banner standing", async () => {
+        writeImage.mockResolvedValue(undefined);
+        const onDismissError = vi.fn();
+        const { onError } = renderSheet({ selection: baseSelection({ screenshot }), onDismissError });
+        annotate();
+        drawRect();
+
+        fireEvent.click(screen.getByRole("button", { name: /copy image/i }));
+
+        await waitFor(() => expect(writeImage).toHaveBeenCalled());
+        expect(Array.from(writeImage.mock.calls[0][0] as Uint8Array)).toEqual([104, 101, 108, 108, 111]);
+        expect(onError).toHaveBeenCalledWith(expect.stringMatching(/larger than the 2 MiB limit/));
+        expect(onDismissError).not.toHaveBeenCalled();
+      });
     });
   });
 

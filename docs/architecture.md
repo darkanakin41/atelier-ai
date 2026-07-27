@@ -115,6 +115,31 @@ flowchart LR
 | `components/ui/*` | shadcn primitives. |
 | `lib/utils.ts` | `cn` helper. |
 
+Preview-grab markup (Milestone E): after grabbing an element in the preview pane,
+`GrabConfirmationSheet` can annotate the captured crop before it is delivered.
+`lib/markupShapes.ts` defines the three shapes (rect, arrow, freehand), the single
+`MARKUP_STROKE` styling both renderers share, and the SVG path builder;
+`lib/useMarkupEditor.ts` owns the editing state (the *sheet* calls it, so it can read
+`shapes` for export); `MarkupToolbar` + `ScreenshotMarkupCanvas` are the tool row and the
+SVG drawing surface; `lib/compositeMarkup.ts` replays the shapes onto a canvas to burn them
+into the PNG. Two things are load-bearing:
+
+- **One compositing path.** Save Screenshot, Copy Image, Copy and Attach all resolve their
+  bytes through the sheet's `annotatedForDelivery`, so they can never disagree. With no
+  shapes it returns the crop untouched (no re-encode). With shapes it re-runs
+  `BrowserGrabScreenshotSchema` against a **recomputed** `byteSize` — `toDataURL`
+  re-encodes from RGBA and can push a crop that fitted `GRAB_BUDGET.maxScreenshotBytes`
+  past it. Over budget errors and delivers the raw crop; there is deliberately no
+  downscale, lower-quality re-encode, or dropping of marks to make it fit. Because that
+  banner describes the payload just delivered, the sheet — not `PreviewPaneBody` — decides
+  when a stale banner is cleared.
+- **No height cap while annotating.** The overlay maps pointer coordinates through the
+  `<img>`'s bounding rect, which only matches the `<svg>`'s while the image is free to take
+  its natural aspect ratio. That is why the collapsed preview's `max-h-48` is dropped (and
+  the sheet widened to `sm:max-w-2xl`) rather than kept, when Annotate is on. The collapsed
+  preview shows the raw crop while the marks it hides are still exported, so the toggle reads
+  `Annotate (N)` once marks exist — that count is what keeps the collapsed state honest.
+
 ### Desktop backend (`apps/desktop/src-tauri/`)
 
 | File | Role |
