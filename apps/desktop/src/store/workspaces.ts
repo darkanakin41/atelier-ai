@@ -465,17 +465,6 @@ function markSessionFlagOnce(
   if (nextLayouts) void persistSessions(nextLayouts, get().restorable);
 }
 
-// Fixed pointer appended to every new agent session's initialPrompt, so the
-// agent checks the cross-session scratch memory before starting. Only applies
-// on session creation (addSessionOfKind) — resetSession preserves whatever
-// initialPrompt a session already has, so a resume never re-appends it.
-const SCRATCH_MEMORY_POINTER =
-  "Check ./.atelier/scratch-memory.md for durable notes from past sessions before starting, if it exists.";
-
-function composeAgentInitialPrompt(instruction?: string): string {
-  return instruction ? `${instruction}\n\n${SCRATCH_MEMORY_POINTER}` : SCRATCH_MEMORY_POINTER;
-}
-
 function addSessionOfKind(
   set: StoreApi<State>["setState"],
   workspaceId: string,
@@ -492,8 +481,7 @@ function addSessionOfKind(
     if (!layout) return s;
     const ws = s.workspaces.find((w) => w.id === workspaceId);
     const launchOptions = kind === "agent" ? resolveLaunchOptions(ws?.launchDefaults, override) : undefined;
-    const prompt = kind === "agent" ? composeAgentInitialPrompt(initialPrompt) : initialPrompt;
-    const session = makeSession(kind, launchOptions, prompt, linkedTicket);
+    const session = makeSession(kind, launchOptions, initialPrompt, linkedTicket);
     const root: PaneNode = splitOrSeed(layout, layout.activeSessionId, direction, session);
     nextWorkspaces = s.workspaces.map((w) =>
       w.id === workspaceId ? { ...w, sessionCount: sessionCountOf(root) } : w,

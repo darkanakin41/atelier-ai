@@ -1052,33 +1052,10 @@ describe("tree layout actions", () => {
     expect(leavesOf(id)[0].session.claudeSessionId).toBeUndefined();
   });
 
-  describe("scratch memory pointer", () => {
-    const scratchMemoryPointer =
-      "Check ./.atelier/scratch-memory.md for durable notes from past sessions before starting, if it exists.";
-
-    it("stamps a fresh agent session's initialPrompt with the pointer when there is no other instruction", () => {
-      const id = seedActiveWorkspace();
-      useWorkspaces.getState().addSession(id);
-      expect(leavesOf(id)[0].session.initialPrompt).toBe(scratchMemoryPointer);
-    });
-
-    it("does not stamp non-agent sessions with the pointer", () => {
-      const id = seedActiveWorkspace();
-      useWorkspaces.getState().addTerminalSession(id);
-      expect(leavesOf(id)[0].session.initialPrompt).toBeUndefined();
-    });
-
-    it("does not re-stamp an existing session on resume (resetSession leaves initialPrompt untouched)", () => {
-      const id = seedActiveWorkspace();
-      useWorkspaces.getState().addSession(id);
-      const sessionId = leavesOf(id)[0].session.sessionId;
-      const promptAfterCreate = leavesOf(id)[0].session.initialPrompt;
-
-      useWorkspaces.getState().resetSession(id, sessionId);
-
-      const promptAfterReset = leavesOf(id).find((l) => l.session.sessionId === sessionId)?.session.initialPrompt;
-      expect(promptAfterReset).toBe(promptAfterCreate);
-    });
+  it("addSession leaves initialPrompt undefined when no instruction is given", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    expect(leavesOf(id)[0].session.initialPrompt).toBeUndefined();
   });
 
   it("markClaudeSessionStarted flips claudeSessionStarted to true", () => {
@@ -3128,8 +3105,6 @@ describe("sendTicketToAgent", () => {
     comments: [],
   };
   const instruction = "Read ./.atelier/TICKET-PROJ-1.md and start working on it.";
-  const scratchMemoryPointer =
-    "Check ./.atelier/scratch-memory.md for durable notes from past sessions before starting, if it exists.";
 
   function seed(workspaces: unknown[]) {
     useWorkspaces.setState({
@@ -3166,7 +3141,7 @@ describe("sendTicketToAgent", () => {
     );
     const leaves = collectLeaves(useWorkspaces.getState().layouts["wb1"].root);
     const agentLeaf = leaves.find((l) => l.session.kind === "agent")!;
-    expect(agentLeaf.session.initialPrompt).toBe(`${instruction}\n\n${scratchMemoryPointer}`);
+    expect(agentLeaf.session.initialPrompt).toBe(instruction);
     expect(useWorkspaces.getState().activeId).toBe("wb1");
   });
 
@@ -3215,7 +3190,7 @@ describe("sendTicketToAgent", () => {
     expect(mockInvoke).toHaveBeenCalledWith("write_atelier_file", expect.objectContaining({ folder: "/tmp/x" }));
     const leaves = collectLeaves(useWorkspaces.getState().layouts[ws!.id].root);
     const agentLeaf = leaves.find((l) => l.session.kind === "agent")!;
-    expect(agentLeaf.session.initialPrompt).toBe(`${instruction}\n\n${scratchMemoryPointer}`);
+    expect(agentLeaf.session.initialPrompt).toBe(instruction);
     expect(agentLeaf.session.linkedTicket?.key).toBe("PROJ-1");
   });
 
