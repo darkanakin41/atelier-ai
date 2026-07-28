@@ -4,6 +4,7 @@ import { subagentTreesEqual, type SubagentNode } from "@/lib/subagentTree";
 type State = {
   bySession: Record<string, SubagentNode[]>;
   setTree: (sessionId: string, nodes: SubagentNode[]) => void;
+  clear: (sessionId: string) => void;
 };
 
 // Runtime-only, like session status — rebuilt from the rendered terminal
@@ -19,6 +20,17 @@ export const useSubagents = create<State>((set) => ({
       const existing = s.bySession[sessionId] ?? [];
       if (subagentTreesEqual(existing, nodes)) return s;
       return { bySession: { ...s.bySession, [sessionId]: nodes } };
+    });
+  },
+
+  // Sessions are never re-tracked under the same id once closed, so a
+  // stale entry would otherwise sit in `bySession` for the rest of the
+  // app's lifetime, re-copied on every setTree of any other live session.
+  clear: (sessionId) => {
+    set((s) => {
+      if (!(sessionId in s.bySession)) return s;
+      const { [sessionId]: _removed, ...rest } = s.bySession;
+      return { bySession: rest };
     });
   },
 }));
