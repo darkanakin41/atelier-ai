@@ -11,7 +11,6 @@ const EDITABLE_FILES = [
   { label: "CLAUDE.md", relPath: "CLAUDE.md" },
   { label: "AGENTS.md", relPath: "AGENTS.md" },
   { label: "GEMINI.md", relPath: "GEMINI.md" },
-  { label: "scratch-memory.md", relPath: ".atelier/scratch-memory.md" },
 ] as const;
 type EditableFile = (typeof EDITABLE_FILES)[number]["label"];
 
@@ -74,13 +73,10 @@ export function ClaudeMdEditor({ folder, remoteHost }: Props) {
     const savingContent = content;
     setSaving(true);
     setSaveError(null);
-    const [cmd, args] =
-      !remoteHost && selectedFile === "scratch-memory.md"
-        ? (["write_atelier_file", { folder, relPath, content: savingContent }] as const)
-        : localOrRemote(remoteHost, "write_text_file", "remote_write_text_file", {
-            path: savingPath,
-            content: savingContent,
-          });
+    const [cmd, args] = localOrRemote(remoteHost, "write_text_file", "remote_write_text_file", {
+      path: savingPath,
+      content: savingContent,
+    });
     invoke(cmd, args)
       .then(() => {
         if (currentPathRef.current === savingPath) setSavedContent(savingContent);
@@ -89,7 +85,7 @@ export function ClaudeMdEditor({ folder, remoteHost }: Props) {
         if (currentPathRef.current === savingPath) setSaveError(parseError(e));
       })
       .finally(() => setSaving(false));
-  }, [remoteHost, path, content, selectedFile, folder, relPath]);
+  }, [remoteHost, path, content]);
 
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if ((e.ctrlKey || e.metaKey) && e.key === "s") {
