@@ -9,6 +9,7 @@ import { resolveLaunchOptions, type AgentId, type LaunchOptions } from "@/lib/ag
 import { composeTicketMarkdown } from "@/lib/ticketMarkdown";
 import { useBackend } from "./backend";
 import { useMachine } from "./machine";
+import { useSubagents } from "./subagents";
 import type { BackendClient } from "@/lib/backendClient";
 import { reduceStatus, countByStatus, type SessionEvent } from "@/lib/sessionStatus";
 import { toBlueprint, rehydrate, migrateBlueprint, type RestorableLayout } from "@/lib/sessionRestore";
@@ -819,6 +820,7 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
     const { [id]: _lastFocused, ...remainingLastFocused } = get().lastFocusedTerminalPane;
     for (const leaf of collectLeaves(removedLayout?.root ?? null)) {
       clearScrollback(leaf.session.scrollbackId);
+      useSubagents.getState().clear(leaf.session.sessionId);
     }
     const wasActive = get().activeId === id;
     const next = get().workspaces.filter((w) => w.id !== id);
@@ -1085,6 +1087,7 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
     if (nextLayouts) {
       void persistSessions(nextLayouts, get().restorable);
       clearScrollback(scrollbackId);
+      useSubagents.getState().clear(sessionId);
     }
     if (nextWorkspaces) void persistCache(nextWorkspaces);
   },
