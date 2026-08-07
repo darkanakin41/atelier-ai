@@ -14,6 +14,7 @@ type State = {
   loaded: boolean;
   load: () => Promise<void>;
   add: (workspaceId: string, file: RecentFile) => void;
+  clear: (workspaceId: string) => void;
 };
 
 export const useRecentFiles = create<State>((set, get) => ({
@@ -32,6 +33,16 @@ export const useRecentFiles = create<State>((set, get) => ({
       ...get().files,
       [workspaceId]: [file, ...deduped].slice(0, MAX_PER_WORKSPACE),
     };
+    set({ files });
+    void setPersisted(store, KEY, files);
+  },
+
+  // A removed workspace's id is never reused, so a stale entry would
+  // otherwise sit in `files` (and the persisted store) for the rest of the
+  // app's lifetime, re-copied on every add() for any other live workspace.
+  clear: (workspaceId) => {
+    if (!(workspaceId in get().files)) return;
+    const { [workspaceId]: _removed, ...files } = get().files;
     set({ files });
     void setPersisted(store, KEY, files);
   },

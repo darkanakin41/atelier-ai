@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook } from "@testing-library/react";
 import { collectLeaves, findLeaf, makeLeaf } from "@/lib/paneTree";
 import { ptyIdFor, type PaneNode, type LeafNode, type SplitNode, type Session } from "@/lib/workspaceTypes";
+import { useRecentFiles } from "./recentFiles";
 
 const { mockGet, mockSet, mockSave, mockInvoke } = vi.hoisted(() => ({
   mockGet: vi.fn(),
@@ -1573,6 +1574,39 @@ describe("tree layout actions", () => {
       await useWorkspaces.getState().remove(id);
       expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBeUndefined();
       expect(Object.prototype.hasOwnProperty.call(useWorkspaces.getState().lastFocusedTerminalPane, id)).toBe(false);
+    });
+
+    it("removing a workspace clears a detected-but-never-opened preview entry", async () => {
+      const id = seedActiveWorkspace();
+      useWorkspaces.getState().setDetectedPreviewUrl(id, "http://localhost:5173");
+      expect(useWorkspaces.getState().previewDetections[id]).toBe("http://localhost:5173");
+      mockClient.deleteWorkspace.mockResolvedValue(undefined);
+
+      await useWorkspaces.getState().remove(id);
+      expect(Object.prototype.hasOwnProperty.call(useWorkspaces.getState().previewDetections, id)).toBe(false);
+    });
+
+    it("removing a workspace clears its preview url/focus-request entries", async () => {
+      const id = seedActiveWorkspace();
+      useWorkspaces.getState().setDetectedPreviewUrl(id, "http://localhost:5173");
+      useWorkspaces.getState().openPreviewPane(id, "http://localhost:5173");
+      expect(useWorkspaces.getState().previewUrls[id]).toBe("http://localhost:5173");
+      expect(useWorkspaces.getState().previewFocusRequest[id]).toBeGreaterThan(0);
+      mockClient.deleteWorkspace.mockResolvedValue(undefined);
+
+      await useWorkspaces.getState().remove(id);
+      expect(Object.prototype.hasOwnProperty.call(useWorkspaces.getState().previewUrls, id)).toBe(false);
+      expect(Object.prototype.hasOwnProperty.call(useWorkspaces.getState().previewFocusRequest, id)).toBe(false);
+    });
+
+    it("removing a workspace clears its recent-files entry", async () => {
+      const id = seedActiveWorkspace();
+      useRecentFiles.getState().add(id, { name: "foo.ts", path: "/project/foo.ts" });
+      expect(useRecentFiles.getState().files[id]).toHaveLength(1);
+      mockClient.deleteWorkspace.mockResolvedValue(undefined);
+
+      await useWorkspaces.getState().remove(id);
+      expect(Object.prototype.hasOwnProperty.call(useRecentFiles.getState().files, id)).toBe(false);
     });
 
     it("open seeds the tracker from a terminal-kind active session", () => {

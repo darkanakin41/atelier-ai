@@ -112,3 +112,38 @@ describe("useRecentFiles.add", () => {
     expect(useRecentFiles.getState().files["ws2"]).toBeUndefined();
   });
 });
+
+describe("useRecentFiles.clear", () => {
+  it("removes a workspace's entry", () => {
+    useRecentFiles.getState().add("ws1", { name: "a.ts", path: "/a.ts" });
+    useRecentFiles.getState().clear("ws1");
+    expect(useRecentFiles.getState().files).not.toHaveProperty("ws1");
+  });
+
+  it("leaves other workspaces untouched", () => {
+    useRecentFiles.getState().add("ws1", { name: "a.ts", path: "/a.ts" });
+    useRecentFiles.getState().add("ws2", { name: "b.ts", path: "/b.ts" });
+    useRecentFiles.getState().clear("ws1");
+    expect(useRecentFiles.getState().files).not.toHaveProperty("ws1");
+    expect(useRecentFiles.getState().files["ws2"]).toEqual([{ name: "b.ts", path: "/b.ts" }]);
+  });
+
+  it("is a no-op (same object reference) for an unknown workspace", () => {
+    useRecentFiles.getState().add("ws1", { name: "a.ts", path: "/a.ts" });
+    mockSet.mockClear();
+    const stateBefore = useRecentFiles.getState();
+    useRecentFiles.getState().clear("nonexistent");
+    expect(useRecentFiles.getState()).toBe(stateBefore);
+    expect(mockSet).not.toHaveBeenCalled();
+  });
+
+  it("persists the pruned files map to the store", async () => {
+    useRecentFiles.getState().add("ws1", { name: "a.ts", path: "/a.ts" });
+    mockSet.mockClear();
+    useRecentFiles.getState().clear("ws1");
+    expect(mockSet).toHaveBeenCalledWith("files", {});
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(mockSave).toHaveBeenCalled();
+  });
+});
