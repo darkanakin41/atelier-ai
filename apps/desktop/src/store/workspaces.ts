@@ -10,6 +10,7 @@ import { composeTicketMarkdown } from "@/lib/ticketMarkdown";
 import { useBackend } from "./backend";
 import { useMachine } from "./machine";
 import { useSubagents } from "./subagents";
+import { useRecentFiles } from "./recentFiles";
 import type { BackendClient } from "@/lib/backendClient";
 import { reduceStatus, countByStatus, type SessionEvent } from "@/lib/sessionStatus";
 import { toBlueprint, rehydrate, migrateBlueprint, type RestorableLayout } from "@/lib/sessionRestore";
@@ -47,6 +48,11 @@ function trackTerminalFocus(
   const ptyId = ptyIdFor(session);
   if (lastFocused[workspaceId] === ptyId) return lastFocused;
   return { ...lastFocused, [workspaceId]: ptyId };
+}
+
+function omitKey<T>(record: Record<string, T>, key: string): Record<string, T> {
+  const { [key]: _omitted, ...rest } = record;
+  return rest;
 }
 
 export type { Session, SplitDirection, WorkspaceLayout, DropZone };
@@ -804,8 +810,12 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
   remove: async (id) => {
     const isBoard = get().workspaces.find((w) => w.id === id)?.type === "board";
     const { [id]: removedLayout, ...remainingLayouts } = get().layouts;
-    const { [id]: _restorable, ...remainingRestorable } = get().restorable;
-    const { [id]: _lastFocused, ...remainingLastFocused } = get().lastFocusedTerminalPane;
+    const remainingRestorable = omitKey(get().restorable, id);
+    const remainingLastFocused = omitKey(get().lastFocusedTerminalPane, id);
+    const remainingPreviewDetections = omitKey(get().previewDetections, id);
+    const remainingPreviewUrls = omitKey(get().previewUrls, id);
+    const remainingPreviewFocusRequest = omitKey(get().previewFocusRequest, id);
+    useRecentFiles.getState().clear(id);
     for (const leaf of collectLeaves(removedLayout?.root ?? null)) {
       clearScrollback(leaf.session.scrollbackId);
       useSubagents.getState().clear(leaf.session.sessionId);
@@ -814,7 +824,17 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
     const next = get().workspaces.filter((w) => w.id !== id);
     const activeId = wasActive ? undefined : get().activeId;
     const pending = get().pendingSync.filter((p) => p !== id);
-    set({ workspaces: next, layouts: remainingLayouts, restorable: remainingRestorable, lastFocusedTerminalPane: remainingLastFocused, activeId, pendingSync: pending });
+    set({
+      workspaces: next,
+      layouts: remainingLayouts,
+      restorable: remainingRestorable,
+      lastFocusedTerminalPane: remainingLastFocused,
+      previewDetections: remainingPreviewDetections,
+      previewUrls: remainingPreviewUrls,
+      previewFocusRequest: remainingPreviewFocusRequest,
+      activeId,
+      pendingSync: pending,
+    });
     await persistCache(next);
     await persistSessions(remainingLayouts, remainingRestorable);
     await persistPending(pending);
