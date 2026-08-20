@@ -101,7 +101,7 @@ export function NotificationCenter() {
         </Button>
       </PopoverTrigger>
       <PopoverContent className="w-96 gap-0 p-0" align="end">
-        <div className="flex items-center justify-between gap-2 px-3 py-2">
+        <div className="flex items-center justify-between gap-2 px-4 py-2.5">
           <span className="text-xs font-semibold tracking-wide text-foreground/80">Notifications</span>
           <button
             type="button"

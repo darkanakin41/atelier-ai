@@ -165,7 +165,6 @@ export function FileExplorer({
                 <div
                   key={vItem.key}
                   style={{ position: "absolute", top: vItem.start, width: "100%", height: vItem.size }}
-                  className={vItem.index === 0 || item.kind === "separator" || items[vItem.index - 1]?.kind === "separator" ? undefined : "border-t border-border/60"}
                 >
                   {item.kind === "recent-header" && (
                     <div className="flex items-center gap-1 px-4 pt-1">
@@ -183,7 +182,7 @@ export function FileExplorer({
                         onDragStart={handleFileDragStart(item.file.path)}
                         onClick={() => onFileSelect?.(item.file)}
                         className={`flex h-full w-full items-center gap-2.5 px-4 text-left ${CONSOLE_ROW_TEXT} transition-colors hover:bg-muted/60 hover:text-foreground ${
-                          selectedPath === item.file.path ? "bg-muted/40 text-foreground" : "text-muted-foreground/40"
+                          selectedPath === item.file.path ? "bg-muted text-foreground" : "text-muted-foreground/40"
                         }`}
                       >
                         <Icon className="size-3 shrink-0" style={{ color }} />
@@ -220,7 +219,7 @@ export function FileExplorer({
                         onClick={() => handleFileClick(item.entry.name)}
                         className={`flex h-full w-full items-center gap-2.5 px-4 text-left ${CONSOLE_ROW_TEXT} transition-colors hover:bg-muted/60 hover:text-foreground ${
                           selectedPath?.endsWith(`/${item.entry.name}`) || selectedPath === item.entry.name
-                            ? "bg-muted/40 text-foreground"
+                            ? "bg-muted text-foreground"
                             : "text-muted-foreground/40"
                         }`}
                       >

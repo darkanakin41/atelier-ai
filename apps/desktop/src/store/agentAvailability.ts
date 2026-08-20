@@ -9,7 +9,7 @@ type State = {
 };
 
 // Shared by every agent picker so the "unavailable" label/title/disabled
-// treatment can't drift between call sites (NewWorkspacePage, SendToAgentDialog,
+// treatment can't drift between call sites (Dashboard, ProjectScreen,
 // SettingsScreen, WorkspaceContextMenu).
 export function agentAvailabilityDisplay(
   label: string,

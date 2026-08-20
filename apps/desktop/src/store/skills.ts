@@ -1,9 +1,7 @@
 import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
-import { useBackend } from "@/store/backend";
 import { mergeSkills, type MergedSkill, type LocalSkill } from "@/lib/mergeSkills";
 import { bumpRecency, evictBeyondCap } from "@/lib/lruOrder";
-import type { SkillFile } from "@atelier/shared";
 
 type Scope = "user" | "project";
 
@@ -38,23 +36,10 @@ function readLocal(folder: string, remoteHost: string | null): Promise<LocalSkil
     : invoke<LocalSkill[]>("read_local_skills", { folder });
 }
 
-function writeTree(name: string, scope: Scope, folder: string, files: SkillFile[], remoteHost: string | null): Promise<void> {
-  return remoteHost
-    ? invoke("write_remote_skill_tree", { host: remoteHost, folder, scope, name, files })
-    : invoke("write_local_skill_tree", { folder, scope, name, files });
-}
-
-function readTree(name: string, scope: Scope, folder: string, remoteHost: string | null): Promise<SkillFile[]> {
-  return remoteHost
-    ? invoke<SkillFile[]>("read_remote_skill_tree", { host: remoteHost, folder, scope, name })
-    : invoke<SkillFile[]>("read_local_skill_tree", { folder, scope, name });
-}
-
-// Shared fetch: local enumeration targets the workspace's own machine (remote
-// host over SSH when remoteHost is set, otherwise this machine) and is the
-// essential source — a failure here is a real error. The backend store is
-// optional: when it isn't reachable (e.g. not deployed) we still show local
-// skills, and serverAvailable=false hides the server-only affordances.
+// Local enumeration targets the workspace's own machine (remote host over
+// SSH when remoteHost is set, otherwise this machine). There is no skill
+// server — serverAvailable is always false, which hides the server-only
+// affordances (install/upload) in the UI.
 // The `currentKey` guard prevents a slow background fetch for one workspace
 // from clobbering the view after the user has switched to another.
 function fetchInto(
@@ -66,17 +51,10 @@ function fetchInto(
   background: boolean,
 ): Promise<void> {
   if (!background && get().currentKey === key) set({ status: "loading", error: null });
-  let serverAvailable = true;
-  const serverP = useBackend
-    .getState()
-    .client.getSkills()
-    .catch(() => {
-      serverAvailable = false;
-      return [];
-    });
-  return Promise.all([readLocal(folder, remoteHost), serverP])
-    .then(([local, server]) => {
-      const rows = mergeSkills(server, local);
+  const serverAvailable = false;
+  return readLocal(folder, remoteHost)
+    .then((local) => {
+      const rows = mergeSkills([], local);
       const entry: CacheEntry = { rows, serverAvailable, fetchedAt: Date.now() };
       set((s) => {
         const cache = { ...s.cache, [key]: entry };
@@ -128,21 +106,17 @@ export const useSkills = create<State>((set, get) => ({
     await fetchInto(set, get, key, folder, remoteHost, false);
   },
 
-  install: async (name, scope, folder, remoteHost) => {
-    const client = useBackend.getState().client;
-    const tree = await client.getSkill(name);
-    await writeTree(name, scope, folder, tree.files, remoteHost);
-    await get().refresh("", folder, remoteHost);
+  // No skill server exists — these are unreachable from the UI (gated behind
+  // serverAvailable, which is always false) but kept for the store's shape.
+  install: async () => {
+    throw new Error("No skill server configured");
   },
 
   update: async (name, scope, folder, remoteHost) => {
     await get().install(name, scope, folder, remoteHost);
   },
 
-  upload: async (name, scope, folder, description, remoteHost) => {
-    const client = useBackend.getState().client;
-    const files = await readTree(name, scope, folder, remoteHost);
-    await client.createSkill({ name, description, files });
-    await get().refresh("", folder, remoteHost);
+  upload: async () => {
+    throw new Error("No skill server configured");
   },
 }));

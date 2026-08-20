@@ -2,7 +2,7 @@
 
 A self-hosted Agent Development Environment.
 
-Atelier is a desktop app for driving Claude Code (and later other agents) the same way from any machine — pick a folder, pick an agent, launch it in an embedded terminal, local or over SSH. A centralized backend (Fastify + Postgres, on a k8s homelab) syncs conversations, sessions, and workspace state across machines.
+Atelier is a desktop app for driving Claude Code (and later other agents) — pick a folder, pick an agent, launch it in an embedded terminal, local or over SSH.
 
 > Current scope, status, and roadmap live in [GitLab milestones](https://gitlab.local.darkanakin41.com/project/atelier-ai/-/milestones) — not here.
 
@@ -14,7 +14,6 @@ Atelier is a desktop app for driving Claude Code (and later other agents) the sa
 - **Terminal:** xterm.js with the WebGL renderer
 - **PTY:** `portable-pty` (Rust)
 - **State:** Zustand
-- **Backend:** Node.js + Fastify + Drizzle ORM, PostgreSQL storage
 - **Package manager:** pnpm 11
 
 ## Prerequisites
@@ -51,7 +50,6 @@ apps/
   desktop/        Tauri 2 + React desktop app (@atelier/desktop)
     src/          React components (Atomic Design), Zustand stores, lib/
     src-tauri/    Rust: Tauri commands, Cargo.toml, capabilities/
-  backend/        Fastify REST + WebSocket storage service (@atelier/backend)
 packages/
   shared/         TypeScript types + Zod schemas shared across packages (@atelier/shared)
 docs/

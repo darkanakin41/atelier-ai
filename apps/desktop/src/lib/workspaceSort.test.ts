@@ -10,6 +10,7 @@ function makeWs(overrides: Partial<Workspace> = {}): Workspace {
     name: "Project",
     folder: "/home/user/project",
     agentId: "claude",
+    projectId: "p1",
     createdAt: 0,
     sessionCount: 0,
     ...overrides,
@@ -32,12 +33,11 @@ describe("sortWorkspaces", () => {
     expect(result.map((w) => w.id)).toEqual(["blocked-ws", "idle-ws"]);
   });
 
-  it("falls back to lastOpenedAt (or createdAt) recency within the same status tier", () => {
-    const older = makeWs({ id: "older", lastOpenedAt: 1 });
-    const newer = makeWs({ id: "newer", lastOpenedAt: 2 });
-    const noOpen = makeWs({ id: "no-open", createdAt: 3 });
-    const result = sortWorkspaces([older, newer, noOpen], () => "idle");
-    expect(result.map((w) => w.id)).toEqual(["no-open", "newer", "older"]);
+  it("falls back to alphabetical name order within the same status tier", () => {
+    const zebra = makeWs({ id: "zebra-ws", name: "Zebra", lastOpenedAt: 100 });
+    const apple = makeWs({ id: "apple-ws", name: "Apple", lastOpenedAt: 1 });
+    const result = sortWorkspaces([zebra, apple], () => "idle");
+    expect(result.map((w) => w.id)).toEqual(["apple-ws", "zebra-ws"]);
   });
 
   it("does not mutate the input array", () => {

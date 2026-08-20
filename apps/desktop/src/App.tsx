@@ -6,11 +6,11 @@ import {
   useSensors,
   type DragEndEvent,
 } from "@dnd-kit/core";
-import { Plus, SquareTerminal, PanelRightClose, PanelRightOpen, CircleHelp, Radio, Globe } from "lucide-react";
-import { toast } from "sonner";
+import { Plus, SquareTerminal, PanelRightClose, PanelRightOpen, PanelLeftClose, PanelLeftOpen, LayoutDashboard, CircleHelp, Globe, Settings, Tag } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Toaster } from "@/components/ui/sonner";
 import { Sidebar } from "@/components/Sidebar";
+import { ImportWorkspaceButton } from "@/components/atoms/ImportWorkspaceButton";
 import { WorkspacePanel } from "@/components/WorkspacePanel";
 import { ResizeHandle } from "@/components/atoms/ResizeHandle";
 import { useThemeVars } from "@/lib/useThemeVars";
@@ -19,16 +19,15 @@ import { WorkspacePaneLayer } from "@/components/organisms/WorkspacePaneLayer";
 import { computeDropZone } from "@/lib/dropZone";
 import { useConfirmedPaneClose } from "@/lib/useConfirmedPaneClose";
 import { ErrorBoundary } from "@/components/atoms/ErrorBoundary";
-import { NewWorkspacePage } from "@/components/NewWorkspacePage";
+import { Dashboard } from "@/components/organisms/Dashboard";
 import { SettingsScreen } from "@/components/organisms/SettingsScreen";
+import { ProjectScreen } from "@/components/organisms/ProjectScreen";
 import { CommandPalette } from "@/components/organisms/CommandPalette";
 import { ShortcutsModal } from "@/components/organisms/ShortcutsModal";
 import { NotificationCenter } from "@/components/organisms/NotificationCenter";
-import { ActivityDigestPanel } from "@/components/organisms/ActivityDigestPanel";
 import { useConfirm } from "@/lib/useConfirm";
 import { LaunchPopover } from "@/components/molecules/LaunchPopover";
 import { UsageWarningBadge } from "@/components/molecules/UsageWarningBadge";
-import { WatchPopover } from "@/components/molecules/WatchPopover";
 import { useUsageWarning } from "@/lib/useUsageWarning";
 import { useNotificationWatcher } from "@/lib/useNotificationWatcher";
 import { useGlobalStatusListener } from "@/lib/globalStatusListener";
@@ -36,16 +35,13 @@ import { useResizeMode } from "@/lib/useResizeMode";
 import { useAppBootstrap } from "@/lib/useAppBootstrap";
 import { useGlobalShortcuts } from "@/lib/useGlobalShortcuts";
 import { useTrayLifecycle } from "@/lib/useTrayLifecycle";
+import { CHANGELOG_ENTRIES } from "@/lib/changelog";
 import { StatusBar } from "@/components/atoms/StatusBar";
 import { useWorkspaces, useActiveWorkspace, useActiveLayout, useBlockedSessionCount } from "@/store/workspaces";
+import { useProjects } from "@/store/projects";
 import { useClaudeAccounts } from "@/store/claudeAccounts";
 import { hostKeyFor, hasLiveAgentSessionsOnHost, confirmAccountSwitchIfNeeded } from "@/lib/accountSwitchWarning";
 import type { LaunchOptions } from "@/lib/agents";
-import { useBackend, DEFAULT_URL } from "@/store/backend";
-import { useMachine } from "@/store/machine";
-import { useMachines } from "@/store/machines";
-import { canLaunchWorkspace, resolveHomeMachine } from "@/lib/workspaceMachine";
-import { MachinePairingDialog } from "@/components/organisms/MachinePairingDialog";
 import { WindowControls } from "@/components/molecules/WindowControls";
 
 // Hoisted so useSensor's internal useMemo (keyed on [sensor, options]) sees a
@@ -54,6 +50,11 @@ import { WindowControls } from "@/components/molecules/WindowControls";
 // every WorkspacePaneLayer) change identity every render too and defeating
 // that component's React.memo.
 const SENSOR_OPTIONS = { activationConstraint: { distance: 5 } };
+
+type MainView =
+  | { kind: "workspace" }
+  | { kind: "project"; projectId: string }
+  | { kind: "settings"; tab: string };
 
 function App() {
   useNotificationWatcher();
@@ -70,7 +71,6 @@ function App() {
   const openWorkspace = useWorkspaces((s) => s.open);
   const deactivate = useWorkspaces((s) => s.deactivate);
   const updateLaunchDefaults = useWorkspaces((s) => s.updateLaunchDefaults);
-  const addWatchSession = useWorkspaces((s) => s.addWatchSession);
   const runScript = useWorkspaces((s) => s.runScript);
   const addLogSession = useWorkspaces((s) => s.addLogSession);
   const openPreviewPane = useWorkspaces((s) => s.openPreviewPane);
@@ -78,71 +78,48 @@ function App() {
   const focusAdjacentPane = useWorkspaces((s) => s.focusAdjacentPane);
   const focusNextBlockedSession = useWorkspaces((s) => s.focusNextBlockedSession);
   const blockedSessionCount = useBlockedSessionCount();
+  const currentVersion = CHANGELOG_ENTRIES[0]?.version;
 
   const activeWorkspace = useActiveWorkspace();
   const activeLayout = useActiveLayout();
   const activeSessionId = activeLayout?.activeSessionId;
-  const isWorkbenchSpace = !!activeWorkspace && activeWorkspace.type !== "board";
+  const isWorkbenchSpace = !!activeWorkspace;
 
   useThemeVars();
-  const backendOnline = useBackend((s) => s.online);
-  const backendUrl = useBackend((s) => s.url);
-  // The backend is "configured" (and thus a real failure when down) only once the
-  // user points it away from the default local URL — otherwise it's unused in 1.x.
-  const backendConfigured = backendUrl !== DEFAULT_URL;
-  const pairMachine = useMachine((s) => s.pair);
-  const machineId = useMachine((s) => s.machineId);
-  const machineLoaded = useMachine((s) => s.loaded);
-  const machines = useMachines((s) => s.machines);
   const usageWarning = useUsageWarning();
   useAppBootstrap();
-  // Treat as launchable until this machine's own id has loaded — otherwise
-  // every workspace briefly (mis)reports "homed on another machine" during
-  // the async pairing-state read at boot, even when it's homed right here.
-  const canLaunch = useCallback(
-    (ws: { remoteHost?: string; homeMachineId?: string | null }) =>
-      !machineLoaded || canLaunchWorkspace(ws, machineId),
-    [machineLoaded, machineId],
-  );
-  const canLaunchHere = !activeWorkspace || canLaunch(activeWorkspace);
-  const homeMachine = resolveHomeMachine(machines, activeWorkspace?.homeMachineId);
   const { confirm: confirmQuit, confirmDialogJsx: quitConfirmDialogJsx } = useConfirm();
   const { requestClose: requestClosePane, confirmDialogJsx: closePaneConfirmDialogJsx } = useConfirmedPaneClose();
   const { confirm: confirmAccountSwitch, confirmDialogJsx: accountSwitchConfirmDialogJsx } = useConfirm();
   const hostActiveAccount = useClaudeAccounts((s) => s.hostActiveAccount);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsTab, setSettingsTab] = useState("general");
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [panelCollapsed, setPanelCollapsed] = useState(true);
   const [fullscreenSessionId, setFullscreenSessionId] = useState<string | undefined>(undefined);
-  // Pairing is a nudge, not a requirement — nothing in the app depends on
-  // machineId yet, so a user must always be able to dismiss it rather than
-  // get stuck if the backend isn't reachable at boot.
-  const [pairingSkipped, setPairingSkipped] = useState(false);
-  const [relayLaunching, setRelayLaunching] = useState(false);
+  const [mainView, setMainView] = useState<MainView>({ kind: "workspace" });
+  const viewingProject = useProjects((s) =>
+    mainView.kind === "project" ? s.projects.find((p) => p.id === mainView.projectId) : undefined,
+  );
 
+  const closeMainView = useCallback(() => setMainView({ kind: "workspace" }), []);
   const openSettings = useCallback((tab?: string) => {
-    setSettingsTab(tab ?? "general");
-    setSettingsOpen(true);
+    setMainView({ kind: "settings", tab: tab ?? "general" });
   }, []);
-
-  const requestRemoteLaunch = useCallback(async () => {
-    const requestingMachineId = useMachine.getState().machineId;
-    if (!activeId || !requestingMachineId) return;
-    setRelayLaunching(true);
-    try {
-      const session = await useBackend.getState().client.relayLaunch(activeId, requestingMachineId);
-      addWatchSession(activeId, session.id);
-    } catch (err) {
-      toast.error("Remote launch failed", {
-        description: err instanceof Error ? err.message : String(err),
-      });
-    } finally {
-      setRelayLaunching(false);
-    }
-  }, [activeId, addWatchSession]);
+  const openProject = useCallback((projectId: string) => {
+    setMainView({ kind: "project", projectId });
+  }, []);
+  const handleOpenWorkspace = useCallback(
+    (id: string) => {
+      setMainView({ kind: "workspace" });
+      openWorkspace(id);
+    },
+    [openWorkspace],
+  );
+  const goToDashboard = useCallback(() => {
+    closeMainView();
+    deactivate();
+  }, [closeMainView, deactivate]);
 
   const [resizeMode, setResizeMode] = useResizeMode(
     activeId,
@@ -195,7 +172,7 @@ function App() {
   const handleShortcut = useGlobalShortcuts({
     activeId,
     isWorkbenchSpace,
-    canLaunchHere,
+    canLaunchHere: mainView.kind === "workspace",
     addSession: launchAgentSession,
     addTerminalSession,
     deactivate,
@@ -236,9 +213,19 @@ function App() {
     return () => { disposed = true; unlisten?.(); };
   }, [activeId, activeSessionId]);
 
-  // Keep the native window title in sync with the active session.
+  // Keep the native window title in sync with whatever's currently shown —
+  // the active session by default, or the Settings/Project page when one of
+  // those is the current mainView.
   useEffect(() => {
     const win = getCurrentWindow();
+    if (mainView.kind === "settings") {
+      void win.setTitle("Settings — Atelier");
+      return;
+    }
+    if (mainView.kind === "project") {
+      void win.setTitle(viewingProject ? `${viewingProject.name} — Atelier` : "Atelier");
+      return;
+    }
     if (!activeWorkspace || !activeLayout) {
       void win.setTitle("Atelier");
       return;
@@ -261,7 +248,7 @@ function App() {
         ? " [exited]"
         : "";
     void win.setTitle(`${label}${statusSuffix} · ${activeWorkspace.name}`);
-  }, [activeWorkspace, activeLayout]);
+  }, [mainView, viewingProject, activeWorkspace, activeLayout]);
 
   useTrayLifecycle(layouts, confirmQuit);
 
@@ -298,29 +285,113 @@ function App() {
 
   return (
     <main className="flex h-screen flex-col bg-background">
-      <header data-tauri-drag-region className="flex h-9 shrink-0 items-center justify-between border-b border-border bg-card/60 px-3">
-        <div className="flex items-center gap-3">
-          {activeWorkspace ? (
-            <>
-              <span className="font-mono text-xs font-semibold">{activeWorkspace.name}</span>
-              <span className="hidden font-mono text-[10px] text-muted-foreground/50 sm:block">
-                {activeWorkspace.folder}
-              </span>
-            </>
-          ) : (
+      <header data-tauri-drag-region className="flex h-10 shrink-0 items-center justify-between border-b border-border bg-card/60 px-4">
+        <div className="flex items-center gap-1.5">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            onClick={() => setSidebarCollapsed((c) => !c)}
+          >
+            {sidebarCollapsed ? <PanelLeftOpen className="size-4" /> : <PanelLeftClose className="size-4" />}
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            title="Dashboard (Ctrl+Shift+N)"
+            onClick={goToDashboard}
+          >
+            <LayoutDashboard className="size-4" />
+          </Button>
+          <div className="flex items-center gap-1.5 border-l border-border/60 pl-1.5">
             <span
               className="font-mono text-[10px] font-semibold tracking-[0.25em] uppercase"
               style={{ color: "var(--primary-dim)" }}
             >
               ATELIER
             </span>
-          )}
+            {import.meta.env.DEV && (
+              <span
+                className="rounded px-1 font-mono text-[8px] font-semibold tracking-[0.15em] uppercase"
+                style={{ background: "var(--primary-glow)", color: "var(--primary)" }}
+              >
+                DEV
+              </span>
+            )}
+          </div>
         </div>
 
-        <div className="flex items-center gap-1">
-          {activeLayout && isWorkbenchSpace && (
-            <>
-              {canLaunchHere ? (
+        <div className="flex items-center gap-1.5">
+          <ImportWorkspaceButton />
+          <div className="ml-0.5 flex items-center gap-1.5 border-l border-border/60 pl-1.5">
+            {blockedSessionCount > 0 && (
+              <button
+                type="button"
+                onClick={focusNextBlockedSession}
+                title="Cycle to the next session that needs you"
+                className="rounded-full bg-signal-amber-glow px-2 py-0.5 font-mono text-[10px] font-semibold text-signal-amber transition-colors hover:brightness-110"
+              >
+                {blockedSessionCount} need{blockedSessionCount === 1 ? "s" : ""} you
+              </button>
+            )}
+            <NotificationCenter />
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              title="Keyboard shortcuts (?)"
+              onClick={() => setShortcutsOpen(true)}
+            >
+              <CircleHelp className="size-4" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              title="Settings"
+              onClick={() => openSettings()}
+            >
+              <Settings className="size-4" />
+            </Button>
+            {currentVersion && (
+              <Button
+                variant="ghost"
+                size="sm"
+                title={`Version ${currentVersion} — What's new`}
+                onClick={() => openSettings("about")}
+                className="gap-1.5 px-2"
+              >
+                <Tag className="size-4" />
+                <span className="font-mono text-[10px] tracking-wider">v{currentVersion}</span>
+              </Button>
+            )}
+            <div className="ml-1 border-l border-border/60 pl-1">
+              <WindowControls />
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <div className="flex flex-1 overflow-hidden">
+        <Sidebar
+          onNewWorkspace={goToDashboard}
+          onOpenWorkspace={handleOpenWorkspace}
+          width={effectiveSidebarWidth}
+          collapsed={sidebarCollapsed}
+          onOpenProject={openProject}
+        />
+        {!sidebarCollapsed && <ResizeHandle onResize={handleSidebarResize} />}
+
+        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        {activeWorkspace && mainView.kind === "workspace" && (
+          <div className="flex h-9 shrink-0 items-center justify-between border-b border-border bg-card/40 px-4">
+            <div className="flex min-w-0 items-center gap-3">
+              <span className="truncate font-mono text-xs font-semibold">{activeWorkspace.name}</span>
+              <span className="hidden truncate font-mono text-[10px] text-muted-foreground/50 sm:block">
+                {activeWorkspace.folder}
+              </span>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1.5">
+              {activeLayout && (
                 <>
                   <UsageWarningBadge indicator={usageWarning} />
                   <Button
@@ -347,111 +418,34 @@ function App() {
                       onSaveDefault={(opts) => updateLaunchDefaults(activeId, opts)}
                     />
                   )}
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    title="Open preview pane"
+                    onClick={() => {
+                      if (!activeId) return;
+                      setPanelCollapsed(false);
+                      openPreviewPane(activeId);
+                    }}
+                  >
+                    <Globe className="size-4" />
+                  </Button>
                 </>
-              ) : homeMachine?.online ? (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="font-mono text-[10px] text-muted-foreground/60"
-                  title={
-                    machineId
-                      ? `Trigger a session on ${homeMachine.name} and watch it from here`
-                      : "This machine isn't paired yet — pair it to request a remote launch"
-                  }
-                  disabled={relayLaunching || !machineId}
-                  onClick={() => void requestRemoteLaunch()}
-                >
-                  <Radio className="size-3.5" />
-                  {relayLaunching ? "Requesting…" : `Request remote launch (${homeMachine.name})`}
-                </Button>
-              ) : (
-                <span
-                  className="font-mono text-[10px] text-muted-foreground/60"
-                  title={
-                    homeMachine
-                      ? `Homed on ${homeMachine.name} (offline) — launch from that machine`
-                      : "Homed on another machine — launch from that machine"
-                  }
-                >
-                  Homed on {homeMachine?.name ?? "another machine"}
-                </span>
-              )}
-              {activeId && (
-                <WatchPopover
-                  workspaceId={activeId}
-                  onWatch={(sessionId) => addWatchSession(activeId, sessionId)}
-                />
               )}
               <Button
                 variant="ghost"
                 size="icon-sm"
-                title="Open preview pane"
-                onClick={() => {
-                  if (!activeId) return;
-                  setPanelCollapsed(false);
-                  openPreviewPane(activeId);
-                }}
+                title={panelCollapsed ? "Show panel" : "Hide panel"}
+                onClick={() => setPanelCollapsed((c) => !c)}
               >
-                <Globe className="size-4" />
+                {panelCollapsed ? <PanelRightOpen className="size-4" /> : <PanelRightClose className="size-4" />}
               </Button>
-            </>
-          )}
-          {isWorkbenchSpace && (
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              title={panelCollapsed ? "Show panel" : "Hide panel"}
-              onClick={() => setPanelCollapsed((c) => !c)}
-            >
-              {panelCollapsed ? <PanelRightOpen className="size-4" /> : <PanelRightClose className="size-4" />}
-            </Button>
-          )}
-          {blockedSessionCount > 0 && (
-            <button
-              type="button"
-              onClick={focusNextBlockedSession}
-              title="Cycle to the next session that needs you"
-              className="rounded bg-signal-amber-glow px-1.5 py-0.5 font-mono text-[10px] font-semibold text-signal-amber transition-colors hover:brightness-110"
-            >
-              {blockedSessionCount} need{blockedSessionCount === 1 ? "s" : ""} you
-            </button>
-          )}
-          <NotificationCenter />
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            title="Keyboard shortcuts (?)"
-            onClick={() => setShortcutsOpen(true)}
-          >
-            <CircleHelp className="size-4" />
-          </Button>
-          <WindowControls />
-        </div>
-      </header>
-
-      <div className="flex flex-1 overflow-hidden">
-        <Sidebar
-          onNewWorkspace={deactivate}
-          width={effectiveSidebarWidth}
-          collapsed={sidebarCollapsed}
-          onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
-          onOpenSettings={openSettings}
-        />
-        {!sidebarCollapsed && <ResizeHandle onResize={handleSidebarResize} />}
-
-        <section className="relative flex flex-1 flex-col overflow-hidden">
-          <ActivityDigestPanel />
-          <div
-            className={`absolute inset-0 z-40 transition-[opacity,transform] duration-150 ${settingsOpen ? "opacity-100 translate-y-0" : "opacity-0 pointer-events-none translate-y-2"}`}
-            aria-hidden={!settingsOpen}
-          >
-            <SettingsScreen
-              onClose={() => { setSettingsOpen(false); if (activeSessionId) window.dispatchEvent(new Event(`focus-terminal:${activeSessionId}`)); }}
-              activeTab={settingsTab}
-              onTabChange={setSettingsTab}
-            />
+            </div>
           </div>
+        )}
 
+        <div className="flex flex-1 overflow-hidden">
+        <section className="relative flex flex-1 flex-col overflow-hidden">
           {/* terminal area */}
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
           <div className="relative flex min-h-0 flex-1 overflow-hidden bg-[#050811]">
@@ -459,13 +453,24 @@ function App() {
               <div className="flex h-full w-full items-center justify-center font-mono text-xs text-muted-foreground/30 tracking-widest">
                 LOADING…
               </div>
+            ) : mainView.kind === "settings" ? (
+              <SettingsScreen
+                onClose={() => { closeMainView(); if (activeSessionId) window.dispatchEvent(new Event(`focus-terminal:${activeSessionId}`)); }}
+                activeTab={mainView.tab}
+                onTabChange={(tab) => setMainView((v) => (v.kind === "settings" ? { ...v, tab } : v))}
+              />
+            ) : mainView.kind === "project" ? (
+              <ProjectScreen
+                key={mainView.projectId}
+                projectId={mainView.projectId}
+                onClose={closeMainView}
+                onOpenWorkspace={handleOpenWorkspace}
+              />
             ) : (
               <>
-                {/* Launcher — shown when no workspace is active */}
+                {/* Dashboard — shown when no workspace is active */}
                 {!activeId && (
-                  <NewWorkspacePage
-                    onOpenSettings={() => openSettings()}
-                  />
+                  <Dashboard onOpenProject={openProject} />
                 )}
 
                 {/*
@@ -510,7 +515,6 @@ function App() {
                       setFullscreenSessionId={setFullscreenSessionId}
                       sensors={sensors}
                       handleDragEnd={handleDragEnd}
-                      canLaunch={canLaunch}
                       launchAgentSession={launchAgentSession}
                       handleShortcut={handleShortcut}
                     />
@@ -523,15 +527,13 @@ function App() {
             <StatusBar
               sessionCount={activeLayout ? collectLeaves(activeLayout.root).length : 0}
               activeModel={activeWorkspace?.launchDefaults?.model}
-              backendConnected={backendOnline}
-              backendConfigured={backendConfigured}
               blockedCount={blockedSessionCount}
             />
 
           </div>
         </section>
 
-        {isWorkbenchSpace && !panelCollapsed && (
+        {isWorkbenchSpace && !panelCollapsed && mainView.kind === "workspace" && (
           <>
             <ResizeHandle onResize={handlePanelResize} />
             <ErrorBoundary label="Panel error">
@@ -540,23 +542,24 @@ function App() {
                 folder={activeWorkspace.folder}
                 remoteHost={activeWorkspace.remoteHost}
                 width={panelWidth}
-                activeSessionId={activeSessionId}
                 onRunScript={(spec) => { if (activeId) runScript(activeId, spec); }}
                 onRunLog={(spec) => { if (activeId) addLogSession(activeId, spec); }}
               />
             </ErrorBoundary>
           </>
         )}
+        </div>
+        </div>
       </div>
 
       <CommandPalette
         open={paletteOpen}
         onClose={() => { setPaletteOpen(false); if (activeSessionId) window.dispatchEvent(new Event(`focus-terminal:${activeSessionId}`)); }}
-        onSelectWorkspace={(id) => { openWorkspace(id); setPaletteOpen(false); }}
-        onNewWorkspace={() => { deactivate(); setPaletteOpen(false); }}
+        onSelectWorkspace={(id) => { handleOpenWorkspace(id); setPaletteOpen(false); }}
+        onNewWorkspace={() => { goToDashboard(); setPaletteOpen(false); }}
         onOpenSettings={() => { openSettings(); setPaletteOpen(false); }}
         onShowShortcuts={() => { setShortcutsOpen(true); setPaletteOpen(false); }}
-        sessionActionsEnabled={isWorkbenchSpace && canLaunchHere && !!activeId}
+        sessionActionsEnabled={isWorkbenchSpace && !!activeId}
         hasFocusedSession={!!activeSessionId}
         onNewTerminalSession={withActiveWorkspace(addTerminalSession)}
         onNewAgentSession={withActiveWorkspace(addSession)}
@@ -565,11 +568,6 @@ function App() {
         onCloseFocusedPane={closeFocusedPaneFromPalette}
       />
       <ShortcutsModal open={shortcutsOpen} onClose={() => { setShortcutsOpen(false); if (activeSessionId) window.dispatchEvent(new Event(`focus-terminal:${activeSessionId}`)); }} />
-      <MachinePairingDialog
-        open={backendConfigured && machineLoaded && !machineId && !pairingSkipped}
-        onPair={pairMachine}
-        onSkip={() => setPairingSkipped(true)}
-      />
       {quitConfirmDialogJsx}
       {closePaneConfirmDialogJsx}
       {accountSwitchConfirmDialogJsx}

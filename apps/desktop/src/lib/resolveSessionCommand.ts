@@ -15,20 +15,17 @@ type WorkspaceCommandContext = {
 };
 
 // Maps a pane's session kind to the command/args/cwd its PTY should launch with.
-// watch/file panes never spawn a process (empty command); script and
-// log panes run their stored invocation; agent panes go through buildCommand
-// (session resume, launch options, status file); terminal panes get the plain
-// shell.
+// file panes never spawn a process (empty command); script and log panes run
+// their stored invocation; agent panes go through buildCommand (session
+// resume, launch options, status file); terminal panes get the plain shell.
 export function resolveSessionCommand(
   ws: WorkspaceCommandContext,
   session: Session,
   remoteStatus: string | undefined,
-  backend?: { sessionId?: string; url?: string },
 ): CommandSpec {
   switch (session.kind) {
     case "terminal":
       return buildTerminalCommand(ws.folder, ws.remoteHost);
-    case "watch":
     case "file":
       return { command: "", args: [], cwd: undefined };
     case "script":
@@ -53,7 +50,6 @@ export function resolveSessionCommand(
         session.initialPrompt,
         resolveClaudeSessionArg(session),
         isMultiRoot(ws.folders) ? ws.combinedContext : undefined,
-        backend,
       );
   }
 }

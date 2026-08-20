@@ -153,7 +153,7 @@ export function UsageTab() {
   const rateLimitBadges = machines.filter((m) => hasRenderableQuota(m.rateLimit));
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-4">
       {rateLimitBadges.length > 0 && (
         <div className="flex flex-wrap items-center gap-3">
           {rateLimitBadges.map((m) => (

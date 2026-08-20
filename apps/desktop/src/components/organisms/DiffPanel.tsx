@@ -53,10 +53,9 @@ export function DiffPanel({ files }: Props) {
               className={cn(
                 "rounded-sm px-2 py-0.5 font-mono text-[9px] uppercase tracking-[0.1em] transition-colors",
                 layout === "unified"
-                  ? "bg-muted/60 text-foreground"
+                  ? "bg-muted text-foreground"
                   : "text-muted-foreground/40 hover:text-muted-foreground",
               )}
-              style={layout === "unified" ? { boxShadow: "inset 0 0 0 1px var(--primary-dim)" } : undefined}
             >
               Unified
             </button>
@@ -66,10 +65,9 @@ export function DiffPanel({ files }: Props) {
               className={cn(
                 "rounded-sm px-2 py-0.5 font-mono text-[9px] uppercase tracking-[0.1em] transition-colors",
                 layout === "split"
-                  ? "bg-muted/60 text-foreground"
+                  ? "bg-muted text-foreground"
                   : "text-muted-foreground/40 hover:text-muted-foreground",
               )}
-              style={layout === "split" ? { boxShadow: "inset 0 0 0 1px var(--primary-dim)" } : undefined}
             >
               Split
             </button>

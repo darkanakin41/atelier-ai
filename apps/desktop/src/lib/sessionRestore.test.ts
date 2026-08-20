@@ -248,37 +248,6 @@ describe("sessionRestore tree blueprints", () => {
     expect((root as LeafNode).session.handoffNote).toBeUndefined();
   });
 
-  it("round-trips linkedTicket through toBlueprint and rehydrate", () => {
-    const session = makeLeaf({
-      sessionId: "s1",
-      kind: "agent",
-      status: "working",
-      linkedTicket: { connectionId: "conn1", provider: "gitlab", key: "PROJ-1", url: "https://gl/1" },
-    });
-    const layout: WorkspaceLayout = { root: session, activeSessionId: "s1" };
-
-    const bp = toBlueprint(layout);
-    const { root } = rehydrate(bp);
-
-    expect(root?.type).toBe("leaf");
-    expect((root as LeafNode).session.linkedTicket).toEqual({
-      connectionId: "conn1",
-      provider: "gitlab",
-      key: "PROJ-1",
-      url: "https://gl/1",
-    });
-  });
-
-  it("omits linkedTicket when not set", () => {
-    const session = makeLeaf({ sessionId: "s1", kind: "terminal", status: "working" });
-    const layout: WorkspaceLayout = { root: session, activeSessionId: "s1" };
-
-    const bp = toBlueprint(layout);
-    const { root } = rehydrate(bp);
-
-    expect((root as LeafNode).session.linkedTicket).toBeUndefined();
-  });
-
   it("round-trips logCommand/logArgs/logCwd through blueprint + rehydrate, unlike scriptCommand", () => {
     const session = makeLeaf({
       sessionId: "s1",

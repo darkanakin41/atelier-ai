@@ -51,10 +51,6 @@ describe("reduceStatus (object-form blocked event)", () => {
     expect(reduceStatus("working", blockedObj, "terminal")).toBe("working");
   });
 
-  it("applies a blocked backend statusEvent to a watch-kind session (object form)", () => {
-    expect(reduceStatus("working", blockedObj, "watch")).toBe("blocked");
-  });
-
   it("blocked object + done is ignored (stays blocked), matching string semantics", () => {
     expect(reduceStatus("blocked", blockedObj, "agent")).toBe("blocked");
     expect(reduceStatus(reduceStatus("working", blockedObj, "agent"), "done", "agent")).toBe("blocked");
@@ -80,29 +76,6 @@ describe("reduceStatus (terminal)", () => {
     expect(reduceStatus("working", "done", "terminal")).toBe("working");
     expect(reduceStatus("working", "exited", "terminal")).toBe("exited");
     expect(reduceStatus("exited", "started", "terminal")).toBe("working");
-  });
-});
-
-describe("reduceStatus (watch)", () => {
-  it("applies a backend statusEvent-derived transition like an agent session", () => {
-    expect(reduceStatus("idle", "started", "watch")).toBe("working");
-    expect(reduceStatus("working", "blocked", "watch")).toBe("blocked");
-    expect(reduceStatus("working", "done", "watch")).toBe("done");
-    expect(reduceStatus("done", "focused", "watch")).toBe("idle");
-  });
-
-  it("still transitions to exited for a watch-kind session", () => {
-    expect(reduceStatus("working", "exited", "watch")).toBe("exited");
-  });
-
-  it("applies done while blocked (backend blocked -> done, no local recovery path)", () => {
-    expect(reduceStatus("blocked", "done", "watch")).toBe("done");
-  });
-
-  it("reduces a backend started -> blocked -> done sequence to done", () => {
-    const events: SessionEvent[] = ["started", "blocked", "done"];
-    const final = events.reduce<SessionStatus>((status, event) => reduceStatus(status, event, "watch"), "idle");
-    expect(final).toBe("done");
   });
 });
 

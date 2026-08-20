@@ -35,7 +35,6 @@ const h = vi.hoisted(() => {
     usePtySession: vi.fn((_id: string, _ref: unknown, opts: PtyOpts) => {
       state.ptyOpts = opts;
     }),
-    usePtyWatch: vi.fn(),
   };
   return state;
 });
@@ -82,9 +81,6 @@ vi.mock("@/lib/webglRenderer", () => ({ attachWebglRenderer: h.attachWebglRender
 vi.mock("@/lib/usePtySession", () => ({
   usePtySession: h.usePtySession,
 }));
-vi.mock("@/lib/usePtyWatch", () => ({
-  usePtyWatch: h.usePtyWatch,
-}));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
 vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({
   writeText: h.writeText,
@@ -126,7 +122,6 @@ beforeEach(() => {
   h.xtermInstance = null;
   h.ptyOpts = null;
   h.usePtySession.mockClear();
-  h.usePtyWatch.mockClear();
   h.getLine.mockReset();
   h.getLine.mockReturnValue(null);
   h.linkProviderDispose.mockReset();
@@ -315,62 +310,7 @@ describe("Terminal connecting placeholder + onExit contract", () => {
   });
 });
 
-describe("Terminal watch kind wiring", () => {
-  it("calls usePtyWatch instead of usePtySession when kind is watch", () => {
-    render(
-      <Terminal
-        {...baseProps}
-        kind="watch"
-        watchSessionId="remote-1"
-      />,
-    );
-
-    expect(h.usePtySession).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.objectContaining({ enabled: false }));
-    expect(h.usePtyWatch).toHaveBeenCalledWith(expect.anything(), expect.anything(), { watchSessionId: "remote-1" });
-  });
-
-  it("passes enabled: true and no watchSessionId for a non-watch kind", () => {
-    render(<Terminal {...baseProps} kind="terminal" />);
-
-    expect(h.usePtySession).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.objectContaining({ enabled: true }));
-    expect(h.usePtyWatch).toHaveBeenCalledWith(expect.anything(), expect.anything(), { watchSessionId: undefined });
-  });
-
-  it("passes onControlChange through to usePtyWatch unchanged", () => {
-    const onControlChange = vi.fn();
-    render(
-      <Terminal
-        {...baseProps}
-        kind="watch"
-        watchSessionId="remote-1"
-        onControlChange={onControlChange}
-      />,
-    );
-
-    expect(h.usePtyWatch).toHaveBeenCalledWith(expect.anything(), expect.anything(), {
-      watchSessionId: "remote-1",
-      onControlChange,
-    });
-  });
-
-  it("passes the onEvent prop through to usePtyWatch unchanged", () => {
-    const onEvent = vi.fn();
-    render(
-      <Terminal
-        {...baseProps}
-        kind="watch"
-        watchSessionId="remote-1"
-        onEvent={onEvent}
-      />,
-    );
-
-    expect(h.usePtyWatch).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.anything(),
-      expect.objectContaining({ watchSessionId: "remote-1", onEvent }),
-    );
-  });
-
+describe("Terminal usePtySession wiring", () => {
   it("passes agentSession: true only when kind is agent", () => {
     render(<Terminal {...baseProps} kind="agent" />);
     expect(h.usePtySession).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.objectContaining({ agentSession: true }));
@@ -381,26 +321,9 @@ describe("Terminal watch kind wiring", () => {
     expect(h.usePtySession).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.objectContaining({ agentSession: false }));
   });
 
-  it("passes agentSession: false for a watch kind", () => {
-    render(<Terminal {...baseProps} kind="watch" watchSessionId="remote-1" />);
-    expect(h.usePtySession).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.objectContaining({ agentSession: false }));
-  });
-
   it("forwards agentSessionStarted to usePtySession", () => {
     render(<Terminal {...baseProps} agentSessionStarted={true} />);
     expect(h.usePtySession).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.objectContaining({ agentSessionStarted: true }));
-  });
-});
-
-describe("Terminal watch pane is view-only", () => {
-  it("disables stdin for a watch pane", () => {
-    render(<Terminal {...baseProps} kind="watch" watchSessionId="remote-1" />);
-    expect(h.xtermInstance!.options.disableStdin).toBe(true);
-  });
-
-  it("does not disable stdin for a non-watch pane", () => {
-    render(<Terminal {...baseProps} kind="terminal" />);
-    expect(h.xtermInstance!.options.disableStdin).toBe(false);
   });
 });
 
@@ -410,9 +333,9 @@ describe("Terminal log pane is view-only", () => {
     expect(h.xtermInstance!.options.disableStdin).toBe(true);
   });
 
-  it("still spawns its own PTY (unlike watch) for a log pane", () => {
+  it("still spawns its own PTY for a log pane", () => {
     render(<Terminal {...baseProps} kind="log" />);
-    expect(h.usePtySession).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.objectContaining({ enabled: true }));
+    expect(h.usePtySession).toHaveBeenCalled();
   });
 });
 

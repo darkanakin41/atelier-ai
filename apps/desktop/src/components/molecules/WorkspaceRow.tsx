@@ -7,13 +7,9 @@ import { WorkspaceAvatar } from "@/components/atoms/WorkspaceAvatar";
 import { WorkspaceTypeIcon } from "@/components/atoms/WorkspaceTypeIcon";
 import { WorkspaceContextMenu } from "@/components/molecules/WorkspaceContextMenu";
 import { RemoteHostIcon } from "@/components/atoms/RemoteHostIcon";
-import { HomeMachineIcon } from "@/components/atoms/HomeMachineIcon";
 import { AGENTS } from "@/lib/agents";
 import { workspaceSubtitle } from "@/lib/workspaceType";
 import { useWorkspaces, type Workspace } from "@/store/workspaces";
-import { useMachine } from "@/store/machine";
-import { useMachines } from "@/store/machines";
-import { resolveHomeMachine } from "@/lib/workspaceMachine";
 import { cn } from "@/lib/utils";
 import { FLAGGED_COLOR } from "@/lib/flagColors";
 import type { SessionStatus } from "@/lib/sessionStatus";
@@ -36,12 +32,6 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, blockedC
   const [draft, setDraft] = useState(workspace.name);
   const rename = useWorkspaces((s) => s.rename);
   const remove = useWorkspaces((s) => s.remove);
-  const machineId = useMachine((s) => s.machineId);
-  const machines = useMachines((s) => s.machines);
-  const homeMachine =
-    workspace.homeMachineId && workspace.homeMachineId !== machineId
-      ? resolveHomeMachine(machines, workspace.homeMachineId)
-      : undefined;
 
   function startEdit(e: React.MouseEvent) {
     e.stopPropagation();
@@ -111,12 +101,11 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, blockedC
               next?.focus();
             }}
             className={cn(
-              "flex w-full items-center gap-2 border-l-2 px-3 py-2 text-left text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+              "flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
               active
-                ? "border-l-primary bg-primary/5 text-foreground"
-                : "border-l-transparent text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+                ? "bg-muted text-foreground"
+                : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
             )}
-            style={active ? { borderLeftColor: "var(--primary)" } : undefined}
           >
             <WorkspaceAvatar name={workspace.name} status={status} />
 
@@ -137,14 +126,6 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, blockedC
 
             {workspace.remoteHost && (
               <RemoteHostIcon host={workspace.remoteHost} className="size-2.5 text-muted-foreground/40" />
-            )}
-
-            {homeMachine && (
-              <HomeMachineIcon
-                machineName={homeMachine.name}
-                online={homeMachine.online}
-                className="size-2.5 text-muted-foreground/40"
-              />
             )}
 
             {hasExited ? (

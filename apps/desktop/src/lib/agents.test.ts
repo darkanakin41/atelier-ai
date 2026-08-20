@@ -147,54 +147,6 @@ describe("buildCommand", () => {
       expect(decoded).not.toContain("ATELIER_STATUS_FILE");
     });
 
-    it("injects ATELIER_BACKEND_SESSION_ID single-quoted when given alongside statusPath", () => {
-      const result = buildCommand(
-        "claude", "/srv/app", "myhost", "$HOME/.atelier/status/s1_0.jsonl",
-        undefined, undefined, undefined, undefined,
-        { sessionId: "11111111-1111-4111-8111-111111111111" },
-      );
-      const decoded = decodeRemoteScript(result.args[7]);
-      expect(decoded).toContain("export ATELIER_BACKEND_SESSION_ID='11111111-1111-4111-8111-111111111111';");
-    });
-
-    it("injects ATELIER_BACKEND_URL single-quoted when given alongside statusPath", () => {
-      const result = buildCommand(
-        "claude", "/srv/app", "myhost", "$HOME/.atelier/status/s1_0.jsonl",
-        undefined, undefined, undefined, undefined,
-        { url: "http://localhost:3000" },
-      );
-      const decoded = decodeRemoteScript(result.args[7]);
-      expect(decoded).toContain("export ATELIER_BACKEND_URL='http://localhost:3000';");
-    });
-
-    it("escapes single quotes in backendUrl", () => {
-      const result = buildCommand(
-        "claude", "/srv/app", "myhost", "$HOME/.atelier/status/s1_0.jsonl",
-        undefined, undefined, undefined, undefined,
-        { url: "http://ho'st:3000" },
-      );
-      const decoded = decodeRemoteScript(result.args[7]);
-      expect(decoded).toContain("export ATELIER_BACKEND_URL='http://ho'\\''st:3000';");
-    });
-
-    it("omits both backend exports when statusPath is absent, even if ids are passed", () => {
-      const result = buildCommand(
-        "claude", "/srv/app", "myhost", undefined,
-        undefined, undefined, undefined, undefined,
-        { sessionId: "11111111-1111-4111-8111-111111111111", url: "http://localhost:3000" },
-      );
-      const decoded = decodeRemoteScript(result.args[7]);
-      expect(decoded).not.toContain("ATELIER_BACKEND_SESSION_ID");
-      expect(decoded).not.toContain("ATELIER_BACKEND_URL");
-    });
-
-    it("omits both backend exports when neither is passed, even with statusPath set", () => {
-      const decoded = decodeRemoteScript(
-        buildCommand("claude", "/srv/app", "myhost", "$HOME/.atelier/status/s1_0.jsonl").args[7],
-      );
-      expect(decoded).not.toContain("ATELIER_BACKEND_SESSION_ID");
-      expect(decoded).not.toContain("ATELIER_BACKEND_URL");
-    });
   });
 });
 

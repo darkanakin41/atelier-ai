@@ -17,6 +17,7 @@ vi.mock("@/store/workspaces", () => ({
     (sel: (s: typeof mockState) => unknown) => sel(mockState),
     { getState: () => mockState },
   ),
+  findOrCreateProjectByFolder: vi.fn().mockResolvedValue("p1"),
 }));
 
 type MruEntry = {
@@ -32,15 +33,6 @@ type MruEntry = {
 const mockMruState = vi.hoisted(() => ({ entries: [] as MruEntry[] }));
 vi.mock("@/store/sessionMru", () => ({
   useSessionMru: (sel: (s: typeof mockMruState) => unknown) => sel(mockMruState),
-}));
-
-const mockBackendState = vi.hoisted(() => ({
-  online: false,
-  client: { searchSessionOutput: vi.fn() },
-}));
-
-vi.mock("@/store/backend", () => ({
-  useBackend: (sel: (s: typeof mockBackendState) => unknown) => sel(mockBackendState),
 }));
 
 const mockPaletteStore = vi.hoisted(() => ({ isOpen: false, setOpen: vi.fn() }));
@@ -73,6 +65,7 @@ function makeWorkspace(overrides: Partial<Workspace> = {}): Workspace {
     name: "My Project",
     folder: "/home/user/project",
     agentId: "claude",
+    projectId: "p1",
     createdAt: 1000,
     sessionCount: 0,
     ...overrides,
@@ -255,7 +248,7 @@ describe("CommandPalette", () => {
     await act(async () => {
       fireEvent.keyDown(input, { key: "Enter" });
     });
-    expect(mockState.create).toHaveBeenCalledWith({ name: "Ghost Project", folder: "/old", agentId: "claude", remoteHost: undefined });
+    expect(mockState.create).toHaveBeenCalledWith({ name: "Ghost Project", folder: "/old", agentId: "claude", remoteHost: undefined, projectId: "p1" });
   });
 
   it("pressing ArrowUp does not go below the first item", () => {
@@ -289,7 +282,7 @@ describe("CommandPalette", () => {
     await act(async () => {
       fireEvent.click(screen.getByText("Ghost Project"));
     });
-    expect(mockState.create).toHaveBeenCalledWith({ name: "Ghost Project", folder: "/old", agentId: "claude", remoteHost: undefined });
+    expect(mockState.create).toHaveBeenCalledWith({ name: "Ghost Project", folder: "/old", agentId: "claude", remoteHost: undefined, projectId: "p1" });
   });
 
   it("clicking a ghost item calls open with the created workspace id and closes the palette", async () => {
@@ -301,23 +294,6 @@ describe("CommandPalette", () => {
     });
     expect(mockState.open).toHaveBeenCalledWith("new-ws-id");
     expect(DEFAULT_PROPS.onClose).toHaveBeenCalledTimes(1);
-  });
-
-  it("does not show deleted board history entries as ghost items (boards cannot be re-created)", () => {
-    mockState.workspaces = [];
-    mockState.history = [makeSnapshot({ id: "board-ghost", name: "Old Board", type: "board", folder: "" })];
-    render(<CommandPalette {...DEFAULT_PROPS} />);
-    expect(screen.queryByText("Old Board")).not.toBeInTheDocument();
-  });
-
-  it("shows 'Board' in the subtitle of a board workspace item, not the folder", () => {
-    mockState.workspaces = [
-      makeWorkspace({ id: "board-1", name: "My Board", type: "board", folder: "/should/not/show" }),
-    ];
-    render(<CommandPalette {...DEFAULT_PROPS} />);
-    expect(screen.getByText("My Board")).toBeInTheDocument();
-    expect(screen.getByText("Board")).toBeInTheDocument();
-    expect(screen.queryByText("/should/not/show")).not.toBeInTheDocument();
   });
 
   it("shows the Actions group with Open Settings and Show Keyboard Shortcuts", () => {
@@ -434,183 +410,6 @@ describe("CommandPalette", () => {
     expect(screen.getByRole("option", { name: /split pane down/i })).toBeInTheDocument();
     expect(screen.queryByRole("option", { name: /new terminal/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("option", { name: /close focused pane/i })).not.toBeInTheDocument();
-  });
-
-  describe("Session output search", () => {
-    beforeEach(() => {
-      mockBackendState.online = false;
-      mockBackendState.client.searchSessionOutput = vi.fn();
-    });
-
-    it("shows a disabled hint when the backend is offline", () => {
-      mockBackendState.online = false;
-      render(<CommandPalette {...DEFAULT_PROPS} />);
-      fireEvent.change(screen.getByRole("textbox", { name: "Search workspaces" }), {
-        target: { value: "abc" },
-      });
-      expect(screen.getByText(/configure a backend/i)).toBeInTheDocument();
-    });
-
-    it("does not call searchSessionOutput while offline", async () => {
-      mockBackendState.online = false;
-      render(<CommandPalette {...DEFAULT_PROPS} />);
-      fireEvent.change(screen.getByRole("textbox", { name: "Search workspaces" }), {
-        target: { value: "abc" },
-      });
-      await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
-      expect(mockBackendState.client.searchSessionOutput).not.toHaveBeenCalled();
-    });
-
-    it("shows loading skeleton rows while the debounce timer is pending, then replaces them with results", async () => {
-      mockBackendState.online = true;
-      let resolveSearch!: (results: unknown[]) => void;
-      mockBackendState.client.searchSessionOutput = vi.fn(
-        () => new Promise((resolve) => { resolveSearch = resolve; }),
-      );
-      render(<CommandPalette {...DEFAULT_PROPS} />);
-      fireEvent.change(screen.getByRole("textbox", { name: "Search workspaces" }), {
-        target: { value: "abc" },
-      });
-
-      // Advance past the debounce delay but before the request resolves.
-      await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
-      expect(document.querySelectorAll(".animate-pulse").length).toBeGreaterThan(0);
-
-      await act(async () => { resolveSearch([]); await Promise.resolve(); });
-      expect(document.querySelectorAll(".animate-pulse").length).toBe(0);
-    });
-
-    it("calls searchSessionOutput (debounced) once 3+ characters are typed while online", async () => {
-      mockBackendState.online = true;
-      mockBackendState.client.searchSessionOutput = vi.fn().mockResolvedValue([]);
-      render(<CommandPalette {...DEFAULT_PROPS} />);
-      fireEvent.change(screen.getByRole("textbox", { name: "Search workspaces" }), {
-        target: { value: "abc" },
-      });
-      await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
-      expect(mockBackendState.client.searchSessionOutput).toHaveBeenCalledWith("abc");
-    });
-
-    it("does not call searchSessionOutput for queries under 3 characters", async () => {
-      mockBackendState.online = true;
-      mockBackendState.client.searchSessionOutput = vi.fn().mockResolvedValue([]);
-      render(<CommandPalette {...DEFAULT_PROPS} />);
-      fireEvent.change(screen.getByRole("textbox", { name: "Search workspaces" }), {
-        target: { value: "ab" },
-      });
-      await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
-      expect(mockBackendState.client.searchSessionOutput).not.toHaveBeenCalled();
-    });
-
-    it("clears previously-shown results when a subsequent search request rejects", async () => {
-      mockBackendState.online = true;
-      mockState.workspaces = [makeWorkspace({ id: "ws-open", name: "Open Workspace" })];
-      mockState.layouts = {
-        "ws-open": {
-          root: { id: "leaf-1", type: "leaf", session: { sessionId: "open-sess", kind: "agent", status: "idle" } },
-          activeSessionId: "open-sess",
-        },
-      };
-      mockBackendState.client.searchSessionOutput = vi
-        .fn()
-        .mockResolvedValueOnce([{ sessionId: "open-sess", workspaceId: "ws-open", snippet: "match one" }])
-        .mockRejectedValueOnce(new Error("network error"));
-
-      render(<CommandPalette {...DEFAULT_PROPS} />);
-      const input = screen.getByRole("textbox", { name: "Search workspaces" });
-
-      fireEvent.change(input, { target: { value: "match" } });
-      await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
-      expect(screen.getByRole("option", { name: /match one/i })).toBeInTheDocument();
-
-      fireEvent.change(input, { target: { value: "other" } });
-      await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
-
-      expect(mockBackendState.client.searchSessionOutput).toHaveBeenCalledWith("other");
-      expect(screen.queryByRole("option", { name: /match one/i })).not.toBeInTheDocument();
-      expect(screen.getByRole("dialog")).toBeInTheDocument();
-    });
-
-    it("clears previously-shown results when a new search starts, before the new ones resolve", async () => {
-      mockBackendState.online = true;
-      mockState.workspaces = [makeWorkspace({ id: "ws-open", name: "Open Workspace" })];
-      mockState.layouts = {
-        "ws-open": {
-          root: { id: "leaf-1", type: "leaf", session: { sessionId: "open-sess", kind: "agent", status: "idle" } },
-          activeSessionId: "open-sess",
-        },
-      };
-      let resolveSecond!: (results: unknown[]) => void;
-      mockBackendState.client.searchSessionOutput = vi
-        .fn()
-        .mockResolvedValueOnce([{ sessionId: "open-sess", workspaceId: "ws-open", snippet: "match one" }])
-        .mockImplementationOnce(() => new Promise((resolve) => { resolveSecond = resolve; }));
-
-      render(<CommandPalette {...DEFAULT_PROPS} />);
-      const input = screen.getByRole("textbox", { name: "Search workspaces" });
-
-      fireEvent.change(input, { target: { value: "match" } });
-      await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
-      expect(screen.getByRole("option", { name: /match one/i })).toBeInTheDocument();
-
-      // Start a second search: the stale result must be gone during the loading
-      // window (skeletons render in its place), not linger in the flat item list.
-      fireEvent.change(input, { target: { value: "other" } });
-      await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
-
-      expect(screen.queryByRole("option", { name: /match one/i })).not.toBeInTheDocument();
-      expect(document.querySelectorAll(".animate-pulse").length).toBeGreaterThan(0);
-
-      await act(async () => { resolveSecond([]); await Promise.resolve(); });
-    });
-
-    it("shows a result only when its session has a currently-open pane, and filters out ones that don't", async () => {
-      mockBackendState.online = true;
-      mockBackendState.client.searchSessionOutput = vi.fn().mockResolvedValue([
-        { sessionId: "open-sess", workspaceId: "ws-open", snippet: "match one" },
-        { sessionId: "closed-sess", workspaceId: "ws-open", snippet: "match two" },
-      ]);
-      mockState.workspaces = [makeWorkspace({ id: "ws-open", name: "Open Workspace" })];
-      mockState.layouts = {
-        "ws-open": {
-          root: { id: "leaf-1", type: "leaf", session: { sessionId: "open-sess", kind: "agent", status: "idle" } },
-          activeSessionId: "open-sess",
-        },
-      };
-      render(<CommandPalette {...DEFAULT_PROPS} />);
-      fireEvent.change(screen.getByRole("textbox", { name: "Search workspaces" }), {
-        target: { value: "match" },
-      });
-      await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
-
-      expect(screen.getByRole("option", { name: /match one/i })).toBeInTheDocument();
-      expect(screen.queryByRole("option", { name: /match two/i })).not.toBeInTheDocument();
-    });
-
-    it("clicking a result focuses its pane's workspace and session, then closes", async () => {
-      mockBackendState.online = true;
-      mockBackendState.client.searchSessionOutput = vi.fn().mockResolvedValue([
-        { sessionId: "open-sess", workspaceId: "ws-open", snippet: "match one" },
-      ]);
-      mockState.workspaces = [makeWorkspace({ id: "ws-open", name: "Open Workspace" })];
-      mockState.layouts = {
-        "ws-open": {
-          root: { id: "leaf-1", type: "leaf", session: { sessionId: "open-sess", kind: "agent", status: "idle" } },
-          activeSessionId: "open-sess",
-        },
-      };
-      render(<CommandPalette {...DEFAULT_PROPS} />);
-      fireEvent.change(screen.getByRole("textbox", { name: "Search workspaces" }), {
-        target: { value: "match" },
-      });
-      await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
-
-      fireEvent.click(screen.getByRole("option", { name: /match one/i }).querySelector("button")!);
-
-      expect(DEFAULT_PROPS.onSelectWorkspace).toHaveBeenCalledWith("ws-open");
-      expect(mockState.focusSession).toHaveBeenCalledWith("ws-open", "open-sess");
-      expect(DEFAULT_PROPS.onClose).toHaveBeenCalledTimes(1);
-    });
   });
 
   describe("Recent sessions (MRU)", () => {

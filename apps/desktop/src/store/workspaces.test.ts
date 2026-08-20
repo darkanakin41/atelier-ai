@@ -24,29 +24,6 @@ vi.mock("@tauri-apps/plugin-store", () => ({
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mockInvoke }));
 
-const { mockClient, mockMarkOnline, mockMarkOffline } = vi.hoisted(() => ({
-  mockClient: {
-    health: vi.fn(),
-    getWorkspaces: vi.fn(),
-    createWorkspace: vi.fn(),
-    updateWorkspace: vi.fn(),
-    deleteWorkspace: vi.fn(),
-  },
-  mockMarkOnline: vi.fn(),
-  mockMarkOffline: vi.fn(),
-}));
-
-const mockBackendState = { client: mockClient, online: false, markOnline: mockMarkOnline, markOffline: mockMarkOffline };
-
-vi.mock("./backend", () => ({
-  useBackend: { getState: () => mockBackendState },
-}));
-
-const mockMachineState = vi.hoisted(() => ({ machineId: null as string | null }));
-vi.mock("./machine", () => ({
-  useMachine: { getState: () => mockMachineState },
-}));
-
 const { mockToast } = vi.hoisted(() => ({
   mockToast: Object.assign(vi.fn().mockReturnValue("toast-id-1"), {
     dismiss: vi.fn(),
@@ -54,8 +31,9 @@ const { mockToast } = vi.hoisted(() => ({
 }));
 vi.mock("sonner", () => ({ toast: mockToast }));
 
-const { useWorkspaces, useActiveWorkspace, useActiveLayout, useBlockedSessionCount, useLastFocusedTerminalPane } =
+const { useWorkspaces, useActiveWorkspace, useActiveLayout, useBlockedSessionCount, useLastFocusedTerminalPane, findOrCreateProjectByFolder } =
   await import("./workspaces");
+const { useProjects } = await import("./projects");
 
 const layoutOf = (wsId: string) => useWorkspaces.getState().layouts[wsId];
 const leavesOf = (wsId: string) => collectLeaves(layoutOf(wsId).root);
@@ -72,14 +50,13 @@ function reset() {
     restorable: {},
     lastFocusedTerminalPane: {},
     loaded: false,
-    pendingSync: [],
     previewDetections: {},
   } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+  useProjects.setState({ projects: [], loaded: false });
 }
 
 function seedStore(data: Record<string, unknown>) {
   mockGet.mockImplementation((key: string) => Promise.resolve(data[key] ?? null));
-  mockClient.getWorkspaces.mockRejectedValue(new Error("offline"));
 }
 
 function lastSavedSessions() {
@@ -94,21 +71,10 @@ function makeWs(overrides = {}) {
     name: "My Project",
     folder: "/home/user/project",
     agentId: "claude" as const,
+    projectId: "p1",
     createdAt: Date.now(),
     sessionCount: 0,
     ...overrides,
-  };
-}
-
-function makeBackendWs(id = crypto.randomUUID()) {
-  return {
-    id,
-    name: "Backend WS",
-    folder: "/srv/project",
-    agentId: "claude",
-    remoteHost: null,
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
   };
 }
 
@@ -117,15 +83,6 @@ beforeEach(() => {
   mockGet.mockReset();
   mockSet.mockReset();
   mockSave.mockReset();
-  mockClient.health.mockReset();
-  mockClient.getWorkspaces.mockReset();
-  mockClient.createWorkspace.mockReset();
-  mockClient.updateWorkspace.mockReset();
-  mockClient.deleteWorkspace.mockReset();
-  mockMarkOnline.mockReset();
-  mockMarkOffline.mockReset();
-  mockBackendState.online = false;
-  mockMachineState.machineId = null;
 });
 
 // --- load() ---
@@ -137,7 +94,6 @@ describe("useWorkspaces.load", () => {
       if (key === "workspaces") return Promise.resolve(cached);
       return Promise.resolve(null);
     });
-    mockClient.getWorkspaces.mockResolvedValue([]);
 
     await useWorkspaces.getState().load();
     expect(useWorkspaces.getState().loaded).toBe(true);
@@ -150,7 +106,6 @@ describe("useWorkspaces.load", () => {
       if (key === "workspaces") return Promise.resolve([legacy]);
       return Promise.resolve(null);
     });
-    mockClient.getWorkspaces.mockRejectedValue(new Error("offline"));
 
     await useWorkspaces.getState().load();
 
@@ -158,69 +113,19 @@ describe("useWorkspaces.load", () => {
     expect(useWorkspaces.getState().workspaces[0].folders).toBeUndefined();
   });
 
-  it("preserves a cached workspace's `folders` through the backend-unreachable fallback", async () => {
+  it("preserves a cached workspace's `folders`", async () => {
     const cached = [makeWs({ folders: ["/repo/frontend", "/repo/backend"] })];
     mockGet.mockImplementation((key: string) => {
       if (key === "workspaces") return Promise.resolve(cached);
       return Promise.resolve(null);
     });
-    mockClient.getWorkspaces.mockRejectedValue(new Error("offline"));
 
     await useWorkspaces.getState().load();
 
     expect(useWorkspaces.getState().workspaces[0].folders).toEqual(["/repo/frontend", "/repo/backend"]);
   });
 
-  it("merges backend workspaces with local env/sessionCount", async () => {
-    const id = crypto.randomUUID();
-    const cached = [makeWs({ id, env: { FOO: "bar" }, sessionCount: 3 })];
-    const bw = makeBackendWs(id);
-    mockGet.mockImplementation((key: string) => {
-      if (key === "workspaces") return Promise.resolve(cached);
-      return Promise.resolve(null);
-    });
-    mockClient.getWorkspaces.mockResolvedValue([bw]);
-
-    await useWorkspaces.getState().load();
-
-    const ws = useWorkspaces.getState().workspaces.find((w) => w.id === id);
-    expect(ws?.name).toBe(bw.name);
-    expect(ws?.env).toEqual({ FOO: "bar" });
-    expect(ws?.sessionCount).toBe(3);
-    expect(mockMarkOnline).toHaveBeenCalled();
-  });
-
-  it("maps homeMachineId from the backend row", async () => {
-    const id = crypto.randomUUID();
-    const cached = [makeWs({ id })];
-    const bw = { ...makeBackendWs(id), homeMachineId: "machine-1" };
-    mockGet.mockImplementation((key: string) => {
-      if (key === "workspaces") return Promise.resolve(cached);
-      return Promise.resolve(null);
-    });
-    mockClient.getWorkspaces.mockResolvedValue([bw]);
-
-    await useWorkspaces.getState().load();
-
-    const ws = useWorkspaces.getState().workspaces.find((w) => w.id === id);
-    expect(ws?.homeMachineId).toBe("machine-1");
-  });
-
-  it("falls back to local cache when backend is unreachable", async () => {
-    const cached = [makeWs()];
-    mockGet.mockImplementation((key: string) => {
-      if (key === "workspaces") return Promise.resolve(cached);
-      return Promise.resolve(null);
-    });
-    mockClient.getWorkspaces.mockRejectedValue(new Error("ECONNREFUSED"));
-
-    await useWorkspaces.getState().load();
-
-    expect(useWorkspaces.getState().workspaces).toHaveLength(1);
-    expect(mockMarkOffline).toHaveBeenCalled();
-  });
-
-  it("restores the previously active workspace when the backend is reachable", async () => {
+  it("restores the previously active workspace", async () => {
     const id = crypto.randomUUID();
     const ws = makeWs({ id });
     mockGet.mockImplementation((key: string) => {
@@ -228,22 +133,6 @@ describe("useWorkspaces.load", () => {
       if (key === "active-workspace") return Promise.resolve(id);
       return Promise.resolve(null);
     });
-    mockClient.getWorkspaces.mockResolvedValue([makeBackendWs(id)]);
-
-    await useWorkspaces.getState().load();
-
-    expect(useWorkspaces.getState().activeId).toBe(id);
-  });
-
-  it("restores the previously active workspace when the backend is unreachable", async () => {
-    const id = crypto.randomUUID();
-    const ws = makeWs({ id });
-    mockGet.mockImplementation((key: string) => {
-      if (key === "workspaces") return Promise.resolve([ws]);
-      if (key === "active-workspace") return Promise.resolve(id);
-      return Promise.resolve(null);
-    });
-    mockClient.getWorkspaces.mockRejectedValue(new Error("ECONNREFUSED"));
 
     await useWorkspaces.getState().load();
 
@@ -258,7 +147,6 @@ describe("useWorkspaces.load", () => {
       if (key === "active-workspace") return Promise.resolve("ws-deleted");
       return Promise.resolve(null);
     });
-    mockClient.getWorkspaces.mockResolvedValue([makeBackendWs(id)]);
 
     await useWorkspaces.getState().load();
 
@@ -271,45 +159,10 @@ describe("useWorkspaces.load", () => {
       if (key === "workspaces") return Promise.resolve(cached);
       return Promise.resolve(null);
     });
-    mockClient.getWorkspaces.mockResolvedValue([]);
 
     await useWorkspaces.getState().load();
 
     expect(useWorkspaces.getState().activeId).toBeUndefined();
-  });
-
-  it("migrates local workspaces to empty backend on first connect", async () => {
-    const cached = [makeWs({ id: "fixed-id" })];
-    mockGet.mockImplementation((key: string) => {
-      if (key === "workspaces") return Promise.resolve(cached);
-      return Promise.resolve(null);
-    });
-    mockClient.getWorkspaces.mockResolvedValue([]);
-    mockClient.createWorkspace.mockResolvedValue({});
-
-    await useWorkspaces.getState().load();
-
-    expect(mockClient.createWorkspace).toHaveBeenCalledTimes(1);
-    expect(mockClient.createWorkspace).toHaveBeenCalledWith(
-      expect.objectContaining({ id: "fixed-id" }),
-    );
-  });
-
-  it("flushes pending sync queue on load when backend is reachable", async () => {
-    const id = crypto.randomUUID();
-    const cached = [makeWs({ id })];
-    mockGet.mockImplementation((key: string) => {
-      if (key === "workspaces") return Promise.resolve(cached);
-      if (key === "workspace-pending") return Promise.resolve([id]);
-      return Promise.resolve(null);
-    });
-    mockClient.getWorkspaces.mockResolvedValue([makeBackendWs(id)]);
-    mockClient.updateWorkspace.mockResolvedValue({});
-
-    await useWorkspaces.getState().load();
-
-    expect(mockClient.updateWorkspace).toHaveBeenCalledWith(id, expect.any(Object));
-    expect(useWorkspaces.getState().pendingSync).toHaveLength(0);
   });
 
   it("load() reads saved-sessions into restorable without mounting sessions", async () => {
@@ -360,47 +213,149 @@ describe("useWorkspaces.load", () => {
   });
 });
 
-// --- probe() ---
+// --- load() project migration (migrateToProjects) ---
 
-describe("useWorkspaces.probe", () => {
-  it("marks online when health check succeeds", async () => {
-    mockClient.health.mockResolvedValue({ status: "ok" });
-    await useWorkspaces.getState().probe();
-    expect(mockMarkOnline).toHaveBeenCalled();
+describe("useWorkspaces.load — legacy workspaces migrate to Projects", () => {
+  it("backfills a projectId derived from the folder-name heuristic when no groupOverride is set", async () => {
+    seedStore({
+      workspaces: [{ id: "w1", name: "W1", folder: "/home/me/atelier-ai", agentId: "claude", createdAt: 1, sessionCount: 0 }],
+    });
+    await useWorkspaces.getState().load();
+    const ws = useWorkspaces.getState().workspaces[0];
+    expect(ws.projectId).toBeTruthy();
+    const project = useProjects.getState().projects.find((p) => p.id === ws.projectId);
+    expect(project?.name).toBe("atelier-ai");
+    expect(project?.folders).toEqual(["/home/me/atelier-ai"]);
+    expect(project?.defaultAgentId).toBe("claude");
   });
 
-  it("marks offline when health check fails", async () => {
-    mockClient.health.mockRejectedValue(new Error("down"));
-    await useWorkspaces.getState().probe();
-    expect(mockMarkOffline).toHaveBeenCalled();
+  it("uses the legacy groupOverride as the project name when present, and strips groupOverride from the workspace", async () => {
+    seedStore({
+      workspaces: [{ id: "w1", name: "W1", folder: "/home/me/repo", agentId: "claude", createdAt: 1, sessionCount: 0, groupOverride: "Personal" }],
+    });
+    await useWorkspaces.getState().load();
+    const ws = useWorkspaces.getState().workspaces[0] as { groupOverride?: string; projectId: string };
+    expect(ws.groupOverride).toBeUndefined();
+    const project = useProjects.getState().projects.find((p) => p.id === ws.projectId);
+    expect(project?.name).toBe("Personal");
   });
 
-  it("syncs pending mutations when transitioning from offline to online", async () => {
-    const id = crypto.randomUUID();
-    useWorkspaces.setState({
-      workspaces: [makeWs({ id })],
-      pendingSync: [id],
-    } as Parameters<typeof useWorkspaces.setState>[0]);
-    mockBackendState.online = false;
-    mockClient.health.mockResolvedValue({ status: "ok" });
-    mockClient.updateWorkspace.mockResolvedValue({});
-
-    await useWorkspaces.getState().probe();
-
-    expect(mockClient.updateWorkspace).toHaveBeenCalledWith(id, expect.any(Object));
-    expect(useWorkspaces.getState().pendingSync).toHaveLength(0);
+  it("merges legacy workspaces sharing the same derived label and host into one project", async () => {
+    seedStore({
+      workspaces: [
+        { id: "w1", name: "W1", folder: "/repo/atelier-ai", agentId: "claude", createdAt: 1, sessionCount: 0 },
+        { id: "w2", name: "W2", folder: "/other/atelier-ai", agentId: "opencode", createdAt: 2, sessionCount: 0 },
+      ],
+    });
+    await useWorkspaces.getState().load();
+    const [w1, w2] = useWorkspaces.getState().workspaces;
+    expect(w1.projectId).toBe(w2.projectId);
+    expect(useProjects.getState().projects).toHaveLength(1);
   });
 
-  it("does not sync if already online", async () => {
-    mockBackendState.online = true;
-    const id = crypto.randomUUID();
-    useWorkspaces.setState({ pendingSync: [id] } as Parameters<typeof useWorkspaces.setState>[0]);
-    mockClient.health.mockResolvedValue({ status: "ok" });
+  it("keeps legacy workspaces with the same label but different hosts in separate projects", async () => {
+    seedStore({
+      workspaces: [
+        { id: "w1", name: "W1", folder: "/repo/api", agentId: "claude", createdAt: 1, sessionCount: 0 },
+        { id: "w2", name: "W2", folder: "/repo/api", agentId: "claude", createdAt: 2, sessionCount: 0, remoteHost: "prod" },
+      ],
+    });
+    await useWorkspaces.getState().load();
+    const [w1, w2] = useWorkspaces.getState().workspaces;
+    expect(w1.projectId).not.toBe(w2.projectId);
+    expect(useProjects.getState().projects).toHaveLength(2);
+  });
 
-    await useWorkspaces.getState().probe();
+  it("reuses an existing project matching (label, host) and adds the folder to it rather than duplicating the project", async () => {
+    seedStore({
+      projects: [{ id: "existing", name: "atelier-ai", folders: ["/repo/atelier-ai"], defaultAgentId: "claude", createdAt: 0 }],
+      workspaces: [{ id: "w1", name: "W1", folder: "/other/atelier-ai", agentId: "claude", createdAt: 1, sessionCount: 0 }],
+    });
+    await useWorkspaces.getState().load();
+    const ws = useWorkspaces.getState().workspaces[0];
+    expect(ws.projectId).toBe("existing");
+    expect(useProjects.getState().projects).toHaveLength(1);
+    expect(useProjects.getState().projects[0].folders).toEqual(["/repo/atelier-ai", "/other/atelier-ai"]);
+  });
 
-    expect(mockClient.updateWorkspace).not.toHaveBeenCalled();
-    expect(mockClient.createWorkspace).not.toHaveBeenCalled();
+  it("does not re-migrate workspaces that already have a projectId", async () => {
+    seedStore({ workspaces: [makeWs({ id: "w1", projectId: "p1" })] });
+    await useWorkspaces.getState().load();
+    expect(useWorkspaces.getState().workspaces[0].projectId).toBe("p1");
+    expect(useProjects.getState().projects).toHaveLength(0);
+  });
+
+  it("drops legacy board-type workspaces instead of coercing them into a broken workbench", async () => {
+    seedStore({
+      workspaces: [
+        { id: "w1", type: "board", name: "Old Board", folder: "", agentId: "claude", createdAt: 1, sessionCount: 0 },
+        makeWs({ id: "w2" }),
+      ],
+    });
+    await useWorkspaces.getState().load();
+    const ids = useWorkspaces.getState().workspaces.map((w) => w.id);
+    expect(ids).toEqual(["w2"]);
+  });
+
+  it("drops legacy board-type history snapshots", async () => {
+    seedStore({
+      "workspace-history": [
+        { id: "h1", type: "board", name: "Old Board", folder: "", agentId: "claude", lastOpenedAt: 1 },
+        { id: "h2", name: "Old Session", folder: "/repo", agentId: "claude", lastOpenedAt: 2 },
+      ],
+    });
+    await useWorkspaces.getState().load();
+    const ids = useWorkspaces.getState().history.map((h) => h.id);
+    expect(ids).toEqual(["h2"]);
+  });
+
+  it("fails soft — sets loaded=true even when the migration throws", async () => {
+    seedStore({
+      workspaces: [{ id: "w1", name: "W1", folder: "/repo/api", agentId: "claude", createdAt: 1, sessionCount: 0 }],
+    });
+    const createSpy = vi.spyOn(useProjects.getState(), "create").mockRejectedValueOnce(new Error("disk full"));
+    await useWorkspaces.getState().load();
+    expect(useWorkspaces.getState().loaded).toBe(true);
+    expect(useWorkspaces.getState().workspaces[0].projectId).toBeUndefined();
+    createSpy.mockRestore();
+  });
+});
+
+describe("findOrCreateProjectByFolder", () => {
+  it("creates a new project when none matches the derived label and host", async () => {
+    seedStore({});
+    const id = await findOrCreateProjectByFolder("/repo/atelier-ai", "claude");
+    const project = useProjects.getState().projects.find((p) => p.id === id);
+    expect(project).toMatchObject({ name: "atelier-ai", host: undefined, defaultAgentId: "claude" });
+  });
+
+  it("reuses an existing project matching (label, host) and adds the folder if missing", async () => {
+    seedStore({
+      projects: [{ id: "existing", name: "atelier-ai", folders: ["/repo/atelier-ai"], defaultAgentId: "claude", createdAt: 0 }],
+    });
+    await useProjects.getState().load();
+    const id = await findOrCreateProjectByFolder("/other/atelier-ai", "claude");
+    expect(id).toBe("existing");
+    expect(useProjects.getState().projects[0].folders).toEqual(["/repo/atelier-ai", "/other/atelier-ai"]);
+  });
+
+  it("does not duplicate a folder already present on the matched project", async () => {
+    seedStore({
+      projects: [{ id: "existing", name: "atelier-ai", folders: ["/repo/atelier-ai"], defaultAgentId: "claude", createdAt: 0 }],
+    });
+    await useProjects.getState().load();
+    await findOrCreateProjectByFolder("/repo/atelier-ai", "claude");
+    expect(useProjects.getState().projects[0].folders).toEqual(["/repo/atelier-ai"]);
+  });
+
+  it("treats the same label on a different host as a different project", async () => {
+    seedStore({
+      projects: [{ id: "local", name: "api", folders: ["/repo/api"], defaultAgentId: "claude", createdAt: 0 }],
+    });
+    await useProjects.getState().load();
+    const id = await findOrCreateProjectByFolder("/repo/api", "claude", "prod");
+    expect(id).not.toBe("local");
+    expect(useProjects.getState().projects).toHaveLength(2);
   });
 });
 
@@ -408,68 +363,25 @@ describe("useWorkspaces.probe", () => {
 
 describe("useWorkspaces.create", () => {
   it("adds workspace to state and returns its id", async () => {
-    mockClient.createWorkspace.mockResolvedValue({});
     const id = await useWorkspaces.getState().create({
       name: "New WS",
       folder: "/tmp/ws",
       agentId: "claude",
+      projectId: "p1",
     });
     expect(useWorkspaces.getState().workspaces).toHaveLength(1);
     expect(useWorkspaces.getState().workspaces[0].id).toBe(id);
   });
 
-  it("posts to backend when online", async () => {
-    mockClient.createWorkspace.mockResolvedValue({});
-    await useWorkspaces.getState().create({ name: "W", folder: "/f", agentId: "claude" });
-    expect(mockClient.createWorkspace).toHaveBeenCalledTimes(1);
-    expect(mockMarkOnline).toHaveBeenCalled();
-  });
-
-  it("queues workspace id in pendingSync when backend is unreachable", async () => {
-    mockClient.createWorkspace.mockRejectedValue(new Error("offline"));
-    const id = await useWorkspaces.getState().create({ name: "W", folder: "/f", agentId: "claude" });
-    expect(useWorkspaces.getState().pendingSync).toContain(id);
-    expect(mockMarkOffline).toHaveBeenCalled();
-  });
-
-  it("homes a local workspace on this machine when paired", async () => {
-    mockMachineState.machineId = "this-machine";
-    mockClient.createWorkspace.mockResolvedValue({});
-    await useWorkspaces.getState().create({ name: "W", folder: "/f", agentId: "claude" });
-    expect(useWorkspaces.getState().workspaces[0].homeMachineId).toBe("this-machine");
-    expect(mockClient.createWorkspace).toHaveBeenCalledWith(
-      expect.objectContaining({ homeMachineId: "this-machine" }),
-    );
-  });
-
-  it("leaves homeMachineId null for a local workspace when unpaired", async () => {
-    mockClient.createWorkspace.mockResolvedValue({});
-    await useWorkspaces.getState().create({ name: "W", folder: "/f", agentId: "claude" });
-    expect(useWorkspaces.getState().workspaces[0].homeMachineId).toBeNull();
-  });
-
-  it("leaves homeMachineId null for an SSH (remoteHost) workspace even when paired", async () => {
-    mockMachineState.machineId = "this-machine";
-    mockClient.createWorkspace.mockResolvedValue({});
-    await useWorkspaces.getState().create({ name: "W", folder: "/f", agentId: "claude", remoteHost: "myserver" });
-    expect(useWorkspaces.getState().workspaces[0].homeMachineId).toBeNull();
-    expect(mockClient.createWorkspace).toHaveBeenCalledWith(
-      expect.objectContaining({ homeMachineId: null }),
-    );
-  });
-
-  it("stores `folders` locally without sending it to the backend", async () => {
-    mockClient.createWorkspace.mockResolvedValue({});
+  it("stores `folders` locally", async () => {
     const id = await useWorkspaces.getState().create({
       name: "W",
       folder: "/repo/frontend",
       folders: ["/repo/backend", "/repo/shared"],
       agentId: "claude",
+      projectId: "p1",
     });
     expect(useWorkspaces.getState().workspaces[0].folders).toEqual(["/repo/backend", "/repo/shared"]);
-    expect(mockClient.createWorkspace).toHaveBeenCalledWith(
-      expect.not.objectContaining({ folders: expect.anything() }),
-    );
     expect(mockSet).toHaveBeenCalledWith(
       "workspaces",
       expect.arrayContaining([expect.objectContaining({ id, folders: ["/repo/backend", "/repo/shared"] })]),
@@ -477,8 +389,7 @@ describe("useWorkspaces.create", () => {
   });
 
   it("leaves folders undefined when not provided", async () => {
-    mockClient.createWorkspace.mockResolvedValue({});
-    await useWorkspaces.getState().create({ name: "W", folder: "/f", agentId: "claude" });
+    await useWorkspaces.getState().create({ name: "W", folder: "/f", agentId: "claude", projectId: "p1" });
     expect(useWorkspaces.getState().workspaces[0].folders).toBeUndefined();
   });
 });
@@ -489,28 +400,9 @@ describe("useWorkspaces.rename", () => {
   it("updates workspace name in state", async () => {
     const ws = makeWs({ id: "ws-1" });
     useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
-    mockClient.updateWorkspace.mockResolvedValue({});
 
     await useWorkspaces.getState().rename("ws-1", "Renamed");
     expect(useWorkspaces.getState().workspaces[0].name).toBe("Renamed");
-  });
-
-  it("patches name on backend", async () => {
-    const ws = makeWs({ id: "ws-1" });
-    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
-    mockClient.updateWorkspace.mockResolvedValue({});
-
-    await useWorkspaces.getState().rename("ws-1", "Renamed");
-    expect(mockClient.updateWorkspace).toHaveBeenCalledWith("ws-1", { name: "Renamed" });
-  });
-
-  it("adds to pendingSync when backend is unreachable", async () => {
-    const ws = makeWs({ id: "ws-1" });
-    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
-    mockClient.updateWorkspace.mockRejectedValue(new Error("offline"));
-
-    await useWorkspaces.getState().rename("ws-1", "Renamed");
-    expect(useWorkspaces.getState().pendingSync).toContain("ws-1");
   });
 });
 
@@ -524,8 +416,6 @@ describe("useWorkspaces.updateConfig", () => {
     await useWorkspaces.getState().updateConfig("ws-1", { env: { KEY: "value" } });
 
     expect(useWorkspaces.getState().workspaces[0].env).toEqual({ KEY: "value" });
-    expect(mockClient.updateWorkspace).not.toHaveBeenCalled();
-    expect(mockClient.createWorkspace).not.toHaveBeenCalled();
   });
 
   it("clears env when an empty object is passed", async () => {
@@ -577,8 +467,6 @@ describe("useWorkspaces.togglePin", () => {
     await useWorkspaces.getState().togglePin("ws-1");
 
     expect(useWorkspaces.getState().workspaces[0].pinned).toBe(true);
-    expect(mockClient.updateWorkspace).not.toHaveBeenCalled();
-    expect(mockClient.createWorkspace).not.toHaveBeenCalled();
   });
 
   it("unpins a pinned workspace", async () => {
@@ -682,8 +570,6 @@ describe("useWorkspaces.toggleMute", () => {
     await useWorkspaces.getState().toggleMute("ws-1");
 
     expect(useWorkspaces.getState().workspaces[0].muted).toBe(true);
-    expect(mockClient.updateWorkspace).not.toHaveBeenCalled();
-    expect(mockClient.createWorkspace).not.toHaveBeenCalled();
   });
 
   it("unmutes a muted workspace", async () => {
@@ -715,62 +601,59 @@ describe("useWorkspaces.toggleMute", () => {
   });
 });
 
+// --- setProject() ---
+
+describe("useWorkspaces.setProject", () => {
+  it("sets a workspace's project id locally", async () => {
+    const ws = makeWs({ id: "ws-1", projectId: "p1" });
+    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
+
+    await useWorkspaces.getState().setProject("ws-1", "p2");
+
+    expect(useWorkspaces.getState().workspaces[0].projectId).toBe("p2");
+  });
+
+  it("persists the updated workspaces to the local cache", async () => {
+    const ws = makeWs({ id: "ws-1", projectId: "p1" });
+    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
+
+    await useWorkspaces.getState().setProject("ws-1", "p2");
+
+    expect(mockSet).toHaveBeenCalledWith("workspaces", [{ ...ws, projectId: "p2" }]);
+  });
+
+  it("leaves other workspaces untouched", async () => {
+    const ws1 = makeWs({ id: "ws-1", projectId: "p1" });
+    const ws2 = makeWs({ id: "ws-2", projectId: "p1" });
+    useWorkspaces.setState({ workspaces: [ws1, ws2] } as Parameters<typeof useWorkspaces.setState>[0]);
+
+    await useWorkspaces.getState().setProject("ws-1", "p2");
+
+    expect(useWorkspaces.getState().workspaces.find((w) => w.id === "ws-2")?.projectId).toBe("p1");
+  });
+});
+
 // --- updateAgent() ---
 
 describe("useWorkspaces.updateAgent", () => {
-  it("updates agentId in state and patches backend", async () => {
+  it("updates agentId in state", async () => {
     const ws = makeWs({ id: "ws-1", agentId: "claude" as const });
     useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
-    mockClient.updateWorkspace.mockResolvedValue({});
 
     await useWorkspaces.getState().updateAgent("ws-1", "claude");
     expect(useWorkspaces.getState().workspaces[0].agentId).toBe("claude");
-    expect(mockClient.updateWorkspace).toHaveBeenCalledWith("ws-1", { agentId: "claude" });
-  });
-
-  it("calls markOffline when backend rejects", async () => {
-    const ws = makeWs({ id: "ws-1", agentId: "claude" as const });
-    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
-    mockClient.updateWorkspace.mockRejectedValue(new Error("offline"));
-
-    await useWorkspaces.getState().updateAgent("ws-1", "claude");
-    expect(mockMarkOffline).toHaveBeenCalled();
-  });
-
-  it("adds workspaceId to pendingSync when backend rejects", async () => {
-    const ws = makeWs({ id: "ws-1", agentId: "claude" as const });
-    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
-    mockClient.updateWorkspace.mockRejectedValue(new Error("offline"));
-
-    await useWorkspaces.getState().updateAgent("ws-1", "claude");
-    expect(useWorkspaces.getState().pendingSync).toContain("ws-1");
-  });
-
-  it("does not duplicate workspaceId in pendingSync when already pending", async () => {
-    const ws = makeWs({ id: "ws-1", agentId: "claude" as const });
-    useWorkspaces.setState({
-      workspaces: [ws],
-      pendingSync: ["ws-1"],
-    } as Parameters<typeof useWorkspaces.setState>[0]);
-    mockClient.updateWorkspace.mockRejectedValue(new Error("offline"));
-
-    await useWorkspaces.getState().updateAgent("ws-1", "claude");
-    const pending = useWorkspaces.getState().pendingSync;
-    expect(pending.filter((id) => id === "ws-1")).toHaveLength(1);
   });
 });
 
 // --- remove() ---
 
 describe("useWorkspaces.remove", () => {
-  it("removes workspace from state and calls DELETE on backend", async () => {
+  it("removes workspace from state", async () => {
     const ws = makeWs({ id: "ws-1" });
     useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
-    mockClient.deleteWorkspace.mockResolvedValue(undefined);
 
     await useWorkspaces.getState().remove("ws-1");
     expect(useWorkspaces.getState().workspaces).toHaveLength(0);
-    expect(mockClient.deleteWorkspace).toHaveBeenCalledWith("ws-1");
   });
 
   it("clears activeId when the active workspace is removed", async () => {
@@ -779,7 +662,6 @@ describe("useWorkspaces.remove", () => {
       workspaces: [ws],
       activeId: "ws-1",
     } as Parameters<typeof useWorkspaces.setState>[0]);
-    mockClient.deleteWorkspace.mockResolvedValue(undefined);
 
     await useWorkspaces.getState().remove("ws-1");
     expect(useWorkspaces.getState().activeId).toBeUndefined();
@@ -791,7 +673,6 @@ describe("useWorkspaces.remove", () => {
       workspaces: [ws],
       activeId: "ws-1",
     } as Parameters<typeof useWorkspaces.setState>[0]);
-    mockClient.deleteWorkspace.mockResolvedValue(undefined);
 
     await useWorkspaces.getState().remove("ws-1");
     expect(mockSet).toHaveBeenCalledWith("active-workspace", null);
@@ -804,19 +685,9 @@ describe("useWorkspaces.remove", () => {
       workspaces: [active, removed],
       activeId: "ws-1",
     } as Parameters<typeof useWorkspaces.setState>[0]);
-    mockClient.deleteWorkspace.mockResolvedValue(undefined);
 
     await useWorkspaces.getState().remove("ws-2");
     expect(mockSet).not.toHaveBeenCalledWith("active-workspace", expect.anything());
-  });
-
-  it("queues delete in pendingSync when backend is unreachable", async () => {
-    const ws = makeWs({ id: "ws-1" });
-    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
-    mockClient.deleteWorkspace.mockRejectedValue(new Error("offline"));
-
-    await useWorkspaces.getState().remove("ws-1");
-    expect(useWorkspaces.getState().pendingSync).toContain("ws-1");
   });
 
   it("clears scrollback for every pane in the removed workspace's layout", async () => {
@@ -827,7 +698,6 @@ describe("useWorkspaces.remove", () => {
       workspaces: [ws],
       layouts: { "ws-1": { root: { id: "split", type: "split", direction: "horizontal", children: [leafA, leafB], sizes: [0.5, 0.5] } as PaneNode, activeSessionId: "s-a" } },
     } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
-    mockClient.deleteWorkspace.mockResolvedValue(undefined);
     mockInvoke.mockClear();
 
     await useWorkspaces.getState().remove("ws-1");
@@ -1023,14 +893,6 @@ describe("tree layout actions", () => {
     const id = seedActiveWorkspace();
     useWorkspaces.getState().addTerminalSession(id);
     expect(leavesOf(id)[0].session.kind).toBe("terminal");
-  });
-
-  it("addWatchSession seeds a watch-kind leaf carrying the watchSessionId", () => {
-    const id = seedActiveWorkspace();
-    useWorkspaces.getState().addWatchSession(id, "remote-sess-1");
-    expect(leavesOf(id)[0].session.kind).toBe("watch");
-    expect(leavesOf(id)[0].session.watchSessionId).toBe("remote-sess-1");
-    expect(leavesOf(id)[0].session.launchOptions).toBeUndefined();
   });
 
   it("addSession assigns a claudeSessionId to a new agent-kind leaf", () => {
@@ -1433,13 +1295,6 @@ describe("tree layout actions", () => {
       expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(ptyIdFor({ sessionId: terminal }));
     });
 
-    it("addWatchSession seeds the tracker for the new watch-kind pane", () => {
-      const id = seedActiveWorkspace();
-      useWorkspaces.getState().addWatchSession(id, "remote-sess-1");
-      const watch = leavesOf(id)[0].session.sessionId;
-      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(ptyIdFor({ sessionId: watch }));
-    });
-
     it("focusing a terminal-kind pane updates the tracker", () => {
       const id = seedActiveWorkspace();
       useWorkspaces.getState().addSession(id);
@@ -1569,7 +1424,6 @@ describe("tree layout actions", () => {
       useWorkspaces.getState().addTerminalSession(id);
       const terminal = leavesOf(id)[0].session.sessionId;
       expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(ptyIdFor({ sessionId: terminal }));
-      mockClient.deleteWorkspace.mockResolvedValue(undefined);
 
       await useWorkspaces.getState().remove(id);
       expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBeUndefined();
@@ -1580,7 +1434,6 @@ describe("tree layout actions", () => {
       const id = seedActiveWorkspace();
       useWorkspaces.getState().setDetectedPreviewUrl(id, "http://localhost:5173");
       expect(useWorkspaces.getState().previewDetections[id]).toBe("http://localhost:5173");
-      mockClient.deleteWorkspace.mockResolvedValue(undefined);
 
       await useWorkspaces.getState().remove(id);
       expect(Object.prototype.hasOwnProperty.call(useWorkspaces.getState().previewDetections, id)).toBe(false);
@@ -1592,7 +1445,6 @@ describe("tree layout actions", () => {
       useWorkspaces.getState().openPreviewPane(id, "http://localhost:5173");
       expect(useWorkspaces.getState().previewUrls[id]).toBe("http://localhost:5173");
       expect(useWorkspaces.getState().previewFocusRequest[id]).toBeGreaterThan(0);
-      mockClient.deleteWorkspace.mockResolvedValue(undefined);
 
       await useWorkspaces.getState().remove(id);
       expect(Object.prototype.hasOwnProperty.call(useWorkspaces.getState().previewUrls, id)).toBe(false);
@@ -1603,7 +1455,6 @@ describe("tree layout actions", () => {
       const id = seedActiveWorkspace();
       useRecentFiles.getState().add(id, { name: "foo.ts", path: "/project/foo.ts" });
       expect(useRecentFiles.getState().files[id]).toHaveLength(1);
-      mockClient.deleteWorkspace.mockResolvedValue(undefined);
 
       await useWorkspaces.getState().remove(id);
       expect(Object.prototype.hasOwnProperty.call(useRecentFiles.getState().files, id)).toBe(false);
@@ -2207,19 +2058,6 @@ describe("persist side effects", () => {
     expect(saved["ws-1"].root).toEqual(expect.objectContaining({ type: "leaf", kind: "terminal" }));
   });
 
-  it("persistSessions drops watch leaves from the saved blueprint", () => {
-    const ws = makeWs({ id: "ws-1" });
-    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
-    useWorkspaces.getState().open("ws-1");
-    mockSet.mockClear();
-
-    useWorkspaces.getState().addWatchSession("ws-1", "remote-sess-1");
-
-    expect(mockSet.mock.calls.map(([k]) => k)).toContain("saved-sessions");
-    const saved = setLastCallFor("saved-sessions");
-    expect(saved["ws-1"].root).toBeNull();
-  });
-
   it("persistSessions drops script leaves from the saved blueprint", () => {
     const ws = makeWs({ id: "ws-1" });
     useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
@@ -2275,23 +2113,6 @@ describe("persist side effects", () => {
     expect(useWorkspaces.getState().workspaces.find((w) => w.id === "ws-1")!.sessionCount).toBe(1);
     const savedWorkspaces = setLastCallFor("workspaces");
     expect(savedWorkspaces.find((w: { id: string }) => w.id === "ws-1").sessionCount).toBe(1);
-  });
-
-  it("persistSessions reconciles activeSessionId to the surviving pane when the active watch leaf is pruned", () => {
-    const ws = makeWs({ id: "ws-1" });
-    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
-    useWorkspaces.getState().open("ws-1");
-    useWorkspaces.getState().addSession("ws-1");
-    mockSet.mockClear();
-
-    // addWatchSession makes the new watch leaf active; persistSessions prunes it,
-    // so the persisted activeSessionId must fall back to the pre-existing agent pane.
-    useWorkspaces.getState().addWatchSession("ws-1", "remote-sess-1");
-
-    expect(mockSet.mock.calls.map(([k]) => k)).toContain("saved-sessions");
-    const saved = setLastCallFor("saved-sessions");
-    expect(saved["ws-1"].root).toEqual(expect.objectContaining({ type: "leaf", kind: "agent" }));
-    expect(saved["ws-1"].activeIndex).toBe(0);
   });
 
   it("closeSession persists the updated layouts without the removed session", () => {
@@ -2554,7 +2375,6 @@ describe("persist side effects", () => {
     expect(useWorkspaces.getState().layouts.w1.root).toBeNull();
     expect(useWorkspaces.getState().restorable.w2).toEqual(w2Blueprint);
     mockSet.mockClear();
-    mockClient.deleteWorkspace.mockResolvedValue(undefined);
 
     await useWorkspaces.getState().remove("w1");
 
@@ -2572,7 +2392,6 @@ describe("persist side effects", () => {
     useWorkspaces.getState().open("w2");
     useWorkspaces.getState().addSession("w2");
     mockSet.mockClear();
-    mockClient.deleteWorkspace.mockResolvedValue(undefined);
 
     await useWorkspaces.getState().remove("w1");
 
@@ -2915,20 +2734,16 @@ describe("useWorkspaces.jumpToSession", () => {
 // --- launchDefaults ---
 
 describe("useWorkspaces.launchDefaults", () => {
-  it("create stores launchDefaults and keeps them local (not in backend patch)", async () => {
-    mockClient.createWorkspace.mockResolvedValue({});
+  it("create stores launchDefaults", async () => {
     const id = await useWorkspaces.getState().create({
-      name: "w", folder: "/p", agentId: "claude", launchDefaults: { model: "opus" },
+      name: "w", folder: "/p", agentId: "claude", projectId: "p1", launchDefaults: { model: "opus" },
     });
     const ws = useWorkspaces.getState().workspaces.find((w) => w.id === id)!;
     expect(ws.launchDefaults).toEqual({ model: "opus" });
-    expect(mockClient.createWorkspace).toHaveBeenCalledWith(
-      expect.not.objectContaining({ launchDefaults: expect.anything() }),
-    );
   });
 
   it("updateLaunchDefaults stores exactly what's passed", async () => {
-    const id = await useWorkspaces.getState().create({ name: "w", folder: "/p", agentId: "claude" });
+    const id = await useWorkspaces.getState().create({ name: "w", folder: "/p", agentId: "claude", projectId: "p1" });
     await useWorkspaces.getState().updateLaunchDefaults(id, { planMode: true });
     const ws = useWorkspaces.getState().workspaces.find((w) => w.id === id)!;
     expect(ws.launchDefaults).toEqual({ planMode: true });
@@ -2936,7 +2751,7 @@ describe("useWorkspaces.launchDefaults", () => {
 
   it("updateLaunchDefaults stores an empty object as-is (does not clear to undefined)", async () => {
     const id = await useWorkspaces.getState().create({
-      name: "w", folder: "/p", agentId: "claude", launchDefaults: { model: "opus" },
+      name: "w", folder: "/p", agentId: "claude", projectId: "p1", launchDefaults: { model: "opus" },
     });
     await useWorkspaces.getState().updateLaunchDefaults(id, {});
     const ws = useWorkspaces.getState().workspaces.find((w) => w.id === id)!;
@@ -2944,14 +2759,14 @@ describe("useWorkspaces.launchDefaults", () => {
   });
 
   it("updateAccount stores the given accountId", async () => {
-    const id = await useWorkspaces.getState().create({ name: "w", folder: "/p", agentId: "claude" });
+    const id = await useWorkspaces.getState().create({ name: "w", folder: "/p", agentId: "claude", projectId: "p1" });
     await useWorkspaces.getState().updateAccount(id, "acc-1");
     const ws = useWorkspaces.getState().workspaces.find((w) => w.id === id)!;
     expect(ws.accountId).toBe("acc-1");
   });
 
   it("updateAccount clears the accountId when passed undefined", async () => {
-    const id = await useWorkspaces.getState().create({ name: "w", folder: "/p", agentId: "claude" });
+    const id = await useWorkspaces.getState().create({ name: "w", folder: "/p", agentId: "claude", projectId: "p1" });
     await useWorkspaces.getState().updateAccount(id, "acc-1");
     await useWorkspaces.getState().updateAccount(id, undefined);
     const ws = useWorkspaces.getState().workspaces.find((w) => w.id === id)!;
@@ -2987,270 +2802,6 @@ describe("useWorkspaces.launchDefaults", () => {
   });
 });
 
-describe("board spaces", () => {
-  const descriptor = {
-    connectionId: "11111111-1111-4111-8111-111111111111",
-    provider: "gitlab" as const,
-    query: { projectId: "7" },
-  };
-  const boardInput = { name: "Team backlog", ...descriptor };
-
-  function seedState(data: Record<string, unknown>) {
-    useWorkspaces.setState(data as unknown as Parameters<typeof useWorkspaces.setState>[0]);
-  }
-
-  it("createBoard adds a local-only board space and never hits the backend", async () => {
-    const id = await useWorkspaces.getState().createBoard(boardInput);
-    const ws = useWorkspaces.getState().workspaces.find((w) => w.id === id);
-    expect(ws).toMatchObject({ type: "board", name: "Team backlog", folder: "", board: descriptor });
-    expect(mockClient.createWorkspace).not.toHaveBeenCalled();
-    expect(mockSet.mock.calls.some(([k]) => k === "workspaces")).toBe(true);
-  });
-
-  it("updateBoardQuery replaces the stored query", async () => {
-    const id = await useWorkspaces.getState().createBoard(boardInput);
-    await useWorkspaces.getState().updateBoardQuery(id, { projectId: "7", state: "opened" });
-    const ws = useWorkspaces.getState().workspaces.find((w) => w.id === id);
-    expect(ws?.board?.query).toEqual({ projectId: "7", state: "opened" });
-  });
-
-  it("load backfills type:'workbench' on legacy workspaces missing a type", async () => {
-    const legacy = { id: "legacy-1", name: "Old", folder: "/p", agentId: "claude", createdAt: 1, sessionCount: 0 };
-    seedStore({ workspaces: [legacy] });
-    await useWorkspaces.getState().load();
-    expect(useWorkspaces.getState().workspaces.find((w) => w.id === "legacy-1")?.type).toBe("workbench");
-  });
-
-  it("load preserves local board spaces across a backend merge", async () => {
-    const wbId = crypto.randomUUID();
-    const board = { id: "board-1", type: "board", name: "Board", folder: "", agentId: "claude", board: descriptor, createdAt: 2, sessionCount: 0 };
-    const cached = [makeWs({ id: wbId }), board];
-    mockGet.mockImplementation((key: string) => (key === "workspaces" ? Promise.resolve(cached) : Promise.resolve(null)));
-    mockClient.getWorkspaces.mockResolvedValue([makeBackendWs(wbId)]);
-
-    await useWorkspaces.getState().load();
-
-    const ids = useWorkspaces.getState().workspaces.map((w) => w.id);
-    expect(ids).toContain("board-1");
-    expect(ids).toContain(wbId);
-  });
-
-  it("remove on a board space does not call the backend", async () => {
-    const id = await useWorkspaces.getState().createBoard(boardInput);
-    mockClient.deleteWorkspace.mockResolvedValue(undefined);
-
-    await useWorkspaces.getState().remove(id);
-
-    expect(mockClient.deleteWorkspace).not.toHaveBeenCalled();
-    expect(useWorkspaces.getState().workspaces.find((w) => w.id === id)).toBeUndefined();
-  });
-
-  it("open on a board space records it in recent history with type=board", () => {
-    seedState({
-      workspaces: [{ id: "b1", type: "board", name: "B", folder: "", agentId: "claude", board: descriptor, createdAt: 1, sessionCount: 0 }],
-      history: [],
-      layouts: {},
-      restorable: {},
-    });
-    useWorkspaces.getState().open("b1");
-    const history = useWorkspaces.getState().history;
-    expect(history).toHaveLength(1);
-    expect(history[0].id).toBe("b1");
-    expect(history[0].type).toBe("board");
-  });
-
-  it("open on a workbench records it in recent history with type=workbench", () => {
-    seedState({
-      workspaces: [makeWs({ id: "wb1" })],
-      history: [],
-      layouts: {},
-      restorable: {},
-    });
-    useWorkspaces.getState().open("wb1");
-    const history = useWorkspaces.getState().history;
-    expect(history).toHaveLength(1);
-    expect(history[0].id).toBe("wb1");
-    expect(history[0].type).toBe("workbench");
-  });
-
-  it("opening two distinct board spaces with the same name and empty folder keeps both (id-only dedup)", () => {
-    seedState({
-      workspaces: [
-        { id: "b1", type: "board", name: "Sprint", folder: "", agentId: "claude", board: descriptor, createdAt: 1, sessionCount: 0 },
-        { id: "b2", type: "board", name: "Sprint", folder: "", agentId: "claude", board: descriptor, createdAt: 2, sessionCount: 0 },
-      ],
-      history: [],
-      layouts: {},
-      restorable: {},
-    });
-    useWorkspaces.getState().open("b1");
-    useWorkspaces.getState().open("b2");
-    expect(useWorkspaces.getState().history).toHaveLength(2);
-  });
-
-  it("updateBoardQuery leaves a non-board workspace untouched", async () => {
-    seedState({ workspaces: [makeWs({ id: "wb1" })], history: [], layouts: {}, restorable: {} });
-    await useWorkspaces.getState().updateBoardQuery("wb1", { projectId: "9" });
-    const ws = useWorkspaces.getState().workspaces.find((w) => w.id === "wb1");
-    expect(ws).not.toHaveProperty("board");
-  });
-
-  it("updateBoardQuery is a no-op for an unknown id", async () => {
-    const id = await useWorkspaces.getState().createBoard(boardInput);
-    await useWorkspaces.getState().updateBoardQuery("nonexistent", { projectId: "9" });
-    const ws = useWorkspaces.getState().workspaces.find((w) => w.id === id);
-    expect(ws?.board?.query).toEqual({ projectId: "7" });
-  });
-
-  it("migrateWorkspace preserves an already-set board type across load", async () => {
-    const board = { id: "b1", type: "board", name: "B", folder: "", agentId: "claude", board: descriptor, createdAt: 1, sessionCount: 0 };
-    seedStore({ workspaces: [board] });
-    await useWorkspaces.getState().load();
-    expect(useWorkspaces.getState().workspaces.find((w) => w.id === "b1")?.type).toBe("board");
-  });
-
-  it("load does not push board spaces to an empty backend", async () => {
-    const wbId = crypto.randomUUID();
-    const board = { id: "board-1", type: "board", name: "Board", folder: "", agentId: "claude", board: descriptor, createdAt: 2, sessionCount: 0 };
-    const cached = [makeWs({ id: wbId }), board];
-    mockGet.mockImplementation((key: string) => (key === "workspaces" ? Promise.resolve(cached) : Promise.resolve(null)));
-    mockClient.getWorkspaces.mockResolvedValue([]);
-    mockClient.createWorkspace.mockResolvedValue({});
-
-    await useWorkspaces.getState().load();
-
-    expect(mockClient.createWorkspace).toHaveBeenCalledTimes(1);
-    expect(mockClient.createWorkspace).toHaveBeenCalledWith(expect.objectContaining({ id: wbId }));
-  });
-});
-
-describe("sendTicketToAgent", () => {
-  const ticket = {
-    id: "7/1",
-    key: "PROJ-1",
-    title: "Fix",
-    description: "d",
-    status: "opened",
-    url: "https://gl/x",
-    assignee: null,
-    labels: [],
-    parent: null,
-    children: [],
-    comments: [],
-  };
-  const instruction = "Read ./.atelier/TICKET-PROJ-1.md and start working on it.";
-
-  function seed(workspaces: unknown[]) {
-    useWorkspaces.setState({
-      workspaces,
-      history: [],
-      layouts: {},
-      restorable: {},
-      loaded: true,
-      pendingSync: [],
-    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
-  }
-
-  beforeEach(() => {
-    mockInvoke.mockReset();
-    mockInvoke.mockResolvedValue(undefined);
-  });
-
-  it("writes TICKET.md and seeds an agent session in an existing workbench", async () => {
-    seed([makeWs({ id: "wb1", folder: "/home/p" })]);
-    await useWorkspaces.getState().sendTicketToAgent({
-      ticket,
-      target: { kind: "existing", workspaceId: "wb1" },
-      connectionId: "conn1",
-      provider: "gitlab",
-    });
-
-    expect(mockInvoke).toHaveBeenCalledWith(
-      "write_atelier_file",
-      expect.objectContaining({
-        folder: "/home/p",
-        relPath: ".atelier/TICKET-PROJ-1.md",
-        content: expect.stringContaining("**Key:** PROJ-1"),
-      }),
-    );
-    const leaves = collectLeaves(useWorkspaces.getState().layouts["wb1"].root);
-    const agentLeaf = leaves.find((l) => l.session.kind === "agent")!;
-    expect(agentLeaf.session.initialPrompt).toBe(instruction);
-    expect(useWorkspaces.getState().activeId).toBe("wb1");
-  });
-
-  it("stamps the created session with linkedTicket", async () => {
-    seed([makeWs({ id: "wb1", folder: "/home/p" })]);
-    await useWorkspaces.getState().sendTicketToAgent({
-      ticket,
-      target: { kind: "existing", workspaceId: "wb1" },
-      connectionId: "conn1",
-      provider: "gitlab",
-    });
-
-    const leaves = collectLeaves(useWorkspaces.getState().layouts["wb1"].root);
-    const agentLeaf = leaves.find((l) => l.session.kind === "agent")!;
-    expect(agentLeaf.session.linkedTicket).toEqual({
-      connectionId: "conn1",
-      provider: "gitlab",
-      key: "PROJ-1",
-      url: "https://gl/x",
-    });
-  });
-
-  it("does nothing for an unknown existing workspace id", async () => {
-    seed([]);
-    await useWorkspaces.getState().sendTicketToAgent({
-      ticket,
-      target: { kind: "existing", workspaceId: "nope" },
-      connectionId: "conn1",
-      provider: "gitlab",
-    });
-    expect(mockInvoke).not.toHaveBeenCalled();
-  });
-
-  it("creates a new workbench, writes the file, and seeds the session", async () => {
-    seed([]);
-    mockClient.createWorkspace.mockResolvedValue({});
-    await useWorkspaces.getState().sendTicketToAgent({
-      ticket,
-      target: { kind: "new", name: "New", folder: "/tmp/x", agentId: "claude" },
-      connectionId: "conn1",
-      provider: "gitlab",
-    });
-
-    const ws = useWorkspaces.getState().workspaces.find((w) => w.folder === "/tmp/x");
-    expect(ws).toBeDefined();
-    expect(mockInvoke).toHaveBeenCalledWith("write_atelier_file", expect.objectContaining({ folder: "/tmp/x" }));
-    const leaves = collectLeaves(useWorkspaces.getState().layouts[ws!.id].root);
-    const agentLeaf = leaves.find((l) => l.session.kind === "agent")!;
-    expect(agentLeaf.session.initialPrompt).toBe(instruction);
-    expect(agentLeaf.session.linkedTicket?.key).toBe("PROJ-1");
-  });
-
-  it("refuses a remote workbench (local command can't write a remote folder)", async () => {
-    seed([makeWs({ id: "wb1", folder: "/home/p", remoteHost: "host" })]);
-    await useWorkspaces.getState().sendTicketToAgent({
-      ticket,
-      target: { kind: "existing", workspaceId: "wb1" },
-      connectionId: "conn1",
-      provider: "gitlab",
-    });
-    expect(mockInvoke).not.toHaveBeenCalled();
-  });
-
-  it("refuses a board space target", async () => {
-    seed([{ id: "b1", type: "board", name: "B", folder: "", agentId: "claude", board: { connectionId: "c", provider: "gitlab", query: {} }, createdAt: 1, sessionCount: 0 }]);
-    await useWorkspaces.getState().sendTicketToAgent({
-      ticket,
-      target: { kind: "existing", workspaceId: "b1" },
-      connectionId: "conn1",
-      provider: "gitlab",
-    });
-    expect(mockInvoke).not.toHaveBeenCalled();
-  });
-});
-
 describe("preview actions", () => {
   beforeEach(() => {
     mockGet.mockResolvedValue(null);
@@ -3275,7 +2826,6 @@ describe("preview actions", () => {
       layouts: {},
       restorable: {},
       loaded: true,
-      pendingSync: [],
       previewDetections: {},
     } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
   });

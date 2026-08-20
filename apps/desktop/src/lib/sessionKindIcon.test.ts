@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { Bot, SquareTerminal, Eye, Play, FileText, ScrollText } from "lucide-react";
+import { Bot, SquareTerminal, Play, FileText, ScrollText } from "lucide-react";
 import { sessionKindIcon, sessionKindLabel } from "./sessionKindIcon";
 import type { Session } from "./workspaceTypes";
 
@@ -7,7 +7,6 @@ describe("sessionKindIcon", () => {
   const cases: [Session["kind"], unknown][] = [
     ["agent", Bot],
     ["terminal", SquareTerminal],
-    ["watch", Eye],
     ["script", Play],
     ["file", FileText],
     ["log", ScrollText],
@@ -20,7 +19,6 @@ describe("sessionKindIcon", () => {
   const labelCases: [Session["kind"], string][] = [
     ["agent", "Agent session"],
     ["terminal", "Terminal"],
-    ["watch", "Watch"],
     ["script", "Script"],
     ["file", "File"],
     ["log", "Log"],

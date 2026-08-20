@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { PaneCommandSpec } from "@/lib/workspaceTypes";
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, fireEvent, act } from "@testing-library/react";
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen, fireEvent, act, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useNotifications } from "@/store/notifications";
 
@@ -67,7 +67,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn().mockResolvedValue(undef
 
 // --- Store mocks ---
 const mockStore = vi.hoisted(() => ({
-  workspaces: [] as Array<{ id: string; type: "workbench" | "board"; name: string; folder: string; agentId: string; homeMachineId?: string | null; board?: unknown; createdAt: number; sessionCount: number }>,
+  workspaces: [] as Array<{ id: string; type: "workbench"; name: string; folder: string; agentId: string; createdAt: number; sessionCount: number }>,
   activeId: null as string | null,
   layouts: {} as Record<string, { activeSessionId?: string; root?: unknown }>,
   loaded: true,
@@ -92,7 +92,6 @@ const mockStore = vi.hoisted(() => ({
   flagSession: vi.fn(),
   muteSession: vi.fn(),
   markClaudeSessionStarted: vi.fn(),
-  addWatchSession: vi.fn(),
   runScript: vi.fn(),
   addLogSession: vi.fn(),
   openPreviewPane: vi.fn(),
@@ -129,42 +128,6 @@ vi.mock("@/store/claudeAccounts", () => ({
     sel({ load: vi.fn(), hostActiveAccount: mockClaudeAccounts.hostActiveAccount }),
 }));
 
-const mockBackend = vi.hoisted(() => ({
-  load: vi.fn(() => Promise.resolve()),
-  online: false,
-  url: "http://localhost:3000",
-  client: { relayLaunch: vi.fn() },
-}));
-vi.mock("@/store/backend", () => ({
-  DEFAULT_URL: "http://localhost:3000",
-  useBackend: Object.assign(
-    (sel: (s: typeof mockBackend) => unknown) => sel(mockBackend),
-    { getState: () => mockBackend },
-  ),
-}));
-
-const mockMachine = vi.hoisted(() => ({
-  machineId: null as string | null,
-  loaded: true,
-  load: vi.fn(),
-  pair: vi.fn(() => Promise.resolve()),
-  clearPairing: vi.fn(() => Promise.resolve()),
-}));
-vi.mock("@/store/machine", () => ({
-  useMachine: Object.assign(
-    (sel: (s: typeof mockMachine) => unknown) => sel(mockMachine),
-    { getState: () => mockMachine },
-  ),
-}));
-
-const mockMachines = vi.hoisted(() => ({
-  machines: [] as Array<{ id: string; name: string; hostname: string; pairedAt: string; online: boolean }>,
-  load: vi.fn(),
-}));
-vi.mock("@/store/machines", () => ({
-  useMachines: (sel: (s: typeof mockMachines) => unknown) => sel(mockMachines),
-}));
-
 const mockRecentFiles = vi.hoisted(() => ({
   files: {} as Record<string, unknown>,
   load: vi.fn(),
@@ -179,27 +142,10 @@ vi.mock("@/store/sshHosts", () => ({
     sel({ load: vi.fn(), hosts: [] }),
 }));
 
-vi.mock("@/components/organisms/MachinePairingDialog", () => ({
-  MachinePairingDialog: ({ open, onSkip }: { open: boolean; onSkip: () => void }) =>
-    open ? (
-      <div data-testid="pairing-dialog">
-        <button onClick={onSkip}>Skip for now</button>
-      </div>
-    ) : null,
-}));
-
 vi.mock("@/lib/useNotificationWatcher", () => ({ useNotificationWatcher: vi.fn() }));
 vi.mock("@/lib/globalStatusListener", () => ({ useGlobalStatusListener: vi.fn() }));
 vi.mock("@/lib/useThemeVars", () => ({ useThemeVars: vi.fn() }));
 vi.mock("@/lib/highlight", () => ({ getHljs: vi.fn(() => Promise.resolve()) }));
-
-const mockControlClient = vi.hoisted(() => ({
-  connect: vi.fn(),
-  close: vi.fn(),
-  onLaunch: undefined as undefined | ((workspace: { name: string }, spawned: { sessionId: string }) => void),
-  onNotFound: undefined as undefined | (() => void),
-}));
-vi.mock("@/lib/MachineControlClient", () => ({ machineControlClient: mockControlClient }));
 
 // --- Heavy child component stubs ---
 vi.mock("@/components/Sidebar", () => ({ Sidebar: () => <div data-testid="sidebar" /> }));
@@ -230,7 +176,7 @@ vi.mock("@/components/organisms/PaneTreeView", () => ({
     return <>{leaves.map((l) => <div key={(l as { session: { sessionId: string } }).session.sessionId}>{renderLeaf(l)}</div>)}</>;
   },
 }));
-vi.mock("@/components/NewWorkspacePage", () => ({ NewWorkspacePage: () => <div data-testid="new-workspace-page" /> }));
+vi.mock("@/components/organisms/Dashboard", () => ({ Dashboard: () => <div data-testid="dashboard" /> }));
 const paneApi = vi.hoisted(() => ({
   onExitById: {} as Record<string, (code: number, elapsedMs: number) => void>,
   onTitleDetectedById: {} as Record<string, ((title: string) => void) | undefined>,
@@ -270,7 +216,9 @@ vi.mock("@/components/SessionPane", () => ({
     return <div data-testid="session-pane" data-session-id={props.session.sessionId} />;
   },
 }));
-vi.mock("@/components/organisms/SettingsScreen", () => ({ SettingsScreen: () => <div /> }));
+vi.mock("@/components/organisms/SettingsScreen", () => ({
+  SettingsScreen: (props: { activeTab: string }) => <div data-testid="settings-screen" data-active-tab={props.activeTab} />,
+}));
 const commandPaletteApi = vi.hoisted(() => ({
   props: undefined as undefined | {
     sessionActionsEnabled: boolean;
@@ -288,7 +236,6 @@ vi.mock("@/components/organisms/CommandPalette", () => ({
     return <div />;
   },
 }));
-vi.mock("@/components/organisms/BoardView", () => ({ BoardView: () => <div data-testid="board-view" /> }));
 vi.mock("@/components/organisms/ShortcutsModal", () => ({ ShortcutsModal: () => <div /> }));
 const launchApi = vi.hoisted(() => ({ agentId: undefined as string | undefined }));
 vi.mock("@/components/molecules/LaunchPopover", () => ({
@@ -301,7 +248,6 @@ vi.mock("@/components/molecules/LaunchPopover", () => ({
 import App from "./App";
 
 const WORKBENCH = { id: "ws1", type: "workbench" as const, name: "My WB", folder: "/tmp", agentId: "claude", createdAt: 1, sessionCount: 0 };
-const BOARD = { id: "ws2", type: "board" as const, name: "My Board", folder: "", agentId: "claude", createdAt: 2, sessionCount: 0, board: { connectionId: "c", provider: "gitlab", query: {} } };
 const OPENCODE_WB = { id: "ws3", type: "workbench" as const, name: "OC WB", folder: "/tmp/oc", agentId: "opencode", createdAt: 3, sessionCount: 0 };
 const LAYOUT = { activeSessionId: "s1", root: undefined };
 
@@ -324,9 +270,7 @@ beforeEach(() => {
   toastApi.toast.mockReset();
   toastApi.toast.error.mockReset();
   toastApi.toast.info.mockReset();
-  mockStore.addWatchSession.mockReset();
   mockStore.openPreviewPane.mockReset();
-  mockBackend.client.relayLaunch.mockReset();
   mockStore.applyDerivedTitle.mockReset();
   mockStore.updateLiveCwd.mockReset();
   mockStore.markShellReady.mockReset();
@@ -351,18 +295,9 @@ beforeEach(() => {
   paneApi.onSplitById = {};
   dndApi.onDragEnd = undefined;
   dndApi.sensors = undefined;
-  mockMachine.machineId = null;
-  mockMachine.loaded = true;
-  mockMachine.load.mockClear();
-  mockMachine.pair.mockClear();
-  mockMachine.clearPairing.mockClear().mockResolvedValue(undefined);
-  mockMachines.machines = [];
-  mockMachines.load.mockClear();
   mockRecentFiles.files = {};
   mockRecentFiles.load.mockClear();
   mockRecentFiles.add.mockClear();
-  mockControlClient.connect.mockClear();
-  mockControlClient.close.mockClear();
 });
 
 const leafRoot = (status: string) => ({
@@ -384,16 +319,6 @@ describe("isWorkbenchSpace — header controls visibility", () => {
     expect(screen.getByTitle(/New terminal/i)).toBeInTheDocument();
     expect(screen.getByTitle(/New session/i)).toBeInTheDocument();
     expect(screen.getByTitle(/Show panel|Hide panel/i)).toBeInTheDocument();
-  });
-
-  it("hides new-terminal, new-session, and panel-toggle buttons for a board space", () => {
-    mockStore.workspaces = [BOARD];
-    mockStore.activeId = BOARD.id;
-    mockStore.layouts = { [BOARD.id]: LAYOUT };
-    renderApp();
-    expect(screen.queryByTitle(/New terminal/i)).not.toBeInTheDocument();
-    expect(screen.queryByTitle(/New session/i)).not.toBeInTheDocument();
-    expect(screen.queryByTitle(/Show panel|Hide panel/i)).not.toBeInTheDocument();
   });
 
   it("hides panel-toggle button when no workspace is active (launcher screen)", () => {
@@ -443,17 +368,6 @@ describe("header — needs-you chip", () => {
   });
 });
 
-describe("isWorkbenchSpace — side panel", () => {
-  it("does not render the side panel for a board space even when not collapsed", () => {
-    mockStore.workspaces = [BOARD];
-    mockStore.activeId = BOARD.id;
-    mockStore.layouts = { [BOARD.id]: LAYOUT };
-    renderApp();
-    // Click the panel toggle would do nothing since the button isn't there,
-    // so panel should never appear.
-    expect(screen.queryByTestId("workspace-panel")).not.toBeInTheDocument();
-  });
-});
 
 describe("resize mode", () => {
   it("shows RESIZE MODE banner after Ctrl+Shift+R on a workbench space", () => {
@@ -463,15 +377,6 @@ describe("resize mode", () => {
     renderApp();
     fireEvent.keyDown(window, { ctrlKey: true, shiftKey: true, key: "R" });
     expect(screen.getByText(/RESIZE MODE/i)).toBeInTheDocument();
-  });
-
-  it("does not show RESIZE MODE banner for a board space", () => {
-    mockStore.workspaces = [BOARD];
-    mockStore.activeId = BOARD.id;
-    mockStore.layouts = { [BOARD.id]: LAYOUT };
-    renderApp();
-    fireEvent.keyDown(window, { ctrlKey: true, shiftKey: true, key: "R" });
-    expect(screen.queryByText(/RESIZE MODE/i)).not.toBeInTheDocument();
   });
 
   it("hides RESIZE MODE banner on second Ctrl+Shift+R (toggle off)", () => {
@@ -714,15 +619,6 @@ describe("App stable prop references for WorkspacePaneLayer", () => {
 });
 
 describe("isWorkbenchSpace — keyboard shortcuts", () => {
-  it("does not call addSession on Ctrl+Shift+T when a board space is active", () => {
-    mockStore.workspaces = [BOARD];
-    mockStore.activeId = BOARD.id;
-    mockStore.layouts = { [BOARD.id]: LAYOUT };
-    renderApp();
-    fireEvent.keyDown(window, { ctrlKey: true, shiftKey: true, key: "T" });
-    expect(mockStore.addSession).not.toHaveBeenCalled();
-  });
-
   it("calls addSession on Ctrl+Shift+T when a workbench space is active", async () => {
     mockStore.workspaces = [WORKBENCH];
     mockStore.activeId = WORKBENCH.id;
@@ -801,15 +697,6 @@ describe("isWorkbenchSpace — keyboard shortcuts", () => {
     fireEvent.keyDown(window, { ctrlKey: true, shiftKey: true, key: "T" });
     expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
     expect(mockStore.addSession).not.toHaveBeenCalled();
-  });
-
-  it("does not call addTerminalSession on Ctrl+Shift+S when a board space is active", () => {
-    mockStore.workspaces = [BOARD];
-    mockStore.activeId = BOARD.id;
-    mockStore.layouts = { [BOARD.id]: LAYOUT };
-    renderApp();
-    fireEvent.keyDown(window, { ctrlKey: true, shiftKey: true, key: "S" });
-    expect(mockStore.addTerminalSession).not.toHaveBeenCalled();
   });
 
   it("calls addTerminalSession on Ctrl+Shift+S when a workbench space is active", () => {
@@ -983,120 +870,15 @@ describe("claudeSession wiring", () => {
   });
 });
 
-describe("machine pairing", () => {
-  // The pairing dialog only makes sense once the user has pointed Atelier at
-  // a real backend — gate its visibility tests on a non-default backend URL.
-  beforeEach(() => {
-    mockBackend.url = "http://myserver:4000";
-  });
-
-  afterEach(() => {
-    mockBackend.url = "http://localhost:3000";
-  });
-
-  it("shows the pairing dialog when unpaired", () => {
-    mockMachine.machineId = null;
-    renderApp();
-    expect(screen.getByTestId("pairing-dialog")).toBeInTheDocument();
-  });
-
-  it("does not show the pairing dialog once paired", () => {
-    mockMachine.machineId = "machine-1";
-    renderApp();
-    expect(screen.queryByTestId("pairing-dialog")).not.toBeInTheDocument();
-  });
-
-  it("does not show the pairing dialog before the machine store has loaded", () => {
-    mockMachine.loaded = false;
-    renderApp();
-    expect(screen.queryByTestId("pairing-dialog")).not.toBeInTheDocument();
-  });
-
-  it("dismisses the dialog via Skip for now without pairing", async () => {
-    const user = userEvent.setup();
-    mockMachine.machineId = null;
-    renderApp();
-    await user.click(screen.getByRole("button", { name: /skip for now/i }));
-    expect(screen.queryByTestId("pairing-dialog")).not.toBeInTheDocument();
-    expect(mockMachine.pair).not.toHaveBeenCalled();
-  });
-
-  it("calls loadMachine on mount", () => {
-    renderApp();
-    expect(mockMachine.load).toHaveBeenCalled();
-  });
-
+describe("app bootstrap", () => {
   it("calls loadRecentFiles on mount", () => {
     renderApp();
     expect(mockRecentFiles.load).toHaveBeenCalled();
   });
-
-  it("does not show the pairing dialog when the backend is unconfigured (default URL), even if unpaired", () => {
-    mockBackend.url = "http://localhost:3000";
-    mockMachine.machineId = null;
-    renderApp();
-    expect(screen.queryByTestId("pairing-dialog")).not.toBeInTheDocument();
-  });
 });
 
-describe("machine control socket", () => {
-  it("connects once paired against a configured backend", () => {
-    mockBackend.url = "http://myserver:4000";
-    mockMachine.machineId = "machine-1";
-    renderApp();
-    expect(mockControlClient.connect).toHaveBeenCalledWith("machine-1");
-  });
-
-  it("does not connect when unpaired", () => {
-    mockBackend.url = "http://myserver:4000";
-    mockMachine.machineId = null;
-    renderApp();
-    expect(mockControlClient.connect).not.toHaveBeenCalled();
-  });
-
-  it("does not connect when the backend is unconfigured, even if paired", () => {
-    mockBackend.url = "http://localhost:3000";
-    mockMachine.machineId = "machine-1";
-    renderApp();
-    expect(mockControlClient.connect).not.toHaveBeenCalled();
-  });
-
-  it("closes the control socket on unmount", () => {
-    mockBackend.url = "http://myserver:4000";
-    mockMachine.machineId = "machine-1";
-    const { unmount } = renderApp();
-    unmount();
-    expect(mockControlClient.close).toHaveBeenCalledTimes(1);
-  });
-
-  it("shows a passive-indicator toast when the control client reports a relay launch", () => {
-    mockBackend.url = "http://myserver:4000";
-    mockMachine.machineId = "machine-1";
-    renderApp();
-
-    mockControlClient.onLaunch?.({ name: "My WB" }, { sessionId: "session-1" });
-
-    expect(toastApi.toast.info).toHaveBeenCalledWith(
-      "Hosting a remote session",
-      expect.objectContaining({ description: expect.stringContaining("My WB") }),
-    );
-  });
-
-  it("clears the stale pairing when the control client reports the machine not found", () => {
-    mockBackend.url = "http://myserver:4000";
-    mockMachine.machineId = "machine-1";
-    renderApp();
-
-    mockControlClient.onNotFound?.();
-
-    expect(mockMachine.clearPairing).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe("workspace-machine launch gating", () => {
-  const HOMED_ELSEWHERE = { ...WORKBENCH, homeMachineId: "other-machine" };
-
-  it("shows New terminal/New session/LaunchPopover when the workspace has no home machine", () => {
+describe("workspace pane actions", () => {
+  it("shows New terminal/New session/LaunchPopover for the active workspace", () => {
     mockStore.workspaces = [WORKBENCH];
     mockStore.activeId = WORKBENCH.id;
     mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
@@ -1106,53 +888,8 @@ describe("workspace-machine launch gating", () => {
     expect(screen.getByTestId("launch-popover")).toBeInTheDocument();
   });
 
-  it("shows New terminal/New session/LaunchPopover when the workspace is homed on this machine", () => {
-    mockMachine.machineId = "this-machine";
-    mockStore.workspaces = [{ ...WORKBENCH, homeMachineId: "this-machine" }];
-    mockStore.activeId = WORKBENCH.id;
-    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
-    renderApp();
-    expect(screen.getByTitle(/New terminal/i)).toBeInTheDocument();
-    expect(screen.getByTitle(/New session/i)).toBeInTheDocument();
-    expect(screen.getByTestId("launch-popover")).toBeInTheDocument();
-  });
-
-  it("hides New terminal/New session/LaunchPopover and shows a 'Homed on' message when homed elsewhere", () => {
-    mockMachine.machineId = "this-machine";
-    mockStore.workspaces = [HOMED_ELSEWHERE];
-    mockStore.activeId = WORKBENCH.id;
-    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
-    renderApp();
-    expect(screen.queryByTitle(/New terminal/i)).not.toBeInTheDocument();
-    expect(screen.queryByTitle(/New session/i)).not.toBeInTheDocument();
-    expect(screen.queryByTestId("launch-popover")).not.toBeInTheDocument();
-    expect(screen.getAllByText(/Homed on/).length).toBeGreaterThan(0);
-  });
-
-  it("names the home machine in the message when it resolves from the machines list", () => {
-    mockMachine.machineId = "this-machine";
-    mockMachines.machines = [
-      { id: "other-machine", name: "Homelab", hostname: "homelab", pairedAt: "2024-01-01", online: true },
-    ];
-    mockStore.workspaces = [HOMED_ELSEWHERE];
-    mockStore.activeId = WORKBENCH.id;
-    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
-    renderApp();
-    expect(screen.getAllByText(/Homed on Homelab/).length).toBeGreaterThan(0);
-  });
-
-  it("still shows WatchPopover when launching from this machine is blocked", () => {
-    mockMachine.machineId = "this-machine";
-    mockStore.workspaces = [HOMED_ELSEWHERE];
-    mockStore.activeId = WORKBENCH.id;
-    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
-    renderApp();
-    expect(screen.getByTitle("Watch a live session")).toBeInTheDocument();
-  });
-
-  it("still shows the preview pane button when launching from this machine is blocked", () => {
-    mockMachine.machineId = "this-machine";
-    mockStore.workspaces = [HOMED_ELSEWHERE];
+  it("shows the preview pane button", () => {
+    mockStore.workspaces = [WORKBENCH];
     mockStore.activeId = WORKBENCH.id;
     mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
     renderApp();
@@ -1160,8 +897,7 @@ describe("workspace-machine launch gating", () => {
   });
 
   it("clicking the preview pane button opens a preview pane for the active workspace", () => {
-    mockMachine.machineId = "this-machine";
-    mockStore.workspaces = [HOMED_ELSEWHERE];
+    mockStore.workspaces = [WORKBENCH];
     mockStore.activeId = WORKBENCH.id;
     mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
     renderApp();
@@ -1172,8 +908,7 @@ describe("workspace-machine launch gating", () => {
   });
 
   it("uncollapses the side panel when the preview pane button is clicked", () => {
-    mockMachine.machineId = "this-machine";
-    mockStore.workspaces = [HOMED_ELSEWHERE];
+    mockStore.workspaces = [WORKBENCH];
     mockStore.activeId = WORKBENCH.id;
     mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
     renderApp();
@@ -1184,140 +919,7 @@ describe("workspace-machine launch gating", () => {
     expect(screen.getByTitle("Hide panel")).toBeInTheDocument();
   });
 
-  it("shows a 'Request remote launch' button in the header when the home machine is online", () => {
-    mockMachine.machineId = "this-machine";
-    mockMachines.machines = [
-      { id: "other-machine", name: "Homelab", hostname: "homelab", pairedAt: "2024-01-01", online: true },
-    ];
-    mockStore.workspaces = [HOMED_ELSEWHERE];
-    mockStore.activeId = WORKBENCH.id;
-    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
-    renderApp();
-    expect(screen.getByRole("button", { name: /Request remote launch \(Homelab\)/ })).toBeInTheDocument();
-  });
-
-  it("disables 'Request remote launch' when this machine isn't paired", () => {
-    mockMachine.machineId = null;
-    mockMachines.machines = [
-      { id: "other-machine", name: "Homelab", hostname: "homelab", pairedAt: "2024-01-01", online: true },
-    ];
-    mockStore.workspaces = [HOMED_ELSEWHERE];
-    mockStore.activeId = WORKBENCH.id;
-    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
-    renderApp();
-    expect(screen.getByRole("button", { name: /Request remote launch \(Homelab\)/ })).toBeDisabled();
-  });
-
-  it("triggers relayLaunch and watches the returned session when 'Request remote launch' is clicked", async () => {
-    mockMachine.machineId = "this-machine";
-    mockMachines.machines = [
-      { id: "other-machine", name: "Homelab", hostname: "homelab", pairedAt: "2024-01-01", online: true },
-    ];
-    mockStore.workspaces = [HOMED_ELSEWHERE];
-    mockStore.activeId = WORKBENCH.id;
-    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
-    mockBackend.client.relayLaunch.mockResolvedValue({ id: "session-1" });
-    renderApp();
-
-    fireEvent.click(screen.getByRole("button", { name: /Request remote launch \(Homelab\)/ }));
-
-    expect(mockBackend.client.relayLaunch).toHaveBeenCalledWith(WORKBENCH.id, "this-machine");
-    await act(async () => {
-      await Promise.resolve();
-    });
-    expect(mockStore.addWatchSession).toHaveBeenCalledWith(WORKBENCH.id, "session-1");
-  });
-
-  it("does not call relayLaunch when this machine isn't paired", () => {
-    mockMachine.machineId = null;
-    mockMachines.machines = [
-      { id: "other-machine", name: "Homelab", hostname: "homelab", pairedAt: "2024-01-01", online: true },
-    ];
-    mockStore.workspaces = [HOMED_ELSEWHERE];
-    mockStore.activeId = WORKBENCH.id;
-    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
-    renderApp();
-
-    fireEvent.click(screen.getByRole("button", { name: /Request remote launch \(Homelab\)/ }));
-
-    expect(mockBackend.client.relayLaunch).not.toHaveBeenCalled();
-  });
-
-  it("disables the button and shows 'Requesting…' while the relay launch is in flight", async () => {
-    mockMachine.machineId = "this-machine";
-    mockMachines.machines = [
-      { id: "other-machine", name: "Homelab", hostname: "homelab", pairedAt: "2024-01-01", online: true },
-    ];
-    mockStore.workspaces = [HOMED_ELSEWHERE];
-    mockStore.activeId = WORKBENCH.id;
-    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
-    let resolveRelayLaunch: (session: { id: string }) => void = () => {};
-    mockBackend.client.relayLaunch.mockReturnValue(
-      new Promise((resolve) => {
-        resolveRelayLaunch = resolve;
-      }),
-    );
-    renderApp();
-
-    fireEvent.click(screen.getByRole("button", { name: /Request remote launch \(Homelab\)/ }));
-
-    const pendingButton = await screen.findByRole("button", { name: /Requesting…/ });
-    expect(pendingButton).toBeDisabled();
-
-    await act(async () => {
-      resolveRelayLaunch({ id: "session-1" });
-      await Promise.resolve();
-    });
-    expect(screen.getByRole("button", { name: /Request remote launch \(Homelab\)/ })).not.toBeDisabled();
-  });
-
-  it("shows an error toast when relayLaunch fails", async () => {
-    mockMachine.machineId = "this-machine";
-    mockMachines.machines = [
-      { id: "other-machine", name: "Homelab", hostname: "homelab", pairedAt: "2024-01-01", online: true },
-    ];
-    mockStore.workspaces = [HOMED_ELSEWHERE];
-    mockStore.activeId = WORKBENCH.id;
-    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
-    mockBackend.client.relayLaunch.mockRejectedValue(new Error("home machine is offline"));
-    renderApp();
-
-    fireEvent.click(screen.getByRole("button", { name: /Request remote launch \(Homelab\)/ }));
-
-    await act(async () => {
-      await Promise.resolve();
-    });
-    expect(toastApi.toast.error).toHaveBeenCalledWith(
-      "Remote launch failed",
-      expect.objectContaining({ description: "home machine is offline" }),
-    );
-    expect(mockStore.addWatchSession).not.toHaveBeenCalled();
-  });
-
-  it("does not call addSession/addTerminalSession on their shortcuts when launching is blocked", () => {
-    mockMachine.machineId = "this-machine";
-    mockStore.workspaces = [HOMED_ELSEWHERE];
-    mockStore.activeId = WORKBENCH.id;
-    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
-    renderApp();
-    fireEvent.keyDown(window, { ctrlKey: true, shiftKey: true, key: "T" });
-    fireEvent.keyDown(window, { ctrlKey: true, shiftKey: true, key: "S" });
-    expect(mockStore.addSession).not.toHaveBeenCalled();
-    expect(mockStore.addTerminalSession).not.toHaveBeenCalled();
-  });
-
-  it("hides New session/New terminal session in the empty-pane-tree CTA when homed elsewhere", () => {
-    mockMachine.machineId = "this-machine";
-    mockStore.workspaces = [HOMED_ELSEWHERE];
-    mockStore.activeId = WORKBENCH.id;
-    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: undefined, root: null } };
-    renderApp();
-    expect(screen.queryByText("New session")).not.toBeInTheDocument();
-    expect(screen.queryByText("New terminal session")).not.toBeInTheDocument();
-    expect(screen.getAllByText(/Homed on/).length).toBeGreaterThan(0);
-  });
-
-  it("shows New session/New terminal session in the empty-pane-tree CTA when launchable", () => {
+  it("shows New session/New terminal session in the empty-pane-tree CTA", () => {
     mockStore.workspaces = [WORKBENCH];
     mockStore.activeId = WORKBENCH.id;
     mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: undefined, root: null } };
@@ -1326,19 +928,7 @@ describe("workspace-machine launch gating", () => {
     expect(screen.getByText("New terminal session")).toBeInTheDocument();
   });
 
-  it("treats a workspace as launchable before the machine store has loaded, even if homed elsewhere", () => {
-    mockMachine.loaded = false;
-    mockMachine.machineId = null;
-    mockStore.workspaces = [HOMED_ELSEWHERE];
-    mockStore.activeId = WORKBENCH.id;
-    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
-    renderApp();
-    expect(screen.getByTitle(/New terminal/i)).toBeInTheDocument();
-    expect(screen.getByTitle(/New session/i)).toBeInTheDocument();
-    expect(screen.getByTestId("launch-popover")).toBeInTheDocument();
-  });
-
-  it("calls splitPane via a pane's onSplit when launching is allowed", () => {
+  it("calls splitPane via a pane's onSplit", () => {
     mockStore.workspaces = [WORKBENCH];
     mockStore.activeId = WORKBENCH.id;
     mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
@@ -1347,27 +937,7 @@ describe("workspace-machine launch gating", () => {
     expect(mockStore.splitPane).toHaveBeenCalledWith(WORKBENCH.id, "s1", "horizontal", "agent");
   });
 
-  it("does not call splitPane via a pane's onSplit when launching is blocked", () => {
-    mockMachine.machineId = "this-machine";
-    mockStore.workspaces = [HOMED_ELSEWHERE];
-    mockStore.activeId = WORKBENCH.id;
-    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
-    renderApp();
-    paneApi.onSplitById["s1"]?.("horizontal");
-    expect(mockStore.splitPane).not.toHaveBeenCalled();
-  });
-
-  it("does not split via Ctrl+Alt+ArrowRight when launching is blocked", () => {
-    mockMachine.machineId = "this-machine";
-    mockStore.workspaces = [HOMED_ELSEWHERE];
-    mockStore.activeId = WORKBENCH.id;
-    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
-    renderApp();
-    fireEvent.keyDown(window, { ctrlKey: true, altKey: true, key: "ArrowRight" });
-    expect(mockStore.splitPane).not.toHaveBeenCalled();
-  });
-
-  it("splits via Ctrl+Alt+ArrowRight when launching is allowed", () => {
+  it("splits via Ctrl+Alt+ArrowRight", () => {
     mockStore.workspaces = [WORKBENCH];
     mockStore.activeId = WORKBENCH.id;
     mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
@@ -1376,22 +946,13 @@ describe("workspace-machine launch gating", () => {
     expect(mockStore.splitPane).toHaveBeenCalledWith(WORKBENCH.id, "s1", "horizontal", "agent");
   });
 
-  it("enables CommandPalette session actions when a workspace is active, launchable, and has a focused session", () => {
+  it("enables CommandPalette session actions when a workspace is active and has a focused session", () => {
     mockStore.workspaces = [WORKBENCH];
     mockStore.activeId = WORKBENCH.id;
     mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
     renderApp();
     expect(commandPaletteApi.props?.sessionActionsEnabled).toBe(true);
     expect(commandPaletteApi.props?.hasFocusedSession).toBe(true);
-  });
-
-  it("disables CommandPalette session actions when launching is blocked", () => {
-    mockMachine.machineId = "this-machine";
-    mockStore.workspaces = [HOMED_ELSEWHERE];
-    mockStore.activeId = WORKBENCH.id;
-    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
-    renderApp();
-    expect(commandPaletteApi.props?.sessionActionsEnabled).toBe(false);
   });
 
   it("wires CommandPalette session actions to the same store actions as the header buttons", () => {
@@ -1639,11 +1200,42 @@ describe("custom title bar", () => {
 
   it("places WindowControls after the keyboard-shortcuts help button in DOM order", () => {
     render(<App />);
-    const header = document.querySelector("header[data-tauri-drag-region]")!;
+    const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
     const buttonTitles = Array.from(header.querySelectorAll("button")).map((b) => b.getAttribute("title"));
     const helpIdx = buttonTitles.indexOf("Keyboard shortcuts (?)");
     const minimizeIdx = buttonTitles.indexOf("Minimize");
     expect(helpIdx).toBeGreaterThanOrEqual(0);
     expect(minimizeIdx).toBeGreaterThan(helpIdx);
+  });
+});
+
+describe("navbar — Settings and version buttons", () => {
+  it("clicking the Settings button opens Settings on the general tab", () => {
+    render(<App />);
+    const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
+    fireEvent.click(within(header).getByTitle("Settings"));
+    expect(screen.getByTestId("settings-screen").getAttribute("data-active-tab")).toBe("general");
+  });
+
+  it("clicking the version button opens Settings on the about tab", () => {
+    render(<App />);
+    const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
+    fireEvent.click(within(header).getByTitle(/Version .+ — What's new/));
+    expect(screen.getByTestId("settings-screen").getAttribute("data-active-tab")).toBe("about");
+  });
+
+  it("clicking the sidebar-collapse toggle in the navbar flips the sidebar between expanded and collapsed", () => {
+    render(<App />);
+    const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
+    expect(within(header).getByTitle("Collapse sidebar")).toBeInTheDocument();
+    fireEvent.click(within(header).getByTitle("Collapse sidebar"));
+    expect(within(header).getByTitle("Expand sidebar")).toBeInTheDocument();
+  });
+
+  it("clicking the Dashboard button in the navbar deactivates the active workspace", () => {
+    render(<App />);
+    const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
+    fireEvent.click(within(header).getByTitle("Dashboard (Ctrl+Shift+N)"));
+    expect(mockStore.deactivate).toHaveBeenCalled();
   });
 });

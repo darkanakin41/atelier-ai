@@ -1,7 +1,6 @@
 import { StrictMode } from "react";
 import { renderHook, act } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { derivePtyBackendSessionId } from "./ptyBackendSessionId";
 
 const mockTransport = vi.hoisted(() => ({
   start: vi.fn(),
@@ -15,14 +14,8 @@ const mockTransport = vi.hoisted(() => ({
 }));
 vi.mock("./SessionManager", () => ({ default: mockTransport }));
 
-const mockStreamerInstance = vi.hoisted(() => ({
-  start: vi.fn(),
-  forward: vi.fn(),
-  close: vi.fn(),
-  constructedWith: undefined as string | undefined,
-}));
 // Real base64 codec so scrollback tests assert on actual decoded/encoded bytes,
-// not a stubbed pass-through. Mirrors the implementation in ./ptyStreaming.
+// not a stubbed pass-through.
 const b64 = vi.hoisted(() => {
   const toBase64 = (bytes: Uint8Array): string => {
     let binary = "";
@@ -37,18 +30,6 @@ const b64 = vi.hoisted(() => {
   };
   return { toBase64, fromBase64 };
 });
-vi.mock("./ptyStreaming", () => ({
-  PtyStreamer: class {
-    start = mockStreamerInstance.start;
-    forward = mockStreamerInstance.forward;
-    close = mockStreamerInstance.close;
-    constructor(id: string) {
-      mockStreamerInstance.constructedWith = id;
-    }
-  },
-  toBase64: b64.toBase64,
-  fromBase64: b64.fromBase64,
-}));
 
 const mockSetDetectedPreviewUrl = vi.hoisted(() => vi.fn());
 // Empty by default: no session ever appears "still mounted" in some workspace's
@@ -167,7 +148,6 @@ describe("usePtySession", () => {
     capturedCwdHandler = undefined;
     capturedReadyHandler = undefined;
     capturedStartId = undefined;
-    mockStreamerInstance.constructedWith = undefined;
     vi.clearAllMocks();
     mockStatus.startLocal.mockResolvedValue("/cache/status/x.jsonl");
     mockStatus.startRemote.mockResolvedValue(undefined);
@@ -333,50 +313,6 @@ describe("usePtySession", () => {
     });
   });
 
-  it("constructs PtyStreamer with a UUID deterministically derived from the ptyId, not the ptyId itself", async () => {
-    const PTY_ID = "a3b1c2d4-0000-4000-8000-000000000000:0";
-    const term = makeFakeTerm();
-    const ref = { current: term };
-    renderHook(() =>
-      usePtySession(PTY_ID, ref as any, { agentId: "claude", agentSession: true,
-        command: "pwsh",
-        args: [],
-        workspaceId: "ws-42",
-      }),
-    );
-    await act(async () => {});
-    const id = mockStreamerInstance.constructedWith;
-    expect(id).not.toBe(PTY_ID);
-    expect(id).toMatch(
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
-    );
-    expect(id).toBe(derivePtyBackendSessionId(PTY_ID));
-  });
-
-  it("calls streamer.start(workspaceId) when workspaceId is provided", async () => {
-    const term = makeFakeTerm();
-    const ref = { current: term };
-    renderHook(() =>
-      usePtySession("s1", ref as any, { agentId: "claude", agentSession: true,
-        command: "pwsh",
-        args: [],
-        workspaceId: "ws-42",
-      }),
-    );
-    await act(async () => {});
-    expect(mockStreamerInstance.start).toHaveBeenCalledWith("ws-42");
-  });
-
-  it("does not call streamer.start when workspaceId is absent", async () => {
-    const term = makeFakeTerm();
-    const ref = { current: term };
-    renderHook(() =>
-      usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [] }),
-    );
-    await act(async () => {});
-    expect(mockStreamerInstance.start).not.toHaveBeenCalled();
-  });
-
   it("writes output bytes from the channel straight to the terminal", async () => {
     const term = makeFakeTerm();
     const ref = { current: term };
@@ -387,18 +323,6 @@ describe("usePtySession", () => {
     const bytes = new Uint8Array([0xe2, 0x9d, 0xaf]);
     act(() => { capturedDataHandler?.(bytes); });
     expect(term.write).toHaveBeenCalledWith(bytes);
-  });
-
-  it("forwards output bytes to the streamer unmodified", async () => {
-    const term = makeFakeTerm();
-    const ref = { current: term };
-    renderHook(() =>
-      usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [] }),
-    );
-    await act(async () => {});
-    const bytes = new Uint8Array([0xe2, 0x9d, 0xaf]);
-    act(() => { capturedDataHandler?.(bytes); });
-    expect(mockStreamerInstance.forward).toHaveBeenCalledWith(bytes);
   });
 
   it("calls onFirstOutput exactly once, on the first output chunk", async () => {
@@ -460,17 +384,6 @@ describe("usePtySession", () => {
     await act(async () => {});
     act(() => { capturedExitHandler?.(capturedStartId!, 0); });
     expect(mockTransport.kill).not.toHaveBeenCalled();
-  });
-
-  it("onExit calls streamer.close with the exitCode", async () => {
-    const term = makeFakeTerm();
-    const ref = { current: term };
-    renderHook(() =>
-      usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [] }),
-    );
-    await act(async () => {});
-    act(() => { capturedExitHandler?.(capturedStartId!, 3); });
-    expect(mockStreamerInstance.close).toHaveBeenCalledWith(3);
   });
 
   it("onCwd handler calls options.onCwdChange with the reported cwd", async () => {
@@ -681,7 +594,7 @@ describe("usePtySession", () => {
     expect(mockTransport.resize).toHaveBeenCalledWith(capturedStartId, 30, 100);
   });
 
-  it("on cleanup: kill, unlistenExit, and streamer.close(null) are called", async () => {
+  it("on cleanup: kill and unlistenExit are called", async () => {
     const term = makeFakeTerm();
     const ref = { current: term };
     const { unmount } = renderHook(() =>
@@ -691,7 +604,6 @@ describe("usePtySession", () => {
     unmount();
     expect(mockTransport.kill).toHaveBeenCalledWith(capturedStartId);
     expect(mockUnlistenExit).toHaveBeenCalled();
-    expect(mockStreamerInstance.close).toHaveBeenCalledWith(null);
   });
 
   // Regression: StrictMode runs the effect mount → cleanup → mount with the same
@@ -784,19 +696,6 @@ describe("usePtySession", () => {
       expect(mockTransport.resize).toHaveBeenCalledWith("s1", 40, 120);
     });
 
-    it("calls streamer.start(workspaceId) on a successful attach too", async () => {
-      mockTransport.attach.mockResolvedValue(true);
-      const term = makeFakeTerm();
-      const ref = { current: term };
-      renderHook(() =>
-        usePtySession("s1", ref as any, {
-          agentId: "claude", agentSession: true, command: "pwsh", args: [], workspaceId: "ws-42",
-        }),
-      );
-      await act(async () => {});
-      expect(mockStreamerInstance.start).toHaveBeenCalledWith("ws-42");
-    });
-
     it("falls back to a real start when attach reports no live session", async () => {
       mockTransport.attach.mockResolvedValue(false);
       const term = makeFakeTerm();
@@ -824,7 +723,6 @@ describe("usePtySession", () => {
       expect(mockTransport.kill).not.toHaveBeenCalled();
       // Everything else still tears down — only the underlying process survives.
       expect(mockUnlistenExit).toHaveBeenCalled();
-      expect(mockStreamerInstance.close).toHaveBeenCalledWith(null);
     });
 
     it("kills the pty on unmount once the session no longer appears in any layout (closed/reset/workspace removed)", async () => {
@@ -868,7 +766,6 @@ describe("usePtySession", () => {
     unmount();
     act(() => { capturedDataHandler?.(new Uint8Array([0xe2, 0x9d, 0xaf])); });
     expect(term.write).not.toHaveBeenCalled();
-    expect(mockStreamerInstance.forward).not.toHaveBeenCalled();
   });
 
   it("does not call setDetectedPreviewUrl when URL data arrives after unmount", async () => {

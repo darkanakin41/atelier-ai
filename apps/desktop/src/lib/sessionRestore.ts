@@ -1,5 +1,5 @@
 import type {
-  LinkedTicket, PaneNode, Session, SplitDirection, WorkspaceLayout,
+  PaneNode, Session, SplitDirection, WorkspaceLayout,
 } from "@/lib/workspaceTypes";
 import type { LaunchOptions } from "@/lib/agents";
 import { normalize } from "@/lib/paneSizes";
@@ -19,7 +19,6 @@ export type RestorableNode =
       agentSessionStarted?: boolean;
       accountId?: string;
       scrollbackId?: string;
-      linkedTicket?: LinkedTicket;
       // Only present for kind === "log" — see Session.logCommand. Unlike
       // scriptCommand (deliberately dropped before persisting, see
       // store/workspaces.ts's persistSessions), a log pane's invocation IS
@@ -59,7 +58,6 @@ function nodeToBlueprint(node: PaneNode): RestorableNode {
       agentSessionStarted: node.session.agentSessionStarted,
       accountId: node.session.accountId,
       scrollbackId: node.session.scrollbackId,
-      linkedTicket: node.session.linkedTicket,
       logCommand: node.session.logCommand,
       logArgs: node.session.logArgs,
       logCwd: node.session.logCwd,
@@ -106,7 +104,6 @@ function blueprintToNode(bp: RestorableNode): PaneNode {
       // the same scrollback file it wrote before the restart. Blueprints saved
       // before this field existed get a fresh id — there's no prior file for it.
       scrollbackId: bp.scrollbackId ?? crypto.randomUUID(),
-      linkedTicket: bp.linkedTicket,
       logCommand: bp.logCommand,
       logArgs: bp.logArgs,
       logCwd: bp.logCwd,

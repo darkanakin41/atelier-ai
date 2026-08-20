@@ -145,7 +145,7 @@ describe("FileExplorer", () => {
     );
     await waitFor(() => expect(screen.getByText("package.json")).toBeInTheDocument());
     const button = screen.getByText("package.json").closest("button");
-    expect(button?.className).toContain("bg-muted/40");
+    expect(button?.className).toContain("bg-muted");
   });
 
   it("renders a distinct icon color for recognized file extensions", async () => {

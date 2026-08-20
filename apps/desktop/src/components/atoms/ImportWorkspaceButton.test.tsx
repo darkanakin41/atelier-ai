@@ -14,8 +14,10 @@ const mockStore = vi.hoisted(() => ({
   create: vi.fn(() => Promise.resolve("new-id")),
   open: vi.fn(),
 }));
+const mockFindOrCreateProjectByFolder = vi.hoisted(() => vi.fn(() => Promise.resolve("p1")));
 vi.mock("@/store/workspaces", () => ({
   useWorkspaces: (sel: (s: typeof mockStore) => unknown) => sel(mockStore),
+  findOrCreateProjectByFolder: mockFindOrCreateProjectByFolder,
 }));
 
 import { ImportWorkspaceButton } from "./ImportWorkspaceButton";
@@ -31,6 +33,7 @@ beforeEach(() => {
   toastError.mockReset();
   mockStore.create.mockReset().mockResolvedValue("new-id");
   mockStore.open.mockReset();
+  mockFindOrCreateProjectByFolder.mockReset().mockResolvedValue("p1");
 });
 
 function clickImport() {
@@ -81,6 +84,7 @@ describe("ImportWorkspaceButton", () => {
       folder: "/tmp",
       agentId: "claude",
       remoteHost: "myhost",
+      projectId: "p1",
       env: { GOOD: "yes" },
     });
     await waitFor(() => expect(mockStore.open).toHaveBeenCalledWith("new-id"));
@@ -105,6 +109,7 @@ describe("ImportWorkspaceButton", () => {
       folder: "/tmp",
       agentId: "claude",
       remoteHost: undefined,
+      projectId: "p1",
       env: undefined,
       setup: "npm install",
       run: "npm run dev",
@@ -128,6 +133,7 @@ describe("ImportWorkspaceButton", () => {
       folder: "/tmp",
       agentId: "claude",
       remoteHost: undefined,
+      projectId: "p1",
       env: undefined,
     });
   });

@@ -20,6 +20,7 @@ function makeWorkspace(overrides: Partial<Workspace> = {}): Workspace {
     name: "Test Workspace",
     folder: "/home/user/project",
     agentId: "claude",
+    projectId: "p1",
     createdAt: Date.now(),
     sessionCount: 0,
     ...overrides,

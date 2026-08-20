@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { useWorkspaces } from "@/store/workspaces";
+import { useWorkspaces, findOrCreateProjectByFolder } from "@/store/workspaces";
 import { AGENTS, type AgentId } from "@/lib/agents";
 
 const WORKSPACE_FILE_FILTER = { name: "Atelier Workspace", extensions: ["json"] };
@@ -54,11 +54,14 @@ export function ImportWorkspaceButton() {
           ) as Record<string, string>
         : undefined;
     const cleanEnv = filteredEnv && Object.keys(filteredEnv).length > 0 ? filteredEnv : undefined;
+    const resolvedRemoteHost = typeof remoteHost === "string" ? remoteHost : undefined;
+    const projectId = await findOrCreateProjectByFolder(folder, agentId as AgentId, resolvedRemoteHost);
     const id = await create({
       name,
       folder,
       agentId: agentId as AgentId,
-      remoteHost: typeof remoteHost === "string" ? remoteHost : undefined,
+      remoteHost: resolvedRemoteHost,
+      projectId,
       env: cleanEnv,
       setup: typeof setup === "string" ? setup : undefined,
       run: typeof run === "string" ? run : undefined,

@@ -17,9 +17,4 @@ describe("SettingsSectionHeader", () => {
     render(<SettingsSectionHeader title="Workspace Defaults" scope="synced" />);
     expect(screen.getByText("Synced")).toBeInTheDocument();
   });
-
-  it("renders the 'Connection' scope label", () => {
-    render(<SettingsSectionHeader title="Backend" scope="connection" />);
-    expect(screen.getByText("Connection")).toBeInTheDocument();
-  });
 });

@@ -19,7 +19,7 @@ export function GitStatusChip({ status, className }: Props) {
   return (
     <span
       className={cn(
-        "flex size-[15px] shrink-0 items-center justify-center rounded-[3px] text-[8.5px] font-bold leading-none",
+        "flex size-[15px] shrink-0 items-center justify-center rounded-sm text-[8.5px] font-bold leading-none",
         className,
       )}
       style={{ color, backgroundColor: `color-mix(in srgb, ${color} 16%, transparent)` }}

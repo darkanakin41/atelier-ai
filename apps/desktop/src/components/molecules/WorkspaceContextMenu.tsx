@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Pencil, Trash2, Bot, Download, Pin, PinOff, Variable, SlidersHorizontal, Bell, BellOff } from "lucide-react";
+import { Pencil, Trash2, Bot, Download, Pin, PinOff, Variable, SlidersHorizontal, Bell, BellOff, FolderInput } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
 import {
@@ -15,6 +15,7 @@ import { AgentPicker } from "@/components/molecules/AgentPicker";
 import { useConfirm } from "@/lib/useConfirm";
 import { WorkspaceEnvDialog } from "@/components/organisms/WorkspaceEnvDialog";
 import { WorkspaceLaunchDefaultsDialog } from "@/components/organisms/WorkspaceLaunchDefaultsDialog";
+import { WorkspaceGroupDialog } from "@/components/organisms/WorkspaceGroupDialog";
 
 const WORKSPACE_FILE_FILTER = { name: "Atelier Workspace", extensions: ["json"] };
 
@@ -31,6 +32,7 @@ export function WorkspaceContextMenu({ workspace, onRename, onDelete }: ContextM
   const { confirm, confirmDialogJsx } = useConfirm();
   const [envOpen, setEnvOpen] = useState(false);
   const [launchDefaultsOpen, setLaunchDefaultsOpen] = useState(false);
+  const [groupOpen, setGroupOpen] = useState(false);
 
   async function handleDelete(e: React.MouseEvent) {
     e.preventDefault();
@@ -106,6 +108,11 @@ export function WorkspaceContextMenu({ workspace, onRename, onDelete }: ContextM
         Launch defaults…
       </ContextMenuItem>
 
+      <ContextMenuItem onClick={() => setGroupOpen(true)}>
+        <FolderInput className="size-3" />
+        Move to project…
+      </ContextMenuItem>
+
       <ContextMenuItem onClick={() => void handleExport()}>
         <Download className="size-3" />
         Export…
@@ -127,6 +134,7 @@ export function WorkspaceContextMenu({ workspace, onRename, onDelete }: ContextM
     {confirmDialogJsx}
     <WorkspaceEnvDialog workspace={workspace} open={envOpen} onOpenChange={setEnvOpen} />
     <WorkspaceLaunchDefaultsDialog workspace={workspace} open={launchDefaultsOpen} onOpenChange={setLaunchDefaultsOpen} />
+    <WorkspaceGroupDialog workspace={workspace} open={groupOpen} onOpenChange={setGroupOpen} />
     </>
   );
 }

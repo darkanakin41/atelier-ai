@@ -10,7 +10,6 @@ const {
   mockOpenFile,
   mockLayouts,
   mockInvoke,
-  mockSubagentsBySession,
   mockOpenPreviewPane,
   mockPreviewUrls,
   mockPreviewDetections,
@@ -20,7 +19,6 @@ const {
   mockOpenFile: vi.fn(),
   mockLayouts: { current: {} as Record<string, { root: unknown; activeSessionId?: string }> },
   mockInvoke: vi.fn().mockResolvedValue([]),
-  mockSubagentsBySession: { current: {} as Record<string, unknown[]> },
   mockOpenPreviewPane: vi.fn(),
   mockPreviewUrls: { current: {} as Record<string, string | null> },
   mockPreviewDetections: { current: {} as Record<string, string> },
@@ -81,10 +79,6 @@ vi.mock("@/store/recentFiles", () => ({
     sel({ files: {}, add: vi.fn() }),
 }));
 
-vi.mock("@/store/subagents", () => ({
-  useSubagents: (sel: (s: unknown) => unknown) => sel({ bySession: mockSubagentsBySession.current }),
-}));
-
 const { capturedFileExplorerProps } = vi.hoisted(() => ({
   capturedFileExplorerProps: { current: null as Record<string, unknown> | null },
 }));
@@ -96,45 +90,12 @@ vi.mock("@/components/organisms/FileExplorer", () => ({
   },
 }));
 
-const { capturedClaudeMdEditorProps } = vi.hoisted(() => ({
-  capturedClaudeMdEditorProps: { current: null as Record<string, unknown> | null },
-}));
-
-vi.mock("@/components/organisms/ClaudeMdEditor", () => ({
-  ClaudeMdEditor: (props: Record<string, unknown>) => {
-    capturedClaudeMdEditorProps.current = props;
-    return <div data-testid="claude-md-editor" />;
-  },
-}));
-
 vi.mock("@/components/organisms/SkillList", () => ({
   SkillList: () => <div data-testid="skill-list" />,
 }));
 
 vi.mock("@/components/organisms/SkillDetail", () => ({
   SkillDetail: () => <div data-testid="skill-detail" />,
-}));
-
-const { capturedSubagentTreeProps } = vi.hoisted(() => ({
-  capturedSubagentTreeProps: { current: null as Record<string, unknown> | null },
-}));
-
-vi.mock("@/components/organisms/SubagentTree", () => ({
-  SubagentTree: (props: Record<string, unknown>) => {
-    capturedSubagentTreeProps.current = props;
-    return <div data-testid="subagent-tree" />;
-  },
-}));
-
-const { capturedContextInspectorProps } = vi.hoisted(() => ({
-  capturedContextInspectorProps: { current: null as Record<string, unknown> | null },
-}));
-
-vi.mock("@/components/organisms/ContextInspector", () => ({
-  ContextInspector: (props: Record<string, unknown>) => {
-    capturedContextInspectorProps.current = props;
-    return <div data-testid="context-inspector" />;
-  },
 }));
 
 const { capturedPreviewPaneBodyProps } = vi.hoisted(() => ({
@@ -228,9 +189,7 @@ beforeEach(() => {
   DEFAULT_PROPS.onRunLog.mockClear();
   capturedRunPanelProps.current = null;
   capturedAccountPickerProps.current = null;
-  capturedSubagentTreeProps.current = null;
   capturedPreviewPaneBodyProps.current = null;
-  mockSubagentsBySession.current = {};
   mockInvoke.mockReset();
   mockInvoke.mockResolvedValue([]);
   mockReadGitDiff.mockReset();
@@ -457,126 +416,6 @@ describe("WorkspacePanel Files tab file open", () => {
     renderPanel();
     fireEvent.click(screen.getByText("files"));
     expect(capturedFileExplorerProps.current?.selectedPath).toBeUndefined();
-  });
-});
-
-describe("WorkspacePanel claude.md tab", () => {
-  it("renders a claude.md tab in the tab bar", () => {
-    renderPanel();
-    expect(screen.getByText("claude.md")).toBeInTheDocument();
-  });
-
-  it("passes folder and remoteHost to ClaudeMdEditor for a local workspace", () => {
-    renderPanel();
-    expect(capturedClaudeMdEditorProps.current?.folder).toBe("/home/user/project");
-    expect(capturedClaudeMdEditorProps.current?.remoteHost).toBeUndefined();
-  });
-
-  it("passes remoteHost to ClaudeMdEditor for a remote workspace", () => {
-    renderPanel({ remoteHost: "myserver" });
-    expect(capturedClaudeMdEditorProps.current?.remoteHost).toBe("myserver");
-  });
-
-  it("shows the ClaudeMdEditor when the claude.md tab is active", () => {
-    renderPanel();
-    fireEvent.click(screen.getByText("claude.md"));
-    expect(screen.getByTestId("claude-md-editor")).toBeInTheDocument();
-  });
-});
-
-describe("WorkspacePanel agents tab", () => {
-  beforeEach(() => {
-    mockLayouts.current = {};
-  });
-
-  it("renders an agents tab in the tab bar", () => {
-    renderPanel();
-    expect(screen.getByText("agents")).toBeInTheDocument();
-  });
-
-  it("shows the SubagentTree when the agents tab is active", () => {
-    renderPanel();
-    fireEvent.click(screen.getByText("agents"));
-    expect(screen.getByTestId("subagent-tree")).toBeInTheDocument();
-  });
-
-  it("passes an empty node list when there is no active session", () => {
-    renderPanel();
-    fireEvent.click(screen.getByText("agents"));
-    expect(capturedSubagentTreeProps.current?.nodes).toEqual([]);
-  });
-
-  it("passes the active session's subagent tree", () => {
-    mockSubagentsBySession.current = { "session-1": [{ label: "Fix bug", status: "running" }] };
-    renderPanel({ activeSessionId: "session-1" });
-    fireEvent.click(screen.getByText("agents"));
-    expect(capturedSubagentTreeProps.current?.nodes).toEqual([{ label: "Fix bug", status: "running" }]);
-  });
-
-  it("passes parentBlocked=false when the active session isn't blocked", () => {
-    mockLayouts.current = {
-      "ws-1": { root: { id: "leaf-1", type: "leaf", session: { sessionId: "session-1", kind: "agent", status: "working" } } },
-    };
-    renderPanel({ activeSessionId: "session-1" });
-    fireEvent.click(screen.getByText("agents"));
-    expect(capturedSubagentTreeProps.current?.parentBlocked).toBe(false);
-  });
-
-  it("passes parentBlocked=true when the active session is blocked", () => {
-    mockLayouts.current = {
-      "ws-1": { root: { id: "leaf-1", type: "leaf", session: { sessionId: "session-1", kind: "agent", status: "blocked" } } },
-    };
-    renderPanel({ activeSessionId: "session-1" });
-    fireEvent.click(screen.getByText("agents"));
-    expect(capturedSubagentTreeProps.current?.parentBlocked).toBe(true);
-  });
-});
-
-describe("WorkspacePanel context tab", () => {
-  beforeEach(() => {
-    mockLayouts.current = {};
-    capturedContextInspectorProps.current = null;
-  });
-
-  it("renders a context tab in the tab bar", () => {
-    renderPanel();
-    expect(screen.getByText("context")).toBeInTheDocument();
-  });
-
-  it("passes the focused agent session's claudeSessionId and pane id to ContextInspector", () => {
-    mockLayouts.current = {
-      "ws-1": {
-        root: {
-          id: "leaf-1",
-          type: "leaf",
-          session: { sessionId: "s1", kind: "agent", claudeSessionId: "csid-1" },
-        },
-      },
-    };
-    renderPanel({ activeSessionId: "s1" });
-    fireEvent.click(screen.getByText("context"));
-    expect(screen.getByTestId("context-inspector")).toBeInTheDocument();
-    expect(capturedContextInspectorProps.current?.claudeSessionId).toBe("csid-1");
-    expect(capturedContextInspectorProps.current?.sessionId).toBe("s1");
-    expect(capturedContextInspectorProps.current?.cwd).toBe("/home/user/project");
-  });
-
-  it("passes claudeSessionId undefined for a non-agent focused session", () => {
-    mockLayouts.current = {
-      "ws-1": {
-        root: { id: "leaf-1", type: "leaf", session: { sessionId: "s1", kind: "terminal" } },
-      },
-    };
-    renderPanel({ activeSessionId: "s1" });
-    fireEvent.click(screen.getByText("context"));
-    expect(capturedContextInspectorProps.current?.claudeSessionId).toBeUndefined();
-  });
-
-  it("shows a not-available message instead of ContextInspector for remote workspaces", () => {
-    renderPanel({ remoteHost: "myserver" });
-    fireEvent.click(screen.getByText("context"));
-    expect(screen.queryByTestId("context-inspector")).not.toBeInTheDocument();
-    expect(screen.getByText(/isn't available for remote sessions/)).toBeInTheDocument();
   });
 });
 
