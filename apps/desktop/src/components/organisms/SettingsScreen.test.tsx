@@ -31,17 +31,6 @@ vi.mock("@/store/settings", () => ({
   useSettings: vi.fn(),
 }));
 
-const mockBackendState = vi.hoisted(() => ({
-  url: "http://localhost:3000",
-  online: false,
-  setUrl: vi.fn(),
-}));
-
-vi.mock("@/store/backend", () => ({
-  useBackend: (sel?: (s: typeof mockBackendState) => unknown) =>
-    sel ? sel(mockBackendState) : mockBackendState,
-}));
-
 const { mockChangelogEntries } = vi.hoisted(() => ({ mockChangelogEntries: [] as unknown[] }));
 
 vi.mock("@/lib/changelog", () => ({
@@ -86,9 +75,6 @@ beforeEach(() => {
   mockUpdate.mockReset();
   toastError.mockReset();
   invoke.mockReset();
-  mockBackendState.url = "http://localhost:3000";
-  mockBackendState.online = false;
-  mockBackendState.setUrl.mockReset();
   setupSettings(14);
   useAgentAvailability.setState({ availability: {}, checked: false });
 });
@@ -218,47 +204,6 @@ describe("SettingsScreen — general tab scope grouping", () => {
     renderSettings();
     expect(screen.getByText("Synced")).toBeInTheDocument();
   });
-
-  it("labels the Connection section as connection-scoped", () => {
-    renderSettings();
-    expect(screen.getByText("Connection")).toBeInTheDocument();
-  });
-});
-
-describe("SettingsScreen — backend URL", () => {
-  it("shows the current backend URL in the input", () => {
-    mockBackendState.url = "http://myserver:4000";
-    renderSettings();
-    expect(screen.getByRole("textbox", { name: "Backend URL" })).toHaveValue("http://myserver:4000");
-  });
-
-  it("Save button is disabled when draft matches current URL", () => {
-    renderSettings();
-    expect(screen.getByRole("button", { name: /save/i })).toBeDisabled();
-  });
-
-  it("clicking Save calls setUrl with the new URL", () => {
-    renderSettings();
-    fireEvent.change(screen.getByRole("textbox", { name: "Backend URL" }), {
-      target: { value: "http://newserver:9000" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: /save/i }));
-    expect(mockBackendState.setUrl).toHaveBeenCalledWith("http://newserver:9000");
-  });
-});
-
-describe("SettingsScreen — connection status", () => {
-  it("shows Disconnected when offline", () => {
-    mockBackendState.online = false;
-    renderSettings();
-    expect(screen.getByText("Disconnected")).toBeInTheDocument();
-  });
-
-  it("shows Connected when online", () => {
-    mockBackendState.online = true;
-    renderSettings();
-    expect(screen.getByText("Connected")).toBeInTheDocument();
-  });
 });
 
 describe("SettingsScreen notifications tab", () => {
@@ -381,7 +326,7 @@ describe("SettingsScreen — tabs", () => {
     const user = userEvent.setup();
     renderSettings();
 
-    expect(screen.getByLabelText("Backend URL")).toBeInTheDocument();
+    expect(screen.getByText("Terminal font size")).toBeInTheDocument();
 
     await user.click(screen.getByRole("tab", { name: "Machines" }));
     expect(await screen.findByText("This machine")).toBeInTheDocument();

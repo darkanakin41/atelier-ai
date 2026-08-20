@@ -5,7 +5,6 @@
   "packageManager": "pnpm@11.0.9",
   "scripts": {
     "dev": "pnpm --filter @atelier/desktop tauri:dev",
-    "dev:all": "concurrently -k -n backend,desktop -c blue,green \"pnpm --filter @atelier/backend dev\" \"pnpm --filter @atelier/desktop tauri:dev\"",
     "test": "pnpm -r --workspace-concurrency=1 test",
     "typecheck": "pnpm -r typecheck",
     "check:rust": "pnpm --filter @atelier/desktop check:rust",
@@ -13,10 +12,6 @@
     "test:e2e": "pnpm --filter @atelier/desktop test:e2e",
     "build:desktop:linux": "pnpm --filter @atelier/desktop tauri:build:linux",
     "build:desktop:windows": "pnpm --filter @atelier/desktop tauri:build:windows",
-    "build:desktop:windows:no-bundle": "pnpm --filter @atelier/desktop tauri:build:windows:no-bundle",
-    "build:backend": "pnpm --filter @atelier/backend build"
-  },
-  "devDependencies": {
-    "concurrently": "^10.0.3"
+    "build:desktop:windows:no-bundle": "pnpm --filter @atelier/desktop tauri:build:windows:no-bundle"
   }
 }

@@ -7,6 +7,7 @@ export function makeWorkspace(overrides: Partial<Workspace> = {}): Workspace {
     name: "atelier-ai",
     folder: "/home/user/atelier-ai",
     agentId: "claude",
+    projectId: "p1",
     createdAt: 1000,
     sessionCount: 0,
     ...overrides,

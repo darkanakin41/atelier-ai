@@ -3,15 +3,12 @@ import { subscribeWithSelector } from "zustand/middleware";
 import { LazyStore } from "@tauri-apps/plugin-store";
 import { invoke } from "@tauri-apps/api/core";
 import { toast } from "sonner";
-import type { BoardDescriptor, Provider, Ticket, Workspace as BackendWorkspace } from "@atelier/shared";
 import { getPersisted, setPersisted } from "@/lib/lazyStorePersist";
 import { resolveLaunchOptions, type AgentId, type LaunchOptions } from "@/lib/agents";
-import { composeTicketMarkdown } from "@/lib/ticketMarkdown";
-import { useBackend } from "./backend";
-import { useMachine } from "./machine";
 import { useSubagents } from "./subagents";
 import { useRecentFiles } from "./recentFiles";
-import type { BackendClient } from "@/lib/backendClient";
+import { useProjects } from "./projects";
+import { projectLabel } from "@/lib/workspaceGroups";
 import { reduceStatus, countByStatus, type SessionEvent } from "@/lib/sessionStatus";
 import { toBlueprint, rehydrate, migrateBlueprint, type RestorableLayout } from "@/lib/sessionRestore";
 import { ptyIdFor, type Session, type SplitDirection, type WorkspaceLayout, type PaneNode, type DropZone, type PaneCommandSpec } from "@/lib/workspaceTypes";
@@ -32,7 +29,7 @@ const KEYBOARD_MIN_FRACTION = 0.1;
 // and "file" have no PTY at all; "log" has one but is read-only (no input is
 // ever forwarded to it, see workspaceTypes.ts's Session.logCommand), so it's
 // excluded too even though it's process-backed.
-const TERMINAL_PANE_KINDS = new Set<Session["kind"]>(["agent", "terminal", "watch", "script"]);
+const TERMINAL_PANE_KINDS = new Set<Session["kind"]>(["agent", "terminal", "script"]);
 
 // Records `session`'s pty id (see ptyIdFor — sessionId alone isn't the PTY
 // transport's key once a session has been reset at least once) as the
@@ -59,8 +56,7 @@ export type { Session, SplitDirection, WorkspaceLayout, DropZone };
 
 export type Workspace = {
   id: string;
-  // "workbench" = agent/terminal panes (default); "board" = a ticket browser, no folder/PTY.
-  type: "workbench" | "board";
+  type: "workbench";
   name: string;
   folder: string;
   // Additional local root folders for a multi-root workspace (v1: monorepo/
@@ -74,10 +70,6 @@ export type Workspace = {
   folders?: string[];
   agentId: AgentId;
   remoteHost?: string;
-  // Which paired machine's filesystem this workspace's folder lives on. Null
-  // for remoteHost workspaces (launchable from any machine via SSH) and for
-  // workspaces created before machine pairing existed.
-  homeMachineId?: string | null;
   env?: Record<string, string>;
   // Shell commands for this workspace's "Setup" / "Run" buttons. Local-only,
   // like env — not synced to the backend.
@@ -89,8 +81,6 @@ export type Workspace = {
   // after a user intentionally clears setup/run.
   configMigrated?: boolean;
   launchDefaults?: LaunchOptions;
-  // Present only on board spaces.
-  board?: BoardDescriptor;
   createdAt: number;
   lastOpenedAt?: number;
   sessionCount: number;
@@ -101,6 +91,12 @@ export type Workspace = {
   // (no Notification Center log entry, no unread-badge contribution, no
   // toast/system/sound). Not synced to the backend.
   muted?: boolean;
+  // The Project (see store/projects.ts) this workspace belongs to — mandatory,
+  // set at creation time. Drives sidebar grouping; a workspace's own
+  // folder/agentId/remoteHost are copied from the project at creation and
+  // stay independent afterward (a project's folders/defaultAgent are just
+  // creation-time defaults, not a live reference).
+  projectId: string;
   // The managed Claude account (see store/claudeAccounts.ts) to swap in
   // before launching a session in this workspace. Local-only, like env —
   // not synced to the backend. Undefined = use whatever identity is
@@ -113,14 +109,88 @@ function migrateWorkspace(raw: Workspace): Workspace {
   return { ...raw, type: raw.type ?? "workbench" };
 }
 
+// Composite key for matching a project by its derived label AND host — two
+// folders sharing a basename (e.g. "api") on different hosts, or a local vs.
+// remote folder of the same name, must never collapse into one project.
+function projectMatchKey(label: string, host: string | undefined): string {
+  return `${label} ${host ?? ""}`;
+}
+
+// Finds an existing project named after `folder`'s derived label on the same
+// host, or creates one (seeded with `folder` and `agentId`/`remoteHost` as
+// its defaults) if none matches yet. On a match, adds `folder` to the
+// project's folder list if it isn't already there. Shared by the
+// legacy-workspace migration below and by recreating a ghost workspace whose
+// history snapshot predates projects.
+export async function findOrCreateProjectByFolder(
+  folder: string,
+  agentId: AgentId,
+  remoteHost?: string,
+): Promise<string> {
+  const label = projectLabel(folder);
+  const existing = useProjects.getState().projects.find((p) => p.name === label && p.host === remoteHost);
+  if (existing) {
+    if (!existing.folders.includes(folder)) await useProjects.getState().addFolder(existing.id, folder);
+    return existing.id;
+  }
+  return useProjects.getState().create({
+    name: label,
+    host: remoteHost,
+    folders: [folder],
+    defaultAgentId: agentId,
+  });
+}
+
+// Legacy persisted workspaces predate `projectId` (previously an optional
+// `groupOverride` string, falling back to a folder-name heuristic for
+// sidebar grouping). Backfills one real Project per distinct (label, host)
+// pair so existing grouping survives as real Projects rather than being
+// lost — runs once per workspace: `projectId` is written back to disk by
+// the caller, so this is a no-op on every subsequent load.
+async function migrateToProjects(workspaces: Workspace[]): Promise<Workspace[]> {
+  const legacy = workspaces.filter((w) => !w.projectId);
+  if (legacy.length === 0) return workspaces;
+
+  const keyToProjectId = new Map<string, string>();
+  for (const project of useProjects.getState().projects) {
+    keyToProjectId.set(projectMatchKey(project.name, project.host), project.id);
+  }
+
+  const migratedById = new Map<string, Workspace>();
+  for (const ws of legacy) {
+    const raw = ws as Workspace & { groupOverride?: string };
+    const label = raw.groupOverride?.trim() || projectLabel(ws.folder);
+    const key = projectMatchKey(label, ws.remoteHost);
+    let projectId = keyToProjectId.get(key);
+    if (!projectId) {
+      projectId = await useProjects.getState().create({
+        name: label,
+        host: ws.remoteHost,
+        folders: [ws.folder],
+        defaultAgentId: ws.agentId,
+      });
+      keyToProjectId.set(key, projectId);
+    } else {
+      await useProjects.getState().addFolder(projectId, ws.folder);
+    }
+    const { groupOverride: _drop, ...rest } = raw;
+    migratedById.set(ws.id, { ...rest, projectId });
+  }
+
+  return workspaces.map((w) => migratedById.get(w.id) ?? w);
+}
+
 export type WorkspaceSnapshot = {
   id: string;
-  type: "workbench" | "board";
+  type: "workbench";
   name: string;
   folder: string;
   folders?: string[];
   agentId: AgentId;
   remoteHost?: string;
+  // Absent on snapshots taken before projects existed — recreating a ghost
+  // from one of those falls back to findOrCreateProjectByFolder.
+  projectId?: string;
   lastOpenedAt: number;
 };
 
@@ -129,7 +199,6 @@ const CACHE_KEY = "workspaces";
 const HISTORY_KEY = "workspace-history";
 const LAYOUTS_KEY = "workspace-layouts";
 const SAVED_KEY = "saved-sessions";
-const PENDING_KEY = "workspace-pending";
 const ACTIVE_KEY = "active-workspace";
 const HISTORY_LIMIT = 20;
 const LAYOUT_PERSIST_DEBOUNCE_MS = 800;
@@ -140,7 +209,6 @@ function makeSession(
   kind: Session["kind"] = "agent",
   launchOptions?: LaunchOptions,
   initialPrompt?: string,
-  linkedTicket?: Session["linkedTicket"],
 ): Session {
   return {
     sessionId: crypto.randomUUID(),
@@ -148,7 +216,6 @@ function makeSession(
     status: kind === "file" ? "idle" : "working",
     launchOptions,
     initialPrompt,
-    linkedTicket,
     claudeSessionId: kind === "agent" ? crypto.randomUUID() : undefined,
     scrollbackId: crypto.randomUUID(),
   };
@@ -171,12 +238,6 @@ function scrollbackIdOf(
   return findLeaf(layouts[workspaceId]?.root ?? null, sessionId)?.session.scrollbackId;
 }
 
-// A target workbench for "send to agent". Local-only for v1 — the TICKET.md is
-// written by a local Rust command, so remote workspaces are not offered.
-export type SendTarget =
-  | { kind: "existing"; workspaceId: string }
-  | { kind: "new"; name: string; folder: string; agentId: AgentId; launchDefaults?: LaunchOptions };
-
 type State = {
   workspaces: Workspace[];
   history: WorkspaceSnapshot[];
@@ -190,7 +251,6 @@ type State = {
   // agent/terminal session the user was actually working with.
   lastFocusedTerminalPane: Record<string, string>;
   loaded: boolean;
-  pendingSync: string[];
   previewDetections: Record<string, string>;
   // The active preview URL per workspace, and a bump counter WorkspacePanel
   // (#224) watches to switch its active tab to "preview" — replaces the old
@@ -201,11 +261,7 @@ type State = {
   openPreviewPane: (workspaceId: string, url?: string) => void;
 
   load: () => Promise<void>;
-  probe: () => Promise<void>;
-  create: (input: { name: string; folder: string; folders?: string[]; agentId: AgentId; remoteHost?: string; env?: Record<string, string>; setup?: string; run?: string; launchDefaults?: LaunchOptions }) => Promise<string>;
-  createBoard: (input: { name: string } & BoardDescriptor) => Promise<string>;
-  updateBoardQuery: (id: string, query: BoardDescriptor["query"]) => Promise<void>;
-  sendTicketToAgent: (input: { ticket: Ticket; target: SendTarget; connectionId: string; provider: Provider }) => Promise<void>;
+  create: (input: { name: string; folder: string; folders?: string[]; agentId: AgentId; remoteHost?: string; projectId: string; env?: Record<string, string>; setup?: string; run?: string; launchDefaults?: LaunchOptions }) => Promise<string>;
   rename: (id: string, name: string) => Promise<void>;
   updateConfig: (workspaceId: string, config: { env?: Record<string, string>; setup?: string; run?: string }) => Promise<void>;
   updateLaunchDefaults: (workspaceId: string, launchDefaults: LaunchOptions) => Promise<void>;
@@ -213,6 +269,7 @@ type State = {
   updateAccount: (workspaceId: string, accountId: string | undefined) => Promise<void>;
   togglePin: (id: string) => Promise<void>;
   toggleMute: (id: string) => Promise<void>;
+  setProject: (id: string, projectId: string) => Promise<void>;
   remove: (id: string) => Promise<void>;
   removeHistoryEntry: (id: string) => Promise<void>;
   clearHistory: () => Promise<void>;
@@ -221,7 +278,6 @@ type State = {
   deactivate: () => void;
   addSession: (workspaceId: string, override?: LaunchOptions) => void;
   addTerminalSession: (workspaceId: string) => void;
-  addWatchSession: (workspaceId: string, watchSessionId: string) => void;
   runScript: (workspaceId: string, spec: PaneCommandSpec) => void;
   addLogSession: (workspaceId: string, spec: PaneCommandSpec) => void;
   openFile: (workspaceId: string, file: { name: string; path: string }) => void;
@@ -248,39 +304,6 @@ type State = {
   jumpToSession: (workspaceId: string, sessionId: string) => void;
 };
 
-function fromBackend(bw: BackendWorkspace, local?: Workspace): Workspace {
-  return {
-    id: bw.id,
-    type: "workbench",
-    name: bw.name,
-    folder: bw.folder,
-    agentId: bw.agentId as AgentId,
-    remoteHost: bw.remoteHost ?? undefined,
-    homeMachineId: bw.homeMachineId,
-    createdAt: new Date(bw.createdAt).getTime(),
-    folders: local?.folders,
-    env: local?.env,
-    setup: local?.setup,
-    run: local?.run,
-    configMigrated: local?.configMigrated,
-    lastOpenedAt: local?.lastOpenedAt,
-    sessionCount: local?.sessionCount ?? 0,
-    pinned: local?.pinned,
-    muted: local?.muted,
-    accountId: local?.accountId,
-  };
-}
-
-function toBackendPatch(ws: Workspace) {
-  return {
-    name: ws.name,
-    folder: ws.folder,
-    agentId: ws.agentId,
-    remoteHost: ws.remoteHost ?? null,
-    homeMachineId: ws.homeMachineId ?? null,
-  };
-}
-
 async function persistCache(workspaces: Workspace[]) {
   await setPersisted(store, CACHE_KEY, workspaces);
 }
@@ -300,12 +323,11 @@ async function persistSessions(
       saved[id] = restorable[id];
       continue;
     }
-    // watch/script/file panes don't survive a restart: their command
-    // (script) or backing session (watch) isn't persisted, and file
-    // is view-only. log panes DO survive — their invocation is carried in
-    // logCommand/logArgs/logCwd (see lib/sessionRestore.ts) — so "log" is
-    // deliberately absent from this chain.
-    const root = pruneKind(pruneKind(pruneKind(layout.root, "watch"), "script"), "file");
+    // script/file panes don't survive a restart: their command isn't
+    // persisted, and file is view-only. log panes DO survive — their
+    // invocation is carried in logCommand/logArgs/logCwd (see
+    // lib/sessionRestore.ts) — so "log" is deliberately absent from this chain.
+    const root = pruneKind(pruneKind(layout.root, "script"), "file");
     const remaining = collectLeaves(root);
     const activeSessionId = remaining.some((l) => l.session.sessionId === layout.activeSessionId)
       ? layout.activeSessionId
@@ -337,10 +359,6 @@ function deriveLegacyBlueprints(
   return out;
 }
 
-async function persistPending(pending: string[]) {
-  await setPersisted(store, PENDING_KEY, pending);
-}
-
 async function persistActiveId(id: string | undefined) {
   await setPersisted(store, ACTIVE_KEY, id ?? null);
 }
@@ -354,47 +372,19 @@ function upsertHistory(history: WorkspaceSnapshot[], ws: Workspace): WorkspaceSn
     folders: ws.folders,
     agentId: ws.agentId,
     remoteHost: ws.remoteHost,
+    projectId: ws.projectId,
     lastOpenedAt: Date.now(),
   };
   const filtered = history.filter((h) => {
     if (h.id === ws.id) return false;
-    // For workbenches, also deduplicate by identity so re-created workspaces
-    // collapse to one entry. Boards use id-only dedup (empty folder would
-    // otherwise incorrectly merge unrelated boards).
-    if (ws.type === "workbench" && h.type === "workbench" &&
-      h.folder === ws.folder &&
+    // Deduplicate by identity so re-created workspaces collapse to one entry.
+    if (h.folder === ws.folder &&
       h.name === ws.name &&
       h.agentId === ws.agentId &&
       (h.remoteHost ?? null) === (ws.remoteHost ?? null)) return false;
     return true;
   });
   return [snapshot, ...filtered].slice(0, HISTORY_LIMIT);
-}
-
-async function syncPending(
-  pending: string[],
-  workspaces: Workspace[],
-  client: BackendClient,
-): Promise<string[]> {
-  const failed: string[] = [];
-  for (const id of pending) {
-    const ws = workspaces.find((w) => w.id === id);
-    try {
-      if (ws) {
-        // Try update; if 404 the workspace was never created in backend → create it
-        try {
-          await client.updateWorkspace(id, toBackendPatch(ws));
-        } catch {
-          await client.createWorkspace({ id, ...toBackendPatch(ws) });
-        }
-      } else {
-        await client.deleteWorkspace(id);
-      }
-    } catch {
-      failed.push(id);
-    }
-  }
-  return failed;
 }
 
 function sessionCountOf(root: PaneNode | null): number {
@@ -477,7 +467,6 @@ function addSessionOfKind(
   kind: Session["kind"],
   override?: LaunchOptions,
   initialPrompt?: string,
-  linkedTicket?: Session["linkedTicket"],
 ) {
   const direction: SplitDirection = kind === "terminal" ? "horizontal" : "vertical";
   let nextLayouts: Record<string, WorkspaceLayout> | undefined;
@@ -487,7 +476,7 @@ function addSessionOfKind(
     if (!layout) return s;
     const ws = s.workspaces.find((w) => w.id === workspaceId);
     const launchOptions = kind === "agent" ? resolveLaunchOptions(ws?.launchDefaults, override) : undefined;
-    const session = makeSession(kind, launchOptions, initialPrompt, linkedTicket);
+    const session = makeSession(kind, launchOptions, initialPrompt);
     const root: PaneNode = splitOrSeed(layout, layout.activeSessionId, direction, session);
     nextWorkspaces = s.workspaces.map((w) =>
       w.id === workspaceId ? { ...w, sessionCount: sessionCountOf(root) } : w,
@@ -508,7 +497,6 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
   restorable: {},
   lastFocusedTerminalPane: {},
   loaded: false,
-  pendingSync: [],
   previewDetections: {},
   previewUrls: {},
   previewFocusRequest: {},
@@ -541,16 +529,30 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
   },
 
   load: async () => {
-    // Load local cache first for immediate display
-    const cached = (await getPersisted<Workspace[]>(store, CACHE_KEY, [])).map(migrateWorkspace);
+    await useProjects.getState().load();
+    // Legacy persisted "board" workspaces (the removed ticketing feature) predate
+    // the `type` field being narrowed to "workbench" only — drop them rather than
+    // let migrateWorkspace's `?? "workbench"` fallback (a no-op on a truthy
+    // "board") coerce them into a broken, folder-less workbench.
+    const migratedFrom = (await getPersisted<Workspace[]>(store, CACHE_KEY, []))
+      .map(migrateWorkspace)
+      .filter((w) => w.type === "workbench");
+    // A failure here (e.g. a disk write erroring mid-migration) must not
+    // leave `loaded` stuck false forever — fail soft to the un-migrated list
+    // (workspaces without a projectId fall into an "Unknown project" bucket
+    // in the sidebar rather than bricking the app on the loading screen).
+    let cached = migratedFrom;
+    try {
+      cached = await migrateToProjects(migratedFrom);
+      if (cached !== migratedFrom) await persistCache(cached);
+    } catch (err) {
+      console.error("workspace-project migration failed, continuing un-migrated", err);
+    }
     type RawSnapshot = Omit<WorkspaceSnapshot, "type"> & { type?: WorkspaceSnapshot["type"] };
     const history = (await getPersisted<RawSnapshot[]>(store, HISTORY_KEY, []))
-      .map((h): WorkspaceSnapshot => ({ type: "workbench", ...h }));
-    const pending = await getPersisted<string[]>(store, PENDING_KEY, []);
+      .filter((h) => (h.type ?? "workbench") === "workbench")
+      .map((h): WorkspaceSnapshot => ({ ...h, type: "workbench" }));
     const savedActiveId = await getPersisted<string | undefined>(store, ACTIVE_KEY, undefined);
-    const restoreActive = (list: Workspace[]) => {
-      if (savedActiveId && list.some((w) => w.id === savedActiveId)) get().open(savedActiveId);
-    };
 
     const savedSessions =
       (await store.get<Record<string, RestorableLayout>>(SAVED_KEY)) ??
@@ -566,71 +568,11 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
       }
     }
 
-    set({ workspaces: cached, history, layouts, restorable, loaded: true, pendingSync: pending });
-
-    // Try backend
-    const { client, markOnline, markOffline } = useBackend.getState();
-    try {
-      const backendWs = await client.getWorkspaces();
-      markOnline();
-
-      // Board spaces are local-only; only workbenches sync to the backend.
-      const localWorkbenches = cached.filter((w) => w.type === "workbench");
-      const localBoards = cached.filter((w) => w.type === "board");
-
-      // One-time migration: local has workbenches but backend is empty
-      if (backendWs.length === 0 && localWorkbenches.length > 0) {
-        await Promise.all(
-          localWorkbenches.map((ws) =>
-            client.createWorkspace({ id: ws.id, ...toBackendPatch(ws) }),
-          ),
-        );
-        set({ pendingSync: [] });
-        await persistPending([]);
-        restoreActive(cached);
-        return;
-      }
-
-      // Sync pending mutations (boards never sync — only workbenches reach the backend)
-      if (pending.length > 0) {
-        const stillPending = await syncPending(pending, localWorkbenches, client);
-        set({ pendingSync: stillPending });
-        await persistPending(stillPending);
-      }
-
-      // Merge backend data with local-only fields (env, lastOpenedAt, sessionCount),
-      // then re-append local-only board spaces (the backend never holds them).
-      const localById = Object.fromEntries(cached.map((w) => [w.id, w]));
-      const merged = [...backendWs.map((bw) => fromBackend(bw, localById[bw.id])), ...localBoards];
-      set({ workspaces: merged });
-      await persistCache(merged);
-      restoreActive(merged);
-    } catch {
-      markOffline();
-      restoreActive(cached);
-    }
+    set({ workspaces: cached, history, layouts, restorable, loaded: true });
+    if (savedActiveId && cached.some((w) => w.id === savedActiveId)) get().open(savedActiveId);
   },
 
-  probe: async () => {
-    const { client, online, markOnline, markOffline } = useBackend.getState();
-    try {
-      await client.health();
-      if (!online) {
-        markOnline();
-        const { pendingSync, workspaces } = get();
-        if (pendingSync.length > 0) {
-          const workbenches = workspaces.filter((w) => w.type === "workbench");
-          const stillPending = await syncPending(pendingSync, workbenches, client);
-          set({ pendingSync: stillPending });
-          await persistPending(stillPending);
-        }
-      }
-    } catch {
-      markOffline();
-    }
-  },
-
-  create: async ({ name, folder, folders, agentId, remoteHost, env, setup, run, launchDefaults }) => {
+  create: async ({ name, folder, folders, agentId, remoteHost, projectId, env, setup, run, launchDefaults }) => {
     const id = crypto.randomUUID();
     const ws: Workspace = {
       id,
@@ -640,9 +582,7 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
       folders,
       agentId,
       remoteHost,
-      // SSH workspaces stay launchable from anywhere (no home machine); local
-      // workspaces are homed on whichever machine creates them.
-      homeMachineId: remoteHost ? null : useMachine.getState().machineId,
+      projectId,
       env,
       setup,
       run,
@@ -653,73 +593,7 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
     const next = [...get().workspaces, ws];
     set({ workspaces: next });
     await persistCache(next);
-
-    const { client, markOnline, markOffline } = useBackend.getState();
-    try {
-      await client.createWorkspace({ id, ...toBackendPatch(ws) });
-      markOnline();
-    } catch {
-      markOffline();
-      const pending = [...get().pendingSync, id];
-      set({ pendingSync: pending });
-      await persistPending(pending);
-    }
-
     return id;
-  },
-
-  createBoard: async ({ name, connectionId, provider, query }) => {
-    const id = crypto.randomUUID();
-    const ws: Workspace = {
-      id,
-      type: "board",
-      name,
-      // A board never launches an agent; folder/agentId are unused placeholders.
-      folder: "",
-      agentId: "claude",
-      board: { connectionId, provider, query },
-      createdAt: Date.now(),
-      sessionCount: 0,
-    };
-    const next = [...get().workspaces, ws];
-    set({ workspaces: next });
-    await persistCache(next);
-    // Boards are local-only — no backend sync.
-    return id;
-  },
-
-  updateBoardQuery: async (id, query) => {
-    const next = get().workspaces.map((w) =>
-      w.id === id && w.board ? { ...w, board: { ...w.board, query } } : w,
-    );
-    set({ workspaces: next });
-    await persistCache(next);
-  },
-
-  sendTicketToAgent: async ({ ticket, target, connectionId, provider }) => {
-    const { relPath, content, instruction } = composeTicketMarkdown(ticket);
-
-    let workspaceId: string;
-    let folder: string;
-    if (target.kind === "existing") {
-      const ws = get().workspaces.find((w) => w.id === target.workspaceId);
-      // Local workbenches only — a remote folder can't be written by the local command.
-      if (!ws || ws.type !== "workbench" || ws.remoteHost) return;
-      workspaceId = ws.id;
-      folder = ws.folder;
-    } else {
-      workspaceId = await get().create({ name: target.name, folder: target.folder, agentId: target.agentId, launchDefaults: target.launchDefaults });
-      folder = target.folder;
-    }
-
-    get().open(workspaceId);
-    await invoke("write_atelier_file", { folder, relPath, content });
-    addSessionOfKind(set, workspaceId, "agent", undefined, instruction, {
-      connectionId,
-      provider,
-      key: ticket.key,
-      url: ticket.url,
-    });
   },
 
   rename: async (id, name) => {
@@ -728,22 +602,6 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
     set({ workspaces: next, history });
     await persistCache(next);
     await persistHistory(history);
-
-    const ws = next.find((w) => w.id === id);
-    if (!ws) return;
-
-    const { client, markOnline, markOffline } = useBackend.getState();
-    try {
-      await client.updateWorkspace(id, { name });
-      markOnline();
-    } catch {
-      markOffline();
-      const pending = get().pendingSync.includes(id)
-        ? get().pendingSync
-        : [...get().pendingSync, id];
-      set({ pendingSync: pending });
-      await persistPending(pending);
-    }
   },
 
   updateConfig: async (workspaceId, config) => {
@@ -788,27 +646,19 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
     set({ workspaces: next, history });
     await persistCache(next);
     await persistHistory(history);
-
-    const { client, markOnline, markOffline } = useBackend.getState();
-    try {
-      await client.updateWorkspace(workspaceId, { agentId });
-      markOnline();
-    } catch {
-      markOffline();
-      const pending = get().pendingSync.includes(workspaceId)
-        ? get().pendingSync
-        : [...get().pendingSync, workspaceId];
-      set({ pendingSync: pending });
-      await persistPending(pending);
-    }
   },
 
   togglePin: (id) => toggleFlag(get, set, id, "pinned"),
 
   toggleMute: (id) => toggleFlag(get, set, id, "muted"),
 
+  setProject: async (id, projectId) => {
+    const next = get().workspaces.map((w) => (w.id === id ? { ...w, projectId } : w));
+    set({ workspaces: next });
+    await persistCache(next);
+  },
+
   remove: async (id) => {
-    const isBoard = get().workspaces.find((w) => w.id === id)?.type === "board";
     const { [id]: removedLayout, ...remainingLayouts } = get().layouts;
     const remainingRestorable = omitKey(get().restorable, id);
     const remainingLastFocused = omitKey(get().lastFocusedTerminalPane, id);
@@ -823,7 +673,6 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
     const wasActive = get().activeId === id;
     const next = get().workspaces.filter((w) => w.id !== id);
     const activeId = wasActive ? undefined : get().activeId;
-    const pending = get().pendingSync.filter((p) => p !== id);
     set({
       workspaces: next,
       layouts: remainingLayouts,
@@ -833,27 +682,10 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
       previewUrls: remainingPreviewUrls,
       previewFocusRequest: remainingPreviewFocusRequest,
       activeId,
-      pendingSync: pending,
     });
     await persistCache(next);
     await persistSessions(remainingLayouts, remainingRestorable);
-    await persistPending(pending);
     if (wasActive) await persistActiveId(undefined);
-
-    // Boards are local-only — nothing to delete in the backend.
-    if (isBoard) return;
-
-    const { client, markOnline, markOffline } = useBackend.getState();
-    try {
-      await client.deleteWorkspace(id);
-      markOnline();
-    } catch {
-      markOffline();
-      // Workspace no longer exists locally, so syncPending will send a DELETE on reconnect
-      const pendingWithDelete = [...pending, id];
-      set({ pendingSync: pendingWithDelete });
-      await persistPending(pendingWithDelete);
-    }
   },
 
   removeHistoryEntry: async (id) => {
@@ -924,25 +756,6 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
   addSession: (workspaceId, override) => addSessionOfKind(set, workspaceId, "agent", override),
 
   addTerminalSession: (workspaceId) => addSessionOfKind(set, workspaceId, "terminal"),
-
-  addWatchSession: (workspaceId, watchSessionId) => {
-    let nextLayouts: Record<string, WorkspaceLayout> | undefined;
-    let nextWorkspaces: Workspace[] | undefined;
-    set((s) => {
-      const layout = s.layouts[workspaceId];
-      if (!layout) return s;
-      const session: Session = { ...makeSession("watch"), watchSessionId };
-      const root: PaneNode = splitOrSeed(layout, layout.activeSessionId, "vertical", session);
-      nextWorkspaces = s.workspaces.map((w) =>
-        w.id === workspaceId ? { ...w, sessionCount: sessionCountOf(root) } : w,
-      );
-      nextLayouts = { ...s.layouts, [workspaceId]: { root, activeSessionId: session.sessionId } };
-      const lastFocusedTerminalPane = trackTerminalFocus(s.lastFocusedTerminalPane, workspaceId, session);
-      return { workspaces: nextWorkspaces, layouts: nextLayouts, lastFocusedTerminalPane };
-    });
-    if (nextWorkspaces) void persistCache(nextWorkspaces);
-    if (nextLayouts) void persistSessions(nextLayouts, get().restorable);
-  },
 
   runScript: (workspaceId, spec) => {
     let nextLayouts: Record<string, WorkspaceLayout> | undefined;

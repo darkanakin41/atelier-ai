@@ -3,12 +3,13 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import type { Workspace } from "@/store/workspaces";
 import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
 
-const { mockUpdateAgent, mockTogglePin, mockToggleMute, mockUpdateConfig, mockUpdateLaunchDefaults } = vi.hoisted(() => ({
+const { mockUpdateAgent, mockTogglePin, mockToggleMute, mockUpdateConfig, mockUpdateLaunchDefaults, mockSetGroupOverride } = vi.hoisted(() => ({
   mockUpdateAgent: vi.fn(),
   mockTogglePin: vi.fn(),
   mockToggleMute: vi.fn(),
   mockUpdateConfig: vi.fn(),
   mockUpdateLaunchDefaults: vi.fn(),
+  mockSetGroupOverride: vi.fn(),
 }));
 
 vi.mock("@/store/workspaces", () => ({
@@ -19,6 +20,8 @@ vi.mock("@/store/workspaces", () => ({
       toggleMute: typeof mockToggleMute;
       updateConfig: typeof mockUpdateConfig;
       updateLaunchDefaults: typeof mockUpdateLaunchDefaults;
+      setGroupOverride: typeof mockSetGroupOverride;
+      workspaces: Workspace[];
     }) => unknown,
   ) =>
     sel({
@@ -27,6 +30,8 @@ vi.mock("@/store/workspaces", () => ({
       toggleMute: mockToggleMute,
       updateConfig: mockUpdateConfig,
       updateLaunchDefaults: mockUpdateLaunchDefaults,
+      setGroupOverride: mockSetGroupOverride,
+      workspaces: [],
     }),
 }));
 
@@ -50,6 +55,7 @@ function makeWorkspace(overrides: Partial<Workspace> = {}): Workspace {
     name: "Test Workspace",
     folder: "/home/user/project",
     agentId: "claude",
+    projectId: "p1",
     createdAt: Date.now(),
     sessionCount: 0,
     ...overrides,
@@ -184,5 +190,11 @@ describe("WorkspaceContextMenu", () => {
     renderMenu();
     fireEvent.click(await screen.findByText("Launch defaults…"));
     expect(await screen.findByText("Launch defaults")).toBeInTheDocument();
+  });
+
+  it('shows a "Move to project…" item and clicking it opens the project dialog', async () => {
+    renderMenu();
+    fireEvent.click(await screen.findByText("Move to project…"));
+    expect(await screen.findByText("Move to project")).toBeInTheDocument();
   });
 });

@@ -28,36 +28,22 @@ describe("shortRepoName", () => {
 });
 
 describe("derivePaneIdentity", () => {
-  it("returns null when neither a ticket key nor a live cwd is available", () => {
-    expect(derivePaneIdentity(undefined, undefined)).toBeNull();
+  it("returns null when no live cwd is available", () => {
+    expect(derivePaneIdentity(undefined)).toBeNull();
   });
 
-  it("returns null when both inputs are empty strings", () => {
-    expect(derivePaneIdentity("", "")).toBeNull();
+  it("returns null when the live cwd is an empty string", () => {
+    expect(derivePaneIdentity("")).toBeNull();
   });
 
-  it("prefers the linked ticket key over the live cwd", () => {
-    const identity = derivePaneIdentity("PROJ-123", "/home/user/some-repo");
-    expect(identity?.label).toBe("PROJ-123");
-  });
-
-  it("falls back to the repo/folder short name when no ticket key is present", () => {
-    const identity = derivePaneIdentity(undefined, "/home/user/atelier-ai");
+  it("uses the repo/folder short name as the label", () => {
+    const identity = derivePaneIdentity("/home/user/atelier-ai");
     expect(identity?.label).toBe("atelier-ai");
   });
 
-  it("falls back to the live cwd when the ticket key is an empty string", () => {
-    const identity = derivePaneIdentity("", "/home/user/atelier-ai");
-    expect(identity?.label).toBe("atelier-ai");
-  });
-
-  it("returns null when the ticket key is absent and the live cwd is an empty string", () => {
-    expect(derivePaneIdentity(undefined, "")).toBeNull();
-  });
-
-  it("is deterministic: same key always yields the same color", () => {
-    const a = derivePaneIdentity("PROJ-123", undefined);
-    const b = derivePaneIdentity("PROJ-123", undefined);
+  it("is deterministic: same cwd always yields the same color", () => {
+    const a = derivePaneIdentity("/home/user/atelier-ai");
+    const b = derivePaneIdentity("/home/user/atelier-ai");
     expect(a).toEqual(b);
   });
 
@@ -69,8 +55,8 @@ describe("derivePaneIdentity", () => {
       "oklch(0.68 0.20 320)",
       "oklch(0.65 0.18 255)",
     ];
-    for (const key of ["PROJ-1", "atelier-ai", "x", "another-repo-name", "TICKET-9999"]) {
-      const identity = derivePaneIdentity(key, undefined);
+    for (const cwd of ["/home/proj-1", "/home/atelier-ai", "/x", "/home/another-repo-name", "/home/ticket-9999"]) {
+      const identity = derivePaneIdentity(cwd);
       expect(identity).not.toBeNull();
       expect(palette).toContain(identity!.color);
     }
@@ -78,8 +64,8 @@ describe("derivePaneIdentity", () => {
 
   it("gives different labels a plausible chance of different colors (not all collapsed to one)", () => {
     const colors = new Set(
-      ["PROJ-1", "atelier-ai", "my-repo", "TICKET-42", "other-project"].map(
-        (key) => derivePaneIdentity(key, undefined)!.color,
+      ["/home/proj-1", "/home/atelier-ai", "/home/my-repo", "/home/ticket-42", "/home/other-project"].map(
+        (cwd) => derivePaneIdentity(cwd)!.color,
       ),
     );
     expect(colors.size).toBeGreaterThan(1);

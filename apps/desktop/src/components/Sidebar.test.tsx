@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, fireEvent } from "@testing-library/react";
 import type { Workspace } from "@/store/workspaces";
 import type { LeafNode, Session } from "@/lib/workspaceTypes";
 
@@ -16,17 +16,14 @@ vi.mock("@/store/workspaces", () => ({
     sel({ workspaces: mockWorkspaces, activeId: null, layouts: mockLayouts, open: mockOpen }),
 }));
 
+type MockProject = { id: string; name: string; host?: string };
+vi.mock("@/store/projects", () => ({
+  useProjects: (sel: (s: { projects: MockProject[] }) => unknown) => sel({ projects: mockProjects }),
+}));
+
 vi.mock("@/lib/sessionStatus", () => ({
   aggregateStatus: mockAggregateStatus,
   countByStatus: mockCountByStatus,
-}));
-
-const { mockChangelogEntries } = vi.hoisted(() => ({ mockChangelogEntries: [] as unknown[] }));
-
-vi.mock("@/lib/changelog", () => ({
-  get CHANGELOG_ENTRIES() {
-    return mockChangelogEntries;
-  },
 }));
 
 vi.mock("@/lib/paneTree", () => ({
@@ -42,10 +39,6 @@ vi.mock("@/components/molecules/WorkspaceRow", () => ({
 
 vi.mock("@/components/molecules/WorkspaceContextMenu", () => ({
   WorkspaceContextMenu: () => null,
-}));
-
-vi.mock("@/components/molecules/BackendStatus", () => ({
-  BackendStatus: () => null,
 }));
 
 vi.mock("@/components/atoms/ImportWorkspaceButton", () => ({
@@ -70,6 +63,7 @@ import { Sidebar } from "./Sidebar";
 
 let mockWorkspaces: Workspace[] = [];
 let mockLayouts: Record<string, unknown> = {};
+let mockProjects: MockProject[] = [{ id: "p1", name: "atelier-ai" }];
 
 function makeWorkspace(overrides: Partial<Workspace> = {}): Workspace {
   return {
@@ -78,6 +72,7 @@ function makeWorkspace(overrides: Partial<Workspace> = {}): Workspace {
     name: "My Project",
     folder: "/home/user/project",
     agentId: "claude",
+    projectId: "p1",
     createdAt: Date.now(),
     sessionCount: 0,
     remoteHost: undefined,
@@ -89,10 +84,10 @@ function makeWorkspace(overrides: Partial<Workspace> = {}): Workspace {
 
 const DEFAULT_PROPS = {
   onNewWorkspace: vi.fn(),
+  onOpenWorkspace: vi.fn(),
   width: 48,
   collapsed: true as const,
-  onToggleCollapse: vi.fn(),
-  onOpenSettings: vi.fn(),
+  onOpenProject: vi.fn(),
 };
 
 function makeSession(overrides: Partial<Session> = {}): Session {
@@ -112,38 +107,23 @@ function propsForWorkspace(id: string): Record<string, unknown> | undefined {
 beforeEach(() => {
   mockWorkspaces = [];
   mockLayouts = {};
+  mockProjects = [{ id: "p1", name: "atelier-ai" }];
   leavesRef.value = [];
   rowProps.length = 0;
-  mockChangelogEntries.length = 0;
   DEFAULT_PROPS.onNewWorkspace.mockClear();
-  DEFAULT_PROPS.onToggleCollapse.mockClear();
-  DEFAULT_PROPS.onOpenSettings.mockClear();
+  DEFAULT_PROPS.onOpenWorkspace.mockClear();
+  DEFAULT_PROPS.onOpenProject.mockClear();
   mockOpen.mockClear();
   mockAggregateStatus.mockReset().mockReturnValue("idle");
   mockCountByStatus.mockClear();
 });
 
 describe("Sidebar (collapsed)", () => {
-  it("board workspace renders a .lucide-kanban icon instead of WorkspaceAvatar", () => {
-    mockWorkspaces = [makeWorkspace({ id: "ws-board", type: "board", name: "My Board" })];
-    const { container } = render(<Sidebar {...DEFAULT_PROPS} />);
-    expect(container.querySelector(".lucide-kanban")).toBeInTheDocument();
-  });
-
-  it("workbench workspace renders a WorkspaceAvatar (shows initial letter), not a kanban icon", () => {
+  it("workbench workspace renders a WorkspaceAvatar (shows initial letter)", () => {
     mockWorkspaces = [makeWorkspace({ id: "ws-bench", type: "workbench", name: "My Project" })];
-    const { container } = render(<Sidebar {...DEFAULT_PROPS} />);
-    expect(container.querySelector(".lucide-kanban")).not.toBeInTheDocument();
+    render(<Sidebar {...DEFAULT_PROPS} />);
     // WorkspaceAvatar renders the uppercased first character of the workspace name
     expect(screen.getByText("M")).toBeInTheDocument();
-  });
-
-  it('board workspace button title includes "(Board)"', () => {
-    mockWorkspaces = [makeWorkspace({ id: "ws-board", type: "board", name: "My Board" })];
-    render(<Sidebar {...DEFAULT_PROPS} />);
-    const buttons = screen.getAllByRole("button");
-    const workspaceBtn = buttons.find((b) => b.getAttribute("title")?.includes("My Board"));
-    expect(workspaceBtn?.getAttribute("title")).toBe("My Board (Board)");
   });
 
   it("workbench workspace button title is just the workspace name", () => {
@@ -152,7 +132,6 @@ describe("Sidebar (collapsed)", () => {
     const buttons = screen.getAllByRole("button");
     const workspaceBtn = buttons.find((b) => b.getAttribute("title") === "My Project");
     expect(workspaceBtn).toBeTruthy();
-    expect(workspaceBtn?.getAttribute("title")).not.toContain("(Board)");
   });
 });
 
@@ -290,52 +269,60 @@ describe("Sidebar (expanded) attention rollup", () => {
   });
 });
 
-describe("Sidebar version nav item", () => {
-  it("expanded: shows the current version below Settings and opens the About tab on click", () => {
-    mockChangelogEntries.push({ version: "2.4.0", compareUrl: null, date: "2026-07-01", body: "" });
+describe("Sidebar (expanded) grouping", () => {
+  it("groups workspaces under a project header", () => {
+    mockWorkspaces = [makeWorkspace({ id: "ws-1", folder: "/home/me/atelier-ai" })];
     render(<Sidebar {...EXPANDED_PROPS} />);
-
-    const versionBtn = screen.getByText("v2.4.0").closest("button");
-    expect(versionBtn).toBeTruthy();
-
-    versionBtn!.click();
-    expect(DEFAULT_PROPS.onOpenSettings).toHaveBeenCalledWith("about");
+    expect(screen.getByText("atelier-ai")).toBeInTheDocument();
   });
 
-  it("expanded: hides the version item when there are no changelog entries", () => {
+  it("calls onOpenProject with the project id when the group label is clicked", () => {
+    mockWorkspaces = [makeWorkspace({ id: "ws-1", projectId: "p1" })];
     render(<Sidebar {...EXPANDED_PROPS} />);
-    expect(screen.queryByText(/^v\d/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText("atelier-ai"));
+    expect(DEFAULT_PROPS.onOpenProject).toHaveBeenCalledWith("p1");
   });
 
-  it("collapsed: shows a version button with the version in its title and opens the About tab on click", () => {
-    mockChangelogEntries.push({ version: "2.4.0", compareUrl: null, date: "2026-07-01", body: "" });
-    render(<Sidebar {...DEFAULT_PROPS} />);
-
-    const versionBtn = screen.getByTitle("Version 2.4.0 — What's new");
-    versionBtn.click();
-    expect(DEFAULT_PROPS.onOpenSettings).toHaveBeenCalledWith("about");
+  it("shows the group's host indicator when its project has a remote host", () => {
+    mockProjects = [{ id: "p1", name: "Remote", host: "myhost" }];
+    mockWorkspaces = [makeWorkspace({ id: "ws-1", projectId: "p1" })];
+    const { container } = render(<Sidebar {...EXPANDED_PROPS} />);
+    expect(container.querySelector(".lucide-server")).toBeInTheDocument();
   });
 
-  it("collapsed: hides the version item when there are no changelog entries", () => {
-    render(<Sidebar {...DEFAULT_PROPS} />);
-    expect(screen.queryByTitle(/Version/)).not.toBeInTheDocument();
-  });
-
-  it("clicking the Settings button still opens with no tab argument", () => {
+  it("renders pinned workspaces in their own section, outside any group header", () => {
+    mockWorkspaces = [makeWorkspace({ id: "ws-pinned", pinned: true, folder: "/home/me/repo" })];
     render(<Sidebar {...EXPANDED_PROPS} />);
-    screen.getByText("Settings").closest("button")!.click();
-    expect(DEFAULT_PROPS.onOpenSettings).toHaveBeenCalledWith();
+    expect(propsForWorkspace("ws-pinned")).toBeTruthy();
+    expect(screen.queryByText("repo")).not.toBeInTheDocument();
   });
 
-  it("collapsed: clicking the Settings button still opens with no tab argument", () => {
-    render(<Sidebar {...DEFAULT_PROPS} />);
-    screen.getByTitle("Settings").click();
-    expect(DEFAULT_PROPS.onOpenSettings).toHaveBeenCalledWith();
+  it("clicking a group header collapses its workspaces, clicking again expands them", () => {
+    mockWorkspaces = [makeWorkspace({ id: "ws-1", folder: "/home/me/atelier-ai" })];
+    const { container } = render(<Sidebar {...EXPANDED_PROPS} />);
+    expect(container.querySelector('[data-ws-id="ws-1"]')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTitle("Collapse"));
+    expect(container.querySelector('[data-ws-id="ws-1"]')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTitle("Expand"));
+    expect(container.querySelector('[data-ws-id="ws-1"]')).toBeInTheDocument();
   });
 
-  it("collapsed: hides the version item when the changelog entry has a falsy version", () => {
-    mockChangelogEntries.push({ version: "", compareUrl: null, date: "2026-07-01", body: "" });
-    render(<Sidebar {...DEFAULT_PROPS} />);
-    expect(screen.queryByTitle(/Version/)).not.toBeInTheDocument();
+  it("bypasses grouping and renders a flat list when the filter box has text", () => {
+    mockWorkspaces = [
+      makeWorkspace({ id: "ws-1", name: "Alpha", folder: "/home/me/alpha" }),
+      makeWorkspace({ id: "ws-2", name: "Beta", folder: "/home/me/beta" }),
+      makeWorkspace({ id: "ws-3", name: "Gamma", folder: "/home/me/gamma" }),
+      makeWorkspace({ id: "ws-4", name: "Delta", folder: "/home/me/delta" }),
+    ];
+    render(<Sidebar {...EXPANDED_PROPS} />);
+    // The initial unfiltered render already emits WorkspaceRow props for all
+    // 4 workspaces (grouped branch); clear them so the assertions below only
+    // see the post-filter render's rows.
+    rowProps.length = 0;
+    fireEvent.change(screen.getByLabelText("Filter workspaces"), { target: { value: "alpha" } });
+    expect(propsForWorkspace("ws-1")).toBeTruthy();
+    expect(propsForWorkspace("ws-2")).toBeFalsy();
   });
 });

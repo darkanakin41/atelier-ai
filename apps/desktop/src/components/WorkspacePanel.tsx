@@ -12,20 +12,15 @@ import { JetBrainsIcon } from "@/components/atoms/JetBrainsIcon";
 import { ToolItem } from "@/components/atoms/ToolItem";
 import { ToolSection } from "@/components/molecules/ToolSection";
 import { FileExplorer } from "@/components/organisms/FileExplorer";
-import { ClaudeMdEditor } from "@/components/organisms/ClaudeMdEditor";
 import { ErrorBoundary } from "@/components/atoms/ErrorBoundary";
 import { useRecentFiles } from "@/store/recentFiles";
 import { SkillList } from "@/components/organisms/SkillList";
 import { SkillDetail } from "@/components/organisms/SkillDetail";
-import { SubagentTree } from "@/components/organisms/SubagentTree";
-import { ContextInspector } from "@/components/organisms/ContextInspector";
 import { PreviewPaneBody } from "@/components/organisms/PreviewPaneBody";
 import { useSkills } from "@/store/skills";
-import { useSubagents } from "@/store/subagents";
 import { useWorkspaces } from "@/store/workspaces";
 import { WorkspaceConfigPanel } from "@/components/organisms/WorkspaceConfigPanel";
 import { AccountPicker } from "@/components/molecules/AccountPicker";
-import type { SubagentNode } from "@/lib/subagentTree";
 import { AddLogPaneField } from "@/components/molecules/AddLogPaneField";
 import { buildSshWrapArgs } from "@/lib/agents";
 import type { PaneCommandSpec } from "@/lib/workspaceTypes";
@@ -43,30 +38,20 @@ type SectionState<T> = {
 
 const idle = <T,>(): SectionState<T> => ({ status: "idle", data: null, error: null });
 
-type Tab = "tools" | "files" | "skills" | "agents" | "claude.md" | "context" | "diff" | "preview";
+type Tab = "tools" | "files" | "skills" | "diff" | "preview";
 const TABS: PaneTab[] = [
   { id: "tools", glyph: ">" },
   { id: "files", glyph: "/" },
   { id: "skills", glyph: "*" },
-  { id: "agents", glyph: "◆" },
-  { id: "claude.md", glyph: "§" },
-  { id: "context", glyph: "≡" },
   { id: "diff", glyph: "±" },
   { id: "preview", glyph: "◎" },
 ];
-
-const NO_SUBAGENTS: SubagentNode[] = [];
 
 type Props = {
   workspaceId: string;
   folder: string;
   remoteHost?: string;
   width: number;
-  /** The pane currently focused in this workspace — subagents are tracked
-   * per session (each pane runs its own Claude Code conversation), so the
-   * "agents" tab reflects whichever pane is active, not the workspace as a
-   * whole. */
-  activeSessionId?: string;
   onRunScript: (spec: PaneCommandSpec) => void;
   onRunLog: (spec: PaneCommandSpec) => void;
 };
@@ -76,7 +61,6 @@ export function WorkspacePanel({
   folder,
   remoteHost,
   width,
-  activeSessionId,
   onRunScript,
   onRunLog,
 }: Props) {
@@ -111,15 +95,6 @@ export function WorkspacePanel({
     const leaves = collectLeaves(root);
     return leaves.find((l) => l.session.kind === "file")?.session.filePath;
   });
-  const focusedSession = useWorkspaces((s) => {
-    if (!activeSessionId) return undefined;
-    const root = s.layouts[workspaceId]?.root;
-    if (!root) return undefined;
-    return collectLeaves(root).find((l) => l.session.sessionId === activeSessionId)?.session;
-  });
-  const subagentNodes =
-    useSubagents((s) => (activeSessionId ? s.bySession[activeSessionId] : undefined)) ?? NO_SUBAGENTS;
-
   const previewUrl = useWorkspaces((s) => s.previewUrls[workspaceId] ?? null);
   const previewDetectedUrl = useWorkspaces((s) => s.previewDetections[workspaceId] ?? null);
   const previewFocusRequest = useWorkspaces((s) => s.previewFocusRequest[workspaceId] ?? 0);
@@ -187,7 +162,7 @@ export function WorkspacePanel({
   }, [fetchNpm, fetchGitStatus]);
 
   useEffect(() => {
-    if (activeTab === "skills" || activeTab === "context") {
+    if (activeTab === "skills") {
       viewSkills(workspaceId, folder, remoteHost ?? null);
     }
     if (activeTab === "diff") {
@@ -284,7 +259,7 @@ export function WorkspacePanel({
     filteredTargets.length === 0;
 
   return (
-    <aside className="flex h-full shrink-0 overflow-hidden bg-card/40" style={{ width }}>
+    <aside className="flex h-full shrink-0 flex-col overflow-hidden bg-card/40" style={{ width }}>
       <PaneTabRail
         tabs={TABS}
         activeTab={activeTab}
@@ -303,10 +278,10 @@ export function WorkspacePanel({
             type="button"
             onClick={handleOpenJetBrains}
             title={remoteHost ? `Open in JetBrains Gateway (${remoteHost})` : "Open in JetBrains"}
-            className="mx-2 mb-1 flex items-center gap-2 rounded px-1 py-1.5 font-mono text-muted-foreground/40 transition-colors hover:bg-muted/60 hover:text-foreground"
+            aria-label="Open in JetBrains"
+            className="flex shrink-0 items-center rounded-md p-1.5 text-muted-foreground/40 transition-colors hover:bg-muted/60 hover:text-foreground"
           >
             <JetBrainsIcon className="size-3.5 shrink-0" />
-            <span className="truncate text-[9px] tracking-[0.08em] uppercase">Open in IDEA</span>
           </button>
         }
       />
@@ -419,12 +394,6 @@ export function WorkspacePanel({
           />
         </ErrorBoundary>
       </div>
-      {/* CLAUDE.md tab — kept mounted so edits survive tab switches */}
-      <div className={cn("flex min-h-0 flex-1 flex-col overflow-hidden", activeTab !== "claude.md" && "hidden")}>
-        <ErrorBoundary label="CLAUDE.md editor error">
-          <ClaudeMdEditor folder={folder} remoteHost={remoteHost} />
-        </ErrorBoundary>
-      </div>
       {/* Skills tab */}
       <div className={cn("flex min-h-0 flex-1 flex-col overflow-hidden", activeTab !== "skills" && "hidden")}>
         {selectedSkill ? (
@@ -451,10 +420,6 @@ export function WorkspacePanel({
           />
         )}
       </div>
-      {/* Agents tab — per-session subagent (Task tool) status tree */}
-      <div className={cn("flex min-h-0 flex-1 flex-col overflow-hidden", activeTab !== "agents" && "hidden")}>
-        <SubagentTree nodes={subagentNodes} parentBlocked={focusedSession?.status === "blocked"} />
-      </div>
       {/* Diff tab — uncommitted working-tree changes for this pane's folder */}
       <div className={cn("flex min-h-0 flex-1 flex-col overflow-hidden", activeTab !== "diff" && "hidden")}>
         <DiffPanel files={diffFiles} />
@@ -473,27 +438,6 @@ export function WorkspacePanel({
           remoteHost={remoteHost}
           onOpenUrl={(url) => openPreviewPane(workspaceId, url)}
         />
-      </div>
-      {/* Context tab — read-only inspector, mounted only while active since it
-          drives a live fs watch tied to the focused session's transcript. */}
-      <div className={cn("flex min-h-0 flex-1 flex-col overflow-hidden", activeTab !== "context" && "hidden")}>
-        {activeTab === "context" && (
-          remoteHost ? (
-            <div className="flex flex-1 items-center justify-center px-4">
-              <p className="text-center font-mono text-[10px] text-muted-foreground/30">
-                Context inspection isn't available for remote sessions yet.
-              </p>
-            </div>
-          ) : (
-            <ContextInspector
-              sessionId={focusedSession?.sessionId}
-              cwd={folder}
-              claudeSessionId={focusedSession?.kind === "agent" ? focusedSession.claudeSessionId : undefined}
-              skills={skillRows}
-              skillsStatus={skillStatus}
-            />
-          )
-        )}
       </div>
       </div>
     </aside>

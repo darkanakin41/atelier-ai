@@ -1,8 +1,7 @@
 // Derives a stable, purely computed visual identity (accent color + label) for
-// a pane from data Atelier already has — a linked ticket key (Board Spaces) or
-// the OSC-derived live cwd's folder name. Never user-configurable: same inputs
-// always produce the same output, so panes stay visually distinguishable
-// without a manual color picker.
+// a pane from the OSC-derived live cwd's folder name. Never user-configurable:
+// same inputs always produce the same output, so panes stay visually
+// distinguishable without a manual color picker.
 
 export type PaneIdentity = { label: string; color: string };
 
@@ -30,11 +29,8 @@ export function shortRepoName(cwd: string): string {
   return segments[segments.length - 1] || cwd;
 }
 
-export function derivePaneIdentity(
-  linkedTicketKey: string | undefined,
-  liveCwd: string | undefined,
-): PaneIdentity | null {
-  const label = linkedTicketKey || (liveCwd ? shortRepoName(liveCwd) : undefined);
+export function derivePaneIdentity(liveCwd: string | undefined): PaneIdentity | null {
+  const label = liveCwd ? shortRepoName(liveCwd) : undefined;
   if (!label) return null;
   return { label, color: ACCENT_PALETTE[hashString(label) % ACCENT_PALETTE.length] };
 }

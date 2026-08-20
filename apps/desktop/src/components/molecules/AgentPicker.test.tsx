@@ -128,4 +128,41 @@ describe("AgentPicker", () => {
       expect(onSelect).not.toHaveBeenCalled();
     });
   });
+
+  describe("grid variant", () => {
+    function renderGridVariant(onSelect: (id: AgentId) => void, selectedId: AgentId = "claude") {
+      render(<AgentPicker variant="grid" selectedId={selectedId} onSelect={onSelect} />);
+    }
+
+    it("lists every AGENTS entry as a button", () => {
+      renderGridVariant(vi.fn());
+      expect(screen.getByRole("button", { name: "Claude Code" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "OpenCode" })).toBeInTheDocument();
+    });
+
+    it("disables an agent whose binary isn't installed", () => {
+      useAgentAvailability.setState({ availability: { claude: true, opencode: false }, checked: true });
+      renderGridVariant(vi.fn());
+
+      expect(screen.getByRole("button", { name: /OpenCode \(not installed\)/i })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Claude Code" })).not.toBeDisabled();
+    });
+
+    it("calls onSelect when clicking an available agent", async () => {
+      const onSelect = vi.fn();
+      renderGridVariant(onSelect);
+      fireEvent.click(screen.getByRole("button", { name: "OpenCode" }));
+
+      expect(onSelect).toHaveBeenCalledWith("opencode");
+    });
+
+    it("does not call onSelect when clicking a disabled agent", () => {
+      useAgentAvailability.setState({ availability: { claude: true, opencode: false }, checked: true });
+      const onSelect = vi.fn();
+      renderGridVariant(onSelect);
+
+      fireEvent.click(screen.getByRole("button", { name: /OpenCode \(not installed\)/i }));
+      expect(onSelect).not.toHaveBeenCalled();
+    });
+  });
 });

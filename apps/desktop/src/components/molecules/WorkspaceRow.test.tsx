@@ -12,18 +12,6 @@ vi.mock("@/store/workspaces", () => ({
     sel({ rename: mockRename, remove: mockRemove }),
 }));
 
-const mockMachineState = vi.hoisted(() => ({ machineId: null as string | null }));
-vi.mock("@/store/machine", () => ({
-  useMachine: (sel: (s: typeof mockMachineState) => unknown) => sel(mockMachineState),
-}));
-
-const mockMachinesState = vi.hoisted(() => ({
-  machines: [] as Array<{ id: string; name: string; hostname: string; pairedAt: string; online: boolean }>,
-}));
-vi.mock("@/store/machines", () => ({
-  useMachines: (sel: (s: typeof mockMachinesState) => unknown) => sel(mockMachinesState),
-}));
-
 vi.mock("@/components/molecules/WorkspaceContextMenu", () => ({
   WorkspaceContextMenu: () => null,
 }));
@@ -46,6 +34,7 @@ function makeWorkspace(overrides: Partial<Workspace> = {}): Workspace {
     name: "My Project",
     folder: "/home/user/project",
     agentId: "claude",
+    projectId: "p1",
     createdAt: Date.now(),
     sessionCount: 2,
     remoteHost: undefined,
@@ -67,8 +56,6 @@ beforeEach(() => {
   mockRename.mockClear();
   mockRemove.mockClear();
   DEFAULT_PROPS.onOpen.mockClear();
-  mockMachineState.machineId = null;
-  mockMachinesState.machines = [];
 });
 
 describe("WorkspaceRow", () => {
@@ -109,48 +96,6 @@ describe("WorkspaceRow", () => {
     const ws = makeWorkspace({ remoteHost: undefined });
     render(<WorkspaceRow {...DEFAULT_PROPS} workspace={ws} />);
     expect(screen.queryByTitle(/./)).not.toBeInTheDocument();
-  });
-
-  it("shows the home-machine icon when homed on a different, resolvable machine", () => {
-    mockMachineState.machineId = "this-machine";
-    mockMachinesState.machines = [
-      { id: "other-machine", name: "Homelab", hostname: "homelab", pairedAt: "2024-01-01", online: true },
-    ];
-    const ws = makeWorkspace({ homeMachineId: "other-machine" });
-    render(<WorkspaceRow {...DEFAULT_PROPS} workspace={ws} />);
-    expect(screen.getByTitle("Homed on Homelab (online)")).toBeInTheDocument();
-  });
-
-  it("shows offline in the tooltip when the home machine is not online", () => {
-    mockMachineState.machineId = "this-machine";
-    mockMachinesState.machines = [
-      { id: "other-machine", name: "Homelab", hostname: "homelab", pairedAt: "2024-01-01", online: false },
-    ];
-    const ws = makeWorkspace({ homeMachineId: "other-machine" });
-    render(<WorkspaceRow {...DEFAULT_PROPS} workspace={ws} />);
-    expect(screen.getByTitle("Homed on Homelab (offline)")).toBeInTheDocument();
-  });
-
-  it("does not show the home-machine icon when homed on this machine", () => {
-    mockMachineState.machineId = "this-machine";
-    mockMachinesState.machines = [
-      { id: "this-machine", name: "This laptop", hostname: "this", pairedAt: "2024-01-01", online: true },
-    ];
-    const ws = makeWorkspace({ homeMachineId: "this-machine" });
-    render(<WorkspaceRow {...DEFAULT_PROPS} workspace={ws} />);
-    expect(screen.queryByTitle(/Homed on/)).not.toBeInTheDocument();
-  });
-
-  it("does not show the home-machine icon when homeMachineId is null", () => {
-    const ws = makeWorkspace({ homeMachineId: null });
-    render(<WorkspaceRow {...DEFAULT_PROPS} workspace={ws} />);
-    expect(screen.queryByTitle(/Homed on/)).not.toBeInTheDocument();
-  });
-
-  it("does not show the home-machine icon when the home machine can't be resolved from the list", () => {
-    const ws = makeWorkspace({ homeMachineId: "unknown-machine" });
-    render(<WorkspaceRow {...DEFAULT_PROPS} workspace={ws} />);
-    expect(screen.queryByTitle(/Homed on/)).not.toBeInTheDocument();
   });
 
   it("renders without error when sessionCount is 0 (running=false)", () => {
@@ -251,40 +196,6 @@ describe("WorkspaceRow", () => {
     (buttons[0] as HTMLElement).focus();
     fireEvent.keyDown(buttons[0], { key: "ArrowDown" });
     expect(document.activeElement).toBe(buttons[1]);
-  });
-
-  it("board workspace renders a Kanban icon", () => {
-    const ws = makeWorkspace({ type: "board" });
-    const { container } = render(<WorkspaceRow {...DEFAULT_PROPS} workspace={ws} />);
-    expect(container.querySelector(".lucide-kanban")).toBeInTheDocument();
-  });
-
-  it("workbench workspace does not render a Kanban icon", () => {
-    const ws = makeWorkspace({ type: "workbench" });
-    const { container } = render(<WorkspaceRow {...DEFAULT_PROPS} workspace={ws} />);
-    expect(container.querySelector(".lucide-kanban")).not.toBeInTheDocument();
-  });
-
-  it("board workspace subtitle shows 'Board' instead of the agent label", () => {
-    const ws = makeWorkspace({ type: "board", lastOpenedAt: undefined });
-    render(<WorkspaceRow {...DEFAULT_PROPS} workspace={ws} />);
-    expect(screen.getByText("Board")).toBeInTheDocument();
-    expect(screen.queryByText(new RegExp(AGENTS["claude"].label))).not.toBeInTheDocument();
-  });
-
-  it("board workspace subtitle shows 'Board · <relative time>' when lastOpenedAt is set", () => {
-    const ws = makeWorkspace({ type: "board", lastOpenedAt: Date.now() - 60000 * 5 });
-    render(<WorkspaceRow {...DEFAULT_PROPS} workspace={ws} />);
-    const subtitle = screen.getByText(/Board/);
-    expect(subtitle.textContent).toContain("Board");
-    expect(subtitle.textContent).toContain("·");
-  });
-
-  it("board workspace subtitle shows plain 'Board' when lastOpenedAt is not set", () => {
-    const ws = makeWorkspace({ type: "board", lastOpenedAt: undefined, sessionCount: 0 });
-    render(<WorkspaceRow {...DEFAULT_PROPS} workspace={ws} />);
-    const subtitle = screen.getByText("Board");
-    expect(subtitle.textContent).toBe("Board");
   });
 
   it("subtitle text has text-[11px] class", () => {

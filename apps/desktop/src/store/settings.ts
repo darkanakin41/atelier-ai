@@ -4,7 +4,6 @@ import { getPersisted, setPersisted } from "@/lib/lazyStorePersist";
 import type { AgentId, LaunchOptions } from "@/lib/agents";
 import type { NotificationSettings } from "@/lib/notifications";
 import { DEFAULT_TERMINAL_THEME } from "@/lib/terminalThemes";
-import { useBackend } from "./backend";
 
 export type Settings = {
   defaultAgentId: AgentId;
@@ -55,18 +54,6 @@ export const useSettings = create<State>((set, get) => ({
       notifications: { ...DEFAULTS.notifications, ...(saved.notifications ?? {}) },
       loaded: true,
     });
-
-    const { client } = useBackend.getState();
-    try {
-      const prefs = await client.getPreferences();
-      const patch: Partial<Settings> = {};
-      if (typeof prefs["workspace.default_agent"] === "string") {
-        patch.defaultAgentId = prefs["workspace.default_agent"] as AgentId;
-      }
-      if (Object.keys(patch).length) set(patch);
-    } catch {
-      // backend unavailable — keep local values
-    }
   },
 
   update: async (patch) => {
@@ -80,14 +67,5 @@ export const useSettings = create<State>((set, get) => ({
       defaultLaunchOptions: current.defaultLaunchOptions,
       previewBrowserPath: current.previewBrowserPath,
     });
-
-    if (patch.defaultAgentId !== undefined) {
-      const { client } = useBackend.getState();
-      try {
-        await client.setPreference("workspace.default_agent", patch.defaultAgentId);
-      } catch {
-        // best-effort
-      }
-    }
   },
 }));

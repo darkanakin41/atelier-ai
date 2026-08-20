@@ -5,18 +5,13 @@ import { EmptyState } from "@/components/atoms/EmptyState";
 import { CommandPaletteWorkspaceItem, type WorkspaceItem } from "@/components/molecules/CommandPaletteWorkspaceItem";
 import { CommandPaletteGhostItem } from "@/components/molecules/CommandPaletteGhostItem";
 import { CommandPaletteActionItem } from "@/components/molecules/CommandPaletteActionItem";
-import { CommandPaletteOutputItem, type OutputItem } from "@/components/molecules/CommandPaletteOutputItem";
-import { CommandPaletteOutputSkeletonItem } from "@/components/molecules/CommandPaletteOutputSkeletonItem";
 import { CommandPaletteSectionHeader } from "@/components/molecules/CommandPaletteSectionHeader";
 import { CommandPaletteMruItem, type MruItem } from "@/components/molecules/CommandPaletteMruItem";
 import { Dialog, DialogOverlay, DialogPortal, DialogTitle } from "@/components/ui/dialog";
-import { useWorkspaces } from "@/store/workspaces";
+import { useWorkspaces, findOrCreateProjectByFolder } from "@/store/workspaces";
 import { useSessionMru } from "@/store/sessionMru";
-import { useBackend } from "@/store/backend";
 import { useCommandPaletteStore } from "@/store/commandPalette";
-import { findLeaf } from "@/lib/paneTree";
 import type { AgentId } from "@/lib/agents";
-import type { SessionSearchResult } from "@atelier/shared";
 import type { LucideIcon } from "lucide-react";
 
 type Props = {
@@ -35,12 +30,10 @@ type Props = {
   onCloseFocusedPane: () => void;
 };
 
-type GhostItem = { kind: "ghost"; id: string; name: string; folder: string; remoteHost?: string; agentId: string };
+type GhostItem = { kind: "ghost"; id: string; name: string; folder: string; remoteHost?: string; agentId: string; projectId?: string };
 type ActionItem = { kind: "action"; id: string; label: string; hint: string; icon: LucideIcon; onSelect: () => void };
-type Item = WorkspaceItem | GhostItem | ActionItem | OutputItem | MruItem;
+type Item = WorkspaceItem | GhostItem | ActionItem | MruItem;
 
-const OUTPUT_QUERY_MIN_LENGTH = 3;
-const OUTPUT_QUERY_DEBOUNCE_MS = 250;
 const MRU_VISIBLE_LIMIT = 8;
 
 // Cumulative start index of each group within the flat keyboard-nav space,
@@ -78,13 +71,9 @@ export function CommandPalette({
   const openWorkspace = useWorkspaces((s) => s.open);
   const jumpToSession = useWorkspaces((s) => s.jumpToSession);
   const mruEntries = useSessionMru((s) => s.entries);
-  const online = useBackend((s) => s.online);
-  const client = useBackend((s) => s.client);
 
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
-  const [outputResults, setOutputResults] = useState<SessionSearchResult[]>([]);
-  const [isSearching, setIsSearching] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
 
@@ -92,7 +81,6 @@ export function CommandPalette({
     if (open) {
       setQuery("");
       setActiveIndex(0);
-      setOutputResults([]);
       requestAnimationFrame(() => inputRef.current?.focus());
     }
   }, [open]);
@@ -111,37 +99,6 @@ export function CommandPalette({
     const item = listRef.current?.querySelector(`[data-index="${activeIndex}"]`) as HTMLElement | undefined;
     item?.scrollIntoView({ block: "nearest" });
   }, [activeIndex]);
-
-  // Debounced backend search for session-output matches — only runs while the
-  // palette is open, the backend is online, and the query clears a minimum
-  // length (avoids firing a request per keystroke or while offline).
-  useEffect(() => {
-    if (!open || !online || query.trim().length < OUTPUT_QUERY_MIN_LENGTH) {
-      setOutputResults([]);
-      setIsSearching(false);
-      return;
-    }
-    let cancelled = false;
-    setIsSearching(true);
-    setOutputResults([]);
-    const timer = setTimeout(() => {
-      client
-        .searchSessionOutput(query.trim())
-        .then((results) => {
-          if (!cancelled) setOutputResults(results);
-        })
-        .catch(() => {
-          if (!cancelled) setOutputResults([]);
-        })
-        .finally(() => {
-          if (!cancelled) setIsSearching(false);
-        });
-    }, OUTPUT_QUERY_DEBOUNCE_MS);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [query, online, open, client]);
 
   const q = query.toLowerCase();
 
@@ -181,9 +138,9 @@ export function CommandPalette({
       running: !!layouts[w.id],
     }));
 
-  // Ghost items: workbench history entries not currently in workspaces (boards can't be re-created from history)
+  // Ghost items: workbench history entries not currently in workspaces
   const ghostItems: Item[] = history
-    .filter((h) => h.type !== "board" && !liveIds.has(h.id) && (!q || h.name.toLowerCase().includes(q) || h.folder.toLowerCase().includes(q)))
+    .filter((h) => !liveIds.has(h.id) && (!q || h.name.toLowerCase().includes(q) || h.folder.toLowerCase().includes(q)))
     .map((h) => ({
       kind: "ghost",
       id: h.id,
@@ -191,24 +148,8 @@ export function CommandPalette({
       folder: h.folder,
       remoteHost: h.remoteHost,
       agentId: h.agentId,
+      projectId: h.projectId,
     }));
-
-  // Only sessions with a currently-open pane are navigable — there's no
-  // historical-transcript viewer, so a match on a closed session would have
-  // nowhere to jump to.
-  const outputItems: Item[] = outputResults.flatMap((r) => {
-    const leaf = findLeaf(layouts[r.workspaceId]?.root ?? null, r.sessionId);
-    const ws = workspaces.find((w) => w.id === r.workspaceId);
-    if (!leaf || !ws) return [];
-    return [{
-      kind: "output" as const,
-      id: `${r.workspaceId}:${r.sessionId}`,
-      sessionId: r.sessionId,
-      workspaceId: r.workspaceId,
-      workspaceName: ws.name,
-      snippet: r.snippet,
-    }];
-  });
 
   const mkAction = (id: string, label: string, hint: string, icon: LucideIcon, fn: () => void): ActionItem => ({
     kind: "action",
@@ -239,32 +180,33 @@ export function CommandPalette({
   ];
   const actionItems: Item[] = allActions.filter((a) => !q || a.label.toLowerCase().includes(q));
 
-  const items: Item[] = [...mruItems, ...wsItems, ...ghostItems, ...outputItems, ...actionItems];
+  const items: Item[] = [...mruItems, ...wsItems, ...ghostItems, ...actionItems];
   const selected = items.length > 0 ? Math.min(activeIndex, items.length - 1) : -1;
 
-  const [mruStart, wsStart, ghostStart, outputStart, actionStart] = groupOffsets([
+  const [mruStart, wsStart, ghostStart, actionStart] = groupOffsets([
     mruItems.length,
     wsItems.length,
     ghostItems.length,
-    outputItems.length,
     actionItems.length,
   ]);
+
+  // Recreates a deleted workspace from its history entry, resolving a
+  // project for it (reusing the original if the snapshot predates projects)
+  // before opening it — shared by both places a ghost item can be activated
+  // (Enter on the selected row, clicking a ghost row directly).
+  async function openGhost(ghost: GhostItem) {
+    const projectId = ghost.projectId ?? await findOrCreateProjectByFolder(ghost.folder, ghost.agentId as AgentId, ghost.remoteHost);
+    const id = await create({ name: ghost.name, folder: ghost.folder, agentId: ghost.agentId as AgentId, remoteHost: ghost.remoteHost, projectId });
+    openWorkspace(id);
+    onClose();
+  }
 
   function activate(i: number) {
     const item = items[i];
     if (!item) return;
     if (item.kind === "mru") { jumpToSession(item.workspaceId, item.sessionId); onClose(); }
     else if (item.kind === "workspace") { onSelectWorkspace(item.id); onClose(); }
-    else if (item.kind === "ghost") {
-      const ghost = item as GhostItem;
-      create({ name: ghost.name, folder: ghost.folder, agentId: ghost.agentId as AgentId, remoteHost: ghost.remoteHost })
-        .then((id) => { openWorkspace(id); onClose(); });
-    }
-    else if (item.kind === "output") {
-      onSelectWorkspace(item.workspaceId);
-      useWorkspaces.getState().focusSession(item.workspaceId, item.sessionId);
-      onClose();
-    }
+    else if (item.kind === "ghost") void openGhost(item as GhostItem);
     else item.onSelect();
   }
 
@@ -276,10 +218,8 @@ export function CommandPalette({
 
   const showMruDivider = mruItems.length > 0 && (wsItems.length > 0 || ghostItems.length > 0 || actionItems.length > 0);
   const showGhostDivider = (wsItems.length > 0 || ghostItems.length > 0) && ghostItems.length > 0 && wsItems.length > 0;
-  const showOutputSection = query.trim().length >= OUTPUT_QUERY_MIN_LENGTH && (!online || isSearching || outputItems.length > 0);
-  const showOutputDivider = (wsItems.length > 0 || ghostItems.length > 0) && showOutputSection;
-  const showActionDivider = (wsItems.length > 0 || ghostItems.length > 0 || showOutputSection) && actionItems.length > 0;
-  const isEmpty = items.length === 0 && !showOutputSection;
+  const showActionDivider = (wsItems.length > 0 || ghostItems.length > 0) && actionItems.length > 0;
+  const isEmpty = items.length === 0;
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
@@ -369,44 +309,7 @@ export function CommandPalette({
                       item={ghost}
                       isActive={isActive}
                       query={query}
-                      onActivate={() => {
-                        create({ name: ghost.name, folder: ghost.folder, agentId: ghost.agentId as AgentId, remoteHost: ghost.remoteHost })
-                          .then((id) => { openWorkspace(id); onClose(); });
-                      }}
-                      onHover={() => setActiveIndex(i)}
-                    />
-                  </li>
-                );
-              })}
-
-              {showOutputDivider && <li className="mx-4 my-1 h-px bg-border/60" role="separator" />}
-
-              {showOutputSection && <CommandPaletteSectionHeader label="Session output" />}
-
-              {showOutputSection && !online && (
-                <li className="px-4 py-2 font-mono text-[10px] text-muted-foreground/40">
-                  Configure a backend to search session output
-                </li>
-              )}
-
-              {online && isSearching && (
-                <>
-                  <li aria-hidden="true"><CommandPaletteOutputSkeletonItem /></li>
-                  <li aria-hidden="true"><CommandPaletteOutputSkeletonItem /></li>
-                </>
-              )}
-
-              {online && !isSearching && outputItems.map((item, offset) => {
-                const out = item as OutputItem;
-                const i = outputStart + offset;
-                const isActive = i === selected;
-                return (
-                  <li key={out.id} role="option" aria-selected={isActive} data-index={i}>
-                    <CommandPaletteOutputItem
-                      item={out}
-                      isActive={isActive}
-                      query={query}
-                      onActivate={() => activate(i)}
+                      onActivate={() => void openGhost(ghost)}
                       onHover={() => setActiveIndex(i)}
                     />
                   </li>

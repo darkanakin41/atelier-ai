@@ -3,7 +3,6 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { fn } from "storybook/test";
 import { SettingsScreen } from "./SettingsScreen";
 import { useSettings } from "@/store/settings";
-import { useBackend } from "@/store/backend";
 import { useAgentAvailability } from "@/store/agentAvailability";
 import { mockTauriInvoke } from "@/lib/storybookTauriMock";
 
@@ -24,17 +23,6 @@ function seedStores() {
     loaded: true,
     load: async () => {},
     update: async () => {},
-  });
-  useBackend.setState({
-    url: "http://localhost:3000",
-    online: true,
-    setUrl: fn(),
-    client: {
-      getConnections: fn().mockResolvedValue([]),
-      createConnection: fn().mockResolvedValue(undefined),
-      deleteConnection: fn().mockResolvedValue(undefined),
-      testConnection: fn().mockResolvedValue({ ok: true }),
-    } as unknown as ReturnType<typeof useBackend.getState>["client"],
   });
   useAgentAvailability.setState({
     availability: { claude: true },

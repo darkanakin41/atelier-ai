@@ -4,7 +4,6 @@ import { GripVertical, Download, X, RotateCcw, Maximize2, Minimize2, SplitSquare
 import { useEffect, useRef, memo } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
-import { openUrl } from "@tauri-apps/plugin-opener";
 import { cn } from "@/lib/utils";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Terminal, type TerminalHandle } from "@/components/Terminal";
@@ -14,7 +13,6 @@ import { StatusDot } from "@/components/atoms/StatusDot";
 import { PaneIdentityBadge } from "@/components/atoms/PaneIdentityBadge";
 import { PaneDropZone } from "@/components/atoms/PaneDropZone";
 import { derivePaneIdentity } from "@/lib/paneIdentity";
-import { ControlHandoffBar } from "@/components/organisms/ControlHandoffBar";
 import { HandoffNoteBanner } from "@/components/molecules/HandoffNoteBanner";
 import { OverflowMenuItem } from "@/components/molecules/OverflowMenuItem";
 import { useConfirm } from "@/lib/useConfirm";
@@ -25,9 +23,6 @@ import { useState } from "react";
 import type { Session, SplitDirection } from "@/store/workspaces";
 import type { SessionEvent } from "@/lib/sessionStatus";
 import type { AgentId } from "@/lib/agents";
-import type { ControlState } from "@/lib/usePtyWatch";
-import { useMachine } from "@/store/machine";
-import { useBackend } from "@/store/backend";
 import { useWorkspaces } from "@/store/workspaces";
 import { resolveWikilinkPath } from "@/lib/wikilinks";
 
@@ -152,10 +147,6 @@ export const SessionPane = memo(function SessionPane({
   };
   useEffect(() => setNoteDismissed(false), [session.handoffNote]);
   const termRef = useRef<TerminalHandle | null>(null);
-  const [controlState, setControlState] = useState<ControlState | null>(null);
-  const [controlBusy, setControlBusy] = useState(false);
-  const myMachineId = useMachine((s) => s.machineId);
-  const backendClient = useBackend((s) => s.client);
   const workspaceFolder = useWorkspaces((s) => s.workspaces.find((w) => w.id === workspaceId)?.folder);
   const openFile = useWorkspaces((s) => s.openFile);
   const { confirm: confirmReset, confirmDialogJsx: resetConfirmDialogJsx } = useConfirm();
@@ -210,39 +201,19 @@ export const SessionPane = memo(function SessionPane({
     setNoteOpen(false);
   };
 
-  const changeControl = async (targetMachineId: string | null | undefined) => {
-    if (!session.watchSessionId || !targetMachineId) return;
-    setControlBusy(true);
-    try {
-      await backendClient.takeControl(session.watchSessionId, targetMachineId);
-    } catch {
-      // best-effort — a controlChanged/controlDenied frame over the watch
-      // socket is the source of truth for whether this actually took effect.
-    } finally {
-      setControlBusy(false);
-    }
-  };
-
-  // "Release control" reuses take-control naming the session's owner — there
-  // is no separate release endpoint.
-  const handleTakeControl = () => changeControl(myMachineId);
-  const handleReleaseControl = () => changeControl(controlState?.ownerMachineId);
-
   const defaultLabel =
     session.kind === "terminal"
       ? "SHELL"
-      : session.kind === "watch"
-        ? "WATCH"
-        : session.kind === "script"
-          ? "TOOL"
-          : session.kind === "log"
-            ? "LOG"
-            : session.kind === "file"
-              ? "FILE"
-              : `#${String(index + 1).padStart(2, "0")}`;
+      : session.kind === "script"
+        ? "TOOL"
+        : session.kind === "log"
+          ? "LOG"
+          : session.kind === "file"
+            ? "FILE"
+            : `#${String(index + 1).padStart(2, "0")}`;
   const label = session.name ?? defaultLabel;
 
-  const identity = derivePaneIdentity(session.linkedTicket?.key, session.liveCwd);
+  const identity = derivePaneIdentity(session.liveCwd);
 
   const ring =
     session.status === "blocked"
@@ -323,15 +294,7 @@ export const SessionPane = memo(function SessionPane({
 
         <StatusDot status={session.status} />
 
-        <PaneIdentityBadge
-          identity={identity}
-          onClick={
-            session.linkedTicket
-              ? () => void openUrl(session.linkedTicket!.url)
-              : undefined
-          }
-          title={session.linkedTicket ? `Open ${session.linkedTicket.key}` : undefined}
-        />
+        <PaneIdentityBadge identity={identity} />
 
         {session.status !== "idle" && (
           <span className="text-[10px] font-mono uppercase tracking-[0.12em] text-muted-foreground/60 select-none">
@@ -505,16 +468,6 @@ export const SessionPane = memo(function SessionPane({
         />
       )}
 
-      {session.kind === "watch" && controlState && (
-        <ControlHandoffBar
-          isController={controlState.isController}
-          canTakeControl={!!myMachineId}
-          busy={controlBusy}
-          onTakeControl={() => void handleTakeControl()}
-          onReleaseControl={() => void handleReleaseControl()}
-        />
-      )}
-
       <HandoffNoteBanner
         note={noteDismissed ? undefined : session.handoffNote}
         onDismiss={() => setNoteDismissed(true)}
@@ -542,7 +495,6 @@ export const SessionPane = memo(function SessionPane({
             sessionId={session.sessionId}
             ptyId={ptyId}
             kind={session.kind}
-            watchSessionId={session.watchSessionId}
             scrollbackId={session.scrollbackId}
             workspaceId={workspaceId}
             command={command}
@@ -562,7 +514,6 @@ export const SessionPane = memo(function SessionPane({
             onTitle={onTitleDetected}
             onCwdChange={onCwdChange}
             onShellReady={onShellReady}
-            onControlChange={setControlState}
             onFirstSubmit={onFirstSubmit}
           />
         )}

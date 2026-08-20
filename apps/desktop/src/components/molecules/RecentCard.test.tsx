@@ -30,25 +30,6 @@ describe("RecentCard", () => {
     const snapshot = makeSnapshot({ type: "workbench", folder: "/home/user/project" });
     render(<RecentCard {...DEFAULT_PROPS} snapshot={snapshot} />);
     expect(screen.getByText("/home/user/project")).toBeInTheDocument();
-    expect(screen.queryByText("Board")).not.toBeInTheDocument();
-  });
-
-  it("board snapshot shows 'Board' in the subtitle, not the folder", () => {
-    const snapshot = makeSnapshot({ type: "board", name: "My Board", folder: "" });
-    render(<RecentCard {...DEFAULT_PROPS} snapshot={snapshot} />);
-    expect(screen.getByText("Board")).toBeInTheDocument();
-  });
-
-  it("board snapshot renders a Kanban icon", () => {
-    const snapshot = makeSnapshot({ type: "board", name: "My Board", folder: "" });
-    const { container } = render(<RecentCard {...DEFAULT_PROPS} snapshot={snapshot} />);
-    expect(container.querySelector(".lucide-kanban")).toBeInTheDocument();
-  });
-
-  it("workbench snapshot does not render a Kanban icon", () => {
-    const snapshot = makeSnapshot({ type: "workbench" });
-    const { container } = render(<RecentCard {...DEFAULT_PROPS} snapshot={snapshot} />);
-    expect(container.querySelector(".lucide-kanban")).not.toBeInTheDocument();
   });
 
   it("renders a pin icon when pinned is true", () => {

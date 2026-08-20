@@ -1,0 +1,155 @@
+import { useMemo, useState } from "react";
+import { Plus, Server, Monitor } from "lucide-react";
+import { MachineIndicator } from "@/components/atoms/MachineIndicator";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { FormRow } from "@/components/molecules/FormRow";
+import { AgentPicker } from "@/components/molecules/AgentPicker";
+import { useProjects } from "@/store/projects";
+import { useWorkspaces } from "@/store/workspaces";
+import { useSshHosts } from "@/store/sshHosts";
+import { useSettings } from "@/store/settings";
+import { AGENTS, type AgentId } from "@/lib/agents";
+
+const LOCAL = "__local__";
+
+type Props = {
+  onOpenProject: (projectId: string) => void;
+};
+
+export function Dashboard({ onOpenProject }: Props) {
+  const projects = useProjects((s) => s.projects);
+  const createProject = useProjects((s) => s.create);
+  const allWorkspaces = useWorkspaces((s) => s.workspaces);
+  const sshHosts = useSshHosts((s) => s.hosts);
+  const defaultAgentId = useSettings((s) => s.defaultAgentId);
+
+  const [creating, setCreating] = useState(false);
+  const [name, setName] = useState("");
+  const [machine, setMachine] = useState(LOCAL);
+  const [agentId, setAgentId] = useState<AgentId>(defaultAgentId);
+
+  const statsByProject = useMemo(() => {
+    const map = new Map<string, { count: number; agents: AgentId[] }>();
+    for (const ws of allWorkspaces) {
+      const entry = map.get(ws.projectId) ?? { count: 0, agents: [] };
+      entry.count += 1;
+      if (!entry.agents.includes(ws.agentId)) entry.agents.push(ws.agentId);
+      map.set(ws.projectId, entry);
+    }
+    return map;
+  }, [allWorkspaces]);
+
+  async function submit() {
+    if (!name.trim()) return;
+    const remoteHost = machine !== LOCAL ? machine : undefined;
+    const id = await createProject({ name: name.trim(), host: remoteHost, defaultAgentId: agentId });
+    setCreating(false);
+    setName("");
+    setMachine(LOCAL);
+    setAgentId(defaultAgentId);
+    onOpenProject(id);
+  }
+
+  const isFirstRun = projects.length === 0;
+
+  return (
+    <div className="flex h-full w-full flex-col overflow-y-auto px-12 py-10">
+      <p
+        className="mb-1 font-mono text-[10px] font-medium tracking-[0.25em] uppercase"
+        style={{ color: "var(--primary-dim)" }}
+      >
+        Dashboard
+      </p>
+      <h2 className="mb-5 text-xl font-semibold tracking-tight">Your projects</h2>
+
+      {isFirstRun && !creating && (
+        <p className="mb-4 max-w-md font-mono text-xs text-muted-foreground">
+          Create your first project to get started.
+        </p>
+      )}
+
+      <div className="mb-6">
+        {creating ? (
+          <div className="flex max-w-sm flex-col gap-3 rounded border border-border bg-muted/10 p-4">
+            <FormRow label="NAME" htmlFor="dashboard-new-project-name">
+              <Input
+                id="dashboard-new-project-name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") void submit(); }}
+                placeholder="Project name"
+                autoFocus
+              />
+            </FormRow>
+            <FormRow label="MACHINE">
+              <Select value={machine} onValueChange={setMachine}>
+                <SelectTrigger className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={LOCAL}>
+                    <span className="flex items-center gap-2">
+                      <Monitor className="size-3.5" />
+                      This machine
+                    </span>
+                  </SelectItem>
+                  {sshHosts.map((h) => (
+                    <SelectItem key={h.alias} value={h.alias}>
+                      <span className="flex items-center gap-2">
+                        <Server className="size-3.5" />
+                        {h.alias}
+                      </span>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </FormRow>
+            <FormRow label="DEFAULT AGENT">
+              <AgentPicker variant="grid" selectedId={agentId} onSelect={setAgentId} />
+            </FormRow>
+            <div className="flex gap-1.5">
+              <Button disabled={!name.trim()} onClick={() => void submit()}>
+                Create
+              </Button>
+              <Button variant="outline" onClick={() => setCreating(false)}>
+                Cancel
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <Button onClick={() => setCreating(true)} className="gap-1.5">
+            <Plus className="size-3.5" />
+            New project
+          </Button>
+        )}
+      </div>
+
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-3">
+        {projects.map((p) => {
+          const stats = statsByProject.get(p.id);
+          return (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() => onOpenProject(p.id)}
+              className="flex flex-col gap-2 rounded border border-border bg-card/40 p-4 text-left transition-colors hover:bg-muted/40"
+            >
+              <div className="flex items-center gap-2">
+                <MachineIndicator host={p.host} className="size-3.5 shrink-0 text-muted-foreground/50" />
+                <span className="truncate font-mono text-sm font-semibold">{p.name}</span>
+              </div>
+              <div className="flex items-center gap-3 font-mono text-[10px] text-muted-foreground/50">
+                <span>{stats?.count ?? 0} workspace{(stats?.count ?? 0) === 1 ? "" : "s"}</span>
+                {stats && stats.agents.length > 0 && (
+                  <span className="truncate">{stats.agents.map((id) => AGENTS[id]?.label ?? id).join(", ")}</span>
+                )}
+              </div>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

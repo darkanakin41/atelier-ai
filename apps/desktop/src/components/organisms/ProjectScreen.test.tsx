@@ -1,0 +1,202 @@
+import { describe, it, expect, vi, beforeEach, beforeAll } from "vitest";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+
+beforeAll(() => {
+  Element.prototype.hasPointerCapture = () => false;
+  Element.prototype.setPointerCapture = () => {};
+  Element.prototype.releasePointerCapture = () => {};
+  Element.prototype.scrollIntoView = () => {};
+});
+
+const mockOpenDialog = vi.hoisted(() => vi.fn());
+vi.mock("@tauri-apps/plugin-dialog", () => ({ open: mockOpenDialog }));
+
+type MockProject = { id: string; name: string; host?: string; folders: string[]; defaultAgentId: string };
+const mockProjectsState = vi.hoisted(() => ({
+  projects: [] as MockProject[],
+  rename: vi.fn(),
+  update: vi.fn(),
+  addFolder: vi.fn(),
+  removeFolder: vi.fn(),
+  remove: vi.fn(),
+}));
+vi.mock("@/store/projects", () => ({
+  useProjects: (sel: (s: typeof mockProjectsState) => unknown) => sel(mockProjectsState),
+}));
+
+type MockWorkspace = { id: string; name: string; folder: string; projectId: string };
+type MockSnapshot = { id: string; name: string; folder: string; agentId: string; remoteHost?: string; projectId?: string; lastOpenedAt: number };
+const mockWorkspacesState = vi.hoisted(() => ({
+  workspaces: [] as MockWorkspace[],
+  history: [] as MockSnapshot[],
+  layouts: {} as Record<string, unknown>,
+  create: vi.fn(),
+  removeHistoryEntry: vi.fn(),
+}));
+vi.mock("@/store/workspaces", () => ({
+  useWorkspaces: (sel: (s: typeof mockWorkspacesState) => unknown) => sel(mockWorkspacesState),
+}));
+
+import { ProjectScreen } from "./ProjectScreen";
+import { useAgentAvailability } from "@/store/agentAvailability";
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  useAgentAvailability.setState({ availability: {}, checked: false });
+  mockProjectsState.projects = [
+    { id: "p1", name: "Atelier", folders: ["/repo/atelier"], defaultAgentId: "claude" },
+  ];
+  mockWorkspacesState.workspaces = [];
+  mockWorkspacesState.history = [];
+  mockWorkspacesState.layouts = {};
+  mockWorkspacesState.create.mockResolvedValue("ws-new");
+});
+
+const DEFAULT_PROPS = { projectId: "p1", onClose: vi.fn(), onOpenWorkspace: vi.fn() };
+
+describe("ProjectScreen", () => {
+  it("shows a not-found state for an unknown project id", () => {
+    render(<ProjectScreen {...DEFAULT_PROPS} projectId="missing" />);
+    expect(screen.getByText("Project not found.")).toBeInTheDocument();
+  });
+
+  it("renders the project's name, host, and folders", () => {
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+    expect(screen.getByLabelText("Project name")).toHaveValue("Atelier");
+    expect(screen.getByText("This machine")).toBeInTheDocument();
+    expect(screen.getByText("/repo/atelier")).toBeInTheDocument();
+  });
+
+  it("shows the remote host instead of 'This machine' when the project has one", () => {
+    mockProjectsState.projects = [{ id: "p1", name: "Remote", host: "myhost", folders: [], defaultAgentId: "claude" }];
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+    expect(screen.getByText("myhost")).toBeInTheDocument();
+  });
+
+  it("calls onClose when Back is clicked", () => {
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+    fireEvent.click(screen.getByText("Back"));
+    expect(DEFAULT_PROPS.onClose).toHaveBeenCalled();
+  });
+
+  it("renames the project on blur when the name changed", async () => {
+    const user = userEvent.setup();
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+    const input = screen.getByLabelText("Project name");
+    await user.clear(input);
+    await user.type(input, "Renamed");
+    fireEvent.blur(input);
+    expect(mockProjectsState.rename).toHaveBeenCalledWith("p1", "Renamed");
+  });
+
+  it("adds a folder via the dialog", async () => {
+    mockOpenDialog.mockResolvedValue("/repo/new-folder");
+    const user = userEvent.setup();
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+    await user.click(screen.getByText("Add folder…"));
+    await waitFor(() => expect(mockProjectsState.addFolder).toHaveBeenCalledWith("p1", "/repo/new-folder"));
+  });
+
+  it("removes a folder", async () => {
+    const user = userEvent.setup();
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+    await user.click(screen.getByTitle("Remove /repo/atelier"));
+    expect(mockProjectsState.removeFolder).toHaveBeenCalledWith("p1", "/repo/atelier");
+  });
+
+  it("lists workspaces belonging to the project and calls onOpenWorkspace when clicked", async () => {
+    mockWorkspacesState.workspaces = [
+      { id: "ws-1", name: "Main", folder: "/repo/atelier", projectId: "p1" },
+      { id: "ws-2", name: "Other project ws", folder: "/repo/other", projectId: "p2" },
+    ];
+    const user = userEvent.setup();
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+    expect(screen.getByText("Main")).toBeInTheDocument();
+    expect(screen.queryByText("Other project ws")).not.toBeInTheDocument();
+    await user.click(screen.getByText("Main"));
+    expect(DEFAULT_PROPS.onOpenWorkspace).toHaveBeenCalledWith("ws-1");
+  });
+
+  it("disables Delete project while it has workspaces", () => {
+    mockWorkspacesState.workspaces = [{ id: "ws-1", name: "Main", folder: "/repo/atelier", projectId: "p1" }];
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+    expect(screen.getByText("Delete project").closest("button")).toBeDisabled();
+  });
+
+  it("deletes the project and closes when it has no workspaces", async () => {
+    const user = userEvent.setup();
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+    await user.click(screen.getByText("Delete project"));
+    expect(mockProjectsState.remove).toHaveBeenCalledWith("p1");
+    await waitFor(() => expect(DEFAULT_PROPS.onClose).toHaveBeenCalled());
+  });
+
+  it("creates a workspace scoped to the project's folder list and opens it", async () => {
+    const user = userEvent.setup();
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+
+    await user.click(screen.getByText("New workspace"));
+    await user.click(screen.getByRole("combobox"));
+    await user.click(await screen.findByRole("option", { name: "/repo/atelier" }));
+
+    const nameInput = screen.getByLabelText("NAME");
+    await user.clear(nameInput);
+    await user.type(nameInput, "My Workspace");
+
+    await user.click(screen.getByText("Launch"));
+
+    await waitFor(() =>
+      expect(mockWorkspacesState.create).toHaveBeenCalledWith({
+        name: "My Workspace",
+        folder: "/repo/atelier",
+        agentId: "claude",
+        remoteHost: undefined,
+        projectId: "p1",
+      }),
+    );
+    await waitFor(() => expect(DEFAULT_PROPS.onOpenWorkspace).toHaveBeenCalledWith("ws-new"));
+  });
+
+  it("shows 'No history yet.' when there is no recent history for the project", () => {
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+    expect(screen.getByText("No history yet.")).toBeInTheDocument();
+  });
+
+  it("lists only history entries belonging to this project", () => {
+    mockWorkspacesState.history = [
+      { id: "h1", name: "Old Session", folder: "/repo/atelier", agentId: "claude", projectId: "p1", lastOpenedAt: 1000 },
+      { id: "h2", name: "Other Project Session", folder: "/repo/other", agentId: "claude", projectId: "p2", lastOpenedAt: 1000 },
+    ];
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+    expect(screen.getByText("Old Session")).toBeInTheDocument();
+    expect(screen.queryByText("Other Project Session")).not.toBeInTheDocument();
+  });
+
+  it("recreates a deleted workspace from history, scoped to this project, and opens it", async () => {
+    mockWorkspacesState.history = [
+      { id: "h1", name: "Old Session", folder: "/repo/atelier", agentId: "claude", projectId: "p1", lastOpenedAt: 1000 },
+    ];
+    const user = userEvent.setup();
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+    await user.click(screen.getByText("Old Session"));
+    await waitFor(() =>
+      expect(mockWorkspacesState.create).toHaveBeenCalledWith({
+        name: "Old Session",
+        folder: "/repo/atelier",
+        agentId: "claude",
+        remoteHost: undefined,
+        projectId: "p1",
+      }),
+    );
+    await waitFor(() => expect(DEFAULT_PROPS.onOpenWorkspace).toHaveBeenCalledWith("ws-new"));
+  });
+
+  it("shows a hint instead of a folder picker when the project has no folders", async () => {
+    mockProjectsState.projects = [{ id: "p1", name: "Empty", folders: [], defaultAgentId: "claude" }];
+    const user = userEvent.setup();
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+    await user.click(screen.getByText("New workspace"));
+    expect(screen.getByText("Add a folder above first.")).toBeInTheDocument();
+  });
+});

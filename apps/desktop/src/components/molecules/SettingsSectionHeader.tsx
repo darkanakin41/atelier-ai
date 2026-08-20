@@ -1,23 +1,21 @@
 import { cn } from "@/lib/utils";
 
-export type SettingsScope = "machine" | "synced" | "connection";
+export type SettingsScope = "machine" | "synced";
 
 const SCOPE_LABEL: Record<SettingsScope, string> = {
   machine: "This machine",
   synced: "Synced",
-  connection: "Connection",
 };
 
 const SCOPE_PILL_CLASS: Record<SettingsScope, string> = {
   machine: "border-muted-foreground/25 text-muted-foreground/60",
   synced: "border-sky-400/40 text-sky-400/80",
-  connection: "border-amber-400/40 text-amber-400/80",
 };
 
 export function SettingsSectionHeader({ title, scope }: { title: string; scope: SettingsScope }) {
   return (
     <div className="flex items-center justify-between gap-2">
-      <span className="font-mono text-[10px] font-semibold tracking-[0.15em] text-foreground/70 uppercase">
+      <span className="font-mono text-xs font-semibold tracking-[0.12em] text-foreground/80 uppercase">
         {title}
       </span>
       <span

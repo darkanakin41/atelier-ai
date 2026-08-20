@@ -4,7 +4,6 @@ import { Plus, SquareTerminal } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { PaneTreeView } from "@/components/organisms/PaneTreeView";
-import { BoardView } from "@/components/organisms/BoardView";
 import { SessionPane } from "@/components/SessionPane";
 import { collectLeaves } from "@/lib/paneTree";
 import { deriveSessionTitle } from "@/lib/sessionTitle";
@@ -14,13 +13,9 @@ import { resolveSessionCommand } from "@/lib/resolveSessionCommand";
 import { useMultiRootContext } from "@/lib/useMultiRootContext";
 import { shouldMarkClaudeSessionStarted } from "@/lib/claudeSession";
 import { shouldMarkAgentSessionStarted } from "@/lib/agentSession";
-import { resolveHomeMachine } from "@/lib/workspaceMachine";
-import { derivePtyBackendSessionId } from "@/lib/ptyBackendSessionId";
 import { ptyIdFor } from "@/lib/workspaceTypes";
 import { useWorkspaces, type Workspace, type WorkspaceLayout } from "@/store/workspaces";
 import { useSettings } from "@/store/settings";
-import { useMachines } from "@/store/machines";
-import { useBackend } from "@/store/backend";
 import { useNotifications, buildNotificationEvent } from "@/store/notifications";
 
 type Props = {
@@ -32,7 +27,6 @@ type Props = {
   setFullscreenSessionId: Dispatch<SetStateAction<string | undefined>>;
   sensors: Parameters<typeof DndContext>[0]["sensors"];
   handleDragEnd: (event: DragEndEvent) => void;
-  canLaunch: (ws: { remoteHost?: string; homeMachineId?: string | null }) => boolean;
   launchAgentSession: (wsId: string, opts?: LaunchOptions) => Promise<void>;
   handleShortcut: (e: KeyboardEvent) => boolean;
 };
@@ -52,7 +46,6 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
   setFullscreenSessionId,
   sensors,
   handleDragEnd,
-  canLaunch,
   launchAgentSession,
   handleShortcut,
 }: Props) {
@@ -73,25 +66,9 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
   const markAgentSessionStarted = useWorkspaces((s) => s.markAgentSessionStarted);
   const markSessionAccount = useWorkspaces((s) => s.markSessionAccount);
   const terminalFontSize = useSettings((s) => s.terminalFontSize);
-  const machines = useMachines((s) => s.machines);
-  const backendUrl = useBackend((s) => s.url);
   const combinedContext = useMultiRootContext(ws.folder, ws.folders);
 
-  const leaves = useMemo(
-    () => (ws.type === "board" ? [] : collectLeaves(layout.root)),
-    [ws.type, layout.root],
-  );
-
-  if (ws.type === "board") {
-    return (
-      <div
-        className={`absolute inset-0 ${isActiveWs ? "" : "invisible pointer-events-none"}`}
-        aria-hidden={!isActiveWs}
-      >
-        <BoardView workspaceId={wsId} mode="saved" />
-      </div>
-    );
-  }
+  const leaves = useMemo(() => collectLeaves(layout.root), [layout.root]);
 
   const fsId = leaves.some((l) => l.session.sessionId === fullscreenSessionId)
     ? fullscreenSessionId
@@ -112,20 +89,14 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
             <p className="font-mono text-xs tracking-widest text-muted-foreground/40 uppercase">
               No active sessions
             </p>
-            {canLaunch(ws) ? (
-              <div className="flex items-center gap-2">
-                <Button variant="outline" size="sm" onClick={() => void launchAgentSession(wsId)}>
-                  <Plus className="size-3.5" /> New session
-                </Button>
-                <Button variant="outline" size="sm" onClick={() => addTerminalSession(wsId)}>
-                  <SquareTerminal className="size-3.5" /> New terminal session
-                </Button>
-              </div>
-            ) : (
-              <p className="font-mono text-[10px] text-muted-foreground/60">
-                Homed on {resolveHomeMachine(machines, ws.homeMachineId)?.name ?? "another machine"} — launch from that machine
-              </p>
-            )}
+            <div className="flex items-center gap-2">
+              <Button variant="outline" size="sm" onClick={() => void launchAgentSession(wsId)}>
+                <Plus className="size-3.5" /> New session
+              </Button>
+              <Button variant="outline" size="sm" onClick={() => addTerminalSession(wsId)}>
+                <SquareTerminal className="size-3.5" /> New terminal session
+              </Button>
+            </div>
           </div>
         ) : (
           <PaneTreeView
@@ -139,19 +110,7 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
               const isAgentSession = session.kind === "agent";
               const isRemoteAgentSession = isAgentSession && !!ws.remoteHost;
               const remoteStatus = isRemoteAgentSession ? remoteStatusFilePath(ptyId) : undefined;
-              // Only meaningful for a remote launch — the remote host's
-              // installed hook needs both to POST status events directly to
-              // the backend (see agents.ts's buildCommand, status_hooks.rs's
-              // hook_command_remote). Computed here (render time), before the
-              // PTY exists, since the launch script embeds them.
-              const cmd = resolveSessionCommand(
-                { ...ws, combinedContext },
-                session,
-                remoteStatus,
-                isRemoteAgentSession
-                  ? { sessionId: derivePtyBackendSessionId(ptyId), url: backendUrl }
-                  : undefined,
-              );
+              const cmd = resolveSessionCommand({ ...ws, combinedContext }, session, remoteStatus);
               return (
                 <SessionPane
                   key={`${session.sessionId}:${session.epoch ?? 0}`}
@@ -171,7 +130,7 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
                   isFullscreen={session.sessionId === fsId}
                   hidden={!!fsId && session.sessionId !== fsId}
                   visible={isActiveWs && (!fsId || session.sessionId === fsId)}
-                  onSplit={(direction) => { if (canLaunch(ws)) splitPane(wsId, session.sessionId, direction, "agent"); }}
+                  onSplit={(direction) => splitPane(wsId, session.sessionId, direction, "agent")}
                   onToggleFullscreen={() =>
                     setFullscreenSessionId((cur) =>
                       cur === session.sessionId ? undefined : session.sessionId,

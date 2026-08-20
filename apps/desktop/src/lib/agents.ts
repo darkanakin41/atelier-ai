@@ -236,12 +236,6 @@ export function buildCommand(
   // instructions. The caller decides when to pass this (workspace has
   // `folders` with length > 1); buildCommand stays a pure sync composer.
   combinedContext?: string,
-  // The backend session id (see lib/ptyBackendSessionId.ts) and current
-  // backend URL (store/backend.ts), so the remote host's installed status
-  // hook (status_hooks.rs's hook_command_remote) can POST status events
-  // directly to the backend. Only meaningful for a remote agent launch —
-  // undefined for every other call site.
-  backend?: { sessionId?: string; url?: string },
 ): CommandSpec {
   const agent = AGENTS[agentId];
   const agentCmd = agent.args[agent.args.length - 1];
@@ -250,17 +244,8 @@ export function buildCommand(
   if (remoteHost) {
     // statusPath is a colon-sanitized $HOME-relative path with no shell
     // metacharacters; left unquoted so $HOME expands on the remote host.
-    // backend.sessionId is a derived UUID (hex + dashes only) but single-quoted
-    // for defense in depth; backend.url is user-configured free text, so it's
-    // single-quoted like folder/model values above. Note: a loopback /
-    // host-relative backend URL (e.g. http://localhost:3000) is not reachable
-    // from the remote host, so the hook's backend-first push simply no-ops
-    // there and falls back to the local status file.
     const prefix = statusPath
-      ? `export ATELIER_STATUS_FILE=${statusPath}; ` +
-        (backend?.sessionId ? `export ATELIER_BACKEND_SESSION_ID='${escapeSingleQuotes(backend.sessionId)}'; ` : "") +
-        (backend?.url ? `export ATELIER_BACKEND_URL='${escapeSingleQuotes(backend.url)}'; ` : "") +
-        `mkdir -p "$(dirname "$ATELIER_STATUS_FILE")"; `
+      ? `export ATELIER_STATUS_FILE=${statusPath}; mkdir -p "$(dirname "$ATELIER_STATUS_FILE")"; `
       : "";
     // The remote model value is single-quoted (free text reaches a bash shell);
     // local stays unquoted above since pwsh re-parses the -Command string.

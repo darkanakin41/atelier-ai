@@ -53,13 +53,6 @@ vi.mock("@/lib/SessionManager", () => ({ default: { write: mockWrite } }));
 // clicking Approve/Deny can be exercised without real screen text.
 const mockComputeApprovalKeystrokes = vi.hoisted(() => vi.fn((): string | null => "1\r"));
 vi.mock("@/lib/permissionKeystrokes", () => ({ computeApprovalKeystrokes: mockComputeApprovalKeystrokes }));
-const mockOpenUrl = vi.hoisted(() => vi.fn());
-vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: mockOpenUrl }));
-
-const mockMachineState = vi.hoisted(() => ({ machineId: null as string | null }));
-vi.mock("@/store/machine", () => ({
-  useMachine: (sel: (s: typeof mockMachineState) => unknown) => sel(mockMachineState),
-}));
 
 const mockOpenFile = vi.hoisted(() => vi.fn());
 const mockWorkspaces = vi.hoisted(() => ({ current: [] as { id: string; folder: string }[] }));
@@ -74,11 +67,6 @@ vi.mock("@/store/workspaces", () => ({
       openFile: mockOpenFile,
       workspaces: mockWorkspaces.current,
     }),
-}));
-
-const mockBackendClient = vi.hoisted(() => ({ takeControl: vi.fn() }));
-vi.mock("@/store/backend", () => ({
-  useBackend: (sel: (s: { client: typeof mockBackendClient }) => unknown) => sel({ client: mockBackendClient }),
 }));
 
 function makeSession(overrides?: Partial<Session>): Session {
@@ -482,25 +470,6 @@ describe("SessionPane status badge", () => {
   });
 });
 
-describe("SessionPane watch kind", () => {
-  it("renders the WATCH label when session.kind is 'watch'", () => {
-    render(<SessionPane {...baseProps} session={makeSession({ kind: "watch" })} />);
-    expect(screen.getByText("WATCH")).toBeInTheDocument();
-  });
-
-  it("passes kind and watchSessionId through to Terminal", () => {
-    render(
-      <SessionPane
-        {...baseProps}
-        session={makeSession({ kind: "watch", watchSessionId: "some-id" })}
-      />,
-    );
-    const calls = vi.mocked(Terminal).mock.calls;
-    const call = calls[calls.length - 1]?.[0];
-    expect(call).toMatchObject({ kind: "watch", watchSessionId: "some-id" });
-  });
-});
-
 describe("SessionPane script kind", () => {
   it("renders the TOOL label when session.kind is 'script'", () => {
     render(<SessionPane {...baseProps} session={makeSession({ kind: "script" })} />);
@@ -617,103 +586,6 @@ describe("SessionPane file kind", () => {
   });
 });
 
-describe("SessionPane control handoff", () => {
-  afterEach(() => {
-    mockMachineState.machineId = null;
-    mockBackendClient.takeControl.mockReset();
-  });
-
-  function applyControlChange(state: { isController: boolean; ownerMachineId: string | null }) {
-    const calls = vi.mocked(Terminal).mock.calls;
-    const onControlChange = calls[calls.length - 1]?.[0].onControlChange as
-      | ((s: typeof state) => void)
-      | undefined;
-    act(() => onControlChange?.(state));
-  }
-
-  it("does not render the handoff bar before any control state is known", () => {
-    render(<SessionPane {...baseProps} session={makeSession({ kind: "watch", watchSessionId: "sess-1" })} />);
-    expect(screen.queryByText("WATCHING (READ-ONLY)")).not.toBeInTheDocument();
-    expect(screen.queryByText("IN CONTROL")).not.toBeInTheDocument();
-  });
-
-  it("does not render the handoff bar for a non-watch pane", () => {
-    render(<SessionPane {...baseProps} session={makeSession({ kind: "agent" })} />);
-    applyControlChange({ isController: false, ownerMachineId: null });
-    expect(screen.queryByText("WATCHING (READ-ONLY)")).not.toBeInTheDocument();
-  });
-
-  it("shows 'watching' when this connection is not the controller", () => {
-    mockMachineState.machineId = "machine-1";
-    render(<SessionPane {...baseProps} session={makeSession({ kind: "watch", watchSessionId: "sess-1" })} />);
-
-    applyControlChange({ isController: false, ownerMachineId: null });
-
-    expect(screen.getByText("WATCHING (READ-ONLY)")).toBeInTheDocument();
-  });
-
-  it("shows 'in control' when this connection is the controller", () => {
-    mockMachineState.machineId = "machine-1";
-    render(<SessionPane {...baseProps} session={makeSession({ kind: "watch", watchSessionId: "sess-1" })} />);
-
-    applyControlChange({ isController: true, ownerMachineId: "machine-owner" });
-
-    expect(screen.getByText("IN CONTROL")).toBeInTheDocument();
-  });
-
-  it("calls takeControl with this machine's id when 'Take control' is clicked", () => {
-    mockMachineState.machineId = "machine-1";
-    render(<SessionPane {...baseProps} session={makeSession({ kind: "watch", watchSessionId: "sess-1" })} />);
-    applyControlChange({ isController: false, ownerMachineId: null });
-
-    fireEvent.click(screen.getByRole("button", { name: "Take control" }));
-
-    expect(mockBackendClient.takeControl).toHaveBeenCalledWith("sess-1", "machine-1");
-  });
-
-  it("calls takeControl with the owner's id when 'Release control' is clicked", () => {
-    mockMachineState.machineId = "machine-1";
-    render(<SessionPane {...baseProps} session={makeSession({ kind: "watch", watchSessionId: "sess-1" })} />);
-    applyControlChange({ isController: true, ownerMachineId: "machine-owner" });
-
-    fireEvent.click(screen.getByRole("button", { name: "Release control" }));
-
-    expect(mockBackendClient.takeControl).toHaveBeenCalledWith("sess-1", "machine-owner");
-  });
-
-  it("disables 'Take control' when this machine is not paired", () => {
-    mockMachineState.machineId = null;
-    render(<SessionPane {...baseProps} session={makeSession({ kind: "watch", watchSessionId: "sess-1" })} />);
-    applyControlChange({ isController: false, ownerMachineId: null });
-
-    expect(screen.getByRole("button", { name: "Take control" })).toBeDisabled();
-  });
-
-  it("does not call takeControl when the session has no watchSessionId", () => {
-    mockMachineState.machineId = "machine-1";
-    render(<SessionPane {...baseProps} session={makeSession({ kind: "watch" })} />);
-    applyControlChange({ isController: false, ownerMachineId: null });
-
-    fireEvent.click(screen.getByRole("button", { name: "Take control" }));
-
-    expect(mockBackendClient.takeControl).not.toHaveBeenCalled();
-  });
-
-  it("re-enables the button after takeControl rejects", async () => {
-    mockMachineState.machineId = "machine-1";
-    mockBackendClient.takeControl.mockRejectedValue(new Error("network error"));
-    render(<SessionPane {...baseProps} session={makeSession({ kind: "watch", watchSessionId: "sess-1" })} />);
-    applyControlChange({ isController: false, ownerMachineId: null });
-
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Take control" }));
-      await Promise.resolve();
-    });
-
-    expect(screen.getByRole("button", { name: "Take control" })).not.toBeDisabled();
-  });
-});
-
 describe("SessionPane flag button", () => {
   it("renders a flag row in the overflow menu", () => {
     render(<SessionPane {...baseProps} session={makeSession()} />);
@@ -824,61 +696,14 @@ describe("SessionPane handoff note banner", () => {
   });
 });
 
-describe("SessionPane linked ticket badge", () => {
-  beforeEach(() => {
-    mockOpenUrl.mockReset();
-  });
-
-  it("renders nothing when the session has no linked ticket", () => {
-    render(<SessionPane {...baseProps} session={makeSession()} />);
-    expect(screen.queryByTitle(/^Open /)).not.toBeInTheDocument();
-  });
-
-  it("shows the ticket key when linked", () => {
-    render(
-      <SessionPane
-        {...baseProps}
-        session={makeSession({ linkedTicket: { connectionId: "c1", provider: "gitlab", key: "PROJ-1", url: "https://gl/1" } })}
-      />,
-    );
-    expect(screen.getByTitle("Open PROJ-1")).toHaveTextContent("PROJ-1");
-  });
-
-  it("opens the ticket URL when clicked", () => {
-    render(
-      <SessionPane
-        {...baseProps}
-        session={makeSession({ linkedTicket: { connectionId: "c1", provider: "gitlab", key: "PROJ-1", url: "https://gl/1" } })}
-      />,
-    );
-    fireEvent.click(screen.getByTitle("Open PROJ-1"));
-    expect(mockOpenUrl).toHaveBeenCalledWith("https://gl/1");
-  });
-});
-
 describe("SessionPane derived pane identity", () => {
-  it("shows the repo/folder short name when there is a live cwd but no linked ticket", () => {
+  it("shows the repo/folder short name when there is a live cwd", () => {
     render(<SessionPane {...baseProps} session={makeSession({ liveCwd: "/home/user/atelier-ai" })} />);
     expect(screen.getByTitle("atelier-ai")).toHaveTextContent("atelier-ai");
   });
 
-  it("prefers the linked ticket key over the live cwd", () => {
-    render(
-      <SessionPane
-        {...baseProps}
-        session={makeSession({
-          liveCwd: "/home/user/atelier-ai",
-          linkedTicket: { connectionId: "c1", provider: "gitlab", key: "PROJ-1", url: "https://gl/1" },
-        })}
-      />,
-    );
-    expect(screen.getByTitle("Open PROJ-1")).toHaveTextContent("PROJ-1");
-    expect(screen.queryByText("atelier-ai")).not.toBeInTheDocument();
-  });
-
-  it("shows neither a ticket nor a repo badge when there is no ticket and no live cwd", () => {
+  it("shows no repo badge when there is no live cwd", () => {
     render(<SessionPane {...baseProps} session={makeSession()} />);
-    expect(screen.queryByTitle(/^Open /)).not.toBeInTheDocument();
     expect(screen.queryByTitle("atelier-ai")).not.toBeInTheDocument();
   });
 

@@ -1,12 +1,9 @@
 import type { SessionStatus } from "@/lib/sessionStatus";
 import type { LaunchOptions } from "@/lib/agents";
-import type { Provider } from "@atelier/shared";
-
-export type LinkedTicket = { connectionId: string; provider: Provider; key: string; url: string };
 
 export type Session = {
   sessionId: string;
-  kind: "agent" | "terminal" | "watch" | "script" | "file" | "log";
+  kind: "agent" | "terminal" | "script" | "file" | "log";
   status: SessionStatus;
   flagged?: boolean; // persisted to the restore blueprint; cleared as undefined (not false) to keep blueprints clean
   muted?: boolean; // persisted to the restore blueprint; cleared as undefined (not false) to keep blueprints clean
@@ -17,8 +14,6 @@ export type Session = {
   launchOptions?: LaunchOptions;
   // Injected on first launch only; intentionally NOT persisted to the restore blueprint.
   initialPrompt?: string;
-  // The backend session id being mirrored; only set when kind === "watch".
-  watchSessionId?: string;
   // The tool invocation for a script-kind pane (an npm script, a make target,
   // or an ssh-wrapped remote invocation); only set when kind === "script".
   scriptCommand?: string;
@@ -63,10 +58,6 @@ export type Session = {
   // app can find the same file; regenerated on reset so a reset pane starts
   // from an empty scrollback rather than replaying the killed process's output.
   scrollbackId?: string;
-  // Set only on a session created via "Send to agent" (store/workspaces.ts's
-  // sendTicketToAgent). Persisted to the restore blueprint so the badge
-  // survives a restart; never re-derived or refreshed after creation.
-  linkedTicket?: LinkedTicket;
 };
 
 // The shape of a script/log invocation, shared by store/workspaces.ts's

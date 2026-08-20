@@ -10,8 +10,8 @@ const SORT_RANK: Record<SessionStatus, number> = {
   exited: 4,
 };
 
-// Pinned workspaces sort to the top regardless of status or recency; within
-// each pinned/unpinned tier, status needing attention comes first, then recency.
+// Pinned workspaces sort to the top regardless of status or alphabetical order; within
+// each pinned/unpinned tier, status needing attention comes first, then alphabetically by name.
 export function sortWorkspaces(
   workspaces: Workspace[],
   statusOf: (workspace: Workspace) => SessionStatus,
@@ -21,7 +21,7 @@ export function sortWorkspaces(
     if (pinnedDiff !== 0) return pinnedDiff;
     const rankDiff = SORT_RANK[statusOf(a)] - SORT_RANK[statusOf(b)];
     if (rankDiff !== 0) return rankDiff;
-    return (b.lastOpenedAt ?? b.createdAt) - (a.lastOpenedAt ?? a.createdAt);
+    return a.name.localeCompare(b.name);
   });
 }
 

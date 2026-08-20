@@ -80,7 +80,7 @@ describe("UsageTab", () => {
   it("attributes a mapped session's tokens to its workspace label", async () => {
     useWorkspaces.setState({
       workspaces: [
-        { id: "ws-1", type: "workbench", name: "Frontend", folder: "/p", agentId: "claude", createdAt: 1, sessionCount: 0 },
+        { id: "ws-1", type: "workbench", name: "Frontend", folder: "/p", agentId: "claude", projectId: "p1", createdAt: 1, sessionCount: 0 },
       ],
       layouts: {
         "ws-1": {
@@ -98,7 +98,7 @@ describe("UsageTab", () => {
   it("filters rows by the selected workspace", async () => {
     useWorkspaces.setState({
       workspaces: [
-        { id: "ws-1", type: "workbench", name: "Frontend", folder: "/p", agentId: "claude", createdAt: 1, sessionCount: 0 },
+        { id: "ws-1", type: "workbench", name: "Frontend", folder: "/p", agentId: "claude", projectId: "p1", createdAt: 1, sessionCount: 0 },
       ],
       layouts: {
         "ws-1": {
@@ -129,8 +129,8 @@ describe("UsageTab", () => {
   it("sorts rows by column, toggling ascending then descending on repeat click", async () => {
     useWorkspaces.setState({
       workspaces: [
-        { id: "ws-1", type: "workbench", name: "Zeta", folder: "/p", agentId: "claude", createdAt: 1, sessionCount: 0 },
-        { id: "ws-2", type: "workbench", name: "Alpha", folder: "/p", agentId: "claude", createdAt: 1, sessionCount: 0 },
+        { id: "ws-1", type: "workbench", name: "Zeta", folder: "/p", agentId: "claude", projectId: "p1", createdAt: 1, sessionCount: 0 },
+        { id: "ws-2", type: "workbench", name: "Alpha", folder: "/p", agentId: "claude", projectId: "p1", createdAt: 1, sessionCount: 0 },
       ],
       layouts: {
         "ws-1": {

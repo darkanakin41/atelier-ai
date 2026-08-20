@@ -3,7 +3,6 @@ import { listen } from "@tauri-apps/api/event";
 import { useWorkspaces } from "@/store/workspaces";
 import { findLeafByPtyId } from "@/lib/paneTree";
 import { applyStatusEvent } from "@/lib/statusEventCorrelation";
-import { pushStatusEventToBackend } from "@/lib/statusEventBackendPush";
 
 type StatusPayload = { id: string; event: string; toolName?: string; toolTarget?: string };
 
@@ -24,11 +23,6 @@ function startGlobalStatusListener(): () => void {
 
   listen<StatusPayload>("status-event", (e) => {
     const { id, event, toolName, toolTarget } = e.payload;
-    // Runs regardless of pane mount state — this listener is the one place
-    // alive for the whole app lifetime, so it's also the right place to
-    // forward to the backend (a backgrounded pane's own usePtySession
-    // subscription is already torn down by the time its status keeps changing).
-    void pushStatusEventToBackend(id, event, { toolName, toolTarget });
     const sessionEvent = applyStatusEvent(id, event, { toolName, toolTarget });
     if (!sessionEvent) return;
     const target = findLeafByPtyId(useWorkspaces.getState().layouts, id);

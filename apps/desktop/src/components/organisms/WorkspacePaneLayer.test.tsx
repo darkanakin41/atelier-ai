@@ -24,9 +24,6 @@ vi.mock("@/components/organisms/PaneTreeView", () => ({
     return <div data-testid="pane-tree" />;
   },
 }));
-vi.mock("@/components/organisms/BoardView", () => ({
-  BoardView: () => <div data-testid="board-view" />,
-}));
 vi.mock("@/components/SessionPane", () => ({
   SessionPane: () => <div data-testid="session-pane" />,
 }));
@@ -72,20 +69,12 @@ vi.mock("@/store/workspaces", () => ({
 vi.mock("@/store/settings", () => ({
   useSettings: (sel: (s: { terminalFontSize: number }) => unknown) => sel({ terminalFontSize: 13 }),
 }));
-const machinesState = vi.hoisted(() => ({ machines: [] as { id: string; name: string }[] }));
-vi.mock("@/store/machines", () => ({
-  useMachines: (sel: (s: typeof machinesState) => unknown) => sel(machinesState),
-}));
 const notificationsApi = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock("@/store/notifications", () => ({
   useNotifications: { getState: () => ({ push: notificationsApi.push }) },
   buildNotificationEvent: vi.fn((e: unknown) => e),
 }));
-vi.mock("@/store/backend", () => ({
-  useBackend: (sel: (s: { url: string }) => unknown) => sel({ url: "http://localhost:3000" }),
-}));
 
-import { decodeRemoteScript } from "@/test/decodeRemoteScript";
 import { WorkspacePaneLayer } from "./WorkspacePaneLayer";
 
 const leaf = {
@@ -100,11 +89,12 @@ const ws = {
   name: "WB",
   folder: "/tmp",
   agentId: "claude" as const,
+  projectId: "p1",
   createdAt: 1,
   sessionCount: 1,
 };
 
-// canLaunch/handleDragEnd/setFullscreenSessionId/launchAgentSession/handleShortcut
+// handleDragEnd/setFullscreenSessionId/launchAgentSession/handleShortcut
 // are created once here (module scope) so their references stay stable across
 // re-renders in the "memo hit" test below — mirroring how App.tsx passes them
 // down (useCallback-wrapped / stable zustand actions).
@@ -117,7 +107,6 @@ const baseProps = {
   setFullscreenSessionId: vi.fn(),
   sensors: [],
   handleDragEnd: vi.fn(),
-  canLaunch: () => true,
   launchAgentSession: vi.fn(async () => {}),
   handleShortcut: vi.fn(() => false),
 };
@@ -137,21 +126,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   paneTreeProps.current = null;
   dndProps.current = null;
-  machinesState.machines = [];
   mockBuildMultiRootContext.mockResolvedValue("");
 });
 
 describe("WorkspacePaneLayer", () => {
-  it("renders BoardView for a board-type workspace", () => {
-    const { getByTestId } = render(<WorkspacePaneLayer {...baseProps} ws={{ ...ws, type: "board" }} />);
-    expect(getByTestId("board-view")).toBeInTheDocument();
-  });
-
-  it("does not walk the pane tree for a board-type workspace", () => {
-    render(<WorkspacePaneLayer {...baseProps} ws={{ ...ws, type: "board" }} />);
-    expect(paneTreeApi.collectLeaves).not.toHaveBeenCalled();
-  });
-
   it("renders the pane tree for a workbench workspace", () => {
     const { getByTestId } = render(<WorkspacePaneLayer {...baseProps} />);
     expect(getByTestId("pane-tree")).toBeInTheDocument();
@@ -184,38 +162,6 @@ describe("WorkspacePaneLayer", () => {
       expect(el.props.session).toBe(leaf.session);
       expect(el.props.index).toBe(0);
       expect(el.props.isActive).toBe(true);
-    });
-
-    it("does not inject backend export lines for a local (non-remote) agent session", () => {
-      const el = renderLeafClosure()(leaf);
-      expect(el.props.command).toBe("pwsh.exe");
-      expect(el.props.args.join(" ")).not.toContain("ATELIER_BACKEND");
-    });
-
-    it("injects a deterministic backend session id and the backend url for a remote agent session", () => {
-      const el = renderLeafClosure({ ws: { ...ws, remoteHost: "myhost" } })(leaf);
-      expect(el.props.command).toBe("ssh");
-      const decoded = decodeRemoteScript(el.props.args[el.props.args.length - 1]);
-      expect(decoded).toMatch(/export ATELIER_BACKEND_SESSION_ID='[0-9a-f-]{36}';/);
-      expect(decoded).toContain("export ATELIER_BACKEND_URL='http://localhost:3000';");
-    });
-
-    it("derives the same backend session id across renders for the same ptyId", () => {
-      const first = decodeRemoteScript(
-        renderLeafClosure({ ws: { ...ws, remoteHost: "myhost" } })(leaf).props.args.at(-1),
-      );
-      const second = decodeRemoteScript(
-        renderLeafClosure({ ws: { ...ws, remoteHost: "myhost" } })(leaf).props.args.at(-1),
-      );
-      const idOf = (s: string) => s.match(/ATELIER_BACKEND_SESSION_ID='([0-9a-f-]{36})'/)?.[1];
-      expect(idOf(first)).toBe(idOf(second));
-    });
-
-    it("does not inject backend export lines for a non-agent session even remotely", () => {
-      const terminalLeaf = { ...leaf, session: { ...leaf.session, kind: "terminal" as const } } as unknown as typeof leaf;
-      const el = renderLeafClosure({ ws: { ...ws, remoteHost: "myhost" } })(terminalLeaf);
-      const decoded = decodeRemoteScript(el.props.args[el.props.args.length - 1]);
-      expect(decoded).not.toContain("ATELIER_BACKEND");
     });
 
     it("does not fetch multi-root context and args are unchanged for a single-folder workspace", async () => {
@@ -272,13 +218,9 @@ describe("WorkspacePaneLayer", () => {
       });
     });
 
-    it("splits on request only when the workspace can launch", () => {
+    it("splits on request", () => {
       renderLeafClosure()(leaf).props.onSplit("horizontal");
       expect(mockWorkspacesStore.splitPane).toHaveBeenCalledWith("ws1", "s1", "horizontal", "agent");
-
-      mockWorkspacesStore.splitPane.mockClear();
-      renderLeafClosure({ canLaunch: () => false })(leaf).props.onSplit("horizontal");
-      expect(mockWorkspacesStore.splitPane).not.toHaveBeenCalled();
     });
 
     it("toggles fullscreen for this session id", () => {
@@ -442,26 +384,6 @@ describe("WorkspacePaneLayer", () => {
       expect(mockWorkspacesStore.addTerminalSession).toHaveBeenCalledWith("ws1");
     });
 
-    it("shows the home-machine name instead of launch buttons when not launchable", () => {
-      machinesState.machines = [{ id: "m1", name: "Studio" }];
-      const { getByText, queryByText } = render(
-        <WorkspacePaneLayer
-          {...baseProps}
-          layout={empty}
-          ws={{ ...ws, homeMachineId: "m1" }}
-          canLaunch={() => false}
-        />,
-      );
-      expect(getByText(/Homed on Studio/)).toBeInTheDocument();
-      expect(queryByText("New session")).not.toBeInTheDocument();
-    });
-
-    it("falls back to a generic label when the home machine cannot be resolved", () => {
-      const { getByText } = render(
-        <WorkspacePaneLayer {...baseProps} layout={empty} canLaunch={() => false} />,
-      );
-      expect(getByText(/Homed on another machine/)).toBeInTheDocument();
-    });
   });
 
   describe("fullscreen resolution", () => {

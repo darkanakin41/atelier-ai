@@ -1,0 +1,94 @@
+import { create } from "zustand";
+import { LazyStore } from "@tauri-apps/plugin-store";
+import { getPersisted, setPersisted } from "@/lib/lazyStorePersist";
+import type { AgentId } from "@/lib/agents";
+
+export type Project = {
+  id: string;
+  name: string;
+  // undefined = local machine; else an SSH host alias (same convention as
+  // Workspace.remoteHost).
+  host?: string;
+  // Curated folder paths on `host` — the only folders offerable when
+  // creating a workspace inside this project.
+  folders: string[];
+  defaultAgentId: AgentId;
+  createdAt: number;
+};
+
+const KEY = "projects";
+const store = new LazyStore("projects.json");
+
+type State = {
+  projects: Project[];
+  loaded: boolean;
+  load: () => Promise<void>;
+  create: (input: { name: string; host?: string; folders?: string[]; defaultAgentId: AgentId }) => Promise<string>;
+  rename: (id: string, name: string) => Promise<void>;
+  update: (id: string, patch: Partial<Pick<Project, "host" | "defaultAgentId">>) => Promise<void>;
+  addFolder: (id: string, folder: string) => Promise<void>;
+  removeFolder: (id: string, folder: string) => Promise<void>;
+  remove: (id: string) => Promise<void>;
+};
+
+export const useProjects = create<State>((set, get) => ({
+  projects: [],
+  loaded: false,
+
+  load: async () => {
+    const projects = await getPersisted<Project[]>(store, KEY, []);
+    set({ projects, loaded: true });
+  },
+
+  create: async ({ name, host, folders, defaultAgentId }) => {
+    const id = crypto.randomUUID();
+    const project: Project = {
+      id,
+      name: name.trim(),
+      host,
+      folders: folders ?? [],
+      defaultAgentId,
+      createdAt: Date.now(),
+    };
+    const next = [...get().projects, project];
+    set({ projects: next });
+    await setPersisted(store, KEY, next);
+    return id;
+  },
+
+  rename: async (id, name) => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    const next = get().projects.map((p) => (p.id === id ? { ...p, name: trimmed } : p));
+    set({ projects: next });
+    await setPersisted(store, KEY, next);
+  },
+
+  update: async (id, patch) => {
+    const next = get().projects.map((p) => (p.id === id ? { ...p, ...patch } : p));
+    set({ projects: next });
+    await setPersisted(store, KEY, next);
+  },
+
+  addFolder: async (id, folder) => {
+    const next = get().projects.map((p) =>
+      p.id === id && !p.folders.includes(folder) ? { ...p, folders: [...p.folders, folder] } : p,
+    );
+    set({ projects: next });
+    await setPersisted(store, KEY, next);
+  },
+
+  removeFolder: async (id, folder) => {
+    const next = get().projects.map((p) =>
+      p.id === id ? { ...p, folders: p.folders.filter((f) => f !== folder) } : p,
+    );
+    set({ projects: next });
+    await setPersisted(store, KEY, next);
+  },
+
+  remove: async (id) => {
+    const next = get().projects.filter((p) => p.id !== id);
+    set({ projects: next });
+    await setPersisted(store, KEY, next);
+  },
+}));

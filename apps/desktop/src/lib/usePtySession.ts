@@ -4,14 +4,13 @@ import type { Terminal as XTerm } from "@xterm/xterm";
 import { invoke } from "@tauri-apps/api/core";
 import { AGENTS, type AgentId } from "./agents";
 import tauriTransport from "./SessionManager";
-import { PtyStreamer, fromBase64 } from "./ptyStreaming";
+import { base64ToBytes as fromBase64 } from "./dataUrlBase64";
 import { classifyScreen } from "./classifyScreen";
 import { joinWrappedLines, parseSubagentTree, type BufferLine, type SubagentNode } from "./subagentTree";
 import { statusTransport } from "./statusTransport";
 import { applyStatusEvent, clearPendingTool } from "./statusEventCorrelation";
 import { shouldStartStatusWatcher, shouldStopStatusWatcher } from "./statusWatcherLifecycle";
 import { sessionTitleTransport } from "./sessionTitleTransport";
-import { derivePtyBackendSessionId } from "./ptyBackendSessionId";
 import { activateLocalAccount, activateRemoteAccount } from "./claudeAccounts";
 import type { SessionEvent } from "./sessionStatus";
 import { detectDevServer } from "./devServerDetector";
@@ -142,12 +141,6 @@ export function usePtySession(
     let localStatusFile: string | undefined;
     let unStatus: (() => void) | undefined;
     let unTitle: (() => void) | undefined;
-    // Deterministic, not crypto.randomUUID(): statusEventBackendPush.ts (and
-    // eventually the remote launch command, which needs this id before the
-    // PTY even exists) independently derive the same value from ptySessionId
-    // — see ptyBackendSessionId.ts. ptySessionId already changes across a
-    // reset (epoch bump), so this still gets a fresh id per real relaunch.
-    const streamer = new PtyStreamer(derivePtyBackendSessionId(ptySessionId));
 
     (async () => {
       // Yield one microtask so React StrictMode's synchronous effect cleanup
@@ -258,7 +251,6 @@ export function usePtySession(
           options.onFirstOutput?.();
         }
         term.write(bytes);
-        streamer.forward(bytes);
         if (shouldScheduleClassify()) scheduleClassify();
         if (options.workspaceId) {
           const chunk = textDecoder.decode(bytes);
@@ -275,7 +267,6 @@ export function usePtySession(
         const code = exitCode ?? 0;
         term.writeln(`\r\n[process exited with code ${code}]`);
         options.onExit?.(code);
-        void streamer.close(exitCode);
         // The Rust side now self-reaps its PtyMap entry the moment it detects
         // the child exited (before emitting this event) — calling kill here
         // would be a no-op that only leaks a pending-kill marker for an id
@@ -383,9 +374,6 @@ export function usePtySession(
         resizeDisposable = term.onResize(({ rows, cols }) => {
           tauriTransport.resize(ptySessionId, rows, cols);
         });
-        if (options.workspaceId) {
-          void streamer.start(options.workspaceId);
-        }
       };
 
       // A backgrounded (unmounted-but-kept-alive) pane's PTY is still running in
@@ -492,7 +480,6 @@ export function usePtySession(
       if (!stillMounted) {
         tauriTransport.kill(ptySessionId);
       }
-      void streamer.close(null);
     };
     // `sessionId` (the ptyId) is both the remount trigger and the Rust session
     // key — command/args/cwd/env are launch-time only and intentionally excluded.

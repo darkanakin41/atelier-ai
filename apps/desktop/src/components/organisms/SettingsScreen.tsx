@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Check, SlidersHorizontal, Server, KeyRound, Activity, Bell, Plug, Info } from "lucide-react";
+import { ArrowLeft, Check, SlidersHorizontal, Server, KeyRound, Activity, Bell, Info } from "lucide-react";
 import {
   Select,
   SelectContent,
@@ -10,21 +10,17 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { StatusDot } from "@/components/atoms/StatusDot";
 import { ToggleRow } from "@/components/molecules/ToggleRow";
 import { LaunchControls } from "@/components/molecules/LaunchControls";
 import { SettingsSectionHeader } from "@/components/molecules/SettingsSectionHeader";
 import { MachineAccounts } from "@/components/organisms/MachineAccounts";
 import { SshHostsTab } from "@/components/organisms/SshHostsTab";
 import { UsageTab } from "@/components/organisms/UsageTab";
-import { IntegrationsTab } from "@/components/organisms/IntegrationsTab";
 import { ChangelogPanel } from "@/components/organisms/ChangelogPanel";
 import { type AgentId } from "@/lib/agents";
 import { TERMINAL_THEMES } from "@/lib/terminalThemes";
 import { cn } from "@/lib/utils";
 import { useSettings } from "@/store/settings";
-import { useBackend } from "@/store/backend";
 import { AgentPicker } from "@/components/molecules/AgentPicker";
 
 const FIELD_LABEL = "font-mono text-[9px] tracking-[0.2em] text-muted-foreground/60 uppercase";
@@ -41,8 +37,6 @@ export function SettingsScreen({
   const settings = useSettings();
   const n = settings.notifications;
   const set = (patch: Partial<typeof n>) => settings.update({ notifications: { ...n, ...patch } });
-  const { url, online, setUrl } = useBackend();
-  const [urlDraft, setUrlDraft] = useState(url);
   const [launchOptionsSaved, setLaunchOptionsSaved] = useState(false);
   const launchOptionsSavedTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
@@ -73,8 +67,8 @@ export function SettingsScreen({
         </span>
       </header>
 
-      <div className="flex-1 overflow-y-auto p-6">
-        <Tabs value={activeTab} onValueChange={onTabChange} orientation="vertical" className="mx-auto max-w-4xl gap-8">
+      <div className="flex-1 overflow-y-auto p-8">
+        <Tabs value={activeTab} onValueChange={onTabChange} orientation="vertical" className="mx-auto max-w-4xl gap-10">
           <TabsList variant="line" className="w-40 shrink-0">
             <TabsTrigger value="general" className="gap-2">
               <SlidersHorizontal className="size-3.5" />
@@ -96,10 +90,6 @@ export function SettingsScreen({
               <Bell className="size-3.5" />
               Notifications
             </TabsTrigger>
-            <TabsTrigger value="integrations" className="gap-2">
-              <Plug className="size-3.5" />
-              Integrations
-            </TabsTrigger>
             <TabsTrigger value="about" className="gap-2">
               <Info className="size-3.5" />
               About
@@ -107,8 +97,8 @@ export function SettingsScreen({
           </TabsList>
 
           <div className="min-h-[20rem] flex-1">
-            <TabsContent value="general" className="flex max-w-md flex-col gap-6">
-              <section className="flex flex-col gap-4">
+            <TabsContent value="general" className="flex max-w-md flex-col gap-8">
+              <section className="flex flex-col gap-5">
                 <SettingsSectionHeader title="Appearance" scope="machine" />
 
                 <div className="flex flex-col gap-2">
@@ -166,7 +156,7 @@ export function SettingsScreen({
                 </div>
               </section>
 
-              <section className="flex flex-col gap-4 border-t border-border/40 pt-5">
+              <section className="flex flex-col gap-5 border-t border-border/40 pt-6">
                 <SettingsSectionHeader title="Workspace Defaults" scope="synced" />
 
                 <div className="flex flex-col gap-2">
@@ -187,7 +177,7 @@ export function SettingsScreen({
                 </div>
               </section>
 
-              <section className="flex flex-col gap-4 border-t border-border/40 pt-5">
+              <section className="flex flex-col gap-5 border-t border-border/40 pt-6">
                 <SettingsSectionHeader title="Launch Options" scope="machine" />
 
                 <div className="flex flex-col gap-2">
@@ -212,40 +202,6 @@ export function SettingsScreen({
                   />
                 </div>
               </section>
-
-              <section className="flex flex-col gap-4 border-t border-border/40 pt-5">
-                <SettingsSectionHeader title="Backend" scope="connection" />
-
-                <div className="flex flex-col gap-2">
-                  <Label htmlFor="settings-backend-url" className={FIELD_LABEL}>
-                    Backend URL
-                  </Label>
-                  <div className="flex gap-2">
-                    <Input
-                      id="settings-backend-url"
-                      aria-label="Backend URL"
-                      value={urlDraft}
-                      onChange={(e) => setUrlDraft(e.target.value)}
-                      placeholder="http://localhost:3000"
-                      className="font-mono text-xs"
-                    />
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setUrl(urlDraft)}
-                      disabled={urlDraft === url}
-                    >
-                      Save
-                    </Button>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <StatusDot status={online ? "working" : "idle"} />
-                    <span className="font-mono text-[10px] text-muted-foreground/60">
-                      {online ? "Connected" : "Disconnected"}
-                    </span>
-                  </div>
-                </div>
-              </section>
             </TabsContent>
 
             <TabsContent value="machines" className="max-w-2xl">
@@ -260,9 +216,9 @@ export function SettingsScreen({
               <UsageTab />
             </TabsContent>
 
-            <TabsContent value="notifications" className="flex max-w-md flex-col gap-4">
+            <TabsContent value="notifications" className="flex max-w-md flex-col gap-5">
               <ToggleRow id="notif-enabled" label="Enable notifications" checked={n.enabled} onChange={(v) => set({ enabled: v })} />
-              <div className="flex flex-col gap-3 border-l border-border/40 pl-3">
+              <div className="flex flex-col gap-4 border-l border-border/40 pl-4">
                 <span className={FIELD_LABEL}>Notify when</span>
                 <ToggleRow id="notif-blocked" label="Agent is blocked" checked={n.onBlocked} disabled={!n.enabled} onChange={(v) => set({ onBlocked: v })} />
                 <ToggleRow id="notif-done" label="Agent finishes (done)" checked={n.onDone} disabled={!n.enabled} onChange={(v) => set({ onDone: v })} />
@@ -274,10 +230,6 @@ export function SettingsScreen({
                 </div>
                 <ToggleRow id="notif-sound" label="Play sound" checked={n.sound} disabled={!n.enabled} onChange={(v) => set({ sound: v })} />
               </div>
-            </TabsContent>
-
-            <TabsContent value="integrations" className="max-w-2xl">
-              <IntegrationsTab />
             </TabsContent>
 
             <TabsContent value="about" className="max-w-2xl">

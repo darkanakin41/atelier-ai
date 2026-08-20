@@ -15,11 +15,9 @@ describe("resolveSessionCommand", () => {
     expect(cmd.cwd).toBe("/repo");
   });
 
-  it("returns an empty command for watch and file panes", () => {
-    for (const kind of ["watch", "file"] as const) {
-      const cmd = resolveSessionCommand(ws, session({ kind }), undefined);
-      expect(cmd).toEqual({ command: "", args: [], cwd: undefined });
-    }
+  it("returns an empty command for file panes", () => {
+    const cmd = resolveSessionCommand(ws, session({ kind: "file" }), undefined);
+    expect(cmd).toEqual({ command: "", args: [], cwd: undefined });
   });
 
   it("returns the stored invocation for script panes", () => {
@@ -88,19 +86,6 @@ describe("resolveSessionCommand", () => {
     );
     expect(cmd.command).toBe("ssh");
     expect(cmd.args).toContain("box");
-  });
-
-  it("threads backendSessionId/backendUrl through to buildCommand for a remote agent workspace", () => {
-    const cmd = resolveSessionCommand(
-      { agentId: "claude", folder: "/repo", remoteHost: "box" },
-      session({ kind: "agent" }),
-      "$HOME/.atelier/status/s1_0.jsonl",
-      { sessionId: "11111111-1111-4111-8111-111111111111", url: "http://localhost:3000" },
-    );
-    const encoded = cmd.args[cmd.args.length - 1].match(/echo (\S+) \| base64 -d/)?.[1] ?? "";
-    const decoded = new TextDecoder().decode(Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0)));
-    expect(decoded).toContain("export ATELIER_BACKEND_SESSION_ID='11111111-1111-4111-8111-111111111111';");
-    expect(decoded).toContain("export ATELIER_BACKEND_URL='http://localhost:3000';");
   });
 
   it("includes combinedContext in the agent prompt when folders.length > 1", () => {
