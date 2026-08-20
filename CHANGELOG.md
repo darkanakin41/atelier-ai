@@ -1,3 +1,17 @@
+## [2.0.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.122.3...v2.0.0) (2026-08-20)
+
+### ⚠ BREAKING CHANGES
+
+* **v2:** full v2 rework in progress
+
+### Features
+
+* **v2:** rework the UI, remove backend, add first-class Projects ([ed5cf5c](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/ed5cf5c069dd1905cb6df311d53fb9e86082da16))
+
+### Documentation
+
+* **changelog:** sync v1.122.3 [skip ci] ([970ca12](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/970ca1231cd4be16fbe1e2e034f0985e0e68de06))
+
 ## [1.122.3](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.122.2...v1.122.3) (2026-08-07)
 
 ## [1.122.2](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.122.1...v1.122.2) (2026-07-28)
