@@ -1,3 +1,13 @@
+## [2.0.12](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.0.11...v2.0.12) (2026-08-21)
+
+### Bug Fixes
+
+* **a11y:** associate MACHINE/FOLDER select triggers with their labels ([a53d2e3](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/a53d2e39a0ff8ffa78875a1417f8d6419bf1e62c))
+
+### Documentation
+
+* **changelog:** sync v2.0.11 [skip ci] ([889f7f8](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/889f7f8f51ef7ea3b58efbb571a4fc3217152cb6))
+
 ## [2.0.11](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.0.10...v2.0.11) (2026-08-21)
 
 ### Bug Fixes
