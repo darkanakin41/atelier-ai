@@ -306,6 +306,106 @@ describe("useNotificationWatcher", () => {
     expect(toast).toHaveBeenCalledWith("Workspace 1", { description: "loud — Needs your input" });
   });
 
+  it("logs a notification-center entry and toasts for a session exiting in a background (non-active) workspace", () => {
+    renderHook(() => useNotificationWatcher());
+    const prev = {
+      layouts: { w2: { root: makeLeaf({ sessionId: "s1", status: "working", name: "agent" } as unknown as Session), activeSessionId: "s1" } },
+    };
+    const state = {
+      activeId: "w1",
+      layouts: {
+        w1: { root: makeLeaf({ sessionId: "focused-in-w1", status: "working" } as unknown as Session), activeSessionId: "focused-in-w1" },
+        w2: { root: makeLeaf({ sessionId: "s1", status: "exited", name: "agent" } as unknown as Session), activeSessionId: "s1" },
+      },
+      workspaces: [{ id: "w2", name: "Workspace 2" }],
+    };
+    fireTransition(state, prev);
+
+    expect(mockPush).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "exited",
+        workspaceId: "w2",
+        paneId: "s1",
+        message: "Workspace 2 — agent — Exited",
+      }),
+    );
+    // A backgrounded workspace has no WorkspacePaneLayer mounted, so no
+    // pane-level onExit toast exists to double up with — the generic toast
+    // must fire here, otherwise this exact scenario (issue #238) goes silent
+    // again while the window is focused.
+    expect(toast).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not double-toast a non-focused pane's exit in the active workspace (pane-level onExit already toasts it)", () => {
+    renderHook(() => useNotificationWatcher());
+    // Same two-pane-split shape as makeSameWorkspaceOtherPaneTransition, driven
+    // into "exited" instead of "blocked".
+    const root = (status: string) => ({
+      id: "split",
+      type: "split" as const,
+      direction: "horizontal" as const,
+      children: [
+        makeLeaf({ sessionId: "s1", status: "working" } as unknown as Session),
+        makeLeaf({ sessionId: "s2", status } as unknown as Session),
+      ],
+      sizes: [0.5, 0.5],
+    });
+    const exitPrev = { layouts: { w1: { root: root("working"), activeSessionId: "s1" } } };
+    const exitState = {
+      activeId: "w1",
+      layouts: { w1: { root: root("exited"), activeSessionId: "s1" } },
+      workspaces: [{ id: "w1", name: "Workspace 1" }],
+    };
+    fireTransition(exitState, exitPrev);
+
+    expect(toast).not.toHaveBeenCalled();
+    expect(mockPush).toHaveBeenCalledWith(expect.objectContaining({ type: "exited", paneId: "s2" }));
+  });
+
+  it("still reaches the user for a background-workspace exit via a system notification when unfocused", async () => {
+    renderHook(() => useNotificationWatcher());
+    await Promise.resolve();
+    await Promise.resolve();
+    focusHandler!({ payload: false });
+
+    const prev = {
+      layouts: { w2: { root: makeLeaf({ sessionId: "s1", status: "working", name: "agent" } as unknown as Session), activeSessionId: "s1" } },
+    };
+    const state = {
+      activeId: "w1",
+      layouts: {
+        w1: { root: makeLeaf({ sessionId: "focused-in-w1", status: "working" } as unknown as Session), activeSessionId: "focused-in-w1" },
+        w2: { root: makeLeaf({ sessionId: "s1", status: "exited", name: "agent" } as unknown as Session), activeSessionId: "s1" },
+      },
+      workspaces: [{ id: "w2", name: "Workspace 2" }],
+    };
+    fireTransition(state, prev);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(toast).not.toHaveBeenCalled();
+    expect(sendNotification).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not notify for a session exiting in a muted background workspace", () => {
+    renderHook(() => useNotificationWatcher());
+    const prev = {
+      layouts: { w2: { root: makeLeaf({ sessionId: "s1", status: "working", name: "agent" } as unknown as Session), activeSessionId: "s1" } },
+    };
+    const state = {
+      activeId: "w1",
+      layouts: {
+        w1: { root: makeLeaf({ sessionId: "focused-in-w1", status: "working" } as unknown as Session), activeSessionId: "focused-in-w1" },
+        w2: { root: makeLeaf({ sessionId: "s1", status: "exited", name: "agent" } as unknown as Session), activeSessionId: "s1" },
+      },
+      workspaces: [{ id: "w2", name: "Workspace 2", muted: true }],
+    };
+    fireTransition(state, prev);
+
+    expect(mockPush).not.toHaveBeenCalled();
+    expect(toast).not.toHaveBeenCalled();
+  });
+
   it("still notifies a non-focused pane in the active workspace even while the window is focused", () => {
     renderHook(() => useNotificationWatcher());
     const { state, prev } = makeSameWorkspaceOtherPaneTransition();

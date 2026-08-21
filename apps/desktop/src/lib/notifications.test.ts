@@ -35,6 +35,11 @@ describe("diffTransitions", () => {
     const next = { w1: layout([{ sessionId: "s1", status: "done" }]) };
     expect(diffTransitions(prev, next)).toEqual([{ workspaceId: "w1", sessionId: "s1", status: "done" }]);
   });
+  it("detects a session changing into exited", () => {
+    const prev = { w1: layout([{ sessionId: "s1", status: "working" }]) };
+    const next = { w1: layout([{ sessionId: "s1", status: "exited" }]) };
+    expect(diffTransitions(prev, next)).toEqual([{ workspaceId: "w1", sessionId: "s1", status: "exited" }]);
+  });
   it("ignores unchanged status (blocked re-fire)", () => {
     const prev = { w1: layout([{ sessionId: "s1", status: "blocked" }]) };
     const next = { w1: layout([{ sessionId: "s1", status: "blocked" }]) };
@@ -83,6 +88,15 @@ describe("shouldNotify", () => {
   it("nothing when the trigger toggle is off", () => {
     expect(shouldNotify("blocked", "s1", false, "s1", false, { ...ALL_ON, onBlocked: false })).toEqual({ toast: false, system: false, sound: false });
     expect(shouldNotify("done", "s1", false, "s1", false, { ...ALL_ON, onDone: false })).toEqual({ toast: false, system: false, sound: false });
+  });
+  it("exited is not gated by onBlocked/onDone", () => {
+    expect(shouldNotify("exited", "s1", false, "s1", false, { ...ALL_ON, onBlocked: false, onDone: false })).toEqual({ toast: false, system: true, sound: true });
+  });
+  it("exited skips the generic toast only in the active workspace — its pane already toasts locally with exit-code awareness this path lacks", () => {
+    expect(shouldNotify("exited", "s1", true, undefined, true, ALL_ON).toast).toBe(false);
+  });
+  it("exited still toasts in a backgrounded workspace — no pane is mounted there to toast locally", () => {
+    expect(shouldNotify("exited", "s1", false, undefined, true, ALL_ON).toast).toBe(true);
   });
   it("suppresses entirely when actively viewing (active workspace, focused pane, window focused)", () => {
     expect(shouldNotify("blocked", "s1", true, "s1", true, ALL_ON)).toEqual({ toast: false, system: false, sound: false });

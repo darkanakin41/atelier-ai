@@ -144,6 +144,7 @@ vi.mock("@/store/sshHosts", () => ({
 
 vi.mock("@/lib/useNotificationWatcher", () => ({ useNotificationWatcher: vi.fn() }));
 vi.mock("@/lib/globalStatusListener", () => ({ useGlobalStatusListener: vi.fn() }));
+vi.mock("@/lib/globalExitListener", () => ({ useGlobalExitListener: vi.fn() }));
 vi.mock("@/lib/useThemeVars", () => ({ useThemeVars: vi.fn() }));
 vi.mock("@/lib/highlight", () => ({ getHljs: vi.fn(() => Promise.resolve()) }));
 
@@ -499,18 +500,6 @@ describe("exit toast branching", () => {
     mockStore.activeId = WORKBENCH.id;
     mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("working") } };
     useNotifications.setState({ events: [] });
-  });
-
-  it("pushes a notification-center event with the workspace name and exit code", () => {
-    renderApp();
-    act(() => { paneApi.onExitById["s1"]?.(1, 15_000); });
-    expect(useNotifications.getState().events[0]).toMatchObject({
-      type: "exited",
-      workspaceId: WORKBENCH.id,
-      paneId: "s1",
-      message: expect.stringContaining(WORKBENCH.name),
-    });
-    expect(useNotifications.getState().events[0].message).toContain("Exited (code 1)");
   });
 
   it("shows no toast on a clean exit (code 0)", () => {
