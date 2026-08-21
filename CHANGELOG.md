@@ -1,3 +1,18 @@
+## [2.0.2](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.0.1...v2.0.2) (2026-08-21)
+
+### Bug Fixes
+
+* **ui:** remove dead WorkspaceTypeIcon component ([10dbeeb](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/10dbeebb9312700679eca33a4a19838aa6dc4f70))
+
+### Documentation
+
+* **changelog:** sync v2.0.1 [skip ci] ([c07b561](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/c07b5614f61ab76f66d758eafe9101b7fae99db7))
+
+### Miscellaneous Chores
+
+* delete unwired session-context subsystem ([4059d7c](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/4059d7c3440039077cecf67f919a12bb80524ea5))
+* remove dead FirstRunHint component ([0a04450](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/0a04450eaefaa9e2ef0d8b58a13e202a0d2f8027))
+
 ## [2.0.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.0.0...v2.0.1) (2026-08-21)
 
 ### Bug Fixes
