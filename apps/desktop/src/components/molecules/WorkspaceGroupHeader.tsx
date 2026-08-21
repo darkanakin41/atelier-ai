@@ -1,5 +1,6 @@
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { ariaControlsWhenExpanded } from "@/lib/disclosure";
 import { MachineIndicator } from "@/components/atoms/MachineIndicator";
 import { Eyebrow } from "@/components/atoms/Eyebrow";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -16,9 +17,10 @@ type Props = {
   host?: string;
   onOpen?: () => void;
   nested?: boolean;
+  panelId?: string;
 };
 
-export function WorkspaceGroupHeader({ label, count, collapsed, onToggle, host, onOpen, nested }: Props) {
+export function WorkspaceGroupHeader({ label, count, collapsed, onToggle, host, onOpen, nested, panelId }: Props) {
   const openRow = (
     <button
       type="button"
@@ -49,6 +51,8 @@ export function WorkspaceGroupHeader({ label, count, collapsed, onToggle, host, 
             label={collapsed ? "Expand" : "Collapse"}
             size="sm"
             onClick={onToggle}
+            aria-expanded={!collapsed}
+            aria-controls={ariaControlsWhenExpanded(collapsed, panelId)}
             className="p-1"
           />
         </TooltipTrigger>

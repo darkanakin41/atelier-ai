@@ -6,6 +6,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { EmptyState } from "@/components/atoms/EmptyState";
 import { StatusDot } from "@/components/atoms/StatusDot";
 import { cn } from "@/lib/utils";
+import { ariaControlsWhenExpanded } from "@/lib/disclosure";
 import { formatRelativeTime } from "@/lib/time";
 import { useNotifications, useUnreadNotificationCount, type NotificationEvent } from "@/store/notifications";
 import { useWorkspaces } from "@/store/workspaces";
@@ -141,66 +142,73 @@ export function NotificationCenter() {
               description={events.length === 0 ? "You're all caught up" : "Nothing matches this filter"}
             />
           )}
-          {groups.map((group) => (
-            <div key={group.workspaceId}>
-              <button
-                type="button"
-                onClick={() => toggleCollapsed(group.workspaceId)}
-                aria-expanded={!collapsed.has(group.workspaceId)}
-                className="flex w-full items-center gap-1.5 rounded-md py-1 pr-2 pl-2 text-left hover:bg-accent/60"
-              >
-                <ChevronRight
-                  className={cn(
-                    "size-3 shrink-0 text-muted-foreground transition-transform",
-                    !collapsed.has(group.workspaceId) && "rotate-90",
+          {groups.map((group) => {
+            const panelId = `notification-group-${group.workspaceId}`;
+            return (
+              <div key={group.workspaceId}>
+                <button
+                  type="button"
+                  onClick={() => toggleCollapsed(group.workspaceId)}
+                  aria-expanded={!collapsed.has(group.workspaceId)}
+                  aria-controls={ariaControlsWhenExpanded(collapsed.has(group.workspaceId), panelId)}
+                  className="flex w-full items-center gap-1.5 rounded-md py-1 pr-2 pl-2 text-left hover:bg-accent/60"
+                >
+                  <ChevronRight
+                    className={cn(
+                      "size-3 shrink-0 text-muted-foreground transition-transform",
+                      !collapsed.has(group.workspaceId) && "rotate-90",
+                    )}
+                  />
+                  <span className="flex-1 truncate text-xs font-medium text-foreground">{group.name}</span>
+                  {group.unread > 0 && (
+                    <span className="ml-1 shrink-0 rounded-full bg-primary/20 px-1.5 text-micro font-semibold leading-4 text-primary">
+                      {group.unread}
+                    </span>
                   )}
-                />
-                <span className="flex-1 truncate text-xs font-medium text-foreground">{group.name}</span>
-                {group.unread > 0 && (
-                  <span className="ml-1 shrink-0 rounded-full bg-primary/20 px-1.5 text-micro font-semibold leading-4 text-primary">
-                    {group.unread}
-                  </span>
-                )}
-              </button>
-              {!collapsed.has(group.workspaceId) &&
-                group.events.map((event) => (
-                  <div
-                    key={event.id}
-                    className="group/row relative flex items-start gap-1.5 rounded-md py-1.5 pr-1 pl-2"
-                    style={{ borderLeft: `2px solid ${event.read ? "transparent" : statusAccentColor(toStatus(event.type))}` }}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => onJump(event)}
-                      className="flex flex-1 items-start gap-2 rounded-md py-0.5 text-left hover:bg-accent"
-                    >
-                      <StatusDot status={toStatus(event.type)} className="mt-1.5" />
-                      <span className="min-w-0 flex-1 leading-tight">
-                        <span className={cn("block truncate text-xs", event.read ? "text-muted-foreground" : "font-medium text-foreground")}>
-                          {event.message}
-                        </span>
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <span tabIndex={0} className="text-micro text-muted-foreground">
-                              {formatRelativeTime(event.timestamp)}
+                </button>
+                {!collapsed.has(group.workspaceId) && (
+                  <div id={panelId}>
+                    {group.events.map((event) => (
+                      <div
+                        key={event.id}
+                        className="group/row relative flex items-start gap-1.5 rounded-md py-1.5 pr-1 pl-2"
+                        style={{ borderLeft: `2px solid ${event.read ? "transparent" : statusAccentColor(toStatus(event.type))}` }}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => onJump(event)}
+                          className="flex flex-1 items-start gap-2 rounded-md py-0.5 text-left hover:bg-accent"
+                        >
+                          <StatusDot status={toStatus(event.type)} className="mt-1.5" />
+                          <span className="min-w-0 flex-1 leading-tight">
+                            <span className={cn("block truncate text-xs", event.read ? "text-muted-foreground" : "font-medium text-foreground")}>
+                              {event.message}
                             </span>
-                          </TooltipTrigger>
-                          <TooltipContent>{new Date(event.timestamp).toLocaleString()}</TooltipContent>
-                        </Tooltip>
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => onDismiss(e, event.id)}
-                      aria-label="Dismiss notification"
-                      className="shrink-0 self-center rounded-md p-1 text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover/row:opacity-100"
-                    >
-                      <X className="size-3" />
-                    </button>
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <span tabIndex={0} className="text-micro text-muted-foreground">
+                                  {formatRelativeTime(event.timestamp)}
+                                </span>
+                              </TooltipTrigger>
+                              <TooltipContent>{new Date(event.timestamp).toLocaleString()}</TooltipContent>
+                            </Tooltip>
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => onDismiss(e, event.id)}
+                          aria-label="Dismiss notification"
+                          className="shrink-0 self-center rounded-md p-1 text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover/row:opacity-100"
+                        >
+                          <X className="size-3" />
+                        </button>
+                      </div>
+                    ))}
                   </div>
-                ))}
-            </div>
-          ))}
+                )}
+              </div>
+            );
+          })}
         </div>
       </PopoverContent>
     </Popover>

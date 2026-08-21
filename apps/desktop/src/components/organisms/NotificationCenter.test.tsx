@@ -229,4 +229,21 @@ describe("NotificationCenter", () => {
 
     expect(screen.getByText("Workspace")).toBeInTheDocument();
   });
+
+  it("group toggle exposes aria-expanded and aria-controls pointing at the events list's id", () => {
+    mockNotifications.state.events = [makeEvent({ id: "e1", workspaceId: "w1", message: "Finished" })];
+    render(<NotificationCenter />);
+    openPanel();
+
+    const toggle = screen.getByText("Atelier AI").closest("button")!;
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    const panelId = toggle.getAttribute("aria-controls");
+    expect(panelId).toBeTruthy();
+    expect(document.getElementById(panelId!)).toBeInTheDocument();
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(toggle).not.toHaveAttribute("aria-controls");
+    expect(document.getElementById(panelId!)).not.toBeInTheDocument();
+  });
 });

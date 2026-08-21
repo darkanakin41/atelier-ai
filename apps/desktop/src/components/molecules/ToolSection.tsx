@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { ConsoleCard } from "@/components/atoms/ConsoleCard";
 import { ConsoleCardHeader } from "@/components/atoms/ConsoleCardHeader";
 import { AsyncStatusIndicator } from "@/components/molecules/AsyncStatusIndicator";
@@ -14,11 +15,12 @@ type Props = {
 };
 
 export function ToolSection({ label, status, error, collapsed, isEmpty, emptyLabel, onToggle, children }: Props) {
+  const panelId = useId();
   return (
     <ConsoleCard>
-      <ConsoleCardHeader label={label} collapsed={collapsed} onToggle={onToggle} />
+      <ConsoleCardHeader label={label} collapsed={collapsed} onToggle={onToggle} panelId={panelId} />
       {!collapsed && (
-        <div>
+        <div id={panelId}>
           {status === "idle" || status === "loading" ? (
             <AsyncStatusIndicator status="loading" className="border-t border-border/60" />
           ) : status === "error" ? (
