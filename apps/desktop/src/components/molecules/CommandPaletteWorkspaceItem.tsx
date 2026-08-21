@@ -1,5 +1,4 @@
 import { StatusDot } from "@/components/atoms/StatusDot";
-import { WorkspaceTypeIcon } from "@/components/atoms/WorkspaceTypeIcon";
 import { RemoteHostIcon } from "@/components/atoms/RemoteHostIcon";
 import { workspaceFolderLabel } from "@/lib/workspaceType";
 import { highlightMatch } from "@/lib/highlightMatch";
@@ -40,7 +39,6 @@ export function CommandPaletteWorkspaceItem({ item, isActive, query, onActivate,
           className="flex items-center gap-1 truncate font-mono text-sm font-medium"
           style={{ color: isActive ? "var(--primary)" : undefined }}
         >
-          <WorkspaceTypeIcon type={item.type} className="size-3 shrink-0 opacity-60" />
           <span className="truncate">{highlightMatch(item.name, query)}</span>
         </span>
         <span className="block truncate font-mono text-[10px] text-muted-foreground">
