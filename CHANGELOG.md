@@ -1,3 +1,13 @@
+## [2.0.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.0.0...v2.0.1) (2026-08-21)
+
+### Bug Fixes
+
+* **design:** repair the token foundation and migrate every call site ([1aeca99](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/1aeca99bfcbee913124f53581577d9c1767ee697))
+
+### Documentation
+
+* **changelog:** sync v2.0.0 [skip ci] ([ded171d](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/ded171d9218e342a6d3d34cf7b670a425c48cd4e))
+
 ## [2.0.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v1.122.3...v2.0.0) (2026-08-20)
 
 ### ⚠ BREAKING CHANGES
