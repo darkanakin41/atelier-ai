@@ -42,6 +42,15 @@ import "@xterm/xterm/css/xterm.css";
 // release theirs. Overridable via the `rendererPool` prop for tests.
 const DEFAULT_RENDERER_POOL = new RendererPool(16);
 
+// Below this grid size, TUIs like the Claude Code CLI can't render reliably
+// (wrapped/garbled frames) — surface a watermark instead of a broken pane. See #235.
+const MIN_PANE_COLS = 60;
+const MIN_PANE_ROWS = 20;
+// Only "agent" and "terminal" panes run a full-screen TUI that can render
+// unreadably below the thresholds above — a narrow/short "log" tail or
+// "script" pane is normal and shouldn't be watermarked.
+const SIZE_SENSITIVE_KINDS = new Set<Session["kind"]>(["agent", "terminal"]);
+
 export type TerminalHandle = {
   exportBuffer: () => string;
   focus: () => void;
@@ -110,6 +119,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
   // Remote (SSH) sessions can sit blank for up to ~30s (ConnectTimeout) before the
   // first PTY byte; show a placeholder until the first output or the process exits.
   const [connecting, setConnecting] = useState(!!remoteHost);
+  const [paneTooSmall, setPaneTooSmall] = useState(false);
   const startedAtRef = useRef(Date.now());
   const firstSubmitFiredRef = useRef(false);
   const turnPendingRef = useRef(false);
@@ -168,6 +178,14 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
   const findPrev = useCallback(() => {
     if (searchQuery) searchRef.current?.findPrevious(searchQuery, { incremental: false });
   }, [searchQuery]);
+
+  const checkPaneSize = useCallback(() => {
+    const term = xtermRef.current;
+    if (!term) return;
+    setPaneTooSmall(
+      SIZE_SENSITIVE_KINDS.has(kind) && (term.cols < MIN_PANE_COLS || term.rows < MIN_PANE_ROWS),
+    );
+  }, [kind]);
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -247,6 +265,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     term.open(containerRef.current);
     xtermRef.current = term;
     fitAddon.fit();
+    checkPaneSize();
 
     // The terminal's font (Geist Mono Variable) loads async via font-display:
     // swap, so the initial fit() above measures against the fallback font's
@@ -263,6 +282,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
         term.options.fontFamily = "";
         term.options.fontFamily = family;
         fitAddon.fit();
+        checkPaneSize();
       })
       .catch(() => {});
 
@@ -384,6 +404,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
         fitFrame = null;
         fitTimer = null;
         fitAddon.fit();
+        checkPaneSize();
       };
       fitFrame = requestAnimationFrame(runFit);
       fitTimer = setTimeout(runFit, 32);
@@ -472,7 +493,8 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     if (term.options.fontSize === next) return;
     term.options.fontSize = next;
     fitRef.current?.fit();
-  }, [fontSize]);
+    checkPaneSize();
+  }, [fontSize, checkPaneSize]);
 
   useEffect(() => {
     if (searchQuery) {
@@ -506,6 +528,14 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
           <span className="font-mono text-xs tracking-wide text-subtle-foreground">
             Connecting to {remoteHost}…
+          </span>
+        </div>
+      )}
+
+      {paneTooSmall && !connecting && (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-background/80 p-2 text-center">
+          <span className="font-mono text-xs tracking-wide text-subtle-foreground">
+            Pane too small to render reliably — resize for more room
           </span>
         </div>
       )}

@@ -22,7 +22,7 @@ const h = vi.hoisted(() => {
     fit: vi.fn(),
     refresh: vi.fn(),
     attachWebglRenderer: vi.fn((_term: unknown) => null as null | { dispose: () => void; onContextLoss: (cb: () => void) => void }),
-    xtermInstance: null as null | { options: Record<string, unknown> },
+    xtermInstance: null as null | { options: Record<string, unknown>; cols: number; rows: number },
     ptyOpts: null as null | PtyOpts,
     getLine: vi.fn((_i: number) => null as null | { translateToString: () => string; isWrapped: boolean }),
     linkProviderDispose: vi.fn(),
@@ -31,6 +31,8 @@ const h = vi.hoisted(() => {
     customKeyEventHandler: null as null | ((e: KeyboardEvent) => boolean),
     focus: vi.fn(),
     input: vi.fn(),
+    termRows: 24,
+    termCols: 80,
     usePtySession: vi.fn((_id: string, _ref: unknown, opts: PtyOpts) => {
       state.ptyOpts = opts;
     }),
@@ -53,8 +55,8 @@ vi.mock("@xterm/xterm", () => ({
     unicode = { activeVersion: "" };
     buffer = { active: { length: 0, baseY: 0, getLine: (i: number) => h.getLine(i) } };
     options = {} as Record<string, unknown>;
-    rows = 24;
-    cols = 80;
+    rows = h.termRows;
+    cols = h.termCols;
     registerLinkProvider(provider: { provideLinks: (y: number, cb: (links: unknown[]) => void) => void }) {
       h.provideLinks = provider.provideLinks;
       return { dispose: h.linkProviderDispose };
@@ -129,6 +131,8 @@ beforeEach(() => {
   h.customKeyEventHandler = null;
   h.focus.mockReset();
   h.input.mockReset();
+  h.termRows = 24;
+  h.termCols = 80;
   vi.mocked(openUrl).mockReset();
 });
 
@@ -216,6 +220,18 @@ describe("Terminal web font race", () => {
     // original family back — it must not leave the terminal on "".
     expect(h.xtermInstance!.options.fontFamily).toBe(originalFamily);
     expect(h.xtermInstance!.options.fontFamily).not.toBe("");
+  });
+
+  it("re-checks pane size once the web font finishes loading", async () => {
+    h.termCols = 40;
+    const { queryByText } = render(<Terminal {...baseProps} />);
+    expect(queryByText(/too small to render/i)).toBeInTheDocument();
+
+    h.xtermInstance!.cols = 80;
+    resolveFontsReady();
+    await flush();
+
+    expect(queryByText(/too small to render/i)).not.toBeInTheDocument();
   });
 
   it("does not refit when the terminal is torn down before the font loads", async () => {
@@ -307,6 +323,66 @@ describe("Terminal connecting placeholder + onExit contract", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("Terminal pane-too-small watermark", () => {
+  it("does not show the watermark at a normal pane size", () => {
+    const { queryByText } = render(<Terminal {...baseProps} />);
+    expect(queryByText(/too small to render/i)).not.toBeInTheDocument();
+  });
+
+  it("shows the watermark when the grid is narrower than the column minimum", () => {
+    h.termCols = 40;
+    const { queryByText } = render(<Terminal {...baseProps} />);
+    expect(queryByText(/too small to render/i)).toBeInTheDocument();
+  });
+
+  it("shows the watermark when the grid is shorter than the row minimum", () => {
+    h.termRows = 10;
+    const { queryByText } = render(<Terminal {...baseProps} />);
+    expect(queryByText(/too small to render/i)).toBeInTheDocument();
+  });
+
+  it("re-checks on resize-driven fit and clears once the pane grows back", () => {
+    vi.useFakeTimers();
+    try {
+      h.termCols = 40;
+      const { queryByText } = render(<Terminal {...baseProps} />);
+      expect(queryByText(/too small to render/i)).toBeInTheDocument();
+
+      h.xtermInstance!.cols = 80;
+      act(() => { h.resizeCallback!(); });
+      act(() => { vi.advanceTimersByTime(32); });
+      expect(queryByText(/too small to render/i)).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not show the watermark exactly at the minimum thresholds (strict less-than)", () => {
+    h.termCols = 60;
+    h.termRows = 20;
+    const { queryByText } = render(<Terminal {...baseProps} />);
+    expect(queryByText(/too small to render/i)).not.toBeInTheDocument();
+  });
+
+  it("does not show the watermark for log/script panes even at a tiny grid size", () => {
+    h.termCols = 20;
+    h.termRows = 5;
+    const log = render(<Terminal {...baseProps} kind="log" />);
+    expect(log.queryByText(/too small to render/i)).not.toBeInTheDocument();
+    log.unmount();
+
+    const script = render(<Terminal {...baseProps} kind="script" />);
+    expect(script.queryByText(/too small to render/i)).not.toBeInTheDocument();
+  });
+
+  it("suppresses the watermark while the remote connecting placeholder is showing", () => {
+    h.termCols = 40;
+    const { queryByText } = render(<Terminal {...baseProps} remoteHost="myhost" />);
+    expect(queryByText(/Connecting to myhost/i)).toBeInTheDocument();
+    expect(queryByText(/too small to render/i)).not.toBeInTheDocument();
   });
 });
 
@@ -677,6 +753,16 @@ describe("Terminal live font size", () => {
     rerender(<Terminal {...baseProps} fontSize={14} />);
 
     expect(h.fit).toHaveBeenCalledTimes(1);
+  });
+
+  it("re-checks pane size when fontSize changes", () => {
+    const { rerender, queryByText } = render(<Terminal {...baseProps} fontSize={14} />);
+    expect(queryByText(/too small to render/i)).not.toBeInTheDocument();
+
+    h.xtermInstance!.cols = 40;
+    rerender(<Terminal {...baseProps} fontSize={18} />);
+
+    expect(queryByText(/too small to render/i)).toBeInTheDocument();
   });
 });
 

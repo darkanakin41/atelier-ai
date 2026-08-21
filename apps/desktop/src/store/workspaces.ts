@@ -507,7 +507,12 @@ function addSessionOfKind(
   override?: LaunchOptions,
   initialPrompt?: string,
 ) {
-  const direction: SplitDirection = kind === "terminal" ? "horizontal" : "vertical";
+  // addSessionOfKind is only ever called with "agent" (addSession) or
+  // "terminal" (addTerminalSession) — both split horizontally. A horizontal
+  // split leaves every existing pane's row count untouched, so rows (what
+  // the Claude Code TUI runs out of first) don't shrink as panes accumulate.
+  // See #235.
+  const direction: SplitDirection = "horizontal";
   spawnSession(set, get, workspaceId, (layout) => layout.activeSessionId, direction, kind, override, initialPrompt);
 }
 
