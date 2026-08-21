@@ -95,4 +95,40 @@ describe("StatusDot", () => {
     expect(blocked.style.boxShadow).toContain("0 0 0 2px");
     expect(working.style.boxShadow).not.toContain("0 0 0 2px");
   });
+
+  it("defaults to the sm size", () => {
+    render(<StatusDot status="done" />);
+    const el = screen.getByRole("generic", { name: "done" });
+    expect(el.className).toContain("size-1.5");
+  });
+
+  it("renders the md size when requested", () => {
+    render(<StatusDot status="done" size="md" />);
+    const el = screen.getByRole("generic", { name: "done" });
+    expect(el.className).toContain("size-2");
+    expect(el.className).not.toContain("size-1.5");
+  });
+
+  it("renders a tone dot with the matching color and no status classes", () => {
+    render(<StatusDot tone="amber" />);
+    const el = screen.getByRole("generic", { name: "amber" }) as HTMLElement;
+    expect(el.style.backgroundColor).toContain("signal-amber");
+    expect(el.className).not.toContain("pulse-running");
+  });
+
+  it("animates a tone dot only when asked to", () => {
+    const { rerender } = render(<StatusDot tone="pulse" />);
+    let el = screen.getByRole("generic", { name: "pulse" });
+    expect(el.className).not.toContain("pulse-running");
+
+    rerender(<StatusDot tone="pulse" animate />);
+    el = screen.getByRole("generic", { name: "pulse" });
+    expect(el.className).toContain("pulse-running");
+  });
+
+  it("respects size on a tone dot", () => {
+    render(<StatusDot tone="primary" size="md" />);
+    const el = screen.getByRole("generic", { name: "primary" });
+    expect(el.className).toContain("size-2");
+  });
 });

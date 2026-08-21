@@ -2,6 +2,7 @@ import { cn } from "@/lib/utils";
 import { InlineBanner } from "@/components/molecules/InlineBanner";
 import tauriTransport from "@/lib/SessionManager";
 import { computeApprovalKeystrokes } from "@/lib/permissionKeystrokes";
+import { StatusDot } from "@/components/atoms/StatusDot";
 
 type Props = {
   ptyId: string;
@@ -46,10 +47,7 @@ export function PermissionGate({ ptyId, toolName, toolTarget, getScreen, onResol
       tone="attention"
       className="pointer-events-auto absolute inset-x-0 top-7 z-20 bg-[color-mix(in_srgb,var(--signal-amber)_14%,var(--background))] py-1.5 font-mono text-[10px]"
     >
-      <span
-        className="inline-block size-1.5 shrink-0 rounded-full pulse-running"
-        style={{ backgroundColor: "var(--signal-amber)", boxShadow: "0 0 4px var(--signal-amber-glow)" }}
-      />
+      <StatusDot tone="amber" animate />
       <span className="tracking-widest uppercase text-signal-amber shrink-0">
         Needs you{toolName ? ` — ${toolName}` : ""}
       </span>

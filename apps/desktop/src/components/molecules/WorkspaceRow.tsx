@@ -4,6 +4,7 @@ import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { WorkspaceAvatar } from "@/components/atoms/WorkspaceAvatar";
+import { StatusDot } from "@/components/atoms/StatusDot";
 import { WorkspaceContextMenu } from "@/components/molecules/WorkspaceContextMenu";
 import { RemoteHostIcon } from "@/components/atoms/RemoteHostIcon";
 import { AGENTS } from "@/lib/agents";
@@ -136,7 +137,7 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, blockedC
                 {blockedCount}
               </span>
             ) : (status === "done" || hasUnread) ? (
-              <span className="size-2 rounded-full bg-sky shrink-0" />
+              <StatusDot status="done" size="md" />
             ) : null}
 
             {workspace.muted && (
