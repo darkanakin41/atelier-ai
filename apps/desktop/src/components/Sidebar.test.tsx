@@ -133,6 +133,12 @@ describe("Sidebar (collapsed)", () => {
     const workspaceBtn = buttons.find((b) => b.getAttribute("title") === "My Project");
     expect(workspaceBtn).toBeTruthy();
   });
+
+  it("workbench workspace button exposes the workspace name as its accessible name", () => {
+    mockWorkspaces = [makeWorkspace({ id: "ws-bench", type: "workbench", name: "My Project" })];
+    render(<Sidebar {...DEFAULT_PROPS} />);
+    expect(screen.getByRole("button", { name: "My Project" })).toBeInTheDocument();
+  });
 });
 
 describe("Sidebar (expanded) hasFlagged", () => {

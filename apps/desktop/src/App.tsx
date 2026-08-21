@@ -8,6 +8,7 @@ import {
 } from "@dnd-kit/core";
 import { Plus, SquareTerminal, PanelRightClose, PanelRightOpen, PanelLeftClose, PanelLeftOpen, LayoutDashboard, CircleHelp, Globe, Settings, Tag } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/atoms/IconButton";
 import { Toaster } from "@/components/ui/sonner";
 import { Sidebar } from "@/components/Sidebar";
 import { ImportWorkspaceButton } from "@/components/atoms/ImportWorkspaceButton";
@@ -287,22 +288,18 @@ function App() {
     <main className="flex h-screen flex-col bg-background">
       <header data-tauri-drag-region className="flex h-10 shrink-0 items-center justify-between border-b border-border bg-card/60 px-4">
         <div className="flex items-center gap-1.5">
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+          <IconButton
+            size="lg"
+            icon={sidebarCollapsed ? PanelLeftOpen : PanelLeftClose}
+            label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
             onClick={() => setSidebarCollapsed((c) => !c)}
-          >
-            {sidebarCollapsed ? <PanelLeftOpen className="size-4" /> : <PanelLeftClose className="size-4" />}
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            title="Dashboard (Ctrl+Shift+N)"
+          />
+          <IconButton
+            size="lg"
+            icon={LayoutDashboard}
+            label="Dashboard (Ctrl+Shift+N)"
             onClick={goToDashboard}
-          >
-            <LayoutDashboard className="size-4" />
-          </Button>
+          />
           <div className="flex items-center gap-1.5 border-l border-border/60 pl-1.5">
             <span
               className="font-mono text-micro font-semibold tracking-[0.25em] uppercase"
@@ -335,22 +332,18 @@ function App() {
               </button>
             )}
             <NotificationCenter />
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              title="Keyboard shortcuts (?)"
+            <IconButton
+              size="lg"
+              icon={CircleHelp}
+              label="Keyboard shortcuts (?)"
               onClick={() => setShortcutsOpen(true)}
-            >
-              <CircleHelp className="size-4" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              title="Settings"
+            />
+            <IconButton
+              size="lg"
+              icon={Settings}
+              label="Settings"
               onClick={() => openSettings()}
-            >
-              <Settings className="size-4" />
-            </Button>
+            />
             {currentVersion && (
               <Button
                 variant="ghost"
@@ -394,22 +387,18 @@ function App() {
               {activeLayout && (
                 <>
                   <UsageWarningBadge indicator={usageWarning} />
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    title="New terminal session (Ctrl+Shift+S)"
+                  <IconButton
+                    size="lg"
+                    icon={SquareTerminal}
+                    label="New terminal session (Ctrl+Shift+S)"
                     onClick={() => activeId && addTerminalSession(activeId)}
-                  >
-                    <SquareTerminal className="size-4" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    title="New session (Ctrl+Shift+T)"
+                  />
+                  <IconButton
+                    size="lg"
+                    icon={Plus}
+                    label="New session (Ctrl+Shift+T)"
                     onClick={() => activeId && void launchAgentSession(activeId)}
-                  >
-                    <Plus className="size-4" />
-                  </Button>
+                  />
                   {activeId && (
                     <LaunchPopover
                       agentId={activeWorkspace?.agentId ?? "claude"}
@@ -418,28 +407,24 @@ function App() {
                       onSaveDefault={(opts) => updateLaunchDefaults(activeId, opts)}
                     />
                   )}
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    title="Open preview pane"
+                  <IconButton
+                    size="lg"
+                    icon={Globe}
+                    label="Open preview pane"
                     onClick={() => {
                       if (!activeId) return;
                       setPanelCollapsed(false);
                       openPreviewPane(activeId);
                     }}
-                  >
-                    <Globe className="size-4" />
-                  </Button>
+                  />
                 </>
               )}
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                title={panelCollapsed ? "Show panel" : "Hide panel"}
+              <IconButton
+                size="lg"
+                icon={panelCollapsed ? PanelRightOpen : PanelRightClose}
+                label={panelCollapsed ? "Show panel" : "Hide panel"}
                 onClick={() => setPanelCollapsed((c) => !c)}
-              >
-                {panelCollapsed ? <PanelRightOpen className="size-4" /> : <PanelRightClose className="size-4" />}
-              </Button>
+              />
             </div>
           </div>
         )}

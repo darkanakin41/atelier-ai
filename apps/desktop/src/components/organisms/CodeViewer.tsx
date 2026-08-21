@@ -199,11 +199,11 @@ export function CodeViewer({ filename, path, remoteHost, hideHeader, onClose, on
           >
             {filename}
           </span>
-          {canSearch && <IconButton icon={Search} onClick={() => setSearchOpen(true)} title="Search in file" />}
+          {canSearch && <IconButton icon={Search} onClick={() => setSearchOpen(true)} label="Search in file" />}
           {!loading && !error && !isBinary && content !== null && (
-            <IconButton icon={copied ? Check : Copy} onClick={handleCopy} title="Copy" />
+            <IconButton icon={copied ? Check : Copy} onClick={handleCopy} label="Copy" />
           )}
-          <IconButton icon={X} onClick={onClose} title="Close" />
+          <IconButton icon={X} onClick={onClose} label="Close" />
         </div>
       )}
 

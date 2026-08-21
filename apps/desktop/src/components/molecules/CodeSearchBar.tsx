@@ -46,9 +46,9 @@ export function CodeSearchBar({ query, onQueryChange, matchCount, currentIndex, 
       <span className="shrink-0 font-mono text-micro text-subtle-foreground">
         {matchCount > 0 ? `${currentIndex + 1}/${matchCount}` : query ? "0/0" : ""}
       </span>
-      <IconButton icon={ChevronUp} onClick={onPrev} disabled={matchCount === 0} title="Previous match" />
-      <IconButton icon={ChevronDown} onClick={onNext} disabled={matchCount === 0} title="Next match" />
-      <IconButton icon={X} onClick={onClose} title="Close search" />
+      <IconButton icon={ChevronUp} onClick={onPrev} disabled={matchCount === 0} label="Previous match" />
+      <IconButton icon={ChevronDown} onClick={onNext} disabled={matchCount === 0} label="Next match" />
+      <IconButton icon={X} onClick={onClose} label="Close search" />
     </div>
   );
 }
