@@ -2800,6 +2800,54 @@ describe("useWorkspaces.launchDefaults", () => {
     const agentLeaf = leaves.find((l) => l.session.kind === "agent")!;
     expect(agentLeaf.session.launchOptions).toEqual({ model: "sonnet", planMode: undefined, extraArgs: undefined });
   });
+
+  it("splitPane resolves a new agent pane's launchOptions from workspace defaults", async () => {
+    const ws = makeWs({ id: "ws-1", launchDefaults: { model: "opus" } });
+    useWorkspaces.setState({
+      workspaces: [ws],
+      activeId: "ws-1",
+      layouts: { "ws-1": { root: null, activeSessionId: "" } },
+      loaded: true,
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().addSession("ws-1");
+    const first = collectLeaves(useWorkspaces.getState().layouts["ws-1"].root)[0].session.sessionId;
+    useWorkspaces.getState().splitPane("ws-1", first, "vertical", "agent");
+    const leaves = collectLeaves(useWorkspaces.getState().layouts["ws-1"].root);
+    const newLeaf = leaves.find((l) => l.session.sessionId !== first)!;
+    expect(newLeaf.session.launchOptions).toEqual({ model: "opus", planMode: undefined, extraArgs: undefined });
+  });
+
+  it("splitPane override beats workspace defaults", async () => {
+    const ws = makeWs({ id: "ws-1", launchDefaults: { model: "opus" } });
+    useWorkspaces.setState({
+      workspaces: [ws],
+      activeId: "ws-1",
+      layouts: { "ws-1": { root: null, activeSessionId: "" } },
+      loaded: true,
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().addSession("ws-1");
+    const first = collectLeaves(useWorkspaces.getState().layouts["ws-1"].root)[0].session.sessionId;
+    useWorkspaces.getState().splitPane("ws-1", first, "vertical", "agent", { model: "sonnet" });
+    const leaves = collectLeaves(useWorkspaces.getState().layouts["ws-1"].root);
+    const newLeaf = leaves.find((l) => l.session.sessionId !== first)!;
+    expect(newLeaf.session.launchOptions).toEqual({ model: "sonnet", planMode: undefined, extraArgs: undefined });
+  });
+
+  it("splitPane leaves launchOptions undefined for non-agent kinds regardless of workspace defaults", async () => {
+    const ws = makeWs({ id: "ws-1", launchDefaults: { model: "opus" } });
+    useWorkspaces.setState({
+      workspaces: [ws],
+      activeId: "ws-1",
+      layouts: { "ws-1": { root: null, activeSessionId: "" } },
+      loaded: true,
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().addSession("ws-1");
+    const first = collectLeaves(useWorkspaces.getState().layouts["ws-1"].root)[0].session.sessionId;
+    useWorkspaces.getState().splitPane("ws-1", first, "vertical", "terminal");
+    const leaves = collectLeaves(useWorkspaces.getState().layouts["ws-1"].root);
+    const newLeaf = leaves.find((l) => l.session.sessionId !== first)!;
+    expect(newLeaf.session.launchOptions).toBeUndefined();
+  });
 });
 
 describe("preview actions", () => {
