@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { ArrowLeft, Clock, Folder } from "lucide-react";
+import { ArrowLeft, Clock, Eye, EyeOff, Folder } from "lucide-react";
 import { parseError } from "@/lib/error";
 import { getFileIcon } from "@/lib/fileIcons";
 import { FILE_DRAG_MIME } from "@/lib/terminalInput";
@@ -63,6 +63,7 @@ export function FileExplorer({
   const [entries, setEntries] = useState<FsEntry[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showIgnored, setShowIgnored] = useState(false);
   const parentRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -72,7 +73,10 @@ export function FileExplorer({
 
     const absPath = absoluteEntryPath(folder, currentPath);
 
-    const [cmd, args] = localOrRemote(remoteHost, "local_read_dir", "remote_read_dir", { folder: absPath });
+    const [cmd, args] = localOrRemote(remoteHost, "local_read_dir", "remote_read_dir", {
+      folder: absPath,
+      show_ignored: showIgnored,
+    });
 
     invoke<FsEntry[]>(cmd, args)
       .then((e) => {
@@ -87,7 +91,7 @@ export function FileExplorer({
       });
 
     return () => { cancelled = true; };
-  }, [folder, remoteHost, currentPath]);
+  }, [folder, remoteHost, currentPath, showIgnored]);
 
   const showRecents = currentPath.length === 0 && recentFiles && recentFiles.length > 0;
 
@@ -155,6 +159,17 @@ export function FileExplorer({
             Files
           </Eyebrow>
         )}
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <IconButton
+              icon={showIgnored ? EyeOff : Eye}
+              onClick={() => setShowIgnored((v) => !v)}
+              label={showIgnored ? "Hide ignored files" : "Show ignored files"}
+              className="ml-auto"
+            />
+          </TooltipTrigger>
+          <TooltipContent>{showIgnored ? "Hide ignored files" : "Show ignored files"}</TooltipContent>
+        </Tooltip>
       </ConsoleCardHeader>
 
       {loading ? (
