@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { createRef } from "react";
-import { render, act, fireEvent } from "@testing-library/react";
+import { act, fireEvent } from "@testing-library/react";
+import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import { Terminal, type TerminalHandle } from "./Terminal";
 import { RendererPool } from "@/lib/rendererPool";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -732,30 +733,30 @@ describe("Terminal find bar", () => {
   }
 
   it("Ctrl+F opens the find bar with Previous/Next/Close controls", () => {
-    const { getByTitle } = render(<Terminal {...baseProps} />);
+    const { getByRole } = render(<Terminal {...baseProps} />);
     openSearch();
 
-    expect(getByTitle("Previous (Shift+Enter)")).toBeInTheDocument();
-    expect(getByTitle("Next (Enter)")).toBeInTheDocument();
-    expect(getByTitle("Close (Escape)")).toBeInTheDocument();
+    expect(getByRole("button", { name: "Previous (Shift+Enter)" })).toBeInTheDocument();
+    expect(getByRole("button", { name: "Next (Enter)" })).toBeInTheDocument();
+    expect(getByRole("button", { name: "Close (Escape)" })).toBeInTheDocument();
   });
 
   it("clicking Close hides the find bar", () => {
-    const { getByTitle, queryByTitle } = render(<Terminal {...baseProps} />);
+    const { getByRole, queryByRole } = render(<Terminal {...baseProps} />);
     openSearch();
 
-    fireEvent.click(getByTitle("Close (Escape)"));
+    fireEvent.click(getByRole("button", { name: "Close (Escape)" }));
 
-    expect(queryByTitle("Close (Escape)")).not.toBeInTheDocument();
+    expect(queryByRole("button", { name: "Close (Escape)" })).not.toBeInTheDocument();
   });
 
   it("Previous/Next controls are clickable without throwing", () => {
-    const { getByTitle } = render(<Terminal {...baseProps} />);
+    const { getByRole } = render(<Terminal {...baseProps} />);
     openSearch();
 
     expect(() => {
-      fireEvent.click(getByTitle("Previous (Shift+Enter)"));
-      fireEvent.click(getByTitle("Next (Enter)"));
+      fireEvent.click(getByRole("button", { name: "Previous (Shift+Enter)" }));
+      fireEvent.click(getByRole("button", { name: "Next (Enter)" }));
     }).not.toThrow();
   });
 });

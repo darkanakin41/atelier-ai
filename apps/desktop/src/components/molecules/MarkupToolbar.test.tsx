@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
+import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import { MarkupToolbar } from "@/components/molecules/MarkupToolbar";
 import type { MarkupTool } from "@/lib/useMarkupEditor";
 

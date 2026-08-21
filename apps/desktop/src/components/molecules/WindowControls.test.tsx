@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, act } from "@testing-library/react";
+import { screen, act } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { renderWithTooltip } from "@/test/renderWithProviders";
 
 const winApi = vi.hoisted(() => ({
   minimize: vi.fn(() => Promise.resolve()),
@@ -25,25 +26,25 @@ describe("WindowControls", () => {
   });
 
   it("calls minimize() when the minimize button is clicked", async () => {
-    render(<WindowControls />);
-    await userEvent.click(screen.getByTitle("Minimize"));
+    renderWithTooltip(<WindowControls />);
+    await userEvent.click(screen.getByRole("button", { name: "Minimize" }));
     expect(winApi.minimize).toHaveBeenCalledTimes(1);
   });
 
   it("calls toggleMaximize() when the maximize button is clicked", async () => {
-    render(<WindowControls />);
-    await userEvent.click(screen.getByTitle("Maximize"));
+    renderWithTooltip(<WindowControls />);
+    await userEvent.click(screen.getByRole("button", { name: "Maximize" }));
     expect(winApi.toggleMaximize).toHaveBeenCalledTimes(1);
   });
 
   it("calls close() when the close button is clicked", async () => {
-    render(<WindowControls />);
-    await userEvent.click(screen.getByTitle("Close"));
+    renderWithTooltip(<WindowControls />);
+    await userEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(winApi.close).toHaveBeenCalledTimes(1);
   });
 
   it("exposes the minimize, maximize, and close buttons by accessible name", async () => {
-    render(<WindowControls />);
+    renderWithTooltip(<WindowControls />);
     expect(await screen.findByRole("button", { name: "Minimize" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Maximize" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument();
@@ -51,9 +52,9 @@ describe("WindowControls", () => {
 
   it("shows Maximize initially, then Restore once isMaximized() resolves true", async () => {
     winApi.isMaximized.mockResolvedValue(true);
-    render(<WindowControls />);
-    expect(await screen.findByTitle("Restore")).toBeInTheDocument();
-    expect(screen.queryByTitle("Maximize")).not.toBeInTheDocument();
+    renderWithTooltip(<WindowControls />);
+    expect(await screen.findByRole("button", { name: "Restore" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Maximize" })).not.toBeInTheDocument();
   });
 
   it("swaps to Restore when onResized reports the window became maximized", async () => {
@@ -62,21 +63,21 @@ describe("WindowControls", () => {
       resizedHandler = handler;
       return Promise.resolve(() => {});
     });
-    render(<WindowControls />);
-    expect(await screen.findByTitle("Maximize")).toBeInTheDocument();
+    renderWithTooltip(<WindowControls />);
+    expect(await screen.findByRole("button", { name: "Maximize" })).toBeInTheDocument();
 
     winApi.isMaximized.mockResolvedValue(true);
     await act(async () => {
       resizedHandler?.();
       await Promise.resolve();
     });
-    expect(await screen.findByTitle("Restore")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Restore" })).toBeInTheDocument();
   });
 
   it("unlistens onResized on unmount", async () => {
     const unlisten = vi.fn();
     winApi.onResized.mockImplementation(() => Promise.resolve(unlisten));
-    const { unmount } = render(<WindowControls />);
+    const { unmount } = renderWithTooltip(<WindowControls />);
     await act(async () => { await Promise.resolve(); });
     unmount();
     expect(unlisten).toHaveBeenCalledTimes(1);
@@ -85,10 +86,21 @@ describe("WindowControls", () => {
   it("unlistens onResized when unmounted before registration resolves", async () => {
     const unlisten = vi.fn();
     winApi.onResized.mockImplementation(() => Promise.resolve(unlisten));
-    const { unmount } = render(<WindowControls />);
+    const { unmount } = renderWithTooltip(<WindowControls />);
     unmount();
     expect(unlisten).not.toHaveBeenCalled();
     await act(async () => { await Promise.resolve(); });
     expect(unlisten).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the tooltip content on keyboard focus and dismisses it on Escape", async () => {
+    renderWithTooltip(<WindowControls />);
+    const closeButton = screen.getByRole("button", { name: "Close" });
+
+    closeButton.focus();
+    expect(await screen.findByRole("tooltip", { name: "Close" })).toBeInTheDocument();
+
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("tooltip", { name: "Close" })).not.toBeInTheDocument();
   });
 });

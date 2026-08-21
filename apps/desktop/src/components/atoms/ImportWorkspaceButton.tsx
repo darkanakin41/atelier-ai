@@ -2,6 +2,7 @@ import { Upload } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { toast } from "sonner";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { IconButton } from "@/components/atoms/IconButton";
 import { useWorkspaces, findOrCreateProjectByFolder } from "@/store/workspaces";
 import { AGENTS, type AgentId } from "@/lib/agents";
@@ -70,6 +71,11 @@ export function ImportWorkspaceButton() {
   }
 
   return (
-    <IconButton icon={Upload} label="Import workspace" size="md" onClick={() => void handleImport()} />
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <IconButton icon={Upload} label="Import workspace" size="md" onClick={() => void handleImport()} />
+      </TooltipTrigger>
+      <TooltipContent>Import workspace</TooltipContent>
+    </Tooltip>
   );
 }

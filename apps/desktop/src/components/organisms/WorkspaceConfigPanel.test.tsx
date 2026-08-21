@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { screen, fireEvent, waitFor } from "@testing-library/react";
+import { renderWithTooltip as render } from "@/test/renderWithProviders";
 
 const { mockRead } = vi.hoisted(() => ({ mockRead: vi.fn() }));
 vi.mock("@/lib/atelierConfig", () => ({ readAtelierConfig: mockRead }));
@@ -140,7 +141,7 @@ describe("WorkspaceConfigPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: /edit/i }));
     expect(screen.getByLabelText(/variable name/i)).toHaveValue("FOO");
 
-    fireEvent.click(screen.getByTitle("Remove variable"));
+    fireEvent.click(screen.getByRole("button", { name: "Remove variable" }));
     expect(screen.queryByLabelText(/variable name/i)).not.toBeInTheDocument();
   });
 

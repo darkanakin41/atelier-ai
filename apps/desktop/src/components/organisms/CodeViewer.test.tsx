@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+import { screen, waitFor, fireEvent } from "@testing-library/react";
+import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import { userEvent } from "@testing-library/user-event";
 
 // jsdom reports a 0×0 layout, so @tanstack/react-virtual computes an empty
@@ -206,7 +207,7 @@ describe("CodeViewer", () => {
   it("calls onClose when the close button is clicked", async () => {
     mockInvoke.mockResolvedValue("some content");
     render(<CodeViewer {...DEFAULT_PROPS} />);
-    const closeBtn = screen.getByTitle("Close");
+    const closeBtn = screen.getByRole("button", { name: "Close" });
     await userEvent.click(closeBtn);
     expect(DEFAULT_PROPS.onClose).toHaveBeenCalledTimes(1);
   });
@@ -216,7 +217,7 @@ describe("CodeViewer", () => {
     render(<CodeViewer {...DEFAULT_PROPS} filename="bar.ts" hideHeader onClose={undefined} />);
     await waitFor(() => expect(screen.getByText("const x = 1;")).toBeInTheDocument());
     expect(screen.queryByText("bar.ts")).not.toBeInTheDocument();
-    expect(screen.queryByTitle("Close")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Close" })).not.toBeInTheDocument();
   });
 
   it("shows the header row when hideHeader is omitted", async () => {
@@ -224,7 +225,7 @@ describe("CodeViewer", () => {
     render(<CodeViewer {...DEFAULT_PROPS} filename="bar.ts" />);
     await waitFor(() => expect(screen.getByText("const x = 1;")).toBeInTheDocument());
     expect(screen.getByText("bar.ts")).toBeInTheDocument();
-    expect(screen.getByTitle("Close")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument();
   });
 
   it("hides the spinner and shows code after loading completes", async () => {
@@ -248,7 +249,7 @@ describe("CodeViewer", () => {
   it("copies the raw file content to the clipboard when the copy button is clicked", async () => {
     mockInvoke.mockResolvedValue("const x = 1;");
     render(<CodeViewer {...DEFAULT_PROPS} filename="foo.ts" />);
-    const copyBtn = await waitFor(() => screen.getByTitle("Copy"));
+    const copyBtn = await waitFor(() => screen.getByRole("button", { name: "Copy" }));
     await userEvent.click(copyBtn);
     expect(mockWriteText).toHaveBeenCalledWith("const x = 1;");
   });
@@ -256,7 +257,7 @@ describe("CodeViewer", () => {
   it("copies the raw source, not the highlighted markup", async () => {
     mockInvoke.mockResolvedValue("<script>alert(1)</script>");
     render(<CodeViewer {...DEFAULT_PROPS} filename="foo.ts" />);
-    const copyBtn = await waitFor(() => screen.getByTitle("Copy"));
+    const copyBtn = await waitFor(() => screen.getByRole("button", { name: "Copy" }));
     await userEvent.click(copyBtn);
     expect(mockWriteText).toHaveBeenCalledWith("<script>alert(1)</script>");
   });
@@ -264,27 +265,27 @@ describe("CodeViewer", () => {
   it("does not show the copy button while loading", () => {
     mockInvoke.mockReturnValue(new Promise(() => {}));
     render(<CodeViewer {...DEFAULT_PROPS} />);
-    expect(screen.queryByTitle("Copy")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Copy" })).not.toBeInTheDocument();
   });
 
   it("does not show the copy button on error", async () => {
     mockInvoke.mockRejectedValue("permission denied");
     render(<CodeViewer {...DEFAULT_PROPS} />);
     await waitFor(() => expect(screen.getByText("permission denied")).toBeInTheDocument());
-    expect(screen.queryByTitle("Copy")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Copy" })).not.toBeInTheDocument();
   });
 
   it("does not show the copy button for a binary file", async () => {
     mockInvoke.mockRejectedValue({ code: "parse_error", message: "not a valid UTF-8 text file" });
     render(<CodeViewer {...DEFAULT_PROPS} filename="image.png" />);
     await waitFor(() => expect(screen.getByText("Binary file — preview not available")).toBeInTheDocument());
-    expect(screen.queryByTitle("Copy")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Copy" })).not.toBeInTheDocument();
   });
 
   it("swaps the copy icon to a checkmark after copying, then reverts after the confirmation window", async () => {
     mockInvoke.mockResolvedValue("const x = 1;");
     const { container } = render(<CodeViewer {...DEFAULT_PROPS} filename="foo.ts" />);
-    const copyBtn = await waitFor(() => screen.getByTitle("Copy"));
+    const copyBtn = await waitFor(() => screen.getByRole("button", { name: "Copy" }));
     expect(container.querySelector(".lucide-copy")).toBeInTheDocument();
 
     await userEvent.click(copyBtn);
@@ -298,7 +299,7 @@ describe("CodeViewer", () => {
     mockInvoke.mockResolvedValue("# Hello\n\nSome *text*.");
     mockMarkedParse.mockReturnValue("<h1>Hello</h1><p>Some <em>text</em>.</p>");
     render(<CodeViewer {...DEFAULT_PROPS} filename="README.md" />);
-    const copyBtn = await waitFor(() => screen.getByTitle("Copy"));
+    const copyBtn = await waitFor(() => screen.getByRole("button", { name: "Copy" }));
     await userEvent.click(copyBtn);
     expect(mockWriteText).toHaveBeenCalledWith("# Hello\n\nSome *text*.");
   });
@@ -307,7 +308,7 @@ describe("CodeViewer", () => {
     const manyLines = Array.from({ length: 200 }, (_, i) => `line ${i}`).join("\n");
     mockInvoke.mockResolvedValue(manyLines);
     render(<CodeViewer {...DEFAULT_PROPS} filename="big.ts" />);
-    const copyBtn = await waitFor(() => screen.getByTitle("Copy"));
+    const copyBtn = await waitFor(() => screen.getByRole("button", { name: "Copy" }));
     await userEvent.click(copyBtn);
     expect(mockWriteText).toHaveBeenCalledWith(manyLines);
   });
@@ -316,7 +317,7 @@ describe("CodeViewer", () => {
     it("shows the Find in file button for a loaded code file, but not while loading", async () => {
       mockInvoke.mockReturnValue(new Promise(() => {}));
       render(<CodeViewer {...DEFAULT_PROPS} />);
-      expect(screen.queryByTitle("Search in file")).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Search in file" })).not.toBeInTheDocument();
     });
 
     it("does not show the Find in file button for a markdown file", async () => {
@@ -324,13 +325,13 @@ describe("CodeViewer", () => {
       mockMarkedParse.mockReturnValue("<h1>Hello</h1>");
       render(<CodeViewer {...DEFAULT_PROPS} filename="README.md" />);
       await waitFor(() => expect(document.querySelector(".md-preview")).toBeInTheDocument());
-      expect(screen.queryByTitle("Search in file")).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Search in file" })).not.toBeInTheDocument();
     });
 
     it("opens the search bar when the Find in file button is clicked", async () => {
       mockInvoke.mockResolvedValue("const x = 1;");
       render(<CodeViewer {...DEFAULT_PROPS} filename="foo.ts" />);
-      const findBtn = await waitFor(() => screen.getByTitle("Search in file"));
+      const findBtn = await waitFor(() => screen.getByRole("button", { name: "Search in file" }));
       await userEvent.click(findBtn);
       expect(screen.getByLabelText("Find in file")).toBeInTheDocument();
     });
@@ -361,7 +362,7 @@ describe("CodeViewer", () => {
     it("filters and highlights matching lines, and reports the match count", async () => {
       mockInvoke.mockResolvedValue("foo\nbar\nfoobar");
       render(<CodeViewer {...DEFAULT_PROPS} filename="foo.ts" />);
-      await userEvent.click(await waitFor(() => screen.getByTitle("Search in file")));
+      await userEvent.click(await waitFor(() => screen.getByRole("button", { name: "Search in file" })));
       await userEvent.type(screen.getByLabelText("Find in file"), "foo");
 
       expect(screen.getByText("1/2")).toBeInTheDocument();
@@ -380,7 +381,7 @@ describe("CodeViewer", () => {
     it("clears the match count and row highlights when the query no longer matches anything", async () => {
       mockInvoke.mockResolvedValue("foo\nbar\nfoobar");
       render(<CodeViewer {...DEFAULT_PROPS} filename="foo.ts" />);
-      await userEvent.click(await waitFor(() => screen.getByTitle("Search in file")));
+      await userEvent.click(await waitFor(() => screen.getByRole("button", { name: "Search in file" })));
       const input = screen.getByLabelText("Find in file");
       await userEvent.type(input, "foo");
       expect(screen.getByText("1/2")).toBeInTheDocument();
@@ -394,37 +395,37 @@ describe("CodeViewer", () => {
     it("cycles through matches with the next/previous buttons", async () => {
       mockInvoke.mockResolvedValue("foo\nbar\nfoobar");
       render(<CodeViewer {...DEFAULT_PROPS} filename="foo.ts" />);
-      await userEvent.click(await waitFor(() => screen.getByTitle("Search in file")));
+      await userEvent.click(await waitFor(() => screen.getByRole("button", { name: "Search in file" })));
       await userEvent.type(screen.getByLabelText("Find in file"), "foo");
       expect(screen.getByText("1/2")).toBeInTheDocument();
 
-      await userEvent.click(screen.getByTitle("Next match"));
+      await userEvent.click(screen.getByRole("button", { name: "Next match" }));
       expect(screen.getByText("2/2")).toBeInTheDocument();
 
-      await userEvent.click(screen.getByTitle("Next match"));
+      await userEvent.click(screen.getByRole("button", { name: "Next match" }));
       expect(screen.getByText("1/2")).toBeInTheDocument();
 
-      await userEvent.click(screen.getByTitle("Previous match"));
+      await userEvent.click(screen.getByRole("button", { name: "Previous match" }));
       expect(screen.getByText("2/2")).toBeInTheDocument();
     });
 
     it("closes the search bar and clears the query when closed", async () => {
       mockInvoke.mockResolvedValue("foo\nbar");
       render(<CodeViewer {...DEFAULT_PROPS} filename="foo.ts" />);
-      await userEvent.click(await waitFor(() => screen.getByTitle("Search in file")));
+      await userEvent.click(await waitFor(() => screen.getByRole("button", { name: "Search in file" })));
       await userEvent.type(screen.getByLabelText("Find in file"), "foo");
-      await userEvent.click(screen.getByTitle("Close search"));
+      await userEvent.click(screen.getByRole("button", { name: "Close search" }));
 
       expect(screen.queryByLabelText("Find in file")).not.toBeInTheDocument();
 
-      await userEvent.click(screen.getByTitle("Search in file"));
+      await userEvent.click(screen.getByRole("button", { name: "Search in file" }));
       expect(screen.getByLabelText("Find in file")).toHaveValue("");
     });
 
     it("resets the search when the file changes", async () => {
       mockInvoke.mockResolvedValue("foo\nbar");
       const { rerender } = render(<CodeViewer {...DEFAULT_PROPS} path="/a/first.ts" />);
-      await userEvent.click(await waitFor(() => screen.getByTitle("Search in file")));
+      await userEvent.click(await waitFor(() => screen.getByRole("button", { name: "Search in file" })));
       await userEvent.type(screen.getByLabelText("Find in file"), "foo");
       expect(screen.getByLabelText("Find in file")).toBeInTheDocument();
 

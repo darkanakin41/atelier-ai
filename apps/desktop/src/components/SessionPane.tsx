@@ -7,6 +7,7 @@ import { save } from "@tauri-apps/plugin-dialog";
 import { cn } from "@/lib/utils";
 import { IconButton } from "@/components/atoms/IconButton";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Terminal, type TerminalHandle } from "@/components/Terminal";
 import { CodeViewer } from "@/components/organisms/CodeViewer";
 import { PermissionGate } from "@/components/organisms/PermissionGate";
@@ -328,55 +329,80 @@ export const SessionPane = memo(function SessionPane({
             style={{ color: isActive ? "var(--primary)" : undefined }}
           />
         ) : (
-          <span
-            className="group flex items-center select-none font-mono text-micro font-medium tracking-wider cursor-text"
-            style={{ color: isActive ? "var(--primary)" : undefined }}
-            onDoubleClick={() => { setDraft(label); setEditing(true); }}
-            title="Double-click to rename"
-          >
-            {label}
-            <Pencil className="size-2.5 ml-0.5 opacity-0 group-hover:opacity-40" />
-          </span>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span
+                tabIndex={0}
+                className="group flex items-center select-none font-mono text-micro font-medium tracking-wider cursor-text"
+                style={{ color: isActive ? "var(--primary)" : undefined }}
+                onDoubleClick={() => { setDraft(label); setEditing(true); }}
+              >
+                {label}
+                <Pencil className="size-2.5 ml-0.5 opacity-0 group-hover:opacity-40" />
+              </span>
+            </TooltipTrigger>
+            <TooltipContent>Double-click to rename</TooltipContent>
+          </Tooltip>
         )}
 
         {/* Only the 3 actions used mid-flow stay always-visible; everything
             else lives in the overflow menu below so the header never
             reflows as a pane resizes. */}
-        <IconButton
-          icon={SplitSquareHorizontal}
-          label="Split right"
-          size="sm"
-          onClick={(e) => { e.stopPropagation(); onSplit("horizontal"); }}
-          className="ml-auto"
-          tabIndex={-1}
-        />
-        <IconButton
-          icon={isFullscreen ? Minimize2 : Maximize2}
-          label={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
-          size="sm"
-          onClick={(e) => { e.stopPropagation(); onToggleFullscreen(); }}
-          tabIndex={-1}
-        />
-        <IconButton
-          icon={X}
-          label="Close session"
-          size="sm"
-          onClick={(e) => { e.stopPropagation(); requestClose(session.status, onClose); }}
-          className="hover:bg-destructive/15 hover:text-destructive"
-          tabIndex={-1}
-        />
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <IconButton
+              icon={SplitSquareHorizontal}
+              label="Split right"
+              size="sm"
+              onClick={(e) => { e.stopPropagation(); onSplit("horizontal"); }}
+              className="ml-auto"
+              tabIndex={-1}
+            />
+          </TooltipTrigger>
+          <TooltipContent>Split right</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <IconButton
+              icon={isFullscreen ? Minimize2 : Maximize2}
+              label={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
+              size="sm"
+              onClick={(e) => { e.stopPropagation(); onToggleFullscreen(); }}
+              tabIndex={-1}
+            />
+          </TooltipTrigger>
+          <TooltipContent>{isFullscreen ? "Exit fullscreen" : "Fullscreen"}</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <IconButton
+              icon={X}
+              label="Close session"
+              size="sm"
+              onClick={(e) => { e.stopPropagation(); requestClose(session.status, onClose); }}
+              className="hover:bg-destructive/15 hover:text-destructive"
+              tabIndex={-1}
+            />
+          </TooltipTrigger>
+          <TooltipContent>Close session</TooltipContent>
+        </Tooltip>
         <div className="w-px h-3 bg-border/40 mx-0.5 shrink-0" />
 
         <Popover open={overflowOpen} onOpenChange={setOverflowOpen}>
-          <PopoverTrigger asChild>
-            <IconButton
-              icon={MoreHorizontal}
-              label="More actions"
-              size="sm"
-              onClick={(e) => e.stopPropagation()}
-              tabIndex={-1}
-            />
-          </PopoverTrigger>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <PopoverTrigger asChild>
+                <IconButton
+                  icon={MoreHorizontal}
+                  label="More actions"
+                  size="sm"
+                  onClick={(e) => e.stopPropagation()}
+                  tabIndex={-1}
+                />
+              </PopoverTrigger>
+            </TooltipTrigger>
+            <TooltipContent>More actions</TooltipContent>
+          </Tooltip>
           <PopoverContent onClick={(e) => e.stopPropagation()} className="w-44 p-1" align="end">
             <OverflowMenuItem
               icon={SplitSquareVertical}

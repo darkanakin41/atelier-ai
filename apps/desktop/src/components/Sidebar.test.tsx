@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { screen, fireEvent } from "@testing-library/react";
+import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import type { Workspace } from "@/store/workspaces";
 import type { LeafNode, Session } from "@/lib/workspaceTypes";
 
@@ -126,12 +127,10 @@ describe("Sidebar (collapsed)", () => {
     expect(screen.getByText("M")).toBeInTheDocument();
   });
 
-  it("workbench workspace button title is just the workspace name", () => {
+  it("workbench workspace button's accessible name is just the workspace name", () => {
     mockWorkspaces = [makeWorkspace({ id: "ws-bench", type: "workbench", name: "My Project" })];
     render(<Sidebar {...DEFAULT_PROPS} />);
-    const buttons = screen.getAllByRole("button");
-    const workspaceBtn = buttons.find((b) => b.getAttribute("title") === "My Project");
-    expect(workspaceBtn).toBeTruthy();
+    expect(screen.getByRole("button", { name: "My Project" })).toBeInTheDocument();
   });
 
   it("workbench workspace button exposes the workspace name as its accessible name", () => {
@@ -308,10 +307,10 @@ describe("Sidebar (expanded) grouping", () => {
     const { container } = render(<Sidebar {...EXPANDED_PROPS} />);
     expect(container.querySelector('[data-ws-id="ws-1"]')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByTitle("Collapse"));
+    fireEvent.click(screen.getByRole("button", { name: "Collapse" }));
     expect(container.querySelector('[data-ws-id="ws-1"]')).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByTitle("Expand"));
+    fireEvent.click(screen.getByRole("button", { name: "Expand" }));
     expect(container.querySelector('[data-ws-id="ws-1"]')).toBeInTheDocument();
   });
 

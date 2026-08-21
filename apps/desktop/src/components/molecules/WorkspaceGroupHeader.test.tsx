@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { screen, fireEvent } from "@testing-library/react";
+import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import { WorkspaceGroupHeader } from "./WorkspaceGroupHeader";
 
 describe("WorkspaceGroupHeader", () => {
@@ -24,7 +25,7 @@ describe("WorkspaceGroupHeader", () => {
   it("calls onToggle when the chevron is clicked", () => {
     const onToggle = vi.fn();
     render(<WorkspaceGroupHeader label="Work Laptop" count={1} collapsed={false} onToggle={onToggle} />);
-    fireEvent.click(screen.getByTitle("Collapse"));
+    fireEvent.click(screen.getByRole("button", { name: "Collapse" }));
     expect(onToggle).toHaveBeenCalledOnce();
   });
 

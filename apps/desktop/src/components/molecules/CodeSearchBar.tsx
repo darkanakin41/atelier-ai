@@ -1,6 +1,7 @@
 import { useEffect, useRef, type KeyboardEvent } from "react";
 import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
 import { IconButton } from "@/components/atoms/IconButton";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 type Props = {
   query: string;
@@ -46,9 +47,24 @@ export function CodeSearchBar({ query, onQueryChange, matchCount, currentIndex, 
       <span className="shrink-0 font-mono text-micro text-subtle-foreground">
         {matchCount > 0 ? `${currentIndex + 1}/${matchCount}` : query ? "0/0" : ""}
       </span>
-      <IconButton icon={ChevronUp} onClick={onPrev} disabled={matchCount === 0} label="Previous match" />
-      <IconButton icon={ChevronDown} onClick={onNext} disabled={matchCount === 0} label="Next match" />
-      <IconButton icon={X} onClick={onClose} label="Close search" />
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <IconButton icon={ChevronUp} onClick={onPrev} disabled={matchCount === 0} label="Previous match" />
+        </TooltipTrigger>
+        <TooltipContent>Previous match</TooltipContent>
+      </Tooltip>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <IconButton icon={ChevronDown} onClick={onNext} disabled={matchCount === 0} label="Next match" />
+        </TooltipTrigger>
+        <TooltipContent>Next match</TooltipContent>
+      </Tooltip>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <IconButton icon={X} onClick={onClose} label="Close search" />
+        </TooltipTrigger>
+        <TooltipContent>Close search</TooltipContent>
+      </Tooltip>
     </div>
   );
 }

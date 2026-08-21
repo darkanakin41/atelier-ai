@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { screen, fireEvent } from "@testing-library/react";
+import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import { ToolSection } from "./ToolSection";
 
 const DEFAULT_PROPS = {
@@ -31,7 +32,7 @@ describe("ToolSection", () => {
     expect(screen.getByText("Loading…")).toBeInTheDocument();
   });
 
-  it("shows an error message when status is error", () => {
+  it("shows an error message when status is error", async () => {
     render(
       <ToolSection {...DEFAULT_PROPS} status="error" error="boom">
         <li>child</li>
@@ -39,7 +40,9 @@ describe("ToolSection", () => {
     );
     const errorEl = screen.getByText("Error.");
     expect(errorEl).toBeInTheDocument();
-    expect(errorEl).toHaveAttribute("title", "boom");
+
+    errorEl.focus();
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("boom");
   });
 
   it("shows the empty label when status is done and isEmpty is true", () => {

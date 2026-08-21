@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { screen, fireEvent } from "@testing-library/react";
+import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import type { Workspace } from "@/store/workspaces";
 
 const { mockRename, mockRemove } = vi.hoisted(() => ({
@@ -88,16 +89,19 @@ describe("WorkspaceRow", () => {
     expect(screen.queryByText("1")).not.toBeInTheDocument();
   });
 
-  it("shows the Server icon when remoteHost is set", () => {
+  it("shows the Server icon when remoteHost is set", async () => {
     const ws = makeWorkspace({ remoteHost: "myserver.example.com" });
-    render(<WorkspaceRow {...DEFAULT_PROPS} workspace={ws} />);
-    expect(screen.getByTitle("myserver.example.com")).toBeInTheDocument();
+    const { container } = render(<WorkspaceRow {...DEFAULT_PROPS} workspace={ws} />);
+    const trigger = container.querySelector(".lucide-server")!.closest('[data-slot="tooltip-trigger"]') as HTMLElement;
+    expect(trigger).toBeInTheDocument();
+    fireEvent.focus(trigger);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("myserver.example.com");
   });
 
   it("does not show the Server icon when remoteHost is null", () => {
     const ws = makeWorkspace({ remoteHost: undefined });
-    render(<WorkspaceRow {...DEFAULT_PROPS} workspace={ws} />);
-    expect(screen.queryByTitle(/./)).not.toBeInTheDocument();
+    const { container } = render(<WorkspaceRow {...DEFAULT_PROPS} workspace={ws} />);
+    expect(container.querySelector(".lucide-server")).toBeNull();
   });
 
   it("renders without error when sessionCount is 0 (running=false)", () => {
@@ -134,14 +138,26 @@ describe("WorkspaceRow", () => {
     expect(screen.getByText("2")).toBeInTheDocument();
   });
 
+  it("shows the pluralized blocked-count sentence as tooltip content on keyboard focus", async () => {
+    render(<WorkspaceRow {...DEFAULT_PROPS} status="blocked" blockedCount={2} />);
+    screen.getByText("2").focus();
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("2 sessions need you");
+  });
+
+  it("singularizes the blocked-count tooltip sentence when blockedCount is 1", async () => {
+    render(<WorkspaceRow {...DEFAULT_PROPS} status="blocked" blockedCount={1} />);
+    screen.getByText("1").focus();
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("1 session need you");
+  });
+
   it("does not show the blocked badge when blockedCount is 0", () => {
-    render(<WorkspaceRow {...DEFAULT_PROPS} status="idle" blockedCount={0} />);
-    expect(screen.queryByTitle(/need you/)).not.toBeInTheDocument();
+    const { container } = render(<WorkspaceRow {...DEFAULT_PROPS} status="idle" blockedCount={0} />);
+    expect(container.querySelector(".bg-signal-amber-glow")).toBeNull();
   });
 
   it("does not show the blocked badge when blockedCount is omitted (defaults to 0)", () => {
-    render(<WorkspaceRow {...DEFAULT_PROPS} status="idle" />);
-    expect(screen.queryByTitle(/need you/)).not.toBeInTheDocument();
+    const { container } = render(<WorkspaceRow {...DEFAULT_PROPS} status="idle" />);
+    expect(container.querySelector(".bg-signal-amber-glow")).toBeNull();
   });
 
   it("shows × badge when hasExited is true", () => {
@@ -152,7 +168,7 @@ describe("WorkspaceRow", () => {
   it("shows × badge instead of the blocked badge when both hasExited and blockedCount > 0", () => {
     const { container } = render(<WorkspaceRow {...DEFAULT_PROPS} hasExited={true} status="blocked" blockedCount={2} />);
     expect(container.textContent).toContain("×");
-    expect(screen.queryByTitle(/need you/)).not.toBeInTheDocument();
+    expect(container.querySelector(".bg-signal-amber-glow")).toBeNull();
   });
 
   it("shows sky dot when status=done and no exited or blocked", () => {
@@ -169,7 +185,7 @@ describe("WorkspaceRow", () => {
 
   it("shows no status badge when status=idle and no exited/unread/blocked", () => {
     const { container } = render(<WorkspaceRow {...DEFAULT_PROPS} status="idle" />);
-    expect(screen.queryByTitle(/need you/)).not.toBeInTheDocument();
+    expect(container.querySelector(".bg-signal-amber-glow")).toBeNull();
     expect(screen.queryByText("×")).not.toBeInTheDocument();
     expect(container.querySelector(".bg-sky")).not.toBeInTheDocument();
   });
@@ -228,29 +244,35 @@ describe("WorkspaceRow", () => {
 });
 
 describe("WorkspaceRow flag indicator", () => {
-  it("shows a bookmark icon when hasFlagged is true", () => {
-    render(<WorkspaceRow {...DEFAULT_PROPS} hasFlagged={true} />);
-    expect(screen.getByTitle("Flagged for follow-up")).toBeInTheDocument();
+  it("shows a bookmark icon when hasFlagged is true", async () => {
+    const { container } = render(<WorkspaceRow {...DEFAULT_PROPS} hasFlagged={true} />);
+    const trigger = container.querySelector(".lucide-bookmark")!.closest('[data-slot="tooltip-trigger"]') as HTMLElement;
+    expect(trigger).toBeInTheDocument();
+    fireEvent.focus(trigger);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("Flagged for follow-up");
   });
 
   it("does not show a bookmark icon when hasFlagged is false", () => {
-    render(<WorkspaceRow {...DEFAULT_PROPS} hasFlagged={false} />);
-    expect(screen.queryByTitle("Flagged for follow-up")).not.toBeInTheDocument();
+    const { container } = render(<WorkspaceRow {...DEFAULT_PROPS} hasFlagged={false} />);
+    expect(container.querySelector(".lucide-bookmark")).toBeNull();
   });
 
   it("does not show a bookmark icon when hasFlagged is omitted", () => {
-    render(<WorkspaceRow {...DEFAULT_PROPS} />);
-    expect(screen.queryByTitle("Flagged for follow-up")).not.toBeInTheDocument();
+    const { container } = render(<WorkspaceRow {...DEFAULT_PROPS} />);
+    expect(container.querySelector(".lucide-bookmark")).toBeNull();
   });
 
-  it("shows a muted icon when the workspace is muted", () => {
-    render(<WorkspaceRow {...DEFAULT_PROPS} workspace={makeWorkspace({ muted: true })} />);
-    expect(screen.getByTitle("Notifications muted")).toBeInTheDocument();
+  it("shows a muted icon when the workspace is muted", async () => {
+    const { container } = render(<WorkspaceRow {...DEFAULT_PROPS} workspace={makeWorkspace({ muted: true })} />);
+    const trigger = container.querySelector(".lucide-bell-off")!.closest('[data-slot="tooltip-trigger"]') as HTMLElement;
+    expect(trigger).toBeInTheDocument();
+    fireEvent.focus(trigger);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("Notifications muted");
   });
 
   it("does not show a muted icon when the workspace is not muted", () => {
-    render(<WorkspaceRow {...DEFAULT_PROPS} workspace={makeWorkspace({ muted: false })} />);
-    expect(screen.queryByTitle("Notifications muted")).not.toBeInTheDocument();
+    const { container } = render(<WorkspaceRow {...DEFAULT_PROPS} workspace={makeWorkspace({ muted: false })} />);
+    expect(container.querySelector(".lucide-bell-off")).toBeNull();
   });
 });
 
@@ -261,7 +283,7 @@ describe("WorkspaceRow rename mode", () => {
 
     const input = screen.getByLabelText("Workspace name");
     fireEvent.change(input, { target: { value: "New Name" } });
-    fireEvent.click(screen.getByTitle("Save"));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     expect(mockRename).toHaveBeenCalledWith("ws-1", "New Name");
     expect(await screen.findByText("My Project")).toBeInTheDocument();
@@ -273,7 +295,7 @@ describe("WorkspaceRow rename mode", () => {
 
     const input = screen.getByLabelText("Workspace name");
     fireEvent.change(input, { target: { value: "Discarded" } });
-    fireEvent.click(screen.getByTitle("Cancel"));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
     expect(mockRename).not.toHaveBeenCalled();
     expect(screen.getByText("My Project")).toBeInTheDocument();

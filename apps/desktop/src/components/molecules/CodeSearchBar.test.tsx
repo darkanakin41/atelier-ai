@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
+import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import { CodeSearchBar } from "./CodeSearchBar";
 
 const DEFAULT_PROPS = {
@@ -67,22 +68,22 @@ describe("CodeSearchBar", () => {
     const onNext = vi.fn();
     const onPrev = vi.fn();
     render(<CodeSearchBar {...DEFAULT_PROPS} matchCount={2} onNext={onNext} onPrev={onPrev} />);
-    await userEvent.click(screen.getByTitle("Next match"));
-    await userEvent.click(screen.getByTitle("Previous match"));
+    await userEvent.click(screen.getByRole("button", { name: "Next match" }));
+    await userEvent.click(screen.getByRole("button", { name: "Previous match" }));
     expect(onNext).toHaveBeenCalledTimes(1);
     expect(onPrev).toHaveBeenCalledTimes(1);
   });
 
   it("disables the chevron buttons when there are no matches", () => {
     render(<CodeSearchBar {...DEFAULT_PROPS} matchCount={0} />);
-    expect(screen.getByTitle("Next match")).toBeDisabled();
-    expect(screen.getByTitle("Previous match")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Next match" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Previous match" })).toBeDisabled();
   });
 
   it("calls onClose when the close button is clicked", async () => {
     const onClose = vi.fn();
     render(<CodeSearchBar {...DEFAULT_PROPS} onClose={onClose} />);
-    await userEvent.click(screen.getByTitle("Close search"));
+    await userEvent.click(screen.getByRole("button", { name: "Close search" }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

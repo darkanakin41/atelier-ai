@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
+import { screen, fireEvent, waitFor, act } from "@testing-library/react";
+import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import { PreviewPaneBody } from "./PreviewPaneBody";
 import { formatGrabPayloadAsMarkdown } from "@/lib/formatGrabPayloadAsMarkdown";
 import type { BrowserGrabComputedStyles } from "@atelier/shared";

@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { IconButton } from "@/components/atoms/IconButton";
 import { CommandField } from "@/components/molecules/CommandField";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ConsoleCard } from "@/components/atoms/ConsoleCard";
 import { ConsoleCardHeader } from "@/components/atoms/ConsoleCardHeader";
 import { CONSOLE_ROW_DIVIDER, CONSOLE_ROW_TEXT } from "@/lib/consoleStyles";
@@ -131,12 +132,17 @@ export function WorkspaceConfigPanel({ workspaceId, folder, onRun }: Props) {
                       placeholder="value"
                       className="h-6 flex-1 font-mono text-xs"
                     />
-                    <IconButton
-                      icon={X}
-                      label="Remove variable"
-                      size="md"
-                      onClick={() => setEnvRows((rows) => rows.filter((_, ri) => ri !== i))}
-                    />
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <IconButton
+                          icon={X}
+                          label="Remove variable"
+                          size="md"
+                          onClick={() => setEnvRows((rows) => rows.filter((_, ri) => ri !== i))}
+                        />
+                      </TooltipTrigger>
+                      <TooltipContent>Remove variable</TooltipContent>
+                    </Tooltip>
                   </div>
                 ))}
                 <Button
@@ -198,21 +204,25 @@ export function WorkspaceConfigPanel({ workspaceId, folder, onRun }: Props) {
                 <ul className={cn("flex flex-col", CONSOLE_ROW_DIVIDER)}>
                   {runnable.map(({ label, command }) => (
                     <li key={label}>
-                      <button
-                        type="button"
-                        onClick={() => onRun(label, command)}
-                        title={command}
-                        className={cn(
-                          "group flex w-full items-center gap-2.5 px-3 py-2 text-left text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground",
-                          CONSOLE_ROW_TEXT,
-                        )}
-                      >
-                        <Play
-                          className="size-2.5 shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
-                          style={{ color: "var(--primary)" }}
-                        />
-                        <span className="flex-1 truncate font-mono">{label}</span>
-                      </button>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <button
+                            type="button"
+                            onClick={() => onRun(label, command)}
+                            className={cn(
+                              "group flex w-full items-center gap-2.5 px-3 py-2 text-left text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground",
+                              CONSOLE_ROW_TEXT,
+                            )}
+                          >
+                            <Play
+                              className="size-2.5 shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
+                              style={{ color: "var(--primary)" }}
+                            />
+                            <span className="flex-1 truncate font-mono">{label}</span>
+                          </button>
+                        </TooltipTrigger>
+                        <TooltipContent>{command}</TooltipContent>
+                      </Tooltip>
                     </li>
                   ))}
                 </ul>

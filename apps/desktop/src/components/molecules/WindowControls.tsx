@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Minus, Square, Copy, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 export function WindowControls() {
   const [maximized, setMaximized] = useState(false);
@@ -33,34 +34,46 @@ export function WindowControls() {
 
   return (
     <div className="flex items-center gap-0.5">
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        title="Minimize"
-        aria-label="Minimize"
-        onClick={() => void win.minimize()}
-      >
-        <Minus className="size-4" />
-      </Button>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        title={maximized ? "Restore" : "Maximize"}
-        aria-label={maximized ? "Restore" : "Maximize"}
-        onClick={() => void win.toggleMaximize()}
-      >
-        {maximized ? <Copy className="size-3.5" /> : <Square className="size-3.5" />}
-      </Button>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        title="Close"
-        aria-label="Close"
-        className="hover:bg-primary hover:text-[oklch(0.1_0.01_17)]"
-        onClick={() => void win.close()}
-      >
-        <X className="size-4" />
-      </Button>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Minimize"
+            onClick={() => void win.minimize()}
+          >
+            <Minus className="size-4" />
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent>Minimize</TooltipContent>
+      </Tooltip>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={maximized ? "Restore" : "Maximize"}
+            onClick={() => void win.toggleMaximize()}
+          >
+            {maximized ? <Copy className="size-3.5" /> : <Square className="size-3.5" />}
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent>{maximized ? "Restore" : "Maximize"}</TooltipContent>
+      </Tooltip>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Close"
+            className="hover:bg-primary hover:text-[oklch(0.1_0.01_17)]"
+            onClick={() => void win.close()}
+          >
+            <X className="size-4" />
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent>Close</TooltipContent>
+      </Tooltip>
     </div>
   );
 }

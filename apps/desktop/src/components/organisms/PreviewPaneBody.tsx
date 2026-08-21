@@ -5,6 +5,7 @@ import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { ExternalLink, MousePointerClick } from "lucide-react";
 import type { BrowserGrabPayload } from "@atelier/shared";
 import { ErrorBanner } from "@/components/molecules/ErrorBanner";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { StatusDot } from "@/components/atoms/StatusDot";
 import { InlineBanner } from "@/components/molecules/InlineBanner";
 import { GrabConfirmationSheet } from "@/components/organisms/GrabConfirmationSheet";
@@ -128,35 +129,47 @@ export function PreviewPaneBody({ paneId, workspaceId, folder, url, detectedUrl,
   return (
     <div className="flex flex-1 flex-col">
       <div className="flex shrink-0 items-center gap-1 border-b border-border px-2 py-1">
-        <button
-          type="button"
-          onClick={goBack}
-          disabled={!canGoBack}
-          className="text-subtle-foreground transition-colors hover:text-foreground disabled:pointer-events-none disabled:opacity-30"
-          title="Back"
-          aria-label="Go back"
-        >
-          <span className="text-micro">‹</span>
-        </button>
-        <button
-          type="button"
-          onClick={goForward}
-          disabled={!canGoForward}
-          className="text-subtle-foreground transition-colors hover:text-foreground disabled:pointer-events-none disabled:opacity-30"
-          title="Forward"
-          aria-label="Go forward"
-        >
-          <span className="text-micro">›</span>
-        </button>
-        <button
-          type="button"
-          onClick={reload}
-          className="text-subtle-foreground transition-colors hover:text-foreground"
-          title="Reload"
-          aria-label="Reload preview"
-        >
-          <span className="text-micro">⟳</span>
-        </button>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              onClick={goBack}
+              disabled={!canGoBack}
+              className="text-subtle-foreground transition-colors hover:text-foreground disabled:pointer-events-none disabled:opacity-30"
+              aria-label="Go back"
+            >
+              <span className="text-micro">‹</span>
+            </button>
+          </TooltipTrigger>
+          <TooltipContent>Back</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              onClick={goForward}
+              disabled={!canGoForward}
+              className="text-subtle-foreground transition-colors hover:text-foreground disabled:pointer-events-none disabled:opacity-30"
+              aria-label="Go forward"
+            >
+              <span className="text-micro">›</span>
+            </button>
+          </TooltipTrigger>
+          <TooltipContent>Forward</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              onClick={reload}
+              className="text-subtle-foreground transition-colors hover:text-foreground"
+              aria-label="Reload preview"
+            >
+              <span className="text-micro">⟳</span>
+            </button>
+          </TooltipTrigger>
+          <TooltipContent>Reload</TooltipContent>
+        </Tooltip>
         <input
           key={url ?? ""}
           ref={inputRef}
@@ -168,26 +181,34 @@ export function PreviewPaneBody({ paneId, workspaceId, folder, url, detectedUrl,
           className="min-w-0 flex-1 bg-transparent font-mono text-micro text-foreground outline-none placeholder:text-subtle-foreground"
         />
         {resolvedUrl && (
-          <button
-            type="button"
-            onClick={() => void openUrl(resolvedUrl)}
-            className="text-subtle-foreground transition-colors hover:text-foreground"
-            title="Open in default browser"
-            aria-label="Open in default browser"
-          >
-            <ExternalLink className="size-2.5" />
-          </button>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                onClick={() => void openUrl(resolvedUrl)}
+                className="text-subtle-foreground transition-colors hover:text-foreground"
+                aria-label="Open in default browser"
+              >
+                <ExternalLink className="size-2.5" />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent>Open in default browser</TooltipContent>
+          </Tooltip>
         )}
-        <button
-          type="button"
-          onClick={toggleGrabMode}
-          className={`transition-colors ${grabArmed ? "text-signal-amber hover:brightness-125" : "text-subtle-foreground hover:text-foreground"}`}
-          title={grabArmed ? "Exit grab mode" : "Enter grab mode"}
-          aria-label={grabArmed ? "Exit grab mode" : "Enter grab mode"}
-          aria-pressed={grabArmed}
-        >
-          <MousePointerClick className="size-2.5" />
-        </button>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              onClick={toggleGrabMode}
+              className={`transition-colors ${grabArmed ? "text-signal-amber hover:brightness-125" : "text-subtle-foreground hover:text-foreground"}`}
+              aria-label={grabArmed ? "Exit grab mode" : "Enter grab mode"}
+              aria-pressed={grabArmed}
+            >
+              <MousePointerClick className="size-2.5" />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent>{grabArmed ? "Exit grab mode" : "Enter grab mode"}</TooltipContent>
+        </Tooltip>
         <span className="ml-1 shrink-0 font-mono text-micro uppercase tracking-wider text-subtle-foreground">
           {STATUS_LABEL[status]}
         </span>

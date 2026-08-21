@@ -1,6 +1,7 @@
 // apps/desktop/src/components/organisms/MachineAccounts.test.tsx
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+import { screen, waitFor, fireEvent } from "@testing-library/react";
+import { renderWithTooltip as render } from "@/test/renderWithProviders";
 
 vi.mock("@tauri-apps/plugin-store", () => ({
   LazyStore: class {

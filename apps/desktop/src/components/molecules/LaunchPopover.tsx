@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ToggleRow } from "@/components/molecules/ToggleRow";
 import { LaunchControls } from "@/components/molecules/LaunchControls";
 import type { AgentId, LaunchOptions } from "@/lib/agents";
@@ -29,11 +30,16 @@ export function LaunchPopover({
 
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
-      <PopoverTrigger asChild>
-        <Button variant="ghost" size="icon-sm" title="New session with options" aria-label="New session with options">
-          <ChevronDown className="size-4" />
-        </Button>
-      </PopoverTrigger>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <PopoverTrigger asChild>
+            <Button variant="ghost" size="icon-sm" aria-label="New session with options">
+              <ChevronDown className="size-4" />
+            </Button>
+          </PopoverTrigger>
+        </TooltipTrigger>
+        <TooltipContent>New session with options</TooltipContent>
+      </Tooltip>
       <PopoverContent className="w-72 flex flex-col gap-4" align="end">
         <LaunchControls agentId={agentId} value={opts} onChange={setOpts} />
         <ToggleRow id={`${baseId}-save-default`} label="Save as workspace default" checked={saveDefault} onChange={setSaveDefault} />

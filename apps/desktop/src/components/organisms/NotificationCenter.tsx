@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { Bell, ChevronRight, X } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { EmptyState } from "@/components/atoms/EmptyState";
 import { StatusDot } from "@/components/atoms/StatusDot";
 import { cn } from "@/lib/utils";
@@ -87,19 +88,24 @@ export function NotificationCenter() {
 
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
-      <PopoverTrigger asChild>
-        <Button variant="ghost" size="icon-sm" title="Notifications" aria-label="Notifications" className="relative">
-          <Bell className="size-4" />
-          {unreadCount > 0 && (
-            <span
-              className="absolute -right-0.5 -top-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-destructive px-0.5 text-micro font-medium leading-none text-destructive-foreground"
-              aria-label={`${unreadCount} unread notifications`}
-            >
-              {unreadCount > 9 ? "9+" : unreadCount}
-            </span>
-          )}
-        </Button>
-      </PopoverTrigger>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <PopoverTrigger asChild>
+            <Button variant="ghost" size="icon-sm" aria-label="Notifications" className="relative">
+              <Bell className="size-4" />
+              {unreadCount > 0 && (
+                <span
+                  className="absolute -right-0.5 -top-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-destructive px-0.5 text-micro font-medium leading-none text-destructive-foreground"
+                  aria-label={`${unreadCount} unread notifications`}
+                >
+                  {unreadCount > 9 ? "9+" : unreadCount}
+                </span>
+              )}
+            </Button>
+          </PopoverTrigger>
+        </TooltipTrigger>
+        <TooltipContent>Notifications</TooltipContent>
+      </Tooltip>
       <PopoverContent className="w-96 gap-0 p-0" align="end">
         <div className="flex items-center justify-between gap-2 px-4 py-2.5">
           <span className="text-xs font-semibold tracking-wide text-foreground">Notifications</span>
@@ -173,9 +179,14 @@ export function NotificationCenter() {
                         <span className={cn("block truncate text-xs", event.read ? "text-muted-foreground" : "font-medium text-foreground")}>
                           {event.message}
                         </span>
-                        <span className="text-micro text-muted-foreground" title={new Date(event.timestamp).toLocaleString()}>
-                          {formatRelativeTime(event.timestamp)}
-                        </span>
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <span tabIndex={0} className="text-micro text-muted-foreground">
+                              {formatRelativeTime(event.timestamp)}
+                            </span>
+                          </TooltipTrigger>
+                          <TooltipContent>{new Date(event.timestamp).toLocaleString()}</TooltipContent>
+                        </Tooltip>
                       </span>
                     </button>
                     <button

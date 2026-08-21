@@ -2,6 +2,7 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { MachineIndicator } from "@/components/atoms/MachineIndicator";
 import { Eyebrow } from "@/components/atoms/Eyebrow";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { IconButton } from "@/components/atoms/IconButton";
 
 type Props = {
@@ -18,6 +19,22 @@ type Props = {
 };
 
 export function WorkspaceGroupHeader({ label, count, collapsed, onToggle, host, onOpen, nested }: Props) {
+  const openRow = (
+    <button
+      type="button"
+      onClick={onOpen}
+      disabled={!onOpen}
+      className={cn(
+        "flex min-w-0 flex-1 items-center gap-1.5 rounded py-1 pr-2 text-left transition-colors",
+        onOpen && "hover:bg-surface-1 hover:text-foreground",
+      )}
+    >
+      <MachineIndicator host={host} className="size-2.5 shrink-0 text-subtle-foreground" />
+      <Eyebrow className="truncate font-medium">{label}</Eyebrow>
+      <Eyebrow className="ml-auto font-medium">{count}</Eyebrow>
+    </button>
+  );
+
   return (
     <div
       className={cn(
@@ -25,27 +42,26 @@ export function WorkspaceGroupHeader({ label, count, collapsed, onToggle, host, 
         nested ? "pl-4" : "pl-2",
       )}
     >
-      <IconButton
-        icon={collapsed ? ChevronRight : ChevronDown}
-        label={collapsed ? "Expand" : "Collapse"}
-        size="sm"
-        onClick={onToggle}
-        className="p-1"
-      />
-      <button
-        type="button"
-        onClick={onOpen}
-        disabled={!onOpen}
-        title={onOpen ? `Open ${label}` : undefined}
-        className={cn(
-          "flex min-w-0 flex-1 items-center gap-1.5 rounded py-1 pr-2 text-left transition-colors",
-          onOpen && "hover:bg-surface-1 hover:text-foreground",
-        )}
-      >
-        <MachineIndicator host={host} className="size-2.5 shrink-0 text-subtle-foreground" />
-        <Eyebrow className="truncate font-medium">{label}</Eyebrow>
-        <Eyebrow className="ml-auto font-medium">{count}</Eyebrow>
-      </button>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <IconButton
+            icon={collapsed ? ChevronRight : ChevronDown}
+            label={collapsed ? "Expand" : "Collapse"}
+            size="sm"
+            onClick={onToggle}
+            className="p-1"
+          />
+        </TooltipTrigger>
+        <TooltipContent>{collapsed ? "Expand" : "Collapse"}</TooltipContent>
+      </Tooltip>
+      {onOpen ? (
+        <Tooltip>
+          <TooltipTrigger asChild>{openRow}</TooltipTrigger>
+          <TooltipContent>{`Open ${label}`}</TooltipContent>
+        </Tooltip>
+      ) : (
+        openRow
+      )}
     </div>
   );
 }
