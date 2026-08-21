@@ -194,6 +194,32 @@ describe("Sidebar (expanded) blockedCount", () => {
   });
 });
 
+describe("Sidebar (expanded) reduced motion", () => {
+  it("sets a staggered animationDelay when reduced motion is not preferred", () => {
+    mockWorkspaces = [makeWorkspace({ id: "ws-motion" })];
+
+    render(<Sidebar {...EXPANDED_PROPS} />);
+
+    expect(propsForWorkspace("ws-motion")?.style).toEqual({ animationDelay: "0ms" });
+  });
+
+  it("omits the animationDelay when prefers-reduced-motion is set", () => {
+    const original = window.matchMedia;
+    window.matchMedia = vi.fn().mockReturnValue({
+      matches: true,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }) as unknown as typeof window.matchMedia;
+
+    mockWorkspaces = [makeWorkspace({ id: "ws-still" })];
+    render(<Sidebar {...EXPANDED_PROPS} />);
+
+    expect(propsForWorkspace("ws-still")?.style).toBeUndefined();
+
+    window.matchMedia = original;
+  });
+});
+
 describe("Sidebar (expanded) empty state", () => {
   it("clicking the empty-state action triggers onNewWorkspace", () => {
     mockWorkspaces = [];
