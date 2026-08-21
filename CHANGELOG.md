@@ -1,3 +1,15 @@
+## [2.0.15](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.0.14...v2.0.15) (2026-08-21)
+
+### Bug Fixes
+
+* **a11y:** announce and focus the PermissionGate when an agent is blocked ([4426824](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/44268249326727174011d739f057cf9feb0748fe))
+* **a11y:** bring sub-24px icon controls up to WCAG 2.5.8 minimum ([fa303eb](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/fa303eb852e0b5642f393008edb89c0e6a643025))
+* **files-tab:** stop auto-navigating to arbitrary git-status path ([cfa0606](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/cfa0606baf7562c4dbcf97327ad460a96c0f340f))
+
+### Documentation
+
+* **changelog:** sync v2.0.14 [skip ci] ([de018f0](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/de018f0652edfa6bff517f6ca028fa5e002bccdb))
+
 ## [2.0.14](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.0.13...v2.0.14) (2026-08-21)
 
 ### Bug Fixes
