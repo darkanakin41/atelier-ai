@@ -170,12 +170,19 @@ export function classifyYesNoOptionLine(
     .trim()
     .replace(/^[❯>]+/, "")
     .trimStart()
-    .replace(/^\d+\.\s*/, "")
+    .replace(/^\d+\.(?!\d)\s*/, "")
     .toLowerCase();
   if (trimmed === "yes" || trimmed === "allow") return { kind: "yes", isExact: true };
   if (trimmed === "no" || trimmed === "deny") return { kind: "no", isExact: true };
-  if (trimmed.startsWith("yes") || trimmed.startsWith("allow")) return { kind: "yes", isExact: false };
-  if (trimmed.startsWith("no") || trimmed.startsWith("deny")) return { kind: "no", isExact: false };
+  // Every broaden-scope variant Claude Code actually renders puts a comma
+  // right after the keyword ("Yes, and don't ask again", "No, and tell
+  // Claude what to do differently") — a bare word-boundary check would also
+  // match plain narration that happens to start with the same word ("No
+  // files changed", "Nothing to commit"). "Allow all edits…" is the one
+  // real exception (no comma), so it gets its own literal shape.
+  if (/^yes\s*,/.test(trimmed)) return { kind: "yes", isExact: false };
+  if (/^(no|deny)\s*,/.test(trimmed)) return { kind: "no", isExact: false };
+  if (/^allow\s+all\b/.test(trimmed)) return { kind: "yes", isExact: false };
   return null;
 }
 
@@ -191,6 +198,155 @@ function hasClaudeYesNoSelectionPrompt(content: string): boolean {
     if (!isOptionCursorLine(t) || !/\d/.test(t) || !t.includes(".")) return false;
     return classifyYesNoOptionLine(line) !== null;
   });
+}
+
+// A long-running pane's visible viewport can hold a lot of prior scrollback —
+// earlier resolved prompts, plain narration, etc. Matching option lines
+// against the *whole* screen risks a false hit on unrelated text (e.g. "Not
+// found", "Nothing to commit") shifting the option/cursor index math. Anchor
+// to the current question instead: Claude Code always renders it right above
+// its own option list, so scanning from its last occurrence onward scopes
+// this to the live prompt. Falls back to the whole screen when no question
+// line is present (e.g. a bare "Proceed?\n❯ Yes\n  No" shape). Shared by
+// permissionKeystrokes' option targeting and extractPromptOptions below, so
+// the two can't drift on what counts as "current".
+export function currentPromptRegion(screen: string): string {
+  const lower = screen.toLowerCase();
+  const idx = lastQuestionAnchorIndex(lower);
+  return idx === -1 ? screen : screen.slice(idx);
+}
+
+export type PromptOption = {
+  lineIndex: number;
+  /** Cleaned label text — cursor marker and leading "N. " stripped. */
+  label: string;
+  /** The option's own leading number ("3" for "3. No"), when numbered. */
+  number?: string;
+  isCursor: boolean;
+};
+
+// The "(?!\d)" excludes decimal numbers ("1.5 seconds elapsed") from being
+// mistaken for option "1." — a real option always has non-digit text (or
+// nothing) right after the ".".
+const OPTION_NUMBER = /^\s*[❯>]?\s*\d+\.(?!\d)\s*/;
+
+function isNumberedOptionLine(line: string): boolean {
+  return OPTION_NUMBER.test(line);
+}
+
+function stripCursorAndNumber(line: string): { label: string; number?: string } {
+  const rest = line.trim().replace(/^[❯>]+/, "").trimStart();
+  const numbered = rest.match(/^(\d+)\.(?!\d)\s*(.*)$/);
+  if (numbered) return { label: numbered[2].trim(), number: numbered[1] };
+  return { label: rest };
+}
+
+function leadingWhitespace(line: string): number {
+  return line.match(/^\s*/)?.[0].length ?? 0;
+}
+
+// A line is a plain continuation of the option immediately above/below it —
+// blank, or indented deeper than the cursor's own option (Claude Code's
+// per-option description lines, e.g. "    Ask permission to read a file…").
+// It never becomes an option itself; it just doesn't end the block.
+function isContinuationLine(line: string, baseIndent: number): boolean {
+  if (line.trim() === "") return true;
+  return leadingWhitespace(line) > baseIndent;
+}
+
+// Extracts every real, selectable option from the current prompt — not just
+// yes/no/allow/deny-shaped ones — so PermissionGate can render a button per
+// genuine on-screen choice instead of a fixed Approve/Deny pair. An option
+// line is either numbered ("1. Read a file", cursor or not — numbers are
+// unambiguous markers) or one of Claude Code's unnumbered Yes/No lines (the
+// only shape it renders without numbers): the latter is detected by reusing
+// classifyYesNoOptionLine rather than a second keyword list, so the two
+// detection paths can't drift apart.
+//
+// The scan walks outward from the visible cursor line, collecting only a
+// CONTIGUOUS block: continuation lines (blank/indented) are skipped over,
+// but a numbered line only continues the block if its number is exactly one
+// more/less than its neighbor — an unrelated numbered list (e.g. a plan
+// Claude printed above the actual question) breaks the sequence and ends the
+// walk there, rather than merging into the real menu. Falls back to scanning
+// the whole region when no option-shaped cursor line is found — that shape
+// isn't a live, selectable list anyway (callers that care require a cursor
+// before acting on the result, e.g. computeOptionKeystrokes).
+export function extractPromptOptions(screen: string): PromptOption[] {
+  const region = currentPromptRegion(screen);
+  const lines = region.split("\n");
+
+  const isOptionShaped = (line: string) => isNumberedOptionLine(line) || classifyYesNoOptionLine(line) !== null;
+
+  let cursorLineIndex = -1;
+  lines.forEach((line, i) => {
+    if (isOptionCursorLine(line) && isOptionShaped(line)) cursorLineIndex = i;
+  });
+  if (cursorLineIndex === -1) {
+    lines.forEach((line, i) => {
+      if (isOptionCursorLine(line)) cursorLineIndex = i;
+    });
+  }
+
+  let start = 0;
+  let end = lines.length - 1;
+  if (cursorLineIndex !== -1) {
+    const baseIndent = leadingWhitespace(lines[cursorLineIndex]);
+    const cursorNumber = Number(stripCursorAndNumber(lines[cursorLineIndex]).number ?? NaN);
+
+    start = cursorLineIndex;
+    let expectedUp = cursorNumber;
+    for (let i = cursorLineIndex - 1; i >= 0; i--) {
+      const line = lines[i];
+      if (isNumberedOptionLine(line)) {
+        const n = Number(stripCursorAndNumber(line).number);
+        if (Number.isNaN(expectedUp) || n !== expectedUp - 1) break;
+        expectedUp = n;
+      } else if (!isContinuationLine(line, baseIndent) && classifyYesNoOptionLine(line) === null) {
+        break;
+      }
+      start = i;
+    }
+
+    end = cursorLineIndex;
+    let expectedDown = cursorNumber;
+    for (let i = cursorLineIndex + 1; i < lines.length; i++) {
+      const line = lines[i];
+      if (isNumberedOptionLine(line)) {
+        const n = Number(stripCursorAndNumber(line).number);
+        if (Number.isNaN(expectedDown) || n !== expectedDown + 1) break;
+        expectedDown = n;
+      } else if (!isContinuationLine(line, baseIndent) && classifyYesNoOptionLine(line) === null) {
+        break;
+      }
+      end = i;
+    }
+  }
+
+  const options: PromptOption[] = [];
+  for (let lineIndex = start; lineIndex <= end; lineIndex++) {
+    const line = lines[lineIndex];
+    const isNumbered = isNumberedOptionLine(line);
+    const isYesNo = classifyYesNoOptionLine(line) !== null;
+    if (!isNumbered && !isYesNo) continue;
+    const { label, number } = stripCursorAndNumber(line);
+    if (!label) continue;
+    options.push({ lineIndex, label, number, isCursor: isOptionCursorLine(line) });
+  }
+  return options;
+}
+
+// Pure free-text/meta options invite typing a free-form response or an
+// open-ended conversation rather than a direct answer — there's no PTY
+// keystroke that "selects" them in a useful way, so PermissionGate excludes
+// them from its button list. Matched by prefix/substring rather than the
+// exact fixture wording ("Type something.", "Chat about this") since Claude
+// Code's phrasing varies across builds (e.g. "Type your own response…",
+// "Chat about this instead") but stays in the same spirit.
+const META_OPTION_PATTERNS = [/^type\b/i, /\bchat about\b/i];
+
+export function isMetaOption(label: string): boolean {
+  return META_OPTION_PATTERNS.some((re) => re.test(label));
 }
 
 function hasSpinnerActivity(content: string): boolean {

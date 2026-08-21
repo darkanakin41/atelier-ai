@@ -39,7 +39,7 @@ vi.mock("@/components/Terminal", () => ({
     useImperativeHandle(props.ref, () => ({
       exportBuffer: () => "",
       focus: () => {},
-      getVisibleScreen: () => "",
+      getVisibleScreen: mockGetVisibleScreen,
       insertText: mockInsertText,
     }));
     return null;
@@ -48,11 +48,20 @@ vi.mock("@/components/Terminal", () => ({
 vi.mock("@/components/organisms/CodeViewer", () => ({ CodeViewer: vi.fn(() => null) }));
 const mockWrite = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/SessionManager", () => ({ default: { write: mockWrite } }));
-// The mocked Terminal's getVisibleScreen() returns "" (above), so PermissionGate's
-// getScreen() reads "" in this file — stub the keystroke computation itself so
-// clicking Approve/Deny can be exercised without real screen text.
-const mockComputeApprovalKeystrokes = vi.hoisted(() => vi.fn((): string | null => "1\r"));
-vi.mock("@/lib/permissionKeystrokes", () => ({ computeApprovalKeystrokes: mockComputeApprovalKeystrokes }));
+// PermissionGate now renders one button per real on-screen option, read via
+// getScreen() — mocked Terminal.getVisibleScreen() returns a plain Yes/No
+// screen so buttons named "Yes"/"No" render, and the keystroke computation
+// itself is stubbed so click behavior can be exercised without depending on
+// permissionKeystrokes' real parsing.
+const mockGetVisibleScreen = vi.hoisted(() => vi.fn(() => "Do you want to proceed?\n❯ 1. Yes\n  2. No\n"));
+const mockComputeOptionKeystrokes = vi.hoisted(() => vi.fn((): string | null => "1\r"));
+vi.mock("@/lib/permissionKeystrokes", () => ({
+  actionableOptions: vi.fn(() => [
+    { lineIndex: 1, label: "Yes", number: "1", isCursor: true },
+    { lineIndex: 2, label: "No", number: "2", isCursor: false },
+  ]),
+  computeOptionKeystrokes: mockComputeOptionKeystrokes,
+}));
 
 const mockOpenFile = vi.hoisted(() => vi.fn());
 const mockWorkspaces = vi.hoisted(() => ({ current: [] as { id: string; folder: string }[] }));
@@ -160,13 +169,13 @@ describe("SessionPane permission gate", () => {
     expect(screen.queryByText("SessionPane.tsx")).not.toBeInTheDocument();
   });
 
-  it("dismisses immediately once Approve/Deny actually sends keystrokes, without waiting for a status change", () => {
+  it("dismisses immediately once a real option button actually sends keystrokes, without waiting for a status change", () => {
     mockWrite.mockClear();
-    mockComputeApprovalKeystrokes.mockClear().mockReturnValue("1\r");
+    mockComputeOptionKeystrokes.mockClear().mockReturnValue("1\r");
     render(<SessionPane {...baseProps} session={makeSession({ status: "blocked" })} />);
     expect(screen.getByText("Needs you")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    fireEvent.click(screen.getByRole("button", { name: "Yes" }));
 
     // session.status is still "blocked" (the parent hasn't changed it) — the
     // bar must disappear anyway, from the click alone.
@@ -176,10 +185,10 @@ describe("SessionPane permission gate", () => {
 
   it("does not dismiss when the click couldn't compute keystrokes for the current screen", () => {
     mockWrite.mockClear();
-    mockComputeApprovalKeystrokes.mockClear().mockReturnValue(null);
+    mockComputeOptionKeystrokes.mockClear().mockReturnValue(null);
     render(<SessionPane {...baseProps} session={makeSession({ status: "blocked" })} />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    fireEvent.click(screen.getByRole("button", { name: "Yes" }));
 
     expect(screen.getByText("Needs you")).toBeInTheDocument();
     expect(mockWrite).not.toHaveBeenCalled();
@@ -187,9 +196,9 @@ describe("SessionPane permission gate", () => {
 
   it("re-arms after a dismiss once a fresh 'blocked' event arrives", () => {
     mockWrite.mockClear();
-    mockComputeApprovalKeystrokes.mockClear().mockReturnValue("1\r");
+    mockComputeOptionKeystrokes.mockClear().mockReturnValue("1\r");
     render(<SessionPane {...baseProps} session={makeSession({ status: "blocked" })} />);
-    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    fireEvent.click(screen.getByRole("button", { name: "Yes" }));
     expect(screen.queryByText("Needs you")).not.toBeInTheDocument();
 
     act(() => emitEvent("blocked"));

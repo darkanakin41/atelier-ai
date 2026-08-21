@@ -15,6 +15,17 @@ vi.mock("sonner", () => ({
 import { PermissionGate } from "./PermissionGate";
 
 const YES_NO_SCREEN = "Do you want to proceed?\n❯ 1. Yes\n  2. No\n";
+const ALLOW_DENY_SCREEN =
+  "Can I get permission to run `rm -rf .`?\n❯ 1. Allow\n  2. Deny\n  3. Type something.\n  4. Chat about this\n";
+const N_OPTION_SCREEN = [
+  "Test permission request again — which one this time?",
+  "❯ 1. Read a file",
+  "  2. Run a shell command",
+  "  3. Write a file",
+  "  4. Type something.",
+  "",
+  "  5. Chat about this",
+].join("\n");
 
 beforeEach(() => {
   mockWrite.mockClear();
@@ -44,52 +55,94 @@ describe("PermissionGate", () => {
     expect(screen.queryByText("SessionPane.tsx")).not.toBeInTheDocument();
   });
 
-  it("approve writes the keystrokes computed from the current screen", async () => {
-    render(<PermissionGate ptyId="p1" getScreen={() => YES_NO_SCREEN} />);
-    await userEvent.click(screen.getByRole("button", { name: "Approve" }));
-    expect(mockWrite).toHaveBeenCalledWith("p1", "1\r");
+  describe("plain 2-option yes/no shape", () => {
+    it("renders one button per real option, not a fixed Approve/Deny pair", () => {
+      render(<PermissionGate ptyId="p1" getScreen={() => YES_NO_SCREEN} />);
+      expect(screen.getByRole("button", { name: "Yes" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "No" })).toBeInTheDocument();
+    });
+
+    it("clicking the numbered option sends its digit directly", async () => {
+      render(<PermissionGate ptyId="p1" getScreen={() => YES_NO_SCREEN} />);
+      await userEvent.click(screen.getByRole("button", { name: "Yes" }));
+      expect(mockWrite).toHaveBeenCalledWith("p1", "1\r");
+    });
+
+    it("clicking the other numbered option selects it directly, not by replaying arrow presses", async () => {
+      render(<PermissionGate ptyId="p1" getScreen={() => YES_NO_SCREEN} />);
+      await userEvent.click(screen.getByRole("button", { name: "No" }));
+      expect(mockWrite).toHaveBeenCalledWith("p1", "2\r");
+    });
   });
 
-  it("deny selects the numbered 'No' option directly, not by replaying arrow presses", async () => {
-    render(<PermissionGate ptyId="p1" getScreen={() => YES_NO_SCREEN} />);
-    await userEvent.click(screen.getByRole("button", { name: "Deny" }));
-    expect(mockWrite).toHaveBeenCalledWith("p1", "2\r");
+  describe("Allow/Deny shape", () => {
+    it("renders a button per real actionable option, excluding the meta options", () => {
+      render(<PermissionGate ptyId="p1" getScreen={() => ALLOW_DENY_SCREEN} />);
+      expect(screen.getByRole("button", { name: "Allow" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Deny" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Type something." })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Chat about this" })).not.toBeInTheDocument();
+    });
+
+    it("clicking Deny sends its digit", async () => {
+      render(<PermissionGate ptyId="p1" getScreen={() => ALLOW_DENY_SCREEN} />);
+      await userEvent.click(screen.getByRole("button", { name: "Deny" }));
+      expect(mockWrite).toHaveBeenCalledWith("p1", "2\r");
+    });
+  });
+
+  describe("genuine N-option (non yes/no) shape", () => {
+    it("renders a button per real option with its own label, excluding the meta options", () => {
+      render(<PermissionGate ptyId="p1" getScreen={() => N_OPTION_SCREEN} />);
+      expect(screen.getByRole("button", { name: "Read a file" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Run a shell command" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Write a file" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Type something." })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Chat about this" })).not.toBeInTheDocument();
+    });
+
+    it("clicking a real option's button sends its own digit", async () => {
+      render(<PermissionGate ptyId="p1" getScreen={() => N_OPTION_SCREEN} />);
+      await userEvent.click(screen.getByRole("button", { name: "Run a shell command" }));
+      expect(mockWrite).toHaveBeenCalledWith("p1", "2\r");
+    });
   });
 
   it("does not write anything when the prompt shape can't be confidently read", async () => {
     render(<PermissionGate ptyId="p1" getScreen={() => "Do you want to proceed? (y/n)\n"} />);
-    await userEvent.click(screen.getByRole("button", { name: "Approve" }));
-    expect(mockWrite).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 
-  it("reads the screen fresh at click time, not at render time", async () => {
-    let screenText = "  1. Yes\n  2. No\n"; // no cursor yet
+  it("re-reads the screen fresh at click time and does nothing if the option no longer matches", async () => {
+    let screenText = YES_NO_SCREEN;
     render(<PermissionGate ptyId="p1" getScreen={() => screenText} />);
-    screenText = YES_NO_SCREEN; // cursor now visible on Yes
-    await userEvent.click(screen.getByRole("button", { name: "Approve" }));
-    expect(mockWrite).toHaveBeenCalledWith("p1", "1\r");
+    // The prompt resolved to something unrelated between render and click —
+    // the click-time staleness guard must refuse to send a stale keystroke.
+    screenText = "● Wrote 1 line to file.txt\n";
+    await userEvent.click(screen.getByRole("button", { name: "Yes" }));
+    expect(mockWrite).not.toHaveBeenCalled();
+    expect(mockToastError).toHaveBeenCalledTimes(1);
   });
 
   it("calls onResolved once real keystrokes were sent, so the parent can dismiss immediately", async () => {
     const onResolved = vi.fn();
     render(<PermissionGate ptyId="p1" getScreen={() => YES_NO_SCREEN} onResolved={onResolved} />);
-    await userEvent.click(screen.getByRole("button", { name: "Approve" }));
+    await userEvent.click(screen.getByRole("button", { name: "Yes" }));
     expect(onResolved).toHaveBeenCalledTimes(1);
   });
 
-  it("does not call onResolved when the prompt shape can't be confidently read", async () => {
-    const onResolved = vi.fn();
-    render(
-      <PermissionGate ptyId="p1" getScreen={() => "Do you want to proceed? (y/n)\n"} onResolved={onResolved} />,
-    );
-    await userEvent.click(screen.getByRole("button", { name: "Approve" }));
-    expect(onResolved).not.toHaveBeenCalled();
+  it("shows a toast when the prompt shape can't be confidently read at click time", async () => {
+    let screenText = YES_NO_SCREEN;
+    render(<PermissionGate ptyId="p1" getScreen={() => screenText} />);
+    screenText = "● done\n";
+    await userEvent.click(screen.getByRole("button", { name: "Yes" }));
+    expect(mockToastError).toHaveBeenCalledTimes(1);
+    expect(mockToastError.mock.calls[0][0]).toMatch(/respond to it directly in the terminal/i);
   });
 
-  it("shows a toast when the prompt shape can't be confidently read", async () => {
+  it("shows a fallback hint instead of an actionless bar when the prompt shape can't be confidently read", () => {
     render(<PermissionGate ptyId="p1" getScreen={() => "Do you want to proceed? (y/n)\n"} />);
-    await userEvent.click(screen.getByRole("button", { name: "Approve" }));
-    expect(mockToastError).toHaveBeenCalledTimes(1);
-    expect(mockToastError.mock.calls[0][0]).toMatch(/approve\/deny it directly in the terminal/i);
+    expect(screen.getByText("Respond in the terminal")).toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 });
