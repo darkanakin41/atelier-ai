@@ -65,7 +65,7 @@ export function SkillDetail({ skill, serverAvailable, onBack, onInstall, onUpdat
           if (!loc?.present) {
             return (
               <button key={scope} type="button" onClick={() => onInstall(scope)}
-                className="rounded-sm border border-border bg-card/50 px-3 py-2 text-left font-mono text-[10px] hover:bg-muted/40">
+                className="rounded-sm border border-border bg-surface-1 px-3 py-2 text-left font-mono text-[10px] hover:bg-surface-2">
                 Install to {scope}
               </button>
             );
@@ -73,7 +73,7 @@ export function SkillDetail({ skill, serverAvailable, onBack, onInstall, onUpdat
           if (serverHash != null && loc.hash !== serverHash) {
             return (
               <button key={scope} type="button" onClick={() => onUpdate(scope)}
-                className="rounded-sm border border-signal-amber/30 bg-card/50 px-3 py-2 text-left font-mono text-[10px] text-signal-amber hover:bg-muted/40">
+                className="rounded-sm border border-signal-amber/30 bg-surface-1 px-3 py-2 text-left font-mono text-[10px] text-signal-amber hover:bg-surface-2">
                 Update {scope}
               </button>
             );
@@ -86,7 +86,7 @@ export function SkillDetail({ skill, serverAvailable, onBack, onInstall, onUpdat
             type="button"
             disabled={skill.server?.present || !localScope}
             onClick={() => localScope && onUpload(localScope)}
-            className="rounded-sm border border-border bg-card/50 px-3 py-2 text-left font-mono text-[10px] hover:bg-muted/40 disabled:opacity-30"
+            className="rounded-sm border border-border bg-surface-1 px-3 py-2 text-left font-mono text-[10px] hover:bg-surface-2 disabled:opacity-30"
           >
             Upload to server
           </button>

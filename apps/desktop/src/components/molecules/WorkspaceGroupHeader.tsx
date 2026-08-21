@@ -27,7 +27,7 @@ export function WorkspaceGroupHeader({ label, count, collapsed, onToggle, host, 
         type="button"
         onClick={onToggle}
         title={collapsed ? "Expand" : "Collapse"}
-        className="shrink-0 rounded p-1 transition-colors hover:bg-muted/40 hover:text-foreground"
+        className="shrink-0 rounded p-1 transition-colors hover:bg-surface-1 hover:text-foreground"
       >
         {collapsed ? <ChevronRight className="size-3 shrink-0" /> : <ChevronDown className="size-3 shrink-0" />}
       </button>
@@ -38,7 +38,7 @@ export function WorkspaceGroupHeader({ label, count, collapsed, onToggle, host, 
         title={onOpen ? `Open ${label}` : undefined}
         className={cn(
           "flex min-w-0 flex-1 items-center gap-1.5 rounded py-1 pr-2 text-left transition-colors",
-          onOpen && "hover:bg-muted/40 hover:text-foreground",
+          onOpen && "hover:bg-surface-1 hover:text-foreground",
         )}
       >
         <MachineIndicator host={host} className="size-2.5 shrink-0 text-subtle-foreground" />

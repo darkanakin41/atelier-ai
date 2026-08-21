@@ -340,7 +340,7 @@ export const SessionPane = memo(function SessionPane({
         <button
           type="button"
           onClick={(e) => { e.stopPropagation(); onSplit("horizontal"); }}
-          className="ml-auto rounded p-0.5 text-subtle-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+          className="ml-auto rounded p-0.5 text-subtle-foreground transition-colors hover:bg-surface-1 hover:text-foreground"
           tabIndex={-1}
           title="Split right"
         >
@@ -349,7 +349,7 @@ export const SessionPane = memo(function SessionPane({
         <button
           type="button"
           onClick={(e) => { e.stopPropagation(); onToggleFullscreen(); }}
-          className="rounded p-0.5 text-subtle-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+          className="rounded p-0.5 text-subtle-foreground transition-colors hover:bg-surface-1 hover:text-foreground"
           tabIndex={-1}
           title={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
         >
@@ -371,7 +371,7 @@ export const SessionPane = memo(function SessionPane({
             <button
               type="button"
               onClick={(e) => e.stopPropagation()}
-              className="flex size-4 shrink-0 items-center justify-center rounded text-subtle-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+              className="flex size-4 shrink-0 items-center justify-center rounded text-subtle-foreground transition-colors hover:bg-surface-1 hover:text-foreground"
               tabIndex={-1}
               title="More actions"
             >
@@ -446,7 +446,7 @@ export const SessionPane = memo(function SessionPane({
                 <button
                   type="button"
                   onClick={handleSaveNote}
-                  className="self-end rounded border border-border/40 px-2 py-0.5 text-[10px] font-medium transition-colors hover:bg-muted/60"
+                  className="self-end rounded border border-border/40 px-2 py-0.5 text-[10px] font-medium transition-colors hover:bg-surface-1"
                 >
                   Save
                 </button>

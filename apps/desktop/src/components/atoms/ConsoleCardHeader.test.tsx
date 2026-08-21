@@ -10,7 +10,7 @@ describe("ConsoleCardHeader", () => {
     expect(label.className).toBe(CONSOLE_HEADER_LABEL);
     const container = label.parentElement!;
     expect(container.tagName).toBe("DIV");
-    expect(container.className).toContain("bg-muted/25");
+    expect(container.className).toContain("bg-surface-1");
   });
 
   it("merges extra className on the static header and renders arbitrary children", () => {
@@ -21,14 +21,14 @@ describe("ConsoleCardHeader", () => {
     );
     const container = screen.getByText("child").parentElement!;
     expect(container.className).toContain("justify-end");
-    expect(container.className).toContain("bg-muted/25");
+    expect(container.className).toContain("bg-surface-1");
   });
 
   it("renders a button with a chevron and fires onToggle when collapsible", () => {
     const onToggle = vi.fn();
     render(<ConsoleCardHeader label="Tools" collapsed onToggle={onToggle} />);
     const button = screen.getByRole("button");
-    expect(button.className).toContain("hover:bg-muted/40");
+    expect(button.className).toContain("hover:bg-surface-2");
     expect(button.querySelector("svg")).toBeTruthy();
     fireEvent.click(button);
     expect(onToggle).toHaveBeenCalledTimes(1);

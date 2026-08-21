@@ -16,7 +16,7 @@ export function ToolItem({ label, title, onClick }: Props) {
         onClick={onClick}
         title={title}
         className={cn(
-          "group flex w-full items-center gap-2.5 px-3 py-2 text-left text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground",
+          "group flex w-full items-center gap-2.5 px-3 py-2 text-left text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground",
           CONSOLE_ROW_TEXT,
         )}
       >

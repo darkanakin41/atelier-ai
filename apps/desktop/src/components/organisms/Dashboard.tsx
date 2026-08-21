@@ -134,7 +134,7 @@ export function Dashboard({ onOpenProject }: Props) {
               key={p.id}
               type="button"
               onClick={() => onOpenProject(p.id)}
-              className="flex flex-col gap-2 rounded border border-border bg-card/40 p-4 text-left transition-colors hover:bg-muted/40"
+              className="flex flex-col gap-2 rounded border border-border bg-card/40 p-4 text-left transition-colors hover:bg-surface-1"
             >
               <div className="flex items-center gap-2">
                 <MachineIndicator host={p.host} className="size-3.5 shrink-0 text-subtle-foreground" />

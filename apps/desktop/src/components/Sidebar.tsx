@@ -104,7 +104,7 @@ export function Sidebar({ onNewWorkspace, onOpenWorkspace, width, collapsed, onO
                   title={ws.name}
                   className={cn(
                     "rounded p-1 transition-colors",
-                    active ? "bg-primary/10" : "hover:bg-muted/60",
+                    active ? "bg-primary/10" : "hover:bg-surface-2",
                   )}
                 >
                   <WorkspaceAvatar name={ws.name} status={status} />

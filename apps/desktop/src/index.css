@@ -61,6 +61,14 @@
     --color-faint-foreground: var(--faint-foreground);
     --color-destructive-foreground: var(--destructive-foreground);
 
+    /* Surface scale — four explicit depth steps, replacing the ad-hoc alpha
+       modifiers (`bg-card/50`, `bg-muted/40`, …) that used to stand in for
+       them with no consistent ordering. */
+    --color-surface-0: var(--surface-0);
+    --color-surface-1: var(--surface-1);
+    --color-surface-2: var(--surface-2);
+    --color-surface-3: var(--surface-3);
+
     --radius: var(--radius);
     --radius-sm: calc(var(--radius) * 0.75);
     --radius-md: var(--radius);
@@ -113,6 +121,16 @@
 
     --elevation-2: 0 4px 12px oklch(0 0 0 / 50%), 0 0 0 1px var(--border);
     --elevation-3: 0 16px 48px oklch(0 0 0 / 60%), 0 0 0 1px var(--border);
+
+    /* Surface scale — see the `@theme inline` registration above.
+         surface-0  background          — the app's base plane
+         surface-1  card                — rows and cards
+         surface-2  card mixed w/ fg    — popovers
+         surface-3  popover             — dialogs and the command palette */
+    --surface-0: var(--background);
+    --surface-1: var(--card);
+    --surface-2: color-mix(in srgb, var(--card) 88%, var(--foreground));
+    --surface-3: var(--popover);
 
     /* Sidebar mirrors card */
     --sidebar:                  var(--card);

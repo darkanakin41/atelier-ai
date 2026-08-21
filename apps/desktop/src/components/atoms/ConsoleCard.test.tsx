@@ -11,7 +11,7 @@ describe("ConsoleCard", () => {
     expect(el.className).toContain("overflow-hidden");
     expect(el.className).toContain("rounded-sm");
     expect(el.className).toContain("border-border");
-    expect(el.className).toContain("bg-card/50");
+    expect(el.className).toContain("bg-surface-1");
   });
 
   it("renders as a section when as='section' and merges extra classes", () => {
@@ -23,7 +23,7 @@ describe("ConsoleCard", () => {
     const el = screen.getByTestId("card");
     expect(el.tagName).toBe("SECTION");
     expect(el.className).toContain("mt-3");
-    expect(el.className).toContain("bg-card/50");
+    expect(el.className).toContain("bg-surface-1");
   });
 });
 

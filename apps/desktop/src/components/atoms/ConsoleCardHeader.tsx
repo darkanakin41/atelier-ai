@@ -20,7 +20,7 @@ export function ConsoleCardHeader({ label, collapsed, onToggle, className, child
         type="button"
         onClick={onToggle}
         className={cn(
-          "flex w-full items-center gap-2 bg-muted/25 px-3 py-2 text-left hover:bg-muted/40",
+          "flex w-full items-center gap-2 bg-surface-1 px-3 py-2 text-left hover:bg-surface-2",
           className,
         )}
       >
@@ -32,7 +32,7 @@ export function ConsoleCardHeader({ label, collapsed, onToggle, className, child
   }
 
   return (
-    <div className={cn("bg-muted/25 px-3 py-2", className)}>
+    <div className={cn("bg-surface-1 px-3 py-2", className)}>
       {labelNode}
       {children}
     </div>
