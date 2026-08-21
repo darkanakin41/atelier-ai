@@ -1,3 +1,14 @@
+## [2.0.17](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.0.16...v2.0.17) (2026-08-21)
+
+### Bug Fixes
+
+* **a11y:** add aria-expanded and aria-controls to disclosure toggles ([2ff31af](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/2ff31af286309661b6f6de1e054383211e75821e))
+* **explorer:** filter .git and gitignored entries from directory listings ([118808c](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/118808c8ddbd5eb1c57c91c466b23cdbaf2d94d8))
+
+### Documentation
+
+* **changelog:** sync v2.0.16 [skip ci] ([bb5530a](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/bb5530a589d3f260b9558527649fa1e3906f8aa5))
+
 ## [2.0.16](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.0.15...v2.0.16) (2026-08-21)
 
 ### Bug Fixes
