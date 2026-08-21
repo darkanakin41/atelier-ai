@@ -17,6 +17,8 @@ import { collectLeaves } from "@/lib/paneTree";
 import { sortWorkspaces, attentionSummary } from "@/lib/workspaceSort";
 import { groupWorkspaces } from "@/lib/workspaceGroups";
 import { WorkspaceGroupHeader } from "@/components/molecules/WorkspaceGroupHeader";
+import { useReducedMotion } from "@/lib/useReducedMotion";
+import { staggerDelayStyle } from "@/lib/staggerDelayStyle";
 
 type SidebarProps = {
   onNewWorkspace: () => void;
@@ -33,6 +35,7 @@ export function Sidebar({ onNewWorkspace, onOpenWorkspace, width, collapsed, onO
   const projects = useProjects((s) => s.projects);
   const [filter, setFilter] = useState("");
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
+  const reducedMotion = useReducedMotion();
 
   function toggleGroup(key: string) {
     setCollapsedGroups((prev) => {
@@ -57,7 +60,7 @@ export function Sidebar({ onNewWorkspace, onOpenWorkspace, width, collapsed, onO
         hasFlagged={sessions.some((s) => s.flagged)}
         hasExited={sessions.some((s) => s.status === "exited")}
         hasUnread={sessions.some((s) => s.unread)}
-        style={{ animationDelay: `${i * 30}ms` }}
+        style={staggerDelayStyle(i, 30, reducedMotion)}
         onOpen={() => onOpenWorkspace(ws.id)}
       />
     );

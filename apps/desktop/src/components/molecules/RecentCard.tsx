@@ -3,6 +3,8 @@ import { StatusDot } from "@/components/atoms/StatusDot";
 import { RemoteHostIcon } from "@/components/atoms/RemoteHostIcon";
 import { workspaceFolderLabel } from "@/lib/workspaceType";
 import { cn } from "@/lib/utils";
+import { useReducedMotion } from "@/lib/useReducedMotion";
+import { staggerDelayStyle } from "@/lib/staggerDelayStyle";
 import type { WorkspaceSnapshot } from "@/store/workspaces";
 
 type Props = {
@@ -16,10 +18,11 @@ type Props = {
 };
 
 export function RecentCard({ snapshot, exists, running, pinned, index, onOpen, onDismiss }: Props) {
+  const reducedMotion = useReducedMotion();
   return (
     <li
       className="animate-slide-up"
-      style={{ animationDelay: `${index * 35}ms` }}
+      style={staggerDelayStyle(index, 35, reducedMotion)}
     >
       <div
         className={cn(

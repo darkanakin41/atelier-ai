@@ -57,4 +57,23 @@ describe("RecentCard", () => {
     fireEvent.click(screen.getByText("My Project"));
     expect(onOpen).toHaveBeenCalledTimes(1);
   });
+
+  it("sets an animationDelay when reduced motion is not preferred", () => {
+    const { container } = render(<RecentCard {...DEFAULT_PROPS} index={2} />);
+    expect((container.querySelector("li") as HTMLLIElement).style.animationDelay).toBe("70ms");
+  });
+
+  it("omits animationDelay when prefers-reduced-motion is set", () => {
+    const original = window.matchMedia;
+    window.matchMedia = vi.fn().mockReturnValue({
+      matches: true,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }) as unknown as typeof window.matchMedia;
+
+    const { container } = render(<RecentCard {...DEFAULT_PROPS} index={2} />);
+    expect((container.querySelector("li") as HTMLLIElement).style.animationDelay).toBe("");
+
+    window.matchMedia = original;
+  });
 });
