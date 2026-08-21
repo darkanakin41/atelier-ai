@@ -12,7 +12,7 @@ import { shouldStartStatusWatcher, shouldStopStatusWatcher } from "./statusWatch
 import { sessionTitleTransport } from "./sessionTitleTransport";
 import { activateLocalAccount, activateRemoteAccount } from "./claudeAccounts";
 import type { SessionEvent } from "./sessionStatus";
-import { detectDevServer } from "./devServerDetector";
+import { createDevServerTracker } from "./devServerDetector";
 import { isHoverMouseReport } from "./mouseReports";
 import { useWorkspaces } from "@/store/workspaces";
 import { useClaudeAccounts } from "@/store/claudeAccounts";
@@ -213,8 +213,14 @@ export function usePtySession(
       if (isClaudeAgentSession) scheduleClassify();
 
       const textDecoder = new TextDecoder();
-      let detectionTail = "";          // rolling tail of last ~200 decoded chars
       let sawOutput = false;
+      const workspaceId = options.workspaceId;
+      const trackDevServer = workspaceId
+        ? createDevServerTracker(
+            (url) => useWorkspaces.getState().setDetectedPreviewUrl(workspaceId, url),
+            () => disposed,
+          )
+        : undefined;
 
       const onData = (bytes: Uint8Array) => {
         // A channel message already in flight can arrive after cleanup has run
@@ -227,14 +233,7 @@ export function usePtySession(
         }
         term.write(bytes);
         if (shouldScheduleClassify()) scheduleClassify();
-        if (options.workspaceId) {
-          const chunk = textDecoder.decode(bytes);
-          // Keep a short tail so URLs split across chunk boundaries are still detected
-          const haystack = detectionTail + chunk;
-          const detected = detectDevServer(haystack);
-          if (detected) useWorkspaces.getState().setDetectedPreviewUrl(options.workspaceId, detected);
-          detectionTail = haystack.length > 200 ? haystack.slice(-200) : haystack;
-        }
+        trackDevServer?.(textDecoder.decode(bytes));
       };
       unlistenExit = tauriTransport.onExit((id, exitCode) => {
         if (id !== ptySessionId || disposed) return;

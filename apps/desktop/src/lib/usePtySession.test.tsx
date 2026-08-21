@@ -154,7 +154,9 @@ describe("usePtySession", () => {
     mockStatus.onStatusCb = undefined;
     mockTitle.start.mockResolvedValue(undefined);
     mockTitle.onTitleCb = undefined;
-    mockInvoke.mockReset().mockResolvedValue(undefined);
+    mockInvoke.mockReset().mockImplementation((cmd: string) =>
+      cmd === "is_port_listening" ? Promise.resolve(true) : Promise.resolve(undefined),
+    );
     mockWorkspacesState.layouts = {};
     mockTransport.attach.mockReset().mockResolvedValue(false);
     mockTransport.start.mockImplementation((params, onData) => { capturedStartId = params.id; capturedDataHandler = onData; return Promise.resolve(undefined); });
@@ -1169,7 +1171,25 @@ describe("usePtySession", () => {
       await act(async () => {});
       const bytes = new TextEncoder().encode("Local: http://localhost:5173/\n");
       act(() => { capturedDataHandler?.(bytes); });
+      await act(async () => {});
       expect(mockSetDetectedPreviewUrl).toHaveBeenCalledWith("ws-1", "http://localhost:5173");
+    });
+
+    it("does not dispatch when the detected port is not actually listening", async () => {
+      mockInvoke.mockImplementation((cmd: string) =>
+        cmd === "is_port_listening" ? Promise.resolve(false) : Promise.resolve(undefined),
+      );
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      renderHook(() =>
+        usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], workspaceId: "ws-1" }),
+      );
+      await act(async () => {});
+      const bytes = new TextEncoder().encode("Local: http://localhost:5173/\n");
+      act(() => { capturedDataHandler?.(bytes); });
+      await act(async () => {});
+      expect(mockInvoke).toHaveBeenCalledWith("is_port_listening", { port: 5173 });
+      expect(mockSetDetectedPreviewUrl).not.toHaveBeenCalled();
     });
 
     it("does not dispatch when no URL is in the output", async () => {
@@ -1208,7 +1228,29 @@ describe("usePtySession", () => {
       const chunk2 = new TextEncoder().encode("host:5173/\n");
       act(() => { capturedDataHandler?.(chunk1); });
       act(() => { capturedDataHandler?.(chunk2); });
+      await act(async () => {});
       expect(mockSetDetectedPreviewUrl).toHaveBeenCalledWith("ws-1", "http://localhost:5173");
+    });
+
+    it("does not dispatch when the pane unmounts before the in-flight port check resolves", async () => {
+      let resolveListening: ((listening: boolean) => void) | undefined;
+      mockInvoke.mockImplementation((cmd: string) =>
+        cmd === "is_port_listening"
+          ? new Promise((resolve) => { resolveListening = resolve; })
+          : Promise.resolve(undefined),
+      );
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      const { unmount } = renderHook(() =>
+        usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], workspaceId: "ws-1" }),
+      );
+      await act(async () => {});
+      const bytes = new TextEncoder().encode("Local: http://localhost:5173/\n");
+      act(() => { capturedDataHandler?.(bytes); });
+      await act(async () => {});
+      unmount();
+      await act(async () => { resolveListening?.(true); });
+      expect(mockSetDetectedPreviewUrl).not.toHaveBeenCalled();
     });
   });
 
