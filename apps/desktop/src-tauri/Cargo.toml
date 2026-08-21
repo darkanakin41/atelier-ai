@@ -29,6 +29,12 @@ tauri-plugin-store = "2"
 tauri-plugin-clipboard-manager = "2"
 tauri-plugin-http = "2"
 tauri-plugin-notification = "2"
+# default-features off to drop native-tls: the project already standardises on
+# rustls (see the reqwest dep further down), so reuse that TLS stack for the
+# Sentry transport too instead of linking a second one. No tauri-plugin-sentry:
+# the frontend reports through @sentry/react directly, so that plugin's
+# webview-facing envelope/breadcrumb IPC commands would be unused surface.
+sentry = { version = "0.49", default-features = false, features = ["backtrace", "contexts", "panic", "reqwest", "rustls"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 portable-pty = "0.9"

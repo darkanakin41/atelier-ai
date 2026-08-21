@@ -201,6 +201,21 @@ export function SettingsScreen({
                   />
                 </div>
               </section>
+
+              <section className="flex flex-col gap-5 border-t border-border/40 pt-6">
+                <SettingsSectionHeader title="Privacy" scope="machine" />
+                <div className="flex flex-col gap-1.5">
+                  <ToggleRow
+                    id="settings-telemetry"
+                    label="Send crash & error reports to Sentry"
+                    checked={settings.telemetryEnabled}
+                    onChange={(v) => settings.update({ telemetryEnabled: v })}
+                  />
+                  <p className="font-mono text-micro text-subtle-foreground">
+                    Applies immediately in the app; native crash reporting needs a restart to pick up changes.
+                  </p>
+                </div>
+              </section>
             </TabsContent>
 
             <TabsContent value="machines" className="max-w-2xl">
