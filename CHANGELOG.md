@@ -1,3 +1,13 @@
+## [2.0.10](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.0.9...v2.0.10) (2026-08-21)
+
+### Bug Fixes
+
+* **a11y:** remove remaining colour-only state signals (WCAG 1.4.1) ([ed789ce](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/ed789ce495c671bec8ae3c75b9bc4609c051a9e3))
+
+### Documentation
+
+* **changelog:** sync v2.0.9 [skip ci] ([10ec61b](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/10ec61bae5cb923e77cce838615a8f469aaab14a))
+
 ## [2.0.9](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.0.8...v2.0.9) (2026-08-21)
 
 ### Bug Fixes
