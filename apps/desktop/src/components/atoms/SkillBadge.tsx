@@ -1,5 +1,4 @@
-import { cn } from "@/lib/utils";
-import { Eyebrow } from "@/components/atoms/Eyebrow";
+import { Chip, type ChipTone } from "@/components/atoms/Chip";
 import type { SkillBadge as Badge } from "@/lib/mergeSkills";
 
 const LABELS: Record<Badge, string> = {
@@ -9,17 +8,17 @@ const LABELS: Record<Badge, string> = {
   local: "Local",
 };
 
-const STYLES: Record<Badge, string> = {
-  available: "text-muted-foreground border-border",
-  installed: "text-pulse border-pulse/30",
-  update: "text-signal-amber border-signal-amber/30",
-  local: "text-sky border-sky/30",
+const TONES: Record<Badge, ChipTone> = {
+  available: "neutral",
+  installed: "success",
+  update: "warning",
+  local: "info",
 };
 
 export function SkillBadge({ badge }: { badge: Badge }) {
   return (
-    <Eyebrow className={cn("shrink-0 rounded border px-1.5 py-0.5", STYLES[badge])}>
+    <Chip tone={TONES[badge]} className="font-mono uppercase tracking-[0.12em]">
       {LABELS[badge]}
-    </Eyebrow>
+    </Chip>
   );
 }
