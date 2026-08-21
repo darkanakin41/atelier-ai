@@ -1,3 +1,17 @@
+## [2.0.13](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.0.12...v2.0.13) (2026-08-21)
+
+### Bug Fixes
+
+* **a11y:** add heading hierarchy and label aside landmarks (WCAG 1.3.1) ([325c32c](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/325c32c1d78275b1d719f9692d6c8f804c38f01d))
+* **a11y:** honour prefers-reduced-motion for JS-set stagger delays ([6af087f](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/6af087ff2eefbf6b9aa6289be17dd96f30124d68))
+* **a11y:** replace title-only tooltips with a focusable Tooltip primitive ([e00d302](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/e00d302bbdb1649635415ee257466f88dd44292b))
+* **a11y:** wire command palette input as a combobox over its listbox ([636db8d](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/636db8d8831664bf7f7db61a19973553ebf307a8))
+* **desktop:** surface loading and error states in ManagedAccountsSection ([2296d7c](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/2296d7c754385b6b7593ed6c9ee12444d413334b))
+
+### Documentation
+
+* **changelog:** sync v2.0.12 [skip ci] ([e338af5](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/e338af5980661078de6aa1c24d068ea93d503fa7))
+
 ## [2.0.12](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.0.11...v2.0.12) (2026-08-21)
 
 ### Bug Fixes
