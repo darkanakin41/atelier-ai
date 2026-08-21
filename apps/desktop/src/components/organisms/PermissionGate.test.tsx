@@ -145,4 +145,49 @@ describe("PermissionGate", () => {
     expect(screen.getByText("Respond in the terminal")).toBeInTheDocument();
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
+
+  describe("accessibility", () => {
+    it("exposes an alert role labelled by the prompt text, so screen readers announce it on mount", () => {
+      render(<PermissionGate ptyId="p1" toolName="Write" getScreen={() => YES_NO_SCREEN} />);
+      const alert = screen.getByRole("alert");
+      const label = screen.getByText("Needs you — Write");
+      expect(alert).toHaveAttribute("aria-labelledby", label.id);
+    });
+
+    it("moves focus to the first actionable button on mount", () => {
+      render(<PermissionGate ptyId="p1" getScreen={() => YES_NO_SCREEN} />);
+      expect(screen.getByRole("button", { name: "Yes" })).toHaveFocus();
+    });
+
+    it("does not steal focus when this pane isn't the active one", () => {
+      render(<PermissionGate ptyId="p1" getScreen={() => YES_NO_SCREEN} isActive={false} />);
+      expect(screen.getByRole("button", { name: "Yes" })).not.toHaveFocus();
+    });
+
+    it("focuses the first button once options populate, even if the initial read raced a not-yet-painted screen", () => {
+      let calls = 0;
+      const getScreen = () => {
+        calls += 1;
+        return calls === 1 ? "" : YES_NO_SCREEN;
+      };
+      render(<PermissionGate ptyId="p1" getScreen={getScreen} />);
+      expect(screen.getByRole("button", { name: "Yes" })).toHaveFocus();
+    });
+
+    it("does not re-steal focus back to the first button once the human has moved it elsewhere", () => {
+      vi.useFakeTimers();
+      try {
+        render(<PermissionGate ptyId="p1" getScreen={() => YES_NO_SCREEN} />);
+        const noButton = screen.getByRole("button", { name: "No" });
+        noButton.focus();
+        expect(noButton).toHaveFocus();
+
+        vi.advanceTimersByTime(500); // several REFRESH_MS polling ticks
+
+        expect(noButton).toHaveFocus();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
 });

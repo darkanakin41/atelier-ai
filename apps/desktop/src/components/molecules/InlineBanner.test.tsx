@@ -64,6 +64,26 @@ describe("InlineBanner", () => {
     expect(screen.getByRole("button", { name: "Dismiss handoff note" })).toBeInTheDocument();
   });
 
+  it("forwards role and aria-labelledby onto the root element when given", () => {
+    const { container } = render(
+      <InlineBanner tone="attention" role="alert" aria-labelledby="some-label-id">
+        <span id="some-label-id">Needs you</span>
+      </InlineBanner>,
+    );
+    expect(container.firstChild).toHaveAttribute("role", "alert");
+    expect(container.firstChild).toHaveAttribute("aria-labelledby", "some-label-id");
+  });
+
+  it("omits role and aria-labelledby when not given", () => {
+    const { container } = render(
+      <InlineBanner tone="attention">
+        <span>content</span>
+      </InlineBanner>,
+    );
+    expect(container.firstChild).not.toHaveAttribute("role");
+    expect(container.firstChild).not.toHaveAttribute("aria-labelledby");
+  });
+
   it("merges a custom className with the tone classes", () => {
     const { container } = render(
       <InlineBanner tone="attention" className="absolute top-7">
