@@ -1,3 +1,17 @@
+## [2.0.5](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.0.4...v2.0.5) (2026-08-21)
+
+### Bug Fixes
+
+* recognize Allow/Deny permission dialogs in PermissionGate ([a35747e](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/a35747ee08c37c80826485747a0977dcc51db3bb))
+
+### Documentation
+
+* **changelog:** sync v2.0.4 [skip ci] ([915e225](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/915e225f04ba5d072a63bf157dae164162cbc3a3))
+
+### Code Refactors
+
+* **desktop:** consolidate status dots onto StatusDot ([0cfaa01](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/0cfaa0168594a6ef841a71880e17123302062524))
+
 ## [2.0.4](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.0.3...v2.0.4) (2026-08-21)
 
 ### Documentation
