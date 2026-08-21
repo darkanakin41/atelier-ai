@@ -132,6 +132,17 @@ describe("ProjectScreen", () => {
     await waitFor(() => expect(DEFAULT_PROPS.onClose).toHaveBeenCalled());
   });
 
+  it("associates the FOLDER and AGENT labels with their controls, and the section heading with the default-agent picker", async () => {
+    const user = userEvent.setup();
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+
+    expect(screen.getByRole("radiogroup", { name: "Default agent" })).toBeInTheDocument();
+
+    await user.click(screen.getByText("New workspace"));
+    expect(screen.getByRole("combobox", { name: "FOLDER" })).toBeInTheDocument();
+    expect(screen.getByRole("radiogroup", { name: "AGENT" })).toBeInTheDocument();
+  });
+
   it("creates a workspace scoped to the project's folder list and opens it", async () => {
     const user = userEvent.setup();
     render(<ProjectScreen {...DEFAULT_PROPS} />);

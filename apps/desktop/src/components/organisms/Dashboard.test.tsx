@@ -86,6 +86,15 @@ describe("Dashboard", () => {
     expect(DEFAULT_PROPS.onOpenProject).toHaveBeenCalledWith("p1");
   });
 
+  it("associates the MACHINE and DEFAULT AGENT labels with their controls", async () => {
+    const user = userEvent.setup();
+    render(<Dashboard {...DEFAULT_PROPS} />);
+    await user.click(screen.getByText("New project"));
+
+    expect(screen.getByRole("combobox", { name: "MACHINE" })).toBeInTheDocument();
+    expect(screen.getByRole("radiogroup", { name: "DEFAULT AGENT" })).toBeInTheDocument();
+  });
+
   it("creates a local project and opens it", async () => {
     const user = userEvent.setup();
     render(<Dashboard {...DEFAULT_PROPS} />);
