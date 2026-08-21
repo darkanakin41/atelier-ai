@@ -255,9 +255,13 @@ export const SessionPane = memo(function SessionPane({
       )}
 
       {/* Derived pane identity accent — a thin edge strip, never a fill, so it
-          doesn't compete with the status ring/dot conventions. */}
+          doesn't compete with the status ring/dot conventions. Decorative
+          only: the same identity is always exposed as visible text via
+          PaneIdentityBadge in the header, so this strip never carries the
+          identity through hue alone. */}
       {identity && (
         <div
+          aria-hidden="true"
           className="absolute inset-y-0 left-0 z-10 w-[3px]"
           style={{ backgroundColor: identity.color }}
         />

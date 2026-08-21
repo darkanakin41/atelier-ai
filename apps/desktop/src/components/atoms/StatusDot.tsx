@@ -25,7 +25,7 @@ const TONE_GLOW: Record<StatusDotTone, string> = {
   amber: "var(--signal-amber-glow)",
 };
 
-type SizeAndClassName = { size?: StatusDotSize; className?: string };
+type SizeAndClassName = { size?: StatusDotSize; className?: string; label?: string };
 
 type Props = SizeAndClassName &
   (
@@ -37,10 +37,12 @@ export function StatusDot(props: Props) {
   const size = props.size ?? "sm";
 
   if ("tone" in props && props.tone) {
-    const { tone, animate = false, className } = props;
+    const { tone, animate = false, className, label } = props;
     return (
       <span
-        aria-label={tone}
+        role="img"
+        aria-label={label ?? tone}
+        title={label}
         className={cn(
           "inline-block shrink-0 rounded-full",
           SIZE_CLASS[size],
@@ -52,10 +54,12 @@ export function StatusDot(props: Props) {
     );
   }
 
-  const { status, className } = props;
+  const { status, className, label } = props;
   return (
     <span
-      aria-label={status}
+      role="img"
+      aria-label={label ?? status}
+      title={label}
       className={cn(
         "inline-block shrink-0 rounded-full",
         SIZE_CLASS[size],

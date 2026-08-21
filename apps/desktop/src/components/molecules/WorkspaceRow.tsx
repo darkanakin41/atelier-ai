@@ -133,7 +133,11 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, blockedC
                 {blockedCount}
               </span>
             ) : (status === "done" || hasUnread) ? (
-              <StatusDot status="done" size="md" />
+              <StatusDot
+                status="done"
+                size="md"
+                label={status === "done" ? "Session done" : "Unread messages"}
+              />
             ) : null}
 
             {workspace.muted && (
