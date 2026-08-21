@@ -1,4 +1,5 @@
 import { cn } from "@/lib/utils";
+import { Chip, type ChipTone } from "@/components/atoms/Chip";
 import { Eyebrow } from "@/components/atoms/Eyebrow";
 
 export type SettingsScope = "machine" | "synced";
@@ -8,9 +9,9 @@ const SCOPE_LABEL: Record<SettingsScope, string> = {
   synced: "Synced",
 };
 
-const SCOPE_PILL_CLASS: Record<SettingsScope, string> = {
-  machine: "border-faint-foreground text-muted-foreground",
-  synced: "border-sky/40 text-sky",
+const SCOPE_TONE: Record<SettingsScope, ChipTone> = {
+  machine: "muted",
+  synced: "info",
 };
 
 export function SettingsSectionHeader({ title, scope }: { title: string; scope: SettingsScope }) {
@@ -19,14 +20,15 @@ export function SettingsSectionHeader({ title, scope }: { title: string; scope: 
       <Eyebrow size="md" className="font-semibold text-foreground">
         {title}
       </Eyebrow>
-      <span
+      <Chip
+        tone={SCOPE_TONE[scope]}
         className={cn(
-          "rounded-full border px-1.5 py-0.5 font-mono text-[8px] font-medium tracking-[0.1em] uppercase",
-          SCOPE_PILL_CLASS[scope],
+          "font-mono font-medium tracking-[0.1em] uppercase",
+          scope === "machine" && "text-muted-foreground",
         )}
       >
         {SCOPE_LABEL[scope]}
-      </span>
+      </Chip>
     </div>
   );
 }

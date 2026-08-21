@@ -17,4 +17,9 @@ describe("SettingsSectionHeader", () => {
     render(<SettingsSectionHeader title="Workspace Defaults" scope="synced" />);
     expect(screen.getByText("Synced")).toBeInTheDocument();
   });
+
+  it("keeps the machine scope's original text color, overriding the shared muted tone", () => {
+    render(<SettingsSectionHeader title="Appearance" scope="machine" />);
+    expect(screen.getByText("This machine")).toHaveClass("text-muted-foreground");
+  });
 });

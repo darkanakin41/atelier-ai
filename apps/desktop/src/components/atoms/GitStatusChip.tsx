@@ -1,4 +1,5 @@
 import { cn } from "@/lib/utils";
+import { Chip } from "@/components/atoms/Chip";
 
 type Props = {
   status: string;
@@ -17,14 +18,15 @@ function colorFor(status: string) {
 export function GitStatusChip({ status, className }: Props) {
   const color = colorFor(status);
   return (
-    <span
-      className={cn(
-        "flex size-[15px] shrink-0 items-center justify-center rounded-sm text-[8.5px] font-bold leading-none",
-        className,
-      )}
+    <Chip
+      tone="custom"
+      variant="filled"
+      shape="square"
+      size="xs"
+      className={cn("font-bold leading-none", className)}
       style={{ color, backgroundColor: `color-mix(in srgb, ${color} 16%, transparent)` }}
     >
       {status}
-    </span>
+    </Chip>
   );
 }
