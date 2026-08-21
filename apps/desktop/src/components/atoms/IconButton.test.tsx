@@ -52,6 +52,21 @@ describe("IconButton", () => {
     expect(screen.getByRole("button", { name: "Close" }).querySelector("svg")).toHaveClass("size-4");
   });
 
+  it("applies hit-slop to the xs size so the tap target clears 24px", () => {
+    render(<IconButton icon={X} label="Close" size="xs" />);
+    expect(screen.getByRole("button", { name: "Close" })).toHaveClass("relative", "after:absolute", "after:-inset-1.5");
+  });
+
+  it("applies a smaller hit-slop inset for the sm size", () => {
+    render(<IconButton icon={X} label="Close" size="sm" />);
+    expect(screen.getByRole("button", { name: "Close" })).toHaveClass("relative", "after:absolute", "after:-inset-1");
+  });
+
+  it("does not apply hit-slop to the md/lg sizes, which already have a >=24px box", () => {
+    render(<IconButton icon={X} label="Close" size="md" />);
+    expect(screen.getByRole("button", { name: "Close" })).not.toHaveClass("after:absolute");
+  });
+
   it("forwards a ref to the underlying button element", () => {
     let ref: HTMLButtonElement | null = null;
     render(

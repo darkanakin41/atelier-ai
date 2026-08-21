@@ -17,6 +17,8 @@ import { defaultScreenshotFilename } from "@/lib/screenshotFilename";
 import { dataUrlToBase64 } from "@/lib/dataUrlBase64";
 import { localOrRemote } from "@/lib/workspaceIpc";
 import { parseError } from "@/lib/error";
+import { ICON_HIT } from "@/lib/iconHit";
+import { cn } from "@/lib/utils";
 import { SOFT_NEWLINE } from "@/lib/terminalInput";
 import { useLastFocusedTerminalPane } from "@/store/workspaces";
 import { useSettings } from "@/store/settings";
@@ -135,7 +137,7 @@ export function PreviewPaneBody({ paneId, workspaceId, folder, url, detectedUrl,
               type="button"
               onClick={goBack}
               disabled={!canGoBack}
-              className="text-subtle-foreground transition-colors hover:text-foreground disabled:pointer-events-none disabled:opacity-30"
+              className={cn(ICON_HIT, "text-subtle-foreground transition-colors hover:text-foreground disabled:pointer-events-none disabled:opacity-30")}
               aria-label="Go back"
             >
               <span className="text-micro">‹</span>
@@ -149,7 +151,7 @@ export function PreviewPaneBody({ paneId, workspaceId, folder, url, detectedUrl,
               type="button"
               onClick={goForward}
               disabled={!canGoForward}
-              className="text-subtle-foreground transition-colors hover:text-foreground disabled:pointer-events-none disabled:opacity-30"
+              className={cn(ICON_HIT, "text-subtle-foreground transition-colors hover:text-foreground disabled:pointer-events-none disabled:opacity-30")}
               aria-label="Go forward"
             >
               <span className="text-micro">›</span>
@@ -162,7 +164,7 @@ export function PreviewPaneBody({ paneId, workspaceId, folder, url, detectedUrl,
             <button
               type="button"
               onClick={reload}
-              className="text-subtle-foreground transition-colors hover:text-foreground"
+              className={cn(ICON_HIT, "text-subtle-foreground transition-colors hover:text-foreground")}
               aria-label="Reload preview"
             >
               <span className="text-micro">⟳</span>
@@ -186,7 +188,7 @@ export function PreviewPaneBody({ paneId, workspaceId, folder, url, detectedUrl,
               <button
                 type="button"
                 onClick={() => void openUrl(resolvedUrl)}
-                className="text-subtle-foreground transition-colors hover:text-foreground"
+                className={cn(ICON_HIT, "text-subtle-foreground transition-colors hover:text-foreground")}
                 aria-label="Open in default browser"
               >
                 <ExternalLink className="size-2.5" />
@@ -200,7 +202,7 @@ export function PreviewPaneBody({ paneId, workspaceId, folder, url, detectedUrl,
             <button
               type="button"
               onClick={toggleGrabMode}
-              className={`transition-colors ${grabArmed ? "text-signal-amber hover:brightness-125" : "text-subtle-foreground hover:text-foreground"}`}
+              className={cn(ICON_HIT, "transition-colors", grabArmed ? "text-signal-amber hover:brightness-125" : "text-subtle-foreground hover:text-foreground")}
               aria-label={grabArmed ? "Exit grab mode" : "Enter grab mode"}
               aria-pressed={grabArmed}
             >

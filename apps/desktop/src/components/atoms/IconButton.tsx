@@ -11,9 +11,22 @@ type Props = {
   size?: IconButtonSize;
 } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, "title" | "aria-label">;
 
+// xs/sm stay visually small (compact toolbars), so their hit area is grown past
+// their visible box via an invisible ::after rather than padding — same
+// hit-slop pattern as ui/switch.tsx — to clear the WCAG 2.5.8 24px minimum.
+// The full "after:-inset-*" utility must stay a literal string (not built via
+// interpolation) so Tailwind's static class scanner can see it.
+const HIT_SLOP_BASE = "relative after:absolute after:content-['']";
+
 const SIZE_STYLES: Record<IconButtonSize, { box: string; icon: string }> = {
-  xs: { box: "p-0.5 text-subtle-foreground hover:bg-surface-1 hover:text-foreground", icon: "size-2.5" },
-  sm: { box: "p-0.5 text-subtle-foreground hover:bg-surface-1 hover:text-foreground", icon: "size-3" },
+  xs: {
+    box: `p-0.5 text-subtle-foreground hover:bg-surface-1 hover:text-foreground ${HIT_SLOP_BASE} after:-inset-1.5`,
+    icon: "size-2.5",
+  },
+  sm: {
+    box: `p-0.5 text-subtle-foreground hover:bg-surface-1 hover:text-foreground ${HIT_SLOP_BASE} after:-inset-1`,
+    icon: "size-3",
+  },
   md: { box: "flex size-6 items-center justify-center text-muted-foreground hover:bg-surface-1 hover:text-foreground", icon: "size-3" },
   lg: { box: "flex size-7 items-center justify-center text-muted-foreground hover:bg-surface-1 hover:text-foreground", icon: "size-4" },
 };
