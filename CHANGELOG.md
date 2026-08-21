@@ -1,3 +1,14 @@
+## [2.0.9](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.0.8...v2.0.9) (2026-08-21)
+
+### Bug Fixes
+
+* **a11y:** make SortableHeader accessible and align numeric columns ([d8ca17a](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/d8ca17a4366d1758694d289f1138e5b4c0c9d92d))
+* **a11y:** route icon-only buttons through IconButton with required label ([3885168](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/3885168a85a7871d8c497bdb348fdcbd7848e991))
+
+### Documentation
+
+* **changelog:** sync v2.0.8 [skip ci] ([d0182fb](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/d0182fbdb1d75be61986fec65d83f52a26516244))
+
 ## [2.0.8](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.0.7...v2.0.8) (2026-08-21)
 
 ### Documentation
