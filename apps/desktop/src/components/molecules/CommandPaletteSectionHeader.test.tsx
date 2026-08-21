@@ -7,4 +7,9 @@ describe("CommandPaletteSectionHeader", () => {
     render(<CommandPaletteSectionHeader label="Actions" />);
     expect(screen.getByText("Actions")).toBeInTheDocument();
   });
+
+  it("marks the header as presentation so it isn't exposed as an invalid listbox child", () => {
+    render(<CommandPaletteSectionHeader label="Actions" />);
+    expect(screen.getByText("Actions").closest("li")).toHaveAttribute("role", "presentation");
+  });
 });

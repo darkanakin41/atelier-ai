@@ -6,6 +6,8 @@ import { CommandPaletteWorkspaceItem, type WorkspaceItem } from "@/components/mo
 import { CommandPaletteGhostItem } from "@/components/molecules/CommandPaletteGhostItem";
 import { CommandPaletteActionItem } from "@/components/molecules/CommandPaletteActionItem";
 import { CommandPaletteSectionHeader } from "@/components/molecules/CommandPaletteSectionHeader";
+import { CommandPaletteOptionRow } from "@/components/molecules/CommandPaletteOptionRow";
+import { CommandPaletteDivider } from "@/components/molecules/CommandPaletteDivider";
 import { CommandPaletteMruItem, type MruItem } from "@/components/molecules/CommandPaletteMruItem";
 import { Dialog, DialogOverlay, DialogPortal, DialogTitle } from "@/components/ui/dialog";
 import { useWorkspaces, findOrCreateProjectByFolder } from "@/store/workspaces";
@@ -239,7 +241,12 @@ export function CommandPalette({
             <input
               ref={inputRef}
               id="command-palette-input"
+              role="combobox"
               aria-label="Search workspaces"
+              aria-expanded={!isEmpty}
+              aria-controls="command-palette-list"
+              aria-activedescendant={selected >= 0 ? `cp-opt-${selected}` : undefined}
+              aria-autocomplete="list"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={handleKeyDown}
@@ -255,7 +262,7 @@ export function CommandPalette({
           {isEmpty ? (
             <EmptyState title={`No matches for "${query.trim()}"`} className="px-4 py-6 text-center" />
           ) : (
-            <ul ref={listRef} className="max-h-[min(24rem,60vh)] overflow-y-auto overscroll-contain scroll-py-2 py-2" role="listbox" aria-label="Workspaces">
+            <ul ref={listRef} id="command-palette-list" className="max-h-[min(24rem,60vh)] overflow-y-auto overscroll-contain scroll-py-2 py-2" role="listbox" aria-label="Results">
               {mruItems.length > 0 && <CommandPaletteSectionHeader label="Recent sessions" />}
 
               {mruItems.map((item, offset) => {
@@ -263,18 +270,18 @@ export function CommandPalette({
                 const i = mruStart + offset;
                 const isActive = i === selected;
                 return (
-                  <li key={mru.id} role="option" aria-selected={isActive} data-index={i}>
+                  <CommandPaletteOptionRow key={mru.id} id={`cp-opt-${i}`} isActive={isActive} index={i}>
                     <CommandPaletteMruItem
                       item={mru}
                       isActive={isActive}
                       onActivate={() => { jumpToSession(mru.workspaceId, mru.sessionId); onClose(); }}
                       onHover={() => setActiveIndex(i)}
                     />
-                  </li>
+                  </CommandPaletteOptionRow>
                 );
               })}
 
-              {showMruDivider && <li className="mx-4 my-1 h-px bg-border/60" role="separator" />}
+              {showMruDivider && <CommandPaletteDivider />}
 
               {wsItems.length > 0 && <CommandPaletteSectionHeader label="Workspaces" />}
 
@@ -283,7 +290,7 @@ export function CommandPalette({
                 const i = wsStart + offset;
                 const isActive = i === selected;
                 return (
-                  <li key={ws.id} role="option" aria-selected={isActive} data-index={i}>
+                  <CommandPaletteOptionRow key={ws.id} id={`cp-opt-${i}`} isActive={isActive} index={i}>
                     <CommandPaletteWorkspaceItem
                       item={ws}
                       isActive={isActive}
@@ -291,11 +298,11 @@ export function CommandPalette({
                       onActivate={() => { onSelectWorkspace(ws.id); onClose(); }}
                       onHover={() => setActiveIndex(i)}
                     />
-                  </li>
+                  </CommandPaletteOptionRow>
                 );
               })}
 
-              {showGhostDivider && <li className="mx-4 my-1 h-px bg-border/60" role="separator" />}
+              {showGhostDivider && <CommandPaletteDivider />}
 
               {ghostItems.length > 0 && <CommandPaletteSectionHeader label="Recent" />}
 
@@ -304,7 +311,7 @@ export function CommandPalette({
                 const i = ghostStart + offset;
                 const isActive = i === selected;
                 return (
-                  <li key={ghost.id} role="option" aria-selected={isActive} data-index={i}>
+                  <CommandPaletteOptionRow key={ghost.id} id={`cp-opt-${i}`} isActive={isActive} index={i}>
                     <CommandPaletteGhostItem
                       item={ghost}
                       isActive={isActive}
@@ -312,11 +319,11 @@ export function CommandPalette({
                       onActivate={() => void openGhost(ghost)}
                       onHover={() => setActiveIndex(i)}
                     />
-                  </li>
+                  </CommandPaletteOptionRow>
                 );
               })}
 
-              {showActionDivider && <li className="mx-4 my-1 h-px bg-border/60" role="separator" />}
+              {showActionDivider && <CommandPaletteDivider />}
 
               {actionItems.length > 0 && <CommandPaletteSectionHeader label="Actions" />}
 
@@ -325,14 +332,14 @@ export function CommandPalette({
                 const i = actionStart + offset;
                 const isActive = i === selected;
                 return (
-                  <li key={act.id} role="option" aria-selected={isActive} data-index={i}>
+                  <CommandPaletteOptionRow key={act.id} id={`cp-opt-${i}`} isActive={isActive} index={i}>
                     <CommandPaletteActionItem
                       item={act}
                       isActive={isActive}
                       query={query}
                       onHover={() => setActiveIndex(i)}
                     />
-                  </li>
+                  </CommandPaletteOptionRow>
                 );
               })}
             </ul>

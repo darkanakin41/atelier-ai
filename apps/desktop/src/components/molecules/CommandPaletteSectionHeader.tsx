@@ -6,7 +6,7 @@ type Props = {
 
 export function CommandPaletteSectionHeader({ label }: Props) {
   return (
-    <li className="px-4 pb-1 pt-1.5">
+    <li role="presentation" className="px-4 pb-1 pt-1.5">
       <Eyebrow tone="section" className="font-medium">{label}</Eyebrow>
     </li>
   );
