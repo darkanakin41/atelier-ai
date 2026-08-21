@@ -1,3 +1,13 @@
+## [2.0.4](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.0.3...v2.0.4) (2026-08-21)
+
+### Documentation
+
+* **changelog:** sync v2.0.3 [skip ci] ([8c7e5c5](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/8c7e5c5a9abf1653aaec90abd2839c74c34a2752))
+
+### Code Refactors
+
+* **design:** define a surface scale and migrate ad-hoc alpha classes ([684ec1f](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/684ec1fe0be71054038cdd02d3cdb412dfe2e588))
+
 ## [2.0.3](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.0.2...v2.0.3) (2026-08-21)
 
 ### Documentation
