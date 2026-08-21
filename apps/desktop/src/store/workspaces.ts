@@ -280,7 +280,13 @@ type State = {
   runScript: (workspaceId: string, spec: PaneCommandSpec) => void;
   addLogSession: (workspaceId: string, spec: PaneCommandSpec) => void;
   openFile: (workspaceId: string, file: { name: string; path: string }) => void;
-  splitPane: (workspaceId: string, sessionId: string, direction: SplitDirection, kind: Session["kind"]) => void;
+  splitPane: (
+    workspaceId: string,
+    sessionId: string,
+    direction: SplitDirection,
+    kind: Session["kind"],
+    override?: LaunchOptions,
+  ) => void;
   closeSession: (workspaceId: string, sessionId: string) => void;
   focusSession: (workspaceId: string, sessionId: string) => void;
   dropSession: (workspaceId: string, sourceId: string, targetId: string, zone: DropZone) => void;
@@ -460,14 +466,19 @@ function markSessionFlagOnce(
   if (nextLayouts) void persistSessions(nextLayouts, get().restorable);
 }
 
-function addSessionOfKind(
+// Shared by addSessionOfKind and splitPane: both create a session, resolve its
+// launch options from the workspace's defaults, and splice it into the layout —
+// they differ only in which pane they split off (resolveAnchor) and the direction.
+function spawnSession(
   set: StoreApi<State>["setState"],
+  get: StoreApi<State>["getState"],
   workspaceId: string,
+  resolveAnchor: (layout: WorkspaceLayout) => string,
+  direction: SplitDirection,
   kind: Session["kind"],
   override?: LaunchOptions,
   initialPrompt?: string,
 ) {
-  const direction: SplitDirection = kind === "terminal" ? "horizontal" : "vertical";
   let nextLayouts: Record<string, WorkspaceLayout> | undefined;
   let nextWorkspaces: Workspace[] | undefined;
   set((s) => {
@@ -476,7 +487,7 @@ function addSessionOfKind(
     const ws = s.workspaces.find((w) => w.id === workspaceId);
     const launchOptions = kind === "agent" ? resolveLaunchOptions(ws?.launchDefaults, override) : undefined;
     const session = makeSession(kind, launchOptions, initialPrompt);
-    const root: PaneNode = splitOrSeed(layout, layout.activeSessionId, direction, session);
+    const root: PaneNode = splitOrSeed(layout, resolveAnchor(layout), direction, session);
     nextWorkspaces = s.workspaces.map((w) =>
       w.id === workspaceId ? { ...w, sessionCount: sessionCountOf(root) } : w,
     );
@@ -485,7 +496,19 @@ function addSessionOfKind(
     return { workspaces: nextWorkspaces, layouts: nextLayouts, lastFocusedTerminalPane };
   });
   if (nextWorkspaces) void persistCache(nextWorkspaces);
-  if (nextLayouts) void persistSessions(nextLayouts, useWorkspaces.getState().restorable);
+  if (nextLayouts) void persistSessions(nextLayouts, get().restorable);
+}
+
+function addSessionOfKind(
+  set: StoreApi<State>["setState"],
+  get: StoreApi<State>["getState"],
+  workspaceId: string,
+  kind: Session["kind"],
+  override?: LaunchOptions,
+  initialPrompt?: string,
+) {
+  const direction: SplitDirection = kind === "terminal" ? "horizontal" : "vertical";
+  spawnSession(set, get, workspaceId, (layout) => layout.activeSessionId, direction, kind, override, initialPrompt);
 }
 
 export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) => ({
@@ -751,9 +774,9 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
     void persistActiveId(undefined);
   },
 
-  addSession: (workspaceId, override) => addSessionOfKind(set, workspaceId, "agent", override),
+  addSession: (workspaceId, override) => addSessionOfKind(set, get, workspaceId, "agent", override),
 
-  addTerminalSession: (workspaceId) => addSessionOfKind(set, workspaceId, "terminal"),
+  addTerminalSession: (workspaceId) => addSessionOfKind(set, get, workspaceId, "terminal"),
 
   runScript: (workspaceId, spec) => {
     let nextLayouts: Record<string, WorkspaceLayout> | undefined;
@@ -851,23 +874,8 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
     else if (focusedExisting) schedulePersist();
   },
 
-  splitPane: (workspaceId, sessionId, direction, kind) => {
-    let nextLayouts: Record<string, WorkspaceLayout> | undefined;
-    let nextWorkspaces: Workspace[] | undefined;
-    set((s) => {
-      const layout = s.layouts[workspaceId];
-      if (!layout) return s;
-      const session = makeSession(kind);
-      const root: PaneNode = splitOrSeed(layout, sessionId, direction, session);
-      nextWorkspaces = s.workspaces.map((w) =>
-        w.id === workspaceId ? { ...w, sessionCount: sessionCountOf(root) } : w,
-      );
-      nextLayouts = { ...s.layouts, [workspaceId]: { root, activeSessionId: session.sessionId } };
-      const lastFocusedTerminalPane = trackTerminalFocus(s.lastFocusedTerminalPane, workspaceId, session);
-      return { workspaces: nextWorkspaces, layouts: nextLayouts, lastFocusedTerminalPane };
-    });
-    if (nextWorkspaces) void persistCache(nextWorkspaces);
-    if (nextLayouts) void persistSessions(nextLayouts, get().restorable);
+  splitPane: (workspaceId, sessionId, direction, kind, override) => {
+    spawnSession(set, get, workspaceId, () => sessionId, direction, kind, override);
   },
 
   closeSession: (workspaceId, sessionId) => {
