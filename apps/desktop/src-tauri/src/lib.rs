@@ -42,7 +42,6 @@ pub fn run() {
             app.manage(commands::preview::BrowserProcessState::default());
             app.manage(commands::scrollback::ScrollbackLocks::default());
             app.manage(commands::session_title::TitleWatcherMap::default());
-            app.manage(commands::context_inspector::ContextWatcherMap::default());
             app.manage(commands::ssh::SshForwardMap::default());
 
             // WebView2 intercepts Ctrl+F/Ctrl+P/F3/etc. as native "browser accelerator
@@ -179,9 +178,6 @@ pub fn run() {
             commands::status_watch::status_watch_remote_stop,
             commands::session_title::session_title_watch_start,
             commands::session_title::session_title_watch_stop,
-            commands::context_inspector::read_session_context,
-            commands::context_inspector::context_watch_start,
-            commands::context_inspector::context_watch_stop,
             commands::preview::preview_open,
             commands::preview::preview_close,
             commands::preview::preview_navigate,
