@@ -1,3 +1,14 @@
+## [2.0.20](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.0.19...v2.0.20) (2026-08-21)
+
+### Bug Fixes
+
+* **desktop:** make the Launch button start a session ([8efe41f](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/8efe41fd6551391bf26f6e0a2c4abf6c19401277))
+* **desktop:** send showIgnored camelCase to local_read_dir command ([1c8e246](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/1c8e2464bc6ba56bbc9477d9d63a3360b69527ac))
+
+### Documentation
+
+* **changelog:** sync v2.0.19 [skip ci] ([6787057](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/6787057ee6a080895b0bfe2f1b3a78e9ce072d81))
+
 ## [2.0.19](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.0.18...v2.0.19) (2026-08-21)
 
 ### Bug Fixes
