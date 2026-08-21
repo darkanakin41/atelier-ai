@@ -1,8 +1,20 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderHook, waitFor } from "@testing-library/react";
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
+
+let focusHandler: ((focused: boolean) => void) | undefined;
+vi.mock("@/lib/useWindowFocusChanged", () => ({
+  useWindowFocusChanged: vi.fn((handler: (focused: boolean) => void) => {
+    focusHandler = handler;
+  }),
+}));
+
+let exitHandler: (() => void) | undefined;
+const mockUnlistenExit = vi.fn();
+const mockTransport = vi.hoisted(() => ({ onExit: vi.fn() }));
+vi.mock("./SessionManager", () => ({ default: mockTransport }));
 
 import { useUsageWarning, quotaIndicator } from "./useUsageWarning";
 import type { RateLimitStatus } from "./rateLimits";
@@ -29,6 +41,17 @@ const RECENTLY = new Date(Date.now() - 5 * 86_400_000).toISOString().slice(0, 10
 
 beforeEach(() => {
   invoke.mockReset();
+  focusHandler = undefined;
+  exitHandler = undefined;
+  mockUnlistenExit.mockReset();
+  mockTransport.onExit.mockReset().mockImplementation((handler: () => void) => {
+    exitHandler = handler;
+    return mockUnlistenExit;
+  });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe("useUsageWarning — heuristic fallback (no usable quota data)", () => {
@@ -102,6 +125,144 @@ describe("useUsageWarning — real quota data", () => {
     const { result } = renderHook(() => useUsageWarning());
     await waitFor(() => expect(result.current.source).toBe("quota"));
     expect(result.current.level).toBe("none");
+  });
+});
+
+describe("useUsageWarning — refresh triggers", () => {
+  it("re-polls rate limits every 60s", async () => {
+    vi.useFakeTimers();
+    mockInvoke({
+      rateLimits: { status: "available", fiveHour: { percent: 10, resetsAt: null }, sevenDay: null },
+    });
+    renderHook(() => useUsageWarning());
+    await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith("read_local_rate_limits"));
+    invoke.mockClear();
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(invoke).toHaveBeenCalledWith("read_local_rate_limits");
+    expect(invoke).not.toHaveBeenCalledWith("read_local_usage");
+  });
+
+  it("re-polls local usage every 5 minutes", async () => {
+    vi.useFakeTimers();
+    mockInvoke({ localUsage: { days: [day(RECENTLY, 100), day(TODAY, 10)] } });
+    renderHook(() => useUsageWarning());
+    await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith("read_local_usage"));
+    invoke.mockClear();
+
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(invoke).toHaveBeenCalledWith("read_local_usage");
+  });
+
+  it("re-fetches rate limits when the window regains focus", async () => {
+    mockInvoke();
+    renderHook(() => useUsageWarning());
+    await waitFor(() => expect(focusHandler).toBeDefined());
+    invoke.mockClear();
+
+    focusHandler!(true);
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("read_local_rate_limits"));
+  });
+
+  it("does not re-fetch when the window loses focus", async () => {
+    mockInvoke();
+    renderHook(() => useUsageWarning());
+    await waitFor(() => expect(focusHandler).toBeDefined());
+    invoke.mockClear();
+
+    focusHandler!(false);
+    await Promise.resolve();
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it("re-fetches rate limits after an agent session exits", async () => {
+    mockInvoke();
+    renderHook(() => useUsageWarning());
+    await waitFor(() => expect(exitHandler).toBeDefined());
+    invoke.mockClear();
+
+    exitHandler!();
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("read_local_rate_limits"));
+  });
+
+  it("unsubscribes the PTY-exit listener on unmount", async () => {
+    mockInvoke();
+    const { unmount } = renderHook(() => useUsageWarning());
+    await waitFor(() => expect(exitHandler).toBeDefined());
+
+    unmount();
+    expect(mockUnlistenExit).toHaveBeenCalled();
+  });
+
+  it("stops polling once unmounted", async () => {
+    vi.useFakeTimers();
+    mockInvoke();
+    const { unmount } = renderHook(() => useUsageWarning());
+    await vi.waitFor(() => expect(invoke).toHaveBeenCalled());
+
+    unmount();
+    invoke.mockClear();
+
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it("ignores a quota response that resolves after a newer request was already issued", async () => {
+    let resolveFirst!: (status: RateLimitStatus) => void;
+    let calls = 0;
+    invoke.mockImplementation((cmd: string) => {
+      if (cmd !== "read_local_rate_limits") return Promise.resolve({ days: [], files: [] });
+      calls += 1;
+      if (calls === 1) return new Promise((resolve) => { resolveFirst = resolve; });
+      return Promise.resolve({
+        status: "available",
+        fiveHour: { percent: 5, resetsAt: null },
+        sevenDay: null,
+      });
+    });
+
+    const { result } = renderHook(() => useUsageWarning());
+    await waitFor(() => expect(focusHandler).toBeDefined());
+
+    // A second, faster request (triggered by focus) is issued and resolves
+    // before the first (still-pending mount fetch) does.
+    focusHandler!(true);
+    await waitFor(() => expect(result.current.source).toBe("quota"));
+    expect(result.current.source === "quota" && result.current.percent).toBe(5);
+
+    // The first (slower) request finally resolves with stale data — it must
+    // not overwrite the newer, already-applied result.
+    resolveFirst({ status: "available", fiveHour: { percent: 99, resetsAt: null }, sevenDay: null });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(result.current.source === "quota" && result.current.percent).toBe(5);
+  });
+
+  it("ignores a usage response that resolves after a newer request was already issued", async () => {
+    let resolveFirst!: (stats: unknown) => void;
+    let calls = 0;
+    invoke.mockImplementation((cmd: string) => {
+      if (cmd !== "read_local_usage") return Promise.resolve(UNAVAILABLE);
+      calls += 1;
+      if (calls === 1) return new Promise((resolve) => { resolveFirst = resolve; });
+      return Promise.resolve({ days: [day(RECENTLY, 100), day(TODAY, 90)] }); // crosses the warning threshold
+    });
+
+    vi.useFakeTimers();
+    const { result } = renderHook(() => useUsageWarning());
+    await vi.waitFor(() => expect(resolveFirst).toBeDefined());
+
+    // A second, faster request (the 5-minute poll tick) is issued and
+    // resolves before the first (still-pending mount fetch) does.
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    await vi.waitFor(() => expect(result.current.level).toBe("warning"));
+
+    // The first (slower) request finally resolves with stale (non-warning)
+    // data — it must not overwrite the newer, already-applied result.
+    resolveFirst({ days: [day(RECENTLY, 100), day(TODAY, 10)] });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(result.current.level).toBe("warning");
   });
 });
 
