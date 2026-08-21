@@ -9,10 +9,10 @@ const LABELS: Record<Badge, string> = {
 };
 
 const STYLES: Record<Badge, string> = {
-  available: "text-muted-foreground/60 border-border",
-  installed: "text-emerald-400/80 border-emerald-500/30",
-  update: "text-amber-400/80 border-amber-500/30",
-  local: "text-sky-400/80 border-sky-500/30",
+  available: "text-muted-foreground border-border",
+  installed: "text-pulse border-pulse/30",
+  update: "text-signal-amber border-signal-amber/30",
+  local: "text-sky border-sky/30",
 };
 
 export function SkillBadge({ badge }: { badge: Badge }) {

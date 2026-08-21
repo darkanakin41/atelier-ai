@@ -12,7 +12,7 @@ export function FirstRunHint({ show, onOpenSettings }: Props) {
         <span className="font-medium">This machine</span> is selected below — pick a folder and
         agent to create your first workspace.
       </p>
-      <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground/70">
+      <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
         <span>Want to use a paired machine or remote backend?</span>
         <button
           type="button"

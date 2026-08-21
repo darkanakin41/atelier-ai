@@ -293,6 +293,14 @@ export const TERMINAL_THEMES: TerminalTheme[] = [
   },
 ];
 
+// Must stay byte-identical to --font-mono in index.css: when the two drifted,
+// every `font-mono` label in the chrome silently fell back to the sans face
+// while the terminal kept the real one.
+export const TERMINAL_FONT_STACK =
+  "'Geist Mono Variable', 'Symbols Nerd Font Mono', ui-monospace, monospace";
+
+export const DEFAULT_TERMINAL_FONT_SIZE = 14;
+
 export const DEFAULT_TERMINAL_THEME = "atelier-dark";
 
 export function getThemeEntry(id: string): TerminalTheme {

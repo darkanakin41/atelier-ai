@@ -9,7 +9,7 @@ export function PaneIdentityBadge({ identity }: Props) {
 
   return (
     <span
-      className="flex items-center gap-1 rounded px-1 font-mono text-[10px] text-muted-foreground/60 transition-colors"
+      className="flex items-center gap-1 rounded px-1 font-mono text-[10px] text-muted-foreground transition-colors"
       title={identity.label}
     >
       <span

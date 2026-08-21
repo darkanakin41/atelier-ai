@@ -1,4 +1,5 @@
 import { Label } from "@/components/ui/label";
+import { fieldLabelClass } from "@/lib/classNames";
 
 type Props = {
   label: string;
@@ -11,7 +12,7 @@ export function FormRow({ label, htmlFor, children }: Props) {
     <div className="flex flex-col gap-1.5">
       <Label
         htmlFor={htmlFor}
-        className="font-mono text-[9px] tracking-[0.2em] text-muted-foreground/60 uppercase"
+        className={fieldLabelClass}
       >
         {label}
       </Label>

@@ -45,7 +45,7 @@ export function PermissionGate({ ptyId, toolName, toolTarget, getScreen, onResol
       className="pointer-events-auto absolute inset-x-0 top-7 z-20 flex items-center gap-2 px-2 py-1.5 font-mono text-[10px]"
       style={{
         borderBottom: "1px solid color-mix(in srgb, var(--signal-amber) 45%, transparent)",
-        background: "color-mix(in srgb, var(--signal-amber) 14%, #0a0a0a)",
+        background: "color-mix(in srgb, var(--signal-amber) 14%, var(--background))",
       }}
     >
       <span
@@ -56,7 +56,7 @@ export function PermissionGate({ ptyId, toolName, toolTarget, getScreen, onResol
         Needs you{toolName ? ` — ${toolName}` : ""}
       </span>
       {toolTarget && (
-        <span className="min-w-0 flex-1 truncate text-muted-foreground/70 normal-case tracking-normal">
+        <span className="min-w-0 flex-1 truncate text-muted-foreground normal-case tracking-normal">
           {shortTarget(toolTarget)}
         </span>
       )}

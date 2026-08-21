@@ -137,10 +137,10 @@ export function Dashboard({ onOpenProject }: Props) {
               className="flex flex-col gap-2 rounded border border-border bg-card/40 p-4 text-left transition-colors hover:bg-muted/40"
             >
               <div className="flex items-center gap-2">
-                <MachineIndicator host={p.host} className="size-3.5 shrink-0 text-muted-foreground/50" />
+                <MachineIndicator host={p.host} className="size-3.5 shrink-0 text-subtle-foreground" />
                 <span className="truncate font-mono text-sm font-semibold">{p.name}</span>
               </div>
-              <div className="flex items-center gap-3 font-mono text-[10px] text-muted-foreground/50">
+              <div className="flex items-center gap-3 font-mono text-[10px] text-subtle-foreground">
                 <span>{stats?.count ?? 0} workspace{(stats?.count ?? 0) === 1 ? "" : "s"}</span>
                 {stats && stats.agents.length > 0 && (
                   <span className="truncate">{stats.agents.map((id) => AGENTS[id]?.label ?? id).join(", ")}</span>

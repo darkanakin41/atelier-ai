@@ -8,14 +8,14 @@ const SCOPE_LABEL: Record<SettingsScope, string> = {
 };
 
 const SCOPE_PILL_CLASS: Record<SettingsScope, string> = {
-  machine: "border-muted-foreground/25 text-muted-foreground/60",
-  synced: "border-sky-400/40 text-sky-400/80",
+  machine: "border-faint-foreground text-muted-foreground",
+  synced: "border-sky/40 text-sky",
 };
 
 export function SettingsSectionHeader({ title, scope }: { title: string; scope: SettingsScope }) {
   return (
     <div className="flex items-center justify-between gap-2">
-      <span className="font-mono text-xs font-semibold tracking-[0.12em] text-foreground/80 uppercase">
+      <span className="font-mono text-xs font-semibold tracking-[0.12em] text-foreground uppercase">
         {title}
       </span>
       <span

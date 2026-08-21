@@ -102,7 +102,7 @@ export function NotificationCenter() {
       </PopoverTrigger>
       <PopoverContent className="w-96 gap-0 p-0" align="end">
         <div className="flex items-center justify-between gap-2 px-4 py-2.5">
-          <span className="text-xs font-semibold tracking-wide text-foreground/80">Notifications</span>
+          <span className="text-xs font-semibold tracking-wide text-foreground">Notifications</span>
           <button
             type="button"
             onClick={clear}
@@ -149,7 +149,7 @@ export function NotificationCenter() {
                     !collapsed.has(group.workspaceId) && "rotate-90",
                   )}
                 />
-                <span className="flex-1 truncate text-[11px] font-medium text-foreground/70">{group.name}</span>
+                <span className="flex-1 truncate text-[11px] font-medium text-foreground">{group.name}</span>
                 {group.unread > 0 && (
                   <span className="ml-1 shrink-0 rounded-full bg-primary/20 px-1.5 text-[9px] font-semibold leading-4 text-primary">
                     {group.unread}

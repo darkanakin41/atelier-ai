@@ -3,7 +3,7 @@ import { cn } from "@/lib/utils";
 export function LoadingSpinner({ className }: { className?: string }) {
   return (
     <svg
-      className={cn("animate-spin text-muted-foreground/30", className)}
+      className={cn("animate-spin text-subtle-foreground", className)}
       viewBox="0 0 24 24"
       fill="none"
       aria-hidden="true"

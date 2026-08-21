@@ -10,7 +10,7 @@ export function SortableHeader({ label, active, dir, onClick }: Props) {
     <th className="px-2 py-1.5 text-left">
       <button
         type="button"
-        className="font-mono text-[9px] tracking-[0.1em] text-muted-foreground/60 uppercase"
+        className="font-mono text-[9px] tracking-[0.1em] text-muted-foreground uppercase"
         onClick={onClick}
       >
         {label}

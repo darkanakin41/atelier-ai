@@ -14,16 +14,16 @@ export class ErrorBoundary extends Component<Props, State> {
     if (this.state.error) {
       return (
         <div className="flex h-full w-full flex-col items-center justify-center gap-2 p-4">
-          <p className="font-mono text-[10px] font-semibold uppercase tracking-widest text-destructive/60">
+          <p className="font-mono text-[10px] font-semibold uppercase tracking-widest text-destructive">
             {this.props.label ?? "Error"}
           </p>
-          <p className="max-w-xs text-center font-mono text-[10px] text-muted-foreground/40">
+          <p className="max-w-xs text-center font-mono text-[10px] text-subtle-foreground">
             {this.state.error.message}
           </p>
           <button
             type="button"
             onClick={() => this.setState({ error: null })}
-            className="mt-1 rounded border border-border px-2 py-1 font-mono text-[9px] text-muted-foreground/50 transition-colors hover:bg-muted/30 hover:text-foreground"
+            className="mt-1 rounded border border-border px-2 py-1 font-mono text-[9px] text-subtle-foreground transition-colors hover:bg-muted/30 hover:text-foreground"
           >
             Retry
           </button>

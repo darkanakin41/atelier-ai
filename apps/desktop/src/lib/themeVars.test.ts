@@ -1,6 +1,59 @@
 import { describe, it, expect } from "vitest";
 import { themeBaseVars } from "./themeVars";
-import type { TerminalTheme } from "./terminalThemes";
+import { TERMINAL_THEMES, type TerminalTheme } from "./terminalThemes";
+
+// Independent WCAG contrast, deliberately not sharing the implementation under test.
+function contrast(a: string, b: string): number {
+  const lum = (hex: string) => {
+    const n = parseInt(hex.replace("#", ""), 16);
+    const [r, g, b2] = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((c) => {
+      const s = c / 255;
+      return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b2;
+  };
+  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+// Mirrors index.css's `--card: color-mix(in srgb, var(--theme-bg) 94%, var(--theme-fg))`.
+function mix(a: string, b: string, weightA: number): string {
+  const ch = (hex: string) => {
+    const n = parseInt(hex.replace("#", ""), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  };
+  const [ra, ga, ba] = ch(a);
+  const [rb, gb, bb] = ch(b);
+  const blend = (x: number, y: number) => Math.round(x * weightA + y * (1 - weightA));
+  return (
+    "#" +
+    [blend(ra, rb), blend(ga, gb), blend(ba, bb)]
+      .map((v) => v.toString(16).padStart(2, "0"))
+      .join("")
+  );
+}
+
+function hueOfHex(hex: string): number {
+  const bare = hex.replace("#", "");
+  const n = parseInt(bare.length === 3 ? bare.replace(/./g, (c) => c + c) : bare, 16);
+  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((c) => c / 255);
+  const max = Math.max(r, g, b);
+  const d = max - Math.min(r, g, b);
+  if (d === 0) return 0;
+  const h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return ((h * 60) % 360 + 360) % 360;
+}
+
+// The resolver may nudge a red's lightness to make it legible, so asserting an
+// exact hex would pin the tuning rather than the behaviour. These assert the two
+// properties that actually matter: which colour it derives from, and that the
+// result is legible.
+const FALLBACK_HUE = 0; // #f87171
+function expectHueNear(actual: string, expected: number, tolerance = 8) {
+  const raw = Math.abs(hueOfHex(actual) - expected) % 360;
+  const delta = Math.min(raw, 360 - raw);
+  expect(delta, `hue of ${actual} vs ${expected}`).toBeLessThanOrEqual(tolerance);
+}
 
 const make = (theme: Record<string, string>, accent?: string): TerminalTheme => ({
   id: "x",
@@ -10,14 +63,22 @@ const make = (theme: Record<string, string>, accent?: string): TerminalTheme => 
 });
 
 describe("themeBaseVars", () => {
-  it("maps bg/fg/green/blue straight from the palette", () => {
+  it("maps bg/fg/green/blue/red straight from the palette", () => {
     const v = themeBaseVars(
-      make({ background: "#111", foreground: "#eee", green: "#0f0", blue: "#00f", cursor: "#abc" }),
+      make({
+        background: "#111",
+        foreground: "#eee",
+        green: "#0f0",
+        blue: "#00f",
+        red: "#f66",
+        cursor: "#abc",
+      }),
     );
     expect(v["--theme-bg"]).toBe("#111");
     expect(v["--theme-fg"]).toBe("#eee");
     expect(v["--theme-green"]).toBe("#0f0");
     expect(v["--theme-blue"]).toBe("#00f");
+    expectHueNear(v["--theme-red"], hueOfHex("#f66"));
   });
 
   it("prefers an explicit accent over the cursor color", () => {
@@ -30,14 +91,150 @@ describe("themeBaseVars", () => {
     expect(themeBaseVars(make({}))["--theme-accent"]).toBe("#e5e5e5");
   });
 
+  it("falls back only for the missing field, keeping the rest of the palette", () => {
+    const v = themeBaseVars(
+      make({ background: "#111", foreground: "#eee", green: "#0f0", blue: "#00f" }),
+    );
+    expectHueNear(v["--theme-red"], FALLBACK_HUE);
+    expect(v["--theme-bg"]).toBe("#111");
+    expect(v["--theme-fg"]).toBe("#eee");
+    expect(v["--theme-green"]).toBe("#0f0");
+    expect(v["--theme-blue"]).toBe("#00f");
+  });
+
+  it("rejects a red identical to the accent, so --destructive never matches --primary", () => {
+    // cyberpunk and claude both reuse their cursor colour as `red`.
+    expectHueNear(themeBaseVars(make({ cursor: "#e040fb", red: "#e040fb" }))["--theme-red"], FALLBACK_HUE);
+    expectHueNear(themeBaseVars(make({ red: "#c6613f" }, "#c6613f"))["--theme-red"], FALLBACK_HUE);
+  });
+
+  it("rejects a red that is not a red hue", () => {
+    // Matrix calls #00c030 its red; a green --destructive reads as success.
+    for (const red of ["#00c030", "#268bd2", "#808080"]) {
+      expectHueNear(themeBaseVars(make({ red }))["--theme-red"], FALLBACK_HUE);
+    }
+  });
+
+  it("rejects a malformed hex rather than emitting it as a colour", () => {
+    for (const red of ["notahex", "#ff00", ""]) {
+      expectHueNear(themeBaseVars(make({ red }))["--theme-red"], FALLBACK_HUE);
+    }
+  });
+
+  it("accepts shorthand hex and normalises it when comparing against the accent", () => {
+    expectHueNear(themeBaseVars(make({ red: "#f66" }))["--theme-red"], hueOfHex("#f66"));
+    // #f66 and #ff6666 are the same colour, so this must still read as a collision.
+    expectHueNear(themeBaseVars(make({ red: "#f66" }, "#ff6666"))["--theme-red"], FALLBACK_HUE);
+  });
+
+  it("includes the hue-band boundaries", () => {
+    // hue 25 (upper edge) and hue 335 (lower edge) are inside the band, so the
+    // theme's own hue survives; just outside, the fallback's hue takes over.
+    expectHueNear(themeBaseVars(make({ red: "#ff6a00" }))["--theme-red"], hueOfHex("#ff6a00"));
+    expectHueNear(themeBaseVars(make({ red: "#ff006a" }))["--theme-red"], hueOfHex("#ff006a"));
+    expectHueNear(themeBaseVars(make({ red: "#ff8000" }))["--theme-red"], FALLBACK_HUE);
+    expectHueNear(themeBaseVars(make({ red: "#ff00c8" }))["--theme-red"], FALLBACK_HUE);
+  });
+
+  it("keeps reds inside the destructive hue band, including the magenta and orange edges", () => {
+    expectHueNear(themeBaseVars(make({ red: "#f38ba8" }))["--theme-red"], hueOfHex("#f38ba8"));
+    expectHueNear(themeBaseVars(make({ red: "#d08770" }))["--theme-red"], hueOfHex("#d08770"));
+  });
+
+  it("lightens a too-dark red instead of replacing it, preserving the theme's hue", () => {
+    const gruvbox = { background: "#282828", foreground: "#ebdbb2", red: "#cc241d" };
+    const resolved = themeBaseVars(make(gruvbox))["--theme-red"];
+    expect(resolved).not.toBe("#cc241d");
+    expect(resolved).not.toBe("#f87171");
+    // Same hue family as the palette's own red, not a generic fallback.
+    expect(Math.abs(hueOfHex(resolved) - hueOfHex("#cc241d"))).toBeLessThan(10);
+  });
+
+  it("falls back when the theme's own surfaces are unparseable", () => {
+    // Without a card the red can't be measured against anything, so trusting it
+    // would silently skip the contrast gate.
+    expect(
+      themeBaseVars(make({ background: "not-a-colour", foreground: "#eee", red: "#cc241d" }))[
+        "--theme-red"
+      ],
+    ).toBe("#f87171");
+  });
+
+  it("darkens rather than lightens when the ground is light", () => {
+    // Lightening only raises contrast against a dark surface; on a light one the
+    // adjustment has to go the other way, and the fallback red is no exception.
+    const light = { background: "#fdf6e3", foreground: "#657b83" };
+    const surface = mix("#fdf6e3", "#657b83", 0.86);
+    for (const red of ["#e8a0a0", "#c6613f"]) {
+      const resolved = themeBaseVars(make({ ...light, red }))["--theme-red"];
+      expect(contrast(resolved, surface), `${red} on a light ground`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("pairs a dark red with light text and a light red with dark text", () => {
+    // A dark red only survives the contrast gate on a light ground, which is the
+    // only place the light-foreground branch is reachable.
+    const light = { background: "#ffffff", foreground: "#000000" };
+    expect(themeBaseVars(make({ ...light, red: "#cc241d" }))["--theme-red-fg"]).toBe("#ffffff");
+    expect(themeBaseVars(make({ red: "#f87171" }))["--theme-red-fg"]).toBe("#000000");
+    expect(themeBaseVars(make({ red: "#f38ba8" }))["--theme-red-fg"]).toBe("#000000");
+  });
+
+  it("every shipped theme resolves a usable destructive pair", () => {
+    for (const entry of TERMINAL_THEMES) {
+      const v = themeBaseVars(entry);
+      expect(v["--theme-red"], `${entry.id} destructive vs accent`).not.toBe(v["--theme-accent"]);
+      expect(v["--theme-red"], `${entry.id} destructive vs green`).not.toBe(v["--theme-green"]);
+      // The badge role: --destructive-foreground on a --destructive fill.
+      expect(contrast(v["--theme-red"], v["--theme-red-fg"]), `${entry.id} destructive badge`)
+        .toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  // The token's dominant role is `text-destructive` on the app ground, not the
+  // badge fill — and asserting only the badge pair is how four themes shipped at
+  // 2.3-3.8:1 while this suite stayed green.
+  it("every shipped theme keeps text-destructive legible on card and background", () => {
+    for (const entry of TERMINAL_THEMES) {
+      const v = themeBaseVars(entry);
+      const card = mix(v["--theme-bg"], v["--theme-fg"], 0.94);
+      expect(contrast(v["--theme-red"], v["--theme-bg"]), `${entry.id} on background`)
+        .toBeGreaterThanOrEqual(4.5);
+      expect(contrast(v["--theme-red"], card), `${entry.id} on card`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  // index.css derives --card (94%), --popover/--muted (92%), --secondary (90%)
+  // and --accent (86%) from the theme. --accent is the lightest, so a foreground
+  // that clears it clears all four. Gating on --card left text at 3.6-4.4:1 here.
+  it("every shipped theme keeps the foreground ramp legible on the lightest surface", () => {
+    for (const entry of TERMINAL_THEMES) {
+      const v = themeBaseVars(entry);
+      const surface = mix(v["--theme-bg"], v["--theme-fg"], 0.86);
+      expect(contrast(v["--theme-fg-muted"], surface), `${entry.id} muted`).toBeGreaterThanOrEqual(7);
+      expect(contrast(v["--theme-fg-subtle"], surface), `${entry.id} subtle`).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(v["--theme-fg-faint"], surface), `${entry.id} faint`).toBeGreaterThanOrEqual(2.5);
+      expect(contrast(v["--theme-red"], surface), `${entry.id} destructive`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
   it("uses Atelier-Dark fallbacks for any missing palette field", () => {
     const v = themeBaseVars(make({}));
-    expect(v).toEqual({
+    expect(v).toMatchObject({
       "--theme-bg": "#0a0a0a",
       "--theme-fg": "#e5e5e5",
       "--theme-accent": "#e5e5e5",
       "--theme-green": "#4ade80",
       "--theme-blue": "#60a5fa",
+      "--theme-red-fg": "#000000",
     });
+    // The fallback red is itself held to the contrast gate, so it may be nudged
+    // off #f87171 — its hue is the invariant, not its exact value.
+    expectHueNear(v["--theme-red"], FALLBACK_HUE);
+    // The ramp steps are derived, not fallbacks — their contract is the contrast
+    // asserted below, not a fixed value.
+    for (const k of ["--theme-fg-muted", "--theme-fg-subtle", "--theme-fg-faint"] as const) {
+      expect(v[k], k).toMatch(/^#[0-9a-f]{6}$/);
+    }
   });
 });

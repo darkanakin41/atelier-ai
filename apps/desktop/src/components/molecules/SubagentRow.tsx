@@ -23,21 +23,21 @@ export function SubagentRow({ node, parentBlocked }: Props) {
       >
         {node.detail ? (
           expanded ? (
-            <ChevronDown className="size-2.5 shrink-0 text-muted-foreground/40" />
+            <ChevronDown className="size-2.5 shrink-0 text-subtle-foreground" />
           ) : (
-            <ChevronRight className="size-2.5 shrink-0 text-muted-foreground/40" />
+            <ChevronRight className="size-2.5 shrink-0 text-subtle-foreground" />
           )
         ) : (
           <span className="size-2.5 shrink-0" />
         )}
         <StatusDot status={subagentStatusDot(display)} />
         <span className="truncate font-mono text-[11.5px] text-foreground">{node.label}</span>
-        <span className="ml-auto shrink-0 rounded-full border border-border/60 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-[0.1em] text-muted-foreground/60">
+        <span className="ml-auto shrink-0 rounded-full border border-border/60 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-[0.1em] text-muted-foreground">
           {display}
         </span>
       </button>
       {expanded && node.detail && (
-        <p className="px-3 pb-2 pl-8 font-mono text-[10px] text-muted-foreground/50">{node.detail}</p>
+        <p className="px-3 pb-2 pl-8 font-mono text-[10px] text-subtle-foreground">{node.detail}</p>
       )}
     </li>
   );

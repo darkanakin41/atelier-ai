@@ -31,7 +31,7 @@ export function CommandPaletteGhostItem({ item, isActive, query, onActivate, onH
         isActive ? "bg-muted/50 opacity-100" : "hover:bg-muted/20 hover:opacity-80",
       )}
     >
-      <Clock className="size-3 shrink-0 text-muted-foreground/40" />
+      <Clock className="size-3 shrink-0 text-subtle-foreground" />
       <span className="min-w-0 flex-1">
         <span
           className="block truncate font-mono text-sm font-medium"
@@ -39,7 +39,7 @@ export function CommandPaletteGhostItem({ item, isActive, query, onActivate, onH
         >
           {highlightMatch(item.name, query)}
         </span>
-        <span className="block truncate font-mono text-[10px] text-muted-foreground/40">
+        <span className="block truncate font-mono text-[10px] text-muted-foreground">
           {item.folder}
         </span>
       </span>

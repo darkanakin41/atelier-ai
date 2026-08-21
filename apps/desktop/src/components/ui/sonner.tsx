@@ -5,6 +5,7 @@ const Toaster = (props: ToasterProps) => (
   <Sonner
     theme="dark"
     className="toaster group"
+    toastOptions={{ className: "shadow-[var(--elevation-2)]" }}
     icons={{
       success: <CircleCheckIcon className="size-4" />,
       info: <InfoIcon className="size-4" />,

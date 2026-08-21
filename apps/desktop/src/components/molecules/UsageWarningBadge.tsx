@@ -19,7 +19,7 @@ export function UsageWarningBadge({ indicator }: { indicator: UsageIndicator }) 
   const title = titleFor(indicator);
 
   return (
-    <span role="status" title={title} className="flex items-center text-amber-500">
+    <span role="status" title={title} className="flex items-center text-signal-amber">
       <TriangleAlert className="size-3.5" aria-hidden="true" />
       <span className="sr-only">{title}</span>
     </span>

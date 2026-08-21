@@ -20,10 +20,10 @@ describe("StatusDot", () => {
     expect(el.className).toContain("pulse-running");
   });
 
-  it("applies muted class for idle status", () => {
+  it("applies the subtle foreground class for idle status", () => {
     render(<StatusDot status="idle" />);
     const el = screen.getByRole("generic", { name: "idle" });
-    expect(el.className).toContain("bg-muted-foreground");
+    expect(el.className).toContain("bg-subtle-foreground");
   });
 
   it("applies destructive class for exited status", () => {
@@ -72,17 +72,17 @@ describe("StatusDot", () => {
     expect(el.style.backgroundColor).toBeTruthy();
   });
 
-  it("applies sky-400 class for done status", () => {
+  it("applies the sky class for done status", () => {
     render(<StatusDot status="done" />);
     const el = screen.getByRole("generic", { name: "done" });
-    expect(el.className).toContain("bg-sky-400");
+    expect(el.className).toContain("bg-sky");
   });
 
   it("merges a caller-supplied className without dropping status classes", () => {
     render(<StatusDot status="done" className="mt-1.5" />);
     const el = screen.getByRole("generic", { name: "done" });
     expect(el.className).toContain("mt-1.5");
-    expect(el.className).toContain("bg-sky-400");
+    expect(el.className).toContain("bg-sky");
   });
 
   it("blocked has a distinct ring shape from working, not just a different hue", () => {

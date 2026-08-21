@@ -18,7 +18,7 @@ export function DiffFileListItem({ path, status, selected, onSelect }: Props) {
         "flex h-full w-full items-center gap-2.5 px-3 py-2 text-left transition-colors hover:bg-muted/40 hover:text-foreground",
         CONSOLE_ROW_TEXT,
         CONSOLE_ROW_DIVIDER,
-        selected ? "bg-muted/40 text-foreground" : "text-muted-foreground/40",
+        selected ? "bg-muted/40 text-foreground" : "text-muted-foreground",
       )}
     >
       <GitStatusChip status={status} />

@@ -21,7 +21,7 @@ export function SkillList({ rows, status, onSelect, onRefresh }: Props) {
     <div className="flex flex-1 flex-col overflow-hidden">
       <div className="flex shrink-0 items-center gap-1.5 px-3 pb-1 pt-2">
         <div className="flex flex-1 items-center gap-1.5 rounded border border-border bg-muted/20 px-2 py-1">
-          <Search className="size-2.5 shrink-0 text-muted-foreground/40" />
+          <Search className="size-2.5 shrink-0 text-subtle-foreground" />
           <input
             id="skills-filter"
             aria-label="Filter skills"
@@ -29,7 +29,7 @@ export function SkillList({ rows, status, onSelect, onRefresh }: Props) {
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
             placeholder="Filter…"
-            className="min-w-0 flex-1 bg-transparent font-mono text-[10px] text-foreground outline-none placeholder:text-muted-foreground/30"
+            className="min-w-0 flex-1 bg-transparent font-mono text-[10px] text-foreground outline-none placeholder:text-subtle-foreground"
           />
         </div>
         <button
@@ -37,7 +37,7 @@ export function SkillList({ rows, status, onSelect, onRefresh }: Props) {
           aria-label="Refresh skills"
           onClick={onRefresh}
           disabled={status === "loading"}
-          className="shrink-0 rounded border border-border bg-muted/20 p-1 text-muted-foreground/60 hover:text-foreground disabled:opacity-50"
+          className="shrink-0 rounded border border-border bg-muted/20 p-1 text-muted-foreground hover:text-foreground disabled:opacity-50"
         >
           <RefreshCw className={cn("size-2.5", status === "loading" && "animate-spin")} />
         </button>
@@ -45,20 +45,20 @@ export function SkillList({ rows, status, onSelect, onRefresh }: Props) {
       <div className="flex-1 overflow-y-auto px-2 pb-2 pt-1.5">
         <ConsoleCard>
           {status === "loading" ? (
-            <p className="px-3 py-2 font-mono text-[10px] text-muted-foreground/30">Loading…</p>
+            <p className="px-3 py-2 font-mono text-[10px] text-subtle-foreground">Loading…</p>
           ) : status === "error" ? (
             <div className="flex flex-col items-start gap-1.5 px-3 py-2">
-              <p className="font-mono text-[10px] text-destructive/70">Couldn't load skills.</p>
+              <p className="font-mono text-[10px] text-destructive">Couldn't load skills.</p>
               <button
                 type="button"
                 onClick={onRefresh}
-                className="font-mono text-[10px] text-muted-foreground/60 underline underline-offset-2 hover:text-foreground"
+                className="font-mono text-[10px] text-muted-foreground underline underline-offset-2 hover:text-foreground"
               >
                 Retry
               </button>
             </div>
           ) : filtered.length === 0 ? (
-            <p className="px-3 py-2 font-mono text-[10px] text-muted-foreground/30">
+            <p className="px-3 py-2 font-mono text-[10px] text-subtle-foreground">
               {filter ? "No matches." : "No skills found."}
             </p>
           ) : (

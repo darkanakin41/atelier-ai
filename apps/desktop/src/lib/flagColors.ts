@@ -1,1 +1,1 @@
-export const FLAGGED_COLOR = "text-sky-400";
+export const FLAGGED_COLOR = "text-sky";

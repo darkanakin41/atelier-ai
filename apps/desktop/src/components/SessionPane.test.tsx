@@ -627,7 +627,7 @@ describe("SessionPane handoff note editor", () => {
     render(<SessionPane {...baseProps} session={makeSession({ handoffNote: "check the flaky test" })} />);
     openOverflow();
     const btn = screen.getByRole("button", { name: "Edit handoff note" });
-    expect(btn.className).toMatch(/sky-400/);
+    expect(btn.className).toMatch(/text-sky/);
   });
 
   it("pre-fills the popover textarea with the existing note when opened", () => {

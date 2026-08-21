@@ -111,10 +111,10 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, blockedC
 
             <div className="flex min-w-0 flex-1 flex-col">
               <span className="flex items-center gap-1 truncate font-mono text-[13px]">
-                <WorkspaceTypeIcon type={workspace.type} className="size-2.5 shrink-0 text-muted-foreground/50" />
+                <WorkspaceTypeIcon type={workspace.type} className="size-2.5 shrink-0 text-subtle-foreground" />
                 <span className="truncate">{workspace.name}</span>
               </span>
-              <span className="truncate font-mono text-[11px] text-muted-foreground/50">
+              <span className="truncate font-mono text-[11px] text-subtle-foreground">
                 {workspaceSubtitle(
                   workspace.type,
                   AGENTS[workspace.agentId]?.label ?? workspace.agentId,
@@ -125,11 +125,11 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, blockedC
             </div>
 
             {workspace.remoteHost && (
-              <RemoteHostIcon host={workspace.remoteHost} className="size-2.5 text-muted-foreground/40" />
+              <RemoteHostIcon host={workspace.remoteHost} className="size-2.5 text-subtle-foreground" />
             )}
 
             {hasExited ? (
-              <span className="inline-flex size-3 items-center justify-center rounded-full bg-destructive/70 text-[8px] font-bold text-destructive-foreground leading-none select-none">×</span>
+              <span className="inline-flex size-3 items-center justify-center rounded-full bg-destructive text-[8px] font-bold text-destructive-foreground leading-none select-none">×</span>
             ) : blockedCount > 0 ? (
               <span
                 className="rounded bg-signal-amber-glow px-1 font-mono text-[9px] font-semibold tabular-nums text-signal-amber pulse-running"
@@ -138,12 +138,12 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, blockedC
                 {blockedCount}
               </span>
             ) : (status === "done" || hasUnread) ? (
-              <span className="size-2 rounded-full bg-sky-500/60 shrink-0" />
+              <span className="size-2 rounded-full bg-sky shrink-0" />
             ) : null}
 
             {workspace.muted && (
               <span title="Notifications muted">
-                <BellOff className="size-2.5 text-muted-foreground/40" />
+                <BellOff className="size-2.5 text-subtle-foreground" />
               </span>
             )}
 

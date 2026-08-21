@@ -5,7 +5,7 @@ import { themeBaseVars } from "@/lib/themeVars";
 
 // Drives app-wide theming off the selected theme. For the default theme it clears
 // the base vars and the `.themed` class so the authored `:root` chrome renders
-// unchanged; for any other theme it sets the five base vars and toggles `.themed`,
+// unchanged; for any other theme it sets the base vars and toggles `.themed`,
 // from which `index.css` derives every semantic token (mirrors the `.dev` pattern).
 export function useThemeVars() {
   const themeId = useSettings((s) => s.terminalTheme);

@@ -279,7 +279,7 @@ export function WorkspacePanel({
             onClick={handleOpenJetBrains}
             title={remoteHost ? `Open in JetBrains Gateway (${remoteHost})` : "Open in JetBrains"}
             aria-label="Open in JetBrains"
-            className="flex shrink-0 items-center rounded-md p-1.5 text-muted-foreground/40 transition-colors hover:bg-muted/60 hover:text-foreground"
+            className="flex shrink-0 items-center rounded-md p-1.5 text-subtle-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
           >
             <JetBrainsIcon className="size-3.5 shrink-0" />
           </button>
@@ -287,17 +287,17 @@ export function WorkspacePanel({
       />
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
       {jbError && (
-        <p className="shrink-0 px-4 pb-2 pt-1 font-mono text-[10px] text-destructive/60" title={jbError}>
+        <p className="shrink-0 px-4 pb-2 pt-1 font-mono text-[10px] text-destructive" title={jbError}>
           JetBrains not found.
         </p>
       )}
       {jbHint && (
         <div className="mx-3 mb-1 mt-2 shrink-0 rounded border border-border bg-muted/20 px-2 py-1.5">
-          <p className="font-mono text-[9px] leading-relaxed text-muted-foreground/60">
+          <p className="font-mono text-[9px] leading-relaxed text-muted-foreground">
             Gateway opened. New Connection → SSH:<br />
-            <span className="text-foreground/70">{remoteHost}</span>
+            <span className="text-foreground">{remoteHost}</span>
             <br />
-            <span className="text-foreground/70">{folder}</span>
+            <span className="text-foreground">{folder}</span>
           </p>
         </div>
       )}
@@ -307,7 +307,7 @@ export function WorkspacePanel({
         {hasAnyItems && (
           <div className="shrink-0 px-3 pb-1 pt-2">
             <div className="flex items-center gap-1.5 rounded border border-border bg-muted/20 px-2 py-1">
-              <Search className="size-2.5 shrink-0 text-muted-foreground/40" />
+              <Search className="size-2.5 shrink-0 text-subtle-foreground" />
               <input
                 id="tools-filter"
                 aria-label="Filter tools"
@@ -315,7 +315,7 @@ export function WorkspacePanel({
                 value={filter}
                 onChange={(e) => setFilter(e.target.value)}
                 placeholder="Filter…"
-                className="min-w-0 flex-1 bg-transparent font-mono text-[10px] text-foreground outline-none placeholder:text-muted-foreground/30"
+                className="min-w-0 flex-1 bg-transparent font-mono text-[10px] text-foreground outline-none placeholder:text-subtle-foreground"
               />
             </div>
           </div>
@@ -329,7 +329,7 @@ export function WorkspacePanel({
             <AddLogPaneField onAdd={handleAddLog} />
           </div>
           {bothDoneEmpty ? (
-            <p className="px-4 py-3 font-mono text-[10px] text-muted-foreground/30">
+            <p className="px-4 py-3 font-mono text-[10px] text-subtle-foreground">
               {filter ? "No matches." : "No tools found."}
             </p>
           ) : (

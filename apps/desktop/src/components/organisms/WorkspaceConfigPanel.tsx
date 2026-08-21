@@ -164,7 +164,7 @@ export function WorkspaceConfigPanel({ workspaceId, folder, onRun }: Props) {
                 placeholder="npm run dev"
               />
               {saveError && (
-                <p className="font-mono text-[10px] text-destructive/70">{saveError}</p>
+                <p className="font-mono text-[10px] text-destructive">{saveError}</p>
               )}
               <div className="flex gap-1.5">
                 <Button size="xs" onClick={() => void handleSave()} disabled={saving}>
@@ -182,16 +182,16 @@ export function WorkspaceConfigPanel({ workspaceId, folder, onRun }: Props) {
                   {envEntries.map(([key, value]) => (
                     <p
                       key={key}
-                      className="truncate font-mono text-[10px] text-muted-foreground/50"
+                      className="truncate font-mono text-[10px] text-muted-foreground"
                       title={`${key}=${value}`}
                     >
-                      {key}=<span className="text-muted-foreground/30">{value}</span>
+                      {key}=<span className="text-subtle-foreground">{value}</span>
                     </p>
                   ))}
                 </div>
               )}
               {runnable.length === 0 ? (
-                <p className={cn("px-3 py-2 font-mono text-[10px] text-muted-foreground/30", CONSOLE_ROW_DIVIDER)}>
+                <p className={cn("px-3 py-2 font-mono text-[10px] text-subtle-foreground", CONSOLE_ROW_DIVIDER)}>
                   No run command configured.
                 </p>
               ) : (

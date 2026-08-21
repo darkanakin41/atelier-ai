@@ -24,7 +24,7 @@ export function ConsoleCardHeader({ label, collapsed, onToggle, className, child
           className,
         )}
       >
-        <Chevron className="size-2.5 shrink-0 text-muted-foreground/40" />
+        <Chevron className="size-2.5 shrink-0 text-faint-foreground" />
         {labelNode}
         {children}
       </button>

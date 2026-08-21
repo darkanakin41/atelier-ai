@@ -19,7 +19,7 @@ export function WorkspaceGroupHeader({ label, count, collapsed, onToggle, host, 
   return (
     <div
       className={cn(
-        "flex w-full items-center gap-1 rounded font-mono text-[9px] font-medium tracking-[0.15em] text-muted-foreground/50 uppercase",
+        "flex w-full items-center gap-1 rounded font-mono text-[9px] font-medium tracking-[0.15em] text-subtle-foreground uppercase",
         nested ? "pl-4" : "pl-2",
       )}
     >
@@ -41,9 +41,9 @@ export function WorkspaceGroupHeader({ label, count, collapsed, onToggle, host, 
           onOpen && "hover:bg-muted/40 hover:text-foreground",
         )}
       >
-        <MachineIndicator host={host} className="size-2.5 shrink-0 text-muted-foreground/40" />
+        <MachineIndicator host={host} className="size-2.5 shrink-0 text-subtle-foreground" />
         <span className="truncate">{label}</span>
-        <span className="ml-auto text-muted-foreground/40">{count}</span>
+        <span className="ml-auto text-subtle-foreground">{count}</span>
       </button>
     </div>
   );

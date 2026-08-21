@@ -216,7 +216,7 @@ export function UsageTab() {
                     dir={sort.dir}
                     onClick={() => toggleSort("accountLabel")}
                   />
-                  <th className="px-2 py-1.5 text-left font-mono text-[9px] tracking-[0.1em] text-muted-foreground/60 uppercase">
+                  <th className="px-2 py-1.5 text-left font-mono text-[9px] tracking-[0.1em] text-muted-foreground uppercase">
                     Model(s)
                   </th>
                   <SortableHeader
@@ -254,15 +254,15 @@ export function UsageTab() {
           )}
 
           {pending > 0 && (
-            <p className="px-1 py-2 font-mono text-[10px] text-muted-foreground/30">
+            <p className="px-1 py-2 font-mono text-[10px] text-subtle-foreground">
               Loading {pending} machine{pending > 1 ? "s" : ""}…
             </p>
           )}
           {pending === 0 && sortedRows.length === 0 && (
-            <p className="px-1 py-3 font-mono text-[10px] text-muted-foreground/30">No usage in this window.</p>
+            <p className="px-1 py-3 font-mono text-[10px] text-subtle-foreground">No usage in this window.</p>
           )}
           {errored > 0 && (
-            <p className="px-1 font-mono text-[9px] text-destructive/50">
+            <p className="px-1 font-mono text-[9px] text-destructive">
               {errored} machine{errored > 1 ? "s" : ""} unreachable.
             </p>
           )}

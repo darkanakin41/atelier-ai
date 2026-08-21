@@ -45,13 +45,13 @@ describe("MachineRateLimitBadge", () => {
   it("applies the warning (amber) styling at/above the 80% threshold", () => {
     render(<MachineRateLimitBadge label="This machine" status={available({ percent: 80, resetsAt: null })} />);
     const badge = screen.getByTitle(/This machine: 80%/);
-    expect(badge.className).toContain("text-amber-500");
+    expect(badge.className).toContain("text-signal-amber");
   });
 
   it("does not apply the warning styling below the threshold", () => {
     render(<MachineRateLimitBadge label="This machine" status={available({ percent: 79, resetsAt: null })} />);
     const badge = screen.getByTitle(/This machine: 79%/);
-    expect(badge.className).not.toContain("text-amber-500");
-    expect(badge.className).toContain("text-muted-foreground/50");
+    expect(badge.className).not.toContain("text-signal-amber");
+    expect(badge.className).toContain("text-subtle-foreground");
   });
 });

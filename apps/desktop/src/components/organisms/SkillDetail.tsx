@@ -30,7 +30,7 @@ export function SkillDetail({ skill, serverAvailable, onBack, onInstall, onUpdat
       <button
         type="button"
         onClick={onBack}
-        className="flex items-center gap-1 px-3 py-2 font-mono text-[10px] text-muted-foreground/60 hover:text-foreground"
+        className="flex items-center gap-1 px-3 py-2 font-mono text-[10px] text-muted-foreground hover:text-foreground"
       >
         <ChevronLeft className="size-3" /> back
       </button>
@@ -38,23 +38,23 @@ export function SkillDetail({ skill, serverAvailable, onBack, onInstall, onUpdat
       <div className="px-4">
         <h3 className="font-mono text-[13px] text-foreground">{skill.name}</h3>
         {skill.description && (
-          <p className="mt-0.5 font-mono text-[10px] text-muted-foreground/60">{skill.description}</p>
+          <p className="mt-0.5 font-mono text-[10px] text-muted-foreground">{skill.description}</p>
         )}
       </div>
 
       <ConsoleCard className="mt-3 px-4 font-mono text-[10px]">
         {serverAvailable && (
           <div className={cn(CONSOLE_ROW_DIVIDER, "flex items-center justify-between py-2")}>
-            <span className="text-muted-foreground/50">Server</span>
+            <span className="text-subtle-foreground">Server</span>
             <span>{skill.server?.present ? "✓ available" : "✗ absent"}</span>
           </div>
         )}
         <div className={cn(CONSOLE_ROW_DIVIDER, "flex items-center justify-between py-2")}>
-          <span className="text-muted-foreground/50">User ~/</span>
+          <span className="text-subtle-foreground">User ~/</span>
           <span>{statusLabel(skill.user, serverHash)}</span>
         </div>
         <div className={cn(CONSOLE_ROW_DIVIDER, "flex items-center justify-between py-2")}>
-          <span className="text-muted-foreground/50">Project ./</span>
+          <span className="text-subtle-foreground">Project ./</span>
           <span>{statusLabel(skill.project, serverHash)}</span>
         </div>
       </ConsoleCard>
@@ -73,7 +73,7 @@ export function SkillDetail({ skill, serverAvailable, onBack, onInstall, onUpdat
           if (serverHash != null && loc.hash !== serverHash) {
             return (
               <button key={scope} type="button" onClick={() => onUpdate(scope)}
-                className="rounded-sm border border-amber-500/30 bg-card/50 px-3 py-2 text-left font-mono text-[10px] text-amber-400/80 hover:bg-muted/40">
+                className="rounded-sm border border-signal-amber/30 bg-card/50 px-3 py-2 text-left font-mono text-[10px] text-signal-amber hover:bg-muted/40">
                 Update {scope}
               </button>
             );

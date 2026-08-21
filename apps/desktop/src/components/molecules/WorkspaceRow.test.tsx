@@ -155,13 +155,13 @@ describe("WorkspaceRow", () => {
 
   it("shows sky dot when status=done and no exited or blocked", () => {
     const { container } = render(<WorkspaceRow {...DEFAULT_PROPS} status="done" />);
-    const dot = container.querySelector(".bg-sky-500\\/60");
+    const dot = container.querySelector(".bg-sky");
     expect(dot).toBeInTheDocument();
   });
 
   it("shows sky dot when hasUnread=true and no exited or blocked", () => {
     const { container } = render(<WorkspaceRow {...DEFAULT_PROPS} hasUnread={true} />);
-    const dot = container.querySelector(".bg-sky-500\\/60");
+    const dot = container.querySelector(".bg-sky");
     expect(dot).toBeInTheDocument();
   });
 
@@ -169,7 +169,7 @@ describe("WorkspaceRow", () => {
     const { container } = render(<WorkspaceRow {...DEFAULT_PROPS} status="idle" />);
     expect(screen.queryByTitle(/need you/)).not.toBeInTheDocument();
     expect(screen.queryByText("×")).not.toBeInTheDocument();
-    expect(container.querySelector(".bg-sky-500\\/60")).not.toBeInTheDocument();
+    expect(container.querySelector(".bg-sky")).not.toBeInTheDocument();
   });
 
   it("renders no sky dot when status is idle and hasUnread is false", () => {
@@ -180,7 +180,7 @@ describe("WorkspaceRow", () => {
         hasUnread={false}
       />
     );
-    expect(container.querySelector(".bg-sky-500\\/60")).toBeNull();
+    expect(container.querySelector(".bg-sky")).toBeNull();
   });
 
   it("ArrowDown on the first button focuses the second button", () => {

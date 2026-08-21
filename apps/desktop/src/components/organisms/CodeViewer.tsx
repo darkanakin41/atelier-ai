@@ -194,7 +194,7 @@ export function CodeViewer({ filename, path, remoteHost, hideHeader, onClose, on
       {!hideHeader && (
         <div className="flex shrink-0 items-center gap-1.5 border-b border-border px-2 py-1.5">
           <span
-            className="min-w-0 flex-1 truncate font-mono text-[9px] text-muted-foreground/60"
+            className="min-w-0 flex-1 truncate font-mono text-[9px] text-muted-foreground"
             title={path}
           >
             {filename}
@@ -221,17 +221,17 @@ export function CodeViewer({ filename, path, remoteHost, hideHeader, onClose, on
 
       {loading ? (
         <div className="flex justify-center px-4 py-3">
-          <svg className="size-3 animate-spin text-muted-foreground/30" viewBox="0 0 24 24" fill="none">
+          <svg className="size-3 animate-spin text-subtle-foreground" viewBox="0 0 24 24" fill="none">
             <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="2" />
             <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
           </svg>
         </div>
       ) : isBinary ? (
-        <p className="px-3 py-2 font-mono text-[10px] text-muted-foreground/60">
+        <p className="px-3 py-2 font-mono text-[10px] text-muted-foreground">
           Binary file — preview not available
         </p>
       ) : error ? (
-        <p className="px-3 py-2 font-mono text-[10px] text-destructive/60" title={error}>
+        <p className="px-3 py-2 font-mono text-[10px] text-destructive" title={error}>
           {error}
         </p>
       ) : mdHtml !== null ? (
@@ -265,7 +265,7 @@ export function CodeViewer({ filename, path, remoteHost, hideHeader, onClose, on
                   height: vItem.size,
                 }}
               >
-                <span className="w-8 shrink-0 select-none pl-2 pr-3 text-right font-mono text-[9px] leading-5 text-muted-foreground/25">
+                <span className="w-8 shrink-0 select-none pl-2 pr-3 text-right font-mono text-[9px] leading-5 text-subtle-foreground">
                   {vItem.index + 1}
                 </span>
                 <span

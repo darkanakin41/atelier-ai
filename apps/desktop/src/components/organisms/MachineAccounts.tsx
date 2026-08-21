@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { sectionLabelClass } from "@/lib/classNames";
 import { MachineAccountRow } from "@/components/molecules/MachineAccountRow";
 import { ManagedAccountsSection } from "@/components/molecules/ManagedAccountsSection";
 import {
@@ -42,7 +43,7 @@ export function MachineAccounts() {
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between">
-        <span className="font-mono text-[9px] tracking-[0.2em] text-muted-foreground/60 uppercase">
+        <span className={sectionLabelClass}>
           Machines
         </span>
         <Button variant="outline" size="icon-xs" onClick={resolveAccounts} aria-label="Refresh machines">

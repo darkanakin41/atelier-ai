@@ -13,7 +13,7 @@ export function MachineRateLimitBadge({ label, status }: { label: string; status
 
   return (
     <span
-      className={`font-mono text-[9px] ${warn ? "text-amber-500" : "text-muted-foreground/50"}`}
+      className={`font-mono text-[9px] ${warn ? "text-signal-amber" : "text-subtle-foreground"}`}
       title={`${label}: ${pct}% of Claude rate-limit window${resetText}`}
     >
       {label}: {pct}%{resetText}

@@ -17,6 +17,7 @@ import { compositeAnnotatedPng } from "@/lib/compositeMarkup";
 import { useMarkupEditor } from "@/lib/useMarkupEditor";
 import { parseError } from "@/lib/error";
 import { cn } from "@/lib/utils";
+import { fieldLabelClass } from "@/lib/classNames";
 import type { GrabSelection } from "@/lib/usePreviewGrabMode";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from "@/components/ui/sheet";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -33,7 +34,6 @@ const OVER_BUDGET_MESSAGE =
   `The annotated screenshot is larger than the ${GRAB_BUDGET.maxScreenshotBytes / (1024 * 1024)} MiB limit — ` +
   "the original, un-annotated capture was used instead. Remove some marks and try again.";
 
-const LABEL_CLASS = "font-mono text-[9px] tracking-[0.2em] text-muted-foreground/60 uppercase";
 const DEFAULT_INTENT: GrabIntent = "change";
 const DEFAULT_PRIORITY: GrabPriority = "suggestion";
 
@@ -195,7 +195,7 @@ export function GrabConfirmationSheet({
           {validScreenshot && (
             <div className="flex flex-col gap-2">
               <div className="flex items-center justify-between gap-2">
-                <span className={LABEL_CLASS}>Screenshot</span>
+                <span className={fieldLabelClass}>Screenshot</span>
                 <div className="flex items-center gap-2">
                   {annotating && (
                     <MarkupToolbar
@@ -250,13 +250,13 @@ export function GrabConfirmationSheet({
           )}
 
           <div className="flex flex-col gap-1">
-            <span className={LABEL_CLASS}>Page</span>
+            <span className={fieldLabelClass}>Page</span>
             <span className="truncate font-mono text-xs text-foreground">{pageContext.title || pageContext.url}</span>
             <span className="truncate font-mono text-[10px] text-muted-foreground">{pageContext.url}</span>
           </div>
 
           <div className="flex flex-col gap-1">
-            <span className={LABEL_CLASS}>Selected element</span>
+            <span className={fieldLabelClass}>Selected element</span>
             <span className="truncate font-mono text-xs text-foreground">{selection.selector}</span>
             <span className="font-mono text-[10px] text-muted-foreground">
               role: {selection.accessibility.role ?? "—"} · name: {selection.accessibility.accessibleName ?? "—"} ·{" "}
@@ -265,7 +265,7 @@ export function GrabConfirmationSheet({
           </div>
 
           <div className="flex flex-col gap-1">
-            <span className={LABEL_CLASS}>HTML snippet</span>
+            <span className={fieldLabelClass}>HTML snippet</span>
             <pre className="max-h-32 overflow-auto whitespace-pre-wrap break-all rounded border border-border bg-muted/30 p-2 font-mono text-[10px] text-foreground">
               <code>{selection.htmlSnippet}</code>
             </pre>
@@ -273,7 +273,7 @@ export function GrabConfirmationSheet({
 
           {selection.nearbyText.length > 0 && (
             <div className="flex flex-col gap-1">
-              <span className={LABEL_CLASS}>Nearby text</span>
+              <span className={fieldLabelClass}>Nearby text</span>
               <ul className="flex flex-col gap-0.5">
                 {selection.nearbyText.map((text, i) => (
                   <li key={i} className="truncate font-mono text-[10px] text-muted-foreground">
@@ -285,7 +285,7 @@ export function GrabConfirmationSheet({
           )}
 
           <div className="flex flex-col gap-2">
-            <Label htmlFor={intentId} className={LABEL_CLASS}>
+            <Label htmlFor={intentId} className={fieldLabelClass}>
               Intent
             </Label>
             <Select value={intent} onValueChange={(v) => setIntent(v as GrabIntent)}>
@@ -303,7 +303,7 @@ export function GrabConfirmationSheet({
           </div>
 
           <div className="flex flex-col gap-2">
-            <Label htmlFor={priorityId} className={LABEL_CLASS}>
+            <Label htmlFor={priorityId} className={fieldLabelClass}>
               Priority
             </Label>
             <Select value={priority} onValueChange={(v) => setPriority(v as GrabPriority)}>
@@ -321,7 +321,7 @@ export function GrabConfirmationSheet({
           </div>
 
           <div className="flex flex-col gap-2">
-            <Label htmlFor={commentId} className={LABEL_CLASS}>
+            <Label htmlFor={commentId} className={fieldLabelClass}>
               Comment
             </Label>
             <Textarea
