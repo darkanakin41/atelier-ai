@@ -264,16 +264,7 @@ export function WorkspacePanel({
       <PaneTabRail
         tabs={TABS}
         activeTab={activeTab}
-        onSelect={(tab) => {
-          setActiveTab(tab as Tab);
-          if (tab === "files" && filesCurrentPath.length === 0) {
-            const firstModified = Object.keys(gitStatus)[0];
-            if (firstModified) {
-              const parts = firstModified.split("/");
-              if (parts.length > 1) setFilesCurrentPath(parts.slice(0, -1));
-            }
-          }
-        }}
+        onSelect={(tab) => setActiveTab(tab as Tab)}
         utility={
           <Tooltip>
             <TooltipTrigger asChild>
