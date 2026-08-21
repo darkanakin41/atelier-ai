@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Play, Plus, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -33,6 +33,7 @@ export function WorkspaceConfigPanel({ workspaceId, folder, onRun }: Props) {
   const workspace = useWorkspaces((s) => s.workspaces.find((w) => w.id === workspaceId));
   const updateConfig = useWorkspaces((s) => s.updateConfig);
 
+  const panelId = useId();
   const [collapsed, setCollapsed] = useState(false);
   const [editing, setEditing] = useState(false);
   const [envRows, setEnvRows] = useState<EnvRow[]>([]);
@@ -102,10 +103,11 @@ export function WorkspaceConfigPanel({ workspaceId, folder, onRun }: Props) {
         label="Workspace config"
         collapsed={collapsed}
         onToggle={() => setCollapsed((c) => !c)}
+        panelId={panelId}
       />
 
       {!collapsed && (
-        <div>
+        <div id={panelId}>
           {editing ? (
             <div className="flex flex-col gap-2 border-t border-border/60 px-3 py-2">
               <div className="flex flex-col gap-1.5">

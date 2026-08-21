@@ -172,21 +172,25 @@ export function Sidebar({ onNewWorkspace, onOpenWorkspace, width, collapsed, onO
         ) : (
           <div className="flex flex-col gap-1">
             {pinned.length > 0 && <ul className="flex flex-col">{pinned.map((ws, i) => renderRow(ws, i))}</ul>}
-            {groups.map((group) => (
-              <div key={group.key}>
-                <WorkspaceGroupHeader
-                  label={group.label}
-                  count={group.workspaces.length}
-                  collapsed={collapsedGroups.has(group.key)}
-                  onToggle={() => toggleGroup(group.key)}
-                  host={group.host}
-                  onOpen={() => onOpenProject(group.key)}
-                />
-                {!collapsedGroups.has(group.key) && (
-                  <ul className="flex flex-col">{group.workspaces.map((ws, i) => renderRow(ws, i))}</ul>
-                )}
-              </div>
-            ))}
+            {groups.map((group) => {
+              const panelId = `workspace-group-${group.key}`;
+              return (
+                <div key={group.key}>
+                  <WorkspaceGroupHeader
+                    label={group.label}
+                    count={group.workspaces.length}
+                    collapsed={collapsedGroups.has(group.key)}
+                    onToggle={() => toggleGroup(group.key)}
+                    host={group.host}
+                    onOpen={() => onOpenProject(group.key)}
+                    panelId={panelId}
+                  />
+                  {!collapsedGroups.has(group.key) && (
+                    <ul id={panelId} className="flex flex-col">{group.workspaces.map((ws, i) => renderRow(ws, i))}</ul>
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
       </div>

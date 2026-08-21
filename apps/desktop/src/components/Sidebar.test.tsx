@@ -351,6 +351,23 @@ describe("Sidebar (expanded) grouping", () => {
     expect(container.querySelector('[data-ws-id="ws-1"]')).toBeInTheDocument();
   });
 
+  it("group toggle exposes aria-expanded and aria-controls pointing at the workspace list's id", () => {
+    mockWorkspaces = [makeWorkspace({ id: "ws-1", folder: "/home/me/atelier-ai" })];
+    render(<Sidebar {...EXPANDED_PROPS} />);
+
+    const toggle = screen.getByRole("button", { name: "Collapse" });
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    const panelId = toggle.getAttribute("aria-controls");
+    expect(panelId).toBeTruthy();
+    expect(document.getElementById(panelId!)).toBeInTheDocument();
+
+    fireEvent.click(toggle);
+    const collapsedToggle = screen.getByRole("button", { name: "Expand" });
+    expect(collapsedToggle).toHaveAttribute("aria-expanded", "false");
+    expect(collapsedToggle).not.toHaveAttribute("aria-controls");
+    expect(document.getElementById(panelId!)).not.toBeInTheDocument();
+  });
+
   it("bypasses grouping and renders a flat list when the filter box has text", () => {
     mockWorkspaces = [
       makeWorkspace({ id: "ws-1", name: "Alpha", folder: "/home/me/alpha" }),

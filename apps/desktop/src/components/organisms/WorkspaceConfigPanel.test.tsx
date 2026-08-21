@@ -93,6 +93,22 @@ describe("WorkspaceConfigPanel", () => {
     expect(screen.getByRole("button", { name: "Run" })).toBeInTheDocument();
   });
 
+  it("exposes aria-expanded on the header and points aria-controls at the panel's id", () => {
+    setWorkspace({ id: "ws-1", configMigrated: true, run: "npm run dev" });
+    render(<WorkspaceConfigPanel workspaceId="ws-1" folder="/repo" onRun={vi.fn()} />);
+    const header = screen.getByRole("button", { name: "Workspace config" });
+    expect(header).toHaveAttribute("aria-expanded", "true");
+
+    const panelId = header.getAttribute("aria-controls");
+    expect(panelId).toBeTruthy();
+    expect(document.getElementById(panelId!)).toBeInTheDocument();
+
+    fireEvent.click(header);
+    expect(header).toHaveAttribute("aria-expanded", "false");
+    expect(header).not.toHaveAttribute("aria-controls");
+    expect(document.getElementById(panelId!)).not.toBeInTheDocument();
+  });
+
   it("enters edit mode, adds an env var, edits both commands, and saves them", async () => {
     setWorkspace({ id: "ws-1", configMigrated: true });
     render(<WorkspaceConfigPanel workspaceId="ws-1" folder="/repo" onRun={vi.fn()} />);

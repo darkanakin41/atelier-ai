@@ -82,4 +82,29 @@ describe("ToolSection", () => {
     fireEvent.click(screen.getByText("npm scripts"));
     expect(onToggle).toHaveBeenCalledTimes(1);
   });
+
+  it("exposes aria-expanded on the header and points aria-controls at the panel's id", () => {
+    render(
+      <ToolSection {...DEFAULT_PROPS} collapsed={false}>
+        <li>child</li>
+      </ToolSection>,
+    );
+    const header = screen.getByRole("button", { name: "npm scripts" });
+    expect(header).toHaveAttribute("aria-expanded", "true");
+
+    const panelId = header.getAttribute("aria-controls");
+    expect(panelId).toBeTruthy();
+    expect(document.getElementById(panelId!)).toBeInTheDocument();
+  });
+
+  it("reflects aria-expanded=false and omits aria-controls when collapsed", () => {
+    render(
+      <ToolSection {...DEFAULT_PROPS} collapsed={true}>
+        <li>child</li>
+      </ToolSection>,
+    );
+    const header = screen.getByRole("button", { name: "npm scripts" });
+    expect(header).toHaveAttribute("aria-expanded", "false");
+    expect(header).not.toHaveAttribute("aria-controls");
+  });
 });

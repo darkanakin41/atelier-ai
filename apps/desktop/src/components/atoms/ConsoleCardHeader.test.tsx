@@ -45,4 +45,22 @@ describe("ConsoleCardHeader", () => {
     expect(collapsedIcon).toContain("size-2.5");
     expect(expandedIcon).toContain("size-2.5");
   });
+
+  it("sets aria-expanded from the collapsed flag and aria-controls from panelId when expanded", () => {
+    const { rerender } = render(
+      <ConsoleCardHeader label="Tools" collapsed={false} onToggle={() => {}} panelId="tools-panel" />,
+    );
+    let button = screen.getByRole("button");
+    expect(button).toHaveAttribute("aria-expanded", "true");
+    expect(button).toHaveAttribute("aria-controls", "tools-panel");
+
+    rerender(<ConsoleCardHeader label="Tools" collapsed={true} onToggle={() => {}} panelId="tools-panel" />);
+    button = screen.getByRole("button");
+    expect(button).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("omits aria-controls when collapsed to avoid a dangling reference to the unmounted panel", () => {
+    render(<ConsoleCardHeader label="Tools" collapsed={true} onToggle={() => {}} panelId="tools-panel" />);
+    expect(screen.getByRole("button")).not.toHaveAttribute("aria-controls");
+  });
 });

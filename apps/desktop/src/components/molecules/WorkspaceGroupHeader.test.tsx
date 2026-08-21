@@ -71,4 +71,26 @@ describe("WorkspaceGroupHeader", () => {
     );
     expect(container.firstElementChild).toHaveClass("pl-2");
   });
+
+  it("sets aria-expanded from the collapsed flag and aria-controls from panelId when expanded", () => {
+    const { rerender } = render(
+      <WorkspaceGroupHeader label="Work Laptop" count={1} collapsed={false} onToggle={vi.fn()} panelId="group-panel" />,
+    );
+    let toggle = screen.getByRole("button", { name: "Collapse" });
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(toggle).toHaveAttribute("aria-controls", "group-panel");
+
+    rerender(
+      <WorkspaceGroupHeader label="Work Laptop" count={1} collapsed={true} onToggle={vi.fn()} panelId="group-panel" />,
+    );
+    toggle = screen.getByRole("button", { name: "Expand" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("omits aria-controls when collapsed to avoid a dangling reference to the unmounted panel", () => {
+    render(
+      <WorkspaceGroupHeader label="Work Laptop" count={1} collapsed={true} onToggle={vi.fn()} panelId="group-panel" />,
+    );
+    expect(screen.getByRole("button", { name: "Expand" })).not.toHaveAttribute("aria-controls");
+  });
 });
