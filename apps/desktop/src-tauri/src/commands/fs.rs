@@ -1,5 +1,6 @@
 use crate::commands::ssh::{check_ssh_output, shell_escape, ssh_exec};
 use crate::AppError;
+use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use serde::Serialize;
 use std::io::Write;
 use std::process::Stdio;
@@ -10,14 +11,39 @@ pub struct FsEntry {
     pub is_dir: bool,
 }
 
+fn build_gitignore(base: &std::path::Path, content: &str) -> Gitignore {
+    let mut builder = GitignoreBuilder::new(base);
+    for line in content.lines() {
+        let _ = builder.add_line(None, line);
+    }
+    builder.build().unwrap_or_else(|_| Gitignore::empty())
+}
+
+/// `.git` stays hidden even with `show_ignored` on; everything else is gated by the
+/// workspace's `.gitignore` unless the caller asked to see ignored entries too.
+fn is_hidden_entry(matcher: &Gitignore, base: &std::path::Path, name: &str, is_dir: bool, show_ignored: bool) -> bool {
+    if name == ".git" {
+        return true;
+    }
+    !show_ignored && matcher.matched(base.join(name), is_dir).is_ignore()
+}
+
 #[tauri::command]
-pub fn local_read_dir(folder: String) -> Result<Vec<FsEntry>, AppError> {
+pub fn local_read_dir(folder: String, show_ignored: bool) -> Result<Vec<FsEntry>, AppError> {
+    let base = std::path::Path::new(&folder);
+    let gitignore_content = std::fs::read_to_string(base.join(".gitignore")).unwrap_or_default();
+    let matcher = build_gitignore(base, &gitignore_content);
+
     let mut entries: Vec<FsEntry> = std::fs::read_dir(&folder)
         .map_err(AppError::io)?
         .filter_map(|e| e.ok())
         .filter_map(|e| {
             let name = e.file_name().to_string_lossy().to_string();
-            Some(FsEntry { name, is_dir: e.path().is_dir() })
+            let is_dir = e.path().is_dir();
+            if is_hidden_entry(&matcher, base, &name, is_dir, show_ignored) {
+                return None;
+            }
+            Some(FsEntry { name, is_dir })
         })
         .collect();
 
@@ -25,7 +51,16 @@ pub fn local_read_dir(folder: String) -> Result<Vec<FsEntry>, AppError> {
     Ok(entries)
 }
 
-fn remote_read_dir_blocking(host: &str, folder: &str) -> Result<Vec<FsEntry>, AppError> {
+fn remote_gitignore_content(host: &str, folder: &str) -> String {
+    let path = format!("{}/.gitignore", folder.trim_end_matches('/'));
+    let cmd = format!("cat '{}' 2>/dev/null", shell_escape(&path));
+    ssh_exec(host, &cmd)
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
+        .unwrap_or_default()
+}
+
+fn remote_read_dir_blocking(host: &str, folder: &str, show_ignored: bool) -> Result<Vec<FsEntry>, AppError> {
     let safe = shell_escape(folder);
     let cmd = format!(
         "find '{}' -maxdepth 1 -mindepth 1 -printf '%y\\t%f\\n' 2>/dev/null",
@@ -35,11 +70,19 @@ fn remote_read_dir_blocking(host: &str, folder: &str) -> Result<Vec<FsEntry>, Ap
     let output = ssh_exec(host, &cmd).output().map_err(AppError::io)?;
     check_ssh_output(&output).map_err(AppError::ssh)?;
 
+    let base = std::path::Path::new(folder);
+    let gitignore_content = if show_ignored { String::new() } else { remote_gitignore_content(host, folder) };
+    let matcher = build_gitignore(base, &gitignore_content);
+
     let mut entries: Vec<FsEntry> = String::from_utf8_lossy(&output.stdout)
         .lines()
         .filter_map(|line| {
             let (kind, name) = line.split_once('\t')?;
-            Some(FsEntry { name: name.to_string(), is_dir: kind == "d" })
+            let is_dir = kind == "d";
+            if is_hidden_entry(&matcher, base, name, is_dir, show_ignored) {
+                return None;
+            }
+            Some(FsEntry { name: name.to_string(), is_dir })
         })
         .collect();
 
@@ -48,8 +91,8 @@ fn remote_read_dir_blocking(host: &str, folder: &str) -> Result<Vec<FsEntry>, Ap
 }
 
 #[tauri::command]
-pub async fn remote_read_dir(host: String, folder: String) -> Result<Vec<FsEntry>, AppError> {
-    tauri::async_runtime::spawn_blocking(move || remote_read_dir_blocking(&host, &folder))
+pub async fn remote_read_dir(host: String, folder: String, show_ignored: bool) -> Result<Vec<FsEntry>, AppError> {
+    tauri::async_runtime::spawn_blocking(move || remote_read_dir_blocking(&host, &folder, show_ignored))
         .await
         .map_err(AppError::io)?
 }
@@ -363,6 +406,75 @@ mod tests {
         ));
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn is_hidden_entry_always_hides_dot_git_even_when_show_ignored_is_true() {
+        let dir = temp_dir("hidden-dot-git");
+        let matcher = build_gitignore(&dir, "");
+        assert!(is_hidden_entry(&matcher, &dir, ".git", true, false));
+        assert!(is_hidden_entry(&matcher, &dir, ".git", true, true));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn is_hidden_entry_hides_gitignored_names_unless_show_ignored_is_true() {
+        let dir = temp_dir("hidden-gitignored");
+        let matcher = build_gitignore(&dir, "node_modules\ndist\n");
+        assert!(is_hidden_entry(&matcher, &dir, "node_modules", true, false));
+        assert!(is_hidden_entry(&matcher, &dir, "dist", true, false));
+        assert!(!is_hidden_entry(&matcher, &dir, "node_modules", true, true));
+        assert!(!is_hidden_entry(&matcher, &dir, "dist", true, true));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn is_hidden_entry_leaves_unmatched_names_visible() {
+        let dir = temp_dir("hidden-unmatched");
+        let matcher = build_gitignore(&dir, "node_modules\n");
+        assert!(!is_hidden_entry(&matcher, &dir, "src", true, false));
+        assert!(!is_hidden_entry(&matcher, &dir, "README.md", false, false));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn build_gitignore_matches_negated_patterns() {
+        let dir = temp_dir("negated");
+        let matcher = build_gitignore(&dir, "*.log\n!keep.log\n");
+        assert!(matcher.matched(dir.join("debug.log"), false).is_ignore());
+        assert!(!matcher.matched(dir.join("keep.log"), false).is_ignore());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn local_read_dir_filters_gitignored_entries_and_dot_git_by_default() {
+        let dir = temp_dir("read-dir-filtered");
+        std::fs::write(dir.join(".gitignore"), "node_modules\n").unwrap();
+        std::fs::create_dir_all(dir.join("node_modules")).unwrap();
+        std::fs::create_dir_all(dir.join(".git")).unwrap();
+        std::fs::write(dir.join("src.rs"), "").unwrap();
+
+        let entries = local_read_dir(dir.to_string_lossy().to_string(), false).unwrap();
+        let names: Vec<&str> = entries.iter().map(|e| e.name.as_str()).collect();
+        assert!(names.contains(&"src.rs"));
+        assert!(names.contains(&".gitignore"));
+        assert!(!names.contains(&"node_modules"));
+        assert!(!names.contains(&".git"));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn local_read_dir_show_ignored_still_hides_dot_git_but_reveals_gitignored_entries() {
+        let dir = temp_dir("read-dir-show-ignored");
+        std::fs::write(dir.join(".gitignore"), "node_modules\n").unwrap();
+        std::fs::create_dir_all(dir.join("node_modules")).unwrap();
+        std::fs::create_dir_all(dir.join(".git")).unwrap();
+
+        let entries = local_read_dir(dir.to_string_lossy().to_string(), true).unwrap();
+        let names: Vec<&str> = entries.iter().map(|e| e.name.as_str()).collect();
+        assert!(names.contains(&"node_modules"));
+        assert!(!names.contains(&".git"));
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
