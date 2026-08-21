@@ -1,3 +1,13 @@
+## [2.0.11](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.0.10...v2.0.11) (2026-08-21)
+
+### Bug Fixes
+
+* **atoms:** require EmptyState title so contentless states can't slip in ([048be27](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/048be276d26e30857a57603109d7c1e3fed98f9d))
+
+### Documentation
+
+* **changelog:** sync v2.0.10 [skip ci] ([8df1888](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/8df1888f4ca3e48ca1b73cc447f0a6e0705f1852))
+
 ## [2.0.10](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.0.9...v2.0.10) (2026-08-21)
 
 ### Bug Fixes
