@@ -1,9 +1,11 @@
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { Eyebrow } from "@/components/atoms/Eyebrow";
 import { InlineBanner } from "@/components/molecules/InlineBanner";
 import tauriTransport from "@/lib/SessionManager";
-import { computeApprovalKeystrokes } from "@/lib/permissionKeystrokes";
+import { actionableOptions, computeOptionKeystrokes, type OptionTarget } from "@/lib/permissionKeystrokes";
+import type { PromptOption } from "@/lib/classifyScreen";
 import { StatusDot } from "@/components/atoms/StatusDot";
 
 type Props = {
@@ -21,6 +23,23 @@ type Props = {
   onResolved?: () => void;
 };
 
+// How often the button list is refreshed from the live screen while this
+// bar is mounted. There's no "the terminal redrew" event to subscribe to
+// while status stays "blocked" (usePtySession only emits a transition INTO
+// blocked, not on every subsequent chunk) — so a light poll is what keeps
+// the buttons matching a menu that wasn't done painting yet, or that changes
+// shape (e.g. a follow-up sub-prompt) without the pane ever leaving "blocked".
+const REFRESH_MS = 200;
+
+function sameOptions(a: PromptOption[], b: PromptOption[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every(
+      (o, i) => o.label === b[i].label && o.number === b[i].number && o.isCursor === b[i].isCursor,
+    )
+  );
+}
+
 // Long paths/commands are shown as their basename/tail rather than the full
 // string, matching the dossier's "Write SessionPane.tsx" example.
 function shortTarget(target: string): string {
@@ -30,15 +49,38 @@ function shortTarget(target: string): string {
 }
 
 export function PermissionGate({ ptyId, toolName, toolTarget, getScreen, onResolved }: Props) {
-  const send = (action: "approve" | "deny") => {
-    const screen = getScreen();
-    const keys = computeApprovalKeystrokes(screen, action);
+  // Read via a ref rather than closing over the `getScreen` prop directly —
+  // the parent passes a fresh inline closure on every render, and depending
+  // on it in the effect below would tear down and restart the poll on every
+  // parent re-render instead of running on a stable interval for as long as
+  // this bar stays mounted.
+  const getScreenRef = useRef(getScreen);
+  getScreenRef.current = getScreen;
+
+  const [options, setOptions] = useState(() => actionableOptions(getScreenRef.current()));
+
+  useEffect(() => {
+    const refresh = () => {
+      setOptions((prev) => {
+        const next = actionableOptions(getScreenRef.current());
+        return sameOptions(prev, next) ? prev : next;
+      });
+    };
+    refresh(); // don't wait a full REFRESH_MS if the initial render raced a not-yet-painted screen
+    const id = setInterval(refresh, REFRESH_MS);
+    return () => clearInterval(id);
+  }, []);
+
+  const send = (target: OptionTarget) => {
+    const screen = getScreenRef.current();
+    const keys = computeOptionKeystrokes(screen, target);
     if (!keys) {
-      // Ambiguous prompt shape — don't guess, see permissionKeystrokes.ts. Logged
-      // (not silent) so a real-world prompt shape we don't yet recognize is
+      // The option set changed since render, or the prompt shape is
+      // ambiguous — don't guess, see permissionKeystrokes.ts. Logged (not
+      // silent) so a real-world prompt shape we don't yet recognize is
       // diagnosable instead of just "the button did nothing."
-      console.warn("[PermissionGate] couldn't compute keystrokes for the current screen", { action, screen });
-      toast.error("Couldn't read this prompt — approve/deny it directly in the terminal.");
+      console.warn("[PermissionGate] couldn't compute keystrokes for the current screen", { target, screen });
+      toast.error("Couldn't read this prompt — respond to it directly in the terminal.");
       return;
     }
     tauriTransport.write(ptyId, keys);
@@ -59,24 +101,30 @@ export function PermissionGate({ ptyId, toolName, toolTarget, getScreen, onResol
           {shortTarget(toolTarget)}
         </span>
       )}
-      <div className="ml-auto flex shrink-0 gap-1">
-        <button
-          type="button"
-          onClick={(e) => { e.stopPropagation(); send("deny"); }}
-          className="rounded border border-border/40 px-2 py-0.5 text-micro font-medium tracking-wide text-muted-foreground transition-colors hover:bg-surface-1 hover:text-foreground"
-        >
-          Deny
-        </button>
-        <button
-          type="button"
-          onClick={(e) => { e.stopPropagation(); send("approve"); }}
-          className={cn(
-            "rounded border border-signal-amber bg-signal-amber/10 px-2 py-0.5 text-micro font-semibold tracking-wide text-signal-amber transition-colors hover:bg-signal-amber/20",
-          )}
-        >
-          Approve
-        </button>
-      </div>
+      {options.length > 0 ? (
+        <div className="ml-auto flex max-w-[70%] shrink-0 flex-wrap justify-end gap-1">
+          {options.map((option) => (
+            <button
+              key={`${option.number ?? ""}:${option.label}`}
+              type="button"
+              title={option.label}
+              onClick={(e) => { e.stopPropagation(); send(option); }}
+              className={cn(
+                "max-w-40 truncate rounded border px-2 py-0.5 text-micro font-medium tracking-wide transition-colors",
+                option.isCursor
+                  ? "border-signal-amber bg-signal-amber/10 font-semibold text-signal-amber hover:bg-signal-amber/20"
+                  : "border-border/40 text-muted-foreground hover:bg-surface-1 hover:text-foreground",
+              )}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <span className="ml-auto shrink-0 text-muted-foreground normal-case tracking-normal">
+          Respond in the terminal
+        </span>
+      )}
     </InlineBanner>
   );
 }
