@@ -24,7 +24,7 @@ export function RecentCard({ snapshot, exists, running, pinned, index, onOpen, o
       <div
         className={cn(
           "group relative flex w-full flex-col border-l-2 transition-colors",
-          "hover:bg-muted/40",
+          "hover:bg-surface-1",
           running
             ? "border-l-transparent hover:border-l-current"
             : "border-l-transparent",

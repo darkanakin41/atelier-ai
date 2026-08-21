@@ -279,7 +279,7 @@ export function WorkspacePanel({
             onClick={handleOpenJetBrains}
             title={remoteHost ? `Open in JetBrains Gateway (${remoteHost})` : "Open in JetBrains"}
             aria-label="Open in JetBrains"
-            className="flex shrink-0 items-center rounded-md p-1.5 text-subtle-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+            className="flex shrink-0 items-center rounded-md p-1.5 text-subtle-foreground transition-colors hover:bg-surface-1 hover:text-foreground"
           >
             <JetBrainsIcon className="size-3.5 shrink-0" />
           </button>

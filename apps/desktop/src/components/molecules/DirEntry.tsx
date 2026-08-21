@@ -13,7 +13,7 @@ export function DirEntry({ name, onNavigate }: Props) {
         type="button"
         onClick={onNavigate}
         className={cn(
-          "group flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-muted/60",
+          "group flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-surface-1",
           name === ".." && "text-subtle-foreground",
         )}
       >

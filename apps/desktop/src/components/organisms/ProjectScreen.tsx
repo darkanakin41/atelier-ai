@@ -241,7 +241,7 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace }: Props) {
                 <button
                   type="button"
                   onClick={() => onOpenWorkspace(ws.id)}
-                  className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left font-mono text-xs text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+                  className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left font-mono text-xs text-muted-foreground transition-colors hover:bg-surface-1 hover:text-foreground"
                 >
                   {ws.name}
                   <span className="ml-auto truncate text-subtle-foreground">{ws.folder}</span>

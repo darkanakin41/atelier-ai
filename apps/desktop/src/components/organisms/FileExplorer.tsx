@@ -181,7 +181,7 @@ export function FileExplorer({
                         draggable
                         onDragStart={handleFileDragStart(item.file.path)}
                         onClick={() => onFileSelect?.(item.file)}
-                        className={`flex h-full w-full items-center gap-2.5 px-4 text-left ${CONSOLE_ROW_TEXT} transition-colors hover:bg-muted/60 hover:text-foreground ${
+                        className={`flex h-full w-full items-center gap-2.5 px-4 text-left ${CONSOLE_ROW_TEXT} transition-colors hover:bg-surface-2 hover:text-foreground ${
                           selectedPath === item.file.path ? "bg-muted text-foreground" : "text-muted-foreground"
                         }`}
                       >
@@ -199,7 +199,7 @@ export function FileExplorer({
                     <button
                       type="button"
                       onClick={() => navigateInto(item.entry.name)}
-                      className={`flex h-full w-full items-center gap-2.5 px-4 text-left ${CONSOLE_ROW_TEXT} text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground`}
+                      className={`flex h-full w-full items-center gap-2.5 px-4 text-left ${CONSOLE_ROW_TEXT} text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground`}
                     >
                       <Folder className="size-3 shrink-0" style={{ color: "var(--primary)" }} />
                       <span className="min-w-0 flex-1 truncate font-mono">{item.entry.name}</span>
@@ -217,7 +217,7 @@ export function FileExplorer({
                         draggable
                         onDragStart={handleFileDragStart(filePath)}
                         onClick={() => handleFileClick(item.entry.name)}
-                        className={`flex h-full w-full items-center gap-2.5 px-4 text-left ${CONSOLE_ROW_TEXT} transition-colors hover:bg-muted/60 hover:text-foreground ${
+                        className={`flex h-full w-full items-center gap-2.5 px-4 text-left ${CONSOLE_ROW_TEXT} transition-colors hover:bg-surface-2 hover:text-foreground ${
                           selectedPath?.endsWith(`/${item.entry.name}`) || selectedPath === item.entry.name
                             ? "bg-muted text-foreground"
                             : "text-muted-foreground"

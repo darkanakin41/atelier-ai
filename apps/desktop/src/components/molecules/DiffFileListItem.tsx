@@ -15,10 +15,10 @@ export function DiffFileListItem({ path, status, selected, onSelect }: Props) {
       type="button"
       onClick={onSelect}
       className={cn(
-        "flex h-full w-full items-center gap-2.5 px-3 py-2 text-left transition-colors hover:bg-muted/40 hover:text-foreground",
+        "flex h-full w-full items-center gap-2.5 px-3 py-2 text-left transition-colors hover:bg-surface-2 hover:text-foreground",
         CONSOLE_ROW_TEXT,
         CONSOLE_ROW_DIVIDER,
-        selected ? "bg-muted/40 text-foreground" : "text-muted-foreground",
+        selected ? "bg-surface-2 text-foreground" : "text-muted-foreground",
       )}
     >
       <GitStatusChip status={status} />

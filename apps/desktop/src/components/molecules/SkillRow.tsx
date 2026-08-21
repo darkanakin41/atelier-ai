@@ -13,7 +13,7 @@ export function SkillRow({ skill, onSelect }: Props) {
     <button
       type="button"
       onClick={() => onSelect(skill.name)}
-      className={cn("flex w-full flex-col items-start gap-0.5 px-3 py-2 text-left transition-colors hover:bg-muted/40", CONSOLE_ROW_DIVIDER)}
+      className={cn("flex w-full flex-col items-start gap-0.5 px-3 py-2 text-left transition-colors hover:bg-surface-2", CONSOLE_ROW_DIVIDER)}
     >
       <div className="flex w-full items-center gap-2">
         <span className="truncate font-mono text-[11.5px] text-foreground">{skill.name}</span>

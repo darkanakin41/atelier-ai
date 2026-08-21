@@ -70,7 +70,7 @@ export function WorkspaceGroupDialog({ workspace, open, onOpenChange }: Props) {
                 "flex items-center gap-2 rounded-md px-2.5 py-1.5 text-left font-mono text-xs transition-colors",
                 selected === p.id
                   ? "bg-muted text-foreground"
-                  : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+                  : "text-muted-foreground hover:bg-surface-1 hover:text-foreground",
               )}
             >
               {p.name}

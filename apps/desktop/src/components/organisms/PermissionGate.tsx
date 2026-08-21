@@ -62,7 +62,7 @@ export function PermissionGate({ ptyId, toolName, toolTarget, getScreen, onResol
         <button
           type="button"
           onClick={(e) => { e.stopPropagation(); send("deny"); }}
-          className="rounded border border-border/40 px-2 py-0.5 text-[9px] font-medium tracking-wide text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+          className="rounded border border-border/40 px-2 py-0.5 text-[9px] font-medium tracking-wide text-muted-foreground transition-colors hover:bg-surface-1 hover:text-foreground"
         >
           Deny
         </button>
