@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { AriaRole, ReactNode } from "react";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -17,11 +17,25 @@ type Props = {
   onDismiss?: () => void;
   dismissLabel?: string;
   className?: string;
+  role?: AriaRole;
+  "aria-labelledby"?: string;
 };
 
-export function InlineBanner({ tone, children, onDismiss, dismissLabel = "Dismiss", className }: Props) {
+export function InlineBanner({
+  tone,
+  children,
+  onDismiss,
+  dismissLabel = "Dismiss",
+  className,
+  role,
+  "aria-labelledby": ariaLabelledBy,
+}: Props) {
   return (
-    <div className={cn("flex shrink-0 items-center gap-2 border-b px-2 py-1", TONE_CLASSES[tone], className)}>
+    <div
+      role={role}
+      aria-labelledby={ariaLabelledBy}
+      className={cn("flex shrink-0 items-center gap-2 border-b px-2 py-1", TONE_CLASSES[tone], className)}
+    >
       {children}
       {onDismiss && (
         <button

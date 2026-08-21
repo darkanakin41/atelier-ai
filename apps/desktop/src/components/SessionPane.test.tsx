@@ -33,13 +33,15 @@ vi.mock("@dnd-kit/utilities", () => ({
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ save: vi.fn() }));
 const mockInsertText = vi.hoisted(() => vi.fn());
+const mockFocus = vi.hoisted(() => vi.fn());
 // The mock forwards its ref (React 19 ref-as-prop) to a spyable TerminalHandle so
-// drop tests can assert insertText, and PermissionGate can call getVisibleScreen.
+// drop tests can assert insertText, PermissionGate can call getVisibleScreen, and
+// focus-restore-on-resolve can be asserted via mockFocus.
 vi.mock("@/components/Terminal", () => ({
   Terminal: vi.fn((props: { ref?: React.Ref<unknown> }) => {
     useImperativeHandle(props.ref, () => ({
       exportBuffer: () => "",
-      focus: () => {},
+      focus: mockFocus,
       getVisibleScreen: mockGetVisibleScreen,
       insertText: mockInsertText,
     }));
@@ -184,15 +186,49 @@ describe("SessionPane permission gate", () => {
     expect(mockWrite).toHaveBeenCalledWith("s1:0", "1\r");
   });
 
+  it("restores focus to the terminal once a real option button resolves the prompt, for the active pane", () => {
+    mockWrite.mockClear();
+    mockFocus.mockClear();
+    mockComputeOptionKeystrokes.mockClear().mockReturnValue("1\r");
+    render(<SessionPane {...baseProps} isActive session={makeSession({ status: "blocked" })} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Yes" }));
+
+    expect(mockFocus).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not steal focus back to the terminal for a background (inactive) pane", () => {
+    mockWrite.mockClear();
+    mockFocus.mockClear();
+    mockComputeOptionKeystrokes.mockClear().mockReturnValue("1\r");
+    render(<SessionPane {...baseProps} isActive={false} session={makeSession({ status: "blocked" })} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Yes" }));
+
+    expect(mockFocus).not.toHaveBeenCalled();
+  });
+
+  it("restores focus to the terminal when the gate disappears via a status change, not just a button click", () => {
+    mockFocus.mockClear();
+    const { rerender } = render(<SessionPane {...baseProps} isActive session={makeSession({ status: "blocked" })} />);
+    expect(screen.getByText("Needs you")).toBeInTheDocument();
+
+    rerender(<SessionPane {...baseProps} isActive session={makeSession({ status: "working" })} />);
+
+    expect(mockFocus).toHaveBeenCalledTimes(1);
+  });
+
   it("does not dismiss when the click couldn't compute keystrokes for the current screen", () => {
     mockWrite.mockClear();
+    mockFocus.mockClear();
     mockComputeOptionKeystrokes.mockClear().mockReturnValue(null);
-    render(<SessionPane {...baseProps} session={makeSession({ status: "blocked" })} />);
+    render(<SessionPane {...baseProps} isActive session={makeSession({ status: "blocked" })} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Yes" }));
 
     expect(screen.getByText("Needs you")).toBeInTheDocument();
     expect(mockWrite).not.toHaveBeenCalled();
+    expect(mockFocus).not.toHaveBeenCalled();
   });
 
   it("re-arms after a dismiss once a fresh 'blocked' event arrives", () => {

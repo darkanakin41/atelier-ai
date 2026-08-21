@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { Eyebrow } from "@/components/atoms/Eyebrow";
@@ -12,6 +12,11 @@ type Props = {
   ptyId: string;
   toolName?: string;
   toolTarget?: string;
+  /** Whether this pane is the one the user is currently looking at. Focus is
+   * only ever moved onto this bar's buttons while true — a background pane
+   * going "blocked" must not yank keyboard focus away from whatever pane the
+   * human is actually working in. */
+  isActive?: boolean;
   /** Reads the pane's currently visible screen text — used at click-time
    * (not render-time) so the decision reflects whatever's on screen the
    * moment the human acts. */
@@ -48,7 +53,7 @@ function shortTarget(target: string): string {
   return last || target;
 }
 
-export function PermissionGate({ ptyId, toolName, toolTarget, getScreen, onResolved }: Props) {
+export function PermissionGate({ ptyId, toolName, toolTarget, isActive = true, getScreen, onResolved }: Props) {
   // Read via a ref rather than closing over the `getScreen` prop directly —
   // the parent passes a fresh inline closure on every render, and depending
   // on it in the effect below would tear down and restart the poll on every
@@ -71,6 +76,24 @@ export function PermissionGate({ ptyId, toolName, toolTarget, getScreen, onResol
     return () => clearInterval(id);
   }, []);
 
+  const labelId = useId();
+  const firstButtonRef = useRef<HTMLButtonElement>(null);
+  const hasFocusedRef = useRef(false);
+
+  // Move focus to the first actionable button once — a keyboard user must
+  // not be left to hunt for it. Depends on `options` (not just mount)
+  // because the initial screen read can race a not-yet-painted prompt and
+  // come up empty, in which case the button this wants to focus doesn't
+  // exist yet; `hasFocusedRef` then stops it from re-stealing focus once the
+  // poll above fills the button list in. Skipped entirely while this pane
+  // isn't the one the user is looking at, so a background pane going
+  // "blocked" can't yank focus out from under them.
+  useEffect(() => {
+    if (!isActive || hasFocusedRef.current || !firstButtonRef.current) return;
+    hasFocusedRef.current = true;
+    firstButtonRef.current.focus();
+  }, [isActive, options]);
+
   const send = (target: OptionTarget) => {
     const screen = getScreenRef.current();
     const keys = computeOptionKeystrokes(screen, target);
@@ -90,10 +113,12 @@ export function PermissionGate({ ptyId, toolName, toolTarget, getScreen, onResol
   return (
     <InlineBanner
       tone="attention"
+      role="alert"
+      aria-labelledby={labelId}
       className="pointer-events-auto absolute inset-x-0 top-7 z-20 bg-[color-mix(in_srgb,var(--signal-amber)_14%,var(--background))] py-1.5 font-mono text-micro"
     >
       <StatusDot tone="amber" animate />
-      <Eyebrow size="md" className="shrink-0 text-signal-amber">
+      <Eyebrow id={labelId} size="md" className="shrink-0 text-signal-amber">
         Needs you{toolName ? ` — ${toolName}` : ""}
       </Eyebrow>
       {toolTarget && (
@@ -103,9 +128,10 @@ export function PermissionGate({ ptyId, toolName, toolTarget, getScreen, onResol
       )}
       {options.length > 0 ? (
         <div className="ml-auto flex max-w-[70%] shrink-0 flex-wrap justify-end gap-1">
-          {options.map((option) => (
+          {options.map((option, index) => (
             <button
               key={`${option.number ?? ""}:${option.label}`}
+              ref={index === 0 ? firstButtonRef : undefined}
               type="button"
               title={option.label}
               onClick={(e) => { e.stopPropagation(); send(option); }}

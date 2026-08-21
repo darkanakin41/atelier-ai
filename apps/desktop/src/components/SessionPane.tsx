@@ -149,6 +149,22 @@ export const SessionPane = memo(function SessionPane({
   };
   useEffect(() => setNoteDismissed(false), [session.handoffNote]);
   const termRef = useRef<TerminalHandle | null>(null);
+  // Whether the PermissionGate is currently rendered for this pane. Tracked
+  // separately (rather than restoring focus only from the gate's own
+  // onResolved) so focus returns to the terminal on ANY path the gate can
+  // disappear by — the human answering directly in the terminal, the agent
+  // getting cancelled, a hook never firing — not just a click on the gate's
+  // own buttons. Restoring is skipped for a pane that isn't active, since
+  // this pane's terminal was never where the human's focus was in the first
+  // place.
+  const permissionGateVisible = session.status === "blocked" && !permissionDismissed;
+  const wasPermissionGateVisibleRef = useRef(permissionGateVisible);
+  useEffect(() => {
+    if (wasPermissionGateVisibleRef.current && !permissionGateVisible && isActive) {
+      termRef.current?.focus();
+    }
+    wasPermissionGateVisibleRef.current = permissionGateVisible;
+  }, [permissionGateVisible, isActive]);
   const workspaceFolder = useWorkspaces((s) => s.workspaces.find((w) => w.id === workspaceId)?.folder);
   const openFile = useWorkspaces((s) => s.openFile);
   const { confirm: confirmReset, confirmDialogJsx: resetConfirmDialogJsx } = useConfirm();
@@ -484,11 +500,12 @@ export const SessionPane = memo(function SessionPane({
 
       {/* Permission gate — absolute overlay so toggling it never resizes the
           terminal (a height change would trigger fit() and jump the viewport). */}
-      {session.status === "blocked" && !permissionDismissed && (
+      {permissionGateVisible && (
         <PermissionGate
           ptyId={ptyId}
           toolName={pendingTool?.toolName}
           toolTarget={pendingTool?.toolTarget}
+          isActive={isActive}
           getScreen={() => termRef.current?.getVisibleScreen() ?? ""}
           onResolved={() => setPermissionDismissed(true)}
         />
