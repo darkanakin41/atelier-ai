@@ -1,4 +1,5 @@
 import { cn } from "@/lib/utils";
+import { InlineBanner } from "@/components/molecules/InlineBanner";
 import tauriTransport from "@/lib/SessionManager";
 import { computeApprovalKeystrokes } from "@/lib/permissionKeystrokes";
 
@@ -41,12 +42,9 @@ export function PermissionGate({ ptyId, toolName, toolTarget, getScreen, onResol
   };
 
   return (
-    <div
-      className="pointer-events-auto absolute inset-x-0 top-7 z-20 flex items-center gap-2 px-2 py-1.5 font-mono text-[10px]"
-      style={{
-        borderBottom: "1px solid color-mix(in srgb, var(--signal-amber) 45%, transparent)",
-        background: "color-mix(in srgb, var(--signal-amber) 14%, var(--background))",
-      }}
+    <InlineBanner
+      tone="attention"
+      className="pointer-events-auto absolute inset-x-0 top-7 z-20 bg-[color-mix(in_srgb,var(--signal-amber)_14%,var(--background))] py-1.5 font-mono text-[10px]"
     >
       <span
         className="inline-block size-1.5 shrink-0 rounded-full pulse-running"
@@ -78,6 +76,6 @@ export function PermissionGate({ ptyId, toolName, toolTarget, getScreen, onResol
           Approve
         </button>
       </div>
-    </div>
+    </InlineBanner>
   );
 }

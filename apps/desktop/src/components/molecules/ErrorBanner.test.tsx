@@ -15,4 +15,9 @@ describe("ErrorBanner", () => {
     fireEvent.click(screen.getByRole("button", { name: "Dismiss error" }));
     expect(onDismiss).toHaveBeenCalledTimes(1);
   });
+
+  it("renders no dismiss button when onDismiss is omitted", () => {
+    render(<ErrorBanner message="Oops" />);
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
 });

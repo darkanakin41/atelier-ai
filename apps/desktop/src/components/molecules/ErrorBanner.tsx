@@ -1,22 +1,16 @@
+import { InlineBanner } from "@/components/molecules/InlineBanner";
+
 type Props = {
   message: string;
-  onDismiss: () => void;
+  onDismiss?: () => void;
 };
 
 export function ErrorBanner({ message, onDismiss }: Props) {
   return (
-    <div className="flex shrink-0 items-center gap-2 border-b border-destructive/40 bg-destructive/10 px-2 py-1">
+    <InlineBanner tone="danger" onDismiss={onDismiss} dismissLabel="Dismiss error">
       <span className="flex-1 truncate font-mono text-[9px] text-destructive" role="alert">
         {message}
       </span>
-      <button
-        type="button"
-        onClick={onDismiss}
-        className="font-mono text-[9px] text-subtle-foreground transition-colors hover:text-foreground"
-        aria-label="Dismiss error"
-      >
-        <span className="text-[10px]">✕</span>
-      </button>
-    </div>
+    </InlineBanner>
   );
 }
