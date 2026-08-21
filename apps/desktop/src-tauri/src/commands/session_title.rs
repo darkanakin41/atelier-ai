@@ -31,8 +31,6 @@ struct SessionTitleEvent {
     title: String,
 }
 
-/// Shared with context_inspector.rs, which locates a specific session's
-/// transcript file (`<claude_session_id>.jsonl`) inside the same directory.
 pub(crate) fn projects_dir(cwd: &str) -> Option<std::path::PathBuf> {
     dirs::home_dir().map(|h| h.join(".claude").join("projects").join(encode_project_dir(cwd)))
 }

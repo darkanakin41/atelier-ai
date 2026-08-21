@@ -1,7 +1,6 @@
 pub mod agents;
 pub mod claude_account;
 pub mod claude_accounts;
-pub mod context_inspector;
 pub mod preview;
 pub mod fs;
 pub mod jetbrains;

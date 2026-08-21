@@ -204,8 +204,6 @@ The Rust side keeps a `Mutex<HashMap<String, PtySession>>` so multiple PTYs run 
 
 Pane titles can automatically derive from the first user message in the session's Claude Code transcript (located at `~/.claude/projects/<encoded-cwd>/<uuid>.jsonl`). The Rust module `commands::session_title` watches the transcript directory for a new `.jsonl` file, scans it for the first non-empty `{"type":"user"}` message, and emits a `"session-title"` Tauri event. The frontend's `usePtySession` hook applies this derived title via its `onTitle` callback option. Derivation applies only to local agent sessions, happens once, and never overrides a manual pane rename (`session.name`).
 
-> The **Context** tab (a read-only transcript inspector) was removed from `WorkspacePanel` in the V2 UI rework. Its Rust backing — `commands::context_inspector` (`read_session_context`, `context_watch_start`/`context_watch_stop`) — was not touched by that rework and is still registered in `lib.rs`, but nothing in the frontend calls it anymore; it's dead code pending a Rust-side cleanup pass.
-
 ### OSC marker protocols (live cwd + shell-ready)
 
 `commands::pty`'s reader thread (PTY lifecycle step 5) also runs every chunk through `commands::osc::OscScanner`, a small byte-level state machine that recognizes two OSC (Operating System Command) escape sequences riding the PTY stream, independent of xterm's own rendering of that same stream:
