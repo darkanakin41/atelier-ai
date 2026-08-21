@@ -25,6 +25,7 @@ import { AddLogPaneField } from "@/components/molecules/AddLogPaneField";
 import { buildSshWrapArgs } from "@/lib/agents";
 import type { PaneCommandSpec } from "@/lib/workspaceTypes";
 import { PaneTabRail, type PaneTab } from "@/components/molecules/PaneTabRail";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 type NpmScript = { name: string; command: string };
 type NpmScriptsData = { package_manager: string; scripts: NpmScript[] };
@@ -274,22 +275,36 @@ export function WorkspacePanel({
           }
         }}
         utility={
-          <button
-            type="button"
-            onClick={handleOpenJetBrains}
-            title={remoteHost ? `Open in JetBrains Gateway (${remoteHost})` : "Open in JetBrains"}
-            aria-label="Open in JetBrains"
-            className="flex shrink-0 items-center rounded-md p-1.5 text-subtle-foreground transition-colors hover:bg-surface-1 hover:text-foreground"
-          >
-            <JetBrainsIcon className="size-3.5 shrink-0" />
-          </button>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                onClick={handleOpenJetBrains}
+                aria-label="Open in JetBrains"
+                className="flex shrink-0 items-center rounded-md p-1.5 text-subtle-foreground transition-colors hover:bg-surface-1 hover:text-foreground"
+              >
+                <JetBrainsIcon className="size-3.5 shrink-0" />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent>
+              {remoteHost ? `Open in JetBrains Gateway (${remoteHost})` : "Open in JetBrains"}
+            </TooltipContent>
+          </Tooltip>
         }
       />
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
       {jbError && (
-        <p className="shrink-0 px-4 pb-2 pt-1 font-mono text-micro text-destructive" title={jbError}>
-          JetBrains not found.
-        </p>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <p
+              tabIndex={0}
+              className="shrink-0 px-4 pb-2 pt-1 font-mono text-micro text-destructive"
+            >
+              JetBrains not found.
+            </p>
+          </TooltipTrigger>
+          <TooltipContent>{jbError}</TooltipContent>
+        </Tooltip>
       )}
       {jbHint && (
         <div className="mx-3 mb-1 mt-2 shrink-0 rounded border border-border bg-muted/20 px-2 py-1.5">

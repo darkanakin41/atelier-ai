@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+import { screen, waitFor, fireEvent } from "@testing-library/react";
+import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import { userEvent } from "@testing-library/user-event";
 
 const { mockInvoke } = vi.hoisted(() => ({ mockInvoke: vi.fn() }));
@@ -74,7 +75,8 @@ describe("FileExplorer", () => {
     mockInvoke.mockRejectedValue(new Error("permission denied"));
     render(<FileExplorer {...DEFAULT_PROPS} />);
     await waitFor(() => expect(screen.getByText("Error reading directory.")).toBeInTheDocument());
-    expect(screen.getByText("Error reading directory.")).toHaveAttribute("title", "permission denied");
+    fireEvent.focus(screen.getByText("Error reading directory."));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("permission denied");
   });
 
   it("shows the empty state when there are no entries and no recents", async () => {

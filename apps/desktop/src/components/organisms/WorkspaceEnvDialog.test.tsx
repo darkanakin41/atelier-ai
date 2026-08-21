@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { screen, fireEvent } from "@testing-library/react";
+import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import type { Workspace } from "@/store/workspaces";
 
 const { mockUpdateConfig } = vi.hoisted(() => ({
@@ -96,7 +97,7 @@ describe("WorkspaceEnvDialog", () => {
       />,
     );
 
-    fireEvent.click(screen.getAllByTitle("Remove variable")[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: "Remove variable" })[0]);
     fireEvent.click(screen.getByText("Save"));
 
     await Promise.resolve();

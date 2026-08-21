@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { ChevronUp, ChevronDown, X } from "lucide-react";
 import type { WebglAddon } from "@xterm/addon-webgl";
 import { StatusDot } from "@/components/atoms/StatusDot";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { IconButton } from "@/components/atoms/IconButton";
 import { usePtySession } from "@/lib/usePtySession";
 import type { AgentId } from "@/lib/agents";
@@ -541,9 +542,24 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
             placeholder="Search…"
             className="min-w-0 flex-1 bg-transparent font-mono text-xs text-foreground outline-none placeholder:text-subtle-foreground"
           />
-          <IconButton icon={ChevronUp} label="Previous (Shift+Enter)" size="sm" onClick={findPrev} />
-          <IconButton icon={ChevronDown} label="Next (Enter)" size="sm" onClick={findNext} />
-          <IconButton icon={X} label="Close (Escape)" size="sm" onClick={closeSearch} />
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <IconButton icon={ChevronUp} label="Previous (Shift+Enter)" size="sm" onClick={findPrev} />
+            </TooltipTrigger>
+            <TooltipContent>Previous (Shift+Enter)</TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <IconButton icon={ChevronDown} label="Next (Enter)" size="sm" onClick={findNext} />
+            </TooltipTrigger>
+            <TooltipContent>Next (Enter)</TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <IconButton icon={X} label="Close (Escape)" size="sm" onClick={closeSearch} />
+            </TooltipTrigger>
+            <TooltipContent>Close (Escape)</TooltipContent>
+          </Tooltip>
         </div>
       )}
     </div>

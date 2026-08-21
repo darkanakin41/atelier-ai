@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { useImperativeHandle } from "react";
-import { render, screen, fireEvent, act } from "@testing-library/react";
+import { screen, fireEvent, act } from "@testing-library/react";
+import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import { SessionPane } from "./SessionPane";
 import { Terminal } from "@/components/Terminal";
 import { CodeViewer } from "@/components/organisms/CodeViewer";
@@ -85,7 +86,7 @@ function makeSession(overrides?: Partial<Session>): Session {
 // Reset/Export/Split-down/Flag/Mute/Handoff-note now live inside the header's
 // overflow menu — open it before interacting with any of them.
 function openOverflow() {
-  fireEvent.click(screen.getByTitle("More actions"));
+  fireEvent.click(screen.getByRole("button", { name: "More actions" }));
 }
 
 // Fire the latest Terminal's onEvent (the pane's handleEvent) — used to drive
@@ -236,14 +237,14 @@ describe("SessionPane header controls", () => {
     render(
       <SessionPane {...baseProps} onToggleFullscreen={onToggleFullscreen} session={makeSession()} />,
     );
-    fireEvent.click(screen.getByTitle("Fullscreen"));
+    fireEvent.click(screen.getByRole("button", { name: "Fullscreen" }));
     expect(onToggleFullscreen).toHaveBeenCalledOnce();
   });
 
   it("shows an exit-fullscreen control when fullscreen", () => {
     render(<SessionPane {...baseProps} isFullscreen session={makeSession()} />);
-    expect(screen.getByTitle("Exit fullscreen")).toBeInTheDocument();
-    expect(screen.queryByTitle("Fullscreen")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Exit fullscreen" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Fullscreen" })).not.toBeInTheDocument();
   });
 
   it("collapses to display:none when hidden but stays mounted", () => {
@@ -295,7 +296,7 @@ describe("SessionPane header controls", () => {
   it("invokes onSplit with direction when split buttons are clicked", () => {
     const onSplit = vi.fn();
     render(<SessionPane {...baseProps} onSplit={onSplit} session={makeSession()} />);
-    fireEvent.click(screen.getByTitle("Split right"));
+    fireEvent.click(screen.getByRole("button", { name: "Split right" }));
     expect(onSplit).toHaveBeenCalledWith("horizontal");
     openOverflow();
     fireEvent.click(screen.getByRole("button", { name: /split down/i }));
@@ -305,7 +306,7 @@ describe("SessionPane header controls", () => {
   it("close button closes immediately without a dialog when idle", () => {
     const onClose = vi.fn();
     render(<SessionPane {...baseProps} onClose={onClose} session={makeSession({ status: "idle" })} />);
-    fireEvent.click(screen.getByTitle("Close session"));
+    fireEvent.click(screen.getByRole("button", { name: "Close session" }));
     expect(onClose).toHaveBeenCalledOnce();
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
@@ -313,7 +314,7 @@ describe("SessionPane header controls", () => {
   it("close button closes immediately without a dialog when done", () => {
     const onClose = vi.fn();
     render(<SessionPane {...baseProps} onClose={onClose} session={makeSession({ status: "done" })} />);
-    fireEvent.click(screen.getByTitle("Close session"));
+    fireEvent.click(screen.getByRole("button", { name: "Close session" }));
     expect(onClose).toHaveBeenCalledOnce();
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
@@ -321,7 +322,7 @@ describe("SessionPane header controls", () => {
   it("close button closes immediately without a dialog when exited", () => {
     const onClose = vi.fn();
     render(<SessionPane {...baseProps} onClose={onClose} session={makeSession({ status: "exited" })} />);
-    fireEvent.click(screen.getByTitle("Close session"));
+    fireEvent.click(screen.getByRole("button", { name: "Close session" }));
     expect(onClose).toHaveBeenCalledOnce();
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
@@ -329,7 +330,7 @@ describe("SessionPane header controls", () => {
   it("close button opens a confirmation dialog when working", () => {
     const onClose = vi.fn();
     render(<SessionPane {...baseProps} onClose={onClose} session={makeSession({ status: "working" })} />);
-    fireEvent.click(screen.getByTitle("Close session"));
+    fireEvent.click(screen.getByRole("button", { name: "Close session" }));
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
   });
@@ -337,7 +338,7 @@ describe("SessionPane header controls", () => {
   it("close button opens a confirmation dialog when blocked", () => {
     const onClose = vi.fn();
     render(<SessionPane {...baseProps} onClose={onClose} session={makeSession({ status: "blocked" })} />);
-    fireEvent.click(screen.getByTitle("Close session"));
+    fireEvent.click(screen.getByRole("button", { name: "Close session" }));
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
   });
@@ -345,7 +346,7 @@ describe("SessionPane header controls", () => {
   it("close button calls onClose after confirming when working", async () => {
     const onClose = vi.fn();
     render(<SessionPane {...baseProps} onClose={onClose} session={makeSession({ status: "working" })} />);
-    fireEvent.click(screen.getByTitle("Close session"));
+    fireEvent.click(screen.getByRole("button", { name: "Close session" }));
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     await Promise.resolve();
     expect(onClose).toHaveBeenCalledOnce();
@@ -365,7 +366,7 @@ describe("SessionPane header controls", () => {
   it("close button when working and cancelled does not call onClose", async () => {
     const onClose = vi.fn();
     render(<SessionPane {...baseProps} onClose={onClose} session={makeSession({ status: "working" })} />);
-    fireEvent.click(screen.getByTitle("Close session"));
+    fireEvent.click(screen.getByRole("button", { name: "Close session" }));
     // Dialog is open — click Cancel
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await Promise.resolve();

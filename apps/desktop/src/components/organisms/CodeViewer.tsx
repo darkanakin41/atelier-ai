@@ -12,6 +12,7 @@ import { findMatchingLines } from "@/lib/codeSearch";
 import { MarkdownHtml } from "@/components/molecules/MarkdownHtml";
 import { CodeSearchBar } from "@/components/molecules/CodeSearchBar";
 import { IconButton } from "@/components/atoms/IconButton";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 const EXT_LANG: Record<string, string> = {
   ts: "typescript", tsx: "typescript",
@@ -193,17 +194,39 @@ export function CodeViewer({ filename, path, remoteHost, hideHeader, onClose, on
     <div className="flex h-full w-full flex-col overflow-hidden" onKeyDown={handleRootKeyDown}>
       {!hideHeader && (
         <div className="flex shrink-0 items-center gap-1.5 border-b border-border px-2 py-1.5">
-          <span
-            className="min-w-0 flex-1 truncate font-mono text-micro text-muted-foreground"
-            title={path}
-          >
-            {filename}
-          </span>
-          {canSearch && <IconButton icon={Search} onClick={() => setSearchOpen(true)} label="Search in file" />}
-          {!loading && !error && !isBinary && content !== null && (
-            <IconButton icon={copied ? Check : Copy} onClick={handleCopy} label="Copy" />
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span
+                tabIndex={0}
+                className="min-w-0 flex-1 truncate font-mono text-micro text-muted-foreground"
+              >
+                {filename}
+              </span>
+            </TooltipTrigger>
+            <TooltipContent>{path}</TooltipContent>
+          </Tooltip>
+          {canSearch && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <IconButton icon={Search} onClick={() => setSearchOpen(true)} label="Search in file" />
+              </TooltipTrigger>
+              <TooltipContent>Search in file</TooltipContent>
+            </Tooltip>
           )}
-          <IconButton icon={X} onClick={onClose} label="Close" />
+          {!loading && !error && !isBinary && content !== null && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <IconButton icon={copied ? Check : Copy} onClick={handleCopy} label="Copy" />
+              </TooltipTrigger>
+              <TooltipContent>Copy</TooltipContent>
+            </Tooltip>
+          )}
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <IconButton icon={X} onClick={onClose} label="Close" />
+            </TooltipTrigger>
+            <TooltipContent>Close</TooltipContent>
+          </Tooltip>
         </div>
       )}
 

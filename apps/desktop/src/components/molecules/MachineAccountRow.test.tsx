@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
+import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import { MachineAccountRow } from "./MachineAccountRow";
 import type { MachineRow } from "@/lib/claudeAccount";
 
@@ -44,5 +45,30 @@ describe("MachineAccountRow", () => {
       />,
     );
     expect(screen.getByText("Connection failed")).toBeInTheDocument();
+  });
+
+  it("shows the underlying error as tooltip content on keyboard focus", async () => {
+    render(
+      <MachineAccountRow
+        row={row({
+          account: { status: "error", email: null, organizationName: null, displayName: null, error: "timeout" },
+        })}
+      />,
+    );
+    screen.getByText("Connection failed").focus();
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("timeout");
+  });
+
+  it("does not wrap the summary in a Tooltip when there is no error", async () => {
+    render(
+      <MachineAccountRow
+        row={row({
+          account: { status: "error", email: null, organizationName: null, displayName: null, error: undefined },
+        })}
+      />,
+    );
+    screen.getByText("Connection failed").focus();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
   });
 });

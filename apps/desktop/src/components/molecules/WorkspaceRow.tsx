@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Check, X, Bookmark, BellOff } from "lucide-react";
 import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { Input } from "@/components/ui/input";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { IconButton } from "@/components/atoms/IconButton";
 import { WorkspaceAvatar } from "@/components/atoms/WorkspaceAvatar";
 import { StatusDot } from "@/components/atoms/StatusDot";
@@ -70,8 +71,18 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, blockedC
           }}
           className="h-6 text-xs"
         />
-        <IconButton icon={Check} label="Save" size="md" onClick={() => void commit()} />
-        <IconButton icon={X} label="Cancel" size="md" onClick={cancel} />
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <IconButton icon={Check} label="Save" size="md" onClick={() => void commit()} />
+          </TooltipTrigger>
+          <TooltipContent>Save</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <IconButton icon={X} label="Cancel" size="md" onClick={cancel} />
+          </TooltipTrigger>
+          <TooltipContent>Cancel</TooltipContent>
+        </Tooltip>
       </li>
     );
   }
@@ -126,12 +137,17 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, blockedC
             {hasExited ? (
               <span className="inline-flex size-3 items-center justify-center rounded-full bg-destructive text-micro font-bold text-destructive-foreground leading-none select-none">×</span>
             ) : blockedCount > 0 ? (
-              <span
-                className="rounded bg-signal-amber-glow px-1 font-mono text-micro font-semibold tabular-nums text-signal-amber pulse-running"
-                title={`${blockedCount} session${blockedCount !== 1 ? "s" : ""} need you`}
-              >
-                {blockedCount}
-              </span>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <span
+                    tabIndex={0}
+                    className="rounded bg-signal-amber-glow px-1 font-mono text-micro font-semibold tabular-nums text-signal-amber pulse-running"
+                  >
+                    {blockedCount}
+                  </span>
+                </TooltipTrigger>
+                <TooltipContent>{`${blockedCount} session${blockedCount !== 1 ? "s" : ""} need you`}</TooltipContent>
+              </Tooltip>
             ) : (status === "done" || hasUnread) ? (
               <StatusDot
                 status="done"
@@ -141,15 +157,25 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, blockedC
             ) : null}
 
             {workspace.muted && (
-              <span title="Notifications muted">
-                <BellOff className="size-2.5 text-subtle-foreground" />
-              </span>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <span tabIndex={0}>
+                    <BellOff className="size-2.5 text-subtle-foreground" />
+                  </span>
+                </TooltipTrigger>
+                <TooltipContent>Notifications muted</TooltipContent>
+              </Tooltip>
             )}
 
             {hasFlagged && (
-              <span title="Flagged for follow-up">
-                <Bookmark className={`size-2.5 ${FLAGGED_COLOR}`} />
-              </span>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <span tabIndex={0}>
+                    <Bookmark className={`size-2.5 ${FLAGGED_COLOR}`} />
+                  </span>
+                </TooltipTrigger>
+                <TooltipContent>Flagged for follow-up</TooltipContent>
+              </Tooltip>
             )}
 
             {sessionCount > 1 && (

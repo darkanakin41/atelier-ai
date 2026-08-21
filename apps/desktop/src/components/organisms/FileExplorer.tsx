@@ -14,6 +14,7 @@ import { EmptyState } from "@/components/atoms/EmptyState";
 import { GitStatusChip } from "@/components/atoms/GitStatusChip";
 import { IconButton } from "@/components/atoms/IconButton";
 import { LoadingSpinner } from "@/components/atoms/LoadingSpinner";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 type FsEntry = { name: string; is_dir: boolean };
 type RecentFile = { name: string; path: string };
@@ -131,13 +132,23 @@ export function FileExplorer({
       <ConsoleCardHeader className="flex shrink-0 items-center gap-2">
         {currentPath.length > 0 ? (
           <>
-            <IconButton icon={ArrowLeft} onClick={navigateUp} label="Go up" />
-            <span
-              className="min-w-0 flex-1 truncate font-mono text-micro text-muted-foreground"
-              title={relativePath}
-            >
-              {currentPath[currentPath.length - 1]}
-            </span>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <IconButton icon={ArrowLeft} onClick={navigateUp} label="Go up" />
+              </TooltipTrigger>
+              <TooltipContent>Go up</TooltipContent>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span
+                  tabIndex={0}
+                  className="min-w-0 flex-1 truncate font-mono text-micro text-muted-foreground"
+                >
+                  {currentPath[currentPath.length - 1]}
+                </span>
+              </TooltipTrigger>
+              <TooltipContent>{relativePath}</TooltipContent>
+            </Tooltip>
           </>
         ) : (
           <Eyebrow size="md" tone="console">
@@ -151,9 +162,14 @@ export function FileExplorer({
           <LoadingSpinner className="size-3" />
         </div>
       ) : error ? (
-        <p className="px-4 py-2 font-mono text-micro text-destructive" title={error}>
-          Error reading directory.
-        </p>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <p tabIndex={0} className="px-4 py-2 font-mono text-micro text-destructive">
+              Error reading directory.
+            </p>
+          </TooltipTrigger>
+          <TooltipContent>{error}</TooltipContent>
+        </Tooltip>
       ) : items.length === 0 ? (
         <EmptyState title="Empty." className="px-4 py-2" />
       ) : (

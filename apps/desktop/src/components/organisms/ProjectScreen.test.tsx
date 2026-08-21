@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, beforeAll } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { screen, fireEvent, waitFor } from "@testing-library/react";
+import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import userEvent from "@testing-library/user-event";
 
 beforeAll(() => {
@@ -101,7 +102,7 @@ describe("ProjectScreen", () => {
   it("removes a folder", async () => {
     const user = userEvent.setup();
     render(<ProjectScreen {...DEFAULT_PROPS} />);
-    await user.click(screen.getByTitle("Remove /repo/atelier"));
+    await user.click(screen.getByRole("button", { name: "Remove /repo/atelier" }));
     expect(mockProjectsState.removeFolder).toHaveBeenCalledWith("p1", "/repo/atelier");
   });
 

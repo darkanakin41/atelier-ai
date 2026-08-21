@@ -27,7 +27,6 @@ export const IconButton = forwardRef<HTMLButtonElement, Props>(function IconButt
     <button
       ref={ref}
       type="button"
-      title={label}
       aria-label={label}
       className={cn(
         "shrink-0 rounded transition-colors disabled:opacity-30 disabled:hover:bg-transparent",

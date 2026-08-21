@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { screen, fireEvent, waitFor } from "@testing-library/react";
+import { renderWithTooltip as render } from "@/test/renderWithProviders";
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
@@ -38,7 +39,7 @@ beforeEach(() => {
 
 function clickImport() {
   render(<ImportWorkspaceButton />);
-  fireEvent.click(screen.getByTitle("Import workspace"));
+  fireEvent.click(screen.getByRole("button", { name: "Import workspace" }));
 }
 
 describe("ImportWorkspaceButton", () => {

@@ -1,5 +1,6 @@
 import { StatusDot } from "@/components/atoms/StatusDot";
 import { accountDot, accountSummary, type MachineRow } from "@/lib/claudeAccount";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 export function MachineAccountRow({ row }: { row: MachineRow }) {
   const pending = row.state === "pending" || !row.account;
@@ -28,13 +29,17 @@ export function MachineAccountRow({ row }: { row: MachineRow }) {
               </span>
             )}
           </>
+        ) : account.error ? (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span tabIndex={0} className="truncate font-mono text-micro text-subtle-foreground">
+                {accountSummary(account)}
+              </span>
+            </TooltipTrigger>
+            <TooltipContent>{account.error}</TooltipContent>
+          </Tooltip>
         ) : (
-          <span
-            title={account.error ?? undefined}
-            className="truncate font-mono text-micro text-subtle-foreground"
-          >
-            {accountSummary(account)}
-          </span>
+          <span className="truncate font-mono text-micro text-subtle-foreground">{accountSummary(account)}</span>
         )}
       </div>
     </div>

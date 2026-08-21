@@ -10,6 +10,7 @@ import { Plus, SquareTerminal, PanelRightClose, PanelRightOpen, PanelLeftClose, 
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/atoms/IconButton";
 import { Toaster } from "@/components/ui/sonner";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { Sidebar } from "@/components/Sidebar";
 import { ImportWorkspaceButton } from "@/components/atoms/ImportWorkspaceButton";
 import { WorkspacePanel } from "@/components/WorkspacePanel";
@@ -285,21 +286,32 @@ function App() {
   });
 
   return (
+    <TooltipProvider>
     <main className="flex h-screen flex-col bg-background">
       <header data-tauri-drag-region className="flex h-10 shrink-0 items-center justify-between border-b border-border bg-card/60 px-4">
         <div className="flex items-center gap-1.5">
-          <IconButton
-            size="lg"
-            icon={sidebarCollapsed ? PanelLeftOpen : PanelLeftClose}
-            label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-            onClick={() => setSidebarCollapsed((c) => !c)}
-          />
-          <IconButton
-            size="lg"
-            icon={LayoutDashboard}
-            label="Dashboard (Ctrl+Shift+N)"
-            onClick={goToDashboard}
-          />
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <IconButton
+                size="lg"
+                icon={sidebarCollapsed ? PanelLeftOpen : PanelLeftClose}
+                label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+                onClick={() => setSidebarCollapsed((c) => !c)}
+              />
+            </TooltipTrigger>
+            <TooltipContent>{sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}</TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <IconButton
+                size="lg"
+                icon={LayoutDashboard}
+                label="Dashboard"
+                onClick={goToDashboard}
+              />
+            </TooltipTrigger>
+            <TooltipContent>Dashboard (Ctrl+Shift+N)</TooltipContent>
+          </Tooltip>
           <div className="flex items-center gap-1.5 border-l border-border/60 pl-1.5">
             <span
               className="font-mono text-micro font-semibold tracking-[0.25em] uppercase"
@@ -322,39 +334,57 @@ function App() {
           <ImportWorkspaceButton />
           <div className="ml-0.5 flex items-center gap-1.5 border-l border-border/60 pl-1.5">
             {blockedSessionCount > 0 && (
-              <button
-                type="button"
-                onClick={focusNextBlockedSession}
-                title="Cycle to the next session that needs you"
-                className="rounded-full bg-signal-amber-glow px-2 py-0.5 font-mono text-micro font-semibold text-signal-amber transition-colors hover:brightness-110"
-              >
-                {blockedSessionCount} need{blockedSessionCount === 1 ? "s" : ""} you
-              </button>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    onClick={focusNextBlockedSession}
+                    className="rounded-full bg-signal-amber-glow px-2 py-0.5 font-mono text-micro font-semibold text-signal-amber transition-colors hover:brightness-110"
+                  >
+                    {blockedSessionCount} need{blockedSessionCount === 1 ? "s" : ""} you
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent>Cycle to the next session that needs you</TooltipContent>
+              </Tooltip>
             )}
             <NotificationCenter />
-            <IconButton
-              size="lg"
-              icon={CircleHelp}
-              label="Keyboard shortcuts (?)"
-              onClick={() => setShortcutsOpen(true)}
-            />
-            <IconButton
-              size="lg"
-              icon={Settings}
-              label="Settings"
-              onClick={() => openSettings()}
-            />
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <IconButton
+                  size="lg"
+                  icon={CircleHelp}
+                  label="Keyboard shortcuts"
+                  onClick={() => setShortcutsOpen(true)}
+                />
+              </TooltipTrigger>
+              <TooltipContent>Keyboard shortcuts (?)</TooltipContent>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <IconButton
+                  size="lg"
+                  icon={Settings}
+                  label="Settings"
+                  onClick={() => openSettings()}
+                />
+              </TooltipTrigger>
+              <TooltipContent>Settings</TooltipContent>
+            </Tooltip>
             {currentVersion && (
-              <Button
-                variant="ghost"
-                size="sm"
-                title={`Version ${currentVersion} — What's new`}
-                onClick={() => openSettings("about")}
-                className="gap-1.5 px-2"
-              >
-                <Tag className="size-4" />
-                <span className="font-mono text-micro tracking-wider">v{currentVersion}</span>
-              </Button>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => openSettings("about")}
+                    className="gap-1.5 px-2"
+                  >
+                    <Tag className="size-4" />
+                    <span className="font-mono text-micro tracking-wider">v{currentVersion}</span>
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>Version {currentVersion} — What's new</TooltipContent>
+              </Tooltip>
             )}
             <div className="ml-1 border-l border-border/60 pl-1">
               <WindowControls />
@@ -383,22 +413,32 @@ function App() {
               </span>
             </div>
 
-            <div className="flex shrink-0 items-center gap-1.5">
+            <div className="flex shrink-0 items-center gap-1.5" data-testid="workspace-toolbar">
               {activeLayout && (
                 <>
                   <UsageWarningBadge indicator={usageWarning} />
-                  <IconButton
-                    size="lg"
-                    icon={SquareTerminal}
-                    label="New terminal session (Ctrl+Shift+S)"
-                    onClick={() => activeId && addTerminalSession(activeId)}
-                  />
-                  <IconButton
-                    size="lg"
-                    icon={Plus}
-                    label="New session (Ctrl+Shift+T)"
-                    onClick={() => activeId && void launchAgentSession(activeId)}
-                  />
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <IconButton
+                        size="lg"
+                        icon={SquareTerminal}
+                        label="New terminal session"
+                        onClick={() => activeId && addTerminalSession(activeId)}
+                      />
+                    </TooltipTrigger>
+                    <TooltipContent>New terminal session (Ctrl+Shift+S)</TooltipContent>
+                  </Tooltip>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <IconButton
+                        size="lg"
+                        icon={Plus}
+                        label="New session"
+                        onClick={() => activeId && void launchAgentSession(activeId)}
+                      />
+                    </TooltipTrigger>
+                    <TooltipContent>New session (Ctrl+Shift+T)</TooltipContent>
+                  </Tooltip>
                   {activeId && (
                     <LaunchPopover
                       agentId={activeWorkspace?.agentId ?? "claude"}
@@ -407,24 +447,34 @@ function App() {
                       onSaveDefault={(opts) => updateLaunchDefaults(activeId, opts)}
                     />
                   )}
-                  <IconButton
-                    size="lg"
-                    icon={Globe}
-                    label="Open preview pane"
-                    onClick={() => {
-                      if (!activeId) return;
-                      setPanelCollapsed(false);
-                      openPreviewPane(activeId);
-                    }}
-                  />
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <IconButton
+                        size="lg"
+                        icon={Globe}
+                        label="Open preview pane"
+                        onClick={() => {
+                          if (!activeId) return;
+                          setPanelCollapsed(false);
+                          openPreviewPane(activeId);
+                        }}
+                      />
+                    </TooltipTrigger>
+                    <TooltipContent>Open preview pane</TooltipContent>
+                  </Tooltip>
                 </>
               )}
-              <IconButton
-                size="lg"
-                icon={panelCollapsed ? PanelRightOpen : PanelRightClose}
-                label={panelCollapsed ? "Show panel" : "Hide panel"}
-                onClick={() => setPanelCollapsed((c) => !c)}
-              />
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <IconButton
+                    size="lg"
+                    icon={panelCollapsed ? PanelRightOpen : PanelRightClose}
+                    label={panelCollapsed ? "Show panel" : "Hide panel"}
+                    onClick={() => setPanelCollapsed((c) => !c)}
+                  />
+                </TooltipTrigger>
+                <TooltipContent>{panelCollapsed ? "Show panel" : "Hide panel"}</TooltipContent>
+              </Tooltip>
             </div>
           </div>
         )}
@@ -558,6 +608,7 @@ function App() {
       {accountSwitchConfirmDialogJsx}
       <Toaster position="bottom-right" />
     </main>
+    </TooltipProvider>
   );
 }
 

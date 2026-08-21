@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
+import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import { UsageWarningBadge } from "./UsageWarningBadge";
 import type { UsageIndicator } from "@/lib/useUsageWarning";
 
@@ -28,21 +29,19 @@ describe("UsageWarningBadge", () => {
 
   it("renders a status badge with the rounded percentage for a heuristic warning", () => {
     render(<UsageWarningBadge indicator={heuristicWarningOf(87.6)} />);
-    const status = screen.getByRole("status");
-    expect(status).toHaveAttribute("title", expect.stringContaining("88%"));
+    expect(screen.getByRole("status")).toBeInTheDocument();
     expect(screen.getByText(/88% of your recent peak day/i)).toBeInTheDocument();
   });
 
   it("renders quota-sourced wording, distinct from the heuristic copy", () => {
     render(<UsageWarningBadge indicator={quotaWarningOf(91.2)} />);
-    const status = screen.getByRole("status");
-    expect(status).toHaveAttribute("title", expect.stringContaining("91%"));
-    expect(status).toHaveAttribute("title", expect.stringContaining("rate-limit window"));
-    expect(status.getAttribute("title")).not.toMatch(/recent peak day/i);
+    expect(screen.getByText(/91%/)).toBeInTheDocument();
+    expect(screen.getByText(/rate-limit window/i)).toBeInTheDocument();
+    expect(screen.queryByText(/recent peak day/i)).not.toBeInTheDocument();
   });
 
   it("includes the reset time in the tooltip when the endpoint provides one", () => {
     render(<UsageWarningBadge indicator={quotaWarningOf(91.2, "2026-07-23T18:00:00Z")} />);
-    expect(screen.getByRole("status")).toHaveAttribute("title", expect.stringContaining("resets"));
+    expect(screen.getByText(/resets/)).toBeInTheDocument();
   });
 });

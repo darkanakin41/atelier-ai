@@ -316,16 +316,17 @@ describe("isWorkbenchSpace — header controls visibility", () => {
     mockStore.activeId = WORKBENCH.id;
     mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
     renderApp();
-    expect(screen.getByTitle(/New terminal/i)).toBeInTheDocument();
-    expect(screen.getByTitle(/New session/i)).toBeInTheDocument();
-    expect(screen.getByTitle(/Show panel|Hide panel/i)).toBeInTheDocument();
+    const toolbar = screen.getByTestId("workspace-toolbar");
+    expect(within(toolbar).getByRole("button", { name: /New terminal/i })).toBeInTheDocument();
+    expect(within(toolbar).getByRole("button", { name: /New session/i })).toBeInTheDocument();
+    expect(within(toolbar).getByRole("button", { name: /Show panel|Hide panel/i })).toBeInTheDocument();
   });
 
   it("hides panel-toggle button when no workspace is active (launcher screen)", () => {
     mockStore.workspaces = [WORKBENCH];
     mockStore.activeId = null;
     renderApp();
-    expect(screen.queryByTitle(/Show panel|Hide panel/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Show panel|Hide panel/i })).not.toBeInTheDocument();
   });
 });
 
@@ -883,8 +884,9 @@ describe("workspace pane actions", () => {
     mockStore.activeId = WORKBENCH.id;
     mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
     renderApp();
-    expect(screen.getByTitle(/New terminal/i)).toBeInTheDocument();
-    expect(screen.getByTitle(/New session/i)).toBeInTheDocument();
+    const toolbar = screen.getByTestId("workspace-toolbar");
+    expect(within(toolbar).getByRole("button", { name: /New terminal/i })).toBeInTheDocument();
+    expect(within(toolbar).getByRole("button", { name: /New session/i })).toBeInTheDocument();
     expect(screen.getByTestId("launch-popover")).toBeInTheDocument();
   });
 
@@ -893,7 +895,7 @@ describe("workspace pane actions", () => {
     mockStore.activeId = WORKBENCH.id;
     mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
     renderApp();
-    expect(screen.getByTitle("Open preview pane")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open preview pane" })).toBeInTheDocument();
   });
 
   it("clicking the preview pane button opens a preview pane for the active workspace", () => {
@@ -902,7 +904,7 @@ describe("workspace pane actions", () => {
     mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
     renderApp();
 
-    fireEvent.click(screen.getByTitle("Open preview pane"));
+    fireEvent.click(screen.getByRole("button", { name: "Open preview pane" }));
 
     expect(mockStore.openPreviewPane).toHaveBeenCalledWith(WORKBENCH.id);
   });
@@ -912,11 +914,11 @@ describe("workspace pane actions", () => {
     mockStore.activeId = WORKBENCH.id;
     mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
     renderApp();
-    expect(screen.getByTitle("Show panel")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Show panel" })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByTitle("Open preview pane"));
+    fireEvent.click(screen.getByRole("button", { name: "Open preview pane" }));
 
-    expect(screen.getByTitle("Hide panel")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Hide panel" })).toBeInTheDocument();
   });
 
   it("shows New session/New terminal session in the empty-pane-tree CTA", () => {
@@ -1073,7 +1075,7 @@ describe("WorkspacePanel onRunScript wiring", () => {
     mockStore.activeId = WORKBENCH.id;
     mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
     renderApp();
-    fireEvent.click(screen.getByTitle("Show panel"));
+    fireEvent.click(screen.getByRole("button", { name: "Show panel" }));
     const spec = { name: "dev", command: "pnpm", args: ["run", "dev"], cwd: "/repo" };
     workspacePanelApi.props?.onRunScript(spec);
     expect(mockStore.runScript).toHaveBeenCalledWith(WORKBENCH.id, spec);
@@ -1086,7 +1088,7 @@ describe("WorkspacePanel onRunLog wiring", () => {
     mockStore.activeId = WORKBENCH.id;
     mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
     renderApp();
-    fireEvent.click(screen.getByTitle("Show panel"));
+    fireEvent.click(screen.getByRole("button", { name: "Show panel" }));
     const spec = { name: "tail -f build.log", command: "pwsh.exe", args: ["-Command", "tail -f build.log"], cwd: "/repo" };
     workspacePanelApi.props?.onRunLog(spec);
     expect(mockStore.addLogSession).toHaveBeenCalledWith(WORKBENCH.id, spec);
@@ -1193,17 +1195,17 @@ describe("custom title bar", () => {
     render(<App />);
     const header = document.querySelector("header[data-tauri-drag-region]");
     expect(header).not.toBeNull();
-    expect(header?.querySelector('button[title="Minimize"]')).not.toBeNull();
-    expect(header?.querySelector('button[title="Maximize"]')).not.toBeNull();
-    expect(header?.querySelector('button[title="Close"]')).not.toBeNull();
+    expect(header?.querySelector('button[aria-label="Minimize"]')).not.toBeNull();
+    expect(header?.querySelector('button[aria-label="Maximize"]')).not.toBeNull();
+    expect(header?.querySelector('button[aria-label="Close"]')).not.toBeNull();
   });
 
   it("places WindowControls after the keyboard-shortcuts help button in DOM order", () => {
     render(<App />);
     const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
-    const buttonTitles = Array.from(header.querySelectorAll("button")).map((b) => b.getAttribute("title"));
-    const helpIdx = buttonTitles.indexOf("Keyboard shortcuts (?)");
-    const minimizeIdx = buttonTitles.indexOf("Minimize");
+    const buttonLabels = Array.from(header.querySelectorAll("button")).map((b) => b.getAttribute("aria-label"));
+    const helpIdx = buttonLabels.indexOf("Keyboard shortcuts");
+    const minimizeIdx = buttonLabels.indexOf("Minimize");
     expect(helpIdx).toBeGreaterThanOrEqual(0);
     expect(minimizeIdx).toBeGreaterThan(helpIdx);
   });
@@ -1213,29 +1215,29 @@ describe("navbar — Settings and version buttons", () => {
   it("clicking the Settings button opens Settings on the general tab", () => {
     render(<App />);
     const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
-    fireEvent.click(within(header).getByTitle("Settings"));
+    fireEvent.click(within(header).getByRole("button", { name: "Settings" }));
     expect(screen.getByTestId("settings-screen").getAttribute("data-active-tab")).toBe("general");
   });
 
   it("clicking the version button opens Settings on the about tab", () => {
     render(<App />);
     const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
-    fireEvent.click(within(header).getByTitle(/Version .+ — What's new/));
+    fireEvent.click(within(header).getByRole("button", { name: /^v\d/ }));
     expect(screen.getByTestId("settings-screen").getAttribute("data-active-tab")).toBe("about");
   });
 
   it("clicking the sidebar-collapse toggle in the navbar flips the sidebar between expanded and collapsed", () => {
     render(<App />);
     const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
-    expect(within(header).getByTitle("Collapse sidebar")).toBeInTheDocument();
-    fireEvent.click(within(header).getByTitle("Collapse sidebar"));
-    expect(within(header).getByTitle("Expand sidebar")).toBeInTheDocument();
+    expect(within(header).getByRole("button", { name: "Collapse sidebar" })).toBeInTheDocument();
+    fireEvent.click(within(header).getByRole("button", { name: "Collapse sidebar" }));
+    expect(within(header).getByRole("button", { name: "Expand sidebar" })).toBeInTheDocument();
   });
 
   it("clicking the Dashboard button in the navbar deactivates the active workspace", () => {
     render(<App />);
     const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
-    fireEvent.click(within(header).getByTitle("Dashboard (Ctrl+Shift+N)"));
+    fireEvent.click(within(header).getByRole("button", { name: "Dashboard" }));
     expect(mockStore.deactivate).toHaveBeenCalled();
   });
 });

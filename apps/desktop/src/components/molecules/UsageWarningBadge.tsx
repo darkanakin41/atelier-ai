@@ -1,6 +1,7 @@
 import { TriangleAlert } from "lucide-react";
 import { formatResetsAt } from "@/lib/rateLimits";
 import type { UsageIndicator } from "@/lib/useUsageWarning";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 function titleFor(indicator: UsageIndicator): string {
   if (indicator.source === "quota") {
@@ -19,9 +20,14 @@ export function UsageWarningBadge({ indicator }: { indicator: UsageIndicator }) 
   const title = titleFor(indicator);
 
   return (
-    <span role="status" title={title} className="flex items-center text-signal-amber">
-      <TriangleAlert className="size-3.5" aria-hidden="true" />
-      <span className="sr-only">{title}</span>
-    </span>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span role="status" tabIndex={0} className="flex items-center text-signal-amber">
+          <TriangleAlert className="size-3.5" aria-hidden="true" />
+          <span className="sr-only">{title}</span>
+        </span>
+      </TooltipTrigger>
+      <TooltipContent>{title}</TooltipContent>
+    </Tooltip>
   );
 }

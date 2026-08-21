@@ -1,6 +1,7 @@
 import { LoadingSpinner } from "@/components/atoms/LoadingSpinner";
 import { ConsoleCard } from "@/components/atoms/ConsoleCard";
 import { ConsoleCardHeader } from "@/components/atoms/ConsoleCardHeader";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 type Props = {
   label: string;
@@ -25,9 +26,14 @@ export function ToolSection({ label, status, error, collapsed, isEmpty, emptyLab
               <span className="font-mono text-micro text-subtle-foreground">Loading…</span>
             </div>
           ) : status === "error" ? (
-            <p className="border-t border-border/60 px-3 py-2 font-mono text-micro text-destructive" title={error ?? ""}>
-              Error.
-            </p>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <p tabIndex={0} className="border-t border-border/60 px-3 py-2 font-mono text-micro text-destructive">
+                  Error.
+                </p>
+              </TooltipTrigger>
+              <TooltipContent>{error ?? ""}</TooltipContent>
+            </Tooltip>
           ) : isEmpty ? (
             <p className="border-t border-border/60 px-3 py-2 font-mono text-micro text-subtle-foreground">{emptyLabel}</p>
           ) : (

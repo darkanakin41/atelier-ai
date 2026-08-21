@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Input } from "@/components/ui/input";
 import { IconButton } from "@/components/atoms/IconButton";
 import { useWorkspaces, type Workspace } from "@/store/workspaces";
@@ -73,7 +74,12 @@ export function WorkspaceEnvDialog({ workspace, open, onOpenChange }: Props) {
                 placeholder="value"
                 className="font-mono text-xs"
               />
-              <IconButton icon={Trash2} label="Remove variable" size="md" onClick={() => removeRow(i)} />
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <IconButton icon={Trash2} label="Remove variable" size="md" onClick={() => removeRow(i)} />
+                </TooltipTrigger>
+                <TooltipContent>Remove variable</TooltipContent>
+              </Tooltip>
             </div>
           ))}
 

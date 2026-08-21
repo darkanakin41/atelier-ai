@@ -4,6 +4,7 @@ import {
   ContextMenu,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { WorkspaceAvatar } from "@/components/atoms/WorkspaceAvatar";
 import { EmptyState } from "@/components/atoms/EmptyState";
 import { WorkspaceRow } from "@/components/molecules/WorkspaceRow";
@@ -97,20 +98,24 @@ export function Sidebar({ onNewWorkspace, onOpenWorkspace, width, collapsed, onO
           const active = ws.id === activeId;
           return (
             <ContextMenu key={ws.id}>
-              <ContextMenuTrigger asChild>
-                <button
-                  type="button"
-                  onClick={() => onOpenWorkspace(ws.id)}
-                  title={ws.name}
-                  aria-label={ws.name}
-                  className={cn(
-                    "rounded p-1 transition-colors",
-                    active ? "bg-primary/10" : "hover:bg-surface-2",
-                  )}
-                >
-                  <WorkspaceAvatar name={ws.name} status={status} />
-                </button>
-              </ContextMenuTrigger>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <ContextMenuTrigger asChild>
+                    <button
+                      type="button"
+                      onClick={() => onOpenWorkspace(ws.id)}
+                      aria-label={ws.name}
+                      className={cn(
+                        "rounded p-1 transition-colors",
+                        active ? "bg-primary/10" : "hover:bg-surface-2",
+                      )}
+                    >
+                      <WorkspaceAvatar name={ws.name} status={status} />
+                    </button>
+                  </ContextMenuTrigger>
+                </TooltipTrigger>
+                <TooltipContent>{ws.name}</TooltipContent>
+              </Tooltip>
               <WorkspaceContextMenu workspace={ws} />
             </ContextMenu>
           );

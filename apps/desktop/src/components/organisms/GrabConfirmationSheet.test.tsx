@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeAll, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { screen, fireEvent, waitFor } from "@testing-library/react";
+import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import { GRAB_BUDGET } from "@atelier/shared";
 import { GrabConfirmationSheet } from "./GrabConfirmationSheet";
 import type { GrabSelection } from "@/lib/usePreviewGrabMode";
