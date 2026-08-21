@@ -49,8 +49,6 @@
     --color-background: var(--background);
 
     /* Custom design tokens */
-    --color-primary-dim: var(--primary-dim);
-    --color-primary-glow: var(--primary-glow);
     --color-signal-amber: var(--signal-amber);
     --color-signal-amber-glow: var(--signal-amber-glow);
     --color-pulse: var(--pulse);
