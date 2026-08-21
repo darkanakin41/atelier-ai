@@ -102,6 +102,7 @@ export function Sidebar({ onNewWorkspace, onOpenWorkspace, width, collapsed, onO
                   type="button"
                   onClick={() => onOpenWorkspace(ws.id)}
                   title={ws.name}
+                  aria-label={ws.name}
                   className={cn(
                     "rounded p-1 transition-colors",
                     active ? "bg-primary/10" : "hover:bg-surface-2",

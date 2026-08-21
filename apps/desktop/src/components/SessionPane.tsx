@@ -5,6 +5,7 @@ import { useEffect, useRef, memo } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
 import { cn } from "@/lib/utils";
+import { IconButton } from "@/components/atoms/IconButton";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Terminal, type TerminalHandle } from "@/components/Terminal";
 import { CodeViewer } from "@/components/organisms/CodeViewer";
@@ -279,18 +280,18 @@ export const SessionPane = memo(function SessionPane({
           borderBottom: isActive ? "1px solid color-mix(in srgb, var(--primary) 55%, transparent)" : "1px solid transparent",
         }}
       >
-        <button
-          type="button"
+        <IconButton
+          icon={GripVertical}
+          label="Drag to reorder pane"
+          size="sm"
           className={cn(
-            "touch-none text-subtle-foreground hover:text-foreground",
+            "touch-none p-0 hover:bg-transparent",
             isFullscreen ? "cursor-default" : "cursor-grab active:cursor-grabbing",
           )}
           {...(!isFullscreen ? attributes : {})}
           {...(!isFullscreen ? listeners : {})}
           tabIndex={-1}
-        >
-          <GripVertical className="size-3" />
-        </button>
+        />
 
         <StatusDot status={session.status} />
 
@@ -337,46 +338,40 @@ export const SessionPane = memo(function SessionPane({
         {/* Only the 3 actions used mid-flow stay always-visible; everything
             else lives in the overflow menu below so the header never
             reflows as a pane resizes. */}
-        <button
-          type="button"
+        <IconButton
+          icon={SplitSquareHorizontal}
+          label="Split right"
+          size="sm"
           onClick={(e) => { e.stopPropagation(); onSplit("horizontal"); }}
-          className="ml-auto rounded p-0.5 text-subtle-foreground transition-colors hover:bg-surface-1 hover:text-foreground"
+          className="ml-auto"
           tabIndex={-1}
-          title="Split right"
-        >
-          <SplitSquareHorizontal className="size-3" />
-        </button>
-        <button
-          type="button"
+        />
+        <IconButton
+          icon={isFullscreen ? Minimize2 : Maximize2}
+          label={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
+          size="sm"
           onClick={(e) => { e.stopPropagation(); onToggleFullscreen(); }}
-          className="rounded p-0.5 text-subtle-foreground transition-colors hover:bg-surface-1 hover:text-foreground"
           tabIndex={-1}
-          title={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
-        >
-          {isFullscreen ? <Minimize2 className="size-3" /> : <Maximize2 className="size-3" />}
-        </button>
-        <button
-          type="button"
+        />
+        <IconButton
+          icon={X}
+          label="Close session"
+          size="sm"
           onClick={(e) => { e.stopPropagation(); requestClose(session.status, onClose); }}
-          className="rounded p-0.5 text-subtle-foreground transition-colors hover:bg-destructive/15 hover:text-destructive"
+          className="hover:bg-destructive/15 hover:text-destructive"
           tabIndex={-1}
-          title="Close session"
-        >
-          <X className="size-3" />
-        </button>
+        />
         <div className="w-px h-3 bg-border/40 mx-0.5 shrink-0" />
 
         <Popover open={overflowOpen} onOpenChange={setOverflowOpen}>
           <PopoverTrigger asChild>
-            <button
-              type="button"
+            <IconButton
+              icon={MoreHorizontal}
+              label="More actions"
+              size="sm"
               onClick={(e) => e.stopPropagation()}
-              className="flex size-4 shrink-0 items-center justify-center rounded text-subtle-foreground transition-colors hover:bg-surface-1 hover:text-foreground"
               tabIndex={-1}
-              title="More actions"
-            >
-              <MoreHorizontal className="size-3" />
-            </button>
+            />
           </PopoverTrigger>
           <PopoverContent onClick={(e) => e.stopPropagation()} className="w-44 p-1" align="end">
             <OverflowMenuItem
@@ -435,6 +430,7 @@ export const SessionPane = memo(function SessionPane({
                 >
                   Handoff note
                 </label>
+                {/* eslint-disable-next-line jsx-a11y/control-has-associated-label -- labelled via the sibling <label htmlFor>/id pair above; the rule only recognizes nested/aria-label associations */}
                 <textarea
                   id={`handoff-note-${session.sessionId}`}
                   value={noteDraft}

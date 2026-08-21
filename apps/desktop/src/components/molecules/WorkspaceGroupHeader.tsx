@@ -2,6 +2,7 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { MachineIndicator } from "@/components/atoms/MachineIndicator";
 import { Eyebrow } from "@/components/atoms/Eyebrow";
+import { IconButton } from "@/components/atoms/IconButton";
 
 type Props = {
   label: string;
@@ -24,14 +25,13 @@ export function WorkspaceGroupHeader({ label, count, collapsed, onToggle, host, 
         nested ? "pl-4" : "pl-2",
       )}
     >
-      <button
-        type="button"
+      <IconButton
+        icon={collapsed ? ChevronRight : ChevronDown}
+        label={collapsed ? "Expand" : "Collapse"}
+        size="sm"
         onClick={onToggle}
-        title={collapsed ? "Expand" : "Collapse"}
-        className="shrink-0 rounded p-1 transition-colors hover:bg-surface-1 hover:text-foreground"
-      >
-        {collapsed ? <ChevronRight className="size-3 shrink-0" /> : <ChevronDown className="size-3 shrink-0" />}
-      </button>
+        className="p-1"
+      />
       <button
         type="button"
         onClick={onOpen}

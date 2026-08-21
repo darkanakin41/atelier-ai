@@ -131,7 +131,7 @@ export function FileExplorer({
       <ConsoleCardHeader className="flex shrink-0 items-center gap-2">
         {currentPath.length > 0 ? (
           <>
-            <IconButton icon={ArrowLeft} onClick={navigateUp} title="Go up" />
+            <IconButton icon={ArrowLeft} onClick={navigateUp} label="Go up" />
             <span
               className="min-w-0 flex-1 truncate font-mono text-micro text-muted-foreground"
               title={relativePath}

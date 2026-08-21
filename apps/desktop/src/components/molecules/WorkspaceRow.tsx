@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { Check, X, Bookmark, BellOff } from "lucide-react";
 import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { IconButton } from "@/components/atoms/IconButton";
 import { WorkspaceAvatar } from "@/components/atoms/WorkspaceAvatar";
 import { StatusDot } from "@/components/atoms/StatusDot";
 import { WorkspaceContextMenu } from "@/components/molecules/WorkspaceContextMenu";
@@ -70,12 +70,8 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, blockedC
           }}
           className="h-6 text-xs"
         />
-        <Button variant="ghost" size="icon-xs" onClick={() => void commit()} title="Save">
-          <Check className="size-3" />
-        </Button>
-        <Button variant="ghost" size="icon-xs" onClick={cancel} title="Cancel">
-          <X className="size-3" />
-        </Button>
+        <IconButton icon={Check} label="Save" size="md" onClick={() => void commit()} />
+        <IconButton icon={X} label="Cancel" size="md" onClick={cancel} />
       </li>
     );
   }

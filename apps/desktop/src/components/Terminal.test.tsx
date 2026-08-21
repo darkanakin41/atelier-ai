@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { createRef } from "react";
-import { render, act } from "@testing-library/react";
+import { render, act, fireEvent } from "@testing-library/react";
 import { Terminal, type TerminalHandle } from "./Terminal";
 import { RendererPool } from "@/lib/rendererPool";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -27,6 +27,7 @@ const h = vi.hoisted(() => {
     linkProviderDispose: vi.fn(),
     provideLinks: null as null | ((y: number, cb: (links: unknown[]) => void) => void),
     resizeCallback: null as null | (() => void),
+    customKeyEventHandler: null as null | ((e: KeyboardEvent) => boolean),
     focus: vi.fn(),
     input: vi.fn(),
     usePtySession: vi.fn((_id: string, _ref: unknown, opts: PtyOpts) => {
@@ -63,7 +64,7 @@ vi.mock("@xterm/xterm", () => ({
     select() {}
     clearSelection() {}
     getSelection() { return ""; }
-    attachCustomKeyEventHandler() {}
+    attachCustomKeyEventHandler(fn: (e: KeyboardEvent) => boolean) { h.customKeyEventHandler = fn; }
     input(text: string) { h.input(text); }
     refresh(start: number, end: number) { h.refresh(start, end); }
     dispose() {}
@@ -124,6 +125,7 @@ beforeEach(() => {
   h.linkProviderDispose.mockReset();
   h.provideLinks = null;
   h.resizeCallback = null;
+  h.customKeyEventHandler = null;
   h.focus.mockReset();
   h.input.mockReset();
   vi.mocked(openUrl).mockReset();
@@ -719,5 +721,41 @@ describe("Terminal focus ring", () => {
     // xterm.focus() moves focus to its own helper textarea inside the host, so
     // the host only ever ends up :focus-within.
     expect(h.focus).toHaveBeenCalled();
+  });
+});
+
+describe("Terminal find bar", () => {
+  function openSearch() {
+    act(() => {
+      h.customKeyEventHandler?.({ type: "keydown", ctrlKey: true, key: "f", preventDefault: () => {} } as unknown as KeyboardEvent);
+    });
+  }
+
+  it("Ctrl+F opens the find bar with Previous/Next/Close controls", () => {
+    const { getByTitle } = render(<Terminal {...baseProps} />);
+    openSearch();
+
+    expect(getByTitle("Previous (Shift+Enter)")).toBeInTheDocument();
+    expect(getByTitle("Next (Enter)")).toBeInTheDocument();
+    expect(getByTitle("Close (Escape)")).toBeInTheDocument();
+  });
+
+  it("clicking Close hides the find bar", () => {
+    const { getByTitle, queryByTitle } = render(<Terminal {...baseProps} />);
+    openSearch();
+
+    fireEvent.click(getByTitle("Close (Escape)"));
+
+    expect(queryByTitle("Close (Escape)")).not.toBeInTheDocument();
+  });
+
+  it("Previous/Next controls are clickable without throwing", () => {
+    const { getByTitle } = render(<Terminal {...baseProps} />);
+    openSearch();
+
+    expect(() => {
+      fireEvent.click(getByTitle("Previous (Shift+Enter)"));
+      fireEvent.click(getByTitle("Next (Enter)"));
+    }).not.toThrow();
   });
 });

@@ -56,6 +56,7 @@ Before pushing, always:
 ```sh
 pnpm typecheck
 pnpm test
+pnpm --filter @atelier/desktop lint
 ```
 
 **If the branch touches `apps/desktop/src-tauri/` (Rust source, `Cargo.toml`, or `Cargo.lock`), also run, on Windows:**

@@ -3,6 +3,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { ArrowLeft, FolderPlus, X, Plus, Trash2 } from "lucide-react";
 import { MachineIndicator } from "@/components/atoms/MachineIndicator";
 import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/atoms/IconButton";
 import { Eyebrow } from "@/components/atoms/Eyebrow";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -140,9 +141,7 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace }: Props) {
                 <span className="min-w-0 flex-1 truncate rounded border border-border bg-muted/20 px-2 py-1 font-mono text-xs">
                   {f}
                 </span>
-                <Button variant="ghost" size="icon-xs" onClick={() => void removeFolder(project.id, f)} title={`Remove ${f}`}>
-                  <X className="size-3" />
-                </Button>
+                <IconButton icon={X} label={`Remove ${f}`} size="md" onClick={() => void removeFolder(project.id, f)} />
               </div>
             ))}
             {proj.host ? (

@@ -3,6 +3,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { IconButton } from "@/components/atoms/IconButton";
 import { useWorkspaces, type Workspace } from "@/store/workspaces";
 
 type EnvRow = { key: string; value: string };
@@ -72,9 +73,7 @@ export function WorkspaceEnvDialog({ workspace, open, onOpenChange }: Props) {
                 placeholder="value"
                 className="font-mono text-xs"
               />
-              <Button variant="ghost" size="icon-xs" onClick={() => removeRow(i)} title="Remove variable">
-                <Trash2 className="size-3" />
-              </Button>
+              <IconButton icon={Trash2} label="Remove variable" size="md" onClick={() => removeRow(i)} />
             </div>
           ))}
 

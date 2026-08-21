@@ -3,6 +3,7 @@ import { Play, Plus, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { IconButton } from "@/components/atoms/IconButton";
 import { CommandField } from "@/components/molecules/CommandField";
 import { ConsoleCard } from "@/components/atoms/ConsoleCard";
 import { ConsoleCardHeader } from "@/components/atoms/ConsoleCardHeader";
@@ -130,14 +131,12 @@ export function WorkspaceConfigPanel({ workspaceId, folder, onRun }: Props) {
                       placeholder="value"
                       className="h-6 flex-1 font-mono text-xs"
                     />
-                    <Button
-                      variant="ghost"
-                      size="icon-xs"
+                    <IconButton
+                      icon={X}
+                      label="Remove variable"
+                      size="md"
                       onClick={() => setEnvRows((rows) => rows.filter((_, ri) => ri !== i))}
-                      title="Remove variable"
-                    >
-                      <X className="size-3" />
-                    </Button>
+                    />
                   </div>
                 ))}
                 <Button

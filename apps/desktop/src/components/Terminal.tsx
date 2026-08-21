@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { ChevronUp, ChevronDown, X } from "lucide-react";
 import type { WebglAddon } from "@xterm/addon-webgl";
 import { StatusDot } from "@/components/atoms/StatusDot";
+import { IconButton } from "@/components/atoms/IconButton";
 import { usePtySession } from "@/lib/usePtySession";
 import type { AgentId } from "@/lib/agents";
 import type { Session } from "@/lib/workspaceTypes";
@@ -540,30 +541,9 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
             placeholder="Search…"
             className="min-w-0 flex-1 bg-transparent font-mono text-xs text-foreground outline-none placeholder:text-subtle-foreground"
           />
-          <button
-            type="button"
-            onClick={findPrev}
-            title="Previous (Shift+Enter)"
-            className="rounded p-0.5 text-subtle-foreground hover:text-foreground"
-          >
-            <ChevronUp className="size-3" />
-          </button>
-          <button
-            type="button"
-            onClick={findNext}
-            title="Next (Enter)"
-            className="rounded p-0.5 text-subtle-foreground hover:text-foreground"
-          >
-            <ChevronDown className="size-3" />
-          </button>
-          <button
-            type="button"
-            onClick={closeSearch}
-            title="Close (Escape)"
-            className="rounded p-0.5 text-subtle-foreground hover:text-foreground"
-          >
-            <X className="size-3" />
-          </button>
+          <IconButton icon={ChevronUp} label="Previous (Shift+Enter)" size="sm" onClick={findPrev} />
+          <IconButton icon={ChevronDown} label="Next (Enter)" size="sm" onClick={findNext} />
+          <IconButton icon={X} label="Close (Escape)" size="sm" onClick={closeSearch} />
         </div>
       )}
     </div>

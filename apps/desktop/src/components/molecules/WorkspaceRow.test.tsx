@@ -13,7 +13,9 @@ vi.mock("@/store/workspaces", () => ({
 }));
 
 vi.mock("@/components/molecules/WorkspaceContextMenu", () => ({
-  WorkspaceContextMenu: () => null,
+  WorkspaceContextMenu: (props: { onRename?: (e: { stopPropagation: () => void }) => void }) => (
+    <div data-testid="trigger-rename" onClick={() => props.onRename?.({ stopPropagation: () => {} })} />
+  ),
 }));
 
 vi.mock("@tauri-apps/plugin-store", () => ({
@@ -239,5 +241,31 @@ describe("WorkspaceRow flag indicator", () => {
   it("does not show a muted icon when the workspace is not muted", () => {
     render(<WorkspaceRow {...DEFAULT_PROPS} workspace={makeWorkspace({ muted: false })} />);
     expect(screen.queryByTitle("Notifications muted")).not.toBeInTheDocument();
+  });
+});
+
+describe("WorkspaceRow rename mode", () => {
+  it("clicking Save renames the workspace and exits edit mode", async () => {
+    render(<WorkspaceRow {...DEFAULT_PROPS} workspace={makeWorkspace({ name: "My Project" })} />);
+    fireEvent.click(screen.getByTestId("trigger-rename"));
+
+    const input = screen.getByLabelText("Workspace name");
+    fireEvent.change(input, { target: { value: "New Name" } });
+    fireEvent.click(screen.getByTitle("Save"));
+
+    expect(mockRename).toHaveBeenCalledWith("ws-1", "New Name");
+    expect(await screen.findByText("My Project")).toBeInTheDocument();
+  });
+
+  it("clicking Cancel discards the draft without renaming", () => {
+    render(<WorkspaceRow {...DEFAULT_PROPS} workspace={makeWorkspace({ name: "My Project" })} />);
+    fireEvent.click(screen.getByTestId("trigger-rename"));
+
+    const input = screen.getByLabelText("Workspace name");
+    fireEvent.change(input, { target: { value: "Discarded" } });
+    fireEvent.click(screen.getByTitle("Cancel"));
+
+    expect(mockRename).not.toHaveBeenCalled();
+    expect(screen.getByText("My Project")).toBeInTheDocument();
   });
 });
