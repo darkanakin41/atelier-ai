@@ -1,3 +1,13 @@
+## [2.0.14](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.0.13...v2.0.14) (2026-08-21)
+
+### Bug Fixes
+
+* **shortcuts:** stop global Escape/? handler stealing focus from open overlays ([e618fdc](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/e618fdc55225056a3c6d7485d0d10614ffe01aa6))
+
+### Documentation
+
+* **changelog:** sync v2.0.13 [skip ci] ([0bf4863](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/0bf4863ea20b705ad7b84bc7cef581a49ac796b1))
+
 ## [2.0.13](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.0.12...v2.0.13) (2026-08-21)
 
 ### Bug Fixes
