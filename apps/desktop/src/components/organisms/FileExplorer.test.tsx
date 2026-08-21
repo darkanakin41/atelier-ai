@@ -150,6 +150,38 @@ describe("FileExplorer", () => {
     expect(button?.className).toContain("bg-muted");
   });
 
+  it("does not highlight a same-named file in a different directory (selection compares by absolute path)", async () => {
+    mockInvoke.mockResolvedValue([
+      { name: "a", is_dir: true },
+      { name: "b", is_dir: true },
+      { name: "index.ts", is_dir: false },
+    ]);
+    render(
+      <FileExplorer
+        {...DEFAULT_PROPS}
+        currentPath={["b"]}
+        selectedPath="/home/user/project/a/index.ts"
+      />,
+    );
+    await waitFor(() => expect(screen.getByText("index.ts")).toBeInTheDocument());
+    const button = screen.getByText("index.ts").closest("button");
+    expect(button?.className).not.toContain("bg-muted");
+  });
+
+  it("highlights the file matching selectedPath by absolute path even when two directories share a filename", async () => {
+    mockInvoke.mockResolvedValue([{ name: "index.ts", is_dir: false }]);
+    render(
+      <FileExplorer
+        {...DEFAULT_PROPS}
+        currentPath={["b"]}
+        selectedPath="/home/user/project/b/index.ts"
+      />,
+    );
+    await waitFor(() => expect(screen.getByText("index.ts")).toBeInTheDocument());
+    const button = screen.getByText("index.ts").closest("button");
+    expect(button?.className).toContain("bg-muted");
+  });
+
   it("renders a distinct icon color for recognized file extensions", async () => {
     mockInvoke.mockResolvedValue([
       { name: "index.ts", is_dir: false },

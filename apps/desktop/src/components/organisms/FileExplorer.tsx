@@ -234,7 +234,7 @@ export function FileExplorer({
                         onDragStart={handleFileDragStart(filePath)}
                         onClick={() => handleFileClick(item.entry.name)}
                         className={`flex h-full w-full items-center gap-2.5 px-4 text-left ${CONSOLE_ROW_TEXT} transition-colors hover:bg-surface-2 hover:text-foreground ${
-                          selectedPath?.endsWith(`/${item.entry.name}`) || selectedPath === item.entry.name
+                          selectedPath === filePath
                             ? "bg-muted text-foreground"
                             : "text-muted-foreground"
                         }`}
