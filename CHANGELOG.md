@@ -1,3 +1,13 @@
+## [2.0.18](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.0.17...v2.0.18) (2026-08-21)
+
+### Bug Fixes
+
+* **workspaces:** resolve launch defaults for splitPane agent sessions ([38ad6ee](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/38ad6ee5891a9ff7fa20350dfe739ad76a9579d5))
+
+### Documentation
+
+* **changelog:** sync v2.0.17 [skip ci] ([6b4b965](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/6b4b965bdbbdf3cdab900a2869c65bfa0184f7da))
+
 ## [2.0.17](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.0.16...v2.0.17) (2026-08-21)
 
 ### Bug Fixes
