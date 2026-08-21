@@ -3,6 +3,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { ArrowLeft, FolderPlus, X, Plus, Trash2 } from "lucide-react";
 import { MachineIndicator } from "@/components/atoms/MachineIndicator";
 import { Button } from "@/components/ui/button";
+import { sectionLabelClass } from "@/lib/classNames";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { FormRow } from "@/components/molecules/FormRow";
@@ -103,7 +104,7 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace }: Props) {
       <button
         type="button"
         onClick={onClose}
-        className="mb-4 flex w-fit items-center gap-1.5 font-mono text-[10px] tracking-widest text-muted-foreground/60 uppercase hover:text-foreground"
+        className="mb-4 flex w-fit items-center gap-1.5 font-mono text-[10px] tracking-widest text-muted-foreground uppercase hover:text-foreground"
       >
         <ArrowLeft className="size-3.5" />
         Back
@@ -122,14 +123,14 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace }: Props) {
             className="h-9 max-w-sm text-xl font-semibold"
             aria-label="Project name"
           />
-          <span className="flex items-center gap-1 font-mono text-[10px] text-muted-foreground/50">
+          <span className="flex items-center gap-1 font-mono text-[10px] text-subtle-foreground">
             <MachineIndicator host={project.host} className="size-3.5" />
             {project.host ?? "This machine"}
           </span>
         </div>
 
         <section className="flex flex-col gap-2">
-          <p className="font-mono text-[9px] tracking-[0.2em] text-muted-foreground/50 uppercase">Folders</p>
+          <p className={sectionLabelClass}>Folders</p>
           <div className="flex flex-col gap-1.5">
             {project.folders.map((f) => (
               <div key={f} className="flex items-center gap-1.5">
@@ -170,7 +171,7 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace }: Props) {
         </section>
 
         <section className="flex flex-col gap-2">
-          <p className="font-mono text-[9px] tracking-[0.2em] text-muted-foreground/50 uppercase">Default agent</p>
+          <p className={sectionLabelClass}>Default agent</p>
           <AgentPicker
             variant="grid"
             selectedId={project.defaultAgentId}
@@ -180,7 +181,7 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace }: Props) {
 
         <section className="flex flex-col gap-2">
           <div className="flex items-center justify-between">
-            <p className="font-mono text-[9px] tracking-[0.2em] text-muted-foreground/50 uppercase">
+            <p className={sectionLabelClass}>
               Workspaces ({workspaces.length})
             </p>
             <Button variant="outline" size="sm" onClick={() => setCreatingWorkspace((v) => !v)} className="gap-1.5">
@@ -243,7 +244,7 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace }: Props) {
                   className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left font-mono text-xs text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
                 >
                   {ws.name}
-                  <span className="ml-auto truncate text-muted-foreground/40">{ws.folder}</span>
+                  <span className="ml-auto truncate text-subtle-foreground">{ws.folder}</span>
                 </button>
               </li>
             ))}
@@ -251,9 +252,9 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace }: Props) {
         </section>
 
         <section className="flex flex-col gap-2">
-          <p className="font-mono text-[9px] tracking-[0.2em] text-muted-foreground/50 uppercase">Recent</p>
+          <p className={sectionLabelClass}>Recent</p>
           {recentHistory.length === 0 ? (
-            <p className="font-mono text-[10px] text-muted-foreground/40">No history yet.</p>
+            <p className="font-mono text-[10px] text-subtle-foreground">No history yet.</p>
           ) : (
             <ul className="flex flex-col">
               {recentHistory.map((snap, i) => {

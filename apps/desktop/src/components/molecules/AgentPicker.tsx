@@ -56,7 +56,7 @@ export function AgentPicker(props: Props) {
                 "disabled:cursor-not-allowed disabled:opacity-40",
                 selected
                   ? "border-primary/50 bg-primary/10 text-foreground"
-                  : "border-border text-muted-foreground enabled:hover:border-muted-foreground/40 enabled:hover:text-foreground",
+                  : "border-border text-muted-foreground enabled:hover:border-faint-foreground enabled:hover:text-foreground",
               )}
             >
               <Bot className="size-3.5 shrink-0" />

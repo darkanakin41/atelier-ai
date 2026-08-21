@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Download, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { sectionLabelClass } from "@/lib/classNames";
 import { SshHostRow } from "@/components/molecules/SshHostRow";
 import { SshHostDialog } from "@/components/organisms/SshHostDialog";
 import { ImportSshHostsDialog } from "@/components/organisms/ImportSshHostsDialog";
@@ -26,7 +27,7 @@ export function SshHostsTab() {
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center justify-between">
-        <span className="font-mono text-[9px] tracking-[0.2em] text-muted-foreground/60 uppercase">
+        <span className={sectionLabelClass}>
           SSH Hosts
         </span>
         <div className="flex gap-1.5">
@@ -42,7 +43,7 @@ export function SshHostsTab() {
       </div>
 
       {hosts.length === 0 ? (
-        <p className="font-mono text-[10px] text-muted-foreground/50">No remote hosts registered yet.</p>
+        <p className="font-mono text-[10px] text-subtle-foreground">No remote hosts registered yet.</p>
       ) : (
         <div className="flex flex-col gap-1.5">
           {hosts.map((h) => (

@@ -133,7 +133,7 @@ export function FileExplorer({
           <>
             <IconButton icon={ArrowLeft} onClick={navigateUp} title="Go up" />
             <span
-              className="min-w-0 flex-1 truncate font-mono text-[10px] text-muted-foreground/60"
+              className="min-w-0 flex-1 truncate font-mono text-[10px] text-muted-foreground"
               title={relativePath}
             >
               {currentPath[currentPath.length - 1]}
@@ -151,7 +151,7 @@ export function FileExplorer({
           <LoadingSpinner className="size-3" />
         </div>
       ) : error ? (
-        <p className="px-4 py-2 font-mono text-[10px] text-destructive/60" title={error}>
+        <p className="px-4 py-2 font-mono text-[10px] text-destructive" title={error}>
           Error reading directory.
         </p>
       ) : items.length === 0 ? (
@@ -168,8 +168,8 @@ export function FileExplorer({
                 >
                   {item.kind === "recent-header" && (
                     <div className="flex items-center gap-1 px-4 pt-1">
-                      <Clock className="size-2.5 text-muted-foreground/25" />
-                      <span className="font-mono text-[8px] tracking-[0.15em] uppercase text-muted-foreground/25">Recent</span>
+                      <Clock className="size-2.5 text-subtle-foreground" />
+                      <span className="font-mono text-[8px] tracking-[0.15em] uppercase text-subtle-foreground">Recent</span>
                     </div>
                   )}
 
@@ -182,7 +182,7 @@ export function FileExplorer({
                         onDragStart={handleFileDragStart(item.file.path)}
                         onClick={() => onFileSelect?.(item.file)}
                         className={`flex h-full w-full items-center gap-2.5 px-4 text-left ${CONSOLE_ROW_TEXT} transition-colors hover:bg-muted/60 hover:text-foreground ${
-                          selectedPath === item.file.path ? "bg-muted text-foreground" : "text-muted-foreground/40"
+                          selectedPath === item.file.path ? "bg-muted text-foreground" : "text-muted-foreground"
                         }`}
                       >
                         <Icon className="size-3 shrink-0" style={{ color }} />
@@ -220,7 +220,7 @@ export function FileExplorer({
                         className={`flex h-full w-full items-center gap-2.5 px-4 text-left ${CONSOLE_ROW_TEXT} transition-colors hover:bg-muted/60 hover:text-foreground ${
                           selectedPath?.endsWith(`/${item.entry.name}`) || selectedPath === item.entry.name
                             ? "bg-muted text-foreground"
-                            : "text-muted-foreground/40"
+                            : "text-muted-foreground"
                         }`}
                       >
                         <Icon className="size-3 shrink-0" style={{ color }} />

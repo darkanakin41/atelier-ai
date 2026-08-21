@@ -15,15 +15,15 @@ export function AccountRow({ account, onDelete }: { account: AccountMeta; onDele
         <span className="truncate font-mono text-[11px] text-foreground">{account.label}</span>
         {linked ? (
           <>
-            <span className="truncate font-mono text-[10px] text-foreground/80">{account.email}</span>
+            <span className="truncate font-mono text-[10px] text-foreground">{account.email}</span>
             {account.organizationName && (
-              <span className="truncate font-mono text-[9px] text-muted-foreground/60">
+              <span className="truncate font-mono text-[9px] text-muted-foreground">
                 {account.organizationName}
               </span>
             )}
           </>
         ) : (
-          <span className="font-mono text-[9px] text-muted-foreground/50">Not linked yet</span>
+          <span className="font-mono text-[9px] text-subtle-foreground">Not linked yet</span>
         )}
       </div>
       <Button
@@ -31,7 +31,7 @@ export function AccountRow({ account, onDelete }: { account: AccountMeta; onDele
         size="icon-xs"
         onClick={onDelete}
         aria-label={`Delete account ${account.label}`}
-        className="text-muted-foreground/50 hover:text-destructive"
+        className="text-subtle-foreground hover:text-destructive"
       >
         <Trash2 className="size-3" />
       </Button>

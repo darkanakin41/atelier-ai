@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Terminal } from "@/components/Terminal";
 import { buildCommand } from "@/lib/agents";
+import { fieldLabelClass } from "@/lib/classNames";
 import { remoteStatusFilePath } from "@/lib/statusFile";
 import { readLocalAccount, readRemoteAccount } from "@/lib/claudeAccount";
 import {
@@ -15,7 +16,6 @@ import {
   type AccountMeta,
 } from "@/lib/claudeAccounts";
 
-const LABEL_CLASS = "font-mono text-[9px] tracking-[0.2em] text-muted-foreground/60 uppercase";
 const POLL_INTERVAL_MS = 1500;
 
 type Props = {
@@ -115,7 +115,7 @@ export function AddAccountDialog({ open, onOpenChange, host, onAccountAdded }: P
         {step === "label" ? (
           <div className="flex flex-col gap-4">
             <div className="flex flex-col gap-2">
-              <Label htmlFor={labelId} className={LABEL_CLASS}>
+              <Label htmlFor={labelId} className={fieldLabelClass}>
                 Label
               </Label>
               <Input
@@ -137,7 +137,7 @@ export function AddAccountDialog({ open, onOpenChange, host, onAccountAdded }: P
           </div>
         ) : (
           <div className="flex flex-col gap-3">
-            <div className="h-72 overflow-hidden rounded border border-border/40 bg-[#050811] p-0.5">
+            <div className="h-72 overflow-hidden rounded border border-border/40 bg-background p-0.5">
               {cmd && (
                 <Terminal
                   sessionId={ptyId}

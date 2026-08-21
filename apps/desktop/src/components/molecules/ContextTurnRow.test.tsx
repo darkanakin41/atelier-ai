@@ -11,14 +11,14 @@ describe("ContextTurnRow", () => {
 
   it("applies the known style for user and assistant roles", () => {
     const { rerender } = render(<ContextTurnRow role="user" text="hi" />);
-    expect(screen.getByText("user")).toHaveClass("text-sky-400/70");
+    expect(screen.getByText("user")).toHaveClass("text-sky");
 
     rerender(<ContextTurnRow role="assistant" text="hi" />);
-    expect(screen.getByText("assistant")).toHaveClass("text-amber-400/70");
+    expect(screen.getByText("assistant")).toHaveClass("text-signal-amber");
   });
 
   it("falls back to a muted style for an unknown role", () => {
     render(<ContextTurnRow role="system" text="hi" />);
-    expect(screen.getByText("system")).toHaveClass("text-muted-foreground/50");
+    expect(screen.getByText("system")).toHaveClass("text-subtle-foreground");
   });
 });

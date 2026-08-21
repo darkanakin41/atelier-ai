@@ -5,8 +5,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useSshHosts, type RegisteredSshHost } from "@/store/sshHosts";
 import { validateSshHost, type SshHostFormValues } from "@/lib/sshHostValidation";
+import { fieldLabelClass } from "@/lib/classNames";
 
-const LABEL_CLASS = "font-mono text-[9px] tracking-[0.2em] text-muted-foreground/60 uppercase";
 const EMPTY: SshHostFormValues = { alias: "", hostname: "", user: "", port: "" };
 
 function toFormValues(host?: RegisteredSshHost): SshHostFormValues {
@@ -66,7 +66,7 @@ export function SshHostDialog({ open, onOpenChange, host }: Props) {
 
         <div className="flex flex-col gap-4">
           <div className="flex flex-col gap-2">
-            <Label htmlFor={aliasId} className={LABEL_CLASS}>
+            <Label htmlFor={aliasId} className={fieldLabelClass}>
               Alias
             </Label>
             <Input
@@ -82,7 +82,7 @@ export function SshHostDialog({ open, onOpenChange, host }: Props) {
           </div>
 
           <div className="flex flex-col gap-2">
-            <Label htmlFor={hostnameId} className={LABEL_CLASS}>
+            <Label htmlFor={hostnameId} className={fieldLabelClass}>
               Hostname
             </Label>
             <Input
@@ -96,7 +96,7 @@ export function SshHostDialog({ open, onOpenChange, host }: Props) {
           </div>
 
           <div className="flex flex-col gap-2">
-            <Label htmlFor={userId} className={LABEL_CLASS}>
+            <Label htmlFor={userId} className={fieldLabelClass}>
               User
             </Label>
             <Input
@@ -109,7 +109,7 @@ export function SshHostDialog({ open, onOpenChange, host }: Props) {
           </div>
 
           <div className="flex flex-col gap-2">
-            <Label htmlFor={portId} className={LABEL_CLASS}>
+            <Label htmlFor={portId} className={fieldLabelClass}>
               Port
             </Label>
             <Input

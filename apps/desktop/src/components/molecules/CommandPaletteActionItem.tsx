@@ -30,14 +30,14 @@ export function CommandPaletteActionItem({ item, isActive, query, onHover }: Pro
         isActive ? "bg-muted/50" : "hover:bg-muted/20",
       )}
     >
-      <Icon className="size-3 shrink-0 text-muted-foreground/40" />
+      <Icon className="size-3 shrink-0 text-subtle-foreground" />
       <span
         className="flex-1 font-mono text-sm"
         style={{ color: isActive ? "var(--primary)" : undefined }}
       >
         {highlightMatch(item.label, query)}
       </span>
-      <kbd className="rounded border border-border px-1.5 font-mono text-[9px] text-muted-foreground/30">
+      <kbd className="rounded border border-border px-1.5 font-mono text-[9px] text-subtle-foreground">
         {item.hint}
       </kbd>
     </button>

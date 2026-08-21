@@ -4,6 +4,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { sectionLabelClass } from "@/lib/classNames";
+import { cn } from "@/lib/utils";
 
 type Props = {
   open: boolean;
@@ -78,7 +80,7 @@ export function ShortcutsModal({ open, onClose }: Props) {
         <div className="columns-2 gap-8">
           {GROUPS.map((group) => (
             <div key={group.title} className="break-inside-avoid flex flex-col gap-1.5 mb-5 last:mb-0">
-              <span className="font-mono text-[9px] tracking-[0.2em] text-muted-foreground/50 uppercase font-medium">
+              <span className={cn(sectionLabelClass, "font-medium")}>
                 {group.title}
               </span>
               <table className="w-full border-collapse">
@@ -96,7 +98,7 @@ export function ShortcutsModal({ open, onClose }: Props) {
                                 {key}
                               </kbd>
                               {i < keys.length - 1 && (
-                                <span className="font-mono text-[9px] text-muted-foreground/40">{sep}</span>
+                                <span className="font-mono text-[9px] text-subtle-foreground">{sep}</span>
                               )}
                             </span>
                           ))}

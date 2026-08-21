@@ -33,7 +33,7 @@ export function PaneTabRail({ tabs, activeTab, onSelect, utility }: Props) {
               "flex shrink-0 items-center gap-1 rounded-md px-2 py-1 font-mono text-[10px] tracking-[0.03em] uppercase transition-colors",
               active
                 ? "bg-muted text-foreground"
-                : "text-muted-foreground/60 hover:bg-muted/60 hover:text-foreground",
+                : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
             )}
           >
             <span

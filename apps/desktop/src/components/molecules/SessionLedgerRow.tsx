@@ -5,7 +5,7 @@ export function SessionLedgerRow({ row }: { row: SessionRow }) {
   return (
     <tr className="border-b border-border/50">
       <td className="px-2 py-1.5 font-mono text-[11px] text-foreground">{row.workspaceLabel}</td>
-      <td className="px-2 py-1.5 font-mono text-[11px] text-foreground/80">{row.accountLabel}</td>
+      <td className="px-2 py-1.5 font-mono text-[11px] text-foreground">{row.accountLabel}</td>
       <td className="px-2 py-1.5">
         <div className="flex flex-wrap gap-1">
           {row.models.map((m) => (
@@ -19,20 +19,20 @@ export function SessionLedgerRow({ row }: { row: SessionRow }) {
           ))}
         </div>
       </td>
-      <td className="px-2 py-1.5 text-right font-mono text-[11px] tabular-nums text-foreground/80">
+      <td className="px-2 py-1.5 text-right font-mono text-[11px] tabular-nums text-foreground">
         {fmtTokens(totalTokens(row.totals))}
       </td>
-      <td className="px-2 py-1.5 text-right font-mono text-[11px] tabular-nums text-foreground/80">
+      <td className="px-2 py-1.5 text-right font-mono text-[11px] tabular-nums text-foreground">
         {row.cost.hasUnpriced ? (
-          <span className="text-muted-foreground/40">no pricing</span>
+          <span className="text-subtle-foreground">no pricing</span>
         ) : (
           fmtCost(row.cost.total)
         )}
       </td>
-      <td className="px-2 py-1.5 text-right font-mono text-[11px] tabular-nums text-foreground/60">
+      <td className="px-2 py-1.5 text-right font-mono text-[11px] tabular-nums text-muted-foreground">
         {row.totals.messages}
       </td>
-      <td className="px-2 py-1.5 font-mono text-[10px] text-muted-foreground/50">{row.lastActive}</td>
+      <td className="px-2 py-1.5 font-mono text-[10px] text-subtle-foreground">{row.lastActive}</td>
     </tr>
   );
 }

@@ -42,19 +42,19 @@ export function RecentCard({ snapshot, exists, running, pinned, index, onOpen, o
             <StatusDot status={running ? "working" : exists ? "idle" : "exited"} />
             <span className={cn(
               "flex items-center gap-1 flex-1 truncate font-mono text-xs font-medium",
-              !exists && "line-through decoration-muted-foreground/40",
+              !exists && "line-through decoration-subtle-foreground",
             )}>
-              <WorkspaceTypeIcon type={snapshot.type} className="size-2.5 shrink-0 text-muted-foreground/50" />
+              <WorkspaceTypeIcon type={snapshot.type} className="size-2.5 shrink-0 text-subtle-foreground" />
               <span className="truncate">{snapshot.name}</span>
             </span>
             {snapshot.remoteHost && (
-              <RemoteHostIcon host={snapshot.remoteHost} className="size-2.5 text-muted-foreground/35" />
+              <RemoteHostIcon host={snapshot.remoteHost} className="size-2.5 text-subtle-foreground" />
             )}
             {pinned && (
               <Pin className="size-2.5 shrink-0" style={{ color: "var(--primary)" }} />
             )}
           </div>
-          <span className="mt-0.5 truncate pl-3.5 font-mono text-[10px] text-muted-foreground/40">
+          <span className="mt-0.5 truncate pl-3.5 font-mono text-[10px] text-subtle-foreground">
             {workspaceFolderLabel(snapshot.type, snapshot.folder)}
           </span>
         </button>
@@ -62,7 +62,7 @@ export function RecentCard({ snapshot, exists, running, pinned, index, onOpen, o
           type="button"
           aria-label={`Remove ${snapshot.name} from recent history`}
           onClick={onDismiss}
-          className="absolute top-2 right-2 hidden rounded p-0.5 text-muted-foreground/40 hover:text-foreground group-hover:block group-focus-within:block"
+          className="absolute top-2 right-2 hidden rounded p-0.5 text-subtle-foreground hover:text-foreground group-hover:block group-focus-within:block"
         >
           <X className="size-3" />
         </button>

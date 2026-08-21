@@ -20,10 +20,9 @@ import { ChangelogPanel } from "@/components/organisms/ChangelogPanel";
 import { type AgentId } from "@/lib/agents";
 import { TERMINAL_THEMES } from "@/lib/terminalThemes";
 import { cn } from "@/lib/utils";
+import { fieldLabelClass } from "@/lib/classNames";
 import { useSettings } from "@/store/settings";
 import { AgentPicker } from "@/components/molecules/AgentPicker";
-
-const FIELD_LABEL = "font-mono text-[9px] tracking-[0.2em] text-muted-foreground/60 uppercase";
 
 export function SettingsScreen({
   onClose,
@@ -102,7 +101,7 @@ export function SettingsScreen({
                 <SettingsSectionHeader title="Appearance" scope="machine" />
 
                 <div className="flex flex-col gap-2">
-                  <Label className={FIELD_LABEL}>Terminal font size</Label>
+                  <Label className={fieldLabelClass}>Terminal font size</Label>
                   <div className="flex items-center gap-3">
                     <Button
                       variant="outline"
@@ -129,13 +128,13 @@ export function SettingsScreen({
                     >
                       +
                     </Button>
-                    <span className="font-mono text-[10px] text-muted-foreground/50">px</span>
+                    <span className="font-mono text-[10px] text-subtle-foreground">px</span>
                   </div>
                 </div>
 
                 {/* Theme — drives both the terminal palette and the app chrome */}
                 <div className="flex flex-col gap-2">
-                  <Label htmlFor="settings-terminal-theme" className={FIELD_LABEL}>
+                  <Label htmlFor="settings-terminal-theme" className={fieldLabelClass}>
                     Theme
                   </Label>
                   <Select
@@ -160,7 +159,7 @@ export function SettingsScreen({
                 <SettingsSectionHeader title="Workspace Defaults" scope="synced" />
 
                 <div className="flex flex-col gap-2">
-                  <Label htmlFor="settings-default-agent" className={FIELD_LABEL}>
+                  <Label htmlFor="settings-default-agent" className={fieldLabelClass}>
                     Default agent
                   </Label>
                   <Select
@@ -182,10 +181,10 @@ export function SettingsScreen({
 
                 <div className="flex flex-col gap-2">
                   <div className="flex items-center gap-1.5">
-                    <Label className={FIELD_LABEL}>Default launch options</Label>
+                    <Label className={fieldLabelClass}>Default launch options</Label>
                     <Check
                       className={cn(
-                        "size-3 text-green-500 transition-opacity",
+                        "size-3 text-pulse transition-opacity",
                         launchOptionsSaved ? "opacity-100" : "opacity-0",
                       )}
                       aria-hidden={!launchOptionsSaved}
@@ -219,10 +218,10 @@ export function SettingsScreen({
             <TabsContent value="notifications" className="flex max-w-md flex-col gap-5">
               <ToggleRow id="notif-enabled" label="Enable notifications" checked={n.enabled} onChange={(v) => set({ enabled: v })} />
               <div className="flex flex-col gap-4 border-l border-border/40 pl-4">
-                <span className={FIELD_LABEL}>Notify when</span>
+                <span className={fieldLabelClass}>Notify when</span>
                 <ToggleRow id="notif-blocked" label="Agent is blocked" checked={n.onBlocked} disabled={!n.enabled} onChange={(v) => set({ onBlocked: v })} />
                 <ToggleRow id="notif-done" label="Agent finishes (done)" checked={n.onDone} disabled={!n.enabled} onChange={(v) => set({ onDone: v })} />
-                <span className={cn("mt-1", FIELD_LABEL)}>Delivery</span>
+                <span className={cn("mt-1", fieldLabelClass)}>Delivery</span>
                 <ToggleRow id="notif-toast" label="In-app toast" checked={n.toast} disabled={!n.enabled} onChange={(v) => set({ toast: v })} />
                 <ToggleRow id="notif-system" label="System notification" checked={n.system} disabled={!n.enabled} onChange={(v) => set({ system: v })} />
                 <div className="pl-4">

@@ -86,7 +86,7 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
       >
         {!layout.root ? (
           <div className="flex h-full w-full flex-col items-center justify-center gap-4">
-            <p className="font-mono text-xs tracking-widest text-muted-foreground/40 uppercase">
+            <p className="font-mono text-xs tracking-widest text-subtle-foreground uppercase">
               No active sessions
             </p>
             <div className="flex items-center gap-2">

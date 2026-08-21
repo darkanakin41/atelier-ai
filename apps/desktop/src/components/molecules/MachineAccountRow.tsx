@@ -13,17 +13,17 @@ export function MachineAccountRow({ row }: { row: MachineRow }) {
       <div className="flex min-w-0 flex-col gap-0.5">
         <span className="truncate font-mono text-[11px] text-foreground">{row.label}</span>
         {pending || !account ? (
-          <span className="font-mono text-[9px] text-muted-foreground/40">Checking…</span>
+          <span className="font-mono text-[9px] text-subtle-foreground">Checking…</span>
         ) : account.status === "ok" ? (
           <>
-            <span className="truncate font-mono text-[10px] text-foreground/80">{account.email}</span>
+            <span className="truncate font-mono text-[10px] text-foreground">{account.email}</span>
             {account.organizationName && (
-              <span className="truncate font-mono text-[9px] text-muted-foreground/60">
+              <span className="truncate font-mono text-[9px] text-muted-foreground">
                 {account.organizationName}
               </span>
             )}
             {account.displayName && (
-              <span className="truncate font-mono text-[9px] text-muted-foreground/40">
+              <span className="truncate font-mono text-[9px] text-subtle-foreground">
                 {account.displayName}
               </span>
             )}
@@ -31,7 +31,7 @@ export function MachineAccountRow({ row }: { row: MachineRow }) {
         ) : (
           <span
             title={account.error ?? undefined}
-            className="truncate font-mono text-[9px] text-muted-foreground/50"
+            className="truncate font-mono text-[9px] text-subtle-foreground"
           >
             {accountSummary(account)}
           </span>

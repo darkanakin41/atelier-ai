@@ -17,7 +17,9 @@
 @theme inline {
     --font-heading: var(--font-sans);
     --font-sans: 'Geist Variable', ui-sans-serif, sans-serif;
-    --font-mono: 'Geist Variable', ui-monospace, monospace;
+    /* Must match the family @fontsource-variable/geist-mono registers, or every
+       `font-mono` in the chrome silently falls back to the proportional face. */
+    --font-mono: 'Geist Mono Variable', 'Symbols Nerd Font Mono', ui-monospace, monospace;
 
     --color-sidebar-ring: var(--sidebar-ring);
     --color-sidebar-border: var(--sidebar-border);
@@ -53,6 +55,14 @@
     --color-signal-amber-glow: var(--signal-amber-glow);
     --color-pulse: var(--pulse);
 
+    /* Every custom colour needs a `--color-*` alias or Tailwind generates no
+       utility for it — which is why call sites reached for `bg-sky-400` and
+       friends, breaking themed mode. */
+    --color-sky: var(--sky);
+    --color-subtle-foreground: var(--subtle-foreground);
+    --color-faint-foreground: var(--faint-foreground);
+    --color-destructive-foreground: var(--destructive-foreground);
+
     --radius: var(--radius);
     --radius-sm: calc(var(--radius) * 0.75);
     --radius-md: var(--radius);
@@ -76,14 +86,35 @@
     --secondary:           oklch(0.15  0.010 252);
     --secondary-foreground:oklch(0.93  0.008 80);
     --muted:               oklch(0.14  0.008 250);
-    --muted-foreground:    oklch(0.58  0.012 80);   /* lifted for contrast */
+    /* Three-step foreground ramp. Opacity modifiers (`text-muted-foreground/40`)
+       are banned: they composited to 1.3–2.8:1 on this background. Every step
+       here is a real token that clears its stated ratio at full opacity.
+         muted    ~8.0:1  — labels, secondary rows
+         subtle   ~4.9:1  — the floor for anything that is text
+         faint    ~2.9:1  — dividers, decorative icons; never text */
+    --muted-foreground:    oklch(0.72  0.012 80);
+    --subtle-foreground:   oklch(0.58  0.012 80);
+    --faint-foreground:    oklch(0.46  0.010 250);
     --accent:              oklch(0.15  0.012 252);
     --accent-foreground:   oklch(0.93  0.008 80);
-    --destructive:         oklch(0.63  0.23  17);
+    /* Off-brand from --primary (hue 17) so a delete button doesn't read as an
+       ordinary primary one, and light enough that `text-destructive` clears the
+       floor: 5.32:1 on --card, 5.43:1 on --background, 5.49:1 under black.
+       A darker red satisfies the badge pair but caps text-destructive below
+       4.5:1 everywhere — the two roles pull opposite ways, so lightness is
+       pinned by the text role and the foreground follows it to black.
+       Changing either value means re-checking all three ratios. */
+    --destructive:         oklch(0.63  0.20  35);
+    --destructive-foreground: oklch(0 0 0);
     --border:              oklch(1     0     0 / 11%);
     --input:               oklch(1     0     0 / 11%);
-    --ring:                oklch(0.63  0.23  17 / 45%);
+    /* Opaque: at 45% (then halved again by `ring-ring/50`) the focus ring
+       measured 1.22:1 and was effectively invisible. */
+    --ring:                oklch(0.63  0.23  17);
     --radius:              0.5rem;
+
+    --elevation-2: 0 4px 12px oklch(0 0 0 / 50%), 0 0 0 1px var(--border);
+    --elevation-3: 0 16px 48px oklch(0 0 0 / 60%), 0 0 0 1px var(--border);
 
     /* Sidebar mirrors card */
     --sidebar:                  var(--card);
@@ -100,18 +131,31 @@
        amber, or a user theme's accent) without a second, differently-named token. */
     --primary-dim:  oklch(0.50  0.17  17);
     --primary-glow: oklch(0.63  0.23  17 / 20%);
-    /* Reserved for "needs a human decision" (approvals, global attention count) only.
-       Fixed regardless of .dev/.themed so it never collides with the brand accent those swap in. */
+    /* Attention/pending states — approvals, the global attention count, an agent
+       turn awaiting review. Fixed regardless of .dev/.themed so it never collides
+       with the brand accent those swap in. */
     --signal-amber:      oklch(0.75  0.16  70);
     --signal-amber-glow: oklch(0.75  0.16  70 / 22%);
     --pulse:        oklch(0.72  0.19  148);  /* green for running */
     --pulse-glow:   oklch(0.72  0.19  148 / 25%);
     --sky:          rgb(56 189 248);          /* sky for done */
     --sky-glow:     rgb(56 189 248 / 0.5);
-    --violet:       oklch(0.72  0.16  300);  /* violet for board "in review" column */
-    --violet-glow:  oklch(0.72  0.16  300 / 20%);
-    --flame:        oklch(0.68  0.19  45);   /* flame for board "blocked" column */
-    --flame-glow:   oklch(0.68  0.19  45 / 20%);
+
+    /* Syntax + prose, hoisted out of ~25 literals scattered through the rules
+       below. Not yet derived from --theme-*, so code views and markdown still
+       don't follow the selected theme — hoisting them here is the prerequisite. */
+    --syntax-comment:  oklch(0.55 0.010 250);
+    --syntax-keyword:  oklch(0.70 0.14  290);
+    --syntax-string:   oklch(0.73 0.12  145);
+    --syntax-number:   oklch(0.78 0.14  55);
+    --syntax-type:     oklch(0.78 0.16  60);
+    --syntax-function: oklch(0.72 0.13  225);
+    --syntax-variable: oklch(0.80 0.10  20);
+    --syntax-tag:      oklch(0.65 0.13  17);
+    --syntax-meta:     oklch(0.60 0.10  280);
+    --prose-heading:   oklch(0.95 0.005 80);
+    --prose-link:      oklch(0.70 0.14  225);
+    --prose-link-hover:oklch(0.80 0.12  225);
 }
 
 /* Keep .dark in sync so shadcn sub-components that check for .dark work */
@@ -127,24 +171,52 @@
     --secondary:           oklch(0.15  0.010 252);
     --secondary-foreground:oklch(0.93  0.008 80);
     --muted:               oklch(0.14  0.008 250);
-    --muted-foreground:    oklch(0.58  0.012 80);
+    --muted-foreground:    oklch(0.72  0.012 80);
+    --subtle-foreground:   oklch(0.58  0.012 80);
+    --faint-foreground:    oklch(0.46  0.010 250);
     --accent:              oklch(0.15  0.012 252);
     --accent-foreground:   oklch(0.93  0.008 80);
-    --destructive:         oklch(0.63  0.23  17);
+    --destructive:         oklch(0.63  0.20  35);
+    --destructive-foreground: oklch(0 0 0);
     --border:              oklch(1     0     0 / 11%);
     --input:               oklch(1     0     0 / 11%);
-    --ring:                oklch(0.63  0.23  17 / 45%);
+    --ring:                oklch(0.63  0.23  17);
 }
 
 @layer base {
     * {
-        @apply border-border outline-ring/50;
+        @apply border-border outline-ring;
     }
     body {
         @apply bg-background text-foreground antialiased;
     }
     html {
         @apply font-sans;
+    }
+    /* A single visible default, so a control that forgets its own ring still
+       shows one. Previously the only rule was `outline-ring/50`, which on an
+       already-translucent --ring measured 1.22:1. */
+    :focus-visible {
+        outline: 2px solid var(--ring);
+        outline-offset: 2px;
+    }
+}
+
+/* ── Reduced motion ───────────────────────────────────────────────────────
+   The status pulse is infinite and attached to every working/blocked dot, so
+   "no motion" has to keep the affordance while removing the animation. */
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
+    /* Stop the pulse without substituting a ring: --pulse-glow is green, and the
+       only call site this rule actually reaches is the amber blocked-count badge
+       (every other one sets an inline boxShadow that wins over it). */
+    .pulse-running {
+        animation: none !important;
     }
 }
 
@@ -172,8 +244,11 @@
 .dev {
     --primary:             oklch(0.78  0.17  75);   /* amber */
     --primary-foreground:  oklch(0.10  0.02  75);
-    --destructive:         oklch(0.78  0.17  75);
-    --ring:                oklch(0.78  0.17  75 / 45%);
+    /* Kept off the amber accent for the same reason :root keeps it off crimson —
+       a destructive button that matches --primary reads as an ordinary one. */
+    --destructive:         oklch(0.63  0.20  35);
+    --destructive-foreground: oklch(0 0 0);
+    --ring:                oklch(0.78  0.17  75);
     --primary-dim:         oklch(0.62  0.14  75);
     --primary-glow:        oklch(0.78  0.17  75 / 20%);
 }
@@ -194,13 +269,20 @@
     --secondary:            color-mix(in srgb, var(--theme-bg) 90%, var(--theme-fg));
     --secondary-foreground: var(--theme-fg);
     --muted:                color-mix(in srgb, var(--theme-bg) 92%, var(--theme-fg));
-    --muted-foreground:     color-mix(in srgb, var(--theme-fg) 55%, var(--theme-bg));
+    /* Not a fixed color-mix: a percentage carries no contrast guarantee, and at
+       78/55/38 `subtle` measured 3.6-4.4:1 on 9 of 10 palettes while the ramp's
+       own contract claims 4.9:1. themeBaseVars walks each step until it clears
+       its target against the lightest surface below. */
+    --muted-foreground:     var(--theme-fg-muted);
+    --subtle-foreground:    var(--theme-fg-subtle);
+    --faint-foreground:     var(--theme-fg-faint);
     --accent:               color-mix(in srgb, var(--theme-bg) 86%, var(--theme-fg));
     --accent-foreground:    var(--theme-fg);
-    --destructive:          var(--theme-accent);
+    --destructive:          var(--theme-red);
+    --destructive-foreground: var(--theme-red-fg);
     --border:               color-mix(in srgb, var(--theme-fg) 12%, transparent);
     --input:                color-mix(in srgb, var(--theme-fg) 12%, transparent);
-    --ring:                 color-mix(in srgb, var(--theme-accent) 45%, transparent);
+    --ring:                 var(--theme-accent);
 
     --primary-dim:          color-mix(in srgb, var(--theme-accent) 70%, var(--theme-bg));
     --primary-glow:         color-mix(in srgb, var(--theme-accent) 20%, transparent);
@@ -215,19 +297,19 @@
 .md-preview h1, .md-preview h2, .md-preview h3,
 .md-preview h4, .md-preview h5, .md-preview h6 {
     font-weight: 600; margin: 1.1em 0 0.4em; line-height: 1.3;
-    color: oklch(0.95 0.005 80);
+    color: var(--prose-heading);
 }
 .md-preview h1 { font-size: 1.35em; border-bottom: 1px solid var(--border); padding-bottom: 0.25em; }
 .md-preview h2 { font-size: 1.15em; border-bottom: 1px solid var(--border); padding-bottom: 0.2em; }
 .md-preview h3 { font-size: 1em; }
 .md-preview p  { margin: 0.6em 0; }
-.md-preview a  { color: oklch(0.70 0.14 225); text-decoration: underline; }
-.md-preview a:hover { color: oklch(0.80 0.12 225); }
+.md-preview a  { color: var(--prose-link); text-decoration: underline; }
+.md-preview a:hover { color: var(--prose-link-hover); }
 .md-preview a.wikilink {
     text-decoration: none; border-bottom: 1px dashed currentColor; cursor: pointer;
 }
 .md-preview a.wikilink:hover { border-bottom-style: solid; }
-.md-preview strong { font-weight: 600; color: oklch(0.93 0.008 80); }
+.md-preview strong { font-weight: 600; color: var(--foreground); }
 .md-preview em     { font-style: italic; }
 .md-preview ul, .md-preview ol { padding-left: 1.4em; margin: 0.5em 0; }
 .md-preview li { margin: 0.2em 0; }
@@ -256,20 +338,20 @@
 .md-preview img { max-width: 100%; border-radius: 4px; }
 
 /* ── highlight.js token colours (dark theme) ───────────────────────────── */
-.hljs-comment, .hljs-quote          { color: oklch(0.46 0.01 250); font-style: italic; }
+.hljs-comment, .hljs-quote          { color: var(--syntax-comment); font-style: italic; }
 .hljs-keyword, .hljs-selector-tag,
-.hljs-built_in                      { color: oklch(0.70 0.14 290); }
+.hljs-built_in                      { color: var(--syntax-keyword); }
 .hljs-string, .hljs-attr,
-.hljs-addition                      { color: oklch(0.73 0.12 145); }
-.hljs-number, .hljs-literal         { color: oklch(0.78 0.14 55);  }
+.hljs-addition                      { color: var(--syntax-string); }
+.hljs-number, .hljs-literal         { color: var(--syntax-number);  }
 .hljs-type, .hljs-class .hljs-title,
-.hljs-title.class_                  { color: oklch(0.78 0.16 60);  }
+.hljs-title.class_                  { color: var(--syntax-type);  }
 .hljs-title, .hljs-function,
-.hljs-title.function_               { color: oklch(0.72 0.13 225); }
-.hljs-variable, .hljs-template-variable { color: oklch(0.80 0.10 20); }
-.hljs-tag, .hljs-name               { color: oklch(0.65 0.13 17);  }
-.hljs-meta                          { color: oklch(0.60 0.10 280); }
-.hljs-deletion                      { color: oklch(0.65 0.18 17);  }
+.hljs-title.function_               { color: var(--syntax-function); }
+.hljs-variable, .hljs-template-variable { color: var(--syntax-variable); }
+.hljs-tag, .hljs-name               { color: var(--syntax-tag);  }
+.hljs-meta                          { color: var(--syntax-meta); }
+.hljs-deletion                      { color: var(--destructive);  }
 .hljs-emphasis                      { font-style: italic; }
 .hljs-strong                        { font-weight: bold; }
 .hljs-link                          { text-decoration: underline; }

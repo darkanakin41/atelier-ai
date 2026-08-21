@@ -668,3 +668,79 @@ describe("Terminal link provider wiring", () => {
     expect(openUrl).toHaveBeenCalledWith(fullUrl);
   });
 });
+
+describe("Terminal live font size", () => {
+  it("applies a changed fontSize to the open terminal and refits", () => {
+    const { rerender } = render(<Terminal {...baseProps} fontSize={14} />);
+    expect(h.xtermInstance!.options.fontSize).toBe(14);
+    expect(h.fit).toHaveBeenCalledTimes(1);
+
+    rerender(<Terminal {...baseProps} fontSize={18} />);
+
+    expect(h.xtermInstance!.options.fontSize).toBe(18);
+    expect(h.fit).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not refit on the mount pass, where the setup effect has already fit", () => {
+    render(<Terminal {...baseProps} fontSize={18} />);
+
+    expect(h.xtermInstance!.options.fontSize).toBe(18);
+    expect(h.fit).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not refit when an explicit fontSize matches the default already applied", () => {
+    // fontSize goes undefined -> 14, so the effect re-runs, but `?? 14` resolves
+    // to the size the terminal already has: the guard must skip the refit.
+    const { rerender } = render(<Terminal {...baseProps} />);
+    expect(h.fit).toHaveBeenCalledTimes(1);
+
+    rerender(<Terminal {...baseProps} fontSize={14} />);
+
+    expect(h.fit).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Terminal accessibility", () => {
+  it("names the terminal host after the pane label", () => {
+    const { getByRole } = render(<Terminal {...baseProps} label="Claude — main" />);
+    expect(getByRole("application", { name: "Terminal: Claude — main" })).toBeInTheDocument();
+  });
+
+  it("falls back to a bare 'Terminal' name when no label is given", () => {
+    const { getByRole } = render(<Terminal {...baseProps} />);
+    expect(getByRole("application", { name: "Terminal" })).toBeInTheDocument();
+  });
+});
+
+describe("Terminal focus ring", () => {
+  it("draws the ring off :focus-within, since :focus never sticks on the host", () => {
+    const { getByRole } = render(<Terminal {...baseProps} />);
+    const host = getByRole("application");
+
+    expect(host).toHaveClass("focus-within:outline-2");
+    expect(host).toHaveClass("focus-within:outline-ring");
+    expect(host).toHaveClass("focus-within:-outline-offset-2");
+  });
+
+  it("neither suppresses the ring nor conditions it on :focus-visible", () => {
+    const { getByRole } = render(<Terminal {...baseProps} />);
+    const host = getByRole("application");
+
+    // A focus-visible: ring here would never paint, and outline-none would kill
+    // the global :focus-visible ring outright — both leave the pane unindicated.
+    expect(host.className).not.toMatch(/focus-visible:/);
+  });
+
+  it("hands focus straight to xterm on focus, which is why the host is never :focus", () => {
+    const { getByRole } = render(<Terminal {...baseProps} />);
+    const host = getByRole("application") as HTMLElement;
+
+    expect(host).toHaveAttribute("tabindex", "0");
+
+    act(() => { host.focus(); });
+
+    // xterm.focus() moves focus to its own helper textarea inside the host, so
+    // the host only ever ends up :focus-within.
+    expect(h.focus).toHaveBeenCalled();
+  });
+});

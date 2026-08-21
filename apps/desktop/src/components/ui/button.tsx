@@ -7,7 +7,7 @@ const buttonVariants = cva(
   [
     "inline-flex shrink-0 items-center justify-center rounded border border-transparent",
     "font-mono text-sm whitespace-nowrap transition-all outline-none select-none",
-    "focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50",
+    "focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
     "active:translate-y-px disabled:pointer-events-none disabled:opacity-40",
     "[&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   ].join(" "),
@@ -21,9 +21,9 @@ const buttonVariants = cva(
         secondary:
           "bg-secondary text-secondary-foreground hover:bg-secondary/70",
         ghost:
-          "hover:bg-muted text-foreground/55 hover:text-foreground",
+          "hover:bg-muted text-muted-foreground hover:text-foreground",
         destructive:
-          "bg-destructive/10 text-destructive border-destructive/20 hover:bg-destructive/20",
+          "bg-destructive/10 text-destructive border-destructive/20 hover:bg-destructive/15",
         link:
           "text-primary underline-offset-4 hover:underline",
       },

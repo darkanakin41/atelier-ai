@@ -230,12 +230,12 @@ export function CommandPalette({
         />
         <DialogPrimitive.Content
           data-slot="dialog-content"
-          className="fixed left-1/2 top-[18vh] z-50 w-full max-w-lg -translate-x-1/2 overflow-hidden rounded-lg border border-border bg-card shadow-2xl outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95"
+          className="fixed left-1/2 top-[18vh] z-50 w-full max-w-lg -translate-x-1/2 overflow-hidden rounded-lg border border-border bg-card shadow-[var(--elevation-3)] outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95"
         >
           <DialogTitle className="sr-only">Command Palette</DialogTitle>
           {/* Input */}
           <div className="flex items-center gap-3 border-b border-border px-4 py-3">
-            <Search className="size-3.5 shrink-0 text-muted-foreground/40" />
+            <Search className="size-3.5 shrink-0 text-subtle-foreground" />
             <input
               ref={inputRef}
               id="command-palette-input"
@@ -244,9 +244,9 @@ export function CommandPalette({
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={handleKeyDown}
               placeholder="Search workspaces…"
-              className="flex-1 bg-transparent font-mono text-sm text-foreground outline-none placeholder:text-muted-foreground/30"
+              className="flex-1 bg-transparent font-mono text-sm text-foreground outline-none placeholder:text-subtle-foreground"
             />
-            <kbd className="rounded border border-border px-1.5 font-mono text-[9px] text-muted-foreground/30">
+            <kbd className="rounded border border-border px-1.5 font-mono text-[9px] text-subtle-foreground">
               ESC
             </kbd>
           </div>
@@ -255,7 +255,7 @@ export function CommandPalette({
           {isEmpty ? (
             <EmptyState title={`No matches for "${query.trim()}"`} className="px-4 py-6 text-center" />
           ) : (
-            <ul ref={listRef} className="max-h-72 overflow-y-auto py-1" role="listbox" aria-label="Workspaces">
+            <ul ref={listRef} className="max-h-[min(24rem,60vh)] overflow-y-auto overscroll-contain scroll-py-2 py-2" role="listbox" aria-label="Workspaces">
               {mruItems.length > 0 && <CommandPaletteSectionHeader label="Recent sessions" />}
 
               {mruItems.map((item, offset) => {

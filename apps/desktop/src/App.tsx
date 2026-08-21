@@ -385,7 +385,7 @@ function App() {
           <div className="flex h-9 shrink-0 items-center justify-between border-b border-border bg-card/40 px-4">
             <div className="flex min-w-0 items-center gap-3">
               <span className="truncate font-mono text-xs font-semibold">{activeWorkspace.name}</span>
-              <span className="hidden truncate font-mono text-[10px] text-muted-foreground/50 sm:block">
+              <span className="hidden truncate font-mono text-[10px] text-subtle-foreground sm:block">
                 {activeWorkspace.folder}
               </span>
             </div>
@@ -448,9 +448,9 @@ function App() {
         <section className="relative flex flex-1 flex-col overflow-hidden">
           {/* terminal area */}
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          <div className="relative flex min-h-0 flex-1 overflow-hidden bg-[#050811]">
+          <div className="relative flex min-h-0 flex-1 overflow-hidden bg-background">
             {!loaded ? (
-              <div className="flex h-full w-full items-center justify-center font-mono text-xs text-muted-foreground/30 tracking-widest">
+              <div className="flex h-full w-full items-center justify-center font-mono text-xs text-subtle-foreground tracking-widest">
                 LOADING…
               </div>
             ) : mainView.kind === "settings" ? (
@@ -485,7 +485,7 @@ function App() {
                  */}
                 {resizeMode && activeLayout && (
                   <div
-                    className="pointer-events-none absolute left-3 top-3 z-[100] flex items-center gap-1.5 rounded border bg-card/95 px-2 py-1 font-mono text-[9px] tracking-widest shadow-lg backdrop-blur-sm"
+                    className="pointer-events-none absolute left-3 top-3 z-[100] flex items-center gap-1.5 rounded border bg-card/95 px-2 py-1 font-mono text-[9px] tracking-widest shadow-[var(--elevation-2)] backdrop-blur-sm"
                     style={{
                       borderColor: "color-mix(in srgb, var(--primary) 45%, transparent)",
                       color: "var(--primary)",

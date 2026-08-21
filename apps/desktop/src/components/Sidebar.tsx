@@ -121,11 +121,11 @@ export function Sidebar({ onNewWorkspace, onOpenWorkspace, width, collapsed, onO
   return (
     <aside className="flex h-full shrink-0 flex-col bg-card" style={{ width }}>
       <div className="flex items-center justify-between px-4 pt-4 pb-1">
-        <span className="text-[9px] font-medium tracking-[0.2em] text-muted-foreground/50 uppercase">
+        <span className="text-[9px] font-medium tracking-[0.2em] text-subtle-foreground uppercase">
           Workspaces
         </span>
         {rollup && (
-          <span className="font-mono text-[9px] tracking-wide text-muted-foreground/50">
+          <span className="font-mono text-[9px] tracking-wide text-subtle-foreground">
             {rollup}
           </span>
         )}
@@ -134,7 +134,7 @@ export function Sidebar({ onNewWorkspace, onOpenWorkspace, width, collapsed, onO
       {workspaces.length > 3 && (
         <div className="px-3 pb-1">
           <div className="flex items-center gap-1.5 rounded border border-border bg-muted/20 px-2 py-1">
-            <Search className="size-2.5 shrink-0 text-muted-foreground/30" />
+            <Search className="size-2.5 shrink-0 text-subtle-foreground" />
             <input
               id="workspace-filter"
               aria-label="Filter workspaces"
@@ -142,7 +142,7 @@ export function Sidebar({ onNewWorkspace, onOpenWorkspace, width, collapsed, onO
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
               placeholder="Filter…"
-              className="min-w-0 flex-1 bg-transparent font-mono text-[10px] text-foreground outline-none placeholder:text-muted-foreground/30"
+              className="min-w-0 flex-1 bg-transparent font-mono text-[10px] text-foreground outline-none placeholder:text-subtle-foreground"
             />
           </div>
         </div>

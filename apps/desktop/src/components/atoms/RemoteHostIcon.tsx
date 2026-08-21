@@ -8,7 +8,7 @@ type Props = {
 export function RemoteHostIcon({ host, className }: Props) {
   return (
     <span title={host}>
-      <Server className={className ?? "size-3 shrink-0 text-muted-foreground/30"} />
+      <Server className={className ?? "size-3 shrink-0 text-subtle-foreground"} />
     </span>
   );
 }

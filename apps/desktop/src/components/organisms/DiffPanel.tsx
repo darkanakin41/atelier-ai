@@ -21,7 +21,7 @@ export function DiffPanel({ files }: Props) {
   if (files.length === 0) {
     return (
       <div className="flex flex-1 items-center justify-center px-4">
-        <p className="text-center font-mono text-[10px] text-muted-foreground/30">No changes.</p>
+        <p className="text-center font-mono text-[10px] text-subtle-foreground">No changes.</p>
       </div>
     );
   }
@@ -54,7 +54,7 @@ export function DiffPanel({ files }: Props) {
                 "rounded-sm px-2 py-0.5 font-mono text-[9px] uppercase tracking-[0.1em] transition-colors",
                 layout === "unified"
                   ? "bg-muted text-foreground"
-                  : "text-muted-foreground/40 hover:text-muted-foreground",
+                  : "text-subtle-foreground hover:text-muted-foreground",
               )}
             >
               Unified
@@ -66,7 +66,7 @@ export function DiffPanel({ files }: Props) {
                 "rounded-sm px-2 py-0.5 font-mono text-[9px] uppercase tracking-[0.1em] transition-colors",
                 layout === "split"
                   ? "bg-muted text-foreground"
-                  : "text-muted-foreground/40 hover:text-muted-foreground",
+                  : "text-subtle-foreground hover:text-muted-foreground",
               )}
             >
               Split
@@ -75,7 +75,7 @@ export function DiffPanel({ files }: Props) {
         </ConsoleCardHeader>
         <div className="flex-1 overflow-y-auto">
           {selected.hunks.length === 0 ? (
-            <p className="px-4 py-3 font-mono text-[10px] text-muted-foreground/30">No hunks (rename only).</p>
+            <p className="px-4 py-3 font-mono text-[10px] text-subtle-foreground">No hunks (rename only).</p>
           ) : (
             selected.hunks.map((hunk, i) => <DiffHunkView key={i} hunk={hunk} layout={layout} />)
           )}

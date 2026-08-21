@@ -282,7 +282,7 @@ export const SessionPane = memo(function SessionPane({
         <button
           type="button"
           className={cn(
-            "touch-none text-muted-foreground/25 hover:text-muted-foreground/60",
+            "touch-none text-subtle-foreground hover:text-foreground",
             isFullscreen ? "cursor-default" : "cursor-grab active:cursor-grabbing",
           )}
           {...(!isFullscreen ? attributes : {})}
@@ -297,7 +297,7 @@ export const SessionPane = memo(function SessionPane({
         <PaneIdentityBadge identity={identity} />
 
         {session.status !== "idle" && (
-          <span className="text-[10px] font-mono uppercase tracking-[0.12em] text-muted-foreground/60 select-none">
+          <span className="text-[10px] font-mono uppercase tracking-[0.12em] text-muted-foreground select-none">
             {session.status}
           </span>
         )}
@@ -340,7 +340,7 @@ export const SessionPane = memo(function SessionPane({
         <button
           type="button"
           onClick={(e) => { e.stopPropagation(); onSplit("horizontal"); }}
-          className="ml-auto rounded p-0.5 text-muted-foreground/25 transition-colors hover:bg-muted/60 hover:text-foreground"
+          className="ml-auto rounded p-0.5 text-subtle-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
           tabIndex={-1}
           title="Split right"
         >
@@ -349,7 +349,7 @@ export const SessionPane = memo(function SessionPane({
         <button
           type="button"
           onClick={(e) => { e.stopPropagation(); onToggleFullscreen(); }}
-          className="rounded p-0.5 text-muted-foreground/25 transition-colors hover:bg-muted/60 hover:text-foreground"
+          className="rounded p-0.5 text-subtle-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
           tabIndex={-1}
           title={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
         >
@@ -358,7 +358,7 @@ export const SessionPane = memo(function SessionPane({
         <button
           type="button"
           onClick={(e) => { e.stopPropagation(); requestClose(session.status, onClose); }}
-          className="rounded p-0.5 text-muted-foreground/25 transition-colors hover:bg-destructive/15 hover:text-destructive/60"
+          className="rounded p-0.5 text-subtle-foreground transition-colors hover:bg-destructive/15 hover:text-destructive"
           tabIndex={-1}
           title="Close session"
         >
@@ -371,7 +371,7 @@ export const SessionPane = memo(function SessionPane({
             <button
               type="button"
               onClick={(e) => e.stopPropagation()}
-              className="flex size-4 shrink-0 items-center justify-center rounded text-muted-foreground/25 transition-colors hover:bg-muted/60 hover:text-foreground"
+              className="flex size-4 shrink-0 items-center justify-center rounded text-subtle-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
               tabIndex={-1}
               title="More actions"
             >
@@ -431,7 +431,7 @@ export const SessionPane = memo(function SessionPane({
               <PopoverContent onClick={(e) => e.stopPropagation()} className="w-64" align="end">
                 <label
                   htmlFor={`handoff-note-${session.sessionId}`}
-                  className="font-mono text-[10px] tracking-wider text-muted-foreground/70 uppercase"
+                  className="font-mono text-[10px] tracking-wider text-muted-foreground uppercase"
                 >
                   Handoff note
                 </label>
@@ -473,7 +473,7 @@ export const SessionPane = memo(function SessionPane({
         onDismiss={() => setNoteDismissed(true)}
       />
 
-      <div className="min-h-0 flex-1 bg-[#050811] p-0.5">
+      <div className="min-h-0 flex-1 bg-background p-0.5">
         {session.kind === "file" ? (
           <CodeViewer
             filename={session.name ?? ""}
@@ -502,6 +502,7 @@ export const SessionPane = memo(function SessionPane({
             cwd={cwd}
             env={env}
             agentId={agentId}
+            label={label}
             remoteHost={remoteHost}
             statusPath={statusPath}
             accountId={accountId}

@@ -13,7 +13,11 @@ import type { Session } from "@/lib/workspaceTypes";
 import type { SessionEvent } from "@/lib/sessionStatus";
 import { attachWebglRenderer } from "@/lib/webglRenderer";
 import { RendererPool } from "@/lib/rendererPool";
-import { getTerminalTheme } from "@/lib/terminalThemes";
+import {
+  getTerminalTheme,
+  TERMINAL_FONT_STACK,
+  DEFAULT_TERMINAL_FONT_SIZE,
+} from "@/lib/terminalThemes";
 import { decodeOsc52, formatOsc52ToastMessage } from "@/lib/osc52";
 import { computeTerminalLinks, type LineReader } from "@/lib/terminalLinks";
 import {
@@ -59,6 +63,8 @@ type Props = {
   cwd?: string;
   env?: Record<string, string>;
   agentId: AgentId;
+  /** Human-readable pane name, used to label the terminal for assistive tech. */
+  label?: string;
   remoteHost?: string;
   statusPath?: string;
   /** The managed Claude account to swap in before this session's PTY starts. */
@@ -89,7 +95,7 @@ type Props = {
 };
 
 export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
-  { sessionId, ptyId, kind, scrollbackId, workspaceId, command, args, cwd, env, agentId, remoteHost, statusPath, accountId, agentSessionStarted, fontSize, visible, rendererPool = DEFAULT_RENDERER_POOL, onExit, onEvent, onShortcut, onTitle, onCwdChange, onShellReady, onFirstSubmit },
+  { sessionId, ptyId, kind, scrollbackId, workspaceId, command, args, cwd, env, agentId, label, remoteHost, statusPath, accountId, agentSessionStarted, fontSize, visible, rendererPool = DEFAULT_RENDERER_POOL, onExit, onEvent, onShortcut, onTitle, onCwdChange, onShellReady, onFirstSubmit },
   ref,
 ) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -167,8 +173,8 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     const term = new XTerm({
       allowProposedApi: true,
       cursorBlink: true,
-      fontFamily: "'Geist Mono Variable', 'Symbols Nerd Font Mono', ui-monospace, monospace",
-      fontSize: fontSize ?? 14,
+      fontFamily: TERMINAL_FONT_STACK,
+      fontSize: fontSize ?? DEFAULT_TERMINAL_FONT_SIZE,
       theme: getTerminalTheme(terminalTheme),
       disableStdin: kind === "log",
       scrollback: 10000,
@@ -453,6 +459,20 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     if (term) term.options.theme = getTerminalTheme(terminalTheme);
   }, [terminalTheme]);
 
+  // Same for font size: the setup effect only reads it once at mount, so
+  // without this a Settings change would not reach already-open panes. The
+  // refit is required — changing fontSize changes the cell metrics, so the
+  // row/col grid must be recomputed for the new container fit. The equality
+  // guard skips the mount pass, where the setup effect has already fit().
+  useEffect(() => {
+    const term = xtermRef.current;
+    if (!term) return;
+    const next = fontSize ?? DEFAULT_TERMINAL_FONT_SIZE;
+    if (term.options.fontSize === next) return;
+    term.options.fontSize = next;
+    fitRef.current?.fit();
+  }, [fontSize]);
+
   useEffect(() => {
     if (searchQuery) {
       searchRef.current?.findNext(searchQuery, { incremental: true });
@@ -463,9 +483,19 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
 
   return (
     <div className="relative h-full w-full">
+      {/* xterm renders its own canvas/DOM inside; role="application" tells
+          screen readers to pass keystrokes straight through instead of
+          intercepting them as browse-mode navigation. */}
+      {/* focus-within, not focus-visible: focusing this host immediately hands
+          focus to xterm's own (opacity-0) helper textarea inside it, so the host
+          is only ever :focus-within and never :focus. The offset is negative
+          because the host fills an overflow-hidden pane, which would clip a ring
+          drawn outside the box. */}
       <div
         ref={containerRef}
-        className="h-full w-full focus-visible:outline-none"
+        className="h-full w-full focus-within:outline-2 focus-within:outline-ring focus-within:-outline-offset-2"
+        role="application"
+        aria-label={label ? `Terminal: ${label}` : "Terminal"}
         tabIndex={0}
         onFocus={() => xtermRef.current?.focus()}
         onClick={() => xtermRef.current?.focus()}
@@ -473,7 +503,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
 
       {connecting && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-          <span className="font-mono text-xs tracking-wide text-muted-foreground/50">
+          <span className="font-mono text-xs tracking-wide text-subtle-foreground">
             Connecting to {remoteHost}…
           </span>
         </div>
@@ -481,7 +511,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
 
       {copyMode && (
         <div
-          className="pointer-events-none absolute left-3 top-2 z-20 flex items-center gap-1.5 rounded border bg-card/95 px-2 py-1 font-mono text-[9px] tracking-widest shadow-lg backdrop-blur-sm"
+          className="pointer-events-none absolute left-3 top-2 z-20 flex items-center gap-1.5 rounded border bg-card/95 px-2 py-1 font-mono text-[9px] tracking-widest shadow-[var(--elevation-2)] backdrop-blur-sm"
           style={{
             borderColor: "color-mix(in srgb, var(--primary) 45%, transparent)",
             color: "var(--primary)",
@@ -497,7 +527,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
 
       {searchOpen && (
         <div
-          className="absolute right-3 top-2 z-20 flex items-center gap-1 rounded border border-border bg-card/95 px-2 py-1 shadow-lg backdrop-blur-sm"
+          className="absolute right-3 top-2 z-20 flex items-center gap-1 rounded border border-border bg-card/95 px-2 py-1 shadow-[var(--elevation-2)] backdrop-blur-sm"
           style={{ minWidth: "220px" }}
         >
           <input
@@ -512,13 +542,13 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
               if (e.key === "Escape") closeSearch();
             }}
             placeholder="Search…"
-            className="min-w-0 flex-1 bg-transparent font-mono text-xs text-foreground outline-none placeholder:text-muted-foreground/40"
+            className="min-w-0 flex-1 bg-transparent font-mono text-xs text-foreground outline-none placeholder:text-subtle-foreground"
           />
           <button
             type="button"
             onClick={findPrev}
             title="Previous (Shift+Enter)"
-            className="rounded p-0.5 text-muted-foreground/50 hover:text-foreground"
+            className="rounded p-0.5 text-subtle-foreground hover:text-foreground"
           >
             <ChevronUp className="size-3" />
           </button>
@@ -526,7 +556,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
             type="button"
             onClick={findNext}
             title="Next (Enter)"
-            className="rounded p-0.5 text-muted-foreground/50 hover:text-foreground"
+            className="rounded p-0.5 text-subtle-foreground hover:text-foreground"
           >
             <ChevronDown className="size-3" />
           </button>
@@ -534,7 +564,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
             type="button"
             onClick={closeSearch}
             title="Close (Escape)"
-            className="rounded p-0.5 text-muted-foreground/50 hover:text-foreground"
+            className="rounded p-0.5 text-subtle-foreground hover:text-foreground"
           >
             <X className="size-3" />
           </button>

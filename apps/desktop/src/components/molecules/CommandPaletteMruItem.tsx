@@ -33,7 +33,7 @@ export function CommandPaletteMruItem({ item, isActive, onActivate, onHover }: P
         isActive ? "bg-muted/50" : "hover:bg-muted/20",
       )}
     >
-      <Icon className="size-3 shrink-0 text-muted-foreground/40" />
+      <Icon className="size-3 shrink-0 text-subtle-foreground" />
       <span className="min-w-0 flex-1">
         <span
           className="block truncate font-mono text-sm font-medium"
@@ -41,11 +41,11 @@ export function CommandPaletteMruItem({ item, isActive, onActivate, onHover }: P
         >
           {item.sessionName ?? sessionKindLabel(item.sessionKind)}
         </span>
-        <span className="block truncate font-mono text-[10px] text-muted-foreground/40">
+        <span className="block truncate font-mono text-[10px] text-muted-foreground">
           {item.workspaceName}
         </span>
       </span>
-      <span className="shrink-0 font-mono text-[10px] text-muted-foreground/30">
+      <span className="shrink-0 font-mono text-[10px] text-subtle-foreground">
         {formatRelativeTime(item.timestamp)}
       </span>
     </button>

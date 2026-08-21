@@ -130,7 +130,7 @@ export function PreviewPaneBody({ paneId, workspaceId, folder, url, detectedUrl,
           type="button"
           onClick={goBack}
           disabled={!canGoBack}
-          className="text-muted-foreground/40 transition-colors hover:text-foreground disabled:pointer-events-none disabled:opacity-30"
+          className="text-subtle-foreground transition-colors hover:text-foreground disabled:pointer-events-none disabled:opacity-30"
           title="Back"
           aria-label="Go back"
         >
@@ -140,7 +140,7 @@ export function PreviewPaneBody({ paneId, workspaceId, folder, url, detectedUrl,
           type="button"
           onClick={goForward}
           disabled={!canGoForward}
-          className="text-muted-foreground/40 transition-colors hover:text-foreground disabled:pointer-events-none disabled:opacity-30"
+          className="text-subtle-foreground transition-colors hover:text-foreground disabled:pointer-events-none disabled:opacity-30"
           title="Forward"
           aria-label="Go forward"
         >
@@ -149,7 +149,7 @@ export function PreviewPaneBody({ paneId, workspaceId, folder, url, detectedUrl,
         <button
           type="button"
           onClick={reload}
-          className="text-muted-foreground/40 transition-colors hover:text-foreground"
+          className="text-subtle-foreground transition-colors hover:text-foreground"
           title="Reload"
           aria-label="Reload preview"
         >
@@ -163,13 +163,13 @@ export function PreviewPaneBody({ paneId, workspaceId, folder, url, detectedUrl,
           defaultValue={url ?? detectedUrl ?? ""}
           placeholder="http://localhost:3000"
           onKeyDown={(e) => { if (e.key === "Enter") handleNavigate(); }}
-          className="min-w-0 flex-1 bg-transparent font-mono text-[9px] text-foreground outline-none placeholder:text-muted-foreground/30"
+          className="min-w-0 flex-1 bg-transparent font-mono text-[9px] text-foreground outline-none placeholder:text-subtle-foreground"
         />
         {resolvedUrl && (
           <button
             type="button"
             onClick={() => void openUrl(resolvedUrl)}
-            className="text-muted-foreground/40 transition-colors hover:text-foreground"
+            className="text-subtle-foreground transition-colors hover:text-foreground"
             title="Open in default browser"
             aria-label="Open in default browser"
           >
@@ -179,14 +179,14 @@ export function PreviewPaneBody({ paneId, workspaceId, folder, url, detectedUrl,
         <button
           type="button"
           onClick={toggleGrabMode}
-          className={`transition-colors ${grabArmed ? "text-orange-400 hover:text-orange-300" : "text-muted-foreground/40 hover:text-foreground"}`}
+          className={`transition-colors ${grabArmed ? "text-signal-amber hover:brightness-125" : "text-subtle-foreground hover:text-foreground"}`}
           title={grabArmed ? "Exit grab mode" : "Enter grab mode"}
           aria-label={grabArmed ? "Exit grab mode" : "Enter grab mode"}
           aria-pressed={grabArmed}
         >
           <MousePointerClick className="size-2.5" />
         </button>
-        <span className="ml-1 shrink-0 font-mono text-[9px] uppercase tracking-wider text-muted-foreground/40">
+        <span className="ml-1 shrink-0 font-mono text-[9px] uppercase tracking-wider text-subtle-foreground">
           {STATUS_LABEL[status]}
         </span>
       </div>
@@ -206,18 +206,18 @@ export function PreviewPaneBody({ paneId, workspaceId, folder, url, detectedUrl,
       )}
 
       {detectedUrl !== null && detectedUrl !== url && (
-        <div className="flex shrink-0 items-center gap-2 border-b border-green-900/40 bg-green-950/30 px-2 py-1">
+        <div className="flex shrink-0 items-center gap-2 border-b border-pulse/40 bg-pulse/10 px-2 py-1">
           <span
-            className="size-1.5 shrink-0 rounded-full bg-green-400"
-            style={{ boxShadow: "0 0 4px #4ade80" }}
+            className="size-1.5 shrink-0 rounded-full bg-pulse"
+            style={{ boxShadow: "0 0 4px var(--pulse)" }}
           />
-          <span className="flex-1 truncate font-mono text-[9px] text-green-400">
+          <span className="flex-1 truncate font-mono text-[9px] text-pulse">
             Dev server detected — {detectedUrl.replace(/^https?:\/\//, "")}
           </span>
           <button
             type="button"
             onClick={() => onOpenUrl(detectedUrl)}
-            className="font-mono text-[9px] text-green-300 underline hover:text-green-100"
+            className="font-mono text-[9px] text-foreground underline transition-colors hover:text-pulse"
             aria-label={`Open ${detectedUrl}`}
           >
             Open
@@ -225,7 +225,7 @@ export function PreviewPaneBody({ paneId, workspaceId, folder, url, detectedUrl,
           <button
             type="button"
             onClick={() => void openUrl(detectedUrl)}
-            className="font-mono text-[9px] text-green-300 underline hover:text-green-100"
+            className="font-mono text-[9px] text-foreground underline transition-colors hover:text-pulse"
             aria-label={`Open ${detectedUrl} in default browser`}
           >
             Open in browser
@@ -243,7 +243,7 @@ export function PreviewPaneBody({ paneId, workspaceId, folder, url, detectedUrl,
       )}
 
       <div className="flex flex-1 items-center justify-center px-4">
-        <p className="text-center font-mono text-[10px] text-muted-foreground/30">
+        <p className="text-center font-mono text-[10px] text-subtle-foreground">
           The preview opens in a separate browser window — position it alongside Atelier.
         </p>
       </div>

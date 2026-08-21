@@ -12,5 +12,5 @@ type Props = {
 // can't drift between call sites (project cards, group headers, etc.).
 export function MachineIndicator({ host, className }: Props) {
   if (host) return <RemoteHostIcon host={host} className={className} />;
-  return <Monitor className={className ?? "size-3 shrink-0 text-muted-foreground/30"} aria-label="This machine" />;
+  return <Monitor className={className ?? "size-3 shrink-0 text-subtle-foreground"} aria-label="This machine" />;
 }

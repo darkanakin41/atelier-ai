@@ -32,7 +32,7 @@ export function CodeSearchBar({ query, onQueryChange, matchCount, currentIndex, 
 
   return (
     <div className="flex shrink-0 items-center gap-1.5 border-b border-border bg-muted/20 px-2 py-1">
-      <Search className="size-2.5 shrink-0 text-muted-foreground/40" />
+      <Search className="size-2.5 shrink-0 text-subtle-foreground" />
       <input
         ref={inputRef}
         type="text"
@@ -41,9 +41,9 @@ export function CodeSearchBar({ query, onQueryChange, matchCount, currentIndex, 
         onKeyDown={handleKeyDown}
         placeholder="Find in file"
         aria-label="Find in file"
-        className="min-w-0 flex-1 bg-transparent font-mono text-[10px] text-foreground outline-none placeholder:text-muted-foreground/40"
+        className="min-w-0 flex-1 bg-transparent font-mono text-[10px] text-foreground outline-none placeholder:text-subtle-foreground"
       />
-      <span className="shrink-0 font-mono text-[9px] text-muted-foreground/50">
+      <span className="shrink-0 font-mono text-[9px] text-subtle-foreground">
         {matchCount > 0 ? `${currentIndex + 1}/${matchCount}` : query ? "0/0" : ""}
       </span>
       <IconButton icon={ChevronUp} onClick={onPrev} disabled={matchCount === 0} title="Previous match" />

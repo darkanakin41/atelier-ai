@@ -22,4 +22,4 @@ export function parseLabels(raw: string): string[] {
 }
 
 export const boardFieldClass = "h-7 font-mono text-[10px]";
-export const boardLabelClass = "font-mono text-[9px] uppercase tracking-[0.15em] text-muted-foreground/60";
+export const boardLabelClass = "font-mono text-[9px] uppercase tracking-[0.15em] text-muted-foreground";
