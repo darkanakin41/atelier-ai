@@ -151,7 +151,11 @@ export function Sidebar({ onNewWorkspace, onOpenWorkspace, width, collapsed, onO
 
       <div className="flex-1 overflow-y-auto px-2 pb-3">
         {workspaces.length === 0 ? (
-          <EmptyState title="No workspaces yet." action={{ label: "New workspace", onClick: onNewWorkspace }} />
+          <EmptyState
+            title="No workspaces yet."
+            description="Create one to get started."
+            action={{ label: "New workspace", onClick: onNewWorkspace }}
+          />
         ) : visibleWorkspaces.length === 0 ? (
           <EmptyState title="No matches." />
         ) : q ? (
