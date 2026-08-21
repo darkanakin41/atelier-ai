@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { sectionLabelClass } from "@/lib/classNames";
+import { Eyebrow } from "@/components/atoms/Eyebrow";
 import { MachineAccountRow } from "@/components/molecules/MachineAccountRow";
 import { ManagedAccountsSection } from "@/components/molecules/ManagedAccountsSection";
 import {
@@ -43,9 +43,9 @@ export function MachineAccounts() {
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between">
-        <span className={sectionLabelClass}>
+        <Eyebrow tone="section">
           Machines
-        </span>
+        </Eyebrow>
         <Button variant="outline" size="icon-xs" onClick={resolveAccounts} aria-label="Refresh machines">
           <RefreshCw className="size-3" />
         </Button>

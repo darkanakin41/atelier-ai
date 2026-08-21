@@ -1,4 +1,5 @@
 import { cn } from "@/lib/utils";
+import { Eyebrow } from "@/components/atoms/Eyebrow";
 
 export type SettingsScope = "machine" | "synced";
 
@@ -15,9 +16,9 @@ const SCOPE_PILL_CLASS: Record<SettingsScope, string> = {
 export function SettingsSectionHeader({ title, scope }: { title: string; scope: SettingsScope }) {
   return (
     <div className="flex items-center justify-between gap-2">
-      <span className="font-mono text-xs font-semibold tracking-[0.12em] text-foreground uppercase">
+      <Eyebrow size="md" className="font-semibold text-foreground">
         {title}
-      </span>
+      </Eyebrow>
       <span
         className={cn(
           "rounded-full border px-1.5 py-0.5 font-mono text-[8px] font-medium tracking-[0.1em] uppercase",

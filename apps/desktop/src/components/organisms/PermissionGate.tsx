@@ -1,5 +1,6 @@
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { Eyebrow } from "@/components/atoms/Eyebrow";
 import { InlineBanner } from "@/components/molecules/InlineBanner";
 import tauriTransport from "@/lib/SessionManager";
 import { computeApprovalKeystrokes } from "@/lib/permissionKeystrokes";
@@ -50,9 +51,9 @@ export function PermissionGate({ ptyId, toolName, toolTarget, getScreen, onResol
       className="pointer-events-auto absolute inset-x-0 top-7 z-20 bg-[color-mix(in_srgb,var(--signal-amber)_14%,var(--background))] py-1.5 font-mono text-[10px]"
     >
       <StatusDot tone="amber" animate />
-      <span className="tracking-widest uppercase text-signal-amber shrink-0">
+      <Eyebrow size="md" className="shrink-0 text-signal-amber">
         Needs you{toolName ? ` — ${toolName}` : ""}
-      </span>
+      </Eyebrow>
       {toolTarget && (
         <span className="min-w-0 flex-1 truncate text-muted-foreground normal-case tracking-normal">
           {shortTarget(toolTarget)}

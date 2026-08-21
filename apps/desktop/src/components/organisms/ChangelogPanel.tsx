@@ -1,6 +1,6 @@
 import { ChangelogEntry } from "@/components/molecules/ChangelogEntry";
 import { CHANGELOG_ENTRIES } from "@/lib/changelog";
-import { sectionLabelClass } from "@/lib/classNames";
+import { Eyebrow } from "@/components/atoms/Eyebrow";
 
 export function ChangelogPanel() {
   const latest = CHANGELOG_ENTRIES[0];
@@ -14,9 +14,9 @@ export function ChangelogPanel() {
   return (
     <div className="flex max-w-2xl flex-col gap-6">
       <div className="flex items-center gap-2">
-        <span className={sectionLabelClass}>
+        <Eyebrow tone="section">
           Current version
-        </span>
+        </Eyebrow>
         <span className="rounded border border-border px-1.5 py-0.5 font-mono text-[10px] text-foreground">
           {latest.version}
         </span>

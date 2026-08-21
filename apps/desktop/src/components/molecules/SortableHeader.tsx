@@ -1,3 +1,5 @@
+import { Eyebrow } from "@/components/atoms/Eyebrow";
+
 type Props = {
   label: string;
   active: boolean;
@@ -8,14 +10,10 @@ type Props = {
 export function SortableHeader({ label, active, dir, onClick }: Props) {
   return (
     <th className="px-2 py-1.5 text-left">
-      <button
-        type="button"
-        className="font-mono text-[9px] tracking-[0.1em] text-muted-foreground uppercase"
-        onClick={onClick}
-      >
+      <Eyebrow as="button" type="button" tone="field" onClick={onClick}>
         {label}
         {active ? (dir === "asc" ? " ▲" : " ▼") : ""}
-      </button>
+      </Eyebrow>
     </th>
   );
 }

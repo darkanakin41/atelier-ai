@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Download, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { sectionLabelClass } from "@/lib/classNames";
+import { Eyebrow } from "@/components/atoms/Eyebrow";
 import { SshHostRow } from "@/components/molecules/SshHostRow";
 import { SshHostDialog } from "@/components/organisms/SshHostDialog";
 import { ImportSshHostsDialog } from "@/components/organisms/ImportSshHostsDialog";
@@ -27,9 +27,9 @@ export function SshHostsTab() {
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center justify-between">
-        <span className={sectionLabelClass}>
+        <Eyebrow tone="section">
           SSH Hosts
-        </span>
+        </Eyebrow>
         <div className="flex gap-1.5">
           <Button variant="outline" size="xs" onClick={() => setImportOpen(true)}>
             <Download className="size-3" />

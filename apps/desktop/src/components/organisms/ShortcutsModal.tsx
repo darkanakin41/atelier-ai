@@ -4,8 +4,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { sectionLabelClass } from "@/lib/classNames";
-import { cn } from "@/lib/utils";
+import { Eyebrow } from "@/components/atoms/Eyebrow";
 
 type Props = {
   open: boolean;
@@ -80,9 +79,9 @@ export function ShortcutsModal({ open, onClose }: Props) {
         <div className="columns-2 gap-8">
           {GROUPS.map((group) => (
             <div key={group.title} className="break-inside-avoid flex flex-col gap-1.5 mb-5 last:mb-0">
-              <span className={cn(sectionLabelClass, "font-medium")}>
+              <Eyebrow tone="section" className="font-medium">
                 {group.title}
-              </span>
+              </Eyebrow>
               <table className="w-full border-collapse">
                 <tbody>
                   {group.shortcuts.map(({ keys, description, sep = "+" }) => (

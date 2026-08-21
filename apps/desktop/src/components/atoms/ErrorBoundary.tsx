@@ -1,4 +1,5 @@
 import { Component, type ReactNode } from "react";
+import { Eyebrow } from "@/components/atoms/Eyebrow";
 
 type Props = { children: ReactNode; label?: string };
 type State = { error: Error | null };
@@ -14,9 +15,9 @@ export class ErrorBoundary extends Component<Props, State> {
     if (this.state.error) {
       return (
         <div className="flex h-full w-full flex-col items-center justify-center gap-2 p-4">
-          <p className="font-mono text-[10px] font-semibold uppercase tracking-widest text-destructive">
+          <Eyebrow as="p" size="md" className="font-semibold text-destructive">
             {this.props.label ?? "Error"}
-          </p>
+          </Eyebrow>
           <p className="max-w-xs text-center font-mono text-[10px] text-subtle-foreground">
             {this.state.error.message}
           </p>

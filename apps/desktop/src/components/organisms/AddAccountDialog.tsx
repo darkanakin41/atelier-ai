@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Terminal } from "@/components/Terminal";
 import { buildCommand } from "@/lib/agents";
-import { fieldLabelClass } from "@/lib/classNames";
+import { Eyebrow } from "@/components/atoms/Eyebrow";
 import { remoteStatusFilePath } from "@/lib/statusFile";
 import { readLocalAccount, readRemoteAccount } from "@/lib/claudeAccount";
 import {
@@ -115,9 +115,9 @@ export function AddAccountDialog({ open, onOpenChange, host, onAccountAdded }: P
         {step === "label" ? (
           <div className="flex flex-col gap-4">
             <div className="flex flex-col gap-2">
-              <Label htmlFor={labelId} className={fieldLabelClass}>
+              <Eyebrow as={Label} htmlFor={labelId} tone="field">
                 Label
-              </Label>
+              </Eyebrow>
               <Input
                 id={labelId}
                 value={label}

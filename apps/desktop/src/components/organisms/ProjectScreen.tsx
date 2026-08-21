@@ -3,7 +3,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { ArrowLeft, FolderPlus, X, Plus, Trash2 } from "lucide-react";
 import { MachineIndicator } from "@/components/atoms/MachineIndicator";
 import { Button } from "@/components/ui/button";
-import { sectionLabelClass } from "@/lib/classNames";
+import { Eyebrow } from "@/components/atoms/Eyebrow";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { FormRow } from "@/components/molecules/FormRow";
@@ -101,14 +101,17 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace }: Props) {
 
   return (
     <div className="flex h-full w-full flex-col overflow-y-auto px-12 py-10">
-      <button
+      <Eyebrow
+        as="button"
         type="button"
         onClick={onClose}
-        className="mb-4 flex w-fit items-center gap-1.5 font-mono text-[10px] tracking-widest text-muted-foreground uppercase hover:text-foreground"
+        size="md"
+        tone="field"
+        className="mb-4 flex w-fit items-center gap-1.5 hover:text-foreground"
       >
         <ArrowLeft className="size-3.5" />
         Back
-      </button>
+      </Eyebrow>
 
       <div className="flex max-w-xl flex-col gap-6">
         <div className="flex items-center gap-2">
@@ -130,7 +133,7 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace }: Props) {
         </div>
 
         <section className="flex flex-col gap-2">
-          <p className={sectionLabelClass}>Folders</p>
+          <Eyebrow as="p" tone="section">Folders</Eyebrow>
           <div className="flex flex-col gap-1.5">
             {project.folders.map((f) => (
               <div key={f} className="flex items-center gap-1.5">
@@ -171,7 +174,7 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace }: Props) {
         </section>
 
         <section className="flex flex-col gap-2">
-          <p className={sectionLabelClass}>Default agent</p>
+          <Eyebrow as="p" tone="section">Default agent</Eyebrow>
           <AgentPicker
             variant="grid"
             selectedId={project.defaultAgentId}
@@ -181,9 +184,9 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace }: Props) {
 
         <section className="flex flex-col gap-2">
           <div className="flex items-center justify-between">
-            <p className={sectionLabelClass}>
+            <Eyebrow as="p" tone="section">
               Workspaces ({workspaces.length})
-            </p>
+            </Eyebrow>
             <Button variant="outline" size="sm" onClick={() => setCreatingWorkspace((v) => !v)} className="gap-1.5">
               <Plus className="size-3.5" />
               New workspace
@@ -252,7 +255,7 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace }: Props) {
         </section>
 
         <section className="flex flex-col gap-2">
-          <p className={sectionLabelClass}>Recent</p>
+          <Eyebrow as="p" tone="section">Recent</Eyebrow>
           {recentHistory.length === 0 ? (
             <p className="font-mono text-[10px] text-subtle-foreground">No history yet.</p>
           ) : (

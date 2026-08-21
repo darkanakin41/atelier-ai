@@ -17,7 +17,7 @@ import { compositeAnnotatedPng } from "@/lib/compositeMarkup";
 import { useMarkupEditor } from "@/lib/useMarkupEditor";
 import { parseError } from "@/lib/error";
 import { cn } from "@/lib/utils";
-import { fieldLabelClass } from "@/lib/classNames";
+import { Eyebrow } from "@/components/atoms/Eyebrow";
 import type { GrabSelection } from "@/lib/usePreviewGrabMode";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from "@/components/ui/sheet";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -195,7 +195,7 @@ export function GrabConfirmationSheet({
           {validScreenshot && (
             <div className="flex flex-col gap-2">
               <div className="flex items-center justify-between gap-2">
-                <span className={fieldLabelClass}>Screenshot</span>
+                <Eyebrow tone="field">Screenshot</Eyebrow>
                 <div className="flex items-center gap-2">
                   {annotating && (
                     <MarkupToolbar
@@ -250,13 +250,13 @@ export function GrabConfirmationSheet({
           )}
 
           <div className="flex flex-col gap-1">
-            <span className={fieldLabelClass}>Page</span>
+            <Eyebrow tone="field">Page</Eyebrow>
             <span className="truncate font-mono text-xs text-foreground">{pageContext.title || pageContext.url}</span>
             <span className="truncate font-mono text-[10px] text-muted-foreground">{pageContext.url}</span>
           </div>
 
           <div className="flex flex-col gap-1">
-            <span className={fieldLabelClass}>Selected element</span>
+            <Eyebrow tone="field">Selected element</Eyebrow>
             <span className="truncate font-mono text-xs text-foreground">{selection.selector}</span>
             <span className="font-mono text-[10px] text-muted-foreground">
               role: {selection.accessibility.role ?? "—"} · name: {selection.accessibility.accessibleName ?? "—"} ·{" "}
@@ -265,7 +265,7 @@ export function GrabConfirmationSheet({
           </div>
 
           <div className="flex flex-col gap-1">
-            <span className={fieldLabelClass}>HTML snippet</span>
+            <Eyebrow tone="field">HTML snippet</Eyebrow>
             <pre className="max-h-32 overflow-auto whitespace-pre-wrap break-all rounded border border-border bg-muted/30 p-2 font-mono text-[10px] text-foreground">
               <code>{selection.htmlSnippet}</code>
             </pre>
@@ -273,7 +273,7 @@ export function GrabConfirmationSheet({
 
           {selection.nearbyText.length > 0 && (
             <div className="flex flex-col gap-1">
-              <span className={fieldLabelClass}>Nearby text</span>
+              <Eyebrow tone="field">Nearby text</Eyebrow>
               <ul className="flex flex-col gap-0.5">
                 {selection.nearbyText.map((text, i) => (
                   <li key={i} className="truncate font-mono text-[10px] text-muted-foreground">
@@ -285,9 +285,9 @@ export function GrabConfirmationSheet({
           )}
 
           <div className="flex flex-col gap-2">
-            <Label htmlFor={intentId} className={fieldLabelClass}>
+            <Eyebrow as={Label} htmlFor={intentId} tone="field">
               Intent
-            </Label>
+            </Eyebrow>
             <Select value={intent} onValueChange={(v) => setIntent(v as GrabIntent)}>
               <SelectTrigger id={intentId} className="w-full">
                 <SelectValue />
@@ -303,9 +303,9 @@ export function GrabConfirmationSheet({
           </div>
 
           <div className="flex flex-col gap-2">
-            <Label htmlFor={priorityId} className={fieldLabelClass}>
+            <Eyebrow as={Label} htmlFor={priorityId} tone="field">
               Priority
-            </Label>
+            </Eyebrow>
             <Select value={priority} onValueChange={(v) => setPriority(v as GrabPriority)}>
               <SelectTrigger id={priorityId} className="w-full">
                 <SelectValue />
@@ -321,9 +321,9 @@ export function GrabConfirmationSheet({
           </div>
 
           <div className="flex flex-col gap-2">
-            <Label htmlFor={commentId} className={fieldLabelClass}>
+            <Eyebrow as={Label} htmlFor={commentId} tone="field">
               Comment
-            </Label>
+            </Eyebrow>
             <Textarea
               id={commentId}
               value={userComment}

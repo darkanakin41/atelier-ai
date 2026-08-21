@@ -1,5 +1,5 @@
 import { Label } from "@/components/ui/label";
-import { fieldLabelClass } from "@/lib/classNames";
+import { Eyebrow } from "@/components/atoms/Eyebrow";
 
 type Props = {
   label: string;
@@ -10,12 +10,9 @@ type Props = {
 export function FormRow({ label, htmlFor, children }: Props) {
   return (
     <div className="flex flex-col gap-1.5">
-      <Label
-        htmlFor={htmlFor}
-        className={fieldLabelClass}
-      >
+      <Eyebrow as={Label} htmlFor={htmlFor} tone="field">
         {label}
-      </Label>
+      </Eyebrow>
       {children}
     </div>
   );

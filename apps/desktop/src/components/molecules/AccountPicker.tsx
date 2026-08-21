@@ -1,15 +1,12 @@
 import { useEffect, useId, useState } from "react";
-import { cn } from "@/lib/utils";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { CONSOLE_HEADER_LABEL } from "@/lib/consoleStyles";
+import { Eyebrow } from "@/components/atoms/Eyebrow";
 import { useConfirm } from "@/lib/useConfirm";
 import { listLocalAccounts, listRemoteAccounts, type AccountMeta } from "@/lib/claudeAccounts";
 import { hostKeyFor, hasLiveAgentSessionsOnHost, confirmAccountSwitchIfNeeded } from "@/lib/accountSwitchWarning";
 import { useWorkspaces } from "@/store/workspaces";
 import { useClaudeAccounts } from "@/store/claudeAccounts";
-
-const LABEL_CLASS = cn(CONSOLE_HEADER_LABEL, "font-mono");
 
 // Radix Select.Item forbids an empty string value, so "no account selected"
 // (host default) needs a sentinel distinct from any real account id.
@@ -56,9 +53,9 @@ export function AccountPicker({ workspaceId, remoteHost, accountId }: Props) {
 
   return (
     <div className="flex flex-col gap-1">
-      <Label htmlFor={selectId} className={LABEL_CLASS}>
+      <Eyebrow as={Label} size="md" tone="console" htmlFor={selectId}>
         Claude account
-      </Label>
+      </Eyebrow>
       <Select value={accountId ?? HOST_DEFAULT} onValueChange={(v) => void handleChange(v)}>
         <SelectTrigger id={selectId} size="sm" className="w-full font-mono text-xs">
           <SelectValue />
