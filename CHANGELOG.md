@@ -1,3 +1,13 @@
+## [2.0.7](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.0.6...v2.0.7) (2026-08-21)
+
+### Documentation
+
+* **changelog:** sync v2.0.6 [skip ci] ([b8ae5e7](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/b8ae5e7750c7249462c1caeb3a99c203bb2b827f))
+
+### Code Refactors
+
+* **ui:** unify badge/pill/chip geometry into a Chip atom ([eec6af8](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/eec6af8f6bd74413eb3cecb916ddfa344b0972cd))
+
 ## [2.0.6](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.0.5...v2.0.6) (2026-08-21)
 
 ### Documentation
