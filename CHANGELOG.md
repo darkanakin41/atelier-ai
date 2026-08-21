@@ -1,3 +1,13 @@
+## [2.0.21](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.0.20...v2.0.21) (2026-08-21)
+
+### Bug Fixes
+
+* **desktop:** route command palette agent launch through account-switch guard ([550f9d9](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/550f9d9d271a162469785353218a77449d4f096a))
+
+### Documentation
+
+* **changelog:** sync v2.0.20 [skip ci] ([2cc3cb5](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/2cc3cb58f319c4ae7a52f9bc1a516e0e9d782d5a))
+
 ## [2.0.20](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.0.19...v2.0.20) (2026-08-21)
 
 ### Bug Fixes
