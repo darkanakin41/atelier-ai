@@ -17,7 +17,6 @@ import { shouldMarkAgentSessionStarted } from "@/lib/agentSession";
 import { ptyIdFor } from "@/lib/workspaceTypes";
 import { useWorkspaces, type Workspace, type WorkspaceLayout } from "@/store/workspaces";
 import { useSettings } from "@/store/settings";
-import { useNotifications, buildNotificationEvent } from "@/store/notifications";
 
 type Props = {
   wsId: string;
@@ -153,16 +152,6 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
                   onExit={(code, elapsedMs) => {
                     applySessionEvent(wsId, session.sessionId, "exited");
                     const label = session.name ?? (session.kind === "terminal" ? "Shell" : `Session #${String(index + 1).padStart(2, "0")}`);
-                    useNotifications.getState().push(
-                      buildNotificationEvent({
-                        type: "exited",
-                        workspaceId: wsId,
-                        paneId: session.sessionId,
-                        workspaceName: ws.name,
-                        label,
-                        status: `Exited (code ${code})`,
-                      }),
-                    );
                     // A clean (code 0) exit is expected — the inline
                     // "[process exited]" line is enough; skip the toast.
                     if (code === 0) return;

@@ -69,12 +69,6 @@ vi.mock("@/store/workspaces", () => ({
 vi.mock("@/store/settings", () => ({
   useSettings: (sel: (s: { terminalFontSize: number }) => unknown) => sel({ terminalFontSize: 13 }),
 }));
-const notificationsApi = vi.hoisted(() => ({ push: vi.fn() }));
-vi.mock("@/store/notifications", () => ({
-  useNotifications: { getState: () => ({ push: notificationsApi.push }) },
-  buildNotificationEvent: vi.fn((e: unknown) => e),
-}));
-
 import { WorkspacePaneLayer } from "./WorkspacePaneLayer";
 
 const leaf = {
@@ -192,10 +186,9 @@ describe("WorkspacePaneLayer", () => {
     });
 
     describe("onExit", () => {
-      it("logs a notification and applies the exited event", () => {
+      it("applies the exited event", () => {
         renderLeafClosure()(leaf).props.onExit(0, 5000);
         expect(mockWorkspacesStore.applySessionEvent).toHaveBeenCalledWith("ws1", "s1", "exited");
-        expect(notificationsApi.push).toHaveBeenCalledTimes(1);
       });
 
       it("does not toast on a clean (code 0) exit", () => {

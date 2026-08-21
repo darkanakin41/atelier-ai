@@ -1,7 +1,7 @@
 import type { WorkspaceLayout } from "@/lib/workspaceTypes";
 import { collectLeaves } from "@/lib/paneTree";
 
-export type NotifyTrigger = "blocked" | "done";
+export type NotifyTrigger = "blocked" | "done" | "exited";
 
 export type Transition = { workspaceId: string; sessionId: string; status: NotifyTrigger };
 
@@ -15,7 +15,7 @@ export type NotificationSettings = {
   sound: boolean;
 };
 
-const TRIGGERS: NotifyTrigger[] = ["blocked", "done"];
+const TRIGGERS: NotifyTrigger[] = ["blocked", "done", "exited"];
 
 export function diffTransitions(
   prev: Record<string, WorkspaceLayout>,
@@ -59,7 +59,16 @@ export function shouldNotify(
   // looking at — a different pane in the same (focused) workspace still notifies.
   if (isActiveWorkspace && windowFocused && sessionId === focusedSessionId) return none;
 
-  const toast = s.toast && windowFocused;
+  // Every leaf in the ACTIVE workspace's pane tree renders its own onExit
+  // handler (see WorkspacePaneLayer), which already toasts locally — with
+  // exit-code awareness this generic path doesn't have (skips clean exits,
+  // flags an immediate agent crash). That only duplicates the toast channel
+  // for the active workspace: a backgrounded workspace has no pane mounted at
+  // all, so it has no local toast to double up with and must still get this
+  // one — otherwise a background exit produces nothing while the window is
+  // focused, defeating the point of this trigger existing.
+  const suppressDuplicatePaneToast = trigger === "exited" && isActiveWorkspace;
+  const toast = !suppressDuplicatePaneToast && s.toast && windowFocused;
   const system = s.system && (s.systemOnlyWhenUnfocused ? !windowFocused : true);
   const sound = s.sound && (toast || system);
   return { toast, system, sound };

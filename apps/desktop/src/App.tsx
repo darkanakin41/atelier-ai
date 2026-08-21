@@ -33,6 +33,7 @@ import { UsageWarningBadge } from "@/components/molecules/UsageWarningBadge";
 import { useUsageWarning } from "@/lib/useUsageWarning";
 import { useNotificationWatcher } from "@/lib/useNotificationWatcher";
 import { useGlobalStatusListener } from "@/lib/globalStatusListener";
+import { useGlobalExitListener } from "@/lib/globalExitListener";
 import { useResizeMode } from "@/lib/useResizeMode";
 import { useAppBootstrap } from "@/lib/useAppBootstrap";
 import { useGlobalShortcuts } from "@/lib/useGlobalShortcuts";
@@ -61,6 +62,7 @@ type MainView =
 function App() {
   useNotificationWatcher();
   useGlobalStatusListener();
+  useGlobalExitListener();
   const workspaces = useWorkspaces((s) => s.workspaces);
   const activeId = useWorkspaces((s) => s.activeId);
   const layouts = useWorkspaces((s) => s.layouts);
