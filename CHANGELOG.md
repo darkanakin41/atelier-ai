@@ -1,3 +1,15 @@
+## [2.1.2](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.1.1...v2.1.2) (2026-08-21)
+
+### Bug Fixes
+
+* **desktop:** poll the rate-limit warning instead of fetching it once ([4f12b0f](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/4f12b0fa5b3fe2d77795a61d09567b0db5ef9c76))
+* **desktop:** reveal collapsed panel from the preview toast ([e8aa30a](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/e8aa30aef440f4a37952932892034956b5af5072))
+* **desktop:** wire sidebar first-run CTA to a real folder-open action ([df3ba68](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/df3ba68c851912263384ac0373272da2bd7058dd))
+
+### Documentation
+
+* **changelog:** sync v2.1.1 [skip ci] ([c1a301c](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/c1a301ca45a34a29c925075fbb981621d9020eb7))
+
 ## [2.1.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.1.0...v2.1.1) (2026-08-21)
 
 ### Bug Fixes
