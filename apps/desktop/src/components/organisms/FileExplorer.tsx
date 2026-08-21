@@ -2,14 +2,14 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowLeft, Clock, Folder } from "lucide-react";
-import { cn } from "@/lib/utils";
 import { parseError } from "@/lib/error";
 import { getFileIcon } from "@/lib/fileIcons";
 import { FILE_DRAG_MIME } from "@/lib/terminalInput";
 import { localOrRemote } from "@/lib/workspaceIpc";
 import { ConsoleCard } from "@/components/atoms/ConsoleCard";
 import { ConsoleCardHeader } from "@/components/atoms/ConsoleCardHeader";
-import { CONSOLE_HEADER_LABEL, CONSOLE_ROW_TEXT } from "@/lib/consoleStyles";
+import { CONSOLE_ROW_TEXT } from "@/lib/consoleStyles";
+import { Eyebrow } from "@/components/atoms/Eyebrow";
 import { EmptyState } from "@/components/atoms/EmptyState";
 import { GitStatusChip } from "@/components/atoms/GitStatusChip";
 import { IconButton } from "@/components/atoms/IconButton";
@@ -140,9 +140,9 @@ export function FileExplorer({
             </span>
           </>
         ) : (
-          <span className={cn("font-mono", CONSOLE_HEADER_LABEL)}>
+          <Eyebrow size="md" tone="console">
             Files
-          </span>
+          </Eyebrow>
         )}
       </ConsoleCardHeader>
 

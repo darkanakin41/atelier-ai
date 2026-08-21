@@ -1,6 +1,7 @@
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { MachineIndicator } from "@/components/atoms/MachineIndicator";
+import { Eyebrow } from "@/components/atoms/Eyebrow";
 
 type Props = {
   label: string;
@@ -19,7 +20,7 @@ export function WorkspaceGroupHeader({ label, count, collapsed, onToggle, host, 
   return (
     <div
       className={cn(
-        "flex w-full items-center gap-1 rounded font-mono text-[9px] font-medium tracking-[0.15em] text-subtle-foreground uppercase",
+        "flex w-full items-center gap-1 rounded text-subtle-foreground",
         nested ? "pl-4" : "pl-2",
       )}
     >
@@ -42,8 +43,8 @@ export function WorkspaceGroupHeader({ label, count, collapsed, onToggle, host, 
         )}
       >
         <MachineIndicator host={host} className="size-2.5 shrink-0 text-subtle-foreground" />
-        <span className="truncate">{label}</span>
-        <span className="ml-auto text-subtle-foreground">{count}</span>
+        <Eyebrow className="truncate font-medium">{label}</Eyebrow>
+        <Eyebrow className="ml-auto font-medium">{count}</Eyebrow>
       </button>
     </div>
   );

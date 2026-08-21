@@ -1,13 +1,15 @@
 import { render, screen, fireEvent } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
 import { ConsoleCardHeader } from "./ConsoleCardHeader";
-import { CONSOLE_HEADER_LABEL } from "@/lib/consoleStyles";
 
 describe("ConsoleCardHeader", () => {
   it("renders a static div header with the shared label styling when no onToggle is given", () => {
     render(<ConsoleCardHeader label="Files" />);
     const label = screen.getByText("Files");
-    expect(label.className).toBe(CONSOLE_HEADER_LABEL);
+    expect(label.className).toContain("text-[10px]");
+    expect(label.className).toContain("uppercase");
+    expect(label.className).toContain("font-medium");
+    expect(label.className).toContain("text-muted-foreground");
     const container = label.parentElement!;
     expect(container.tagName).toBe("DIV");
     expect(container.className).toContain("bg-surface-1");

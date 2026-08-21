@@ -1,4 +1,5 @@
 import { cn } from "@/lib/utils";
+import { Eyebrow } from "@/components/atoms/Eyebrow";
 import type { SkillBadge as Badge } from "@/lib/mergeSkills";
 
 const LABELS: Record<Badge, string> = {
@@ -17,13 +18,8 @@ const STYLES: Record<Badge, string> = {
 
 export function SkillBadge({ badge }: { badge: Badge }) {
   return (
-    <span
-      className={cn(
-        "shrink-0 rounded border px-1.5 py-0.5 font-mono text-[8px] uppercase tracking-[0.12em]",
-        STYLES[badge],
-      )}
-    >
+    <Eyebrow className={cn("shrink-0 rounded border px-1.5 py-0.5", STYLES[badge])}>
       {LABELS[badge]}
-    </span>
+    </Eyebrow>
   );
 }

@@ -20,7 +20,7 @@ import { ChangelogPanel } from "@/components/organisms/ChangelogPanel";
 import { type AgentId } from "@/lib/agents";
 import { TERMINAL_THEMES } from "@/lib/terminalThemes";
 import { cn } from "@/lib/utils";
-import { fieldLabelClass } from "@/lib/classNames";
+import { Eyebrow } from "@/components/atoms/Eyebrow";
 import { useSettings } from "@/store/settings";
 import { AgentPicker } from "@/components/molecules/AgentPicker";
 
@@ -101,7 +101,7 @@ export function SettingsScreen({
                 <SettingsSectionHeader title="Appearance" scope="machine" />
 
                 <div className="flex flex-col gap-2">
-                  <Label className={fieldLabelClass}>Terminal font size</Label>
+                  <Eyebrow as={Label} tone="field">Terminal font size</Eyebrow>
                   <div className="flex items-center gap-3">
                     <Button
                       variant="outline"
@@ -134,9 +134,9 @@ export function SettingsScreen({
 
                 {/* Theme — drives both the terminal palette and the app chrome */}
                 <div className="flex flex-col gap-2">
-                  <Label htmlFor="settings-terminal-theme" className={fieldLabelClass}>
+                  <Eyebrow as={Label} htmlFor="settings-terminal-theme" tone="field">
                     Theme
-                  </Label>
+                  </Eyebrow>
                   <Select
                     value={settings.terminalTheme}
                     onValueChange={(v) => settings.update({ terminalTheme: v })}
@@ -159,9 +159,9 @@ export function SettingsScreen({
                 <SettingsSectionHeader title="Workspace Defaults" scope="synced" />
 
                 <div className="flex flex-col gap-2">
-                  <Label htmlFor="settings-default-agent" className={fieldLabelClass}>
+                  <Eyebrow as={Label} htmlFor="settings-default-agent" tone="field">
                     Default agent
-                  </Label>
+                  </Eyebrow>
                   <Select
                     value={settings.defaultAgentId}
                     onValueChange={(v) => settings.update({ defaultAgentId: v as AgentId })}
@@ -181,7 +181,7 @@ export function SettingsScreen({
 
                 <div className="flex flex-col gap-2">
                   <div className="flex items-center gap-1.5">
-                    <Label className={fieldLabelClass}>Default launch options</Label>
+                    <Eyebrow as={Label} tone="field">Default launch options</Eyebrow>
                     <Check
                       className={cn(
                         "size-3 text-pulse transition-opacity",
@@ -218,10 +218,10 @@ export function SettingsScreen({
             <TabsContent value="notifications" className="flex max-w-md flex-col gap-5">
               <ToggleRow id="notif-enabled" label="Enable notifications" checked={n.enabled} onChange={(v) => set({ enabled: v })} />
               <div className="flex flex-col gap-4 border-l border-border/40 pl-4">
-                <span className={fieldLabelClass}>Notify when</span>
+                <Eyebrow tone="field">Notify when</Eyebrow>
                 <ToggleRow id="notif-blocked" label="Agent is blocked" checked={n.onBlocked} disabled={!n.enabled} onChange={(v) => set({ onBlocked: v })} />
                 <ToggleRow id="notif-done" label="Agent finishes (done)" checked={n.onDone} disabled={!n.enabled} onChange={(v) => set({ onDone: v })} />
-                <span className={cn("mt-1", fieldLabelClass)}>Delivery</span>
+                <Eyebrow tone="field" className="mt-1">Delivery</Eyebrow>
                 <ToggleRow id="notif-toast" label="In-app toast" checked={n.toast} disabled={!n.enabled} onChange={(v) => set({ toast: v })} />
                 <ToggleRow id="notif-system" label="System notification" checked={n.system} disabled={!n.enabled} onChange={(v) => set({ system: v })} />
                 <div className="pl-4">

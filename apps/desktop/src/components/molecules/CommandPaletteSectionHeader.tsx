@@ -1,3 +1,5 @@
+import { Eyebrow } from "@/components/atoms/Eyebrow";
+
 type Props = {
   label: string;
 };
@@ -5,9 +7,7 @@ type Props = {
 export function CommandPaletteSectionHeader({ label }: Props) {
   return (
     <li className="px-4 pb-1 pt-1.5">
-      <span className="font-mono text-[9px] font-medium tracking-[0.15em] uppercase text-subtle-foreground">
-        {label}
-      </span>
+      <Eyebrow tone="section" className="font-medium">{label}</Eyebrow>
     </li>
   );
 }

@@ -1,7 +1,6 @@
-import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { CONSOLE_HEADER_LABEL } from "@/lib/consoleStyles";
+import { Eyebrow } from "@/components/atoms/Eyebrow";
 
 type Props = {
   id: string;
@@ -14,9 +13,9 @@ type Props = {
 export function CommandField({ id, label, value, onChange, placeholder }: Props) {
   return (
     <div className="flex flex-col gap-1">
-      <Label htmlFor={id} className={cn(CONSOLE_HEADER_LABEL, "font-mono")}>
+      <Eyebrow as={Label} size="md" tone="console" htmlFor={id}>
         {label}
-      </Label>
+      </Eyebrow>
       <Input
         id={id}
         value={value}

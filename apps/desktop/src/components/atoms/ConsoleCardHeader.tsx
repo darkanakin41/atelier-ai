@@ -1,6 +1,6 @@
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { CONSOLE_HEADER_LABEL } from "@/lib/consoleStyles";
+import { Eyebrow } from "@/components/atoms/Eyebrow";
 
 type ConsoleCardHeaderProps = {
   label?: string;
@@ -11,7 +11,7 @@ type ConsoleCardHeaderProps = {
 };
 
 export function ConsoleCardHeader({ label, collapsed, onToggle, className, children }: ConsoleCardHeaderProps) {
-  const labelNode = label != null ? <span className={CONSOLE_HEADER_LABEL}>{label}</span> : null;
+  const labelNode = label != null ? <Eyebrow size="md" tone="console">{label}</Eyebrow> : null;
 
   if (onToggle) {
     const Chevron = collapsed ? ChevronRight : ChevronDown;

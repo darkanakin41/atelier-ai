@@ -6,7 +6,8 @@ import { Input } from "@/components/ui/input";
 import { CommandField } from "@/components/molecules/CommandField";
 import { ConsoleCard } from "@/components/atoms/ConsoleCard";
 import { ConsoleCardHeader } from "@/components/atoms/ConsoleCardHeader";
-import { CONSOLE_HEADER_LABEL, CONSOLE_ROW_DIVIDER, CONSOLE_ROW_TEXT } from "@/lib/consoleStyles";
+import { CONSOLE_ROW_DIVIDER, CONSOLE_ROW_TEXT } from "@/lib/consoleStyles";
+import { Eyebrow } from "@/components/atoms/Eyebrow";
 import { readAtelierConfig } from "@/lib/atelierConfig";
 import { useWorkspaces } from "@/store/workspaces";
 
@@ -106,9 +107,9 @@ export function WorkspaceConfigPanel({ workspaceId, folder, onRun }: Props) {
           {editing ? (
             <div className="flex flex-col gap-2 border-t border-border/60 px-3 py-2">
               <div className="flex flex-col gap-1.5">
-                <span className={cn(CONSOLE_HEADER_LABEL, "font-mono")}>
+                <Eyebrow size="md" tone="console">
                   Environment variables
-                </span>
+                </Eyebrow>
                 {envRows.map((row, i) => (
                   <div key={i} className="flex items-center gap-1">
                     <Input

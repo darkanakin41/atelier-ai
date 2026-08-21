@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useSshHosts, type RegisteredSshHost } from "@/store/sshHosts";
 import { validateSshHost, type SshHostFormValues } from "@/lib/sshHostValidation";
-import { fieldLabelClass } from "@/lib/classNames";
+import { Eyebrow } from "@/components/atoms/Eyebrow";
 
 const EMPTY: SshHostFormValues = { alias: "", hostname: "", user: "", port: "" };
 
@@ -66,9 +66,9 @@ export function SshHostDialog({ open, onOpenChange, host }: Props) {
 
         <div className="flex flex-col gap-4">
           <div className="flex flex-col gap-2">
-            <Label htmlFor={aliasId} className={fieldLabelClass}>
+            <Eyebrow as={Label} htmlFor={aliasId} tone="field">
               Alias
-            </Label>
+            </Eyebrow>
             <Input
               id={aliasId}
               value={values.alias}
@@ -82,9 +82,9 @@ export function SshHostDialog({ open, onOpenChange, host }: Props) {
           </div>
 
           <div className="flex flex-col gap-2">
-            <Label htmlFor={hostnameId} className={fieldLabelClass}>
+            <Eyebrow as={Label} htmlFor={hostnameId} tone="field">
               Hostname
-            </Label>
+            </Eyebrow>
             <Input
               id={hostnameId}
               value={values.hostname}
@@ -96,9 +96,9 @@ export function SshHostDialog({ open, onOpenChange, host }: Props) {
           </div>
 
           <div className="flex flex-col gap-2">
-            <Label htmlFor={userId} className={fieldLabelClass}>
+            <Eyebrow as={Label} htmlFor={userId} tone="field">
               User
-            </Label>
+            </Eyebrow>
             <Input
               id={userId}
               value={values.user}
@@ -109,9 +109,9 @@ export function SshHostDialog({ open, onOpenChange, host }: Props) {
           </div>
 
           <div className="flex flex-col gap-2">
-            <Label htmlFor={portId} className={fieldLabelClass}>
+            <Eyebrow as={Label} htmlFor={portId} tone="field">
               Port
-            </Label>
+            </Eyebrow>
             <Input
               id={portId}
               value={values.port}
