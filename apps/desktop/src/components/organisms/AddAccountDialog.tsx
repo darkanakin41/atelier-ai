@@ -105,7 +105,7 @@ export function AddAccountDialog({ open, onOpenChange, host, onAccountAdded }: P
           <DialogTitle className="font-mono text-xs font-semibold tracking-[0.2em] uppercase">
             Add Claude account
           </DialogTitle>
-          <p className="font-mono text-[10px] text-muted-foreground">
+          <p className="font-mono text-micro text-muted-foreground">
             {step === "label"
               ? "This account's identity is snapshotted into Atelier and swapped into place for launches that select it — skills, MCP servers, and other user-level config stay shared across accounts on this machine."
               : "Complete the login below, then Atelier will detect it automatically."}
@@ -130,7 +130,7 @@ export function AddAccountDialog({ open, onOpenChange, host, onAccountAdded }: P
                 }}
               />
             </div>
-            {error && <p className="font-mono text-[10px] text-destructive">{error}</p>}
+            {error && <p className="font-mono text-micro text-destructive">{error}</p>}
             <Button onClick={() => void startLogin()} disabled={!label.trim() || busy}>
               {busy ? "Starting…" : "Continue to login"}
             </Button>
@@ -153,7 +153,7 @@ export function AddAccountDialog({ open, onOpenChange, host, onAccountAdded }: P
                 />
               )}
             </div>
-            {error && <p className="font-mono text-[10px] text-destructive">{error}</p>}
+            {error && <p className="font-mono text-micro text-destructive">{error}</p>}
             <Button onClick={() => accountId && void finish(accountId)} disabled={busy}>
               {busy ? "Checking…" : "Done — I've logged in"}
             </Button>

@@ -48,7 +48,7 @@ export function WorkspaceEnvDialog({ workspace, open, onOpenChange }: Props) {
           <DialogTitle className="font-mono text-xs font-semibold tracking-[0.2em] uppercase">
             Environment variables
           </DialogTitle>
-          <p className="font-mono text-[10px] text-muted-foreground">
+          <p className="font-mono text-micro text-muted-foreground">
             Applied to every session launched in this workspace.
           </p>
         </DialogHeader>

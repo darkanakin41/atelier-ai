@@ -297,7 +297,7 @@ export const SessionPane = memo(function SessionPane({
         <PaneIdentityBadge identity={identity} />
 
         {session.status !== "idle" && (
-          <span className="text-[10px] font-mono uppercase tracking-[0.12em] text-muted-foreground select-none">
+          <span className="text-micro font-mono uppercase tracking-[0.12em] text-muted-foreground select-none">
             {session.status}
           </span>
         )}
@@ -319,12 +319,12 @@ export const SessionPane = memo(function SessionPane({
               if (e.key === "Escape") { setEditing(false); }
               e.stopPropagation();
             }}
-            className="w-16 bg-transparent font-mono text-[10px] font-medium tracking-wider outline-none"
+            className="w-16 bg-transparent font-mono text-micro font-medium tracking-wider outline-none"
             style={{ color: isActive ? "var(--primary)" : undefined }}
           />
         ) : (
           <span
-            className="group flex items-center select-none font-mono text-[10px] font-medium tracking-wider cursor-text"
+            className="group flex items-center select-none font-mono text-micro font-medium tracking-wider cursor-text"
             style={{ color: isActive ? "var(--primary)" : undefined }}
             onDoubleClick={() => { setDraft(label); setEditing(true); }}
             title="Double-click to rename"
@@ -431,7 +431,7 @@ export const SessionPane = memo(function SessionPane({
               <PopoverContent onClick={(e) => e.stopPropagation()} className="w-64" align="end">
                 <label
                   htmlFor={`handoff-note-${session.sessionId}`}
-                  className="font-mono text-[10px] tracking-wider text-muted-foreground uppercase"
+                  className="font-mono text-micro tracking-wider text-muted-foreground uppercase"
                 >
                   Handoff note
                 </label>
@@ -446,7 +446,7 @@ export const SessionPane = memo(function SessionPane({
                 <button
                   type="button"
                   onClick={handleSaveNote}
-                  className="self-end rounded border border-border/40 px-2 py-0.5 text-[10px] font-medium transition-colors hover:bg-surface-1"
+                  className="self-end rounded border border-border/40 px-2 py-0.5 text-micro font-medium transition-colors hover:bg-surface-1"
                 >
                   Save
                 </button>

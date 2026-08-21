@@ -246,7 +246,7 @@ export function CommandPalette({
               placeholder="Search workspaces…"
               className="flex-1 bg-transparent font-mono text-sm text-foreground outline-none placeholder:text-subtle-foreground"
             />
-            <kbd className="rounded border border-border px-1.5 font-mono text-[9px] text-subtle-foreground">
+            <kbd className="rounded border border-border px-1.5 font-mono text-micro text-subtle-foreground">
               ESC
             </kbd>
           </div>

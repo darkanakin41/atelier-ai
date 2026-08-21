@@ -41,11 +41,11 @@ export function CommandPaletteMruItem({ item, isActive, onActivate, onHover }: P
         >
           {item.sessionName ?? sessionKindLabel(item.sessionKind)}
         </span>
-        <span className="block truncate font-mono text-[10px] text-muted-foreground">
+        <span className="block truncate font-mono text-micro text-muted-foreground">
           {item.workspaceName}
         </span>
       </span>
-      <span className="shrink-0 font-mono text-[10px] text-subtle-foreground">
+      <span className="shrink-0 font-mono text-micro text-subtle-foreground">
         {formatRelativeTime(item.timestamp)}
       </span>
     </button>

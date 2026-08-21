@@ -30,7 +30,7 @@ export function PaneTabRail({ tabs, activeTab, onSelect, utility }: Props) {
             onClick={() => onSelect(tab.id)}
             aria-current={active ? "true" : undefined}
             className={cn(
-              "flex shrink-0 items-center gap-1 rounded-md px-2 py-1 font-mono text-[10px] tracking-[0.03em] uppercase transition-colors",
+              "flex shrink-0 items-center gap-1 rounded-md px-2 py-1 font-mono text-micro tracking-[0.03em] uppercase transition-colors",
               active
                 ? "bg-muted text-foreground"
                 : "text-muted-foreground hover:bg-surface-1 hover:text-foreground",
@@ -38,7 +38,7 @@ export function PaneTabRail({ tabs, activeTab, onSelect, utility }: Props) {
           >
             <span
               aria-hidden="true"
-              className="text-[11px] leading-none"
+              className="text-xs leading-none"
               style={active ? { color: "var(--primary)" } : undefined}
             >
               {tab.glyph}

@@ -6,11 +6,15 @@ export type ChipVariant = "outline" | "filled" | "ghost" | "text";
 export type ChipShape = "pill" | "square";
 export type ChipSize = "2xs" | "xs" | "sm" | "md";
 
+// 2xs/xs/sm were 8/8.5/9px — indistinguishable sub-pixel steps that the type
+// scale deliberately collapses into one bucket. md was 10px, clearly larger;
+// bumping it to the next scale step keeps it visually distinct instead of
+// silently collapsing onto the other three.
 const SIZE_CLASSES: Record<ChipSize, string> = {
-  "2xs": "text-[8px]",
-  xs: "text-[8.5px]",
-  sm: "text-[9px]",
-  md: "text-[10px]",
+  "2xs": "text-micro",
+  xs: "text-micro",
+  sm: "text-micro",
+  md: "text-xs",
 };
 
 const TONE_TEXT: Record<ChipTone, string> = {

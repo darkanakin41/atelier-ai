@@ -252,13 +252,13 @@ export function GrabConfirmationSheet({
           <div className="flex flex-col gap-1">
             <Eyebrow tone="field">Page</Eyebrow>
             <span className="truncate font-mono text-xs text-foreground">{pageContext.title || pageContext.url}</span>
-            <span className="truncate font-mono text-[10px] text-muted-foreground">{pageContext.url}</span>
+            <span className="truncate font-mono text-micro text-muted-foreground">{pageContext.url}</span>
           </div>
 
           <div className="flex flex-col gap-1">
             <Eyebrow tone="field">Selected element</Eyebrow>
             <span className="truncate font-mono text-xs text-foreground">{selection.selector}</span>
-            <span className="font-mono text-[10px] text-muted-foreground">
+            <span className="font-mono text-micro text-muted-foreground">
               role: {selection.accessibility.role ?? "—"} · name: {selection.accessibility.accessibleName ?? "—"} ·{" "}
               {Math.round(selection.width)}×{Math.round(selection.height)}
             </span>
@@ -266,7 +266,7 @@ export function GrabConfirmationSheet({
 
           <div className="flex flex-col gap-1">
             <Eyebrow tone="field">HTML snippet</Eyebrow>
-            <pre className="max-h-32 overflow-auto whitespace-pre-wrap break-all rounded border border-border bg-muted/30 p-2 font-mono text-[10px] text-foreground">
+            <pre className="max-h-32 overflow-auto whitespace-pre-wrap break-all rounded border border-border bg-muted/30 p-2 font-mono text-micro text-foreground">
               <code>{selection.htmlSnippet}</code>
             </pre>
           </div>
@@ -276,7 +276,7 @@ export function GrabConfirmationSheet({
               <Eyebrow tone="field">Nearby text</Eyebrow>
               <ul className="flex flex-col gap-0.5">
                 {selection.nearbyText.map((text, i) => (
-                  <li key={i} className="truncate font-mono text-[10px] text-muted-foreground">
+                  <li key={i} className="truncate font-mono text-micro text-muted-foreground">
                     {text}
                   </li>
                 ))}

@@ -41,7 +41,7 @@ export function CommandPaletteWorkspaceItem({ item, isActive, query, onActivate,
         >
           <span className="truncate">{highlightMatch(item.name, query)}</span>
         </span>
-        <span className="block truncate font-mono text-[10px] text-muted-foreground">
+        <span className="block truncate font-mono text-micro text-muted-foreground">
           {workspaceFolderLabel(item.type, item.folder)}
         </span>
       </span>

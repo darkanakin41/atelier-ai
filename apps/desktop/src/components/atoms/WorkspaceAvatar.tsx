@@ -11,7 +11,7 @@ type Props = {
 export function WorkspaceAvatar({ name, status = "idle", size = "sm" }: Props) {
   const hue = hueForName(name);
   const initial = (name[0] ?? "?").toUpperCase();
-  const dim = size === "sm" ? "size-5 text-[9px]" : "size-6 text-[10px]";
+  const dim = size === "sm" ? "size-5 text-micro" : "size-6 text-micro";
 
   return (
     <div className="relative shrink-0">

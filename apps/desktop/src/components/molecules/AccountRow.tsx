@@ -11,19 +11,19 @@ export function AccountRow({ account, onDelete }: { account: AccountMeta; onDele
       <span className="mt-1">
         <StatusDot status={linked ? "working" : "idle"} />
       </span>
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="truncate font-mono text-[11px] text-foreground">{account.label}</span>
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5 leading-tight">
+        <span className="truncate font-mono text-xs text-foreground">{account.label}</span>
         {linked ? (
           <>
-            <span className="truncate font-mono text-[10px] text-foreground">{account.email}</span>
+            <span className="truncate font-mono text-micro text-foreground">{account.email}</span>
             {account.organizationName && (
-              <span className="truncate font-mono text-[9px] text-muted-foreground">
+              <span className="truncate font-mono text-micro text-muted-foreground">
                 {account.organizationName}
               </span>
             )}
           </>
         ) : (
-          <span className="font-mono text-[9px] text-subtle-foreground">Not linked yet</span>
+          <span className="font-mono text-micro text-subtle-foreground">Not linked yet</span>
         )}
       </div>
       <Button

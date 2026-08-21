@@ -49,14 +49,14 @@ function splitRows(lines: DiffLine[]): { left: DiffLine | null; right: DiffLine 
 export function DiffHunkView({ hunk, layout }: Props) {
   return (
     <div className="flex flex-col">
-      <div className="bg-muted/30 px-3 py-1.5 font-mono text-[9px] text-muted-foreground">{hunk.header}</div>
+      <div className="bg-muted/30 px-3 py-1.5 font-mono text-micro text-muted-foreground">{hunk.header}</div>
       {layout === "unified" ? (
         <div>
           {hunk.lines.map((line, i) => (
             <div
               key={i}
               data-testid="diff-line-unified"
-              className={cn("flex gap-2 border-l-2 px-2.5 py-px font-mono text-[10px]", LINE_BG[line.origin])}
+              className={cn("flex gap-2 border-l-2 px-2.5 py-px font-mono text-micro", LINE_BG[line.origin])}
               style={{ borderLeftColor: LINE_ACCENT[line.origin] }}
             >
               <span className="w-4 shrink-0 select-none text-subtle-foreground">{line.origin}</span>
@@ -71,7 +71,7 @@ export function DiffHunkView({ hunk, layout }: Props) {
               <div
                 data-testid="diff-split-left"
                 className={cn(
-                  "w-1/2 border-l-2 px-2.5 py-px font-mono text-[10px] whitespace-pre-wrap",
+                  "w-1/2 border-l-2 px-2.5 py-px font-mono text-micro whitespace-pre-wrap",
                   row.left && LINE_BG[row.left.origin],
                 )}
                 style={{ borderLeftColor: row.left ? LINE_ACCENT[row.left.origin] : "transparent" }}
@@ -81,7 +81,7 @@ export function DiffHunkView({ hunk, layout }: Props) {
               <div
                 data-testid="diff-split-right"
                 className={cn(
-                  "w-1/2 border-l-2 px-2.5 py-px font-mono text-[10px] whitespace-pre-wrap",
+                  "w-1/2 border-l-2 px-2.5 py-px font-mono text-micro whitespace-pre-wrap",
                   row.right && LINE_BG[row.right.origin],
                 )}
                 style={{ borderLeftColor: row.right ? LINE_ACCENT[row.right.origin] : "transparent" }}

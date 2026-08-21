@@ -128,7 +128,7 @@ export function SettingsScreen({
                     >
                       +
                     </Button>
-                    <span className="font-mono text-[10px] text-subtle-foreground">px</span>
+                    <span className="font-mono text-micro text-subtle-foreground">px</span>
                   </div>
                 </div>
 

@@ -8,7 +8,7 @@ type StatusBarProps = {
 
 export function StatusBar({ sessionCount, activeModel, blockedCount = 0 }: StatusBarProps) {
   return (
-    <div className="h-5 flex items-center px-3 gap-4 border-t border-border/50 bg-surface-1 text-[10px] font-mono text-muted-foreground shrink-0 select-none">
+    <div className="h-5 flex items-center px-3 gap-4 border-t border-border/50 bg-surface-1 text-micro font-mono text-muted-foreground shrink-0 select-none">
       <span>{sessionCount} session{sessionCount !== 1 ? "s" : ""}</span>
       {blockedCount > 0 && (
         <Chip tone="warning" variant="filled" size="md">

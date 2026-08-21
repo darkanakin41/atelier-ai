@@ -510,7 +510,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
 
       {copyMode && (
         <div
-          className="pointer-events-none absolute left-3 top-2 z-20 flex items-center gap-1.5 rounded border bg-card/95 px-2 py-1 font-mono text-[9px] tracking-widest shadow-[var(--elevation-2)] backdrop-blur-sm"
+          className="pointer-events-none absolute left-3 top-2 z-20 flex items-center gap-1.5 rounded border bg-card/95 px-2 py-1 font-mono text-micro tracking-widest shadow-[var(--elevation-2)] backdrop-blur-sm"
           style={{
             borderColor: "color-mix(in srgb, var(--primary) 45%, transparent)",
             color: "var(--primary)",

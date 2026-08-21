@@ -16,13 +16,13 @@ export function SkillRow({ skill, onSelect }: Props) {
       className={cn("flex w-full flex-col items-start gap-0.5 px-3 py-2 text-left transition-colors hover:bg-surface-2", CONSOLE_ROW_DIVIDER)}
     >
       <div className="flex w-full items-center gap-2">
-        <span className="truncate font-mono text-[11.5px] text-foreground">{skill.name}</span>
+        <span className="truncate font-mono text-xs text-foreground">{skill.name}</span>
         <span className="ml-auto">
           <SkillBadge badge={skill.badge} />
         </span>
       </div>
       {skill.description && (
-        <span className="line-clamp-1 font-mono text-[10px] text-subtle-foreground">
+        <span className="line-clamp-1 font-mono text-micro text-subtle-foreground">
           {skill.description}
         </span>
       )}

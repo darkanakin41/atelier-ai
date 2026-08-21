@@ -72,6 +72,12 @@ describe("Chip", () => {
 
   it("applies the requested size", () => {
     render(<Chip size="md">Label</Chip>);
-    expect(screen.getByText("Label")).toHaveClass("text-[10px]");
+    expect(screen.getByText("Label")).toHaveClass("text-xs");
+  });
+
+  it("defaults to a smaller size than md", () => {
+    render(<Chip>Label</Chip>);
+    expect(screen.getByText("Label")).toHaveClass("text-micro");
+    expect(screen.getByText("Label")).not.toHaveClass("text-xs");
   });
 });

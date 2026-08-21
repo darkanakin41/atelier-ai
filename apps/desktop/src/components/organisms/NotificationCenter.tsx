@@ -92,7 +92,7 @@ export function NotificationCenter() {
           <Bell className="size-4" />
           {unreadCount > 0 && (
             <span
-              className="absolute -right-0.5 -top-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-destructive px-0.5 text-[9px] font-medium leading-none text-destructive-foreground"
+              className="absolute -right-0.5 -top-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-destructive px-0.5 text-micro font-medium leading-none text-destructive-foreground"
               aria-label={`${unreadCount} unread notifications`}
             >
               {unreadCount > 9 ? "9+" : unreadCount}
@@ -107,7 +107,7 @@ export function NotificationCenter() {
             type="button"
             onClick={clear}
             disabled={events.length === 0}
-            className="text-[11px] text-muted-foreground transition-colors hover:text-foreground disabled:pointer-events-none disabled:opacity-30"
+            className="text-xs text-muted-foreground transition-colors hover:text-foreground disabled:pointer-events-none disabled:opacity-30"
           >
             Clear all
           </button>
@@ -119,7 +119,7 @@ export function NotificationCenter() {
               type="button"
               onClick={() => setFilter(f.value)}
               className={cn(
-                "rounded-full px-2 py-0.5 text-[10px] font-medium transition-colors",
+                "rounded-full px-2 py-0.5 text-micro font-medium transition-colors",
                 filter === f.value ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground",
               )}
             >
@@ -149,9 +149,9 @@ export function NotificationCenter() {
                     !collapsed.has(group.workspaceId) && "rotate-90",
                   )}
                 />
-                <span className="flex-1 truncate text-[11px] font-medium text-foreground">{group.name}</span>
+                <span className="flex-1 truncate text-xs font-medium text-foreground">{group.name}</span>
                 {group.unread > 0 && (
-                  <span className="ml-1 shrink-0 rounded-full bg-primary/20 px-1.5 text-[9px] font-semibold leading-4 text-primary">
+                  <span className="ml-1 shrink-0 rounded-full bg-primary/20 px-1.5 text-micro font-semibold leading-4 text-primary">
                     {group.unread}
                   </span>
                 )}
@@ -169,11 +169,11 @@ export function NotificationCenter() {
                       className="flex flex-1 items-start gap-2 rounded-md py-0.5 text-left hover:bg-accent"
                     >
                       <StatusDot status={toStatus(event.type)} className="mt-1.5" />
-                      <span className="min-w-0 flex-1">
+                      <span className="min-w-0 flex-1 leading-tight">
                         <span className={cn("block truncate text-xs", event.read ? "text-muted-foreground" : "font-medium text-foreground")}>
                           {event.message}
                         </span>
-                        <span className="text-[10px] text-muted-foreground" title={new Date(event.timestamp).toLocaleString()}>
+                        <span className="text-micro text-muted-foreground" title={new Date(event.timestamp).toLocaleString()}>
                           {formatRelativeTime(event.timestamp)}
                         </span>
                       </span>

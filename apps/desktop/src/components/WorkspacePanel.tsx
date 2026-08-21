@@ -287,13 +287,13 @@ export function WorkspacePanel({
       />
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
       {jbError && (
-        <p className="shrink-0 px-4 pb-2 pt-1 font-mono text-[10px] text-destructive" title={jbError}>
+        <p className="shrink-0 px-4 pb-2 pt-1 font-mono text-micro text-destructive" title={jbError}>
           JetBrains not found.
         </p>
       )}
       {jbHint && (
         <div className="mx-3 mb-1 mt-2 shrink-0 rounded border border-border bg-muted/20 px-2 py-1.5">
-          <p className="font-mono text-[9px] leading-relaxed text-muted-foreground">
+          <p className="font-mono text-micro leading-relaxed text-muted-foreground">
             Gateway opened. New Connection → SSH:<br />
             <span className="text-foreground">{remoteHost}</span>
             <br />
@@ -315,7 +315,7 @@ export function WorkspacePanel({
                 value={filter}
                 onChange={(e) => setFilter(e.target.value)}
                 placeholder="Filter…"
-                className="min-w-0 flex-1 bg-transparent font-mono text-[10px] text-foreground outline-none placeholder:text-subtle-foreground"
+                className="min-w-0 flex-1 bg-transparent font-mono text-micro text-foreground outline-none placeholder:text-subtle-foreground"
               />
             </div>
           </div>
@@ -329,7 +329,7 @@ export function WorkspacePanel({
             <AddLogPaneField onAdd={handleAddLog} />
           </div>
           {bothDoneEmpty ? (
-            <p className="px-4 py-3 font-mono text-[10px] text-subtle-foreground">
+            <p className="px-4 py-3 font-mono text-micro text-subtle-foreground">
               {filter ? "No matches." : "No tools found."}
             </p>
           ) : (

@@ -48,7 +48,7 @@ export function PermissionGate({ ptyId, toolName, toolTarget, getScreen, onResol
   return (
     <InlineBanner
       tone="attention"
-      className="pointer-events-auto absolute inset-x-0 top-7 z-20 bg-[color-mix(in_srgb,var(--signal-amber)_14%,var(--background))] py-1.5 font-mono text-[10px]"
+      className="pointer-events-auto absolute inset-x-0 top-7 z-20 bg-[color-mix(in_srgb,var(--signal-amber)_14%,var(--background))] py-1.5 font-mono text-micro"
     >
       <StatusDot tone="amber" animate />
       <Eyebrow size="md" className="shrink-0 text-signal-amber">
@@ -63,7 +63,7 @@ export function PermissionGate({ ptyId, toolName, toolTarget, getScreen, onResol
         <button
           type="button"
           onClick={(e) => { e.stopPropagation(); send("deny"); }}
-          className="rounded border border-border/40 px-2 py-0.5 text-[9px] font-medium tracking-wide text-muted-foreground transition-colors hover:bg-surface-1 hover:text-foreground"
+          className="rounded border border-border/40 px-2 py-0.5 text-micro font-medium tracking-wide text-muted-foreground transition-colors hover:bg-surface-1 hover:text-foreground"
         >
           Deny
         </button>
@@ -71,7 +71,7 @@ export function PermissionGate({ ptyId, toolName, toolTarget, getScreen, onResol
           type="button"
           onClick={(e) => { e.stopPropagation(); send("approve"); }}
           className={cn(
-            "rounded border border-signal-amber bg-signal-amber/10 px-2 py-0.5 text-[9px] font-semibold tracking-wide text-signal-amber transition-colors hover:bg-signal-amber/20",
+            "rounded border border-signal-amber bg-signal-amber/10 px-2 py-0.5 text-micro font-semibold tracking-wide text-signal-amber transition-colors hover:bg-signal-amber/20",
           )}
         >
           Approve

@@ -43,7 +43,7 @@ export function SshHostsTab() {
       </div>
 
       {hosts.length === 0 ? (
-        <p className="font-mono text-[10px] text-subtle-foreground">No remote hosts registered yet.</p>
+        <p className="font-mono text-micro text-subtle-foreground">No remote hosts registered yet.</p>
       ) : (
         <div className="flex flex-col gap-1.5">
           {hosts.map((h) => (

@@ -21,5 +21,5 @@ export function parseLabels(raw: string): string[] {
     .filter(Boolean);
 }
 
-export const boardFieldClass = "h-7 font-mono text-[10px]";
-export const boardLabelClass = "font-mono text-[9px] uppercase tracking-[0.15em] text-muted-foreground";
+export const boardFieldClass = "h-7 font-mono text-micro";
+export const boardLabelClass = "font-mono text-micro uppercase tracking-[0.15em] text-muted-foreground";

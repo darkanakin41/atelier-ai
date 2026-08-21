@@ -13,7 +13,7 @@ export function SshHostRow({ host, onEdit, onRemove }: Props) {
     <div className="flex items-center justify-between gap-2 rounded border border-border/40 px-2 py-1.5">
       <div className="flex flex-col">
         <span className="font-mono text-xs">{host.alias}</span>
-        <span className="font-mono text-[10px] text-muted-foreground">
+        <span className="font-mono text-micro text-muted-foreground">
           {host.user ? `${host.user}@` : ""}
           {host.hostname}
           {host.port ? `:${host.port}` : ""}

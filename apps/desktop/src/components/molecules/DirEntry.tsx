@@ -18,7 +18,7 @@ export function DirEntry({ name, onNavigate }: Props) {
         )}
       >
         <Folder className="size-3 shrink-0 text-subtle-foreground group-hover:text-muted-foreground" />
-        <span className="flex-1 truncate font-mono text-[10px]">{name}</span>
+        <span className="flex-1 truncate font-mono text-micro">{name}</span>
         {name !== ".." && <ChevronRight className="size-2.5 shrink-0 text-faint-foreground" />}
       </button>
     </li>
