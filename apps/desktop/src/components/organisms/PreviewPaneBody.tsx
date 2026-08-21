@@ -5,6 +5,7 @@ import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { ExternalLink, MousePointerClick } from "lucide-react";
 import type { BrowserGrabPayload } from "@atelier/shared";
 import { ErrorBanner } from "@/components/molecules/ErrorBanner";
+import { InlineBanner } from "@/components/molecules/InlineBanner";
 import { GrabConfirmationSheet } from "@/components/organisms/GrabConfirmationSheet";
 import { type PreviewStatus, usePreviewIpc } from "@/lib/usePreviewIpc";
 import { usePreviewSshForward } from "@/lib/usePreviewSshForward";
@@ -206,7 +207,7 @@ export function PreviewPaneBody({ paneId, workspaceId, folder, url, detectedUrl,
       )}
 
       {detectedUrl !== null && detectedUrl !== url && (
-        <div className="flex shrink-0 items-center gap-2 border-b border-pulse/40 bg-pulse/10 px-2 py-1">
+        <InlineBanner tone="success">
           <span
             className="size-1.5 shrink-0 rounded-full bg-pulse"
             style={{ boxShadow: "0 0 4px var(--pulse)" }}
@@ -230,7 +231,7 @@ export function PreviewPaneBody({ paneId, workspaceId, folder, url, detectedUrl,
           >
             Open in browser
           </button>
-        </div>
+        </InlineBanner>
       )}
 
       {/* While the grab sheet is open, `error` is shown inside it instead — this banner
