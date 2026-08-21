@@ -1,6 +1,5 @@
 import { Pin, X } from "lucide-react";
 import { StatusDot } from "@/components/atoms/StatusDot";
-import { WorkspaceTypeIcon } from "@/components/atoms/WorkspaceTypeIcon";
 import { RemoteHostIcon } from "@/components/atoms/RemoteHostIcon";
 import { workspaceFolderLabel } from "@/lib/workspaceType";
 import { cn } from "@/lib/utils";
@@ -44,7 +43,6 @@ export function RecentCard({ snapshot, exists, running, pinned, index, onOpen, o
               "flex items-center gap-1 flex-1 truncate font-mono text-xs font-medium",
               !exists && "line-through decoration-subtle-foreground",
             )}>
-              <WorkspaceTypeIcon type={snapshot.type} className="size-2.5 shrink-0 text-subtle-foreground" />
               <span className="truncate">{snapshot.name}</span>
             </span>
             {snapshot.remoteHost && (

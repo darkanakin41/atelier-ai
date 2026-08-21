@@ -4,7 +4,6 @@ import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { WorkspaceAvatar } from "@/components/atoms/WorkspaceAvatar";
-import { WorkspaceTypeIcon } from "@/components/atoms/WorkspaceTypeIcon";
 import { WorkspaceContextMenu } from "@/components/molecules/WorkspaceContextMenu";
 import { RemoteHostIcon } from "@/components/atoms/RemoteHostIcon";
 import { AGENTS } from "@/lib/agents";
@@ -111,7 +110,6 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, blockedC
 
             <div className="flex min-w-0 flex-1 flex-col">
               <span className="flex items-center gap-1 truncate font-mono text-[13px]">
-                <WorkspaceTypeIcon type={workspace.type} className="size-2.5 shrink-0 text-subtle-foreground" />
                 <span className="truncate">{workspace.name}</span>
               </span>
               <span className="truncate font-mono text-[11px] text-subtle-foreground">

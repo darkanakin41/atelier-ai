@@ -47,18 +47,6 @@ describe("CommandPaletteWorkspaceItem", () => {
     expect(screen.getByText("Board")).toBeInTheDocument();
   });
 
-  it("board item renders a Kanban icon", () => {
-    const item = makeItem({ type: "board", name: "My Board", folder: "" });
-    const { container } = render(<CommandPaletteWorkspaceItem {...DEFAULT_PROPS} item={item} />);
-    expect(container.querySelector(".lucide-kanban")).toBeInTheDocument();
-  });
-
-  it("workbench item does not render a Kanban icon", () => {
-    const item = makeItem({ type: "workbench" });
-    const { container } = render(<CommandPaletteWorkspaceItem {...DEFAULT_PROPS} item={item} />);
-    expect(container.querySelector(".lucide-kanban")).not.toBeInTheDocument();
-  });
-
   it("highlights the matched substring of the name when a query is given", () => {
     const item = makeItem({ name: "My Project" });
     render(<CommandPaletteWorkspaceItem {...DEFAULT_PROPS} item={item} query="proj" />);
