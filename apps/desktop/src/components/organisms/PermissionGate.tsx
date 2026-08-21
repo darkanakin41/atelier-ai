@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { InlineBanner } from "@/components/molecules/InlineBanner";
 import tauriTransport from "@/lib/SessionManager";
@@ -36,6 +37,7 @@ export function PermissionGate({ ptyId, toolName, toolTarget, getScreen, onResol
       // (not silent) so a real-world prompt shape we don't yet recognize is
       // diagnosable instead of just "the button did nothing."
       console.warn("[PermissionGate] couldn't compute keystrokes for the current screen", { action, screen });
+      toast.error("Couldn't read this prompt — approve/deny it directly in the terminal.");
       return;
     }
     tauriTransport.write(ptyId, keys);

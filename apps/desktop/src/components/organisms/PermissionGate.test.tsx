@@ -7,12 +7,18 @@ vi.mock("@/lib/SessionManager", () => ({
   default: { write: mockWrite },
 }));
 
+const { mockToastError } = vi.hoisted(() => ({ mockToastError: vi.fn() }));
+vi.mock("sonner", () => ({
+  toast: { error: mockToastError },
+}));
+
 import { PermissionGate } from "./PermissionGate";
 
 const YES_NO_SCREEN = "Do you want to proceed?\n❯ 1. Yes\n  2. No\n";
 
 beforeEach(() => {
   mockWrite.mockClear();
+  mockToastError.mockClear();
 });
 
 describe("PermissionGate", () => {
@@ -78,5 +84,12 @@ describe("PermissionGate", () => {
     );
     await userEvent.click(screen.getByRole("button", { name: "Approve" }));
     expect(onResolved).not.toHaveBeenCalled();
+  });
+
+  it("shows a toast when the prompt shape can't be confidently read", async () => {
+    render(<PermissionGate ptyId="p1" getScreen={() => "Do you want to proceed? (y/n)\n"} />);
+    await userEvent.click(screen.getByRole("button", { name: "Approve" }));
+    expect(mockToastError).toHaveBeenCalledTimes(1);
+    expect(mockToastError.mock.calls[0][0]).toMatch(/approve\/deny it directly in the terminal/i);
   });
 });
