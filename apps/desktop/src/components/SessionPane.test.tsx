@@ -720,6 +720,15 @@ describe("SessionPane derived pane identity", () => {
     const { container } = render(<SessionPane {...baseProps} session={makeSession()} />);
     expect(container.querySelector(".w-\\[3px\\]")).toBeNull();
   });
+
+  it("marks the accent strip decorative since the identity is also shown as visible text", () => {
+    const { container } = render(
+      <SessionPane {...baseProps} session={makeSession({ liveCwd: "/home/user/atelier-ai" })} />,
+    );
+    const strip = container.querySelector(".w-\\[3px\\]") as HTMLElement | null;
+    expect(strip!.getAttribute("aria-hidden")).toBe("true");
+    expect(screen.getByTitle("atelier-ai")).toHaveTextContent("atelier-ai");
+  });
 });
 
 describe("SessionPane mute button", () => {

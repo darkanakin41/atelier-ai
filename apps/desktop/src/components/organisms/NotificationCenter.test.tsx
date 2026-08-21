@@ -181,14 +181,14 @@ describe("NotificationCenter", () => {
     mockNotifications.state.events = [makeEvent({ id: "e1", type: "exited", message: "Session exited" })];
     render(<NotificationCenter />);
     openPanel();
-    expect(screen.getByRole("generic", { name: "exited" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "exited" })).toBeInTheDocument();
   });
 
   it("falls back to an idle status dot for an unrecognized event type", () => {
     mockNotifications.state.events = [makeEvent({ id: "e1", type: "custom", message: "Something else" })];
     render(<NotificationCenter />);
     openPanel();
-    expect(screen.getByRole("generic", { name: "idle" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "idle" })).toBeInTheDocument();
   });
 
   it("shows an unread-count badge on the workspace group header", () => {

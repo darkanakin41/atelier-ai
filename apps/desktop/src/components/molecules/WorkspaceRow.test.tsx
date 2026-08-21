@@ -183,6 +183,16 @@ describe("WorkspaceRow", () => {
     expect(container.querySelector(".bg-sky")).toBeNull();
   });
 
+  it("labels the sky dot 'Session done' when status is done", () => {
+    render(<WorkspaceRow {...DEFAULT_PROPS} status="done" />);
+    expect(screen.getByRole("img", { name: "Session done" })).toBeInTheDocument();
+  });
+
+  it("labels the sky dot 'Unread messages' when only hasUnread is true", () => {
+    render(<WorkspaceRow {...DEFAULT_PROPS} status="idle" hasUnread={true} />);
+    expect(screen.getByRole("img", { name: "Unread messages" })).toBeInTheDocument();
+  });
+
   it("ArrowDown on the first button focuses the second button", () => {
     const ws1 = makeWorkspace({ id: "ws-1", name: "Alpha" });
     const ws2 = makeWorkspace({ id: "ws-2", name: "Beta" });
