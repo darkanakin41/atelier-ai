@@ -1,9 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-const { mockGet, mockSet, mockSave } = vi.hoisted(() => ({
+const { mockGet, mockSet, mockSave, mockSetSentryEnabled } = vi.hoisted(() => ({
   mockGet: vi.fn(),
   mockSet: vi.fn(),
   mockSave: vi.fn(),
+  mockSetSentryEnabled: vi.fn(),
 }));
 
 vi.mock("@tauri-apps/plugin-store", () => ({
@@ -12,6 +13,10 @@ vi.mock("@tauri-apps/plugin-store", () => ({
     set = mockSet;
     save = mockSave;
   },
+}));
+
+vi.mock("@/lib/telemetry", () => ({
+  setSentryEnabled: mockSetSentryEnabled,
 }));
 
 const { useSettings } = await import("./settings");
@@ -32,11 +37,13 @@ beforeEach(() => {
     terminalFontSize: 14,
     notifications: DEFAULT_NOTIFICATIONS,
     defaultLaunchOptions: { model: "sonnet", planMode: false },
+    telemetryEnabled: false,
     loaded: false,
   });
   mockGet.mockReset();
   mockSet.mockReset();
   mockSave.mockReset();
+  mockSetSentryEnabled.mockReset();
 });
 
 describe("useSettings.load", () => {
@@ -103,6 +110,8 @@ describe("useSettings.update", () => {
       terminalTheme: "atelier-dark",
       notifications: DEFAULT_NOTIFICATIONS,
       defaultLaunchOptions: { model: "sonnet", planMode: false },
+      previewBrowserPath: undefined,
+      telemetryEnabled: false,
     });
   });
 
@@ -171,6 +180,32 @@ describe("useSettings defaultLaunchOptions", () => {
     mockGet.mockResolvedValue({ defaultLaunchOptions: { model: "haiku", planMode: true } });
     await useSettings.getState().load();
     expect(useSettings.getState().defaultLaunchOptions).toEqual({ model: "haiku", planMode: true });
+  });
+});
+
+describe("telemetryEnabled", () => {
+  it("defaults to false", () => {
+    expect(useSettings.getState().telemetryEnabled).toBe(false);
+  });
+
+  it("syncs Sentry's enabled flag on load", async () => {
+    mockGet.mockResolvedValue({ telemetryEnabled: true });
+    await useSettings.getState().load();
+    expect(mockSetSentryEnabled).toHaveBeenCalledWith(true);
+  });
+
+  it("syncs Sentry's enabled flag when toggled via update()", async () => {
+    mockSet.mockResolvedValue(undefined);
+    mockSave.mockResolvedValue(undefined);
+    await useSettings.getState().update({ telemetryEnabled: true });
+    expect(mockSetSentryEnabled).toHaveBeenCalledWith(true);
+  });
+
+  it("does not touch Sentry's enabled flag for unrelated updates", async () => {
+    mockSet.mockResolvedValue(undefined);
+    mockSave.mockResolvedValue(undefined);
+    await useSettings.getState().update({ terminalFontSize: 16 });
+    expect(mockSetSentryEnabled).not.toHaveBeenCalled();
   });
 });
 

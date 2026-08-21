@@ -51,7 +51,7 @@ function renderSettings(onClose: () => void = vi.fn(), initialTab = "general") {
   return render(<Harness />);
 }
 
-function setupSettings(terminalFontSize: number, terminalTheme = "atelier-dark") {
+function setupSettings(terminalFontSize: number, terminalTheme = "atelier-dark", telemetryEnabled = false) {
   vi.mocked(useSettings).mockReturnValue({
     defaultAgentId: "claude",
     terminalFontSize,
@@ -65,6 +65,7 @@ function setupSettings(terminalFontSize: number, terminalTheme = "atelier-dark")
       systemOnlyWhenUnfocused: true,
       sound: false,
     },
+    telemetryEnabled,
     loaded: true,
     load: vi.fn(),
     update: mockUpdate,
@@ -195,14 +196,38 @@ describe("SettingsScreen — default launch options", () => {
 });
 
 describe("SettingsScreen — general tab scope grouping", () => {
-  it("labels the Appearance and Launch Options sections as machine-local", () => {
+  it("labels the Appearance, Launch Options, and Privacy sections as machine-local", () => {
     renderSettings();
-    expect(screen.getAllByText("This machine")).toHaveLength(2);
+    expect(screen.getAllByText("This machine")).toHaveLength(3);
   });
 
   it("labels the Workspace Defaults section as synced", () => {
     renderSettings();
     expect(screen.getByText("Synced")).toBeInTheDocument();
+  });
+});
+
+describe("SettingsScreen telemetry toggle", () => {
+  it("reflects settings.telemetryEnabled", () => {
+    setupSettings(14, "atelier-dark", true);
+    renderSettings();
+    expect(screen.getByLabelText("Send crash & error reports to Sentry")).toBeChecked();
+  });
+
+  it("clicking calls update with telemetryEnabled toggled on", async () => {
+    const user = userEvent.setup();
+    setupSettings(14, "atelier-dark", false);
+    renderSettings();
+    await user.click(screen.getByLabelText("Send crash & error reports to Sentry"));
+    expect(mockUpdate).toHaveBeenCalledWith({ telemetryEnabled: true });
+  });
+
+  it("clicking calls update with telemetryEnabled toggled off", async () => {
+    const user = userEvent.setup();
+    setupSettings(14, "atelier-dark", true);
+    renderSettings();
+    await user.click(screen.getByLabelText("Send crash & error reports to Sentry"));
+    expect(mockUpdate).toHaveBeenCalledWith({ telemetryEnabled: false });
   });
 });
 

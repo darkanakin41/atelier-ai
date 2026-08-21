@@ -7,6 +7,7 @@ use tauri::{
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     Emitter, Manager, WindowEvent,
 };
+use tauri_plugin_store::StoreExt;
 
 fn show_main_window(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
@@ -14,6 +15,25 @@ fn show_main_window(app: &tauri::AppHandle) {
         let _ = window.show();
         let _ = window.set_focus();
     }
+}
+
+// DSN is baked in at build time (Sentry DSNs are not secret) via the SENTRY_DSN
+// env var. Left unset, the app just runs without Sentry.
+fn resolved_sentry_dsn(raw: Option<&str>) -> Option<&str> {
+    raw.filter(|dsn| !dsn.is_empty())
+}
+
+// Strips an exception's free-text value — the panic integration's only
+// free-text field (it never sets `event.message`) — keeping the exception
+// type and stacktrace, which are enough to group and locate an issue without
+// sending whatever a panic message interpolated (a path, SSH stderr, etc.).
+// Doesn't touch `event.message`: that's report()'s code-only text (error.rs),
+// the one piece of context intentionally kept for a capture_message event.
+fn strip_free_text(mut event: sentry::protocol::Event<'static>) -> Option<sentry::protocol::Event<'static>> {
+    for exception in event.exception.iter_mut() {
+        exception.value = None;
+    }
+    Some(event)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -33,6 +53,41 @@ pub fn run() {
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_notification::init())
         .setup(|app| {
+            // Sentry is opt-in (Settings → General → Privacy, @/store/settings.ts's
+            // `telemetryEnabled`) — read the same settings.json the frontend
+            // already owns rather than inventing a second config surface. Only
+            // read once at startup: toggling the setting takes effect immediately
+            // on the React side, but the native side needs a restart to pick it
+            // up (see the toggle's caption in SettingsScreen.tsx). The returned
+            // guard is kept alive for the app's lifetime via app.manage so it
+            // isn't dropped (and silently stop reporting) at the end of this
+            // closure — actual flushing happens on RunEvent::Exit below.
+            let telemetry_enabled = app
+                .store("settings.json")
+                .ok()
+                .and_then(|store| store.get("settings"))
+                .and_then(|settings| settings.get("telemetryEnabled").cloned())
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            if telemetry_enabled {
+                if let Some(dsn) = resolved_sentry_dsn(option_env!("SENTRY_DSN")) {
+                    let mut options = sentry::ClientOptions::default();
+                    options.release = sentry::release_name!();
+                    // sentry-contexts would otherwise fill this with the machine's
+                    // hostname, which on a personal machine is often the user's name.
+                    options.server_name = Some("".into());
+                    // Gives capture_message calls (error.rs's report()) a stack
+                    // trace/source location without sending any message text.
+                    options.attach_stacktrace = true;
+                    // Unlike report()'s capture_message calls, a panic's own
+                    // message isn't scrubbed of user data (a path or SSH stderr
+                    // interpolated into a .expect(...) message, say) — strip it
+                    // here, keeping the exception type and stacktrace.
+                    options.before_send = Some(std::sync::Arc::new(strip_free_text));
+                    app.manage(sentry::init((dsn, options)));
+                }
+            }
+
             app.manage(commands::pty::PtyMap::default());
             app.manage(commands::watcher::WatcherMap::default());
             app.manage(commands::usage::UsageCache::default());
@@ -190,6 +245,62 @@ pub fn run() {
             commands::scrollback::scrollback_clear,
             commands::pi_session::discover_pi_session,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|_app_handle, event| {
+            // Managed state (the Sentry guard included) isn't dropped on quit —
+            // the tray's Quit item just hides/destroys the window — so flushing
+            // has to happen explicitly here, otherwise the highest-value events
+            // (a panic or error right before exit) never get sent.
+            if let tauri::RunEvent::Exit = event {
+                if let Some(client) = sentry::Hub::current().client() {
+                    client.close(Some(std::time::Duration::from_secs(2)));
+                }
+            }
+        });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolved_sentry_dsn_none_when_unset() {
+        assert_eq!(resolved_sentry_dsn(None), None);
+    }
+
+    #[test]
+    fn resolved_sentry_dsn_none_when_empty() {
+        assert_eq!(resolved_sentry_dsn(Some("")), None);
+    }
+
+    #[test]
+    fn resolved_sentry_dsn_some_when_present() {
+        assert_eq!(resolved_sentry_dsn(Some("https://key@example.com/1")), Some("https://key@example.com/1"));
+    }
+
+    #[test]
+    fn strip_free_text_blanks_exception_values_but_keeps_type() {
+        let mut event = sentry::protocol::Event::default();
+        event.exception.values.push(sentry::protocol::Exception {
+            ty: "panic".into(),
+            value: Some("panicked at src/commands/fs.rs:133: C:\\Users\\pierre\\repo".into()),
+            ..Default::default()
+        });
+
+        let stripped = strip_free_text(event).expect("before_send should not drop the event");
+
+        assert_eq!(stripped.exception.values[0].ty, "panic");
+        assert_eq!(stripped.exception.values[0].value, None);
+    }
+
+    #[test]
+    fn strip_free_text_leaves_capture_message_events_untouched() {
+        let mut event = sentry::protocol::Event::default();
+        event.message = Some("io_error".into());
+
+        let stripped = strip_free_text(event).expect("before_send should not drop the event");
+
+        assert_eq!(stripped.message, Some("io_error".into()));
+    }
 }
