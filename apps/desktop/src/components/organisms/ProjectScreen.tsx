@@ -39,6 +39,7 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace }: Props) {
   const workspaceById = useMemo(() => new Map(allWorkspaces.map((w) => [w.id, w])), [allWorkspaces]);
   const liveIds = useMemo(() => new Set(allWorkspaces.map((w) => w.id)), [allWorkspaces]);
   const createWorkspace = useWorkspaces((s) => s.create);
+  const addSession = useWorkspaces((s) => s.addSession);
   const layouts = useWorkspaces((s) => s.layouts);
   const allHistory = useWorkspaces((s) => s.history);
   const recentHistory = useMemo(
@@ -98,7 +99,10 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace }: Props) {
     setNewFolder("");
     setNewName("");
     setNewNameTouched(false);
+    // onOpenWorkspace synchronously calls the workspace store's open(), which seeds
+    // layouts[id] — addSession needs that layout entry to exist or it silently no-ops.
     onOpenWorkspace(id);
+    addSession(id);
   }
 
   return (

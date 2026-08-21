@@ -33,6 +33,7 @@ const mockWorkspacesState = vi.hoisted(() => ({
   history: [] as MockSnapshot[],
   layouts: {} as Record<string, unknown>,
   create: vi.fn(),
+  addSession: vi.fn(),
   removeHistoryEntry: vi.fn(),
 }));
 vi.mock("@/store/workspaces", () => ({
@@ -177,6 +178,10 @@ describe("ProjectScreen", () => {
       }),
     );
     await waitFor(() => expect(DEFAULT_PROPS.onOpenWorkspace).toHaveBeenCalledWith("ws-new"));
+    expect(mockWorkspacesState.addSession).toHaveBeenCalledWith("ws-new");
+    expect(DEFAULT_PROPS.onOpenWorkspace.mock.invocationCallOrder[0]).toBeLessThan(
+      mockWorkspacesState.addSession.mock.invocationCallOrder[0],
+    );
   });
 
   it("shows 'No history yet.' when there is no recent history for the project", () => {
