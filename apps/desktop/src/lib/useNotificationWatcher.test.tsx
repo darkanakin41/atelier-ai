@@ -14,14 +14,10 @@ vi.mock("@tauri-apps/plugin-notification", () => ({
   sendNotification: vi.fn(),
 }));
 
-let focusHandler: ((e: { payload: boolean }) => void) | undefined;
-const mockUnfocus = vi.fn();
-vi.mock("@tauri-apps/api/window", () => ({
-  getCurrentWindow: () => ({
-    onFocusChanged: vi.fn(async (cb: (e: { payload: boolean }) => void) => {
-      focusHandler = cb;
-      return mockUnfocus;
-    }),
+let focusHandler: ((focused: boolean) => void) | undefined;
+vi.mock("@/lib/useWindowFocusChanged", () => ({
+  useWindowFocusChanged: vi.fn((handler: (focused: boolean) => void) => {
+    focusHandler = handler;
   }),
 }));
 
@@ -134,11 +130,8 @@ describe("useNotificationWatcher", () => {
 
   it("unfocused transition fires a system notification and no toast", async () => {
     renderHook(() => useNotificationWatcher());
-    // flush the onFocusChanged promise so focusHandler is captured
-    await Promise.resolve();
-    await Promise.resolve();
     expect(focusHandler).toBeDefined();
-    focusHandler!({ payload: false });
+    focusHandler!(false);
 
     const { state, prev } = makeTransition();
     fireTransition(state, prev);

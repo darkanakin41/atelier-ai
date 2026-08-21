@@ -486,11 +486,14 @@ describe("tray quit confirmation", () => {
     mockStore.activeId = WORKBENCH.id;
     mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
     renderApp();
-    expect(eventApi.listen).toHaveBeenCalledTimes(1);
+    const callsAfterMount = eventApi.listen.mock.calls.length;
+    expect(callsAfterMount).toBeGreaterThan(0);
     // Toggle resize mode → App re-renders. Because useConfirm's `confirm` is now
-    // referentially stable, the [confirmQuit] effect must not re-register.
+    // referentially stable, the [confirmQuit] effect must not re-register — nor
+    // should any other mounted listener (e.g. useUsageWarning's pty-exit
+    // subscription via SessionManager's fanout listen).
     fireEvent.keyDown(window, { ctrlKey: true, shiftKey: true, key: "R" });
-    expect(eventApi.listen).toHaveBeenCalledTimes(1);
+    expect(eventApi.listen).toHaveBeenCalledTimes(callsAfterMount);
   });
 });
 

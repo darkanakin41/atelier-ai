@@ -1,6 +1,5 @@
 import { useEffect, useRef } from "react";
 import { toast } from "sonner";
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
 import { useWorkspaces } from "@/store/workspaces";
 import { useSettings } from "@/store/settings";
@@ -8,6 +7,7 @@ import { useNotifications, buildNotificationEvent } from "@/store/notifications"
 import { diffTransitions, shouldNotify, type Transition } from "./notifications";
 import { collectLeaves } from "@/lib/paneTree";
 import type { Session } from "@/lib/workspaceTypes";
+import { useWindowFocusChanged } from "@/lib/useWindowFocusChanged";
 
 function beep() {
   try {
@@ -35,14 +35,9 @@ async function systemNotify(title: string, body: string) {
 export function useNotificationWatcher() {
   const focusedRef = useRef(true);
 
-  useEffect(() => {
-    let disposed = false;
-    let unfocus: (() => void) | undefined;
-    getCurrentWindow()
-      .onFocusChanged(({ payload }) => { focusedRef.current = payload; })
-      .then((fn) => { disposed ? fn() : (unfocus = fn); })
-      .catch(() => {});
+  useWindowFocusChanged((focused) => { focusedRef.current = focused; });
 
+  useEffect(() => {
     const unsub = useWorkspaces.subscribe((s) => s.layouts, (layouts, prevLayouts) => {
       const transitions = diffTransitions(prevLayouts, layouts);
       if (transitions.length === 0) return;
@@ -87,7 +82,7 @@ export function useNotificationWatcher() {
       }
     });
 
-    return () => { disposed = true; unsub(); unfocus?.(); };
+    return () => { unsub(); };
   }, []);
 }
 
