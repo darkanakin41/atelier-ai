@@ -1,3 +1,13 @@
+## [2.1.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.0.21...v2.1.0) (2026-08-21)
+
+### Features
+
+* **observability:** send Rust and React errors to Sentry ([3bc4bb0](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/3bc4bb0a05bd1c2ff57dbae75fbb2ce9c1a41b8b))
+
+### Documentation
+
+* **changelog:** sync v2.0.21 [skip ci] ([6744a8e](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/6744a8ea83e0b80186c1f60a2215713c129fefe0))
+
 ## [2.0.21](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.0.20...v2.0.21) (2026-08-21)
 
 ### Bug Fixes
