@@ -7,6 +7,7 @@ import {
   type DragEndEvent,
 } from "@dnd-kit/core";
 import { Plus, SquareTerminal, PanelRightClose, PanelRightOpen, PanelLeftClose, PanelLeftOpen, LayoutDashboard, CircleHelp, Globe, Settings, Tag } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/atoms/IconButton";
 import { Toaster } from "@/components/ui/sonner";
@@ -42,8 +43,10 @@ import { CHANGELOG_ENTRIES } from "@/lib/changelog";
 import { StatusBar } from "@/components/atoms/StatusBar";
 import { useWorkspaces, useActiveWorkspace, useActiveLayout, useBlockedSessionCount } from "@/store/workspaces";
 import { useProjects } from "@/store/projects";
+import { useSettings } from "@/store/settings";
 import { useClaudeAccounts } from "@/store/claudeAccounts";
 import { hostKeyFor, hasLiveAgentSessionsOnHost, confirmAccountSwitchIfNeeded } from "@/lib/accountSwitchWarning";
+import { openFolderAsWorkspace } from "@/lib/openFolderWorkspace";
 import type { LaunchOptions } from "@/lib/agents";
 import { WindowControls } from "@/components/molecules/WindowControls";
 
@@ -81,6 +84,8 @@ function App() {
   const stepResize = useWorkspaces((s) => s.stepResize);
   const focusAdjacentPane = useWorkspaces((s) => s.focusAdjacentPane);
   const focusNextBlockedSession = useWorkspaces((s) => s.focusNextBlockedSession);
+  const createWorkspace = useWorkspaces((s) => s.create);
+  const defaultAgentId = useSettings((s) => s.defaultAgentId);
   const blockedSessionCount = useBlockedSessionCount();
   const currentVersion = CHANGELOG_ENTRIES[0]?.version;
 
@@ -124,6 +129,17 @@ function App() {
     closeMainView();
     deactivate();
   }, [closeMainView, deactivate]);
+  // First-run empty state: skip the dashboard's project form and go straight
+  // to picking a folder — the common case for a brand-new user is "I have a
+  // folder, open it", not "let me name a project first".
+  const handleOpenFolder = useCallback(async () => {
+    try {
+      const id = await openFolderAsWorkspace(defaultAgentId, createWorkspace);
+      if (id) handleOpenWorkspace(id);
+    } catch {
+      toast.error("Could not open folder");
+    }
+  }, [defaultAgentId, createWorkspace, handleOpenWorkspace]);
 
   const [resizeMode, setResizeMode] = useResizeMode(
     activeId,
@@ -397,7 +413,7 @@ function App() {
 
       <div className="flex flex-1 overflow-hidden">
         <Sidebar
-          onNewWorkspace={goToDashboard}
+          onNewWorkspace={() => void handleOpenFolder()}
           onOpenWorkspace={handleOpenWorkspace}
           width={effectiveSidebarWidth}
           collapsed={sidebarCollapsed}
