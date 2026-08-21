@@ -597,7 +597,7 @@ function App() {
         sessionActionsEnabled={isWorkbenchSpace && !!activeId}
         hasFocusedSession={!!activeSessionId}
         onNewTerminalSession={withActiveWorkspace(addTerminalSession)}
-        onNewAgentSession={withActiveWorkspace(addSession)}
+        onNewAgentSession={withActiveWorkspace((id) => void launchAgentSession(id))}
         onSplitHorizontal={withFocusedSession((wsId, sessionId) => splitPane(wsId, sessionId, "horizontal", "agent"))}
         onSplitVertical={withFocusedSession((wsId, sessionId) => splitPane(wsId, sessionId, "vertical", "agent"))}
         onCloseFocusedPane={closeFocusedPaneFromPalette}
