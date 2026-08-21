@@ -75,7 +75,7 @@ export function FileExplorer({
 
     const [cmd, args] = localOrRemote(remoteHost, "local_read_dir", "remote_read_dir", {
       folder: absPath,
-      show_ignored: showIgnored,
+      showIgnored,
     });
 
     invoke<FsEntry[]>(cmd, args)
