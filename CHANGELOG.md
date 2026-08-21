@@ -1,3 +1,13 @@
+## [2.1.3](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.1.2...v2.1.3) (2026-08-21)
+
+### Bug Fixes
+
+* **desktop:** anchor dev-server detection on ready markers and confirm listening ([824f026](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/824f0260d93e151b447869f057a245dc74ae7402))
+
+### Documentation
+
+* **changelog:** sync v2.1.2 [skip ci] ([e538a32](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/e538a3247b6cb0557bb389415b09abf07390b972))
+
 ## [2.1.2](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.1.1...v2.1.2) (2026-08-21)
 
 ### Bug Fixes
