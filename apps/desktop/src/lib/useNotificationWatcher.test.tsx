@@ -359,7 +359,7 @@ describe("useNotificationWatcher", () => {
     renderHook(() => useNotificationWatcher());
     await Promise.resolve();
     await Promise.resolve();
-    focusHandler!({ payload: false });
+    focusHandler!(false);
 
     const prev = {
       layouts: { w2: { root: makeLeaf({ sessionId: "s1", status: "working", name: "agent" } as unknown as Session), activeSessionId: "s1" } },

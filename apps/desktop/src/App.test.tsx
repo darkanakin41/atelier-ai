@@ -95,6 +95,8 @@ const mockStore = vi.hoisted(() => ({
   runScript: vi.fn(),
   addLogSession: vi.fn(),
   openPreviewPane: vi.fn(),
+  revealPanel: vi.fn(),
+  panelRevealRequest: {} as Record<string, number>,
   focusNextBlockedSession: vi.fn(),
   blockedSessionCount: 0,
 }));
@@ -272,6 +274,8 @@ beforeEach(() => {
   toastApi.toast.error.mockReset();
   toastApi.toast.info.mockReset();
   mockStore.openPreviewPane.mockReset();
+  mockStore.revealPanel.mockReset();
+  mockStore.panelRevealRequest = {};
   mockStore.applyDerivedTitle.mockReset();
   mockStore.updateLiveCwd.mockReset();
   mockStore.markShellReady.mockReset();
@@ -901,16 +905,51 @@ describe("workspace pane actions", () => {
     expect(mockStore.openPreviewPane).toHaveBeenCalledWith(WORKBENCH.id);
   });
 
-  it("uncollapses the side panel when the preview pane button is clicked", () => {
+  it("clicking the preview pane button calls revealPanel for the active workspace", () => {
     mockStore.workspaces = [WORKBENCH];
     mockStore.activeId = WORKBENCH.id;
     mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
     renderApp();
-    expect(screen.getByRole("button", { name: "Show panel" })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Open preview pane" }));
 
+    expect(mockStore.revealPanel).toHaveBeenCalledWith(WORKBENCH.id);
+  });
+
+  it("uncollapses the side panel when panelRevealRequest bumps for the active workspace", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    const { rerender } = renderApp();
+    expect(screen.getByRole("button", { name: "Show panel" })).toBeInTheDocument();
+
+    mockStore.panelRevealRequest = { [WORKBENCH.id]: 1 };
+    rerender(<App />);
+
     expect(screen.getByRole("button", { name: "Hide panel" })).toBeInTheDocument();
+  });
+
+  it("does not uncollapse the panel merely from switching to a workspace with a different panelRevealRequest count", () => {
+    const OTHER_WORKBENCH = { ...WORKBENCH, id: "ws2" };
+    mockStore.workspaces = [WORKBENCH, OTHER_WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT, [OTHER_WORKBENCH.id]: LAYOUT };
+    const { rerender } = renderApp();
+    expect(screen.getByRole("button", { name: "Show panel" })).toBeInTheDocument();
+
+    // Reveal the panel for the active workspace, then collapse it again.
+    mockStore.panelRevealRequest = { [WORKBENCH.id]: 1 };
+    rerender(<App />);
+    expect(screen.getByRole("button", { name: "Hide panel" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Hide panel" }));
+    expect(screen.getByRole("button", { name: "Show panel" })).toBeInTheDocument();
+
+    // Switching to a workspace whose (unrelated) panelRevealRequest count
+    // differs from the previous workspace's must not itself uncollapse it.
+    mockStore.activeId = OTHER_WORKBENCH.id;
+    rerender(<App />);
+
+    expect(screen.getByRole("button", { name: "Show panel" })).toBeInTheDocument();
   });
 
   it("shows New session/New terminal session in the empty-pane-tree CTA", () => {

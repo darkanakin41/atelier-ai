@@ -1469,6 +1469,15 @@ describe("tree layout actions", () => {
       expect(Object.prototype.hasOwnProperty.call(useWorkspaces.getState().previewFocusRequest, id)).toBe(false);
     });
 
+    it("removing a workspace clears its panel-reveal-request entry", async () => {
+      const id = seedActiveWorkspace();
+      useWorkspaces.getState().revealPanel(id);
+      expect(useWorkspaces.getState().panelRevealRequest[id]).toBeGreaterThan(0);
+
+      await useWorkspaces.getState().remove(id);
+      expect(Object.prototype.hasOwnProperty.call(useWorkspaces.getState().panelRevealRequest, id)).toBe(false);
+    });
+
     it("removing a workspace clears its recent-files entry", async () => {
       const id = seedActiveWorkspace();
       useRecentFiles.getState().add(id, { name: "foo.ts", path: "/project/foo.ts" });
@@ -2010,6 +2019,23 @@ describe("tree layout actions", () => {
 
     it("is a no-op for a nonexistent workspace id", () => {
       expect(() => useWorkspaces.getState().openPreviewPane("nonexistent-workspace-id", "http://localhost:5173")).not.toThrow();
+    });
+  });
+
+  describe("revealPanel", () => {
+    it("bumps panelRevealRequest[workspaceId] so the app shell can uncollapse the panel", () => {
+      const id = seedActiveWorkspace();
+      const before = useWorkspaces.getState().panelRevealRequest[id] ?? 0;
+      useWorkspaces.getState().revealPanel(id);
+      expect(useWorkspaces.getState().panelRevealRequest[id]).toBeGreaterThan(before);
+    });
+
+    it("tracks separate workspaces independently", () => {
+      const idA = seedActiveWorkspace();
+      const idB = seedActiveWorkspace();
+      useWorkspaces.getState().revealPanel(idA);
+      expect(useWorkspaces.getState().panelRevealRequest[idA]).toBe(1);
+      expect(useWorkspaces.getState().panelRevealRequest[idB] ?? 0).toBe(0);
     });
   });
 });
@@ -2921,6 +2947,14 @@ describe("preview actions", () => {
       const [, opts] = mockToast.mock.calls[0];
       opts.action.onClick();
       expect(mockToast.dismiss).toHaveBeenCalledWith("toast-id-1");
+    });
+
+    it("reveals the panel when Open preview is clicked, so a collapsed panel opens too", () => {
+      useWorkspaces.getState().setDetectedPreviewUrl("ws-1", "http://localhost:5173");
+      const before = useWorkspaces.getState().panelRevealRequest["ws-1"] ?? 0;
+      const [, opts] = mockToast.mock.calls[0];
+      opts.action.onClick();
+      expect(useWorkspaces.getState().panelRevealRequest["ws-1"]).toBeGreaterThan(before);
     });
 
     it("is a no-op when the workspace already has that URL open as its active preview pane", () => {
