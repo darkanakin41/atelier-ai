@@ -224,18 +224,21 @@ export function UsageTab() {
                     active={sort.key === "tokens"}
                     dir={sort.dir}
                     onClick={() => toggleSort("tokens")}
+                    align="right"
                   />
                   <SortableHeader
                     label="Est. cost"
                     active={sort.key === "cost"}
                     dir={sort.dir}
                     onClick={() => toggleSort("cost")}
+                    align="right"
                   />
                   <SortableHeader
                     label="Messages"
                     active={sort.key === "messages"}
                     dir={sort.dir}
                     onClick={() => toggleSort("messages")}
+                    align="right"
                   />
                   <SortableHeader
                     label="Last active"
