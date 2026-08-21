@@ -58,7 +58,7 @@ describe("FileExplorer", () => {
     await waitFor(() =>
       expect(mockInvoke).toHaveBeenCalledWith("local_read_dir", {
         folder: "/home/user/project",
-        show_ignored: false,
+        showIgnored: false,
       }),
     );
   });
@@ -69,7 +69,7 @@ describe("FileExplorer", () => {
     await waitFor(() =>
       expect(mockInvoke).toHaveBeenCalledWith("remote_read_dir", {
         folder: "/home/user/project",
-        show_ignored: false,
+        showIgnored: false,
         host: "dev.example.com",
       }),
     );
@@ -293,13 +293,13 @@ describe("FileExplorer", () => {
     expect(dataTransfer.getData(FILE_DRAG_MIME)).toBe("/home/user/project/notes.md");
   });
 
-  it("re-fetches with show_ignored true when the Show ignored files toggle is clicked", async () => {
+  it("re-fetches with showIgnored true when the Show ignored files toggle is clicked", async () => {
     mockInvoke.mockResolvedValue(DIRS_AND_FILES);
     render(<FileExplorer {...DEFAULT_PROPS} />);
     await waitFor(() =>
       expect(mockInvoke).toHaveBeenCalledWith("local_read_dir", {
         folder: "/home/user/project",
-        show_ignored: false,
+        showIgnored: false,
       }),
     );
 
@@ -308,7 +308,7 @@ describe("FileExplorer", () => {
     await waitFor(() =>
       expect(mockInvoke).toHaveBeenCalledWith("local_read_dir", {
         folder: "/home/user/project",
-        show_ignored: true,
+        showIgnored: true,
       }),
     );
     expect(screen.getByRole("button", { name: "Hide ignored files" })).toBeInTheDocument();
