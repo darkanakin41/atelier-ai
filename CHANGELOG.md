@@ -1,3 +1,13 @@
+## [2.0.8](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.0.7...v2.0.8) (2026-08-21)
+
+### Documentation
+
+* **changelog:** sync v2.0.7 [skip ci] ([eada184](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/eada18407ede685ed4d22e2646ff5bf6f3540232))
+
+### Code Refactors
+
+* **design:** register a real type scale, collapse 11 accidental font sizes ([c656a58](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/c656a58a335b5b0af7069c3f7bc3243a016ee096))
+
 ## [2.0.7](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.0.6...v2.0.7) (2026-08-21)
 
 ### Documentation
