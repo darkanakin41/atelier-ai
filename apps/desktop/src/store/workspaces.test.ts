@@ -1265,6 +1265,24 @@ describe("tree layout actions", () => {
     expect(layoutOf(id).activeSessionId).toBe(b);
   });
 
+  it("addSession splits agent panes horizontally (side-by-side, not stacked)", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    useWorkspaces.getState().addSession(id);
+    const root = layoutOf(id).root as SplitNode;
+    expect(root.type).toBe("split");
+    expect(root.direction).toBe("horizontal");
+  });
+
+  it("addTerminalSession splits terminal panes horizontally", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addTerminalSession(id);
+    useWorkspaces.getState().addTerminalSession(id);
+    const root = layoutOf(id).root as SplitNode;
+    expect(root.type).toBe("split");
+    expect(root.direction).toBe("horizontal");
+  });
+
   it("dropSession moves a leaf via dropLeaf", () => {
     const id = seedActiveWorkspace();
     useWorkspaces.getState().addSession(id); // a
