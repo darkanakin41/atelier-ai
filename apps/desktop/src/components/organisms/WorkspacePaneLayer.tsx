@@ -3,6 +3,7 @@ import { DndContext, closestCenter, type DragEndEvent } from "@dnd-kit/core";
 import { Plus, SquareTerminal } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Eyebrow } from "@/components/atoms/Eyebrow";
 import { PaneTreeView } from "@/components/organisms/PaneTreeView";
 import { SessionPane } from "@/components/SessionPane";
 import { collectLeaves } from "@/lib/paneTree";
@@ -84,6 +85,7 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
         className={`absolute inset-0 gap-1 p-1 ${isActiveWs ? "flex" : "invisible pointer-events-none flex"}`}
         aria-hidden={!isActiveWs}
       >
+        <Eyebrow as="h1" className="sr-only">{ws.name}</Eyebrow>
         {!layout.root ? (
           <div className="flex h-full w-full flex-col items-center justify-center gap-4">
             <p className="font-mono text-xs tracking-widest text-subtle-foreground uppercase">

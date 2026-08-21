@@ -260,7 +260,7 @@ export function WorkspacePanel({
     filteredTargets.length === 0;
 
   return (
-    <aside className="flex h-full shrink-0 flex-col overflow-hidden bg-card/40" style={{ width }}>
+    <aside aria-label="Workspace tools" className="flex h-full shrink-0 flex-col overflow-hidden bg-card/40" style={{ width }}>
       <PaneTabRail
         tabs={TABS}
         activeTab={activeTab}

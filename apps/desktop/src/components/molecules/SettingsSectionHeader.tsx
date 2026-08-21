@@ -17,7 +17,7 @@ const SCOPE_TONE: Record<SettingsScope, ChipTone> = {
 export function SettingsSectionHeader({ title, scope }: { title: string; scope: SettingsScope }) {
   return (
     <div className="flex items-center justify-between gap-2">
-      <Eyebrow size="md" className="font-semibold text-foreground">
+      <Eyebrow as="h2" size="md" className="font-semibold text-foreground">
         {title}
       </Eyebrow>
       <Chip

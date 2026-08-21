@@ -61,9 +61,9 @@ export function SettingsScreen({
         <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="Back">
           <ArrowLeft className="size-4" />
         </Button>
-        <span className="font-mono text-xs font-semibold tracking-[0.2em] uppercase">
+        <h1 className="font-mono text-xs font-semibold tracking-[0.2em] uppercase">
           Settings
-        </span>
+        </h1>
       </header>
 
       <div className="flex-1 overflow-y-auto p-8">
@@ -218,10 +218,10 @@ export function SettingsScreen({
             <TabsContent value="notifications" className="flex max-w-md flex-col gap-5">
               <ToggleRow id="notif-enabled" label="Enable notifications" checked={n.enabled} onChange={(v) => set({ enabled: v })} />
               <div className="flex flex-col gap-4 border-l border-border/40 pl-4">
-                <Eyebrow tone="field">Notify when</Eyebrow>
+                <Eyebrow as="h2" tone="field">Notify when</Eyebrow>
                 <ToggleRow id="notif-blocked" label="Agent is blocked" checked={n.onBlocked} disabled={!n.enabled} onChange={(v) => set({ onBlocked: v })} />
                 <ToggleRow id="notif-done" label="Agent finishes (done)" checked={n.onDone} disabled={!n.enabled} onChange={(v) => set({ onDone: v })} />
-                <Eyebrow tone="field" className="mt-1">Delivery</Eyebrow>
+                <Eyebrow as="h2" tone="field" className="mt-1">Delivery</Eyebrow>
                 <ToggleRow id="notif-toast" label="In-app toast" checked={n.toast} disabled={!n.enabled} onChange={(v) => set({ toast: v })} />
                 <ToggleRow id="notif-system" label="System notification" checked={n.system} disabled={!n.enabled} onChange={(v) => set({ system: v })} />
                 <div className="pl-4">

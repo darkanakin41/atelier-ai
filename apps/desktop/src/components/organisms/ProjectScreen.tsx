@@ -103,6 +103,7 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace }: Props) {
 
   return (
     <div className="flex h-full w-full flex-col overflow-y-auto px-12 py-10">
+      <Eyebrow as="h1" className="sr-only">{proj.name}</Eyebrow>
       <Eyebrow
         as="button"
         type="button"
@@ -135,7 +136,7 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace }: Props) {
         </div>
 
         <section className="flex flex-col gap-2">
-          <Eyebrow as="p" tone="section">Folders</Eyebrow>
+          <Eyebrow as="h2" tone="section">Folders</Eyebrow>
           <div className="flex flex-col gap-1.5">
             {project.folders.map((f) => (
               <div key={f} className="flex items-center gap-1.5">
@@ -179,7 +180,7 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace }: Props) {
         </section>
 
         <section className="flex flex-col gap-2">
-          <Eyebrow as="p" id="project-default-agent-heading" tone="section">Default agent</Eyebrow>
+          <Eyebrow as="h2" id="project-default-agent-heading" tone="section">Default agent</Eyebrow>
           <AgentPicker
             variant="grid"
             selectedId={project.defaultAgentId}
@@ -190,7 +191,7 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace }: Props) {
 
         <section className="flex flex-col gap-2">
           <div className="flex items-center justify-between">
-            <Eyebrow as="p" tone="section">
+            <Eyebrow as="h2" tone="section">
               Workspaces ({workspaces.length})
             </Eyebrow>
             <Button variant="outline" size="sm" onClick={() => setCreatingWorkspace((v) => !v)} className="gap-1.5">
@@ -266,7 +267,7 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace }: Props) {
         </section>
 
         <section className="flex flex-col gap-2">
-          <Eyebrow as="p" tone="section">Recent</Eyebrow>
+          <Eyebrow as="h2" tone="section">Recent</Eyebrow>
           {recentHistory.length === 0 ? (
             <p className="font-mono text-micro text-subtle-foreground">No history yet.</p>
           ) : (

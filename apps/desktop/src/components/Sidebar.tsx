@@ -93,6 +93,7 @@ export function Sidebar({ onNewWorkspace, onOpenWorkspace, width, collapsed, onO
   if (collapsed) {
     return (
       <aside
+        aria-label="Workspaces"
         className="flex h-full shrink-0 flex-col items-center gap-1 bg-card py-2"
         style={{ width }}
       >
@@ -128,7 +129,7 @@ export function Sidebar({ onNewWorkspace, onOpenWorkspace, width, collapsed, onO
   }
 
   return (
-    <aside className="flex h-full shrink-0 flex-col bg-card" style={{ width }}>
+    <aside aria-label="Workspaces" className="flex h-full shrink-0 flex-col bg-card" style={{ width }}>
       <div className="flex items-center justify-between px-4 pt-4 pb-1">
         <span className="text-micro font-medium tracking-[0.2em] text-subtle-foreground uppercase">
           Workspaces

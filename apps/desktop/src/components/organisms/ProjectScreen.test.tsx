@@ -69,6 +69,15 @@ describe("ProjectScreen", () => {
     expect(screen.getByText("/repo/atelier")).toBeInTheDocument();
   });
 
+  it("exposes the project name as the screen's h1 and labels each section as an h2", () => {
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+    expect(screen.getByRole("heading", { level: 1, name: "Atelier" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Folders" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Default agent" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: /Workspaces/ })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Recent" })).toBeInTheDocument();
+  });
+
   it("shows the remote host instead of 'This machine' when the project has one", () => {
     mockProjectsState.projects = [{ id: "p1", name: "Remote", host: "myhost", folders: [], defaultAgentId: "claude" }];
     render(<ProjectScreen {...DEFAULT_PROPS} />);
