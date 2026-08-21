@@ -1,3 +1,13 @@
+## [2.0.16](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.0.15...v2.0.16) (2026-08-21)
+
+### Bug Fixes
+
+* **explorer:** compare selection by absolute path, not filename suffix ([ed07159](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/ed071591c900c8e1a58d8adf0a57fd88ed42d8c2))
+
+### Documentation
+
+* **changelog:** sync v2.0.15 [skip ci] ([fe189b5](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/fe189b52b83329aecd2f563330f97ff5b2cde3b0))
+
 ## [2.0.15](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.0.14...v2.0.15) (2026-08-21)
 
 ### Bug Fixes
