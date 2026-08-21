@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { PaneCommandSpec } from "@/lib/workspaceTypes";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, act, within } from "@testing-library/react";
+import { render, screen, fireEvent, act, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useNotifications } from "@/store/notifications";
 
@@ -957,21 +957,63 @@ describe("workspace pane actions", () => {
     expect(commandPaletteApi.props?.hasFocusedSession).toBe(true);
   });
 
-  it("wires CommandPalette session actions to the same store actions as the header buttons", () => {
+  it("wires CommandPalette session actions to the same store actions as the header buttons", async () => {
     mockStore.workspaces = [WORKBENCH];
     mockStore.activeId = WORKBENCH.id;
     mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
     renderApp();
     commandPaletteApi.props?.onNewTerminalSession();
     expect(mockStore.addTerminalSession).toHaveBeenCalledWith(WORKBENCH.id);
-    commandPaletteApi.props?.onNewAgentSession();
-    expect(mockStore.addSession).toHaveBeenCalledWith(WORKBENCH.id);
+    act(() => {
+      commandPaletteApi.props?.onNewAgentSession();
+    });
+    await waitFor(() => expect(mockStore.addSession).toHaveBeenCalledWith(WORKBENCH.id));
     commandPaletteApi.props?.onSplitHorizontal();
     expect(mockStore.splitPane).toHaveBeenCalledWith(WORKBENCH.id, "s1", "horizontal", "agent");
     commandPaletteApi.props?.onSplitVertical();
     expect(mockStore.splitPane).toHaveBeenCalledWith(WORKBENCH.id, "s1", "vertical", "agent");
     commandPaletteApi.props?.onCloseFocusedPane();
     expect(mockStore.closeSession).toHaveBeenCalledWith(WORKBENCH.id, "s1");
+  });
+
+  it("gates CommandPalette's new-agent-session action on the account-switch confirmation, same as the header/keyboard launch paths", async () => {
+    const user = userEvent.setup();
+    const other = { ...WORKBENCH, id: "ws-other" };
+    const target = { ...WORKBENCH, accountId: "acc-2" };
+    mockStore.workspaces = [target, other];
+    mockStore.activeId = target.id;
+    mockStore.layouts = { [target.id]: LAYOUT, [other.id]: { activeSessionId: "s1", root: leafRoot("working") } };
+    mockClaudeAccounts.hostActiveAccount = { local: "acc-1" };
+    renderApp();
+
+    act(() => {
+      commandPaletteApi.props?.onNewAgentSession();
+    });
+    expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
+    expect(mockStore.addSession).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Switch anyway" }));
+    await waitFor(() => expect(mockStore.addSession).toHaveBeenCalledWith(target.id));
+  });
+
+  it("does not start an agent session when the command palette's account-switch confirmation is cancelled", async () => {
+    const user = userEvent.setup();
+    const other = { ...WORKBENCH, id: "ws-other" };
+    const target = { ...WORKBENCH, accountId: "acc-2" };
+    mockStore.workspaces = [target, other];
+    mockStore.activeId = target.id;
+    mockStore.layouts = { [target.id]: LAYOUT, [other.id]: { activeSessionId: "s1", root: leafRoot("working") } };
+    mockClaudeAccounts.hostActiveAccount = { local: "acc-1" };
+    renderApp();
+
+    act(() => {
+      commandPaletteApi.props?.onNewAgentSession();
+    });
+    expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(mockStore.addSession).not.toHaveBeenCalled();
   });
 
   it("does not invoke CommandPalette split/close actions when there is no focused session", () => {

@@ -159,7 +159,7 @@ export function CommandPalette({
     label,
     hint,
     icon,
-    onSelect: () => { fn(); onClose(); },
+    onSelect: () => { onClose(); fn(); },
   });
 
   const allActions: ActionItem[] = [

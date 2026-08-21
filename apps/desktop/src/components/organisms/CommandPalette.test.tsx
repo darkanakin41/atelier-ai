@@ -441,6 +441,14 @@ describe("CommandPalette", () => {
     expect(DEFAULT_PROPS.onClose).toHaveBeenCalledTimes(1);
   });
 
+  it("closes the palette before invoking the selected action, so an action that opens its own dialog doesn't race the palette's close", () => {
+    render(<CommandPalette {...DEFAULT_PROPS} sessionActionsEnabled hasFocusedSession />);
+    fireEvent.click(screen.getByText("New agent session"));
+    expect(DEFAULT_PROPS.onClose.mock.invocationCallOrder[0]).toBeLessThan(
+      DEFAULT_PROPS.onNewAgentSession.mock.invocationCallOrder[0],
+    );
+  });
+
   it("filters session actions by query", () => {
     render(<CommandPalette {...DEFAULT_PROPS} sessionActionsEnabled hasFocusedSession />);
     fireEvent.change(screen.getByRole("combobox", { name: "Search workspaces" }), {
