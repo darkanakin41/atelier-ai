@@ -1,17 +1,69 @@
 import { cn } from "@/lib/utils";
 import { statusAccentColor, type SessionStatus } from "@/lib/sessionStatus";
 
-export function StatusDot({ status, className }: { status: SessionStatus; className?: string }) {
+export type StatusDotSize = "sm" | "md";
+
+const SIZE_CLASS: Record<StatusDotSize, string> = {
+  sm: "size-1.5",
+  md: "size-2",
+};
+
+/** Tones for dots that don't represent a session status (a permission-needed
+ * banner, a copy-mode indicator, a dev-server notice) but still want
+ * StatusDot's shared sizing/markup and color-token conventions. */
+export type StatusDotTone = "pulse" | "primary" | "amber";
+
+const TONE_COLOR: Record<StatusDotTone, string> = {
+  pulse: "var(--pulse)",
+  primary: "var(--primary)",
+  amber: "var(--signal-amber)",
+};
+
+const TONE_GLOW: Record<StatusDotTone, string> = {
+  pulse: "var(--pulse-glow)",
+  primary: "var(--primary-glow)",
+  amber: "var(--signal-amber-glow)",
+};
+
+type SizeAndClassName = { size?: StatusDotSize; className?: string };
+
+type Props = SizeAndClassName &
+  (
+    | { status: SessionStatus; tone?: never; animate?: never }
+    | { tone: StatusDotTone; status?: never; animate?: boolean }
+  );
+
+export function StatusDot(props: Props) {
+  const size = props.size ?? "sm";
+
+  if ("tone" in props && props.tone) {
+    const { tone, animate = false, className } = props;
+    return (
+      <span
+        aria-label={tone}
+        className={cn(
+          "inline-block shrink-0 rounded-full",
+          SIZE_CLASS[size],
+          animate && "pulse-running",
+          className,
+        )}
+        style={{ backgroundColor: TONE_COLOR[tone], boxShadow: `0 0 4px ${TONE_GLOW[tone]}` }}
+      />
+    );
+  }
+
+  const { status, className } = props;
   return (
     <span
       aria-label={status}
       className={cn(
-        "inline-block shrink-0 rounded-full size-1.5",
-        className,
+        "inline-block shrink-0 rounded-full",
+        SIZE_CLASS[size],
         (status === "working" || status === "blocked") && "pulse-running",
         status === "done"    && "bg-sky",
         status === "idle"    && "bg-subtle-foreground",
         status === "exited"  && "bg-destructive",
+        className,
       )}
       style={
         status === "working"

@@ -7,6 +7,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { toast } from "sonner";
 import { ChevronUp, ChevronDown, X } from "lucide-react";
 import type { WebglAddon } from "@xterm/addon-webgl";
+import { StatusDot } from "@/components/atoms/StatusDot";
 import { usePtySession } from "@/lib/usePtySession";
 import type { AgentId } from "@/lib/agents";
 import type { Session } from "@/lib/workspaceTypes";
@@ -515,10 +516,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
             color: "var(--primary)",
           }}
         >
-          <span
-            className="inline-block size-1.5 rounded-full"
-            style={{ backgroundColor: "var(--primary)", boxShadow: "0 0 4px var(--primary-glow)" }}
-          />
+          <StatusDot tone="primary" />
           COPY MODE · hjkl move · v select · y yank · esc exit
         </div>
       )}

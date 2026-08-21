@@ -1,5 +1,6 @@
 import type { SessionStatus } from "@/lib/sessionStatus";
 import { hueForName } from "@/lib/nameHue";
+import { StatusDot } from "@/components/atoms/StatusDot";
 
 type Props = {
   name: string;
@@ -25,16 +26,12 @@ export function WorkspaceAvatar({ name, status = "idle", size = "sm" }: Props) {
       >
         {initial}
       </div>
-      {status === "blocked" ? (
-        <div
-          className="absolute -bottom-0.5 -right-0.5 size-1.5 rounded-full pulse-running ring-1 ring-card"
-          style={{ backgroundColor: "var(--primary)", boxShadow: "0 0 4px var(--primary-glow)" }}
+      {(status === "blocked" || status === "done" || status === "working") && (
+        <StatusDot
+          status={status}
+          className="absolute -bottom-0.5 -right-0.5 outline outline-1 -outline-offset-1 outline-[var(--card)]"
         />
-      ) : status === "done" ? (
-        <div className="absolute -bottom-0.5 -right-0.5 size-1.5 rounded-full bg-sky ring-1 ring-card" />
-      ) : status === "working" ? (
-        <div className="absolute -bottom-0.5 -right-0.5 size-1.5 rounded-full bg-pulse ring-1 ring-card" />
-      ) : null}
+      )}
     </div>
   );
 }

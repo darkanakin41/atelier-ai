@@ -5,6 +5,7 @@ import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { ExternalLink, MousePointerClick } from "lucide-react";
 import type { BrowserGrabPayload } from "@atelier/shared";
 import { ErrorBanner } from "@/components/molecules/ErrorBanner";
+import { StatusDot } from "@/components/atoms/StatusDot";
 import { InlineBanner } from "@/components/molecules/InlineBanner";
 import { GrabConfirmationSheet } from "@/components/organisms/GrabConfirmationSheet";
 import { type PreviewStatus, usePreviewIpc } from "@/lib/usePreviewIpc";
@@ -208,10 +209,7 @@ export function PreviewPaneBody({ paneId, workspaceId, folder, url, detectedUrl,
 
       {detectedUrl !== null && detectedUrl !== url && (
         <InlineBanner tone="success">
-          <span
-            className="size-1.5 shrink-0 rounded-full bg-pulse"
-            style={{ boxShadow: "0 0 4px var(--pulse)" }}
-          />
+          <StatusDot tone="pulse" />
           <span className="flex-1 truncate font-mono text-[9px] text-pulse">
             Dev server detected — {detectedUrl.replace(/^https?:\/\//, "")}
           </span>

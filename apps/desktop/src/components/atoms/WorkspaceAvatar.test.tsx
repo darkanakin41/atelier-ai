@@ -63,21 +63,23 @@ describe("WorkspaceAvatar", () => {
 
   it("shows the working dot when status=working", () => {
     const { container } = render(<WorkspaceAvatar name="test" status="working" />);
-    const dot = container.querySelector(".bg-pulse");
+    const dot = container.querySelector(".pulse-running") as HTMLElement | null;
     expect(dot).toBeInTheDocument();
+    expect(dot!.style.backgroundColor).toContain("--pulse");
   });
 
   it("does not show any dot by default (idle)", () => {
     const { container } = render(<WorkspaceAvatar name="test" />);
-    expect(container.querySelector(".bg-pulse")).not.toBeInTheDocument();
     expect(container.querySelector(".pulse-running")).not.toBeInTheDocument();
     expect(container.querySelector(".bg-sky")).not.toBeInTheDocument();
   });
 
   it("shows a primary-accent pulsing dot when status=blocked", () => {
     const { container } = render(<WorkspaceAvatar name="test" status="blocked" />);
-    expect(container.querySelector(".pulse-running")).toBeInTheDocument();
-    expect(container.querySelector(".bg-pulse")).not.toBeInTheDocument();
+    const dot = container.querySelector(".pulse-running") as HTMLElement | null;
+    expect(dot).toBeInTheDocument();
+    expect(dot!.style.backgroundColor).toContain("--primary");
+    expect(dot!.style.backgroundColor).not.toContain("--pulse");
   });
 
   it("shows only one dot regardless of status", () => {
@@ -89,6 +91,18 @@ describe("WorkspaceAvatar", () => {
   it("shows the sky dot when status=done", () => {
     const { container } = render(<WorkspaceAvatar name="test" status="done" />);
     expect(container.querySelector(".bg-sky")).toBeInTheDocument();
+  });
+
+  it("keeps the card-colored separator ring visible on every dot state", () => {
+    for (const status of ["working", "blocked", "done"] as const) {
+      const { container, unmount } = render(<WorkspaceAvatar name="test" status={status} />);
+      const dot = container.querySelector(".absolute.-bottom-0\\.5") as HTMLElement;
+      // Regression guard: StatusDot sets an inline boxShadow for these three
+      // statuses, which would silently defeat a Tailwind `ring` (also a
+      // box-shadow) — the separator must use `outline` instead so it survives.
+      expect(dot.className).toContain("outline");
+      unmount();
+    }
   });
 
   it("applies sm size classes by default", () => {
