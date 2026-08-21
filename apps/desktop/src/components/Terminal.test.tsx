@@ -5,14 +5,11 @@ import { Terminal, type TerminalHandle } from "./Terminal";
 import { RendererPool } from "@/lib/rendererPool";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type { SessionEvent } from "@/lib/sessionStatus";
-import type { SubagentNode } from "@/lib/subagentTree";
-import { useSubagents } from "@/store/subagents";
 
 type PtyOpts = {
   onFirstOutput?: () => void;
   onExit?: (code: number) => void;
   onEvent?: (event: SessionEvent) => void;
-  onSubagentTree?: (nodes: SubagentNode[]) => void;
 };
 
 const h = vi.hoisted(() => {
@@ -406,26 +403,6 @@ describe("Terminal onFirstSubmit prop", () => {
       h.ptyOpts!.onEvent?.("submitted");
       h.ptyOpts!.onEvent?.("done");
     })).not.toThrow();
-  });
-});
-
-describe("Terminal subagent tree wiring", () => {
-  beforeEach(() => {
-    useSubagents.setState({ bySession: {} });
-  });
-
-  it("writes the emitted subagent tree into the store keyed by the session id", () => {
-    render(<Terminal {...baseProps} sessionId="s1" />);
-    const nodes: SubagentNode[] = [{ label: "Fix bug", status: "running" }];
-    act(() => { h.ptyOpts!.onSubagentTree?.(nodes); });
-    expect(useSubagents.getState().bySession.s1).toEqual(nodes);
-  });
-
-  it("keys the store by the stable sessionId, not the pty id", () => {
-    render(<Terminal {...baseProps} sessionId="s1" ptyId="s1:1" />);
-    act(() => { h.ptyOpts!.onSubagentTree?.([{ label: "Fix bug", status: "done", detail: "Done" }]); });
-    expect(useSubagents.getState().bySession["s1:1"]).toBeUndefined();
-    expect(useSubagents.getState().bySession.s1).toEqual([{ label: "Fix bug", status: "done", detail: "Done" }]);
   });
 });
 

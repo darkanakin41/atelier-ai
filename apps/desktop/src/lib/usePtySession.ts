@@ -6,7 +6,6 @@ import { AGENTS, type AgentId } from "./agents";
 import tauriTransport from "./SessionManager";
 import { base64ToBytes as fromBase64 } from "./dataUrlBase64";
 import { classifyScreen } from "./classifyScreen";
-import { joinWrappedLines, parseSubagentTree, type BufferLine, type SubagentNode } from "./subagentTree";
 import { statusTransport } from "./statusTransport";
 import { applyStatusEvent, clearPendingTool } from "./statusEventCorrelation";
 import { shouldStartStatusWatcher, shouldStopStatusWatcher } from "./statusWatcherLifecycle";
@@ -75,9 +74,6 @@ type Options = {
   onCwdChange?: (cwd: string) => void;
   /** Fires once, when the shell wrapper's OSC 777 ready marker is seen. */
   onShellReady?: () => void;
-  /** Debounced, re-derived from the full rendered scrollback on each classify
-   * tick — see parseSubagentTree. Only invoked for Claude agent sessions. */
-  onSubagentTree?: (nodes: SubagentNode[]) => void;
 };
 
 // True when `ptyId` still belongs to a leaf in some workspace's layout — i.e.
@@ -99,21 +95,6 @@ function readScreen(term: XTerm): string {
     lines.push(buf.getLine(i)?.translateToString(true) ?? "");
   }
   return lines.join("\n");
-}
-
-// Subagent spawn/complete markers can scroll off the viewport long before
-// the pane is closed, so tracking them needs the whole scrollback, not just
-// readScreen's visible rows. Rows xterm marks as wrapped (a narrow pane
-// wrapping one logical line onto several rows) are rejoined via
-// joinWrappedLines so SPAWN_RE sees the Task line whole.
-function readFullBuffer(term: XTerm): string {
-  const buf = term.buffer.active;
-  const lines: BufferLine[] = [];
-  for (let i = 0; i < buf.length; i++) {
-    const line = buf.getLine(i);
-    lines.push({ text: line?.translateToString(true) ?? "", isWrapped: line?.isWrapped ?? false });
-  }
-  return joinWrappedLines(lines);
 }
 
 export function usePtySession(
@@ -204,20 +185,13 @@ export function usePtySession(
         }
       };
 
-      // Claude's hooks (see commands::status_integration) only cover
-      // UserPromptSubmit/Stop/Notification — no subagent-level event — so
-      // Task-tool spawns/completions are read off the same rendered screen
-      // classifyScreen already relies on, independent of whether deterministic
-      // status hooks are installed.
-      const trackSubagents = options.agentSession && options.agentId === "claude";
-      const scanSubagents = () => {
-        options.onSubagentTree?.(parseSubagentTree(readFullBuffer(term)));
-      };
+      // Gates reclassifyBlockedOnly (see its comment above): only Claude
+      // agent sessions need the inline-permission-prompt fallback.
+      const isClaudeAgentSession = options.agentSession && options.agentId === "claude";
 
       const classifyTick = () => {
         if (shouldFallbackClassify()) reclassify();
-        else if (deterministic && trackSubagents) reclassifyBlockedOnly();
-        if (trackSubagents) scanSubagents();
+        else if (deterministic && isClaudeAgentSession) reclassifyBlockedOnly();
       };
 
       const scheduleClassify = () => {
@@ -230,12 +204,13 @@ export function usePtySession(
       const shouldFallbackClassify = () =>
         !deterministic && AGENTS[options.agentId]?.capabilities.supportsScreenClassifyFallback;
 
-      const shouldScheduleClassify = () => shouldFallbackClassify() || trackSubagents;
+      const shouldScheduleClassify = () => shouldFallbackClassify() || isClaudeAgentSession;
 
       // Scrollback replay above writes directly into the terminal, bypassing
-      // onData — schedule one tick so a restored pane's already-present Task
-      // markers populate the tree without waiting for new output.
-      if (trackSubagents) scheduleClassify();
+      // onData — schedule one tick so a restored pane's on-screen permission
+      // prompt seeds `lastEmitted`, otherwise reclassifyBlockedOnly can never
+      // detect the transition *out* of "blocked" on this fresh mount.
+      if (isClaudeAgentSession) scheduleClassify();
 
       const textDecoder = new TextDecoder();
       let detectionTail = "";          // rolling tail of last ~200 decoded chars
