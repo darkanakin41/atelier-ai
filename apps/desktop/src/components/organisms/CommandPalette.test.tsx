@@ -111,13 +111,44 @@ beforeEach(() => {
 describe("CommandPalette", () => {
   it("renders nothing when closed", () => {
     render(<CommandPalette {...DEFAULT_PROPS} open={false} />);
-    expect(screen.queryByRole("textbox", { name: "Search workspaces" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Search workspaces" })).not.toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("renders the search input when open", () => {
     render(<CommandPalette {...DEFAULT_PROPS} />);
-    expect(screen.getByRole("textbox", { name: "Search workspaces" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Search workspaces" })).toBeInTheDocument();
+  });
+
+  it("wires the input as a combobox controlling the results listbox", () => {
+    mockState.workspaces = [makeWorkspace({ id: "ws-1", name: "Alpha" })];
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    const input = screen.getByRole("combobox", { name: "Search workspaces" });
+    expect(input).toHaveAttribute("aria-expanded", "true");
+    expect(input).toHaveAttribute("aria-controls", "command-palette-list");
+    expect(input).toHaveAttribute("aria-autocomplete", "list");
+    expect(screen.getByRole("listbox")).toHaveAttribute("id", "command-palette-list");
+  });
+
+  it("sets aria-activedescendant to the active option's id and updates it on ArrowDown", () => {
+    mockState.workspaces = [
+      makeWorkspace({ id: "ws-1", name: "Alpha" }),
+      makeWorkspace({ id: "ws-2", name: "Beta" }),
+    ];
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    const input = screen.getByRole("combobox", { name: "Search workspaces" });
+    expect(input).toHaveAttribute("aria-activedescendant", "cp-opt-0");
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(input).toHaveAttribute("aria-activedescendant", "cp-opt-1");
+    const options = screen.getAllByRole("option");
+    expect(options[1]).toHaveAttribute("id", "cp-opt-1");
+  });
+
+  it("marks section headers as presentation so they are not exposed as listbox children", () => {
+    mockState.workspaces = [makeWorkspace({ id: "ws-1", name: "Alpha" })];
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    const header = screen.getByText("Workspaces").closest("li");
+    expect(header).toHaveAttribute("role", "presentation");
   });
 
   it("renders the palette content in a focus-trapping dialog", () => {
@@ -127,10 +158,19 @@ describe("CommandPalette", () => {
 
   it("shows an accurate empty state message with the query when no results match anywhere", () => {
     render(<CommandPalette {...DEFAULT_PROPS} />);
-    fireEvent.change(screen.getByRole("textbox", { name: "Search workspaces" }), {
+    fireEvent.change(screen.getByRole("combobox", { name: "Search workspaces" }), {
       target: { value: "zz" },
     });
     expect(screen.getByText('No matches for "zz"')).toBeInTheDocument();
+  });
+
+  it("collapses the combobox and clears aria-activedescendant when there are no results", () => {
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    const input = screen.getByRole("combobox", { name: "Search workspaces" });
+    fireEvent.change(input, { target: { value: "zz" } });
+    expect(input).toHaveAttribute("aria-expanded", "false");
+    expect(input).not.toHaveAttribute("aria-activedescendant");
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
   });
 
   it("shows workspace items", () => {
@@ -157,7 +197,7 @@ describe("CommandPalette", () => {
       makeWorkspace({ id: "ws-2", name: "Beta Project" }),
     ];
     render(<CommandPalette {...DEFAULT_PROPS} />);
-    fireEvent.change(screen.getByRole("textbox", { name: "Search workspaces" }), {
+    fireEvent.change(screen.getByRole("combobox", { name: "Search workspaces" }), {
       target: { value: "alpha" },
     });
     expect(screen.getByRole("option", { name: /alpha project/i })).toBeInTheDocument();
@@ -170,7 +210,7 @@ describe("CommandPalette", () => {
       makeWorkspace({ id: "ws-2", name: "API", folder: "/home/user/backend" }),
     ];
     render(<CommandPalette {...DEFAULT_PROPS} />);
-    fireEvent.change(screen.getByRole("textbox", { name: "Search workspaces" }), {
+    fireEvent.change(screen.getByRole("combobox", { name: "Search workspaces" }), {
       target: { value: "frontend" },
     });
     expect(screen.getByText("App")).toBeInTheDocument();
@@ -195,7 +235,7 @@ describe("CommandPalette", () => {
 
   it("shows the New workspace action when query matches", () => {
     render(<CommandPalette {...DEFAULT_PROPS} />);
-    fireEvent.change(screen.getByRole("textbox", { name: "Search workspaces" }), {
+    fireEvent.change(screen.getByRole("combobox", { name: "Search workspaces" }), {
       target: { value: "new" },
     });
     expect(screen.getByRole("option", { name: /new workspace/i })).toBeInTheDocument();
@@ -203,7 +243,7 @@ describe("CommandPalette", () => {
 
   it("hides the New workspace action when query does not match", () => {
     render(<CommandPalette {...DEFAULT_PROPS} />);
-    fireEvent.change(screen.getByRole("textbox", { name: "Search workspaces" }), {
+    fireEvent.change(screen.getByRole("combobox", { name: "Search workspaces" }), {
       target: { value: "zzz" },
     });
     expect(screen.queryByText("New workspace")).not.toBeInTheDocument();
@@ -211,7 +251,7 @@ describe("CommandPalette", () => {
 
   it("pressing Escape calls onClose", () => {
     render(<CommandPalette {...DEFAULT_PROPS} />);
-    fireEvent.keyDown(screen.getByRole("textbox", { name: "Search workspaces" }), { key: "Escape" });
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Search workspaces" }), { key: "Escape" });
     expect(DEFAULT_PROPS.onClose).toHaveBeenCalledTimes(1);
   });
 
@@ -221,7 +261,7 @@ describe("CommandPalette", () => {
       makeWorkspace({ id: "ws-2", name: "Beta" }),
     ];
     render(<CommandPalette {...DEFAULT_PROPS} />);
-    const input = screen.getByRole("textbox", { name: "Search workspaces" });
+    const input = screen.getByRole("combobox", { name: "Search workspaces" });
     fireEvent.keyDown(input, { key: "ArrowDown" });
     const options = screen.getAllByRole("option");
     expect(options[0]).toHaveAttribute("aria-selected", "false");
@@ -232,7 +272,7 @@ describe("CommandPalette", () => {
     mockState.workspaces = [makeWorkspace({ id: "ws-1", name: "Alpha" })];
     mockState.history = [makeSnapshot({ id: "ghost-1", name: "Ghost Project" })];
     render(<CommandPalette {...DEFAULT_PROPS} />);
-    const input = screen.getByRole("textbox", { name: "Search workspaces" });
+    const input = screen.getByRole("combobox", { name: "Search workspaces" });
     fireEvent.keyDown(input, { key: "ArrowDown" });
     const ghostOption = screen.getByRole("option", { name: /ghost project/i });
     expect(ghostOption).toHaveAttribute("aria-selected", "true");
@@ -243,7 +283,7 @@ describe("CommandPalette", () => {
     mockState.workspaces = [makeWorkspace({ id: "ws-1", name: "Alpha" })];
     mockState.history = [makeSnapshot({ id: "ghost-1", name: "Ghost Project", folder: "/old", agentId: "claude" })];
     render(<CommandPalette {...DEFAULT_PROPS} />);
-    const input = screen.getByRole("textbox", { name: "Search workspaces" });
+    const input = screen.getByRole("combobox", { name: "Search workspaces" });
     fireEvent.keyDown(input, { key: "ArrowDown" });
     await act(async () => {
       fireEvent.keyDown(input, { key: "Enter" });
@@ -254,7 +294,7 @@ describe("CommandPalette", () => {
   it("pressing ArrowUp does not go below the first item", () => {
     mockState.workspaces = [makeWorkspace()];
     render(<CommandPalette {...DEFAULT_PROPS} />);
-    const input = screen.getByRole("textbox", { name: "Search workspaces" });
+    const input = screen.getByRole("combobox", { name: "Search workspaces" });
     fireEvent.keyDown(input, { key: "ArrowUp" });
     const [first] = screen.getAllByRole("option");
     expect(first).toHaveAttribute("aria-selected", "true");
@@ -263,7 +303,7 @@ describe("CommandPalette", () => {
   it("pressing Enter on a workspace calls onSelectWorkspace and onClose", () => {
     mockState.workspaces = [makeWorkspace({ id: "ws-1" })];
     render(<CommandPalette {...DEFAULT_PROPS} />);
-    fireEvent.keyDown(screen.getByRole("textbox", { name: "Search workspaces" }), { key: "Enter" });
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Search workspaces" }), { key: "Enter" });
     expect(DEFAULT_PROPS.onSelectWorkspace).toHaveBeenCalledWith("ws-1");
     expect(DEFAULT_PROPS.onClose).toHaveBeenCalledTimes(1);
   });
@@ -319,7 +359,7 @@ describe("CommandPalette", () => {
 
   it("filters actions by query (settings query hides other actions)", () => {
     render(<CommandPalette {...DEFAULT_PROPS} />);
-    fireEvent.change(screen.getByRole("textbox", { name: "Search workspaces" }), {
+    fireEvent.change(screen.getByRole("combobox", { name: "Search workspaces" }), {
       target: { value: "settings" },
     });
     expect(screen.getByRole("option", { name: /open settings/i })).toBeInTheDocument();
@@ -403,7 +443,7 @@ describe("CommandPalette", () => {
 
   it("filters session actions by query", () => {
     render(<CommandPalette {...DEFAULT_PROPS} sessionActionsEnabled hasFocusedSession />);
-    fireEvent.change(screen.getByRole("textbox", { name: "Search workspaces" }), {
+    fireEvent.change(screen.getByRole("combobox", { name: "Search workspaces" }), {
       target: { value: "split" },
     });
     expect(screen.getByRole("option", { name: /split pane right/i })).toBeInTheDocument();
@@ -437,7 +477,7 @@ describe("CommandPalette", () => {
       mockState.workspaces = [makeWorkspace({ id: "ws-1", name: "My Project" })];
       mockMruState.entries = [makeEntry({ sessionName: "Fix the bug" })];
       render(<CommandPalette {...DEFAULT_PROPS} />);
-      fireEvent.change(screen.getByRole("textbox", { name: "Search workspaces" }), {
+      fireEvent.change(screen.getByRole("combobox", { name: "Search workspaces" }), {
         target: { value: "zzz-no-match" },
       });
       expect(screen.queryByText("Recent sessions")).not.toBeInTheDocument();
