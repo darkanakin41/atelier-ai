@@ -63,7 +63,7 @@ function hasClaudeBlockedPrompt(content: string, lower: string): boolean {
     lower.includes("ctrl+e to explain") ||
     lower.includes("review your answers") ||
     lower.includes("skip interview and plan immediately") ||
-    (hasSelectionPrompt(content) && hasClaudeYesNoChoice(content))
+    hasClaudeYesNoSelectionPrompt(content)
   );
 }
 
@@ -152,11 +152,12 @@ export function isOptionCursorLine(line: string): boolean {
   return OPTION_CURSOR.test(line.trim());
 }
 
-// Recognizes the line shapes Claude Code renders for a Yes/No permission
-// choice. "Exact" matches (plain "yes"/"no" or numbered "1. yes"/"2. no") are
-// distinguished from the "yes, and …"/"no, and tell claude …" variants, which
-// broaden scope or expect a follow-up message. Shared by classifyScreen's
-// blocked-prompt detection and permissionKeystrokes' arrow-key targeting.
+// Recognizes the line shapes Claude Code renders for a Yes/No or Allow/Deny
+// permission choice. "Exact" matches (plain "yes"/"no"/"allow"/"deny" or
+// numbered "1. yes"/"2. no") are distinguished from the "yes, and …"/
+// "no, and tell claude …"/"allow all edits …" variants, which broaden scope or
+// expect a follow-up message. Shared by classifyScreen's blocked-prompt
+// detection and permissionKeystrokes' arrow-key targeting.
 export function classifyYesNoOptionLine(
   line: string,
 ): { kind: YesNoOptionKind; isExact: boolean } | null {
@@ -171,15 +172,25 @@ export function classifyYesNoOptionLine(
     .trimStart()
     .replace(/^\d+\.\s*/, "")
     .toLowerCase();
-  if (trimmed === "yes") return { kind: "yes", isExact: true };
-  if (trimmed === "no") return { kind: "no", isExact: true };
-  if (trimmed.startsWith("yes")) return { kind: "yes", isExact: false };
-  if (trimmed.startsWith("no")) return { kind: "no", isExact: false };
+  if (trimmed === "yes" || trimmed === "allow") return { kind: "yes", isExact: true };
+  if (trimmed === "no" || trimmed === "deny") return { kind: "no", isExact: true };
+  if (trimmed.startsWith("yes") || trimmed.startsWith("allow")) return { kind: "yes", isExact: false };
+  if (trimmed.startsWith("no") || trimmed.startsWith("deny")) return { kind: "no", isExact: false };
   return null;
 }
 
-function hasClaudeYesNoChoice(content: string): boolean {
-  return content.split("\n").some((line) => classifyYesNoOptionLine(line) !== null);
+// A cursor-marked numbered line only counts as a live yes/no selection when
+// that SAME line is the one classifying as yes/no — checking "any cursor line
+// exists" and "any yes/no-worded line exists anywhere on screen" separately
+// (as this used to) lets an unrelated numbered menu (e.g. "❯ 1. Rebuild
+// index") pair up with unrelated narration elsewhere on screen (e.g. "Allowed
+// tools: Bash, Read") and falsely classify as blocked.
+function hasClaudeYesNoSelectionPrompt(content: string): boolean {
+  return content.split("\n").some((line) => {
+    const t = line.trim();
+    if (!isOptionCursorLine(t) || !/\d/.test(t) || !t.includes(".")) return false;
+    return classifyYesNoOptionLine(line) !== null;
+  });
 }
 
 function hasSpinnerActivity(content: string): boolean {
@@ -196,6 +207,19 @@ function hasSpinnerActivity(content: string): boolean {
   return false;
 }
 
+// The lead-in phrasing Claude Code uses for a permission/confirmation
+// question, lowercase. Shared by classifyScreen's own blocked-prompt
+// detection and permissionKeystrokes' arrow-key targeting (via
+// lastQuestionAnchorIndex) so both anchor on the same live prompt — an
+// unanchored region-of-the-whole-screen fallback risks matching a stale,
+// already-resolved prompt still sitting in the viewport instead of the
+// current one.
+const QUESTION_ANCHOR_PHRASES = ["do you want to", "would you like to", "can i get permission"];
+
+export function lastQuestionAnchorIndex(lower: string): number {
+  return Math.max(...QUESTION_ANCHOR_PHRASES.map((phrase) => lower.lastIndexOf(phrase)));
+}
+
 // Anchored to the LAST occurrence of the question (not the first) and
 // requires an actual cursor-marked line after it, not just the word "yes"
 // appearing anywhere in the rest of the screen — a resolved prompt's own
@@ -203,19 +227,12 @@ function hasSpinnerActivity(content: string): boolean {
 // choice still visible in the viewport) would otherwise keep this true
 // forever, leaving a pane stuck showing "blocked" after it was resolved.
 function hasConfirmationPrompt(lower: string): boolean {
-  const pos = Math.max(lower.lastIndexOf("do you want to"), lower.lastIndexOf("would you like to"));
+  const pos = lastQuestionAnchorIndex(lower);
   if (pos === -1) return false;
   return lower
     .slice(pos)
     .split("\n")
     .some((line) => isOptionCursorLine(line));
-}
-
-function hasSelectionPrompt(content: string): boolean {
-  return content.split("\n").some((line) => {
-    const t = line.trim();
-    return isOptionCursorLine(t) && /\d/.test(t) && t.includes(".");
-  });
 }
 
 // The prompt box is two ─── borders with ❯ between them.

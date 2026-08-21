@@ -113,6 +113,21 @@ describe("classifyScreen", () => {
       expect(classifyScreen(screen)).toBe("blocked");
     });
 
+    it("classifies a numbered Allow/Deny permission dialog as blocked", () => {
+      const screen =
+        "Can I get permission to run `...`?\n❯ 1. Allow\n  2. Deny\n  3. Type something.\n  4. Chat about this";
+      expect(classifyScreen(screen)).toBe("blocked");
+    });
+
+    it("does not classify an unrelated numbered menu next to 'Allow'-worded narration as blocked", () => {
+      // A cursor-marked numbered line and an "allow"/"deny"-worded line
+      // elsewhere on screen must belong to the SAME option for this to be a
+      // real yes/no choice — otherwise ordinary pane text like "Allowed
+      // tools: …" next to an unrelated numbered menu would falsely trip it.
+      const screen = "❯ 1. Rebuild index\n  2. Cancel\nAllowed tools: Bash, Read\n";
+      expect(classifyScreen(screen)).not.toBe("blocked");
+    });
+
     it("classifies a numbered selection under a plain '>' cursor as blocked, not just '❯'", () => {
       const screen = "Do you want to create dummy_permission_test2.txt?\n> 1. Yes\n  2. Yes, allow all edits during this session (shift+tab)\n  3. No";
       expect(classifyScreen(screen)).toBe("blocked");
@@ -211,5 +226,35 @@ describe("classifyYesNoOptionLine", () => {
 
   it("classifies an exact 'no' option with no cursor at all", () => {
     expect(classifyYesNoOptionLine("  3. No")).toEqual({ kind: "no", isExact: true });
+  });
+
+  it("classifies an exact 'allow' option as 'yes'", () => {
+    expect(classifyYesNoOptionLine("❯ 1. Allow")).toEqual({ kind: "yes", isExact: true });
+  });
+
+  it("classifies an exact 'deny' option as 'no'", () => {
+    expect(classifyYesNoOptionLine("  2. Deny")).toEqual({ kind: "no", isExact: true });
+  });
+
+  it("classifies a non-exact 'allow all edits…' variant as a non-exact 'yes'", () => {
+    expect(classifyYesNoOptionLine("  1. Allow all edits during this session")).toEqual({
+      kind: "yes",
+      isExact: false,
+    });
+  });
+
+  it("returns null for purely informational options like 'Type something.'", () => {
+    expect(classifyYesNoOptionLine("  3. Type something.")).toBeNull();
+  });
+
+  it("returns null for purely informational options like 'Chat about this'", () => {
+    expect(classifyYesNoOptionLine("  4. Chat about this")).toBeNull();
+  });
+
+  it("classifies a non-exact 'deny, and tell claude…' variant as a non-exact 'no'", () => {
+    expect(classifyYesNoOptionLine("  2. Deny, and tell Claude what to do differently")).toEqual({
+      kind: "no",
+      isExact: false,
+    });
   });
 });

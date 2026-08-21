@@ -95,4 +95,32 @@ describe("computeApprovalKeystrokes", () => {
     const screen = "❯ 1. Yes\n";
     expect(computeApprovalKeystrokes(screen, "deny")).toBeNull();
   });
+
+  it("selects the numbered 'Allow' option for approve, ignoring the informational options", () => {
+    const screen =
+      "Can I get permission to run `...`?\n❯ 1. Allow\n  2. Deny\n  3. Type something.\n  4. Chat about this\n";
+    expect(computeApprovalKeystrokes(screen, "approve")).toBe("1\r");
+  });
+
+  it("selects the numbered 'Deny' option for deny, ignoring the informational options", () => {
+    const screen =
+      "Can I get permission to run `...`?\n❯ 1. Allow\n  2. Deny\n  3. Type something.\n  4. Chat about this\n";
+    expect(computeApprovalKeystrokes(screen, "deny")).toBe("2\r");
+  });
+
+  it("anchors on the Allow/Deny permission wording, ignoring an earlier resolved prompt still in the viewport", () => {
+    const screen = [
+      "Do you want to proceed?",
+      "  1. Edit the file",
+      "  2. Skip",
+      "❯ 3. Yes",
+      "  4. No",
+      "",
+      "Can I get permission to run `rm -rf .`?",
+      "❯ 1. Allow",
+      "  2. Deny",
+    ].join("\n");
+    expect(computeApprovalKeystrokes(screen, "approve")).toBe("1\r");
+    expect(computeApprovalKeystrokes(screen, "deny")).toBe("2\r");
+  });
 });

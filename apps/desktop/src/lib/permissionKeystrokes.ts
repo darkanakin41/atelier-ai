@@ -1,12 +1,18 @@
 // Decides what to send to Claude Code's PTY for a human's Approve/Deny click
 // against a rendered permission prompt (PermissionGate). Only acts when the
-// prompt's shape is unambiguous — a cursor-marked Yes/No (or numbered Yes/No)
-// option list, the same shape classifyScreen's hasClaudeYesNoChoice/
-// hasSelectionPrompt already recognize. Returns null when the shape can't be
-// confidently read (no option list, or no visible cursor), so the caller
-// sends nothing rather than guess at keystrokes on someone's real session.
+// prompt's shape is unambiguous — a cursor-marked Yes/No or Allow/Deny
+// (or numbered) option list, the same shape classifyScreen's
+// hasClaudeYesNoSelectionPrompt already recognizes. Returns null when the
+// shape can't be confidently read (no option list, or no visible cursor), so
+// the caller sends nothing rather than guess at keystrokes on someone's real
+// session.
 
-import { classifyYesNoOptionLine, isOptionCursorLine, type YesNoOptionKind } from "./classifyScreen";
+import {
+  classifyYesNoOptionLine,
+  isOptionCursorLine,
+  lastQuestionAnchorIndex,
+  type YesNoOptionKind,
+} from "./classifyScreen";
 
 export type PermissionAction = "approve" | "deny";
 
@@ -38,7 +44,7 @@ function extractOptionNumber(line: string): string | undefined {
 // question line is present (e.g. a bare "Proceed?\n❯ Yes\n  No" shape).
 function currentPromptRegion(screen: string): string {
   const lower = screen.toLowerCase();
-  const idx = Math.max(lower.lastIndexOf("do you want to"), lower.lastIndexOf("would you like to"));
+  const idx = lastQuestionAnchorIndex(lower);
   return idx === -1 ? screen : screen.slice(idx);
 }
 
