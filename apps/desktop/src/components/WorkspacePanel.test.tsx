@@ -191,6 +191,7 @@ beforeEach(() => {
   capturedRunPanelProps.current = null;
   capturedAccountPickerProps.current = null;
   capturedPreviewPaneBodyProps.current = null;
+  capturedFileExplorerProps.current = null;
   mockInvoke.mockReset();
   mockInvoke.mockResolvedValue([]);
   mockReadGitDiff.mockReset();
@@ -424,6 +425,55 @@ describe("WorkspacePanel Files tab file open", () => {
     renderPanel();
     fireEvent.click(screen.getByText("files"));
     expect(capturedFileExplorerProps.current?.selectedPath).toBeUndefined();
+  });
+});
+
+describe("WorkspacePanel Files tab navigation", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("defaults the file explorer to the root on first open", () => {
+    renderPanel();
+    expect(capturedFileExplorerProps.current?.currentPath).toEqual([]);
+  });
+
+  it("does not jump to a git-status file's directory when switching to the Files tab", async () => {
+    vi.useFakeTimers();
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "read_git_status") {
+        return Promise.resolve({ "src/nested/deep/App.tsx": "M" });
+      }
+      return Promise.resolve(null);
+    });
+    renderPanel();
+
+    await act(async () => {
+      vi.advanceTimersByTime(300);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(capturedFileExplorerProps.current?.gitStatus).toEqual({ "src/nested/deep/App.tsx": "M" });
+
+    fireEvent.click(screen.getByText("files"));
+    expect(capturedFileExplorerProps.current?.currentPath).toEqual([]);
+  });
+
+  it("stays wherever the explorer was on subsequent tab switches", () => {
+    renderPanel();
+    fireEvent.click(screen.getByText("files"));
+
+    const onNavigate = capturedFileExplorerProps.current?.onNavigate as (path: string[]) => void;
+    act(() => {
+      onNavigate(["some", "folder"]);
+    });
+    expect(capturedFileExplorerProps.current?.currentPath).toEqual(["some", "folder"]);
+
+    fireEvent.click(screen.getByRole("button", { name: /preview/i }));
+    fireEvent.click(screen.getByText("files"));
+
+    expect(capturedFileExplorerProps.current?.currentPath).toEqual(["some", "folder"]);
   });
 });
 
