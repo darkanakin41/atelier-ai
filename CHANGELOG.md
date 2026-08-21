@@ -1,3 +1,13 @@
+## [2.1.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.1.0...v2.1.1) (2026-08-21)
+
+### Bug Fixes
+
+* **desktop:** notify on session exit in every workspace ([701df10](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/701df1055d2f2f3128be2c79c2410f85b01335f1))
+
+### Documentation
+
+* **changelog:** sync v2.1.0 [skip ci] ([8f7b100](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/8f7b1004a3325d4e77a16179877f91f52f9fdf47))
+
 ## [2.1.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.0.21...v2.1.0) (2026-08-21)
 
 ### Features
