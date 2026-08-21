@@ -5,7 +5,6 @@ import { invoke } from "@tauri-apps/api/core";
 import { toast } from "sonner";
 import { getPersisted, setPersisted } from "@/lib/lazyStorePersist";
 import { resolveLaunchOptions, type AgentId, type LaunchOptions } from "@/lib/agents";
-import { useSubagents } from "./subagents";
 import { useRecentFiles } from "./recentFiles";
 import { useProjects } from "./projects";
 import { projectLabel } from "@/lib/workspaceGroups";
@@ -668,7 +667,6 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
     useRecentFiles.getState().clear(id);
     for (const leaf of collectLeaves(removedLayout?.root ?? null)) {
       clearScrollback(leaf.session.scrollbackId);
-      useSubagents.getState().clear(leaf.session.sessionId);
     }
     const wasActive = get().activeId === id;
     const next = get().workspaces.filter((w) => w.id !== id);
@@ -908,7 +906,6 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
     if (nextLayouts) {
       void persistSessions(nextLayouts, get().restorable);
       clearScrollback(scrollbackId);
-      useSubagents.getState().clear(sessionId);
     }
     if (nextWorkspaces) void persistCache(nextWorkspaces);
   },

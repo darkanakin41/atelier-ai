@@ -1654,5 +1654,30 @@ describe("usePtySession", () => {
       await act(async () => { resolveRead(REPLAY_B64); });
       expect(term.write).not.toHaveBeenCalled();
     });
+
+    it("re-arms the blocked-fallback after replaying a pane that was left mid-permission-prompt", async () => {
+      // The replay bypasses onData, so nothing else would schedule a classify
+      // tick on a fresh mount — without one, reclassifyBlockedOnly's mount-local
+      // `lastEmitted` never gets seeded to "blocked", and the later transition
+      // out of it (once the prompt actually clears) would silently no-op.
+      vi.useFakeTimers();
+      readReturns(REPLAY_B64);
+      const term = makeFakeTerm();
+      term._setScreen(BLOCKED_FORM);
+      const ref = { current: term };
+      const onEvent = vi.fn();
+      renderHook(() =>
+        usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], scrollbackId: "sb-1", onEvent }),
+      );
+      await act(async () => {});
+      act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
+      expect(onEvent).toHaveBeenCalledWith("blocked");
+
+      onEvent.mockClear();
+      act(() => { term._setScreen(IDLE_COMPOSER); capturedDataHandler?.(BYTES); });
+      act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
+      expect(onEvent).toHaveBeenCalledWith("done");
+      vi.useRealTimers();
+    });
   });
 });
