@@ -1,3 +1,13 @@
+## [2.0.3](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.0.2...v2.0.3) (2026-08-21)
+
+### Documentation
+
+* **changelog:** sync v2.0.2 [skip ci] ([905b0e9](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/905b0e9389cd8db7992b2ea3598597eccf070f5b))
+
+### Code Refactors
+
+* **desktop:** extract InlineBanner molecule for the four duplicated top-banners ([13bbd0a](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/13bbd0aaa500daa4432cbf3800f5a61f80bb394e))
+
 ## [2.0.2](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.0.1...v2.0.2) (2026-08-21)
 
 ### Bug Fixes
