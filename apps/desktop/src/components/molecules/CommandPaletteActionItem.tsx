@@ -37,7 +37,7 @@ export function CommandPaletteActionItem({ item, isActive, query, onHover }: Pro
       >
         {highlightMatch(item.label, query)}
       </span>
-      <kbd className="rounded border border-border px-1.5 font-mono text-[9px] text-subtle-foreground">
+      <kbd className="rounded border border-border px-1.5 font-mono text-micro text-subtle-foreground">
         {item.hint}
       </kbd>
     </button>

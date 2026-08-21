@@ -23,7 +23,7 @@ export function ChangelogEntry({ entry }: { entry: ChangelogEntryType }) {
             {entry.version}
           </span>
         )}
-        <span className="font-mono text-[10px] text-subtle-foreground">{entry.date}</span>
+        <span className="font-mono text-micro text-subtle-foreground">{entry.date}</span>
       </div>
       <div className="mt-2">
         <Markdown>{entry.body}</Markdown>

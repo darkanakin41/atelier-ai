@@ -67,7 +67,7 @@ export function ImportSshHostsDialog({ open, onOpenChange }: Props) {
         )}
         {status === "error" && <ErrorBanner message="Failed to read ~/.ssh/config" onDismiss={load} />}
         {status === "ready" && candidates.length === 0 && (
-          <p className="font-mono text-[10px] text-subtle-foreground">
+          <p className="font-mono text-micro text-subtle-foreground">
             No new hosts found in ~/.ssh/config.
           </p>
         )}

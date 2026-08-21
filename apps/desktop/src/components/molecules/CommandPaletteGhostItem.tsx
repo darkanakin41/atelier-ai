@@ -39,7 +39,7 @@ export function CommandPaletteGhostItem({ item, isActive, query, onActivate, onH
         >
           {highlightMatch(item.name, query)}
         </span>
-        <span className="block truncate font-mono text-[10px] text-muted-foreground">
+        <span className="block truncate font-mono text-micro text-muted-foreground">
           {item.folder}
         </span>
       </span>

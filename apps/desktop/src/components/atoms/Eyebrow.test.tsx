@@ -8,7 +8,7 @@ describe("Eyebrow", () => {
     render(<Eyebrow>Label</Eyebrow>);
     const el = screen.getByText("Label");
     expect(el.tagName).toBe("SPAN");
-    expect(el.className).toContain("text-[9px]");
+    expect(el.className).toContain("text-micro");
     expect(el.className).toContain("tracking-[0.15em]");
     expect(el.className).toContain("uppercase");
     expect(el.className).toContain("font-mono");
@@ -17,7 +17,7 @@ describe("Eyebrow", () => {
   it("renders the md recipe when size='md'", () => {
     render(<Eyebrow size="md">Label</Eyebrow>);
     const el = screen.getByText("Label");
-    expect(el.className).toContain("text-[10px]");
+    expect(el.className).toContain("text-micro");
     expect(el.className).toContain("tracking-[0.12em]");
   });
 
@@ -26,7 +26,7 @@ describe("Eyebrow", () => {
     const el = screen.getByText("Label");
     expect(el.className).toContain("text-signal-amber");
     expect(el.className).toContain("font-mono");
-    expect(el.className).toContain("text-[9px]");
+    expect(el.className).toContain("text-micro");
   });
 
   it("forwards arbitrary span props", () => {
@@ -48,7 +48,7 @@ describe("Eyebrow", () => {
     const el = screen.getByText("Field label");
     expect(el.tagName).toBe("LABEL");
     expect(el.getAttribute("for")).toBe("some-field");
-    expect(el.className).toContain("text-[9px]");
+    expect(el.className).toContain("text-micro");
   });
 
   it.each([

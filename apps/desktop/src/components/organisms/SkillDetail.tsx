@@ -30,19 +30,19 @@ export function SkillDetail({ skill, serverAvailable, onBack, onInstall, onUpdat
       <button
         type="button"
         onClick={onBack}
-        className="flex items-center gap-1 px-3 py-2 font-mono text-[10px] text-muted-foreground hover:text-foreground"
+        className="flex items-center gap-1 px-3 py-2 font-mono text-micro text-muted-foreground hover:text-foreground"
       >
         <ChevronLeft className="size-3" /> back
       </button>
 
       <div className="px-4">
-        <h3 className="font-mono text-[13px] text-foreground">{skill.name}</h3>
+        <h3 className="font-mono text-base text-foreground">{skill.name}</h3>
         {skill.description && (
-          <p className="mt-0.5 font-mono text-[10px] text-muted-foreground">{skill.description}</p>
+          <p className="mt-0.5 font-mono text-micro text-muted-foreground">{skill.description}</p>
         )}
       </div>
 
-      <ConsoleCard className="mt-3 px-4 font-mono text-[10px]">
+      <ConsoleCard className="mt-3 px-4 font-mono text-micro">
         {serverAvailable && (
           <div className={cn(CONSOLE_ROW_DIVIDER, "flex items-center justify-between py-2")}>
             <span className="text-subtle-foreground">Server</span>
@@ -65,7 +65,7 @@ export function SkillDetail({ skill, serverAvailable, onBack, onInstall, onUpdat
           if (!loc?.present) {
             return (
               <button key={scope} type="button" onClick={() => onInstall(scope)}
-                className="rounded-sm border border-border bg-surface-1 px-3 py-2 text-left font-mono text-[10px] hover:bg-surface-2">
+                className="rounded-sm border border-border bg-surface-1 px-3 py-2 text-left font-mono text-micro hover:bg-surface-2">
                 Install to {scope}
               </button>
             );
@@ -73,7 +73,7 @@ export function SkillDetail({ skill, serverAvailable, onBack, onInstall, onUpdat
           if (serverHash != null && loc.hash !== serverHash) {
             return (
               <button key={scope} type="button" onClick={() => onUpdate(scope)}
-                className="rounded-sm border border-signal-amber/30 bg-surface-1 px-3 py-2 text-left font-mono text-[10px] text-signal-amber hover:bg-surface-2">
+                className="rounded-sm border border-signal-amber/30 bg-surface-1 px-3 py-2 text-left font-mono text-micro text-signal-amber hover:bg-surface-2">
                 Update {scope}
               </button>
             );
@@ -86,7 +86,7 @@ export function SkillDetail({ skill, serverAvailable, onBack, onInstall, onUpdat
             type="button"
             disabled={skill.server?.present || !localScope}
             onClick={() => localScope && onUpload(localScope)}
-            className="rounded-sm border border-border bg-surface-1 px-3 py-2 text-left font-mono text-[10px] hover:bg-surface-2 disabled:opacity-30"
+            className="rounded-sm border border-border bg-surface-1 px-3 py-2 text-left font-mono text-micro hover:bg-surface-2 disabled:opacity-30"
           >
             Upload to server
           </button>

@@ -57,7 +57,7 @@ export function Dashboard({ onOpenProject }: Props) {
   return (
     <div className="flex h-full w-full flex-col overflow-y-auto px-12 py-10">
       <p
-        className="mb-1 font-mono text-[10px] font-medium tracking-[0.25em] uppercase"
+        className="mb-1 font-mono text-micro font-medium tracking-[0.25em] uppercase"
         style={{ color: "var(--primary-dim)" }}
       >
         Dashboard
@@ -140,7 +140,7 @@ export function Dashboard({ onOpenProject }: Props) {
                 <MachineIndicator host={p.host} className="size-3.5 shrink-0 text-subtle-foreground" />
                 <span className="truncate font-mono text-sm font-semibold">{p.name}</span>
               </div>
-              <div className="flex items-center gap-3 font-mono text-[10px] text-subtle-foreground">
+              <div className="flex items-center gap-3 font-mono text-micro text-subtle-foreground">
                 <span>{stats?.count ?? 0} workspace{(stats?.count ?? 0) === 1 ? "" : "s"}</span>
                 {stats && stats.agents.length > 0 && (
                   <span className="truncate">{stats.agents.map((id) => AGENTS[id]?.label ?? id).join(", ")}</span>

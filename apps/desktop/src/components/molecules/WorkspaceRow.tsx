@@ -101,7 +101,7 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, blockedC
               next?.focus();
             }}
             className={cn(
-              "flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+              "flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-base transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
               active
                 ? "bg-muted text-foreground"
                 : "text-muted-foreground hover:bg-surface-2 hover:text-foreground",
@@ -109,11 +109,11 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, blockedC
           >
             <WorkspaceAvatar name={workspace.name} status={status} />
 
-            <div className="flex min-w-0 flex-1 flex-col">
-              <span className="flex items-center gap-1 truncate font-mono text-[13px]">
+            <div className="flex min-w-0 flex-1 flex-col leading-tight">
+              <span className="flex items-center gap-1 truncate font-mono text-base">
                 <span className="truncate">{workspace.name}</span>
               </span>
-              <span className="truncate font-mono text-[11px] text-subtle-foreground">
+              <span className="truncate font-mono text-xs text-subtle-foreground">
                 {workspaceSubtitle(
                   workspace.type,
                   AGENTS[workspace.agentId]?.label ?? workspace.agentId,
@@ -128,10 +128,10 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, blockedC
             )}
 
             {hasExited ? (
-              <span className="inline-flex size-3 items-center justify-center rounded-full bg-destructive text-[8px] font-bold text-destructive-foreground leading-none select-none">×</span>
+              <span className="inline-flex size-3 items-center justify-center rounded-full bg-destructive text-micro font-bold text-destructive-foreground leading-none select-none">×</span>
             ) : blockedCount > 0 ? (
               <span
-                className="rounded bg-signal-amber-glow px-1 font-mono text-[9px] font-semibold tabular-nums text-signal-amber pulse-running"
+                className="rounded bg-signal-amber-glow px-1 font-mono text-micro font-semibold tabular-nums text-signal-amber pulse-running"
                 title={`${blockedCount} session${blockedCount !== 1 ? "s" : ""} need you`}
               >
                 {blockedCount}
@@ -154,7 +154,7 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, blockedC
 
             {sessionCount > 1 && (
               <span
-                className="rounded px-1 font-mono text-[11px]"
+                className="rounded px-1 font-mono text-xs"
                 style={{ background: "var(--primary-glow)", color: "var(--primary)" }}
               >
                 {sessionCount}

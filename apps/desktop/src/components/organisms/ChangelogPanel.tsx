@@ -7,7 +7,7 @@ export function ChangelogPanel() {
 
   if (!latest) {
     return (
-      <p className="px-1 py-3 font-mono text-[10px] text-subtle-foreground">No changelog available.</p>
+      <p className="px-1 py-3 font-mono text-micro text-subtle-foreground">No changelog available.</p>
     );
   }
 
@@ -17,7 +17,7 @@ export function ChangelogPanel() {
         <Eyebrow tone="section">
           Current version
         </Eyebrow>
-        <span className="rounded border border-border px-1.5 py-0.5 font-mono text-[10px] text-foreground">
+        <span className="rounded border border-border px-1.5 py-0.5 font-mono text-micro text-foreground">
           {latest.version}
         </span>
       </div>

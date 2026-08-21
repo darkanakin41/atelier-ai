@@ -28,7 +28,7 @@ export function InlineBanner({ tone, children, onDismiss, dismissLabel = "Dismis
           type="button"
           onClick={onDismiss}
           aria-label={dismissLabel}
-          className="shrink-0 font-mono text-[9px] text-subtle-foreground transition-colors hover:text-foreground"
+          className="shrink-0 font-mono text-micro text-subtle-foreground transition-colors hover:text-foreground"
         >
           <X className="size-3" />
         </button>

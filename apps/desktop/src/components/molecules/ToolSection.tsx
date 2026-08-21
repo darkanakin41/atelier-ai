@@ -22,14 +22,14 @@ export function ToolSection({ label, status, error, collapsed, isEmpty, emptyLab
           {status === "idle" || status === "loading" ? (
             <div className="flex items-center gap-2 border-t border-border/60 px-3 py-2">
               <LoadingSpinner className="size-3" />
-              <span className="font-mono text-[10px] text-subtle-foreground">Loading…</span>
+              <span className="font-mono text-micro text-subtle-foreground">Loading…</span>
             </div>
           ) : status === "error" ? (
-            <p className="border-t border-border/60 px-3 py-2 font-mono text-[10px] text-destructive" title={error ?? ""}>
+            <p className="border-t border-border/60 px-3 py-2 font-mono text-micro text-destructive" title={error ?? ""}>
               Error.
             </p>
           ) : isEmpty ? (
-            <p className="border-t border-border/60 px-3 py-2 font-mono text-[10px] text-subtle-foreground">{emptyLabel}</p>
+            <p className="border-t border-border/60 px-3 py-2 font-mono text-micro text-subtle-foreground">{emptyLabel}</p>
           ) : (
             <ul className="flex flex-col">{children}</ul>
           )}

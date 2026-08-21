@@ -91,20 +91,20 @@ export function ShortcutsModal({ open, onClose }: Props) {
                           {keys.map((key, i) => (
                             <span key={i} className="flex items-center gap-1">
                               <kbd
-                                className="border border-border bg-surface-1 rounded px-1 font-mono text-[9px]"
+                                className="border border-border bg-surface-1 rounded px-1 font-mono text-micro"
                                 style={{ color: "var(--primary)" }}
                               >
                                 {key}
                               </kbd>
                               {i < keys.length - 1 && (
-                                <span className="font-mono text-[9px] text-subtle-foreground">{sep}</span>
+                                <span className="font-mono text-micro text-subtle-foreground">{sep}</span>
                               )}
                             </span>
                           ))}
                         </span>
                       </td>
                       <td className="py-2 align-middle">
-                        <span className="font-mono text-[10px] text-muted-foreground">{description}</span>
+                        <span className="font-mono text-micro text-muted-foreground">{description}</span>
                       </td>
                     </tr>
                   ))}

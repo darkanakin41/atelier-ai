@@ -69,6 +69,26 @@
     --color-surface-2: var(--surface-2);
     --color-surface-3: var(--surface-3);
 
+    /* Type scale — six steps replacing 11 accidental rendered sizes (8-20px
+       arbitrary values plus the Tailwind defaults). Overrides Tailwind's
+       own --text-xs/sm/base/lg/xl so every existing named-scale call site
+       picks up the new px values without touching the call sites themselves. */
+    --text-micro: 0.625rem;
+    /* Tailwind pairs its own text-xs/sm/base/lg/xl with a --text-*--line-height
+       ratio it keeps regardless of the font-size override above, so those five
+       stay managed. text-micro is a wholly new step with no such pair — without
+       one it renders with no line-height at all, so it gets one explicitly. */
+    --text-micro--line-height: var(--leading-micro);
+    --text-xs: 0.6875rem;
+    --text-sm: 0.75rem;
+    --text-base: 0.875rem;
+    --text-lg: 1rem;
+    --text-xl: 1.25rem;
+
+    --leading-micro: 1.2;
+    --leading-tight: 1.35;
+    --leading-normal: 1.55;
+
     --radius: var(--radius);
     --radius-sm: calc(var(--radius) * 0.75);
     --radius-md: var(--radius);

@@ -78,7 +78,7 @@ export function SshHostDialog({ open, onOpenChange, host }: Props) {
               autoFocus
               disabled={!!host}
             />
-            {errors.alias && <p className="font-mono text-[10px] text-destructive">{errors.alias}</p>}
+            {errors.alias && <p className="font-mono text-micro text-destructive">{errors.alias}</p>}
           </div>
 
           <div className="flex flex-col gap-2">
@@ -92,7 +92,7 @@ export function SshHostDialog({ open, onOpenChange, host }: Props) {
               placeholder="e.g. 10.0.0.1"
               className="font-mono text-xs"
             />
-            {errors.hostname && <p className="font-mono text-[10px] text-destructive">{errors.hostname}</p>}
+            {errors.hostname && <p className="font-mono text-micro text-destructive">{errors.hostname}</p>}
           </div>
 
           <div className="flex flex-col gap-2">
@@ -119,7 +119,7 @@ export function SshHostDialog({ open, onOpenChange, host }: Props) {
               placeholder="22"
               className="font-mono text-xs"
             />
-            {errors.port && <p className="font-mono text-[10px] text-destructive">{errors.port}</p>}
+            {errors.port && <p className="font-mono text-micro text-destructive">{errors.port}</p>}
           </div>
 
           <Button onClick={() => void submit()} disabled={!isValid}>

@@ -80,7 +80,7 @@ export function RemoteFolderPicker({ host, value, onChange }: Props) {
 
       <div className="h-44 overflow-y-auto rounded border border-border bg-muted/20">
         {state.status === "loading" && (
-          <div className="flex h-full items-center justify-center gap-2 font-mono text-[10px] text-subtle-foreground">
+          <div className="flex h-full items-center justify-center gap-2 font-mono text-micro text-subtle-foreground">
             <Loader2 className="size-3 animate-spin" />
             listing {browsePath}…
           </div>
@@ -89,7 +89,7 @@ export function RemoteFolderPicker({ host, value, onChange }: Props) {
         {state.status === "error" && (
           <div className="flex h-full flex-col items-center justify-center gap-1.5 px-4 text-center">
             <AlertCircle className="size-3.5 text-destructive" />
-            <p className="font-mono text-[10px] text-destructive">{state.message}</p>
+            <p className="font-mono text-micro text-destructive">{state.message}</p>
           </div>
         )}
 
@@ -99,7 +99,7 @@ export function RemoteFolderPicker({ host, value, onChange }: Props) {
               <DirEntry name=".." onNavigate={() => navigate("..")} />
             )}
             {state.dirs.length === 0 && (
-              <li className="px-2 py-1.5 font-mono text-[10px] text-subtle-foreground">
+              <li className="px-2 py-1.5 font-mono text-micro text-subtle-foreground">
                 no subdirectories
               </li>
             )}
@@ -113,7 +113,7 @@ export function RemoteFolderPicker({ host, value, onChange }: Props) {
       {value && (
         <div className="flex items-center gap-1.5">
           <FolderOpen className="size-3 shrink-0" style={{ color: "var(--pulse)" }} />
-          <span className="truncate font-mono text-[10px] text-muted-foreground">{value}</span>
+          <span className="truncate font-mono text-micro text-muted-foreground">{value}</span>
         </div>
       )}
     </div>

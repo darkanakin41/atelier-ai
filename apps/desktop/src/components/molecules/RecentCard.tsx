@@ -52,7 +52,7 @@ export function RecentCard({ snapshot, exists, running, pinned, index, onOpen, o
               <Pin className="size-2.5 shrink-0" style={{ color: "var(--primary)" }} />
             )}
           </div>
-          <span className="mt-0.5 truncate pl-3.5 font-mono text-[10px] text-subtle-foreground">
+          <span className="mt-0.5 truncate pl-3.5 font-mono text-micro text-subtle-foreground">
             {workspaceFolderLabel(snapshot.type, snapshot.folder)}
           </span>
         </button>

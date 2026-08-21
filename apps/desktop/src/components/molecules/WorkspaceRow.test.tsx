@@ -198,20 +198,20 @@ describe("WorkspaceRow", () => {
     expect(document.activeElement).toBe(buttons[1]);
   });
 
-  it("subtitle text has text-[11px] class", () => {
+  it("subtitle text has text-xs class", () => {
     const ws = makeWorkspace();
     const { container } = render(<WorkspaceRow {...DEFAULT_PROPS} workspace={ws} />);
     const subtitleSpans = container.querySelectorAll(".font-mono.truncate");
     const subtitle = subtitleSpans[1]; // The second span is the subtitle
-    expect(subtitle).toHaveClass("text-[11px]");
+    expect(subtitle).toHaveClass("text-xs");
   });
 
-  it("subtitle text does NOT have text-[8px] class", () => {
+  it("subtitle text does NOT have text-micro class", () => {
     const ws = makeWorkspace();
     const { container } = render(<WorkspaceRow {...DEFAULT_PROPS} workspace={ws} />);
     const subtitleSpans = container.querySelectorAll(".font-mono.truncate");
     const subtitle = subtitleSpans[1]; // The second span is the subtitle
-    expect(subtitle).not.toHaveClass("text-[8px]");
+    expect(subtitle).not.toHaveClass("text-micro");
   });
 });
 

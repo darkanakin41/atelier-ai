@@ -133,7 +133,7 @@ export function FileExplorer({
           <>
             <IconButton icon={ArrowLeft} onClick={navigateUp} title="Go up" />
             <span
-              className="min-w-0 flex-1 truncate font-mono text-[10px] text-muted-foreground"
+              className="min-w-0 flex-1 truncate font-mono text-micro text-muted-foreground"
               title={relativePath}
             >
               {currentPath[currentPath.length - 1]}
@@ -151,7 +151,7 @@ export function FileExplorer({
           <LoadingSpinner className="size-3" />
         </div>
       ) : error ? (
-        <p className="px-4 py-2 font-mono text-[10px] text-destructive" title={error}>
+        <p className="px-4 py-2 font-mono text-micro text-destructive" title={error}>
           Error reading directory.
         </p>
       ) : items.length === 0 ? (
@@ -169,7 +169,7 @@ export function FileExplorer({
                   {item.kind === "recent-header" && (
                     <div className="flex items-center gap-1 px-4 pt-1">
                       <Clock className="size-2.5 text-subtle-foreground" />
-                      <span className="font-mono text-[8px] tracking-[0.15em] uppercase text-subtle-foreground">Recent</span>
+                      <span className="font-mono text-micro tracking-[0.15em] uppercase text-subtle-foreground">Recent</span>
                     </div>
                   )}
 

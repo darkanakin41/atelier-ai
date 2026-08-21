@@ -305,14 +305,14 @@ function App() {
           </Button>
           <div className="flex items-center gap-1.5 border-l border-border/60 pl-1.5">
             <span
-              className="font-mono text-[10px] font-semibold tracking-[0.25em] uppercase"
+              className="font-mono text-micro font-semibold tracking-[0.25em] uppercase"
               style={{ color: "var(--primary-dim)" }}
             >
               ATELIER
             </span>
             {import.meta.env.DEV && (
               <span
-                className="rounded px-1 font-mono text-[8px] font-semibold tracking-[0.15em] uppercase"
+                className="rounded px-1 font-mono text-micro font-semibold tracking-[0.15em] uppercase"
                 style={{ background: "var(--primary-glow)", color: "var(--primary)" }}
               >
                 DEV
@@ -329,7 +329,7 @@ function App() {
                 type="button"
                 onClick={focusNextBlockedSession}
                 title="Cycle to the next session that needs you"
-                className="rounded-full bg-signal-amber-glow px-2 py-0.5 font-mono text-[10px] font-semibold text-signal-amber transition-colors hover:brightness-110"
+                className="rounded-full bg-signal-amber-glow px-2 py-0.5 font-mono text-micro font-semibold text-signal-amber transition-colors hover:brightness-110"
               >
                 {blockedSessionCount} need{blockedSessionCount === 1 ? "s" : ""} you
               </button>
@@ -360,7 +360,7 @@ function App() {
                 className="gap-1.5 px-2"
               >
                 <Tag className="size-4" />
-                <span className="font-mono text-[10px] tracking-wider">v{currentVersion}</span>
+                <span className="font-mono text-micro tracking-wider">v{currentVersion}</span>
               </Button>
             )}
             <div className="ml-1 border-l border-border/60 pl-1">
@@ -385,7 +385,7 @@ function App() {
           <div className="flex h-9 shrink-0 items-center justify-between border-b border-border bg-card/40 px-4">
             <div className="flex min-w-0 items-center gap-3">
               <span className="truncate font-mono text-xs font-semibold">{activeWorkspace.name}</span>
-              <span className="hidden truncate font-mono text-[10px] text-subtle-foreground sm:block">
+              <span className="hidden truncate font-mono text-micro text-subtle-foreground sm:block">
                 {activeWorkspace.folder}
               </span>
             </div>
@@ -485,7 +485,7 @@ function App() {
                  */}
                 {resizeMode && activeLayout && (
                   <div
-                    className="pointer-events-none absolute left-3 top-3 z-[100] flex items-center gap-1.5 rounded border bg-card/95 px-2 py-1 font-mono text-[9px] tracking-widest shadow-[var(--elevation-2)] backdrop-blur-sm"
+                    className="pointer-events-none absolute left-3 top-3 z-[100] flex items-center gap-1.5 rounded border bg-card/95 px-2 py-1 font-mono text-micro tracking-widest shadow-[var(--elevation-2)] backdrop-blur-sm"
                     style={{
                       borderColor: "color-mix(in srgb, var(--primary) 45%, transparent)",
                       color: "var(--primary)",

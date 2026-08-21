@@ -194,7 +194,7 @@ export function CodeViewer({ filename, path, remoteHost, hideHeader, onClose, on
       {!hideHeader && (
         <div className="flex shrink-0 items-center gap-1.5 border-b border-border px-2 py-1.5">
           <span
-            className="min-w-0 flex-1 truncate font-mono text-[9px] text-muted-foreground"
+            className="min-w-0 flex-1 truncate font-mono text-micro text-muted-foreground"
             title={path}
           >
             {filename}
@@ -227,11 +227,11 @@ export function CodeViewer({ filename, path, remoteHost, hideHeader, onClose, on
           </svg>
         </div>
       ) : isBinary ? (
-        <p className="px-3 py-2 font-mono text-[10px] text-muted-foreground">
+        <p className="px-3 py-2 font-mono text-micro text-muted-foreground">
           Binary file — preview not available
         </p>
       ) : error ? (
-        <p className="px-3 py-2 font-mono text-[10px] text-destructive" title={error}>
+        <p className="px-3 py-2 font-mono text-micro text-destructive" title={error}>
           {error}
         </p>
       ) : mdHtml !== null ? (
@@ -265,11 +265,11 @@ export function CodeViewer({ filename, path, remoteHost, hideHeader, onClose, on
                   height: vItem.size,
                 }}
               >
-                <span className="w-8 shrink-0 select-none pl-2 pr-3 text-right font-mono text-[9px] leading-5 text-subtle-foreground">
+                <span className="w-8 shrink-0 select-none pl-2 pr-3 text-right font-mono text-micro leading-5 text-subtle-foreground">
                   {vItem.index + 1}
                 </span>
                 <span
-                  className="pr-4 font-mono text-[10px] leading-5 whitespace-pre"
+                  className="pr-4 font-mono text-micro leading-5 whitespace-pre"
                   dangerouslySetInnerHTML={{ __html: lines[vItem.index] || " " }}
                 />
               </div>

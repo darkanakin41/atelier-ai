@@ -121,11 +121,11 @@ export function Sidebar({ onNewWorkspace, onOpenWorkspace, width, collapsed, onO
   return (
     <aside className="flex h-full shrink-0 flex-col bg-card" style={{ width }}>
       <div className="flex items-center justify-between px-4 pt-4 pb-1">
-        <span className="text-[9px] font-medium tracking-[0.2em] text-subtle-foreground uppercase">
+        <span className="text-micro font-medium tracking-[0.2em] text-subtle-foreground uppercase">
           Workspaces
         </span>
         {rollup && (
-          <span className="font-mono text-[9px] tracking-wide text-subtle-foreground">
+          <span className="font-mono text-micro tracking-wide text-subtle-foreground">
             {rollup}
           </span>
         )}
@@ -142,7 +142,7 @@ export function Sidebar({ onNewWorkspace, onOpenWorkspace, width, collapsed, onO
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
               placeholder="Filter…"
-              className="min-w-0 flex-1 bg-transparent font-mono text-[10px] text-foreground outline-none placeholder:text-subtle-foreground"
+              className="min-w-0 flex-1 bg-transparent font-mono text-micro text-foreground outline-none placeholder:text-subtle-foreground"
             />
           </div>
         </div>

@@ -126,7 +126,7 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace }: Props) {
             className="h-9 max-w-sm text-xl font-semibold"
             aria-label="Project name"
           />
-          <span className="flex items-center gap-1 font-mono text-[10px] text-subtle-foreground">
+          <span className="flex items-center gap-1 font-mono text-micro text-subtle-foreground">
             <MachineIndicator host={project.host} className="size-3.5" />
             {project.host ?? "This machine"}
           </span>
@@ -197,7 +197,7 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace }: Props) {
             <div className="flex flex-col gap-3 rounded border border-border bg-muted/10 p-3">
               <FormRow label="FOLDER">
                 {project.folders.length === 0 ? (
-                  <p className="font-mono text-[10px] text-muted-foreground">Add a folder above first.</p>
+                  <p className="font-mono text-micro text-muted-foreground">Add a folder above first.</p>
                 ) : (
                   <Select
                     value={newFolder}
@@ -257,7 +257,7 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace }: Props) {
         <section className="flex flex-col gap-2">
           <Eyebrow as="p" tone="section">Recent</Eyebrow>
           {recentHistory.length === 0 ? (
-            <p className="font-mono text-[10px] text-subtle-foreground">No history yet.</p>
+            <p className="font-mono text-micro text-subtle-foreground">No history yet.</p>
           ) : (
             <ul className="flex flex-col">
               {recentHistory.map((snap, i) => {

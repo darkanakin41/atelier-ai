@@ -41,9 +41,9 @@ export function CodeSearchBar({ query, onQueryChange, matchCount, currentIndex, 
         onKeyDown={handleKeyDown}
         placeholder="Find in file"
         aria-label="Find in file"
-        className="min-w-0 flex-1 bg-transparent font-mono text-[10px] text-foreground outline-none placeholder:text-subtle-foreground"
+        className="min-w-0 flex-1 bg-transparent font-mono text-micro text-foreground outline-none placeholder:text-subtle-foreground"
       />
-      <span className="shrink-0 font-mono text-[9px] text-subtle-foreground">
+      <span className="shrink-0 font-mono text-micro text-subtle-foreground">
         {matchCount > 0 ? `${currentIndex + 1}/${matchCount}` : query ? "0/0" : ""}
       </span>
       <IconButton icon={ChevronUp} onClick={onPrev} disabled={matchCount === 0} title="Previous match" />
