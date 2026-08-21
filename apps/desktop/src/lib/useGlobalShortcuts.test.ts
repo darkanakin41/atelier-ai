@@ -246,4 +246,84 @@ describe("useGlobalShortcuts", () => {
 
     select.remove();
   });
+
+  describe("overlay-owned keyboard", () => {
+    const overlayRoles = ["dialog", "alertdialog", "menu", "listbox"] as const;
+    let overlay: HTMLDivElement | undefined;
+
+    afterEach(() => {
+      overlay?.remove();
+      overlay = undefined;
+    });
+
+    it.each(overlayRoles)("Escape is a no-op while a %s is open", (role) => {
+      overlay = document.createElement("div");
+      overlay.setAttribute("role", role);
+      document.body.appendChild(overlay);
+
+      mockStore.layouts = { ws1: { activeSessionId: "s1" } };
+      const dispatchSpy = vi.spyOn(window, "dispatchEvent");
+      const { result } = render();
+      const handled = result.current(new KeyboardEvent("keydown", { key: "Escape" }));
+
+      expect(handled).toBe(false);
+      const dispatched = dispatchSpy.mock.calls.map((c: unknown[]) => (c[0] as Event).type);
+      expect(dispatched.some((t: string) => t.startsWith("focus-terminal:"))).toBe(false);
+
+      dispatchSpy.mockRestore();
+    });
+
+    it.each(overlayRoles)("'?' does not open the shortcuts modal while a %s is open", (role) => {
+      overlay = document.createElement("div");
+      overlay.setAttribute("role", role);
+      document.body.appendChild(overlay);
+
+      render();
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "?", bubbles: true }));
+      });
+
+      expect(options.setShortcutsOpen).not.toHaveBeenCalled();
+    });
+
+    it("does not gate the keyboard for an overlay that's mid-close (data-state=closed)", () => {
+      overlay = document.createElement("div");
+      overlay.setAttribute("role", "dialog");
+      overlay.setAttribute("data-state", "closed");
+      document.body.appendChild(overlay);
+
+      mockStore.layouts = { ws1: { activeSessionId: "s1" } };
+      const dispatchSpy = vi.spyOn(window, "dispatchEvent");
+      const { result } = render();
+      const handled = result.current(new KeyboardEvent("keydown", { key: "Escape" }));
+
+      expect(handled).toBe(true);
+      const dispatched = dispatchSpy.mock.calls.map((c: unknown[]) => (c[0] as Event).type);
+      expect(dispatched).toContain("focus-terminal:s1");
+
+      dispatchSpy.mockRestore();
+    });
+
+    it("Escape and '?' behave normally once the overlay closes", () => {
+      overlay = document.createElement("div");
+      overlay.setAttribute("role", "dialog");
+      document.body.appendChild(overlay);
+      overlay.remove();
+      overlay = undefined;
+
+      mockStore.layouts = { ws1: { activeSessionId: "s1" } };
+      const dispatchSpy = vi.spyOn(window, "dispatchEvent");
+      const { result } = render();
+      const handled = result.current(new KeyboardEvent("keydown", { key: "Escape" }));
+
+      expect(handled).toBe(true);
+      const dispatched = dispatchSpy.mock.calls.map((c: unknown[]) => (c[0] as Event).type);
+      expect(dispatched).toContain("focus-terminal:s1");
+      dispatchSpy.mockRestore();
+
+      const handledQuestionMark = result.current(new KeyboardEvent("keydown", { key: "?" }));
+      expect(handledQuestionMark).toBe(true);
+      expect(options.setShortcutsOpen).toHaveBeenCalledWith(true);
+    });
+  });
 });

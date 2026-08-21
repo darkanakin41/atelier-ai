@@ -54,10 +54,12 @@ export function useGlobalShortcuts({
       // identity just as often, defeating that component's React.memo.
       const activeLayout = activeId ? useWorkspaces.getState().layouts[activeId] : undefined;
       if (e.key === "Escape" && !e.ctrlKey && !e.altKey && !e.metaKey && activeLayout?.activeSessionId) {
+        if (overlayOwnsKeyboard()) return false;
         window.dispatchEvent(new Event(`focus-terminal:${activeLayout.activeSessionId}`));
         return true;
       }
       if (e.key === "?" && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        if (overlayOwnsKeyboard()) return false;
         setShortcutsOpen(true);
         return true;
       }
@@ -133,4 +135,15 @@ function isTypingTarget(el: Element | null): boolean {
   if (!el) return false;
   if (el instanceof HTMLElement && el.isContentEditable) return true;
   return el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT";
+}
+
+// Radix overlays (popovers, context menus, dialogs, menus, selects) own the
+// keyboard while open — they handle their own Escape dismiss + focus-restore-
+// to-trigger. Excluding [data-state=closed] matters because Presence keeps an
+// overlay mounted through its exit animation, so a still-animating-out node
+// would otherwise keep swallowing the next Escape/"?".
+function overlayOwnsKeyboard(): boolean {
+  return document.querySelector(
+    "[role=dialog]:not([data-state=closed]),[role=alertdialog]:not([data-state=closed]),[role=menu]:not([data-state=closed]),[role=listbox]:not([data-state=closed])",
+  ) !== null;
 }
