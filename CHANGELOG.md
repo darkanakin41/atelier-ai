@@ -1,3 +1,13 @@
+## [2.0.6](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.0.5...v2.0.6) (2026-08-21)
+
+### Documentation
+
+* **changelog:** sync v2.0.5 [skip ci] ([258d67f](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/258d67f14c7184b052165988a6080d614a12079b))
+
+### Code Refactors
+
+* **ui:** extract Eyebrow atom, consolidate 12 competing uppercase-label recipes ([5f7733a](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/5f7733a7036f42a7d8d90bd3dd17589b406060fe))
+
 ## [2.0.5](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.0.4...v2.0.5) (2026-08-21)
 
 ### Bug Fixes
