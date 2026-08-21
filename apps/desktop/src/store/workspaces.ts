@@ -256,8 +256,13 @@ type State = {
   // pane-tree "preview" Session kind (no PTY, no layout leaf involved).
   previewUrls: Record<string, string>;
   previewFocusRequest: Record<string, number>;
+  // A bump counter the app shell watches to uncollapse the side panel —
+  // shared by the Globe button and the dev-server-detected toast's "Open
+  // preview" action (#242), so both reveal a collapsed panel the same way.
+  panelRevealRequest: Record<string, number>;
   setDetectedPreviewUrl: (workspaceId: string, url: string) => void;
   openPreviewPane: (workspaceId: string, url?: string) => void;
+  revealPanel: (workspaceId: string) => void;
 
   load: () => Promise<void>;
   create: (input: { name: string; folder: string; folders?: string[]; agentId: AgentId; remoteHost?: string; projectId: string; env?: Record<string, string>; setup?: string; run?: string; launchDefaults?: LaunchOptions }) => Promise<string>;
@@ -527,6 +532,7 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
   previewDetections: {},
   previewUrls: {},
   previewFocusRequest: {},
+  panelRevealRequest: {},
 
   setDetectedPreviewUrl: (workspaceId, url) => {
     if (get().previewDetections[workspaceId] === url) return;
@@ -536,6 +542,7 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
       action: {
         label: "Open preview",
         onClick: () => {
+          useWorkspaces.getState().revealPanel(workspaceId);
           useWorkspaces.getState().openPreviewPane(workspaceId, url);
           toast.dismiss(id);
         },
@@ -553,6 +560,12 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
         previewDetections,
       };
     });
+  },
+
+  revealPanel: (workspaceId) => {
+    set((s) => ({
+      panelRevealRequest: { ...s.panelRevealRequest, [workspaceId]: (s.panelRevealRequest[workspaceId] ?? 0) + 1 },
+    }));
   },
 
   load: async () => {
@@ -692,6 +705,7 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
     const remainingPreviewDetections = omitKey(get().previewDetections, id);
     const remainingPreviewUrls = omitKey(get().previewUrls, id);
     const remainingPreviewFocusRequest = omitKey(get().previewFocusRequest, id);
+    const remainingPanelRevealRequest = omitKey(get().panelRevealRequest, id);
     useRecentFiles.getState().clear(id);
     for (const leaf of collectLeaves(removedLayout?.root ?? null)) {
       clearScrollback(leaf.session.scrollbackId);
@@ -707,6 +721,7 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
       previewDetections: remainingPreviewDetections,
       previewUrls: remainingPreviewUrls,
       previewFocusRequest: remainingPreviewFocusRequest,
+      panelRevealRequest: remainingPanelRevealRequest,
       activeId,
     });
     await persistCache(next);

@@ -1,4 +1,4 @@
-import { useEffect, useCallback, useState } from "react";
+import { useEffect, useCallback, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   PointerSensor,
@@ -81,6 +81,8 @@ function App() {
   const runScript = useWorkspaces((s) => s.runScript);
   const addLogSession = useWorkspaces((s) => s.addLogSession);
   const openPreviewPane = useWorkspaces((s) => s.openPreviewPane);
+  const revealPanel = useWorkspaces((s) => s.revealPanel);
+  const panelRevealRequest = useWorkspaces((s) => (activeId ? s.panelRevealRequest[activeId] ?? 0 : 0));
   const stepResize = useWorkspaces((s) => s.stepResize);
   const focusAdjacentPane = useWorkspaces((s) => s.focusAdjacentPane);
   const focusNextBlockedSession = useWorkspaces((s) => s.focusNextBlockedSession);
@@ -105,6 +107,17 @@ function App() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [panelCollapsed, setPanelCollapsed] = useState(true);
+  // Keyed by workspace id, not just the counter value — switching activeId to
+  // a workspace whose panelRevealRequest happens to differ from the previous
+  // workspace's must not itself read as a reveal request.
+  const panelRevealRequestRef = useRef({ workspaceId: activeId, value: panelRevealRequest });
+  useEffect(() => {
+    const prev = panelRevealRequestRef.current;
+    if (prev.workspaceId === activeId && panelRevealRequest !== prev.value) {
+      setPanelCollapsed(false);
+    }
+    panelRevealRequestRef.current = { workspaceId: activeId, value: panelRevealRequest };
+  }, [activeId, panelRevealRequest]);
   const [fullscreenSessionId, setFullscreenSessionId] = useState<string | undefined>(undefined);
   const [mainView, setMainView] = useState<MainView>({ kind: "workspace" });
   const viewingProject = useProjects((s) =>
@@ -473,7 +486,7 @@ function App() {
                         label="Open preview pane"
                         onClick={() => {
                           if (!activeId) return;
-                          setPanelCollapsed(false);
+                          revealPanel(activeId);
                           openPreviewPane(activeId);
                         }}
                       />
