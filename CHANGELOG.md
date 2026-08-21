@@ -1,3 +1,13 @@
+## [2.0.19](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.0.18...v2.0.19) (2026-08-21)
+
+### Bug Fixes
+
+* **desktop:** default agent panes to horizontal splits and warn on tiny panes ([de077fe](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/de077feb7edf888595686fdcb12878ae8f54db26))
+
+### Documentation
+
+* **changelog:** sync v2.0.18 [skip ci] ([0b164a9](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/0b164a90d93e3d99d450897341ff6447443b797c))
+
 ## [2.0.18](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.0.17...v2.0.18) (2026-08-21)
 
 ### Bug Fixes
