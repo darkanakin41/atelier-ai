@@ -290,7 +290,7 @@ export const SessionPane = memo(function SessionPane({
           label="Drag to reorder pane"
           size="sm"
           className={cn(
-            "touch-none p-0 hover:bg-transparent",
+            "touch-none p-0 hover:bg-transparent after:-inset-2",
             isFullscreen ? "cursor-default" : "cursor-grab active:cursor-grabbing",
           )}
           {...(!isFullscreen ? attributes : {})}
