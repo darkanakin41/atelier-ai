@@ -1,7 +1,6 @@
-import { LoadingSpinner } from "@/components/atoms/LoadingSpinner";
 import { ConsoleCard } from "@/components/atoms/ConsoleCard";
 import { ConsoleCardHeader } from "@/components/atoms/ConsoleCardHeader";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { AsyncStatusIndicator } from "@/components/molecules/AsyncStatusIndicator";
 
 type Props = {
   label: string;
@@ -21,19 +20,9 @@ export function ToolSection({ label, status, error, collapsed, isEmpty, emptyLab
       {!collapsed && (
         <div>
           {status === "idle" || status === "loading" ? (
-            <div className="flex items-center gap-2 border-t border-border/60 px-3 py-2">
-              <LoadingSpinner className="size-3" />
-              <span className="font-mono text-micro text-subtle-foreground">Loading…</span>
-            </div>
+            <AsyncStatusIndicator status="loading" className="border-t border-border/60" />
           ) : status === "error" ? (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <p tabIndex={0} className="border-t border-border/60 px-3 py-2 font-mono text-micro text-destructive">
-                  Error.
-                </p>
-              </TooltipTrigger>
-              <TooltipContent>{error ?? ""}</TooltipContent>
-            </Tooltip>
+            <AsyncStatusIndicator status="error" error={error} className="border-t border-border/60" />
           ) : isEmpty ? (
             <p className="border-t border-border/60 px-3 py-2 font-mono text-micro text-subtle-foreground">{emptyLabel}</p>
           ) : (

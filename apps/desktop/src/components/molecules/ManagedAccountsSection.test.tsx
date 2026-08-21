@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
+import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import userEvent from "@testing-library/user-event";
 import type { AccountMeta } from "@/lib/claudeAccounts";
 
@@ -55,6 +56,26 @@ beforeEach(() => {
 });
 
 describe("ManagedAccountsSection", () => {
+  it("shows a loading indicator while the account list is being fetched", () => {
+    let resolveList!: (accounts: AccountMeta[]) => void;
+    mockListLocal.mockReturnValue(new Promise((resolve) => (resolveList = resolve)));
+
+    render(<ManagedAccountsSection />);
+
+    expect(screen.getByText("Loading…")).toBeInTheDocument();
+    resolveList([]);
+  });
+
+  it("shows an error message when the account list fails to load", async () => {
+    mockListLocal.mockRejectedValue(new Error("network down"));
+
+    render(<ManagedAccountsSection />);
+
+    const errorEl = await screen.findByText("Error.");
+    errorEl.focus();
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("network down");
+  });
+
   it("renders local accounts once listLocalAccounts resolves", async () => {
     render(<ManagedAccountsSection />);
     expect(await screen.findByText("Work")).toBeInTheDocument();
