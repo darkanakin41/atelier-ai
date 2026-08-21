@@ -135,6 +135,11 @@ describe("WorkspacePaneLayer", () => {
     expect(getByTestId("pane-tree")).toBeInTheDocument();
   });
 
+  it("exposes the workspace name as an h1", () => {
+    const { getByRole } = render(<WorkspacePaneLayer {...baseProps} />);
+    expect(getByRole("heading", { level: 1, name: "WB" })).toBeInTheDocument();
+  });
+
   it("does not recompute collectLeaves on a re-render with referentially unchanged props (React.memo hit)", () => {
     paneTreeApi.collectLeaves.mockClear();
     const { rerender } = render(<WorkspacePaneLayer {...baseProps} />);

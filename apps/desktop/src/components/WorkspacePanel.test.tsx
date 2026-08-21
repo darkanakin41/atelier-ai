@@ -206,6 +206,13 @@ beforeEach(() => {
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
+describe("WorkspacePanel landmark", () => {
+  it("labels the aside landmark", () => {
+    renderPanel();
+    expect(screen.getByRole("complementary", { name: "Workspace tools" })).toBeInTheDocument();
+  });
+});
+
 describe("workspace config panel", () => {
   it("renders WorkspaceConfigPanel with the workspace id and folder for a local workspace", () => {
     renderPanel();

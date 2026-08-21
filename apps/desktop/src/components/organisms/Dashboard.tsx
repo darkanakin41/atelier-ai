@@ -56,12 +56,12 @@ export function Dashboard({ onOpenProject }: Props) {
 
   return (
     <div className="flex h-full w-full flex-col overflow-y-auto px-12 py-10">
-      <p
+      <h1
         className="mb-1 font-mono text-micro font-medium tracking-[0.25em] uppercase"
         style={{ color: "var(--primary-dim)" }}
       >
         Dashboard
-      </p>
+      </h1>
       <h2 className="mb-5 text-xl font-semibold tracking-tight">Your projects</h2>
 
       {isFirstRun && !creating && (

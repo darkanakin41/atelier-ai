@@ -47,6 +47,11 @@ describe("Dashboard", () => {
     expect(screen.getByText("Create your first project to get started.")).toBeInTheDocument();
   });
 
+  it("renders an h1 heading", () => {
+    render(<Dashboard {...DEFAULT_PROPS} />);
+    expect(screen.getByRole("heading", { level: 1, name: "Dashboard" })).toBeInTheDocument();
+  });
+
   it("hides the first-run hint when a project exists", () => {
     mockProjectsState.projects = [{ id: "p1", name: "Atelier" }];
     render(<Dashboard {...DEFAULT_PROPS} />);

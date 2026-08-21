@@ -36,7 +36,7 @@ export function SkillDetail({ skill, serverAvailable, onBack, onInstall, onUpdat
       </button>
 
       <div className="px-4">
-        <h3 className="font-mono text-base text-foreground">{skill.name}</h3>
+        <h2 className="font-mono text-base text-foreground">{skill.name}</h2>
         {skill.description && (
           <p className="mt-0.5 font-mono text-micro text-muted-foreground">{skill.description}</p>
         )}

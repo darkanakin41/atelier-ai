@@ -8,6 +8,11 @@ describe("SettingsSectionHeader", () => {
     expect(screen.getByText("Appearance")).toBeInTheDocument();
   });
 
+  it("renders the title as an h2", () => {
+    render(<SettingsSectionHeader title="Appearance" scope="machine" />);
+    expect(screen.getByRole("heading", { level: 2, name: "Appearance" })).toBeInTheDocument();
+  });
+
   it("renders the 'This machine' scope label", () => {
     render(<SettingsSectionHeader title="Appearance" scope="machine" />);
     expect(screen.getByText("This machine")).toBeInTheDocument();

@@ -18,6 +18,10 @@ describe("SkillDetail", () => {
     fireEvent.click(screen.getByRole("button", { name: "Install to user" }));
     expect(handlers.onInstall).toHaveBeenCalledWith("user");
   });
+  it("renders the skill name as an h2", () => {
+    render(<SkillDetail skill={base} {...handlers} />);
+    expect(screen.getByRole("heading", { level: 2, name: "pdf-tools" })).toBeInTheDocument();
+  });
   it("shows Update for a differing project location", () => {
     render(<SkillDetail skill={base} {...handlers} />);
     fireEvent.click(screen.getByRole("button", { name: "Update project" }));

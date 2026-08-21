@@ -138,6 +138,11 @@ describe("Sidebar (collapsed)", () => {
     render(<Sidebar {...DEFAULT_PROPS} />);
     expect(screen.getByRole("button", { name: "My Project" })).toBeInTheDocument();
   });
+
+  it("labels the aside landmark", () => {
+    render(<Sidebar {...DEFAULT_PROPS} />);
+    expect(screen.getByRole("complementary", { name: "Workspaces" })).toBeInTheDocument();
+  });
 });
 
 describe("Sidebar (expanded) hasFlagged", () => {
@@ -226,6 +231,12 @@ describe("Sidebar (expanded) empty state", () => {
     render(<Sidebar {...EXPANDED_PROPS} />);
     screen.getByText("New workspace").click();
     expect(DEFAULT_PROPS.onNewWorkspace).toHaveBeenCalled();
+  });
+
+  it("labels the aside landmark", () => {
+    mockWorkspaces = [];
+    render(<Sidebar {...EXPANDED_PROPS} />);
+    expect(screen.getByRole("complementary", { name: "Workspaces" })).toBeInTheDocument();
   });
 });
 

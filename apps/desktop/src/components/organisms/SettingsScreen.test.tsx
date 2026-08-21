@@ -82,7 +82,7 @@ beforeEach(() => {
 describe("SettingsScreen — existing settings", () => {
   it("renders the settings title", () => {
     renderSettings();
-    expect(screen.getByText("Settings")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Settings" })).toBeInTheDocument();
   });
 
   it("shows the current font size", () => {
@@ -213,6 +213,12 @@ describe("SettingsScreen notifications tab", () => {
     await user.click(screen.getByRole("tab", { name: /notifications/i }));
     return user;
   }
+
+  it("labels the notifications sub-groups as h2 headings", async () => {
+    await openNotificationsTab();
+    expect(screen.getByRole("heading", { level: 2, name: "Notify when" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Delivery" })).toBeInTheDocument();
+  });
 
   it("clicking System notification checkbox calls update with system toggled", async () => {
     const user = await openNotificationsTab();
