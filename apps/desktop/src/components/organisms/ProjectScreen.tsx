@@ -7,7 +7,7 @@ import { IconButton } from "@/components/atoms/IconButton";
 import { Eyebrow } from "@/components/atoms/Eyebrow";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { FormRow } from "@/components/molecules/FormRow";
+import { FormRow, formRowLabelId } from "@/components/molecules/FormRow";
 import { AgentPicker } from "@/components/molecules/AgentPicker";
 import { RecentCard } from "@/components/molecules/RecentCard";
 import { RemoteFolderPicker } from "@/components/RemoteFolderPicker";
@@ -173,11 +173,12 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace }: Props) {
         </section>
 
         <section className="flex flex-col gap-2">
-          <Eyebrow as="p" tone="section">Default agent</Eyebrow>
+          <Eyebrow as="p" id="project-default-agent-heading" tone="section">Default agent</Eyebrow>
           <AgentPicker
             variant="grid"
             selectedId={project.defaultAgentId}
             onSelect={(id) => void updateProject(project.id, { defaultAgentId: id })}
+            aria-labelledby="project-default-agent-heading"
           />
         </section>
 
@@ -194,7 +195,7 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace }: Props) {
 
           {creatingWorkspace && (
             <div className="flex flex-col gap-3 rounded border border-border bg-muted/10 p-3">
-              <FormRow label="FOLDER">
+              <FormRow label="FOLDER" htmlFor="project-new-workspace-folder">
                 {project.folders.length === 0 ? (
                   <p className="font-mono text-micro text-muted-foreground">Add a folder above first.</p>
                 ) : (
@@ -202,7 +203,7 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace }: Props) {
                     value={newFolder}
                     onValueChange={(v) => { setNewFolder(v); if (!newNameTouched) setNewName(basename(v)); }}
                   >
-                    <SelectTrigger className="w-full">
+                    <SelectTrigger id="project-new-workspace-folder" className="w-full">
                       <SelectValue placeholder="Pick a folder…" />
                     </SelectTrigger>
                     <SelectContent>
@@ -224,8 +225,13 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace }: Props) {
                   placeholder="Workspace name"
                 />
               </FormRow>
-              <FormRow label="AGENT">
-                <AgentPicker variant="grid" selectedId={newAgentId} onSelect={setNewAgentId} />
+              <FormRow label="AGENT" htmlFor="project-new-workspace-agent" groupLabel>
+                <AgentPicker
+                  variant="grid"
+                  selectedId={newAgentId}
+                  onSelect={setNewAgentId}
+                  aria-labelledby={formRowLabelId("project-new-workspace-agent")}
+                />
               </FormRow>
               <Button
                 disabled={!newFolder || !newName.trim()}

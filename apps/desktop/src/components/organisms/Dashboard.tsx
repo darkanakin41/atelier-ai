@@ -4,7 +4,7 @@ import { MachineIndicator } from "@/components/atoms/MachineIndicator";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { FormRow } from "@/components/molecules/FormRow";
+import { FormRow, formRowLabelId } from "@/components/molecules/FormRow";
 import { AgentPicker } from "@/components/molecules/AgentPicker";
 import { useProjects } from "@/store/projects";
 import { useWorkspaces } from "@/store/workspaces";
@@ -83,9 +83,9 @@ export function Dashboard({ onOpenProject }: Props) {
                 autoFocus
               />
             </FormRow>
-            <FormRow label="MACHINE">
+            <FormRow label="MACHINE" htmlFor="dashboard-new-project-machine">
               <Select value={machine} onValueChange={setMachine}>
-                <SelectTrigger className="w-full">
+                <SelectTrigger id="dashboard-new-project-machine" className="w-full">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -106,8 +106,13 @@ export function Dashboard({ onOpenProject }: Props) {
                 </SelectContent>
               </Select>
             </FormRow>
-            <FormRow label="DEFAULT AGENT">
-              <AgentPicker variant="grid" selectedId={agentId} onSelect={setAgentId} />
+            <FormRow label="DEFAULT AGENT" htmlFor="dashboard-new-project-agent" groupLabel>
+              <AgentPicker
+                variant="grid"
+                selectedId={agentId}
+                onSelect={setAgentId}
+                aria-labelledby={formRowLabelId("dashboard-new-project-agent")}
+              />
             </FormRow>
             <div className="flex gap-1.5">
               <Button disabled={!name.trim()} onClick={() => void submit()}>
