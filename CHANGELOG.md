@@ -1,3 +1,13 @@
+## [2.3.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.2.2...v2.3.0) (2026-08-22)
+
+### Features
+
+* **desktop:** reflect blocked and unread state on the tray icon and taskbar badge ([6291d62](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/6291d624f6928eb3221c8caaf77674ee5a6323ae))
+
+### Documentation
+
+* **changelog:** sync v2.2.2 [skip ci] ([727b507](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/727b507be76d052e8199aeee9f5923aa3feb5aa3))
+
 ## [2.2.2](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.2.1...v2.2.2) (2026-08-22)
 
 ### Bug Fixes
