@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { ToggleRow } from "@/components/molecules/ToggleRow";
 import { LaunchControls } from "@/components/molecules/LaunchControls";
 import { SettingsSectionHeader } from "@/components/molecules/SettingsSectionHeader";
+import { PreviewBrowserPathRow } from "@/components/molecules/PreviewBrowserPathRow";
 import { MachineAccounts } from "@/components/organisms/MachineAccounts";
 import { SshHostsTab } from "@/components/organisms/SshHostsTab";
 import { UsageTab } from "@/components/organisms/UsageTab";
@@ -174,6 +175,14 @@ export function SettingsScreen({
                     </SelectContent>
                   </Select>
                 </div>
+              </section>
+
+              <section className="flex flex-col gap-5 border-t border-border/40 pt-6">
+                <SettingsSectionHeader title="Preview" scope="machine" />
+                <PreviewBrowserPathRow
+                  value={settings.previewBrowserPath}
+                  onChange={(v) => settings.update({ previewBrowserPath: v })}
+                />
               </section>
 
               <section className="flex flex-col gap-5 border-t border-border/40 pt-6">

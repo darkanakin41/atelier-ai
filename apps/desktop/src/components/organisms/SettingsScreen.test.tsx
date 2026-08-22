@@ -14,6 +14,9 @@ beforeAll(() => {
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 
+const mockOpenDialog = vi.hoisted(() => vi.fn());
+vi.mock("@tauri-apps/plugin-dialog", () => ({ open: mockOpenDialog }));
+
 vi.mock("@tauri-apps/plugin-store", () => ({
   LazyStore: class {
     get = vi.fn().mockResolvedValue(null);
@@ -51,7 +54,12 @@ function renderSettings(onClose: () => void = vi.fn(), initialTab = "general") {
   return render(<Harness />);
 }
 
-function setupSettings(terminalFontSize: number, terminalTheme = "atelier-dark", telemetryEnabled = false) {
+function setupSettings(
+  terminalFontSize: number,
+  terminalTheme = "atelier-dark",
+  telemetryEnabled = false,
+  previewBrowserPath: string | undefined = undefined,
+) {
   vi.mocked(useSettings).mockReturnValue({
     defaultAgentId: "claude",
     terminalFontSize,
@@ -66,6 +74,7 @@ function setupSettings(terminalFontSize: number, terminalTheme = "atelier-dark",
       sound: false,
     },
     telemetryEnabled,
+    previewBrowserPath,
     loaded: true,
     load: vi.fn(),
     update: mockUpdate,
@@ -76,6 +85,7 @@ beforeEach(() => {
   mockUpdate.mockReset();
   toastError.mockReset();
   invoke.mockReset();
+  mockOpenDialog.mockReset();
   setupSettings(14);
   useAgentAvailability.setState({ availability: {}, checked: false });
 });
@@ -196,14 +206,45 @@ describe("SettingsScreen — default launch options", () => {
 });
 
 describe("SettingsScreen — general tab scope grouping", () => {
-  it("labels the Appearance, Launch Options, and Privacy sections as machine-local", () => {
+  it("labels the Appearance, Preview, Launch Options, and Privacy sections as machine-local", () => {
     renderSettings();
-    expect(screen.getAllByText("This machine")).toHaveLength(3);
+    expect(screen.getAllByText("This machine")).toHaveLength(4);
   });
 
   it("labels the Workspace Defaults section as synced", () => {
     renderSettings();
     expect(screen.getByText("Synced")).toBeInTheDocument();
+  });
+});
+
+describe("SettingsScreen — preview browser path", () => {
+  it("shows Auto-detected when no path is set", () => {
+    renderSettings();
+    expect(screen.getByText("Auto-detected")).toBeInTheDocument();
+  });
+
+  it("shows the saved path when set", () => {
+    setupSettings(14, "atelier-dark", false, "C:\\custom\\msedge.exe");
+    renderSettings();
+    expect(screen.getByText("C:\\custom\\msedge.exe")).toBeInTheDocument();
+  });
+
+  it("calls update with the picked path after browsing", async () => {
+    mockOpenDialog.mockResolvedValueOnce("C:\\picked\\msedge.exe");
+    const user = userEvent.setup();
+    renderSettings();
+    await user.click(screen.getByRole("button", { name: "Browse…" }));
+    await waitFor(() =>
+      expect(mockUpdate).toHaveBeenCalledWith({ previewBrowserPath: "C:\\picked\\msedge.exe" }),
+    );
+  });
+
+  it("calls update with undefined when reset is clicked", async () => {
+    setupSettings(14, "atelier-dark", false, "C:\\custom\\msedge.exe");
+    const user = userEvent.setup();
+    renderSettings();
+    await user.click(screen.getByRole("button", { name: "Reset to auto-detect" }));
+    expect(mockUpdate).toHaveBeenCalledWith({ previewBrowserPath: undefined });
   });
 });
 
