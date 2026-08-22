@@ -1,3 +1,13 @@
+## [2.3.3](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.3.2...v2.3.3) (2026-08-22)
+
+### Bug Fixes
+
+* **sidebar:** make the attention rollup readable and clickable ([8121a9b](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/8121a9bec906549682b35120a65610f0217669bc))
+
+### Documentation
+
+* **changelog:** sync v2.3.2 [skip ci] ([59586cb](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/59586cb7e99e3b8d8baa8b0e6dcc044537957d56))
+
 ## [2.3.2](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.3.1...v2.3.2) (2026-08-22)
 
 ### Bug Fixes
