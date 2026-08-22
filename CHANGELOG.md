@@ -1,3 +1,13 @@
+## [2.3.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.3.0...v2.3.1) (2026-08-22)
+
+### Bug Fixes
+
+* **desktop:** reconcile bell unread badge with session unread state ([cf46ccb](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/cf46ccb06fa3b8b3f1265c0d4ef961c9e592ca4d))
+
+### Documentation
+
+* **changelog:** sync v2.3.0 [skip ci] ([fa2c4e6](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/fa2c4e63c48c0e7387ae48dc5ecce76f63bae68e))
+
 ## [2.3.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.2.2...v2.3.0) (2026-08-22)
 
 ### Features
