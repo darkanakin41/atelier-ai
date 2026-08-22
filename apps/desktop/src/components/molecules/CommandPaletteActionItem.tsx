@@ -14,11 +14,11 @@ type ActionItem = {
 type Props = {
   item: ActionItem;
   isActive: boolean;
-  query: string;
+  matchIndices: number[];
   onHover: () => void;
 };
 
-export function CommandPaletteActionItem({ item, isActive, query, onHover }: Props) {
+export function CommandPaletteActionItem({ item, isActive, matchIndices, onHover }: Props) {
   const Icon = item.icon;
   return (
     <button
@@ -35,7 +35,7 @@ export function CommandPaletteActionItem({ item, isActive, query, onHover }: Pro
         className="flex-1 font-mono text-sm"
         style={{ color: isActive ? "var(--primary)" : undefined }}
       >
-        {highlightMatch(item.label, query)}
+        {highlightMatch(item.label, matchIndices)}
       </span>
       <kbd className="rounded border border-border px-1.5 font-mono text-micro text-subtle-foreground">
         {item.hint}

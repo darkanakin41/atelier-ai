@@ -15,12 +15,12 @@ type GhostItem = {
 type Props = {
   item: GhostItem;
   isActive: boolean;
-  query: string;
+  matchIndices: number[];
   onActivate: () => void;
   onHover: () => void;
 };
 
-export function CommandPaletteGhostItem({ item, isActive, query, onActivate, onHover }: Props) {
+export function CommandPaletteGhostItem({ item, isActive, matchIndices, onActivate, onHover }: Props) {
   return (
     <button
       type="button"
@@ -37,7 +37,7 @@ export function CommandPaletteGhostItem({ item, isActive, query, onActivate, onH
           className="block truncate font-mono text-sm font-medium"
           style={{ color: isActive ? "var(--primary)" : undefined }}
         >
-          {highlightMatch(item.name, query)}
+          {highlightMatch(item.name, matchIndices)}
         </span>
         <span className="block truncate font-mono text-micro text-muted-foreground">
           {item.folder}

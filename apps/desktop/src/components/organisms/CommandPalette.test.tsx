@@ -220,6 +220,47 @@ describe("CommandPalette", () => {
     expect(screen.queryByText("API")).not.toBeInTheDocument();
   });
 
+  it("finds a workspace by a fuzzy abbreviation that isn't a literal substring", () => {
+    mockState.workspaces = [makeWorkspace({ id: "ws-1", name: "claude-server" })];
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    fireEvent.change(screen.getByRole("combobox", { name: "Search workspaces" }), {
+      target: { value: "clsrv" },
+    });
+    expect(screen.getByRole("option", { name: /claude-server/i })).toBeInTheDocument();
+  });
+
+  it("ranks a higher-scoring name match above a lower-scoring one", () => {
+    mockState.workspaces = [
+      makeWorkspace({ id: "ws-1", name: "Zetapp", folder: "/home/user/zetapp" }),
+      makeWorkspace({ id: "ws-2", name: "App", folder: "/home/user/app" }),
+    ];
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    fireEvent.change(screen.getByRole("combobox", { name: "Search workspaces" }), {
+      target: { value: "app" },
+    });
+    const options = screen.getAllByRole("option");
+    expect(options[0]).toHaveTextContent("App");
+  });
+
+  it("does not highlight the name when only the folder matched", () => {
+    mockState.workspaces = [makeWorkspace({ id: "ws-1", name: "App", folder: "/home/user/frontend" })];
+    const { container } = render(<CommandPalette {...DEFAULT_PROPS} />);
+    fireEvent.change(screen.getByRole("combobox", { name: "Search workspaces" }), {
+      target: { value: "frontend" },
+    });
+    expect(screen.getByText("App")).toBeInTheDocument();
+    expect(container.querySelector("span[style*='primary']")).not.toBeInTheDocument();
+  });
+
+  it("treats a whitespace-only query the same as an empty one", () => {
+    mockState.workspaces = [makeWorkspace({ id: "ws-1", name: "Alpha" })];
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    fireEvent.change(screen.getByRole("combobox", { name: "Search workspaces" }), {
+      target: { value: "   " },
+    });
+    expect(screen.getByText("Alpha")).toBeInTheDocument();
+  });
+
   it("shows ghost items from history not present in current workspaces", () => {
     mockState.workspaces = [makeWorkspace({ id: "ws-live" })];
     mockState.history = [

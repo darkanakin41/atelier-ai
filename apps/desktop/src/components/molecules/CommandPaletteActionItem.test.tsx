@@ -28,7 +28,7 @@ function makeItem(overrides: Partial<ActionItem> = {}): ActionItem {
 const DEFAULT_PROPS = {
   item: makeItem(),
   isActive: false,
-  query: "",
+  matchIndices: [] as number[],
   onHover: vi.fn(),
 };
 
@@ -58,8 +58,8 @@ describe("CommandPaletteActionItem", () => {
     expect(onHover).toHaveBeenCalledTimes(1);
   });
 
-  it("highlights the matched substring of the label when a query is given", () => {
-    render(<CommandPaletteActionItem {...DEFAULT_PROPS} item={makeItem({ label: "Open Settings" })} query="settings" />);
+  it("highlights the matched characters of the label when matchIndices are given", () => {
+    render(<CommandPaletteActionItem {...DEFAULT_PROPS} item={makeItem({ label: "Open Settings" })} matchIndices={[5, 6, 7, 8, 9, 10, 11, 12]} />);
     const highlighted = screen.getByText("Settings");
     expect(highlighted.tagName).toBe("SPAN");
     expect(highlighted).toHaveStyle({ color: "var(--primary)" });

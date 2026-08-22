@@ -28,7 +28,7 @@ function makeItem(overrides: Partial<WorkspaceItem> = {}): WorkspaceItem {
 const DEFAULT_PROPS = {
   item: makeItem(),
   isActive: false,
-  query: "",
+  matchIndices: [] as number[],
   onActivate: vi.fn(),
   onHover: vi.fn(),
 };
@@ -47,17 +47,17 @@ describe("CommandPaletteWorkspaceItem", () => {
     expect(screen.getByText("Board")).toBeInTheDocument();
   });
 
-  it("highlights the matched substring of the name when a query is given", () => {
+  it("highlights the matched characters of the name when matchIndices are given", () => {
     const item = makeItem({ name: "My Project" });
-    render(<CommandPaletteWorkspaceItem {...DEFAULT_PROPS} item={item} query="proj" />);
+    render(<CommandPaletteWorkspaceItem {...DEFAULT_PROPS} item={item} matchIndices={[3, 4, 5, 6]} />);
     const highlighted = screen.getByText("Proj");
     expect(highlighted.tagName).toBe("SPAN");
     expect(highlighted).toHaveStyle({ color: "var(--primary)" });
   });
 
-  it("renders the name as plain text when the query is empty", () => {
+  it("renders the name as plain text when there are no matched indices", () => {
     const item = makeItem({ name: "My Project" });
-    const { container } = render(<CommandPaletteWorkspaceItem {...DEFAULT_PROPS} item={item} query="" />);
+    const { container } = render(<CommandPaletteWorkspaceItem {...DEFAULT_PROPS} item={item} matchIndices={[]} />);
     expect(container.querySelector("span[style*='primary']")).not.toBeInTheDocument();
   });
 });

@@ -17,12 +17,12 @@ export type WorkspaceItem = {
 type Props = {
   item: WorkspaceItem;
   isActive: boolean;
-  query: string;
+  matchIndices: number[];
   onActivate: () => void;
   onHover: () => void;
 };
 
-export function CommandPaletteWorkspaceItem({ item, isActive, query, onActivate, onHover }: Props) {
+export function CommandPaletteWorkspaceItem({ item, isActive, matchIndices, onActivate, onHover }: Props) {
   return (
     <button
       type="button"
@@ -39,7 +39,7 @@ export function CommandPaletteWorkspaceItem({ item, isActive, query, onActivate,
           className="flex items-center gap-1 truncate font-mono text-sm font-medium"
           style={{ color: isActive ? "var(--primary)" : undefined }}
         >
-          <span className="truncate">{highlightMatch(item.name, query)}</span>
+          <span className="truncate">{highlightMatch(item.name, matchIndices)}</span>
         </span>
         <span className="block truncate font-mono text-micro text-muted-foreground">
           {workspaceFolderLabel(item.type, item.folder)}

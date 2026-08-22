@@ -26,7 +26,7 @@ function makeItem(overrides: Partial<GhostItem> = {}): GhostItem {
 const DEFAULT_PROPS = {
   item: makeItem(),
   isActive: false,
-  query: "",
+  matchIndices: [] as number[],
   onActivate: vi.fn(),
   onHover: vi.fn(),
 };
@@ -52,8 +52,8 @@ describe("CommandPaletteGhostItem", () => {
     expect(onHover).toHaveBeenCalledTimes(1);
   });
 
-  it("highlights the matched substring of the name when a query is given", () => {
-    render(<CommandPaletteGhostItem {...DEFAULT_PROPS} item={makeItem({ name: "Old Project" })} query="old" />);
+  it("highlights the matched characters of the name when matchIndices are given", () => {
+    render(<CommandPaletteGhostItem {...DEFAULT_PROPS} item={makeItem({ name: "Old Project" })} matchIndices={[0, 1, 2]} />);
     const highlighted = screen.getByText("Old");
     expect(highlighted.tagName).toBe("SPAN");
     expect(highlighted).toHaveStyle({ color: "var(--primary)" });
