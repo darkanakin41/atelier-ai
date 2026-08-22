@@ -1,3 +1,13 @@
+## [2.3.4](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.3.3...v2.3.4) (2026-08-22)
+
+### Bug Fixes
+
+* **sidebar:** render projects with zero workspaces ([5823b08](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/5823b085067f79fad083860b8269237c73aa673f))
+
+### Documentation
+
+* **changelog:** sync v2.3.3 [skip ci] ([010af8a](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/010af8a2c5e778ea0ed85fd32cb76453b288ece4))
+
 ## [2.3.3](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.3.2...v2.3.3) (2026-08-22)
 
 ### Bug Fixes
