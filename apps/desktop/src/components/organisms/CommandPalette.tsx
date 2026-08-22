@@ -1,6 +1,26 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { Dialog as DialogPrimitive } from "radix-ui";
-import { Search, Settings, Plus, SquareTerminal, Bot, SplitSquareHorizontal, SplitSquareVertical, X, CircleHelp, ArrowRightCircle } from "lucide-react";
+import {
+  Search,
+  Settings,
+  Plus,
+  SquareTerminal,
+  Bot,
+  SplitSquareHorizontal,
+  SplitSquareVertical,
+  X,
+  CircleHelp,
+  ArrowRightCircle,
+  FolderKanban,
+  FileText,
+  Play,
+  Pin,
+  PinOff,
+  Bell,
+  BellOff,
+  Download,
+  Globe,
+} from "lucide-react";
 import { EmptyState } from "@/components/atoms/EmptyState";
 import { CommandPaletteWorkspaceItem, type WorkspaceItem } from "@/components/molecules/CommandPaletteWorkspaceItem";
 import { CommandPaletteGhostItem } from "@/components/molecules/CommandPaletteGhostItem";
@@ -10,13 +30,19 @@ import { CommandPaletteOptionRow } from "@/components/molecules/CommandPaletteOp
 import { CommandPaletteDivider } from "@/components/molecules/CommandPaletteDivider";
 import { CommandPaletteMruItem, type MruItem } from "@/components/molecules/CommandPaletteMruItem";
 import { Dialog, DialogOverlay, DialogPortal, DialogTitle } from "@/components/ui/dialog";
-import { useWorkspaces, findOrCreateProjectByFolder } from "@/store/workspaces";
+import { useWorkspaces, findOrCreateProjectByFolder, type Workspace } from "@/store/workspaces";
 import { useSessionMru } from "@/store/sessionMru";
 import { useCommandPaletteStore } from "@/store/commandPalette";
+import { useProjects } from "@/store/projects";
+import { useRecentFiles } from "@/store/recentFiles";
 import { fuzzyMatch } from "@/lib/fuzzyMatch";
 import { findLeaf } from "@/lib/paneTree";
 import { sessionKindLabel } from "@/lib/sessionKindIcon";
 import type { SessionStatus } from "@/lib/sessionStatus";
+import { fetchNpmScripts, fetchRunConfig, type NpmScriptsData, type RunConfig } from "@/lib/npmScripts";
+import { buildScriptInvocation } from "@/lib/buildScriptInvocation";
+import { exportWorkspace } from "@/lib/exportWorkspace";
+import { SETTINGS_TABS } from "@/lib/settingsTabs";
 import type { AgentId } from "@/lib/agents";
 import type { LucideIcon } from "lucide-react";
 
@@ -25,10 +51,12 @@ type Props = {
   onClose: () => void;
   onSelectWorkspace: (id: string) => void;
   onNewWorkspace: () => void;
-  onOpenSettings: () => void;
+  onOpenSettings: (tab?: string) => void;
+  onOpenProject?: (id: string) => void;
   onShowShortcuts: () => void;
   sessionActionsEnabled: boolean;
   hasFocusedSession: boolean;
+  activeWorkspace?: Workspace;
   onNewTerminalSession: () => void;
   onNewAgentSession: () => void;
   onSplitHorizontal: () => void;
@@ -57,6 +85,11 @@ function statusPrefixMatch(status: SessionStatus, query: string): boolean {
   return q.length > 0 && status.startsWith(q);
 }
 
+// Raycast-style prefixes: the first character of the query switches the
+// palette into a single-category mode instead of the default mixed view.
+type PrefixMode = "actions" | "projects" | "files" | "scripts" | null;
+const PREFIX_MODES: Record<string, PrefixMode> = { ">": "actions", "#": "projects", "/": "files", "!": "scripts" };
+
 // Cumulative start index of each group within the flat keyboard-nav space,
 // derived from group sizes so adding/removing a group can't desync the
 // per-item `data-index` values from `activeIndex`.
@@ -76,9 +109,11 @@ export function CommandPalette({
   onSelectWorkspace,
   onNewWorkspace,
   onOpenSettings,
+  onOpenProject,
   onShowShortcuts,
   sessionActionsEnabled,
   hasFocusedSession,
+  activeWorkspace,
   onNewTerminalSession,
   onNewAgentSession,
   onSplitHorizontal,
@@ -93,12 +128,26 @@ export function CommandPalette({
   const create = useWorkspaces((s) => s.create);
   const openWorkspace = useWorkspaces((s) => s.open);
   const jumpToSession = useWorkspaces((s) => s.jumpToSession);
+  const togglePin = useWorkspaces((s) => s.togglePin);
+  const toggleMute = useWorkspaces((s) => s.toggleMute);
+  const runScript = useWorkspaces((s) => s.runScript);
+  const openFile = useWorkspaces((s) => s.openFile);
+  const openPreviewPane = useWorkspaces((s) => s.openPreviewPane);
+  const revealPanel = useWorkspaces((s) => s.revealPanel);
   const mruEntries = useSessionMru((s) => s.entries);
+  const projects = useProjects((s) => s.projects);
+  const recentFiles = useRecentFiles((s) => (activeWorkspace ? s.files[activeWorkspace.id] : undefined)) ?? [];
 
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
+
+  // Scoped to the workspace that fetched it, so a late response for a
+  // workspace the user has since switched away from can never render (or
+  // run) as if it belonged to the now-active one.
+  const [npmScripts, setNpmScripts] = useState<{ workspaceId: string; data: NpmScriptsData } | null>(null);
+  const [runConfig, setRunConfig] = useState<RunConfig | null>(null);
 
   useEffect(() => {
     if (open) {
@@ -122,6 +171,41 @@ export function CommandPalette({
     const item = listRef.current?.querySelector(`[data-index="${activeIndex}"]`) as HTMLElement | undefined;
     item?.scrollIntoView({ block: "nearest" });
   }, [activeIndex]);
+
+  // Raycast-style prefix: the first non-space character of the query
+  // switches the palette into a single-category mode using the text after it.
+  // "/" is only treated as the files prefix while a workspace is active (the
+  // only time there's anything for it to show) — otherwise a remote
+  // workspace's POSIX folder search (e.g. typing "/home" to filter by path)
+  // would get silently hijacked into an always-empty Files mode.
+  const trimmedQuery = query.trim();
+  const prefixChar = trimmedQuery[0];
+  const prefixMode: PrefixMode = !trimmedQuery
+    ? null
+    : prefixChar === "/" && !activeWorkspace
+    ? null
+    : PREFIX_MODES[prefixChar] ?? null;
+  const rest = prefixMode ? trimmedQuery.slice(1).trimStart() : query;
+  const effectiveQuery = prefixMode ? rest : query;
+  const showDefault = prefixMode === null;
+
+  // Lazily loads the active workspace's npm scripts (and, for local
+  // workspaces, the OS run-config needed to invoke them) the first time the
+  // `!` scripts mode is entered for that workspace — cached per workspace id
+  // so switching back to a previously-loaded workspace doesn't refetch, and
+  // gated on the scripts mode itself so opening the palette never pays an
+  // IPC round-trip (an ssh one, for remote workspaces) the user didn't ask for.
+  useEffect(() => {
+    if (!open || !activeWorkspace || prefixMode !== "scripts") return;
+    if (npmScripts?.workspaceId === activeWorkspace.id) return;
+    const workspaceId = activeWorkspace.id;
+    fetchNpmScripts(activeWorkspace.folder, activeWorkspace.remoteHost)
+      .then((data) => setNpmScripts({ workspaceId, data }))
+      .catch(() => setNpmScripts({ workspaceId, data: { package_manager: "npm", scripts: [] } }));
+    if (!activeWorkspace.remoteHost) {
+      fetchRunConfig().then(setRunConfig).catch(() => {});
+    }
+  }, [open, activeWorkspace, prefixMode, npmScripts]);
 
   const liveIds = new Set(workspaces.map((w) => w.id));
 
@@ -147,23 +231,41 @@ export function CommandPalette({
       .filter((x): x is { item: T; score: number; matchScores: (number | null)[]; nameMatchIndices: number[] } => x !== null);
   }
 
+  // Scores `items` by a single label, converts each to an ActionItem via
+  // `toAction`, and records its highlight indices — the shared shape behind
+  // every action-shaped section (projects, files, scripts, settings/workspace
+  // actions, plain actions) so that plumbing lives in exactly one place.
+  function buildScoredActions<T>(items: T[], getLabel: (item: T) => string, toAction: (item: T) => ActionItem): ActionItem[] {
+    return scoreByMatchers(items, [(item) => fuzzyMatch(getLabel(item), effectiveQuery)])
+      .sort((a, b) => b.score - a.score)
+      .map(({ item, nameMatchIndices: matchIndices }) => {
+        const action = toAction(item);
+        nameMatchIndices.set(`action:${action.id}`, matchIndices);
+        return action;
+      });
+  }
+
   // Sessions stay searchable once a query is present — fuzzy-matched against
   // the session name and workspace name, and status-prefix-matched against
   // the live session status (so typing "blocked" finds whatever needs you) —
   // not just shown on an empty query. A session whose pane can no longer be
   // found (background workspace, closed session) can't be status-matched:
   // it only has the denormalized MRU snapshot, no live status to search.
-  const mruScored = scoreByMatchers(
-    mruEntries.filter((e) => liveIds.has(e.workspaceId)).map((e) => {
-      const leaf = findLeaf(layouts[e.workspaceId]?.root ?? null, e.sessionId);
-      return { ...e, status: leaf?.session.status, name: e.sessionName ?? sessionKindLabel(e.sessionKind) };
-    }),
-    [
-      (e) => fuzzyMatch(e.name, query),
-      (e) => fuzzyMatch(e.workspaceName, query),
-      (e) => (e.status && statusPrefixMatch(e.status, query) ? { score: STATUS_MATCH_SCORE, indices: [] } : null),
-    ],
-  );
+  // Gated on `showDefault` like every other mixed-view section — a "/"/"!"/etc.
+  // prefix mode isolates its own category and hides sessions entirely.
+  const mruScored = showDefault
+    ? scoreByMatchers(
+        mruEntries.filter((e) => liveIds.has(e.workspaceId)).map((e) => {
+          const leaf = findLeaf(layouts[e.workspaceId]?.root ?? null, e.sessionId);
+          return { ...e, status: leaf?.session.status, name: e.sessionName ?? sessionKindLabel(e.sessionKind) };
+        }),
+        [
+          (e) => fuzzyMatch(e.name, effectiveQuery),
+          (e) => fuzzyMatch(e.workspaceName, effectiveQuery),
+          (e) => (e.status && statusPrefixMatch(e.status, effectiveQuery) ? { score: STATUS_MATCH_SCORE, indices: [] } : null),
+        ],
+      )
+    : [];
   // Cross-group ranking deliberately excludes the workspace-name matcher
   // (index 1): it scores identically to the workspace group's own name match
   // on the same query, so including it would always tie — and a tie hands
@@ -198,8 +300,10 @@ export function CommandPalette({
   // most-recently-opened using history order (or plain recency when the
   // query is empty and every score ties at 0).
   const historyOrder = new Map(history.map((h, i) => [h.id, i]));
-  const wsScored = scoreByMatchers(workspaces, [(w) => fuzzyMatch(w.name, query), (w) => fuzzyMatch(w.folder, query)])
-    .sort((a, b) => b.score - a.score || (historyOrder.get(a.item.id) ?? Infinity) - (historyOrder.get(b.item.id) ?? Infinity));
+  const wsScored = showDefault
+    ? scoreByMatchers(workspaces, [(w) => fuzzyMatch(w.name, effectiveQuery), (w) => fuzzyMatch(w.folder, effectiveQuery)])
+        .sort((a, b) => b.score - a.score || (historyOrder.get(a.item.id) ?? Infinity) - (historyOrder.get(b.item.id) ?? Infinity))
+    : [];
   const wsTopScore = wsScored.length > 0 ? wsScored[0].score : -Infinity;
   const wsItems: Item[] = wsScored.map(({ item: w, nameMatchIndices: indices }) => {
     nameMatchIndices.set(`ws:${w.id}`, indices);
@@ -221,26 +325,28 @@ export function CommandPalette({
   // above), while wsTopScore is the workspace's full name/folder score. A
   // session found only via its workspace's name should never outrank that
   // exact workspace.
-  const mruFirst = query.trim() === "" || mruTopScore >= wsTopScore;
+  const mruFirst = effectiveQuery.trim() === "" || mruTopScore >= wsTopScore;
 
   // Ghost items: workbench history entries not currently in workspaces
-  const ghostItems: Item[] = scoreByMatchers(
-    history.filter((h) => !liveIds.has(h.id)),
-    [(h) => fuzzyMatch(h.name, query), (h) => fuzzyMatch(h.folder, query)],
-  )
-    .sort((a, b) => b.score - a.score)
-    .map(({ item: h, nameMatchIndices: indices }) => {
-      nameMatchIndices.set(`ghost:${h.id}`, indices);
-      return {
-        kind: "ghost",
-        id: h.id,
-        name: h.name,
-        folder: h.folder,
-        remoteHost: h.remoteHost,
-        agentId: h.agentId,
-        projectId: h.projectId,
-      };
-    });
+  const ghostItems: Item[] = showDefault
+    ? scoreByMatchers(
+        history.filter((h) => !liveIds.has(h.id)),
+        [(h) => fuzzyMatch(h.name, effectiveQuery), (h) => fuzzyMatch(h.folder, effectiveQuery)],
+      )
+        .sort((a, b) => b.score - a.score)
+        .map(({ item: h, nameMatchIndices: indices }) => {
+          nameMatchIndices.set(`ghost:${h.id}`, indices);
+          return {
+            kind: "ghost",
+            id: h.id,
+            name: h.name,
+            folder: h.folder,
+            remoteHost: h.remoteHost,
+            agentId: h.agentId,
+            projectId: h.projectId,
+          };
+        })
+    : [];
 
   const mkAction = (id: string, label: string, hint: string, icon: LucideIcon, fn: () => void): ActionItem => ({
     kind: "action",
@@ -251,6 +357,31 @@ export function CommandPalette({
     onSelect: () => { onClose(); fn(); },
   });
 
+  const projectItems: Item[] = onOpenProject && (showDefault || prefixMode === "projects")
+    ? buildScoredActions(projects, (p) => p.name, (p) =>
+        mkAction(`project-${p.id}`, p.name, p.host ?? "local", FolderKanban, () => onOpenProject(p.id)),
+      )
+    : [];
+
+  const fileItems: Item[] = prefixMode === "files" && activeWorkspace
+    ? buildScoredActions(recentFiles, (f) => f.name, (f) =>
+        mkAction(`file-${f.path}`, f.name, "", FileText, () => openFile(activeWorkspace.id, f)),
+      )
+    : [];
+
+  const scriptItems: Item[] = prefixMode === "scripts" && activeWorkspace && npmScripts?.workspaceId === activeWorkspace.id
+    ? buildScoredActions(npmScripts.data.scripts, (s) => s.name, (s) =>
+        mkAction(`script-${s.name}`, s.name, "", Play, () => {
+          const spec = buildScriptInvocation(s.name, `${npmScripts.data.package_manager} run ${s.name}`, {
+            remoteHost: activeWorkspace.remoteHost,
+            folder: activeWorkspace.folder,
+            runConfig,
+          });
+          if (spec) runScript(activeWorkspace.id, spec);
+        }),
+      )
+    : [];
+
   const goToNextBlockedAction = mkAction(
     "go-to-next-blocked",
     "Go to next agent that needs you",
@@ -259,9 +390,41 @@ export function CommandPalette({
     onGoToNextBlocked,
   );
 
+  // Only reachable while there's an active workspace — pin/mute/export and the
+  // preview pane all act on a specific workspace, unlike the other global
+  // actions below. Rename is deliberately not offered here: it's the only
+  // action needing free-text input, and window.prompt isn't implemented in
+  // Tauri's WebKit-based webviews — the existing sidebar-row inline rename
+  // stays the one way to rename a workspace.
+  const workspaceActions: ActionItem[] = activeWorkspace
+    ? [
+        mkAction(
+          "toggle-pin",
+          activeWorkspace.pinned ? "Unpin workspace" : "Pin workspace",
+          "",
+          activeWorkspace.pinned ? PinOff : Pin,
+          () => void togglePin(activeWorkspace.id),
+        ),
+        mkAction(
+          "toggle-mute",
+          activeWorkspace.muted ? "Unmute notifications" : "Mute notifications",
+          "",
+          activeWorkspace.muted ? Bell : BellOff,
+          () => void toggleMute(activeWorkspace.id),
+        ),
+        mkAction("export-workspace", "Export workspace…", "", Download, () => void exportWorkspace(activeWorkspace)),
+        mkAction("open-preview-pane", "Open preview pane", "", Globe, () => {
+          revealPanel(activeWorkspace.id);
+          openPreviewPane(activeWorkspace.id);
+        }),
+      ]
+    : [];
+
+  const settingsActions: ActionItem[] = SETTINGS_TABS.map((tab) =>
+    mkAction(`settings-${tab.id}`, `Settings: ${tab.label}`, "", tab.icon, () => onOpenSettings(tab.id)),
+  );
+
   const allActions: ActionItem[] = [
-    // Ranked first among actions whenever something needs you — otherwise it's just another action.
-    ...(blockedSessionCount > 0 ? [goToNextBlockedAction] : []),
     mkAction("settings", "Open Settings", "", Settings, onOpenSettings),
     mkAction("new", "New workspace", "Ctrl+Shift+N", Plus, onNewWorkspace),
     ...(sessionActionsEnabled
@@ -278,28 +441,19 @@ export function CommandPalette({
         ]
       : []),
     mkAction("shortcuts", "Show Keyboard Shortcuts", "?", CircleHelp, onShowShortcuts),
+    ...workspaceActions,
+    ...settingsActions,
+    // Ranked first among actions whenever something needs you (see needsYouItems
+    // below) — otherwise it's just another action, appended last.
     ...(blockedSessionCount > 0 ? [] : [goToNextBlockedAction]),
   ];
-  const actionItems: Item[] = allActions.filter((a) => {
-    const labelMatch = fuzzyMatch(a.label, query);
-    if (!labelMatch) return false;
-    nameMatchIndices.set(`action:${a.id}`, labelMatch.indices);
-    return true;
-  });
+  const actionItems: Item[] = showDefault || prefixMode === "actions"
+    ? buildScoredActions(allActions, (a) => a.label, (a) => a)
+    : [];
 
-  // Section order follows mruFirst so the flat keyboard-nav space (and its
-  // Enter target) always matches what's rendered first on screen.
-  const mruSection = { key: "mru", label: "Recent sessions", items: mruItems };
-  const wsSection = { key: "workspace", label: "Workspaces", items: wsItems };
-  const sections = [
-    ...(mruFirst ? [mruSection, wsSection] : [wsSection, mruSection]),
-    { key: "ghost", label: "Recent", items: ghostItems },
-    { key: "action", label: "Actions", items: actionItems },
-  ];
-  const sectionStarts = groupOffsets(sections.map((s) => s.items.length));
-
-  const items: Item[] = sections.flatMap((s) => s.items);
-  const selected = items.length > 0 ? Math.min(activeIndex, items.length - 1) : -1;
+  const needsYouItems: Item[] = (showDefault || prefixMode === "actions") && blockedSessionCount > 0
+    ? buildScoredActions([goToNextBlockedAction], (a) => a.label, (a) => a)
+    : [];
 
   // Recreates a deleted workspace from its history entry, resolving a
   // project for it (reusing the original if the snapshot predates projects)
@@ -311,6 +465,79 @@ export function CommandPalette({
     openWorkspace(id);
     onClose();
   }
+
+  type Section = {
+    key: string;
+    header: string | null;
+    items: Item[];
+    renderItem: (item: Item, index: number, isActive: boolean) => React.ReactNode;
+  };
+
+  const renderMru = (item: Item, i: number, isActive: boolean) => {
+    const mru = item as MruItem;
+    return (
+      <CommandPaletteMruItem
+        item={mru}
+        isActive={isActive}
+        matchIndices={nameMatchIndices.get(`mru:${mru.workspaceId}:${mru.sessionId}`) ?? []}
+        onActivate={() => { jumpToSession(mru.workspaceId, mru.sessionId); onClose(); }}
+        onHover={() => setActiveIndex(i)}
+      />
+    );
+  };
+  const renderWs = (item: Item, i: number, isActive: boolean) => {
+    const ws = item as WorkspaceItem;
+    return (
+      <CommandPaletteWorkspaceItem
+        item={ws}
+        isActive={isActive}
+        matchIndices={nameMatchIndices.get(`ws:${ws.id}`) ?? []}
+        onActivate={() => { onSelectWorkspace(ws.id); onClose(); }}
+        onHover={() => setActiveIndex(i)}
+      />
+    );
+  };
+  const renderGhost = (item: Item, i: number, isActive: boolean) => {
+    const ghost = item as GhostItem;
+    return (
+      <CommandPaletteGhostItem
+        item={ghost}
+        isActive={isActive}
+        matchIndices={nameMatchIndices.get(`ghost:${ghost.id}`) ?? []}
+        onActivate={() => void openGhost(ghost)}
+        onHover={() => setActiveIndex(i)}
+      />
+    );
+  };
+  const renderAction = (item: Item, i: number, isActive: boolean) => {
+    const act = item as ActionItem;
+    return (
+      <CommandPaletteActionItem
+        item={act}
+        isActive={isActive}
+        matchIndices={nameMatchIndices.get(`action:${act.id}`) ?? []}
+        onHover={() => setActiveIndex(i)}
+      />
+    );
+  };
+
+  // Section order follows mruFirst so the flat keyboard-nav space (and its
+  // Enter target) always matches what's rendered first on screen.
+  const mruSection: Section = { key: "mru", header: "Recent sessions", items: mruItems, renderItem: renderMru };
+  const wsSection: Section = { key: "workspaces", header: "Workspaces", items: wsItems, renderItem: renderWs };
+  const sections: Section[] = [
+    { key: "needs-you", header: "Needs you", items: needsYouItems, renderItem: renderAction },
+    ...(mruFirst ? [mruSection, wsSection] : [wsSection, mruSection]),
+    { key: "projects", header: "Projects", items: projectItems, renderItem: renderAction },
+    { key: "ghost", header: "Recent", items: ghostItems, renderItem: renderGhost },
+    { key: "files", header: "Files", items: fileItems, renderItem: renderAction },
+    { key: "scripts", header: "Scripts", items: scriptItems, renderItem: renderAction },
+    { key: "actions", header: "Actions", items: actionItems, renderItem: renderAction },
+  ];
+
+  const items: Item[] = sections.flatMap((s) => s.items);
+  const selected = items.length > 0 ? Math.min(activeIndex, items.length - 1) : -1;
+  const offsets = groupOffsets(sections.map((s) => s.items.length));
 
   function activate(i: number) {
     const item = items[i];
@@ -328,59 +555,6 @@ export function CommandPalette({
   }
 
   const isEmpty = items.length === 0;
-
-  function renderItem(item: Item, i: number) {
-    const isActive = i === selected;
-    if (item.kind === "mru") {
-      return (
-        <CommandPaletteOptionRow key={item.id} id={`cp-opt-${i}`} isActive={isActive} index={i}>
-          <CommandPaletteMruItem
-            item={item}
-            isActive={isActive}
-            matchIndices={nameMatchIndices.get(`mru:${item.workspaceId}:${item.sessionId}`) ?? []}
-            onActivate={() => { jumpToSession(item.workspaceId, item.sessionId); onClose(); }}
-            onHover={() => setActiveIndex(i)}
-          />
-        </CommandPaletteOptionRow>
-      );
-    }
-    if (item.kind === "workspace") {
-      return (
-        <CommandPaletteOptionRow key={item.id} id={`cp-opt-${i}`} isActive={isActive} index={i}>
-          <CommandPaletteWorkspaceItem
-            item={item}
-            isActive={isActive}
-            matchIndices={nameMatchIndices.get(`ws:${item.id}`) ?? []}
-            onActivate={() => { onSelectWorkspace(item.id); onClose(); }}
-            onHover={() => setActiveIndex(i)}
-          />
-        </CommandPaletteOptionRow>
-      );
-    }
-    if (item.kind === "ghost") {
-      return (
-        <CommandPaletteOptionRow key={item.id} id={`cp-opt-${i}`} isActive={isActive} index={i}>
-          <CommandPaletteGhostItem
-            item={item}
-            isActive={isActive}
-            matchIndices={nameMatchIndices.get(`ghost:${item.id}`) ?? []}
-            onActivate={() => void openGhost(item)}
-            onHover={() => setActiveIndex(i)}
-          />
-        </CommandPaletteOptionRow>
-      );
-    }
-    return (
-      <CommandPaletteOptionRow key={item.id} id={`cp-opt-${i}`} isActive={isActive} index={i}>
-        <CommandPaletteActionItem
-          item={item}
-          isActive={isActive}
-          matchIndices={nameMatchIndices.get(`action:${item.id}`) ?? []}
-          onHover={() => setActiveIndex(i)}
-        />
-      </CommandPaletteOptionRow>
-    );
-  }
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
@@ -409,7 +583,7 @@ export function CommandPalette({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder="Search workspaces…"
+              placeholder="Search, or use > # / ! …"
               className="flex-1 bg-transparent font-mono text-sm text-foreground outline-none placeholder:text-subtle-foreground"
             />
             <kbd className="rounded border border-border px-1.5 font-mono text-micro text-subtle-foreground">
@@ -422,17 +596,31 @@ export function CommandPalette({
             <EmptyState title={`No matches for "${query.trim()}"`} className="px-4 py-6 text-center" />
           ) : (
             <ul ref={listRef} id="command-palette-list" className="max-h-[min(24rem,60vh)] overflow-y-auto overscroll-contain scroll-py-2 py-2" role="listbox" aria-label="Results">
-              {sections.map((section, si) => {
-                if (section.items.length === 0) return null;
-                const hasLaterSection = sections.slice(si + 1).some((later) => later.items.length > 0);
-                return (
-                  <Fragment key={section.key}>
-                    <CommandPaletteSectionHeader label={section.label} />
-                    {section.items.map((item, offset) => renderItem(item, sectionStarts[si] + offset))}
-                    {hasLaterSection && <CommandPaletteDivider />}
-                  </Fragment>
-                );
-              })}
+              {(() => {
+                let seenAny = false;
+                return sections.map((section, sIdx) => {
+                  if (section.items.length === 0) return null;
+                  const startIndex = offsets[sIdx];
+                  const showDividerBefore = seenAny;
+                  seenAny = true;
+                  return (
+                    <Fragment key={section.key}>
+                      {showDividerBefore && <CommandPaletteDivider />}
+                      {section.header && <CommandPaletteSectionHeader label={section.header} />}
+                      {section.items.map((item, offset) => {
+                        const i = startIndex + offset;
+                        const isActive = i === selected;
+                        const id = (item as { id: string }).id;
+                        return (
+                          <CommandPaletteOptionRow key={id} id={`cp-opt-${i}`} isActive={isActive} index={i}>
+                            {section.renderItem(item, i, isActive)}
+                          </CommandPaletteOptionRow>
+                        );
+                      })}
+                    </Fragment>
+                  );
+                });
+              })()}
             </ul>
           )}
         </DialogPrimitive.Content>

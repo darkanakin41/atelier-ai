@@ -783,10 +783,12 @@ function App() {
         onClose={() => { setPaletteOpen(false); focusActiveTerminalIfWorkspace(isWorkspaceView); }}
         onSelectWorkspace={(id) => { handleOpenWorkspace(id); setPaletteOpen(false); }}
         onNewWorkspace={() => { goToDashboard(); setPaletteOpen(false); }}
-        onOpenSettings={() => { openSettings(); setPaletteOpen(false); }}
+        onOpenSettings={(tab) => { openSettings(tab); setPaletteOpen(false); }}
+        onOpenProject={(id) => { openProject(id); setPaletteOpen(false); }}
         onShowShortcuts={() => { setShortcutsOpen(true); setPaletteOpen(false); }}
         sessionActionsEnabled={isWorkbenchSpace && !!activeId}
         hasFocusedSession={!!activeSessionId}
+        activeWorkspace={activeWorkspace}
         onNewTerminalSession={withActiveWorkspace(addTerminalSession)}
         onNewAgentSession={withActiveWorkspace((id) => void launchAgentSession(id))}
         onSplitHorizontal={withFocusedSession((wsId, sessionId) => splitPane(wsId, sessionId, "horizontal", "agent"))}

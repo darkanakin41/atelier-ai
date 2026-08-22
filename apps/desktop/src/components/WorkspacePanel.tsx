@@ -14,6 +14,8 @@ import { ToolSection } from "@/components/molecules/ToolSection";
 import { FileExplorer } from "@/components/organisms/FileExplorer";
 import { ErrorBoundary } from "@/components/atoms/ErrorBoundary";
 import { useRecentFiles } from "@/store/recentFiles";
+import { buildScriptInvocation } from "@/lib/buildScriptInvocation";
+import { fetchNpmScripts, fetchRunConfig, type NpmScriptsData, type RunConfig } from "@/lib/npmScripts";
 import { SkillList } from "@/components/organisms/SkillList";
 import { SkillDetail } from "@/components/organisms/SkillDetail";
 import { PreviewPaneBody } from "@/components/organisms/PreviewPaneBody";
@@ -22,14 +24,9 @@ import { useWorkspaces } from "@/store/workspaces";
 import { WorkspaceConfigPanel } from "@/components/organisms/WorkspaceConfigPanel";
 import { AccountPicker } from "@/components/molecules/AccountPicker";
 import { AddLogPaneField } from "@/components/molecules/AddLogPaneField";
-import { buildSshWrapArgs } from "@/lib/agents";
 import type { PaneCommandSpec } from "@/lib/workspaceTypes";
 import { PaneTabRail, type PaneTab } from "@/components/molecules/PaneTabRail";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-
-type NpmScript = { name: string; command: string };
-type NpmScriptsData = { package_manager: string; scripts: NpmScript[] };
-type RunConfig = { run_command: string; run_args_prefix: string[] };
 
 type SectionState<T> = {
   status: "idle" | "loading" | "done" | "error";
@@ -117,13 +114,12 @@ export function WorkspacePanel({
 
   // Fetch OS run-config once — it's a pure constant on the Rust side
   useEffect(() => {
-    invoke<RunConfig>("read_run_config").then(setRunConfig);
+    fetchRunConfig().then(setRunConfig);
   }, []);
 
   const fetchNpm = useCallback(() => {
     setNpmSection({ status: "loading", data: null, error: null });
-    const [cmd, args] = localOrRemote(remoteHost, "read_npm_scripts", "read_remote_npm_scripts", { folder });
-    invoke<NpmScriptsData>(cmd, args)
+    fetchNpmScripts(folder, remoteHost)
       .then((data) => setNpmSection({ status: "done", data, error: null }))
       .catch((e) => setNpmSection({ status: "error", data: null, error: parseError(e) }));
   }, [folder, remoteHost]);
@@ -241,23 +237,8 @@ export function WorkspacePanel({
   };
 
   const runInvocation = (name: string, invocation: string, target: (spec: PaneCommandSpec) => void = onRunScript) => {
-    if (remoteHost) {
-      const safeFolder = folder.replace(/'/g, "'\\''");
-      target({
-        name,
-        command: "ssh",
-        args: buildSshWrapArgs(remoteHost, `bash -il -c "cd '${safeFolder}' && ${invocation}"`, { interactive: true }),
-        cwd: undefined,
-      });
-    } else {
-      if (!runConfig) return;
-      target({
-        name,
-        command: runConfig.run_command,
-        args: [...runConfig.run_args_prefix, invocation],
-        cwd: folder,
-      });
-    }
+    const spec = buildScriptInvocation(name, invocation, { remoteHost, folder, runConfig });
+    if (spec) target(spec);
   };
 
   const handleRun = (type: "npm" | "make", name: string) => {
