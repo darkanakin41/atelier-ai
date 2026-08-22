@@ -1,3 +1,13 @@
+## [2.2.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.1.8...v2.2.0) (2026-08-22)
+
+### Features
+
+* **desktop:** show a Project > Workspace > Session breadcrumb in the toolbar ([b608c3c](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/b608c3c796c6b1a3b600be48edc706916928a7cd))
+
+### Documentation
+
+* **changelog:** sync v2.1.8 [skip ci] ([74c864e](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/74c864e44e0c2bf88a08bde27c09f0bf17c4bb42))
+
 ## [2.1.8](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.1.7...v2.1.8) (2026-08-22)
 
 ### Bug Fixes
