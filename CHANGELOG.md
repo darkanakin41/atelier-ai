@@ -1,3 +1,13 @@
+## [2.6.2](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.6.1...v2.6.2) (2026-08-22)
+
+### Bug Fixes
+
+* **desktop:** stop notification center marking everything read on close, add undo for Clear all ([9cd166f](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/9cd166fc057ef0430c8b1cb6c86660b9cf786205))
+
+### Documentation
+
+* **changelog:** sync v2.6.1 [skip ci] ([cc11af9](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/cc11af92902956bdf5ea253a7eb167c9c2ffaae8))
+
 ## [2.6.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.6.0...v2.6.1) (2026-08-22)
 
 ### Bug Fixes
