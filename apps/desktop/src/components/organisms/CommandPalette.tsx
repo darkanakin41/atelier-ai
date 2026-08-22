@@ -13,6 +13,7 @@ import { Dialog, DialogOverlay, DialogPortal, DialogTitle } from "@/components/u
 import { useWorkspaces, findOrCreateProjectByFolder } from "@/store/workspaces";
 import { useSessionMru } from "@/store/sessionMru";
 import { useCommandPaletteStore } from "@/store/commandPalette";
+import { fuzzyMatch } from "@/lib/fuzzyMatch";
 import type { AgentId } from "@/lib/agents";
 import type { LucideIcon } from "lucide-react";
 
@@ -106,7 +107,7 @@ export function CommandPalette({
     item?.scrollIntoView({ block: "nearest" });
   }, [activeIndex]);
 
-  const q = query.toLowerCase();
+  const q = query.trim().toLowerCase();
 
   const liveIds = new Set(workspaces.map((w) => w.id));
 
@@ -129,33 +130,64 @@ export function CommandPalette({
           timestamp: e.timestamp,
         }));
 
-  // Sort active workspaces by most-recently-opened using history order
+  const nameMatchIndices = new Map<string, number[]>();
+
+  // Pure fuzzy-scoring of `items` by name and folder — returns each item's
+  // matched name-character indices alongside its score rather than mutating
+  // anything, so callers decide how (and whether) to record them.
+  function scoreByNameAndFolder<T>(
+    items: T[],
+    getName: (item: T) => string,
+    getFolder: (item: T) => string,
+  ): { item: T; score: number; nameMatchIndices: number[] }[] {
+    return items
+      .map((item) => {
+        const nameMatch = fuzzyMatch(getName(item), query);
+        const folderMatch = fuzzyMatch(getFolder(item), query);
+        if (!nameMatch && !folderMatch) return null;
+        return { item, score: Math.max(nameMatch?.score ?? 0, folderMatch?.score ?? 0), nameMatchIndices: nameMatch?.indices ?? [] };
+      })
+      .filter((x): x is { item: T; score: number; nameMatchIndices: number[] } => x !== null);
+  }
+
+  // Sort active workspaces by fuzzy-match score, tiebreaking on
+  // most-recently-opened using history order (or plain recency when the
+  // query is empty and every score ties at 0).
   const historyOrder = new Map(history.map((h, i) => [h.id, i]));
-  const wsItems: Item[] = workspaces
-    .filter((w) => !q || w.name.toLowerCase().includes(q) || w.folder.toLowerCase().includes(q))
-    .sort((a, b) => (historyOrder.get(a.id) ?? Infinity) - (historyOrder.get(b.id) ?? Infinity))
-    .map((w) => ({
-      kind: "workspace",
-      id: w.id,
-      type: w.type,
-      name: w.name,
-      folder: w.folder,
-      remoteHost: w.remoteHost,
-      running: !!layouts[w.id],
-    }));
+  const wsItems: Item[] = scoreByNameAndFolder(workspaces, (w) => w.name, (w) => w.folder)
+    .sort((a, b) => b.score - a.score || (historyOrder.get(a.item.id) ?? Infinity) - (historyOrder.get(b.item.id) ?? Infinity))
+    .map(({ item: w, nameMatchIndices: indices }) => {
+      nameMatchIndices.set(`ws:${w.id}`, indices);
+      return {
+        kind: "workspace",
+        id: w.id,
+        type: w.type,
+        name: w.name,
+        folder: w.folder,
+        remoteHost: w.remoteHost,
+        running: !!layouts[w.id],
+      };
+    });
 
   // Ghost items: workbench history entries not currently in workspaces
-  const ghostItems: Item[] = history
-    .filter((h) => !liveIds.has(h.id) && (!q || h.name.toLowerCase().includes(q) || h.folder.toLowerCase().includes(q)))
-    .map((h) => ({
-      kind: "ghost",
-      id: h.id,
-      name: h.name,
-      folder: h.folder,
-      remoteHost: h.remoteHost,
-      agentId: h.agentId,
-      projectId: h.projectId,
-    }));
+  const ghostItems: Item[] = scoreByNameAndFolder(
+    history.filter((h) => !liveIds.has(h.id)),
+    (h) => h.name,
+    (h) => h.folder,
+  )
+    .sort((a, b) => b.score - a.score)
+    .map(({ item: h, nameMatchIndices: indices }) => {
+      nameMatchIndices.set(`ghost:${h.id}`, indices);
+      return {
+        kind: "ghost",
+        id: h.id,
+        name: h.name,
+        folder: h.folder,
+        remoteHost: h.remoteHost,
+        agentId: h.agentId,
+        projectId: h.projectId,
+      };
+    });
 
   const mkAction = (id: string, label: string, hint: string, icon: LucideIcon, fn: () => void): ActionItem => ({
     kind: "action",
@@ -195,7 +227,12 @@ export function CommandPalette({
     mkAction("shortcuts", "Show Keyboard Shortcuts", "?", CircleHelp, onShowShortcuts),
     ...(blockedSessionCount > 0 ? [] : [goToNextBlockedAction]),
   ];
-  const actionItems: Item[] = allActions.filter((a) => !q || a.label.toLowerCase().includes(q));
+  const actionItems: Item[] = allActions.filter((a) => {
+    const labelMatch = fuzzyMatch(a.label, query);
+    if (!labelMatch) return false;
+    nameMatchIndices.set(`action:${a.id}`, labelMatch.indices);
+    return true;
+  });
 
   const items: Item[] = [...mruItems, ...wsItems, ...ghostItems, ...actionItems];
   const selected = items.length > 0 ? Math.min(activeIndex, items.length - 1) : -1;
@@ -309,7 +346,7 @@ export function CommandPalette({
                     <CommandPaletteWorkspaceItem
                       item={ws}
                       isActive={isActive}
-                      query={query}
+                      matchIndices={nameMatchIndices.get(`ws:${ws.id}`) ?? []}
                       onActivate={() => { onSelectWorkspace(ws.id); onClose(); }}
                       onHover={() => setActiveIndex(i)}
                     />
@@ -330,7 +367,7 @@ export function CommandPalette({
                     <CommandPaletteGhostItem
                       item={ghost}
                       isActive={isActive}
-                      query={query}
+                      matchIndices={nameMatchIndices.get(`ghost:${ghost.id}`) ?? []}
                       onActivate={() => void openGhost(ghost)}
                       onHover={() => setActiveIndex(i)}
                     />
@@ -351,7 +388,7 @@ export function CommandPalette({
                     <CommandPaletteActionItem
                       item={act}
                       isActive={isActive}
-                      query={query}
+                      matchIndices={nameMatchIndices.get(`action:${act.id}`) ?? []}
                       onHover={() => setActiveIndex(i)}
                     />
                   </CommandPaletteOptionRow>

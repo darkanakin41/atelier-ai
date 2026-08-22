@@ -1,23 +1,34 @@
 import type { ReactNode } from "react";
 
-/** Wraps the first case-insensitive occurrence of `query` in `text` with an
- * primary-accent-colored span, for highlighting command palette search matches. * */
-export function highlightMatch(text: string, query: string): ReactNode {
-  const trimmed = query.trim();
-  if (!trimmed) return text;
+/** Wraps each matched character index of `text` in a primary-accent-colored
+ * span, grouping adjacent indices into a single span, for highlighting
+ * command palette fuzzy-search matches. */
+export function highlightMatch(text: string, indices: number[]): ReactNode {
+  if (indices.length === 0) return text;
 
-  const index = text.toLowerCase().indexOf(trimmed.toLowerCase());
-  if (index === -1) return text;
+  const sorted = [...indices].sort((a, b) => a - b);
+  const parts: ReactNode[] = [];
+  let cursor = 0;
+  let i = 0;
 
-  const before = text.slice(0, index);
-  const match = text.slice(index, index + trimmed.length);
-  const after = text.slice(index + trimmed.length);
+  while (i < sorted.length) {
+    const start = sorted[i];
+    let end = start;
+    while (i + 1 < sorted.length && sorted[i + 1] === end + 1) {
+      end++;
+      i++;
+    }
 
-  return (
-    <>
-      {before}
-      <span style={{ color: "var(--primary)" }}>{match}</span>
-      {after}
-    </>
-  );
+    if (start > cursor) parts.push(text.slice(cursor, start));
+    parts.push(
+      <span key={start} style={{ color: "var(--primary)" }}>
+        {text.slice(start, end + 1)}
+      </span>,
+    );
+    cursor = end + 1;
+    i++;
+  }
+
+  if (cursor < text.length) parts.push(text.slice(cursor));
+  return <>{parts}</>;
 }
