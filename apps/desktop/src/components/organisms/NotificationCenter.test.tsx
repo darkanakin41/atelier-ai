@@ -3,6 +3,9 @@ import { screen, fireEvent } from "@testing-library/react";
 import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import type { NotificationEvent } from "@/store/notifications";
 
+const mockToast = vi.hoisted(() => vi.fn());
+vi.mock("sonner", () => ({ toast: mockToast }));
+
 const mockNotifications = vi.hoisted(() => ({
   state: {
     events: [] as NotificationEvent[],
@@ -10,6 +13,7 @@ const mockNotifications = vi.hoisted(() => ({
     markRead: vi.fn(),
     dismiss: vi.fn(),
     clear: vi.fn(),
+    restore: vi.fn(),
   },
 }));
 
@@ -20,6 +24,7 @@ vi.mock("@/store/notifications", () => ({
   ),
   useUnreadNotificationCount: () => mockNotifications.state.events.filter((e) => !e.read).length,
   isEventUnread: (e: NotificationEvent) => !e.read,
+  isEventStale: (e: NotificationEvent) => e.type === "stale-marker",
 }));
 
 const mockWorkspaces = vi.hoisted(() => ({
@@ -62,8 +67,10 @@ beforeEach(() => {
   mockNotifications.state.markRead.mockClear();
   mockNotifications.state.dismiss.mockClear();
   mockNotifications.state.clear.mockClear();
+  mockNotifications.state.restore.mockClear();
   mockWorkspaces.state.open.mockClear();
   mockWorkspaces.state.focusSession.mockClear();
+  mockToast.mockClear();
 });
 
 function openPanel() {
@@ -104,12 +111,12 @@ describe("NotificationCenter", () => {
     expect(mockNotifications.state.markAllRead).not.toHaveBeenCalled();
   });
 
-  it("marks all read when the panel closes", () => {
+  it("does not mark events read when the panel closes", () => {
     mockNotifications.state.events = [makeEvent({ id: "e1" })];
     render(<NotificationCenter />);
     openPanel();
     fireEvent.click(screen.getByLabelText("Notifications"));
-    expect(mockNotifications.state.markAllRead).toHaveBeenCalledTimes(1);
+    expect(mockNotifications.state.markAllRead).not.toHaveBeenCalled();
   });
 
   it("shows an empty state when there are no events", () => {
@@ -150,12 +157,30 @@ describe("NotificationCenter", () => {
     expect(mockWorkspaces.state.open).not.toHaveBeenCalled();
   });
 
-  it("clears all events via the clear-all action", () => {
-    mockNotifications.state.events = [makeEvent({ id: "e1" })];
+  it("clears all events via the clear-all action and offers an undo toast", () => {
+    const cleared = [makeEvent({ id: "e1" })];
+    mockNotifications.state.events = cleared;
     render(<NotificationCenter />);
     openPanel();
     fireEvent.click(screen.getByText("Clear all"));
+
     expect(mockNotifications.state.clear).toHaveBeenCalledTimes(1);
+    expect(mockToast).toHaveBeenCalledWith(
+      "Notifications cleared",
+      expect.objectContaining({ action: expect.objectContaining({ label: "Undo" }) }),
+    );
+
+    const [, options] = mockToast.mock.calls[0];
+    options.action.onClick();
+    expect(mockNotifications.state.restore).toHaveBeenCalledWith(cleared);
+  });
+
+  it("strikes through a stale row whose session has left the status that produced it", () => {
+    mockNotifications.state.events = [makeEvent({ id: "e1", type: "stale-marker", message: "Needs your input" })];
+    render(<NotificationCenter />);
+    openPanel();
+
+    expect(screen.getByText("Needs your input")).toHaveClass("line-through");
   });
 
   it("filters events by type", () => {

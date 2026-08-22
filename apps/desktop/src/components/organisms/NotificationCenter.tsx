@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { Bell, ChevronRight, X } from "lucide-react";
+import { toast } from "sonner";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -8,7 +9,13 @@ import { StatusDot } from "@/components/atoms/StatusDot";
 import { cn } from "@/lib/utils";
 import { ariaControlsWhenExpanded } from "@/lib/disclosure";
 import { formatRelativeTime } from "@/lib/time";
-import { useNotifications, useUnreadNotificationCount, isEventUnread, type NotificationEvent } from "@/store/notifications";
+import {
+  useNotifications,
+  useUnreadNotificationCount,
+  isEventUnread,
+  isEventStale,
+  type NotificationEvent,
+} from "@/store/notifications";
 import { useWorkspaces } from "@/store/workspaces";
 import { statusAccentColor, type SessionStatus } from "@/lib/sessionStatus";
 
@@ -31,10 +38,10 @@ type Group = { workspaceId: string; name: string; unread: number; events: Notifi
 
 export function NotificationCenter() {
   const events = useNotifications((s) => s.events);
-  const markAllRead = useNotifications((s) => s.markAllRead);
   const markRead = useNotifications((s) => s.markRead);
   const dismiss = useNotifications((s) => s.dismiss);
   const clear = useNotifications((s) => s.clear);
+  const restore = useNotifications((s) => s.restore);
   const unreadCount = useUnreadNotificationCount();
   const workspaces = useWorkspaces((s) => s.workspaces);
   const layouts = useWorkspaces((s) => s.layouts);
@@ -59,13 +66,6 @@ export function NotificationCenter() {
     return [...map.values()];
   }, [events, filter, workspaces, layouts]);
 
-  function onOpenChange(next: boolean) {
-    setOpen(next);
-    // Marking read on close (not open) keeps the unread dot meaningful while
-    // the panel is open, instead of it vanishing before the user sees it.
-    if (!next) markAllRead();
-  }
-
   function onJump(event: NotificationEvent) {
     markRead(event.id);
     const { open: openWorkspace, focusSession } = useWorkspaces.getState();
@@ -79,6 +79,15 @@ export function NotificationCenter() {
     dismiss(id);
   }
 
+  // Snapshot from the store directly (not the `events` prop) so a push that
+  // lands between the last render and this click isn't lost — clear() itself
+  // reads the live list, and the undo snapshot must match what it destroys.
+  function onClearAll() {
+    const cleared = useNotifications.getState().events;
+    clear();
+    toast("Notifications cleared", { action: { label: "Undo", onClick: () => restore(cleared) } });
+  }
+
   function toggleCollapsed(workspaceId: string) {
     setCollapsed((prev) => {
       const next = new Set(prev);
@@ -89,7 +98,7 @@ export function NotificationCenter() {
   }
 
   return (
-    <Popover open={open} onOpenChange={onOpenChange}>
+    <Popover open={open} onOpenChange={setOpen}>
       <Tooltip>
         <TooltipTrigger asChild>
           <PopoverTrigger asChild>
@@ -113,7 +122,7 @@ export function NotificationCenter() {
           <span className="text-xs font-semibold tracking-wide text-foreground">Notifications</span>
           <button
             type="button"
-            onClick={clear}
+            onClick={onClearAll}
             disabled={events.length === 0}
             className="text-xs text-muted-foreground transition-colors hover:text-foreground disabled:pointer-events-none disabled:opacity-30"
           >
@@ -171,6 +180,7 @@ export function NotificationCenter() {
                   <div id={panelId}>
                     {group.events.map((event) => {
                       const unread = isEventUnread(event, layouts);
+                      const stale = isEventStale(event, layouts);
                       return (
                       <div
                         key={event.id}
@@ -184,7 +194,16 @@ export function NotificationCenter() {
                         >
                           <StatusDot status={toStatus(event.type)} className="mt-1.5" />
                           <span className="min-w-0 flex-1 leading-tight">
-                            <span className={cn("block truncate text-xs", unread ? "font-medium text-foreground" : "text-muted-foreground")}>
+                            <span
+                              className={cn(
+                                "block truncate text-xs",
+                                stale
+                                  ? "text-muted-foreground line-through"
+                                  : unread
+                                    ? "font-medium text-foreground"
+                                    : "text-muted-foreground",
+                              )}
+                            >
                               {event.message}
                             </span>
                             <Tooltip>

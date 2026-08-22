@@ -2177,6 +2177,73 @@ describe("tree layout actions", () => {
     expect(mockSet).not.toHaveBeenCalled();
   });
 
+  it("restoreSessionsUnread re-lights multiple sessions across different workspaces in one batch", () => {
+    const ws1 = makeWs({ id: "ws-1" });
+    const ws2 = makeWs({ id: "ws-2" });
+    useWorkspaces.setState({
+      workspaces: [ws1, ws2],
+      activeId: "ws-other",
+      layouts: {
+        "ws-1": { root: null, activeSessionId: "" },
+        "ws-2": { root: null, activeSessionId: "" },
+      },
+      loaded: true,
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().addSession("ws-1");
+    useWorkspaces.getState().addSession("ws-2");
+    const sid1 = leavesOf("ws-1")[0].session.sessionId;
+    const sid2 = leavesOf("ws-2")[0].session.sessionId;
+
+    useWorkspaces.getState().restoreSessionsUnread([
+      { workspaceId: "ws-1", sessionId: sid1 },
+      { workspaceId: "ws-2", sessionId: sid2 },
+    ]);
+
+    expect(findLeaf(layoutOf("ws-1").root, sid1)?.session.unread).toBe(true);
+    expect(findLeaf(layoutOf("ws-2").root, sid2)?.session.unread).toBe(true);
+  });
+
+  it("restoreSessionsUnread is a no-op (returns the same state) when the session is already unread", () => {
+    const ws = makeWs({ id: "ws-bg" });
+    useWorkspaces.setState({
+      workspaces: [ws],
+      activeId: "ws-other",
+      layouts: { "ws-bg": { root: null, activeSessionId: "" } },
+      loaded: true,
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().addSession("ws-bg");
+    const sid = leavesOf("ws-bg")[0].session.sessionId;
+    useWorkspaces.getState().applySessionEvent("ws-bg", sid, "blocked");
+    const rootBefore = layoutOf("ws-bg").root;
+    mockSet.mockClear();
+
+    useWorkspaces.getState().restoreSessionsUnread([{ workspaceId: "ws-bg", sessionId: sid }]);
+
+    expect(layoutOf("ws-bg").root).toBe(rootBefore);
+    expect(mockSet).not.toHaveBeenCalled();
+  });
+
+  it("restoreSessionsUnread skips a pair naming an unknown workspace or an empty layout", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    expect(findLeaf(layoutOf(id).root, sid)?.session.unread).toBeFalsy();
+
+    useWorkspaces.setState({
+      layouts: { ...useWorkspaces.getState().layouts, "empty-ws": { root: null, activeSessionId: "" } },
+    });
+
+    useWorkspaces.getState().restoreSessionsUnread([
+      { workspaceId: "nonexistent-ws", sessionId: "any-session" },
+      { workspaceId: "empty-ws", sessionId: "any-session" },
+      { workspaceId: id, sessionId: sid },
+    ]);
+
+    expect(useWorkspaces.getState().layouts["nonexistent-ws"]).toBeUndefined();
+    expect(useWorkspaces.getState().layouts["empty-ws"].root).toBeNull();
+    expect(findLeaf(layoutOf(id).root, sid)?.session.unread).toBe(true);
+  });
+
   it("open clears unread on all sessions in the workspace", () => {
     const ws = makeWs({ id: "ws-unread" });
     useWorkspaces.setState({

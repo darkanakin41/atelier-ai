@@ -13,7 +13,8 @@ vi.mock("@tauri-apps/plugin-store", () => ({
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn().mockResolvedValue(undefined) }));
 vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { dismiss: vi.fn() }) }));
 
-const { useNotifications, useUnreadNotificationCount, isEventUnread, buildNotificationEvent } = await import("./notifications");
+const { useNotifications, useUnreadNotificationCount, isEventUnread, isEventStale, buildNotificationEvent } =
+  await import("./notifications");
 const { useWorkspaces } = await import("./workspaces");
 
 function makeSession(overrides: Partial<Session> = {}): Session {
@@ -88,6 +89,65 @@ describe("useNotifications", () => {
     useNotifications.getState().push({ type: "done", workspaceId: "w1", message: "b" });
     useNotifications.getState().clear();
     expect(useNotifications.getState().events).toEqual([]);
+  });
+
+  it("restore hands a cleared log back", () => {
+    useNotifications.getState().push({ type: "blocked", workspaceId: "w1", message: "a" });
+    useNotifications.getState().push({ type: "done", workspaceId: "w1", message: "b" });
+    const cleared = useNotifications.getState().events;
+    useNotifications.getState().clear();
+    expect(useNotifications.getState().events).toEqual([]);
+
+    useNotifications.getState().restore(cleared);
+    expect(useNotifications.getState().events).toEqual(cleared);
+  });
+
+  it("restore re-lights the session's unread flag for restored events that were still unread", () => {
+    useWorkspaces.setState({
+      layouts: {
+        w1: { root: makeLeaf(makeSession({ sessionId: "s1", unread: true })), activeSessionId: "s1" },
+      },
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    useNotifications.getState().push({ type: "blocked", workspaceId: "w1", paneId: "s1", message: "a" });
+    const cleared = useNotifications.getState().events;
+    useNotifications.getState().clear();
+    expect((useWorkspaces.getState().layouts.w1.root as { session: Session }).session.unread).toBe(false);
+
+    useNotifications.getState().restore(cleared);
+
+    expect((useWorkspaces.getState().layouts.w1.root as { session: Session }).session.unread).toBe(true);
+  });
+
+  it("restore does not re-light the session's unread flag for a restored event that was already read", () => {
+    useWorkspaces.setState({
+      layouts: {
+        w1: { root: makeLeaf(makeSession({ sessionId: "s1", unread: true })), activeSessionId: "s1" },
+      },
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    useNotifications.getState().push({ type: "blocked", workspaceId: "w1", paneId: "s1", message: "a" });
+    const [event] = useNotifications.getState().events;
+    useNotifications.getState().markRead(event.id);
+    const cleared = useNotifications.getState().events;
+    useNotifications.getState().clear();
+
+    useNotifications.getState().restore(cleared);
+
+    expect((useWorkspaces.getState().layouts.w1.root as { session: Session }).session.unread).toBe(false);
+  });
+
+  it("restore merges the restored events with any pushed in the meantime, newest first, without duplicating", () => {
+    useNotifications.getState().push({ type: "blocked", workspaceId: "w1", message: "a", timestamp: 1_000 });
+    const cleared = useNotifications.getState().events;
+    useNotifications.getState().clear();
+    useNotifications.getState().push({ type: "done", workspaceId: "w1", message: "b", timestamp: 2_000 });
+    const [newer] = useNotifications.getState().events;
+
+    useNotifications.getState().restore(cleared);
+
+    const events = useNotifications.getState().events;
+    expect(events).toHaveLength(2);
+    expect(events[0].id).toBe(newer.id);
+    expect(events[1].id).toBe(cleared[0].id);
   });
 
 });
@@ -186,6 +246,57 @@ describe("bell/session unread reconciliation (#257)", () => {
   it("isEventUnread falls back to event.read when the session can't be resolved", () => {
     const event = { id: "e1", type: "done", workspaceId: "w1", paneId: "no-such-session", message: "m", timestamp: 1, read: false };
     expect(isEventUnread(event, useWorkspaces.getState().layouts)).toBe(true);
+  });
+
+  it("isEventUnread never counts a stale event, even though it's unread and its session is unread", () => {
+    useWorkspaces.setState({
+      layouts: {
+        w1: { root: makeLeaf(makeSession({ sessionId: "s1", status: "working", unread: true })), activeSessionId: "s1" },
+      },
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    // The session has since resumed work (status "working"), so this "blocked" row is stale.
+    const event = { id: "e1", type: "blocked", workspaceId: "w1", paneId: "s1", message: "m", timestamp: 1, read: false };
+    expect(isEventUnread(event, useWorkspaces.getState().layouts)).toBe(false);
+  });
+
+  it("isEventStale is false while the session hasn't resumed work (blocked event, session still idle/blocked)", () => {
+    const event = { id: "e1", type: "blocked", workspaceId: "w1", paneId: "s1", message: "m", timestamp: 1, read: false };
+    expect(isEventStale(event, useWorkspaces.getState().layouts)).toBe(false);
+  });
+
+  it("isEventStale is false for a done event merely viewed (session settles to idle, not working)", () => {
+    const event = { id: "e1", type: "done", workspaceId: "w1", paneId: "s1", message: "m", timestamp: 1, read: false };
+    expect(isEventStale(event, useWorkspaces.getState().layouts)).toBe(false);
+  });
+
+  it("isEventStale is true once the session has resumed active work", () => {
+    useWorkspaces.setState({
+      layouts: {
+        w1: { root: makeLeaf(makeSession({ sessionId: "s1", status: "working" })), activeSessionId: "s1" },
+      },
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    const blocked = { id: "e1", type: "blocked", workspaceId: "w1", paneId: "s1", message: "m", timestamp: 1, read: false };
+    const done = { id: "e2", type: "done", workspaceId: "w1", paneId: "s1", message: "m", timestamp: 1, read: false };
+    expect(isEventStale(blocked, useWorkspaces.getState().layouts)).toBe(true);
+    expect(isEventStale(done, useWorkspaces.getState().layouts)).toBe(true);
+  });
+
+  it("isEventStale is always false for an exited event — a session can never leave exited", () => {
+    useWorkspaces.setState({
+      layouts: {
+        w1: { root: makeLeaf(makeSession({ sessionId: "s1", status: "exited" })), activeSessionId: "s1" },
+      },
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    const event = { id: "e1", type: "exited", workspaceId: "w1", paneId: "s1", message: "m", timestamp: 1, read: false };
+    expect(isEventStale(event, useWorkspaces.getState().layouts)).toBe(false);
+  });
+
+  it("isEventStale is false when the event has no resolvable session", () => {
+    const event = { id: "e1", type: "blocked", workspaceId: "w1", paneId: "no-such-session", message: "m", timestamp: 1, read: false };
+    expect(isEventStale(event, useWorkspaces.getState().layouts)).toBe(false);
+
+    const workspaceLevel = { id: "e2", type: "blocked", workspaceId: "w1", message: "m", timestamp: 1, read: false };
+    expect(isEventStale(workspaceLevel, useWorkspaces.getState().layouts)).toBe(false);
   });
 
   it("the bell badge reflects the session's unread flag even though the event was never marked read", () => {
