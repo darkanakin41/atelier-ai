@@ -1,3 +1,13 @@
+## [2.5.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.5.0...v2.5.1) (2026-08-22)
+
+### Bug Fixes
+
+* **desktop:** stop mouse hover hijacking command palette keyboard selection ([0250f6f](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/0250f6f73939604ada86fcac8fc368eaea67232c))
+
+### Documentation
+
+* **changelog:** sync v2.5.0 [skip ci] ([c25bd8d](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/c25bd8dd95131c6039ef4c421c144cd6054a52dc))
+
 ## [2.5.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.4.2...v2.5.0) (2026-08-22)
 
 ### Features
