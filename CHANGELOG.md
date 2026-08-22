@@ -1,3 +1,13 @@
+## [2.4.2](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.4.1...v2.4.2) (2026-08-22)
+
+### Bug Fixes
+
+* **command-palette:** keep sessions searchable when a query is typed ([296d169](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/296d1691c8b06ef28f8291d7d287b589cbf11de0))
+
+### Documentation
+
+* **changelog:** sync v2.4.1 [skip ci] ([d077187](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/d07718722aebabc12e54afc4c1cea018daa6d489))
+
 ## [2.4.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.4.0...v2.4.1) (2026-08-22)
 
 ### Bug Fixes
