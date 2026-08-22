@@ -1,7 +1,22 @@
-import { render, screen } from "@testing-library/react";
-import { describe, it, expect } from "vitest";
+import { render, screen, waitFor } from "@testing-library/react";
+import { describe, it, expect, vi, beforeEach } from "vitest";
+
+const { mockGetHljs } = vi.hoisted(() => ({ mockGetHljs: vi.fn() }));
+vi.mock("@/lib/highlight", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/highlight")>("@/lib/highlight");
+  return { ...actual, getHljs: mockGetHljs };
+});
+
 import { DiffHunkView } from "./DiffHunkView";
 import type { DiffHunk } from "@/lib/gitDiff";
+
+const fakeHljs = {
+  highlight: (code: string) => ({ value: `<span class="hljs-mock">${code}</span>` }),
+};
+
+beforeEach(() => {
+  mockGetHljs.mockReset().mockResolvedValue(fakeHljs);
+});
 
 const hunk: DiffHunk = {
   header: "@@ -1,3 +1,4 @@",
@@ -87,5 +102,100 @@ describe("DiffHunkView", () => {
       expect(left).toHaveTextContent(contents[i]);
       expect(right).toHaveTextContent("");
     });
+  });
+
+  it("renders old and new line numbers in the unified gutter", () => {
+    render(<DiffHunkView hunk={hunk} layout="unified" />);
+    const lines = screen.getAllByTestId("diff-line-unified");
+    expect(lines[0]).toHaveTextContent("1"); // context line: old 1, new 1
+    expect(lines[1]).toHaveTextContent("2"); // removed line: old 2
+    expect(lines[2]).toHaveTextContent("2"); // added line: new 2
+    expect(lines[3]).toHaveTextContent("3"); // added line: new 3
+  });
+
+  it("renders only the old line number in the split-view left column", () => {
+    render(<DiffHunkView hunk={hunk} layout="split" />);
+    const rows = screen.getAllByTestId("diff-split-row");
+    const left = rows[1].querySelector('[data-testid="diff-split-left"]');
+    expect(left).toHaveTextContent("2");
+  });
+
+  it("applies syntax highlighting once getHljs resolves, given a path", async () => {
+    render(<DiffHunkView hunk={hunk} layout="unified" path="main.rs" />);
+    await waitFor(() => expect(mockGetHljs).toHaveBeenCalled());
+    await waitFor(() => {
+      const lines = screen.getAllByTestId("diff-line-unified");
+      expect(lines[0].querySelector(".hljs-mock")).toBeInTheDocument();
+    });
+  });
+
+  it("does not load hljs when no path is given", () => {
+    render(<DiffHunkView hunk={hunk} layout="unified" />);
+    expect(mockGetHljs).not.toHaveBeenCalled();
+  });
+
+  it("wraps the differing range of a paired -/+ line in a <mark>", () => {
+    const pairHunk: DiffHunk = {
+      header: "@@ -1,1 +1,1 @@",
+      lines: [
+        { origin: "-", content: "const x = old_value;", oldLineno: 1, newLineno: null },
+        { origin: "+", content: "const x = new_value;", oldLineno: null, newLineno: 1 },
+      ],
+    };
+    render(<DiffHunkView hunk={pairHunk} layout="unified" />);
+    const lines = screen.getAllByTestId("diff-line-unified");
+    expect(lines[0].querySelector("mark")).toHaveTextContent("old");
+    expect(lines[1].querySelector("mark")).toHaveTextContent("new");
+  });
+
+  it("does not mark unpaired removed-only lines", () => {
+    const removeOnlyHunk: DiffHunk = {
+      header: "@@ -1,1 +0,0 @@",
+      lines: [{ origin: "-", content: "gone_line();", oldLineno: 1, newLineno: null }],
+    };
+    render(<DiffHunkView hunk={removeOnlyHunk} layout="unified" />);
+    const lines = screen.getAllByTestId("diff-line-unified");
+    expect(lines[0].querySelector("mark")).not.toBeInTheDocument();
+  });
+
+  it("uses the destructive accent for the removed line's mark and the pulse accent for the added line's mark", () => {
+    const pairHunk: DiffHunk = {
+      header: "@@ -1,1 +1,1 @@",
+      lines: [
+        { origin: "-", content: "const x = old_value;", oldLineno: 1, newLineno: null },
+        { origin: "+", content: "const x = new_value;", oldLineno: null, newLineno: 1 },
+      ],
+    };
+    render(<DiffHunkView hunk={pairHunk} layout="unified" />);
+    const lines = screen.getAllByTestId("diff-line-unified");
+    expect(lines[0].querySelector("mark")?.className).toContain("bg-destructive");
+    expect(lines[1].querySelector("mark")?.className).toContain("bg-pulse");
+  });
+
+  it("marks every genuine pair in a hunk with two or more matched removed/added lines", () => {
+    const multiPairHunk: DiffHunk = {
+      header: "@@ -1,2 +1,2 @@",
+      lines: [
+        { origin: "-", content: "const a = 1;", oldLineno: 1, newLineno: null },
+        { origin: "-", content: "const b = 2;", oldLineno: 2, newLineno: null },
+        { origin: "+", content: "const a = 9;", oldLineno: null, newLineno: 1 },
+        { origin: "+", content: "const b = 8;", oldLineno: null, newLineno: 2 },
+      ],
+    };
+    render(<DiffHunkView hunk={multiPairHunk} layout="unified" />);
+    const lines = screen.getAllByTestId("diff-line-unified");
+    expect(lines[0].querySelector("mark")).toHaveTextContent("1");
+    expect(lines[1].querySelector("mark")).toHaveTextContent("2");
+    expect(lines[2].querySelector("mark")).toHaveTextContent("9");
+    expect(lines[3].querySelector("mark")).toHaveTextContent("8");
+  });
+
+  it("stays unhighlighted without throwing when getHljs rejects", async () => {
+    mockGetHljs.mockReset().mockRejectedValue(new Error("failed to load"));
+    render(<DiffHunkView hunk={hunk} layout="unified" path="main.rs" />);
+    await waitFor(() => expect(mockGetHljs).toHaveBeenCalled());
+    const lines = screen.getAllByTestId("diff-line-unified");
+    expect(lines[0].querySelector(".hljs-mock")).not.toBeInTheDocument();
+    expect(lines[0]).toHaveTextContent("fn main() {");
   });
 });

@@ -75,7 +75,9 @@ export function DiffPanel({ files, status, scope, onScopeChange }: Props) {
               {selected.hunks.length === 0 ? (
                 <p className="px-4 py-3 font-mono text-micro text-subtle-foreground">No hunks (rename only).</p>
               ) : (
-                selected.hunks.map((hunk, i) => <DiffHunkView key={i} hunk={hunk} layout={layout} />)
+                selected.hunks.map((hunk, i) => (
+                  <DiffHunkView key={i} hunk={hunk} layout={layout} path={selected.path} />
+                ))
               )}
             </div>
           </ConsoleCard>

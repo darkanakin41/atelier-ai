@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { marked } from "marked";
 import { getHljs, escapeHtml } from "./highlight";
 
@@ -12,6 +12,15 @@ describe("getHljs", () => {
     const a = await getHljs();
     const b = await getHljs();
     expect(a).toBe(b);
+  });
+
+  it("coalesces concurrent calls into a single in-flight promise", async () => {
+    vi.resetModules();
+    const mod = await import("./highlight");
+    const p1 = mod.getHljs();
+    const p2 = mod.getHljs();
+    expect(p1).toBe(p2);
+    await p1;
   });
 
   it.each([

@@ -1,8 +1,9 @@
 import { marked } from "marked";
 
-type Hljs = typeof import("highlight.js/lib/core")["default"];
+export type Hljs = typeof import("highlight.js/lib/core")["default"];
 
 let _hljs: Hljs | null = null;
+let _pending: Promise<Hljs> | null = null;
 
 export function escapeHtml(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -21,8 +22,18 @@ marked.use({
   },
 });
 
-export async function getHljs(): Promise<Hljs> {
-  if (_hljs) return _hljs;
+// Not `async` on purpose: concurrent callers before the load resolves must
+// get back the exact same in-flight Promise so N mounts share one load
+// instead of racing N independent Promise.all/registerLanguage passes.
+export function getHljs(): Promise<Hljs> {
+  if (_hljs) return Promise.resolve(_hljs);
+  if (!_pending) {
+    _pending = loadHljs().finally(() => { _pending = null; });
+  }
+  return _pending;
+}
+
+async function loadHljs(): Promise<Hljs> {
   const [
     core, ts, js, rs, py, sh, jsonLang, yamlLang, tomlLang, cssLang, xmlLang, goLang,
     phpLang, mdLang, cLang, cppLang, javaLang, csLang, rubyLang, sqlLang, dockerLang,

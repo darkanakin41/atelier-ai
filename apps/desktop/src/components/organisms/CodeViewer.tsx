@@ -3,56 +3,17 @@ import { invoke } from "@tauri-apps/api/core";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { Check, Copy, Search, X } from "lucide-react";
-import { getHljs } from "@/lib/highlight";
+import { getHljs, type Hljs } from "@/lib/highlight";
 import { renderMarkdown } from "@/lib/markdown";
 import { parseError, isBinaryFileError } from "@/lib/error";
 import { localOrRemote } from "@/lib/workspaceIpc";
 import { getFileExtension } from "@/lib/fileExtension";
+import { detectLanguage } from "@/lib/highlightLanguage";
 import { findMatchingLines } from "@/lib/codeSearch";
 import { MarkdownHtml } from "@/components/molecules/MarkdownHtml";
 import { CodeSearchBar } from "@/components/molecules/CodeSearchBar";
 import { IconButton } from "@/components/atoms/IconButton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-
-const EXT_LANG: Record<string, string> = {
-  ts: "typescript", tsx: "typescript",
-  js: "javascript", jsx: "javascript", mjs: "javascript", cjs: "javascript",
-  rs: "rust",
-  py: "python",
-  sh: "bash", bash: "bash", zsh: "bash",
-  json: "json", jsonc: "json",
-  yaml: "yaml", yml: "yaml",
-  toml: "toml",
-  css: "css", scss: "css",
-  html: "xml", htm: "xml", xml: "xml", svg: "xml",
-  go: "go",
-  php: "php", phtml: "php",
-  md: "markdown", mdx: "markdown",
-  c: "c", h: "c",
-  cpp: "cpp", cc: "cpp", cxx: "cpp", hpp: "cpp",
-  java: "java",
-  cs: "csharp",
-  rb: "ruby", rake: "ruby",
-  sql: "sql",
-  dockerfile: "dockerfile",
-  swift: "swift",
-  kt: "kotlin", kts: "kotlin",
-  cmake: "cmake",
-};
-
-// Filenames with no extension that still map to a known language.
-const NAME_LANG: Record<string, string> = {
-  dockerfile: "dockerfile",
-};
-
-type Hljs = Awaited<ReturnType<typeof getHljs>>;
-
-function detectLanguage(filename: string): string | undefined {
-  const named = NAME_LANG[filename.toLowerCase()];
-  if (named) return named;
-  const ext = getFileExtension(filename);
-  return ext ? EXT_LANG[ext] : undefined;
-}
 
 function highlightCode(hljs: Hljs, content: string, filename: string): string {
   const lang = detectLanguage(filename);

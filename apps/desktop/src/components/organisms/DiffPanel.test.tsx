@@ -1,5 +1,16 @@
 import { render, screen, fireEvent } from "@testing-library/react";
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
+
+const { mockGetHljs } = vi.hoisted(() => ({ mockGetHljs: vi.fn(() => new Promise(() => {})) }));
+vi.mock("@/lib/highlight", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/highlight")>("@/lib/highlight");
+  return { ...actual, getHljs: mockGetHljs };
+});
+
+beforeEach(() => {
+  mockGetHljs.mockClear();
+});
+
 import { DiffPanel } from "./DiffPanel";
 import type { FileDiff } from "@/lib/gitDiff";
 
@@ -93,5 +104,20 @@ describe("DiffPanel", () => {
     render(<DiffPanel files={files} status="done" scope="all" onScopeChange={onScopeChange} />);
     fireEvent.click(screen.getByRole("button", { name: "Staged" }));
     expect(onScopeChange).toHaveBeenCalledWith("staged");
+  });
+
+  it("forwards the selected file's path to DiffHunkView, triggering language-aware highlighting", () => {
+    render(<DiffPanel files={files} status="done" scope="all" onScopeChange={vi.fn()} />);
+    // src/a.rs is a recognized language (rust), so DiffHunkView should have
+    // requested the highlighter — proving `selected.path` reached it.
+    expect(mockGetHljs).toHaveBeenCalled();
+  });
+
+  it("does not trigger highlighting for a file with no recognized language", () => {
+    const unknownExt: FileDiff[] = [
+      { path: "src/unknown.xyz", status: "M", hunks: [{ header: "@@ -1,1 +1,1 @@", lines: [{ origin: "+", content: "x", oldLineno: null, newLineno: 1 }] }] },
+    ];
+    render(<DiffPanel files={unknownExt} status="done" scope="all" onScopeChange={vi.fn()} />);
+    expect(mockGetHljs).not.toHaveBeenCalled();
   });
 });
