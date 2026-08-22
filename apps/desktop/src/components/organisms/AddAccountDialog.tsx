@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { toast } from "sonner";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,6 +12,8 @@ import { readLocalAccount, readRemoteAccount } from "@/lib/claudeAccount";
 import {
   createLocalAccount,
   createRemoteAccount,
+  deleteLocalAccount,
+  deleteRemoteAccount,
   snapshotLocalAccount,
   snapshotRemoteAccount,
   type AccountMeta,
@@ -34,40 +37,81 @@ export function AddAccountDialog({ open, onOpenChange, host, onAccountAdded }: P
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const finishingRef = useRef(false);
+  // Holds the id `finish()` is currently awaiting a snapshot for, so a settling
+  // call can tell whether it's still the live attempt or one the dialog has
+  // since moved on from (closed, reopened, or started a fresh attempt).
+  const runningIdRef = useRef<string | null>(null);
+  const accountIdRef = useRef(accountId);
+  accountIdRef.current = accountId;
+  const hostRef = useRef(host);
+  hostRef.current = host;
+
+  function discardAccount(id: string, discardHost: string | undefined, silent = false) {
+    void (discardHost ? deleteRemoteAccount(discardHost, id) : deleteLocalAccount(id)).catch((err) => {
+      console.warn("[add-account-discard]", err);
+      if (!silent) toast.error("Couldn't clean up an abandoned account — it may reappear as unlinked.");
+    });
+  }
+
+  /** If the dialog has moved on from this attempt since it started, discard `id` and return true. */
+  function discardIfStale(id: string) {
+    if (accountIdRef.current === id) return false;
+    discardAccount(id, host);
+    return true;
+  }
 
   useEffect(() => {
     if (!open) {
+      if (accountId && runningIdRef.current !== accountId) {
+        discardAccount(accountId, host);
+      }
       setLabel("");
       setStep("label");
       setAccountId(null);
       setError(null);
       setBusy(false);
-      finishingRef.current = false;
       if (pollRef.current) clearInterval(pollRef.current);
       pollRef.current = null;
     }
-  }, [open]);
+  }, [open, accountId, host]);
 
-  useEffect(() => () => { if (pollRef.current) clearInterval(pollRef.current); }, []);
+  useEffect(() => () => {
+    if (pollRef.current) clearInterval(pollRef.current);
+    if (accountIdRef.current && runningIdRef.current !== accountIdRef.current) {
+      discardAccount(accountIdRef.current, hostRef.current);
+    }
+    // Mark no account as live so a finish() still in flight discards on settling
+    // instead of reading this torn-down instance as its still-current attempt.
+    accountIdRef.current = null;
+  }, []);
 
   async function finish(id: string) {
-    if (finishingRef.current) return;
-    finishingRef.current = true;
+    if (runningIdRef.current === id) return;
+    if (discardIfStale(id)) return;
+    runningIdRef.current = id;
     if (pollRef.current) clearInterval(pollRef.current);
     pollRef.current = null;
     setBusy(true);
     setError(null);
+
+    let meta: AccountMeta;
     try {
-      const meta = host ? await snapshotRemoteAccount(host, id) : await snapshotLocalAccount(id);
-      onAccountAdded(meta);
-      onOpenChange(false);
+      meta = host ? await snapshotRemoteAccount(host, id) : await snapshotLocalAccount(id);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-      finishingRef.current = false;
-    } finally {
+      if (discardIfStale(id)) return;
       setBusy(false);
+      // Only clear the guard on a real (non-stale) failure, so the user can retry.
+      // A successful finish leaves it set, so a later close doesn't re-discard the
+      // now-promoted account.
+      runningIdRef.current = null;
+      setError(err instanceof Error ? err.message : String(err));
+      return;
     }
+
+    if (discardIfStale(id)) return;
+    setBusy(false);
+    onAccountAdded(meta);
+    onOpenChange(false);
   }
 
   async function startLogin() {
@@ -79,8 +123,17 @@ export function AddAccountDialog({ open, onOpenChange, host, onAccountAdded }: P
       const id = crypto.randomUUID();
       const before = host ? await readRemoteAccount(host) : await readLocalAccount();
       const beforeEmail = before.status === "ok" ? before.email : null;
-      if (host) await createRemoteAccount(host, id, trimmed);
-      else await createLocalAccount(id, trimmed);
+      try {
+        if (host) await createRemoteAccount(host, id, trimmed);
+        else await createLocalAccount(id, trimmed);
+      } catch (err) {
+        // The backend may have partially written the account before failing
+        // (e.g. a dropped SSH connection mid-command) — clean up either way.
+        // Silent: the create error below is already shown, and cleanup commonly
+        // fails too (same broken connection) without anything having been written.
+        discardAccount(id, host, true);
+        throw err;
+      }
       setAccountId(id);
       setStep("login");
       pollRef.current = setInterval(() => {
