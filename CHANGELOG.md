@@ -1,3 +1,13 @@
+## [2.6.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.5.3...v2.6.0) (2026-08-22)
+
+### Features
+
+* **desktop:** line numbers, syntax highlighting, and intra-line diff in the diff viewer ([6b86956](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/6b86956ef6ee437672f0a6e23de59b50d953db12))
+
+### Documentation
+
+* **changelog:** sync v2.5.3 [skip ci] ([54756cc](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/54756ccc791c82c289287cc04e0955545c9859b6))
+
 ## [2.5.3](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.5.2...v2.5.3) (2026-08-22)
 
 ### Bug Fixes
