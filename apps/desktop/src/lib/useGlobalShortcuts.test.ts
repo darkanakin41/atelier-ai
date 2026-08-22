@@ -19,12 +19,14 @@ vi.mock("@/store/commandPalette", () => ({
 
 function makeOptions(overrides: Partial<Parameters<typeof useGlobalShortcuts>[0]> = {}) {
   return {
-    activeId: "ws1",
+    activeId: "ws1" as string | undefined,
     isWorkbenchSpace: true,
     canLaunchHere: true,
+    isDashboardView: false,
+    closeMainView: vi.fn(),
     addSession: vi.fn(),
     addTerminalSession: vi.fn(),
-    deactivate: vi.fn(),
+    goToDashboard: vi.fn(),
     splitPane: vi.fn(),
     focusAdjacentPane: vi.fn(),
     closeSession: vi.fn(),
@@ -66,11 +68,11 @@ describe("useGlobalShortcuts", () => {
     expect(options.setPaletteOpen).toHaveBeenCalledWith(true);
   });
 
-  it("deactivates on Ctrl+Shift+N", () => {
+  it("navigates to the dashboard on Ctrl+Shift+N", () => {
     const { result } = render();
     const handled = result.current(new KeyboardEvent("keydown", { key: "N", ctrlKey: true, shiftKey: true }));
     expect(handled).toBe(true);
-    expect(options.deactivate).toHaveBeenCalledOnce();
+    expect(options.goToDashboard).toHaveBeenCalledOnce();
   });
 
   it("jumps to the next blocked session on Ctrl+Enter", () => {
@@ -130,6 +132,97 @@ describe("useGlobalShortcuts", () => {
     expect(options.setPaletteOpen).not.toHaveBeenCalled();
   });
 
+  describe("pane-targeting shortcuts are inert while off the workspace view (canLaunchHere: false)", () => {
+    // e.g. the Dashboard/Settings/Project overlay is up — the active
+    // workspace's pane tree stays mounted behind it, so these must not reach
+    // into it, even though activeId/activeLayout are still set.
+    beforeEach(() => {
+      options.canLaunchHere = false;
+      mockStore.layouts = { ws1: { activeSessionId: "s1" } };
+    });
+
+    it("does not focus an adjacent pane on Ctrl+Alt+h/j/k/l", () => {
+      const { result } = render();
+      for (const key of ["h", "j", "k", "l"]) {
+        const handled = result.current(new KeyboardEvent("keydown", { key, ctrlKey: true, altKey: true }));
+        expect(handled).toBe(true);
+      }
+      expect(options.focusAdjacentPane).not.toHaveBeenCalled();
+    });
+
+    it("does not close the focused pane on Ctrl+Alt+w", () => {
+      const { result } = render();
+      const handled = result.current(new KeyboardEvent("keydown", { key: "w", ctrlKey: true, altKey: true }));
+      expect(handled).toBe(true);
+      expect(options.requestClosePane).not.toHaveBeenCalled();
+    });
+
+    it("does not toggle resize mode on Ctrl+Shift+R", () => {
+      // Matches the pre-existing isWorkbenchSpace-gated fallthrough: unhandled
+      // when the guard fails, same as it already behaved for isWorkbenchSpace.
+      const { result } = render();
+      const handled = result.current(new KeyboardEvent("keydown", { key: "R", ctrlKey: true, shiftKey: true }));
+      expect(handled).toBe(false);
+      expect(options.setResizeMode).not.toHaveBeenCalled();
+    });
+
+    it("does not focus the active session's terminal on Escape", () => {
+      const dispatchSpy = vi.spyOn(window, "dispatchEvent");
+      const { result } = render();
+      const handled = result.current(new KeyboardEvent("keydown", { key: "Escape" }));
+      expect(handled).toBe(false);
+      const dispatched = dispatchSpy.mock.calls.map((c: unknown[]) => (c[0] as Event).type);
+      expect(dispatched.some((t: string) => t.startsWith("focus-terminal:"))).toBe(false);
+      dispatchSpy.mockRestore();
+    });
+
+    it("does not add a new session on Ctrl+Shift+T", () => {
+      const { result } = render();
+      const handled = result.current(new KeyboardEvent("keydown", { key: "T", ctrlKey: true, shiftKey: true }));
+      expect(handled).toBe(true);
+      expect(options.addSession).not.toHaveBeenCalled();
+    });
+
+    it("does not add a new terminal session on Ctrl+Shift+S", () => {
+      const { result } = render();
+      const handled = result.current(new KeyboardEvent("keydown", { key: "S", ctrlKey: true, shiftKey: true }));
+      expect(handled).toBe(true);
+      expect(options.addTerminalSession).not.toHaveBeenCalled();
+    });
+
+    it("does not split the pane on Ctrl+Alt+ArrowRight/ArrowDown", () => {
+      const { result } = render();
+      result.current(new KeyboardEvent("keydown", { key: "ArrowRight", ctrlKey: true, altKey: true }));
+      result.current(new KeyboardEvent("keydown", { key: "ArrowDown", ctrlKey: true, altKey: true }));
+      expect(options.splitPane).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("Escape on the Dashboard overlay", () => {
+    it("returns to the workspace view instead of focusing the hidden terminal", () => {
+      options.isDashboardView = true;
+      options.canLaunchHere = false;
+      const dispatchSpy = vi.spyOn(window, "dispatchEvent");
+      const { result } = render();
+      const handled = result.current(new KeyboardEvent("keydown", { key: "Escape" }));
+      expect(handled).toBe(true);
+      expect(options.closeMainView).toHaveBeenCalledOnce();
+      const dispatched = dispatchSpy.mock.calls.map((c: unknown[]) => (c[0] as Event).type);
+      expect(dispatched.some((t: string) => t.startsWith("focus-terminal:"))).toBe(false);
+      dispatchSpy.mockRestore();
+    });
+
+    it("is a no-op when there is no active workspace to return to", () => {
+      options.isDashboardView = true;
+      options.canLaunchHere = false;
+      options.activeId = undefined;
+      const { result } = render();
+      const handled = result.current(new KeyboardEvent("keydown", { key: "Escape" }));
+      expect(handled).toBe(false);
+      expect(options.closeMainView).not.toHaveBeenCalled();
+    });
+  });
+
   describe("Escape focuses the active session's terminal", () => {
     let dispatchSpy: ReturnType<typeof vi.spyOn>;
 
@@ -181,19 +274,19 @@ describe("useGlobalShortcuts", () => {
     const { result } = render();
     const handled = result.current(new KeyboardEvent("keydown", { key: "N", ctrlKey: true, shiftKey: true }));
     expect(handled).toBe(false);
-    expect(options.deactivate).not.toHaveBeenCalled();
+    expect(options.goToDashboard).not.toHaveBeenCalled();
   });
 
   it("handles shortcuts again once the palette closes", () => {
     mockPaletteStore.isOpen = true;
     const { result } = render();
     result.current(new KeyboardEvent("keydown", { key: "N", ctrlKey: true, shiftKey: true }));
-    expect(options.deactivate).not.toHaveBeenCalled();
+    expect(options.goToDashboard).not.toHaveBeenCalled();
 
     mockPaletteStore.isOpen = false;
     const handled = result.current(new KeyboardEvent("keydown", { key: "N", ctrlKey: true, shiftKey: true }));
     expect(handled).toBe(true);
-    expect(options.deactivate).toHaveBeenCalledOnce();
+    expect(options.goToDashboard).toHaveBeenCalledOnce();
   });
 
   it("skips handleShortcut when focus is in an xterm helper textarea", () => {

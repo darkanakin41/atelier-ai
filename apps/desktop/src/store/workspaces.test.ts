@@ -46,6 +46,7 @@ function reset() {
     workspaces: [],
     history: [],
     activeId: undefined,
+    openRequest: 0,
     layouts: {},
     restorable: {},
     lastFocusedTerminalPane: {},
@@ -807,6 +808,22 @@ describe("useWorkspaces.open", () => {
     expect(useWorkspaces.getState().activeId).toBeUndefined();
   });
 
+  it("bumps openRequest, even when re-opening the workspace that's already active", () => {
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
+
+    useWorkspaces.getState().open("ws-1");
+    expect(useWorkspaces.getState().openRequest).toBe(1);
+
+    useWorkspaces.getState().open("ws-1");
+    expect(useWorkspaces.getState().openRequest).toBe(2);
+  });
+
+  it("does not bump openRequest for an unknown id", () => {
+    useWorkspaces.getState().open("ghost");
+    expect(useWorkspaces.getState().openRequest).toBe(0);
+  });
+
   it("re-opening a workspace with an existing layout does not create a new session", () => {
     const ws = makeWs({ id: "ws-1" });
     useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
@@ -842,20 +859,6 @@ describe("useWorkspaces.open", () => {
 
     useWorkspaces.getState().open("ws-1");
     expect(mockSet).toHaveBeenCalledWith("active-workspace", "ws-1");
-  });
-});
-
-describe("useWorkspaces.deactivate", () => {
-  it("clears activeId", () => {
-    useWorkspaces.setState({ activeId: "ws-1" } as Parameters<typeof useWorkspaces.setState>[0]);
-    useWorkspaces.getState().deactivate();
-    expect(useWorkspaces.getState().activeId).toBeUndefined();
-  });
-
-  it("persists the active workspace as cleared", () => {
-    useWorkspaces.setState({ activeId: "ws-1" } as Parameters<typeof useWorkspaces.setState>[0]);
-    useWorkspaces.getState().deactivate();
-    expect(mockSet).toHaveBeenCalledWith("active-workspace", null);
   });
 });
 

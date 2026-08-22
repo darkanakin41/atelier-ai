@@ -9,11 +9,12 @@ import { useNotifications } from "@/store/notifications";
 const winApi = vi.hoisted(() => ({
   destroy: vi.fn(),
   onFocusChanged: vi.fn(() => Promise.resolve(() => {})),
+  setTitle: vi.fn(() => Promise.resolve()),
 }));
 vi.mock("@tauri-apps/api/window", () => ({
   getCurrentWindow: vi.fn(() => ({
     onFocusChanged: winApi.onFocusChanged,
-    setTitle: vi.fn(() => Promise.resolve()),
+    setTitle: winApi.setTitle,
     destroy: winApi.destroy,
     minimize: vi.fn(() => Promise.resolve()),
     toggleMaximize: vi.fn(() => Promise.resolve()),
@@ -69,6 +70,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn().mockResolvedValue(undef
 const mockStore = vi.hoisted(() => ({
   workspaces: [] as Array<{ id: string; type: "workbench"; name: string; folder: string; agentId: string; createdAt: number; sessionCount: number }>,
   activeId: null as string | null,
+  openRequest: 0,
   layouts: {} as Record<string, { activeSessionId?: string; root?: unknown }>,
   loaded: true,
   load: vi.fn(),
@@ -86,7 +88,6 @@ const mockStore = vi.hoisted(() => ({
   updateLiveCwd: vi.fn(),
   markShellReady: vi.fn(),
   resetSession: vi.fn(),
-  deactivate: vi.fn(),
   updateLaunchDefaults: vi.fn(),
   probe: vi.fn(() => Promise.resolve()),
   flagSession: vi.fn(),
@@ -191,7 +192,18 @@ vi.mock("@/components/organisms/PaneTreeView", () => ({
     return <>{leaves.map((l) => <div key={(l as { session: { sessionId: string } }).session.sessionId}>{renderLeaf(l)}</div>)}</>;
   },
 }));
-vi.mock("@/components/organisms/Dashboard", () => ({ Dashboard: () => <div data-testid="dashboard" /> }));
+const dashboardApi = vi.hoisted(() => ({
+  props: undefined as undefined | { onOpenProject: (projectId: string) => void },
+}));
+vi.mock("@/components/organisms/Dashboard", () => ({
+  Dashboard: (props: typeof dashboardApi.props) => {
+    dashboardApi.props = props;
+    return <div data-testid="dashboard" />;
+  },
+}));
+vi.mock("@/components/organisms/ProjectScreen", () => ({
+  ProjectScreen: (props: { projectId: string }) => <div data-testid="project-screen" data-project-id={props.projectId} />,
+}));
 const paneApi = vi.hoisted(() => ({
   onExitById: {} as Record<string, (code: number, elapsedMs: number) => void>,
   onTitleDetectedById: {} as Record<string, ((title: string) => void) | undefined>,
@@ -236,6 +248,7 @@ vi.mock("@/components/organisms/SettingsScreen", () => ({
 }));
 const commandPaletteApi = vi.hoisted(() => ({
   props: undefined as undefined | {
+    onClose: () => void;
     sessionActionsEnabled: boolean;
     hasFocusedSession: boolean;
     onNewTerminalSession: () => void;
@@ -253,7 +266,15 @@ vi.mock("@/components/organisms/CommandPalette", () => ({
     return <div />;
   },
 }));
-vi.mock("@/components/organisms/ShortcutsModal", () => ({ ShortcutsModal: () => <div /> }));
+const shortcutsModalApi = vi.hoisted(() => ({
+  props: undefined as undefined | { onClose: () => void },
+}));
+vi.mock("@/components/organisms/ShortcutsModal", () => ({
+  ShortcutsModal: (props: typeof shortcutsModalApi.props) => {
+    shortcutsModalApi.props = props;
+    return <div />;
+  },
+}));
 const launchApi = vi.hoisted(() => ({ agentId: undefined as string | undefined }));
 vi.mock("@/components/molecules/LaunchPopover", () => ({
   LaunchPopover: (props: { agentId: string }) => {
@@ -276,6 +297,7 @@ beforeEach(() => {
   mockStore.dropSession.mockReset();
   mockStore.workspaces = [];
   mockStore.activeId = null;
+  mockStore.openRequest = 0;
   mockStore.layouts = {};
   mockStore.blockedSessionCount = 0;
   mockStore.blockedQueue = [];
@@ -286,6 +308,7 @@ beforeEach(() => {
   eventApi.listen.mockClear();
   winApi.destroy.mockReset();
   winApi.onFocusChanged.mockReset().mockImplementation(() => Promise.resolve(() => {}));
+  winApi.setTitle.mockReset().mockImplementation(() => Promise.resolve());
   toastApi.toast.mockReset();
   toastApi.toast.error.mockReset();
   toastApi.toast.info.mockReset();
@@ -388,6 +411,69 @@ describe("header — needs-you chip", () => {
     fireEvent.click(screen.getByRole("button", { name: "1 needs you" }));
     expect(mockStore.focusNextBlockedSession).toHaveBeenCalledTimes(1);
   });
+
+  it("returns from the Dashboard overlay to the workspace view when the jump succeeds", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
+    mockStore.blockedSessionCount = 1;
+    mockStore.focusNextBlockedSession.mockReturnValue(true);
+    renderApp();
+    const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
+    fireEvent.click(within(header).getByRole("button", { name: "Dashboard" }));
+    expect(screen.getByTestId("dashboard")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "1 needs you" }));
+
+    expect(screen.queryByTestId("dashboard")).not.toBeInTheDocument();
+  });
+
+  it("also returns to the workspace view when the single blocked session is already the active one (jump is a no-op)", () => {
+    // stepBlockedQueue returns false here — the queue pointer didn't move —
+    // but there IS a blocked session to show, so the overlay should still
+    // dismiss rather than leave the chip looking like a dead click.
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
+    mockStore.blockedSessionCount = 1;
+    mockStore.focusNextBlockedSession.mockReturnValue(false);
+    renderApp();
+    const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
+    fireEvent.click(within(header).getByRole("button", { name: "Dashboard" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "1 needs you" }));
+
+    expect(screen.queryByTestId("dashboard")).not.toBeInTheDocument();
+  });
+
+  it("keeps the Dashboard overlay up on Ctrl+Enter when there is no blocked session at all", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
+    mockStore.blockedSessionCount = 0;
+    mockStore.focusNextBlockedSession.mockReturnValue(false);
+    renderApp();
+    fireEvent.keyDown(window, { ctrlKey: true, shiftKey: true, key: "N" });
+    expect(screen.getByTestId("dashboard")).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { ctrlKey: true, key: "Enter" });
+
+    expect(screen.getByTestId("dashboard")).toBeInTheDocument();
+  });
+
+  it("returns from the Dashboard overlay to the workspace view on Ctrl+Shift+Enter (previous blocked session) when the jump succeeds", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
+    mockStore.focusPreviousBlockedSession.mockReturnValue(true);
+    renderApp();
+    fireEvent.keyDown(window, { ctrlKey: true, shiftKey: true, key: "N" });
+    expect(screen.getByTestId("dashboard")).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { ctrlKey: true, shiftKey: true, key: "Enter" });
+
+    expect(screen.queryByTestId("dashboard")).not.toBeInTheDocument();
+  });
 });
 
 describe("workspace toolbar — blocked queue position indicator", () => {
@@ -443,6 +529,74 @@ describe("resize mode", () => {
     fireEvent.keyDown(window, { ctrlKey: true, shiftKey: true, key: "R" });
     fireEvent.keyDown(window, { ctrlKey: true, shiftKey: true, key: "R" });
     expect(screen.queryByText(/RESIZE MODE/i)).not.toBeInTheDocument();
+  });
+
+  it("clears resize mode when navigating to the Dashboard, so it no longer intercepts h/j/k/l", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    renderApp();
+    fireEvent.keyDown(window, { ctrlKey: true, shiftKey: true, key: "R" });
+    expect(screen.getByText(/RESIZE MODE/i)).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { ctrlKey: true, shiftKey: true, key: "N" });
+
+    expect(screen.queryByText(/RESIZE MODE/i)).not.toBeInTheDocument();
+  });
+
+  it("blurs the focused element when navigating to the Dashboard, so keystrokes stop reaching the hidden terminal", () => {
+    // The pane tree stays mounted behind the overlay (that's the whole point
+    // of this fix) — unlike before, when losing activeId unmounted it and
+    // took focus with it. If DOM focus is left sitting in xterm's hidden
+    // textarea, typed keystrokes (and Escape, as a PTY interrupt) go to the
+    // invisible terminal instead of the Dashboard in front of it.
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    renderApp();
+    const hiddenTerminalInput = document.createElement("textarea");
+    document.body.appendChild(hiddenTerminalInput);
+    hiddenTerminalInput.focus();
+    expect(document.activeElement).toBe(hiddenTerminalInput);
+
+    const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
+    fireEvent.click(within(header).getByRole("button", { name: "Dashboard" }));
+
+    expect(document.activeElement).not.toBe(hiddenTerminalInput);
+    hiddenTerminalInput.remove();
+  });
+
+  it("makes the pane tree inert while the Dashboard overlay is up, so it can't be tabbed or focused back into", () => {
+    // A one-shot blur on the transition isn't enough by itself: the pane tree
+    // stays mounted and fully tabbable behind the overlay, and anything that
+    // calls .focus() on it later (background PTY status events, Tab
+    // navigation) would silently hand keyboard focus back to the hidden
+    // terminal. inert removes it from the tab order and blocks focus() calls
+    // for as long as the overlay is up, not just for the instant it opens.
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    renderApp();
+    expect(screen.getByTestId("pane-tree-container")).not.toHaveAttribute("inert");
+
+    const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
+    fireEvent.click(within(header).getByRole("button", { name: "Dashboard" }));
+
+    expect(screen.getByTestId("pane-tree-container")).toHaveAttribute("inert");
+  });
+
+  it("removes inert from the pane tree when returning from the Dashboard overlay to the workspace view", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    renderApp();
+    const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
+    fireEvent.click(within(header).getByRole("button", { name: "Dashboard" }));
+    expect(screen.getByTestId("pane-tree-container")).toHaveAttribute("inert");
+
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    expect(screen.getByTestId("pane-tree-container")).not.toHaveAttribute("inert");
   });
 
   it("dispatches focus-terminal event for active session on Escape while in resize mode", () => {
@@ -1369,11 +1523,155 @@ describe("navbar — Settings and version buttons", () => {
     expect(within(header).getByRole("button", { name: "Expand sidebar" })).toBeInTheDocument();
   });
 
-  it("clicking the Dashboard button in the navbar deactivates the active workspace", () => {
+  it("clicking the Dashboard button shows the Dashboard overlay without tearing down the active workspace", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
     render(<App />);
     const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
     fireEvent.click(within(header).getByRole("button", { name: "Dashboard" }));
-    expect(mockStore.deactivate).toHaveBeenCalled();
+
+    expect(screen.getByTestId("dashboard")).toBeInTheDocument();
+    expect(screen.getByTestId("session-pane")).toHaveAttribute("data-session-id", "s1");
+  });
+
+  it("Ctrl+Shift+N shows the Dashboard overlay without tearing down the active workspace", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
+    render(<App />);
+    fireEvent.keyDown(window, { ctrlKey: true, shiftKey: true, key: "N" });
+
+    expect(screen.getByTestId("dashboard")).toBeInTheDocument();
+    expect(screen.getByTestId("session-pane")).toHaveAttribute("data-session-id", "s1");
+  });
+
+  it("sets the window title to Atelier while the Dashboard overlay is shown", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
+    render(<App />);
+    winApi.setTitle.mockClear();
+    fireEvent.keyDown(window, { ctrlKey: true, shiftKey: true, key: "N" });
+
+    expect(winApi.setTitle).toHaveBeenCalledWith("Atelier");
+  });
+
+  it("does not focus the hidden terminal when the command palette closes over the Dashboard overlay", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
+    render(<App />);
+    fireEvent.keyDown(window, { ctrlKey: true, shiftKey: true, key: "N" });
+    const dispatchSpy = vi.spyOn(window, "dispatchEvent");
+
+    commandPaletteApi.props?.onClose();
+
+    const dispatched = dispatchSpy.mock.calls.map((c: unknown[]) => (c[0] as Event).type);
+    expect(dispatched).not.toContain("focus-terminal:s1");
+    dispatchSpy.mockRestore();
+  });
+
+  it("focuses the active terminal when the command palette closes over the workspace view", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
+    render(<App />);
+    const dispatchSpy = vi.spyOn(window, "dispatchEvent");
+
+    commandPaletteApi.props?.onClose();
+
+    const dispatched = dispatchSpy.mock.calls.map((c: unknown[]) => (c[0] as Event).type);
+    expect(dispatched).toContain("focus-terminal:s1");
+    dispatchSpy.mockRestore();
+  });
+
+  it("does not focus the hidden terminal when the shortcuts modal closes over the Dashboard overlay", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
+    render(<App />);
+    fireEvent.keyDown(window, { ctrlKey: true, shiftKey: true, key: "N" });
+    const dispatchSpy = vi.spyOn(window, "dispatchEvent");
+
+    shortcutsModalApi.props?.onClose();
+
+    const dispatched = dispatchSpy.mock.calls.map((c: unknown[]) => (c[0] as Event).type);
+    expect(dispatched).not.toContain("focus-terminal:s1");
+    dispatchSpy.mockRestore();
+  });
+
+  it("focuses the active terminal when the shortcuts modal closes over the workspace view", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
+    render(<App />);
+    const dispatchSpy = vi.spyOn(window, "dispatchEvent");
+
+    shortcutsModalApi.props?.onClose();
+
+    const dispatched = dispatchSpy.mock.calls.map((c: unknown[]) => (c[0] as Event).type);
+    expect(dispatched).toContain("focus-terminal:s1");
+    dispatchSpy.mockRestore();
+  });
+
+  it("dismisses the Dashboard overlay when a workspace is opened via a path that bypasses App (e.g. NotificationCenter's jump-to)", () => {
+    // NotificationCenter, CommandPalette's MRU/ghost rows, and
+    // ImportWorkspaceButton all call the workspaces store's open() directly
+    // rather than through handleOpenWorkspace, so App can't call
+    // closeMainView from those call sites — it has to notice open() itself,
+    // via the openRequest counter it bumps.
+    mockStore.workspaces = [];
+    mockStore.activeId = null;
+    const { rerender } = render(<App />);
+    fireEvent.keyDown(window, { ctrlKey: true, shiftKey: true, key: "N" });
+    expect(screen.getByTestId("dashboard")).toBeInTheDocument();
+
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.openRequest += 1;
+    rerender(<App />);
+
+    expect(screen.queryByTestId("dashboard")).not.toBeInTheDocument();
+  });
+
+  it("also dismisses the Dashboard overlay when the bypassing open() targets the workspace that's already active", () => {
+    // open() bumps openRequest even when its target is already activeId (the
+    // common case for a CommandPalette MRU row or a notification about the
+    // workspace the user was just in) — activeId itself wouldn't change, so
+    // a naive activeId-watching effect would miss exactly this case.
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
+    const { rerender } = render(<App />);
+    fireEvent.keyDown(window, { ctrlKey: true, shiftKey: true, key: "N" });
+    expect(screen.getByTestId("dashboard")).toBeInTheDocument();
+
+    mockStore.openRequest += 1;
+    rerender(<App />);
+
+    expect(screen.queryByTestId("dashboard")).not.toBeInTheDocument();
+  });
+
+  it("does not show the Dashboard overlay on top of Settings when no workspace is active", () => {
+    mockStore.workspaces = [];
+    mockStore.activeId = null;
+    render(<App />);
+    const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
+    fireEvent.click(within(header).getByRole("button", { name: "Settings" }));
+
+    expect(screen.getByTestId("settings-screen")).toBeInTheDocument();
+    expect(screen.queryByTestId("dashboard")).not.toBeInTheDocument();
+  });
+
+  it("does not show the Dashboard overlay on top of Project when no workspace is active", () => {
+    mockStore.workspaces = [];
+    mockStore.activeId = null;
+    render(<App />);
+    act(() => { dashboardApi.props?.onOpenProject("proj1"); });
+
+    expect(screen.getByTestId("project-screen")).toHaveAttribute("data-project-id", "proj1");
+    expect(screen.queryByTestId("dashboard")).not.toBeInTheDocument();
   });
 });
 
