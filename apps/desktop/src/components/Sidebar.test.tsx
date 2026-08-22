@@ -199,6 +199,35 @@ describe("Sidebar (expanded) blockedCount", () => {
   });
 });
 
+describe("Sidebar (expanded) hasExited", () => {
+  it("passes hasExited=true when all sessions have exited", () => {
+    mockWorkspaces = [makeWorkspace({ id: "ws-all-exited" })];
+    leavesRef.value = [leaf(makeSession({ status: "exited" })), leaf(makeSession({ status: "exited" }))];
+
+    render(<Sidebar {...EXPANDED_PROPS} />);
+
+    expect(propsForWorkspace("ws-all-exited")?.hasExited).toBe(true);
+  });
+
+  it("passes hasExited=false when only some sessions have exited", () => {
+    mockWorkspaces = [makeWorkspace({ id: "ws-mixed-exit" })];
+    leavesRef.value = [leaf(makeSession({ status: "exited" })), leaf(makeSession({ status: "blocked" }))];
+
+    render(<Sidebar {...EXPANDED_PROPS} />);
+
+    expect(propsForWorkspace("ws-mixed-exit")?.hasExited).toBe(false);
+  });
+
+  it("passes hasExited=false when the workspace has no sessions", () => {
+    mockWorkspaces = [makeWorkspace({ id: "ws-empty-exit" })];
+    leavesRef.value = [];
+
+    render(<Sidebar {...EXPANDED_PROPS} />);
+
+    expect(propsForWorkspace("ws-empty-exit")?.hasExited).toBe(false);
+  });
+});
+
 describe("Sidebar (expanded) reduced motion", () => {
   it("sets a staggered animationDelay when reduced motion is not preferred", () => {
     mockWorkspaces = [makeWorkspace({ id: "ws-motion" })];

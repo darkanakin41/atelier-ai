@@ -165,10 +165,16 @@ describe("WorkspaceRow", () => {
     expect(container.textContent).toContain("×");
   });
 
-  it("shows × badge instead of the blocked badge when both hasExited and blockedCount > 0", () => {
+  it("shows the blocked badge instead of × when both hasExited and blockedCount > 0", () => {
     const { container } = render(<WorkspaceRow {...DEFAULT_PROPS} hasExited={true} status="blocked" blockedCount={2} />);
-    expect(container.textContent).toContain("×");
-    expect(container.querySelector(".bg-signal-amber-glow")).toBeNull();
+    expect(container.querySelector(".bg-signal-amber-glow")).toBeInTheDocument();
+    expect(screen.queryByText("×")).not.toBeInTheDocument();
+  });
+
+  it("shows × badge instead of the 'Session done' dot when both hasExited and status=done", () => {
+    render(<WorkspaceRow {...DEFAULT_PROPS} hasExited={true} status="done" />);
+    expect(screen.getByText("×")).toBeInTheDocument();
+    expect(screen.queryByRole("img", { name: "Session done" })).not.toBeInTheDocument();
   });
 
   it("shows sky dot when status=done and no exited or blocked", () => {

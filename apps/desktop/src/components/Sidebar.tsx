@@ -58,7 +58,7 @@ export function Sidebar({ onNewWorkspace, onOpenWorkspace, width, collapsed, onO
         status={status}
         blockedCount={countByStatus(sessions, "blocked")}
         hasFlagged={sessions.some((s) => s.flagged)}
-        hasExited={sessions.some((s) => s.status === "exited")}
+        hasExited={sessions.length > 0 && sessions.every((s) => s.status === "exited")}
         hasUnread={sessions.some((s) => s.unread)}
         style={staggerDelayStyle(i, 30, reducedMotion)}
         onOpen={() => onOpenWorkspace(ws.id)}
