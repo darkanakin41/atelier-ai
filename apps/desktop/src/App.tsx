@@ -62,6 +62,21 @@ import { WindowControls } from "@/components/molecules/WindowControls";
 // that component's React.memo.
 const SENSOR_OPTIONS = { activationConstraint: { distance: 5 } };
 
+// Shared by the Dashboard and Project overlays — both sit above the workspace
+// pane tree at the same layer, matching SettingsScreen's own absolute styling.
+const MAIN_VIEW_OVERLAY_CLASSNAME = "absolute inset-0 z-40 bg-background";
+
+// Shared by focusNextBlockedSession/focusPreviousBlockedSession. Dismisses
+// whatever overlay is up whenever there's a blocked session to show, even
+// when the "jump" is a no-op because the single blocked session is already
+// the active one — `jumped` alone would otherwise leave the overlay stuck up
+// with no way to tell the user their click did anything.
+function dismissOverlayOnJump(jump: () => boolean, hasBlockedSessions: boolean, closeMainView: () => void): boolean {
+  const jumped = jump();
+  if (jumped || hasBlockedSessions) closeMainView();
+  return jumped;
+}
+
 function App() {
   useNotificationWatcher();
   useGlobalStatusListener();
@@ -76,7 +91,6 @@ function App() {
   const splitPane = useWorkspaces((s) => s.splitPane);
   const dropSession = useWorkspaces((s) => s.dropSession);
   const openWorkspace = useWorkspaces((s) => s.open);
-  const deactivate = useWorkspaces((s) => s.deactivate);
   const updateLaunchDefaults = useWorkspaces((s) => s.updateLaunchDefaults);
   const runScript = useWorkspaces((s) => s.runScript);
   const addLogSession = useWorkspaces((s) => s.addLogSession);
@@ -85,8 +99,8 @@ function App() {
   const panelRevealRequest = useWorkspaces((s) => (activeId ? s.panelRevealRequest[activeId] ?? 0 : 0));
   const stepResize = useWorkspaces((s) => s.stepResize);
   const focusAdjacentPane = useWorkspaces((s) => s.focusAdjacentPane);
-  const focusNextBlockedSession = useWorkspaces((s) => s.focusNextBlockedSession);
-  const focusPreviousBlockedSession = useWorkspaces((s) => s.focusPreviousBlockedSession);
+  const focusNextBlockedSessionRaw = useWorkspaces((s) => s.focusNextBlockedSession);
+  const focusPreviousBlockedSessionRaw = useWorkspaces((s) => s.focusPreviousBlockedSession);
   const createWorkspace = useWorkspaces((s) => s.create);
   const defaultAgentId = useSettings((s) => s.defaultAgentId);
   const blockedSessionCount = useBlockedSessionCount();
@@ -131,6 +145,7 @@ function App() {
   }, [activeId, panelRevealRequest]);
   const [fullscreenSessionId, setFullscreenSessionId] = useState<string | undefined>(undefined);
   const [mainView, setMainView] = useState<MainView>({ kind: "workspace" });
+  const isWorkspaceView = mainView.kind === "workspace";
   const viewingProject = useProjects((s) =>
     mainView.kind === "project" ? s.projects.find((p) => p.id === mainView.projectId) : undefined,
   );
@@ -138,7 +153,21 @@ function App() {
     activeWorkspace ? s.projects.find((p) => p.id === activeWorkspace.projectId) : undefined,
   );
 
-  const closeMainView = useCallback(() => setMainView({ kind: "workspace" }), []);
+  const closeMainView = useCallback(
+    () => setMainView((v) => (v.kind === "workspace" ? v : { kind: "workspace" })),
+    [],
+  );
+  // Shared by SettingsScreen/CommandPalette/ShortcutsModal's onClose — only
+  // refocus the terminal when the workspace view is what's left showing;
+  // `isWorkspaceView` is passed explicitly rather than read from `mainView`
+  // here because SettingsScreen's onClose calls closeMainView() in the same
+  // handler, so `mainView.kind` itself hasn't updated yet by the time this runs.
+  const focusActiveTerminalIfWorkspace = useCallback(
+    (isWorkspaceView: boolean) => {
+      if (isWorkspaceView && activeSessionId) window.dispatchEvent(new Event(`focus-terminal:${activeSessionId}`));
+    },
+    [activeSessionId],
+  );
   const openSettings = useCallback((tab?: string) => {
     setMainView({ kind: "settings", tab: tab ?? "general" });
   }, []);
@@ -152,10 +181,37 @@ function App() {
     },
     [openWorkspace],
   );
+  // Leaves activeId untouched — see the Dashboard overlay's render comment below.
   const goToDashboard = useCallback(() => {
-    closeMainView();
-    deactivate();
-  }, [closeMainView, deactivate]);
+    setMainView({ kind: "dashboard" });
+  }, []);
+  // Jumping to a blocked session focuses it in its workspace, but that
+  // workspace stays hidden behind the Dashboard/Settings/Project overlay
+  // unless the jump also returns to the workspace view.
+  const focusNextBlockedSession = useCallback(
+    () => dismissOverlayOnJump(focusNextBlockedSessionRaw, blockedSessionCount > 0, closeMainView),
+    [focusNextBlockedSessionRaw, blockedSessionCount, closeMainView],
+  );
+  const focusPreviousBlockedSession = useCallback(
+    () => dismissOverlayOnJump(focusPreviousBlockedSessionRaw, blockedSessionCount > 0, closeMainView),
+    [focusPreviousBlockedSessionRaw, blockedSessionCount, closeMainView],
+  );
+  // A handful of components (NotificationCenter's jump-to, CommandPalette's
+  // MRU rows and ghost-workspace open, ImportWorkspaceButton) call the
+  // workspaces store's open() directly rather than through handleOpenWorkspace,
+  // so they can't call closeMainView themselves. Watching openRequest here
+  // covers all of them centrally instead of threading a dismiss callback
+  // through each — keyed on the request counter rather than activeId itself,
+  // since open() bumps it even when the target is already the active
+  // workspace (the common case for an MRU row), which activeId wouldn't
+  // reflect as a change. Safe against background auto-focus: only open()
+  // bumps openRequest — the session-lifecycle code that reassigns focus after
+  // a pane exits/closes calls focusSession alone, which only touches a
+  // workspace's own layout.
+  const openRequest = useWorkspaces((s) => s.openRequest);
+  useEffect(() => {
+    if (openRequest) closeMainView();
+  }, [openRequest, closeMainView]);
   // First-run empty state: skip the dashboard's project form and go straight
   // to picking a folder — the common case for a brand-new user is "I have a
   // folder, open it", not "let me name a project first".
@@ -191,6 +247,19 @@ function App() {
     stepResize,
     activeSessionId ? () => window.dispatchEvent(new Event(`focus-terminal:${activeSessionId}`)) : undefined,
   );
+  // Leaving the workspace view (e.g. to the Dashboard overlay) must clear
+  // resize mode — its own capture-phase keydown handler (see useResizeMode)
+  // isn't gated on mainView, so it would keep intercepting h/j/k/l meant for
+  // the overlay and resizing the now-hidden pane tree. The explicit blur is
+  // belt-and-braces alongside the pane tree's `inert` (below): making a
+  // subtree inert already blurs whatever's focused inside it per spec, but
+  // this covers focus sitting anywhere else in the document too.
+  useEffect(() => {
+    if (!isWorkspaceView) {
+      setResizeMode(false);
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    }
+  }, [mainView.kind, setResizeMode]);
   const [sidebarWidth, setSidebarWidth] = useState(320);
   const [panelWidth, setPanelWidth] = useState(320);
   const COLLAPSED_SIDEBAR_WIDTH = 48;
@@ -236,10 +305,12 @@ function App() {
   const handleShortcut = useGlobalShortcuts({
     activeId,
     isWorkbenchSpace,
-    canLaunchHere: mainView.kind === "workspace",
+    canLaunchHere: isWorkspaceView,
+    isDashboardView: mainView.kind === "dashboard",
+    closeMainView,
     addSession: launchAgentSession,
     addTerminalSession,
-    deactivate,
+    goToDashboard,
     splitPane,
     focusAdjacentPane,
     closeSession,
@@ -256,8 +327,10 @@ function App() {
   // Workspaces switch via CSS visibility (not unmount), so xterm loses focus silently.
   // Also re-focus when the native window regains focus (alt-tab, OS-level switch).
   // window.addEventListener("focus") is unreliable in WebView2 — use the Tauri API instead.
+  // Skipped outside the workspace view (e.g. the Dashboard overlay) — the active
+  // workspace's terminal stays mounted behind it, but shouldn't steal focus.
   useEffect(() => {
-    if (!activeId || !activeSessionId) return;
+    if (!activeId || !activeSessionId || !isWorkspaceView) return;
 
     const focusActiveTerminal = () => {
       window.dispatchEvent(new Event(`focus-terminal:${activeSessionId}`));
@@ -277,11 +350,11 @@ function App() {
       });
 
     return () => { disposed = true; unlisten?.(); };
-  }, [activeId, activeSessionId]);
+  }, [activeId, activeSessionId, isWorkspaceView]);
 
   // Keep the native window title in sync with whatever's currently shown —
-  // the active session by default, or the Settings/Project page when one of
-  // those is the current mainView.
+  // the active session by default, or the Settings/Project/Dashboard page
+  // when one of those is the current mainView.
   useEffect(() => {
     const win = getCurrentWindow();
     if (mainView.kind === "settings") {
@@ -290,6 +363,10 @@ function App() {
     }
     if (mainView.kind === "project") {
       void win.setTitle(viewingProject ? `${viewingProject.name} — Atelier` : "Atelier");
+      return;
+    }
+    if (mainView.kind === "dashboard") {
+      void win.setTitle("Atelier");
       return;
     }
     if (!activeWorkspace || !activeLayout) {
@@ -566,37 +643,53 @@ function App() {
               <div className="flex h-full w-full items-center justify-center font-mono text-xs text-subtle-foreground tracking-widest">
                 LOADING…
               </div>
-            ) : mainView.kind === "settings" ? (
-              <SettingsScreen
-                onClose={() => { closeMainView(); if (activeSessionId) window.dispatchEvent(new Event(`focus-terminal:${activeSessionId}`)); }}
-                activeTab={mainView.tab}
-                onTabChange={(tab) => setMainView((v) => (v.kind === "settings" ? { ...v, tab } : v))}
-              />
-            ) : mainView.kind === "project" ? (
-              <ProjectScreen
-                key={mainView.projectId}
-                projectId={mainView.projectId}
-                onClose={closeMainView}
-                onOpenWorkspace={handleOpenWorkspace}
-              />
             ) : (
               <>
-                {/* Dashboard — shown when no workspace is active */}
-                {!activeId && (
-                  <Dashboard onOpenProject={openProject} />
+                {mainView.kind === "settings" && (
+                  <SettingsScreen
+                    onClose={() => { closeMainView(); focusActiveTerminalIfWorkspace(true); }}
+                    activeTab={mainView.tab}
+                    onTabChange={(tab) => setMainView((v) => (v.kind === "settings" ? { ...v, tab } : v))}
+                  />
+                )}
+
+                {mainView.kind === "project" && (
+                  <div className={MAIN_VIEW_OVERLAY_CLASSNAME}>
+                    <ProjectScreen
+                      key={mainView.projectId}
+                      projectId={mainView.projectId}
+                      onClose={closeMainView}
+                      onOpenWorkspace={handleOpenWorkspace}
+                    />
+                  </div>
+                )}
+
+                {/*
+                 * Overlaid rather than swapped in for the workspace view —
+                 * leaves the active workspace's pane tree mounted behind it, so
+                 * a glance at the dashboard doesn't cost a terminal rebuild.
+                 * Falls back to the dashboard when there's no active workspace
+                 * at all, but only in the plain workspace view — not on top of
+                 * Settings/Project, which own the screen while they're open.
+                 */}
+                {(mainView.kind === "dashboard" || (isWorkspaceView && !activeId)) && (
+                  <div className={MAIN_VIEW_OVERLAY_CLASSNAME}>
+                    <Dashboard onOpenProject={openProject} />
+                  </div>
                 )}
 
                 {/*
                  * Only the active workspace's pane tree is mounted — switching
-                 * away fully unmounts SessionPane/Terminal (xterm, WebGL,
-                 * ResizeObserver, dnd-kit, Tauri listeners) for every other
-                 * workspace ever opened, rather than leaving them alive forever
-                 * behind visibility:hidden. The underlying Rust PTY keeps
-                 * running regardless (see usePtySession's attach-not-respawn
-                 * logic); switching back remounts and reattaches to it, replaying
-                 * scrollback into the fresh xterm instance.
+                 * to a different workspace fully unmounts SessionPane/Terminal
+                 * (xterm, WebGL, ResizeObserver, dnd-kit, Tauri listeners) for
+                 * every other workspace ever opened, rather than leaving them
+                 * alive forever behind visibility:hidden. The underlying Rust
+                 * PTY keeps running regardless (see usePtySession's
+                 * attach-not-respawn logic); switching back remounts and
+                 * reattaches to it, replaying scrollback into the fresh xterm
+                 * instance.
                  */}
-                {resizeMode && activeLayout && (
+                {resizeMode && activeLayout && isWorkspaceView && (
                   <div
                     className="pointer-events-none absolute left-3 top-3 z-[100] flex items-center gap-1.5 rounded border bg-card/95 px-2 py-1 font-mono text-micro tracking-widest shadow-[var(--elevation-2)] backdrop-blur-sm"
                     style={{
@@ -612,27 +705,40 @@ function App() {
                   </div>
                 )}
 
-                {activeId && layouts[activeId] && (() => {
-                  const wsId = activeId;
-                  const layout = layouts[wsId];
-                  const ws = workspaces.find((w) => w.id === wsId);
-                  if (!ws) return null;
-                  return (
-                    <WorkspacePaneLayer
-                      key={wsId}
-                      wsId={wsId}
-                      ws={ws}
-                      layout={layout}
-                      isActiveWs={true}
-                      fullscreenSessionId={fullscreenSessionId}
-                      setFullscreenSessionId={setFullscreenSessionId}
-                      sensors={sensors}
-                      handleDragEnd={handleDragEnd}
-                      launchAgentSession={launchAgentSession}
-                      handleShortcut={handleShortcut}
-                    />
-                  );
-                })()}
+                {/*
+                 * inert while an overlay is up: the pane tree stays mounted
+                 * behind Settings/Project/Dashboard (that's the whole point),
+                 * but without this it's still fully tabbable and click-through
+                 * to pointer-events, and any focus() call elsewhere (e.g.
+                 * SessionPane's permission-gate re-focus) can silently hand
+                 * keyboard focus back to the hidden terminal — reopening the
+                 * exact "keystrokes vanish into an invisible PTY" bug the
+                 * one-shot blur above only closes for the instant of the
+                 * transition itself.
+                 */}
+                <div inert={!isWorkspaceView} data-testid="pane-tree-container">
+                  {activeId && layouts[activeId] && (() => {
+                    const wsId = activeId;
+                    const layout = layouts[wsId];
+                    const ws = workspaces.find((w) => w.id === wsId);
+                    if (!ws) return null;
+                    return (
+                      <WorkspacePaneLayer
+                        key={wsId}
+                        wsId={wsId}
+                        ws={ws}
+                        layout={layout}
+                        isActiveWs={true}
+                        fullscreenSessionId={fullscreenSessionId}
+                        setFullscreenSessionId={setFullscreenSessionId}
+                        sensors={sensors}
+                        handleDragEnd={handleDragEnd}
+                        launchAgentSession={launchAgentSession}
+                        handleShortcut={handleShortcut}
+                      />
+                    );
+                  })()}
+                </div>
               </>
             )}
           </div>
@@ -646,7 +752,7 @@ function App() {
           </div>
         </section>
 
-        {isWorkbenchSpace && !panelCollapsed && mainView.kind === "workspace" && (
+        {isWorkbenchSpace && !panelCollapsed && isWorkspaceView && (
           <>
             <ResizeHandle onResize={handlePanelResize} />
             <ErrorBoundary label="Panel error">
@@ -667,7 +773,7 @@ function App() {
 
       <CommandPalette
         open={paletteOpen}
-        onClose={() => { setPaletteOpen(false); if (activeSessionId) window.dispatchEvent(new Event(`focus-terminal:${activeSessionId}`)); }}
+        onClose={() => { setPaletteOpen(false); focusActiveTerminalIfWorkspace(isWorkspaceView); }}
         onSelectWorkspace={(id) => { handleOpenWorkspace(id); setPaletteOpen(false); }}
         onNewWorkspace={() => { goToDashboard(); setPaletteOpen(false); }}
         onOpenSettings={() => { openSettings(); setPaletteOpen(false); }}
@@ -682,7 +788,7 @@ function App() {
         blockedSessionCount={blockedSessionCount}
         onGoToNextBlocked={focusNextBlockedSession}
       />
-      <ShortcutsModal open={shortcutsOpen} onClose={() => { setShortcutsOpen(false); if (activeSessionId) window.dispatchEvent(new Event(`focus-terminal:${activeSessionId}`)); }} />
+      <ShortcutsModal open={shortcutsOpen} onClose={() => { setShortcutsOpen(false); focusActiveTerminalIfWorkspace(isWorkspaceView); }} />
       {quitConfirmDialogJsx}
       {closePaneConfirmDialogJsx}
       {accountSwitchConfirmDialogJsx}

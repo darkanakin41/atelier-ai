@@ -241,6 +241,11 @@ type State = {
   workspaces: Workspace[];
   history: WorkspaceSnapshot[];
   activeId?: string;
+  // Bumped every time open() runs, even when it targets the workspace that's
+  // already active — activeId itself doesn't change in that case, so this is
+  // what lets a listener detect "a workspace was just opened" independent of
+  // whether the id happened to change.
+  openRequest: number;
   layouts: Record<string, WorkspaceLayout>;
   restorable: Record<string, RestorableLayout>;
   // The most recently focused terminal-kind (see TERMINAL_PANE_KINDS) session
@@ -279,7 +284,6 @@ type State = {
   clearHistory: () => Promise<void>;
 
   open: (id: string) => void;
-  deactivate: () => void;
   addSession: (workspaceId: string, override?: LaunchOptions) => void;
   addTerminalSession: (workspaceId: string) => void;
   runScript: (workspaceId: string, spec: PaneCommandSpec) => void;
@@ -566,6 +570,7 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
   workspaces: [],
   history: [],
   activeId: undefined,
+  openRequest: 0,
   layouts: {},
   restorable: {},
   lastFocusedTerminalPane: {},
@@ -823,16 +828,11 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
     }
 
     const layouts = { ...s.layouts, [id]: layout };
-    set({ activeId: id, workspaces, history, layouts, restorable, lastFocusedTerminalPane });
+    set({ activeId: id, openRequest: s.openRequest + 1, workspaces, history, layouts, restorable, lastFocusedTerminalPane });
     if (history !== s.history) void persistHistory(history);
     void persistCache(workspaces);
     void persistSessions(layouts, restorable);
     void persistActiveId(id);
-  },
-
-  deactivate: () => {
-    set({ activeId: undefined });
-    void persistActiveId(undefined);
   },
 
   addSession: (workspaceId, override) => addSessionOfKind(set, get, workspaceId, "agent", override),

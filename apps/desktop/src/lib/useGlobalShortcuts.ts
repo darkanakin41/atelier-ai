@@ -8,9 +8,11 @@ type UseGlobalShortcutsOptions = {
   activeId: string | undefined;
   isWorkbenchSpace: boolean;
   canLaunchHere: boolean;
+  isDashboardView: boolean;
+  closeMainView: () => void;
   addSession: (workspaceId: string) => void;
   addTerminalSession: (workspaceId: string) => void;
-  deactivate: () => void;
+  goToDashboard: () => void;
   splitPane: (workspaceId: string, sessionId: string, direction: SplitDirection, kind: "agent") => void;
   focusAdjacentPane: (direction: "left" | "right" | "up" | "down") => void;
   closeSession: (workspaceId: string, sessionId: string) => void;
@@ -31,9 +33,11 @@ export function useGlobalShortcuts({
   activeId,
   isWorkbenchSpace,
   canLaunchHere,
+  isDashboardView,
+  closeMainView,
   addSession,
   addTerminalSession,
-  deactivate,
+  goToDashboard,
   splitPane,
   focusAdjacentPane,
   closeSession,
@@ -57,10 +61,18 @@ export function useGlobalShortcuts({
       // would make handleShortcut (a prop of every WorkspacePaneLayer) change
       // identity just as often, defeating that component's React.memo.
       const activeLayout = activeId ? useWorkspaces.getState().layouts[activeId] : undefined;
-      if (e.key === "Escape" && !e.ctrlKey && !e.altKey && !e.metaKey && activeLayout?.activeSessionId) {
+      if (e.key === "Escape" && !e.ctrlKey && !e.altKey && !e.metaKey) {
         if (overlayOwnsKeyboard()) return false;
-        window.dispatchEvent(new Event(`focus-terminal:${activeLayout.activeSessionId}`));
-        return true;
+        // Dashboard has no other dismiss affordance (unlike Settings/Project,
+        // which own an onClose) — Escape returns to the workspace behind it.
+        if (isDashboardView && activeId) {
+          closeMainView();
+          return true;
+        }
+        if (canLaunchHere && activeLayout?.activeSessionId) {
+          window.dispatchEvent(new Event(`focus-terminal:${activeLayout.activeSessionId}`));
+          return true;
+        }
       }
       if (e.key === "?" && !e.ctrlKey && !e.altKey && !e.metaKey) {
         if (overlayOwnsKeyboard()) return false;
@@ -80,7 +92,7 @@ export function useGlobalShortcuts({
         return true;
       }
       if (e.ctrlKey && e.shiftKey && e.key === "N") {
-        deactivate();
+        goToDashboard();
         return true;
       }
       if (e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey && e.key === "Enter") {
@@ -89,7 +101,7 @@ export function useGlobalShortcuts({
       if (e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && e.key === "Enter") {
         return focusPreviousBlockedSession();
       }
-      if (e.ctrlKey && e.shiftKey && e.key === "R" && isWorkbenchSpace) {
+      if (e.ctrlKey && e.shiftKey && e.key === "R" && isWorkbenchSpace && canLaunchHere) {
         setResizeMode((m) => !m);
         return true;
       }
@@ -100,17 +112,17 @@ export function useGlobalShortcuts({
         }
         return true;
       }
-      if (e.ctrlKey && e.altKey && e.key === "h") { focusAdjacentPane("left"); return true; }
-      if (e.ctrlKey && e.altKey && e.key === "l") { focusAdjacentPane("right"); return true; }
-      if (e.ctrlKey && e.altKey && e.key === "k") { focusAdjacentPane("up"); return true; }
-      if (e.ctrlKey && e.altKey && e.key === "j") { focusAdjacentPane("down"); return true; }
+      if (e.ctrlKey && e.altKey && e.key === "h") { if (canLaunchHere) focusAdjacentPane("left"); return true; }
+      if (e.ctrlKey && e.altKey && e.key === "l") { if (canLaunchHere) focusAdjacentPane("right"); return true; }
+      if (e.ctrlKey && e.altKey && e.key === "k") { if (canLaunchHere) focusAdjacentPane("up"); return true; }
+      if (e.ctrlKey && e.altKey && e.key === "j") { if (canLaunchHere) focusAdjacentPane("down"); return true; }
       if (e.ctrlKey && e.altKey && e.key === "w") {
         const sid = activeLayout?.activeSessionId;
         const activeSession =
           activeLayout?.root && sid
             ? collectLeaves(activeLayout.root).find((l) => l.session.sessionId === sid)?.session
             : undefined;
-        if (activeId && sid && activeSession) {
+        if (canLaunchHere && activeId && sid && activeSession) {
           const closeFocusedPane = () => {
             setFullscreenSessionId((cur) => (cur === sid ? undefined : cur));
             closeSession(activeId, sid);
@@ -121,7 +133,7 @@ export function useGlobalShortcuts({
       }
       return false;
     },
-    [activeId, addSession, addTerminalSession, deactivate, splitPane, focusAdjacentPane, isWorkbenchSpace, canLaunchHere, closeSession, requestClosePane, focusNextBlockedSession, focusPreviousBlockedSession, setShortcutsOpen, setPaletteOpen, setResizeMode, setFullscreenSessionId],
+    [activeId, addSession, addTerminalSession, goToDashboard, splitPane, focusAdjacentPane, isWorkbenchSpace, canLaunchHere, isDashboardView, closeMainView, closeSession, requestClosePane, focusNextBlockedSession, focusPreviousBlockedSession, setShortcutsOpen, setPaletteOpen, setResizeMode, setFullscreenSessionId],
   );
 
   // Catch shortcuts when focus is outside any terminal or other text-entry field —
