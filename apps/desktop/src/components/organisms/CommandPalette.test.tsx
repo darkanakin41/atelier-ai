@@ -549,7 +549,15 @@ describe("CommandPalette", () => {
       expect(screen.getByText("Fix the bug")).toBeInTheDocument();
     });
 
-    it("hides the Recent sessions section once a query is typed", () => {
+    it("renders recent sessions before workspaces when the query is empty", () => {
+      mockState.workspaces = [makeWorkspace({ id: "ws-1", name: "My Project" })];
+      mockMruState.entries = [makeEntry({ sessionName: "Fix the bug" })];
+      render(<CommandPalette {...DEFAULT_PROPS} />);
+      const options = screen.getAllByRole("option");
+      expect(options[0]).toHaveTextContent("Fix the bug");
+    });
+
+    it("hides the Recent sessions section when the query matches no entry", () => {
       mockState.workspaces = [makeWorkspace({ id: "ws-1", name: "My Project" })];
       mockMruState.entries = [makeEntry({ sessionName: "Fix the bug" })];
       render(<CommandPalette {...DEFAULT_PROPS} />);
@@ -558,6 +566,184 @@ describe("CommandPalette", () => {
       });
       expect(screen.queryByText("Recent sessions")).not.toBeInTheDocument();
       expect(screen.queryByText("Fix the bug")).not.toBeInTheDocument();
+    });
+
+    it("keeps a matching session visible when a query is typed", () => {
+      mockState.workspaces = [makeWorkspace({ id: "ws-1", name: "My Project" })];
+      mockMruState.entries = [makeEntry({ sessionName: "Fix the bug" })];
+      render(<CommandPalette {...DEFAULT_PROPS} />);
+      fireEvent.change(screen.getByRole("combobox", { name: "Search workspaces" }), {
+        target: { value: "fix" },
+      });
+      // The matched "Fix" is wrapped in its own highlight span, so the full
+      // name is split across nodes — match on the row's combined text instead.
+      expect(screen.getByText((_, el) => el?.textContent === "Fix the bug" && el?.tagName === "SPAN")).toBeInTheDocument();
+    });
+
+    it("matches an MRU entry by workspace name", () => {
+      mockState.workspaces = [makeWorkspace({ id: "ws-1", name: "My Project" })];
+      mockMruState.entries = [makeEntry({ sessionName: "Fix the bug", workspaceName: "My Project" })];
+      render(<CommandPalette {...DEFAULT_PROPS} />);
+      fireEvent.change(screen.getByRole("combobox", { name: "Search workspaces" }), {
+        target: { value: "my project" },
+      });
+      expect(screen.getByText("Fix the bug")).toBeInTheDocument();
+    });
+
+    it("ranks a session-name match ahead of a merely workspace-name-matching MRU entry, even when the latter is more recent", () => {
+      // The row that wins the cross-group comparison (mruTopScore) must also
+      // be the row actually rendered first within the MRU group — otherwise
+      // a workspace-name-only match can win on recency (the score tiebreak)
+      // while the row that earned the group's rank sits behind it.
+      mockState.workspaces = [
+        makeWorkspace({ id: "ws-1", name: "My Project" }),
+        makeWorkspace({ id: "ws-2", name: "Other" }),
+      ];
+      mockMruState.entries = [
+        makeEntry({ workspaceId: "ws-1", sessionId: "s-a", workspaceName: "My Project", sessionName: "Fix the bug", timestamp: 5000 }),
+        makeEntry({ workspaceId: "ws-2", sessionId: "s-b", workspaceName: "Other", sessionName: "My Project", timestamp: 1000 }),
+      ];
+      render(<CommandPalette {...DEFAULT_PROPS} />);
+      fireEvent.change(screen.getByRole("combobox", { name: "Search workspaces" }), {
+        target: { value: "my project" },
+      });
+      const options = screen.getAllByRole("option");
+      expect(options[0]).toHaveTextContent("Other");
+      fireEvent.keyDown(screen.getByRole("combobox", { name: "Search workspaces" }), { key: "Enter" });
+      expect(mockState.jumpToSession).toHaveBeenCalledWith("ws-2", "s-b");
+    });
+
+    it("ranks the exactly-matching workspace ahead of one of its own sessions matched only by workspace name", () => {
+      // A workspace-name match alone can't win the cross-group ranking contest —
+      // it always ties the workspace's own name match on the same query, and a
+      // session should never out-rank the exact workspace it belongs to.
+      mockState.workspaces = [makeWorkspace({ id: "ws-1", name: "My Project" })];
+      mockMruState.entries = [makeEntry({ workspaceId: "ws-1", workspaceName: "My Project", sessionName: "Fix the bug" })];
+      render(<CommandPalette {...DEFAULT_PROPS} />);
+      fireEvent.change(screen.getByRole("combobox", { name: "Search workspaces" }), {
+        target: { value: "my project" },
+      });
+      const options = screen.getAllByRole("option");
+      expect(options[0]).toHaveTextContent("My Project");
+    });
+
+    it("does not let an MRU entry outside the visible 8 drive the cross-group ranking", () => {
+      // mruTopScore must be computed from (and consistent with) the rows
+      // actually rendered — an entry sliced off past MRU_VISIBLE_LIMIT can't
+      // be the reason the MRU group out-ranks (or ties) the workspace group.
+      mockState.workspaces = [makeWorkspace({ id: "ws-1", name: "My Project" })];
+      mockMruState.entries = [
+        ...Array.from({ length: 8 }, (_, i) =>
+          makeEntry({ workspaceId: "ws-1", sessionId: `filler-${i}`, workspaceName: "Other", sessionName: `Filler ${i}`, timestamp: 9000 + i }),
+        ),
+        makeEntry({ workspaceId: "ws-1", sessionId: "s-old", workspaceName: "My Project", sessionName: "My Project", timestamp: 1 }),
+      ];
+      render(<CommandPalette {...DEFAULT_PROPS} />);
+      fireEvent.change(screen.getByRole("combobox", { name: "Search workspaces" }), {
+        target: { value: "my project" },
+      });
+      // Only s-old's row can contain "My Project" text (fillers show "Filler N" /
+      // "Other"), so this genuinely proves the sliced-off filler didn't win the lead.
+      const options = screen.getAllByRole("option");
+      expect(options[0]).toHaveTextContent("My Project");
+      expect(screen.queryByText("Filler 0")).not.toBeInTheDocument();
+    });
+
+    it("ranks a strongly-matching workspace ahead of a weakly-matching MRU entry", () => {
+      mockState.workspaces = [
+        makeWorkspace({ id: "ws-1", name: "Deploy Pipeline" }),
+        makeWorkspace({ id: "ws-2", name: "Random" }),
+      ];
+      mockMruState.entries = [
+        makeEntry({ workspaceId: "ws-2", workspaceName: "Random", sessionName: "xdxexpxlxoxyx" }),
+      ];
+      render(<CommandPalette {...DEFAULT_PROPS} />);
+      fireEvent.change(screen.getByRole("combobox", { name: "Search workspaces" }), {
+        target: { value: "deploy" },
+      });
+      const options = screen.getAllByRole("option");
+      expect(options[0]).toHaveTextContent("Deploy Pipeline");
+    });
+
+    it("ranks a strongly-matching MRU session name ahead of a weakly-matching workspace", () => {
+      mockState.workspaces = [
+        makeWorkspace({ id: "ws-1", name: "Something Else" }),
+        makeWorkspace({ id: "ws-2", name: "xdxexpxlxoxyx" }),
+      ];
+      mockMruState.entries = [
+        makeEntry({ workspaceId: "ws-1", workspaceName: "Something Else", sessionName: "Deploy Pipeline" }),
+      ];
+      render(<CommandPalette {...DEFAULT_PROPS} />);
+      fireEvent.change(screen.getByRole("combobox", { name: "Search workspaces" }), {
+        target: { value: "deploy" },
+      });
+      const options = screen.getAllByRole("option");
+      expect(options[0]).toHaveTextContent("Deploy Pipeline");
+    });
+
+    it("keeps recent sessions ahead of workspaces on ArrowDown/Enter keyboard nav when both are present", () => {
+      mockState.workspaces = [makeWorkspace({ id: "ws-1", name: "My Project" })];
+      mockMruState.entries = [makeEntry({ sessionName: "Fix the bug" })];
+      render(<CommandPalette {...DEFAULT_PROPS} />);
+      const input = screen.getByRole("combobox", { name: "Search workspaces" });
+      fireEvent.keyDown(input, { key: "ArrowDown" });
+      const options = screen.getAllByRole("option");
+      expect(options[1]).toHaveAttribute("data-index", "1");
+      expect(options[1]).toHaveAttribute("aria-selected", "true");
+      expect(options[1]).toHaveTextContent("My Project");
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(DEFAULT_PROPS.onSelectWorkspace).toHaveBeenCalledWith("ws-1");
+    });
+
+    it("matches an MRU entry by its live status keyword", () => {
+      mockState.workspaces = [makeWorkspace({ id: "ws-1", name: "My Project" })];
+      mockState.layouts = {
+        "ws-1": {
+          root: { id: "leaf-1", type: "leaf", session: { sessionId: "sess-1", kind: "agent", status: "blocked" } },
+        },
+      };
+      mockMruState.entries = [makeEntry({ workspaceId: "ws-1", sessionId: "sess-1", sessionName: "Fix the bug" })];
+      render(<CommandPalette {...DEFAULT_PROPS} />);
+      fireEvent.change(screen.getByRole("combobox", { name: "Search workspaces" }), {
+        target: { value: "blocked" },
+      });
+      expect(screen.getByText("Fix the bug")).toBeInTheDocument();
+    });
+
+    it("does not match a status query that is a substring but not a prefix", () => {
+      mockState.workspaces = [makeWorkspace({ id: "ws-1", name: "My Project" })];
+      mockState.layouts = {
+        "ws-1": {
+          root: { id: "leaf-1", type: "leaf", session: { sessionId: "sess-1", kind: "agent", status: "blocked" } },
+        },
+      };
+      mockMruState.entries = [makeEntry({ workspaceId: "ws-1", sessionId: "sess-1", sessionName: "Fix the bug" })];
+      render(<CommandPalette {...DEFAULT_PROPS} />);
+      fireEvent.change(screen.getByRole("combobox", { name: "Search workspaces" }), {
+        target: { value: "locked" },
+      });
+      expect(screen.queryByText("Fix the bug")).not.toBeInTheDocument();
+    });
+
+    it("does not match a status query against an entry with no live leaf", () => {
+      mockState.workspaces = [makeWorkspace({ id: "ws-1", name: "My Project" })];
+      mockState.layouts = {};
+      mockMruState.entries = [makeEntry({ workspaceId: "ws-1", sessionId: "sess-1", sessionName: "Fix the bug" })];
+      render(<CommandPalette {...DEFAULT_PROPS} />);
+      fireEvent.change(screen.getByRole("combobox", { name: "Search workspaces" }), {
+        target: { value: "blocked" },
+      });
+      expect(screen.queryByText("Fix the bug")).not.toBeInTheDocument();
+    });
+
+    it("matches an MRU entry by its session-kind label when no session name is set", () => {
+      mockState.workspaces = [makeWorkspace({ id: "ws-1", name: "My Project" })];
+      mockMruState.entries = [makeEntry({ sessionKind: "terminal", sessionName: undefined })];
+      render(<CommandPalette {...DEFAULT_PROPS} />);
+      fireEvent.change(screen.getByRole("combobox", { name: "Search workspaces" }), {
+        target: { value: "terminal" },
+      });
+      expect(screen.getByText("Terminal")).toBeInTheDocument();
     });
 
     it("caps visible entries at 8, sorted most-recent first", () => {
