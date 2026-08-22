@@ -1,3 +1,13 @@
+## [2.4.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.3.4...v2.4.0) (2026-08-22)
+
+### Features
+
+* **command-palette:** add fuzzy matching and multi-span highlighting ([9632bda](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/9632bda958f06d603350f0b6b075684de768d2ce))
+
+### Documentation
+
+* **changelog:** sync v2.3.4 [skip ci] ([b7a8583](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/b7a85839c80288136c4c7e75dcb1e8df518de235))
+
 ## [2.3.4](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.3.3...v2.3.4) (2026-08-22)
 
 ### Bug Fixes
