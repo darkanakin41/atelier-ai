@@ -5,11 +5,11 @@ pub use error::AppError;
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    Emitter, Manager, WindowEvent,
+    Manager, WindowEvent,
 };
 use tauri_plugin_store::StoreExt;
 
-fn show_main_window(app: &tauri::AppHandle) {
+pub(crate) fn show_main_window(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
         let _ = window.show();
@@ -129,20 +129,16 @@ pub fn run() {
             let quit_i = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show_i, &quit_i])?;
 
-            TrayIconBuilder::new()
+            let tray = TrayIconBuilder::new()
                 .icon(app.default_window_icon().unwrap().clone())
                 .menu(&menu)
-                .on_menu_event(|app, event| match event.id().as_ref() {
-                    "show" => show_main_window(app),
-                    // Quitting can mean killing in-flight agent sessions, so the
-                    // actual decision (and any confirmation) lives in the
-                    // frontend, same as the window's own close-confirm used to
-                    // — this just asks it to run that flow.
-                    "quit" => {
-                        let _ = app.emit("tray://quit-requested", ());
-                    }
-                    _ => {}
-                })
+                // Quitting can mean killing in-flight agent sessions, so the
+                // actual decision (and any confirmation) lives in the
+                // frontend, same as the window's own close-confirm used to
+                // — this just asks it to run that flow. The per-session menu
+                // items (added dynamically by commands::tray::update_tray_attention_state)
+                // are handled the same way.
+                .on_menu_event(|app, event| commands::tray::handle_menu_event(app, event.id().as_ref()))
                 .on_tray_icon_event(|tray, event| {
                     if let TrayIconEvent::Click {
                         button: MouseButton::Left,
@@ -154,6 +150,7 @@ pub fn run() {
                     }
                 })
                 .build(app)?;
+            app.manage(commands::tray::TrayHandle(tray));
 
             Ok(())
         })
@@ -245,6 +242,7 @@ pub fn run() {
             commands::scrollback::scrollback_read,
             commands::scrollback::scrollback_clear,
             commands::pi_session::discover_pi_session,
+            commands::tray::update_tray_attention_state,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

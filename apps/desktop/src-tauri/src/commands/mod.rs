@@ -20,6 +20,7 @@ pub mod status_integration;
 pub mod status_plugin_js;
 pub mod status_watch;
 pub mod system;
+pub mod tray;
 pub mod usage;
 pub mod watcher;
 pub mod workspace_tools;

@@ -41,6 +41,7 @@ import { useResizeMode } from "@/lib/useResizeMode";
 import { useAppBootstrap } from "@/lib/useAppBootstrap";
 import { useGlobalShortcuts } from "@/lib/useGlobalShortcuts";
 import { useTrayLifecycle } from "@/lib/useTrayLifecycle";
+import { useTraySync } from "@/lib/useTraySync";
 import { CHANGELOG_ENTRIES } from "@/lib/changelog";
 import { sessionLabel } from "@/lib/sessionLabel";
 import { computeBreadcrumbSegments, type MainView } from "@/lib/breadcrumbSegments";
@@ -101,6 +102,7 @@ function App() {
   const focusAdjacentPane = useWorkspaces((s) => s.focusAdjacentPane);
   const focusNextBlockedSessionRaw = useWorkspaces((s) => s.focusNextBlockedSession);
   const focusPreviousBlockedSessionRaw = useWorkspaces((s) => s.focusPreviousBlockedSession);
+  const jumpToSession = useWorkspaces((s) => s.jumpToSession);
   const createWorkspace = useWorkspaces((s) => s.create);
   const defaultAgentId = useSettings((s) => s.defaultAgentId);
   const blockedSessionCount = useBlockedSessionCount();
@@ -391,6 +393,7 @@ function App() {
   }, [mainView, viewingProject, activeWorkspace, activeLayout]);
 
   useTrayLifecycle(layouts, confirmQuit);
+  useTraySync(workspaces, layouts, jumpToSession);
 
   const sensors = useSensors(useSensor(PointerSensor, SENSOR_OPTIONS));
 
