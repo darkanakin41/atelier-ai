@@ -29,9 +29,21 @@ describe("hasLiveAgentSessionsOnHost", () => {
     expect(hasLiveAgentSessionsOnHost(workspaces, layouts, "local")).toBe(true);
   });
 
-  it("is false when the only agent session is done", () => {
+  it("is true when the only agent session is done (PTY still alive)", () => {
     const workspaces = [{ id: "ws-1", remoteHost: undefined }];
     const layouts = { "ws-1": layoutWith("s1", "agent", "done") };
+    expect(hasLiveAgentSessionsOnHost(workspaces, layouts, "local")).toBe(true);
+  });
+
+  it("is true when the only agent session is idle (PTY still alive)", () => {
+    const workspaces = [{ id: "ws-1", remoteHost: undefined }];
+    const layouts = { "ws-1": layoutWith("s1", "agent", "idle") };
+    expect(hasLiveAgentSessionsOnHost(workspaces, layouts, "local")).toBe(true);
+  });
+
+  it("is false when the only agent session has exited", () => {
+    const workspaces = [{ id: "ws-1", remoteHost: undefined }];
+    const layouts = { "ws-1": layoutWith("s1", "agent", "exited") };
     expect(hasLiveAgentSessionsOnHost(workspaces, layouts, "local")).toBe(false);
   });
 
@@ -82,13 +94,24 @@ describe("shouldWarnAccountSwitch", () => {
     ).toBe(false);
   });
 
-  it("does not warn when the host has no recorded active account yet", () => {
+  it("warns on the first switch on a host with no recorded active account yet", () => {
     expect(
       shouldWarnAccountSwitch({
         hostKey: "local",
         targetAccountId: "acc-2",
         hostActiveAccount: {},
         hasLiveSessionsOnHost: true,
+      }),
+    ).toBe(true);
+  });
+
+  it("does not warn on the first switch on a host with no live sessions", () => {
+    expect(
+      shouldWarnAccountSwitch({
+        hostKey: "local",
+        targetAccountId: "acc-2",
+        hostActiveAccount: {},
+        hasLiveSessionsOnHost: false,
       }),
     ).toBe(false);
   });

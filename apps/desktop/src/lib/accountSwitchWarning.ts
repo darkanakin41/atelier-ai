@@ -9,9 +9,9 @@ export function hostKeyFor(remoteHost?: string): string {
 }
 
 // Swapping credentials mutates the single shared ~/.claude.json on a host —
-// a live agent session there is reading/refreshing under whatever identity
-// is currently spliced in. "Live" means still working or waiting on input;
-// a done/idle/exited session isn't actively touching the credentials file.
+// any agent PTY there that hasn't exited yet is liable to read/refresh under
+// whatever identity is currently spliced in, even if it's just idle or done.
+// Only an exited PTY is guaranteed not to touch the credentials file again.
 export function hasLiveAgentSessionsOnHost(
   workspaces: WorkspaceHostRef[],
   layouts: Record<string, WorkspaceLayout>,
@@ -22,17 +22,16 @@ export function hasLiveAgentSessionsOnHost(
     .filter((w) => hostKeyFor(w.remoteHost) === hostKey && w.id !== excludeWorkspaceId)
     .some((w) =>
       collectLeaves(layouts[w.id]?.root ?? null).some(
-        (leaf) =>
-          leaf.session.kind === "agent" &&
-          (leaf.session.status === "working" || leaf.session.status === "blocked"),
+        (leaf) => leaf.session.kind === "agent" && leaf.session.status !== "exited",
       ),
     );
 }
 
-// Warn only when the switch would actually change the host's live identity
-// (a target account differs from whatever was last activated there) while
-// another agent session on that same host is still live. No warning for a
-// host with no recorded activation yet, or when re-selecting the same account.
+// Warn whenever the switch would actually change the host's live identity —
+// the target account differs from whatever is currently active there,
+// including a host with no recorded activation yet (the first switch on that
+// host) — while another agent session on that same host is still live. No
+// warning when re-selecting the same account already active there.
 export function shouldWarnAccountSwitch(params: {
   hostKey: string;
   targetAccountId: string | undefined;
@@ -42,7 +41,7 @@ export function shouldWarnAccountSwitch(params: {
   const { hostKey, targetAccountId, hostActiveAccount, hasLiveSessionsOnHost } = params;
   if (!targetAccountId) return false;
   const active = hostActiveAccount[hostKey];
-  if (!active || active === targetAccountId) return false;
+  if (active === targetAccountId) return false;
   return hasLiveSessionsOnHost;
 }
 
