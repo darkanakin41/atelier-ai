@@ -138,6 +138,15 @@ vi.mock("@/store/claudeAccounts", () => ({
     sel({ load: vi.fn(), hostActiveAccount: mockClaudeAccounts.hostActiveAccount }),
 }));
 
+const mockClaudeAccountsLib = vi.hoisted(() => ({
+  listLocalAccounts: vi.fn().mockResolvedValue([]),
+  listRemoteAccounts: vi.fn().mockResolvedValue([]),
+}));
+vi.mock("@/lib/claudeAccounts", () => ({
+  listLocalAccounts: (...args: unknown[]) => mockClaudeAccountsLib.listLocalAccounts(...args),
+  listRemoteAccounts: (...args: unknown[]) => mockClaudeAccountsLib.listRemoteAccounts(...args),
+}));
+
 const mockRecentFiles = vi.hoisted(() => ({
   files: {} as Record<string, unknown>,
   load: vi.fn(),
@@ -311,6 +320,8 @@ beforeEach(() => {
   mockStore.focusNextBlockedSession.mockReset();
   mockStore.focusPreviousBlockedSession.mockReset();
   mockClaudeAccounts.hostActiveAccount = {};
+  mockClaudeAccountsLib.listLocalAccounts.mockReset().mockResolvedValue([]);
+  mockClaudeAccountsLib.listRemoteAccounts.mockReset().mockResolvedValue([]);
   eventApi.quitRequestedCb = undefined;
   eventApi.listen.mockClear();
   winApi.destroy.mockReset();
@@ -1749,5 +1760,51 @@ describe("toolbar breadcrumb", () => {
     expect(dispatched).toContain("focus-terminal:s1");
     expect(screen.queryByTestId("project-screen")).not.toBeInTheDocument();
     dispatchSpy.mockRestore();
+  });
+});
+
+describe("status bar — active account and model", () => {
+  it("shows no identity chip and no model when nothing is set", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("working") } };
+    renderApp();
+    expect(screen.queryByText(/@local/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/model:/)).not.toBeInTheDocument();
+  });
+
+  it("shows the workspace's launch default model when the focused pane has no override", async () => {
+    const withDefaultModel = { ...WORKBENCH, launchDefaults: { model: "opus" } };
+    mockStore.workspaces = [withDefaultModel];
+    mockStore.activeId = withDefaultModel.id;
+    mockStore.layouts = { [withDefaultModel.id]: { activeSessionId: "s1", root: leafRoot("working") } };
+    renderApp();
+    expect(await screen.findByText("model: opus")).toBeInTheDocument();
+  });
+
+  it("prefers the focused pane's own resolved model over the workspace default", async () => {
+    const withDefaultModel = { ...WORKBENCH, launchDefaults: { model: "opus" } };
+    const overriddenLeaf = {
+      id: "r",
+      type: "leaf" as const,
+      session: { sessionId: "s1", kind: "agent" as const, status: "working", launchOptions: { model: "sonnet" } },
+    };
+    mockStore.workspaces = [withDefaultModel];
+    mockStore.activeId = withDefaultModel.id;
+    mockStore.layouts = { [withDefaultModel.id]: { activeSessionId: "s1", root: overriddenLeaf } };
+    renderApp();
+    expect(await screen.findByText("model: sonnet")).toBeInTheDocument();
+  });
+
+  it("shows an account@host identity chip once the active account's label resolves", async () => {
+    mockClaudeAccounts.hostActiveAccount = { local: "acc-1" };
+    mockClaudeAccountsLib.listLocalAccounts.mockResolvedValue([
+      { id: "acc-1", label: "Work", email: null, organizationName: null, displayName: null, createdAt: "2024-01-01T00:00:00.000Z" },
+    ]);
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("working") } };
+    renderApp();
+    expect(await screen.findByText("Work@local")).toBeInTheDocument();
   });
 });

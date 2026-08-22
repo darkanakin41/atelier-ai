@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { LeafNode, SplitNode, Session } from "@/lib/workspaceTypes";
-import { makeLeaf, collectLeaves, findLeaf, findLeafByPtyId, replaceSession, splitLeaf, removeLeaf, dropLeaf, resizeChild, pruneKind, appendRootSplit } from "@/lib/paneTree";
+import { makeLeaf, collectLeaves, findLeaf, findLeafByPtyId, replaceSession, splitLeaf, removeLeaf, dropLeaf, resizeChild, pruneKind, appendRootSplit, resolveActiveModel } from "@/lib/paneTree";
 
 function session(id: string, kind: Session["kind"] = "agent"): Session {
   return { sessionId: id, kind, status: "working" };
@@ -57,6 +57,38 @@ describe("paneTree traversal", () => {
     expect(findLeafByPtyId({}, "a:0")).toBeUndefined();
     const layouts = { w1: { root: leaf("a"), activeSessionId: "a" } };
     expect(findLeafByPtyId(layouts, "zzz:0")).toBeUndefined();
+  });
+
+  it("resolveActiveModel returns undefined when there's no layout", () => {
+    expect(resolveActiveModel(undefined, "opus")).toBeUndefined();
+  });
+
+  it("resolveActiveModel prefers the focused pane's own launch override", () => {
+    const withModel = { ...session("a"), launchOptions: { model: "sonnet" } };
+    const layout = { root: makeLeaf(withModel), activeSessionId: "a" };
+    expect(resolveActiveModel(layout, "opus")).toBe("sonnet");
+  });
+
+  it("resolveActiveModel falls back to the workspace default when the focused pane has no launchOptions.model", () => {
+    const tree = split("horizontal", [leaf("a"), leaf("b")]);
+    const layout = { root: tree, activeSessionId: "a" };
+    expect(resolveActiveModel(layout, "opus")).toBe("opus");
+  });
+
+  it("resolveActiveModel returns undefined when neither the pane nor the workspace has a model", () => {
+    const layout = { root: leaf("a"), activeSessionId: "a" };
+    expect(resolveActiveModel(layout, undefined)).toBeUndefined();
+  });
+
+  it("resolveActiveModel falls back to the workspace default when no leaf matches activeSessionId", () => {
+    const layout = { root: leaf("a"), activeSessionId: "zzz" };
+    expect(resolveActiveModel(layout, "opus")).toBe("opus");
+  });
+
+  it("resolveActiveModel falls back to the workspace default when the pane's own model was cleared to an empty string", () => {
+    const cleared = { ...session("a"), launchOptions: { model: "" } };
+    const layout = { root: makeLeaf(cleared), activeSessionId: "a" };
+    expect(resolveActiveModel(layout, "opus")).toBe("opus");
   });
 
   it("replaceSession immutably updates one leaf", () => {
