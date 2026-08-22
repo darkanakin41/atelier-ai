@@ -528,6 +528,25 @@ describe("WorkspacePanel diff tab", () => {
     expect(mockReadGitDiff).not.toHaveBeenCalled();
   });
 
+  it("shows an error state instead of 'No changes.' when the diff fetch fails", async () => {
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "read_run_config") return Promise.resolve({ run_command: "sh", run_args_prefix: [] });
+      if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
+      return Promise.resolve(null);
+    });
+    mockReadGitDiff.mockRejectedValue(new Error("not a git repository"));
+
+    renderPanel();
+    fireEvent.click(screen.getByText("diff"));
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText(/couldn't load diff/i)).toBeInTheDocument();
+    expect(screen.queryByText(/no changes/i)).not.toBeInTheDocument();
+  });
+
   it("refetches with the new scope when a scope control option is clicked", async () => {
     mockInvoke.mockImplementation((cmd: string) => {
       if (cmd === "read_run_config") return Promise.resolve({ run_command: "sh", run_args_prefix: [] });
@@ -612,7 +631,7 @@ describe("WorkspacePanel diff tab", () => {
     });
 
     // The stale request lands while the diff tab is still inactive — it must
-    // not silently repopulate diffFiles for the new workspace.
+    // not silently repopulate diffSection for the new workspace.
     await act(async () => {
       resolveOldFolder!([{ path: "stale.txt", status: "M", hunks: [] }]);
       await oldFolderPromise;

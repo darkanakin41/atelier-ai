@@ -21,29 +21,54 @@ const files: FileDiff[] = [
 ];
 
 describe("DiffPanel", () => {
-  it("shows a 'no changes' state when files is empty", () => {
-    render(<DiffPanel files={[]} scope="all" onScopeChange={vi.fn()} />);
+  it("shows a 'no changes' state when files is empty and the fetch is done", () => {
+    render(<DiffPanel files={[]} status="done" scope="all" onScopeChange={vi.fn()} />);
     expect(screen.getByText(/no changes/i)).toBeInTheDocument();
   });
 
   it("still shows the scope control when the current scope has no files", () => {
     const onScopeChange = vi.fn();
-    render(<DiffPanel files={[]} scope="staged" onScopeChange={onScopeChange} />);
+    render(<DiffPanel files={[]} status="done" scope="staged" onScopeChange={onScopeChange} />);
     expect(screen.getByText(/no changes/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /unstaged/i }));
     expect(onScopeChange).toHaveBeenCalledWith("unstaged");
   });
 
+  it("shows a loading skeleton instead of 'no changes' while the initial fetch is in flight", () => {
+    render(<DiffPanel files={null} status="loading" scope="all" onScopeChange={vi.fn()} />);
+    expect(screen.getByLabelText(/loading diff/i)).toBeInTheDocument();
+    expect(screen.queryByText(/no changes/i)).not.toBeInTheDocument();
+  });
+
+  it("shows a loading skeleton for the idle pre-fetch state too", () => {
+    render(<DiffPanel files={null} status="idle" scope="all" onScopeChange={vi.fn()} />);
+    expect(screen.getByLabelText(/loading diff/i)).toBeInTheDocument();
+    expect(screen.queryByText(/no changes/i)).not.toBeInTheDocument();
+  });
+
+  it("shows an error state instead of 'no changes' when the fetch failed", () => {
+    render(<DiffPanel files={null} status="error" scope="all" onScopeChange={vi.fn()} />);
+    expect(screen.getByText(/couldn't load diff/i)).toBeInTheDocument();
+    expect(screen.queryByText(/no changes/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/loading diff/i)).not.toBeInTheDocument();
+  });
+
   it("renders the file list and auto-selects the first file's hunks", () => {
-    render(<DiffPanel files={files} scope="all" onScopeChange={vi.fn()} />);
+    render(<DiffPanel files={files} status="done" scope="all" onScopeChange={vi.fn()} />);
     expect(screen.getByText("src/a.rs")).toBeInTheDocument();
     expect(screen.getByText("src/b.rs")).toBeInTheDocument();
     expect(screen.getByText("old")).toBeInTheDocument();
     expect(screen.getByText("new")).toBeInTheDocument();
   });
 
+  it("keeps showing the existing file list while a background refetch (e.g. scope toggle) is loading", () => {
+    render(<DiffPanel files={files} status="loading" scope="all" onScopeChange={vi.fn()} />);
+    expect(screen.getByText("src/a.rs")).toBeInTheDocument();
+    expect(screen.queryByLabelText(/loading diff/i)).not.toBeInTheDocument();
+  });
+
   it("selecting a different file shows its hunks", () => {
-    render(<DiffPanel files={files} scope="all" onScopeChange={vi.fn()} />);
+    render(<DiffPanel files={files} status="done" scope="all" onScopeChange={vi.fn()} />);
     fireEvent.click(screen.getByText("src/b.rs"));
     expect(screen.getByText("hi")).toBeInTheDocument();
     expect(screen.queryByText("old")).not.toBeInTheDocument();
@@ -51,12 +76,12 @@ describe("DiffPanel", () => {
 
   it("shows a 'no hunks (rename only)' state for a rename with no content changes", () => {
     const renameOnly: FileDiff[] = [{ path: "src/renamed.rs", status: "R", hunks: [] }];
-    render(<DiffPanel files={renameOnly} scope="all" onScopeChange={vi.fn()} />);
+    render(<DiffPanel files={renameOnly} status="done" scope="all" onScopeChange={vi.fn()} />);
     expect(screen.getByText(/no hunks/i)).toBeInTheDocument();
   });
 
   it("toggling unified/split switches DiffHunkView's layout without refetching", () => {
-    render(<DiffPanel files={files} scope="all" onScopeChange={vi.fn()} />);
+    render(<DiffPanel files={files} status="done" scope="all" onScopeChange={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: /split/i }));
     expect(screen.getAllByTestId("diff-split-row").length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: /unified/i }));
@@ -65,7 +90,7 @@ describe("DiffPanel", () => {
 
   it("clicking a scope option calls onScopeChange with that scope", () => {
     const onScopeChange = vi.fn();
-    render(<DiffPanel files={files} scope="all" onScopeChange={onScopeChange} />);
+    render(<DiffPanel files={files} status="done" scope="all" onScopeChange={onScopeChange} />);
     fireEvent.click(screen.getByRole("button", { name: "Staged" }));
     expect(onScopeChange).toHaveBeenCalledWith("staged");
   });
