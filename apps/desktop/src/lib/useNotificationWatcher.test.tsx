@@ -44,11 +44,12 @@ vi.mock("@/store/settings", () => ({
 }));
 
 const mockPush = vi.fn();
+const mockMarkSessionRead = vi.fn();
 vi.mock("@/store/notifications", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/store/notifications")>();
   return {
     ...actual,
-    useNotifications: { getState: () => ({ push: mockPush }) },
+    useNotifications: { getState: () => ({ push: mockPush, markSessionRead: mockMarkSessionRead }) },
   };
 });
 
@@ -408,5 +409,96 @@ describe("useNotificationWatcher", () => {
     expect(mockPush).toHaveBeenCalledWith(
       expect.objectContaining({ type: "blocked", workspaceId: "w1", paneId: "s2" }),
     );
+  });
+
+  it("pushes a born-read event for a transition on the focused pane (session.unread stays false)", () => {
+    renderHook(() => useNotificationWatcher());
+    const prev = {
+      layouts: { w1: { root: makeLeaf({ sessionId: "s1", status: "working", unread: false } as unknown as Session), activeSessionId: "s1" } },
+    };
+    const state = {
+      activeId: "w1",
+      layouts: { w1: { root: makeLeaf({ sessionId: "s1", status: "blocked", unread: false } as unknown as Session), activeSessionId: "s1" } },
+      workspaces: [{ id: "w1", name: "Workspace 1" }],
+    };
+    fireTransition(state, prev);
+
+    expect(mockPush).toHaveBeenCalledWith(expect.objectContaining({ paneId: "s1", read: true }));
+  });
+
+  it("still pushes a born-read event for a focused-pane transition even while the app window is blurred (known gap, #405)", () => {
+    renderHook(() => useNotificationWatcher());
+    focusHandler!(false);
+    const prev = {
+      layouts: { w1: { root: makeLeaf({ sessionId: "s1", status: "working", unread: false } as unknown as Session), activeSessionId: "s1" } },
+    };
+    const state = {
+      activeId: "w1",
+      layouts: { w1: { root: makeLeaf({ sessionId: "s1", status: "blocked", unread: false } as unknown as Session), activeSessionId: "s1" } },
+      workspaces: [{ id: "w1", name: "Workspace 1" }],
+    };
+    fireTransition(state, prev);
+
+    // isEventUnread's event.read floor can only ever force an event to count
+    // as read, never as unread — session.unread (still false here, #405) is
+    // what actually drives the badge either way. Born read:false here would
+    // achieve nothing for the badge while leaving an unclearable event that
+    // resurrects later, so this must stay read:true regardless of OS window
+    // focus, matching the plain (non-blurred) focused-pane case.
+    expect(mockPush).toHaveBeenCalledWith(expect.objectContaining({ paneId: "s1", read: true }));
+  });
+
+  it("pushes an unread event for a transition on a background pane (session.unread goes true)", () => {
+    renderHook(() => useNotificationWatcher());
+    const { state, prev } = makeTransition();
+    (prev.layouts.w2.root as any).session.unread = false;
+    (state.layouts.w2.root as any).session.unread = true;
+    fireTransition(state, prev);
+
+    expect(mockPush).toHaveBeenCalledWith(expect.objectContaining({ paneId: "s1", read: false }));
+  });
+
+  it("marks the notification log's session read when unread clears with no status change (#257)", () => {
+    renderHook(() => useNotificationWatcher());
+    // Opening the workspace directly clears session.unread without any status
+    // transition at all — diffTransitions alone would never see this.
+    const prev = {
+      layouts: { w2: { root: makeLeaf({ sessionId: "s1", status: "blocked", unread: true } as unknown as Session), activeSessionId: "s1" } },
+    };
+    const state = {
+      activeId: "w2",
+      layouts: { w2: { root: makeLeaf({ sessionId: "s1", status: "blocked", unread: false } as unknown as Session), activeSessionId: "s1" } },
+      workspaces: [{ id: "w2", name: "Workspace 2" }],
+    };
+    fireTransition(state, prev);
+
+    expect(mockMarkSessionRead).toHaveBeenCalledTimes(1);
+    expect(mockMarkSessionRead).toHaveBeenCalledWith("w2", "s1");
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it("does not mark the session read when unread is already false", () => {
+    renderHook(() => useNotificationWatcher());
+    const prev = {
+      layouts: { w2: { root: makeLeaf({ sessionId: "s1", status: "working", unread: false } as unknown as Session), activeSessionId: "s1" } },
+    };
+    const state = {
+      activeId: "w1",
+      layouts: { w2: { root: makeLeaf({ sessionId: "s1", status: "blocked", unread: false } as unknown as Session), activeSessionId: "s1" } },
+      workspaces: [{ id: "w2", name: "Workspace 2" }],
+    };
+    fireTransition(state, prev);
+
+    expect(mockMarkSessionRead).not.toHaveBeenCalled();
+  });
+
+  it("does not mark the session read when unread flips from false to true", () => {
+    renderHook(() => useNotificationWatcher());
+    const { state, prev } = makeTransition();
+    (prev.layouts.w2.root as any).session.unread = false;
+    (state.layouts.w2.root as any).session.unread = true;
+    fireTransition(state, prev);
+
+    expect(mockMarkSessionRead).not.toHaveBeenCalled();
   });
 });

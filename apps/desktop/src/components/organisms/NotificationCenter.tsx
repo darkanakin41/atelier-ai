@@ -8,7 +8,7 @@ import { StatusDot } from "@/components/atoms/StatusDot";
 import { cn } from "@/lib/utils";
 import { ariaControlsWhenExpanded } from "@/lib/disclosure";
 import { formatRelativeTime } from "@/lib/time";
-import { useNotifications, useUnreadNotificationCount, type NotificationEvent } from "@/store/notifications";
+import { useNotifications, useUnreadNotificationCount, isEventUnread, type NotificationEvent } from "@/store/notifications";
 import { useWorkspaces } from "@/store/workspaces";
 import { statusAccentColor, type SessionStatus } from "@/lib/sessionStatus";
 
@@ -37,6 +37,7 @@ export function NotificationCenter() {
   const clear = useNotifications((s) => s.clear);
   const unreadCount = useUnreadNotificationCount();
   const workspaces = useWorkspaces((s) => s.workspaces);
+  const layouts = useWorkspaces((s) => s.layouts);
 
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState<FilterType>("all");
@@ -53,10 +54,10 @@ export function NotificationCenter() {
         map.set(event.workspaceId, group);
       }
       group.events.push(event);
-      if (!event.read) group.unread += 1;
+      if (isEventUnread(event, layouts)) group.unread += 1;
     }
     return [...map.values()];
-  }, [events, filter, workspaces]);
+  }, [events, filter, workspaces, layouts]);
 
   function onOpenChange(next: boolean) {
     setOpen(next);
@@ -168,11 +169,13 @@ export function NotificationCenter() {
                 </button>
                 {!collapsed.has(group.workspaceId) && (
                   <div id={panelId}>
-                    {group.events.map((event) => (
+                    {group.events.map((event) => {
+                      const unread = isEventUnread(event, layouts);
+                      return (
                       <div
                         key={event.id}
                         className="group/row relative flex items-start gap-1.5 rounded-md py-1.5 pr-1 pl-2"
-                        style={{ borderLeft: `2px solid ${event.read ? "transparent" : statusAccentColor(toStatus(event.type))}` }}
+                        style={{ borderLeft: `2px solid ${unread ? statusAccentColor(toStatus(event.type)) : "transparent"}` }}
                       >
                         <button
                           type="button"
@@ -181,7 +184,7 @@ export function NotificationCenter() {
                         >
                           <StatusDot status={toStatus(event.type)} className="mt-1.5" />
                           <span className="min-w-0 flex-1 leading-tight">
-                            <span className={cn("block truncate text-xs", event.read ? "text-muted-foreground" : "font-medium text-foreground")}>
+                            <span className={cn("block truncate text-xs", unread ? "font-medium text-foreground" : "text-muted-foreground")}>
                               {event.message}
                             </span>
                             <Tooltip>
@@ -203,7 +206,8 @@ export function NotificationCenter() {
                           <X className="size-3" />
                         </button>
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>

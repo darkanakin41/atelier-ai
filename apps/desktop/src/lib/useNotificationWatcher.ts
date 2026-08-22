@@ -4,7 +4,7 @@ import { isPermissionGranted, requestPermission, sendNotification } from "@tauri
 import { useWorkspaces } from "@/store/workspaces";
 import { useSettings } from "@/store/settings";
 import { useNotifications, buildNotificationEvent } from "@/store/notifications";
-import { diffTransitions, shouldNotify, type Transition } from "./notifications";
+import { diffTransitions, forEachChangedSession, shouldNotify, type Transition } from "./notifications";
 import { collectLeaves } from "@/lib/paneTree";
 import type { Session } from "@/lib/workspaceTypes";
 import { useWindowFocusChanged } from "@/lib/useWindowFocusChanged";
@@ -39,6 +39,16 @@ export function useNotificationWatcher() {
 
   useEffect(() => {
     const unsub = useWorkspaces.subscribe((s) => s.layouts, (layouts, prevLayouts) => {
+      // A session's `unread` can clear without any status transition at all —
+      // e.g. opening its workspace directly rather than through the bell (see
+      // workspaces.ts's open()/clearSessionsUnread). Keep the notification log
+      // in sync with that any time it happens, not just on markRead/markAllRead.
+      forEachChangedSession(prevLayouts, layouts, (workspaceId, session, prevSession) => {
+        if (prevSession?.unread && !session.unread) {
+          useNotifications.getState().markSessionRead(workspaceId, session.sessionId);
+        }
+      });
+
       const transitions = diffTransitions(prevLayouts, layouts);
       if (transitions.length === 0) return;
       const state = useWorkspaces.getState();
@@ -62,10 +72,23 @@ export function useNotificationWatcher() {
         const { title, body, workspaceName, label, status } = buildMessage(t, ws, sessions);
         // The notification-center log is a persistent record of every trigger
         // transition — it must stay ungated so it can't fall behind, even when
-        // the user has toasts/system/sound suppressed below.
-        useNotifications.getState().push(
-          buildNotificationEvent({ type: t.status, workspaceId: t.workspaceId, paneId: t.sessionId, workspaceName, label, status }),
-        );
+        // the user has toasts/system/sound suppressed below. But a transition
+        // on the focused pane never sets session.unread (see applySessionEvent),
+        // so it must be born read too — isEventUnread's event.read floor can
+        // only ever force an event to count as READ, never as unread, so once
+        // born read:false with session.unread already false there would be
+        // nothing to ever flip it (markSessionRead only reacts to an unread
+        // true->false edge, which never happens here) — it would sit unread
+        // forever and then resurrect the next time this session goes unread for
+        // an unrelated later transition. This does mean a transition on the
+        // focused pane while the OS window itself is blurred is silently not
+        // badged even though shouldNotify still correctly system-notifies for
+        // it (tracked as #405) — accepting that known gap is safer than
+        // reintroducing the resurrection it would otherwise cause.
+        useNotifications.getState().push({
+          ...buildNotificationEvent({ type: t.status, workspaceId: t.workspaceId, paneId: t.sessionId, workspaceName, label, status }),
+          read: !session?.unread,
+        });
 
         const decision = shouldNotify(
           t.status,

@@ -1,6 +1,24 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { renderHook, act } from "@testing-library/react";
-import { useNotifications, useUnreadNotificationCount, buildNotificationEvent } from "./notifications";
+import { makeLeaf } from "@/lib/paneTree";
+import type { Session } from "@/lib/workspaceTypes";
+
+vi.mock("@tauri-apps/plugin-store", () => ({
+  LazyStore: class {
+    get = vi.fn();
+    set = vi.fn();
+    save = vi.fn();
+  },
+}));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn().mockResolvedValue(undefined) }));
+vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { dismiss: vi.fn() }) }));
+
+const { useNotifications, useUnreadNotificationCount, isEventUnread, buildNotificationEvent } = await import("./notifications");
+const { useWorkspaces } = await import("./workspaces");
+
+function makeSession(overrides: Partial<Session> = {}): Session {
+  return { sessionId: "s1", kind: "agent", status: "idle", unread: false, ...overrides } as Session;
+}
 
 describe("useNotifications", () => {
   beforeEach(() => {
@@ -137,5 +155,150 @@ describe("useUnreadNotificationCount", () => {
     const { result } = renderHook(() => useUnreadNotificationCount());
     act(() => { useNotifications.getState().markAllRead(); });
     expect(result.current).toBe(0);
+  });
+});
+
+describe("bell/session unread reconciliation (#257)", () => {
+  beforeEach(() => {
+    useNotifications.setState({ events: [] });
+    useWorkspaces.setState({
+      layouts: {
+        w1: { root: makeLeaf(makeSession({ sessionId: "s1", unread: true })), activeSessionId: "s1" },
+      },
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+  });
+
+  it("isEventUnread follows the session's unread flag while the event is itself unread", () => {
+    const event = { id: "e1", type: "done", workspaceId: "w1", paneId: "s1", message: "m", timestamp: 1, read: false };
+    expect(isEventUnread(event, useWorkspaces.getState().layouts)).toBe(true);
+
+    // Opening the workspace directly (not through the bell) clears session.unread
+    // without ever touching this event's `read` flag — the badge must follow.
+    useWorkspaces.getState().clearSessionUnread("w1", "s1");
+    expect(isEventUnread(event, useWorkspaces.getState().layouts)).toBe(false);
+  });
+
+  it("isEventUnread never resurrects an already-read event when its session goes unread again", () => {
+    const event = { id: "e1", type: "done", workspaceId: "w1", paneId: "s1", message: "m", timestamp: 1, read: true };
+    expect(isEventUnread(event, useWorkspaces.getState().layouts)).toBe(false);
+  });
+
+  it("isEventUnread falls back to event.read when the session can't be resolved", () => {
+    const event = { id: "e1", type: "done", workspaceId: "w1", paneId: "no-such-session", message: "m", timestamp: 1, read: false };
+    expect(isEventUnread(event, useWorkspaces.getState().layouts)).toBe(true);
+  });
+
+  it("the bell badge reflects the session's unread flag even though the event was never marked read", () => {
+    useNotifications.getState().push({ type: "done", workspaceId: "w1", paneId: "s1", message: "a" });
+    const { result } = renderHook(() => useUnreadNotificationCount());
+    expect(result.current).toBe(1);
+
+    act(() => { useWorkspaces.getState().clearSessionUnread("w1", "s1"); });
+    expect(result.current).toBe(0);
+  });
+
+  it("a blocked/exited transition in a background workspace lights the bell too (not just done)", () => {
+    useWorkspaces.setState({
+      activeId: "other-ws",
+      layouts: {
+        w1: { root: makeLeaf(makeSession({ sessionId: "s1", unread: false })), activeSessionId: "s1" },
+      },
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    useNotifications.getState().push({ type: "blocked", workspaceId: "w1", paneId: "s1", message: "Needs input" });
+
+    useWorkspaces.getState().applySessionEvent("w1", "s1", "blocked");
+
+    const { result } = renderHook(() => useUnreadNotificationCount());
+    expect(result.current).toBe(1);
+  });
+
+  it("markRead clears the corresponding session's unread flag", () => {
+    useNotifications.getState().push({ type: "done", workspaceId: "w1", paneId: "s1", message: "a" });
+    const [event] = useNotifications.getState().events;
+
+    useNotifications.getState().markRead(event.id);
+
+    const root = useWorkspaces.getState().layouts.w1.root;
+    expect(root?.type === "leaf" && root.session.unread).toBe(false);
+  });
+
+  it("markAllRead clears every unread event's corresponding session", () => {
+    useWorkspaces.setState({
+      layouts: {
+        w1: { root: makeLeaf(makeSession({ sessionId: "s1", unread: true })), activeSessionId: "s1" },
+        w2: { root: makeLeaf(makeSession({ sessionId: "s2", unread: true })), activeSessionId: "s2" },
+      },
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    useNotifications.getState().push({ type: "done", workspaceId: "w1", paneId: "s1", message: "a" });
+    useNotifications.getState().push({ type: "blocked", workspaceId: "w2", paneId: "s2", message: "b" });
+
+    useNotifications.getState().markAllRead();
+
+    const root1 = useWorkspaces.getState().layouts.w1.root;
+    const root2 = useWorkspaces.getState().layouts.w2.root;
+    expect(root1?.type === "leaf" && root1.session.unread).toBe(false);
+    expect(root2?.type === "leaf" && root2.session.unread).toBe(false);
+  });
+
+  it("dismiss clears the corresponding session's unread flag", () => {
+    useNotifications.getState().push({ type: "done", workspaceId: "w1", paneId: "s1", message: "a" });
+    const [event] = useNotifications.getState().events;
+
+    useNotifications.getState().dismiss(event.id);
+
+    const root = useWorkspaces.getState().layouts.w1.root;
+    expect(root?.type === "leaf" && root.session.unread).toBe(false);
+  });
+
+  it("clear clears every dismissed event's corresponding session", () => {
+    useWorkspaces.setState({
+      layouts: {
+        w1: { root: makeLeaf(makeSession({ sessionId: "s1", unread: true })), activeSessionId: "s1" },
+        w2: { root: makeLeaf(makeSession({ sessionId: "s2", unread: true })), activeSessionId: "s2" },
+      },
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    useNotifications.getState().push({ type: "done", workspaceId: "w1", paneId: "s1", message: "a" });
+    useNotifications.getState().push({ type: "blocked", workspaceId: "w2", paneId: "s2", message: "b" });
+
+    useNotifications.getState().clear();
+
+    const root1 = useWorkspaces.getState().layouts.w1.root;
+    const root2 = useWorkspaces.getState().layouts.w2.root;
+    expect(root1?.type === "leaf" && root1.session.unread).toBe(false);
+    expect(root2?.type === "leaf" && root2.session.unread).toBe(false);
+  });
+
+  it("markSessionRead marks only the matching workspace+session's unread events read", () => {
+    useNotifications.getState().push({ type: "blocked", workspaceId: "w1", paneId: "s1", message: "a" });
+    useNotifications.getState().push({ type: "done", workspaceId: "w1", paneId: "other-session", message: "b" });
+    useNotifications.getState().push({ type: "done", workspaceId: "other-workspace", paneId: "s1", message: "c" });
+    const [forOtherWorkspace, forOtherSession, target] = useNotifications.getState().events;
+
+    useNotifications.getState().markSessionRead("w1", "s1");
+
+    const events = useNotifications.getState().events;
+    expect(events.find((e) => e.id === target.id)?.read).toBe(true);
+    expect(events.find((e) => e.id === forOtherSession.id)?.read).toBe(false);
+    expect(events.find((e) => e.id === forOtherWorkspace.id)?.read).toBe(false);
+  });
+
+  it("markSessionRead leaves an already-read event's read flag untouched and is a no-op", () => {
+    useNotifications.getState().push({ type: "blocked", workspaceId: "w1", paneId: "s1", message: "a" });
+    const [event] = useNotifications.getState().events;
+    useNotifications.getState().markRead(event.id);
+    const eventsBefore = useNotifications.getState().events;
+
+    useNotifications.getState().markSessionRead("w1", "s1");
+
+    expect(useNotifications.getState().events).toBe(eventsBefore);
+  });
+
+  it("markSessionRead is a no-op when no event matches", () => {
+    useNotifications.getState().push({ type: "blocked", workspaceId: "w1", paneId: "s1", message: "a" });
+    const eventsBefore = useNotifications.getState().events;
+
+    useNotifications.getState().markSessionRead("no-such-workspace", "no-such-session");
+
+    expect(useNotifications.getState().events).toBe(eventsBefore);
   });
 });

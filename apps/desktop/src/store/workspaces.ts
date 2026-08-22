@@ -9,6 +9,7 @@ import { useRecentFiles } from "./recentFiles";
 import { useProjects } from "./projects";
 import { projectLabel } from "@/lib/workspaceGroups";
 import { reduceStatus, countByStatus, type SessionEvent } from "@/lib/sessionStatus";
+import { TRIGGERS } from "@/lib/notifications";
 import { toBlueprint, rehydrate, migrateBlueprint, type RestorableLayout } from "@/lib/sessionRestore";
 import { ptyIdFor, type Session, type SplitDirection, type WorkspaceLayout, type PaneNode, type DropZone, type PaneCommandSpec } from "@/lib/workspaceTypes";
 import { collectLeaves, makeLeaf, splitLeaf, removeLeaf, dropLeaf, resizeChild, replaceSession, pruneKind, findLeaf, appendRootSplit } from "@/lib/paneTree";
@@ -302,6 +303,8 @@ type State = {
   resizePane: (workspaceId: string, splitId: string, index: number, deltaPx: number, containerPx: number) => void;
   stepResize: StepResizeFn;
   applySessionEvent: (workspaceId: string, sessionId: string, event: SessionEvent) => void;
+  clearSessionUnread: (workspaceId: string, sessionId: string) => void;
+  clearSessionsUnread: (pairs: { workspaceId: string; sessionId: string }[]) => void;
   updateLiveCwd: (workspaceId: string, sessionId: string, cwd: string) => void;
   markShellReady: (workspaceId: string, sessionId: string) => void;
   renameSession: (workspaceId: string, sessionId: string, name: string) => void;
@@ -999,8 +1002,15 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
       const lastFocusedTerminalPane = leaf
         ? trackTerminalFocus(s.lastFocusedTerminalPane, workspaceId, leaf.session)
         : s.lastFocusedTerminalPane;
+      // The counterpart to applySessionEvent's per-pane unread gate above —
+      // without this, a background pane's unread flag in an already-open
+      // workspace had nothing to ever clear it (open() only clears on the
+      // workspace's initial open, not on focusing a pane within it).
+      const root = leaf?.session.unread
+        ? replaceSession(layout.root!, sessionId, (sess) => ({ ...sess, unread: false }))
+        : layout.root;
       return {
-        layouts: { ...s.layouts, [workspaceId]: { ...layout, activeSessionId: sessionId } },
+        layouts: { ...s.layouts, [workspaceId]: { ...layout, root, activeSessionId: sessionId } },
         lastFocusedTerminalPane,
       };
     });
@@ -1059,14 +1069,59 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
       if (!layout || !layout.root) return s;
       const existing = findLeaf(layout.root, sessionId)?.session;
       if (!existing) return s;
-      const isNonActive = s.activeId !== workspaceId;
+      // Same pane-level (not workspace-level) granularity as shouldNotify's own
+      // suppression rule (lib/notifications.ts) — a background workspace, or a
+      // different pane in the active one, still needs the dot/bell even though
+      // "some" workspace is active. Known bug tracked as #405: unlike
+      // shouldNotify, this doesn't also check OS window focus (that lives in a
+      // React ref, not in this store), so a transition on the focused pane
+      // while the app window itself is blurred can system-notify without
+      // lighting the dot/badge.
+      const isFocusedSession = s.activeId === workspaceId && layout.activeSessionId === sessionId;
       const nextStatus = reduceStatus(existing.status, event, existing.kind);
-      const unread = isNonActive && nextStatus === "done" ? true : existing.unread;
+      // Gated on an actual status change (not just the resulting status) —
+      // otherwise a repeated same-status trigger (e.g. a second Claude Code
+      // permission prompt while already "blocked") would re-light `unread`
+      // with no corresponding transition for diffTransitions/the bell to see,
+      // reopening the very dot/badge divergence this store exists to close.
+      const isTransition = nextStatus !== existing.status;
+      // Mute is a full-silence gate (see Workspace.muted below) — the watcher
+      // never logs a bell event for a muted workspace/session, so this must
+      // never light the dot for one either, or the two surfaces diverge again.
+      const isMuted = Boolean(s.workspaces.find((w) => w.id === workspaceId)?.muted) || Boolean(existing.muted);
+      const unread =
+        isTransition && !isMuted && !isFocusedSession && (TRIGGERS as string[]).includes(nextStatus)
+          ? true
+          : existing.unread;
       if (nextStatus === existing.status && unread === existing.unread) return s;
       const root = replaceSession(layout.root, sessionId, (sess) => ({ ...sess, status: nextStatus, unread }));
       if (root === layout.root) return s;
       return { layouts: { ...s.layouts, [workspaceId]: { ...layout, root } } };
     });
+  },
+
+  // Lets the notification bell (a projection of this same unread state, see
+  // useNotifications) reconcile the sidebar dot when one or more events are
+  // marked read — same runtime-only, not-persisted field as applySessionEvent
+  // above. Batched into one set() (mirrors open()'s per-workspace loop above)
+  // so markAllRead doesn't rebuild the tree once per event.
+  clearSessionsUnread: (pairs) => {
+    set((s) => {
+      let layouts = s.layouts;
+      for (const { workspaceId, sessionId } of pairs) {
+        const layout = layouts[workspaceId];
+        if (!layout || !layout.root) continue;
+        const root = replaceSession(layout.root, sessionId, (sess) => (sess.unread ? { ...sess, unread: false } : sess));
+        if (root === layout.root) continue;
+        if (layouts === s.layouts) layouts = { ...s.layouts };
+        layouts[workspaceId] = { ...layout, root };
+      }
+      return layouts === s.layouts ? s : { layouts };
+    });
+  },
+
+  clearSessionUnread: (workspaceId, sessionId) => {
+    get().clearSessionsUnread([{ workspaceId, sessionId }]);
   },
 
   updateLiveCwd: (workspaceId, sessionId, cwd) => {
