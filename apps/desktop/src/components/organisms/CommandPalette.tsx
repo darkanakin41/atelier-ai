@@ -143,6 +143,28 @@ export function CommandPalette({
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
 
+  // A stationary cursor resting over the list must not steal activeIndex when
+  // the row under it changes from a re-render or scroll (e.g. keyboard nav,
+  // typing narrowing the results). Hover-driven selection stays suppressed
+  // until an actual mousemove is observed, and gets re-suppressed on every
+  // keyboard nav / query change / open so the next hover-only reshuffle is
+  // ignored too.
+  const hoverEnabledRef = useRef(false);
+
+  useEffect(() => {
+    if (!open) return;
+    function onMouseMove() {
+      hoverEnabledRef.current = true;
+    }
+    window.addEventListener("mousemove", onMouseMove);
+    return () => window.removeEventListener("mousemove", onMouseMove);
+  }, [open]);
+
+  function handleHover(i: number) {
+    if (!hoverEnabledRef.current) return;
+    setActiveIndex(i);
+  }
+
   // Scoped to the workspace that fetched it, so a late response for a
   // workspace the user has since switched away from can never render (or
   // run) as if it belonged to the now-active one.
@@ -153,6 +175,7 @@ export function CommandPalette({
     if (open) {
       setQuery("");
       setActiveIndex(0);
+      hoverEnabledRef.current = false;
       requestAnimationFrame(() => inputRef.current?.focus());
     }
   }, [open]);
@@ -165,6 +188,7 @@ export function CommandPalette({
 
   useEffect(() => {
     setActiveIndex(0);
+    hoverEnabledRef.current = false;
   }, [query]);
 
   useEffect(() => {
@@ -481,7 +505,7 @@ export function CommandPalette({
         isActive={isActive}
         matchIndices={nameMatchIndices.get(`mru:${mru.workspaceId}:${mru.sessionId}`) ?? []}
         onActivate={() => { jumpToSession(mru.workspaceId, mru.sessionId); onClose(); }}
-        onHover={() => setActiveIndex(i)}
+        onHover={() => handleHover(i)}
       />
     );
   };
@@ -493,7 +517,7 @@ export function CommandPalette({
         isActive={isActive}
         matchIndices={nameMatchIndices.get(`ws:${ws.id}`) ?? []}
         onActivate={() => { onSelectWorkspace(ws.id); onClose(); }}
-        onHover={() => setActiveIndex(i)}
+        onHover={() => handleHover(i)}
       />
     );
   };
@@ -505,7 +529,7 @@ export function CommandPalette({
         isActive={isActive}
         matchIndices={nameMatchIndices.get(`ghost:${ghost.id}`) ?? []}
         onActivate={() => void openGhost(ghost)}
-        onHover={() => setActiveIndex(i)}
+        onHover={() => handleHover(i)}
       />
     );
   };
@@ -516,7 +540,7 @@ export function CommandPalette({
         item={act}
         isActive={isActive}
         matchIndices={nameMatchIndices.get(`action:${act.id}`) ?? []}
-        onHover={() => setActiveIndex(i)}
+        onHover={() => handleHover(i)}
       />
     );
   };
@@ -548,10 +572,47 @@ export function CommandPalette({
     else item.onSelect();
   }
 
+  // Navigates off `selected` (the already-clamped index), not the raw
+  // activeIndex — items can shrink without a query change (an async fetch
+  // resolving, an MRU entry dropping), and basing the transition on the
+  // clamped value keeps navigation self-healing the way the plain
+  // Math.min/Math.max clamp used to.
+  function navigate(target: number) {
+    hoverEnabledRef.current = false;
+    setActiveIndex(target);
+  }
+
   function handleKeyDown(e: React.KeyboardEvent) {
-    if (e.key === "ArrowDown") { e.preventDefault(); setActiveIndex((i) => Math.min(i + 1, items.length - 1)); }
-    else if (e.key === "ArrowUp") { e.preventDefault(); setActiveIndex((i) => Math.max(i - 1, 0)); }
-    else if (e.key === "Enter") activate(selected);
+    const lastIndex = items.length - 1;
+    const isPlainCtrl = e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey;
+    const isNavKey = ["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key) || (isPlainCtrl && (e.key === "n" || e.key === "p"));
+    if (isNavKey && lastIndex < 0) {
+      // Nothing to navigate — e.g. the `!` scripts list is still loading.
+      e.preventDefault();
+      return;
+    }
+    if (e.key === "ArrowDown" || (isPlainCtrl && e.key === "n")) {
+      e.preventDefault();
+      navigate(selected >= lastIndex ? 0 : selected + 1);
+    } else if (e.key === "ArrowUp" || (isPlainCtrl && e.key === "p")) {
+      e.preventDefault();
+      navigate(selected <= 0 ? lastIndex : selected - 1);
+    } else if (e.key === "Home" && !trimmedQuery) {
+      // Only claims Home/End for list-jump while the query is empty — once
+      // there's text to edit, Home/End keep their normal caret-movement role.
+      e.preventDefault();
+      navigate(0);
+    } else if (e.key === "End" && !trimmedQuery) {
+      e.preventDefault();
+      navigate(lastIndex);
+    } else if (isPlainCtrl && e.key === "k") {
+      // The palette owns keyboard input while open (see useGlobalShortcuts),
+      // so it must handle its own toggle-closed here rather than relying on
+      // the global handler, which never sees this keydown while the search
+      // input holds focus.
+      e.preventDefault();
+      onClose();
+    } else if (e.key === "Enter") activate(selected);
   }
 
   const isEmpty = items.length === 0;

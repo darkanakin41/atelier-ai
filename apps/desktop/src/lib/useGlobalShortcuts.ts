@@ -52,7 +52,7 @@ export function useGlobalShortcuts({
   const handleShortcut = useCallback(
     (e: KeyboardEvent) => {
       // The palette owns keyboard input while it's open (its own onKeyDown
-      // handles Arrow/Enter, Radix handles Escape) — don't let global
+      // handles Arrow/Enter/Ctrl+K, Radix handles Escape) — don't let global
       // shortcuts fire behind it.
       if (useCommandPaletteStore.getState().isOpen) return false;
 
