@@ -15,6 +15,7 @@ const {
   mockPreviewUrls,
   mockPreviewDetections,
   mockPreviewFocusRequest,
+  mockViewSkills,
 } = vi.hoisted(() => ({
   mockWorkspaces: { current: [] as { id: string; accountId?: string }[] },
   mockOpenFile: vi.fn(),
@@ -24,6 +25,7 @@ const {
   mockPreviewUrls: { current: {} as Record<string, string | null> },
   mockPreviewDetections: { current: {} as Record<string, string> },
   mockPreviewFocusRequest: { current: {} as Record<string, number> },
+  mockViewSkills: vi.fn(),
 }));
 
 // ---------------------------------------------------------------------------
@@ -67,7 +69,7 @@ vi.mock("@/store/skills", () => ({
       rows: [],
       status: "idle",
       serverAvailable: false,
-      view: vi.fn(),
+      view: mockViewSkills,
       refresh: vi.fn(),
       install: vi.fn(),
       update: vi.fn(),
@@ -498,7 +500,7 @@ describe("WorkspacePanel diff tab", () => {
       await Promise.resolve();
     });
 
-    expect(mockReadGitDiff).toHaveBeenCalledWith("/home/user/project");
+    expect(mockReadGitDiff).toHaveBeenCalledWith("/home/user/project", "all");
     expect(screen.getByText("a.txt")).toBeInTheDocument();
   });
 
@@ -517,13 +519,159 @@ describe("WorkspacePanel diff tab", () => {
       await Promise.resolve();
     });
 
-    expect(mockReadRemoteGitDiff).toHaveBeenCalledWith("myserver", "/home/user/project");
+    expect(mockReadRemoteGitDiff).toHaveBeenCalledWith("myserver", "/home/user/project", "all");
     expect(screen.getByText("b.txt")).toBeInTheDocument();
   });
 
   it("does not fetch the diff before the diff tab is selected", () => {
     renderPanel();
     expect(mockReadGitDiff).not.toHaveBeenCalled();
+  });
+
+  it("refetches with the new scope when a scope control option is clicked", async () => {
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "read_run_config") return Promise.resolve({ run_command: "sh", run_args_prefix: [] });
+      if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
+      return Promise.resolve(null);
+    });
+    mockReadGitDiff.mockResolvedValue([{ path: "a.txt", status: "M", hunks: [] }]);
+
+    renderPanel();
+    fireEvent.click(screen.getByText("diff"));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(mockReadGitDiff).toHaveBeenLastCalledWith("/home/user/project", "all");
+
+    fireEvent.click(screen.getByRole("button", { name: "Staged" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(mockReadGitDiff).toHaveBeenLastCalledWith("/home/user/project", "staged");
+  });
+
+  it("resets the scope back to 'all' when the workspace folder changes", async () => {
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "read_run_config") return Promise.resolve({ run_command: "sh", run_args_prefix: [] });
+      if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
+      return Promise.resolve(null);
+    });
+    mockReadGitDiff.mockResolvedValue([{ path: "a.txt", status: "M", hunks: [] }]);
+
+    const { rerender } = renderPanel();
+    fireEvent.click(screen.getByText("diff"));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Staged" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(mockReadGitDiff).toHaveBeenLastCalledWith("/home/user/project", "staged");
+
+    mockReadGitDiff.mockClear();
+    rerender(<WorkspacePanel {...DEFAULT_PROPS} folder="/home/user/other-project" />);
+    fireEvent.click(screen.getByText("diff"));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(mockReadGitDiff).toHaveBeenCalledWith("/home/user/other-project", "all");
+  });
+
+  it("ignores a stale fetch from the previous folder that resolves after the workspace reset", async () => {
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "read_run_config") return Promise.resolve({ run_command: "sh", run_args_prefix: [] });
+      if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
+      return Promise.resolve(null);
+    });
+
+    let resolveOldFolder: (files: { path: string; status: string; hunks: never[] }[]) => void;
+    const oldFolderPromise = new Promise<{ path: string; status: string; hunks: never[] }[]>((resolve) => {
+      resolveOldFolder = resolve;
+    });
+    mockReadGitDiff.mockImplementation((folder: string) =>
+      folder === "/home/user/project" ? oldFolderPromise : Promise.resolve([{ path: "new.txt", status: "M", hunks: [] }]),
+    );
+
+    const { rerender } = renderPanel();
+    fireEvent.click(screen.getByText("diff"));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    // Switch away from the diff tab (so the still-pending old-folder request
+    // is never re-issued via the tab effect, which would otherwise bump the
+    // request id on its own) before switching workspaces — isolating the
+    // reset effect's own invalidation of the stale in-flight request.
+    fireEvent.click(screen.getByText("tools"));
+    rerender(<WorkspacePanel {...DEFAULT_PROPS} folder="/home/user/other-project" />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    // The stale request lands while the diff tab is still inactive — it must
+    // not silently repopulate diffFiles for the new workspace.
+    await act(async () => {
+      resolveOldFolder!([{ path: "stale.txt", status: "M", hunks: [] }]);
+      await oldFolderPromise;
+      await Promise.resolve();
+    });
+    expect(screen.queryByText("stale.txt")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("diff"));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.getByText("new.txt")).toBeInTheDocument();
+    expect(screen.queryByText("stale.txt")).not.toBeInTheDocument();
+  });
+
+  it("ignores a stale fetch that resolves after a newer scope's fetch already landed", async () => {
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "read_run_config") return Promise.resolve({ run_command: "sh", run_args_prefix: [] });
+      if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
+      return Promise.resolve(null);
+    });
+
+    // Every "all"-scoped call shares this single still-pending promise, and
+    // every "staged"-scoped call resolves to the same fixed result — so the
+    // assertions hold regardless of how many render passes each fetch fires
+    // across (a pre-existing harness characteristic unrelated to this fix).
+    let resolveAll: (files: { path: string; status: string; hunks: never[] }[]) => void;
+    const allPromise = new Promise<{ path: string; status: string; hunks: never[] }[]>((resolve) => {
+      resolveAll = resolve;
+    });
+    const stagedFiles = [{ path: "staged.txt", status: "A", hunks: [] }];
+    mockReadGitDiff.mockImplementation((_folder: string, scope: string) =>
+      scope === "staged" ? Promise.resolve(stagedFiles) : allPromise,
+    );
+
+    renderPanel();
+    fireEvent.click(screen.getByText("diff"));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    // Switch scope before the first ("all") request resolves — its result
+    // supersedes the still-pending one.
+    fireEvent.click(screen.getByRole("button", { name: "Staged" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.getByText("staged.txt")).toBeInTheDocument();
+
+    // The stale "all" request finally resolves — it must not clobber the
+    // "staged" result already on screen.
+    await act(async () => {
+      resolveAll!([{ path: "unstaged.txt", status: "M", hunks: [] }]);
+      await allPromise;
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText("staged.txt")).toBeInTheDocument();
+    expect(screen.queryByText("unstaged.txt")).not.toBeInTheDocument();
   });
 });
 
@@ -558,7 +706,7 @@ describe("WorkspacePanel git-changed watch", () => {
       await Promise.resolve();
     });
 
-    expect(mockReadGitDiff).toHaveBeenCalledWith("/home/user/project");
+    expect(mockReadGitDiff).toHaveBeenCalledWith("/home/user/project", "all");
   });
 
   it("does not refetch the diff on a git-changed event while the diff tab is inactive", async () => {
@@ -577,6 +725,57 @@ describe("WorkspacePanel git-changed watch", () => {
     });
 
     expect(mockReadGitDiff).not.toHaveBeenCalled();
+  });
+
+  it("does not tear down and recreate the git watcher when the scope changes", async () => {
+    mockReadGitDiff.mockResolvedValue([{ path: "a.txt", status: "M", hunks: [] }]);
+
+    renderPanel();
+    fireEvent.click(screen.getByText("diff"));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const watchCallsBeforeScopeSwitch = mockInvoke.mock.calls.filter(
+      ([cmd]) => cmd === "start_git_watch" || cmd === "stop_git_watch",
+    ).length;
+
+    fireEvent.click(screen.getByRole("button", { name: "Staged" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    // The ref-based indirection means the scope switch itself never tears
+    // down and recreates start_git_watch/stop_git_watch.
+    const watchCallsAfterScopeSwitch = mockInvoke.mock.calls.filter(
+      ([cmd]) => cmd === "start_git_watch" || cmd === "stop_git_watch",
+    ).length;
+    expect(watchCallsAfterScopeSwitch).toBe(watchCallsBeforeScopeSwitch);
+  });
+
+  it("refetches with the updated scope on a git-changed event after a scope switch", async () => {
+    mockReadGitDiff.mockResolvedValue([{ path: "a.txt", status: "M", hunks: [] }]);
+
+    renderPanel();
+    fireEvent.click(screen.getByText("diff"));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Staged" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    mockReadGitDiff.mockClear();
+
+    act(() => {
+      gitChangedListener.current!({ payload: "/home/user/project" });
+      vi.advanceTimersByTime(500);
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(mockReadGitDiff).toHaveBeenCalledWith("/home/user/project", "staged");
   });
 });
 

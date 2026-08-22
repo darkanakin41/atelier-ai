@@ -1,14 +1,17 @@
 import { useEffect, useState } from "react";
-import { cn } from "@/lib/utils";
-import type { FileDiff } from "@/lib/gitDiff";
+import type { DiffScope, FileDiff } from "@/lib/gitDiff";
 import { DiffFileListItem } from "@/components/molecules/DiffFileListItem";
 import { DiffHunkView } from "@/components/molecules/DiffHunkView";
+import { SegmentedControl } from "@/components/molecules/SegmentedControl";
 import { ConsoleCard } from "@/components/atoms/ConsoleCard";
 import { ConsoleCardHeader } from "@/components/atoms/ConsoleCardHeader";
 
-type Props = { files: FileDiff[] };
+type Props = { files: FileDiff[]; scope: DiffScope; onScopeChange: (scope: DiffScope) => void };
 
-export function DiffPanel({ files }: Props) {
+const SCOPE_OPTIONS = ["all", "staged", "unstaged"] as const;
+const SCOPE_LABELS: Record<DiffScope, string> = { all: "All", staged: "Staged", unstaged: "Unstaged" };
+
+export function DiffPanel({ files, scope, onScopeChange }: Props) {
   const [selectedPath, setSelectedPath] = useState<string | null>(files[0]?.path ?? null);
   const [layout, setLayout] = useState<"unified" | "split">("unified");
 
@@ -18,69 +21,47 @@ export function DiffPanel({ files }: Props) {
     }
   }, [files, selectedPath]);
 
-  if (files.length === 0) {
-    return (
-      <div className="flex flex-1 items-center justify-center px-4">
-        <p className="text-center font-mono text-micro text-subtle-foreground">No changes.</p>
-      </div>
-    );
-  }
-
   const selected = files.find((f) => f.path === selectedPath) ?? files[0];
 
   return (
-    <div className="flex min-h-0 flex-1 gap-3 p-3">
-      <ConsoleCard className="flex w-1/3 shrink-0 flex-col">
-        <ConsoleCardHeader className="shrink-0" label="Files" />
-        <div className="flex flex-col overflow-y-auto">
-          {files.map((f) => (
-            <DiffFileListItem
-              key={f.path}
-              path={f.path}
-              status={f.status}
-              selected={f.path === selected.path}
-              onSelect={() => setSelectedPath(f.path)}
-            />
-          ))}
+    <div className="flex min-h-0 flex-1 flex-col gap-3 p-3">
+      <div className="flex shrink-0 justify-end">
+        <SegmentedControl value={scope} options={SCOPE_OPTIONS} onChange={onScopeChange} labels={SCOPE_LABELS} />
+      </div>
+      {files.length === 0 ? (
+        <div className="flex flex-1 items-center justify-center px-4">
+          <p className="text-center font-mono text-micro text-subtle-foreground">No changes.</p>
         </div>
-      </ConsoleCard>
-      <ConsoleCard className="flex min-w-0 flex-1 flex-col">
-        <ConsoleCardHeader className="flex shrink-0 justify-end">
-          <div className="flex items-center gap-0.5 rounded-sm border border-border/60 bg-card/60 p-0.5">
-            <button
-              type="button"
-              onClick={() => setLayout("unified")}
-              className={cn(
-                "rounded-sm px-2 py-0.5 font-mono text-micro uppercase tracking-[0.1em] transition-colors",
-                layout === "unified"
-                  ? "bg-muted text-foreground"
-                  : "text-subtle-foreground hover:text-muted-foreground",
+      ) : (
+        <div className="flex min-h-0 flex-1 gap-3">
+          <ConsoleCard className="flex w-1/3 shrink-0 flex-col">
+            <ConsoleCardHeader className="shrink-0" label="Files" />
+            <div className="flex flex-col overflow-y-auto">
+              {files.map((f) => (
+                <DiffFileListItem
+                  key={f.path}
+                  path={f.path}
+                  status={f.status}
+                  selected={f.path === selected.path}
+                  onSelect={() => setSelectedPath(f.path)}
+                />
+              ))}
+            </div>
+          </ConsoleCard>
+          <ConsoleCard className="flex min-w-0 flex-1 flex-col">
+            <ConsoleCardHeader className="flex shrink-0 justify-end">
+              <SegmentedControl value={layout} options={["unified", "split"]} onChange={setLayout} />
+            </ConsoleCardHeader>
+            <div className="flex-1 overflow-y-auto">
+              {selected.hunks.length === 0 ? (
+                <p className="px-4 py-3 font-mono text-micro text-subtle-foreground">No hunks (rename only).</p>
+              ) : (
+                selected.hunks.map((hunk, i) => <DiffHunkView key={i} hunk={hunk} layout={layout} />)
               )}
-            >
-              Unified
-            </button>
-            <button
-              type="button"
-              onClick={() => setLayout("split")}
-              className={cn(
-                "rounded-sm px-2 py-0.5 font-mono text-micro uppercase tracking-[0.1em] transition-colors",
-                layout === "split"
-                  ? "bg-muted text-foreground"
-                  : "text-subtle-foreground hover:text-muted-foreground",
-              )}
-            >
-              Split
-            </button>
-          </div>
-        </ConsoleCardHeader>
-        <div className="flex-1 overflow-y-auto">
-          {selected.hunks.length === 0 ? (
-            <p className="px-4 py-3 font-mono text-micro text-subtle-foreground">No hunks (rename only).</p>
-          ) : (
-            selected.hunks.map((hunk, i) => <DiffHunkView key={i} hunk={hunk} layout={layout} />)
-          )}
+            </div>
+          </ConsoleCard>
         </div>
-      </ConsoleCard>
+      )}
     </div>
   );
 }

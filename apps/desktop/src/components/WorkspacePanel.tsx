@@ -5,7 +5,7 @@ import { Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { parseError } from "@/lib/error";
 import { localOrRemote } from "@/lib/workspaceIpc";
-import { readGitDiff, readRemoteGitDiff, type FileDiff } from "@/lib/gitDiff";
+import { readGitDiff, readRemoteGitDiff, type DiffScope, type FileDiff } from "@/lib/gitDiff";
 import { DiffPanel } from "@/components/organisms/DiffPanel";
 import { collectLeaves } from "@/lib/paneTree";
 import { JetBrainsIcon } from "@/components/atoms/JetBrainsIcon";
@@ -113,6 +113,7 @@ export function WorkspacePanel({
   const [makeSection, setMakeSection] = useState<SectionState<string[]>>(idle);
   const [gitStatus, setGitStatus] = useState<Record<string, string>>({});
   const [diffFiles, setDiffFiles] = useState<FileDiff[]>([]);
+  const [diffScope, setDiffScope] = useState<DiffScope>("all");
 
   // Fetch OS run-config once — it's a pure constant on the Rust side
   useEffect(() => {
@@ -142,10 +143,28 @@ export function WorkspacePanel({
       .catch(() => setGitStatus({}));
   }, [folder, remoteHost]);
 
+  // Guards against an in-flight fetch from a since-superseded folder/scope
+  // (e.g. rapid scope toggling, or a workspace switch mid-request) landing
+  // after a newer one and clobbering its result.
+  const diffRequestIdRef = useRef(0);
   const fetchGitDiff = useCallback(() => {
-    const fetcher = remoteHost ? readRemoteGitDiff(remoteHost, folder) : readGitDiff(folder);
-    fetcher.then(setDiffFiles).catch(() => setDiffFiles([]));
-  }, [folder, remoteHost]);
+    const requestId = ++diffRequestIdRef.current;
+    const applyIfCurrent = (files: FileDiff[]) => {
+      if (diffRequestIdRef.current === requestId) setDiffFiles(files);
+    };
+    const fetcher = remoteHost
+      ? readRemoteGitDiff(remoteHost, folder, diffScope)
+      : readGitDiff(folder, diffScope);
+    fetcher.then(applyIfCurrent).catch(() => applyIfCurrent([]));
+  }, [folder, remoteHost, diffScope]);
+  // Scope toggling changes fetchGitDiff's identity on every click; keep the
+  // git-watch effect below off that churn (it would otherwise tear down and
+  // recreate the OS file watcher on each scope switch) by reading the latest
+  // fetcher through a ref instead of depending on it directly.
+  const fetchGitDiffRef = useRef(fetchGitDiff);
+  useEffect(() => {
+    fetchGitDiffRef.current = fetchGitDiff;
+  }, [fetchGitDiff]);
 
   // On workspace change: reset everything and auto-fetch npm (it starts expanded)
   useEffect(() => {
@@ -156,6 +175,10 @@ export function WorkspacePanel({
     setMakeSection(idle());
     setGitStatus({});
     setDiffFiles([]);
+    setDiffScope("all");
+    // Invalidate any in-flight diff fetch from the previous workspace so it
+    // can't repopulate diffFiles after this reset.
+    diffRequestIdRef.current++;
     fetchNpm();
     // Defer git status so it doesn't compete with the initial render
     const t = setTimeout(fetchGitStatus, 300);
@@ -181,7 +204,7 @@ export function WorkspacePanel({
       if (debounce) clearTimeout(debounce);
       debounce = setTimeout(() => {
         fetchGitStatus();
-        if (activeTabRef.current === "diff") fetchGitDiff();
+        if (activeTabRef.current === "diff") fetchGitDiffRef.current();
       }, 500);
     });
     return () => {
@@ -189,7 +212,7 @@ export function WorkspacePanel({
       invoke("stop_git_watch", { folder }).catch(() => {});
       unlistenPromise.then((fn) => fn());
     };
-  }, [folder, remoteHost, fetchGitStatus, fetchGitDiff]);
+  }, [folder, remoteHost, fetchGitStatus]);
 
   const handleToggleSection = (section: "npm" | "make") => {
     const wasCollapsed = collapsedGroups.has(section);
@@ -428,7 +451,7 @@ export function WorkspacePanel({
       </div>
       {/* Diff tab — uncommitted working-tree changes for this pane's folder */}
       <div className={cn("flex min-h-0 flex-1 flex-col overflow-hidden", activeTab !== "diff" && "hidden")}>
-        <DiffPanel files={diffFiles} />
+        <DiffPanel files={diffFiles} scope={diffScope} onScopeChange={setDiffScope} />
       </div>
       {/* Preview tab — floating-browser controls only; the rendered page itself
           lives in a separate OS window (#224), not inside this panel. Always

@@ -1,4 +1,4 @@
-use crate::commands::ssh::{check_ssh_output, shell_escape, ssh_exec};
+use crate::commands::ssh::{check_ssh_output, shell_escape, shell_quote, ssh_exec};
 use crate::AppError;
 use serde::Serialize;
 use std::collections::HashSet;
@@ -464,41 +464,161 @@ fn diff_to_file_diffs(diff: &git2::Diff, statuses: &std::collections::HashMap<St
     files.into_inner()
 }
 
-fn read_git_diff_blocking(folder: &str) -> Vec<FileDiff> {
+// HEAD's tree, or `None` on an unborn branch (no commits yet) — every diff
+// function below treats `None` as an empty tree, so a fresh repo's staged
+// files still show up as additions.
+fn head_tree(repo: &git2::Repository) -> Option<git2::Tree<'_>> {
+    repo.head().ok()?.peel_to_tree().ok()
+}
+
+fn read_git_diff_blocking(folder: &str, scope: &str) -> Vec<FileDiff> {
     let Ok(repo) = git2::Repository::discover(folder) else { return vec![] };
     let statuses = git_statuses(folder).unwrap_or_default();
+    let tree = head_tree(&repo);
     let mut opts = git2::DiffOptions::new();
     // include_untracked alone lists new files with no hunks; show_untracked_content
     // is required to get their line content into the diff (git2 0.20 DiffOptions).
     opts.include_untracked(true)
         .recurse_untracked_dirs(true)
         .show_untracked_content(true);
-    let Ok(diff) = repo.diff_index_to_workdir(None, Some(&mut opts)) else { return vec![] };
+
+    let diff = match scope {
+        "staged" => repo.diff_tree_to_index(tree.as_ref(), None, Some(&mut opts)),
+        "unstaged" => repo.diff_index_to_workdir(None, Some(&mut opts)),
+        _ => repo.diff_tree_to_workdir_with_index(tree.as_ref(), Some(&mut opts)),
+    };
+    let Ok(diff) = diff else { return vec![] };
     diff_to_file_diffs(&diff, &statuses)
 }
 
 #[tauri::command]
-pub async fn read_git_diff(folder: String) -> Result<Vec<FileDiff>, AppError> {
-    tauri::async_runtime::spawn_blocking(move || read_git_diff_blocking(&folder))
+pub async fn read_git_diff(folder: String, scope: Option<String>) -> Result<Vec<FileDiff>, AppError> {
+    tauri::async_runtime::spawn_blocking(move || read_git_diff_blocking(&folder, scope.as_deref().unwrap_or("all")))
         .await
         .map_err(AppError::io)
 }
 
-fn read_remote_git_diff_inner(host: &str, folder: &str) -> Result<Vec<FileDiff>, AppError> {
+// The empty tree's well-known, repo-independent SHA (`git hash-object -t tree
+// /dev/null`) — used as the diff base on an unborn branch, where naming `HEAD`
+// directly fails with "ambiguous argument 'HEAD'".
+const EMPTY_TREE_SHA: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+
+// Builds the remote `git diff` invocation for a scope. "all" resolves HEAD on
+// the remote shell itself (falling back to the empty tree on an unborn
+// branch) so the diff base always names a valid tree-ish; `--cached` already
+// handles an unborn branch correctly on its own.
+fn build_remote_diff_command(folder: &str, scope: &str) -> String {
     let safe = shell_escape(folder);
-    let output = ssh_exec(host, &format!("git -C '{}' diff --no-color -U3 -- .", safe))
+    match scope {
+        "staged" => format!("git -C '{safe}' diff --cached --no-color -U3 -- ."),
+        "unstaged" => format!("git -C '{safe}' diff --no-color -U3 -- ."),
+        _ => format!(
+            "ref=$(git -C '{safe}' rev-parse -q --verify HEAD || echo {EMPTY_TREE_SHA}); \
+             git -C '{safe}' diff \"$ref\" --no-color -U3 -- ."
+        ),
+    }
+}
+
+fn remote_diff_text(host: &str, folder: &str, scope: &str) -> Result<String, AppError> {
+    let output = ssh_exec(host, &build_remote_diff_command(folder, scope))
         .output()
         .map_err(AppError::io)?;
     check_ssh_output(&output).map_err(AppError::ssh)?;
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+// Untracked files never show up in `git diff` — list them separately and
+// base64-encode each one's content, matching the local git2 path (which folds
+// untracked files into the same diff via include_untracked). Base64's
+// alphabet excludes `_`, so the encoded body can never collide with the
+// `===ATELIER_FILE===`/`===ATELIER_END===` markers even if the source file
+// contains that exact text. Each file is capped at 256 KiB to keep a stray
+// build artifact from blocking the panel.
+const UNTRACKED_FILE_CAP_BYTES: u32 = 256 * 1024;
+
+// Builds the untracked-files listing script, run under an explicit `bash -c`
+// (rather than whatever the remote's login shell happens to be) because the
+// loop needs bash's `read -d ''`; `set -o pipefail` makes a failing `git
+// ls-files` fail the whole pipeline instead of being masked by the trailing
+// `while` loop's own (always-zero) exit status. `base64 | tr -d '\n'` avoids
+// GNU coreutils' `-w0`, which BSD/macOS `base64` doesn't support.
+fn build_remote_untracked_command(folder: &str) -> String {
+    let safe = shell_escape(folder);
+    let script = format!(
+        "set -o pipefail; \
+         git -C '{safe}' ls-files -z --others --exclude-standard | \
+         while IFS= read -r -d '' f; do \
+             printf '===ATELIER_FILE===\\n%s\\n' \"$f\"; \
+             head -c {cap} -- '{safe}'/\"$f\" | base64 | tr -d '\\n'; \
+             printf '\\n===ATELIER_END===\\n'; \
+         done",
+        cap = UNTRACKED_FILE_CAP_BYTES,
+    );
+    format!("bash -c {}", shell_quote(&script))
+}
+
+fn remote_untracked_files(host: &str, folder: &str) -> Result<Vec<FileDiff>, AppError> {
+    let output = ssh_exec(host, &build_remote_untracked_command(folder)).output().map_err(AppError::io)?;
+    check_ssh_output(&output).map_err(AppError::ssh)?;
     let text = String::from_utf8_lossy(&output.stdout);
-    Ok(parse_git_diff_text(&text))
+    Ok(parse_untracked_blocks(&text))
+}
+
+// Parses the `===ATELIER_FILE===\n<path>\n<base64 content>\n===ATELIER_END===`
+// blocks produced by `remote_untracked_files`, turning each into an
+// all-additions FileDiff — matching how the local git2 path represents
+// untracked content.
+fn parse_untracked_blocks(text: &str) -> Vec<FileDiff> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+
+    let mut files = Vec::new();
+    let mut parts = text.split("===ATELIER_FILE===\n");
+    parts.next();
+    for part in parts {
+        let Some((body, _)) = part.split_once("\n===ATELIER_END===") else { continue };
+        let Some((path, encoded)) = body.split_once('\n') else { continue };
+        let decoded = STANDARD.decode(encoded.trim()).unwrap_or_default();
+        let content = String::from_utf8_lossy(&decoded);
+        let content = content.strip_suffix('\n').unwrap_or(&content);
+        let lines: Vec<DiffLine> = content
+            .lines()
+            .enumerate()
+            .map(|(i, l)| DiffLine {
+                origin: '+',
+                content: l.to_string(),
+                old_lineno: None,
+                new_lineno: Some((i + 1) as u32),
+            })
+            .collect();
+        let hunks = if lines.is_empty() {
+            vec![]
+        } else {
+            vec![DiffHunk { header: format!("@@ -0,0 +1,{} @@", lines.len()), lines }]
+        };
+        files.push(FileDiff { path: path.to_string(), status: "?".to_string(), hunks });
+    }
+    files
+}
+
+fn read_remote_git_diff_inner(host: &str, folder: &str, scope: &str) -> Result<Vec<FileDiff>, AppError> {
+    let diff_text = remote_diff_text(host, folder, scope)?;
+    let mut files = parse_git_diff_text(&diff_text);
+    // Degrade rather than fail outright: an untracked-listing error (e.g. no
+    // `bash` on the remote) shouldn't wipe out the tracked diff that already
+    // fetched successfully above.
+    if scope != "staged" {
+        files.extend(remote_untracked_files(host, folder).unwrap_or_default());
+    }
+    Ok(files)
 }
 
 #[tauri::command]
-pub async fn read_remote_git_diff(host: String, folder: String) -> Result<Vec<FileDiff>, AppError> {
-    tauri::async_runtime::spawn_blocking(move || read_remote_git_diff_inner(&host, &folder))
-        .await
-        .map_err(AppError::io)?
+pub async fn read_remote_git_diff(host: String, folder: String, scope: Option<String>) -> Result<Vec<FileDiff>, AppError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        read_remote_git_diff_inner(&host, &folder, scope.as_deref().unwrap_or("all"))
+    })
+    .await
+    .map_err(AppError::io)?
 }
 
 #[cfg(test)]
@@ -785,7 +905,7 @@ rename to new_name.txt
         let dir = diff_test_repo("modified");
         std::fs::write(dir.join("tracked.txt"), "line ONE\nline two\n").unwrap();
 
-        let diffs = read_git_diff_blocking(dir.to_str().unwrap());
+        let diffs = read_git_diff_blocking(dir.to_str().unwrap(), "all");
         assert_eq!(diffs.len(), 1);
         assert_eq!(diffs[0].path, "tracked.txt");
         assert_eq!(diffs[0].status, "M");
@@ -801,7 +921,7 @@ rename to new_name.txt
         let dir = diff_test_repo("untracked");
         std::fs::write(dir.join("new_file.txt"), "brand new\n").unwrap();
 
-        let diffs = read_git_diff_blocking(dir.to_str().unwrap());
+        let diffs = read_git_diff_blocking(dir.to_str().unwrap(), "all");
         let new_file = diffs.iter().find(|f| f.path == "new_file.txt").unwrap();
         assert_eq!(new_file.status, "?");
         assert!(new_file.hunks[0].lines.iter().any(|l| l.origin == '+' && l.content == "brand new"));
@@ -812,7 +932,7 @@ rename to new_name.txt
     #[test]
     fn local_git_diff_on_clean_repo_yields_no_files() {
         let dir = diff_test_repo("clean");
-        let diffs = read_git_diff_blocking(dir.to_str().unwrap());
+        let diffs = read_git_diff_blocking(dir.to_str().unwrap(), "all");
         assert!(diffs.is_empty());
         std::fs::remove_dir_all(&dir).ok();
     }
@@ -821,7 +941,7 @@ rename to new_name.txt
     fn remote_git_diff_inner_returns_err_for_unreachable_host() {
         // Only covers the error path: an unreachable SSH host yields Err.
         // SSH command construction is not asserted here.
-        let result = read_remote_git_diff_inner("nonexistent-host-for-test", "/tmp");
+        let result = read_remote_git_diff_inner("nonexistent-host-for-test", "/tmp", "all");
         assert!(result.is_err());
     }
 
@@ -851,7 +971,7 @@ rename to new_name.txt
         std::fs::write(dir.join("a.txt"), &edited).unwrap();
         std::fs::write(dir.join("b.txt"), &edited).unwrap();
 
-        let diffs = read_git_diff_blocking(dir.to_str().unwrap());
+        let diffs = read_git_diff_blocking(dir.to_str().unwrap(), "all");
         assert_eq!(diffs.len(), 2);
         for f in &diffs {
             assert!(f.hunks.len() >= 2, "{} had {} hunks", f.path, f.hunks.len());
@@ -871,8 +991,221 @@ rename to new_name.txt
                 .as_nanos()
         ));
         std::fs::create_dir_all(&dir).unwrap();
-        let diffs = read_git_diff_blocking(dir.to_str().unwrap());
+        let diffs = read_git_diff_blocking(dir.to_str().unwrap(), "all");
         assert!(diffs.is_empty());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn staged_scope_only_reports_index_changes_not_worktree_edits() {
+        let dir = diff_test_repo("staged-scope");
+        // Stage a new file, then make an unrelated unstaged edit to the tracked file.
+        std::fs::write(dir.join("staged.txt"), "staged content\n").unwrap();
+        {
+            let repo = git2::Repository::open(&dir).unwrap();
+            let mut index = repo.index().unwrap();
+            index.add_path(Path::new("staged.txt")).unwrap();
+            index.write().unwrap();
+        }
+        std::fs::write(dir.join("tracked.txt"), "line ONE\nline two\n").unwrap();
+
+        let diffs = read_git_diff_blocking(dir.to_str().unwrap(), "staged");
+        assert_eq!(diffs.len(), 1);
+        assert_eq!(diffs[0].path, "staged.txt");
+        assert_eq!(diffs[0].status, "A");
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn unstaged_scope_only_reports_worktree_and_untracked_changes() {
+        let dir = diff_test_repo("unstaged-scope");
+        {
+            let repo = git2::Repository::open(&dir).unwrap();
+            let mut index = repo.index().unwrap();
+            std::fs::write(dir.join("staged.txt"), "staged content\n").unwrap();
+            index.add_path(Path::new("staged.txt")).unwrap();
+            index.write().unwrap();
+        }
+        std::fs::write(dir.join("tracked.txt"), "line ONE\nline two\n").unwrap();
+        std::fs::write(dir.join("new_file.txt"), "brand new\n").unwrap();
+
+        let diffs = read_git_diff_blocking(dir.to_str().unwrap(), "unstaged");
+        let paths: Vec<&str> = diffs.iter().map(|f| f.path.as_str()).collect();
+        assert!(paths.contains(&"tracked.txt"));
+        assert!(paths.contains(&"new_file.txt"));
+        assert!(!paths.contains(&"staged.txt"));
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn all_scope_combines_staged_and_unstaged_changes_against_head() {
+        let dir = diff_test_repo("all-scope");
+        {
+            let repo = git2::Repository::open(&dir).unwrap();
+            let mut index = repo.index().unwrap();
+            std::fs::write(dir.join("staged.txt"), "staged content\n").unwrap();
+            index.add_path(Path::new("staged.txt")).unwrap();
+            index.write().unwrap();
+        }
+        std::fs::write(dir.join("tracked.txt"), "line ONE\nline two\n").unwrap();
+
+        let diffs = read_git_diff_blocking(dir.to_str().unwrap(), "all");
+        let paths: Vec<&str> = diffs.iter().map(|f| f.path.as_str()).collect();
+        assert!(paths.contains(&"tracked.txt"), "unstaged change missing from All scope");
+        assert!(paths.contains(&"staged.txt"), "staged change missing from All scope");
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    fn b64(s: &str) -> String {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        STANDARD.encode(s.as_bytes())
+    }
+
+    fn untracked_block(path: &str, content: &str) -> String {
+        format!("===ATELIER_FILE===\n{path}\n{}\n===ATELIER_END===\n", b64(content))
+    }
+
+    #[test]
+    fn parse_untracked_blocks_builds_all_additions_hunk_per_file() {
+        let text = format!(
+            "{}{}",
+            untracked_block("new_a.txt", "first\nsecond\n"),
+            untracked_block("sub/new_b.txt", "only line\n"),
+        );
+        let files = parse_untracked_blocks(&text);
+        assert_eq!(files.len(), 2);
+        assert_eq!(files[0].path, "new_a.txt");
+        assert_eq!(files[0].status, "?");
+        assert_eq!(files[0].hunks[0].header, "@@ -0,0 +1,2 @@");
+        assert_eq!(files[0].hunks[0].lines[0].content, "first");
+        assert_eq!(files[0].hunks[0].lines[0].new_lineno, Some(1));
+        assert_eq!(files[1].path, "sub/new_b.txt");
+        assert_eq!(files[1].hunks[0].lines.len(), 1);
+    }
+
+    #[test]
+    fn parse_untracked_blocks_skips_files_with_no_content() {
+        let text = untracked_block("empty.txt", "");
+        let files = parse_untracked_blocks(&text);
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].path, "empty.txt");
+        assert!(files[0].hunks.is_empty());
+    }
+
+    #[test]
+    fn parse_untracked_blocks_empty_input_yields_no_files() {
+        assert!(parse_untracked_blocks("").is_empty());
+    }
+
+    #[test]
+    fn parse_untracked_blocks_content_containing_the_markers_round_trips_safely() {
+        // The whole point of base64 framing: a file whose *content* happens to
+        // contain the literal marker text must not corrupt parsing, because
+        // base64's alphabet excludes `_` and `=` never appears mid-stream.
+        let hostile = "===ATELIER_FILE===\nsome text\n===ATELIER_END===\nmore\n";
+        let text = format!(
+            "{}{}",
+            untracked_block("hostile.txt", hostile),
+            untracked_block("after.txt", "still parsed\n"),
+        );
+        let files = parse_untracked_blocks(&text);
+        assert_eq!(files.len(), 2);
+        assert_eq!(files[0].path, "hostile.txt");
+        let joined: String = files[0].hunks[0].lines.iter().map(|l| l.content.clone() + "\n").collect();
+        assert_eq!(joined, hostile);
+        assert_eq!(files[1].path, "after.txt");
+    }
+
+    #[test]
+    fn parse_untracked_blocks_invalid_base64_yields_empty_hunks_not_a_panic() {
+        let text = "===ATELIER_FILE===\nbad.txt\nnot-valid-base64!!\n===ATELIER_END===\n";
+        let files = parse_untracked_blocks(text);
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].path, "bad.txt");
+    }
+
+    #[test]
+    fn build_remote_diff_command_staged_uses_cached() {
+        let cmd = build_remote_diff_command("/repo", "staged");
+        assert!(cmd.contains("diff --cached --no-color -U3"));
+        assert!(!cmd.contains("HEAD"));
+    }
+
+    #[test]
+    fn build_remote_diff_command_unstaged_has_no_ref_argument() {
+        let cmd = build_remote_diff_command("/repo", "unstaged");
+        assert!(cmd.contains("git -C '/repo' diff --no-color -U3 -- ."));
+        assert!(!cmd.contains("--cached"));
+        assert!(!cmd.contains("HEAD"));
+    }
+
+    #[test]
+    fn build_remote_diff_command_all_resolves_head_with_empty_tree_fallback() {
+        let cmd = build_remote_diff_command("/repo", "all");
+        assert!(cmd.contains("rev-parse -q --verify HEAD"));
+        assert!(cmd.contains(EMPTY_TREE_SHA));
+        assert!(cmd.contains("diff \"$ref\""));
+    }
+
+    #[test]
+    fn build_remote_diff_command_unknown_scope_defaults_to_all_behavior() {
+        assert_eq!(build_remote_diff_command("/repo", "bogus"), build_remote_diff_command("/repo", "all"));
+    }
+
+    #[test]
+    fn build_remote_untracked_command_runs_under_bash_with_pipefail() {
+        let cmd = build_remote_untracked_command("/repo");
+        assert!(cmd.starts_with("bash -c "));
+        assert!(cmd.contains("set -o pipefail"));
+        assert!(cmd.contains("ls-files -z --others --exclude-standard"));
+        assert!(cmd.contains("read -r -d"));
+    }
+
+    #[test]
+    fn build_remote_untracked_command_avoids_gnu_only_base64_flag() {
+        // `base64 -w0` is GNU-coreutils-only (no BSD/macOS equivalent);
+        // `base64 | tr -d '\n'` works on both.
+        let cmd = build_remote_untracked_command("/repo");
+        assert!(!cmd.contains("-w0"));
+        assert!(cmd.contains("base64 | tr -d"));
+    }
+
+    #[test]
+    fn build_remote_untracked_command_caps_bytes_read_per_file() {
+        let cmd = build_remote_untracked_command("/repo");
+        assert!(cmd.contains(&format!("head -c {}", UNTRACKED_FILE_CAP_BYTES)));
+    }
+
+    #[test]
+    fn local_git_diff_shows_staged_additions_on_an_unborn_branch() {
+        // No commits yet at all: head_tree() must fall back to `None` (an
+        // empty tree) rather than erroring out, so a fresh repo's first
+        // staged file still shows up as an addition.
+        let dir = std::env::temp_dir().join(format!(
+            "atelier-diff-test-unborn-{}-{:?}",
+            std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let repo = git2::Repository::init(&dir).unwrap();
+        std::fs::write(dir.join("first.txt"), "hello\n").unwrap();
+        {
+            let mut index = repo.index().unwrap();
+            index.add_path(Path::new("first.txt")).unwrap();
+            index.write().unwrap();
+        }
+
+        let staged = read_git_diff_blocking(dir.to_str().unwrap(), "staged");
+        assert_eq!(staged.len(), 1);
+        assert_eq!(staged[0].path, "first.txt");
+        assert_eq!(staged[0].status, "A");
+
+        let all = read_git_diff_blocking(dir.to_str().unwrap(), "all");
+        assert!(all.iter().any(|f| f.path == "first.txt"));
+
         std::fs::remove_dir_all(&dir).ok();
     }
 }

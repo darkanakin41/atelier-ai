@@ -11,10 +11,12 @@ export type DiffHunk = { header: string; lines: DiffLine[] };
 
 export type FileDiff = { path: string; status: string; hunks: DiffHunk[] };
 
-export function readGitDiff(folder: string): Promise<FileDiff[]> {
-  return invoke<FileDiff[]>("read_git_diff", { folder });
+export type DiffScope = "staged" | "unstaged" | "all";
+
+export function readGitDiff(folder: string, scope: DiffScope = "all"): Promise<FileDiff[]> {
+  return invoke<FileDiff[]>("read_git_diff", { folder, scope });
 }
 
-export function readRemoteGitDiff(host: string, folder: string): Promise<FileDiff[]> {
-  return invoke<FileDiff[]>("read_remote_git_diff", { host, folder });
+export function readRemoteGitDiff(host: string, folder: string, scope: DiffScope = "all"): Promise<FileDiff[]> {
+  return invoke<FileDiff[]>("read_remote_git_diff", { host, folder, scope });
 }
