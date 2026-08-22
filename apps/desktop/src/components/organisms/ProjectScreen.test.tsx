@@ -115,11 +115,39 @@ describe("ProjectScreen", () => {
     await waitFor(() => expect(mockProjectsState.addFolder).toHaveBeenCalledWith("p1", "/repo/new-folder"));
   });
 
-  it("removes a folder", async () => {
+  it("removes a folder with no workspaces using it directly, without a confirmation dialog", async () => {
     const user = userEvent.setup();
     render(<ProjectScreen {...DEFAULT_PROPS} />);
     await user.click(screen.getByRole("button", { name: "Remove /repo/atelier" }));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(mockProjectsState.removeFolder).toHaveBeenCalledWith("p1", "/repo/atelier");
+  });
+
+  it("warns before removing a folder still used by workspaces, and removes it on confirm", async () => {
+    mockWorkspacesState.workspaces = [
+      { id: "ws-1", name: "Main", folder: "/repo/atelier", projectId: "p1" },
+      { id: "ws-2", name: "Second", folder: "/repo/atelier", projectId: "p1" },
+    ];
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove /repo/atelier" }));
+    expect(mockProjectsState.removeFolder).not.toHaveBeenCalled();
+    expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
+    expect(screen.getByText("2 workspaces still use this folder. Remove it anyway?")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(mockProjectsState.removeFolder).toHaveBeenCalledWith("p1", "/repo/atelier"));
+  });
+
+  it("does not remove a folder still used by workspaces when the warning is cancelled", async () => {
+    mockWorkspacesState.workspaces = [{ id: "ws-1", name: "Main", folder: "/repo/atelier", projectId: "p1" }];
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove /repo/atelier" }));
+    expect(await screen.findByText("1 workspace still uses this folder. Remove it anyway?")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(mockProjectsState.removeFolder).not.toHaveBeenCalled();
   });
 
   it("lists workspaces belonging to the project and calls onOpenWorkspace when clicked", async () => {

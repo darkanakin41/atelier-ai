@@ -84,6 +84,23 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace }: Props) {
     setRemoteFolderDraft("");
   }
 
+  async function handleRemoveFolder(folder: string) {
+    const usedBy = workspaces.filter((w) => w.folder === folder).length;
+    if (usedBy > 0) {
+      const ok = await confirm({
+        title: "Remove folder?",
+        description:
+          usedBy === 1
+            ? "1 workspace still uses this folder. Remove it anyway?"
+            : `${usedBy} workspaces still use this folder. Remove it anyway?`,
+        confirmLabel: "Remove",
+        destructive: true,
+      });
+      if (!ok) return;
+    }
+    await removeFolder(proj.id, folder);
+  }
+
   async function handleDelete() {
     if (workspaces.length > 0) return;
     const ok = await confirm({
@@ -167,7 +184,7 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace }: Props) {
                 </span>
                 <Tooltip>
                   <TooltipTrigger asChild>
-                    <IconButton icon={X} label={`Remove ${f}`} size="md" onClick={() => void removeFolder(project.id, f)} />
+                    <IconButton icon={X} label={`Remove ${f}`} size="md" onClick={() => void handleRemoveFolder(f)} />
                   </TooltipTrigger>
                   <TooltipContent>{`Remove ${f}`}</TooltipContent>
                 </Tooltip>
