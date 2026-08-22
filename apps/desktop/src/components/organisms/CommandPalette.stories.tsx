@@ -34,6 +34,8 @@ const meta = {
     onSplitHorizontal: fn(),
     onSplitVertical: fn(),
     onCloseFocusedPane: fn(),
+    blockedSessionCount: 0,
+    onGoToNextBlocked: fn(),
   },
   decorators: [
     (Story) => {
@@ -68,4 +70,8 @@ export const Empty: Story = {
 
 export const NoSessionActions: Story = {
   args: { sessionActionsEnabled: false, hasFocusedSession: false },
+};
+
+export const NeedsYou: Story = {
+  args: { blockedSessionCount: 2 },
 };

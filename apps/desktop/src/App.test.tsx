@@ -98,7 +98,9 @@ const mockStore = vi.hoisted(() => ({
   revealPanel: vi.fn(),
   panelRevealRequest: {} as Record<string, number>,
   focusNextBlockedSession: vi.fn(),
+  focusPreviousBlockedSession: vi.fn(),
   blockedSessionCount: 0,
+  blockedQueue: [] as { workspaceId: string; sessionId: string }[],
 }));
 
 vi.mock("@/store/workspaces", () => ({
@@ -109,6 +111,7 @@ vi.mock("@/store/workspaces", () => ({
   useActiveWorkspace: () => mockStore.workspaces.find((w) => w.id === mockStore.activeId),
   useActiveLayout: () => (mockStore.activeId ? mockStore.layouts[mockStore.activeId] : undefined),
   useBlockedSessionCount: () => mockStore.blockedSessionCount,
+  collectBlockedQueue: () => mockStore.blockedQueue,
 }));
 
 vi.mock("@/store/sessionMru", () => ({
@@ -231,6 +234,8 @@ const commandPaletteApi = vi.hoisted(() => ({
     onSplitHorizontal: () => void;
     onSplitVertical: () => void;
     onCloseFocusedPane: () => void;
+    blockedSessionCount: number;
+    onGoToNextBlocked: () => void;
   },
 }));
 vi.mock("@/components/organisms/CommandPalette", () => ({
@@ -264,7 +269,9 @@ beforeEach(() => {
   mockStore.activeId = null;
   mockStore.layouts = {};
   mockStore.blockedSessionCount = 0;
+  mockStore.blockedQueue = [];
   mockStore.focusNextBlockedSession.mockReset();
+  mockStore.focusPreviousBlockedSession.mockReset();
   mockClaudeAccounts.hostActiveAccount = {};
   eventApi.quitRequestedCb = undefined;
   eventApi.listen.mockClear();
@@ -371,6 +378,40 @@ describe("header — needs-you chip", () => {
     renderApp();
     fireEvent.click(screen.getByRole("button", { name: "1 needs you" }));
     expect(mockStore.focusNextBlockedSession).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("workspace toolbar — blocked queue position indicator", () => {
+  it("does not render when the active session isn't in the blocked queue", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: undefined } };
+    mockStore.blockedQueue = [];
+    renderApp();
+    expect(screen.queryByText(/NEEDS YOU/)).not.toBeInTheDocument();
+  });
+
+  it("shows the position and workspace name when the active session is in the queue", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: undefined } };
+    mockStore.blockedQueue = [
+      { workspaceId: "other-ws", sessionId: "s0" },
+      { workspaceId: WORKBENCH.id, sessionId: "s1" },
+      { workspaceId: "other-ws", sessionId: "s2" },
+      { workspaceId: "other-ws", sessionId: "s3" },
+    ];
+    renderApp();
+    const toolbar = screen.getByTestId("workspace-toolbar");
+    expect(within(toolbar).getByText(`NEEDS YOU - 2 of 4 - ${WORKBENCH.name}`)).toBeInTheDocument();
+  });
+
+  it("does not render when no workspace is active", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = null;
+    mockStore.blockedQueue = [{ workspaceId: WORKBENCH.id, sessionId: "s1" }];
+    renderApp();
+    expect(screen.queryByText(/NEEDS YOU/)).not.toBeInTheDocument();
   });
 });
 
@@ -1005,6 +1046,18 @@ describe("workspace pane actions", () => {
     expect(mockStore.splitPane).toHaveBeenCalledWith(WORKBENCH.id, "s1", "vertical", "agent");
     commandPaletteApi.props?.onCloseFocusedPane();
     expect(mockStore.closeSession).toHaveBeenCalledWith(WORKBENCH.id, "s1");
+  });
+
+  it("wires CommandPalette's blocked-queue props to the store", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
+    mockStore.blockedSessionCount = 3;
+    renderApp();
+    expect(commandPaletteApi.props?.blockedSessionCount).toBe(3);
+    commandPaletteApi.props?.onGoToNextBlocked();
+    expect(mockStore.focusNextBlockedSession).toHaveBeenCalledTimes(1);
+    expect(mockStore.focusPreviousBlockedSession).not.toHaveBeenCalled();
   });
 
   it("gates CommandPalette's new-agent-session action on the account-switch confirmation, same as the header/keyboard launch paths", async () => {

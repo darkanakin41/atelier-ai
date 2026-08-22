@@ -56,6 +56,8 @@ const DEFAULT_PROPS = {
   onSplitHorizontal: vi.fn(),
   onSplitVertical: vi.fn(),
   onCloseFocusedPane: vi.fn(),
+  blockedSessionCount: 0,
+  onGoToNextBlocked: vi.fn(),
 };
 
 function makeWorkspace(overrides: Partial<Workspace> = {}): Workspace {
@@ -103,6 +105,7 @@ beforeEach(() => {
   DEFAULT_PROPS.onSplitHorizontal.mockClear();
   DEFAULT_PROPS.onSplitVertical.mockClear();
   DEFAULT_PROPS.onCloseFocusedPane.mockClear();
+  DEFAULT_PROPS.onGoToNextBlocked.mockClear();
   // jsdom stubs
   window.HTMLElement.prototype.scrollIntoView = vi.fn();
   global.requestAnimationFrame = (cb) => { cb(0); return 0; };
@@ -354,6 +357,30 @@ describe("CommandPalette", () => {
     render(<CommandPalette {...DEFAULT_PROPS} />);
     fireEvent.click(screen.getByText("Show Keyboard Shortcuts"));
     expect(DEFAULT_PROPS.onShowShortcuts).toHaveBeenCalledTimes(1);
+    expect(DEFAULT_PROPS.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("always shows the go-to-next-blocked action, even when nothing needs you", () => {
+    render(<CommandPalette {...DEFAULT_PROPS} blockedSessionCount={0} />);
+    expect(screen.getByText("Go to next agent that needs you")).toBeInTheDocument();
+  });
+
+  it("ranks the go-to-next-blocked action first when something needs you", () => {
+    render(<CommandPalette {...DEFAULT_PROPS} blockedSessionCount={2} />);
+    const options = screen.getAllByRole("option");
+    expect(options[0]).toHaveTextContent("Go to next agent that needs you");
+  });
+
+  it("places the go-to-next-blocked action last among actions when nothing needs you", () => {
+    render(<CommandPalette {...DEFAULT_PROPS} blockedSessionCount={0} />);
+    const options = screen.getAllByRole("option");
+    expect(options[options.length - 1]).toHaveTextContent("Go to next agent that needs you");
+  });
+
+  it("clicking Go to next agent that needs you calls onGoToNextBlocked and closes", () => {
+    render(<CommandPalette {...DEFAULT_PROPS} blockedSessionCount={1} />);
+    fireEvent.click(screen.getByText("Go to next agent that needs you"));
+    expect(DEFAULT_PROPS.onGoToNextBlocked).toHaveBeenCalledTimes(1);
     expect(DEFAULT_PROPS.onClose).toHaveBeenCalledTimes(1);
   });
 

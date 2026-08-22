@@ -31,7 +31,7 @@ const { mockToast } = vi.hoisted(() => ({
 }));
 vi.mock("sonner", () => ({ toast: mockToast }));
 
-const { useWorkspaces, useActiveWorkspace, useActiveLayout, useBlockedSessionCount, useLastFocusedTerminalPane, findOrCreateProjectByFolder } =
+const { useWorkspaces, useActiveWorkspace, useActiveLayout, useBlockedSessionCount, useLastFocusedTerminalPane, collectBlockedQueue, findOrCreateProjectByFolder } =
   await import("./workspaces");
 const { useProjects } = await import("./projects");
 
@@ -2685,7 +2685,9 @@ describe("useWorkspaces.focusNextBlockedSession", () => {
     } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
     useWorkspaces.getState().addSession("ws-1");
     const before = layoutOf("ws-1").activeSessionId;
-    expect(() => useWorkspaces.getState().focusNextBlockedSession()).not.toThrow();
+    let returned: boolean | undefined;
+    expect(() => { returned = useWorkspaces.getState().focusNextBlockedSession(); }).not.toThrow();
+    expect(returned).toBe(false);
     expect(layoutOf("ws-1").activeSessionId).toBe(before);
   });
 
@@ -2749,6 +2751,181 @@ describe("useWorkspaces.focusNextBlockedSession", () => {
     useWorkspaces.getState().focusNextBlockedSession();
 
     expect(layoutOf("ws-1").activeSessionId).toBe(first);
+  });
+
+  it("is a no-op and returns false when the only blocked session is already focused", () => {
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({
+      workspaces: [ws],
+      activeId: "ws-1",
+      layouts: { "ws-1": { root: null, activeSessionId: "" } },
+      loaded: true,
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().addSession("ws-1");
+    const [only] = leavesOf("ws-1").map((l) => l.session.sessionId);
+    useWorkspaces.getState().applySessionEvent("ws-1", only, "blocked");
+    useWorkspaces.getState().focusSession("ws-1", only);
+
+    const returned = useWorkspaces.getState().focusNextBlockedSession();
+
+    expect(returned).toBe(false);
+    expect(layoutOf("ws-1").activeSessionId).toBe(only);
+  });
+});
+
+describe("useWorkspaces.focusPreviousBlockedSession", () => {
+  it("does nothing when there are no blocked sessions", () => {
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({
+      workspaces: [ws],
+      activeId: "ws-1",
+      layouts: { "ws-1": { root: null, activeSessionId: "" } },
+      loaded: true,
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().addSession("ws-1");
+    const before = layoutOf("ws-1").activeSessionId;
+    let returned: boolean | undefined;
+    expect(() => { returned = useWorkspaces.getState().focusPreviousBlockedSession(); }).not.toThrow();
+    expect(returned).toBe(false);
+    expect(layoutOf("ws-1").activeSessionId).toBe(before);
+  });
+
+  it("lands on the last blocked session (not len-2) when the active session isn't itself blocked", () => {
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({
+      workspaces: [ws],
+      activeId: "ws-1",
+      layouts: { "ws-1": { root: null, activeSessionId: "" } },
+      loaded: true,
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().addSession("ws-1");
+    useWorkspaces.getState().addSession("ws-1");
+    useWorkspaces.getState().addSession("ws-1");
+    const [first, second, third] = leavesOf("ws-1").map((l) => l.session.sessionId);
+    useWorkspaces.getState().applySessionEvent("ws-1", first, "blocked");
+    useWorkspaces.getState().applySessionEvent("ws-1", second, "blocked");
+    useWorkspaces.getState().applySessionEvent("ws-1", third, "blocked");
+    // Focus a session that is NOT in the blocked queue (currentIdx === -1).
+    useWorkspaces.setState({ layouts: { "ws-1": { ...layoutOf("ws-1"), activeSessionId: "" } } } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+
+    useWorkspaces.getState().focusPreviousBlockedSession();
+
+    expect(layoutOf("ws-1").activeSessionId).toBe(third);
+  });
+
+  it("opens the owning workspace and focuses the blocked session", () => {
+    const ws1 = makeWs({ id: "ws-1" });
+    const ws2 = makeWs({ id: "ws-2" });
+    useWorkspaces.setState({
+      workspaces: [ws1, ws2],
+      activeId: "ws-1",
+      layouts: {
+        "ws-1": { root: null, activeSessionId: "" },
+        "ws-2": { root: null, activeSessionId: "" },
+      },
+      loaded: true,
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().addSession("ws-2");
+    const [blockedId] = leavesOf("ws-2").map((l) => l.session.sessionId);
+    useWorkspaces.getState().applySessionEvent("ws-2", blockedId, "blocked");
+
+    useWorkspaces.getState().focusPreviousBlockedSession();
+
+    expect(useWorkspaces.getState().activeId).toBe("ws-2");
+    expect(layoutOf("ws-2").activeSessionId).toBe(blockedId);
+  });
+
+  it("cycles to the previous blocked session when already focused on one", () => {
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({
+      workspaces: [ws],
+      activeId: "ws-1",
+      layouts: { "ws-1": { root: null, activeSessionId: "" } },
+      loaded: true,
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().addSession("ws-1");
+    useWorkspaces.getState().addSession("ws-1");
+    const [first, second] = leavesOf("ws-1").map((l) => l.session.sessionId);
+    useWorkspaces.getState().applySessionEvent("ws-1", first, "blocked");
+    useWorkspaces.getState().applySessionEvent("ws-1", second, "blocked");
+    useWorkspaces.getState().focusSession("ws-1", second);
+
+    useWorkspaces.getState().focusPreviousBlockedSession();
+
+    expect(layoutOf("ws-1").activeSessionId).toBe(first);
+  });
+
+  it("wraps around from the first blocked session back to the last", () => {
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({
+      workspaces: [ws],
+      activeId: "ws-1",
+      layouts: { "ws-1": { root: null, activeSessionId: "" } },
+      loaded: true,
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().addSession("ws-1");
+    useWorkspaces.getState().addSession("ws-1");
+    const [first, second] = leavesOf("ws-1").map((l) => l.session.sessionId);
+    useWorkspaces.getState().applySessionEvent("ws-1", first, "blocked");
+    useWorkspaces.getState().applySessionEvent("ws-1", second, "blocked");
+    useWorkspaces.getState().focusSession("ws-1", first);
+
+    useWorkspaces.getState().focusPreviousBlockedSession();
+
+    expect(layoutOf("ws-1").activeSessionId).toBe(second);
+  });
+
+  it("is a no-op and returns false when the only blocked session is already focused", () => {
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({
+      workspaces: [ws],
+      activeId: "ws-1",
+      layouts: { "ws-1": { root: null, activeSessionId: "" } },
+      loaded: true,
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().addSession("ws-1");
+    const [only] = leavesOf("ws-1").map((l) => l.session.sessionId);
+    useWorkspaces.getState().applySessionEvent("ws-1", only, "blocked");
+    useWorkspaces.getState().focusSession("ws-1", only);
+
+    const returned = useWorkspaces.getState().focusPreviousBlockedSession();
+
+    expect(returned).toBe(false);
+    expect(layoutOf("ws-1").activeSessionId).toBe(only);
+  });
+});
+
+describe("collectBlockedQueue", () => {
+  it("returns an empty array when no workspace has a layout", () => {
+    const ws = makeWs({ id: "ws-1" });
+    expect(collectBlockedQueue([ws], {})).toEqual([]);
+  });
+
+  it("collects blocked leaves across every workspace in order", () => {
+    const ws1 = makeWs({ id: "ws-1" });
+    const ws2 = makeWs({ id: "ws-2" });
+    useWorkspaces.setState({
+      workspaces: [ws1, ws2],
+      activeId: "ws-1",
+      layouts: {
+        "ws-1": { root: null, activeSessionId: "" },
+        "ws-2": { root: null, activeSessionId: "" },
+      },
+      loaded: true,
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().addSession("ws-1");
+    useWorkspaces.getState().addSession("ws-2");
+    const [s1] = leavesOf("ws-1").map((l) => l.session.sessionId);
+    const [s2] = leavesOf("ws-2").map((l) => l.session.sessionId);
+    useWorkspaces.getState().applySessionEvent("ws-1", s1, "blocked");
+    useWorkspaces.getState().applySessionEvent("ws-2", s2, "blocked");
+
+    const queue = collectBlockedQueue(useWorkspaces.getState().workspaces, useWorkspaces.getState().layouts);
+
+    expect(queue).toEqual([
+      { workspaceId: "ws-1", sessionId: s1 },
+      { workspaceId: "ws-2", sessionId: s2 },
+    ]);
   });
 });
 

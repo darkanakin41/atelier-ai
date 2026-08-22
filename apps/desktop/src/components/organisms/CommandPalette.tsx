@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Dialog as DialogPrimitive } from "radix-ui";
-import { Search, Settings, Plus, SquareTerminal, Bot, SplitSquareHorizontal, SplitSquareVertical, X, CircleHelp } from "lucide-react";
+import { Search, Settings, Plus, SquareTerminal, Bot, SplitSquareHorizontal, SplitSquareVertical, X, CircleHelp, ArrowRightCircle } from "lucide-react";
 import { EmptyState } from "@/components/atoms/EmptyState";
 import { CommandPaletteWorkspaceItem, type WorkspaceItem } from "@/components/molecules/CommandPaletteWorkspaceItem";
 import { CommandPaletteGhostItem } from "@/components/molecules/CommandPaletteGhostItem";
@@ -30,6 +30,8 @@ type Props = {
   onSplitHorizontal: () => void;
   onSplitVertical: () => void;
   onCloseFocusedPane: () => void;
+  blockedSessionCount: number;
+  onGoToNextBlocked: () => void;
 };
 
 type GhostItem = { kind: "ghost"; id: string; name: string; folder: string; remoteHost?: string; agentId: string; projectId?: string };
@@ -65,6 +67,8 @@ export function CommandPalette({
   onSplitHorizontal,
   onSplitVertical,
   onCloseFocusedPane,
+  blockedSessionCount,
+  onGoToNextBlocked,
 }: Props) {
   const workspaces = useWorkspaces((s) => s.workspaces);
   const layouts = useWorkspaces((s) => s.layouts);
@@ -162,7 +166,17 @@ export function CommandPalette({
     onSelect: () => { onClose(); fn(); },
   });
 
+  const goToNextBlockedAction = mkAction(
+    "go-to-next-blocked",
+    "Go to next agent that needs you",
+    "Ctrl+Enter",
+    ArrowRightCircle,
+    onGoToNextBlocked,
+  );
+
   const allActions: ActionItem[] = [
+    // Ranked first among actions whenever something needs you — otherwise it's just another action.
+    ...(blockedSessionCount > 0 ? [goToNextBlockedAction] : []),
     mkAction("settings", "Open Settings", "", Settings, onOpenSettings),
     mkAction("new", "New workspace", "Ctrl+Shift+N", Plus, onNewWorkspace),
     ...(sessionActionsEnabled
@@ -179,6 +193,7 @@ export function CommandPalette({
         ]
       : []),
     mkAction("shortcuts", "Show Keyboard Shortcuts", "?", CircleHelp, onShowShortcuts),
+    ...(blockedSessionCount > 0 ? [] : [goToNextBlockedAction]),
   ];
   const actionItems: Item[] = allActions.filter((a) => !q || a.label.toLowerCase().includes(q));
 

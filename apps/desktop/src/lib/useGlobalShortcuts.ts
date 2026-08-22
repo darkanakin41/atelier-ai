@@ -15,6 +15,8 @@ type UseGlobalShortcutsOptions = {
   focusAdjacentPane: (direction: "left" | "right" | "up" | "down") => void;
   closeSession: (workspaceId: string, sessionId: string) => void;
   requestClosePane: (status: SessionStatus, onConfirmedClose: () => void) => void;
+  focusNextBlockedSession: () => boolean;
+  focusPreviousBlockedSession: () => boolean;
   setShortcutsOpen: Dispatch<SetStateAction<boolean>>;
   setPaletteOpen: Dispatch<SetStateAction<boolean>>;
   setResizeMode: Dispatch<SetStateAction<boolean>>;
@@ -36,6 +38,8 @@ export function useGlobalShortcuts({
   focusAdjacentPane,
   closeSession,
   requestClosePane,
+  focusNextBlockedSession,
+  focusPreviousBlockedSession,
   setShortcutsOpen,
   setPaletteOpen,
   setResizeMode,
@@ -79,6 +83,12 @@ export function useGlobalShortcuts({
         deactivate();
         return true;
       }
+      if (e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey && e.key === "Enter") {
+        return focusNextBlockedSession();
+      }
+      if (e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && e.key === "Enter") {
+        return focusPreviousBlockedSession();
+      }
       if (e.ctrlKey && e.shiftKey && e.key === "R" && isWorkbenchSpace) {
         setResizeMode((m) => !m);
         return true;
@@ -111,7 +121,7 @@ export function useGlobalShortcuts({
       }
       return false;
     },
-    [activeId, addSession, addTerminalSession, deactivate, splitPane, focusAdjacentPane, isWorkbenchSpace, canLaunchHere, closeSession, requestClosePane, setShortcutsOpen, setPaletteOpen, setResizeMode, setFullscreenSessionId],
+    [activeId, addSession, addTerminalSession, deactivate, splitPane, focusAdjacentPane, isWorkbenchSpace, canLaunchHere, closeSession, requestClosePane, focusNextBlockedSession, focusPreviousBlockedSession, setShortcutsOpen, setPaletteOpen, setResizeMode, setFullscreenSessionId],
   );
 
   // Catch shortcuts when focus is outside any terminal or other text-entry field —

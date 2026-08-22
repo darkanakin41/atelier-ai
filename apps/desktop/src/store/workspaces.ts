@@ -310,7 +310,8 @@ type State = {
   markAgentSessionStarted: (workspaceId: string, sessionId: string) => void;
   markSessionAccount: (workspaceId: string, sessionId: string, accountId: string) => void;
   focusAdjacentPane: (direction: "left" | "right" | "up" | "down") => void;
-  focusNextBlockedSession: () => void;
+  focusNextBlockedSession: () => boolean;
+  focusPreviousBlockedSession: () => boolean;
   jumpToSession: (workspaceId: string, sessionId: string) => void;
 };
 
@@ -399,6 +400,46 @@ function upsertHistory(history: WorkspaceSnapshot[], ws: Workspace): WorkspaceSn
 
 function sessionCountOf(root: PaneNode | null): number {
   return collectLeaves(root).length;
+}
+
+// Every blocked session across every open workspace, in workspace/leaf order —
+// the shared queue focusNextBlockedSession/focusPreviousBlockedSession cycle
+// through and the toolbar position indicator is derived from.
+export function collectBlockedQueue(
+  workspaces: Workspace[],
+  layouts: Record<string, WorkspaceLayout>,
+): { workspaceId: string; sessionId: string }[] {
+  return workspaces.flatMap((ws) => {
+    const layout = layouts[ws.id];
+    if (!layout) return [];
+    return collectLeaves(layout.root)
+      .filter((l) => l.session.status === "blocked")
+      .map((l) => ({ workspaceId: ws.id, sessionId: l.session.sessionId }));
+  });
+}
+
+// Shared cycling logic for focusNextBlockedSession/focusPreviousBlockedSession —
+// when the active session isn't itself in the queue, "next" lands on the first
+// entry and "previous" lands on the last one, mirroring how a cyclic list is
+// entered from either end. Returns whether a blocked session was focused, so
+// callers (the Ctrl+Enter/Ctrl+Shift+Enter shortcuts) can tell an empty queue,
+// or the single-blocked-session case where the only entry is already focused
+// (nothing to jump to), apart from a handled keystroke — and let it fall
+// through instead of being silently swallowed.
+function stepBlockedQueue(get: () => State, direction: 1 | -1): boolean {
+  const { workspaces, layouts, activeId } = get();
+  const blocked = collectBlockedQueue(workspaces, layouts);
+  if (blocked.length === 0) return false;
+  const currentIdx = blocked.findIndex(
+    (b) => b.workspaceId === activeId && b.sessionId === layouts[activeId ?? ""]?.activeSessionId,
+  );
+  const nextIdx =
+    currentIdx === -1 ? (direction === 1 ? 0 : blocked.length - 1) : (currentIdx + direction + blocked.length) % blocked.length;
+  if (nextIdx === currentIdx) return false;
+  const target = blocked[nextIdx];
+  get().open(target.workspaceId);
+  get().focusSession(target.workspaceId, target.sessionId);
+  return true;
 }
 
 function splitOrSeed(
@@ -1160,23 +1201,9 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
     get().focusSession(activeId, leaves[nextIdx].session.sessionId);
   },
 
-  focusNextBlockedSession: () => {
-    const { workspaces, layouts, activeId } = get();
-    const blocked = workspaces.flatMap((ws) => {
-      const layout = layouts[ws.id];
-      if (!layout) return [];
-      return collectLeaves(layout.root)
-        .filter((l) => l.session.status === "blocked")
-        .map((l) => ({ workspaceId: ws.id, sessionId: l.session.sessionId }));
-    });
-    if (blocked.length === 0) return;
-    const currentIdx = blocked.findIndex(
-      (b) => b.workspaceId === activeId && b.sessionId === layouts[activeId ?? ""]?.activeSessionId,
-    );
-    const next = blocked[(currentIdx + 1) % blocked.length];
-    get().open(next.workspaceId);
-    get().focusSession(next.workspaceId, next.sessionId);
-  },
+  focusNextBlockedSession: () => stepBlockedQueue(get, 1),
+
+  focusPreviousBlockedSession: () => stepBlockedQueue(get, -1),
 
   jumpToSession: (workspaceId, sessionId) => {
     get().open(workspaceId);
