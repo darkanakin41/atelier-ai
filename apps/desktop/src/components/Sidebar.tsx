@@ -16,6 +16,7 @@ import { aggregateStatus, countByStatus, type SessionStatus } from "@/lib/sessio
 import { collectLeaves } from "@/lib/paneTree";
 import { sortWorkspaces, attentionSummary, attentionTotal } from "@/lib/workspaceSort";
 import { BLOCKED_BADGE_CLASSES } from "@/lib/blockedBadgeClasses";
+import { ATTENTION_BUTTON_CLASSES } from "@/lib/attentionButtonClasses";
 import { groupWorkspaces } from "@/lib/workspaceGroups";
 import { WorkspaceGroupHeader } from "@/components/molecules/WorkspaceGroupHeader";
 import { useReducedMotion } from "@/lib/useReducedMotion";
@@ -27,9 +28,19 @@ type SidebarProps = {
   width: number;
   collapsed: boolean;
   onOpenProject: (projectId: string) => void;
+  blockedSessionCount: number;
+  onGoToNextBlocked: () => void;
 };
 
-export function Sidebar({ onNewWorkspace, onOpenWorkspace, width, collapsed, onOpenProject }: SidebarProps) {
+export function Sidebar({
+  onNewWorkspace,
+  onOpenWorkspace,
+  width,
+  collapsed,
+  onOpenProject,
+  blockedSessionCount,
+  onGoToNextBlocked,
+}: SidebarProps) {
   const workspaces = useWorkspaces((s) => s.workspaces);
   const activeId = useWorkspaces((s) => s.activeId);
   const layouts = useWorkspaces((s) => s.layouts);
@@ -174,16 +185,25 @@ export function Sidebar({ onNewWorkspace, onOpenWorkspace, width, collapsed, onO
 
   return (
     <aside aria-label="Workspaces" className="flex h-full shrink-0 flex-col bg-card" style={{ width }}>
-      <div className="flex items-center justify-between px-4 pt-4 pb-1">
+      <div className="px-4 pt-4 pb-1">
         <span className="text-micro font-medium tracking-[0.2em] text-subtle-foreground uppercase">
           Workspaces
         </span>
-        {attention.rollup && (
-          <span className="font-mono text-micro tracking-wide text-subtle-foreground">
-            {attention.rollup}
-          </span>
-        )}
       </div>
+
+      {attention.rollup && (blockedSessionCount > 0 ? (
+        <button
+          type="button"
+          onClick={onGoToNextBlocked}
+          className={cn(ATTENTION_BUTTON_CLASSES, "w-full px-4 py-1 text-left")}
+        >
+          {attention.rollup}
+        </button>
+      ) : (
+        <div className="w-full px-4 py-1 font-mono text-micro text-subtle-foreground">
+          {attention.rollup}
+        </div>
+      ))}
 
       {workspaces.length > 3 && (
         <div className="px-3 pb-1">
