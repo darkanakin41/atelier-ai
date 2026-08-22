@@ -309,7 +309,7 @@ describe("log pane field", () => {
         "StrictHostKeyChecking=accept-new",
         "--",
         "myserver",
-        "bash -il -c \"cd '/home/user/project' && tail -f build.log\"",
+        "exec \"$SHELL\" -l -i -c \"$(echo Y2QgJy9ob21lL3VzZXIvcHJvamVjdCcgJiYgdGFpbCAtZiBidWlsZC5sb2c= | base64 -d)\"",
       ],
       cwd: undefined,
     });

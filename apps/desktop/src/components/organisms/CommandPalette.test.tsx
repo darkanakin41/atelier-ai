@@ -10,6 +10,12 @@ const mockState = vi.hoisted(() => ({
   open: vi.fn(),
   focusSession: vi.fn(),
   jumpToSession: vi.fn(),
+  togglePin: vi.fn(),
+  toggleMute: vi.fn(),
+  runScript: vi.fn(),
+  openFile: vi.fn(),
+  openPreviewPane: vi.fn(),
+  revealPanel: vi.fn(),
 }));
 
 vi.mock("@/store/workspaces", () => ({
@@ -19,6 +25,23 @@ vi.mock("@/store/workspaces", () => ({
   ),
   findOrCreateProjectByFolder: vi.fn().mockResolvedValue("p1"),
 }));
+
+type Project = { id: string; name: string; host?: string };
+const mockProjectsState = vi.hoisted(() => ({ projects: [] as Project[] }));
+vi.mock("@/store/projects", () => ({
+  useProjects: (sel: (s: typeof mockProjectsState) => unknown) => sel(mockProjectsState),
+}));
+
+type RecentFile = { name: string; path: string };
+const mockRecentFilesState = vi.hoisted(() => ({ files: {} as Record<string, RecentFile[]> }));
+vi.mock("@/store/recentFiles", () => ({
+  useRecentFiles: (sel: (s: typeof mockRecentFilesState) => unknown) => sel(mockRecentFilesState),
+}));
+
+const mockInvoke = vi.hoisted(() => vi.fn().mockResolvedValue({ package_manager: "npm", scripts: [] }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: (...args: unknown[]) => mockInvoke(...args) }));
+
+vi.mock("@/lib/exportWorkspace", () => ({ exportWorkspace: vi.fn() }));
 
 type MruEntry = {
   workspaceId: string;
@@ -94,7 +117,16 @@ beforeEach(() => {
   mockState.open.mockClear();
   mockState.focusSession.mockClear();
   mockState.jumpToSession.mockClear();
+  mockState.togglePin.mockClear();
+  mockState.toggleMute.mockClear();
+  mockState.runScript.mockClear();
+  mockState.openFile.mockClear();
+  mockState.openPreviewPane.mockClear();
+  mockState.revealPanel.mockClear();
   mockMruState.entries = [];
+  mockProjectsState.projects = [];
+  mockRecentFilesState.files = {};
+  mockInvoke.mockClear().mockResolvedValue({ package_manager: "npm", scripts: [] });
   DEFAULT_PROPS.onClose.mockClear();
   DEFAULT_PROPS.onSelectWorkspace.mockClear();
   DEFAULT_PROPS.onNewWorkspace.mockClear();
@@ -416,6 +448,14 @@ describe("CommandPalette", () => {
     render(<CommandPalette {...DEFAULT_PROPS} blockedSessionCount={0} />);
     const options = screen.getAllByRole("option");
     expect(options[options.length - 1]).toHaveTextContent("Go to next agent that needs you");
+  });
+
+  it("stays reachable under the > actions prefix when something needs you", () => {
+    render(<CommandPalette {...DEFAULT_PROPS} blockedSessionCount={1} />);
+    fireEvent.change(screen.getByRole("combobox", { name: "Search workspaces" }), {
+      target: { value: ">needs" },
+    });
+    expect(screen.getByRole("option", { name: /go to next agent that needs you/i })).toBeInTheDocument();
   });
 
   it("clicking Go to next agent that needs you calls onGoToNextBlocked and closes", () => {
@@ -783,6 +823,274 @@ describe("CommandPalette", () => {
       mockMruState.entries = [];
       render(<CommandPalette {...DEFAULT_PROPS} />);
       expect(screen.queryByText("Recent sessions")).not.toBeInTheDocument();
+    });
+  });
+
+  describe("Projects", () => {
+    it("does not show a Projects section when onOpenProject is not provided", () => {
+      mockProjectsState.projects = [{ id: "p1", name: "Atelier" }];
+      render(<CommandPalette {...DEFAULT_PROPS} />);
+      expect(screen.queryByText("Projects")).not.toBeInTheDocument();
+    });
+
+    it("shows a Projects section with each project when onOpenProject is provided", () => {
+      mockProjectsState.projects = [{ id: "p1", name: "Atelier" }, { id: "p2", name: "Other" }];
+      render(<CommandPalette {...DEFAULT_PROPS} onOpenProject={vi.fn()} />);
+      expect(screen.getByText("Projects")).toBeInTheDocument();
+      expect(screen.getByText("Atelier")).toBeInTheDocument();
+      expect(screen.getByText("Other")).toBeInTheDocument();
+    });
+
+    it("clicking a project calls onOpenProject with its id and closes", () => {
+      mockProjectsState.projects = [{ id: "p1", name: "Atelier" }];
+      const onOpenProject = vi.fn();
+      render(<CommandPalette {...DEFAULT_PROPS} onOpenProject={onOpenProject} />);
+      fireEvent.click(screen.getByText("Atelier"));
+      expect(onOpenProject).toHaveBeenCalledWith("p1");
+      expect(DEFAULT_PROPS.onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it("with the # prefix, shows only matching projects and no other sections", () => {
+      mockState.workspaces = [makeWorkspace({ name: "Alpha" })];
+      mockProjectsState.projects = [{ id: "p1", name: "Frontend" }, { id: "p2", name: "Backend" }];
+      render(<CommandPalette {...DEFAULT_PROPS} onOpenProject={vi.fn()} />);
+      fireEvent.change(screen.getByRole("combobox", { name: "Search workspaces" }), {
+        target: { value: "#front" },
+      });
+      expect(screen.getByRole("option", { name: /frontend/i })).toBeInTheDocument();
+      expect(screen.queryByRole("option", { name: /backend/i })).not.toBeInTheDocument();
+      expect(screen.queryByText("Alpha")).not.toBeInTheDocument();
+      expect(screen.queryByText("Actions")).not.toBeInTheDocument();
+    });
+  });
+
+  describe("Settings deep-links", () => {
+    it("shows a Settings action per settings tab", () => {
+      render(<CommandPalette {...DEFAULT_PROPS} />);
+      expect(screen.getByText("Settings: Usage")).toBeInTheDocument();
+      expect(screen.getByText("Settings: Machines")).toBeInTheDocument();
+    });
+
+    it("clicking a settings deep-link calls onOpenSettings with that tab id and closes", () => {
+      render(<CommandPalette {...DEFAULT_PROPS} />);
+      fireEvent.click(screen.getByText("Settings: Usage"));
+      expect(DEFAULT_PROPS.onOpenSettings).toHaveBeenCalledWith("usage");
+      expect(DEFAULT_PROPS.onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it("with the > prefix, shows only actions and no workspaces/projects", () => {
+      mockState.workspaces = [makeWorkspace({ name: "Alpha" })];
+      render(<CommandPalette {...DEFAULT_PROPS} />);
+      fireEvent.change(screen.getByRole("combobox", { name: "Search workspaces" }), {
+        target: { value: ">usage" },
+      });
+      expect(screen.getByRole("option", { name: /settings: usage/i })).toBeInTheDocument();
+      expect(screen.queryByText("Alpha")).not.toBeInTheDocument();
+    });
+  });
+
+  describe("Contextual workspace actions", () => {
+    it("does not show pin/mute/export/preview actions without an active workspace", () => {
+      render(<CommandPalette {...DEFAULT_PROPS} />);
+      expect(screen.queryByText("Pin workspace")).not.toBeInTheDocument();
+      expect(screen.queryByText("Mute notifications")).not.toBeInTheDocument();
+      expect(screen.queryByText("Export workspace…")).not.toBeInTheDocument();
+      expect(screen.queryByText("Open preview pane")).not.toBeInTheDocument();
+    });
+
+    it("shows Pin workspace when the active workspace is not pinned, and toggles it on click", async () => {
+      const ws = makeWorkspace({ id: "ws-1", pinned: false });
+      await act(async () => { render(<CommandPalette {...DEFAULT_PROPS} activeWorkspace={ws} />); });
+      fireEvent.click(screen.getByText("Pin workspace"));
+      expect(mockState.togglePin).toHaveBeenCalledWith("ws-1");
+      expect(DEFAULT_PROPS.onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it("shows Unpin workspace when the active workspace is pinned", async () => {
+      const ws = makeWorkspace({ id: "ws-1", pinned: true });
+      await act(async () => { render(<CommandPalette {...DEFAULT_PROPS} activeWorkspace={ws} />); });
+      expect(screen.getByText("Unpin workspace")).toBeInTheDocument();
+    });
+
+    it("toggles mute for the active workspace", async () => {
+      const ws = makeWorkspace({ id: "ws-1", muted: false });
+      await act(async () => { render(<CommandPalette {...DEFAULT_PROPS} activeWorkspace={ws} />); });
+      fireEvent.click(screen.getByText("Mute notifications"));
+      expect(mockState.toggleMute).toHaveBeenCalledWith("ws-1");
+    });
+
+    it("exports the active workspace", async () => {
+      const { exportWorkspace } = await import("@/lib/exportWorkspace");
+      const ws = makeWorkspace({ id: "ws-1" });
+      await act(async () => { render(<CommandPalette {...DEFAULT_PROPS} activeWorkspace={ws} />); });
+      fireEvent.click(screen.getByText("Export workspace…"));
+      expect(exportWorkspace).toHaveBeenCalledWith(ws);
+    });
+
+    it("opens the preview pane for the active workspace", async () => {
+      const ws = makeWorkspace({ id: "ws-1" });
+      await act(async () => { render(<CommandPalette {...DEFAULT_PROPS} activeWorkspace={ws} />); });
+      fireEvent.click(screen.getByText("Open preview pane"));
+      expect(mockState.revealPanel).toHaveBeenCalledWith("ws-1");
+      expect(mockState.openPreviewPane).toHaveBeenCalledWith("ws-1");
+    });
+  });
+
+  describe("Files (/ prefix)", () => {
+    it("shows recent files for the active workspace, filtered by the query", async () => {
+      const ws = makeWorkspace({ id: "ws-1" });
+      mockRecentFilesState.files = { "ws-1": [{ name: "index.ts", path: "/p/index.ts" }, { name: "app.tsx", path: "/p/app.tsx" }] };
+      await act(async () => {
+        render(<CommandPalette {...DEFAULT_PROPS} activeWorkspace={ws} />);
+      });
+      fireEvent.change(screen.getByRole("combobox", { name: "Search workspaces" }), {
+        target: { value: "/index" },
+      });
+      expect(screen.getByRole("option", { name: /index\.ts/i })).toBeInTheDocument();
+      expect(screen.queryByRole("option", { name: /app\.tsx/i })).not.toBeInTheDocument();
+    });
+
+    it("clicking a file calls openFile for the active workspace and closes", async () => {
+      const ws = makeWorkspace({ id: "ws-1" });
+      mockRecentFilesState.files = { "ws-1": [{ name: "index.ts", path: "/p/index.ts" }] };
+      await act(async () => {
+        render(<CommandPalette {...DEFAULT_PROPS} activeWorkspace={ws} />);
+      });
+      fireEvent.change(screen.getByRole("combobox", { name: "Search workspaces" }), {
+        target: { value: "/" },
+      });
+      fireEvent.click(screen.getByText("index.ts"));
+      expect(mockState.openFile).toHaveBeenCalledWith("ws-1", { name: "index.ts", path: "/p/index.ts" });
+      expect(DEFAULT_PROPS.onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it("shows no file items without an active workspace", () => {
+      render(<CommandPalette {...DEFAULT_PROPS} />);
+      fireEvent.change(screen.getByRole("combobox", { name: "Search workspaces" }), {
+        target: { value: "/" },
+      });
+      expect(screen.queryByText("Files")).not.toBeInTheDocument();
+    });
+
+    it("does not hijack folder-path search when there is no active workspace to show files for", () => {
+      mockState.workspaces = [makeWorkspace({ id: "ws-1", name: "App", folder: "/home/user/frontend" })];
+      render(<CommandPalette {...DEFAULT_PROPS} />);
+      fireEvent.change(screen.getByRole("combobox", { name: "Search workspaces" }), {
+        target: { value: "/home" },
+      });
+      expect(screen.getByText("App")).toBeInTheDocument();
+    });
+  });
+
+  describe("Scripts (! prefix)", () => {
+    it("does not fetch npm scripts just from opening the palette with an active workspace", async () => {
+      const ws = makeWorkspace({ id: "ws-1", folder: "/home/user/project" });
+      await act(async () => { render(<CommandPalette {...DEFAULT_PROPS} activeWorkspace={ws} />); });
+      expect(mockInvoke).not.toHaveBeenCalled();
+    });
+
+    it("fetches and shows the active workspace's npm scripts, filtered by the query", async () => {
+      const ws = makeWorkspace({ id: "ws-1", folder: "/home/user/project" });
+      mockInvoke.mockResolvedValue({ package_manager: "pnpm", scripts: [{ name: "build", command: "vite build" }, { name: "test", command: "vitest" }] });
+      await act(async () => { render(<CommandPalette {...DEFAULT_PROPS} activeWorkspace={ws} />); });
+      await act(async () => {
+        fireEvent.change(screen.getByRole("combobox", { name: "Search workspaces" }), {
+          target: { value: "!build" },
+        });
+      });
+      expect(screen.getByText("build")).toBeInTheDocument();
+      expect(screen.queryByText("test")).not.toBeInTheDocument();
+    });
+
+    it("does not show a previous workspace's scripts after switching to a different active workspace", async () => {
+      const wsA = makeWorkspace({ id: "ws-a", folder: "/home/user/a" });
+      const wsB = makeWorkspace({ id: "ws-b", folder: "/home/user/b" });
+      mockInvoke.mockImplementation((cmd: string, args: { folder: string }) => {
+        if (cmd !== "read_npm_scripts") return Promise.resolve(null);
+        const scripts = args.folder === "/home/user/a" ? [{ name: "build-a", command: "vite build" }] : [{ name: "build-b", command: "vite build" }];
+        return Promise.resolve({ package_manager: "npm", scripts });
+      });
+      const { rerender } = await act(async () => {
+        return render(<CommandPalette {...DEFAULT_PROPS} activeWorkspace={wsA} />);
+      });
+      await act(async () => {
+        fireEvent.change(screen.getByRole("combobox", { name: "Search workspaces" }), {
+          target: { value: "!" },
+        });
+      });
+      expect(screen.getByText("build-a")).toBeInTheDocument();
+
+      await act(async () => {
+        rerender(<CommandPalette {...DEFAULT_PROPS} activeWorkspace={wsB} />);
+      });
+      expect(screen.queryByText("build-a")).not.toBeInTheDocument();
+      await act(async () => { await Promise.resolve(); });
+      expect(screen.getByText("build-b")).toBeInTheDocument();
+    });
+
+    it("running a script builds the invocation and calls runScript for the active workspace", async () => {
+      const ws = makeWorkspace({ id: "ws-1", folder: "/home/user/project" });
+      mockInvoke.mockImplementation((cmd: string) => {
+        if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [{ name: "build", command: "vite build" }] });
+        if (cmd === "read_run_config") return Promise.resolve({ run_command: "bash", run_args_prefix: ["-c"] });
+        return Promise.resolve(null);
+      });
+      await act(async () => { render(<CommandPalette {...DEFAULT_PROPS} activeWorkspace={ws} />); });
+      await act(async () => {
+        fireEvent.change(screen.getByRole("combobox", { name: "Search workspaces" }), {
+          target: { value: "!" },
+        });
+      });
+      await act(async () => { await Promise.resolve(); });
+      fireEvent.click(screen.getByText("build"));
+      expect(mockState.runScript).toHaveBeenCalledWith("ws-1", {
+        name: "build",
+        command: "bash",
+        args: ["-c", "npm run build"],
+        cwd: "/home/user/project",
+      });
+    });
+
+    it("running a script for a remote workspace builds an ssh-wrapped invocation, without ever fetching a local run-config", async () => {
+      const ws = makeWorkspace({ id: "ws-1", folder: "/home/user/project", remoteHost: "myhost" });
+      mockInvoke.mockImplementation((cmd: string) => {
+        if (cmd === "read_remote_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [{ name: "build", command: "vite build" }] });
+        return Promise.resolve(null);
+      });
+      await act(async () => { render(<CommandPalette {...DEFAULT_PROPS} activeWorkspace={ws} />); });
+      await act(async () => {
+        fireEvent.change(screen.getByRole("combobox", { name: "Search workspaces" }), {
+          target: { value: "!" },
+        });
+      });
+      await act(async () => { await Promise.resolve(); });
+      fireEvent.click(screen.getByText("build"));
+
+      expect(mockInvoke).not.toHaveBeenCalledWith("read_run_config");
+      expect(mockState.runScript).toHaveBeenCalledTimes(1);
+      const [wsId, spec] = mockState.runScript.mock.calls[0];
+      expect(wsId).toBe("ws-1");
+      expect(spec.command).toBe("ssh");
+      expect(spec.cwd).toBeUndefined();
+      expect(spec.args).toContain("myhost");
+      const scriptArg = spec.args[spec.args.length - 1] as string;
+      expect(scriptArg).not.toContain("/home/user/project");
+      const b64 = /echo (\S+) \| base64 -d/.exec(scriptArg)?.[1];
+      expect(b64).toBeDefined();
+      expect(Buffer.from(b64!, "base64").toString("utf8")).toBe("cd '/home/user/project' && npm run build");
+    });
+
+    it("falls back to an empty scripts list when the npm-scripts fetch fails", async () => {
+      const ws = makeWorkspace({ id: "ws-1", folder: "/home/user/project" });
+      mockInvoke.mockRejectedValue(new Error("boom"));
+      await act(async () => { render(<CommandPalette {...DEFAULT_PROPS} activeWorkspace={ws} />); });
+      await act(async () => {
+        fireEvent.change(screen.getByRole("combobox", { name: "Search workspaces" }), {
+          target: { value: "!" },
+        });
+      });
+      await act(async () => { await Promise.resolve(); });
+      expect(screen.getByText('No matches for "!"')).toBeInTheDocument();
     });
   });
 });

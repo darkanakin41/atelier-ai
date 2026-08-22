@@ -307,7 +307,7 @@ export function buildTerminalCommand(folder: string, remoteHost?: string): Comma
   return { command: "pwsh.exe", args: ["-NoLogo", "-NoProfile", "-NoExit", "-Command", PWSH_OSC_PROLOGUE], cwd: folder };
 }
 
-function escapeSingleQuotes(value: string): string {
+export function escapeSingleQuotes(value: string): string {
   return value.replace(/'/g, "'\\''");
 }
 
@@ -322,7 +322,7 @@ function escapeSingleQuotes(value: string): string {
 // registered — so git-over-SSH inside the agent would have no agent and fail.
 // An interactive login shell sources that rc, matching what a manual `ssh`
 // session gets. exec replaces the remote login shell so the agent owns the TTY.
-function remoteBashScript(script: string, interactive = false): string {
+export function remoteBashScript(script: string, interactive = false): string {
   const encoded = btoa(String.fromCharCode(...new TextEncoder().encode(script)));
   const decode = `"$(echo ${encoded} | base64 -d)"`;
   return interactive ? `exec "$SHELL" -l -i -c ${decode}` : `bash -l -c ${decode}`;

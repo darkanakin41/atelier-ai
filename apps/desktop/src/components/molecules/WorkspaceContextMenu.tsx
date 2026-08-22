@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { Pencil, Trash2, Bot, Download, Pin, PinOff, Variable, SlidersHorizontal, Bell, BellOff, FolderInput } from "lucide-react";
-import { invoke } from "@tauri-apps/api/core";
-import { save } from "@tauri-apps/plugin-dialog";
+import { exportWorkspace } from "@/lib/exportWorkspace";
 import {
   ContextMenuContent,
   ContextMenuItem,
@@ -16,8 +15,6 @@ import { useConfirm } from "@/lib/useConfirm";
 import { WorkspaceEnvDialog } from "@/components/organisms/WorkspaceEnvDialog";
 import { WorkspaceLaunchDefaultsDialog } from "@/components/organisms/WorkspaceLaunchDefaultsDialog";
 import { WorkspaceGroupDialog } from "@/components/organisms/WorkspaceGroupDialog";
-
-const WORKSPACE_FILE_FILTER = { name: "Atelier Workspace", extensions: ["json"] };
 
 export type ContextMenuProps = {
   workspace: Workspace;
@@ -43,25 +40,6 @@ export function WorkspaceContextMenu({ workspace, onRename, onDelete }: ContextM
       destructive: true,
     });
     if (ok) onDelete?.(e);
-  }
-
-  async function handleExport() {
-    const exportObj = {
-      version: 1,
-      name: workspace.name,
-      folder: workspace.folder,
-      agentId: workspace.agentId,
-      remoteHost: workspace.remoteHost ?? null,
-      env: workspace.env ?? {},
-      setup: workspace.setup ?? null,
-      run: workspace.run ?? null,
-    };
-    const path = await save({
-      defaultPath: `${workspace.name}.atelier.json`,
-      filters: [WORKSPACE_FILE_FILTER],
-    });
-    if (!path) return;
-    await invoke("write_text_file", { path, content: JSON.stringify(exportObj, null, 2) });
   }
 
   return (
@@ -113,7 +91,7 @@ export function WorkspaceContextMenu({ workspace, onRename, onDelete }: ContextM
         Move to project…
       </ContextMenuItem>
 
-      <ContextMenuItem onClick={() => void handleExport()}>
+      <ContextMenuItem onClick={() => void exportWorkspace(workspace)}>
         <Download className="size-3" />
         Export…
       </ContextMenuItem>
