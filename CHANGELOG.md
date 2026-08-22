@@ -1,3 +1,13 @@
+## [2.5.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.4.2...v2.5.0) (2026-08-22)
+
+### Features
+
+* **command-palette:** extend palette to projects, files, scripts, and workspace actions ([16a8e32](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/16a8e32176ff0a6430d605002f6f7689384daf78))
+
+### Documentation
+
+* **changelog:** sync v2.4.2 [skip ci] ([2973c47](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/2973c47ccf7acfcbd9c80deda197f8aca06bbf65))
+
 ## [2.4.2](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.4.1...v2.4.2) (2026-08-22)
 
 ### Bug Fixes
