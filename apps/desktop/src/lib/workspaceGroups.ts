@@ -44,15 +44,27 @@ export function groupWorkspaces(
     buckets.set(ws.projectId, bucket);
   }
 
-  const groups: WorkspaceGroup[] = [...buckets.entries()]
-    .map(([projectId, ws]) => {
+  // A project with no workspaces at all still gets a group, so a freshly
+  // created project shows up in the sidebar — but a project whose only
+  // workspaces are pinned must NOT: those workspaces already render in the
+  // pinned section, and this project has never been actually empty. Bucket
+  // keys not backed by a project (a workspace whose project was deleted)
+  // still need somewhere to render too.
+  const projectIdsWithAnyWorkspace = new Set(workspaces.map((w) => w.projectId));
+  const emptyProjectIds = projects
+    .filter((p) => !projectIdsWithAnyWorkspace.has(p.id))
+    .map((p) => p.id);
+  const keys = new Set([...emptyProjectIds, ...buckets.keys()]);
+
+  const groups: WorkspaceGroup[] = [...keys]
+    .map((projectId) => {
       const project = projects.find((p) => p.id === projectId);
       return {
         kind: "project" as const,
         key: projectId,
         label: project?.name ?? "Unknown project",
         host: project?.host,
-        workspaces: sortWorkspaces(ws, statusOf),
+        workspaces: sortWorkspaces(buckets.get(projectId) ?? [], statusOf),
       };
     })
     .sort((a, b) => a.label.localeCompare(b.label));

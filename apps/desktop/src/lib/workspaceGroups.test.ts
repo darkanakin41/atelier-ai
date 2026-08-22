@@ -34,8 +34,22 @@ describe("groupWorkspaces", () => {
   it("excludes pinned workspaces from groups and returns them separately, alphabetically sorted", () => {
     const a = makeWs({ id: "a", name: "Bravo", pinned: true });
     const b = makeWs({ id: "b", name: "Alpha", pinned: true });
-    const { pinned, groups } = groupWorkspaces([a, b], [makeProject()], idle);
+    const { pinned, groups } = groupWorkspaces([a, b], [], idle);
     expect(pinned.map((w) => w.id)).toEqual(["b", "a"]);
+    expect(groups).toEqual([]);
+  });
+
+  it("renders a group for a project with zero workspaces", () => {
+    const project = makeProject({ id: "p1", name: "Atelier" });
+    const { groups } = groupWorkspaces([], [project], idle);
+    expect(groups).toEqual([{ kind: "project", key: "p1", label: "Atelier", host: undefined, workspaces: [] }]);
+  });
+
+  it("does not render an empty group for a project whose only workspaces are pinned", () => {
+    const project = makeProject({ id: "p1", name: "Atelier" });
+    const ws = makeWs({ projectId: "p1", pinned: true });
+    const { pinned, groups } = groupWorkspaces([ws], [project], idle);
+    expect(pinned).toEqual([ws]);
     expect(groups).toEqual([]);
   });
 

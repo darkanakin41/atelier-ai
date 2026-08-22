@@ -19,6 +19,7 @@ import { BLOCKED_BADGE_CLASSES } from "@/lib/blockedBadgeClasses";
 import { ATTENTION_BUTTON_CLASSES } from "@/lib/attentionButtonClasses";
 import { groupWorkspaces } from "@/lib/workspaceGroups";
 import { WorkspaceGroupHeader } from "@/components/molecules/WorkspaceGroupHeader";
+import { EmptyProjectGroup } from "@/components/molecules/EmptyProjectGroup";
 import { useReducedMotion } from "@/lib/useReducedMotion";
 import { staggerDelayStyle } from "@/lib/staggerDelayStyle";
 
@@ -173,12 +174,14 @@ export function Sidebar({
           </Tooltip>
         )}
         {pinned.map(renderAvatar)}
-        {groups.map((group, i) => (
-          <div key={group.key} className="flex flex-col items-center gap-1">
-            {i > 0 && <div className="my-0.5 h-px w-6 bg-border" />}
-            {group.workspaces.map(renderAvatar)}
-          </div>
-        ))}
+        {groups
+          .filter((group) => group.workspaces.length > 0)
+          .map((group, i) => (
+            <div key={group.key} className="flex flex-col items-center gap-1">
+              {i > 0 && <div className="my-0.5 h-px w-6 bg-border" />}
+              {group.workspaces.map(renderAvatar)}
+            </div>
+          ))}
       </aside>
     );
   }
@@ -187,7 +190,7 @@ export function Sidebar({
     <aside aria-label="Workspaces" className="flex h-full shrink-0 flex-col bg-card" style={{ width }}>
       <div className="px-4 pt-4 pb-1">
         <span className="text-micro font-medium tracking-[0.2em] text-subtle-foreground uppercase">
-          Workspaces
+          Projects
         </span>
       </div>
 
@@ -223,13 +226,13 @@ export function Sidebar({
       )}
 
       <div className="flex-1 overflow-y-auto px-2 pb-3">
-        {workspaces.length === 0 ? (
+        {pinned.length === 0 && groups.length === 0 ? (
           <EmptyState
             title="No workspaces yet."
             description="Create one to get started."
             action={{ label: "New workspace", onClick: onNewWorkspace }}
           />
-        ) : visibleWorkspaces.length === 0 ? (
+        ) : q && visibleWorkspaces.length === 0 ? (
           <EmptyState title="No matches." />
         ) : q ? (
           <ul className="flex flex-col">{visibleWorkspaces.map((ws, i) => renderRow(ws, i))}</ul>
@@ -250,7 +253,16 @@ export function Sidebar({
                     panelId={panelId}
                   />
                   {!collapsedGroups.has(group.key) && (
-                    <ul id={panelId} className="flex flex-col">{group.workspaces.map((ws, i) => renderRow(ws, i))}</ul>
+                    group.workspaces.length === 0 ? (
+                      <div id={panelId}>
+                        <EmptyProjectGroup
+                          projectLabel={group.label}
+                          onNewWorkspace={() => onOpenProject(group.key)}
+                        />
+                      </div>
+                    ) : (
+                      <ul id={panelId} className="flex flex-col">{group.workspaces.map((ws, i) => renderRow(ws, i))}</ul>
+                    )
                   )}
                 </div>
               );
