@@ -1,3 +1,14 @@
+## [2.1.7](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.1.6...v2.1.7) (2026-08-22)
+
+### Bug Fixes
+
+* **accounts:** warn on first account switch and treat idle/done PTYs as live ([77dd009](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/77dd009188736924dda6065cf9b69512167425a8))
+* **projects:** warn before removing a folder still used by workspaces ([989f7bc](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/989f7bc62e8566058ebb0363bb1d13c70f0087f8))
+
+### Documentation
+
+* **changelog:** sync v2.1.6 [skip ci] ([688cbb4](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/688cbb47cd336dd6bcbd3685b862adc06b4e1da3))
+
 ## [2.1.6](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.1.5...v2.1.6) (2026-08-22)
 
 ### Bug Fixes
