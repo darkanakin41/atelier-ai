@@ -30,6 +30,8 @@ import { ShortcutsModal } from "@/components/organisms/ShortcutsModal";
 import { NotificationCenter } from "@/components/organisms/NotificationCenter";
 import { useConfirm } from "@/lib/useConfirm";
 import { LaunchPopover } from "@/components/molecules/LaunchPopover";
+import { Breadcrumb } from "@/components/molecules/Breadcrumb";
+import { MachineIndicator } from "@/components/atoms/MachineIndicator";
 import { UsageWarningBadge } from "@/components/molecules/UsageWarningBadge";
 import { useUsageWarning } from "@/lib/useUsageWarning";
 import { useNotificationWatcher } from "@/lib/useNotificationWatcher";
@@ -40,6 +42,9 @@ import { useAppBootstrap } from "@/lib/useAppBootstrap";
 import { useGlobalShortcuts } from "@/lib/useGlobalShortcuts";
 import { useTrayLifecycle } from "@/lib/useTrayLifecycle";
 import { CHANGELOG_ENTRIES } from "@/lib/changelog";
+import { sessionLabel } from "@/lib/sessionLabel";
+import { computeBreadcrumbSegments, type MainView } from "@/lib/breadcrumbSegments";
+import { SETTINGS_TABS } from "@/lib/settingsTabs";
 import { StatusBar } from "@/components/atoms/StatusBar";
 import { useWorkspaces, useActiveWorkspace, useActiveLayout, useBlockedSessionCount, collectBlockedQueue } from "@/store/workspaces";
 import { useProjects } from "@/store/projects";
@@ -56,11 +61,6 @@ import { WindowControls } from "@/components/molecules/WindowControls";
 // every WorkspacePaneLayer) change identity every render too and defeating
 // that component's React.memo.
 const SENSOR_OPTIONS = { activationConstraint: { distance: 5 } };
-
-type MainView =
-  | { kind: "workspace" }
-  | { kind: "project"; projectId: string }
-  | { kind: "settings"; tab: string };
 
 function App() {
   useNotificationWatcher();
@@ -134,6 +134,9 @@ function App() {
   const viewingProject = useProjects((s) =>
     mainView.kind === "project" ? s.projects.find((p) => p.id === mainView.projectId) : undefined,
   );
+  const activeWorkspaceProject = useProjects((s) =>
+    activeWorkspace ? s.projects.find((p) => p.id === activeWorkspace.projectId) : undefined,
+  );
 
   const closeMainView = useCallback(() => setMainView({ kind: "workspace" }), []);
   const openSettings = useCallback((tab?: string) => {
@@ -164,6 +167,23 @@ function App() {
       toast.error("Could not open folder");
     }
   }, [defaultAgentId, createWorkspace, handleOpenWorkspace]);
+
+  const resetSettingsTab = useCallback(() => {
+    setMainView((v) => (v.kind === "settings" ? { ...v, tab: SETTINGS_TABS[0].id } : v));
+  }, []);
+
+  const breadcrumbSegments = useMemo(
+    () =>
+      computeBreadcrumbSegments({
+        mainView,
+        activeWorkspace,
+        activeWorkspaceProject,
+        viewingProject,
+        activeLayout,
+        actions: { openProject, closeMainView, resetSettingsTab },
+      }),
+    [mainView, viewingProject, activeWorkspaceProject, activeWorkspace, activeLayout, openProject, closeMainView, resetSettingsTab],
+  );
 
   const [resizeMode, setResizeMode] = useResizeMode(
     activeId,
@@ -283,10 +303,7 @@ function App() {
       return;
     }
     const activeSession = activeLeaf.session;
-    const idx = leaves.indexOf(activeLeaf);
-    const defaultLabel =
-      activeSession.kind === "terminal" ? "SHELL" : `#${String(idx + 1).padStart(2, "0")}`;
-    const label = activeSession.name ?? defaultLabel;
+    const label = sessionLabel(activeSession, leaves.indexOf(activeLeaf));
     const statusSuffix =
       activeSession.status === "blocked"
         ? " [!]"
@@ -328,6 +345,11 @@ function App() {
       closeSession(wsId, sessionId);
     });
   });
+
+  // Narrowed once so the workspace-only toolbar bits below share a single
+  // "are we in workspace view, with a workspace" check instead of repeating
+  // `mainView.kind === "workspace" && activeWorkspace` at each call site.
+  const toolbarWorkspace = mainView.kind === "workspace" ? activeWorkspace : undefined;
 
   return (
     <TooltipProvider>
@@ -448,19 +470,25 @@ function App() {
         {!sidebarCollapsed && <ResizeHandle onResize={handleSidebarResize} />}
 
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        {activeWorkspace && mainView.kind === "workspace" && (
+        {breadcrumbSegments.length > 0 && (
           <div className="flex h-9 shrink-0 items-center justify-between border-b border-border bg-card/40 px-4">
             <div className="flex min-w-0 items-center gap-3">
-              <span className="truncate font-mono text-xs font-semibold">{activeWorkspace.name}</span>
-              <span className="hidden truncate font-mono text-micro text-subtle-foreground sm:block">
-                {activeWorkspace.folder}
-              </span>
+              <Breadcrumb segments={breadcrumbSegments} />
+              {toolbarWorkspace && (
+                <span className="hidden items-center gap-1 text-subtle-foreground sm:flex">
+                  <span aria-hidden="true">
+                    <MachineIndicator host={toolbarWorkspace.remoteHost} className="size-3 shrink-0" />
+                  </span>
+                  <span className="font-mono text-micro">{toolbarWorkspace.remoteHost ?? "local"}</span>
+                </span>
+              )}
             </div>
 
+            {toolbarWorkspace && (
             <div className="flex shrink-0 items-center gap-1.5" data-testid="workspace-toolbar">
               {blockedPosition && (
                 <span className="rounded-full bg-signal-amber-glow px-2 py-0.5 font-mono text-micro font-semibold uppercase tracking-wider text-signal-amber">
-                  NEEDS YOU - {blockedPosition.index} of {blockedPosition.total} - {activeWorkspace.name}
+                  NEEDS YOU - {blockedPosition.index} of {blockedPosition.total} - {toolbarWorkspace.name}
                 </span>
               )}
               {activeLayout && (
@@ -490,8 +518,8 @@ function App() {
                   </Tooltip>
                   {activeId && (
                     <LaunchPopover
-                      agentId={activeWorkspace?.agentId ?? "claude"}
-                      defaults={activeWorkspace?.launchDefaults ?? {}}
+                      agentId={toolbarWorkspace.agentId}
+                      defaults={toolbarWorkspace.launchDefaults ?? {}}
                       onLaunch={(opts) => void launchAgentSession(activeId, opts)}
                       onSaveDefault={(opts) => updateLaunchDefaults(activeId, opts)}
                     />
@@ -525,6 +553,7 @@ function App() {
                 <TooltipContent>{panelCollapsed ? "Show panel" : "Hide panel"}</TooltipContent>
               </Tooltip>
             </div>
+            )}
           </div>
         )}
 

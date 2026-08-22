@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Check, SlidersHorizontal, Server, KeyRound, Activity, Bell, Info } from "lucide-react";
+import { useEscapeToClose } from "@/lib/useEscapeToClose";
+import { ArrowLeft, Check } from "lucide-react";
 import {
   Select,
   SelectContent,
@@ -23,6 +24,7 @@ import { TERMINAL_THEMES } from "@/lib/terminalThemes";
 import { cn } from "@/lib/utils";
 import { Eyebrow } from "@/components/atoms/Eyebrow";
 import { useSettings } from "@/store/settings";
+import { SETTINGS_TABS } from "@/lib/settingsTabs";
 import { AgentPicker } from "@/components/molecules/AgentPicker";
 
 export function SettingsScreen({
@@ -40,13 +42,7 @@ export function SettingsScreen({
   const [launchOptionsSaved, setLaunchOptionsSaved] = useState(false);
   const launchOptionsSavedTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  useEscapeToClose(onClose);
 
   useEffect(() => () => clearTimeout(launchOptionsSavedTimer.current), []);
 
@@ -70,30 +66,12 @@ export function SettingsScreen({
       <div className="flex-1 overflow-y-auto p-8">
         <Tabs value={activeTab} onValueChange={onTabChange} orientation="vertical" className="mx-auto max-w-4xl gap-10">
           <TabsList variant="line" className="w-40 shrink-0">
-            <TabsTrigger value="general" className="gap-2">
-              <SlidersHorizontal className="size-3.5" />
-              General
-            </TabsTrigger>
-            <TabsTrigger value="machines" className="gap-2">
-              <Server className="size-3.5" />
-              Machines
-            </TabsTrigger>
-            <TabsTrigger value="sshHosts" className="gap-2">
-              <KeyRound className="size-3.5" />
-              SSH Hosts
-            </TabsTrigger>
-            <TabsTrigger value="usage" className="gap-2">
-              <Activity className="size-3.5" />
-              Usage
-            </TabsTrigger>
-            <TabsTrigger value="notifications" className="gap-2">
-              <Bell className="size-3.5" />
-              Notifications
-            </TabsTrigger>
-            <TabsTrigger value="about" className="gap-2">
-              <Info className="size-3.5" />
-              About
-            </TabsTrigger>
+            {SETTINGS_TABS.map(({ id, label, icon: Icon }) => (
+              <TabsTrigger key={id} value={id} className="gap-2">
+                <Icon className="size-3.5" />
+                {label}
+              </TabsTrigger>
+            ))}
           </TabsList>
 
           <div className="min-h-[20rem] flex-1">

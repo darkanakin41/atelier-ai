@@ -154,7 +154,16 @@ vi.mock("@/lib/useThemeVars", () => ({ useThemeVars: vi.fn() }));
 vi.mock("@/lib/highlight", () => ({ getHljs: vi.fn(() => Promise.resolve()) }));
 
 // --- Heavy child component stubs ---
-vi.mock("@/components/Sidebar", () => ({ Sidebar: () => <div data-testid="sidebar" /> }));
+vi.mock("@/components/Sidebar", () => ({
+  Sidebar: (props: { onOpenProject: (projectId: string) => void }) => (
+    <div data-testid="sidebar">
+      <button onClick={() => props.onOpenProject("p1")}>open-project-p1</button>
+    </div>
+  ),
+}));
+vi.mock("@/components/organisms/ProjectScreen", () => ({
+  ProjectScreen: (props: { projectId: string }) => <div data-testid="project-screen" data-project-id={props.projectId} />,
+}));
 const workspacePanelApi = vi.hoisted(() => ({
   props: undefined as undefined | {
     onRunScript: (spec: PaneCommandSpec) => void;
@@ -1365,5 +1374,57 @@ describe("navbar — Settings and version buttons", () => {
     const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
     fireEvent.click(within(header).getByRole("button", { name: "Dashboard" }));
     expect(mockStore.deactivate).toHaveBeenCalled();
+  });
+});
+
+describe("toolbar breadcrumb", () => {
+  it("shows Workspace > Session and the host chip in workspace view", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("working") } };
+    renderApp();
+    const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
+    expect(within(breadcrumb).getByText("My WB")).toBeInTheDocument();
+    expect(within(breadcrumb).getByText("#01")).toBeInTheDocument();
+    expect(screen.getByText("local")).toBeInTheDocument();
+    expect(screen.getByTestId("workspace-toolbar")).toBeInTheDocument();
+  });
+
+  it("hides the workspace toolbar and host chip, and shows Settings > General, once Settings is open", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    renderApp();
+    const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
+    fireEvent.click(within(header).getByRole("button", { name: "Settings" }));
+    expect(screen.queryByTestId("workspace-toolbar")).not.toBeInTheDocument();
+    expect(screen.queryByText("local")).not.toBeInTheDocument();
+    const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
+    expect(within(breadcrumb).getByText("My WB")).toBeInTheDocument();
+    expect(within(breadcrumb).getByText("Settings")).toBeInTheDocument();
+    expect(within(breadcrumb).getByText("General")).toBeInTheDocument();
+  });
+
+  it("shows just Settings > General with no leading segment when no workspace was ever active", () => {
+    renderApp();
+    const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
+    fireEvent.click(within(header).getByRole("button", { name: "Settings" }));
+    const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
+    expect(within(breadcrumb).getByText("Settings")).toBeInTheDocument();
+    expect(within(breadcrumb).getByText("General")).toBeInTheDocument();
+    expect(screen.queryByTestId("workspace-toolbar")).not.toBeInTheDocument();
+  });
+
+  it("shows the project breadcrumb with the workspace toolbar and host chip hidden, in project view", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("working") } };
+    renderApp();
+    fireEvent.click(screen.getByText("open-project-p1"));
+    expect(screen.getByTestId("project-screen").getAttribute("data-project-id")).toBe("p1");
+    expect(screen.queryByTestId("workspace-toolbar")).not.toBeInTheDocument();
+    expect(screen.queryByText("local")).not.toBeInTheDocument();
+    const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
+    expect(within(breadcrumb).getByText("Project")).toBeInTheDocument();
   });
 });

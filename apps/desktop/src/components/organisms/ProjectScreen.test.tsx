@@ -97,6 +97,12 @@ describe("ProjectScreen", () => {
     expect(DEFAULT_PROPS.onClose).toHaveBeenCalled();
   });
 
+  it("calls onClose on Escape", () => {
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(DEFAULT_PROPS.onClose).toHaveBeenCalledTimes(1);
+  });
+
   it("renames the project on blur when the name changed", async () => {
     const user = userEvent.setup();
     render(<ProjectScreen {...DEFAULT_PROPS} />);
