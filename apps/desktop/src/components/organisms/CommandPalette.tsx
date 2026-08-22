@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { Search, Settings, Plus, SquareTerminal, Bot, SplitSquareHorizontal, SplitSquareVertical, X, CircleHelp, ArrowRightCircle } from "lucide-react";
 import { EmptyState } from "@/components/atoms/EmptyState";
@@ -14,6 +14,9 @@ import { useWorkspaces, findOrCreateProjectByFolder } from "@/store/workspaces";
 import { useSessionMru } from "@/store/sessionMru";
 import { useCommandPaletteStore } from "@/store/commandPalette";
 import { fuzzyMatch } from "@/lib/fuzzyMatch";
+import { findLeaf } from "@/lib/paneTree";
+import { sessionKindLabel } from "@/lib/sessionKindIcon";
+import type { SessionStatus } from "@/lib/sessionStatus";
 import type { AgentId } from "@/lib/agents";
 import type { LucideIcon } from "lucide-react";
 
@@ -40,6 +43,19 @@ type ActionItem = { kind: "action"; id: string; label: string; hint: string; ico
 type Item = WorkspaceItem | GhostItem | ActionItem | MruItem;
 
 const MRU_VISIBLE_LIMIT = 8;
+
+// At most ties the weakest possible single-character fuzzy name/folder match
+// (which scores 1 point with no bonuses) — never higher — so a status keyword
+// like "blocked" can't outrank a genuine multi-character name match.
+const STATUS_MATCH_SCORE = 1;
+
+// Exact-prefix rather than fuzzy: the status vocabulary (blocked/working/done/
+// idle/exited) is short enough that a fuzzy subsequence match (e.g. "d" or
+// "de") would false-positive against nearly every status.
+function statusPrefixMatch(status: SessionStatus, query: string): boolean {
+  const q = query.trim().toLowerCase();
+  return q.length > 0 && status.startsWith(q);
+}
 
 // Cumulative start index of each group within the flat keyboard-nav space,
 // derived from group sizes so adding/removing a group can't desync the
@@ -107,73 +123,110 @@ export function CommandPalette({
     item?.scrollIntoView({ block: "nearest" });
   }, [activeIndex]);
 
-  const q = query.trim().toLowerCase();
-
   const liveIds = new Set(workspaces.map((w) => w.id));
-
-  // Only shown for an empty query — falls back to the existing filtered
-  // command list once the user starts typing.
-  const mruItems: Item[] = q
-    ? []
-    : mruEntries
-        .filter((e) => liveIds.has(e.workspaceId))
-        .sort((a, b) => b.timestamp - a.timestamp)
-        .slice(0, MRU_VISIBLE_LIMIT)
-        .map((e) => ({
-          kind: "mru",
-          id: `${e.workspaceId}:${e.sessionId}`,
-          workspaceId: e.workspaceId,
-          sessionId: e.sessionId,
-          workspaceName: e.workspaceName,
-          sessionKind: e.sessionKind,
-          sessionName: e.sessionName,
-          timestamp: e.timestamp,
-        }));
 
   const nameMatchIndices = new Map<string, number[]>();
 
-  // Pure fuzzy-scoring of `items` by name and folder — returns each item's
-  // matched name-character indices alongside its score rather than mutating
-  // anything, so callers decide how (and whether) to record them.
-  function scoreByNameAndFolder<T>(
+  // Pure fuzzy-scoring of `items` against one or more matcher functions —
+  // returns each item's best score, the per-matcher scores (so callers can
+  // combine a subset of them for a different purpose, e.g. cross-group
+  // ranking), and the first matcher's matched-character indices — without
+  // mutating anything, so callers decide how (and whether) to record them.
+  function scoreByMatchers<T>(
     items: T[],
-    getName: (item: T) => string,
-    getFolder: (item: T) => string,
-  ): { item: T; score: number; nameMatchIndices: number[] }[] {
+    matchers: ((item: T) => ReturnType<typeof fuzzyMatch>)[],
+  ): { item: T; score: number; matchScores: (number | null)[]; nameMatchIndices: number[] }[] {
     return items
       .map((item) => {
-        const nameMatch = fuzzyMatch(getName(item), query);
-        const folderMatch = fuzzyMatch(getFolder(item), query);
-        if (!nameMatch && !folderMatch) return null;
-        return { item, score: Math.max(nameMatch?.score ?? 0, folderMatch?.score ?? 0), nameMatchIndices: nameMatch?.indices ?? [] };
+        const matches = matchers.map((matcher) => matcher(item));
+        if (matches.every((m) => !m)) return null;
+        const matchScores = matches.map((m) => m?.score ?? null);
+        const score = Math.max(...matchScores.map((s) => s ?? 0));
+        return { item, score, matchScores, nameMatchIndices: matches[0]?.indices ?? [] };
       })
-      .filter((x): x is { item: T; score: number; nameMatchIndices: number[] } => x !== null);
+      .filter((x): x is { item: T; score: number; matchScores: (number | null)[]; nameMatchIndices: number[] } => x !== null);
   }
+
+  // Sessions stay searchable once a query is present — fuzzy-matched against
+  // the session name and workspace name, and status-prefix-matched against
+  // the live session status (so typing "blocked" finds whatever needs you) —
+  // not just shown on an empty query. A session whose pane can no longer be
+  // found (background workspace, closed session) can't be status-matched:
+  // it only has the denormalized MRU snapshot, no live status to search.
+  const mruScored = scoreByMatchers(
+    mruEntries.filter((e) => liveIds.has(e.workspaceId)).map((e) => {
+      const leaf = findLeaf(layouts[e.workspaceId]?.root ?? null, e.sessionId);
+      return { ...e, status: leaf?.session.status, name: e.sessionName ?? sessionKindLabel(e.sessionKind) };
+    }),
+    [
+      (e) => fuzzyMatch(e.name, query),
+      (e) => fuzzyMatch(e.workspaceName, query),
+      (e) => (e.status && statusPrefixMatch(e.status, query) ? { score: STATUS_MATCH_SCORE, indices: [] } : null),
+    ],
+  );
+  // Cross-group ranking deliberately excludes the workspace-name matcher
+  // (index 1): it scores identically to the workspace group's own name match
+  // on the same query, so including it would always tie — and a tie hands
+  // the win to MRU, meaning a session would always out-rank the exact
+  // workspace it belongs to. Only a session's own name or status should be
+  // able to win that contest — and since that same `rank` also drives the
+  // group's own sort order (not just its `score`, which still includes the
+  // workspace-name matcher), the row that wins the cross-group comparison is
+  // guaranteed to be the row actually rendered at index 0.
+  const mruRanked = mruScored
+    .map((s) => ({ ...s, rank: Math.max(s.matchScores[0] ?? -Infinity, s.matchScores[2] ?? -Infinity) }))
+    .sort((a, b) => b.rank - a.rank || b.score - a.score || b.item.timestamp - a.item.timestamp);
+  const mruTopScore = mruRanked.length > 0 ? mruRanked[0].rank : -Infinity;
+  const mruItems: Item[] = mruRanked
+    .slice(0, MRU_VISIBLE_LIMIT)
+    .map(({ item: e, nameMatchIndices: indices }) => {
+      nameMatchIndices.set(`mru:${e.workspaceId}:${e.sessionId}`, indices);
+      return {
+        kind: "mru",
+        id: `${e.workspaceId}:${e.sessionId}`,
+        workspaceId: e.workspaceId,
+        sessionId: e.sessionId,
+        workspaceName: e.workspaceName,
+        sessionKind: e.sessionKind,
+        sessionName: e.sessionName,
+        status: e.status,
+        timestamp: e.timestamp,
+      };
+    });
 
   // Sort active workspaces by fuzzy-match score, tiebreaking on
   // most-recently-opened using history order (or plain recency when the
   // query is empty and every score ties at 0).
   const historyOrder = new Map(history.map((h, i) => [h.id, i]));
-  const wsItems: Item[] = scoreByNameAndFolder(workspaces, (w) => w.name, (w) => w.folder)
-    .sort((a, b) => b.score - a.score || (historyOrder.get(a.item.id) ?? Infinity) - (historyOrder.get(b.item.id) ?? Infinity))
-    .map(({ item: w, nameMatchIndices: indices }) => {
-      nameMatchIndices.set(`ws:${w.id}`, indices);
-      return {
-        kind: "workspace",
-        id: w.id,
-        type: w.type,
-        name: w.name,
-        folder: w.folder,
-        remoteHost: w.remoteHost,
-        running: !!layouts[w.id],
-      };
-    });
+  const wsScored = scoreByMatchers(workspaces, [(w) => fuzzyMatch(w.name, query), (w) => fuzzyMatch(w.folder, query)])
+    .sort((a, b) => b.score - a.score || (historyOrder.get(a.item.id) ?? Infinity) - (historyOrder.get(b.item.id) ?? Infinity));
+  const wsTopScore = wsScored.length > 0 ? wsScored[0].score : -Infinity;
+  const wsItems: Item[] = wsScored.map(({ item: w, nameMatchIndices: indices }) => {
+    nameMatchIndices.set(`ws:${w.id}`, indices);
+    return {
+      kind: "workspace",
+      id: w.id,
+      type: w.type,
+      name: w.name,
+      folder: w.folder,
+      remoteHost: w.remoteHost,
+      running: !!layouts[w.id],
+    };
+  });
+
+  // Recent sessions normally lead (matching the empty-query "MRU first" UX).
+  // Once a query narrows things down, the group with the stronger match
+  // leads — but the comparison is deliberately asymmetric: mruTopScore is a
+  // session's own name/status rank (workspace-name matches don't count, see
+  // above), while wsTopScore is the workspace's full name/folder score. A
+  // session found only via its workspace's name should never outrank that
+  // exact workspace.
+  const mruFirst = query.trim() === "" || mruTopScore >= wsTopScore;
 
   // Ghost items: workbench history entries not currently in workspaces
-  const ghostItems: Item[] = scoreByNameAndFolder(
+  const ghostItems: Item[] = scoreByMatchers(
     history.filter((h) => !liveIds.has(h.id)),
-    (h) => h.name,
-    (h) => h.folder,
+    [(h) => fuzzyMatch(h.name, query), (h) => fuzzyMatch(h.folder, query)],
   )
     .sort((a, b) => b.score - a.score)
     .map(({ item: h, nameMatchIndices: indices }) => {
@@ -234,15 +287,19 @@ export function CommandPalette({
     return true;
   });
 
-  const items: Item[] = [...mruItems, ...wsItems, ...ghostItems, ...actionItems];
-  const selected = items.length > 0 ? Math.min(activeIndex, items.length - 1) : -1;
+  // Section order follows mruFirst so the flat keyboard-nav space (and its
+  // Enter target) always matches what's rendered first on screen.
+  const mruSection = { key: "mru", label: "Recent sessions", items: mruItems };
+  const wsSection = { key: "workspace", label: "Workspaces", items: wsItems };
+  const sections = [
+    ...(mruFirst ? [mruSection, wsSection] : [wsSection, mruSection]),
+    { key: "ghost", label: "Recent", items: ghostItems },
+    { key: "action", label: "Actions", items: actionItems },
+  ];
+  const sectionStarts = groupOffsets(sections.map((s) => s.items.length));
 
-  const [mruStart, wsStart, ghostStart, actionStart] = groupOffsets([
-    mruItems.length,
-    wsItems.length,
-    ghostItems.length,
-    actionItems.length,
-  ]);
+  const items: Item[] = sections.flatMap((s) => s.items);
+  const selected = items.length > 0 ? Math.min(activeIndex, items.length - 1) : -1;
 
   // Recreates a deleted workspace from its history entry, resolving a
   // project for it (reusing the original if the snapshot predates projects)
@@ -270,10 +327,60 @@ export function CommandPalette({
     else if (e.key === "Enter") activate(selected);
   }
 
-  const showMruDivider = mruItems.length > 0 && (wsItems.length > 0 || ghostItems.length > 0 || actionItems.length > 0);
-  const showGhostDivider = (wsItems.length > 0 || ghostItems.length > 0) && ghostItems.length > 0 && wsItems.length > 0;
-  const showActionDivider = (wsItems.length > 0 || ghostItems.length > 0) && actionItems.length > 0;
   const isEmpty = items.length === 0;
+
+  function renderItem(item: Item, i: number) {
+    const isActive = i === selected;
+    if (item.kind === "mru") {
+      return (
+        <CommandPaletteOptionRow key={item.id} id={`cp-opt-${i}`} isActive={isActive} index={i}>
+          <CommandPaletteMruItem
+            item={item}
+            isActive={isActive}
+            matchIndices={nameMatchIndices.get(`mru:${item.workspaceId}:${item.sessionId}`) ?? []}
+            onActivate={() => { jumpToSession(item.workspaceId, item.sessionId); onClose(); }}
+            onHover={() => setActiveIndex(i)}
+          />
+        </CommandPaletteOptionRow>
+      );
+    }
+    if (item.kind === "workspace") {
+      return (
+        <CommandPaletteOptionRow key={item.id} id={`cp-opt-${i}`} isActive={isActive} index={i}>
+          <CommandPaletteWorkspaceItem
+            item={item}
+            isActive={isActive}
+            matchIndices={nameMatchIndices.get(`ws:${item.id}`) ?? []}
+            onActivate={() => { onSelectWorkspace(item.id); onClose(); }}
+            onHover={() => setActiveIndex(i)}
+          />
+        </CommandPaletteOptionRow>
+      );
+    }
+    if (item.kind === "ghost") {
+      return (
+        <CommandPaletteOptionRow key={item.id} id={`cp-opt-${i}`} isActive={isActive} index={i}>
+          <CommandPaletteGhostItem
+            item={item}
+            isActive={isActive}
+            matchIndices={nameMatchIndices.get(`ghost:${item.id}`) ?? []}
+            onActivate={() => void openGhost(item)}
+            onHover={() => setActiveIndex(i)}
+          />
+        </CommandPaletteOptionRow>
+      );
+    }
+    return (
+      <CommandPaletteOptionRow key={item.id} id={`cp-opt-${i}`} isActive={isActive} index={i}>
+        <CommandPaletteActionItem
+          item={item}
+          isActive={isActive}
+          matchIndices={nameMatchIndices.get(`action:${item.id}`) ?? []}
+          onHover={() => setActiveIndex(i)}
+        />
+      </CommandPaletteOptionRow>
+    );
+  }
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
@@ -315,83 +422,15 @@ export function CommandPalette({
             <EmptyState title={`No matches for "${query.trim()}"`} className="px-4 py-6 text-center" />
           ) : (
             <ul ref={listRef} id="command-palette-list" className="max-h-[min(24rem,60vh)] overflow-y-auto overscroll-contain scroll-py-2 py-2" role="listbox" aria-label="Results">
-              {mruItems.length > 0 && <CommandPaletteSectionHeader label="Recent sessions" />}
-
-              {mruItems.map((item, offset) => {
-                const mru = item as MruItem;
-                const i = mruStart + offset;
-                const isActive = i === selected;
+              {sections.map((section, si) => {
+                if (section.items.length === 0) return null;
+                const hasLaterSection = sections.slice(si + 1).some((later) => later.items.length > 0);
                 return (
-                  <CommandPaletteOptionRow key={mru.id} id={`cp-opt-${i}`} isActive={isActive} index={i}>
-                    <CommandPaletteMruItem
-                      item={mru}
-                      isActive={isActive}
-                      onActivate={() => { jumpToSession(mru.workspaceId, mru.sessionId); onClose(); }}
-                      onHover={() => setActiveIndex(i)}
-                    />
-                  </CommandPaletteOptionRow>
-                );
-              })}
-
-              {showMruDivider && <CommandPaletteDivider />}
-
-              {wsItems.length > 0 && <CommandPaletteSectionHeader label="Workspaces" />}
-
-              {wsItems.map((item, offset) => {
-                const ws = item as WorkspaceItem;
-                const i = wsStart + offset;
-                const isActive = i === selected;
-                return (
-                  <CommandPaletteOptionRow key={ws.id} id={`cp-opt-${i}`} isActive={isActive} index={i}>
-                    <CommandPaletteWorkspaceItem
-                      item={ws}
-                      isActive={isActive}
-                      matchIndices={nameMatchIndices.get(`ws:${ws.id}`) ?? []}
-                      onActivate={() => { onSelectWorkspace(ws.id); onClose(); }}
-                      onHover={() => setActiveIndex(i)}
-                    />
-                  </CommandPaletteOptionRow>
-                );
-              })}
-
-              {showGhostDivider && <CommandPaletteDivider />}
-
-              {ghostItems.length > 0 && <CommandPaletteSectionHeader label="Recent" />}
-
-              {ghostItems.map((item, offset) => {
-                const ghost = item as GhostItem;
-                const i = ghostStart + offset;
-                const isActive = i === selected;
-                return (
-                  <CommandPaletteOptionRow key={ghost.id} id={`cp-opt-${i}`} isActive={isActive} index={i}>
-                    <CommandPaletteGhostItem
-                      item={ghost}
-                      isActive={isActive}
-                      matchIndices={nameMatchIndices.get(`ghost:${ghost.id}`) ?? []}
-                      onActivate={() => void openGhost(ghost)}
-                      onHover={() => setActiveIndex(i)}
-                    />
-                  </CommandPaletteOptionRow>
-                );
-              })}
-
-              {showActionDivider && <CommandPaletteDivider />}
-
-              {actionItems.length > 0 && <CommandPaletteSectionHeader label="Actions" />}
-
-              {actionItems.map((item, offset) => {
-                const act = item as ActionItem;
-                const i = actionStart + offset;
-                const isActive = i === selected;
-                return (
-                  <CommandPaletteOptionRow key={act.id} id={`cp-opt-${i}`} isActive={isActive} index={i}>
-                    <CommandPaletteActionItem
-                      item={act}
-                      isActive={isActive}
-                      matchIndices={nameMatchIndices.get(`action:${act.id}`) ?? []}
-                      onHover={() => setActiveIndex(i)}
-                    />
-                  </CommandPaletteOptionRow>
+                  <Fragment key={section.key}>
+                    <CommandPaletteSectionHeader label={section.label} />
+                    {section.items.map((item, offset) => renderItem(item, sectionStarts[si] + offset))}
+                    {hasLaterSection && <CommandPaletteDivider />}
+                  </Fragment>
                 );
               })}
             </ul>

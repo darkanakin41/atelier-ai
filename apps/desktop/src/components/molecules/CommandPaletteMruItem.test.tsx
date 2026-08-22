@@ -10,6 +10,7 @@ function makeItem(overrides: Partial<MruItem> = {}): MruItem {
     sessionId: "sess-1",
     workspaceName: "My Project",
     sessionKind: "agent",
+    status: "idle",
     timestamp: Date.now(),
     ...overrides,
   };
@@ -18,6 +19,7 @@ function makeItem(overrides: Partial<MruItem> = {}): MruItem {
 const DEFAULT_PROPS = {
   item: makeItem(),
   isActive: false,
+  matchIndices: [] as number[],
   onActivate: vi.fn(),
   onHover: vi.fn(),
 };
@@ -60,5 +62,22 @@ describe("CommandPaletteMruItem", () => {
   it("applies active styling when isActive is true", () => {
     render(<CommandPaletteMruItem {...DEFAULT_PROPS} isActive item={makeItem({ sessionName: "Active row" })} />);
     expect(screen.getByText("Active row")).toHaveStyle({ color: "var(--primary)" });
+  });
+
+  it("shows a status dot reflecting the session's live status", () => {
+    render(<CommandPaletteMruItem {...DEFAULT_PROPS} item={makeItem({ status: "blocked" })} />);
+    expect(screen.getByRole("img", { name: "blocked" })).toBeInTheDocument();
+  });
+
+  it("highlights the matched characters in the session name", () => {
+    render(
+      <CommandPaletteMruItem
+        {...DEFAULT_PROPS}
+        item={makeItem({ sessionName: "Fix the bug" })}
+        matchIndices={[0, 1, 2]}
+      />,
+    );
+    const highlighted = screen.getByText("Fix");
+    expect(highlighted.tagName).toBe("SPAN");
   });
 });
