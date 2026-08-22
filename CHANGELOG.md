@@ -1,3 +1,13 @@
+## [2.1.6](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.1.5...v2.1.6) (2026-08-22)
+
+### Bug Fixes
+
+* **shortcuts:** add keyboard/palette entry to jump to blocked agents ([51abf1e](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/51abf1e68f4c0f7362ae07394e867e3a129450e2))
+
+### Documentation
+
+* **changelog:** sync v2.1.5 [skip ci] ([9b26182](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/9b26182d79599a400ce8d60ae53952dbdbc7f5b5))
+
 ## [2.1.5](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.1.4...v2.1.5) (2026-08-22)
 
 ### Bug Fixes
