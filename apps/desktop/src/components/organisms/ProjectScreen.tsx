@@ -17,6 +17,7 @@ import { useProjects } from "@/store/projects";
 import { useWorkspaces } from "@/store/workspaces";
 import { basename } from "@/lib/basename";
 import { useConfirm } from "@/lib/useConfirm";
+import { useEscapeToClose } from "@/lib/useEscapeToClose";
 import { runWithToast } from "@/lib/runWithToast";
 import type { AgentId } from "@/lib/agents";
 
@@ -60,6 +61,8 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace }: Props) {
   const [newName, setNewName] = useState("");
   const [newNameTouched, setNewNameTouched] = useState(false);
   const [newAgentId, setNewAgentId] = useState<AgentId>(project?.defaultAgentId ?? "claude");
+
+  useEscapeToClose(onClose);
 
   if (!project) {
     return (

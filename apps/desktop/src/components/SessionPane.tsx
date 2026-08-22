@@ -24,6 +24,7 @@ import { FILE_DRAG_MIME, extractDroppedFilePath, quotePathForShell } from "@/lib
 import { useState } from "react";
 import type { Session, SplitDirection } from "@/store/workspaces";
 import type { SessionEvent } from "@/lib/sessionStatus";
+import { defaultSessionLabel } from "@/lib/sessionLabel";
 import type { AgentId } from "@/lib/agents";
 import { useWorkspaces } from "@/store/workspaces";
 import { resolveWikilinkPath } from "@/lib/wikilinks";
@@ -219,16 +220,7 @@ export const SessionPane = memo(function SessionPane({
     setNoteOpen(false);
   };
 
-  const defaultLabel =
-    session.kind === "terminal"
-      ? "SHELL"
-      : session.kind === "script"
-        ? "TOOL"
-        : session.kind === "log"
-          ? "LOG"
-          : session.kind === "file"
-            ? "FILE"
-            : `#${String(index + 1).padStart(2, "0")}`;
+  const defaultLabel = defaultSessionLabel(session.kind, index);
   const label = session.name ?? defaultLabel;
 
   const identity = derivePaneIdentity(session.liveCwd);

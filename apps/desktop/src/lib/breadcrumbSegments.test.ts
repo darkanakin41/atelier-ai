@@ -1,0 +1,196 @@
+import { describe, expect, it, vi } from "vitest";
+import { computeBreadcrumbSegments, type MainView } from "@/lib/breadcrumbSegments";
+import { makeLeaf } from "@/lib/paneTree";
+import type { WorkspaceLayout } from "@/lib/workspaceTypes";
+
+const WORKSPACE = { name: "Atelier", projectId: "p1" };
+const PROJECT = { id: "p1", name: "Acme" };
+
+function actions() {
+  return { openProject: vi.fn(), closeMainView: vi.fn(), resetSettingsTab: vi.fn() };
+}
+
+describe("computeBreadcrumbSegments", () => {
+  it("project view: renders the viewed project's name as the only, current segment", () => {
+    const mainView: MainView = { kind: "project", projectId: "p1" };
+    const segments = computeBreadcrumbSegments({
+      mainView,
+      activeWorkspace: undefined,
+      activeWorkspaceProject: undefined,
+      viewingProject: PROJECT,
+      activeLayout: undefined,
+      actions: actions(),
+    });
+    expect(segments).toEqual([{ label: "Acme" }]);
+  });
+
+  it("project view: falls back to 'Project' when the project can't be found", () => {
+    const mainView: MainView = { kind: "project", projectId: "missing" };
+    const segments = computeBreadcrumbSegments({
+      mainView,
+      activeWorkspace: undefined,
+      activeWorkspaceProject: undefined,
+      viewingProject: undefined,
+      activeLayout: undefined,
+      actions: actions(),
+    });
+    expect(segments).toEqual([{ label: "Project" }]);
+  });
+
+  it("settings view: prefixes with the active workspace's project when one exists", () => {
+    const act = actions();
+    const mainView: MainView = { kind: "settings", tab: "notifications" };
+    const segments = computeBreadcrumbSegments({
+      mainView,
+      activeWorkspace: WORKSPACE,
+      activeWorkspaceProject: PROJECT,
+      viewingProject: undefined,
+      activeLayout: undefined,
+      actions: act,
+    });
+    expect(segments.map((s) => s.label)).toEqual(["Acme", "Settings", "Notifications"]);
+    segments[0].onClick?.();
+    expect(act.openProject).toHaveBeenCalledWith("p1");
+  });
+
+  it("settings view: falls back to the workspace name when it has no project", () => {
+    const act = actions();
+    const mainView: MainView = { kind: "settings", tab: "general" };
+    const segments = computeBreadcrumbSegments({
+      mainView,
+      activeWorkspace: WORKSPACE,
+      activeWorkspaceProject: undefined,
+      viewingProject: undefined,
+      activeLayout: undefined,
+      actions: act,
+    });
+    expect(segments.map((s) => s.label)).toEqual(["Atelier", "Settings", "General"]);
+    segments[0].onClick?.();
+    expect(act.closeMainView).toHaveBeenCalledTimes(1);
+  });
+
+  it("settings view: omits the leading segment when there's no active workspace", () => {
+    const mainView: MainView = { kind: "settings", tab: "about" };
+    const segments = computeBreadcrumbSegments({
+      mainView,
+      activeWorkspace: undefined,
+      activeWorkspaceProject: undefined,
+      viewingProject: undefined,
+      activeLayout: undefined,
+      actions: actions(),
+    });
+    expect(segments.map((s) => s.label)).toEqual(["Settings", "About"]);
+  });
+
+  it("settings view: falls back to the raw tab id for an unknown tab", () => {
+    const mainView: MainView = { kind: "settings", tab: "madeUpTab" };
+    const segments = computeBreadcrumbSegments({
+      mainView,
+      activeWorkspace: undefined,
+      activeWorkspaceProject: undefined,
+      viewingProject: undefined,
+      activeLayout: undefined,
+      actions: actions(),
+    });
+    expect(segments.map((s) => s.label)).toEqual(["Settings", "madeUpTab"]);
+  });
+
+  it("settings view: clicking Settings resets the tab", () => {
+    const act = actions();
+    const mainView: MainView = { kind: "settings", tab: "usage" };
+    const segments = computeBreadcrumbSegments({
+      mainView,
+      activeWorkspace: undefined,
+      activeWorkspaceProject: undefined,
+      viewingProject: undefined,
+      activeLayout: undefined,
+      actions: act,
+    });
+    segments[0].onClick?.();
+    expect(act.resetSettingsTab).toHaveBeenCalledTimes(1);
+  });
+
+  it("workspace view: returns no segments when there is no active workspace", () => {
+    const mainView: MainView = { kind: "workspace" };
+    const segments = computeBreadcrumbSegments({
+      mainView,
+      activeWorkspace: undefined,
+      activeWorkspaceProject: undefined,
+      viewingProject: undefined,
+      activeLayout: undefined,
+      actions: actions(),
+    });
+    expect(segments).toEqual([]);
+  });
+
+  it("workspace view: Project > Workspace when there's no active session", () => {
+    const mainView: MainView = { kind: "workspace" };
+    const segments = computeBreadcrumbSegments({
+      mainView,
+      activeWorkspace: WORKSPACE,
+      activeWorkspaceProject: PROJECT,
+      viewingProject: undefined,
+      activeLayout: undefined,
+      actions: actions(),
+    });
+    expect(segments.map((s) => s.label)).toEqual(["Acme", "Atelier"]);
+  });
+
+  it("workspace view: omits the project segment when the workspace has none", () => {
+    const mainView: MainView = { kind: "workspace" };
+    const segments = computeBreadcrumbSegments({
+      mainView,
+      activeWorkspace: WORKSPACE,
+      activeWorkspaceProject: undefined,
+      viewingProject: undefined,
+      activeLayout: undefined,
+      actions: actions(),
+    });
+    expect(segments.map((s) => s.label)).toEqual(["Atelier"]);
+  });
+
+  it("workspace view: appends the active session's label", () => {
+    const leaf = makeLeaf({ sessionId: "s1", kind: "agent", status: "working" });
+    const layout: WorkspaceLayout = { root: leaf, activeSessionId: "s1" };
+    const mainView: MainView = { kind: "workspace" };
+    const segments = computeBreadcrumbSegments({
+      mainView,
+      activeWorkspace: WORKSPACE,
+      activeWorkspaceProject: PROJECT,
+      viewingProject: undefined,
+      activeLayout: layout,
+      actions: actions(),
+    });
+    expect(segments.map((s) => s.label)).toEqual(["Acme", "Atelier", "#01"]);
+  });
+
+  it("workspace view: appends a (blocked) suffix for a blocked active session", () => {
+    const leaf = makeLeaf({ sessionId: "s1", kind: "agent", status: "blocked", name: "Refactor" });
+    const layout: WorkspaceLayout = { root: leaf, activeSessionId: "s1" };
+    const mainView: MainView = { kind: "workspace" };
+    const segments = computeBreadcrumbSegments({
+      mainView,
+      activeWorkspace: WORKSPACE,
+      activeWorkspaceProject: undefined,
+      viewingProject: undefined,
+      activeLayout: layout,
+      actions: actions(),
+    });
+    expect(segments.map((s) => s.label)).toEqual(["Atelier", "Refactor (blocked)"]);
+  });
+
+  it("workspace view: ignores a layout whose active session id doesn't match any leaf", () => {
+    const leaf = makeLeaf({ sessionId: "s1", kind: "agent", status: "working" });
+    const layout: WorkspaceLayout = { root: leaf, activeSessionId: "missing" };
+    const mainView: MainView = { kind: "workspace" };
+    const segments = computeBreadcrumbSegments({
+      mainView,
+      activeWorkspace: WORKSPACE,
+      activeWorkspaceProject: undefined,
+      viewingProject: undefined,
+      activeLayout: layout,
+      actions: actions(),
+    });
+    expect(segments.map((s) => s.label)).toEqual(["Atelier"]);
+  });
+});
