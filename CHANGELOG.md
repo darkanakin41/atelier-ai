@@ -1,3 +1,13 @@
+## [2.6.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.6.0...v2.6.1) (2026-08-22)
+
+### Bug Fixes
+
+* **diff:** add refresh control and remote polling to the diff panel ([ec7f303](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/ec7f30358bff99b425ac1939a1592b7d7ebeb7fb))
+
+### Documentation
+
+* **changelog:** sync v2.6.0 [skip ci] ([e49904a](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/e49904a2b202bf1e856773c0d9eb305f88d7398d))
+
 ## [2.6.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.5.3...v2.6.0) (2026-08-22)
 
 ### Features
