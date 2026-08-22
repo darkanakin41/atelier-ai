@@ -658,7 +658,7 @@ function App() {
                     <ProjectScreen
                       key={mainView.projectId}
                       projectId={mainView.projectId}
-                      onClose={closeMainView}
+                      onClose={() => { closeMainView(); focusActiveTerminalIfWorkspace(true); }}
                       onOpenWorkspace={handleOpenWorkspace}
                     />
                   </div>

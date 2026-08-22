@@ -162,8 +162,14 @@ vi.mock("@/components/Sidebar", () => ({
     </div>
   ),
 }));
+const projectScreenApi = vi.hoisted(() => ({
+  props: undefined as undefined | { projectId: string; onClose: () => void },
+}));
 vi.mock("@/components/organisms/ProjectScreen", () => ({
-  ProjectScreen: (props: { projectId: string }) => <div data-testid="project-screen" data-project-id={props.projectId} />,
+  ProjectScreen: (props: typeof projectScreenApi.props) => {
+    projectScreenApi.props = props;
+    return <div data-testid="project-screen" data-project-id={props?.projectId} />;
+  },
 }));
 const workspacePanelApi = vi.hoisted(() => ({
   props: undefined as undefined | {
@@ -200,9 +206,6 @@ vi.mock("@/components/organisms/Dashboard", () => ({
     dashboardApi.props = props;
     return <div data-testid="dashboard" />;
   },
-}));
-vi.mock("@/components/organisms/ProjectScreen", () => ({
-  ProjectScreen: (props: { projectId: string }) => <div data-testid="project-screen" data-project-id={props.projectId} />,
 }));
 const paneApi = vi.hoisted(() => ({
   onExitById: {} as Record<string, (code: number, elapsedMs: number) => void>,
@@ -1724,5 +1727,23 @@ describe("toolbar breadcrumb", () => {
     expect(screen.queryByText("local")).not.toBeInTheDocument();
     const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
     expect(within(breadcrumb).getByText("Project")).toBeInTheDocument();
+  });
+
+  it("focuses the active terminal when the project screen closes", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("working") } };
+    renderApp();
+    fireEvent.click(screen.getByText("open-project-p1"));
+    const dispatchSpy = vi.spyOn(window, "dispatchEvent");
+
+    act(() => {
+      projectScreenApi.props?.onClose();
+    });
+
+    const dispatched = dispatchSpy.mock.calls.map((c: unknown[]) => (c[0] as Event).type);
+    expect(dispatched).toContain("focus-terminal:s1");
+    expect(screen.queryByTestId("project-screen")).not.toBeInTheDocument();
+    dispatchSpy.mockRestore();
   });
 });
