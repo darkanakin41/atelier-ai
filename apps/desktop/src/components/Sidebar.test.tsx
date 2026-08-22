@@ -25,6 +25,7 @@ vi.mock("@/store/projects", () => ({
 vi.mock("@/lib/sessionStatus", () => ({
   aggregateStatus: mockAggregateStatus,
   countByStatus: mockCountByStatus,
+  statusAccentColor: vi.fn(() => "hsl(0 0% 0%)"),
 }));
 
 vi.mock("@/lib/paneTree", () => ({
@@ -142,6 +143,87 @@ describe("Sidebar (collapsed)", () => {
   it("labels the aside landmark", () => {
     render(<Sidebar {...DEFAULT_PROPS} />);
     expect(screen.getByRole("complementary", { name: "Workspaces" })).toBeInTheDocument();
+  });
+});
+
+describe("Sidebar (collapsed) rail overflow and state indicators", () => {
+  it("makes the rail scrollable so workspaces past the visible height stay reachable", () => {
+    mockWorkspaces = [makeWorkspace({ id: "ws-1" })];
+    const { container } = render(<Sidebar {...DEFAULT_PROPS} />);
+    expect(container.querySelector("aside")).toHaveClass("overflow-y-auto");
+  });
+
+  it("shows a numeric blocked badge on the avatar when the workspace has blocked sessions", () => {
+    mockWorkspaces = [makeWorkspace({ id: "ws-blocked" })];
+    leavesRef.value = [
+      leaf(makeSession({ status: "blocked" })),
+      leaf(makeSession({ status: "blocked" })),
+    ];
+    render(<Sidebar {...DEFAULT_PROPS} />);
+    expect(screen.getByTestId("rail-blocked-badge")).toHaveTextContent("2");
+  });
+
+  it("folds the blocked count into the avatar button's accessible name", () => {
+    mockWorkspaces = [makeWorkspace({ id: "ws-blocked", name: "My Project" })];
+    leavesRef.value = [leaf(makeSession({ status: "blocked" }))];
+    render(<Sidebar {...DEFAULT_PROPS} />);
+    expect(screen.getByRole("button", { name: "My Project, 1 blocked" })).toBeInTheDocument();
+  });
+
+  it("omits the blocked badge when the workspace has no blocked sessions", () => {
+    mockWorkspaces = [makeWorkspace({ id: "ws-clean" })];
+    leavesRef.value = [leaf(makeSession({ status: "idle" }))];
+    render(<Sidebar {...DEFAULT_PROPS} />);
+    expect(screen.queryByTestId("rail-blocked-badge")).not.toBeInTheDocument();
+  });
+
+  it("renders a separator between project groups", () => {
+    mockProjects = [
+      { id: "p1", name: "Alpha" },
+      { id: "p2", name: "Beta" },
+    ];
+    mockWorkspaces = [
+      makeWorkspace({ id: "ws-1", projectId: "p1" }),
+      makeWorkspace({ id: "ws-2", projectId: "p2" }),
+    ];
+    const { container } = render(<Sidebar {...DEFAULT_PROPS} />);
+    expect(container.querySelectorAll(".bg-border").length).toBeGreaterThan(0);
+  });
+
+  it("does not render a separator when there is only one project group", () => {
+    mockWorkspaces = [
+      makeWorkspace({ id: "ws-1", projectId: "p1" }),
+      makeWorkspace({ id: "ws-2", projectId: "p1" }),
+    ];
+    const { container } = render(<Sidebar {...DEFAULT_PROPS} />);
+    expect(container.querySelectorAll(".bg-border").length).toBe(0);
+  });
+
+  it("pins the attention rollup as a chip at the top of the rail, summing across workspaces", () => {
+    mockAggregateStatus.mockReturnValue("blocked");
+    mockWorkspaces = [makeWorkspace({ id: "ws-1" }), makeWorkspace({ id: "ws-2" })];
+    leavesRef.value = [leaf(makeSession({ status: "blocked" }))];
+
+    render(<Sidebar {...DEFAULT_PROPS} />);
+
+    expect(screen.getByTestId("rail-attention-chip")).toHaveTextContent("2");
+  });
+
+  it("gives the attention chip an accessible name matching the full rollup text", () => {
+    mockAggregateStatus.mockReturnValue("blocked");
+    mockWorkspaces = [makeWorkspace({ id: "ws-1" })];
+    leavesRef.value = [leaf(makeSession({ status: "blocked" }))];
+
+    render(<Sidebar {...DEFAULT_PROPS} />);
+
+    expect(screen.getByTestId("rail-attention-chip")).toHaveAttribute("aria-label", "1 blocked");
+  });
+
+  it("hides the attention chip when no workspace needs attention", () => {
+    mockAggregateStatus.mockReturnValue("idle");
+    mockWorkspaces = [makeWorkspace({ id: "ws-1" })];
+    render(<Sidebar {...DEFAULT_PROPS} />);
+    expect(screen.queryByTestId("rail-attention-chip")).not.toBeInTheDocument();
   });
 });
 
