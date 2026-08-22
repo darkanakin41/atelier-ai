@@ -367,13 +367,77 @@ describe("CommandPalette", () => {
     expect(mockState.create).toHaveBeenCalledWith({ name: "Ghost Project", folder: "/old", agentId: "claude", remoteHost: undefined, projectId: "p1" });
   });
 
-  it("pressing ArrowUp does not go below the first item", () => {
+  it("pressing ArrowUp from the first item wraps around to the last item", () => {
     mockState.workspaces = [makeWorkspace()];
     render(<CommandPalette {...DEFAULT_PROPS} />);
     const input = screen.getByRole("combobox", { name: "Search workspaces" });
     fireEvent.keyDown(input, { key: "ArrowUp" });
-    const [first] = screen.getAllByRole("option");
-    expect(first).toHaveAttribute("aria-selected", "true");
+    const options = screen.getAllByRole("option");
+    expect(options[0]).toHaveAttribute("aria-selected", "false");
+    expect(options[options.length - 1]).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("pressing ArrowDown from the last item wraps around to the first item", () => {
+    mockState.workspaces = [makeWorkspace()];
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    const input = screen.getByRole("combobox", { name: "Search workspaces" });
+    const options = screen.getAllByRole("option");
+    for (let i = 0; i < options.length - 1; i++) {
+      fireEvent.keyDown(input, { key: "ArrowDown" });
+    }
+    expect(screen.getAllByRole("option")[options.length - 1]).toHaveAttribute("aria-selected", "true");
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(screen.getAllByRole("option")[0]).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("Ctrl+N/Ctrl+P move the selection like ArrowDown/ArrowUp", () => {
+    mockState.workspaces = [
+      makeWorkspace({ id: "ws-1", name: "Alpha" }),
+      makeWorkspace({ id: "ws-2", name: "Beta" }),
+    ];
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    const input = screen.getByRole("combobox", { name: "Search workspaces" });
+    fireEvent.keyDown(input, { key: "n", ctrlKey: true });
+    let options = screen.getAllByRole("option");
+    expect(options[1]).toHaveAttribute("aria-selected", "true");
+    fireEvent.keyDown(input, { key: "p", ctrlKey: true });
+    options = screen.getAllByRole("option");
+    expect(options[0]).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("Home jumps to the first item and End jumps to the last item", () => {
+    mockState.workspaces = [
+      makeWorkspace({ id: "ws-1", name: "Alpha" }),
+      makeWorkspace({ id: "ws-2", name: "Beta" }),
+    ];
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    const input = screen.getByRole("combobox", { name: "Search workspaces" });
+    fireEvent.keyDown(input, { key: "End" });
+    let options = screen.getAllByRole("option");
+    expect(options[options.length - 1]).toHaveAttribute("aria-selected", "true");
+    fireEvent.keyDown(input, { key: "Home" });
+    options = screen.getAllByRole("option");
+    expect(options[0]).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("does not claim Home/End for list-jump while a query is typed, so caret editing keeps working", () => {
+    mockState.workspaces = [
+      makeWorkspace({ id: "ws-1", name: "Alpha Project" }),
+      makeWorkspace({ id: "ws-2", name: "Beta Project" }),
+    ];
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    const input = screen.getByRole("combobox", { name: "Search workspaces" });
+    fireEvent.change(input, { target: { value: "project" } });
+    fireEvent.keyDown(input, { key: "End" });
+    const options = screen.getAllByRole("option");
+    expect(options[0]).toHaveAttribute("aria-selected", "true");
+    expect(options[options.length - 1]).toHaveAttribute("aria-selected", "false");
+  });
+
+  it("pressing Ctrl+K while the palette is open closes it", () => {
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Search workspaces" }), { key: "k", ctrlKey: true });
+    expect(DEFAULT_PROPS.onClose).toHaveBeenCalledTimes(1);
   });
 
   it("pressing Enter on a workspace calls onSelectWorkspace and onClose", () => {
@@ -475,14 +539,60 @@ describe("CommandPalette", () => {
     expect(screen.queryByRole("option", { name: /show keyboard shortcuts/i })).not.toBeInTheDocument();
   });
 
-  it("hovering over the New workspace action item marks it active", () => {
+  it("hovering over the New workspace action item marks it active, after a real mousemove", () => {
+    mockState.workspaces = [];
+    mockState.history = [];
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    fireEvent.mouseMove(window);
+    const option = screen.getByRole("option", { name: /new workspace/i });
+    const button = option.querySelector("button") as HTMLElement;
+    fireEvent.mouseEnter(button);
+    expect(option).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("ignores a hover-driven mouseEnter until a real mousemove is observed (a stationary cursor must not steal the selection on re-render/scroll)", () => {
     mockState.workspaces = [];
     mockState.history = [];
     render(<CommandPalette {...DEFAULT_PROPS} />);
     const option = screen.getByRole("option", { name: /new workspace/i });
     const button = option.querySelector("button") as HTMLElement;
     fireEvent.mouseEnter(button);
-    expect(option).toHaveAttribute("aria-selected", "true");
+    expect(option).toHaveAttribute("aria-selected", "false");
+  });
+
+  it("re-suppresses hover-driven selection after keyboard nav until the next real mousemove", () => {
+    mockState.workspaces = [
+      makeWorkspace({ id: "ws-1", name: "Alpha" }),
+      makeWorkspace({ id: "ws-2", name: "Beta" }),
+    ];
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    fireEvent.mouseMove(window);
+    const input = screen.getByRole("combobox", { name: "Search workspaces" });
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    const options = screen.getAllByRole("option");
+    const firstButton = options[0].querySelector("button") as HTMLElement;
+    fireEvent.mouseEnter(firstButton);
+    expect(options[0]).toHaveAttribute("aria-selected", "false");
+    expect(options[1]).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("re-suppresses hover-driven selection after the query changes (typing narrows the results under a stationary cursor)", () => {
+    mockState.workspaces = [
+      makeWorkspace({ id: "ws-1", name: "Alpha Project" }),
+      makeWorkspace({ id: "ws-2", name: "Beta Project" }),
+    ];
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    fireEvent.mouseMove(window);
+    const input = screen.getByRole("combobox", { name: "Search workspaces" });
+    fireEvent.change(input, { target: { value: "project" } });
+    const options = screen.getAllByRole("option");
+    // Typing re-suppresses hover, so a stationary cursor now sitting over the
+    // second row (which only exists post-filter) must not steal the
+    // selection from the query-change reset's own default (the first row).
+    const secondButton = options[1].querySelector("button") as HTMLElement;
+    fireEvent.mouseEnter(secondButton);
+    expect(options[0]).toHaveAttribute("aria-selected", "true");
+    expect(options[1]).toHaveAttribute("aria-selected", "false");
   });
 
   it("hides session actions when sessionActionsEnabled is false", () => {
