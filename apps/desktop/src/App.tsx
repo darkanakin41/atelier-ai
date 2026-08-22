@@ -13,6 +13,8 @@ import { IconButton } from "@/components/atoms/IconButton";
 import { Toaster } from "@/components/ui/sonner";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { Sidebar } from "@/components/Sidebar";
+import { cn } from "@/lib/utils";
+import { ATTENTION_BUTTON_CLASSES } from "@/lib/attentionButtonClasses";
 import { ImportWorkspaceButton } from "@/components/atoms/ImportWorkspaceButton";
 import { WorkspacePanel } from "@/components/WorkspacePanel";
 import { ResizeHandle } from "@/components/atoms/ResizeHandle";
@@ -485,7 +487,7 @@ function App() {
                   <button
                     type="button"
                     onClick={focusNextBlockedSession}
-                    className="rounded-full bg-signal-amber-glow px-2 py-0.5 font-mono text-micro font-semibold text-signal-amber transition-colors hover:brightness-110"
+                    className={cn(ATTENTION_BUTTON_CLASSES, "rounded-full px-2 py-0.5")}
                   >
                     {blockedSessionCount} need{blockedSessionCount === 1 ? "s" : ""} you
                   </button>
@@ -546,6 +548,8 @@ function App() {
           width={effectiveSidebarWidth}
           collapsed={sidebarCollapsed}
           onOpenProject={openProject}
+          blockedSessionCount={blockedSessionCount}
+          onGoToNextBlocked={focusNextBlockedSession}
         />
         {!sidebarCollapsed && <ResizeHandle onResize={handleSidebarResize} />}
 

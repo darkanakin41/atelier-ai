@@ -90,6 +90,8 @@ const DEFAULT_PROPS = {
   width: 48,
   collapsed: true as const,
   onOpenProject: vi.fn(),
+  blockedSessionCount: 0,
+  onGoToNextBlocked: vi.fn(),
 };
 
 function makeSession(overrides: Partial<Session> = {}): Session {
@@ -115,6 +117,7 @@ beforeEach(() => {
   DEFAULT_PROPS.onNewWorkspace.mockClear();
   DEFAULT_PROPS.onOpenWorkspace.mockClear();
   DEFAULT_PROPS.onOpenProject.mockClear();
+  DEFAULT_PROPS.onGoToNextBlocked.mockClear();
   mockOpen.mockClear();
   mockAggregateStatus.mockReset().mockReturnValue("idle");
   mockCountByStatus.mockClear();
@@ -407,7 +410,7 @@ describe("Sidebar (expanded) attention rollup", () => {
     mockWorkspaces = [makeWorkspace({ id: "ws-1" }), makeWorkspace({ id: "ws-2" })];
     leavesRef.value = [leaf(makeSession({ status: "blocked" }))];
 
-    render(<Sidebar {...EXPANDED_PROPS} />);
+    render(<Sidebar {...EXPANDED_PROPS} blockedSessionCount={2} />);
 
     expect(screen.getByText("2 blocked")).toBeInTheDocument();
   });
@@ -419,6 +422,28 @@ describe("Sidebar (expanded) attention rollup", () => {
     render(<Sidebar {...EXPANDED_PROPS} />);
 
     expect(screen.queryByText(/blocked|running|done/)).not.toBeInTheDocument();
+  });
+
+  it("renders the rollup as a clickable band when there are blocked sessions", () => {
+    mockAggregateStatus.mockReturnValue("blocked");
+    mockWorkspaces = [makeWorkspace({ id: "ws-1" })];
+    leavesRef.value = [leaf(makeSession({ status: "blocked" }))];
+
+    render(<Sidebar {...EXPANDED_PROPS} blockedSessionCount={1} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "1 blocked" }));
+    expect(DEFAULT_PROPS.onGoToNextBlocked).toHaveBeenCalled();
+  });
+
+  it("renders the rollup as plain, non-interactive text when nothing is blocked", () => {
+    mockAggregateStatus.mockReturnValue("working");
+    mockWorkspaces = [makeWorkspace({ id: "ws-1" })];
+    leavesRef.value = [leaf(makeSession({ status: "working" }))];
+
+    render(<Sidebar {...EXPANDED_PROPS} blockedSessionCount={0} />);
+
+    expect(screen.getByText("1 running")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "1 running" })).not.toBeInTheDocument();
   });
 });
 
