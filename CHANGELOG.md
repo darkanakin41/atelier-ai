@@ -1,3 +1,14 @@
+## [2.1.5](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.1.4...v2.1.5) (2026-08-22)
+
+### Bug Fixes
+
+* **desktop:** confirm and toast project delete and SSH host removal ([e4a2626](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/e4a26267dd6f4248a64649e75903ad6f2ba2d675))
+* **desktop:** delete orphan account when Add-account dialog closes mid-login ([0957476](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/095747669744ffc2a7e627f33909a7a75052c225))
+
+### Documentation
+
+* **changelog:** sync v2.1.4 [skip ci] ([989eb6f](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/989eb6fb1e6f7c8d94abc01f57b43a42781b0a33))
+
 ## [2.1.4](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.1.3...v2.1.4) (2026-08-22)
 
 ### Bug Fixes
