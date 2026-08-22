@@ -1,3 +1,13 @@
+## [2.2.2](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.2.1...v2.2.2) (2026-08-22)
+
+### Bug Fixes
+
+* **desktop:** restore terminal focus when the Project screen closes ([cf8482b](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/cf8482bc3d219eee3a1cfc6b644fedd4535d0cec))
+
+### Documentation
+
+* **changelog:** sync v2.2.1 [skip ci] ([c2ba860](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/c2ba86031318317b2c1d5d8f4b8057890e9de1dd))
+
 ## [2.2.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.2.0...v2.2.1) (2026-08-22)
 
 ### Bug Fixes
