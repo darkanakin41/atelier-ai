@@ -28,7 +28,7 @@ import type { PaneCommandSpec } from "@/lib/workspaceTypes";
 import { PaneTabRail, type PaneTab } from "@/components/molecules/PaneTabRail";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
-type SectionState<T> = {
+export type SectionState<T> = {
   status: "idle" | "loading" | "done" | "error";
   data: T | null;
   error: string | null;
@@ -109,7 +109,7 @@ export function WorkspacePanel({
   const [npmSection, setNpmSection] = useState<SectionState<NpmScriptsData>>(idle);
   const [makeSection, setMakeSection] = useState<SectionState<string[]>>(idle);
   const [gitStatus, setGitStatus] = useState<Record<string, string>>({});
-  const [diffFiles, setDiffFiles] = useState<FileDiff[]>([]);
+  const [diffSection, setDiffSection] = useState<SectionState<FileDiff[]>>(idle);
   const [diffScope, setDiffScope] = useState<DiffScope>("all");
 
   // Fetch OS run-config once — it's a pure constant on the Rust side
@@ -146,12 +146,16 @@ export function WorkspacePanel({
   const fetchGitDiff = useCallback(() => {
     const requestId = ++diffRequestIdRef.current;
     const applyIfCurrent = (files: FileDiff[]) => {
-      if (diffRequestIdRef.current === requestId) setDiffFiles(files);
+      if (diffRequestIdRef.current === requestId) setDiffSection({ status: "done", data: files, error: null });
     };
+    const applyErrorIfCurrent = (e: unknown) => {
+      if (diffRequestIdRef.current === requestId) setDiffSection({ status: "error", data: null, error: parseError(e) });
+    };
+    setDiffSection((prev) => ({ status: "loading", data: prev.data, error: null }));
     const fetcher = remoteHost
       ? readRemoteGitDiff(remoteHost, folder, diffScope)
       : readGitDiff(folder, diffScope);
-    fetcher.then(applyIfCurrent).catch(() => applyIfCurrent([]));
+    fetcher.then(applyIfCurrent).catch(applyErrorIfCurrent);
   }, [folder, remoteHost, diffScope]);
   // Scope toggling changes fetchGitDiff's identity on every click; keep the
   // git-watch effect below off that churn (it would otherwise tear down and
@@ -170,10 +174,10 @@ export function WorkspacePanel({
     setCollapsedGroups(new Set(["make"]));
     setMakeSection(idle());
     setGitStatus({});
-    setDiffFiles([]);
+    setDiffSection(idle());
     setDiffScope("all");
     // Invalidate any in-flight diff fetch from the previous workspace so it
-    // can't repopulate diffFiles after this reset.
+    // can't repopulate diffSection after this reset.
     diffRequestIdRef.current++;
     fetchNpm();
     // Defer git status so it doesn't compete with the initial render
@@ -432,7 +436,12 @@ export function WorkspacePanel({
       </div>
       {/* Diff tab — uncommitted working-tree changes for this pane's folder */}
       <div className={cn("flex min-h-0 flex-1 flex-col overflow-hidden", activeTab !== "diff" && "hidden")}>
-        <DiffPanel files={diffFiles} scope={diffScope} onScopeChange={setDiffScope} />
+        <DiffPanel
+          files={diffSection.data}
+          status={diffSection.status}
+          scope={diffScope}
+          onScopeChange={setDiffScope}
+        />
       </div>
       {/* Preview tab — floating-browser controls only; the rendered page itself
           lives in a separate OS window (#224), not inside this panel. Always
