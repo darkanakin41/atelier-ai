@@ -341,6 +341,7 @@ describe("Sidebar (expanded) reduced motion", () => {
 
 describe("Sidebar (expanded) empty state", () => {
   it("clicking the empty-state action triggers onNewWorkspace", () => {
+    mockProjects = [];
     mockWorkspaces = [];
     render(<Sidebar {...EXPANDED_PROPS} />);
     screen.getByText("New workspace").click();
@@ -348,6 +349,7 @@ describe("Sidebar (expanded) empty state", () => {
   });
 
   it("labels the aside landmark", () => {
+    mockProjects = [];
     mockWorkspaces = [];
     render(<Sidebar {...EXPANDED_PROPS} />);
     expect(screen.getByRole("complementary", { name: "Workspaces" })).toBeInTheDocument();
@@ -519,5 +521,58 @@ describe("Sidebar (expanded) grouping", () => {
     fireEvent.change(screen.getByLabelText("Filter workspaces"), { target: { value: "alpha" } });
     expect(propsForWorkspace("ws-1")).toBeTruthy();
     expect(propsForWorkspace("ws-2")).toBeFalsy();
+  });
+
+  it('shows "No matches." when a filter query matches no workspace', () => {
+    mockWorkspaces = [
+      makeWorkspace({ id: "ws-1", name: "Alpha", folder: "/home/me/alpha" }),
+      makeWorkspace({ id: "ws-2", name: "Beta", folder: "/home/me/beta" }),
+      makeWorkspace({ id: "ws-3", name: "Gamma", folder: "/home/me/gamma" }),
+      makeWorkspace({ id: "ws-4", name: "Delta", folder: "/home/me/delta" }),
+    ];
+    render(<Sidebar {...EXPANDED_PROPS} />);
+    fireEvent.change(screen.getByLabelText("Filter workspaces"), { target: { value: "zzz-no-match" } });
+    expect(screen.getByText("No matches.")).toBeInTheDocument();
+    expect(screen.queryByText("No workspaces yet.")).not.toBeInTheDocument();
+  });
+
+  it("renders a group for a project with zero workspaces, with a New workspace affordance", () => {
+    mockProjects = [{ id: "p1", name: "Has Workspace" }, { id: "p2", name: "Empty Project" }];
+    mockWorkspaces = [makeWorkspace({ id: "ws-1", projectId: "p1" })];
+    render(<Sidebar {...EXPANDED_PROPS} />);
+    expect(screen.getByText("Empty Project")).toBeInTheDocument();
+    expect(screen.getByText("New workspace")).toBeInTheDocument();
+  });
+
+  it("opens the project when the empty group's New workspace affordance is clicked", () => {
+    mockProjects = [{ id: "p1", name: "Has Workspace" }, { id: "p2", name: "Empty Project" }];
+    mockWorkspaces = [makeWorkspace({ id: "ws-1", projectId: "p1" })];
+    render(<Sidebar {...EXPANDED_PROPS} />);
+    fireEvent.click(screen.getByText("New workspace"));
+    expect(DEFAULT_PROPS.onOpenProject).toHaveBeenCalledWith("p2");
+  });
+
+  it("shows a freshly created project's empty group instead of the blanket empty state, even with zero workspaces anywhere", () => {
+    mockProjects = [{ id: "p1", name: "Brand New Project" }];
+    mockWorkspaces = [];
+    render(<Sidebar {...EXPANDED_PROPS} />);
+    expect(screen.getByText("Brand New Project")).toBeInTheDocument();
+    expect(screen.queryByText("No workspaces yet.")).not.toBeInTheDocument();
+  });
+
+  it("does not render an empty group for a project whose only workspaces are pinned", () => {
+    mockProjects = [{ id: "p1", name: "All Pinned" }];
+    mockWorkspaces = [makeWorkspace({ id: "ws-pinned", projectId: "p1", pinned: true })];
+    render(<Sidebar {...EXPANDED_PROPS} />);
+    expect(screen.queryByText("All Pinned")).not.toBeInTheDocument();
+  });
+});
+
+describe("Sidebar (collapsed) grouping", () => {
+  it("does not render an orphan divider for a project with zero workspaces", () => {
+    mockProjects = [{ id: "p1", name: "Has Workspace" }, { id: "p2", name: "Empty Project" }];
+    mockWorkspaces = [makeWorkspace({ id: "ws-1", projectId: "p1" })];
+    const { container } = render(<Sidebar {...DEFAULT_PROPS} />);
+    expect(container.querySelectorAll(".bg-border")).toHaveLength(0);
   });
 });
