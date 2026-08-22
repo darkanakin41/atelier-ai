@@ -1,3 +1,13 @@
+## [2.1.4](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.1.3...v2.1.4) (2026-08-22)
+
+### Bug Fixes
+
+* **desktop:** confirm managed account deletion and surface delete errors ([2d5eaf1](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/2d5eaf1c08a0e6602174ae30715c81909bc2839c))
+
+### Documentation
+
+* **changelog:** sync v2.1.3 [skip ci] ([5fae46b](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/5fae46b6f013417090256673b9ff35d29cbf75e6))
+
 ## [2.1.3](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.1.2...v2.1.3) (2026-08-21)
 
 ### Bug Fixes
