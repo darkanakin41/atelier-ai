@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { screen, fireEvent } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import type { NotificationEvent } from "@/store/notifications";
 
@@ -145,6 +146,72 @@ describe("NotificationCenter", () => {
 
     expect(mockWorkspaces.state.open).toHaveBeenCalledWith("w2");
     expect(mockWorkspaces.state.focusSession).not.toHaveBeenCalled();
+  });
+
+  it("dispatches a focus-terminal event for the jumped-to pane, so the popover's close doesn't steal focus back to the trigger", () => {
+    mockNotifications.state.events = [makeEvent({ id: "e1", workspaceId: "w2", paneId: "s5", message: "Finished" })];
+    const spy = vi.fn();
+    window.addEventListener("focus-terminal:s5", spy);
+    try {
+      render(<NotificationCenter />);
+      openPanel();
+      fireEvent.click(screen.getByText("Finished"));
+      expect(spy).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener("focus-terminal:s5", spy);
+    }
+  });
+
+  it("does not dispatch a focus-terminal event when the event has no paneId", () => {
+    mockNotifications.state.events = [makeEvent({ id: "e1", workspaceId: "w2", paneId: undefined, message: "Workspace-level event" })];
+    const spy = vi.fn();
+    window.addEventListener("focus-terminal:undefined", spy);
+    try {
+      render(<NotificationCenter />);
+      openPanel();
+      fireEvent.click(screen.getByText("Workspace-level event"));
+      expect(spy).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener("focus-terminal:undefined", spy);
+    }
+  });
+
+  it("prevents the popover's default focus-restoration when the close follows a jump", async () => {
+    mockNotifications.state.events = [makeEvent({ id: "e1", workspaceId: "w2", paneId: "s5", message: "Finished" })];
+    const user = userEvent.setup();
+    render(<NotificationCenter />);
+    const trigger = screen.getByLabelText("Notifications");
+    await user.click(trigger);
+    await user.click(screen.getByText("Finished"));
+
+    expect(mockWorkspaces.state.focusSession).toHaveBeenCalledWith("w2", "s5");
+    expect(document.activeElement).not.toBe(trigger);
+  });
+
+  it("restores focus to the trigger when the popover closes without a jump", async () => {
+    mockNotifications.state.events = [makeEvent({ id: "e1", workspaceId: "w1", message: "Finished" })];
+    const user = userEvent.setup();
+    render(<NotificationCenter />);
+    const trigger = screen.getByLabelText("Notifications");
+    await user.click(trigger);
+    await user.keyboard("{Escape}");
+
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it("does not suppress focus-restoration on a later close after an earlier jump has already consumed it", async () => {
+    mockNotifications.state.events = [makeEvent({ id: "e1", workspaceId: "w2", paneId: "s5", message: "Finished" })];
+    const user = userEvent.setup();
+    render(<NotificationCenter />);
+    const trigger = screen.getByLabelText("Notifications");
+
+    await user.click(trigger);
+    await user.click(screen.getByText("Finished"));
+    expect(document.activeElement).not.toBe(trigger);
+
+    await user.click(trigger);
+    await user.keyboard("{Escape}");
+    expect(document.activeElement).toBe(trigger);
   });
 
   it("dismisses a single event without jumping to its workspace", () => {
