@@ -31,6 +31,20 @@ const ATTENTION_LABELS: Partial<Record<SessionStatus, string>> = {
   done: "done",
 };
 
+function attentionCounts(
+  workspaces: Workspace[],
+  statusOf: (workspace: Workspace) => SessionStatus,
+  blockedCountOf: (workspace: Workspace) => number,
+): Partial<Record<SessionStatus, number>> {
+  const counts: Partial<Record<SessionStatus, number>> = {};
+  for (const ws of workspaces) {
+    const status = statusOf(ws);
+    if (!ATTENTION_LABELS[status]) continue;
+    counts[status] = (counts[status] ?? 0) + (status === "blocked" ? blockedCountOf(ws) : 1);
+  }
+  return counts;
+}
+
 // Terse cross-workspace rollup, e.g. "2 blocked · 1 running". Idle/exited
 // workspaces don't need attention so they're omitted. "blocked" sums actual
 // blocked *session* counts (via blockedCountOf, the same tree-walk logic
@@ -41,14 +55,21 @@ export function attentionSummary(
   statusOf: (workspace: Workspace) => SessionStatus,
   blockedCountOf: (workspace: Workspace) => number,
 ): string {
-  const counts: Partial<Record<SessionStatus, number>> = {};
-  for (const ws of workspaces) {
-    const status = statusOf(ws);
-    if (!ATTENTION_LABELS[status]) continue;
-    counts[status] = (counts[status] ?? 0) + (status === "blocked" ? blockedCountOf(ws) : 1);
-  }
+  const counts = attentionCounts(workspaces, statusOf, blockedCountOf);
   return (Object.keys(ATTENTION_LABELS) as SessionStatus[])
     .filter((status) => counts[status])
     .map((status) => `${counts[status]} ${ATTENTION_LABELS[status]}`)
     .join(" · ");
+}
+
+// Single number behind attentionSummary's string, for compact spaces (e.g.
+// the collapsed sidebar rail) that can't fit the full "2 blocked · 1 running"
+// text but still need a badge to hover/focus for the same rollup.
+export function attentionTotal(
+  workspaces: Workspace[],
+  statusOf: (workspace: Workspace) => SessionStatus,
+  blockedCountOf: (workspace: Workspace) => number,
+): number {
+  const counts = attentionCounts(workspaces, statusOf, blockedCountOf);
+  return Object.values(counts).reduce((sum, n) => sum + (n ?? 0), 0);
 }

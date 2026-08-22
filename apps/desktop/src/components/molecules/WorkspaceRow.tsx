@@ -13,6 +13,7 @@ import { workspaceSubtitle } from "@/lib/workspaceType";
 import { useWorkspaces, type Workspace } from "@/store/workspaces";
 import { cn } from "@/lib/utils";
 import { FLAGGED_COLOR } from "@/lib/flagColors";
+import { BLOCKED_BADGE_CLASSES } from "@/lib/blockedBadgeClasses";
 import type { SessionStatus } from "@/lib/sessionStatus";
 
 export type RowProps = {
@@ -139,10 +140,7 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, blockedC
             ) : blockedCount > 0 ? (
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <span
-                    tabIndex={0}
-                    className="rounded bg-signal-amber-glow px-1 font-mono text-micro font-semibold tabular-nums text-signal-amber pulse-running"
-                  >
+                  <span tabIndex={0} className={BLOCKED_BADGE_CLASSES}>
                     {blockedCount}
                   </span>
                 </TooltipTrigger>

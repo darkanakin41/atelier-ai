@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { sortWorkspaces, attentionSummary } from "@/lib/workspaceSort";
+import { sortWorkspaces, attentionSummary, attentionTotal } from "@/lib/workspaceSort";
 import type { SessionStatus } from "@/lib/sessionStatus";
 import type { Workspace } from "@/store/workspaces";
 
@@ -78,5 +78,40 @@ describe("attentionSummary", () => {
     const workspaces = [makeWs({ id: "a" })];
     const result = attentionSummary(workspaces, () => "working", noBlocked);
     expect(result).toBe("1 running");
+  });
+});
+
+describe("attentionTotal", () => {
+  const noBlocked = () => 0;
+
+  it("returns 0 for an empty workspace list", () => {
+    expect(attentionTotal([], () => "idle", noBlocked)).toBe(0);
+  });
+
+  it("returns 0 when nothing needs attention", () => {
+    const workspaces = [makeWs(), makeWs()];
+    expect(attentionTotal(workspaces, () => "idle", noBlocked)).toBe(0);
+  });
+
+  it("sums a single status across workspaces", () => {
+    const workspaces = [makeWs({ id: "a" }), makeWs({ id: "b" })];
+    expect(attentionTotal(workspaces, () => "working", noBlocked)).toBe(2);
+  });
+
+  it("sums across multiple distinct attention statuses, blocked counting sessions not workspaces", () => {
+    const workspaces = [makeWs({ id: "a" }), makeWs({ id: "b" }), makeWs({ id: "c" }), makeWs({ id: "d" })];
+    const statusById: Record<string, SessionStatus> = {
+      a: "blocked",
+      b: "working",
+      c: "done",
+      d: "exited",
+    };
+    const blockedCountById: Record<string, number> = { a: 3 };
+    const result = attentionTotal(
+      workspaces,
+      (w) => statusById[w.id],
+      (w) => blockedCountById[w.id] ?? 0,
+    );
+    expect(result).toBe(5);
   });
 });

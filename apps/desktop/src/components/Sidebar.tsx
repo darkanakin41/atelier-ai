@@ -14,7 +14,8 @@ import { useWorkspaces, type Workspace } from "@/store/workspaces";
 import { useProjects } from "@/store/projects";
 import { aggregateStatus, countByStatus, type SessionStatus } from "@/lib/sessionStatus";
 import { collectLeaves } from "@/lib/paneTree";
-import { sortWorkspaces, attentionSummary } from "@/lib/workspaceSort";
+import { sortWorkspaces, attentionSummary, attentionTotal } from "@/lib/workspaceSort";
+import { BLOCKED_BADGE_CLASSES } from "@/lib/blockedBadgeClasses";
 import { groupWorkspaces } from "@/lib/workspaceGroups";
 import { WorkspaceGroupHeader } from "@/components/molecules/WorkspaceGroupHeader";
 import { useReducedMotion } from "@/lib/useReducedMotion";
@@ -80,7 +81,15 @@ export function Sidebar({ onNewWorkspace, onOpenWorkspace, width, collapsed, onO
   const blockedCountOf = (ws: Workspace): number => countByStatus(sessionsById.get(ws.id) ?? [], "blocked");
 
   const sortedWorkspaces = useMemo(() => sortWorkspaces(workspaces, statusOf), [workspaces, sessionsById]);
-  const rollup = useMemo(() => attentionSummary(workspaces, statusOf, blockedCountOf), [workspaces, sessionsById]);
+  // Bundled into one memo so the rail's numeric chip can't skip the same
+  // [workspaces, sessionsById] gating every other derived value here uses.
+  const attention = useMemo(
+    () => ({
+      rollup: attentionSummary(workspaces, statusOf, blockedCountOf),
+      total: attentionTotal(workspaces, statusOf, blockedCountOf),
+    }),
+    [workspaces, sessionsById],
+  );
   const { pinned, groups } = useMemo(
     () => groupWorkspaces(workspaces, projects, statusOf),
     [workspaces, projects, sessionsById],
@@ -91,39 +100,74 @@ export function Sidebar({ onNewWorkspace, onOpenWorkspace, width, collapsed, onO
     : sortedWorkspaces;
 
   if (collapsed) {
+    const renderAvatar = (ws: Workspace) => {
+      const status = statusOf(ws);
+      const active = ws.id === activeId;
+      const blocked = blockedCountOf(ws);
+      return (
+        <ContextMenu key={ws.id}>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <ContextMenuTrigger asChild>
+                <button
+                  type="button"
+                  onClick={() => onOpenWorkspace(ws.id)}
+                  aria-label={blocked > 0 ? `${ws.name}, ${blocked} blocked` : ws.name}
+                  className={cn(
+                    "relative rounded p-1 transition-colors",
+                    active ? "bg-primary/10" : "hover:bg-surface-2",
+                  )}
+                >
+                  <WorkspaceAvatar name={ws.name} status={status} />
+                  {blocked > 0 && (
+                    <span
+                      data-testid="rail-blocked-badge"
+                      className={cn(
+                        BLOCKED_BADGE_CLASSES,
+                        "absolute -top-0.5 -right-0.5 min-w-[0.9rem] rounded-full px-0.5 text-center text-[9px] leading-[0.9rem]",
+                      )}
+                    >
+                      {blocked}
+                    </span>
+                  )}
+                </button>
+              </ContextMenuTrigger>
+            </TooltipTrigger>
+            <TooltipContent>{ws.name}</TooltipContent>
+          </Tooltip>
+          <WorkspaceContextMenu workspace={ws} />
+        </ContextMenu>
+      );
+    };
+
     return (
       <aside
         aria-label="Workspaces"
-        className="flex h-full shrink-0 flex-col items-center gap-1 bg-card py-2"
+        className="flex h-full shrink-0 flex-col items-center gap-1 overflow-y-auto bg-card py-2"
         style={{ width }}
       >
-        {sortedWorkspaces.map((ws) => {
-          const status = statusOf(ws);
-          const active = ws.id === activeId;
-          return (
-            <ContextMenu key={ws.id}>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <ContextMenuTrigger asChild>
-                    <button
-                      type="button"
-                      onClick={() => onOpenWorkspace(ws.id)}
-                      aria-label={ws.name}
-                      className={cn(
-                        "rounded p-1 transition-colors",
-                        active ? "bg-primary/10" : "hover:bg-surface-2",
-                      )}
-                    >
-                      <WorkspaceAvatar name={ws.name} status={status} />
-                    </button>
-                  </ContextMenuTrigger>
-                </TooltipTrigger>
-                <TooltipContent>{ws.name}</TooltipContent>
-              </Tooltip>
-              <WorkspaceContextMenu workspace={ws} />
-            </ContextMenu>
-          );
-        })}
+        {attention.rollup && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span
+                data-testid="rail-attention-chip"
+                tabIndex={0}
+                aria-label={attention.rollup}
+                className="sticky top-0 z-10 mb-1 rounded border border-border px-1 font-mono text-micro font-semibold tabular-nums text-subtle-foreground"
+              >
+                {attention.total}
+              </span>
+            </TooltipTrigger>
+            <TooltipContent side="right">{attention.rollup}</TooltipContent>
+          </Tooltip>
+        )}
+        {pinned.map(renderAvatar)}
+        {groups.map((group, i) => (
+          <div key={group.key} className="flex flex-col items-center gap-1">
+            {i > 0 && <div className="my-0.5 h-px w-6 bg-border" />}
+            {group.workspaces.map(renderAvatar)}
+          </div>
+        ))}
       </aside>
     );
   }
@@ -134,9 +178,9 @@ export function Sidebar({ onNewWorkspace, onOpenWorkspace, width, collapsed, onO
         <span className="text-micro font-medium tracking-[0.2em] text-subtle-foreground uppercase">
           Workspaces
         </span>
-        {rollup && (
+        {attention.rollup && (
           <span className="font-mono text-micro tracking-wide text-subtle-foreground">
-            {rollup}
+            {attention.rollup}
           </span>
         )}
       </div>
