@@ -1,4 +1,4 @@
-import type { WorkspaceLayout } from "@/lib/workspaceTypes";
+import type { Session, WorkspaceLayout } from "@/lib/workspaceTypes";
 import { collectLeaves } from "@/lib/paneTree";
 
 export type NotifyTrigger = "blocked" | "done" | "exited";
@@ -15,31 +15,40 @@ export type NotificationSettings = {
   sound: boolean;
 };
 
-const TRIGGERS: NotifyTrigger[] = ["blocked", "done", "exited"];
+export const TRIGGERS: NotifyTrigger[] = ["blocked", "done", "exited"];
+
+// Shared traversal behind both diffTransitions (status changes) and
+// useNotificationWatcher's unread-clear detection (unread changes) — walks
+// only the workspaces whose layout actually changed (spread-on-write means
+// every other workspace keeps the same object reference, skipped without
+// visiting its panes), calling back with each session's before/after state.
+export function forEachChangedSession(
+  prev: Record<string, WorkspaceLayout>,
+  next: Record<string, WorkspaceLayout>,
+  onSession: (workspaceId: string, session: Session, prevSession: Session | undefined) => void,
+): void {
+  for (const [workspaceId, layout] of Object.entries(next)) {
+    const before = prev[workspaceId];
+    if (before === layout) continue;
+    const beforeSessions = before ? collectLeaves(before.root).map((l) => l.session) : [];
+    for (const session of collectLeaves(layout.root).map((l) => l.session)) {
+      const prevSession = beforeSessions.find((s) => s.sessionId === session.sessionId);
+      onSession(workspaceId, session, prevSession);
+    }
+  }
+}
 
 export function diffTransitions(
   prev: Record<string, WorkspaceLayout>,
   next: Record<string, WorkspaceLayout>,
 ): Transition[] {
   const out: Transition[] = [];
-  for (const [workspaceId, layout] of Object.entries(next)) {
-    const before = prev[workspaceId];
-    // The store only ever replaces the entry for the workspace that actually
-    // changed (spread-on-write), so every other workspace's layout keeps the
-    // same object reference — skip it without walking its panes at all. This
-    // is what makes a single-workspace event (resize tick, OSC-7 cwd report,
-    // status transition) O(that workspace's panes) instead of O(all panes).
-    if (before === layout) continue;
-    const beforeSessions = before ? collectLeaves(before.root).map((l) => l.session) : [];
-    for (const session of collectLeaves(layout.root).map((l) => l.session)) {
-      const prevStatus = beforeSessions.find((s) => s.sessionId === session.sessionId)?.status;
-      if (prevStatus === undefined) continue;
-      if (prevStatus === session.status) continue;
-      if ((TRIGGERS as string[]).includes(session.status)) {
-        out.push({ workspaceId, sessionId: session.sessionId, status: session.status as NotifyTrigger });
-      }
+  forEachChangedSession(prev, next, (workspaceId, session, prevSession) => {
+    if (prevSession === undefined || prevSession.status === session.status) return;
+    if ((TRIGGERS as string[]).includes(session.status)) {
+      out.push({ workspaceId, sessionId: session.sessionId, status: session.status as NotifyTrigger });
     }
-  }
+  });
   return out;
 }
 

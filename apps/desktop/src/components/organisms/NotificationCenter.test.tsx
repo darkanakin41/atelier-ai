@@ -19,6 +19,7 @@ vi.mock("@/store/notifications", () => ({
     { getState: () => mockNotifications.state },
   ),
   useUnreadNotificationCount: () => mockNotifications.state.events.filter((e) => !e.read).length,
+  isEventUnread: (e: NotificationEvent) => !e.read,
 }));
 
 const mockWorkspaces = vi.hoisted(() => ({
@@ -27,6 +28,7 @@ const mockWorkspaces = vi.hoisted(() => ({
       { id: "w1", name: "Atelier AI" },
       { id: "w2", name: "DocBrain" },
     ],
+    layouts: {},
     open: vi.fn(),
     focusSession: vi.fn(),
   },

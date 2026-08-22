@@ -1304,6 +1304,31 @@ describe("tree layout actions", () => {
     expect(layoutOf(id).activeSessionId).toBe(first);
   });
 
+  it("focusSession clears the focused pane's unread flag (the counterpart to applySessionEvent's per-pane gate)", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    useWorkspaces.getState().addSession(id);
+    const [background, focused] = leavesOf(id).map((l) => l.session.sessionId);
+    useWorkspaces.getState().applySessionEvent(id, background, "blocked");
+    expect(findLeaf(layoutOf(id).root, background)?.session.unread).toBe(true);
+
+    useWorkspaces.getState().focusSession(id, background);
+
+    expect(findLeaf(layoutOf(id).root, background)?.session.unread).toBe(false);
+    expect(findLeaf(layoutOf(id).root, focused)?.session.unread).toBeFalsy();
+  });
+
+  it("focusSession is a no-op (same root reference) when the focused pane is already read", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    const rootBefore = layoutOf(id).root;
+
+    useWorkspaces.getState().focusSession(id, sid);
+
+    expect(layoutOf(id).root).toBe(rootBefore);
+  });
+
   describe("lastFocusedTerminalPane tracking", () => {
     it("addSession/addTerminalSession seed the tracker for terminal-kind panes", () => {
       const id = seedActiveWorkspace();
@@ -1654,7 +1679,7 @@ describe("tree layout actions", () => {
     expect(layoutOf(id).root).toBe(rootBefore);
   });
 
-  it("applySessionEvent does not no-op when only unread would change", () => {
+  it("applySessionEvent no-ops a repeated same-status trigger that would only re-light unread (see the repeated-blocked-trigger regression test above)", () => {
     const ws = makeWs({ id: "ws-bg" });
     useWorkspaces.setState({
       workspaces: [ws],
@@ -1670,11 +1695,15 @@ describe("tree layout actions", () => {
     useWorkspaces.setState({ activeId: "ws-other" } as Parameters<typeof useWorkspaces.setState>[0]);
     const stateBefore = useWorkspaces.getState();
 
+    // The session is already "done" — reduceStatus returns "done" again
+    // unchanged, so this isn't a transition and must stay a true no-op:
+    // re-lighting `unread` here with no corresponding bell event is exactly
+    // the divergence the fix above closes.
     useWorkspaces.getState().applySessionEvent("ws-bg", sid, "done");
 
-    expect(useWorkspaces.getState()).not.toBe(stateBefore);
+    expect(useWorkspaces.getState()).toBe(stateBefore);
     expect(findLeaf(layoutOf("ws-bg").root, sid)?.session.status).toBe("done");
-    expect(findLeaf(layoutOf("ws-bg").root, sid)?.session.unread).toBe(true);
+    expect(findLeaf(layoutOf("ws-bg").root, sid)?.session.unread).toBeFalsy();
   });
 
   it("applyDerivedTitle sets the session name when unset", () => {
@@ -1924,6 +1953,29 @@ describe("tree layout actions", () => {
     expect(findLeaf(layoutOf("ws-bg").root, sid)?.session.unread).toBe(true);
   });
 
+  it("a repeated same-status trigger does NOT re-light unread once it's been cleared (no corresponding transition for the bell to see)", () => {
+    const ws = makeWs({ id: "ws-bg" });
+    useWorkspaces.setState({
+      workspaces: [ws],
+      activeId: "ws-other",
+      layouts: { "ws-bg": { root: null, activeSessionId: "" } },
+      loaded: true,
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().addSession("ws-bg");
+    const sid = leavesOf("ws-bg")[0].session.sessionId;
+    useWorkspaces.getState().applySessionEvent("ws-bg", sid, "blocked");
+    expect(findLeaf(layoutOf("ws-bg").root, sid)?.session.status).toBe("blocked");
+    useWorkspaces.getState().clearSessionUnread("ws-bg", sid);
+    expect(findLeaf(layoutOf("ws-bg").root, sid)?.session.unread).toBe(false);
+
+    // A second "blocked" event (e.g. a second Claude Code permission prompt)
+    // while the session never left "blocked" — reduceStatus returns "blocked"
+    // again, so this is not a status transition.
+    useWorkspaces.getState().applySessionEvent("ws-bg", sid, "blocked");
+
+    expect(findLeaf(layoutOf("ws-bg").root, sid)?.session.unread).toBe(false);
+  });
+
   it("applySessionEvent does NOT set unread when session goes done in the active workspace", () => {
     const ws = makeWs({ id: "ws-active" });
     useWorkspaces.setState({
@@ -1940,7 +1992,25 @@ describe("tree layout actions", () => {
     expect(findLeaf(layoutOf("ws-active").root, sid)?.session.unread).toBeFalsy();
   });
 
-  it("applySessionEvent does NOT set unread for non-done status in a non-active workspace", () => {
+  it("applySessionEvent DOES set unread for a background pane in the active workspace (not the focused one)", () => {
+    const ws = makeWs({ id: "ws-active" });
+    useWorkspaces.setState({
+      workspaces: [ws],
+      activeId: "ws-active",
+      layouts: { "ws-active": { root: null, activeSessionId: "" } },
+      loaded: true,
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().addSession("ws-active");
+    useWorkspaces.getState().addSession("ws-active");
+    const [backgroundSid, focusedSid] = leavesOf("ws-active").map((l) => l.session.sessionId);
+    expect(layoutOf("ws-active").activeSessionId).toBe(focusedSid);
+
+    useWorkspaces.getState().applySessionEvent("ws-active", backgroundSid, "blocked");
+
+    expect(findLeaf(layoutOf("ws-active").root, backgroundSid)?.session.unread).toBe(true);
+  });
+
+  it("applySessionEvent does NOT set unread for a non-notable status in a non-active workspace", () => {
     const ws = makeWs({ id: "ws-bg" });
     useWorkspaces.setState({
       workspaces: [ws],
@@ -1954,6 +2024,157 @@ describe("tree layout actions", () => {
     useWorkspaces.getState().applySessionEvent("ws-bg", sid, "submitted");
 
     expect(findLeaf(layoutOf("ws-bg").root, sid)?.session.unread).toBeFalsy();
+  });
+
+  it.each(["blocked", "exited"] as const)(
+    "applySessionEvent sets unread=true when session goes %s in a non-active workspace",
+    (event) => {
+      const ws = makeWs({ id: "ws-bg" });
+      useWorkspaces.setState({
+        workspaces: [ws],
+        activeId: "ws-other",
+        layouts: { "ws-bg": { root: null, activeSessionId: "" } },
+        loaded: true,
+      } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+      useWorkspaces.getState().addSession("ws-bg");
+      const sid = leavesOf("ws-bg")[0].session.sessionId;
+
+      useWorkspaces.getState().applySessionEvent("ws-bg", sid, event);
+
+      expect(findLeaf(layoutOf("ws-bg").root, sid)?.session.unread).toBe(true);
+    },
+  );
+
+  it("applySessionEvent does NOT set unread for a transition in a muted workspace (mute is a full-silence gate for the bell too)", () => {
+    const ws = makeWs({ id: "ws-bg", muted: true });
+    useWorkspaces.setState({
+      workspaces: [ws],
+      activeId: "ws-other",
+      layouts: { "ws-bg": { root: null, activeSessionId: "" } },
+      loaded: true,
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().addSession("ws-bg");
+    const sid = leavesOf("ws-bg")[0].session.sessionId;
+
+    useWorkspaces.getState().applySessionEvent("ws-bg", sid, "blocked");
+
+    expect(findLeaf(layoutOf("ws-bg").root, sid)?.session.status).toBe("blocked");
+    expect(findLeaf(layoutOf("ws-bg").root, sid)?.session.unread).toBeFalsy();
+  });
+
+  it("applySessionEvent does NOT set unread for a transition on a muted session", () => {
+    const ws = makeWs({ id: "ws-bg" });
+    useWorkspaces.setState({
+      workspaces: [ws],
+      activeId: "ws-other",
+      layouts: { "ws-bg": { root: null, activeSessionId: "" } },
+      loaded: true,
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().addSession("ws-bg");
+    const sid = leavesOf("ws-bg")[0].session.sessionId;
+    useWorkspaces.getState().muteSession("ws-bg", sid, true);
+
+    useWorkspaces.getState().applySessionEvent("ws-bg", sid, "blocked");
+
+    expect(findLeaf(layoutOf("ws-bg").root, sid)?.session.status).toBe("blocked");
+    expect(findLeaf(layoutOf("ws-bg").root, sid)?.session.unread).toBeFalsy();
+  });
+
+  it("clearSessionsUnread clears multiple sessions across different workspaces in one batch", () => {
+    const ws1 = makeWs({ id: "ws-1" });
+    const ws2 = makeWs({ id: "ws-2" });
+    useWorkspaces.setState({
+      workspaces: [ws1, ws2],
+      activeId: "ws-other",
+      layouts: {
+        "ws-1": { root: null, activeSessionId: "" },
+        "ws-2": { root: null, activeSessionId: "" },
+      },
+      loaded: true,
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().addSession("ws-1");
+    useWorkspaces.getState().addSession("ws-2");
+    const sid1 = leavesOf("ws-1")[0].session.sessionId;
+    const sid2 = leavesOf("ws-2")[0].session.sessionId;
+    useWorkspaces.getState().applySessionEvent("ws-1", sid1, "done");
+    useWorkspaces.getState().applySessionEvent("ws-2", sid2, "done");
+
+    useWorkspaces.getState().clearSessionsUnread([
+      { workspaceId: "ws-1", sessionId: sid1 },
+      { workspaceId: "ws-2", sessionId: sid2 },
+    ]);
+
+    expect(findLeaf(layoutOf("ws-1").root, sid1)?.session.unread).toBe(false);
+    expect(findLeaf(layoutOf("ws-2").root, sid2)?.session.unread).toBe(false);
+  });
+
+  it("clearSessionsUnread is a no-op (returns the same state) when nothing is unread", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    const rootBefore = layoutOf(id).root;
+    mockSet.mockClear();
+
+    useWorkspaces.getState().clearSessionsUnread([{ workspaceId: id, sessionId: sid }]);
+
+    expect(layoutOf(id).root).toBe(rootBefore);
+    expect(mockSet).not.toHaveBeenCalled();
+  });
+
+  it("clearSessionsUnread skips a pair naming an unknown workspace or an empty layout", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId; // background pane — the second add left it unfocused
+    useWorkspaces.getState().applySessionEvent(id, sid, "blocked");
+    expect(findLeaf(layoutOf(id).root, sid)?.session.unread).toBe(true);
+
+    useWorkspaces.setState({
+      layouts: { ...useWorkspaces.getState().layouts, "empty-ws": { root: null, activeSessionId: "" } },
+    });
+
+    useWorkspaces.getState().clearSessionsUnread([
+      { workspaceId: "nonexistent-ws", sessionId: "any-session" },
+      { workspaceId: "empty-ws", sessionId: "any-session" },
+      { workspaceId: id, sessionId: sid },
+    ]);
+
+    expect(useWorkspaces.getState().layouts["nonexistent-ws"]).toBeUndefined();
+    expect(useWorkspaces.getState().layouts["empty-ws"].root).toBeNull();
+    expect(findLeaf(layoutOf(id).root, sid)?.session.unread).toBe(false);
+  });
+
+  it("clearSessionUnread clears only the targeted session's unread flag", () => {
+    const ws = makeWs({ id: "ws-bg" });
+    useWorkspaces.setState({
+      workspaces: [ws],
+      activeId: "ws-other",
+      layouts: { "ws-bg": { root: null, activeSessionId: "" } },
+      loaded: true,
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().addSession("ws-bg");
+    useWorkspaces.getState().addSession("ws-bg");
+    const [sid1, sid2] = leavesOf("ws-bg").map((l) => l.session.sessionId);
+    useWorkspaces.getState().applySessionEvent("ws-bg", sid1, "done");
+    useWorkspaces.getState().applySessionEvent("ws-bg", sid2, "done");
+
+    useWorkspaces.getState().clearSessionUnread("ws-bg", sid1);
+
+    expect(findLeaf(layoutOf("ws-bg").root, sid1)?.session.unread).toBe(false);
+    expect(findLeaf(layoutOf("ws-bg").root, sid2)?.session.unread).toBe(true);
+  });
+
+  it("clearSessionUnread is a no-op when the session is already read", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    const rootBefore = layoutOf(id).root;
+    mockSet.mockClear();
+
+    useWorkspaces.getState().clearSessionUnread(id, sid);
+
+    expect(layoutOf(id).root).toBe(rootBefore);
+    expect(mockSet).not.toHaveBeenCalled();
   });
 
   it("open clears unread on all sessions in the workspace", () => {
