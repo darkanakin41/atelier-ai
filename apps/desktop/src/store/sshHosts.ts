@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { LazyStore } from "@tauri-apps/plugin-store";
 import { getPersisted, setPersisted } from "@/lib/lazyStorePersist";
+import { removeAndPersist } from "@/lib/removeAndPersist";
 import type { SshHost } from "@/lib/agents";
 
 export type RegisteredSshHost = SshHost;
@@ -38,9 +39,10 @@ export const useSshHosts = create<State>((set, get) => ({
   },
 
   removeHost: async (alias) => {
-    const next = get().hosts.filter((h) => h.alias !== alias);
-    set({ hosts: next });
-    await setPersisted(store, KEY, next);
+    const prev = get().hosts;
+    const removed = prev.find((h) => h.alias === alias);
+    const next = prev.filter((h) => h.alias !== alias);
+    await removeAndPersist(store, KEY, removed, next, () => get().hosts, (hosts) => set({ hosts }));
   },
 
   importHosts: async (hosts) => {

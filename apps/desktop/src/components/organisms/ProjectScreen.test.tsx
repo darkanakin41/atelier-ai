@@ -13,6 +13,9 @@ beforeAll(() => {
 const mockOpenDialog = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: mockOpenDialog }));
 
+const { toastSuccess, toastError } = vi.hoisted(() => ({ toastSuccess: vi.fn(), toastError: vi.fn() }));
+vi.mock("sonner", () => ({ toast: { success: toastSuccess, error: toastError } }));
+
 type MockProject = { id: string; name: string; host?: string; folders: string[]; defaultAgentId: string };
 const mockProjectsState = vi.hoisted(() => ({
   projects: [] as MockProject[],
@@ -37,7 +40,10 @@ const mockWorkspacesState = vi.hoisted(() => ({
   removeHistoryEntry: vi.fn(),
 }));
 vi.mock("@/store/workspaces", () => ({
-  useWorkspaces: (sel: (s: typeof mockWorkspacesState) => unknown) => sel(mockWorkspacesState),
+  useWorkspaces: Object.assign(
+    (sel: (s: typeof mockWorkspacesState) => unknown) => sel(mockWorkspacesState),
+    { getState: () => mockWorkspacesState },
+  ),
 }));
 
 import { ProjectScreen } from "./ProjectScreen";
@@ -135,12 +141,53 @@ describe("ProjectScreen", () => {
     expect(screen.getByText("Delete project").closest("button")).toBeDisabled();
   });
 
-  it("deletes the project and closes when it has no workspaces", async () => {
+  it("clicking Delete project opens a confirmation dialog instead of deleting immediately", async () => {
     const user = userEvent.setup();
     render(<ProjectScreen {...DEFAULT_PROPS} />);
     await user.click(screen.getByText("Delete project"));
+    expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
+    expect(mockProjectsState.remove).not.toHaveBeenCalled();
+  });
+
+  it("deletes the project, toasts success, and closes once the dialog is confirmed", async () => {
+    const user = userEvent.setup();
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+    await user.click(screen.getByText("Delete project"));
+    await user.click(await screen.findByRole("button", { name: "Delete" }));
     expect(mockProjectsState.remove).toHaveBeenCalledWith("p1");
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
     await waitFor(() => expect(DEFAULT_PROPS.onClose).toHaveBeenCalled());
+  });
+
+  it("cancelling the dialog does not delete the project", async () => {
+    const user = userEvent.setup();
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+    await user.click(screen.getByText("Delete project"));
+    await user.click(await screen.findByRole("button", { name: "Cancel" }));
+    expect(mockProjectsState.remove).not.toHaveBeenCalled();
+    expect(DEFAULT_PROPS.onClose).not.toHaveBeenCalled();
+  });
+
+  it("toasts an error and does not close when deletion fails", async () => {
+    mockProjectsState.remove.mockRejectedValueOnce(new Error("disk full"));
+    const user = userEvent.setup();
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+    await user.click(screen.getByText("Delete project"));
+    await user.click(await screen.findByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(toastError).toHaveBeenCalled());
+    expect(toastSuccess).not.toHaveBeenCalled();
+    expect(DEFAULT_PROPS.onClose).not.toHaveBeenCalled();
+  });
+
+  it("does not delete and toasts an error if a workspace was added to the project while the confirmation dialog was open", async () => {
+    const user = userEvent.setup();
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+    await user.click(screen.getByText("Delete project"));
+    mockWorkspacesState.workspaces = [{ id: "ws-race", name: "Race", folder: "/repo/atelier", projectId: "p1" }];
+    await user.click(await screen.findByRole("button", { name: "Delete" }));
+    expect(mockProjectsState.remove).not.toHaveBeenCalled();
+    expect(DEFAULT_PROPS.onClose).not.toHaveBeenCalled();
+    await waitFor(() => expect(toastError).toHaveBeenCalled());
   });
 
   it("associates the FOLDER and AGENT labels with their controls, and the section heading with the default-agent picker", async () => {

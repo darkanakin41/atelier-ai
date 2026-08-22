@@ -21,6 +21,8 @@ beforeEach(() => {
   mockGet.mockReset();
   mockSet.mockReset();
   mockSave.mockReset();
+  mockSet.mockResolvedValue(undefined);
+  mockSave.mockResolvedValue(undefined);
 });
 
 describe("useSshHosts.load", () => {
@@ -80,6 +82,21 @@ describe("useSshHosts.removeHost", () => {
     await useSshHosts.getState().removeHost("prod");
     expect(useSshHosts.getState().hosts).toEqual([{ alias: "lab", hostname: "10.0.0.2" }]);
     expect(mockSet).toHaveBeenCalledWith("hosts", [{ alias: "lab", hostname: "10.0.0.2" }]);
+  });
+
+  it("rolls back state and rethrows when persistence fails", async () => {
+    const before = [
+      { alias: "prod", hostname: "10.0.0.1" },
+      { alias: "lab", hostname: "10.0.0.2" },
+    ];
+    useSshHosts.setState({ hosts: before });
+    mockSet.mockRejectedValueOnce(new Error("disk full"));
+    await expect(useSshHosts.getState().removeHost("prod")).rejects.toThrow("disk full");
+    expect(useSshHosts.getState().hosts).toEqual(expect.arrayContaining(before));
+    expect(useSshHosts.getState().hosts).toHaveLength(before.length);
+    // Re-syncs the LazyStore's cache too, so a later save() from another
+    // action can't silently persist the failed removal.
+    expect(mockSet).toHaveBeenLastCalledWith("hosts", useSshHosts.getState().hosts);
   });
 });
 
