@@ -1,4 +1,4 @@
-import { useEffect, useCallback, useRef, useState } from "react";
+import { useEffect, useCallback, useMemo, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   PointerSensor,
@@ -41,7 +41,7 @@ import { useGlobalShortcuts } from "@/lib/useGlobalShortcuts";
 import { useTrayLifecycle } from "@/lib/useTrayLifecycle";
 import { CHANGELOG_ENTRIES } from "@/lib/changelog";
 import { StatusBar } from "@/components/atoms/StatusBar";
-import { useWorkspaces, useActiveWorkspace, useActiveLayout, useBlockedSessionCount } from "@/store/workspaces";
+import { useWorkspaces, useActiveWorkspace, useActiveLayout, useBlockedSessionCount, collectBlockedQueue } from "@/store/workspaces";
 import { useProjects } from "@/store/projects";
 import { useSettings } from "@/store/settings";
 import { useClaudeAccounts } from "@/store/claudeAccounts";
@@ -86,6 +86,7 @@ function App() {
   const stepResize = useWorkspaces((s) => s.stepResize);
   const focusAdjacentPane = useWorkspaces((s) => s.focusAdjacentPane);
   const focusNextBlockedSession = useWorkspaces((s) => s.focusNextBlockedSession);
+  const focusPreviousBlockedSession = useWorkspaces((s) => s.focusPreviousBlockedSession);
   const createWorkspace = useWorkspaces((s) => s.create);
   const defaultAgentId = useSettings((s) => s.defaultAgentId);
   const blockedSessionCount = useBlockedSessionCount();
@@ -95,6 +96,16 @@ function App() {
   const activeLayout = useActiveLayout();
   const activeSessionId = activeLayout?.activeSessionId;
   const isWorkbenchSpace = !!activeWorkspace;
+
+  // Position of the active session within the global blocked-session queue —
+  // undefined unless the focused session is itself one of the blocked ones,
+  // so the toolbar indicator only shows while parked in the queue.
+  const blockedPosition = useMemo(() => {
+    if (!activeId || !activeSessionId) return undefined;
+    const blocked = collectBlockedQueue(workspaces, layouts);
+    const index = blocked.findIndex((b) => b.workspaceId === activeId && b.sessionId === activeSessionId);
+    return index === -1 ? undefined : { index: index + 1, total: blocked.length };
+  }, [workspaces, layouts, activeId, activeSessionId]);
 
   useThemeVars();
   const usageWarning = useUsageWarning();
@@ -213,6 +224,8 @@ function App() {
     focusAdjacentPane,
     closeSession,
     requestClosePane,
+    focusNextBlockedSession,
+    focusPreviousBlockedSession,
     setShortcutsOpen,
     setPaletteOpen,
     setResizeMode,
@@ -445,6 +458,11 @@ function App() {
             </div>
 
             <div className="flex shrink-0 items-center gap-1.5" data-testid="workspace-toolbar">
+              {blockedPosition && (
+                <span className="rounded-full bg-signal-amber-glow px-2 py-0.5 font-mono text-micro font-semibold uppercase tracking-wider text-signal-amber">
+                  NEEDS YOU - {blockedPosition.index} of {blockedPosition.total} - {activeWorkspace.name}
+                </span>
+              )}
               {activeLayout && (
                 <>
                   <UsageWarningBadge indicator={usageWarning} />
@@ -632,6 +650,8 @@ function App() {
         onSplitHorizontal={withFocusedSession((wsId, sessionId) => splitPane(wsId, sessionId, "horizontal", "agent"))}
         onSplitVertical={withFocusedSession((wsId, sessionId) => splitPane(wsId, sessionId, "vertical", "agent"))}
         onCloseFocusedPane={closeFocusedPaneFromPalette}
+        blockedSessionCount={blockedSessionCount}
+        onGoToNextBlocked={focusNextBlockedSession}
       />
       <ShortcutsModal open={shortcutsOpen} onClose={() => { setShortcutsOpen(false); if (activeSessionId) window.dispatchEvent(new Event(`focus-terminal:${activeSessionId}`)); }} />
       {quitConfirmDialogJsx}

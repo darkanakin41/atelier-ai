@@ -29,6 +29,8 @@ function makeOptions(overrides: Partial<Parameters<typeof useGlobalShortcuts>[0]
     focusAdjacentPane: vi.fn(),
     closeSession: vi.fn(),
     requestClosePane: vi.fn(),
+    focusNextBlockedSession: vi.fn(() => true),
+    focusPreviousBlockedSession: vi.fn(() => true),
     setShortcutsOpen: vi.fn(),
     setPaletteOpen: vi.fn(),
     setResizeMode: vi.fn(),
@@ -69,6 +71,43 @@ describe("useGlobalShortcuts", () => {
     const handled = result.current(new KeyboardEvent("keydown", { key: "N", ctrlKey: true, shiftKey: true }));
     expect(handled).toBe(true);
     expect(options.deactivate).toHaveBeenCalledOnce();
+  });
+
+  it("jumps to the next blocked session on Ctrl+Enter", () => {
+    const { result } = render();
+    const handled = result.current(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true }));
+    expect(handled).toBe(true);
+    expect(options.focusNextBlockedSession).toHaveBeenCalledOnce();
+    expect(options.focusPreviousBlockedSession).not.toHaveBeenCalled();
+  });
+
+  it("jumps to the previous blocked session on Ctrl+Shift+Enter", () => {
+    const { result } = render();
+    const handled = result.current(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, shiftKey: true }));
+    expect(handled).toBe(true);
+    expect(options.focusPreviousBlockedSession).toHaveBeenCalledOnce();
+    expect(options.focusNextBlockedSession).not.toHaveBeenCalled();
+  });
+
+  it("lets Ctrl+Enter fall through when there is no blocked session to jump to", () => {
+    options.focusNextBlockedSession = vi.fn(() => false);
+    const { result } = render();
+    const handled = result.current(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true }));
+    expect(handled).toBe(false);
+  });
+
+  it("lets Ctrl+Shift+Enter fall through when there is no blocked session to jump to", () => {
+    options.focusPreviousBlockedSession = vi.fn(() => false);
+    const { result } = render();
+    const handled = result.current(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, shiftKey: true }));
+    expect(handled).toBe(false);
+  });
+
+  it("does not treat Ctrl+Alt+Enter as the blocked-session shortcut", () => {
+    const { result } = render();
+    const handled = result.current(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, altKey: true }));
+    expect(handled).toBe(false);
+    expect(options.focusNextBlockedSession).not.toHaveBeenCalled();
   });
 
   it.each([
