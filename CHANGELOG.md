@@ -1,3 +1,13 @@
+## [2.6.3](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.6.2...v2.6.3) (2026-08-22)
+
+### Bug Fixes
+
+* **notifications:** stop popover close from stealing focus after a jump ([8bbd093](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/8bbd093a91435385e5503f38df92c09a4001af96))
+
+### Documentation
+
+* **changelog:** sync v2.6.2 [skip ci] ([1854a55](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/1854a5590cc43a59a0dd4a8bd8ec391363321e7f))
+
 ## [2.6.2](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.6.1...v2.6.2) (2026-08-22)
 
 ### Bug Fixes
