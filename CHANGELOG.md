@@ -1,3 +1,14 @@
+## [2.3.2](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.3.1...v2.3.2) (2026-08-22)
+
+### Bug Fixes
+
+* **sidebar:** make collapsed rail scrollable and surface blocked/rollup state ([b575ba3](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/b575ba364b57903b0c517b3e53d7b226ec209e79))
+* **sidebar:** reorder badge precedence and align hasExited with all-exited rule ([c6bbe6c](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/c6bbe6c5b8da09359a0561cb206f440c1151047f))
+
+### Documentation
+
+* **changelog:** sync v2.3.1 [skip ci] ([ea365e4](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/ea365e4e6884b5df1f04e3502c408491acb1796b))
+
 ## [2.3.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.3.0...v2.3.1) (2026-08-22)
 
 ### Bug Fixes
