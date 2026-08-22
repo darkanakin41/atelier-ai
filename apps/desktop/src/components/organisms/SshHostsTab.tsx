@@ -6,10 +6,13 @@ import { SshHostRow } from "@/components/molecules/SshHostRow";
 import { SshHostDialog } from "@/components/organisms/SshHostDialog";
 import { ImportSshHostsDialog } from "@/components/organisms/ImportSshHostsDialog";
 import { useSshHosts, type RegisteredSshHost } from "@/store/sshHosts";
+import { useConfirm } from "@/lib/useConfirm";
+import { runWithToast } from "@/lib/runWithToast";
 
 export function SshHostsTab() {
   const hosts = useSshHosts((s) => s.hosts);
   const removeHost = useSshHosts((s) => s.removeHost);
+  const { confirm, confirmDialogJsx } = useConfirm();
   const [editingHost, setEditingHost] = useState<RegisteredSshHost | undefined>(undefined);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
@@ -24,8 +27,20 @@ export function SshHostsTab() {
     setDialogOpen(true);
   }
 
+  async function handleRemove(host: RegisteredSshHost) {
+    const ok = await confirm({
+      title: "Remove SSH host?",
+      description: `Workspaces on ${host.alias} will no longer be reachable.`,
+      confirmLabel: "Remove",
+      destructive: true,
+    });
+    if (!ok) return;
+    await runWithToast(() => removeHost(host.alias), "SSH host removed", "Could not remove SSH host");
+  }
+
   return (
     <div className="flex flex-col gap-3">
+      {confirmDialogJsx}
       <div className="flex items-center justify-between">
         <Eyebrow tone="section">
           SSH Hosts
@@ -47,7 +62,7 @@ export function SshHostsTab() {
       ) : (
         <div className="flex flex-col gap-1.5">
           {hosts.map((h) => (
-            <SshHostRow key={h.alias} host={h} onEdit={() => openEdit(h)} onRemove={() => void removeHost(h.alias)} />
+            <SshHostRow key={h.alias} host={h} onEdit={() => openEdit(h)} onRemove={() => void handleRemove(h)} />
           ))}
         </div>
       )}

@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { LazyStore } from "@tauri-apps/plugin-store";
 import { getPersisted, setPersisted } from "@/lib/lazyStorePersist";
+import { removeAndPersist } from "@/lib/removeAndPersist";
 import type { AgentId } from "@/lib/agents";
 
 export type Project = {
@@ -87,8 +88,9 @@ export const useProjects = create<State>((set, get) => ({
   },
 
   remove: async (id) => {
-    const next = get().projects.filter((p) => p.id !== id);
-    set({ projects: next });
-    await setPersisted(store, KEY, next);
+    const prev = get().projects;
+    const removed = prev.find((p) => p.id === id);
+    const next = prev.filter((p) => p.id !== id);
+    await removeAndPersist(store, KEY, removed, next, () => get().projects, (projects) => set({ projects }));
   },
 }));

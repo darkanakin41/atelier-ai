@@ -1,8 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-const { mockRemoveHost } = vi.hoisted(() => ({ mockRemoveHost: vi.fn() }));
+const { mockRemoveHost, toastSuccess, toastError } = vi.hoisted(() => ({
+  mockRemoveHost: vi.fn(),
+  toastSuccess: vi.fn(),
+  toastError: vi.fn(),
+}));
 const mockState = vi.hoisted(() => ({
   hosts: [] as { alias: string; hostname?: string; user?: string; port?: number }[],
   removeHost: mockRemoveHost,
@@ -11,6 +15,8 @@ const mockState = vi.hoisted(() => ({
 vi.mock("@/store/sshHosts", () => ({
   useSshHosts: (sel: (s: typeof mockState) => unknown) => sel(mockState),
 }));
+
+vi.mock("sonner", () => ({ toast: { success: toastSuccess, error: toastError } }));
 
 vi.mock("./SshHostDialog", () => ({
   SshHostDialog: ({ open, host }: { open: boolean; host?: { alias: string } }) =>
@@ -67,11 +73,42 @@ describe("SshHostsTab", () => {
     expect(screen.getByTestId("import-dialog")).toBeInTheDocument();
   });
 
-  it("calls removeHost when a host's remove button is clicked", async () => {
+  it("clicking Remove opens a confirmation dialog instead of removing immediately", async () => {
     mockState.hosts = [{ alias: "prod", hostname: "10.0.0.1" }];
     const user = userEvent.setup();
     render(<SshHostsTab />);
     await user.click(screen.getByRole("button", { name: "Remove prod" }));
+    expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
+    expect(mockRemoveHost).not.toHaveBeenCalled();
+  });
+
+  it("removes the host and toasts success once the dialog is confirmed", async () => {
+    mockState.hosts = [{ alias: "prod", hostname: "10.0.0.1" }];
+    const user = userEvent.setup();
+    render(<SshHostsTab />);
+    await user.click(screen.getByRole("button", { name: "Remove prod" }));
+    await user.click(await screen.findByRole("button", { name: "Remove" }));
     expect(mockRemoveHost).toHaveBeenCalledWith("prod");
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
+  });
+
+  it("cancelling the dialog does not remove the host", async () => {
+    mockState.hosts = [{ alias: "prod", hostname: "10.0.0.1" }];
+    const user = userEvent.setup();
+    render(<SshHostsTab />);
+    await user.click(screen.getByRole("button", { name: "Remove prod" }));
+    await user.click(await screen.findByRole("button", { name: "Cancel" }));
+    expect(mockRemoveHost).not.toHaveBeenCalled();
+  });
+
+  it("toasts an error when removal fails", async () => {
+    mockState.hosts = [{ alias: "prod", hostname: "10.0.0.1" }];
+    mockRemoveHost.mockRejectedValueOnce(new Error("disk full"));
+    const user = userEvent.setup();
+    render(<SshHostsTab />);
+    await user.click(screen.getByRole("button", { name: "Remove prod" }));
+    await user.click(await screen.findByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(toastError).toHaveBeenCalled());
+    expect(toastSuccess).not.toHaveBeenCalled();
   });
 });

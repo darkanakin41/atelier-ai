@@ -146,4 +146,15 @@ describe("useProjects.remove", () => {
     await useProjects.getState().remove(id1);
     expect(useProjects.getState().projects.map((p) => p.id)).toEqual([id2]);
   });
+
+  it("rolls back state and rethrows when persistence fails", async () => {
+    const id = await useProjects.getState().create({ name: "A", defaultAgentId: "claude" });
+    const beforeRemove = useProjects.getState().projects;
+    mockSet.mockRejectedValueOnce(new Error("disk full"));
+    await expect(useProjects.getState().remove(id)).rejects.toThrow("disk full");
+    expect(useProjects.getState().projects).toEqual(beforeRemove);
+    // Re-syncs the LazyStore's cache too, so a later save() from another
+    // action can't silently persist the failed removal.
+    expect(mockSet).toHaveBeenLastCalledWith("projects", beforeRemove);
+  });
 });

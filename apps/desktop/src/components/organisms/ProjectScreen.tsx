@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
+import { toast } from "sonner";
 import { ArrowLeft, FolderPlus, X, Plus, Trash2 } from "lucide-react";
 import { MachineIndicator } from "@/components/atoms/MachineIndicator";
 import { Button } from "@/components/ui/button";
@@ -15,6 +16,8 @@ import { RemoteFolderPicker } from "@/components/RemoteFolderPicker";
 import { useProjects } from "@/store/projects";
 import { useWorkspaces } from "@/store/workspaces";
 import { basename } from "@/lib/basename";
+import { useConfirm } from "@/lib/useConfirm";
+import { runWithToast } from "@/lib/runWithToast";
 import type { AgentId } from "@/lib/agents";
 
 type Props = {
@@ -30,6 +33,7 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace }: Props) {
   const addFolder = useProjects((s) => s.addFolder);
   const removeFolder = useProjects((s) => s.removeFolder);
   const removeProject = useProjects((s) => s.remove);
+  const { confirm, confirmDialogJsx } = useConfirm();
 
   const allWorkspaces = useWorkspaces((s) => s.workspaces);
   const workspaces = useMemo(
@@ -82,8 +86,21 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace }: Props) {
 
   async function handleDelete() {
     if (workspaces.length > 0) return;
-    await removeProject(proj.id);
-    onClose();
+    const ok = await confirm({
+      title: "Delete project?",
+      description: "This cannot be undone.",
+      confirmLabel: "Delete",
+      destructive: true,
+    });
+    if (!ok) return;
+    // Re-check against live state: workspaces is a render-time closure, and a
+    // workspace can be created for this project while the dialog was open.
+    if (useWorkspaces.getState().workspaces.some((w) => w.projectId === proj.id)) {
+      toast.error("Could not delete project", { description: "It now has workspaces — move or delete them first." });
+      return;
+    }
+    const deleted = await runWithToast(() => removeProject(proj.id), "Project deleted", "Could not delete project");
+    if (deleted) onClose();
   }
 
   async function launchNewWorkspace() {
@@ -107,6 +124,7 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace }: Props) {
 
   return (
     <div className="flex h-full w-full flex-col overflow-y-auto px-12 py-10">
+      {confirmDialogJsx}
       <Eyebrow as="h1" className="sr-only">{proj.name}</Eyebrow>
       <Eyebrow
         as="button"
