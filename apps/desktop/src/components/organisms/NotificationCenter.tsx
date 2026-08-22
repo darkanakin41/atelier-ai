@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Bell, ChevronRight, X } from "lucide-react";
 import { toast } from "sonner";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -49,6 +49,10 @@ export function NotificationCenter() {
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState<FilterType>("all");
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  // Radix restores focus to the trigger on close, which races the jumped-to
+  // terminal's own focus below — but only a jump moves focus anywhere, so
+  // Escape/outside-click/toggle should keep Radix's default restoration.
+  const jumpedRef = useRef(false);
 
   const groups = useMemo(() => {
     const filtered = filter === "all" ? events : events.filter((e) => e.type === filter);
@@ -70,7 +74,11 @@ export function NotificationCenter() {
     markRead(event.id);
     const { open: openWorkspace, focusSession } = useWorkspaces.getState();
     openWorkspace(event.workspaceId);
-    if (event.paneId) focusSession(event.workspaceId, event.paneId);
+    if (event.paneId) {
+      focusSession(event.workspaceId, event.paneId);
+      window.dispatchEvent(new Event(`focus-terminal:${event.paneId}`));
+      jumpedRef.current = true;
+    }
     setOpen(false);
   }
 
@@ -117,7 +125,14 @@ export function NotificationCenter() {
         </TooltipTrigger>
         <TooltipContent>Notifications</TooltipContent>
       </Tooltip>
-      <PopoverContent className="w-96 gap-0 p-0" align="end">
+      <PopoverContent
+        className="w-96 gap-0 p-0"
+        align="end"
+        onCloseAutoFocus={(e) => {
+          if (jumpedRef.current) e.preventDefault();
+          jumpedRef.current = false;
+        }}
+      >
         <div className="flex items-center justify-between gap-2 px-4 py-2.5">
           <span className="text-xs font-semibold tracking-wide text-foreground">Notifications</span>
           <button
