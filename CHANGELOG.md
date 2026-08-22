@@ -1,3 +1,13 @@
+## [2.1.8](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.1.7...v2.1.8) (2026-08-22)
+
+### Bug Fixes
+
+* **settings:** add Preview browser executable row ([8582abc](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/8582abcc9cb95913d2c3b7449be48a5707780a19))
+
+### Documentation
+
+* **changelog:** sync v2.1.7 [skip ci] ([3b86586](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/3b86586491ff2a356b7a147faaccdfc5b8d62621))
+
 ## [2.1.7](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.1.6...v2.1.7) (2026-08-22)
 
 ### Bug Fixes
