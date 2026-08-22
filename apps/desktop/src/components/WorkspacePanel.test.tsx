@@ -547,6 +547,62 @@ describe("WorkspacePanel diff tab", () => {
     expect(screen.queryByText(/no changes/i)).not.toBeInTheDocument();
   });
 
+  it("does not flash the loading skeleton on a repeat fetch after an already-known error", async () => {
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "read_run_config") return Promise.resolve({ run_command: "sh", run_args_prefix: [] });
+      if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
+      return Promise.resolve(null);
+    });
+    mockReadGitDiff.mockRejectedValue(new Error("not a git repository"));
+
+    renderPanel();
+    fireEvent.click(screen.getByText("diff"));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.getByText(/couldn't load diff/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /refresh diff/i }));
+    // The error message stays on screen through the repeat fetch instead of
+    // being replaced by the loading skeleton first, but the fetch is still
+    // marked in flight (button disabled) so a slow/failing retry gives feedback
+    // and can't be click-spammed into more overlapping SSH round-trips.
+    expect(screen.getByText(/couldn't load diff/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/loading diff/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /refresh diff/i })).toBeDisabled();
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.getByText(/couldn't load diff/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /refresh diff/i })).not.toBeDisabled();
+  });
+
+  it("keeps the last 'updated' time once a subsequent refresh fails", async () => {
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "read_run_config") return Promise.resolve({ run_command: "sh", run_args_prefix: [] });
+      if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
+      return Promise.resolve(null);
+    });
+    mockReadGitDiff.mockResolvedValueOnce([{ path: "a.txt", status: "M", hunks: [] }]);
+
+    renderPanel();
+    fireEvent.click(screen.getByText("diff"));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.getByText(/updated/i)).toBeInTheDocument();
+
+    mockReadGitDiff.mockRejectedValueOnce(new Error("not a git repository"));
+    fireEvent.click(screen.getByRole("button", { name: /refresh diff/i }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText(/couldn't load diff/i)).toBeInTheDocument();
+    expect(screen.getByText(/updated/i)).toBeInTheDocument();
+  });
+
   it("refetches with the new scope when a scope control option is clicked", async () => {
     mockInvoke.mockImplementation((cmd: string) => {
       if (cmd === "read_run_config") return Promise.resolve({ run_command: "sh", run_args_prefix: [] });
@@ -770,6 +826,123 @@ describe("WorkspacePanel git-changed watch", () => {
       ([cmd]) => cmd === "start_git_watch" || cmd === "stop_git_watch",
     ).length;
     expect(watchCallsAfterScopeSwitch).toBe(watchCallsBeforeScopeSwitch);
+  });
+
+  it("polls the remote diff every 5s while the diff tab is active, repeatedly", async () => {
+    mockReadRemoteGitDiff.mockResolvedValue([{ path: "a.txt", status: "M", hunks: [] }]);
+
+    renderPanel({ remoteHost: "myserver" });
+    fireEvent.click(screen.getByText("diff"));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    mockReadRemoteGitDiff.mockClear();
+
+    await act(async () => {
+      vi.advanceTimersByTime(5000);
+      await Promise.resolve();
+    });
+    expect(mockReadRemoteGitDiff).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      vi.advanceTimersByTime(5000);
+      await Promise.resolve();
+    });
+    expect(mockReadRemoteGitDiff).toHaveBeenCalledTimes(2);
+
+    expect(mockReadRemoteGitDiff).toHaveBeenCalledWith("myserver", "/home/user/project", "all");
+  });
+
+  it("does not stack overlapping poll requests when a fetch outlives the 5s interval", async () => {
+    let resolveFetch: (files: { path: string; status: string; hunks: never[] }[]) => void;
+    const slowFetch = new Promise<{ path: string; status: string; hunks: never[] }[]>((resolve) => {
+      resolveFetch = resolve;
+    });
+    mockReadRemoteGitDiff.mockReturnValueOnce(Promise.resolve([{ path: "a.txt", status: "M", hunks: [] }]));
+
+    renderPanel({ remoteHost: "myserver" });
+    fireEvent.click(screen.getByText("diff"));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    mockReadRemoteGitDiff.mockClear();
+    mockReadRemoteGitDiff.mockImplementation(() => slowFetch);
+
+    // Two full interval periods elapse while the poll's fetch is still pending —
+    // a fixed-tick setInterval would have fired twice by now.
+    await act(async () => {
+      vi.advanceTimersByTime(10000);
+      await Promise.resolve();
+    });
+    expect(mockReadRemoteGitDiff).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveFetch!([{ path: "b.txt", status: "M", hunks: [] }]);
+      await slowFetch;
+      await Promise.resolve();
+    });
+    expect(mockReadRemoteGitDiff).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps re-arming the poll after a failing fetch instead of stopping", async () => {
+    mockReadRemoteGitDiff.mockResolvedValueOnce([{ path: "a.txt", status: "M", hunks: [] }]);
+
+    renderPanel({ remoteHost: "myserver" });
+    fireEvent.click(screen.getByText("diff"));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    mockReadRemoteGitDiff.mockClear();
+    mockReadRemoteGitDiff.mockRejectedValue(new Error("connection refused"));
+
+    await act(async () => {
+      vi.advanceTimersByTime(5000);
+      await Promise.resolve();
+    });
+    expect(mockReadRemoteGitDiff).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      vi.advanceTimersByTime(5000);
+      await Promise.resolve();
+    });
+    expect(mockReadRemoteGitDiff).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops polling the remote diff once the diff tab is no longer active", async () => {
+    mockReadRemoteGitDiff.mockResolvedValue([{ path: "a.txt", status: "M", hunks: [] }]);
+
+    renderPanel({ remoteHost: "myserver" });
+    fireEvent.click(screen.getByText("diff"));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    fireEvent.click(screen.getByText("tools"));
+    mockReadRemoteGitDiff.mockClear();
+
+    await act(async () => {
+      vi.advanceTimersByTime(10000);
+      await Promise.resolve();
+    });
+
+    expect(mockReadRemoteGitDiff).not.toHaveBeenCalled();
+  });
+
+  it("does not poll a local (non-remote) diff", async () => {
+    mockReadGitDiff.mockResolvedValue([{ path: "a.txt", status: "M", hunks: [] }]);
+
+    renderPanel();
+    fireEvent.click(screen.getByText("diff"));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    mockReadGitDiff.mockClear();
+
+    await act(async () => {
+      vi.advanceTimersByTime(10000);
+      await Promise.resolve();
+    });
+
+    expect(mockReadGitDiff).not.toHaveBeenCalled();
   });
 
   it("refetches with the updated scope on a git-changed event after a scope switch", async () => {
