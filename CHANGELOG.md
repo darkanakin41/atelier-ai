@@ -1,3 +1,13 @@
+## [2.5.3](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.5.2...v2.5.3) (2026-08-22)
+
+### Bug Fixes
+
+* **diff:** distinguish diff loading state from empty state ([dc894f6](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/dc894f6d2ba6c0eb3fb1efcff52a8710105125c4))
+
+### Documentation
+
+* **changelog:** sync v2.5.2 [skip ci] ([f71b724](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/f71b724d9b6435d4e9a7dfc6cd6c21c95f98fe5f))
+
 ## [2.5.2](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.5.1...v2.5.2) (2026-08-22)
 
 ### Bug Fixes
