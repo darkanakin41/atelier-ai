@@ -1,3 +1,13 @@
+## [2.2.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.2.0...v2.2.1) (2026-08-22)
+
+### Bug Fixes
+
+* **desktop:** keep the active workspace mounted behind the Dashboard overlay ([bc4f8df](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/bc4f8df4a5972fcc916d1e097f0993fee50ca550))
+
+### Documentation
+
+* **changelog:** sync v2.2.0 [skip ci] ([e4bef55](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/e4bef555daca665cc8104cdf66442cbd061abcd6))
+
 ## [2.2.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.1.8...v2.2.0) (2026-08-22)
 
 ### Features
