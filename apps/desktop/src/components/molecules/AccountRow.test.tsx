@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import { AccountRow } from "./AccountRow";
 import type { AccountMeta } from "@/lib/claudeAccounts";
 
@@ -33,5 +34,17 @@ describe("AccountRow", () => {
     render(<AccountRow account={account({})} onDelete={onDelete} />);
     await user.click(screen.getByRole("button", { name: "Delete account Work" }));
     expect(onDelete).toHaveBeenCalledOnce();
+  });
+
+  it("does not show a delete error by default", () => {
+    render(<AccountRow account={account({})} onDelete={vi.fn()} />);
+    expect(screen.queryByText("Delete failed.")).not.toBeInTheDocument();
+  });
+
+  it("surfaces a delete error with the failure detail in a tooltip", async () => {
+    render(<AccountRow account={account({})} onDelete={vi.fn()} deleteError={new Error("disk full")} />);
+    const errorEl = screen.getByText("Delete failed.");
+    errorEl.focus();
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("disk full");
   });
 });

@@ -1,9 +1,19 @@
 import { Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { StatusDot } from "@/components/atoms/StatusDot";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { parseError } from "@/lib/error";
 import type { AccountMeta } from "@/lib/claudeAccounts";
 
-export function AccountRow({ account, onDelete }: { account: AccountMeta; onDelete: () => void }) {
+export function AccountRow({
+  account,
+  onDelete,
+  deleteError,
+}: {
+  account: AccountMeta;
+  onDelete: () => void;
+  deleteError?: unknown;
+}) {
   const linked = !!account.email;
 
   return (
@@ -24,6 +34,16 @@ export function AccountRow({ account, onDelete }: { account: AccountMeta; onDele
           </>
         ) : (
           <span className="font-mono text-micro text-subtle-foreground">Not linked yet</span>
+        )}
+        {deleteError != null && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span tabIndex={0} className="w-fit font-mono text-micro text-destructive">
+                Delete failed.
+              </span>
+            </TooltipTrigger>
+            <TooltipContent>{parseError(deleteError)}</TooltipContent>
+          </Tooltip>
         )}
       </div>
       <Button

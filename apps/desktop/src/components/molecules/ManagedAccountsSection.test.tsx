@@ -90,16 +90,31 @@ describe("ManagedAccountsSection", () => {
     expect(mockListLocal).not.toHaveBeenCalled();
   });
 
-  it("deletes a local account and reloads the list", async () => {
+  it("asks for confirmation before deleting a local account, then reloads the list", async () => {
     const user = userEvent.setup();
     render(<ManagedAccountsSection />);
     await screen.findByText("Work");
 
     await user.click(screen.getByRole("button", { name: "Delete account Work" }));
+    expect(mockDeleteLocal).not.toHaveBeenCalled();
+
+    await user.click(await screen.findByRole("button", { name: "Delete" }));
 
     expect(mockDeleteLocal).toHaveBeenCalledWith("acc-1");
     expect(mockDeleteRemote).not.toHaveBeenCalled();
     await waitFor(() => expect(mockListLocal).toHaveBeenCalledTimes(2));
+  });
+
+  it("does not delete the account when the confirmation is cancelled", async () => {
+    const user = userEvent.setup();
+    render(<ManagedAccountsSection />);
+    await screen.findByText("Work");
+
+    await user.click(screen.getByRole("button", { name: "Delete account Work" }));
+    await user.click(await screen.findByRole("button", { name: "Cancel" }));
+
+    expect(mockDeleteLocal).not.toHaveBeenCalled();
+    expect(mockListLocal).toHaveBeenCalledTimes(1);
   });
 
   it("deletes a remote account with the host and reloads the list", async () => {
@@ -108,10 +123,43 @@ describe("ManagedAccountsSection", () => {
     await screen.findByText("Prod");
 
     await user.click(screen.getByRole("button", { name: "Delete account Prod" }));
+    await user.click(await screen.findByRole("button", { name: "Delete" }));
 
     expect(mockDeleteRemote).toHaveBeenCalledWith("prod", "acc-2");
     expect(mockDeleteLocal).not.toHaveBeenCalled();
     await waitFor(() => expect(mockListRemote).toHaveBeenCalledTimes(2));
+  });
+
+  it("surfaces a delete failure in the row instead of throwing", async () => {
+    const user = userEvent.setup();
+    mockDeleteLocal.mockRejectedValue(new Error("account is locked"));
+    render(<ManagedAccountsSection />);
+    await screen.findByText("Work");
+
+    await user.click(screen.getByRole("button", { name: "Delete account Work" }));
+    await user.click(await screen.findByRole("button", { name: "Delete" }));
+
+    const errorEl = await screen.findByText("Delete failed.");
+    errorEl.focus();
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("account is locked");
+    expect(mockListLocal).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears a previous delete error once a retry succeeds", async () => {
+    const user = userEvent.setup();
+    mockDeleteLocal.mockRejectedValueOnce(new Error("account is locked"));
+    render(<ManagedAccountsSection />);
+    await screen.findByText("Work");
+
+    await user.click(screen.getByRole("button", { name: "Delete account Work" }));
+    await user.click(await screen.findByRole("button", { name: "Delete" }));
+    await screen.findByText("Delete failed.");
+
+    await user.click(screen.getByRole("button", { name: "Delete account Work" }));
+    await user.click(await screen.findByRole("button", { name: "Delete" }));
+
+    await waitFor(() => expect(screen.queryByText("Delete failed.")).not.toBeInTheDocument());
+    await waitFor(() => expect(mockListLocal).toHaveBeenCalledTimes(2));
   });
 
   it("opens the AddAccountDialog when 'Add account' is clicked", async () => {

@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { AccountRow } from "@/components/molecules/AccountRow";
 import { AsyncStatusIndicator } from "@/components/molecules/AsyncStatusIndicator";
 import { AddAccountDialog } from "@/components/organisms/AddAccountDialog";
+import { useConfirm } from "@/lib/useConfirm";
 import {
   listLocalAccounts,
   listRemoteAccounts,
@@ -16,14 +17,33 @@ import { useAsyncList } from "@/lib/useAsyncList";
 // undefined host = this machine; otherwise an SSH host alias.
 export function ManagedAccountsSection({ host }: { host?: string }) {
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [deleteErrors, setDeleteErrors] = useState<Record<string, unknown>>({});
+  const { confirm, confirmDialogJsx } = useConfirm();
 
   const load = useCallback(() => (host ? listRemoteAccounts(host) : listLocalAccounts()), [host]);
   const { data: accounts, status, error, reload } = useAsyncList<AccountMeta>(load);
 
   const handleDelete = async (id: string) => {
-    if (host) await deleteRemoteAccount(host, id);
-    else await deleteLocalAccount(id);
-    reload();
+    const ok = await confirm({
+      title: "Delete this account?",
+      description:
+        "Atelier deletes its saved copy of this login. Sessions using it will fall back to whatever account is currently active on this machine.",
+      confirmLabel: "Delete",
+      destructive: true,
+    });
+    if (!ok) return;
+
+    setDeleteErrors((prev) => {
+      const { [id]: _removed, ...rest } = prev;
+      return rest;
+    });
+    try {
+      if (host) await deleteRemoteAccount(host, id);
+      else await deleteLocalAccount(id);
+      reload();
+    } catch (e) {
+      setDeleteErrors((prev) => ({ ...prev, [id]: e }));
+    }
   };
 
   return (
@@ -34,7 +54,12 @@ export function ManagedAccountsSection({ host }: { host?: string }) {
         <AsyncStatusIndicator status="error" error={error} />
       ) : (
         accounts.map((a) => (
-          <AccountRow key={a.id} account={a} onDelete={() => void handleDelete(a.id)} />
+          <AccountRow
+            key={a.id}
+            account={a}
+            onDelete={() => void handleDelete(a.id)}
+            deleteError={deleteErrors[a.id]}
+          />
         ))
       )}
       <Button variant="ghost" size="xs" onClick={() => setDialogOpen(true)} className="self-start">
@@ -46,6 +71,7 @@ export function ManagedAccountsSection({ host }: { host?: string }) {
         host={host}
         onAccountAdded={() => reload()}
       />
+      {confirmDialogJsx}
     </div>
   );
 }
