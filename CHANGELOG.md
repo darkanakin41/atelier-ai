@@ -1,3 +1,13 @@
+## [2.4.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.4.0...v2.4.1) (2026-08-22)
+
+### Bug Fixes
+
+* **desktop:** show staged changes in the diff panel ([ae55957](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/ae559572b411cbedf7b90b3c43f61f3c7858fa47))
+
+### Documentation
+
+* **changelog:** sync v2.4.0 [skip ci] ([4f366bd](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/4f366bdbdd1be556a6644ef898a1d9168064bf79))
+
 ## [2.4.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.3.4...v2.4.0) (2026-08-22)
 
 ### Features
