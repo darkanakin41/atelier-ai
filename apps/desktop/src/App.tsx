@@ -19,7 +19,7 @@ import { ImportWorkspaceButton } from "@/components/atoms/ImportWorkspaceButton"
 import { WorkspacePanel } from "@/components/WorkspacePanel";
 import { ResizeHandle } from "@/components/atoms/ResizeHandle";
 import { useThemeVars } from "@/lib/useThemeVars";
-import { collectLeaves } from "@/lib/paneTree";
+import { collectLeaves, resolveActiveModel } from "@/lib/paneTree";
 import { WorkspacePaneLayer } from "@/components/organisms/WorkspacePaneLayer";
 import { computeDropZone } from "@/lib/dropZone";
 import { useConfirmedPaneClose } from "@/lib/useConfirmedPaneClose";
@@ -53,6 +53,7 @@ import { useWorkspaces, useActiveWorkspace, useActiveLayout, useBlockedSessionCo
 import { useProjects } from "@/store/projects";
 import { useSettings } from "@/store/settings";
 import { useClaudeAccounts } from "@/store/claudeAccounts";
+import { useActiveAccountLabel } from "@/lib/useActiveAccountLabel";
 import { hostKeyFor, hasLiveAgentSessionsOnHost, confirmAccountSwitchIfNeeded } from "@/lib/accountSwitchWarning";
 import { openFolderAsWorkspace } from "@/lib/openFolderWorkspace";
 import type { LaunchOptions } from "@/lib/agents";
@@ -132,6 +133,19 @@ function App() {
   const { requestClose: requestClosePane, confirmDialogJsx: closePaneConfirmDialogJsx } = useConfirmedPaneClose();
   const { confirm: confirmAccountSwitch, confirmDialogJsx: accountSwitchConfirmDialogJsx } = useConfirm();
   const hostActiveAccount = useClaudeAccounts((s) => s.hostActiveAccount);
+  const activeHostKey = hostKeyFor(activeWorkspace?.remoteHost);
+  // hostActiveAccount is the same advisory, may-go-stale mapping the account-switch
+  // warning uses (see store/claudeAccounts.ts) — last known, not a live read of the
+  // host's actual credentials file.
+  const activeAccountId = hostActiveAccount[activeHostKey];
+  const activeAccountLabel = useActiveAccountLabel(activeWorkspace?.remoteHost, activeAccountId);
+  const activeIdentity = activeAccountLabel ? `${activeAccountLabel}@${activeHostKey}` : undefined;
+
+  const activeSessionModel = useMemo(
+    () => resolveActiveModel(activeLayout, activeWorkspace?.launchDefaults?.model),
+    [activeLayout, activeWorkspace],
+  );
+
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -752,7 +766,8 @@ function App() {
 
             <StatusBar
               sessionCount={activeLayout ? collectLeaves(activeLayout.root).length : 0}
-              activeModel={activeWorkspace?.launchDefaults?.model}
+              activeModel={activeSessionModel}
+              activeIdentity={activeIdentity}
               blockedCount={blockedSessionCount}
             />
 

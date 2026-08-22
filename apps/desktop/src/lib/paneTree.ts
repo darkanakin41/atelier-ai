@@ -16,6 +16,19 @@ export function findLeaf(node: PaneNode | null, sessionId: string): LeafNode | u
   return collectLeaves(node).find((l) => l.session.sessionId === sessionId);
 }
 
+// The model actually driving the focused pane: its own launch override when
+// one was resolved at spawn time, otherwise the workspace's launch default —
+// a non-agent pane (no launchOptions) or a plain override-less agent pane both
+// fall through to that default rather than rendering blank.
+export function resolveActiveModel(
+  layout: WorkspaceLayout | undefined,
+  fallbackModel: string | undefined,
+): string | undefined {
+  if (!layout) return undefined;
+  const leaf = findLeaf(layout.root, layout.activeSessionId);
+  return leaf?.session.launchOptions?.model || fallbackModel;
+}
+
 // Reverse-lookup a live PTY id back to the workspace/session leaf that owns it,
 // across every open workspace's layout — not just the active one. Used wherever
 // something needs to act on a session by its Rust-side ptyId alone (background

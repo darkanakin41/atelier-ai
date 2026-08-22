@@ -28,6 +28,16 @@ describe("StatusBar", () => {
     expect(screen.queryByText(/model:/)).toBeNull();
   });
 
+  it("renders the active identity chip when provided", () => {
+    render(<StatusBar sessionCount={0} activeIdentity="Work@local" />);
+    expect(screen.getByText("Work@local")).toBeDefined();
+  });
+
+  it("omits the identity chip when not provided", () => {
+    render(<StatusBar sessionCount={0} />);
+    expect(screen.queryByText(/@/)).toBeNull();
+  });
+
   it("omits the blocked chip when blockedCount is 0 or omitted", () => {
     render(<StatusBar sessionCount={0} />);
     expect(screen.queryByText(/need you/)).toBeNull();
