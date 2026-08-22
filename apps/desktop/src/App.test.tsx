@@ -100,6 +100,7 @@ const mockStore = vi.hoisted(() => ({
   panelRevealRequest: {} as Record<string, number>,
   focusNextBlockedSession: vi.fn(),
   focusPreviousBlockedSession: vi.fn(),
+  jumpToSession: vi.fn(),
   blockedSessionCount: 0,
   blockedQueue: [] as { workspaceId: string; sessionId: string }[],
 }));
@@ -113,6 +114,9 @@ vi.mock("@/store/workspaces", () => ({
   useActiveLayout: () => (mockStore.activeId ? mockStore.layouts[mockStore.activeId] : undefined),
   useBlockedSessionCount: () => mockStore.blockedSessionCount,
   collectBlockedQueue: () => mockStore.blockedQueue,
+  // useTraySync's unread scan — no test here exercises unread tray state,
+  // so an empty result (no unread sessions) is the correct default.
+  collectSessionIds: () => [],
 }));
 
 vi.mock("@/store/sessionMru", () => ({

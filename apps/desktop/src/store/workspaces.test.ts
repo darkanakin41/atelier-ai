@@ -31,7 +31,7 @@ const { mockToast } = vi.hoisted(() => ({
 }));
 vi.mock("sonner", () => ({ toast: mockToast }));
 
-const { useWorkspaces, useActiveWorkspace, useActiveLayout, useBlockedSessionCount, useLastFocusedTerminalPane, collectBlockedQueue, findOrCreateProjectByFolder } =
+const { useWorkspaces, useActiveWorkspace, useActiveLayout, useBlockedSessionCount, useLastFocusedTerminalPane, collectBlockedQueue, collectSessionIds, findOrCreateProjectByFolder } =
   await import("./workspaces");
 const { useProjects } = await import("./projects");
 
@@ -2895,6 +2895,42 @@ describe("useWorkspaces.focusPreviousBlockedSession", () => {
 
     expect(returned).toBe(false);
     expect(layoutOf("ws-1").activeSessionId).toBe(only);
+  });
+});
+
+describe("collectSessionIds", () => {
+  it("returns an empty array when no workspace has a layout", () => {
+    const ws = makeWs({ id: "ws-1" });
+    expect(collectSessionIds([ws], {}, () => true)).toEqual([]);
+  });
+
+  it("filters leaves across every workspace by the given predicate", () => {
+    const ws1 = makeWs({ id: "ws-1" });
+    const ws2 = makeWs({ id: "ws-2" });
+    useWorkspaces.setState({
+      workspaces: [ws1, ws2],
+      activeId: "ws-1",
+      layouts: {
+        "ws-1": { root: null, activeSessionId: "" },
+        "ws-2": { root: null, activeSessionId: "" },
+      },
+      loaded: true,
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().addSession("ws-1");
+    useWorkspaces.getState().addSession("ws-2");
+    const [s1] = leavesOf("ws-1").map((l) => l.session.sessionId);
+    const [s2] = leavesOf("ws-2").map((l) => l.session.sessionId);
+    useWorkspaces.getState().applySessionEvent("ws-1", s1, "blocked");
+    // ws-2's session is left at its default (non-blocked) status.
+
+    const ids = collectSessionIds(
+      useWorkspaces.getState().workspaces,
+      useWorkspaces.getState().layouts,
+      (session) => session.status === "blocked",
+    );
+
+    expect(ids).toEqual([{ workspaceId: "ws-1", sessionId: s1 }]);
+    expect(s2).toBeDefined();
   });
 });
 

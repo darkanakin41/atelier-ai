@@ -406,6 +406,24 @@ function sessionCountOf(root: PaneNode | null): number {
   return collectLeaves(root).length;
 }
 
+// Every leaf, across every open workspace, whose session matches `predicate`
+// — in workspace/leaf order. Shared by collectBlockedQueue and (in
+// lib/useTraySync.ts) the tray's unread-session scan, so both traversals
+// can't drift apart.
+export function collectSessionIds(
+  workspaces: Workspace[],
+  layouts: Record<string, WorkspaceLayout>,
+  predicate: (session: Session) => boolean,
+): { workspaceId: string; sessionId: string }[] {
+  return workspaces.flatMap((ws) => {
+    const layout = layouts[ws.id];
+    if (!layout) return [];
+    return collectLeaves(layout.root)
+      .filter((l) => predicate(l.session))
+      .map((l) => ({ workspaceId: ws.id, sessionId: l.session.sessionId }));
+  });
+}
+
 // Every blocked session across every open workspace, in workspace/leaf order —
 // the shared queue focusNextBlockedSession/focusPreviousBlockedSession cycle
 // through and the toolbar position indicator is derived from.
@@ -413,13 +431,7 @@ export function collectBlockedQueue(
   workspaces: Workspace[],
   layouts: Record<string, WorkspaceLayout>,
 ): { workspaceId: string; sessionId: string }[] {
-  return workspaces.flatMap((ws) => {
-    const layout = layouts[ws.id];
-    if (!layout) return [];
-    return collectLeaves(layout.root)
-      .filter((l) => l.session.status === "blocked")
-      .map((l) => ({ workspaceId: ws.id, sessionId: l.session.sessionId }));
-  });
+  return collectSessionIds(workspaces, layouts, (session) => session.status === "blocked");
 }
 
 // Shared cycling logic for focusNextBlockedSession/focusPreviousBlockedSession —
