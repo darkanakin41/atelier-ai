@@ -111,6 +111,7 @@ export function WorkspacePanel({
   const [gitStatus, setGitStatus] = useState<Record<string, string>>({});
   const [diffSection, setDiffSection] = useState<SectionState<FileDiff[]>>(idle);
   const [diffScope, setDiffScope] = useState<DiffScope>("all");
+  const [diffUpdatedAt, setDiffUpdatedAt] = useState<number | null>(null);
 
   // Fetch OS run-config once — it's a pure constant on the Rust side
   useEffect(() => {
@@ -146,16 +147,23 @@ export function WorkspacePanel({
   const fetchGitDiff = useCallback(() => {
     const requestId = ++diffRequestIdRef.current;
     const applyIfCurrent = (files: FileDiff[]) => {
-      if (diffRequestIdRef.current === requestId) setDiffSection({ status: "done", data: files, error: null });
+      if (diffRequestIdRef.current === requestId) {
+        setDiffSection({ status: "done", data: files, error: null });
+        setDiffUpdatedAt(Date.now());
+      }
     };
     const applyErrorIfCurrent = (e: unknown) => {
       if (diffRequestIdRef.current === requestId) setDiffSection({ status: "error", data: null, error: parseError(e) });
     };
-    setDiffSection((prev) => ({ status: "loading", data: prev.data, error: null }));
+    // Carry the previous error forward into "loading" (rather than clearing it) so
+    // DiffPanel can keep showing "Couldn't load diff." through a repeat fetch — a
+    // persistently unreachable remote host would otherwise flicker skeleton <-> error
+    // every 5s — while still marking the fetch in flight (button disabled).
+    setDiffSection((prev) => ({ status: "loading", data: prev.data, error: prev.error }));
     const fetcher = remoteHost
       ? readRemoteGitDiff(remoteHost, folder, diffScope)
       : readGitDiff(folder, diffScope);
-    fetcher.then(applyIfCurrent).catch(applyErrorIfCurrent);
+    return fetcher.then(applyIfCurrent).catch(applyErrorIfCurrent);
   }, [folder, remoteHost, diffScope]);
   // Scope toggling changes fetchGitDiff's identity on every click; keep the
   // git-watch effect below off that churn (it would otherwise tear down and
@@ -176,6 +184,7 @@ export function WorkspacePanel({
     setGitStatus({});
     setDiffSection(idle());
     setDiffScope("all");
+    setDiffUpdatedAt(null);
     // Invalidate any in-flight diff fetch from the previous workspace so it
     // can't repopulate diffSection after this reset.
     diffRequestIdRef.current++;
@@ -213,6 +222,29 @@ export function WorkspacePanel({
       unlistenPromise.then((fn) => fn());
     };
   }, [folder, remoteHost, fetchGitStatus]);
+
+  // Remote workspaces have no filesystem watcher (SSH can't push change
+  // events), so poll the diff instead — only while the diff tab is the one
+  // actually visible, to keep the SSH round-trip cost bounded. Re-arms only
+  // after the previous fetch settles (rather than a fixed-tick setInterval)
+  // so a slow/hung SSH round-trip can't stack up overlapping requests.
+  useEffect(() => {
+    if (!remoteHost) return;
+    if (activeTab !== "diff") return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const scheduleNext = () => {
+      timer = setTimeout(async () => {
+        await fetchGitDiffRef.current();
+        if (!cancelled) scheduleNext();
+      }, 5000);
+    };
+    scheduleNext();
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [remoteHost, activeTab]);
 
   const handleToggleSection = (section: "npm" | "make") => {
     const wasCollapsed = collapsedGroups.has(section);
@@ -439,8 +471,11 @@ export function WorkspacePanel({
         <DiffPanel
           files={diffSection.data}
           status={diffSection.status}
+          error={diffSection.error}
           scope={diffScope}
           onScopeChange={setDiffScope}
+          updatedAt={diffUpdatedAt}
+          onRefresh={fetchGitDiff}
         />
       </div>
       {/* Preview tab — floating-browser controls only; the rendered page itself
