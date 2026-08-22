@@ -305,6 +305,7 @@ type State = {
   applySessionEvent: (workspaceId: string, sessionId: string, event: SessionEvent) => void;
   clearSessionUnread: (workspaceId: string, sessionId: string) => void;
   clearSessionsUnread: (pairs: { workspaceId: string; sessionId: string }[]) => void;
+  restoreSessionsUnread: (pairs: { workspaceId: string; sessionId: string }[]) => void;
   updateLiveCwd: (workspaceId: string, sessionId: string, cwd: string) => void;
   markShellReady: (workspaceId: string, sessionId: string) => void;
   renameSession: (workspaceId: string, sessionId: string, name: string) => void;
@@ -481,6 +482,25 @@ async function toggleFlag(
   );
   set({ workspaces: next });
   await persistCache(next);
+}
+
+// Shared by clearSessionsUnread/restoreSessionsUnread below — same
+// walk/copy-on-write shape, only the target `unread` value differs.
+function setSessionsUnread(
+  layouts: Record<string, WorkspaceLayout>,
+  pairs: { workspaceId: string; sessionId: string }[],
+  unread: boolean,
+): Record<string, WorkspaceLayout> {
+  let next = layouts;
+  for (const { workspaceId, sessionId } of pairs) {
+    const layout = next[workspaceId];
+    if (!layout || !layout.root) continue;
+    const root = replaceSession(layout.root, sessionId, (sess) => (Boolean(sess.unread) === unread ? sess : { ...sess, unread }));
+    if (root === layout.root) continue;
+    if (next === layouts) next = { ...layouts };
+    next[workspaceId] = { ...layout, root };
+  }
+  return next;
 }
 
 function toggleSessionField<F extends "flagged" | "muted" | "handoffNote">(
@@ -1107,21 +1127,23 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
   // so markAllRead doesn't rebuild the tree once per event.
   clearSessionsUnread: (pairs) => {
     set((s) => {
-      let layouts = s.layouts;
-      for (const { workspaceId, sessionId } of pairs) {
-        const layout = layouts[workspaceId];
-        if (!layout || !layout.root) continue;
-        const root = replaceSession(layout.root, sessionId, (sess) => (sess.unread ? { ...sess, unread: false } : sess));
-        if (root === layout.root) continue;
-        if (layouts === s.layouts) layouts = { ...s.layouts };
-        layouts[workspaceId] = { ...layout, root };
-      }
+      const layouts = setSessionsUnread(s.layouts, pairs, false);
       return layouts === s.layouts ? s : { layouts };
     });
   },
 
   clearSessionUnread: (workspaceId, sessionId) => {
     get().clearSessionsUnread([{ workspaceId, sessionId }]);
+  },
+
+  // The undo counterpart to clearSessionsUnread — lets restoring a cleared
+  // notification log also re-light the sidebar dot for the sessions its
+  // still-unread events pointed at, instead of coming back looking read.
+  restoreSessionsUnread: (pairs) => {
+    set((s) => {
+      const layouts = setSessionsUnread(s.layouts, pairs, true);
+      return layouts === s.layouts ? s : { layouts };
+    });
   },
 
   updateLiveCwd: (workspaceId, sessionId, cwd) => {

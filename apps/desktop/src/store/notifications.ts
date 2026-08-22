@@ -59,6 +59,7 @@ type State = {
   markSessionRead: (workspaceId: string, sessionId: string) => void;
   dismiss: (id: string) => void;
   clear: () => void;
+  restore: (events: NotificationEvent[]) => void;
 };
 
 export const useNotifications = create<State>((set, get) => ({
@@ -126,7 +127,39 @@ export const useNotifications = create<State>((set, get) => ({
     set({ events: [] });
     if (pairs.length > 0) useWorkspaces.getState().clearSessionsUnread(pairs);
   },
+
+  // The undo side of Clear all. Symmetric with clear(): that empties the log
+  // and clears the unread dot for every session it pointed at, so this puts
+  // the events back and re-lights the dot for the still-unread ones —
+  // otherwise every restored row would come back looking already read.
+  restore: (events) => {
+    set((s) => {
+      const existingIds = new Set(s.events.map((e) => e.id));
+      const merged = [...s.events, ...events.filter((e) => !existingIds.has(e.id))];
+      merged.sort((a, b) => b.timestamp - a.timestamp);
+      return { events: merged.slice(0, MAX_EVENTS) };
+    });
+    const pairs = events.filter((e) => !e.read && e.paneId).map((e) => ({ workspaceId: e.workspaceId, sessionId: e.paneId! }));
+    if (pairs.length > 0) useWorkspaces.getState().restoreSessionsUnread(pairs);
+  },
 }));
+
+// A row is a point-in-time snapshot of a status transition (event.type). A
+// "blocked"/"done" row goes stale once its session resumes active work — a
+// fresh "working" transition (answering the prompt, or submitting a new one)
+// is the only thing that means "you've moved past this," per reduceStatus in
+// sessionStatus.ts. Comparing against status equality directly would be wrong:
+// a "done" session naturally settles to "idle" the moment it's merely viewed
+// (see the focused case in reduceStatus), with no new work having happened —
+// that must not read as stale. "exited" rows are never stale (a session can't
+// leave "exited"), and an event with no resolvable session (dismissed pane,
+// no paneId) can't have moved on either.
+export function isEventStale(event: NotificationEvent, layouts: Record<string, WorkspaceLayout>): boolean {
+  if (!event.paneId) return false;
+  if (event.type !== "blocked" && event.type !== "done") return false;
+  const leaf = findLeaf(layouts[event.workspaceId]?.root ?? null, event.paneId);
+  return leaf?.session.status === "working";
+}
 
 // event.read is the floor: once an event is marked read it stays read even if
 // its session goes unread again later (a fresh transition pushes its own new,
@@ -136,9 +169,12 @@ export const useNotifications = create<State>((set, get) => ({
 // which clears session.unread without going through the bell — clears the
 // badge too, instead of leaving a bell event stuck unread forever. An event
 // with no resolvable session (dismissed pane, no paneId) falls back to its own
-// `read` flag alone.
+// `read` flag alone. A stale event never counts as unread — it renders struck
+// through precisely because it no longer describes the session's live state,
+// so it must not still light the badge it would otherwise contribute to.
 export function isEventUnread(event: NotificationEvent, layouts: Record<string, WorkspaceLayout>): boolean {
   if (event.read) return false;
+  if (isEventStale(event, layouts)) return false;
   const leaf = event.paneId ? findLeaf(layouts[event.workspaceId]?.root ?? null, event.paneId) : undefined;
   return leaf ? Boolean(leaf.session.unread) : true;
 }
