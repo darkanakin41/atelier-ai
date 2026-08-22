@@ -1,3 +1,13 @@
+## [2.5.2](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.5.1...v2.5.2) (2026-08-22)
+
+### Bug Fixes
+
+* **desktop:** surface the active Claude account and resolved model in the status bar ([8216a81](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/8216a81ac6277043a423cdf10451be7034257c35))
+
+### Documentation
+
+* **changelog:** sync v2.5.1 [skip ci] ([75095a2](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/75095a2d269bea0f88366f7982b066db90800b57))
+
 ## [2.5.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.5.0...v2.5.1) (2026-08-22)
 
 ### Bug Fixes
