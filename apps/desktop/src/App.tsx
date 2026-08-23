@@ -38,6 +38,7 @@ import { useNotificationWatcher } from "@/lib/useNotificationWatcher";
 import { useGlobalStatusListener } from "@/lib/globalStatusListener";
 import { useGlobalExitListener } from "@/lib/globalExitListener";
 import { useResizeMode } from "@/lib/useResizeMode";
+import { useWorkspaceScopedLayoutField } from "@/lib/useWorkspaceScopedLayoutField";
 import { useAppBootstrap } from "@/lib/useAppBootstrap";
 import { useGlobalShortcuts } from "@/lib/useGlobalShortcuts";
 import { useTrayLifecycle } from "@/lib/useTrayLifecycle";
@@ -148,8 +149,17 @@ function App() {
 
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [panelCollapsed, setPanelCollapsed] = useState(true);
+  const layout = useSettings((s) => s.layout);
+  const updateLayout = useSettings((s) => s.updateLayout);
+  const sidebarCollapsed = layout.sidebarCollapsed;
+  // Collapsed by default with no active workspace; otherwise scoped to the
+  // active workspace so toggling the panel in one workspace doesn't open it
+  // in another (#274).
+  const [panelCollapsed, setPanelCollapsed] = useWorkspaceScopedLayoutField(
+    "panelCollapsedByWorkspace",
+    activeId,
+    true,
+  );
   // Keyed by workspace id, not just the counter value — switching activeId to
   // a workspace whose panelRevealRequest happens to differ from the previous
   // workspace's must not itself read as a reveal request.
@@ -157,12 +167,19 @@ function App() {
   useEffect(() => {
     const prev = panelRevealRequestRef.current;
     if (prev.workspaceId === activeId && panelRevealRequest !== prev.value) {
-      setPanelCollapsed(false);
+      setPanelCollapsed(() => false);
     }
     panelRevealRequestRef.current = { workspaceId: activeId, value: panelRevealRequest };
-  }, [activeId, panelRevealRequest]);
+  }, [activeId, panelRevealRequest, setPanelCollapsed]);
   const [fullscreenSessionId, setFullscreenSessionId] = useState<string | undefined>(undefined);
-  const [mainView, setMainView] = useState<MainView>({ kind: "workspace" });
+  const mainView = layout.mainView;
+  const setMainView = useCallback(
+    (updater: MainView | ((prev: MainView) => MainView)) => {
+      const next = typeof updater === "function" ? updater(useSettings.getState().layout.mainView) : updater;
+      void updateLayout({ mainView: next });
+    },
+    [updateLayout],
+  );
   const isWorkspaceView = mainView.kind === "workspace";
   const viewingProject = useProjects((s) =>
     mainView.kind === "project" ? s.projects.find((p) => p.id === mainView.projectId) : undefined,
@@ -173,7 +190,7 @@ function App() {
 
   const closeMainView = useCallback(
     () => setMainView((v) => (v.kind === "workspace" ? v : { kind: "workspace" })),
-    [],
+    [setMainView],
   );
   // Shared by SettingsScreen/CommandPalette/ShortcutsModal's onClose — only
   // refocus the terminal when the workspace view is what's left showing;
@@ -188,10 +205,10 @@ function App() {
   );
   const openSettings = useCallback((tab?: string) => {
     setMainView({ kind: "settings", tab: tab ?? "general" });
-  }, []);
+  }, [setMainView]);
   const openProject = useCallback((projectId: string) => {
     setMainView({ kind: "project", projectId });
-  }, []);
+  }, [setMainView]);
   const handleOpenWorkspace = useCallback(
     (id: string) => {
       setMainView({ kind: "workspace" });
@@ -202,7 +219,7 @@ function App() {
   // Leaves activeId untouched — see the Dashboard overlay's render comment below.
   const goToDashboard = useCallback(() => {
     setMainView({ kind: "dashboard" });
-  }, []);
+  }, [setMainView]);
   // Jumping to a blocked session focuses it in its workspace, but that
   // workspace stays hidden behind the Dashboard/Settings/Project overlay
   // unless the jump also returns to the workspace view.
@@ -244,7 +261,7 @@ function App() {
 
   const resetSettingsTab = useCallback(() => {
     setMainView((v) => (v.kind === "settings" ? { ...v, tab: SETTINGS_TABS[0].id } : v));
-  }, []);
+  }, [setMainView]);
 
   const breadcrumbSegments = useMemo(
     () =>
@@ -278,18 +295,36 @@ function App() {
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     }
   }, [mainView.kind, setResizeMode]);
-  const [sidebarWidth, setSidebarWidth] = useState(320);
-  const [panelWidth, setPanelWidth] = useState(320);
+  const sidebarWidth = layout.sidebarWidth;
+  const panelWidth = layout.panelWidth;
   const COLLAPSED_SIDEBAR_WIDTH = 48;
   const effectiveSidebarWidth = sidebarCollapsed ? COLLAPSED_SIDEBAR_WIDTH : sidebarWidth;
 
-  const handleSidebarResize = useCallback((delta: number) => {
-    setSidebarWidth((w) => Math.max(140, Math.min(400, w + delta)));
-  }, []);
+  const setSidebarCollapsed = useCallback(
+    (updater: (prev: boolean) => boolean) => {
+      void updateLayout({ sidebarCollapsed: updater(useSettings.getState().layout.sidebarCollapsed) });
+    },
+    [updateLayout],
+  );
 
-  const handlePanelResize = useCallback((delta: number) => {
-    setPanelWidth((w) => Math.max(220, Math.min(Math.floor(window.innerWidth / 2), w - delta)));
-  }, []);
+  const handleSidebarResize = useCallback(
+    (delta: number) => {
+      const current = useSettings.getState().layout.sidebarWidth;
+      void updateLayout({ sidebarWidth: Math.max(140, Math.min(400, current + delta)) }, { debounce: true });
+    },
+    [updateLayout],
+  );
+
+  const handlePanelResize = useCallback(
+    (delta: number) => {
+      const current = useSettings.getState().layout.panelWidth;
+      void updateLayout(
+        { panelWidth: Math.max(220, Math.min(Math.floor(window.innerWidth / 2), current - delta)) },
+        { debounce: true },
+      );
+    },
+    [updateLayout],
+  );
 
   // Swapping credentials for a workspace's account changes the shared identity
   // for every process on that host — warn before launching (or re-launching)

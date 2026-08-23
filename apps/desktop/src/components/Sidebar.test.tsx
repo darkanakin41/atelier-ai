@@ -61,6 +61,7 @@ vi.mock("@/components/ui/context-menu", () => ({
 }));
 
 import React from "react";
+import { useSettings } from "@/store/settings";
 import { Sidebar } from "./Sidebar";
 
 let mockWorkspaces: Workspace[] = [];
@@ -121,6 +122,9 @@ beforeEach(() => {
   mockOpen.mockClear();
   mockAggregateStatus.mockReset().mockReturnValue("idle");
   mockCountByStatus.mockClear();
+  useSettings.setState({
+    layout: { ...useSettings.getState().layout, collapsedSidebarGroups: [] },
+  });
 });
 
 describe("Sidebar (collapsed)", () => {
@@ -487,6 +491,18 @@ describe("Sidebar (expanded) grouping", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Expand" }));
     expect(container.querySelector('[data-ws-id="ws-1"]')).toBeInTheDocument();
+  });
+
+  it("persists a collapsed group across a remount (#274)", () => {
+    mockWorkspaces = [makeWorkspace({ id: "ws-1", folder: "/home/me/atelier-ai" })];
+    const { container, unmount } = render(<Sidebar {...EXPANDED_PROPS} />);
+    fireEvent.click(screen.getByRole("button", { name: "Collapse" }));
+    expect(container.querySelector('[data-ws-id="ws-1"]')).not.toBeInTheDocument();
+    unmount();
+
+    const { container: remounted } = render(<Sidebar {...EXPANDED_PROPS} />);
+    expect(screen.getByRole("button", { name: "Expand" })).toBeInTheDocument();
+    expect(remounted.querySelector('[data-ws-id="ws-1"]')).not.toBeInTheDocument();
   });
 
   it("group toggle exposes aria-expanded and aria-controls pointing at the workspace list's id", () => {

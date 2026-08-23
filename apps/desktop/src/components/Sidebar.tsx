@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, useCallback } from "react";
 import { Search } from "lucide-react";
 import {
   ContextMenu,
@@ -12,6 +12,7 @@ import { WorkspaceContextMenu } from "@/components/molecules/WorkspaceContextMen
 import { cn } from "@/lib/utils";
 import { useWorkspaces, type Workspace } from "@/store/workspaces";
 import { useProjects } from "@/store/projects";
+import { useSettings } from "@/store/settings";
 import { aggregateStatus, countByStatus, type SessionStatus } from "@/lib/sessionStatus";
 import { collectLeaves } from "@/lib/paneTree";
 import { sortWorkspaces, attentionSummary, attentionTotal } from "@/lib/workspaceSort";
@@ -47,17 +48,20 @@ export function Sidebar({
   const layouts = useWorkspaces((s) => s.layouts);
   const projects = useProjects((s) => s.projects);
   const [filter, setFilter] = useState("");
-  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
+  const collapsedSidebarGroups = useSettings((s) => s.layout.collapsedSidebarGroups);
+  const updateLayout = useSettings((s) => s.updateLayout);
+  const collapsedGroups = useMemo(() => new Set(collapsedSidebarGroups), [collapsedSidebarGroups]);
   const reducedMotion = useReducedMotion();
 
-  function toggleGroup(key: string) {
-    setCollapsedGroups((prev) => {
-      const next = new Set(prev);
+  const toggleGroup = useCallback(
+    (key: string) => {
+      const next = new Set(useSettings.getState().layout.collapsedSidebarGroups);
       if (next.has(key)) next.delete(key);
       else next.add(key);
-      return next;
-    });
-  }
+      void updateLayout({ collapsedSidebarGroups: Array.from(next) });
+    },
+    [updateLayout],
+  );
 
   function renderRow(ws: Workspace, i: number) {
     const sessions = sessionsById.get(ws.id) ?? [];

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 const { mockGet, mockSet, mockSave, mockSetSentryEnabled } = vi.hoisted(() => ({
   mockGet: vi.fn(),
@@ -31,6 +31,16 @@ const DEFAULT_NOTIFICATIONS = {
   sound: false,
 };
 
+const DEFAULT_LAYOUT = {
+  sidebarWidth: 320,
+  panelWidth: 320,
+  sidebarCollapsed: false,
+  collapsedSidebarGroups: [] as string[],
+  mainView: { kind: "workspace" as const },
+  panelCollapsedByWorkspace: {} as Record<string, boolean>,
+  panelActiveTabByWorkspace: {} as Record<string, string>,
+};
+
 beforeEach(() => {
   useSettings.setState({
     defaultAgentId: "claude" as const,
@@ -38,6 +48,7 @@ beforeEach(() => {
     notifications: DEFAULT_NOTIFICATIONS,
     defaultLaunchOptions: { model: "sonnet", planMode: false },
     telemetryEnabled: false,
+    layout: DEFAULT_LAYOUT,
     loaded: false,
   });
   mockGet.mockReset();
@@ -113,6 +124,7 @@ describe("useSettings.update", () => {
       previewBrowserPath: undefined,
       telemetryEnabled: false,
       lastSeenVersion: undefined,
+      layout: DEFAULT_LAYOUT,
     });
   });
 
@@ -247,5 +259,204 @@ describe("lastSeenVersion", () => {
     mockGet.mockResolvedValueOnce({ lastSeenVersion: "2.0.15" });
     await useSettings.getState().load();
     expect(useSettings.getState().lastSeenVersion).toBe("2.0.15");
+  });
+});
+
+describe("layout", () => {
+  it("defaults to the collapsed panel, expanded sidebar, workspace view", () => {
+    expect(useSettings.getState().layout).toEqual(DEFAULT_LAYOUT);
+  });
+
+  it("load() merges a partial saved layout with defaults", async () => {
+    mockGet.mockResolvedValue({ layout: { sidebarWidth: 260, sidebarCollapsed: true } });
+    await useSettings.getState().load();
+    expect(useSettings.getState().layout).toEqual({
+      ...DEFAULT_LAYOUT,
+      sidebarWidth: 260,
+      sidebarCollapsed: true,
+    });
+  });
+
+  it("load() restores a fully populated saved layout", async () => {
+    const saved = {
+      sidebarWidth: 200,
+      panelWidth: 400,
+      sidebarCollapsed: true,
+      collapsedSidebarGroups: ["local"],
+      mainView: { kind: "settings" as const, tab: "about" },
+      panelCollapsedByWorkspace: { ws1: false },
+      panelActiveTabByWorkspace: { ws1: "diff" },
+    };
+    mockGet.mockResolvedValue({ layout: saved });
+    await useSettings.getState().load();
+    expect(useSettings.getState().layout).toEqual(saved);
+  });
+
+  it("load() applies defaults when nothing is saved", async () => {
+    mockGet.mockResolvedValue(null);
+    await useSettings.getState().load();
+    expect(useSettings.getState().layout).toEqual(DEFAULT_LAYOUT);
+  });
+
+  it("updateLayout does not persist to disk before load() has hydrated the rest of settings", async () => {
+    mockSet.mockResolvedValue(undefined);
+    mockSave.mockResolvedValue(undefined);
+    expect(useSettings.getState().loaded).toBe(false);
+    await useSettings.getState().updateLayout({ sidebarCollapsed: true });
+    expect(useSettings.getState().layout.sidebarCollapsed).toBe(true);
+    expect(mockSet).not.toHaveBeenCalled();
+  });
+
+  it("updateLayout patches state immediately", async () => {
+    mockSet.mockResolvedValue(undefined);
+    mockSave.mockResolvedValue(undefined);
+    await useSettings.getState().updateLayout({ sidebarCollapsed: true });
+    expect(useSettings.getState().layout.sidebarCollapsed).toBe(true);
+  });
+
+  it("updateLayout persists the full settings object under the same key", async () => {
+    mockSet.mockResolvedValue(undefined);
+    mockSave.mockResolvedValue(undefined);
+    useSettings.setState({ loaded: true });
+    await useSettings.getState().updateLayout({ sidebarCollapsed: true });
+    expect(mockSet).toHaveBeenCalledWith(
+      "settings",
+      expect.objectContaining({ layout: { ...DEFAULT_LAYOUT, sidebarCollapsed: true } }),
+    );
+    expect(mockSave).toHaveBeenCalledTimes(1);
+  });
+
+  it("logs rather than throws when the disk write fails", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    useSettings.setState({ loaded: true });
+    mockSet.mockRejectedValue(new Error("disk full"));
+    await expect(useSettings.getState().updateLayout({ sidebarCollapsed: true })).resolves.toBeUndefined();
+    expect(consoleError).toHaveBeenCalledWith("Failed to persist settings", expect.any(Error));
+    consoleError.mockRestore();
+  });
+
+  it("updateLayout merges the patch onto the existing layout rather than replacing it", async () => {
+    mockSet.mockResolvedValue(undefined);
+    mockSave.mockResolvedValue(undefined);
+    await useSettings.getState().updateLayout({ sidebarWidth: 200 });
+    await useSettings.getState().updateLayout({ panelWidth: 500 });
+    expect(useSettings.getState().layout).toEqual({
+      ...DEFAULT_LAYOUT,
+      sidebarWidth: 200,
+      panelWidth: 500,
+    });
+  });
+
+  describe("debounced persistence", () => {
+    beforeEach(() => {
+      useSettings.setState({ loaded: true });
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("applies the state patch immediately but defers the disk write", async () => {
+      mockSet.mockResolvedValue(undefined);
+      mockSave.mockResolvedValue(undefined);
+      void useSettings.getState().updateLayout({ sidebarWidth: 260 }, { debounce: true });
+      expect(useSettings.getState().layout.sidebarWidth).toBe(260);
+      expect(mockSet).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(300);
+      expect(mockSet).toHaveBeenCalledTimes(1);
+    });
+
+    it("coalesces rapid successive debounced calls into a single write", async () => {
+      mockSet.mockResolvedValue(undefined);
+      mockSave.mockResolvedValue(undefined);
+      void useSettings.getState().updateLayout({ sidebarWidth: 200 }, { debounce: true });
+      void useSettings.getState().updateLayout({ sidebarWidth: 210 }, { debounce: true });
+      void useSettings.getState().updateLayout({ sidebarWidth: 220 }, { debounce: true });
+
+      await vi.advanceTimersByTimeAsync(300);
+      expect(mockSet).toHaveBeenCalledTimes(1);
+      expect(mockSet).toHaveBeenCalledWith(
+        "settings",
+        expect.objectContaining({ layout: expect.objectContaining({ sidebarWidth: 220 }) }),
+      );
+    });
+
+    it("a non-debounced call cancels a pending debounced write and persists the merged state itself", async () => {
+      mockSet.mockResolvedValue(undefined);
+      mockSave.mockResolvedValue(undefined);
+      void useSettings.getState().updateLayout({ sidebarWidth: 260 }, { debounce: true });
+      await useSettings.getState().updateLayout({ panelWidth: 400 });
+      expect(mockSet).toHaveBeenCalledTimes(1);
+      expect(useSettings.getState().layout.sidebarWidth).toBe(260);
+      expect(useSettings.getState().layout.panelWidth).toBe(400);
+    });
+
+    it("does not persist a debounced write scheduled before load() completes", async () => {
+      useSettings.setState({ loaded: false });
+      mockSet.mockResolvedValue(undefined);
+      mockSave.mockResolvedValue(undefined);
+      void useSettings.getState().updateLayout({ sidebarWidth: 260 }, { debounce: true });
+      // The in-memory patch still applies immediately — only the disk write is skipped.
+      expect(useSettings.getState().layout.sidebarWidth).toBe(260);
+
+      await vi.advanceTimersByTimeAsync(300);
+      expect(mockSet).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("flushLayoutPersist", () => {
+    beforeEach(() => {
+      useSettings.setState({ loaded: true });
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("persists a pending debounced write immediately instead of waiting", async () => {
+      mockSet.mockResolvedValue(undefined);
+      mockSave.mockResolvedValue(undefined);
+      void useSettings.getState().updateLayout({ sidebarWidth: 260 }, { debounce: true });
+      await useSettings.getState().flushLayoutPersist();
+      expect(mockSet).toHaveBeenCalledTimes(1);
+      expect(mockSet).toHaveBeenCalledWith(
+        "settings",
+        expect.objectContaining({ layout: expect.objectContaining({ sidebarWidth: 260 }) }),
+      );
+
+      await vi.advanceTimersByTimeAsync(300);
+      expect(mockSet).toHaveBeenCalledTimes(1);
+    });
+
+    it("is a no-op when there is no pending debounced write", async () => {
+      mockSet.mockResolvedValue(undefined);
+      mockSave.mockResolvedValue(undefined);
+      await useSettings.getState().flushLayoutPersist();
+      expect(mockSet).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe("clearWorkspaceLayout", () => {
+  it("removes only the given workspace's panel state", async () => {
+    mockSet.mockResolvedValue(undefined);
+    mockSave.mockResolvedValue(undefined);
+    await useSettings.getState().updateLayout({
+      panelCollapsedByWorkspace: { ws1: false, ws2: true },
+      panelActiveTabByWorkspace: { ws1: "diff", ws2: "files" },
+    });
+    await useSettings.getState().clearWorkspaceLayout("ws1");
+    expect(useSettings.getState().layout.panelCollapsedByWorkspace).toEqual({ ws2: true });
+    expect(useSettings.getState().layout.panelActiveTabByWorkspace).toEqual({ ws2: "files" });
+  });
+
+  it("is a no-op when the workspace has no stored panel state", async () => {
+    mockSet.mockResolvedValue(undefined);
+    mockSave.mockResolvedValue(undefined);
+    await useSettings.getState().clearWorkspaceLayout("unknown-ws");
+    expect(mockSet).not.toHaveBeenCalled();
   });
 });

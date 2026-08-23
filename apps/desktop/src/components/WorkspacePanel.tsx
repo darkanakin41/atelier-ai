@@ -21,6 +21,7 @@ import { SkillDetail } from "@/components/organisms/SkillDetail";
 import { PreviewPaneBody } from "@/components/organisms/PreviewPaneBody";
 import { useSkills } from "@/store/skills";
 import { useWorkspaces } from "@/store/workspaces";
+import { useWorkspaceScopedLayoutField } from "@/lib/useWorkspaceScopedLayoutField";
 import { WorkspaceConfigPanel } from "@/components/organisms/WorkspaceConfigPanel";
 import { AccountPicker } from "@/components/molecules/AccountPicker";
 import { AddLogPaneField } from "@/components/molecules/AddLogPaneField";
@@ -62,7 +63,14 @@ export function WorkspacePanel({
   onRunScript,
   onRunLog,
 }: Props) {
-  const [activeTab, setActiveTab] = useState<Tab>("tools");
+  // Scoped per workspace (#274) — this component isn't remounted when
+  // switching workspaces, so a plain useState would leak the previous
+  // workspace's tab into the new one. Validated against TABS rather than
+  // trusted blindly — a stored value that isn't a known tab id (a renamed
+  // tab, or a hand-edited settings.json) would otherwise render every tab
+  // section `hidden` with no way back except clicking a tab.
+  const [storedTab, setActiveTab] = useWorkspaceScopedLayoutField("panelActiveTabByWorkspace", workspaceId, "tools");
+  const activeTab = TABS.some((t) => t.id === storedTab) ? (storedTab as Tab) : "tools";
   const activeTabRef = useRef(activeTab);
   useEffect(() => {
     activeTabRef.current = activeTab;
@@ -97,13 +105,19 @@ export function WorkspacePanel({
   const previewDetectedUrl = useWorkspaces((s) => s.previewDetections[workspaceId] ?? null);
   const previewFocusRequest = useWorkspaces((s) => s.previewFocusRequest[workspaceId] ?? 0);
   const openPreviewPane = useWorkspaces((s) => s.openPreviewPane);
-  const previewFocusRequestRef = useRef(previewFocusRequest);
+  // Keyed by workspace id, not just the counter value — this component isn't
+  // remounted on a workspace switch (see the activeTab comment above), so
+  // switching to a workspace whose own previewFocusRequest counter happens to
+  // differ from the previous workspace's must not itself read as a focus
+  // request (it would otherwise both jump to the wrong tab and persist it).
+  const previewFocusRequestRef = useRef({ workspaceId, value: previewFocusRequest });
   useEffect(() => {
-    if (previewFocusRequest !== previewFocusRequestRef.current) {
-      previewFocusRequestRef.current = previewFocusRequest;
+    const prev = previewFocusRequestRef.current;
+    if (prev.workspaceId === workspaceId && previewFocusRequest !== prev.value) {
       setActiveTab("preview");
     }
-  }, [previewFocusRequest]);
+    previewFocusRequestRef.current = { workspaceId, value: previewFocusRequest };
+  }, [workspaceId, previewFocusRequest, setActiveTab]);
 
   const [runConfig, setRunConfig] = useState<RunConfig | null>(null);
   const [npmSection, setNpmSection] = useState<SectionState<NpmScriptsData>>(idle);

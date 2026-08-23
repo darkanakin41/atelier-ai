@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { screen, act, fireEvent } from "@testing-library/react";
 import { renderWithTooltip as render } from "@/test/renderWithProviders";
+import { useSettings } from "@/store/settings";
 import React from "react";
 
 // ---------------------------------------------------------------------------
@@ -204,6 +205,12 @@ beforeEach(() => {
   mockPreviewUrls.current = {};
   mockPreviewDetections.current = {};
   mockPreviewFocusRequest.current = {};
+  useSettings.setState({
+    layout: {
+      ...useSettings.getState().layout,
+      panelActiveTabByWorkspace: {},
+    },
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -992,6 +999,16 @@ describe("WorkspacePanel preview tab", () => {
     expect(wrapper).not.toHaveClass("hidden");
   });
 
+  it("does not false-trigger a switch to preview when switching to a workspace whose own counter happens to differ (#274)", () => {
+    mockWorkspaces.current = [{ id: "ws-1" }, { id: "ws-2" }];
+    mockPreviewFocusRequest.current = { "ws-1": 0, "ws-2": 3 };
+    const { rerender } = renderPanel({ workspaceId: "ws-1" });
+    expect(screen.getByRole("button", { name: "tools" })).toHaveAttribute("aria-current", "true");
+
+    rerender(<WorkspacePanel {...DEFAULT_PROPS} workspaceId="ws-2" folder="/home/user/other" />);
+    expect(screen.getByRole("button", { name: "tools" })).toHaveAttribute("aria-current", "true");
+  });
+
   it("passes the workspace's preview url, detected url and remoteHost to PreviewPaneBody", () => {
     mockPreviewUrls.current = { "ws-1": "http://localhost:3000" };
     mockPreviewDetections.current = { "ws-1": "http://localhost:4000" };
@@ -1012,5 +1029,44 @@ describe("WorkspacePanel preview tab", () => {
     const onOpenUrl = capturedPreviewPaneBodyProps.current?.onOpenUrl as (url: string) => void;
     onOpenUrl("http://localhost:5000");
     expect(mockOpenPreviewPane).toHaveBeenCalledWith("ws-1", "http://localhost:5000");
+  });
+});
+
+describe("active tab scoped per workspace (#274)", () => {
+  it("defaults to the tools tab", () => {
+    renderPanel();
+    expect(screen.getByRole("button", { name: "tools" })).toHaveAttribute("aria-current", "true");
+  });
+
+  it("remembers the tab selected for this workspace across re-renders", () => {
+    const { rerender } = renderPanel();
+    fireEvent.click(screen.getByRole("button", { name: "files" }));
+    expect(screen.getByRole("button", { name: "files" })).toHaveAttribute("aria-current", "true");
+
+    rerender(<WorkspacePanel {...DEFAULT_PROPS} width={300} />);
+    expect(screen.getByRole("button", { name: "files" })).toHaveAttribute("aria-current", "true");
+  });
+
+  it("does not leak the active tab from one workspace into another", () => {
+    const { rerender } = renderPanel({ workspaceId: "ws-1" });
+    fireEvent.click(screen.getByRole("button", { name: "files" }));
+    expect(screen.getByRole("button", { name: "files" })).toHaveAttribute("aria-current", "true");
+
+    rerender(<WorkspacePanel {...DEFAULT_PROPS} workspaceId="ws-2" folder="/home/user/other" />);
+    expect(screen.getByRole("button", { name: "tools" })).toHaveAttribute("aria-current", "true");
+
+    rerender(<WorkspacePanel {...DEFAULT_PROPS} workspaceId="ws-1" />);
+    expect(screen.getByRole("button", { name: "files" })).toHaveAttribute("aria-current", "true");
+  });
+
+  it("falls back to the tools tab when the stored value isn't a known tab id (stale/hand-edited settings.json)", () => {
+    useSettings.setState({
+      layout: {
+        ...useSettings.getState().layout,
+        panelActiveTabByWorkspace: { "ws-1": "removed-tab" },
+      },
+    });
+    renderPanel();
+    expect(screen.getByRole("button", { name: "tools" })).toHaveAttribute("aria-current", "true");
   });
 });
