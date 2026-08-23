@@ -39,6 +39,7 @@ import { useGlobalStatusListener } from "@/lib/globalStatusListener";
 import { useGlobalExitListener } from "@/lib/globalExitListener";
 import { useResizeMode } from "@/lib/useResizeMode";
 import { useWorkspaceScopedLayoutField } from "@/lib/useWorkspaceScopedLayoutField";
+import { getPanelWidthMax } from "@/lib/panelWidth";
 import { useAppBootstrap } from "@/lib/useAppBootstrap";
 import { useGlobalShortcuts } from "@/lib/useGlobalShortcuts";
 import { useTrayLifecycle } from "@/lib/useTrayLifecycle";
@@ -68,6 +69,10 @@ const SENSOR_OPTIONS = { activationConstraint: { distance: 5 } };
 // Shared by the Dashboard and Project overlays — both sit above the workspace
 // pane tree at the same layer, matching SettingsScreen's own absolute styling.
 const MAIN_VIEW_OVERLAY_CLASSNAME = "absolute inset-0 z-40 bg-background";
+
+const SIDEBAR_WIDTH_MIN = 140;
+const SIDEBAR_WIDTH_MAX = 400;
+const PANEL_WIDTH_MIN = 220;
 
 // Shared by focusNextBlockedSession/focusPreviousBlockedSession. Dismisses
 // whatever overlay is up whenever there's a blocked session to show, even
@@ -317,16 +322,22 @@ function App() {
   const handleSidebarResize = useCallback(
     (delta: number) => {
       const current = useSettings.getState().layout.sidebarWidth;
-      void updateLayout({ sidebarWidth: Math.max(140, Math.min(400, current + delta)) }, { debounce: true });
+      void updateLayout(
+        { sidebarWidth: Math.max(SIDEBAR_WIDTH_MIN, Math.min(SIDEBAR_WIDTH_MAX, current + delta)) },
+        { debounce: true },
+      );
     },
     [updateLayout],
   );
 
   const handlePanelResize = useCallback(
+    // The handle sits on the panel's left edge, so a positive (rightward)
+    // delta shrinks it — same sign flip for mouse drag and the keyboard's
+    // ArrowRight/ArrowLeft step.
     (delta: number) => {
       const current = useSettings.getState().layout.panelWidth;
       void updateLayout(
-        { panelWidth: Math.max(220, Math.min(Math.floor(window.innerWidth / 2), current - delta)) },
+        { panelWidth: Math.max(PANEL_WIDTH_MIN, Math.min(getPanelWidthMax(), current - delta)) },
         { debounce: true },
       );
     },
@@ -592,7 +603,14 @@ function App() {
           onGoToNextBlocked={focusNextBlockedSession}
           isWorkspaceView={isWorkspaceView}
         />
-        {!sidebarCollapsed && <ResizeHandle onResize={handleSidebarResize} />}
+        {!sidebarCollapsed && (
+          <ResizeHandle
+            onResize={handleSidebarResize}
+            value={sidebarWidth}
+            min={SIDEBAR_WIDTH_MIN}
+            max={SIDEBAR_WIDTH_MAX}
+          />
+        )}
 
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         {breadcrumbSegments.length > 0 && (
@@ -803,7 +821,12 @@ function App() {
 
         {isWorkbenchSpace && !panelCollapsed && isWorkspaceView && (
           <>
-            <ResizeHandle onResize={handlePanelResize} />
+            <ResizeHandle
+              onResize={handlePanelResize}
+              value={panelWidth}
+              min={PANEL_WIDTH_MIN}
+              max={getPanelWidthMax()}
+            />
             <ErrorBoundary label="Panel error">
               <WorkspacePanel
                 workspaceId={activeWorkspace.id}
