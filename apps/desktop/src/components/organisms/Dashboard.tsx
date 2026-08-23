@@ -1,11 +1,10 @@
 import { useMemo, useState } from "react";
-import { Plus, Server, Monitor, FolderOpen } from "lucide-react";
+import { Plus, FolderOpen } from "lucide-react";
 import { toast } from "sonner";
 import { MachineIndicator } from "@/components/atoms/MachineIndicator";
 import { FolderDropOverlay } from "@/components/atoms/FolderDropOverlay";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { FormRow, formRowLabelId } from "@/components/molecules/FormRow";
 import { AgentPicker } from "@/components/molecules/AgentPicker";
 import { useProjects } from "@/store/projects";
@@ -15,8 +14,6 @@ import { useSettings } from "@/store/settings";
 import { AGENTS, type AgentId } from "@/lib/agents";
 import { useDragOverlay } from "@/lib/useDragOverlay";
 import { extractDroppedFolderPaths, openFoldersAsWorkspaces, OpenFoldersError } from "@/lib/openFolderWorkspace";
-
-const LOCAL = "__local__";
 
 type Props = {
   onOpenProject: (projectId: string) => void;
@@ -35,7 +32,6 @@ export function Dashboard({ onOpenProject, onOpenFolder, onAddSshHost }: Props) 
 
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
-  const [machine, setMachine] = useState(LOCAL);
   const [agentId, setAgentId] = useState<AgentId>(defaultAgentId);
 
   const folderDrag = useDragOverlay();
@@ -107,20 +103,18 @@ export function Dashboard({ onOpenProject, onOpenFolder, onAddSshHost }: Props) 
 
   async function submit() {
     if (!name.trim()) return;
-    const remoteHost = machine !== LOCAL ? machine : undefined;
-    const id = await createProject({ name: name.trim(), host: remoteHost, defaultAgentId: agentId });
+    const id = await createProject({ name: name.trim(), defaultAgentId: agentId });
     setCreating(false);
     setName("");
-    setMachine(LOCAL);
     setAgentId(defaultAgentId);
     onOpenProject(id);
   }
 
   // An SSH host configured but no project yet means the user is mid-way
   // through the "remote machine" secondary flow — drop them into the full
-  // dashboard (with its MACHINE-picking New project form) rather than back
-  // into the local-only first-run screen, which has no way to open a
-  // workspace on that host.
+  // dashboard (where ProjectScreen's folder-add step can offer that host)
+  // rather than back into the local-only first-run screen, which has no way
+  // to open a workspace on that host.
   const isFirstRun = projects.length === 0 && sshHosts.length === 0;
 
   if (isFirstRun) {
@@ -177,29 +171,6 @@ export function Dashboard({ onOpenProject, onOpenFolder, onAddSshHost }: Props) 
                 placeholder="Project name"
                 autoFocus
               />
-            </FormRow>
-            <FormRow label="MACHINE" htmlFor="dashboard-new-project-machine">
-              <Select value={machine} onValueChange={setMachine}>
-                <SelectTrigger id="dashboard-new-project-machine" className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={LOCAL}>
-                    <span className="flex items-center gap-2">
-                      <Monitor className="size-3.5" />
-                      This machine
-                    </span>
-                  </SelectItem>
-                  {sshHosts.map((h) => (
-                    <SelectItem key={h.alias} value={h.alias}>
-                      <span className="flex items-center gap-2">
-                        <Server className="size-3.5" />
-                        {h.alias}
-                      </span>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
             </FormRow>
             <FormRow label="DEFAULT AGENT" htmlFor="dashboard-new-project-agent" groupLabel>
               <AgentPicker

@@ -149,13 +149,13 @@ describe("Dashboard with existing projects", () => {
     expect(DEFAULT_PROPS.onOpenProject).toHaveBeenCalledWith("p1");
   });
 
-  it("associates the MACHINE and DEFAULT AGENT labels with their controls", async () => {
+  it("associates the DEFAULT AGENT label with its control, and never offers a MACHINE picker", async () => {
     const user = userEvent.setup();
     render(<Dashboard {...DEFAULT_PROPS} />);
     await user.click(screen.getByText("New project"));
 
-    expect(screen.getByRole("combobox", { name: "MACHINE" })).toBeInTheDocument();
     expect(screen.getByRole("radiogroup", { name: "DEFAULT AGENT" })).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "MACHINE" })).not.toBeInTheDocument();
   });
 
   it("creates a local project and opens it", async () => {
@@ -165,25 +165,9 @@ describe("Dashboard with existing projects", () => {
     await user.type(screen.getByLabelText("NAME"), "My Project");
     await user.click(screen.getByText("Create"));
     await waitFor(() =>
-      expect(mockProjectsState.create).toHaveBeenCalledWith({ name: "My Project", host: undefined, defaultAgentId: "claude" }),
+      expect(mockProjectsState.create).toHaveBeenCalledWith({ name: "My Project", defaultAgentId: "claude" }),
     );
     await waitFor(() => expect(DEFAULT_PROPS.onOpenProject).toHaveBeenCalledWith("p-new"));
-  });
-
-  it("creates a remote project when an SSH host is selected", async () => {
-    useSshHosts.setState({ hosts: [{ alias: "prod", hostname: "10.0.0.1" }] });
-    const user = userEvent.setup();
-    render(<Dashboard {...DEFAULT_PROPS} />);
-    await user.click(screen.getByText("New project"));
-    await user.type(screen.getByLabelText("NAME"), "Remote Project");
-
-    await user.click(screen.getByRole("combobox"));
-    await user.click(await screen.findByRole("option", { name: /prod/i }));
-
-    await user.click(screen.getByText("Create"));
-    await waitFor(() =>
-      expect(mockProjectsState.create).toHaveBeenCalledWith({ name: "Remote Project", host: "prod", defaultAgentId: "claude" }),
-    );
   });
 
   it("disables Create until a name is entered", async () => {

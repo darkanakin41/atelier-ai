@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { toast } from "sonner";
-import { ArrowLeft, FolderPlus, X, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, X, Plus, Trash2 } from "lucide-react";
 import { MachineIndicator } from "@/components/atoms/MachineIndicator";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -12,10 +12,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { FormRow, formRowLabelId } from "@/components/molecules/FormRow";
 import { AgentPicker } from "@/components/molecules/AgentPicker";
 import { RecentCard } from "@/components/molecules/RecentCard";
+import { AddFolderButton } from "@/components/molecules/AddFolderButton";
 import { RemoteFolderPicker } from "@/components/RemoteFolderPicker";
 import { ImportWorkspaceButton } from "@/components/atoms/ImportWorkspaceButton";
 import { useProjects } from "@/store/projects";
 import { useWorkspaces } from "@/store/workspaces";
+import { useSshHosts } from "@/store/sshHosts";
 import { basename } from "@/lib/basename";
 import { useConfirm } from "@/lib/useConfirm";
 import { useEscapeToClose } from "@/lib/useEscapeToClose";
@@ -38,6 +40,8 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
   const removeProject = useProjects((s) => s.remove);
   const { confirm, confirmDialogJsx } = useConfirm();
 
+  const sshHosts = useSshHosts((s) => s.hosts);
+
   const allWorkspaces = useWorkspaces((s) => s.workspaces);
   const workspaces = useMemo(
     () => allWorkspaces.filter((w) => w.projectId === projectId),
@@ -57,6 +61,7 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
   const [nameDraft, setNameDraft] = useState(project?.name ?? "");
   const [addingFolder, setAddingFolder] = useState(false);
   const [remoteFolderDraft, setRemoteFolderDraft] = useState("");
+  const [pendingHost, setPendingHost] = useState<string | undefined>(undefined);
   const [creatingWorkspace, setCreatingWorkspace] = useState(false);
   const [newFolder, setNewFolder] = useState("");
   const [newName, setNewName] = useState("");
@@ -74,6 +79,7 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
     );
   }
   const proj = project;
+  const remoteHost = proj.host ?? pendingHost;
 
   async function pickLocalFolder() {
     const result = await open({ directory: true, multiple: false });
@@ -83,9 +89,13 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
 
   async function commitRemoteFolder() {
     if (!remoteFolderDraft) return;
+    // Add the folder before persisting the host choice: if this fails, the
+    // project is left untouched instead of stranded as "remote, no folders".
     await addFolder(proj.id, remoteFolderDraft);
+    if (!proj.host && pendingHost) await updateProject(proj.id, { host: pendingHost });
     setAddingFolder(false);
     setRemoteFolderDraft("");
+    setPendingHost(undefined);
   }
 
   async function handleRemoveFolder(folder: string) {
@@ -103,6 +113,9 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
       if (!ok) return;
     }
     await removeFolder(proj.id, folder);
+    // Removing the last folder should revive the local-vs-host choice —
+    // otherwise a remote project with zero folders can never go back.
+    if (proj.host && proj.folders.length === 1) await updateProject(proj.id, { host: undefined });
   }
 
   async function handleDelete() {
@@ -178,7 +191,7 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
         <section className="flex flex-col gap-2">
           <Eyebrow as="h2" tone="section">Folders</Eyebrow>
           <div className="flex flex-col gap-1.5">
-            {project.folders.map((f) => (
+            {proj.folders.map((f) => (
               <div key={f} className="flex items-center gap-1.5">
                 <span className="min-w-0 flex-1 truncate rounded border border-border bg-muted/20 px-2 py-1 font-mono text-xs">
                   {f}
@@ -191,30 +204,37 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
                 </Tooltip>
               </div>
             ))}
-            {proj.host ? (
-              addingFolder ? (
-                <div className="flex flex-col gap-2">
-                  <RemoteFolderPicker host={proj.host} value={remoteFolderDraft} onChange={setRemoteFolderDraft} />
-                  <div className="flex gap-1.5">
-                    <Button size="sm" disabled={!remoteFolderDraft} onClick={() => void commitRemoteFolder()}>
-                      Add
-                    </Button>
-                    <Button variant="outline" size="sm" onClick={() => { setAddingFolder(false); setRemoteFolderDraft(""); }}>
-                      Cancel
-                    </Button>
-                  </div>
+            {proj.folders.length === 0 && !proj.host && !addingFolder ? (
+              <div className="flex flex-col gap-1.5">
+                <AddFolderButton label="Add local folder…" onClick={() => void pickLocalFolder()} />
+                {sshHosts.map((h) => (
+                  <AddFolderButton
+                    key={h.alias}
+                    label={`Add folder on ${h.alias}…`}
+                    onClick={() => { setPendingHost(h.alias); setAddingFolder(true); }}
+                  />
+                ))}
+              </div>
+            ) : addingFolder && remoteHost ? (
+              <div className="flex flex-col gap-2">
+                <RemoteFolderPicker host={remoteHost} value={remoteFolderDraft} onChange={setRemoteFolderDraft} />
+                <div className="flex gap-1.5">
+                  <Button size="sm" disabled={!remoteFolderDraft} onClick={() => void commitRemoteFolder()}>
+                    Add
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => { setAddingFolder(false); setRemoteFolderDraft(""); setPendingHost(undefined); }}
+                  >
+                    Cancel
+                  </Button>
                 </div>
-              ) : (
-                <Button variant="outline" size="sm" onClick={() => setAddingFolder(true)} className="justify-start gap-2">
-                  <FolderPlus className="size-3.5 shrink-0 text-muted-foreground" />
-                  Add folder…
-                </Button>
-              )
+              </div>
+            ) : proj.host ? (
+              <AddFolderButton label="Add folder…" onClick={() => setAddingFolder(true)} />
             ) : (
-              <Button variant="outline" size="sm" onClick={() => void pickLocalFolder()} className="justify-start gap-2">
-                <FolderPlus className="size-3.5 shrink-0 text-muted-foreground" />
-                Add folder…
-              </Button>
+              <AddFolderButton label="Add folder…" onClick={() => void pickLocalFolder()} />
             )}
           </div>
         </section>
