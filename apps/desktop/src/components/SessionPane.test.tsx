@@ -13,14 +13,17 @@ const mockDndContext = vi.hoisted(() => ({
   over: null as null | { id: string; rect: { left: number; top: number; width: number; height: number } },
 }));
 
-vi.mock("@dnd-kit/core", () => ({
-  useDraggable: () => ({
+const mockUseDraggable = vi.hoisted(() =>
+  vi.fn(() => ({
     attributes: { "data-dnd-attributes": "" },
-    listeners: { "data-dnd-listeners": "" },
+    listeners: { "data-dnd-listeners": "" } as Record<string, unknown>,
     setNodeRef: vi.fn(),
     transform: null,
     isDragging: false,
-  }),
+  })),
+);
+vi.mock("@dnd-kit/core", () => ({
+  useDraggable: mockUseDraggable,
   useDroppable: () => ({
     setNodeRef: vi.fn(),
     isOver: false,
@@ -844,6 +847,159 @@ describe("SessionPane drop-zone overlay", () => {
     mockDndContext.over = { id: "s1", rect: { left: 0, top: 0, width: 100, height: 100 } };
     const { queryByTestId } = render(<SessionPane {...baseProps} session={makeSession({ sessionId: "s1" })} />);
     expect(queryByTestId("pane-drop-zone")).not.toBeInTheDocument();
+  });
+});
+
+describe("SessionPane header roving tabindex", () => {
+  function headerButtons() {
+    return {
+      grip: screen.getByRole("button", { name: "Drag to reorder pane" }),
+      split: screen.getByRole("button", { name: "Split right" }),
+      fullscreen: screen.getByRole("button", { name: "Fullscreen" }),
+      close: screen.getByRole("button", { name: "Close session" }),
+      more: screen.getByRole("button", { name: "More actions" }),
+    };
+  }
+
+  it("only the drag handle is a tab stop initially; the other four controls are reachable via arrow keys, not Tab", () => {
+    render(<SessionPane {...baseProps} session={makeSession()} />);
+    const { grip, split, fullscreen, close, more } = headerButtons();
+    expect(grip).toHaveAttribute("tabIndex", "0");
+    expect(split).toHaveAttribute("tabIndex", "-1");
+    expect(fullscreen).toHaveAttribute("tabIndex", "-1");
+    expect(close).toHaveAttribute("tabIndex", "-1");
+    expect(more).toHaveAttribute("tabIndex", "-1");
+  });
+
+  it("ArrowRight moves the roving tab stop to the next control and focuses it", () => {
+    render(<SessionPane {...baseProps} session={makeSession()} />);
+    const { grip, split } = headerButtons();
+    grip.focus();
+    fireEvent.keyDown(grip, { key: "ArrowRight" });
+    expect(document.activeElement).toBe(split);
+    expect(split).toHaveAttribute("tabIndex", "0");
+    expect(grip).toHaveAttribute("tabIndex", "-1");
+  });
+
+  it("ArrowLeft wraps from the first control to the last", () => {
+    render(<SessionPane {...baseProps} session={makeSession()} />);
+    const { grip, more } = headerButtons();
+    grip.focus();
+    fireEvent.keyDown(grip, { key: "ArrowLeft" });
+    expect(document.activeElement).toBe(more);
+    expect(more).toHaveAttribute("tabIndex", "0");
+    expect(grip).toHaveAttribute("tabIndex", "-1");
+  });
+
+  it("ArrowRight wraps from the last control back to the first", () => {
+    render(<SessionPane {...baseProps} session={makeSession()} />);
+    const { grip, more } = headerButtons();
+    more.focus();
+    fireEvent.keyDown(more, { key: "ArrowRight" });
+    expect(document.activeElement).toBe(grip);
+    expect(grip).toHaveAttribute("tabIndex", "0");
+    expect(more).toHaveAttribute("tabIndex", "-1");
+  });
+
+  it("leaves the roving tab stop unchanged on keys other than ArrowLeft/ArrowRight", () => {
+    render(<SessionPane {...baseProps} session={makeSession()} />);
+    const { grip } = headerButtons();
+    grip.focus();
+    fireEvent.keyDown(grip, { key: "Enter" });
+    expect(document.activeElement).toBe(grip);
+    expect(grip).toHaveAttribute("tabIndex", "0");
+  });
+
+  it("leaves the roving tab stop and split shortcut alone when Ctrl+Alt+ArrowRight fires with a header control focused", () => {
+    render(<SessionPane {...baseProps} session={makeSession()} />);
+    const { grip, split } = headerButtons();
+    grip.focus();
+    // Ctrl+Alt+ArrowRight is the global split-pane shortcut (useGlobalShortcuts) —
+    // it must not also move the roving tab stop while a header control has focus.
+    fireEvent.keyDown(grip, { key: "ArrowRight", ctrlKey: true, altKey: true });
+    expect(document.activeElement).toBe(grip);
+    expect(grip).toHaveAttribute("tabIndex", "0");
+    expect(split).toHaveAttribute("tabIndex", "-1");
+  });
+
+  it("moving focus to a control by click alone (no arrow key) also moves the roving tab stop", () => {
+    render(<SessionPane {...baseProps} session={makeSession()} />);
+    const { grip, close } = headerButtons();
+    // A mouse click focuses the button natively even though tabIndex is -1;
+    // that focus alone — with no keydown at all — must claim the roving stop
+    // so a later Tab-out/Tab-in returns here, not to the grip.
+    fireEvent.focus(close);
+    expect(close).toHaveAttribute("tabIndex", "0");
+    expect(grip).toHaveAttribute("tabIndex", "-1");
+  });
+
+  it("ArrowLeft moves the roving tab stop to the previous control from a middle index", () => {
+    render(<SessionPane {...baseProps} session={makeSession()} />);
+    const { split, fullscreen } = headerButtons();
+    fullscreen.focus();
+    fireEvent.keyDown(fullscreen, { key: "ArrowLeft" });
+    expect(document.activeElement).toBe(split);
+    expect(split).toHaveAttribute("tabIndex", "0");
+    expect(fullscreen).toHaveAttribute("tabIndex", "-1");
+  });
+
+  it("stays a valid roving control when fullscreen, even though dnd-kit's attributes/listeners aren't spread", () => {
+    render(<SessionPane {...baseProps} isFullscreen session={makeSession()} />);
+    const grip = screen.getByRole("button", { name: "Drag to reorder pane" });
+    const split = screen.getByRole("button", { name: "Split right" });
+    expect(grip).not.toHaveAttribute("data-dnd-attributes");
+    expect(grip).not.toHaveAttribute("data-dnd-listeners");
+    expect(grip).toHaveAttribute("tabIndex", "0");
+    grip.focus();
+    fireEvent.keyDown(grip, { key: "ArrowRight" });
+    expect(document.activeElement).toBe(split);
+  });
+
+  it("runs dnd-kit's own onKeyDown listener before the roving handler on the drag handle", () => {
+    const dragOnKeyDown = vi.fn();
+    mockUseDraggable.mockReturnValueOnce({
+      attributes: { "data-dnd-attributes": "" },
+      listeners: { "data-dnd-listeners": "", onKeyDown: dragOnKeyDown },
+      setNodeRef: vi.fn(),
+      transform: null,
+      isDragging: false,
+    });
+    render(<SessionPane {...baseProps} session={makeSession()} />);
+    const { grip, split } = headerButtons();
+    grip.focus();
+    fireEvent.keyDown(grip, { key: "ArrowRight" });
+    expect(dragOnKeyDown).toHaveBeenCalledOnce();
+    // dnd-kit didn't claim the key (no preventDefault), so the roving handler still runs.
+    expect(document.activeElement).toBe(split);
+  });
+
+  it("skips the roving handler on the drag handle once dnd-kit's own listener has claimed the key", () => {
+    const dragOnKeyDown = vi.fn((e: React.KeyboardEvent) => e.preventDefault());
+    mockUseDraggable.mockReturnValueOnce({
+      attributes: { "data-dnd-attributes": "" },
+      listeners: { "data-dnd-listeners": "", onKeyDown: dragOnKeyDown },
+      setNodeRef: vi.fn(),
+      transform: null,
+      isDragging: false,
+    });
+    render(<SessionPane {...baseProps} session={makeSession()} />);
+    const { grip } = headerButtons();
+    grip.focus();
+    fireEvent.keyDown(grip, { key: "ArrowRight" });
+    expect(dragOnKeyDown).toHaveBeenCalledOnce();
+    expect(document.activeElement).toBe(grip);
+    expect(grip).toHaveAttribute("tabIndex", "0");
+  });
+});
+
+describe("SessionPane group label", () => {
+  it("exposes a group role with a pane label including the label and status", () => {
+    const { container } = render(
+      <SessionPane {...baseProps} session={makeSession({ status: "working", name: "MyPane" })} />,
+    );
+    const root = container.firstElementChild as HTMLElement;
+    expect(root).toHaveAttribute("role", "group");
+    expect(root).toHaveAttribute("aria-label", "Pane MyPane, working");
   });
 });
 
