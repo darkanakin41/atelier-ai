@@ -30,9 +30,17 @@ import { ScreenshotMarkupCanvas } from "@/components/organisms/ScreenshotMarkupC
 
 const SCREENSHOT_FILTER = { name: "PNG Image", extensions: ["png"] };
 
-const OVER_BUDGET_MESSAGE =
-  `The annotated screenshot is larger than the ${GRAB_BUDGET.maxScreenshotBytes / (1024 * 1024)} MiB limit — ` +
+const OVER_BUDGET_LIMIT_MIB = GRAB_BUDGET.maxScreenshotBytes / (1024 * 1024);
+
+// Save Screenshot / Copy Image keep the original per the settled over-budget policy (#209: error
+// and keep the raw crop, no downscale) — Copy / Attach to AI don't, because handing the agent an
+// unannotated image is worse than sending nothing (#318). Two outcomes, two messages.
+const OVER_BUDGET_KEPT_ORIGINAL_MESSAGE =
+  `The annotated screenshot is larger than the ${OVER_BUDGET_LIMIT_MIB} MiB limit — ` +
   "the original, un-annotated capture was used instead. Remove some marks and try again.";
+const OVER_BUDGET_NOT_SENT_MESSAGE =
+  `The annotated screenshot is larger than the ${OVER_BUDGET_LIMIT_MIB} MiB limit — nothing was sent. ` +
+  "Remove some marks and try again.";
 
 const DEFAULT_INTENT: GrabIntent = "change";
 const DEFAULT_PRIORITY: GrabPriority = "suggestion";
@@ -119,8 +127,9 @@ export function GrabConfirmationSheet({
   // The single point every delivery path composites through, so Save Screenshot, Copy Image,
   // Copy and Attach all ship the same bytes. The composite is re-validated instead of reusing
   // the crop's byteSize because toDataURL re-encodes from RGBA and can push a PNG that fitted
-  // the budget past it. Over budget errors and keeps the raw crop — settled policy (#209): no
-  // downscale, no lower-quality re-encode, no dropping marks to fit.
+  // the budget past it. Over budget errors — settled policy (#209): no downscale, no
+  // lower-quality re-encode, no dropping marks to fit. What each caller does about it differs:
+  // see the `overBudget` handling in deliverPayload and exportAnnotated below.
   async function annotatedForDelivery(source: BrowserGrabScreenshot): Promise<{ screenshot: BrowserGrabScreenshot; overBudget: boolean }> {
     if (markup.shapes.length === 0) return { screenshot: source, overBudget: false };
 
@@ -132,7 +141,6 @@ export function GrabConfirmationSheet({
     });
     if (composited.success) return { screenshot: composited.data, overBudget: false };
 
-    onError?.(OVER_BUDGET_MESSAGE);
     return { screenshot: source, overBudget: true };
   }
 
@@ -142,7 +150,13 @@ export function GrabConfirmationSheet({
       // notice, or the delivery handler's own failure — describes this very attempt, so
       // clearing afterwards would wipe the message the user needs to see.
       onDismissError?.();
-      const screenshotOverride = validScreenshot ? (await annotatedForDelivery(validScreenshot)).screenshot : null;
+      const { screenshot: screenshotOverride, overBudget } = validScreenshot
+        ? await annotatedForDelivery(validScreenshot)
+        : { screenshot: null, overBudget: false };
+      if (overBudget) {
+        onError?.(OVER_BUDGET_NOT_SENT_MESSAGE);
+        return;
+      }
       const delivered = buildGrabPayload(selection, pageContext, intent, priority, userComment, { screenshotOverride });
       if (delivered) send(delivered);
     } catch (e) {
@@ -159,7 +173,8 @@ export function GrabConfirmationSheet({
     try {
       const { screenshot, overBudget } = await annotatedForDelivery(source);
       await write(screenshot.dataUrl);
-      if (!overBudget) onDismissError?.();
+      if (overBudget) onError?.(OVER_BUDGET_KEPT_ORIGINAL_MESSAGE);
+      else onDismissError?.();
     } catch (e) {
       onError?.(parseError(e));
     }

@@ -107,10 +107,12 @@ into the PNG. Two things are load-bearing:
   shapes it returns the crop untouched (no re-encode). With shapes it re-runs
   `BrowserGrabScreenshotSchema` against a **recomputed** `byteSize` — `toDataURL`
   re-encodes from RGBA and can push a crop that fitted `GRAB_BUDGET.maxScreenshotBytes`
-  past it. Over budget errors and delivers the raw crop; there is deliberately no
-  downscale, lower-quality re-encode, or dropping of marks to make it fit. Because that
-  banner describes the payload just delivered, the sheet — not `PreviewPaneBody` — decides
-  when a stale banner is cleared.
+  past it. Over budget errors; there is deliberately no downscale, lower-quality
+  re-encode, or dropping of marks to make it fit. Save Screenshot and Copy Image fall
+  back to delivering the raw crop, but Copy and Attach send nothing at all — handing the
+  agent an unannotated image would be worse than sending none. Because that banner
+  describes the payload just delivered (or withheld), the sheet — not `PreviewPaneBody`
+  — decides when a stale banner is cleared.
 - **No height cap while annotating.** The overlay maps pointer coordinates through the
   `<img>`'s bounding rect, which only matches the `<svg>`'s while the image is free to take
   its natural aspect ratio. That is why the collapsed preview's `max-h-48` is dropped (and

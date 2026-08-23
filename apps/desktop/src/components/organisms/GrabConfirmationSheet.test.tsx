@@ -657,12 +657,12 @@ describe("GrabConfirmationSheet", () => {
 
         await waitFor(() => expect(invoke).toHaveBeenCalled());
         expect(invoke).toHaveBeenCalledWith("write_binary_file", { path: "/tmp/shot.png", base64Data: "aGVsbG8=" });
-        expect(onError).toHaveBeenCalledWith(expect.stringMatching(/larger than the 2 MiB limit/));
+        expect(onError).toHaveBeenCalledWith(expect.stringMatching(/larger than the 2 MiB limit.*used instead/));
         // The write succeeding must not retract the notice that its marks were dropped.
         expect(onDismissError).not.toHaveBeenCalled();
       });
 
-      it("delivers the raw crop, unflagged, in the Copy payload and reports the overflow", async () => {
+      it("does not deliver the Copy payload and reports nothing was sent", async () => {
         const onDismissError = vi.fn();
         const { onCopy, onError } = renderSheet({ selection: baseSelection({ screenshot }), onDismissError });
         annotate();
@@ -670,14 +670,27 @@ describe("GrabConfirmationSheet", () => {
 
         fireEvent.click(screen.getByRole("button", { name: /^copy$/i }));
 
-        await waitFor(() => expect(onCopy).toHaveBeenCalled());
-        expect(onCopy.mock.calls[0][0].screenshot).toEqual(screenshot);
-        expect(onError).toHaveBeenCalledWith(expect.stringMatching(/larger than the 2 MiB limit/));
+        await waitFor(() => expect(onError).toHaveBeenCalledWith(expect.stringMatching(/larger than the 2 MiB limit.*nothing was sent/)));
+        expect(onCopy).not.toHaveBeenCalled();
         // The stale-banner dismissal has to precede it, or the overflow notice never survives.
         expect(onDismissError.mock.invocationCallOrder[0]).toBeLessThan(onError.mock.invocationCallOrder[0]);
       });
 
-      it("copies the raw crop's bytes and leaves the overflow banner standing", async () => {
+      it("does not deliver the Attach payload and reports nothing was sent", async () => {
+        const onDismissError = vi.fn();
+        const { onAttach, onError } = renderSheet({ selection: baseSelection({ screenshot }), onDismissError });
+        annotate();
+        drawRect();
+
+        fireEvent.click(screen.getByRole("button", { name: /attach to ai/i }));
+
+        await waitFor(() => expect(onError).toHaveBeenCalledWith(expect.stringMatching(/larger than the 2 MiB limit.*nothing was sent/)));
+        expect(onAttach).not.toHaveBeenCalled();
+        // The stale-banner dismissal has to precede it, or the overflow notice never survives.
+        expect(onDismissError.mock.invocationCallOrder[0]).toBeLessThan(onError.mock.invocationCallOrder[0]);
+      });
+
+      it("copies the raw crop's bytes and reports the original was used instead", async () => {
         writeImage.mockResolvedValue(undefined);
         const onDismissError = vi.fn();
         const { onError } = renderSheet({ selection: baseSelection({ screenshot }), onDismissError });
@@ -688,7 +701,7 @@ describe("GrabConfirmationSheet", () => {
 
         await waitFor(() => expect(writeImage).toHaveBeenCalled());
         expect(Array.from(writeImage.mock.calls[0][0] as Uint8Array)).toEqual([104, 101, 108, 108, 111]);
-        expect(onError).toHaveBeenCalledWith(expect.stringMatching(/larger than the 2 MiB limit/));
+        expect(onError).toHaveBeenCalledWith(expect.stringMatching(/larger than the 2 MiB limit.*used instead/));
         expect(onDismissError).not.toHaveBeenCalled();
       });
     });
