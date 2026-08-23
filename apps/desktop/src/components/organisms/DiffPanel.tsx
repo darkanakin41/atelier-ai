@@ -184,6 +184,9 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
             onResize={(delta) =>
               setFileListWidth((w) => Math.max(FILE_LIST_MIN_WIDTH, Math.min(FILE_LIST_MAX_WIDTH, w + delta)))
             }
+            value={fileListWidth}
+            min={FILE_LIST_MIN_WIDTH}
+            max={FILE_LIST_MAX_WIDTH}
           />
           <ConsoleCard className="flex min-w-0 flex-1 flex-col">
             <ConsoleCardHeader className="flex shrink-0 justify-end">

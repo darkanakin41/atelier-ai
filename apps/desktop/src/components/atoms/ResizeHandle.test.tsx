@@ -12,7 +12,7 @@ const overlayCount = (cursor: string) =>
 describe("ResizeHandle", () => {
   it("emits horizontal (clientX) deltas while dragging", () => {
     const onResize = vi.fn();
-    const { getByRole } = render(<ResizeHandle onResize={onResize} />);
+    const { getByRole } = render(<ResizeHandle onResize={onResize} value={200} min={140} max={400} />);
     const handle = getByRole("separator");
     expect(handle.getAttribute("aria-orientation")).toBe("vertical");
 
@@ -26,7 +26,9 @@ describe("ResizeHandle", () => {
 
   it("emits vertical (clientY) deltas when orientation=vertical", () => {
     const onResize = vi.fn();
-    const { getByRole } = render(<ResizeHandle onResize={onResize} orientation="vertical" />);
+    const { getByRole } = render(
+      <ResizeHandle onResize={onResize} orientation="vertical" value={200} min={140} max={400} />,
+    );
     const handle = getByRole("separator");
     expect(handle.getAttribute("aria-orientation")).toBe("horizontal");
 
@@ -51,7 +53,7 @@ describe("ResizeHandle", () => {
 
   it("adds an overlay during drag and tears it down (with listeners) on mouseup", () => {
     const onResize = vi.fn();
-    const { getByRole } = render(<ResizeHandle onResize={onResize} />);
+    const { getByRole } = render(<ResizeHandle onResize={onResize} value={200} min={140} max={400} />);
     const handle = getByRole("separator");
 
     fireEvent.mouseDown(handle, { clientX: 0 });
@@ -63,5 +65,68 @@ describe("ResizeHandle", () => {
     onResize.mockClear();
     fireEvent.mouseMove(window, { clientX: 500 });
     expect(onResize).not.toHaveBeenCalled(); // move listener removed on mouseup
+  });
+
+  it("is focusable and exposes aria-value* for the current bounds", () => {
+    const onResize = vi.fn();
+    const { getByRole } = render(<ResizeHandle onResize={onResize} value={250} min={140} max={400} />);
+    const handle = getByRole("separator");
+
+    expect(handle.getAttribute("tabindex")).toBe("0");
+    expect(handle.getAttribute("aria-valuenow")).toBe("250");
+    expect(handle.getAttribute("aria-valuemin")).toBe("140");
+    expect(handle.getAttribute("aria-valuemax")).toBe("400");
+  });
+
+  it("is not a tab stop when value/min/max aren't provided", () => {
+    const onResize = vi.fn();
+    const { getByRole } = render(<ResizeHandle onResize={onResize} />);
+    const handle = getByRole("separator");
+
+    expect(handle).not.toHaveAttribute("tabindex");
+    expect(handle).not.toHaveAttribute("aria-valuenow");
+
+    fireEvent.keyDown(handle, { key: "ArrowRight" });
+    expect(onResize).not.toHaveBeenCalled();
+  });
+
+  it("steps the size by +/-16px on ArrowRight/ArrowLeft and prevents default", () => {
+    const onResize = vi.fn();
+    const { getByRole } = render(<ResizeHandle onResize={onResize} value={200} min={140} max={400} />);
+    const handle = getByRole("separator");
+
+    expect(fireEvent.keyDown(handle, { key: "ArrowRight" })).toBe(false); // false = preventDefault() was called
+    expect(onResize).toHaveBeenLastCalledWith(16);
+
+    expect(fireEvent.keyDown(handle, { key: "ArrowLeft" })).toBe(false);
+    expect(onResize).toHaveBeenLastCalledWith(-16);
+  });
+
+  it("steps with ArrowUp/ArrowDown instead when orientation=vertical", () => {
+    const onResize = vi.fn();
+    const { getByRole } = render(
+      <ResizeHandle onResize={onResize} orientation="vertical" value={200} min={140} max={400} />,
+    );
+    const handle = getByRole("separator");
+
+    fireEvent.keyDown(handle, { key: "ArrowDown" });
+    expect(onResize).toHaveBeenLastCalledWith(16);
+
+    fireEvent.keyDown(handle, { key: "ArrowUp" });
+    expect(onResize).toHaveBeenLastCalledWith(-16);
+
+    onResize.mockClear();
+    fireEvent.keyDown(handle, { key: "ArrowLeft" });
+    fireEvent.keyDown(handle, { key: "ArrowRight" });
+    expect(onResize).not.toHaveBeenCalled(); // wrong axis for a vertical handle
+  });
+
+  it("ignores other keys", () => {
+    const onResize = vi.fn();
+    const { getByRole } = render(<ResizeHandle onResize={onResize} value={200} min={140} max={400} />);
+    const handle = getByRole("separator");
+
+    fireEvent.keyDown(handle, { key: "Enter" });
+    expect(onResize).not.toHaveBeenCalled();
   });
 });
