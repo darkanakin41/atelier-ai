@@ -1,3 +1,13 @@
+## [2.8.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.8.0...v2.8.1) (2026-08-23)
+
+### Bug Fixes
+
+* **desktop:** replace the file explorer with an expandable tree ([9c30381](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/9c30381c22f044796b38cb481910e4c0f07c4205))
+
+### Documentation
+
+* **changelog:** sync v2.8.0 [skip ci] ([6a5dfe0](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/6a5dfe00aefd9eed3bdf07bb0a0ff37c9a37339f))
+
 ## [2.8.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.7.9...v2.8.0) (2026-08-23)
 
 ### Features
