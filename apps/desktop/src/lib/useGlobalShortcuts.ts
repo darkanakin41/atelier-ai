@@ -188,7 +188,7 @@ export function useGlobalShortcuts({
   return handleShortcut;
 }
 
-function isTypingTarget(el: Element | null): boolean {
+export function isTypingTarget(el: Element | null): boolean {
   if (!el) return false;
   if (el instanceof HTMLElement && el.isContentEditable) return true;
   return el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT";

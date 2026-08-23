@@ -186,11 +186,44 @@ describe("SettingsScreen — existing settings", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("Escape key calls onClose", () => {
+  it("Escape key calls onClose", async () => {
     const onClose = vi.fn();
+    const user = userEvent.setup();
     renderSettings(onClose);
-    fireEvent.keyDown(window, { key: "Escape" });
+    await user.keyboard("{Escape}");
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("Escape key inside a text field does not call onClose", async () => {
+    const onClose = vi.fn();
+    const user = userEvent.setup();
+    renderSettings(onClose);
+    const extraArgs = screen.getByLabelText("Extra arguments");
+    extraArgs.focus();
+    await user.keyboard("{Escape}");
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("renders as an accessible dialog named Settings", () => {
+    renderSettings();
+    expect(screen.getByRole("dialog", { name: "Settings" })).toBeInTheDocument();
+  });
+
+  it("moves focus inside the dialog on open", () => {
+    renderSettings();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Back" }));
+  });
+
+  it("does not steal focus back after closing, so the caller's own refocus (e.g. back to the terminal) sticks", async () => {
+    const externalTarget = document.createElement("button");
+    document.body.appendChild(externalTarget);
+    // Mirrors App.tsx's onClose: it refocuses the terminal synchronously,
+    // in the same handler that closes Settings.
+    renderSettings(() => externalTarget.focus());
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(document.activeElement).toBe(externalTarget);
+    externalTarget.remove();
   });
 });
 

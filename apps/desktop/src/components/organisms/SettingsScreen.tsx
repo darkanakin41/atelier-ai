@@ -1,6 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { useEscapeToClose } from "@/lib/useEscapeToClose";
+import { flushSync } from "react-dom";
+import { isTypingTarget } from "@/lib/useGlobalShortcuts";
 import { ArrowLeft, Check } from "lucide-react";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   Select,
   SelectContent,
@@ -42,8 +49,19 @@ export function SettingsScreen({
   const set = (patch: Partial<typeof n>) => settings.update({ notifications: { ...n, ...patch } });
   const [launchOptionsSaved, setLaunchOptionsSaved] = useState(false);
   const launchOptionsSavedTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const [closed, setClosed] = useState(false);
 
-  useEscapeToClose(onClose);
+  // Unmounts the Dialog synchronously before calling onClose so the focus
+  // trap's document-level listeners are torn down before the caller's own
+  // refocus (e.g. App.tsx's focus-terminal dispatch, fired synchronously in
+  // the same handler) runs — otherwise the still-active trap immediately
+  // yanks focus back into Settings. `onCloseAutoFocus` alone (below) is not
+  // enough: the trap's own focusin/focusout listeners revert focus before
+  // Radix's autofocus-on-unmount logic even runs (verified empirically).
+  function close() {
+    flushSync(() => setClosed(true));
+    onClose();
+  }
 
   useEffect(() => () => clearTimeout(launchOptionsSavedTimer.current), []);
 
@@ -62,200 +80,213 @@ export function SettingsScreen({
     launchOptionsSavedTimer.current = setTimeout(() => setLaunchOptionsSaved(false), 1500);
   }
 
+  if (closed) return null;
+
   return (
-    <div className="absolute inset-0 z-40 flex flex-col bg-background">
-      <header className="flex items-center gap-2 border-b border-border bg-card/60 px-4 py-2">
-        <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="Back">
-          <ArrowLeft className="size-4" />
-        </Button>
-        <h1 className="font-mono text-xs font-semibold tracking-[0.2em] uppercase">
-          Settings
-        </h1>
-      </header>
+    <Dialog open onOpenChange={(open) => { if (!open) close(); }}>
+      <DialogContent
+        showCloseButton={false}
+        onEscapeKeyDown={(e) => {
+          if (isTypingTarget(e.target instanceof Element ? e.target : null)) e.preventDefault();
+        }}
+        onCloseAutoFocus={(e) => e.preventDefault()}
+        className="top-0 left-0 flex h-full max-h-full w-full max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none bg-background p-0 ring-0 sm:max-w-none"
+      >
+        <DialogTitle className="sr-only">Settings</DialogTitle>
+        <DialogDescription className="sr-only">Application settings</DialogDescription>
+        <header className="flex items-center gap-2 border-b border-border bg-card/60 px-4 py-2">
+          <Button variant="ghost" size="icon-sm" onClick={close} aria-label="Back">
+            <ArrowLeft className="size-4" />
+          </Button>
+          <h1 className="font-mono text-xs font-semibold tracking-[0.2em] uppercase">
+            Settings
+          </h1>
+        </header>
 
-      <div className="flex-1 overflow-y-auto p-8">
-        <Tabs value={activeTab} onValueChange={onTabChange} orientation="vertical" className="mx-auto max-w-4xl gap-10">
-          <TabsList variant="line" className="w-40 shrink-0">
-            {SETTINGS_TABS.map(({ id, label, icon: Icon }) => (
-              <TabsTrigger key={id} value={id} className="gap-2">
-                <Icon className="size-3.5" />
-                {label}
-              </TabsTrigger>
-            ))}
-          </TabsList>
+        <div className="flex-1 overflow-y-auto p-8">
+          <Tabs value={activeTab} onValueChange={onTabChange} orientation="vertical" className="mx-auto max-w-4xl gap-10">
+            <TabsList variant="line" className="w-40 shrink-0">
+              {SETTINGS_TABS.map(({ id, label, icon: Icon }) => (
+                <TabsTrigger key={id} value={id} className="gap-2">
+                  <Icon className="size-3.5" />
+                  {label}
+                </TabsTrigger>
+              ))}
+            </TabsList>
 
-          <div className="min-h-[20rem] flex-1">
-            <TabsContent value="general" className="flex max-w-md flex-col gap-8">
-              <section className="flex flex-col gap-5">
-                <SettingsSectionHeader title="Appearance" scope="machine" />
+            <div className="min-h-[20rem] flex-1">
+              <TabsContent value="general" className="flex max-w-md flex-col gap-8">
+                <section className="flex flex-col gap-5">
+                  <SettingsSectionHeader title="Appearance" scope="machine" />
 
-                <div className="flex flex-col gap-2">
-                  <Eyebrow as={Label} tone="field">Terminal font size</Eyebrow>
-                  <div className="flex items-center gap-3">
-                    <Button
-                      variant="outline"
-                      size="icon-xs"
-                      onClick={() =>
-                        settings.update({ terminalFontSize: Math.max(10, settings.terminalFontSize - 1) })
-                      }
-                      disabled={settings.terminalFontSize <= 10}
-                      aria-label="Decrease font size"
-                    >
-                      −
-                    </Button>
-                    <span className="w-8 text-center font-mono text-sm tabular-nums">
-                      {settings.terminalFontSize}
-                    </span>
-                    <Button
-                      variant="outline"
-                      size="icon-xs"
-                      onClick={() =>
-                        settings.update({ terminalFontSize: Math.min(20, settings.terminalFontSize + 1) })
-                      }
-                      disabled={settings.terminalFontSize >= 20}
-                      aria-label="Increase font size"
-                    >
-                      +
-                    </Button>
-                    <span className="font-mono text-micro text-subtle-foreground">px</span>
+                  <div className="flex flex-col gap-2">
+                    <Eyebrow as={Label} tone="field">Terminal font size</Eyebrow>
+                    <div className="flex items-center gap-3">
+                      <Button
+                        variant="outline"
+                        size="icon-xs"
+                        onClick={() =>
+                          settings.update({ terminalFontSize: Math.max(10, settings.terminalFontSize - 1) })
+                        }
+                        disabled={settings.terminalFontSize <= 10}
+                        aria-label="Decrease font size"
+                      >
+                        −
+                      </Button>
+                      <span className="w-8 text-center font-mono text-sm tabular-nums">
+                        {settings.terminalFontSize}
+                      </span>
+                      <Button
+                        variant="outline"
+                        size="icon-xs"
+                        onClick={() =>
+                          settings.update({ terminalFontSize: Math.min(20, settings.terminalFontSize + 1) })
+                        }
+                        disabled={settings.terminalFontSize >= 20}
+                        aria-label="Increase font size"
+                      >
+                        +
+                      </Button>
+                      <span className="font-mono text-micro text-subtle-foreground">px</span>
+                    </div>
                   </div>
-                </div>
 
-                {/* Theme — drives both the terminal palette and the app chrome */}
-                <div className="flex flex-col gap-2">
-                  <Eyebrow as={Label} htmlFor="settings-terminal-theme" tone="field">
-                    Theme
-                  </Eyebrow>
-                  <Select
-                    value={settings.terminalTheme}
-                    onValueChange={(v) => settings.update({ terminalTheme: v })}
-                  >
-                    <SelectTrigger id="settings-terminal-theme" className="w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {TERMINAL_THEMES.map((t) => (
-                        <SelectItem key={t.id} value={t.id}>
-                          {t.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <ToggleRow
-                  id="settings-screen-reader-mode"
-                  label="Screen reader mode"
-                  checked={settings.screenReaderMode}
-                  onChange={(v) => settings.update({ screenReaderMode: v })}
-                />
-              </section>
-
-              <section className="flex flex-col gap-5 border-t border-border/40 pt-6">
-                <SettingsSectionHeader title="Workspace Defaults" scope="synced" />
-
-                <div className="flex flex-col gap-2">
-                  <Eyebrow as={Label} htmlFor="settings-default-agent" tone="field">
-                    Default agent
-                  </Eyebrow>
-                  <Select
-                    value={settings.defaultAgentId}
-                    onValueChange={(v) => settings.update({ defaultAgentId: v as AgentId })}
-                  >
-                    <SelectTrigger id="settings-default-agent" className="w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <AgentPicker selectedId={settings.defaultAgentId} />
-                    </SelectContent>
-                  </Select>
-                </div>
-              </section>
-
-              <section className="flex flex-col gap-5 border-t border-border/40 pt-6">
-                <SettingsSectionHeader title="Preview" scope="machine" />
-                <PreviewBrowserPathRow
-                  value={settings.previewBrowserPath}
-                  onChange={(v) => settings.update({ previewBrowserPath: v })}
-                />
-              </section>
-
-              <section className="flex flex-col gap-5 border-t border-border/40 pt-6">
-                <SettingsSectionHeader title="Launch Options" scope="machine" />
-
-                <div className="flex flex-col gap-2">
-                  <div className="flex items-center gap-1.5">
-                    <Eyebrow as={Label} tone="field">Default launch options</Eyebrow>
-                    <Check
-                      className={cn(
-                        "size-3 text-pulse transition-opacity",
-                        launchOptionsSaved ? "opacity-100" : "opacity-0",
-                      )}
-                      aria-hidden={!launchOptionsSaved}
-                    />
-                    {launchOptionsSaved && <span className="sr-only">Saved</span>}
+                  {/* Theme — drives both the terminal palette and the app chrome */}
+                  <div className="flex flex-col gap-2">
+                    <Eyebrow as={Label} htmlFor="settings-terminal-theme" tone="field">
+                      Theme
+                    </Eyebrow>
+                    <Select
+                      value={settings.terminalTheme}
+                      onValueChange={(v) => settings.update({ terminalTheme: v })}
+                    >
+                      <SelectTrigger id="settings-terminal-theme" className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {TERMINAL_THEMES.map((t) => (
+                          <SelectItem key={t.id} value={t.id}>
+                            {t.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
-                  <LaunchControls
-                    agentId={settings.defaultAgentId}
-                    value={settings.defaultLaunchOptions ?? {}}
-                    onChange={(next) => {
-                      settings.update({ defaultLaunchOptions: next });
-                      flashLaunchOptionsSaved();
-                    }}
-                  />
-                </div>
-              </section>
 
-              <section className="flex flex-col gap-5 border-t border-border/40 pt-6">
-                <SettingsSectionHeader title="Privacy" scope="machine" />
-                <div className="flex flex-col gap-1.5">
                   <ToggleRow
-                    id="settings-telemetry"
-                    label="Send crash & error reports to Sentry"
-                    checked={settings.telemetryEnabled}
-                    onChange={(v) => settings.update({ telemetryEnabled: v })}
+                    id="settings-screen-reader-mode"
+                    label="Screen reader mode"
+                    checked={settings.screenReaderMode}
+                    onChange={(v) => settings.update({ screenReaderMode: v })}
                   />
-                  <p className="font-mono text-micro text-subtle-foreground">
-                    Applies immediately in the app; native crash reporting needs a restart to pick up changes.
-                  </p>
+                </section>
+
+                <section className="flex flex-col gap-5 border-t border-border/40 pt-6">
+                  <SettingsSectionHeader title="Workspace Defaults" scope="synced" />
+
+                  <div className="flex flex-col gap-2">
+                    <Eyebrow as={Label} htmlFor="settings-default-agent" tone="field">
+                      Default agent
+                    </Eyebrow>
+                    <Select
+                      value={settings.defaultAgentId}
+                      onValueChange={(v) => settings.update({ defaultAgentId: v as AgentId })}
+                    >
+                      <SelectTrigger id="settings-default-agent" className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <AgentPicker selectedId={settings.defaultAgentId} />
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </section>
+
+                <section className="flex flex-col gap-5 border-t border-border/40 pt-6">
+                  <SettingsSectionHeader title="Preview" scope="machine" />
+                  <PreviewBrowserPathRow
+                    value={settings.previewBrowserPath}
+                    onChange={(v) => settings.update({ previewBrowserPath: v })}
+                  />
+                </section>
+
+                <section className="flex flex-col gap-5 border-t border-border/40 pt-6">
+                  <SettingsSectionHeader title="Launch Options" scope="machine" />
+
+                  <div className="flex flex-col gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <Eyebrow as={Label} tone="field">Default launch options</Eyebrow>
+                      <Check
+                        className={cn(
+                          "size-3 text-pulse transition-opacity",
+                          launchOptionsSaved ? "opacity-100" : "opacity-0",
+                        )}
+                        aria-hidden={!launchOptionsSaved}
+                      />
+                      {launchOptionsSaved && <span className="sr-only">Saved</span>}
+                    </div>
+                    <LaunchControls
+                      agentId={settings.defaultAgentId}
+                      value={settings.defaultLaunchOptions ?? {}}
+                      onChange={(next) => {
+                        settings.update({ defaultLaunchOptions: next });
+                        flashLaunchOptionsSaved();
+                      }}
+                    />
+                  </div>
+                </section>
+
+                <section className="flex flex-col gap-5 border-t border-border/40 pt-6">
+                  <SettingsSectionHeader title="Privacy" scope="machine" />
+                  <div className="flex flex-col gap-1.5">
+                    <ToggleRow
+                      id="settings-telemetry"
+                      label="Send crash & error reports to Sentry"
+                      checked={settings.telemetryEnabled}
+                      onChange={(v) => settings.update({ telemetryEnabled: v })}
+                    />
+                    <p className="font-mono text-micro text-subtle-foreground">
+                      Applies immediately in the app; native crash reporting needs a restart to pick up changes.
+                    </p>
+                  </div>
+                </section>
+              </TabsContent>
+
+              <TabsContent value="machines" className="max-w-2xl">
+                <MachineAccounts />
+              </TabsContent>
+
+              <TabsContent value="sshHosts" className="max-w-2xl">
+                <SshHostsTab />
+              </TabsContent>
+
+              <TabsContent value="usage" className="max-w-2xl">
+                <UsageTab />
+              </TabsContent>
+
+              <TabsContent value="notifications" className="flex max-w-md flex-col gap-5">
+                <ToggleRow id="notif-enabled" label="Enable notifications" checked={n.enabled} onChange={(v) => set({ enabled: v })} />
+                <div className="flex flex-col gap-4 border-l border-border/40 pl-4">
+                  <Eyebrow as="h2" tone="field">Notify when</Eyebrow>
+                  <ToggleRow id="notif-blocked" label="Agent is blocked" checked={n.onBlocked} disabled={!n.enabled} onChange={(v) => set({ onBlocked: v })} />
+                  <ToggleRow id="notif-done" label="Agent finishes (done)" checked={n.onDone} disabled={!n.enabled} onChange={(v) => set({ onDone: v })} />
+                  <Eyebrow as="h2" tone="field" className="mt-1">Delivery</Eyebrow>
+                  <ToggleRow id="notif-toast" label="In-app toast" checked={n.toast} disabled={!n.enabled} onChange={(v) => set({ toast: v })} />
+                  <ToggleRow id="notif-system" label="System notification" checked={n.system} disabled={!n.enabled} onChange={(v) => set({ system: v })} />
+                  <div className="pl-4">
+                    <ToggleRow id="notif-system-unfocused" label="Only when window unfocused" checked={n.systemOnlyWhenUnfocused} disabled={!n.enabled || !n.system} onChange={(v) => set({ systemOnlyWhenUnfocused: v })} />
+                  </div>
+                  <ToggleRow id="notif-sound" label="Play sound" checked={n.sound} disabled={!n.enabled} onChange={(v) => set({ sound: v })} />
                 </div>
-              </section>
-            </TabsContent>
+              </TabsContent>
 
-            <TabsContent value="machines" className="max-w-2xl">
-              <MachineAccounts />
-            </TabsContent>
-
-            <TabsContent value="sshHosts" className="max-w-2xl">
-              <SshHostsTab />
-            </TabsContent>
-
-            <TabsContent value="usage" className="max-w-2xl">
-              <UsageTab />
-            </TabsContent>
-
-            <TabsContent value="notifications" className="flex max-w-md flex-col gap-5">
-              <ToggleRow id="notif-enabled" label="Enable notifications" checked={n.enabled} onChange={(v) => set({ enabled: v })} />
-              <div className="flex flex-col gap-4 border-l border-border/40 pl-4">
-                <Eyebrow as="h2" tone="field">Notify when</Eyebrow>
-                <ToggleRow id="notif-blocked" label="Agent is blocked" checked={n.onBlocked} disabled={!n.enabled} onChange={(v) => set({ onBlocked: v })} />
-                <ToggleRow id="notif-done" label="Agent finishes (done)" checked={n.onDone} disabled={!n.enabled} onChange={(v) => set({ onDone: v })} />
-                <Eyebrow as="h2" tone="field" className="mt-1">Delivery</Eyebrow>
-                <ToggleRow id="notif-toast" label="In-app toast" checked={n.toast} disabled={!n.enabled} onChange={(v) => set({ toast: v })} />
-                <ToggleRow id="notif-system" label="System notification" checked={n.system} disabled={!n.enabled} onChange={(v) => set({ system: v })} />
-                <div className="pl-4">
-                  <ToggleRow id="notif-system-unfocused" label="Only when window unfocused" checked={n.systemOnlyWhenUnfocused} disabled={!n.enabled || !n.system} onChange={(v) => set({ systemOnlyWhenUnfocused: v })} />
-                </div>
-                <ToggleRow id="notif-sound" label="Play sound" checked={n.sound} disabled={!n.enabled} onChange={(v) => set({ sound: v })} />
-              </div>
-            </TabsContent>
-
-            <TabsContent value="about" className="max-w-2xl">
-              <ChangelogPanel />
-            </TabsContent>
-          </div>
-        </Tabs>
-      </div>
-    </div>
+              <TabsContent value="about" className="max-w-2xl">
+                <ChangelogPanel />
+              </TabsContent>
+            </div>
+          </Tabs>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
