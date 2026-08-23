@@ -52,10 +52,12 @@ vi.mock("@/store/workspaces", () => ({
 
 import { ProjectScreen } from "./ProjectScreen";
 import { useAgentAvailability } from "@/store/agentAvailability";
+import { useSshHosts } from "@/store/sshHosts";
 
 beforeEach(() => {
   vi.clearAllMocks();
   useAgentAvailability.setState({ availability: {}, checked: false });
+  useSshHosts.setState({ hosts: [] });
   mockProjectsState.projects = [
     { id: "p1", name: "Atelier", folders: ["/repo/atelier"], defaultAgentId: "claude" },
   ];
@@ -131,6 +133,7 @@ describe("ProjectScreen", () => {
     await user.click(screen.getByRole("button", { name: "Remove /repo/atelier" }));
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(mockProjectsState.removeFolder).toHaveBeenCalledWith("p1", "/repo/atelier");
+    expect(mockProjectsState.update).not.toHaveBeenCalled();
   });
 
   it("warns before removing a folder still used by workspaces, and removes it on confirm", async () => {
@@ -158,6 +161,26 @@ describe("ProjectScreen", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(mockProjectsState.removeFolder).not.toHaveBeenCalled();
+  });
+
+  it("clears the project's host when its last folder is removed, reviving the local-vs-host choice", async () => {
+    mockProjectsState.projects = [{ id: "p1", name: "Remote", host: "prod", folders: ["/remote/one"], defaultAgentId: "claude" }];
+    const user = userEvent.setup();
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+    await user.click(screen.getByRole("button", { name: "Remove /remote/one" }));
+    await waitFor(() => expect(mockProjectsState.removeFolder).toHaveBeenCalledWith("p1", "/remote/one"));
+    expect(mockProjectsState.update).toHaveBeenCalledWith("p1", { host: undefined });
+  });
+
+  it("does not clear the host when removing a folder that isn't the last one", async () => {
+    mockProjectsState.projects = [
+      { id: "p1", name: "Remote", host: "prod", folders: ["/remote/one", "/remote/two"], defaultAgentId: "claude" },
+    ];
+    const user = userEvent.setup();
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+    await user.click(screen.getByRole("button", { name: "Remove /remote/one" }));
+    await waitFor(() => expect(mockProjectsState.removeFolder).toHaveBeenCalledWith("p1", "/remote/one"));
+    expect(mockProjectsState.update).not.toHaveBeenCalledWith("p1", { host: undefined });
   });
 
   it("lists workspaces belonging to the project and calls onOpenWorkspace when clicked", async () => {
@@ -311,5 +334,50 @@ describe("ProjectScreen", () => {
     render(<ProjectScreen {...DEFAULT_PROPS} />);
     await user.click(screen.getByText("New workspace"));
     expect(screen.getByText("Add a folder above first.")).toBeInTheDocument();
+  });
+
+  it("offers a local folder and a per-host folder choice when the project has no folders and no host yet", () => {
+    mockProjectsState.projects = [{ id: "p1", name: "Empty", folders: [], defaultAgentId: "claude" }];
+    useSshHosts.setState({ hosts: [{ alias: "prod", hostname: "10.0.0.1" }] });
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+    expect(screen.getByText("Add local folder…")).toBeInTheDocument();
+    expect(screen.getByText("Add folder on prod…")).toBeInTheDocument();
+  });
+
+  it("does not offer the local-vs-host choice once the project already has a folder", () => {
+    useSshHosts.setState({ hosts: [{ alias: "prod", hostname: "10.0.0.1" }] });
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+    expect(screen.queryByText("Add folder on prod…")).not.toBeInTheDocument();
+  });
+
+  it("picking a host for the first folder sets the project's host and adds the chosen folder", async () => {
+    mockProjectsState.projects = [{ id: "p1", name: "Empty", folders: [], defaultAgentId: "claude" }];
+    useSshHosts.setState({ hosts: [{ alias: "prod", hostname: "10.0.0.1" }] });
+    mockInvoke.mockResolvedValue([]);
+    const user = userEvent.setup();
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+
+    await user.click(screen.getByText("Add folder on prod…"));
+    await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith("remote_ls", { host: "prod", path: "~" }));
+
+    await user.click(screen.getByText("Add"));
+    await waitFor(() => expect(mockProjectsState.update).toHaveBeenCalledWith("p1", { host: "prod" }));
+    expect(mockProjectsState.addFolder).toHaveBeenCalledWith("p1", "~");
+  });
+
+  it("adds a second folder to an already-remote project without re-persisting its host", async () => {
+    mockProjectsState.projects = [
+      { id: "p1", name: "Remote", host: "prod", folders: ["/remote/one"], defaultAgentId: "claude" },
+    ];
+    mockInvoke.mockResolvedValue([]);
+    const user = userEvent.setup();
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+
+    await user.click(screen.getByText("Add folder…"));
+    await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith("remote_ls", { host: "prod", path: "~" }));
+
+    await user.click(screen.getByText("Add"));
+    await waitFor(() => expect(mockProjectsState.addFolder).toHaveBeenCalledWith("p1", "~"));
+    expect(mockProjectsState.update).not.toHaveBeenCalled();
   });
 });
