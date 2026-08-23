@@ -561,10 +561,27 @@ describe("SessionPane file kind", () => {
       />,
     );
     expect(CodeViewer).toHaveBeenCalledWith(
-      expect.objectContaining({ filename: "App.tsx", path: "/repo/src/App.tsx", hideHeader: true }),
+      expect.objectContaining({
+        filename: "App.tsx",
+        path: "/repo/src/App.tsx",
+        hideHeader: true,
+        onClose: expect.any(Function),
+      }),
       undefined,
     );
     expect(Terminal).not.toHaveBeenCalled();
+  });
+
+  it("closes the pane when CodeViewer's onClose is invoked", () => {
+    render(
+      <SessionPane
+        {...baseProps}
+        session={makeSession({ kind: "file", name: "App.tsx", filePath: "/repo/src/App.tsx", status: "idle" })}
+      />,
+    );
+    const { onClose } = vi.mocked(CodeViewer).mock.calls[0][0];
+    onClose?.();
+    expect(baseProps.onClose).toHaveBeenCalledTimes(1);
   });
 
   it("uses session.name as the label, same as other kinds", () => {
