@@ -209,12 +209,18 @@ vi.mock("@/lib/useThemeVars", () => ({ useThemeVars: vi.fn() }));
 vi.mock("@/lib/highlight", () => ({ getHljs: vi.fn(() => Promise.resolve()) }));
 
 // --- Heavy child component stubs ---
+const sidebarApi = vi.hoisted(() => ({
+  props: undefined as undefined | { onOpenProject: (projectId: string) => void; isWorkspaceView: boolean },
+}));
 vi.mock("@/components/Sidebar", () => ({
-  Sidebar: (props: { onOpenProject: (projectId: string) => void }) => (
-    <div data-testid="sidebar">
-      <button onClick={() => props.onOpenProject("p1")}>open-project-p1</button>
-    </div>
-  ),
+  Sidebar: (props: typeof sidebarApi.props) => {
+    sidebarApi.props = props;
+    return (
+      <div data-testid="sidebar">
+        <button onClick={() => props?.onOpenProject("p1")}>open-project-p1</button>
+      </div>
+    );
+  },
 }));
 const projectScreenApi = vi.hoisted(() => ({
   props: undefined as undefined | { projectId: string; onClose: () => void },
@@ -315,6 +321,7 @@ const commandPaletteApi = vi.hoisted(() => ({
     onCloseFocusedPane: () => void;
     blockedSessionCount: number;
     onGoToNextBlocked: () => void;
+    onOpenSettings: (tab?: string) => void;
   },
 }));
 vi.mock("@/components/organisms/CommandPalette", () => ({
@@ -1780,6 +1787,78 @@ describe("navbar — Settings and version buttons", () => {
 
     expect(screen.getByTestId("project-screen")).toHaveAttribute("data-project-id", "proj1");
     expect(screen.queryByTestId("dashboard")).not.toBeInTheDocument();
+  });
+
+  it("re-clicking the Settings gear while Settings is already open preserves the current tab (gitlab#276)", () => {
+    render(<App />);
+    act(() => { commandPaletteApi.props?.onOpenSettings("usage"); });
+    expect(screen.getByTestId("settings-screen").getAttribute("data-active-tab")).toBe("usage");
+
+    const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
+    fireEvent.click(within(header).getByRole("button", { name: "Settings" }));
+
+    expect(screen.getByTestId("settings-screen").getAttribute("data-active-tab")).toBe("usage");
+  });
+
+  it("marks the Settings header button current only while Settings is open (gitlab#276)", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
+    render(<App />);
+    const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
+    const settingsButton = within(header).getByRole("button", { name: "Settings" });
+    expect(settingsButton).not.toHaveAttribute("aria-current");
+
+    fireEvent.click(settingsButton);
+    expect(settingsButton).toHaveAttribute("aria-current", "true");
+
+    fireEvent.click(screen.getByText("open-project-p1"));
+    expect(settingsButton).not.toHaveAttribute("aria-current");
+  });
+
+  it("marks the Dashboard header button current only while the Dashboard overlay is open (gitlab#276)", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
+    render(<App />);
+    const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
+    const dashboardButton = within(header).getByRole("button", { name: "Dashboard" });
+    expect(dashboardButton).not.toHaveAttribute("aria-current");
+
+    fireEvent.click(dashboardButton);
+    expect(dashboardButton).toHaveAttribute("aria-current", "true");
+
+    fireEvent.click(screen.getByText("open-project-p1"));
+    expect(dashboardButton).not.toHaveAttribute("aria-current");
+  });
+
+  it("marks the Dashboard header button current for the no-active-workspace fallback, not just the explicit Dashboard view (gitlab#276)", () => {
+    mockStore.workspaces = [];
+    mockStore.activeId = null;
+    render(<App />);
+    const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
+    const dashboardButton = within(header).getByRole("button", { name: "Dashboard" });
+
+    expect(screen.getByTestId("dashboard")).toBeInTheDocument();
+    expect(dashboardButton).toHaveAttribute("aria-current", "true");
+  });
+
+  it("passes isWorkspaceView=true to the Sidebar in the workspace view, false once Settings/Dashboard/a Project screen is open (gitlab#276)", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
+    render(<App />);
+    expect(sidebarApi.props?.isWorkspaceView).toBe(true);
+
+    const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
+    fireEvent.click(within(header).getByRole("button", { name: "Settings" }));
+    expect(sidebarApi.props?.isWorkspaceView).toBe(false);
+
+    fireEvent.click(screen.getByText("open-project-p1"));
+    expect(sidebarApi.props?.isWorkspaceView).toBe(false);
+
+    fireEvent.click(within(header).getByRole("button", { name: "Dashboard" }));
+    expect(sidebarApi.props?.isWorkspaceView).toBe(false);
   });
 });
 

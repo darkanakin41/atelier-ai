@@ -14,7 +14,7 @@ const { mockOpen, leavesRef, rowProps, mockAggregateStatus, mockCountByStatus } 
 
 vi.mock("@/store/workspaces", () => ({
   useWorkspaces: (sel: (s: { workspaces: Workspace[]; activeId: string | null; layouts: Record<string, unknown>; open: typeof mockOpen }) => unknown) =>
-    sel({ workspaces: mockWorkspaces, activeId: null, layouts: mockLayouts, open: mockOpen }),
+    sel({ workspaces: mockWorkspaces, activeId: mockActiveId, layouts: mockLayouts, open: mockOpen }),
 }));
 
 type MockProject = { id: string; name: string; host?: string };
@@ -65,6 +65,7 @@ import { useSettings } from "@/store/settings";
 import { Sidebar } from "./Sidebar";
 
 let mockWorkspaces: Workspace[] = [];
+let mockActiveId: string | null = null;
 let mockLayouts: Record<string, unknown> = {};
 let mockProjects: MockProject[] = [{ id: "p1", name: "atelier-ai" }];
 
@@ -93,6 +94,7 @@ const DEFAULT_PROPS = {
   onOpenProject: vi.fn(),
   blockedSessionCount: 0,
   onGoToNextBlocked: vi.fn(),
+  isWorkspaceView: true,
 };
 
 function makeSession(overrides: Partial<Session> = {}): Session {
@@ -111,6 +113,7 @@ function propsForWorkspace(id: string): Record<string, unknown> | undefined {
 
 beforeEach(() => {
   mockWorkspaces = [];
+  mockActiveId = null;
   mockLayouts = {};
   mockProjects = [{ id: "p1", name: "atelier-ai" }];
   leavesRef.value = [];
@@ -590,5 +593,35 @@ describe("Sidebar (collapsed) grouping", () => {
     mockWorkspaces = [makeWorkspace({ id: "ws-1", projectId: "p1" })];
     const { container } = render(<Sidebar {...DEFAULT_PROPS} />);
     expect(container.querySelectorAll(".bg-border")).toHaveLength(0);
+  });
+});
+
+describe("Sidebar active highlight vs. isWorkspaceView (gitlab#276)", () => {
+  it("expanded: highlights the active workspace's row when the workspace view is showing", () => {
+    mockWorkspaces = [makeWorkspace({ id: "ws-1" })];
+    mockActiveId = "ws-1";
+    render(<Sidebar {...EXPANDED_PROPS} isWorkspaceView />);
+    expect(propsForWorkspace("ws-1")?.active).toBe(true);
+  });
+
+  it("expanded: does not highlight the active workspace's row while Settings/Dashboard/a Project screen covers it", () => {
+    mockWorkspaces = [makeWorkspace({ id: "ws-1" })];
+    mockActiveId = "ws-1";
+    render(<Sidebar {...EXPANDED_PROPS} isWorkspaceView={false} />);
+    expect(propsForWorkspace("ws-1")?.active).toBe(false);
+  });
+
+  it("collapsed: highlights the active workspace's avatar when the workspace view is showing", () => {
+    mockWorkspaces = [makeWorkspace({ id: "ws-1", name: "My Project" })];
+    mockActiveId = "ws-1";
+    render(<Sidebar {...DEFAULT_PROPS} isWorkspaceView />);
+    expect(screen.getByRole("button", { name: "My Project" })).toHaveClass("bg-primary/10");
+  });
+
+  it("collapsed: does not highlight the active workspace's avatar while another screen covers it", () => {
+    mockWorkspaces = [makeWorkspace({ id: "ws-1", name: "My Project" })];
+    mockActiveId = "ws-1";
+    render(<Sidebar {...DEFAULT_PROPS} isWorkspaceView={false} />);
+    expect(screen.getByRole("button", { name: "My Project" })).not.toHaveClass("bg-primary/10");
   });
 });

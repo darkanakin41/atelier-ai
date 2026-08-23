@@ -12,6 +12,11 @@ type Props = {
   // Small indicator dot (e.g. "there's something new here") anchored to the
   // button's top-right corner.
   dot?: boolean;
+  // Marks the button as representing the currently-open screen (e.g. the
+  // Dashboard/Settings buttons in the header) — styled distinctly from hover
+  // and exposed via aria-current, since these navigate to a screen rather
+  // than toggle (aria-pressed would wrongly promise the click un-presses it).
+  active?: boolean;
 } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, "title" | "aria-label">;
 
 // xs/sm stay visually small (compact toolbars), so their hit area is grown past
@@ -35,7 +40,7 @@ const SIZE_STYLES: Record<IconButtonSize, { box: string; icon: string }> = {
 };
 
 export const IconButton = forwardRef<HTMLButtonElement, Props>(function IconButton(
-  { icon: Icon, label, size = "xs", dot, className, ...rest },
+  { icon: Icon, label, size = "xs", dot, active, className, ...rest },
   ref,
 ) {
   const { box, icon } = SIZE_STYLES[size];
@@ -44,9 +49,11 @@ export const IconButton = forwardRef<HTMLButtonElement, Props>(function IconButt
       ref={ref}
       type="button"
       aria-label={label}
+      aria-current={active ? "true" : undefined}
       className={cn(
         "relative shrink-0 rounded transition-colors disabled:opacity-30 disabled:hover:bg-transparent",
         box,
+        active && "bg-primary/10 text-primary hover:bg-primary/10 hover:text-primary",
         className,
       )}
       {...rest}

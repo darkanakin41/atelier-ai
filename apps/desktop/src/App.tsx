@@ -181,6 +181,10 @@ function App() {
     [updateLayout],
   );
   const isWorkspaceView = mainView.kind === "workspace";
+  // Matches the Dashboard overlay's own render condition below (it also
+  // covers the no-active-workspace fallback within the workspace view), so
+  // the header button's active state agrees with what's actually on screen.
+  const isDashboardView = mainView.kind === "dashboard" || (isWorkspaceView && !activeId);
   const viewingProject = useProjects((s) =>
     mainView.kind === "project" ? s.projects.find((p) => p.id === mainView.projectId) : undefined,
   );
@@ -203,8 +207,11 @@ function App() {
     },
     [activeSessionId],
   );
+  // Preserve the current tab when Settings is already open and no explicit
+  // tab was requested (e.g. re-clicking the header gear) — only an explicit
+  // tab argument (deep-links from the command palette, etc.) should switch it.
   const openSettings = useCallback((tab?: string) => {
-    setMainView({ kind: "settings", tab: tab ?? "general" });
+    setMainView((v) => ({ kind: "settings", tab: tab ?? (v.kind === "settings" ? v.tab : "general") }));
   }, [setMainView]);
   const openProject = useCallback((projectId: string) => {
     setMainView({ kind: "project", projectId });
@@ -359,7 +366,7 @@ function App() {
     activeId,
     isWorkbenchSpace,
     canLaunchHere: isWorkspaceView,
-    isDashboardView: mainView.kind === "dashboard",
+    isDashboardView,
     closeMainView,
     addSession: launchAgentSession,
     addTerminalSession,
@@ -504,6 +511,7 @@ function App() {
                 size="lg"
                 icon={LayoutDashboard}
                 label="Dashboard"
+                active={isDashboardView}
                 onClick={goToDashboard}
               />
             </TooltipTrigger>
@@ -550,6 +558,7 @@ function App() {
                 icon={Settings}
                 label="Settings"
                 dot={hasNewVersion}
+                active={mainView.kind === "settings"}
                 onClick={() => openSettings()}
               />
             </TooltipTrigger>
@@ -581,6 +590,7 @@ function App() {
           onOpenProject={openProject}
           blockedSessionCount={blockedSessionCount}
           onGoToNextBlocked={focusNextBlockedSession}
+          isWorkspaceView={isWorkspaceView}
         />
         {!sidebarCollapsed && <ResizeHandle onResize={handleSidebarResize} />}
 
@@ -710,7 +720,7 @@ function App() {
                  * at all, but only in the plain workspace view — not on top of
                  * Settings/Project, which own the screen while they're open.
                  */}
-                {(mainView.kind === "dashboard" || (isWorkspaceView && !activeId)) && (
+                {isDashboardView && (
                   <div className={MAIN_VIEW_OVERLAY_CLASSNAME}>
                     <Dashboard onOpenProject={openProject} />
                   </div>
