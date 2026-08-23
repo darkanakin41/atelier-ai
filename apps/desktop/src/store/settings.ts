@@ -22,6 +22,9 @@ export type LayoutSettings = {
   mainView: MainView;
   panelCollapsedByWorkspace: Record<string, boolean>;
   panelActiveTabByWorkspace: Record<string, string>;
+  // Which root of a multi-root workspace the panel is scoped to (#288) —
+  // same per-workspace keying rationale as panelActiveTabByWorkspace.
+  panelActiveRootByWorkspace: Record<string, string>;
 };
 
 const DEFAULT_LAYOUT: LayoutSettings = {
@@ -32,6 +35,7 @@ const DEFAULT_LAYOUT: LayoutSettings = {
   mainView: { kind: "workspace" },
   panelCollapsedByWorkspace: {},
   panelActiveTabByWorkspace: {},
+  panelActiveRootByWorkspace: {},
 };
 
 export type Settings = {
@@ -172,12 +176,17 @@ export const useSettings = create<State>((set, get) => ({
 
   clearWorkspaceLayout: async (workspaceId) => {
     const s = get();
-    if (!(workspaceId in s.layout.panelCollapsedByWorkspace) && !(workspaceId in s.layout.panelActiveTabByWorkspace)) {
+    if (
+      !(workspaceId in s.layout.panelCollapsedByWorkspace) &&
+      !(workspaceId in s.layout.panelActiveTabByWorkspace) &&
+      !(workspaceId in s.layout.panelActiveRootByWorkspace)
+    ) {
       return;
     }
     await get().updateLayout({
       panelCollapsedByWorkspace: omitKey(s.layout.panelCollapsedByWorkspace, workspaceId),
       panelActiveTabByWorkspace: omitKey(s.layout.panelActiveTabByWorkspace, workspaceId),
+      panelActiveRootByWorkspace: omitKey(s.layout.panelActiveRootByWorkspace, workspaceId),
     });
   },
 

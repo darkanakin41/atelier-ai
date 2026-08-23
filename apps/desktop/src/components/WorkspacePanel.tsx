@@ -27,6 +27,7 @@ import { AccountPicker } from "@/components/molecules/AccountPicker";
 import { AddLogPaneField } from "@/components/molecules/AddLogPaneField";
 import type { PaneCommandSpec } from "@/lib/workspaceTypes";
 import { PaneTabRail, type PaneTab } from "@/components/molecules/PaneTabRail";
+import { RootSwitcher } from "@/components/molecules/RootSwitcher";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 export type SectionState<T> = {
@@ -49,6 +50,7 @@ const TABS: PaneTab[] = [
 type Props = {
   workspaceId: string;
   folder: string;
+  folders?: string[];
   remoteHost?: string;
   width: number;
   onRunScript: (spec: PaneCommandSpec) => void;
@@ -58,11 +60,21 @@ type Props = {
 export function WorkspacePanel({
   workspaceId,
   folder,
+  folders,
   remoteHost,
   width,
   onRunScript,
   onRunLog,
 }: Props) {
+  // All roots of the workspace, primary first — Files/git status/git diff/
+  // npm scripts below are scoped to whichever one is selected in the
+  // RootSwitcher, not just the primary `folder` (#288).
+  const roots = useMemo(
+    () => (folders && folders.length > 0 ? [...new Set([folder, ...folders])] : [folder]),
+    [folder, folders],
+  );
+  const [storedRoot, setStoredRoot] = useWorkspaceScopedLayoutField("panelActiveRootByWorkspace", workspaceId, folder);
+  const activeRoot = roots.includes(storedRoot) ? storedRoot : folder;
   // Scoped per workspace (#274) — this component isn't remounted when
   // switching workspaces, so a plain useState would leak the previous
   // workspace's tab into the new one. Validated against TABS rather than
@@ -140,11 +152,11 @@ export function WorkspacePanel({
 
   const openFileFromDiff = useCallback((path: string) => {
     const name = path.split("/").pop()!;
-    const file = { name, path: `${folder}/${path}` };
+    const file = { name, path: `${activeRoot}/${path}` };
     openFile(workspaceId, file);
     addRecentFile(workspaceId, file);
     setActiveTab("files");
-  }, [workspaceId, folder, openFile, addRecentFile, setActiveTab]);
+  }, [workspaceId, activeRoot, openFile, addRecentFile, setActiveTab]);
 
   // Fetch OS run-config once — it's a pure constant on the Rust side
   useEffect(() => {
@@ -153,25 +165,25 @@ export function WorkspacePanel({
 
   const fetchNpm = useCallback(() => {
     setNpmSection({ status: "loading", data: null, error: null });
-    fetchNpmScripts(folder, remoteHost)
+    fetchNpmScripts(activeRoot, remoteHost)
       .then((data) => setNpmSection({ status: "done", data, error: null }))
       .catch((e) => setNpmSection({ status: "error", data: null, error: parseError(e) }));
-  }, [folder, remoteHost]);
+  }, [activeRoot, remoteHost]);
 
   const fetchMake = useCallback(() => {
     setMakeSection({ status: "loading", data: null, error: null });
-    const [cmd, args] = localOrRemote(remoteHost, "read_make_targets", "read_remote_make_targets", { folder });
+    const [cmd, args] = localOrRemote(remoteHost, "read_make_targets", "read_remote_make_targets", { folder: activeRoot });
     invoke<string[]>(cmd, args)
       .then((data) => setMakeSection({ status: "done", data, error: null }))
       .catch((e) => setMakeSection({ status: "error", data: null, error: parseError(e) }));
-  }, [folder, remoteHost]);
+  }, [activeRoot, remoteHost]);
 
   const fetchGitStatus = useCallback(() => {
-    const [cmd, args] = localOrRemote(remoteHost, "read_git_status", "read_remote_git_status", { folder });
+    const [cmd, args] = localOrRemote(remoteHost, "read_git_status", "read_remote_git_status", { folder: activeRoot });
     invoke<Record<string, string>>(cmd, args)
       .then(setGitStatus)
       .catch(() => setGitStatus({}));
-  }, [folder, remoteHost]);
+  }, [activeRoot, remoteHost]);
 
   // Guards against an in-flight fetch from a since-superseded folder/scope
   // (e.g. rapid scope toggling, or a workspace switch mid-request) landing
@@ -198,10 +210,10 @@ export function WorkspacePanel({
     // yet" apart from "a genuinely new list arrived with no match".
     setDiffSection((prev) => ({ status: "loading", data: prev.data, error: prev.error }));
     const fetcher = remoteHost
-      ? readRemoteGitDiff(remoteHost, folder, diffScope)
-      : readGitDiff(folder, diffScope);
+      ? readRemoteGitDiff(remoteHost, activeRoot, diffScope)
+      : readGitDiff(activeRoot, diffScope);
     return fetcher.then(applyIfCurrent).catch(applyErrorIfCurrent);
-  }, [folder, remoteHost, diffScope]);
+  }, [activeRoot, remoteHost, diffScope]);
   // Scope toggling changes fetchGitDiff's identity on every click; keep the
   // git-watch effect below off that churn (it would otherwise tear down and
   // recreate the OS file watcher on each scope switch) by reading the latest
@@ -244,10 +256,10 @@ export function WorkspacePanel({
   // Watch local filesystem for changes and refresh git data automatically
   useEffect(() => {
     if (remoteHost) return;
-    invoke("start_git_watch", { folder }).catch(() => {});
+    invoke("start_git_watch", { folder: activeRoot }).catch(() => {});
     let debounce: ReturnType<typeof setTimeout> | null = null;
     const unlistenPromise = listen<string>("git-changed", (event) => {
-      if (event.payload !== folder) return;
+      if (event.payload !== activeRoot) return;
       if (debounce) clearTimeout(debounce);
       debounce = setTimeout(() => {
         fetchGitStatus();
@@ -256,10 +268,10 @@ export function WorkspacePanel({
     });
     return () => {
       if (debounce) clearTimeout(debounce);
-      invoke("stop_git_watch", { folder }).catch(() => {});
+      invoke("stop_git_watch", { folder: activeRoot }).catch(() => {});
       unlistenPromise.then((fn) => fn());
     };
-  }, [folder, remoteHost, fetchGitStatus]);
+  }, [activeRoot, remoteHost, fetchGitStatus]);
 
   // Remote workspaces have no filesystem watcher (SSH can't push change
   // events), so poll the diff instead — only while the diff tab is the one
@@ -310,8 +322,13 @@ export function WorkspacePanel({
     }
   };
 
-  const runInvocation = (name: string, invocation: string, target: (spec: PaneCommandSpec) => void = onRunScript) => {
-    const spec = buildScriptInvocation(name, invocation, { remoteHost, folder, runConfig });
+  const runInvocation = (
+    name: string,
+    invocation: string,
+    target: (spec: PaneCommandSpec) => void = onRunScript,
+    root: string = activeRoot,
+  ) => {
+    const spec = buildScriptInvocation(name, invocation, { remoteHost, folder: root, runConfig });
     if (spec) target(spec);
   };
 
@@ -367,6 +384,9 @@ export function WorkspacePanel({
           </Tooltip>
         }
       />
+      {roots.length > 1 && (
+        <RootSwitcher roots={roots} activeRoot={activeRoot} onSelect={setStoredRoot} />
+      )}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
       {jbError && (
         <Tooltip>
@@ -414,7 +434,11 @@ export function WorkspacePanel({
           <div className="flex flex-col gap-2 px-2 pt-2">
             <AccountPicker workspaceId={workspaceId} remoteHost={remoteHost} accountId={accountId} />
             {!remoteHost && (
-              <WorkspaceConfigPanel workspaceId={workspaceId} folder={folder} onRun={runInvocation} />
+              <WorkspaceConfigPanel
+                workspaceId={workspaceId}
+                folder={folder}
+                onRun={(name, invocation) => runInvocation(name, invocation, onRunScript, folder)}
+              />
             )}
             <AddLogPaneField onAdd={handleAddLog} />
           </div>
@@ -469,8 +493,8 @@ export function WorkspacePanel({
       <div className={cn("flex min-h-0 flex-1 flex-col overflow-hidden", activeTab !== "files" && "hidden")}>
         <ErrorBoundary label="Explorer error">
           <FileExplorer
-            key={`${folder}:${remoteHost ?? ""}`}
-            folder={folder}
+            key={`${activeRoot}:${remoteHost ?? ""}`}
+            folder={activeRoot}
             remoteHost={remoteHost}
             currentPath={filesCurrentPath}
             onNavigate={setFilesCurrentPath}
@@ -511,7 +535,7 @@ export function WorkspacePanel({
           />
         )}
       </div>
-      {/* Diff tab — uncommitted working-tree changes for this pane's folder */}
+      {/* Diff tab — uncommitted working-tree changes for the selected root */}
       <div className={cn("flex min-h-0 flex-1 flex-col overflow-hidden", activeTab !== "diff" && "hidden")}>
         <DiffPanel
           files={diffSection.data}

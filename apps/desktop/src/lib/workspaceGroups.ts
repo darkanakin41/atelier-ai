@@ -12,9 +12,10 @@ export type WorkspaceGroup = {
 };
 
 // Any legacy/unfoldered workspace has no meaningful path to derive a project
-// name from — used only by the one-time groupOverride/folder-heuristic
-// migration in store/workspaces.ts, kept here since it's the same derivation
-// this module used before projects became a real entity.
+// name from. Originally used only by the one-time groupOverride/folder-heuristic
+// migration in store/workspaces.ts (kept here since it's the same derivation
+// this module used before projects became a real entity); also reused by
+// RootSwitcher (#288) to label each root of a multi-root workspace.
 export function projectLabel(folder: string): string {
   if (!folder) return "Other";
   const trimmed = folder.replace(/[/\\]+$/, "");

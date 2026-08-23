@@ -39,6 +39,7 @@ const DEFAULT_LAYOUT = {
   mainView: { kind: "workspace" as const },
   panelCollapsedByWorkspace: {} as Record<string, boolean>,
   panelActiveTabByWorkspace: {} as Record<string, string>,
+  panelActiveRootByWorkspace: {} as Record<string, string>,
 };
 
 beforeEach(() => {
@@ -286,6 +287,7 @@ describe("layout", () => {
       mainView: { kind: "settings" as const, tab: "about" },
       panelCollapsedByWorkspace: { ws1: false },
       panelActiveTabByWorkspace: { ws1: "diff" },
+      panelActiveRootByWorkspace: { ws1: "/repo/backend" },
     };
     mockGet.mockResolvedValue({ layout: saved });
     await useSettings.getState().load();
@@ -447,10 +449,22 @@ describe("clearWorkspaceLayout", () => {
     await useSettings.getState().updateLayout({
       panelCollapsedByWorkspace: { ws1: false, ws2: true },
       panelActiveTabByWorkspace: { ws1: "diff", ws2: "files" },
+      panelActiveRootByWorkspace: { ws1: "/repo/a", ws2: "/repo/b" },
     });
     await useSettings.getState().clearWorkspaceLayout("ws1");
     expect(useSettings.getState().layout.panelCollapsedByWorkspace).toEqual({ ws2: true });
     expect(useSettings.getState().layout.panelActiveTabByWorkspace).toEqual({ ws2: "files" });
+    expect(useSettings.getState().layout.panelActiveRootByWorkspace).toEqual({ ws2: "/repo/b" });
+  });
+
+  it("removes only the given workspace's root selection when nothing else is stored", async () => {
+    mockSet.mockResolvedValue(undefined);
+    mockSave.mockResolvedValue(undefined);
+    await useSettings.getState().updateLayout({
+      panelActiveRootByWorkspace: { ws1: "/repo/a" },
+    });
+    await useSettings.getState().clearWorkspaceLayout("ws1");
+    expect(useSettings.getState().layout.panelActiveRootByWorkspace).toEqual({});
   });
 
   it("is a no-op when the workspace has no stored panel state", async () => {

@@ -22,6 +22,7 @@ describe("useWorkspaceScopedLayoutField", () => {
         mainView: { kind: "workspace" },
         panelCollapsedByWorkspace: {},
         panelActiveTabByWorkspace: {},
+        panelActiveRootByWorkspace: {},
       },
     });
   });

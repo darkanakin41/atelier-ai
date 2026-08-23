@@ -418,6 +418,7 @@ beforeEach(() => {
       mainView: { kind: "workspace" },
       panelCollapsedByWorkspace: {},
       panelActiveTabByWorkspace: {},
+      panelActiveRootByWorkspace: {},
     },
   });
 });
