@@ -69,6 +69,12 @@ function rowIndent(depth: number): React.CSSProperties {
   return { paddingLeft: 16 + depth * 14 };
 }
 
+// Only these kinds are ever a tab stop / treeitem — loading, error, and
+// empty placeholders are display-only.
+function isInteractive(item: ListItem): boolean {
+  return item.kind === "recent" || item.kind === "dir" || item.kind === "file";
+}
+
 type Props = {
   folder: string;
   remoteHost?: string;
@@ -95,6 +101,13 @@ export function FileExplorer({
   const [filter, setFilter] = useState("");
   const [scrollTarget, setScrollTarget] = useState<string | null>(null);
   const parentRef = useRef<HTMLDivElement>(null);
+  const filterInputRef = useRef<HTMLInputElement>(null);
+  const rowRefs = useRef<Map<number, HTMLButtonElement>>(new Map());
+  // Tracked by the row's own content-derived identity (rowKey), not its
+  // positional index — a reshape (expand/collapse/filter) can leave the same
+  // index occupied by a different row, which would otherwise hand the tab
+  // stop to an unrelated file.
+  const [activeKey, setActiveKey] = useState<string | null>(null);
 
   const requestIdByPath = useRef<Map<string, number>>(new Map());
 
@@ -256,6 +269,112 @@ export function FileExplorer({
     overscan: 8,
   });
 
+  // Derived, not stored: re-resolves the active row's position by its
+  // content identity every render, so a reshape (expand/collapse, filter,
+  // reload) that shifts indices around can't silently hand the tab stop to
+  // an unrelated row sitting at the old index. Falls back to the first
+  // interactive row once the active one is gone (or on first render).
+  const activeIndex = (() => {
+    const byKey = activeKey === null ? -1 : items.findIndex((it) => rowKey(it) === activeKey);
+    return byKey !== -1 ? byKey : items.findIndex(isInteractive);
+  })();
+
+  const activateRow = (item: ListItem) => setActiveKey(rowKey(item));
+
+  const rowRef = (index: number) => (el: HTMLButtonElement | null) => {
+    if (el) rowRefs.current.set(index, el);
+    else rowRefs.current.delete(index);
+  };
+
+  const treeItemProps = (index: number) => ({
+    ref: rowRef(index),
+    role: "treeitem" as const,
+    "data-row-index": index,
+    tabIndex: index === activeIndex ? 0 : -1,
+  });
+
+  // Re-focuses the active row after every render (not just on keyboard
+  // moves) — this is what makes it safe to call after scrollToIndex, since
+  // the target row may not be mounted yet when a virtualized scroll first
+  // lands and only becomes so once react-virtual re-renders with the new
+  // window. It also recovers focus when the focused row itself unmounts
+  // from under the user (an ancestor collapsing, a refetch dropping the
+  // file) — the browser resets focus to <body> in that same commit, which
+  // is why "the tree currently has DOM focus" alone isn't the right gate:
+  // it would reject exactly the state a just-unmounted row leaves behind.
+  // `hadTreeFocusRef` disambiguates that from initial mount (also <body>,
+  // but never legitimately focused) so this never steals focus on load or
+  // from elsewhere in the app (the filter input, another pane).
+  const hadTreeFocusRef = useRef(false);
+  useEffect(() => {
+    if (activeIndex < 0) return;
+    const active = document.activeElement;
+    const focusedOutsideTree = active !== null && active !== document.body
+      && !parentRef.current?.contains(active);
+    if (focusedOutsideTree) {
+      hadTreeFocusRef.current = false;
+      return;
+    }
+    const focusIsUnclaimed = active === null || active === document.body;
+    if (focusIsUnclaimed && !hadTreeFocusRef.current) return;
+    const el = rowRefs.current.get(activeIndex);
+    if (!el) return;
+    if (active !== el) el.focus({ preventScroll: true });
+    hadTreeFocusRef.current = true;
+  });
+
+  const moveActive = (nextIndex: number) => {
+    const nextItem = items[nextIndex];
+    if (!nextItem) return;
+    activateRow(nextItem);
+    virtualizer.scrollToIndex(nextIndex, { align: "auto" });
+  };
+
+  // Delegated Up/Down/Left/Right/Enter for the whole tree — a single tab
+  // stop moves focus between rows instead of Tab walking every row
+  // individually. "/" jumps straight to the filter input.
+  const handleTreeKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement;
+    if (!target.matches('[role="treeitem"][data-row-index]')) return;
+    const index = Number(target.dataset.rowIndex);
+    const item = items[index];
+
+    if (e.key === "Enter") {
+      e.preventDefault();
+      target.click();
+      return;
+    }
+
+    if (e.key === "/") {
+      e.preventDefault();
+      filterInputRef.current?.focus();
+      return;
+    }
+
+    if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+      if (!item || item.kind !== "dir") return;
+      e.preventDefault();
+      const isExpanded = expanded.has(item.path.join("/"));
+      if (e.key === "ArrowRight" && !isExpanded) toggleDir(item.path);
+      else if (e.key === "ArrowLeft" && isExpanded) toggleDir(item.path);
+      return;
+    }
+
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    e.preventDefault();
+
+    const focusable = items
+      .map((it, i) => (isInteractive(it) ? i : -1))
+      .filter((i) => i !== -1);
+    const currentPos = focusable.indexOf(index);
+    if (currentPos === -1) return;
+
+    const nextPos = e.key === "ArrowDown"
+      ? Math.min(currentPos + 1, focusable.length - 1)
+      : Math.max(currentPos - 1, 0);
+    moveActive(focusable[nextPos]);
+  };
+
   useEffect(() => {
     if (scrollTarget === null) return;
     const idx = items.findIndex(
@@ -281,9 +400,10 @@ export function FileExplorer({
     if (unreachable) setScrollTarget(null);
   }, [items, scrollTarget, virtualizer, errorByPath, childrenByPath]);
 
-  const handleFileClick = (path: string[]) => {
+  const handleFileClick = (item: Extract<ListItem, { kind: "file" }>) => {
+    activateRow(item);
     if (!onFileSelect) return;
-    onFileSelect({ name: path[path.length - 1], path: absolutePath(folder, path) });
+    onFileSelect({ name: item.entry.name, path: absolutePath(folder, item.path) });
   };
 
   const handleFileDragStart = (path: string) => (e: React.DragEvent<HTMLButtonElement>) => {
@@ -342,6 +462,7 @@ export function FileExplorer({
         <div className="flex items-center gap-1.5 rounded border border-border bg-muted/20 px-2 py-1">
           <Search className="size-2.5 shrink-0 text-subtle-foreground" />
           <input
+            ref={filterInputRef}
             id="file-explorer-filter"
             aria-label="Filter files"
             type="text"
@@ -367,7 +488,13 @@ export function FileExplorer({
           <TooltipContent>{rootError}</TooltipContent>
         </Tooltip>
       ) : (
-        <div ref={parentRef} className="flex-1 overflow-y-auto">
+        <div
+          ref={parentRef}
+          role="tree"
+          aria-label="Files"
+          onKeyDown={handleTreeKeyDown}
+          className="flex-1 overflow-y-auto"
+        >
           <div style={{ height: virtualizer.getTotalSize() + 12, position: "relative" }}>
             {virtualizer.getVirtualItems().map((vItem) => {
               const item = items[vItem.index];
@@ -387,10 +514,16 @@ export function FileExplorer({
                     const { Icon, color } = getFileIcon(item.file.name);
                     return (
                       <button
+                        {...treeItemProps(vItem.index)}
                         type="button"
+                        aria-selected={selectedPath === item.file.path}
+                        aria-level={1}
                         draggable
                         onDragStart={handleFileDragStart(item.file.path)}
-                        onClick={() => onFileSelect?.(item.file)}
+                        onClick={() => {
+                          activateRow(item);
+                          onFileSelect?.(item.file);
+                        }}
                         className={`flex h-full w-full items-center gap-2.5 px-4 text-left ${CONSOLE_ROW_TEXT} transition-colors hover:bg-surface-2 hover:text-foreground ${
                           selectedPath === item.file.path ? "bg-muted text-foreground" : "text-muted-foreground"
                         }`}
@@ -411,9 +544,15 @@ export function FileExplorer({
                     const Chevron = isExpanded ? ChevronDown : ChevronRight;
                     return (
                       <button
+                        {...treeItemProps(vItem.index)}
                         type="button"
                         aria-expanded={isExpanded}
-                        onClick={() => toggleDir(item.path)}
+                        aria-selected={false}
+                        aria-level={item.depth + 1}
+                        onClick={() => {
+                          activateRow(item);
+                          toggleDir(item.path);
+                        }}
                         style={rowIndent(item.depth)}
                         className={`flex h-full w-full items-center gap-1.5 pr-4 text-left ${CONSOLE_ROW_TEXT} text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground`}
                       >
@@ -464,10 +603,13 @@ export function FileExplorer({
                     const filePath = absolutePath(folder, item.path);
                     const button = (
                       <button
+                        {...treeItemProps(vItem.index)}
                         type="button"
+                        aria-selected={selectedPath === filePath}
+                        aria-level={item.depth + 1}
                         draggable
                         onDragStart={handleFileDragStart(filePath)}
-                        onClick={() => handleFileClick(item.path)}
+                        onClick={() => handleFileClick(item)}
                         style={rowIndent(item.depth)}
                         className={`flex h-full w-full items-center gap-2.5 pr-4 text-left ${CONSOLE_ROW_TEXT} transition-colors hover:bg-surface-2 hover:text-foreground ${
                           selectedPath === filePath
