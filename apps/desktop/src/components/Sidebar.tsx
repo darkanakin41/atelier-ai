@@ -1,4 +1,4 @@
-import { useMemo, useState, useCallback } from "react";
+import { useMemo, useState, useCallback, useEffect, useRef } from "react";
 import { Search } from "lucide-react";
 import {
   ContextMenu,
@@ -23,6 +23,13 @@ import { WorkspaceGroupHeader } from "@/components/molecules/WorkspaceGroupHeade
 import { EmptyProjectGroup } from "@/components/molecules/EmptyProjectGroup";
 import { useReducedMotion } from "@/lib/useReducedMotion";
 import { staggerDelayStyle } from "@/lib/staggerDelayStyle";
+import { findTypeAheadIndex } from "@/lib/sidebarTypeAhead";
+
+// Shared by the group toggle's rendered id and handleListKeyDown's lookup of
+// it, so the two stay in lockstep the way panelId already does above.
+function groupToggleId(key: string): string {
+  return `group-toggle-${key}`;
+}
 
 type SidebarProps = {
   onNewWorkspace: () => void;
@@ -59,6 +66,10 @@ export function Sidebar({
   const updateLayout = useSettings((s) => s.updateLayout);
   const collapsedGroups = useMemo(() => new Set(collapsedSidebarGroups), [collapsedSidebarGroups]);
   const reducedMotion = useReducedMotion();
+  const asideRef = useRef<HTMLElement>(null);
+  const typeAheadRef = useRef({ buffer: "", anchorIndex: -1, timer: undefined as ReturnType<typeof setTimeout> | undefined });
+
+  useEffect(() => () => clearTimeout(typeAheadRef.current.timer), []);
 
   const toggleGroup = useCallback(
     (key: string) => {
@@ -69,6 +80,87 @@ export function Sidebar({
     },
     [updateLayout],
   );
+
+  // Ctrl+Shift+E (see useGlobalShortcuts) — jumps straight to the workspace
+  // list instead of tabbing through the whole header.
+  useEffect(() => {
+    function focusList() {
+      const el = asideRef.current;
+      if (!el) return;
+      const target = el.querySelector<HTMLButtonElement>("[data-ws-btn]") ?? el.querySelector<HTMLButtonElement>("button");
+      target?.focus();
+    }
+    window.addEventListener("focus-sidebar", focusList);
+    return () => window.removeEventListener("focus-sidebar", focusList);
+  }, []);
+
+  // Delegated arrow-key navigation over the full flattened row order (pinned
+  // + every visible group's rows), so Up/Down cross group boundaries instead
+  // of wrapping within a single <ul>. Left/Right collapse or expand whichever
+  // group the focused row (or its toggle) belongs to. Typing jumps focus to
+  // the next row whose name starts with the typed buffer.
+  function handleListKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
+    const target = e.target as HTMLElement;
+    if (target.tagName !== "BUTTON") return;
+    const isRow = target.matches("[data-ws-btn]");
+    const groupEl = target.closest<HTMLElement>("[data-group-key]");
+    const isGroupToggle = groupEl ? target.id === groupToggleId(groupEl.dataset.groupKey!) : false;
+
+    // Modifier combos (e.g. Ctrl+Alt+ArrowDown to split the focused pane) are
+    // left alone here so they still reach useGlobalShortcuts' window-level
+    // listener — this handler must never call stopPropagation for the same
+    // reason, since that would cut the native event off before it gets there.
+    const hasModifier = e.ctrlKey || e.metaKey || e.altKey;
+
+    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !hasModifier) {
+      if (!isRow) return;
+      e.preventDefault();
+      const items = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>("[data-ws-btn]"));
+      const idx = items.indexOf(target as HTMLButtonElement);
+      if (idx === -1) return;
+      const next = e.key === "ArrowDown"
+        ? items[(idx + 1) % items.length]
+        : items[(idx - 1 + items.length) % items.length];
+      next?.focus();
+      return;
+    }
+
+    if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !hasModifier) {
+      if (!isRow && !isGroupToggle) return;
+      if (!groupEl) return;
+      const key = groupEl.dataset.groupKey!;
+      const isCollapsed = collapsedGroups.has(key);
+      if (e.key === "ArrowLeft" && !isCollapsed) {
+        e.preventDefault();
+        // Focus the toggle before collapsing — the row being collapsed is
+        // about to unmount, but the toggle already exists in the DOM, so this
+        // avoids a focus-loss frame that a post-collapse refocus would need.
+        document.getElementById(groupToggleId(key))?.focus();
+        toggleGroup(key);
+      } else if (e.key === "ArrowRight" && isCollapsed) {
+        e.preventDefault();
+        toggleGroup(key);
+      }
+      return;
+    }
+
+    if (isRow && e.key.length === 1 && !hasModifier) {
+      const state = typeAheadRef.current;
+      // A bare space is Space-to-activate on a focused row, not a name
+      // character, unless we're already mid-buffer (e.g. matching "My Project").
+      if (e.key === " " && !state.buffer) return;
+      e.preventDefault();
+      if (state.timer) clearTimeout(state.timer);
+      const items = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>("[data-ws-btn]"));
+      if (!state.buffer) state.anchorIndex = items.indexOf(target as HTMLButtonElement);
+      state.buffer += e.key.toLowerCase();
+      state.timer = setTimeout(() => { state.buffer = ""; }, 600);
+
+      const names = items.map((b) => b.dataset.workspaceName ?? "");
+      const idx = findTypeAheadIndex(names, state.anchorIndex, state.buffer);
+      if (idx >= 0) items[idx].focus();
+    }
+  }
 
   function renderRow(ws: Workspace, i: number) {
     const sessions = sessionsById.get(ws.id) ?? [];
@@ -165,6 +257,7 @@ export function Sidebar({
 
     return (
       <aside
+        ref={asideRef}
         aria-label="Workspaces"
         className="flex h-full shrink-0 flex-col items-center gap-1 overflow-y-auto bg-card py-2"
         style={{ width }}
@@ -198,7 +291,7 @@ export function Sidebar({
   }
 
   return (
-    <aside aria-label="Workspaces" className="flex h-full shrink-0 flex-col bg-card" style={{ width }}>
+    <aside ref={asideRef} aria-label="Workspaces" className="flex h-full shrink-0 flex-col bg-card" style={{ width }}>
       <div className="px-4 pt-4 pb-1">
         <span className="text-micro font-medium tracking-[0.2em] text-subtle-foreground uppercase">
           Projects
@@ -236,7 +329,7 @@ export function Sidebar({
         </div>
       )}
 
-      <div className="flex-1 overflow-y-auto px-2 pb-3">
+      <div className="flex-1 overflow-y-auto px-2 pb-3" onKeyDown={handleListKeyDown}>
         {pinned.length === 0 && groups.length === 0 ? (
           <EmptyState
             title="No workspaces yet."
@@ -253,7 +346,7 @@ export function Sidebar({
             {groups.map((group) => {
               const panelId = `workspace-group-${group.key}`;
               return (
-                <div key={group.key}>
+                <div key={group.key} data-group-key={group.key}>
                   <WorkspaceGroupHeader
                     label={group.label}
                     count={group.workspaces.length}
@@ -262,6 +355,7 @@ export function Sidebar({
                     host={group.host}
                     onOpen={() => onOpenProject(group.key)}
                     panelId={panelId}
+                    toggleId={groupToggleId(group.key)}
                   />
                   {!collapsedGroups.has(group.key) && (
                     group.workspaces.length === 0 ? (

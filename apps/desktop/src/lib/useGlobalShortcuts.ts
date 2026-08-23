@@ -95,6 +95,10 @@ export function useGlobalShortcuts({
         goToDashboard();
         return true;
       }
+      if (e.ctrlKey && e.shiftKey && e.key === "E") {
+        window.dispatchEvent(new Event("focus-sidebar"));
+        return true;
+      }
       if (e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey && e.key === "Enter") {
         return focusNextBlockedSession();
       }

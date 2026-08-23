@@ -23,12 +23,19 @@ describe("ShortcutsModal", () => {
     render(<ShortcutsModal open onClose={() => {}} />);
     expect(screen.getByText("Split focused pane right")).toBeInTheDocument();
     expect(screen.getByText("Split focused pane down")).toBeInTheDocument();
-    expect(screen.getByText("→")).toBeInTheDocument(); // Ctrl+Alt+→ key chip
+    expect(screen.getAllByText("→").length).toBeGreaterThan(0); // Ctrl+Alt+→ key chip (also used by ←/→ group nav)
   });
 
   it("lists the close-focused-pane shortcut", () => {
     render(<ShortcutsModal open onClose={() => {}} />);
     expect(screen.getByText("Close focused pane")).toBeInTheDocument();
+  });
+
+  it("lists the sidebar navigation shortcuts (#282)", () => {
+    render(<ShortcutsModal open onClose={() => {}} />);
+    expect(screen.getByText("Focus workspace list")).toBeInTheDocument();
+    expect(screen.getByText("Collapse / expand the focused group")).toBeInTheDocument();
+    expect(screen.getByText("Jump to a workspace by name (when focused)")).toBeInTheDocument();
   });
 
   it("renders nothing when closed", () => {

@@ -96,18 +96,7 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, blockedC
             type="button"
             onClick={onOpen}
             data-ws-btn
-            onKeyDown={(e) => {
-              if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-              e.preventDefault();
-              const list = e.currentTarget.closest("ul");
-              if (!list) return;
-              const items = Array.from(list.querySelectorAll<HTMLButtonElement>("[data-ws-btn]"));
-              const idx = items.indexOf(e.currentTarget);
-              const next = e.key === "ArrowDown"
-                ? items[(idx + 1) % items.length]
-                : items[(idx - 1 + items.length) % items.length];
-              next?.focus();
-            }}
+            data-workspace-name={workspace.name}
             className={cn(
               "flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-base transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
               active

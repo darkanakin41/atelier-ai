@@ -18,9 +18,12 @@ type Props = {
   onOpen?: () => void;
   nested?: boolean;
   panelId?: string;
+  // Lets the sidebar refocus this group's toggle after collapsing it via
+  // ArrowLeft, since the focused row itself unmounts once the group collapses.
+  toggleId?: string;
 };
 
-export function WorkspaceGroupHeader({ label, count, collapsed, onToggle, host, onOpen, nested, panelId }: Props) {
+export function WorkspaceGroupHeader({ label, count, collapsed, onToggle, host, onOpen, nested, panelId, toggleId }: Props) {
   const openRow = (
     <button
       type="button"
@@ -47,6 +50,7 @@ export function WorkspaceGroupHeader({ label, count, collapsed, onToggle, host, 
       <Tooltip>
         <TooltipTrigger asChild>
           <IconButton
+            id={toggleId}
             icon={collapsed ? ChevronRight : ChevronDown}
             label={collapsed ? "Expand" : "Collapse"}
             size="sm"

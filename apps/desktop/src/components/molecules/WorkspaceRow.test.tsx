@@ -217,19 +217,10 @@ describe("WorkspaceRow", () => {
     expect(screen.getByRole("img", { name: "Unread messages" })).toBeInTheDocument();
   });
 
-  it("ArrowDown on the first button focuses the second button", () => {
-    const ws1 = makeWorkspace({ id: "ws-1", name: "Alpha" });
-    const ws2 = makeWorkspace({ id: "ws-2", name: "Beta" });
-    const { container } = render(
-      <ul>
-        <WorkspaceRow workspace={ws1} active={false} sessionCount={0} status="idle" onOpen={vi.fn()} />
-        <WorkspaceRow workspace={ws2} active={false} sessionCount={0} status="idle" onOpen={vi.fn()} />
-      </ul>
-    );
-    const buttons = container.querySelectorAll("[data-ws-btn]");
-    (buttons[0] as HTMLElement).focus();
-    fireEvent.keyDown(buttons[0], { key: "ArrowDown" });
-    expect(document.activeElement).toBe(buttons[1]);
+  it("exposes the workspace name via data-workspace-name for the sidebar's type-ahead", () => {
+    const ws = makeWorkspace({ name: "Alpha" });
+    render(<WorkspaceRow {...DEFAULT_PROPS} workspace={ws} />);
+    expect(screen.getByText("Alpha").closest("[data-ws-btn]")).toHaveAttribute("data-workspace-name", "Alpha");
   });
 
   it("subtitle text has text-xs class", () => {
