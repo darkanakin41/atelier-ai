@@ -1,3 +1,13 @@
+## [2.7.3](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.7.2...v2.7.3) (2026-08-23)
+
+### Bug Fixes
+
+* **sidebar:** let arrow-key navigation cross group boundaries, add focus shortcut ([a64b723](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/a64b72380e8983dcd84f4c1b4c5de45c55fbef9a))
+
+### Documentation
+
+* **changelog:** sync v2.7.2 [skip ci] ([994f94e](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/994f94e56b56fb5a1e72cf82c2bb2947031ac001))
+
 ## [2.7.2](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.7.1...v2.7.2) (2026-08-23)
 
 ### Bug Fixes
