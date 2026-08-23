@@ -125,6 +125,15 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
   const firstSubmitFiredRef = useRef(false);
   const turnPendingRef = useRef(false);
 
+  // Shared by the imperative `insertText` handle and the `insert-text:${sessionId}`
+  // window event below — both insert text at the cursor as if typed, without submitting.
+  const insertText = useCallback((text: string) => {
+    const term = xtermRef.current;
+    if (!term) return;
+    term.focus();
+    term.input(text);
+  }, []);
+
   useImperativeHandle(ref, () => ({
     exportBuffer: () => {
       const term = xtermRef.current;
@@ -149,13 +158,8 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       }
       return lines.join("\n");
     },
-    insertText: (text: string) => {
-      const term = xtermRef.current;
-      if (!term) return;
-      term.focus();
-      term.input(text);
-    },
-  }), []);
+    insertText,
+  }), [insertText]);
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -416,11 +420,23 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     const focusHandler = () => { term.focus(); rendererPool.touch(ptyId); };
     window.addEventListener(`focus-terminal:${sessionId}`, focusHandler);
 
+    // Named equivalent of dragging a file from the explorer onto this pane
+    // (see FileExplorer's "Insert into terminal" action) — the explorer has
+    // no direct reference to the active pane's xterm instance, so it reaches
+    // it through this session-scoped event instead, the same way
+    // `focus-terminal:${sessionId}` already does.
+    const insertTextHandler = (e: Event) => {
+      const text = (e as CustomEvent<string>).detail;
+      if (text) insertText(text);
+    };
+    window.addEventListener(`insert-text:${sessionId}`, insertTextHandler);
+
     return () => {
       observer.disconnect();
       if (fitFrame !== null) cancelAnimationFrame(fitFrame);
       if (fitTimer !== null) clearTimeout(fitTimer);
       window.removeEventListener(`focus-terminal:${sessionId}`, focusHandler);
+      window.removeEventListener(`insert-text:${sessionId}`, insertTextHandler);
       rendererPool.unregister(ptyId);
       osc52Handler.dispose();
       linkProvider.dispose();

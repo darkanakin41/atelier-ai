@@ -40,7 +40,7 @@ export function DiffFileListItem({ path, status, selected, onSelect, onOpenFile,
   );
 
   return (
-    <RowContextMenu action={onOpenFile ? { label: "Open file", icon: FileText, onClick: onOpenFile } : undefined}>
+    <RowContextMenu actions={onOpenFile ? [{ label: "Open file", icon: FileText, onClick: onOpenFile }] : undefined}>
       {button}
     </RowContextMenu>
   );

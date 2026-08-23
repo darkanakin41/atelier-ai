@@ -685,6 +685,40 @@ describe("Terminal insertText imperative handle", () => {
   });
 });
 
+describe("Terminal insert-text window event", () => {
+  it("focuses the terminal and forwards the event's text via xterm's input()", () => {
+    render(<Terminal {...baseProps} />);
+
+    act(() => {
+      window.dispatchEvent(new CustomEvent("insert-text:s1", { detail: "'/home/user/project/file.txt'" }));
+    });
+
+    expect(h.focus).toHaveBeenCalledOnce();
+    expect(h.input).toHaveBeenCalledWith("'/home/user/project/file.txt'");
+  });
+
+  it("ignores an empty detail", () => {
+    render(<Terminal {...baseProps} />);
+
+    act(() => {
+      window.dispatchEvent(new CustomEvent("insert-text:s1", { detail: "" }));
+    });
+
+    expect(h.input).not.toHaveBeenCalled();
+  });
+
+  it("ignores the event once unmounted", () => {
+    const { unmount } = render(<Terminal {...baseProps} />);
+    unmount();
+
+    act(() => {
+      window.dispatchEvent(new CustomEvent("insert-text:s1", { detail: "/tmp/foo" }));
+    });
+
+    expect(h.input).not.toHaveBeenCalled();
+  });
+});
+
 describe("Terminal link provider wiring", () => {
   it("registers a link provider on mount", () => {
     render(<Terminal {...baseProps} />);
