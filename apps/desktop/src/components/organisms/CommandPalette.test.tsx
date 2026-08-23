@@ -38,6 +38,15 @@ vi.mock("@/store/recentFiles", () => ({
   useRecentFiles: (sel: (s: typeof mockRecentFilesState) => unknown) => sel(mockRecentFilesState),
 }));
 
+type FileIndexEntry = { status: "idle" | "loading" | "done"; files: string[] };
+const mockFileIndexState = vi.hoisted(() => ({
+  entries: {} as Record<string, FileIndexEntry>,
+  load: vi.fn(),
+}));
+vi.mock("@/store/workspaceFileIndex", () => ({
+  useWorkspaceFileIndex: (sel: (s: typeof mockFileIndexState) => unknown) => sel(mockFileIndexState),
+}));
+
 const mockInvoke = vi.hoisted(() => vi.fn().mockResolvedValue({ package_manager: "npm", scripts: [] }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...args: unknown[]) => mockInvoke(...args) }));
 
@@ -126,6 +135,8 @@ beforeEach(() => {
   mockMruState.entries = [];
   mockProjectsState.projects = [];
   mockRecentFilesState.files = {};
+  mockFileIndexState.entries = {};
+  mockFileIndexState.load.mockClear();
   mockInvoke.mockClear().mockResolvedValue({ package_manager: "npm", scripts: [] });
   DEFAULT_PROPS.onClose.mockClear();
   DEFAULT_PROPS.onSelectWorkspace.mockClear();
@@ -153,6 +164,21 @@ describe("CommandPalette", () => {
   it("renders the search input when open", () => {
     render(<CommandPalette {...DEFAULT_PROPS} />);
     expect(screen.getByRole("combobox", { name: "Search workspaces" })).toBeInTheDocument();
+  });
+
+  it("seeds the query from initialQuery when it opens (e.g. Ctrl+P dropping into files mode)", async () => {
+    const ws = makeWorkspace({ id: "ws-1" });
+    mockRecentFilesState.files = { "ws-1": [{ name: "index.ts", path: "/p/index.ts" }] };
+    await act(async () => {
+      render(<CommandPalette {...DEFAULT_PROPS} activeWorkspace={ws} initialQuery="/" />);
+    });
+    expect(screen.getByRole("combobox", { name: "Search workspaces" })).toHaveValue("/");
+    expect(screen.getByText("index.ts")).toBeInTheDocument();
+  });
+
+  it("defaults to an empty query when initialQuery is not given", () => {
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    expect(screen.getByRole("combobox", { name: "Search workspaces" })).toHaveValue("");
   });
 
   it("wires the input as a combobox controlling the results listbox", () => {
@@ -1107,6 +1133,120 @@ describe("CommandPalette", () => {
         target: { value: "/home" },
       });
       expect(screen.getByText("App")).toBeInTheDocument();
+    });
+
+    it("loads the workspace's full file index once entering files mode", async () => {
+      const ws = makeWorkspace({ id: "ws-1", folder: "/home/user/project" });
+      await act(async () => {
+        render(<CommandPalette {...DEFAULT_PROPS} activeWorkspace={ws} />);
+      });
+      fireEvent.change(screen.getByRole("combobox", { name: "Search workspaces" }), {
+        target: { value: "/" },
+      });
+      expect(mockFileIndexState.load).toHaveBeenCalledWith("ws-1", "/home/user/project", undefined);
+    });
+
+    it("searches the full file index (not just recents) once a query narrows the results", async () => {
+      const ws = makeWorkspace({ id: "ws-1", folder: "/home/user/project" });
+      mockFileIndexState.entries = { "ws-1": { status: "done", files: ["src/deep/widget.ts", "README.md"] } };
+      await act(async () => {
+        render(<CommandPalette {...DEFAULT_PROPS} activeWorkspace={ws} />);
+      });
+      fireEvent.change(screen.getByRole("combobox", { name: "Search workspaces" }), {
+        target: { value: "/widget" },
+      });
+      expect(screen.getByRole("option", { name: /widget\.ts/i })).toBeInTheDocument();
+      expect(screen.queryByRole("option", { name: /README/i })).not.toBeInTheDocument();
+    });
+
+    it("clicking an indexed (non-recent) file opens it by its full workspace-relative path", async () => {
+      const ws = makeWorkspace({ id: "ws-1", folder: "/home/user/project" });
+      mockFileIndexState.entries = { "ws-1": { status: "done", files: ["src/deep/widget.ts"] } };
+      await act(async () => {
+        render(<CommandPalette {...DEFAULT_PROPS} activeWorkspace={ws} />);
+      });
+      fireEvent.change(screen.getByRole("combobox", { name: "Search workspaces" }), {
+        target: { value: "/widget" },
+      });
+      fireEvent.click(screen.getByRole("option", { name: /widget\.ts/i }).querySelector("button")!);
+      expect(mockState.openFile).toHaveBeenCalledWith("ws-1", {
+        name: "widget.ts",
+        path: "/home/user/project/src/deep/widget.ts",
+      });
+    });
+
+    it("does not show the same file twice when it is both recent and in the file index", async () => {
+      const ws = makeWorkspace({ id: "ws-1", folder: "/home/user/project" });
+      mockRecentFilesState.files = { "ws-1": [{ name: "index.ts", path: "/home/user/project/index.ts" }] };
+      mockFileIndexState.entries = { "ws-1": { status: "done", files: ["index.ts"] } };
+      await act(async () => {
+        render(<CommandPalette {...DEFAULT_PROPS} activeWorkspace={ws} />);
+      });
+      fireEvent.change(screen.getByRole("combobox", { name: "Search workspaces" }), {
+        target: { value: "/index" },
+      });
+      expect(screen.getAllByRole("option", { name: /index\.ts/i })).toHaveLength(1);
+    });
+
+    it("shows the containing directory as the hint, disambiguating two same-named files", async () => {
+      const ws = makeWorkspace({ id: "ws-1", folder: "/home/user/project" });
+      mockFileIndexState.entries = { "ws-1": { status: "done", files: ["src/a/index.ts", "src/b/index.ts"] } };
+      await act(async () => {
+        render(<CommandPalette {...DEFAULT_PROPS} activeWorkspace={ws} />);
+      });
+      fireEvent.change(screen.getByRole("combobox", { name: "Search workspaces" }), {
+        target: { value: "/index" },
+      });
+      expect(screen.getByText("src/a")).toBeInTheDocument();
+      expect(screen.getByText("src/b")).toBeInTheDocument();
+    });
+
+    it("caps rendered file results so a broad query against a huge index doesn't render thousands of rows", async () => {
+      const ws = makeWorkspace({ id: "ws-1", folder: "/home/user/project" });
+      mockFileIndexState.entries = {
+        "ws-1": { status: "done", files: Array.from({ length: 200 }, (_, i) => `file-${i}.ts`) },
+      };
+      await act(async () => {
+        render(<CommandPalette {...DEFAULT_PROPS} activeWorkspace={ws} />);
+      });
+      fireEvent.change(screen.getByRole("combobox", { name: "Search workspaces" }), {
+        target: { value: "/file" },
+      });
+      expect(screen.getAllByRole("option", { name: /file-\d+\.ts/i }).length).toBeLessThanOrEqual(50);
+    });
+
+    it("matches a directory-fragment query against the relative path, not just the basename", async () => {
+      const ws = makeWorkspace({ id: "ws-1", folder: "/home/user/project" });
+      mockFileIndexState.entries = { "ws-1": { status: "done", files: ["src/store/workspaces.ts", "README.md"] } };
+      await act(async () => {
+        render(<CommandPalette {...DEFAULT_PROPS} activeWorkspace={ws} />);
+      });
+      fireEvent.change(screen.getByRole("combobox", { name: "Search workspaces" }), {
+        target: { value: "/store/work" },
+      });
+      expect(screen.getByRole("option", { name: /workspaces\.ts/i })).toBeInTheDocument();
+      expect(screen.queryByRole("option", { name: /README/i })).not.toBeInTheDocument();
+    });
+
+    it("reloads the file index when it's invalidated (git-changed) while the palette is still open in files mode", async () => {
+      const ws = makeWorkspace({ id: "ws-1", folder: "/home/user/project" });
+      mockFileIndexState.entries = { "ws-1": { status: "done", files: ["a.ts"] } };
+      const { rerender } = await act(async () => {
+        return render(<CommandPalette {...DEFAULT_PROPS} activeWorkspace={ws} />);
+      });
+      fireEvent.change(screen.getByRole("combobox", { name: "Search workspaces" }), {
+        target: { value: "/" },
+      });
+      expect(mockFileIndexState.load).toHaveBeenCalledTimes(1);
+
+      // Simulate invalidate(): the entry is gone, as it would be after a
+      // real invalidate() call removed it from the store.
+      mockFileIndexState.entries = {};
+      await act(async () => {
+        rerender(<CommandPalette {...DEFAULT_PROPS} activeWorkspace={ws} />);
+      });
+
+      expect(mockFileIndexState.load).toHaveBeenCalledTimes(2);
     });
   });
 

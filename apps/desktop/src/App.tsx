@@ -153,6 +153,7 @@ function App() {
   );
 
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [paletteInitialQuery, setPaletteInitialQuery] = useState<string | undefined>(undefined);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const layout = useSettings((s) => s.layout);
   const updateLayout = useSettings((s) => s.updateLayout);
@@ -406,6 +407,7 @@ function App() {
     focusPreviousBlockedSession,
     setShortcutsOpen,
     setPaletteOpen,
+    setPaletteInitialQuery,
     setResizeMode,
     setFullscreenSessionId,
     togglePanel,
@@ -864,6 +866,7 @@ function App() {
 
       <CommandPalette
         open={paletteOpen}
+        initialQuery={paletteInitialQuery}
         onClose={() => { setPaletteOpen(false); focusActiveTerminalIfWorkspace(isWorkspaceView); }}
         onSelectWorkspace={(id) => { handleOpenWorkspace(id); setPaletteOpen(false); }}
         onOpenDashboard={() => { goToDashboard(); setPaletteOpen(false); }}

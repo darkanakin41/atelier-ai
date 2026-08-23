@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { ArrowLeft, Clock, Eye, EyeOff, Folder, GitCompare } from "lucide-react";
+import { ArrowLeft, Clock, Eye, EyeOff, Folder, GitCompare, Search } from "lucide-react";
 import { parseError } from "@/lib/error";
 import { getFileIcon } from "@/lib/fileIcons";
 import { FILE_DRAG_MIME } from "@/lib/terminalInput";
@@ -67,7 +67,14 @@ export function FileExplorer({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showIgnored, setShowIgnored] = useState(false);
+  const [filter, setFilter] = useState("");
   const parentRef = useRef<HTMLDivElement>(null);
+
+  // Narrowing the view by name shouldn't strand the user on a filtered-away
+  // directory listing from the previous location.
+  useEffect(() => {
+    setFilter("");
+  }, [folder, remoteHost, currentPath]);
 
   useEffect(() => {
     let cancelled = false;
@@ -96,7 +103,9 @@ export function FileExplorer({
     return () => { cancelled = true; };
   }, [folder, remoteHost, currentPath, showIgnored]);
 
-  const showRecents = currentPath.length === 0 && recentFiles && recentFiles.length > 0;
+  const q = filter.trim().toLowerCase();
+  const filteredEntries = q ? entries.filter((e) => e.name.toLowerCase().includes(q)) : entries;
+  const showRecents = !q && currentPath.length === 0 && recentFiles && recentFiles.length > 0;
 
   const items: ListItem[] = [
     ...(showRecents ? [
@@ -104,7 +113,7 @@ export function FileExplorer({
       ...recentFiles!.map((file) => ({ kind: "recent" as const, file })),
       { kind: "separator" as const },
     ] : []),
-    ...entries.map((entry) =>
+    ...filteredEntries.map((entry) =>
       entry.is_dir
         ? { kind: "dir" as const, entry }
         : { kind: "file" as const, entry },
@@ -175,6 +184,21 @@ export function FileExplorer({
         </Tooltip>
       </ConsoleCardHeader>
 
+      <div className="shrink-0 px-3 pb-1 pt-2">
+        <div className="flex items-center gap-1.5 rounded border border-border bg-muted/20 px-2 py-1">
+          <Search className="size-2.5 shrink-0 text-subtle-foreground" />
+          <input
+            id="file-explorer-filter"
+            aria-label="Filter files"
+            type="text"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            placeholder="Filter…"
+            className="min-w-0 flex-1 bg-transparent font-mono text-micro text-foreground outline-none placeholder:text-subtle-foreground"
+          />
+        </div>
+      </div>
+
       {loading ? (
         <div className="flex justify-center px-4 py-3">
           <LoadingSpinner className="size-3" />
@@ -189,7 +213,7 @@ export function FileExplorer({
           <TooltipContent>{error}</TooltipContent>
         </Tooltip>
       ) : items.length === 0 ? (
-        <EmptyState title="Empty." className="px-4 py-2" />
+        <EmptyState title={q ? "No matches." : "Empty."} className="px-4 py-2" />
       ) : (
         <div ref={parentRef} className="flex-1 overflow-y-auto">
           <div style={{ height: virtualizer.getTotalSize() + 12, position: "relative" }}>

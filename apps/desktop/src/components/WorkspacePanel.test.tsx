@@ -978,6 +978,26 @@ describe("WorkspacePanel git-changed watch", () => {
     vi.useRealTimers();
   });
 
+  it("invalidates the cached workspace file index on a matching git-changed event", async () => {
+    const { useWorkspaceFileIndex } = await import("@/store/workspaceFileIndex");
+    useWorkspaceFileIndex.setState({ entries: { "ws-1": { status: "done", files: ["a.ts"] } } });
+
+    renderPanel();
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    act(() => {
+      gitChangedListener.current!({ payload: "/home/user/project" });
+      vi.advanceTimersByTime(500);
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(useWorkspaceFileIndex.getState().entries).not.toHaveProperty("ws-1");
+  });
+
   it("refetches the diff on a matching git-changed event when the diff tab is active", async () => {
     renderPanel();
     fireEvent.click(screen.getByText("diff"));

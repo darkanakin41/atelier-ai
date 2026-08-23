@@ -345,6 +345,57 @@ describe("FileExplorer", () => {
     expect(screen.queryByText("Show diff")).not.toBeInTheDocument();
   });
 
+  it("narrows entries to those matching the filter, case-insensitively", async () => {
+    mockInvoke.mockResolvedValue([
+      { name: "src", is_dir: true },
+      { name: "package.json", is_dir: false },
+      { name: "README.md", is_dir: false },
+    ]);
+    render(<FileExplorer {...DEFAULT_PROPS} />);
+    await waitFor(() => expect(screen.getByText("src")).toBeInTheDocument());
+
+    await userEvent.type(screen.getByRole("textbox", { name: "Filter files" }), "READ");
+
+    expect(screen.getByText("README.md")).toBeInTheDocument();
+    expect(screen.queryByText("src")).not.toBeInTheDocument();
+    expect(screen.queryByText("package.json")).not.toBeInTheDocument();
+  });
+
+  it("hides the Recent section while a filter is active", async () => {
+    mockInvoke.mockResolvedValue(DIRS_AND_FILES);
+    const recentFiles = [{ name: "notes.md", path: "/home/user/project/notes.md" }];
+    render(<FileExplorer {...DEFAULT_PROPS} recentFiles={recentFiles} />);
+    await waitFor(() => expect(screen.getByText("Recent")).toBeInTheDocument());
+
+    await userEvent.type(screen.getByRole("textbox", { name: "Filter files" }), "package");
+
+    expect(screen.queryByText("Recent")).not.toBeInTheDocument();
+    expect(screen.getByText("package.json")).toBeInTheDocument();
+  });
+
+  it("shows a 'No matches.' empty state when the filter matches nothing", async () => {
+    mockInvoke.mockResolvedValue(DIRS_AND_FILES);
+    render(<FileExplorer {...DEFAULT_PROPS} />);
+    await waitFor(() => expect(screen.getByText("src")).toBeInTheDocument());
+
+    await userEvent.type(screen.getByRole("textbox", { name: "Filter files" }), "zzz-no-match");
+
+    expect(screen.getByText("No matches.")).toBeInTheDocument();
+  });
+
+  it("clears the filter when navigating to a different directory", async () => {
+    mockInvoke.mockResolvedValue(DIRS_AND_FILES);
+    const { rerender } = render(<FileExplorer {...DEFAULT_PROPS} currentPath={[]} />);
+    await waitFor(() => expect(screen.getByText("src")).toBeInTheDocument());
+
+    await userEvent.type(screen.getByRole("textbox", { name: "Filter files" }), "package");
+    expect(screen.getByRole("textbox", { name: "Filter files" })).toHaveValue("package");
+
+    rerender(<FileExplorer {...DEFAULT_PROPS} currentPath={["src"]} />);
+
+    expect(screen.getByRole("textbox", { name: "Filter files" })).toHaveValue("");
+  });
+
   it("does not show a 'Show diff' context-menu item when onShowDiff is not provided, even with a git status", async () => {
     mockInvoke.mockResolvedValue(DIRS_AND_FILES);
     render(<FileExplorer {...DEFAULT_PROPS} gitStatus={{ "package.json": "M" }} />);
