@@ -9,6 +9,7 @@ import { parseError } from "@/lib/error";
 import { getFileIcon } from "@/lib/fileIcons";
 import { FILE_DRAG_MIME } from "@/lib/terminalInput";
 import { localOrRemote } from "@/lib/workspaceIpc";
+import { useSettings } from "@/store/settings";
 import { ConsoleCard } from "@/components/atoms/ConsoleCard";
 import { ConsoleCardHeader } from "@/components/atoms/ConsoleCardHeader";
 import { CONSOLE_ROW_TEXT } from "@/lib/consoleStyles";
@@ -108,6 +109,12 @@ export function FileExplorer({
   const [showIgnored, setShowIgnored] = useState(false);
   const [filter, setFilter] = useState("");
   const [scrollTarget, setScrollTarget] = useState<string | null>(null);
+  const recentFilesCollapsed = useSettings((s) => s.layout.recentFilesCollapsed);
+  const updateLayout = useSettings((s) => s.updateLayout);
+  const toggleRecentCollapsed = useCallback(
+    () => void updateLayout({ recentFilesCollapsed: !useSettings.getState().layout.recentFilesCollapsed }),
+    [updateLayout],
+  );
   const parentRef = useRef<HTMLDivElement>(null);
   const filterInputRef = useRef<HTMLInputElement>(null);
   const rowRefs = useRef<Map<number, HTMLButtonElement>>(new Map());
@@ -263,7 +270,7 @@ export function FileExplorer({
   const items: ListItem[] = [
     ...(showRecents ? [
       { kind: "recent-header" as const },
-      ...recentFiles!.map((file) => ({ kind: "recent" as const, file })),
+      ...(recentFilesCollapsed ? [] : recentFiles!.map((file) => ({ kind: "recent" as const, file }))),
       { kind: "separator" as const },
     ] : []),
     ...(rootEntries !== undefined ? buildRows([], 0, true) : []),
@@ -323,6 +330,13 @@ export function FileExplorer({
       hadTreeFocusRef.current = false;
       return;
     }
+    // A focused element inside the tree that isn't a managed row — e.g. the
+    // Recent group's collapse toggle — owns its own focus; recovering it onto
+    // the active row here would yank focus away on every click.
+    const focusedNonRowInsideTree = active instanceof HTMLElement
+      && active !== document.body
+      && !active.matches('[role="treeitem"][data-row-index]');
+    if (focusedNonRowInsideTree) return;
     const focusIsUnclaimed = active === null || active === document.body;
     if (focusIsUnclaimed && !hadTreeFocusRef.current) return;
     const el = rowRefs.current.get(activeIndex);
@@ -554,12 +568,21 @@ export function FileExplorer({
                   key={vItem.key}
                   style={{ position: "absolute", top: vItem.start, width: "100%", height: vItem.size }}
                 >
-                  {item.kind === "recent-header" && (
-                    <div className="flex items-center gap-1 px-4 pt-1">
-                      <Clock className="size-2.5 text-subtle-foreground" />
-                      <span className="font-mono text-micro tracking-[0.15em] uppercase text-subtle-foreground">Recent</span>
-                    </div>
-                  )}
+                  {item.kind === "recent-header" && (() => {
+                    const Chevron = recentFilesCollapsed ? ChevronRight : ChevronDown;
+                    return (
+                      <button
+                        type="button"
+                        onClick={toggleRecentCollapsed}
+                        aria-expanded={!recentFilesCollapsed}
+                        className="flex h-full w-full items-center gap-1 px-4 text-left text-subtle-foreground transition-colors hover:text-foreground"
+                      >
+                        <Chevron className="size-2.5 shrink-0 text-faint-foreground" />
+                        <Clock className="size-2.5 shrink-0" />
+                        <span className="font-mono text-micro tracking-[0.15em] uppercase">Recent</span>
+                      </button>
+                    );
+                  })()}
 
                   {item.kind === "recent" && (() => {
                     const { Icon, color } = getFileIcon(item.file.name);

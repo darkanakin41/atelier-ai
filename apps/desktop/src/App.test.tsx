@@ -437,6 +437,7 @@ beforeEach(() => {
       panelCollapsedByWorkspace: {},
       panelActiveTabByWorkspace: {},
       panelActiveRootByWorkspace: {},
+      recentFilesCollapsed: false,
     },
   });
 });

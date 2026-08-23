@@ -40,6 +40,7 @@ const DEFAULT_LAYOUT = {
   panelCollapsedByWorkspace: {} as Record<string, boolean>,
   panelActiveTabByWorkspace: {} as Record<string, string>,
   panelActiveRootByWorkspace: {} as Record<string, string>,
+  recentFilesCollapsed: false,
 };
 
 beforeEach(() => {
@@ -316,6 +317,7 @@ describe("layout", () => {
       panelCollapsedByWorkspace: { ws1: false },
       panelActiveTabByWorkspace: { ws1: "diff" },
       panelActiveRootByWorkspace: { ws1: "/repo/backend" },
+      recentFilesCollapsed: true,
     };
     mockGet.mockResolvedValue({ layout: saved });
     await useSettings.getState().load();
