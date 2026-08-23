@@ -19,6 +19,7 @@ const {
   mockWorkspaces,
   mockOpenFile,
   mockLayouts,
+  mockLastFocusedTerminalPane,
   mockInvoke,
   mockOpenPreviewPane,
   mockPreviewUrls,
@@ -29,6 +30,7 @@ const {
   mockWorkspaces: { current: [] as { id: string; accountId?: string }[] },
   mockOpenFile: vi.fn(),
   mockLayouts: { current: {} as Record<string, { root: unknown; activeSessionId?: string }> },
+  mockLastFocusedTerminalPane: { current: {} as Record<string, string> },
   mockInvoke: vi.fn().mockResolvedValue([]),
   mockOpenPreviewPane: vi.fn(),
   mockPreviewUrls: { current: {} as Record<string, string | null> },
@@ -59,18 +61,24 @@ vi.mock("@tauri-apps/plugin-store", () => ({
   },
 }));
 
-vi.mock("@/store/workspaces", () => ({
-  useWorkspaces: (sel: (s: unknown) => unknown) =>
-    sel({
-      workspaces: mockWorkspaces.current,
-      layouts: mockLayouts.current,
-      openFile: mockOpenFile,
-      previewUrls: mockPreviewUrls.current,
-      previewDetections: mockPreviewDetections.current,
-      previewFocusRequest: mockPreviewFocusRequest.current,
-      openPreviewPane: mockOpenPreviewPane,
+vi.mock("@/store/workspaces", () => {
+  const state = () => ({
+    workspaces: mockWorkspaces.current,
+    layouts: mockLayouts.current,
+    lastFocusedTerminalPane: mockLastFocusedTerminalPane.current,
+    openFile: mockOpenFile,
+    previewUrls: mockPreviewUrls.current,
+    previewDetections: mockPreviewDetections.current,
+    previewFocusRequest: mockPreviewFocusRequest.current,
+    openPreviewPane: mockOpenPreviewPane,
+  });
+  return {
+    useWorkspaces: Object.assign((sel: (s: ReturnType<typeof state>) => unknown) => sel(state()), {
+      getState: state,
     }),
-}));
+    TERMINAL_PANE_KINDS: new Set(["agent", "terminal", "script"]),
+  };
+});
 
 vi.mock("@/store/skills", () => ({
   useSkills: (sel: (s: unknown) => unknown) =>
@@ -178,6 +186,9 @@ vi.mock("@/components/atoms/ErrorBoundary", () => ({
   ErrorBoundary: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 
+const { mockToastError } = vi.hoisted(() => ({ mockToastError: vi.fn() }));
+vi.mock("sonner", () => ({ toast: { error: mockToastError, success: vi.fn() } }));
+
 const { mockReadGitDiff, mockReadRemoteGitDiff } = vi.hoisted(() => ({
   mockReadGitDiff: vi.fn().mockResolvedValue([]),
   mockReadRemoteGitDiff: vi.fn().mockResolvedValue([]),
@@ -228,10 +239,12 @@ beforeEach(() => {
   mockReadGitDiff.mockResolvedValue([]);
   mockReadRemoteGitDiff.mockReset();
   mockReadRemoteGitDiff.mockResolvedValue([]);
+  mockToastError.mockClear();
   mockOpenPreviewPane.mockClear();
   mockPreviewUrls.current = {};
   mockPreviewDetections.current = {};
   mockPreviewFocusRequest.current = {};
+  mockLastFocusedTerminalPane.current = {};
   useSettings.setState({
     layout: {
       ...useSettings.getState().layout,
@@ -462,6 +475,120 @@ describe("WorkspacePanel Files tab file open", () => {
     renderPanel();
     fireEvent.click(screen.getByText("files"));
     expect(capturedFileExplorerProps.current?.selectedPath).toBeUndefined();
+  });
+
+  it("passes onOpenInJetBrains, which invokes open_in_jetbrains with the given file path", async () => {
+    renderPanel();
+    fireEvent.click(screen.getByText("files"));
+    const onOpenInJetBrains = capturedFileExplorerProps.current?.onOpenInJetBrains as (path: string) => Promise<void>;
+
+    await onOpenInJetBrains("/home/user/project/src/App.tsx");
+
+    expect(mockInvoke).toHaveBeenCalledWith("open_in_jetbrains", {
+      target: "/home/user/project/src/App.tsx",
+      remoteHost: null,
+    });
+  });
+
+  it("the toolbar JetBrains button invokes open_in_jetbrains with the workspace root, not an event object", async () => {
+    renderPanel();
+
+    fireEvent.click(screen.getByRole("button", { name: "Open in JetBrains" }));
+
+    await Promise.resolve();
+    expect(mockInvoke).toHaveBeenCalledWith("open_in_jetbrains", {
+      target: "/home/user/project",
+      remoteHost: null,
+    });
+  });
+
+  it("passes onInsertIntoTerminal, which dispatches an insert-text event for the workspace's last-focused terminal pane", () => {
+    mockLayouts.current = {
+      "ws-1": {
+        root: { id: "leaf-1", type: "leaf", session: { sessionId: "s1", kind: "terminal" } },
+        activeSessionId: "s1",
+      },
+    };
+    mockLastFocusedTerminalPane.current = { "ws-1": "s1:0" };
+    renderPanel();
+    fireEvent.click(screen.getByText("files"));
+    const onInsertIntoTerminal = capturedFileExplorerProps.current?.onInsertIntoTerminal as (path: string) => void;
+
+    const spy = vi.fn();
+    window.addEventListener("insert-text:s1", spy);
+    onInsertIntoTerminal("/home/user/project/src/App.tsx");
+    window.removeEventListener("insert-text:s1", spy);
+
+    expect(spy).toHaveBeenCalledTimes(1);
+    const event = spy.mock.calls[0][0] as CustomEvent<string>;
+    expect(event.detail).toBe("'/home/user/project/src/App.tsx'");
+  });
+
+  it("onInsertIntoTerminal falls back to any terminal-kind leaf in the layout when the tracker is empty", () => {
+    // lastFocusedTerminalPane is in-memory only and isn't re-seeded for a
+    // terminal pane restored alongside a non-terminal active one — a
+    // workspace reopened with a file pane focused must still be able to
+    // insert into the terminal pane sitting right next to it.
+    mockLayouts.current = {
+      "ws-1": {
+        root: {
+          id: "split-1",
+          type: "split",
+          direction: "horizontal",
+          sizes: [0.5, 0.5],
+          children: [
+            { id: "leaf-file", type: "leaf", session: { sessionId: "f1", kind: "file", filePath: "/repo/a.ts" } },
+            { id: "leaf-term", type: "leaf", session: { sessionId: "s1", kind: "terminal" } },
+          ],
+        },
+        activeSessionId: "f1",
+      },
+    };
+    mockLastFocusedTerminalPane.current = {};
+    renderPanel();
+    fireEvent.click(screen.getByText("files"));
+    const onInsertIntoTerminal = capturedFileExplorerProps.current?.onInsertIntoTerminal as (path: string) => void;
+
+    const spy = vi.fn();
+    window.addEventListener("insert-text:s1", spy);
+    onInsertIntoTerminal("/home/user/project/src/App.tsx");
+    window.removeEventListener("insert-text:s1", spy);
+
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(mockToastError).not.toHaveBeenCalled();
+  });
+
+  it("onInsertIntoTerminal shows an error toast when there is no terminal pane at all", () => {
+    mockLayouts.current = { "ws-1": { root: null, activeSessionId: undefined } };
+    mockLastFocusedTerminalPane.current = {};
+    renderPanel();
+    fireEvent.click(screen.getByText("files"));
+    const onInsertIntoTerminal = capturedFileExplorerProps.current?.onInsertIntoTerminal as (path: string) => void;
+
+    onInsertIntoTerminal("/home/user/project/src/App.tsx");
+
+    expect(mockToastError).toHaveBeenCalledWith("No terminal to insert into");
+  });
+
+  it("onInsertIntoTerminal shows an error toast when the active pane is a file viewer, not a terminal", () => {
+    // activeSessionId can point at a file/log pane with no PTY at all —
+    // lastFocusedTerminalPane is the store's own answer to which pane would
+    // actually receive typed input, and here it's empty (no terminal pane
+    // has ever been focused in this workspace).
+    mockLayouts.current = {
+      "ws-1": {
+        root: { id: "leaf-1", type: "leaf", session: { sessionId: "f1", kind: "file", filePath: "/repo/a.ts" } },
+        activeSessionId: "f1",
+      },
+    };
+    mockLastFocusedTerminalPane.current = {};
+    renderPanel();
+    fireEvent.click(screen.getByText("files"));
+    const onInsertIntoTerminal = capturedFileExplorerProps.current?.onInsertIntoTerminal as (path: string) => void;
+
+    onInsertIntoTerminal("/home/user/project/src/App.tsx");
+
+    expect(mockToastError).toHaveBeenCalledWith("No terminal to insert into");
   });
 });
 

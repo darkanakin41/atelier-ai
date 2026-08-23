@@ -3,8 +3,16 @@ import { screen, waitFor, fireEvent } from "@testing-library/react";
 import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import { userEvent } from "@testing-library/user-event";
 
-const { mockInvoke } = vi.hoisted(() => ({ mockInvoke: vi.fn() }));
+const { mockInvoke, mockWriteText, mockRevealItemInDir, mockToastError } = vi.hoisted(() => ({
+  mockInvoke: vi.fn(),
+  mockWriteText: vi.fn(),
+  mockRevealItemInDir: vi.fn(),
+  mockToastError: vi.fn(),
+}));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mockInvoke }));
+vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({ writeText: mockWriteText }));
+vi.mock("@tauri-apps/plugin-opener", () => ({ revealItemInDir: mockRevealItemInDir }));
+vi.mock("sonner", () => ({ toast: { error: mockToastError } }));
 
 vi.mock("@tanstack/react-virtual", async () => {
   const { mockUseVirtualizer } = await import("@/test/mockReactVirtual");
@@ -38,6 +46,11 @@ const DEFAULT_PROPS = {
 
 beforeEach(() => {
   mockInvoke.mockReset();
+  mockWriteText.mockReset();
+  mockWriteText.mockResolvedValue(undefined);
+  mockRevealItemInDir.mockReset();
+  mockRevealItemInDir.mockResolvedValue(undefined);
+  mockToastError.mockReset();
 });
 
 describe("FileExplorer", () => {
@@ -613,6 +626,144 @@ describe("FileExplorer", () => {
 
     fireEvent.contextMenu(screen.getByText("package.json").closest("button")!);
     expect(screen.queryByText("Show diff")).not.toBeInTheDocument();
+  });
+
+  it("copies the absolute path when 'Copy path' is clicked", async () => {
+    mockInvoke.mockResolvedValue(DIRS_AND_FILES);
+    render(<FileExplorer {...DEFAULT_PROPS} />);
+    await waitFor(() => expect(screen.getByText("package.json")).toBeInTheDocument());
+
+    fireEvent.contextMenu(screen.getByText("package.json").closest("button")!);
+    fireEvent.click(await screen.findByText("Copy path"));
+
+    expect(mockWriteText).toHaveBeenCalledWith("/home/user/project/package.json");
+  });
+
+  it("copies the relative path when 'Copy relative path' is clicked", async () => {
+    mockInvoke.mockImplementation((_cmd: string, args: { folder: string }) =>
+      args.folder === "/home/user/project"
+        ? Promise.resolve(DIRS_AND_FILES)
+        : Promise.resolve(NESTED_ENTRIES),
+    );
+    render(<FileExplorer {...DEFAULT_PROPS} />);
+    await waitFor(() => expect(screen.getByText("src")).toBeInTheDocument());
+    await userEvent.click(screen.getByText("src"));
+    await waitFor(() => expect(screen.getByText("index.ts")).toBeInTheDocument());
+
+    fireEvent.contextMenu(screen.getByText("index.ts").closest("button")!);
+    fireEvent.click(await screen.findByText("Copy relative path"));
+
+    expect(mockWriteText).toHaveBeenCalledWith("src/index.ts");
+  });
+
+  it("shows an error toast when copying the path fails", async () => {
+    mockInvoke.mockResolvedValue(DIRS_AND_FILES);
+    mockWriteText.mockRejectedValue(new Error("clipboard unavailable"));
+    render(<FileExplorer {...DEFAULT_PROPS} />);
+    await waitFor(() => expect(screen.getByText("package.json")).toBeInTheDocument());
+
+    fireEvent.contextMenu(screen.getByText("package.json").closest("button")!);
+    fireEvent.click(await screen.findByText("Copy path"));
+
+    await waitFor(() => expect(mockToastError).toHaveBeenCalledWith("Couldn't copy path"));
+  });
+
+  it("shows an error toast when copying the relative path fails", async () => {
+    mockInvoke.mockResolvedValue(DIRS_AND_FILES);
+    mockWriteText.mockRejectedValue(new Error("clipboard unavailable"));
+    render(<FileExplorer {...DEFAULT_PROPS} />);
+    await waitFor(() => expect(screen.getByText("package.json")).toBeInTheDocument());
+
+    fireEvent.contextMenu(screen.getByText("package.json").closest("button")!);
+    fireEvent.click(await screen.findByText("Copy relative path"));
+
+    await waitFor(() => expect(mockToastError).toHaveBeenCalledWith("Couldn't copy path"));
+  });
+
+  it("reveals the file in the OS file manager when 'Reveal in file manager' is clicked", async () => {
+    mockInvoke.mockResolvedValue(DIRS_AND_FILES);
+    render(<FileExplorer {...DEFAULT_PROPS} />);
+    await waitFor(() => expect(screen.getByText("package.json")).toBeInTheDocument());
+
+    fireEvent.contextMenu(screen.getByText("package.json").closest("button")!);
+    fireEvent.click(await screen.findByText("Reveal in file manager"));
+
+    expect(mockRevealItemInDir).toHaveBeenCalledWith("/home/user/project/package.json");
+  });
+
+  it("does not show 'Reveal in file manager' for a remote workspace", async () => {
+    mockInvoke.mockResolvedValue(DIRS_AND_FILES);
+    render(<FileExplorer {...DEFAULT_PROPS} remoteHost="dev.example.com" />);
+    await waitFor(() => expect(screen.getByText("package.json")).toBeInTheDocument());
+
+    fireEvent.contextMenu(screen.getByText("package.json").closest("button")!);
+    expect(await screen.findByText("Copy path")).toBeInTheDocument();
+    expect(screen.queryByText("Reveal in file manager")).not.toBeInTheDocument();
+  });
+
+  it("does not show 'Open in JetBrains' for a remote workspace even when onOpenInJetBrains is provided", async () => {
+    mockInvoke.mockResolvedValue(DIRS_AND_FILES);
+    const onOpenInJetBrains = vi.fn();
+    render(<FileExplorer {...DEFAULT_PROPS} remoteHost="dev.example.com" onOpenInJetBrains={onOpenInJetBrains} />);
+    await waitFor(() => expect(screen.getByText("package.json")).toBeInTheDocument());
+
+    fireEvent.contextMenu(screen.getByText("package.json").closest("button")!);
+    expect(await screen.findByText("Copy path")).toBeInTheDocument();
+    expect(screen.queryByText("Open in JetBrains")).not.toBeInTheDocument();
+  });
+
+  it("shows an error toast when revealing the file fails", async () => {
+    mockInvoke.mockResolvedValue(DIRS_AND_FILES);
+    mockRevealItemInDir.mockRejectedValue(new Error("not supported"));
+    render(<FileExplorer {...DEFAULT_PROPS} />);
+    await waitFor(() => expect(screen.getByText("package.json")).toBeInTheDocument());
+
+    fireEvent.contextMenu(screen.getByText("package.json").closest("button")!);
+    fireEvent.click(await screen.findByText("Reveal in file manager"));
+
+    await waitFor(() => expect(mockToastError).toHaveBeenCalledWith("Couldn't reveal file"));
+  });
+
+  it("does not show 'Open in JetBrains' when onOpenInJetBrains is not provided", async () => {
+    mockInvoke.mockResolvedValue(DIRS_AND_FILES);
+    render(<FileExplorer {...DEFAULT_PROPS} />);
+    await waitFor(() => expect(screen.getByText("package.json")).toBeInTheDocument());
+
+    fireEvent.contextMenu(screen.getByText("package.json").closest("button")!);
+    expect(screen.queryByText("Open in JetBrains")).not.toBeInTheDocument();
+  });
+
+  it("calls onOpenInJetBrains with the file's absolute path", async () => {
+    mockInvoke.mockResolvedValue(DIRS_AND_FILES);
+    const onOpenInJetBrains = vi.fn();
+    render(<FileExplorer {...DEFAULT_PROPS} onOpenInJetBrains={onOpenInJetBrains} />);
+    await waitFor(() => expect(screen.getByText("package.json")).toBeInTheDocument());
+
+    fireEvent.contextMenu(screen.getByText("package.json").closest("button")!);
+    fireEvent.click(await screen.findByText("Open in JetBrains"));
+
+    expect(onOpenInJetBrains).toHaveBeenCalledWith("/home/user/project/package.json");
+  });
+
+  it("does not show 'Insert into terminal' when onInsertIntoTerminal is not provided", async () => {
+    mockInvoke.mockResolvedValue(DIRS_AND_FILES);
+    render(<FileExplorer {...DEFAULT_PROPS} />);
+    await waitFor(() => expect(screen.getByText("package.json")).toBeInTheDocument());
+
+    fireEvent.contextMenu(screen.getByText("package.json").closest("button")!);
+    expect(screen.queryByText("Insert into terminal")).not.toBeInTheDocument();
+  });
+
+  it("calls onInsertIntoTerminal with the file's absolute path", async () => {
+    mockInvoke.mockResolvedValue(DIRS_AND_FILES);
+    const onInsertIntoTerminal = vi.fn();
+    render(<FileExplorer {...DEFAULT_PROPS} onInsertIntoTerminal={onInsertIntoTerminal} />);
+    await waitFor(() => expect(screen.getByText("package.json")).toBeInTheDocument());
+
+    fireEvent.contextMenu(screen.getByText("package.json").closest("button")!);
+    fireEvent.click(await screen.findByText("Insert into terminal"));
+
+    expect(onInsertIntoTerminal).toHaveBeenCalledWith("/home/user/project/package.json");
   });
 
   describe("keyboard navigation", () => {

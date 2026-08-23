@@ -1,10 +1,10 @@
 import { render, screen, fireEvent } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
-import { FileText } from "lucide-react";
+import { FileText, Copy } from "lucide-react";
 import { RowContextMenu } from "./RowContextMenu";
 
 describe("RowContextMenu", () => {
-  it("renders children directly, with no context menu, when action is not provided", () => {
+  it("renders children directly, with no context menu, when actions is not provided", () => {
     render(
       <RowContextMenu>
         <button type="button">row</button>
@@ -14,10 +14,20 @@ describe("RowContextMenu", () => {
     expect(screen.queryByText("Open file")).not.toBeInTheDocument();
   });
 
-  it("wraps children in a context menu showing the action's label and icon when action is provided", async () => {
+  it("renders children directly when actions is an empty array", () => {
+    render(
+      <RowContextMenu actions={[]}>
+        <button type="button">row</button>
+      </RowContextMenu>,
+    );
+    fireEvent.contextMenu(screen.getByRole("button", { name: "row" }));
+    expect(screen.queryByText("Open file")).not.toBeInTheDocument();
+  });
+
+  it("wraps children in a context menu showing a single action's label and icon", async () => {
     const onClick = vi.fn();
     render(
-      <RowContextMenu action={{ label: "Open file", icon: FileText, onClick }}>
+      <RowContextMenu actions={[{ label: "Open file", icon: FileText, onClick }]}>
         <button type="button">row</button>
       </RowContextMenu>,
     );
@@ -28,7 +38,7 @@ describe("RowContextMenu", () => {
   it("calls the action's onClick when the menu item is clicked", async () => {
     const onClick = vi.fn();
     render(
-      <RowContextMenu action={{ label: "Open file", icon: FileText, onClick }}>
+      <RowContextMenu actions={[{ label: "Open file", icon: FileText, onClick }]}>
         <button type="button">row</button>
       </RowContextMenu>,
     );
@@ -37,7 +47,29 @@ describe("RowContextMenu", () => {
     expect(onClick).toHaveBeenCalledTimes(1);
   });
 
-  it("still renders the row's own click behavior when no action is provided", () => {
+  it("lists multiple actions in order and calls only the clicked one", async () => {
+    const onOpen = vi.fn();
+    const onCopy = vi.fn();
+    render(
+      <RowContextMenu
+        actions={[
+          { label: "Open file", icon: FileText, onClick: onOpen },
+          { label: "Copy path", icon: Copy, onClick: onCopy },
+        ]}
+      >
+        <button type="button">row</button>
+      </RowContextMenu>,
+    );
+    fireEvent.contextMenu(screen.getByRole("button", { name: "row" }));
+    expect(await screen.findByText("Open file")).toBeInTheDocument();
+    expect(screen.getByText("Copy path")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("Copy path"));
+    expect(onCopy).toHaveBeenCalledTimes(1);
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it("still renders the row's own click behavior when no actions are provided", () => {
     const onSelect = vi.fn();
     render(
       <RowContextMenu>

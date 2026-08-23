@@ -31,7 +31,7 @@ const KEYBOARD_MIN_FRACTION = 0.1;
 // and "file" have no PTY at all; "log" has one but is read-only (no input is
 // ever forwarded to it, see workspaceTypes.ts's Session.logCommand), so it's
 // excluded too even though it's process-backed.
-const TERMINAL_PANE_KINDS = new Set<Session["kind"]>(["agent", "terminal", "script"]);
+export const TERMINAL_PANE_KINDS = new Set<Session["kind"]>(["agent", "terminal", "script"]);
 
 // Records `session`'s pty id (see ptyIdFor — sessionId alone isn't the PTY
 // transport's key once a session has been reset at least once) as the

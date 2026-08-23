@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { ChevronDown, ChevronRight, Clock, Eye, EyeOff, Folder, GitCompare, Search } from "lucide-react";
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
+import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { toast } from "sonner";
+import { ChevronDown, ChevronRight, Clock, Copy, Eye, EyeOff, Folder, FolderOpen, GitCompare, Search, TerminalSquare } from "lucide-react";
 import { parseError } from "@/lib/error";
 import { getFileIcon } from "@/lib/fileIcons";
 import { FILE_DRAG_MIME } from "@/lib/terminalInput";
@@ -12,6 +15,7 @@ import { CONSOLE_ROW_TEXT } from "@/lib/consoleStyles";
 import { Eyebrow } from "@/components/atoms/Eyebrow";
 import { GitStatusChip } from "@/components/atoms/GitStatusChip";
 import { IconButton } from "@/components/atoms/IconButton";
+import { JetBrainsIcon } from "@/components/atoms/JetBrainsIcon";
 import { LoadingSpinner } from "@/components/atoms/LoadingSpinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { RowContextMenu } from "@/components/molecules/RowContextMenu";
@@ -83,6 +87,8 @@ type Props = {
   gitStatus?: Record<string, string>;
   recentFiles?: RecentFile[];
   onShowDiff?: (path: string) => void;
+  onOpenInJetBrains?: (path: string) => void;
+  onInsertIntoTerminal?: (path: string) => void;
 };
 
 export function FileExplorer({
@@ -93,6 +99,8 @@ export function FileExplorer({
   gitStatus,
   recentFiles,
   onShowDiff,
+  onOpenInJetBrains,
+  onInsertIntoTerminal,
 }: Props) {
   const [childrenByPath, setChildrenByPath] = useState<Map<string, FsEntry[]>>(() => new Map());
   const [errorByPath, setErrorByPath] = useState<Map<string, string>>(() => new Map());
@@ -412,6 +420,49 @@ export function FileExplorer({
     e.dataTransfer.effectAllowed = "copy";
   };
 
+  const copyPath = (text: string) => {
+    writeText(text).catch(() => toast.error("Couldn't copy path"));
+  };
+
+  const buildFileActions = (filePath: string, relPath: string, fileStatus: string | undefined) => [
+    {
+      label: "Copy path",
+      icon: Copy,
+      onClick: () => copyPath(filePath),
+    },
+    {
+      label: "Copy relative path",
+      icon: Copy,
+      onClick: () => copyPath(relPath),
+    },
+    ...(remoteHost ? [] : [{
+      label: "Reveal in file manager",
+      icon: FolderOpen,
+      onClick: () => {
+        revealItemInDir(filePath).catch(() => toast.error("Couldn't reveal file"));
+      },
+    }]),
+    // A per-file path only means anything to a local JetBrains launch — the
+    // remote path goes through JetBrains Gateway instead, which ignores it
+    // entirely and just opens the SSH connection picker (see WorkspacePanel's
+    // toolbar button for that same action, unscoped to any file).
+    ...(onOpenInJetBrains && !remoteHost ? [{
+      label: "Open in JetBrains",
+      icon: JetBrainsIcon,
+      onClick: () => onOpenInJetBrains(filePath),
+    }] : []),
+    ...(onInsertIntoTerminal ? [{
+      label: "Insert into terminal",
+      icon: TerminalSquare,
+      onClick: () => onInsertIntoTerminal(filePath),
+    }] : []),
+    ...(fileStatus && onShowDiff ? [{
+      label: "Show diff",
+      icon: GitCompare,
+      onClick: () => onShowDiff(relPath),
+    }] : []),
+  ];
+
   const breadcrumbSegments = selectedPath && selectedPath.startsWith(`${folder}/`)
     ? selectedPath.slice(folder.length + 1).split("/").slice(0, -1)
     : [];
@@ -623,12 +674,8 @@ export function FileExplorer({
                       </button>
                     );
 
-                    const showDiffAction = fileStatus && onShowDiff
-                      ? { label: "Show diff", icon: GitCompare, onClick: () => onShowDiff(relPath) }
-                      : undefined;
-
                     return (
-                      <RowContextMenu action={showDiffAction}>
+                      <RowContextMenu actions={buildFileActions(filePath, relPath, fileStatus)}>
                         {button}
                       </RowContextMenu>
                     );

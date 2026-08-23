@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { toast } from "sonner";
 import { Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { parseError } from "@/lib/error";
 import { localOrRemote } from "@/lib/workspaceIpc";
+import { quotePathForShell } from "@/lib/terminalInput";
 import { readGitDiff, readRemoteGitDiff, type DiffScope, type FileDiff } from "@/lib/gitDiff";
 import { DiffPanel } from "@/components/organisms/DiffPanel";
-import { collectLeaves } from "@/lib/paneTree";
+import { collectLeaves, findLeafByPtyId } from "@/lib/paneTree";
 import { JetBrainsIcon } from "@/components/atoms/JetBrainsIcon";
 import { ToolItem } from "@/components/atoms/ToolItem";
 import { ToolSection } from "@/components/molecules/ToolSection";
@@ -21,7 +23,7 @@ import { SkillList } from "@/components/organisms/SkillList";
 import { SkillDetail } from "@/components/organisms/SkillDetail";
 import { PreviewPaneBody } from "@/components/organisms/PreviewPaneBody";
 import { useSkills } from "@/store/skills";
-import { useWorkspaces } from "@/store/workspaces";
+import { useWorkspaces, TERMINAL_PANE_KINDS } from "@/store/workspaces";
 import { useWorkspaceScopedLayoutField } from "@/lib/useWorkspaceScopedLayoutField";
 import { WorkspaceConfigPanel } from "@/components/organisms/WorkspaceConfigPanel";
 import { AccountPicker } from "@/components/molecules/AccountPicker";
@@ -310,9 +312,9 @@ export function WorkspacePanel({
     }
   };
 
-  const handleOpenJetBrains = async () => {
+  const handleOpenJetBrains = async (path: string = folder) => {
     try {
-      await invoke("open_in_jetbrains", { folder, remoteHost: remoteHost ?? null });
+      await invoke("open_in_jetbrains", { target: path, remoteHost: remoteHost ?? null });
       if (remoteHost) {
         setJbHint(true);
         setTimeout(() => setJbHint(false), 6000);
@@ -321,6 +323,32 @@ export function WorkspacePanel({
       setJbError(parseError(e));
       setTimeout(() => setJbError(null), 4000);
     }
+  };
+
+  // Named equivalent of dragging a file onto a terminal pane (FileExplorer's
+  // drag-to-terminal, quoted the same way by `quotePathForShell`) — reaches
+  // the target pane through the same session-scoped window event Terminal.tsx
+  // already listens for, since this component has no direct reference to
+  // that pane's xterm instance.
+  const handleInsertIntoTerminal = (path: string) => {
+    const state = useWorkspaces.getState();
+    const layout = state.layouts[workspaceId];
+    // `activeSessionId` tracks whichever pane is focused, including a file or
+    // log viewer with no PTY at all — `lastFocusedTerminalPane` is the store's
+    // own answer to "which pane would actually receive typed input" (grab
+    // mode uses it for the same reason), but it's in-memory only and isn't
+    // re-seeded for a terminal pane restored alongside a non-terminal active
+    // one — so a workspace just reopened with, say, a file pane focused
+    // falls back to whichever terminal-kind leaf the layout still has.
+    const ptyId = state.lastFocusedTerminalPane[workspaceId];
+    const sessionId =
+      (ptyId && layout ? findLeafByPtyId({ [workspaceId]: layout }, ptyId)?.sessionId : undefined) ??
+      (layout?.root ? collectLeaves(layout.root).find((l) => TERMINAL_PANE_KINDS.has(l.session.kind))?.session.sessionId : undefined);
+    if (!sessionId) {
+      toast.error("No terminal to insert into");
+      return;
+    }
+    window.dispatchEvent(new CustomEvent(`insert-text:${sessionId}`, { detail: quotePathForShell(path) }));
   };
 
   const runInvocation = (
@@ -372,7 +400,7 @@ export function WorkspacePanel({
             <TooltipTrigger asChild>
               <button
                 type="button"
-                onClick={handleOpenJetBrains}
+                onClick={() => handleOpenJetBrains()}
                 aria-label="Open in JetBrains"
                 className="flex shrink-0 items-center rounded-md p-1.5 text-subtle-foreground transition-colors hover:bg-surface-1 hover:text-foreground"
               >
@@ -505,6 +533,8 @@ export function WorkspacePanel({
             gitStatus={gitStatus}
             recentFiles={recentFiles}
             onShowDiff={jumpToDiff}
+            onOpenInJetBrains={handleOpenJetBrains}
+            onInsertIntoTerminal={handleInsertIntoTerminal}
           />
         </ErrorBoundary>
       </div>
