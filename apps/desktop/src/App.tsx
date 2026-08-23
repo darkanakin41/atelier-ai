@@ -69,7 +69,8 @@ import { WindowControls } from "@/components/molecules/WindowControls";
 const SENSOR_OPTIONS = { activationConstraint: { distance: 5 } };
 
 // Shared by the Dashboard and Project overlays — both sit above the workspace
-// pane tree at the same layer, matching SettingsScreen's own absolute styling.
+// pane tree at the same layer. Settings itself is now a portaled Radix Dialog
+// rather than sharing this classname (see #302).
 const MAIN_VIEW_OVERLAY_CLASSNAME = "absolute inset-0 z-40 bg-background";
 
 const SIDEBAR_WIDTH_MIN = 140;
