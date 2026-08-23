@@ -1,3 +1,13 @@
+## [2.6.8](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.6.7...v2.6.8) (2026-08-23)
+
+### Bug Fixes
+
+* **diff:** virtualize the diff hunk/line list ([aba92e8](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/aba92e82646fb6ec33189d47ffd35bd23249aa12))
+
+### Documentation
+
+* **changelog:** sync v2.6.7 [skip ci] ([e2c4c58](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/e2c4c588cbc3e4f28b627ece66ba33a68150efd6))
+
 ## [2.6.7](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.6.6...v2.6.7) (2026-08-23)
 
 ### Bug Fixes
