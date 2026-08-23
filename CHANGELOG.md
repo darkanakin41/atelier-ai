@@ -1,3 +1,13 @@
+## [2.12.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.11.3...v2.12.0) (2026-08-23)
+
+### Features
+
+* **desktop:** turn the Dashboard into a status board ([6ebd56f](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/6ebd56f1aa03efa65ec3f1902a878efc11db911a))
+
+### Documentation
+
+* **changelog:** sync v2.11.3 [skip ci] ([9a590d5](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/9a590d5c05fb540223c87a81680ce45eb3ae1210))
+
 ## [2.11.3](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.11.2...v2.11.3) (2026-08-23)
 
 ### Bug Fixes
