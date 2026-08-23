@@ -1,3 +1,13 @@
+## [2.7.8](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.7.7...v2.7.8) (2026-08-23)
+
+### Bug Fixes
+
+* **desktop:** scope the workspace panel to the selected multi-root workspace root ([7d15f32](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/7d15f32c62d853b6b29064690cb31a6faf6bcc0b))
+
+### Documentation
+
+* **changelog:** sync v2.7.7 [skip ci] ([17317e7](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/17317e7eb1c30acaaa66230737d7a7dd5f3b960e))
+
 ## [2.7.7](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.7.6...v2.7.7) (2026-08-23)
 
 ### Bug Fixes
