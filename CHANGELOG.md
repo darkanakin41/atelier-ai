@@ -1,3 +1,13 @@
+## [2.7.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.7.0...v2.7.1) (2026-08-23)
+
+### Bug Fixes
+
+* **diff:** jump between a diff row and its file, in either direction ([923d6fd](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/923d6fdabd94000c66fd0217f1b557836b4b99b8))
+
+### Documentation
+
+* **changelog:** sync v2.7.0 [skip ci] ([0f7b862](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/0f7b8627d54aa688833ab5f7f38ba4b307fffa4d))
+
 ## [2.7.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.6.8...v2.7.0) (2026-08-23)
 
 ### Features
