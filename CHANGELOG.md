@@ -1,3 +1,13 @@
+## [2.7.2](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.7.1...v2.7.2) (2026-08-23)
+
+### Bug Fixes
+
+* **diff:** make split view usable at narrow panel widths ([e659c2c](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/e659c2c75a0ab3dc3c8d661334352e891ce78466))
+
+### Documentation
+
+* **changelog:** sync v2.7.1 [skip ci] ([d371ae9](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/d371ae9e96fb3434cb1155bcd14f025811d2a8c7))
+
 ## [2.7.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.7.0...v2.7.1) (2026-08-23)
 
 ### Bug Fixes
