@@ -1,3 +1,13 @@
+## [2.12.3](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.12.2...v2.12.3) (2026-08-23)
+
+### Bug Fixes
+
+* **grab:** stop sending the unannotated capture when the composite is over budget ([3d0c231](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/3d0c231bf76e8f9d9fdc21562cc56a46ec0f6cbd))
+
+### Documentation
+
+* **changelog:** sync v2.12.2 [skip ci] ([50dfce0](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/50dfce023c7928e5faeb7e862ead977ca7e812cf))
+
 ## [2.12.2](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.12.1...v2.12.2) (2026-08-23)
 
 ### Bug Fixes
