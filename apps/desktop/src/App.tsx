@@ -260,18 +260,6 @@ function App() {
   useEffect(() => {
     if (openRequest) closeMainView();
   }, [openRequest, closeMainView]);
-  // First-run empty state: skip the dashboard's project form and go straight
-  // to picking a folder — the common case for a brand-new user is "I have a
-  // folder, open it", not "let me name a project first".
-  const handleOpenFolder = useCallback(async () => {
-    try {
-      const id = await openFolderAsWorkspace(defaultAgentId, createWorkspace);
-      if (id) handleOpenWorkspace(id);
-    } catch {
-      toast.error("Could not open folder");
-    }
-  }, [defaultAgentId, createWorkspace, handleOpenWorkspace]);
-
   const resetSettingsTab = useCallback(() => {
     setMainView((v) => (v.kind === "settings" ? { ...v, tab: SETTINGS_TABS[0].id } : v));
   }, [setMainView]);
@@ -373,6 +361,35 @@ function App() {
     },
     [workspaces, hostActiveAccount, confirmAccountSwitch, addSession],
   );
+
+  // Opens a freshly created workspace and starts a session in it — shared by
+  // ProjectScreen's "Launch" button and the Dashboard's cold-start "Open a
+  // folder" flow below. Calls the addSession store action directly rather
+  // than launchAgentSession — that callback resolves the workspace from the
+  // reactive `workspaces` array closed over at render time, which is stale
+  // for a workspace createWorkspace() just added in this same handler.
+  // Order matters: handleOpenWorkspace synchronously calls the workspace
+  // store's open(), which seeds layouts[id] — addSession needs that layout
+  // entry to exist or it silently no-ops.
+  const launchNewWorkspace = useCallback(
+    (id: string) => {
+      handleOpenWorkspace(id);
+      addSession(id);
+    },
+    [handleOpenWorkspace, addSession],
+  );
+
+  // First-run/cold-start: skip naming a project and adding a folder as
+  // separate steps — pick a folder, find-or-create its project, and launch it.
+  const handleOpenFolder = useCallback(async () => {
+    try {
+      const id = await openFolderAsWorkspace(defaultAgentId, createWorkspace);
+      if (!id) return;
+      launchNewWorkspace(id);
+    } catch {
+      toast.error("Could not open folder");
+    }
+  }, [defaultAgentId, createWorkspace, launchNewWorkspace]);
 
   const togglePanel = useCallback(() => setPanelCollapsed((c) => !c), [setPanelCollapsed]);
   // Batched into a single updateLayout call (rather than reusing the
@@ -746,6 +763,7 @@ function App() {
                       projectId={mainView.projectId}
                       onClose={() => { closeMainView(); focusActiveTerminalIfWorkspace(true); }}
                       onOpenWorkspace={handleOpenWorkspace}
+                      onLaunchWorkspace={launchNewWorkspace}
                     />
                   </div>
                 )}
@@ -760,7 +778,7 @@ function App() {
                  */}
                 {isDashboardView && (
                   <div className={MAIN_VIEW_OVERLAY_CLASSNAME}>
-                    <Dashboard onOpenProject={openProject} />
+                    <Dashboard onOpenProject={openProject} onOpenFolder={() => void handleOpenFolder()} />
                   </div>
                 )}
 
