@@ -1,3 +1,13 @@
+## [2.7.5](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.7.4...v2.7.5) (2026-08-23)
+
+### Bug Fixes
+
+* **desktop:** unify Dashboard label and add a real New workspace command ([8612283](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/8612283f85c71a17057ab3450100974e09051998))
+
+### Documentation
+
+* **changelog:** sync v2.7.4 [skip ci] ([3e51cbd](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/3e51cbd483ef484a28dc995d9ae16cc39b849724))
+
 ## [2.7.4](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.7.3...v2.7.4) (2026-08-23)
 
 ### Bug Fixes
