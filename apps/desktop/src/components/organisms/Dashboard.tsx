@@ -17,9 +17,10 @@ const LOCAL = "__local__";
 type Props = {
   onOpenProject: (projectId: string) => void;
   onOpenFolder: () => void;
+  onAddSshHost: () => void;
 };
 
-export function Dashboard({ onOpenProject, onOpenFolder }: Props) {
+export function Dashboard({ onOpenProject, onOpenFolder, onAddSshHost }: Props) {
   const projects = useProjects((s) => s.projects);
   const createProject = useProjects((s) => s.create);
   const allWorkspaces = useWorkspaces((s) => s.workspaces);
@@ -53,7 +54,39 @@ export function Dashboard({ onOpenProject, onOpenFolder }: Props) {
     onOpenProject(id);
   }
 
-  const isFirstRun = projects.length === 0;
+  // An SSH host configured but no project yet means the user is mid-way
+  // through the "remote machine" secondary flow — drop them into the full
+  // dashboard (with its MACHINE-picking New project form) rather than back
+  // into the local-only first-run screen, which has no way to open a
+  // workspace on that host.
+  const isFirstRun = projects.length === 0 && sshHosts.length === 0;
+
+  if (isFirstRun) {
+    return (
+      <div className="flex h-full w-full flex-col items-start justify-center overflow-y-auto px-12 py-10">
+        <div className="flex max-w-md flex-col gap-3">
+          <h1 className="text-2xl font-semibold tracking-tight">Atelier</h1>
+          <p className="font-mono text-xs text-muted-foreground">
+            Pick a folder. Atelier starts Claude Code in it.
+          </p>
+          <Button onClick={onOpenFolder} className="w-fit gap-1.5">
+            <FolderOpen className="size-3.5" />
+            Open a folder...
+          </Button>
+          <p className="font-mono text-micro text-subtle-foreground">
+            Working on a remote machine?{" "}
+            <button
+              type="button"
+              onClick={onAddSshHost}
+              className="underline underline-offset-2 hover:text-foreground"
+            >
+              Add an SSH host
+            </button>
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-full w-full flex-col overflow-y-auto px-12 py-10">
@@ -64,12 +97,6 @@ export function Dashboard({ onOpenProject, onOpenFolder }: Props) {
         Dashboard
       </h1>
       <h2 className="mb-5 text-xl font-semibold tracking-tight">Your projects</h2>
-
-      {isFirstRun && !creating && (
-        <p className="mb-4 max-w-md font-mono text-xs text-muted-foreground">
-          Open a folder to get started.
-        </p>
-      )}
 
       <div className="mb-6">
         {creating ? (

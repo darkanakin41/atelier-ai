@@ -39,12 +39,52 @@ beforeEach(() => {
   useSettings.setState({ defaultAgentId: "claude" });
 });
 
-const DEFAULT_PROPS = { onOpenProject: vi.fn(), onOpenFolder: vi.fn() };
+const DEFAULT_PROPS = {
+  onOpenProject: vi.fn(),
+  onOpenFolder: vi.fn(),
+  onAddSshHost: vi.fn(),
+};
 
-describe("Dashboard", () => {
-  it("shows a first-run hint when there are no projects", () => {
+describe("Dashboard first run", () => {
+  it("leads with the folder, not a project", () => {
     render(<Dashboard {...DEFAULT_PROPS} />);
-    expect(screen.getByText("Open a folder to get started.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Atelier" })).toBeInTheDocument();
+    expect(screen.getByText("Pick a folder. Atelier starts Claude Code in it.")).toBeInTheDocument();
+    expect(screen.queryByText("Your projects")).not.toBeInTheDocument();
+    expect(screen.queryByText("New project")).not.toBeInTheDocument();
+  });
+
+  it("calls onOpenFolder when the primary button is clicked", async () => {
+    const user = userEvent.setup();
+    render(<Dashboard {...DEFAULT_PROPS} />);
+    await user.click(screen.getByRole("button", { name: "Open a folder..." }));
+    expect(DEFAULT_PROPS.onOpenFolder).toHaveBeenCalledTimes(1);
+  });
+
+  it("calls onAddSshHost when the SSH host link is clicked", async () => {
+    const user = userEvent.setup();
+    render(<Dashboard {...DEFAULT_PROPS} />);
+    await user.click(screen.getByRole("button", { name: "Add an SSH host" }));
+    expect(DEFAULT_PROPS.onAddSshHost).toHaveBeenCalledTimes(1);
+  });
+
+  it("exits first run once an SSH host exists, so a remote project can be created", () => {
+    useSshHosts.setState({ hosts: [{ alias: "prod", hostname: "10.0.0.1" }] });
+    render(<Dashboard {...DEFAULT_PROPS} />);
+    expect(screen.queryByRole("heading", { level: 1, name: "Atelier" })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Dashboard" })).toBeInTheDocument();
+    expect(screen.getByText("New project")).toBeInTheDocument();
+  });
+});
+
+describe("Dashboard with existing projects", () => {
+  beforeEach(() => {
+    mockProjectsState.projects = [{ id: "p1", name: "Atelier" }];
+  });
+
+  it("renders an h1 heading", () => {
+    render(<Dashboard {...DEFAULT_PROPS} />);
+    expect(screen.getByRole("heading", { level: 1, name: "Dashboard" })).toBeInTheDocument();
   });
 
   it("calls onOpenFolder when the Open a folder button is clicked", async () => {
@@ -54,19 +94,7 @@ describe("Dashboard", () => {
     expect(DEFAULT_PROPS.onOpenFolder).toHaveBeenCalledTimes(1);
   });
 
-  it("renders an h1 heading", () => {
-    render(<Dashboard {...DEFAULT_PROPS} />);
-    expect(screen.getByRole("heading", { level: 1, name: "Dashboard" })).toBeInTheDocument();
-  });
-
-  it("hides the first-run hint when a project exists", () => {
-    mockProjectsState.projects = [{ id: "p1", name: "Atelier" }];
-    render(<Dashboard {...DEFAULT_PROPS} />);
-    expect(screen.queryByText("Open a folder to get started.")).not.toBeInTheDocument();
-  });
-
   it("renders a card for each project with its workspace count and agents", () => {
-    mockProjectsState.projects = [{ id: "p1", name: "Atelier" }];
     mockWorkspacesState.workspaces = [
       { id: "w1", projectId: "p1", agentId: "claude" },
       { id: "w2", projectId: "p1", agentId: "opencode" },
@@ -78,20 +106,17 @@ describe("Dashboard", () => {
   });
 
   it("shows singular 'workspace' for a count of 1", () => {
-    mockProjectsState.projects = [{ id: "p1", name: "Atelier" }];
     mockWorkspacesState.workspaces = [{ id: "w1", projectId: "p1", agentId: "claude" }];
     render(<Dashboard {...DEFAULT_PROPS} />);
     expect(screen.getByText("1 workspace")).toBeInTheDocument();
   });
 
   it("shows 0 workspaces for a project with none", () => {
-    mockProjectsState.projects = [{ id: "p1", name: "Atelier" }];
     render(<Dashboard {...DEFAULT_PROPS} />);
     expect(screen.getByText("0 workspaces")).toBeInTheDocument();
   });
 
   it("calls onOpenProject when a project card is clicked", async () => {
-    mockProjectsState.projects = [{ id: "p1", name: "Atelier" }];
     const user = userEvent.setup();
     render(<Dashboard {...DEFAULT_PROPS} />);
     await user.click(screen.getByText("Atelier"));

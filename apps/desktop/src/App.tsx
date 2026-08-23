@@ -800,7 +800,11 @@ function App() {
                  */}
                 {isDashboardView && (
                   <div className={MAIN_VIEW_OVERLAY_CLASSNAME}>
-                    <Dashboard onOpenProject={openProject} onOpenFolder={() => void handleOpenFolder()} />
+                    <Dashboard
+                      onOpenProject={openProject}
+                      onOpenFolder={() => void handleOpenFolder()}
+                      onAddSshHost={() => openSettings("sshHosts")}
+                    />
                   </div>
                 )}
 
