@@ -47,7 +47,11 @@ export function PaneTreeView({ node, workspaceId, fullscreenId, renderLeaf }: Pr
       ))}
       {!fullscreen &&
         handles.map((h) => (
-          <div key={`${h.splitId}:${h.index}`} className="absolute z-10 flex" style={rectStyle(h.rect)}>
+          <div
+            key={`${h.splitId}:${h.index}`}
+            className="absolute z-10 flex items-center justify-center"
+            style={rectStyle(h.rect)}
+          >
             <ResizeHandle
               orientation={h.orientation}
               onResize={(delta) => {

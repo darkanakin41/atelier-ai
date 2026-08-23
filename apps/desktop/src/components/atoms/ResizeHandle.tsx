@@ -47,7 +47,7 @@ export function ResizeHandle({ onResize, orientation = "horizontal" }: Props) {
       className={`group shrink-0 flex items-stretch ${
         vertical
           ? "cursor-row-resize h-3 w-full flex-col"
-          : "cursor-col-resize w-3"
+          : "cursor-col-resize w-3 h-full"
       }`}
       role="separator"
       aria-orientation={vertical ? "horizontal" : "vertical"}

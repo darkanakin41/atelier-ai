@@ -36,6 +36,19 @@ describe("ResizeHandle", () => {
     fireEvent.mouseUp(window);
   });
 
+  // Regression: the handle sits in a wrapper that centers it on the gap
+  // (PaneTreeView), which only works if the handle stretches to fill the
+  // wrapper's cross axis itself — a centered flex item no longer stretches.
+  // Without an explicit full-cross-axis class, the handle collapses to zero
+  // length on that axis and becomes unhittable.
+  it("fills its own cross axis so it doesn't collapse in a centered wrapper", () => {
+    const { getByRole, rerender } = render(<ResizeHandle onResize={vi.fn()} />);
+    expect(getByRole("separator").className).toContain("h-full");
+
+    rerender(<ResizeHandle onResize={vi.fn()} orientation="vertical" />);
+    expect(getByRole("separator").className).toContain("w-full");
+  });
+
   it("adds an overlay during drag and tears it down (with listeners) on mouseup", () => {
     const onResize = vi.fn();
     const { getByRole } = render(<ResizeHandle onResize={onResize} />);
