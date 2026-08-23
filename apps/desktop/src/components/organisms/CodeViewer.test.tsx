@@ -235,7 +235,7 @@ describe("CodeViewer", () => {
       await userEvent.type(screen.getByLabelText("Find in file"), "foo");
 
       expect(screen.getByText("1/2")).toBeInTheDocument();
-      const fooRow = screen.getByText("foo").closest("div")!;
+      const fooRow = screen.getAllByText("foo")[0].closest("div")!;
       expect(fooRow.className).toContain("bg-[var(--primary)]/25");
     });
 
@@ -498,9 +498,13 @@ describe("CodeViewer", () => {
       await userEvent.type(screen.getByLabelText("Find in file"), "foo");
 
       expect(screen.getByText("1/2")).toBeInTheDocument();
-      const fooRow = screen.getByText("foo").closest("div")!;
-      const barRow = screen.getByText("bar").closest("div")!;
-      const foobarRow = screen.getByText("foobar").closest("div")!;
+      // Marking the matched substring splits each row's text across a <mark>
+      // and plain text nodes, so testing-library's text matcher can no longer
+      // reliably find a row by its full line content — locate rows by their
+      // (always-unmarked) line number instead.
+      const fooRow = screen.getByText("1", { selector: "span.w-8" }).closest("div")!;
+      const barRow = screen.getByText("2", { selector: "span.w-8" }).closest("div")!;
+      const foobarRow = screen.getByText("3", { selector: "span.w-8" }).closest("div")!;
       // Current match gets the stronger highlight; other matches get the
       // weaker one; non-matching rows get neither.
       expect(fooRow.className).toContain("bg-[var(--primary)]/25");
@@ -565,6 +569,108 @@ describe("CodeViewer", () => {
       rerender(<CodeViewer {...DEFAULT_PROPS} path="/a/second.ts" />);
       await waitFor(() => expect(screen.getByText("baz")).toBeInTheDocument());
       expect(screen.queryByLabelText("Find in file")).not.toBeInTheDocument();
+    });
+
+    it("marks the matched substring within the line rather than just tinting the whole line", async () => {
+      mockInvoke.mockResolvedValue("a foobar b");
+      render(<CodeViewer {...DEFAULT_PROPS} filename="foo.ts" />);
+      await userEvent.click(await waitFor(() => screen.getByRole("button", { name: "Search in file" })));
+      await userEvent.type(screen.getByLabelText("Find in file"), "bar");
+
+      const mark = document.querySelector("mark");
+      expect(mark).toHaveTextContent("bar");
+      expect(mark?.parentElement).toHaveTextContent("a foobar b");
+    });
+
+    it("marks every occurrence of the query within a single line", async () => {
+      mockInvoke.mockResolvedValue("foo foo");
+      render(<CodeViewer {...DEFAULT_PROPS} filename="foo.ts" />);
+      await userEvent.click(await waitFor(() => screen.getByRole("button", { name: "Search in file" })));
+      await userEvent.type(screen.getByLabelText("Find in file"), "foo");
+
+      expect(document.querySelectorAll("mark")).toHaveLength(2);
+    });
+
+    it("counts and navigates each occurrence within a single line separately, not just each matching line", async () => {
+      mockInvoke.mockResolvedValue("foo foo");
+      render(<CodeViewer {...DEFAULT_PROPS} filename="foo.ts" />);
+      await userEvent.click(await waitFor(() => screen.getByRole("button", { name: "Search in file" })));
+      await userEvent.type(screen.getByLabelText("Find in file"), "foo");
+
+      // Two occurrences on one line -> 2 total matches, not 1.
+      expect(screen.getByText("1/2")).toBeInTheDocument();
+      const marksBefore = document.querySelectorAll("mark");
+      expect(marksBefore[0].className).toContain("bg-[var(--primary)]/60");
+      expect(marksBefore[1].className).toContain("bg-[var(--primary)]/30");
+
+      await userEvent.click(screen.getByRole("button", { name: "Next match" }));
+      expect(screen.getByText("2/2")).toBeInTheDocument();
+      const marksAfter = document.querySelectorAll("mark");
+      expect(marksAfter[0].className).toContain("bg-[var(--primary)]/30");
+      expect(marksAfter[1].className).toContain("bg-[var(--primary)]/60");
+    });
+
+    it("narrows matches when the case-sensitive toggle is enabled", async () => {
+      mockInvoke.mockResolvedValue("Foo\nfoo");
+      render(<CodeViewer {...DEFAULT_PROPS} filename="foo.ts" />);
+      await userEvent.click(await waitFor(() => screen.getByRole("button", { name: "Search in file" })));
+      await userEvent.type(screen.getByLabelText("Find in file"), "foo");
+      expect(screen.getByText("1/2")).toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole("button", { name: "Match case" }));
+      expect(screen.getByText("1/1")).toBeInTheDocument();
+    });
+
+    it("resets matchIndex back to the first match when a toggle is flipped mid-navigation", async () => {
+      mockInvoke.mockResolvedValue("foo foo");
+      render(<CodeViewer {...DEFAULT_PROPS} filename="foo.ts" />);
+      await userEvent.click(await waitFor(() => screen.getByRole("button", { name: "Search in file" })));
+      await userEvent.type(screen.getByLabelText("Find in file"), "foo");
+      expect(screen.getByText("1/2")).toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole("button", { name: "Next match" }));
+      expect(screen.getByText("2/2")).toBeInTheDocument();
+
+      // Flipping a toggle changes the match set under the current index, so
+      // the index must snap back to the first match rather than staying
+      // stale (or worse, out of range once the set shrinks).
+      await userEvent.click(screen.getByRole("button", { name: "Match case" }));
+      expect(screen.getByText("1/2")).toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole("button", { name: "Next match" }));
+      expect(screen.getByText("2/2")).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Use regular expression" }));
+      expect(screen.getByText("1/2")).toBeInTheDocument();
+    });
+
+    it("interprets the query as a regular expression when the regex toggle is enabled", async () => {
+      mockInvoke.mockResolvedValue("a1b\na2b\nacb");
+      render(<CodeViewer {...DEFAULT_PROPS} filename="foo.ts" />);
+      await userEvent.click(await waitFor(() => screen.getByRole("button", { name: "Search in file" })));
+      await userEvent.click(screen.getByRole("button", { name: "Use regular expression" }));
+      await userEvent.type(screen.getByLabelText("Find in file"), "a\\db");
+
+      expect(screen.getByText("1/2")).toBeInTheDocument();
+    });
+
+    it("treats the query as a literal string when the regex toggle is disabled", async () => {
+      mockInvoke.mockResolvedValue("a.b\nacb");
+      render(<CodeViewer {...DEFAULT_PROPS} filename="foo.ts" />);
+      await userEvent.click(await waitFor(() => screen.getByRole("button", { name: "Search in file" })));
+      await userEvent.type(screen.getByLabelText("Find in file"), "a.b");
+
+      expect(screen.getByText("1/1")).toBeInTheDocument();
+    });
+
+    it("degrades to no matches, without crashing, when the regex toggle is on and the pattern is invalid", async () => {
+      mockInvoke.mockResolvedValue("foo bar");
+      render(<CodeViewer {...DEFAULT_PROPS} filename="foo.ts" />);
+      await userEvent.click(await waitFor(() => screen.getByRole("button", { name: "Search in file" })));
+      await userEvent.click(screen.getByRole("button", { name: "Use regular expression" }));
+      await userEvent.type(screen.getByLabelText("Find in file"), "(");
+
+      expect(screen.getByText("0/0")).toBeInTheDocument();
+      expect(document.querySelectorAll("mark")).toHaveLength(0);
     });
   });
 });

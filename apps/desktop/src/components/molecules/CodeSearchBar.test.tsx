@@ -12,6 +12,10 @@ const DEFAULT_PROPS = {
   onNext: vi.fn(),
   onPrev: vi.fn(),
   onClose: vi.fn(),
+  caseSensitive: false,
+  onCaseSensitiveChange: vi.fn(),
+  regex: false,
+  onRegexChange: vi.fn(),
 };
 
 describe("CodeSearchBar", () => {
@@ -85,5 +89,35 @@ describe("CodeSearchBar", () => {
     render(<CodeSearchBar {...DEFAULT_PROPS} onClose={onClose} />);
     await userEvent.click(screen.getByRole("button", { name: "Close search" }));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("toggles case sensitivity when the Match case button is clicked", async () => {
+    const onCaseSensitiveChange = vi.fn();
+    render(<CodeSearchBar {...DEFAULT_PROPS} caseSensitive={false} onCaseSensitiveChange={onCaseSensitiveChange} />);
+    const btn = screen.getByRole("button", { name: "Match case" });
+    expect(btn).toHaveAttribute("aria-pressed", "false");
+
+    await userEvent.click(btn);
+    expect(onCaseSensitiveChange).toHaveBeenCalledWith(true);
+  });
+
+  it("reflects an active case-sensitive state", () => {
+    render(<CodeSearchBar {...DEFAULT_PROPS} caseSensitive />);
+    expect(screen.getByRole("button", { name: "Match case" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("toggles regex mode when the Use regular expression button is clicked", async () => {
+    const onRegexChange = vi.fn();
+    render(<CodeSearchBar {...DEFAULT_PROPS} regex={false} onRegexChange={onRegexChange} />);
+    const btn = screen.getByRole("button", { name: "Use regular expression" });
+    expect(btn).toHaveAttribute("aria-pressed", "false");
+
+    await userEvent.click(btn);
+    expect(onRegexChange).toHaveBeenCalledWith(true);
+  });
+
+  it("reflects an active regex state", () => {
+    render(<CodeSearchBar {...DEFAULT_PROPS} regex />);
+    expect(screen.getByRole("button", { name: "Use regular expression" })).toHaveAttribute("aria-pressed", "true");
   });
 });

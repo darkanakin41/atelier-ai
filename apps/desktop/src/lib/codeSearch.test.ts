@@ -1,24 +1,60 @@
 import { describe, it, expect } from "vitest";
-import { findMatchingLines } from "./codeSearch";
+import { findMatches } from "./codeSearch";
 
-describe("findMatchingLines", () => {
-  it("returns the indices of lines containing the query", () => {
-    expect(findMatchingLines(["foo", "bar", "foobar"], "foo")).toEqual([0, 2]);
+describe("findMatches", () => {
+  it("returns each matching line and the matched character range", () => {
+    expect(findMatches(["foo", "bar", "foobar"], "foo")).toEqual([
+      { line: 0, start: 0, end: 3 },
+      { line: 2, start: 0, end: 3 },
+    ]);
   });
 
-  it("is case-insensitive", () => {
-    expect(findMatchingLines(["Hello World"], "world")).toEqual([0]);
+  it("returns every occurrence within a single line as separate matches", () => {
+    expect(findMatches(["foo foo"], "foo")).toEqual([
+      { line: 0, start: 0, end: 3 },
+      { line: 0, start: 4, end: 7 },
+    ]);
+  });
+
+  it("is case-insensitive by default", () => {
+    expect(findMatches(["Hello World"], "world")).toEqual([{ line: 0, start: 6, end: 11 }]);
+  });
+
+  it("respects the caseSensitive option", () => {
+    expect(findMatches(["Hello World"], "world", { caseSensitive: true })).toEqual([]);
+    expect(findMatches(["Hello World"], "World", { caseSensitive: true })).toEqual([
+      { line: 0, start: 6, end: 11 },
+    ]);
+  });
+
+  it("treats the query as a literal string by default, escaping regex metacharacters", () => {
+    expect(findMatches(["a.b", "acb"], ".b")).toEqual([{ line: 0, start: 1, end: 3 }]);
+  });
+
+  it("treats the query as a regex when the regex option is set", () => {
+    expect(findMatches(["a1b", "a2b", "acb"], "a\\db", { regex: true })).toEqual([
+      { line: 0, start: 0, end: 3 },
+      { line: 1, start: 0, end: 3 },
+    ]);
+  });
+
+  it("returns an empty array for an invalid regex instead of throwing", () => {
+    expect(findMatches(["foo"], "(", { regex: true })).toEqual([]);
+  });
+
+  it("does not loop forever on a regex that can match an empty string", () => {
+    expect(findMatches(["foo"], "x*", { regex: true })).toEqual([]);
   });
 
   it("returns an empty array for an empty query", () => {
-    expect(findMatchingLines(["foo", "bar"], "")).toEqual([]);
+    expect(findMatches(["foo", "bar"], "")).toEqual([]);
   });
 
   it("returns an empty array when nothing matches", () => {
-    expect(findMatchingLines(["foo", "bar"], "baz")).toEqual([]);
+    expect(findMatches(["foo", "bar"], "baz")).toEqual([]);
   });
 
   it("returns an empty array for an empty lines list", () => {
-    expect(findMatchingLines([], "foo")).toEqual([]);
+    expect(findMatches([], "foo")).toEqual([]);
   });
 });

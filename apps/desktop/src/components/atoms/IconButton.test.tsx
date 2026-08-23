@@ -101,6 +101,26 @@ describe("IconButton", () => {
     expect(button).not.toHaveClass("bg-primary/10");
   });
 
+  it("does not set aria-pressed by default", () => {
+    render(<IconButton icon={X} label="Close" />);
+    expect(screen.getByRole("button", { name: "Close" })).not.toHaveAttribute("aria-pressed");
+  });
+
+  it("marks the button pressed and styles it distinctly when pressed is true, without aria-current", () => {
+    render(<IconButton icon={X} label="Close" pressed />);
+    const button = screen.getByRole("button", { name: "Close" });
+    expect(button).toHaveAttribute("aria-pressed", "true");
+    expect(button).not.toHaveAttribute("aria-current");
+    expect(button).toHaveClass("bg-primary/10", "text-primary");
+  });
+
+  it("sets aria-pressed to false and applies no pressed styling when pressed is false", () => {
+    render(<IconButton icon={X} label="Close" pressed={false} />);
+    const button = screen.getByRole("button", { name: "Close" });
+    expect(button).toHaveAttribute("aria-pressed", "false");
+    expect(button).not.toHaveClass("bg-primary/10");
+  });
+
   it("forwards a ref to the underlying button element", () => {
     let ref: HTMLButtonElement | null = null;
     render(
