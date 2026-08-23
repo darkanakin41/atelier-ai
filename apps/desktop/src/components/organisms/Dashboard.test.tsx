@@ -21,15 +21,25 @@ vi.mock("@/store/projects", () => ({
   useProjects: (sel: (s: typeof mockProjectsState) => unknown) => sel(mockProjectsState),
 }));
 
-type MockWorkspace = { id: string; projectId: string; agentId: string };
+type MockSession = { sessionId: string; kind: string; status: string; name?: string };
+type MockLeaf = { id: string; type: "leaf"; session: MockSession };
+type MockSplit = { id: string; type: "split"; direction: string; children: (MockLeaf | MockSplit)[] };
+type MockLayout = { root: MockLeaf | MockSplit | null; activeSessionId: string };
+type MockWorkspace = { id: string; name?: string; projectId: string; agentId: string; lastOpenedAt?: number };
 const mockWorkspacesState = vi.hoisted(() => ({
   workspaces: [] as MockWorkspace[],
+  layouts: {} as Record<string, MockLayout>,
   create: vi.fn(),
   open: vi.fn(),
+  jumpToSession: vi.fn(),
 }));
 vi.mock("@/store/workspaces", () => ({
   useWorkspaces: (sel: (s: typeof mockWorkspacesState) => unknown) => sel(mockWorkspacesState),
 }));
+
+function sessionLeaf(session: MockSession): MockLeaf {
+  return { id: session.sessionId, type: "leaf", session };
+}
 
 const mockExtractDroppedFolderPaths = vi.hoisted(() => vi.fn(() => [] as string[]));
 const mockOpenFoldersAsWorkspaces = vi.hoisted(() => vi.fn(() => Promise.resolve([] as string[])));
@@ -58,6 +68,7 @@ beforeEach(() => {
   mockProjectsState.projects = [];
   mockProjectsState.create.mockResolvedValue("p-new");
   mockWorkspacesState.workspaces = [];
+  mockWorkspacesState.layouts = {};
   mockExtractDroppedFolderPaths.mockReset().mockReturnValue([]);
   mockOpenFoldersAsWorkspaces.mockReset().mockResolvedValue([]);
   toastError.mockReset();
@@ -122,17 +133,18 @@ describe("Dashboard with existing projects", () => {
 
   it("renders a card for each project with its workspace count and agents", () => {
     mockWorkspacesState.workspaces = [
-      { id: "w1", projectId: "p1", agentId: "claude" },
-      { id: "w2", projectId: "p1", agentId: "opencode" },
+      { id: "w1", name: "w1", projectId: "p1", agentId: "claude" },
+      { id: "w2", name: "w2", projectId: "p1", agentId: "opencode" },
     ];
     render(<Dashboard {...DEFAULT_PROPS} />);
-    expect(screen.getByText("Atelier")).toBeInTheDocument();
-    expect(screen.getByText("2 workspaces")).toBeInTheDocument();
+    // "Atelier" also labels the idle w1/w2 rows in "Pick up where you left
+    // off" here, so the project row itself is found via its unique stats text.
+    expect(screen.getByText("2 workspaces").closest("button")).toHaveTextContent("Atelier");
     expect(screen.getByText("Claude Code, OpenCode")).toBeInTheDocument();
   });
 
   it("shows singular 'workspace' for a count of 1", () => {
-    mockWorkspacesState.workspaces = [{ id: "w1", projectId: "p1", agentId: "claude" }];
+    mockWorkspacesState.workspaces = [{ id: "w1", name: "w1", projectId: "p1", agentId: "claude" }];
     render(<Dashboard {...DEFAULT_PROPS} />);
     expect(screen.getByText("1 workspace")).toBeInTheDocument();
   });
@@ -185,6 +197,94 @@ describe("Dashboard with existing projects", () => {
     await user.click(screen.getByText("Cancel"));
     expect(mockProjectsState.create).not.toHaveBeenCalled();
     expect(screen.getByText("New project")).toBeInTheDocument();
+  });
+});
+
+describe("Dashboard bands", () => {
+  beforeEach(() => {
+    mockProjectsState.projects = [{ id: "p1", name: "Atelier" }];
+  });
+
+  it("shows a 'Needs you' row for a blocked session and deep-links via jumpToSession", async () => {
+    mockWorkspacesState.workspaces = [{ id: "w1", name: "Alpha", projectId: "p1", agentId: "claude" }];
+    mockWorkspacesState.layouts = {
+      w1: { root: sessionLeaf({ sessionId: "s1", kind: "agent", status: "blocked", name: "Fix bug" }), activeSessionId: "s1" },
+    };
+    const user = userEvent.setup();
+    render(<Dashboard {...DEFAULT_PROPS} />);
+
+    expect(screen.getByText("Needs you")).toBeInTheDocument();
+    expect(screen.getByText("Fix bug")).toBeInTheDocument();
+
+    await user.click(screen.getByText("Fix bug"));
+    expect(mockWorkspacesState.jumpToSession).toHaveBeenCalledWith("w1", "s1");
+  });
+
+  it("shows a 'Running now' row for a workspace with a live pane and opens it on click", async () => {
+    mockWorkspacesState.workspaces = [{ id: "w1", name: "Alpha", projectId: "p1", agentId: "claude" }];
+    mockWorkspacesState.layouts = {
+      w1: { root: sessionLeaf({ sessionId: "s1", kind: "agent", status: "working" }), activeSessionId: "s1" },
+    };
+    const user = userEvent.setup();
+    render(<Dashboard {...DEFAULT_PROPS} />);
+
+    expect(screen.getByText("Running now")).toBeInTheDocument();
+    expect(screen.getByText("1 session")).toBeInTheDocument();
+
+    await user.click(screen.getByText("Alpha"));
+    expect(mockWorkspacesState.open).toHaveBeenCalledWith("w1");
+  });
+
+  it("pluralizes the 'Running now' session count for more than one live pane", () => {
+    mockWorkspacesState.workspaces = [{ id: "w1", name: "Alpha", projectId: "p1", agentId: "claude" }];
+    mockWorkspacesState.layouts = {
+      w1: {
+        root: {
+          id: "split1",
+          type: "split",
+          direction: "horizontal",
+          children: [
+            sessionLeaf({ sessionId: "s1", kind: "agent", status: "working" }),
+            sessionLeaf({ sessionId: "s2", kind: "terminal", status: "idle" }),
+          ],
+        },
+        activeSessionId: "s1",
+      },
+    };
+    render(<Dashboard {...DEFAULT_PROPS} />);
+
+    expect(screen.getByText("2 sessions")).toBeInTheDocument();
+  });
+
+  it("shows a 'Pick up where you left off' row for an idle workspace, sorted most-recent first", async () => {
+    mockWorkspacesState.workspaces = [
+      { id: "w1", name: "Older", projectId: "p1", agentId: "claude", lastOpenedAt: 100 },
+      { id: "w2", name: "Newer", projectId: "p1", agentId: "claude", lastOpenedAt: 200 },
+    ];
+    const user = userEvent.setup();
+    render(<Dashboard {...DEFAULT_PROPS} />);
+
+    expect(screen.getByText("Pick up where you left off")).toBeInTheDocument();
+    const rowNames = screen.getAllByText(/^(Older|Newer)$/).map((el) => el.textContent);
+    expect(rowNames).toEqual(["Newer", "Older"]);
+
+    await user.click(screen.getByText("Newer"));
+    expect(mockWorkspacesState.open).toHaveBeenCalledWith("w2");
+  });
+
+  it("shows 'never opened' for a 'Pick up where you left off' row with no lastOpenedAt", () => {
+    mockWorkspacesState.workspaces = [{ id: "w1", name: "Fresh", projectId: "p1", agentId: "claude" }];
+    render(<Dashboard {...DEFAULT_PROPS} />);
+
+    expect(screen.getByText("Fresh")).toBeInTheDocument();
+    expect(screen.getByText("never opened")).toBeInTheDocument();
+  });
+
+  it("omits every band when there is no blocked, running, or idle workspace", () => {
+    render(<Dashboard {...DEFAULT_PROPS} />);
+    expect(screen.queryByText("Needs you")).not.toBeInTheDocument();
+    expect(screen.queryByText("Running now")).not.toBeInTheDocument();
+    expect(screen.queryByText("Pick up where you left off")).not.toBeInTheDocument();
   });
 });
 

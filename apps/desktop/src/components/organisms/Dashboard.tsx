@@ -1,19 +1,33 @@
 import { useMemo, useState } from "react";
 import { Plus, FolderOpen } from "lucide-react";
 import { toast } from "sonner";
-import { MachineIndicator } from "@/components/atoms/MachineIndicator";
 import { FolderDropOverlay } from "@/components/atoms/FolderDropOverlay";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { FormRow, formRowLabelId } from "@/components/molecules/FormRow";
 import { AgentPicker } from "@/components/molecules/AgentPicker";
+import { DashboardBand } from "@/components/molecules/DashboardBand";
+import { DashboardAttentionRow } from "@/components/molecules/DashboardAttentionRow";
+import { DashboardWorkspaceRow } from "@/components/molecules/DashboardWorkspaceRow";
+import { DashboardProjectRow } from "@/components/molecules/DashboardProjectRow";
 import { useProjects } from "@/store/projects";
 import { useWorkspaces } from "@/store/workspaces";
 import { useSshHosts } from "@/store/sshHosts";
 import { useSettings } from "@/store/settings";
-import { AGENTS, type AgentId } from "@/lib/agents";
+import type { AgentId } from "@/lib/agents";
 import { useDragOverlay } from "@/lib/useDragOverlay";
 import { extractDroppedFolderPaths, openFoldersAsWorkspaces, OpenFoldersError } from "@/lib/openFolderWorkspace";
+import { formatRelativeTime } from "@/lib/time";
+import {
+  collectBlockedRows,
+  collectRunningWorkspaces,
+  collectRecentWorkspaces,
+  sortProjectsByActivity,
+} from "@/lib/dashboardSections";
+
+// How many idle workspaces the "Pick up where you left off" band surfaces —
+// enough to be useful without turning into a second project list.
+const RECENT_WORKSPACES_LIMIT = 5;
 
 type Props = {
   onOpenProject: (projectId: string) => void;
@@ -25,8 +39,10 @@ export function Dashboard({ onOpenProject, onOpenFolder, onAddSshHost }: Props) 
   const projects = useProjects((s) => s.projects);
   const createProject = useProjects((s) => s.create);
   const allWorkspaces = useWorkspaces((s) => s.workspaces);
+  const layouts = useWorkspaces((s) => s.layouts);
   const createWorkspace = useWorkspaces((s) => s.create);
   const openWorkspace = useWorkspaces((s) => s.open);
+  const jumpToSession = useWorkspaces((s) => s.jumpToSession);
   const sshHosts = useSshHosts((s) => s.hosts);
   const defaultAgentId = useSettings((s) => s.defaultAgentId);
 
@@ -100,6 +116,24 @@ export function Dashboard({ onOpenProject, onOpenFolder, onAddSshHost }: Props) 
     }
     return map;
   }, [allWorkspaces]);
+
+  const projectNameById = useMemo(() => new Map(projects.map((p) => [p.id, p.name])), [projects]);
+  const blockedRows = useMemo(
+    () => collectBlockedRows(allWorkspaces, layouts, projectNameById),
+    [allWorkspaces, layouts, projectNameById],
+  );
+  const runningWorkspaces = useMemo(
+    () => collectRunningWorkspaces(allWorkspaces, layouts),
+    [allWorkspaces, layouts],
+  );
+  const recentWorkspaces = useMemo(
+    () => collectRecentWorkspaces(allWorkspaces, layouts, RECENT_WORKSPACES_LIMIT),
+    [allWorkspaces, layouts],
+  );
+  const sortedProjects = useMemo(
+    () => sortProjectsByActivity(projects, allWorkspaces),
+    [projects, allWorkspaces],
+  );
 
   async function submit() {
     if (!name.trim()) return;
@@ -203,27 +237,62 @@ export function Dashboard({ onOpenProject, onOpenFolder, onAddSshHost }: Props) 
         )}
       </div>
 
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-3">
-        {projects.map((p) => {
+      {blockedRows.length > 0 && (
+        <DashboardBand title="Needs you">
+          {blockedRows.map((row) => (
+            <DashboardAttentionRow
+              key={`${row.workspaceId}:${row.sessionId}`}
+              sessionName={row.sessionName}
+              workspaceName={row.workspaceName}
+              projectName={row.projectName}
+              onOpen={() => jumpToSession(row.workspaceId, row.sessionId)}
+            />
+          ))}
+        </DashboardBand>
+      )}
+
+      {runningWorkspaces.length > 0 && (
+        <DashboardBand title="Running now">
+          {runningWorkspaces.map(({ workspace, sessionCount, status }) => (
+            <DashboardWorkspaceRow
+              key={workspace.id}
+              name={workspace.name}
+              projectName={projectNameById.get(workspace.projectId) ?? "Unknown project"}
+              status={status}
+              meta={`${sessionCount} session${sessionCount === 1 ? "" : "s"}`}
+              onOpen={() => openWorkspace(workspace.id)}
+            />
+          ))}
+        </DashboardBand>
+      )}
+
+      {recentWorkspaces.length > 0 && (
+        <DashboardBand title="Pick up where you left off">
+          {recentWorkspaces.map((workspace) => (
+            <DashboardWorkspaceRow
+              key={workspace.id}
+              name={workspace.name}
+              projectName={projectNameById.get(workspace.projectId) ?? "Unknown project"}
+              status="idle"
+              meta={workspace.lastOpenedAt ? formatRelativeTime(workspace.lastOpenedAt) : "never opened"}
+              onOpen={() => openWorkspace(workspace.id)}
+            />
+          ))}
+        </DashboardBand>
+      )}
+
+      <div className="flex flex-col gap-1.5">
+        {sortedProjects.map((p) => {
           const stats = statsByProject.get(p.id);
           return (
-            <button
+            <DashboardProjectRow
               key={p.id}
-              type="button"
-              onClick={() => onOpenProject(p.id)}
-              className="flex flex-col gap-2 rounded border border-border bg-card/40 p-4 text-left transition-colors hover:bg-surface-1"
-            >
-              <div className="flex items-center gap-2">
-                <MachineIndicator host={p.host} className="size-3.5 shrink-0 text-subtle-foreground" />
-                <span className="truncate font-mono text-sm font-semibold">{p.name}</span>
-              </div>
-              <div className="flex items-center gap-3 font-mono text-micro text-subtle-foreground">
-                <span>{stats?.count ?? 0} workspace{(stats?.count ?? 0) === 1 ? "" : "s"}</span>
-                {stats && stats.agents.length > 0 && (
-                  <span className="truncate">{stats.agents.map((id) => AGENTS[id]?.label ?? id).join(", ")}</span>
-                )}
-              </div>
-            </button>
+              name={p.name}
+              host={p.host}
+              workspaceCount={stats?.count ?? 0}
+              agentIds={stats?.agents ?? []}
+              onOpen={() => onOpenProject(p.id)}
+            />
           );
         })}
       </div>
