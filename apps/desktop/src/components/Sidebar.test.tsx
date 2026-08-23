@@ -525,21 +525,75 @@ describe("Sidebar (expanded) grouping", () => {
     expect(document.getElementById(panelId!)).not.toBeInTheDocument();
   });
 
-  it("bypasses grouping and renders a flat list when the filter box has text", () => {
+  it("keeps the project grouping intact and dims non-matching rows when the filter box has text", () => {
+    mockProjects = [{ id: "p1", name: "Group One" }];
     mockWorkspaces = [
-      makeWorkspace({ id: "ws-1", name: "Alpha", folder: "/home/me/alpha" }),
-      makeWorkspace({ id: "ws-2", name: "Beta", folder: "/home/me/beta" }),
-      makeWorkspace({ id: "ws-3", name: "Gamma", folder: "/home/me/gamma" }),
-      makeWorkspace({ id: "ws-4", name: "Delta", folder: "/home/me/delta" }),
+      makeWorkspace({ id: "ws-1", name: "Alpha", folder: "/home/me/alpha", projectId: "p1" }),
+      makeWorkspace({ id: "ws-2", name: "Beta", folder: "/home/me/beta", projectId: "p1" }),
     ];
     render(<Sidebar {...EXPANDED_PROPS} />);
-    // The initial unfiltered render already emits WorkspaceRow props for all
-    // 4 workspaces (grouped branch); clear them so the assertions below only
-    // see the post-filter render's rows.
+    // Clear the initial unfiltered render's props so the assertions below
+    // only see the post-filter render's rows (propsForWorkspace finds the
+    // first match, and rowProps accumulates across renders).
     rowProps.length = 0;
     fireEvent.change(screen.getByLabelText("Filter workspaces"), { target: { value: "alpha" } });
+
+    // Group header stays — grouping is never flattened while filtering.
+    expect(screen.getByText("Group One")).toBeInTheDocument();
+    expect(propsForWorkspace("ws-1")?.dimmed).toBe(false);
+    expect(propsForWorkspace("ws-2")?.dimmed).toBe(true);
+  });
+
+  it("matches on folder as well as name", () => {
+    mockWorkspaces = [makeWorkspace({ id: "ws-1", name: "Alpha", folder: "/home/me/special-folder" })];
+    render(<Sidebar {...EXPANDED_PROPS} />);
+    rowProps.length = 0;
+    fireEvent.change(screen.getByLabelText("Filter workspaces"), { target: { value: "special-folder" } });
+    expect(propsForWorkspace("ws-1")?.dimmed).toBe(false);
+  });
+
+  it("matches on the workspace's project name", () => {
+    mockProjects = [{ id: "p1", name: "Special Project" }];
+    mockWorkspaces = [makeWorkspace({ id: "ws-1", name: "Alpha", folder: "/home/me/alpha", projectId: "p1" })];
+    render(<Sidebar {...EXPANDED_PROPS} />);
+    rowProps.length = 0;
+    fireEvent.change(screen.getByLabelText("Filter workspaces"), { target: { value: "special project" } });
+    expect(propsForWorkspace("ws-1")?.dimmed).toBe(false);
+  });
+
+  it("force-expands a collapsed group that contains a match while filtering", () => {
+    mockProjects = [{ id: "p1", name: "Group One" }];
+    mockWorkspaces = [makeWorkspace({ id: "ws-1", name: "Alpha", folder: "/home/me/alpha", projectId: "p1" })];
+    render(<Sidebar {...EXPANDED_PROPS} />);
+    fireEvent.click(screen.getByRole("button", { name: "Collapse" }));
+    rowProps.length = 0;
+
+    fireEvent.change(screen.getByLabelText("Filter workspaces"), { target: { value: "alpha" } });
+
     expect(propsForWorkspace("ws-1")).toBeTruthy();
-    expect(propsForWorkspace("ws-2")).toBeFalsy();
+    expect(screen.queryByText("No matches.")).not.toBeInTheDocument();
+  });
+
+  it("leaves a collapsed group collapsed when it has no match, even while another group matches", () => {
+    // Named so alphabetical group sort (groupWorkspaces sorts by label)
+    // puts the no-match group first, matching the "Collapse" button index below.
+    mockProjects = [
+      { id: "p1", name: "AAA No Match Group" },
+      { id: "p2", name: "ZZZ Match Group" },
+    ];
+    mockWorkspaces = [
+      makeWorkspace({ id: "ws-1", name: "Zulu", folder: "/home/me/zulu", projectId: "p1" }),
+      makeWorkspace({ id: "ws-2", name: "Alpha", folder: "/home/me/alpha", projectId: "p2" }),
+    ];
+    render(<Sidebar {...EXPANDED_PROPS} />);
+    // Collapse the "No Match Group" (the first "Collapse" toggle button).
+    fireEvent.click(screen.getAllByRole("button", { name: "Collapse" })[0]);
+    rowProps.length = 0;
+
+    fireEvent.change(screen.getByLabelText("Filter workspaces"), { target: { value: "alpha" } });
+
+    expect(propsForWorkspace("ws-1")).toBeFalsy();
+    expect(propsForWorkspace("ws-2")).toBeTruthy();
   });
 
   it('shows "No matches." when a filter query matches no workspace', () => {
@@ -553,6 +607,26 @@ describe("Sidebar (expanded) grouping", () => {
     fireEvent.change(screen.getByLabelText("Filter workspaces"), { target: { value: "zzz-no-match" } });
     expect(screen.getByText("No matches.")).toBeInTheDocument();
     expect(screen.queryByText("No workspaces yet.")).not.toBeInTheDocument();
+  });
+
+  it("does not show \"No matches.\" when only a pinned workspace matches (hasAnyMatch must include pinned)", () => {
+    mockWorkspaces = [
+      makeWorkspace({ id: "ws-pinned", name: "Alpha", folder: "/home/me/alpha", pinned: true }),
+      makeWorkspace({ id: "ws-grouped", name: "Beta", folder: "/home/me/beta" }),
+    ];
+    render(<Sidebar {...EXPANDED_PROPS} />);
+    rowProps.length = 0;
+    fireEvent.change(screen.getByLabelText("Filter workspaces"), { target: { value: "alpha" } });
+
+    expect(screen.queryByText("No matches.")).not.toBeInTheDocument();
+    expect(propsForWorkspace("ws-pinned")?.dimmed).toBe(false);
+    expect(propsForWorkspace("ws-grouped")?.dimmed).toBe(true);
+  });
+
+  it("renders the filter box even with 3 or fewer workspaces", () => {
+    mockWorkspaces = [makeWorkspace({ id: "ws-1" }), makeWorkspace({ id: "ws-2" })];
+    render(<Sidebar {...EXPANDED_PROPS} />);
+    expect(screen.getByLabelText("Filter workspaces")).toBeInTheDocument();
   });
 
   it("renders a group for a project with zero workspaces, with a New workspace affordance", () => {
