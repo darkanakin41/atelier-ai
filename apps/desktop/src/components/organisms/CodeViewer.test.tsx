@@ -3,24 +3,10 @@ import { screen, waitFor, fireEvent } from "@testing-library/react";
 import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import { userEvent } from "@testing-library/user-event";
 
-// jsdom reports a 0×0 layout, so @tanstack/react-virtual computes an empty
-// visible range. Stub it to render every item unconditionally.
-vi.mock("@tanstack/react-virtual", () => ({
-  useVirtualizer: ({ count, estimateSize }: { count: number; estimateSize: (i: number) => number }) => {
-    let offset = 0;
-    const items = Array.from({ length: count }, (_, index) => {
-      const size = estimateSize(index);
-      const item = { key: index, index, start: offset, size };
-      offset += size;
-      return item;
-    });
-    return {
-      getTotalSize: () => offset,
-      getVirtualItems: () => items,
-      scrollToIndex: vi.fn(),
-    };
-  },
-}));
+vi.mock("@tanstack/react-virtual", async () => {
+  const { mockUseVirtualizer } = await import("@/test/mockReactVirtual");
+  return { useVirtualizer: mockUseVirtualizer };
+});
 
 const { mockInvoke } = vi.hoisted(() => ({ mockInvoke: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mockInvoke }));

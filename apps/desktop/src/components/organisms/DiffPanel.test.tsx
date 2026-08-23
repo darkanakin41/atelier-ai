@@ -3,6 +3,11 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { DiffPanel } from "./DiffPanel";
 import type { FileDiff } from "@/lib/gitDiff";
 
+vi.mock("@tanstack/react-virtual", async () => {
+  const { mockUseVirtualizer } = await import("@/test/mockReactVirtual");
+  return { useVirtualizer: mockUseVirtualizer };
+});
+
 const { mockGetHljs } = vi.hoisted(() => ({ mockGetHljs: vi.fn(() => new Promise(() => {})) }));
 vi.mock("@/lib/highlight", async () => {
   const actual = await vi.importActual<typeof import("@/lib/highlight")>("@/lib/highlight");
@@ -97,7 +102,7 @@ describe("DiffPanel", () => {
     expect(screen.getByText(/no hunks/i)).toBeInTheDocument();
   });
 
-  it("toggling unified/split switches DiffHunkView's layout without refetching", () => {
+  it("toggling unified/split switches DiffHunkList's layout without refetching", () => {
     render(<DiffPanel files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: /split/i }));
     expect(screen.getAllByTestId("diff-split-row").length).toBeGreaterThan(0);
@@ -112,9 +117,9 @@ describe("DiffPanel", () => {
     expect(onScopeChange).toHaveBeenCalledWith("staged");
   });
 
-  it("forwards the selected file's path to DiffHunkView, triggering language-aware highlighting", () => {
+  it("forwards the selected file's path to DiffHunkList, triggering language-aware highlighting", () => {
     render(<DiffPanel files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} />);
-    // src/a.rs is a recognized language (rust), so DiffHunkView should have
+    // src/a.rs is a recognized language (rust), so DiffHunkList should have
     // requested the highlighter — proving `selected.path` reached it.
     expect(mockGetHljs).toHaveBeenCalled();
   });
