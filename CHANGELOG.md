@@ -1,3 +1,13 @@
+## [2.10.4](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.10.3...v2.10.4) (2026-08-23)
+
+### Bug Fixes
+
+* **desktop:** make the folder, not the project, the dashboard's first-run entry point ([687ed78](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/687ed78d05a9b0398843badc9e518e7b50d93e4c))
+
+### Documentation
+
+* **changelog:** sync v2.10.3 [skip ci] ([be35128](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/be35128fc22d753d925efd798a4c825f046f06ae))
+
 ## [2.10.3](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.10.2...v2.10.3) (2026-08-23)
 
 ### Bug Fixes
