@@ -1,3 +1,13 @@
+## [2.10.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.10.0...v2.10.1) (2026-08-23)
+
+### Bug Fixes
+
+* **desktop:** collapse cold-start to a single Open a folder action ([f53ab73](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/f53ab73e773936039137b454e9b74749cfb78c3c))
+
+### Documentation
+
+* **changelog:** sync v2.10.0 [skip ci] ([5edda97](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/5edda97a3f9df916bc08face357be6ef153a8720))
+
 ## [2.10.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.9.1...v2.10.0) (2026-08-23)
 
 ### Features
