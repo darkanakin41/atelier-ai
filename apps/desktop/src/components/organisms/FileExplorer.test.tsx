@@ -27,19 +27,21 @@ const DIRS_AND_FILES = [
   { name: "package.json", is_dir: false },
 ];
 
+const NESTED_ENTRIES = [
+  { name: "components", is_dir: true },
+  { name: "index.ts", is_dir: false },
+];
+
 const DEFAULT_PROPS = {
   folder: "/home/user/project",
-  currentPath: [] as string[],
-  onNavigate: vi.fn(),
 };
 
 beforeEach(() => {
   mockInvoke.mockReset();
-  DEFAULT_PROPS.onNavigate.mockClear();
 });
 
 describe("FileExplorer", () => {
-  it("calls local_read_dir when remoteHost is not provided", async () => {
+  it("calls local_read_dir for the root when remoteHost is not provided", async () => {
     mockInvoke.mockResolvedValue([]);
     render(<FileExplorer {...DEFAULT_PROPS} />);
     await waitFor(() =>
@@ -62,7 +64,7 @@ describe("FileExplorer", () => {
     );
   });
 
-  it("shows the error branch when invoke rejects", async () => {
+  it("shows the error branch when the root fetch rejects", async () => {
     mockInvoke.mockRejectedValue(new Error("permission denied"));
     render(<FileExplorer {...DEFAULT_PROPS} />);
     await waitFor(() => expect(screen.getByText("Error reading directory.")).toBeInTheDocument());
@@ -86,37 +88,90 @@ describe("FileExplorer", () => {
     expect(screen.getByText("package.json")).toBeInTheDocument();
   });
 
-  it("calls onNavigate with the parent path when the Go up button is clicked", async () => {
-    mockInvoke.mockResolvedValue(DIRS_AND_FILES);
-    render(<FileExplorer {...DEFAULT_PROPS} currentPath={["src", "components"]} />);
-    await waitFor(() => expect(screen.getByRole("button", { name: "Go up" })).toBeInTheDocument());
-    await userEvent.click(screen.getByRole("button", { name: "Go up" }));
-    expect(DEFAULT_PROPS.onNavigate).toHaveBeenCalledWith(["src"]);
-  });
-
-  it("does not show recents when currentPath is not at root", async () => {
-    mockInvoke.mockResolvedValue(DIRS_AND_FILES);
-    const recentFiles = [{ name: "notes.md", path: "/home/user/project/notes.md" }];
-    render(<FileExplorer {...DEFAULT_PROPS} currentPath={["src"]} recentFiles={recentFiles} />);
-    await waitFor(() => expect(screen.getByText("package.json")).toBeInTheDocument());
-    expect(screen.queryByText("Recent")).not.toBeInTheDocument();
-  });
-
-  it("handleFileClick joins the current path and calls onFileSelect with the full path", async () => {
-    mockInvoke.mockResolvedValue(DIRS_AND_FILES);
-    const onFileSelect = vi.fn();
-    render(
-      <FileExplorer {...DEFAULT_PROPS} currentPath={["src"]} onFileSelect={onFileSelect} />,
+  it("expands a directory in place on click, lazily fetching its children", async () => {
+    mockInvoke.mockImplementation((_cmd: string, args: { folder: string }) =>
+      args.folder === "/home/user/project"
+        ? Promise.resolve(DIRS_AND_FILES)
+        : Promise.resolve(NESTED_ENTRIES),
     );
-    await waitFor(() => expect(screen.getByText("package.json")).toBeInTheDocument());
-    await userEvent.click(screen.getByText("package.json"));
+    render(<FileExplorer {...DEFAULT_PROPS} />);
+    await waitFor(() => expect(screen.getByText("src")).toBeInTheDocument());
+    expect(screen.queryByText("components")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByText("src"));
+
+    await waitFor(() =>
+      expect(mockInvoke).toHaveBeenCalledWith("local_read_dir", {
+        folder: "/home/user/project/src",
+        showIgnored: false,
+      }),
+    );
+    await waitFor(() => expect(screen.getByText("components")).toBeInTheDocument());
+    // The root's own file is still there — expanding "src" inserted its
+    // children in place rather than replacing the view.
+    expect(screen.getByText("package.json")).toBeInTheDocument();
+  });
+
+  it("collapses an expanded directory back on a second click", async () => {
+    mockInvoke.mockImplementation((_cmd: string, args: { folder: string }) =>
+      args.folder === "/home/user/project"
+        ? Promise.resolve(DIRS_AND_FILES)
+        : Promise.resolve(NESTED_ENTRIES),
+    );
+    render(<FileExplorer {...DEFAULT_PROPS} />);
+    await waitFor(() => expect(screen.getByText("src")).toBeInTheDocument());
+
+    await userEvent.click(screen.getByText("src"));
+    await waitFor(() => expect(screen.getByText("components")).toBeInTheDocument());
+
+    await userEvent.click(screen.getByText("src"));
+    expect(screen.queryByText("components")).not.toBeInTheDocument();
+  });
+
+  it("re-fetches a directory every time it's expanded, so files written after the first look show up", async () => {
+    mockInvoke.mockImplementation((_cmd: string, args: { folder: string }) =>
+      args.folder === "/home/user/project"
+        ? Promise.resolve(DIRS_AND_FILES)
+        : Promise.resolve(NESTED_ENTRIES),
+    );
+    render(<FileExplorer {...DEFAULT_PROPS} />);
+    await waitFor(() => expect(screen.getByText("src")).toBeInTheDocument());
+
+    await userEvent.click(screen.getByText("src"));
+    await waitFor(() => expect(screen.getByText("components")).toBeInTheDocument());
+    await userEvent.click(screen.getByText("src")); // collapse
+
+    mockInvoke.mockImplementation((_cmd: string, args: { folder: string }) => {
+      if (args.folder === "/home/user/project") return Promise.resolve(DIRS_AND_FILES);
+      if (args.folder === "/home/user/project/src") return Promise.resolve([{ name: "new-file.ts", is_dir: false }]);
+      return Promise.resolve([]);
+    });
+    await userEvent.click(screen.getByText("src")); // re-expand
+
+    await waitFor(() => expect(screen.getByText("new-file.ts")).toBeInTheDocument());
+    expect(screen.queryByText("components")).not.toBeInTheDocument();
+  });
+
+  it("handleFileClick reports the file's full path for a nested file", async () => {
+    mockInvoke.mockImplementation((_cmd: string, args: { folder: string }) =>
+      args.folder === "/home/user/project"
+        ? Promise.resolve(DIRS_AND_FILES)
+        : Promise.resolve(NESTED_ENTRIES),
+    );
+    const onFileSelect = vi.fn();
+    render(<FileExplorer {...DEFAULT_PROPS} onFileSelect={onFileSelect} />);
+    await waitFor(() => expect(screen.getByText("src")).toBeInTheDocument());
+    await userEvent.click(screen.getByText("src"));
+    await waitFor(() => expect(screen.getByText("index.ts")).toBeInTheDocument());
+
+    await userEvent.click(screen.getByText("index.ts"));
     expect(onFileSelect).toHaveBeenCalledWith({
-      name: "package.json",
-      path: "/home/user/project/src/package.json",
+      name: "index.ts",
+      path: "/home/user/project/src/index.ts",
     });
   });
 
-  it("handleFileClick joins the root path when currentPath is empty", async () => {
+  it("handleFileClick reports the root path for a root-level file", async () => {
     mockInvoke.mockResolvedValue(DIRS_AND_FILES);
     const onFileSelect = vi.fn();
     render(<FileExplorer {...DEFAULT_PROPS} onFileSelect={onFileSelect} />);
@@ -142,35 +197,98 @@ describe("FileExplorer", () => {
   });
 
   it("does not highlight a same-named file in a different directory (selection compares by absolute path)", async () => {
-    mockInvoke.mockResolvedValue([
-      { name: "a", is_dir: true },
-      { name: "b", is_dir: true },
-      { name: "index.ts", is_dir: false },
-    ]);
+    mockInvoke.mockImplementation((_cmd: string, args: { folder: string }) => {
+      if (args.folder === "/home/user/project") {
+        return Promise.resolve([
+          { name: "a", is_dir: true },
+          { name: "b", is_dir: true },
+        ]);
+      }
+      return Promise.resolve([{ name: "index.ts", is_dir: false }]);
+    });
     render(
       <FileExplorer
         {...DEFAULT_PROPS}
-        currentPath={["b"]}
         selectedPath="/home/user/project/a/index.ts"
       />,
     );
+    await waitFor(() => expect(screen.getByText("b")).toBeInTheDocument());
+    await userEvent.click(screen.getByText("b"));
     await waitFor(() => expect(screen.getByText("index.ts")).toBeInTheDocument());
     const button = screen.getByText("index.ts").closest("button");
     expect(button?.className).not.toContain("bg-muted");
   });
 
-  it("highlights the file matching selectedPath by absolute path even when two directories share a filename", async () => {
-    mockInvoke.mockResolvedValue([{ name: "index.ts", is_dir: false }]);
+  it("shows a breadcrumb ancestor for the selected file's directory, expanding it on click", async () => {
+    mockInvoke.mockImplementation((_cmd: string, args: { folder: string }) =>
+      args.folder === "/home/user/project"
+        ? Promise.resolve(DIRS_AND_FILES)
+        : Promise.resolve(NESTED_ENTRIES),
+    );
     render(
       <FileExplorer
         {...DEFAULT_PROPS}
-        currentPath={["b"]}
-        selectedPath="/home/user/project/b/index.ts"
+        selectedPath="/home/user/project/src/components/Foo.tsx"
       />,
     );
-    await waitFor(() => expect(screen.getByText("index.ts")).toBeInTheDocument());
-    const button = screen.getByText("index.ts").closest("button");
-    expect(button?.className).toContain("bg-muted");
+    await waitFor(() => expect(screen.getByText("src")).toBeInTheDocument());
+    // "components" is already visible once, as a breadcrumb ancestor, even
+    // though the tree hasn't expanded into it yet.
+    expect(screen.getAllByText("components")).toHaveLength(1);
+
+    const crumb = screen.getAllByRole("button", { name: "src" })[0];
+    await userEvent.click(crumb);
+
+    // Clicking the "src" breadcrumb expands the tree down to "components",
+    // so its name now also appears as a row in the tree.
+    await waitFor(() => expect(screen.getAllByText("components")).toHaveLength(2));
+  });
+
+  it("clicking a deeper breadcrumb segment expands every ancestor in one go", async () => {
+    const COMPONENTS_ENTRIES = [{ name: "Foo.tsx", is_dir: false }];
+    mockInvoke.mockImplementation((_cmd: string, args: { folder: string }) => {
+      if (args.folder === "/home/user/project") return Promise.resolve(DIRS_AND_FILES);
+      if (args.folder === "/home/user/project/src") return Promise.resolve(NESTED_ENTRIES);
+      if (args.folder === "/home/user/project/src/components") return Promise.resolve(COMPONENTS_ENTRIES);
+      return Promise.resolve([]);
+    });
+    render(
+      <FileExplorer
+        {...DEFAULT_PROPS}
+        selectedPath="/home/user/project/src/components/Foo.tsx"
+      />,
+    );
+    await waitFor(() => expect(screen.getByText("src")).toBeInTheDocument());
+    expect(screen.queryByText("index.ts")).not.toBeInTheDocument();
+
+    // "components" appears once so far — only as a breadcrumb ancestor.
+    const componentsCrumb = screen.getAllByRole("button", { name: "components" })[0];
+    await userEvent.click(componentsCrumb);
+
+    // Clicking the deepest crumb expands both "src" and "src/components" in
+    // a single jump, without needing to click "src" first.
+    await waitFor(() => expect(screen.getByText("Foo.tsx")).toBeInTheDocument());
+    expect(screen.getByText("index.ts")).toBeInTheDocument();
+  });
+
+  it("shows a per-directory error row (not the whole-panel error) when a nested fetch fails", async () => {
+    mockInvoke.mockImplementation((_cmd: string, args: { folder: string }) =>
+      args.folder === "/home/user/project"
+        ? Promise.resolve(DIRS_AND_FILES)
+        : Promise.reject(new Error("permission denied")),
+    );
+    render(<FileExplorer {...DEFAULT_PROPS} />);
+    await waitFor(() => expect(screen.getByText("src")).toBeInTheDocument());
+
+    await userEvent.click(screen.getByText("src"));
+
+    await waitFor(() => expect(screen.getAllByText("Error reading directory.")).toHaveLength(1));
+    // The root's own content is still visible — the error is scoped to the
+    // failed subdirectory, not the whole panel.
+    expect(screen.getByText("package.json")).toBeInTheDocument();
+
+    fireEvent.focus(screen.getByText("Error reading directory."));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("permission denied");
   });
 
   it("renders a distinct icon color for recognized file extensions", async () => {
@@ -206,32 +324,35 @@ describe("FileExplorer", () => {
     expect(tsIcon?.style.color).not.toBe(mdIcon?.style.color);
   });
 
-  it("navigating into a directory calls onNavigate with the appended path", async () => {
-    mockInvoke.mockResolvedValue(DIRS_AND_FILES);
-    const onNavigate = vi.fn();
-    render(<FileExplorer {...DEFAULT_PROPS} onNavigate={onNavigate} />);
-    await waitFor(() => expect(screen.getByText("src")).toBeInTheDocument());
-    await userEvent.click(screen.getByText("src"));
-    expect(onNavigate).toHaveBeenCalledWith(["src"]);
-  });
-
-  it("cancels a stale in-flight request when currentPath changes before it resolves", async () => {
-    let resolveFirst!: (value: typeof DIRS_AND_FILES) => void;
-    const firstPromise = new Promise<typeof DIRS_AND_FILES>((resolve) => {
+  it("cancels a stale in-flight request for a directory when it's collapsed and re-expanded before the first resolves", async () => {
+    let resolveFirst!: (value: typeof NESTED_ENTRIES) => void;
+    const firstPromise = new Promise<typeof NESTED_ENTRIES>((resolve) => {
       resolveFirst = resolve;
     });
-    mockInvoke.mockReturnValueOnce(firstPromise);
-    mockInvoke.mockResolvedValueOnce([{ name: "second.txt", is_dir: false }]);
+    mockInvoke.mockImplementation((_cmd: string, args: { folder: string }) => {
+      if (args.folder === "/home/user/project") return Promise.resolve(DIRS_AND_FILES);
+      if (args.folder === "/home/user/project/src") return firstPromise;
+      return Promise.resolve([]);
+    });
 
-    const { rerender } = render(<FileExplorer {...DEFAULT_PROPS} currentPath={[]} />);
-    rerender(<FileExplorer {...DEFAULT_PROPS} currentPath={["src"]} />);
+    render(<FileExplorer {...DEFAULT_PROPS} />);
+    await waitFor(() => expect(screen.getByText("src")).toBeInTheDocument());
+
+    await userEvent.click(screen.getByText("src")); // expand -> fetch #1 in flight
+    await userEvent.click(screen.getByText("src")); // collapse
+    mockInvoke.mockImplementation((_cmd: string, args: { folder: string }) => {
+      if (args.folder === "/home/user/project") return Promise.resolve(DIRS_AND_FILES);
+      if (args.folder === "/home/user/project/src") return Promise.resolve([{ name: "second.txt", is_dir: false }]);
+      return Promise.resolve([]);
+    });
+    await userEvent.click(screen.getByText("src")); // re-expand -> fetch #2
 
     await waitFor(() => expect(screen.getByText("second.txt")).toBeInTheDocument());
 
-    resolveFirst(DIRS_AND_FILES);
+    resolveFirst(NESTED_ENTRIES);
     await new Promise((r) => setTimeout(r, 0));
 
-    expect(screen.queryByText("package.json")).not.toBeInTheDocument();
+    expect(screen.queryByText("components")).not.toBeInTheDocument();
     expect(screen.getByText("second.txt")).toBeInTheDocument();
   });
 
@@ -250,14 +371,20 @@ describe("FileExplorer", () => {
     expect(dataTransfer.effectAllowed).toBe("copy");
   });
 
-  it("sets the path under the current directory when dragging a nested file", async () => {
-    mockInvoke.mockResolvedValue(DIRS_AND_FILES);
-    render(<FileExplorer {...DEFAULT_PROPS} currentPath={["src"]} />);
-    await waitFor(() => expect(screen.getByText("package.json")).toBeInTheDocument());
+  it("sets the path under the expanded directory when dragging a nested file", async () => {
+    mockInvoke.mockImplementation((_cmd: string, args: { folder: string }) =>
+      args.folder === "/home/user/project"
+        ? Promise.resolve(DIRS_AND_FILES)
+        : Promise.resolve(NESTED_ENTRIES),
+    );
+    render(<FileExplorer {...DEFAULT_PROPS} />);
+    await waitFor(() => expect(screen.getByText("src")).toBeInTheDocument());
+    await userEvent.click(screen.getByText("src"));
+    await waitFor(() => expect(screen.getByText("index.ts")).toBeInTheDocument());
 
     const dataTransfer = new FakeDataTransfer();
-    fireEvent.dragStart(screen.getByText("package.json").closest("button")!, { dataTransfer });
-    expect(dataTransfer.getData(FILE_DRAG_MIME)).toBe("/home/user/project/src/package.json");
+    fireEvent.dragStart(screen.getByText("index.ts").closest("button")!, { dataTransfer });
+    expect(dataTransfer.getData(FILE_DRAG_MIME)).toBe("/home/user/project/src/index.ts");
   });
 
   it("does not make a directory row draggable", async () => {
@@ -299,6 +426,27 @@ describe("FileExplorer", () => {
       }),
     );
     expect(screen.getByRole("button", { name: "Hide ignored files" })).toBeInTheDocument();
+  });
+
+  it("re-fetches an already-expanded directory too when showIgnored is toggled", async () => {
+    mockInvoke.mockImplementation((_cmd: string, args: { folder: string }) =>
+      args.folder === "/home/user/project"
+        ? Promise.resolve(DIRS_AND_FILES)
+        : Promise.resolve(NESTED_ENTRIES),
+    );
+    render(<FileExplorer {...DEFAULT_PROPS} />);
+    await waitFor(() => expect(screen.getByText("src")).toBeInTheDocument());
+    await userEvent.click(screen.getByText("src"));
+    await waitFor(() => expect(screen.getByText("components")).toBeInTheDocument());
+
+    await userEvent.click(screen.getByRole("button", { name: "Show ignored files" }));
+
+    await waitFor(() =>
+      expect(mockInvoke).toHaveBeenCalledWith("local_read_dir", {
+        folder: "/home/user/project/src",
+        showIgnored: true,
+      }),
+    );
   });
 
   it("computes the same absolute path for the dragged file whether the workspace is local or remote", async () => {
@@ -383,17 +531,79 @@ describe("FileExplorer", () => {
     expect(screen.getByText("No matches.")).toBeInTheDocument();
   });
 
-  it("clears the filter when navigating to a different directory", async () => {
+  it("clears the filter when switching to a different workspace folder", async () => {
     mockInvoke.mockResolvedValue(DIRS_AND_FILES);
-    const { rerender } = render(<FileExplorer {...DEFAULT_PROPS} currentPath={[]} />);
+    const { rerender } = render(<FileExplorer {...DEFAULT_PROPS} />);
     await waitFor(() => expect(screen.getByText("src")).toBeInTheDocument());
 
     await userEvent.type(screen.getByRole("textbox", { name: "Filter files" }), "package");
     expect(screen.getByRole("textbox", { name: "Filter files" })).toHaveValue("package");
 
-    rerender(<FileExplorer {...DEFAULT_PROPS} currentPath={["src"]} />);
+    rerender(<FileExplorer {...DEFAULT_PROPS} folder="/home/user/other-project" />);
 
     expect(screen.getByRole("textbox", { name: "Filter files" })).toHaveValue("");
+  });
+
+  it("filters an expanded nested directory's own listing independently", async () => {
+    mockInvoke.mockImplementation((_cmd: string, args: { folder: string }) =>
+      args.folder === "/home/user/project"
+        ? Promise.resolve(DIRS_AND_FILES)
+        : Promise.resolve(NESTED_ENTRIES),
+    );
+    render(<FileExplorer {...DEFAULT_PROPS} />);
+    await waitFor(() => expect(screen.getByText("src")).toBeInTheDocument());
+    await userEvent.click(screen.getByText("src"));
+    await waitFor(() => expect(screen.getByText("components")).toBeInTheDocument());
+    expect(screen.getByText("index.ts")).toBeInTheDocument();
+
+    await userEvent.type(screen.getByRole("textbox", { name: "Filter files" }), "components");
+
+    expect(screen.getByText("components")).toBeInTheDocument();
+    expect(screen.queryByText("index.ts")).not.toBeInTheDocument();
+    // "src" itself doesn't match "components", but stays visible because
+    // it's expanded — otherwise its matching child would be unreachable.
+    expect(screen.getByText("src")).toBeInTheDocument();
+    expect(screen.queryByText("package.json")).not.toBeInTheDocument();
+  });
+
+  it("shows the full contents of a directory that matches the filter by name, instead of a false 'No matches.'", async () => {
+    mockInvoke.mockImplementation((_cmd: string, args: { folder: string }) =>
+      args.folder === "/home/user/project"
+        ? Promise.resolve(DIRS_AND_FILES)
+        : Promise.resolve(NESTED_ENTRIES),
+    );
+    render(<FileExplorer {...DEFAULT_PROPS} />);
+    await waitFor(() => expect(screen.getByText("src")).toBeInTheDocument());
+    await userEvent.click(screen.getByText("src"));
+    await waitFor(() => expect(screen.getByText("components")).toBeInTheDocument());
+
+    // Filtering for "src" itself must not hide src's own children behind a
+    // "No matches." row just because neither of them contains "src".
+    await userEvent.type(screen.getByRole("textbox", { name: "Filter files" }), "src");
+
+    expect(screen.getByText("src")).toBeInTheDocument();
+    expect(screen.getByText("components")).toBeInTheDocument();
+    expect(screen.getByText("index.ts")).toBeInTheDocument();
+    expect(screen.queryByText("No matches.")).not.toBeInTheDocument();
+  });
+
+  it("reports a genuinely empty directory as 'Empty.', not 'No matches.', even while a filter is active", async () => {
+    mockInvoke.mockImplementation((_cmd: string, args: { folder: string }) =>
+      args.folder === "/home/user/project" ? Promise.resolve(DIRS_AND_FILES) : Promise.resolve([]),
+    );
+    render(<FileExplorer {...DEFAULT_PROPS} />);
+    await waitFor(() => expect(screen.getByText("src")).toBeInTheDocument());
+    await userEvent.click(screen.getByText("src"));
+    await waitFor(() => expect(screen.getByText("Empty.")).toBeInTheDocument());
+
+    // "src" itself doesn't match "zzz", but stays expanded/visible; its
+    // (genuinely empty) contents should still read "Empty.", not "No
+    // matches." — no filtering actually applied inside a matched-by-
+    // expansion-only directory whose real content is simply nothing.
+    await userEvent.type(screen.getByRole("textbox", { name: "Filter files" }), "zzz-no-match");
+
+    expect(screen.getByText("src")).toBeInTheDocument();
+    expect(screen.getByText("Empty.")).toBeInTheDocument();
   });
 
   it("does not show a 'Show diff' context-menu item when onShowDiff is not provided, even with a git status", async () => {

@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { ArrowLeft, Clock, Eye, EyeOff, Folder, GitCompare, Search } from "lucide-react";
+import { ChevronDown, ChevronRight, Clock, Eye, EyeOff, Folder, GitCompare, Search } from "lucide-react";
 import { parseError } from "@/lib/error";
 import { getFileIcon } from "@/lib/fileIcons";
 import { FILE_DRAG_MIME } from "@/lib/terminalInput";
@@ -10,7 +10,6 @@ import { ConsoleCard } from "@/components/atoms/ConsoleCard";
 import { ConsoleCardHeader } from "@/components/atoms/ConsoleCardHeader";
 import { CONSOLE_ROW_TEXT } from "@/lib/consoleStyles";
 import { Eyebrow } from "@/components/atoms/Eyebrow";
-import { EmptyState } from "@/components/atoms/EmptyState";
 import { GitStatusChip } from "@/components/atoms/GitStatusChip";
 import { IconButton } from "@/components/atoms/IconButton";
 import { LoadingSpinner } from "@/components/atoms/LoadingSpinner";
@@ -24,8 +23,11 @@ type ListItem =
   | { kind: "recent-header" }
   | { kind: "recent"; file: RecentFile }
   | { kind: "separator" }
-  | { kind: "dir"; entry: FsEntry }
-  | { kind: "file"; entry: FsEntry };
+  | { kind: "dir"; entry: FsEntry; path: string[]; depth: number }
+  | { kind: "file"; entry: FsEntry; path: string[]; depth: number }
+  | { kind: "dir-loading"; path: string[]; depth: number }
+  | { kind: "dir-error"; path: string[]; depth: number; message: string }
+  | { kind: "dir-empty"; path: string[]; depth: number; filtered: boolean };
 
 const ITEM_HEIGHT: Record<ListItem["kind"], number> = {
   "recent-header": 20,
@@ -33,18 +35,43 @@ const ITEM_HEIGHT: Record<ListItem["kind"], number> = {
   separator: 9,
   dir: 32,
   file: 32,
+  "dir-loading": 24,
+  "dir-error": 24,
+  "dir-empty": 24,
 };
 
-function absoluteEntryPath(folder: string, currentPath: string[], name?: string): string {
-  const parts = name ? [...currentPath, name] : currentPath;
-  return parts.length === 0 ? folder : `${folder}/${parts.join("/")}`;
+function absolutePath(folder: string, path: string[]): string {
+  return path.length === 0 ? folder : `${folder}/${path.join("/")}`;
+}
+
+// Gives every row a content-derived identity (rather than its index) so
+// @tanstack/react-virtual's measurement cache invalidates when a row's kind
+// changes at the same index — e.g. a "dir-loading" placeholder resolving to
+// a single child keeps the row count identical but not its height.
+function rowKey(item: ListItem): string {
+  switch (item.kind) {
+    case "recent-header":
+      return "recent-header";
+    case "separator":
+      return "separator";
+    case "recent":
+      return `recent:${item.file.path}`;
+    case "dir":
+    case "file":
+    case "dir-loading":
+    case "dir-error":
+    case "dir-empty":
+      return `${item.kind}:${item.path.join("/")}`;
+  }
+}
+
+function rowIndent(depth: number): React.CSSProperties {
+  return { paddingLeft: 16 + depth * 14 };
 }
 
 type Props = {
   folder: string;
   remoteHost?: string;
-  currentPath: string[];
-  onNavigate: (path: string[]) => void;
   onFileSelect?: (file: { name: string; path: string }) => void;
   selectedPath?: string;
   gitStatus?: Record<string, string>;
@@ -55,57 +82,162 @@ type Props = {
 export function FileExplorer({
   folder,
   remoteHost,
-  currentPath,
-  onNavigate,
   onFileSelect,
   selectedPath,
   gitStatus,
   recentFiles,
   onShowDiff,
 }: Props) {
-  const [entries, setEntries] = useState<FsEntry[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [childrenByPath, setChildrenByPath] = useState<Map<string, FsEntry[]>>(() => new Map());
+  const [errorByPath, setErrorByPath] = useState<Map<string, string>>(() => new Map());
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [showIgnored, setShowIgnored] = useState(false);
   const [filter, setFilter] = useState("");
+  const [scrollTarget, setScrollTarget] = useState<string | null>(null);
   const parentRef = useRef<HTMLDivElement>(null);
 
+  const requestIdByPath = useRef<Map<string, number>>(new Map());
+
   // Narrowing the view by name shouldn't strand the user on a filtered-away
-  // directory listing from the previous location.
+  // listing from a previous folder/remote host.
   useEffect(() => {
     setFilter("");
-  }, [folder, remoteHost, currentPath]);
+  }, [folder, remoteHost]);
 
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setError(null);
+  const fetchDir = useCallback((path: string[]) => {
+    const key = path.join("/");
+    const reqId = (requestIdByPath.current.get(key) ?? 0) + 1;
+    requestIdByPath.current.set(key, reqId);
 
-    const absPath = absoluteEntryPath(folder, currentPath);
+    setErrorByPath((prev) => {
+      if (!prev.has(key)) return prev;
+      const next = new Map(prev);
+      next.delete(key);
+      return next;
+    });
 
     const [cmd, args] = localOrRemote(remoteHost, "local_read_dir", "remote_read_dir", {
-      folder: absPath,
+      folder: absolutePath(folder, path),
       showIgnored,
     });
 
     invoke<FsEntry[]>(cmd, args)
-      .then((e) => {
-        if (cancelled) return;
-        setEntries(e);
-        setLoading(false);
+      .then((entries) => {
+        if (requestIdByPath.current.get(key) !== reqId) return;
+        setChildrenByPath((prev) => new Map(prev).set(key, entries));
       })
       .catch((e) => {
-        if (cancelled) return;
-        setError(parseError(e));
-        setLoading(false);
+        if (requestIdByPath.current.get(key) !== reqId) return;
+        setErrorByPath((prev) => new Map(prev).set(key, parseError(e)));
       });
+  }, [folder, remoteHost, showIgnored]);
 
-    return () => { cancelled = true; };
-  }, [folder, remoteHost, currentPath, showIgnored]);
+  // Kept in a ref (rather than a fetchDir dependency) so this effect only
+  // re-fetches the root and re-expanded directories when the fetch inputs
+  // actually change (folder/remoteHost/showIgnored, via fetchDir's own
+  // identity) — not on every expand/collapse click.
+  const expandedRef = useRef(expanded);
+  useEffect(() => {
+    expandedRef.current = expanded;
+  }, [expanded]);
+
+  useEffect(() => {
+    setChildrenByPath(new Map());
+    setErrorByPath(new Map());
+    fetchDir([]);
+    expandedRef.current.forEach((key) => fetchDir(key.split("/")));
+  }, [fetchDir]);
+
+  // Refetches on every expand (not just the first) so a directory reopened
+  // later reflects files the agent has since written or removed — the old
+  // single-level browser refetched on every navigation, and caching
+  // indefinitely would be a regression for a tool built around live edits.
+  const toggleDir = (path: string[]) => {
+    const key = path.join("/");
+    const isOpen = expanded.has(key);
+    if (!isOpen) fetchDir(path);
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (isOpen) next.delete(key); else next.add(key);
+      return next;
+    });
+  };
+
+  const expandAncestors = (path: string[]) => {
+    for (let i = 1; i <= path.length; i++) fetchDir(path.slice(0, i));
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      for (let i = 1; i <= path.length; i++) next.add(path.slice(0, i).join("/"));
+      return next;
+    });
+  };
+
+  const jumpToPath = (path: string[]) => {
+    if (path.length === 0) {
+      parentRef.current?.scrollTo({ top: 0 });
+      return;
+    }
+    expandAncestors(path);
+    setScrollTarget(path.join("/"));
+  };
 
   const q = filter.trim().toLowerCase();
-  const filteredEntries = q ? entries.filter((e) => e.name.toLowerCase().includes(q)) : entries;
-  const showRecents = !q && currentPath.length === 0 && recentFiles && recentFiles.length > 0;
+  const showRecents = !q && recentFiles && recentFiles.length > 0;
+
+  // The filter narrows each directory's own listing independently, rather
+  // than searching the whole tree. Two exceptions keep that from producing
+  // misleading rows: a directory the user has already expanded stays
+  // visible even if its own name doesn't match (so filtered matches
+  // underneath it stay reachable), and once a directory matches the filter
+  // by name, filtering stops for its own children (`filterChildren`) — so
+  // expanding a matched directory shows everything inside it instead of a
+  // "No matches." row underneath the very thing that just matched.
+  const buildRows = (path: string[], depth: number, filterChildren: boolean): ListItem[] => {
+    const key = path.join("/");
+    const entries = childrenByPath.get(key);
+    if (entries === undefined) {
+      const message = errorByPath.get(key);
+      if (message) return [{ kind: "dir-error", path, depth, message }];
+      return [{ kind: "dir-loading", path, depth }];
+    }
+
+    // A directory that's genuinely empty says so regardless of any active
+    // filter — it was never filtering that hid its contents.
+    if (entries.length === 0) return [{ kind: "dir-empty", path, depth, filtered: false }];
+
+    const applyFilter = q.length > 0 && filterChildren;
+    const isVisible = (e: FsEntry) =>
+      e.name.toLowerCase().includes(q) || (e.is_dir && expanded.has(key ? `${key}/${e.name}` : e.name));
+    const visibleEntries = applyFilter ? entries.filter(isVisible) : entries;
+
+    if (visibleEntries.length === 0) {
+      // A filtered-empty non-root directory would otherwise show a
+      // misleading "No matches." beneath a row that's only visible
+      // because an ancestor was expanded — only the root reports
+      // filtered-empty explicitly.
+      if (applyFilter && path.length > 0) return [];
+      return [{ kind: "dir-empty", path, depth, filtered: applyFilter }];
+    }
+
+    const rows: ListItem[] = [];
+    for (const entry of visibleEntries) {
+      const entryPath = [...path, entry.name];
+      const matchedByName = applyFilter && entry.name.toLowerCase().includes(q);
+      if (entry.is_dir) {
+        rows.push({ kind: "dir", entry, path: entryPath, depth });
+        if (expanded.has(entryPath.join("/"))) {
+          rows.push(...buildRows(entryPath, depth + 1, !matchedByName));
+        }
+      } else {
+        rows.push({ kind: "file", entry, path: entryPath, depth });
+      }
+    }
+    return rows;
+  };
+
+  const rootEntries = childrenByPath.get("");
+  const rootError = errorByPath.get("");
+  const rootLoading = rootEntries === undefined && !rootError;
 
   const items: ListItem[] = [
     ...(showRecents ? [
@@ -113,26 +245,45 @@ export function FileExplorer({
       ...recentFiles!.map((file) => ({ kind: "recent" as const, file })),
       { kind: "separator" as const },
     ] : []),
-    ...filteredEntries.map((entry) =>
-      entry.is_dir
-        ? { kind: "dir" as const, entry }
-        : { kind: "file" as const, entry },
-    ),
+    ...(rootEntries !== undefined ? buildRows([], 0, true) : []),
   ];
 
   const virtualizer = useVirtualizer({
     count: items.length,
     getScrollElement: () => parentRef.current,
     estimateSize: (i) => ITEM_HEIGHT[items[i].kind],
+    getItemKey: (i) => rowKey(items[i]),
     overscan: 8,
   });
 
-  const navigateUp = () => onNavigate(currentPath.slice(0, -1));
-  const navigateInto = (name: string) => onNavigate([...currentPath, name]);
+  useEffect(() => {
+    if (scrollTarget === null) return;
+    const idx = items.findIndex(
+      (item) => (item.kind === "dir" || item.kind === "file") && item.path.join("/") === scrollTarget,
+    );
+    if (idx >= 0) {
+      virtualizer.scrollToIndex(idx, { align: "center" });
+      setScrollTarget(null);
+      return;
+    }
+    // Give up once the target is unreachable — an ancestor failed to load,
+    // or a loaded ancestor's listing simply doesn't contain the next
+    // segment (e.g. a gitignored or since-deleted entry) — rather than
+    // re-scanning the whole tree on every render for the rest of the
+    // component's life.
+    const segments = scrollTarget.split("/");
+    const unreachable = segments.some((segment, i) => {
+      const parentKey = segments.slice(0, i).join("/");
+      if (errorByPath.has(parentKey)) return true;
+      const entries = childrenByPath.get(parentKey);
+      return entries !== undefined && !entries.some((e) => e.name === segment);
+    });
+    if (unreachable) setScrollTarget(null);
+  }, [items, scrollTarget, virtualizer, errorByPath, childrenByPath]);
 
-  const handleFileClick = (name: string) => {
+  const handleFileClick = (path: string[]) => {
     if (!onFileSelect) return;
-    onFileSelect({ name, path: absoluteEntryPath(folder, currentPath, name) });
+    onFileSelect({ name: path[path.length - 1], path: absolutePath(folder, path) });
   };
 
   const handleFileDragStart = (path: string) => (e: React.DragEvent<HTMLButtonElement>) => {
@@ -141,36 +292,39 @@ export function FileExplorer({
     e.dataTransfer.effectAllowed = "copy";
   };
 
-  const relativePath = currentPath.join("/");
+  const breadcrumbSegments = selectedPath && selectedPath.startsWith(`${folder}/`)
+    ? selectedPath.slice(folder.length + 1).split("/").slice(0, -1)
+    : [];
 
   return (
     <ConsoleCard className="flex h-full flex-col">
       <ConsoleCardHeader className="flex shrink-0 items-center gap-2">
-        {currentPath.length > 0 ? (
-          <>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <IconButton icon={ArrowLeft} onClick={navigateUp} label="Go up" />
-              </TooltipTrigger>
-              <TooltipContent>Go up</TooltipContent>
-            </Tooltip>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <span
-                  tabIndex={0}
-                  className="min-w-0 flex-1 truncate font-mono text-micro text-muted-foreground"
+        <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
+          <button
+            type="button"
+            onClick={() => jumpToPath([])}
+            className="shrink-0 hover:text-foreground"
+          >
+            <Eyebrow size="md" tone="console">
+              Files
+            </Eyebrow>
+          </button>
+          {breadcrumbSegments.map((segment, i) => {
+            const segmentPath = breadcrumbSegments.slice(0, i + 1);
+            return (
+              <span key={segmentPath.join("/")} className="flex min-w-0 items-center gap-1">
+                <span className="text-faint-foreground">/</span>
+                <button
+                  type="button"
+                  onClick={() => jumpToPath(segmentPath)}
+                  className="min-w-0 truncate font-mono text-micro text-muted-foreground transition-colors hover:text-foreground"
                 >
-                  {currentPath[currentPath.length - 1]}
-                </span>
-              </TooltipTrigger>
-              <TooltipContent>{relativePath}</TooltipContent>
-            </Tooltip>
-          </>
-        ) : (
-          <Eyebrow size="md" tone="console">
-            Files
-          </Eyebrow>
-        )}
+                  {segment}
+                </button>
+              </span>
+            );
+          })}
+        </div>
         <Tooltip>
           <TooltipTrigger asChild>
             <IconButton
@@ -199,21 +353,19 @@ export function FileExplorer({
         </div>
       </div>
 
-      {loading ? (
+      {rootLoading ? (
         <div className="flex justify-center px-4 py-3">
           <LoadingSpinner className="size-3" />
         </div>
-      ) : error ? (
+      ) : rootError ? (
         <Tooltip>
           <TooltipTrigger asChild>
             <p tabIndex={0} className="px-4 py-2 font-mono text-micro text-destructive">
               Error reading directory.
             </p>
           </TooltipTrigger>
-          <TooltipContent>{error}</TooltipContent>
+          <TooltipContent>{rootError}</TooltipContent>
         </Tooltip>
-      ) : items.length === 0 ? (
-        <EmptyState title={q ? "No matches." : "Empty."} className="px-4 py-2" />
       ) : (
         <div ref={parentRef} className="flex-1 overflow-y-auto">
           <div style={{ height: virtualizer.getTotalSize() + 12, position: "relative" }}>
@@ -253,29 +405,71 @@ export function FileExplorer({
                     <div className="mx-4 my-1 h-px bg-border/50" />
                   )}
 
-                  {item.kind === "dir" && (
-                    <button
-                      type="button"
-                      onClick={() => navigateInto(item.entry.name)}
-                      className={`flex h-full w-full items-center gap-2.5 px-4 text-left ${CONSOLE_ROW_TEXT} text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground`}
+                  {item.kind === "dir" && (() => {
+                    const key = item.path.join("/");
+                    const isExpanded = expanded.has(key);
+                    const Chevron = isExpanded ? ChevronDown : ChevronRight;
+                    return (
+                      <button
+                        type="button"
+                        aria-expanded={isExpanded}
+                        onClick={() => toggleDir(item.path)}
+                        style={rowIndent(item.depth)}
+                        className={`flex h-full w-full items-center gap-1.5 pr-4 text-left ${CONSOLE_ROW_TEXT} text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground`}
+                      >
+                        <Chevron className="size-2.5 shrink-0 text-faint-foreground" />
+                        <Folder className="size-3 shrink-0" style={{ color: "var(--primary)" }} />
+                        <span className="min-w-0 flex-1 truncate font-mono">{item.entry.name}</span>
+                      </button>
+                    );
+                  })()}
+
+                  {item.kind === "dir-loading" && (
+                    <div
+                      style={rowIndent(item.depth)}
+                      className="flex h-full w-full items-center gap-2 pr-4"
                     >
-                      <Folder className="size-3 shrink-0" style={{ color: "var(--primary)" }} />
-                      <span className="min-w-0 flex-1 truncate font-mono">{item.entry.name}</span>
-                    </button>
+                      <LoadingSpinner className="size-2.5" />
+                    </div>
+                  )}
+
+                  {item.kind === "dir-error" && (
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <p
+                          tabIndex={0}
+                          style={rowIndent(item.depth)}
+                          className="flex h-full w-full items-center pr-4 font-mono text-micro text-destructive"
+                        >
+                          Error reading directory.
+                        </p>
+                      </TooltipTrigger>
+                      <TooltipContent>{item.message}</TooltipContent>
+                    </Tooltip>
+                  )}
+
+                  {item.kind === "dir-empty" && (
+                    <p
+                      style={rowIndent(item.depth)}
+                      className="flex h-full w-full items-center pr-4 font-mono text-micro text-subtle-foreground"
+                    >
+                      {item.filtered ? "No matches." : "Empty."}
+                    </p>
                   )}
 
                   {item.kind === "file" && (() => {
-                    const relPath = [...currentPath, item.entry.name].join("/");
+                    const relPath = item.path.join("/");
                     const fileStatus = gitStatus?.[relPath];
                     const { Icon, color } = getFileIcon(item.entry.name);
-                    const filePath = absoluteEntryPath(folder, currentPath, item.entry.name);
+                    const filePath = absolutePath(folder, item.path);
                     const button = (
                       <button
                         type="button"
                         draggable
                         onDragStart={handleFileDragStart(filePath)}
-                        onClick={() => handleFileClick(item.entry.name)}
-                        className={`flex h-full w-full items-center gap-2.5 px-4 text-left ${CONSOLE_ROW_TEXT} transition-colors hover:bg-surface-2 hover:text-foreground ${
+                        onClick={() => handleFileClick(item.path)}
+                        style={rowIndent(item.depth)}
+                        className={`flex h-full w-full items-center gap-2.5 pr-4 text-left ${CONSOLE_ROW_TEXT} transition-colors hover:bg-surface-2 hover:text-foreground ${
                           selectedPath === filePath
                             ? "bg-muted text-foreground"
                             : "text-muted-foreground"

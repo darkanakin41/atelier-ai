@@ -612,12 +612,7 @@ describe("WorkspacePanel Files tab navigation", () => {
     vi.useRealTimers();
   });
 
-  it("defaults the file explorer to the root on first open", () => {
-    renderPanel();
-    expect(capturedFileExplorerProps.current?.currentPath).toEqual([]);
-  });
-
-  it("does not jump to a git-status file's directory when switching to the Files tab", async () => {
+  it("passes the git status down to the file explorer regardless of the active tab", async () => {
     vi.useFakeTimers();
     mockInvoke.mockImplementation((cmd: string) => {
       if (cmd === "read_git_status") {
@@ -636,7 +631,7 @@ describe("WorkspacePanel Files tab navigation", () => {
     expect(capturedFileExplorerProps.current?.gitStatus).toEqual({ "src/nested/deep/App.tsx": "M" });
 
     fireEvent.click(screen.getByText("files"));
-    expect(capturedFileExplorerProps.current?.currentPath).toEqual([]);
+    expect(capturedFileExplorerProps.current?.gitStatus).toEqual({ "src/nested/deep/App.tsx": "M" });
   });
 
   it("shows the changed-file count as a badge on the diff tab", async () => {
@@ -675,21 +670,6 @@ describe("WorkspacePanel Files tab navigation", () => {
     expect(screen.queryByTestId("pane-tab-badge")).not.toBeInTheDocument();
   });
 
-  it("stays wherever the explorer was on subsequent tab switches", () => {
-    renderPanel();
-    fireEvent.click(screen.getByText("files"));
-
-    const onNavigate = capturedFileExplorerProps.current?.onNavigate as (path: string[]) => void;
-    act(() => {
-      onNavigate(["some", "folder"]);
-    });
-    expect(capturedFileExplorerProps.current?.currentPath).toEqual(["some", "folder"]);
-
-    fireEvent.click(screen.getByRole("button", { name: /preview/i }));
-    fireEvent.click(screen.getByText("files"));
-
-    expect(capturedFileExplorerProps.current?.currentPath).toEqual(["some", "folder"]);
-  });
 });
 
 describe("WorkspacePanel diff tab", () => {
