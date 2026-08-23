@@ -1,3 +1,13 @@
+## [2.7.9](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.7.8...v2.7.9) (2026-08-23)
+
+### Bug Fixes
+
+* **desktop:** bind panel toggle/tab shortcuts (Ctrl+Shift+B, Ctrl+Shift+D/F) ([8d6387a](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/8d6387aeb295a3feae021eb51f7e47ed3533c877))
+
+### Documentation
+
+* **changelog:** sync v2.7.8 [skip ci] ([f54a0cb](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/f54a0cb787d51b349e7377a5c468f5c8363330a7))
+
 ## [2.7.8](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.7.7...v2.7.8) (2026-08-23)
 
 ### Bug Fixes
