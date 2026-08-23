@@ -5,6 +5,7 @@ import { render, screen, fireEvent, act, within, waitFor } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { useNotifications } from "@/store/notifications";
 import { CHANGELOG_ENTRIES } from "@/lib/changelog";
+import { useSettings } from "@/store/settings";
 
 // --- Tauri stubs ---
 const winApi = vi.hoisted(() => ({
@@ -128,15 +129,49 @@ vi.mock("@/store/sessionMru", () => ({
   ),
 }));
 
-const mockSettingsStore = vi.hoisted(() => ({
-  load: vi.fn(),
-  terminalFontSize: 13,
-  terminalTheme: "default",
-  lastSeenVersion: undefined as string | undefined,
-}));
-vi.mock("@/store/settings", () => ({
-  useSettings: (sel: (s: typeof mockSettingsStore) => unknown) => sel(mockSettingsStore),
-}));
+// Backed by a real zustand store (rather than a plain selector stub) so that
+// App's setSidebarCollapsed/setPanelCollapsed/setMainView — which now go
+// through useSettings().updateLayout() instead of a local useState setter —
+// actually trigger a re-render when clicked in these tests.
+const settingsStoreApi = vi.hoisted(() => {
+  const DEFAULT_LAYOUT = {
+    sidebarWidth: 320,
+    panelWidth: 320,
+    sidebarCollapsed: false,
+    collapsedSidebarGroups: [] as string[],
+    mainView: { kind: "workspace" as const },
+    panelCollapsedByWorkspace: {} as Record<string, boolean>,
+    panelActiveTabByWorkspace: {} as Record<string, string>,
+  };
+  return { DEFAULT_LAYOUT };
+});
+vi.mock("@/store/settings", async () => {
+  const zustand = await vi.importActual<typeof import("zustand")>("zustand");
+  const useSettings = zustand.create<{
+    loaded: boolean;
+    defaultAgentId: string;
+    terminalFontSize: number;
+    terminalTheme: string;
+    lastSeenVersion: string | undefined;
+    load: () => void;
+    layout: typeof settingsStoreApi.DEFAULT_LAYOUT;
+    updateLayout: (patch: Partial<typeof settingsStoreApi.DEFAULT_LAYOUT>) => Promise<void>;
+    flushLayoutPersist: () => Promise<void>;
+  }>((set, get) => ({
+    loaded: true,
+    defaultAgentId: "claude",
+    terminalFontSize: 13,
+    terminalTheme: "default",
+    lastSeenVersion: undefined,
+    load: () => {},
+    layout: settingsStoreApi.DEFAULT_LAYOUT,
+    updateLayout: async (patch) => {
+      set({ layout: { ...get().layout, ...patch } });
+    },
+    flushLayoutPersist: async () => {},
+  }));
+  return { useSettings };
+});
 
 const mockClaudeAccounts = vi.hoisted(() => ({ hostActiveAccount: {} as Record<string, string> }));
 vi.mock("@/store/claudeAccounts", () => ({
@@ -325,7 +360,7 @@ beforeEach(() => {
   mockStore.blockedQueue = [];
   mockStore.focusNextBlockedSession.mockReset();
   mockStore.focusPreviousBlockedSession.mockReset();
-  mockSettingsStore.lastSeenVersion = undefined;
+  useSettings.setState({ lastSeenVersion: undefined });
   mockClaudeAccounts.hostActiveAccount = {};
   mockClaudeAccountsLib.listLocalAccounts.mockReset().mockResolvedValue([]);
   mockClaudeAccountsLib.listRemoteAccounts.mockReset().mockResolvedValue([]);
@@ -367,6 +402,17 @@ beforeEach(() => {
   mockRecentFiles.files = {};
   mockRecentFiles.load.mockClear();
   mockRecentFiles.add.mockClear();
+  useSettings.setState({
+    layout: {
+      sidebarWidth: 320,
+      panelWidth: 320,
+      sidebarCollapsed: false,
+      collapsedSidebarGroups: [],
+      mainView: { kind: "workspace" },
+      panelCollapsedByWorkspace: {},
+      panelActiveTabByWorkspace: {},
+    },
+  });
 });
 
 const leafRoot = (status: string) => ({
@@ -676,6 +722,7 @@ describe("tray quit confirmation", () => {
 
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Quit" }));
+      await Promise.resolve();
       await Promise.resolve();
     });
     expect(winApi.destroy).toHaveBeenCalledTimes(1);
@@ -1561,7 +1608,7 @@ describe("navbar — Settings and version buttons", () => {
   });
 
   it("shows a dot on the Settings gear when the current version hasn't been seen yet", () => {
-    mockSettingsStore.lastSeenVersion = "0.0.0-not-current";
+    useSettings.setState({ lastSeenVersion: "0.0.0-not-current" });
     render(<App />);
     const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
     const settingsButton = within(header).getByRole("button", { name: "Settings" });
@@ -1569,7 +1616,7 @@ describe("navbar — Settings and version buttons", () => {
   });
 
   it("hides the dot on the Settings gear once the current version has been seen", () => {
-    mockSettingsStore.lastSeenVersion = CHANGELOG_ENTRIES[0]?.version;
+    useSettings.setState({ lastSeenVersion: CHANGELOG_ENTRIES[0]?.version });
     render(<App />);
     const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
     const settingsButton = within(header).getByRole("button", { name: "Settings" });

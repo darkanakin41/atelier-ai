@@ -2,9 +2,37 @@ import { create } from "zustand";
 import { LazyStore } from "@tauri-apps/plugin-store";
 import { getPersisted, setPersisted } from "@/lib/lazyStorePersist";
 import { setSentryEnabled } from "@/lib/telemetry";
+import { omitKey } from "@/lib/omitKey";
 import type { AgentId, LaunchOptions } from "@/lib/agents";
 import type { NotificationSettings } from "@/lib/notifications";
+import type { MainView } from "@/lib/breadcrumbSegments";
 import { DEFAULT_TERMINAL_THEME } from "@/lib/terminalThemes";
+
+// App-shell layout state — window chrome the user arranges by hand
+// (sidebar/panel sizing, collapse state, which screen is showing). Persisted
+// so it survives a relaunch instead of resetting every time (#274).
+// `panelCollapsedByWorkspace`/`panelActiveTabByWorkspace` are keyed per
+// workspace id rather than global, so toggling the panel or switching its
+// tab in one workspace doesn't leak into another.
+export type LayoutSettings = {
+  sidebarWidth: number;
+  panelWidth: number;
+  sidebarCollapsed: boolean;
+  collapsedSidebarGroups: string[];
+  mainView: MainView;
+  panelCollapsedByWorkspace: Record<string, boolean>;
+  panelActiveTabByWorkspace: Record<string, string>;
+};
+
+const DEFAULT_LAYOUT: LayoutSettings = {
+  sidebarWidth: 320,
+  panelWidth: 320,
+  sidebarCollapsed: false,
+  collapsedSidebarGroups: [],
+  mainView: { kind: "workspace" },
+  panelCollapsedByWorkspace: {},
+  panelActiveTabByWorkspace: {},
+};
 
 export type Settings = {
   defaultAgentId: AgentId;
@@ -21,6 +49,7 @@ export type Settings = {
   // Version the user last viewed on Settings > About — drives the "new
   // version" dot on the header's Settings gear (#275).
   lastSeenVersion?: string;
+  layout: LayoutSettings;
 };
 
 const DEFAULTS: Settings = {
@@ -40,15 +69,59 @@ const DEFAULTS: Settings = {
   previewBrowserPath: undefined,
   telemetryEnabled: false,
   lastSeenVersion: undefined,
+  layout: DEFAULT_LAYOUT,
 };
 
 const KEY = "settings";
 const store = new LazyStore("settings.json");
 
+// Sidebar/panel resize handles fire onResize on every pointer-move — writing
+// to disk on each one would hammer the LazyStore. updateLayout's debounce
+// option coalesces those into one write after the drag settles.
+const LAYOUT_PERSIST_DEBOUNCE_MS = 300;
+let layoutPersistTimer: ReturnType<typeof setTimeout> | undefined;
+
+function serialize(s: Settings): Settings {
+  return {
+    defaultAgentId: s.defaultAgentId,
+    terminalFontSize: s.terminalFontSize,
+    terminalTheme: s.terminalTheme,
+    notifications: s.notifications,
+    defaultLaunchOptions: s.defaultLaunchOptions,
+    previewBrowserPath: s.previewBrowserPath,
+    telemetryEnabled: s.telemetryEnabled,
+    lastSeenVersion: s.lastSeenVersion,
+    layout: s.layout,
+  };
+}
+
+// Shared by update()/updateLayout()/flushLayoutPersist(). A LazyStore write
+// failure (disk full, file locked) is logged rather than thrown: the
+// in-memory state is already correct, so the user only loses this one write,
+// not the whole app.
+async function persistNow(get: () => State): Promise<void> {
+  try {
+    await setPersisted(store, KEY, serialize(get()));
+  } catch (e) {
+    console.error("Failed to persist settings", e);
+  }
+}
+
 type State = Settings & {
   loaded: boolean;
   load: () => Promise<void>;
   update: (patch: Partial<Settings>) => Promise<void>;
+  // `opts.debounce` resolves as soon as the write is *scheduled*, not once it
+  // lands on disk — it's fire-and-forget by design (see the comment above
+  // LAYOUT_PERSIST_DEBOUNCE_MS). Never await a debounced call expecting the
+  // write to be durable by the time it resolves; only the non-debounced path
+  // (the default) actually waits for the disk write.
+  updateLayout: (patch: Partial<LayoutSettings>, opts?: { debounce?: boolean }) => Promise<void>;
+  clearWorkspaceLayout: (workspaceId: string) => Promise<void>;
+  // Persists a pending debounced write immediately instead of waiting out
+  // LAYOUT_PERSIST_DEBOUNCE_MS — called right before the app actually quits
+  // (see useTrayLifecycle) so a resize-then-quit doesn't lose the write.
+  flushLayoutPersist: () => Promise<void>;
 };
 
 export const useSettings = create<State>((set, get) => ({
@@ -61,6 +134,7 @@ export const useSettings = create<State>((set, get) => ({
       ...DEFAULTS,
       ...saved,
       notifications: { ...DEFAULTS.notifications, ...(saved.notifications ?? {}) },
+      layout: { ...DEFAULT_LAYOUT, ...(saved.layout ?? {}) },
       loaded: true,
     });
     setSentryEnabled(get().telemetryEnabled);
@@ -70,15 +144,47 @@ export const useSettings = create<State>((set, get) => ({
     set(patch);
     const current = get();
     if ("telemetryEnabled" in patch) setSentryEnabled(current.telemetryEnabled);
-    await setPersisted(store, KEY, {
-      defaultAgentId: current.defaultAgentId,
-      terminalFontSize: current.terminalFontSize,
-      terminalTheme: current.terminalTheme,
-      notifications: current.notifications,
-      defaultLaunchOptions: current.defaultLaunchOptions,
-      previewBrowserPath: current.previewBrowserPath,
-      telemetryEnabled: current.telemetryEnabled,
-      lastSeenVersion: current.lastSeenVersion,
+    await persistNow(get);
+  },
+
+  updateLayout: async (patch, opts) => {
+    set((s) => ({ layout: { ...s.layout, ...patch } }));
+    // Guards against a write landing before load() has hydrated the rest of
+    // Settings from disk — get() would still be DEFAULTS for every other
+    // field at that point, and persisting it would clobber the user's real
+    // defaultAgentId/notifications/etc. with defaults. The in-memory patch
+    // above still applies either way; only the disk write is skipped.
+    if (!get().loaded) return;
+    if (!opts?.debounce) {
+      if (layoutPersistTimer) {
+        clearTimeout(layoutPersistTimer);
+        layoutPersistTimer = undefined;
+      }
+      await persistNow(get);
+      return;
+    }
+    if (layoutPersistTimer) clearTimeout(layoutPersistTimer);
+    layoutPersistTimer = setTimeout(() => {
+      layoutPersistTimer = undefined;
+      if (get().loaded) void persistNow(get);
+    }, LAYOUT_PERSIST_DEBOUNCE_MS);
+  },
+
+  clearWorkspaceLayout: async (workspaceId) => {
+    const s = get();
+    if (!(workspaceId in s.layout.panelCollapsedByWorkspace) && !(workspaceId in s.layout.panelActiveTabByWorkspace)) {
+      return;
+    }
+    await get().updateLayout({
+      panelCollapsedByWorkspace: omitKey(s.layout.panelCollapsedByWorkspace, workspaceId),
+      panelActiveTabByWorkspace: omitKey(s.layout.panelActiveTabByWorkspace, workspaceId),
     });
+  },
+
+  flushLayoutPersist: async () => {
+    if (!layoutPersistTimer) return;
+    clearTimeout(layoutPersistTimer);
+    layoutPersistTimer = undefined;
+    await persistNow(get);
   },
 }));

@@ -3,6 +3,7 @@ import { renderHook } from "@testing-library/react";
 import { collectLeaves, findLeaf, makeLeaf } from "@/lib/paneTree";
 import { ptyIdFor, type PaneNode, type LeafNode, type SplitNode, type Session } from "@/lib/workspaceTypes";
 import { useRecentFiles } from "./recentFiles";
+import { useSettings } from "./settings";
 
 const { mockGet, mockSet, mockSave, mockInvoke } = vi.hoisted(() => ({
   mockGet: vi.fn(),
@@ -655,6 +656,17 @@ describe("useWorkspaces.remove", () => {
 
     await useWorkspaces.getState().remove("ws-1");
     expect(useWorkspaces.getState().workspaces).toHaveLength(0);
+  });
+
+  it("clears the removed workspace's per-workspace layout state (#274)", async () => {
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
+    const clearWorkspaceLayout = vi.spyOn(useSettings.getState(), "clearWorkspaceLayout").mockResolvedValue(undefined);
+
+    await useWorkspaces.getState().remove("ws-1");
+
+    expect(clearWorkspaceLayout).toHaveBeenCalledWith("ws-1");
+    clearWorkspaceLayout.mockRestore();
   });
 
   it("clears activeId when the active workspace is removed", async () => {

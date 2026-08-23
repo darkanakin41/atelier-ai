@@ -4,8 +4,10 @@ import { LazyStore } from "@tauri-apps/plugin-store";
 import { invoke } from "@tauri-apps/api/core";
 import { toast } from "sonner";
 import { getPersisted, setPersisted } from "@/lib/lazyStorePersist";
+import { omitKey } from "@/lib/omitKey";
 import { resolveLaunchOptions, type AgentId, type LaunchOptions } from "@/lib/agents";
 import { useRecentFiles } from "./recentFiles";
+import { useSettings } from "./settings";
 import { useProjects } from "./projects";
 import { projectLabel } from "@/lib/workspaceGroups";
 import { reduceStatus, countByStatus, type SessionEvent } from "@/lib/sessionStatus";
@@ -45,11 +47,6 @@ function trackTerminalFocus(
   const ptyId = ptyIdFor(session);
   if (lastFocused[workspaceId] === ptyId) return lastFocused;
   return { ...lastFocused, [workspaceId]: ptyId };
-}
-
-function omitKey<T>(record: Record<string, T>, key: string): Record<string, T> {
-  const { [key]: _omitted, ...rest } = record;
-  return rest;
 }
 
 export type { Session, SplitDirection, WorkspaceLayout, DropZone };
@@ -788,6 +785,7 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
     const remainingPreviewFocusRequest = omitKey(get().previewFocusRequest, id);
     const remainingPanelRevealRequest = omitKey(get().panelRevealRequest, id);
     useRecentFiles.getState().clear(id);
+    void useSettings.getState().clearWorkspaceLayout(id);
     for (const leaf of collectLeaves(removedLayout?.root ?? null)) {
       clearScrollback(leaf.session.scrollbackId);
     }

@@ -4,6 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { collectLeaves } from "@/lib/paneTree";
 import type { WorkspaceLayout } from "@/store/workspaces";
 import type { ConfirmOptions } from "@/lib/useConfirm";
+import { useSettings } from "@/store/settings";
 
 // Closing the window (the Rust side hides it to the tray instead of
 // quitting — see src-tauri/src/lib.rs) never terminates anything, so it no
@@ -40,6 +41,10 @@ export function useTrayLifecycle(
         });
         if (!ok) return;
       }
+      // A resize right before quitting could still have a debounced layout
+      // write pending — flush it now, since destroy() ends the process
+      // before the debounce timer would otherwise fire (#274).
+      await useSettings.getState().flushLayoutPersist();
       void getCurrentWindow().destroy();
     }).then((fn) => {
       unlisten = fn;
