@@ -373,6 +373,22 @@ function App() {
     [workspaces, hostActiveAccount, confirmAccountSwitch, addSession],
   );
 
+  const togglePanel = useCallback(() => setPanelCollapsed((c) => !c), [setPanelCollapsed]);
+  // Batched into a single updateLayout call (rather than reusing the
+  // panelCollapsed/panelActiveTab setters) so jumping to a tab only persists
+  // once, not twice.
+  const openPanelTab = useCallback(
+    (tab: "diff" | "files") => {
+      if (!activeId) return;
+      const current = useSettings.getState().layout;
+      void updateLayout({
+        panelActiveTabByWorkspace: { ...current.panelActiveTabByWorkspace, [activeId]: tab },
+        panelCollapsedByWorkspace: { ...current.panelCollapsedByWorkspace, [activeId]: false },
+      });
+    },
+    [activeId, updateLayout],
+  );
+
   const handleShortcut = useGlobalShortcuts({
     activeId,
     isWorkbenchSpace,
@@ -392,6 +408,8 @@ function App() {
     setPaletteOpen,
     setResizeMode,
     setFullscreenSessionId,
+    togglePanel,
+    openPanelTab,
   });
 
   // Restore terminal focus whenever the active workspace or active session changes.
@@ -690,10 +708,10 @@ function App() {
                     size="lg"
                     icon={panelCollapsed ? PanelRightOpen : PanelRightClose}
                     label={panelCollapsed ? "Show panel" : "Hide panel"}
-                    onClick={() => setPanelCollapsed((c) => !c)}
+                    onClick={togglePanel}
                   />
                 </TooltipTrigger>
-                <TooltipContent>{panelCollapsed ? "Show panel" : "Hide panel"}</TooltipContent>
+                <TooltipContent>{panelCollapsed ? "Show panel" : "Hide panel"} (Ctrl+Shift+B)</TooltipContent>
               </Tooltip>
             </div>
             )}

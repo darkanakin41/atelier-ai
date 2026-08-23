@@ -23,6 +23,8 @@ type UseGlobalShortcutsOptions = {
   setPaletteOpen: Dispatch<SetStateAction<boolean>>;
   setResizeMode: Dispatch<SetStateAction<boolean>>;
   setFullscreenSessionId: Dispatch<SetStateAction<string | undefined>>;
+  togglePanel: () => void;
+  openPanelTab: (tab: "diff" | "files") => void;
 };
 
 // Registers the app-wide keyboard-shortcut handling and a global keydown
@@ -48,6 +50,8 @@ export function useGlobalShortcuts({
   setPaletteOpen,
   setResizeMode,
   setFullscreenSessionId,
+  togglePanel,
+  openPanelTab,
 }: UseGlobalShortcutsOptions) {
   const handleShortcut = useCallback(
     (e: KeyboardEvent) => {
@@ -99,6 +103,25 @@ export function useGlobalShortcuts({
         window.dispatchEvent(new Event("focus-sidebar"));
         return true;
       }
+      // Plain Ctrl+B (no Shift) is deliberately avoided — handleShortcut also
+      // runs as a focused SessionPane's onShortcut, and Terminal.tsx's
+      // consumeAppShortcut would preventDefault() it before the \x02 byte
+      // reaches the PTY, breaking the tmux prefix key / readline
+      // backward-char / vim page-up for anyone with a terminal focused.
+      if (e.ctrlKey && e.shiftKey && e.key === "B" && activeId && isWorkbenchSpace && canLaunchHere) {
+        togglePanel();
+        return true;
+      }
+      if (e.ctrlKey && e.shiftKey && e.key === "D" && activeId && isWorkbenchSpace && canLaunchHere) {
+        openPanelTab("diff");
+        return true;
+      }
+      // #287 asked for Ctrl+Shift+E here, but that combo was already claimed
+      // by the sidebar-focus shortcut above (#283) — Ctrl+Shift+F instead.
+      if (e.ctrlKey && e.shiftKey && e.key === "F" && activeId && isWorkbenchSpace && canLaunchHere) {
+        openPanelTab("files");
+        return true;
+      }
       if (e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey && e.key === "Enter") {
         return focusNextBlockedSession();
       }
@@ -137,7 +160,7 @@ export function useGlobalShortcuts({
       }
       return false;
     },
-    [activeId, addSession, addTerminalSession, goToDashboard, splitPane, focusAdjacentPane, isWorkbenchSpace, canLaunchHere, isDashboardView, closeMainView, closeSession, requestClosePane, focusNextBlockedSession, focusPreviousBlockedSession, setShortcutsOpen, setPaletteOpen, setResizeMode, setFullscreenSessionId],
+    [activeId, addSession, addTerminalSession, goToDashboard, splitPane, focusAdjacentPane, isWorkbenchSpace, canLaunchHere, isDashboardView, closeMainView, closeSession, requestClosePane, focusNextBlockedSession, focusPreviousBlockedSession, setShortcutsOpen, setPaletteOpen, setResizeMode, setFullscreenSessionId, togglePanel, openPanelTab],
   );
 
   // Catch shortcuts when focus is outside any terminal or other text-entry field —
