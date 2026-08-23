@@ -198,12 +198,14 @@ describe("CodeViewer", () => {
     expect(DEFAULT_PROPS.onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("hides the header row when hideHeader is true", async () => {
+  it("hides only the filename label when hideHeader is true, keeping search, copy and close", async () => {
     mockInvoke.mockResolvedValue("const x = 1;");
-    render(<CodeViewer {...DEFAULT_PROPS} filename="bar.ts" hideHeader onClose={undefined} />);
+    render(<CodeViewer {...DEFAULT_PROPS} filename="bar.ts" hideHeader />);
     await waitFor(() => expect(screen.getByText("const x = 1;")).toBeInTheDocument());
     expect(screen.queryByText("bar.ts")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Close" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Search in file" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copy" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument();
   });
 
   it("shows the header row when hideHeader is omitted", async () => {

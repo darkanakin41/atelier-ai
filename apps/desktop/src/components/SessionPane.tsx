@@ -561,6 +561,7 @@ export const SessionPane = memo(function SessionPane({
             path={session.filePath ?? ""}
             remoteHost={remoteHost}
             hideHeader
+            onClose={() => requestClose(session.status, onClose)}
             onWikilinkClick={
               workspaceFolder
                 ? (relPath) => {
