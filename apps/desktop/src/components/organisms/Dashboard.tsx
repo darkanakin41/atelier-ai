@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { FormRow, formRowLabelId } from "@/components/molecules/FormRow";
 import { AgentPicker } from "@/components/molecules/AgentPicker";
+import { RecentCard } from "@/components/molecules/RecentCard";
 import { DashboardBand } from "@/components/molecules/DashboardBand";
 import { DashboardAttentionRow } from "@/components/molecules/DashboardAttentionRow";
 import { DashboardWorkspaceRow } from "@/components/molecules/DashboardWorkspaceRow";
@@ -16,6 +17,7 @@ import { useSshHosts } from "@/store/sshHosts";
 import { useSettings } from "@/store/settings";
 import type { AgentId } from "@/lib/agents";
 import { useDragOverlay } from "@/lib/useDragOverlay";
+import { useRecentHistory } from "@/lib/useRecentHistory";
 import { extractDroppedFolderPaths, openFoldersAsWorkspaces, OpenFoldersError } from "@/lib/openFolderWorkspace";
 import { formatRelativeTime } from "@/lib/time";
 import {
@@ -28,6 +30,10 @@ import {
 // How many idle workspaces the "Pick up where you left off" band surfaces —
 // enough to be useful without turning into a second project list.
 const RECENT_WORKSPACES_LIMIT = 5;
+// Same cap, applied to the "Recently closed" band of deleted/ghost
+// workspaces (recreatable from history) — the live-idle case is already
+// covered by "Pick up where you left off" above.
+const RECENTLY_CLOSED_LIMIT = 5;
 
 type Props = {
   onOpenProject: (projectId: string) => void;
@@ -43,6 +49,7 @@ export function Dashboard({ onOpenProject, onOpenFolder, onAddSshHost }: Props) 
   const createWorkspace = useWorkspaces((s) => s.create);
   const openWorkspace = useWorkspaces((s) => s.open);
   const jumpToSession = useWorkspaces((s) => s.jumpToSession);
+  const recentHistory = useRecentHistory(openWorkspace);
   const sshHosts = useSshHosts((s) => s.hosts);
   const defaultAgentId = useSettings((s) => s.defaultAgentId);
 
@@ -133,6 +140,13 @@ export function Dashboard({ onOpenProject, onOpenFolder, onAddSshHost }: Props) 
   const sortedProjects = useMemo(
     () => sortProjectsByActivity(projects, allWorkspaces),
     [projects, allWorkspaces],
+  );
+  // Deleted workspaces only — a live workspace (running, blocked, or merely
+  // idle) is already surfaced by one of the bands above; this band exists
+  // to close the one gap those don't cover: recreating something you closed.
+  const closedHistory = useMemo(
+    () => recentHistory.filter((entry) => !entry.exists).slice(0, RECENTLY_CLOSED_LIMIT),
+    [recentHistory],
   );
 
   async function submit() {
@@ -278,6 +292,25 @@ export function Dashboard({ onOpenProject, onOpenFolder, onAddSshHost }: Props) 
               onOpen={() => openWorkspace(workspace.id)}
             />
           ))}
+        </DashboardBand>
+      )}
+
+      {closedHistory.length > 0 && (
+        <DashboardBand title="Recently closed">
+          <ul className="flex flex-col">
+            {closedHistory.map((entry, i) => (
+              <RecentCard
+                key={entry.snapshot.id}
+                snapshot={entry.snapshot}
+                exists={entry.exists}
+                running={entry.running}
+                pinned={entry.pinned}
+                index={i}
+                onOpen={entry.onOpen}
+                onDismiss={entry.onDismiss}
+              />
+            ))}
+          </ul>
         </DashboardBand>
       )}
 

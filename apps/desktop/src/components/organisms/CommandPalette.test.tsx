@@ -2,6 +2,9 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, act } from "@testing-library/react";
 import type { Workspace, WorkspaceSnapshot } from "@/store/workspaces";
 
+const toastError = vi.hoisted(() => vi.fn());
+vi.mock("sonner", () => ({ toast: { error: toastError } }));
+
 const mockState = vi.hoisted(() => ({
   workspaces: [] as Workspace[],
   layouts: {} as Record<string, unknown>,
@@ -18,12 +21,13 @@ const mockState = vi.hoisted(() => ({
   revealPanel: vi.fn(),
 }));
 
+const mockFindOrCreateProjectByFolder = vi.hoisted(() => vi.fn().mockResolvedValue("p1"));
 vi.mock("@/store/workspaces", () => ({
   useWorkspaces: Object.assign(
     (sel: (s: typeof mockState) => unknown) => sel(mockState),
     { getState: () => mockState },
   ),
-  findOrCreateProjectByFolder: vi.fn().mockResolvedValue("p1"),
+  findOrCreateProjectByFolder: mockFindOrCreateProjectByFolder,
 }));
 
 type Project = { id: string; name: string; host?: string };
@@ -133,7 +137,9 @@ beforeEach(() => {
   mockState.openPreviewPane.mockClear();
   mockState.revealPanel.mockClear();
   mockMruState.entries = [];
+  mockFindOrCreateProjectByFolder.mockClear().mockResolvedValue("p1");
   mockProjectsState.projects = [];
+  toastError.mockClear();
   mockRecentFilesState.files = {};
   mockFileIndexState.entries = {};
   mockFileIndexState.load.mockClear();
@@ -518,6 +524,51 @@ describe("CommandPalette", () => {
     });
     expect(mockState.open).toHaveBeenCalledWith("new-ws-id");
     expect(DEFAULT_PROPS.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("recreates a ghost directly into its own project without a folder lookup when that project still exists", async () => {
+    mockState.workspaces = [];
+    mockProjectsState.projects = [{ id: "p1", name: "Atelier" }];
+    mockState.history = [
+      makeSnapshot({ id: "ghost-1", name: "Ghost Project", folder: "/old", agentId: "claude", projectId: "p1", lastOpenedAt: 1000 }),
+    ];
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    await act(async () => {
+      fireEvent.click(screen.getByText("Ghost Project"));
+    });
+    expect(mockFindOrCreateProjectByFolder).not.toHaveBeenCalled();
+    expect(mockState.create).toHaveBeenCalledWith({ name: "Ghost Project", folder: "/old", agentId: "claude", remoteHost: undefined, projectId: "p1" });
+  });
+
+  it("falls back to folder resolution when a ghost's projectId no longer matches a live project", async () => {
+    mockState.workspaces = [];
+    mockProjectsState.projects = [{ id: "p2", name: "Other" }];
+    mockState.history = [
+      makeSnapshot({ id: "ghost-1", name: "Ghost Project", folder: "/old", agentId: "claude", projectId: "p1", lastOpenedAt: 1000 }),
+    ];
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    await act(async () => {
+      fireEvent.click(screen.getByText("Ghost Project"));
+    });
+    expect(mockFindOrCreateProjectByFolder).toHaveBeenCalledWith("/old", "claude", undefined);
+    expect(mockState.create).toHaveBeenCalledWith({ name: "Ghost Project", folder: "/old", agentId: "claude", remoteHost: undefined, projectId: "p1" });
+  });
+
+  it("logs and toasts, without opening or closing, when recreating a ghost fails", async () => {
+    const err = new Error("boom");
+    mockState.workspaces = [];
+    mockState.create.mockRejectedValueOnce(err);
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    mockState.history = [makeSnapshot({ id: "ghost-1", name: "Ghost Project", folder: "/old", agentId: "claude", lastOpenedAt: 1000 })];
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    await act(async () => {
+      fireEvent.click(screen.getByText("Ghost Project"));
+    });
+    expect(toastError).toHaveBeenCalledWith("Could not reopen that workspace");
+    expect(consoleError).toHaveBeenCalledWith("Could not reopen workspace from history", err);
+    expect(mockState.open).not.toHaveBeenCalled();
+    expect(DEFAULT_PROPS.onClose).not.toHaveBeenCalled();
+    consoleError.mockRestore();
   });
 
   it("shows the Actions group with Open Settings and Show Keyboard Shortcuts", () => {

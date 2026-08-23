@@ -25,16 +25,21 @@ type MockSession = { sessionId: string; kind: string; status: string; name?: str
 type MockLeaf = { id: string; type: "leaf"; session: MockSession };
 type MockSplit = { id: string; type: "split"; direction: string; children: (MockLeaf | MockSplit)[] };
 type MockLayout = { root: MockLeaf | MockSplit | null; activeSessionId: string };
-type MockWorkspace = { id: string; name?: string; projectId: string; agentId: string; lastOpenedAt?: number };
+type MockWorkspace = { id: string; name?: string; projectId: string; agentId: string; lastOpenedAt?: number; pinned?: boolean };
+type MockSnapshot = { id: string; name: string; folder: string; agentId: string; remoteHost?: string; projectId?: string; lastOpenedAt: number };
 const mockWorkspacesState = vi.hoisted(() => ({
   workspaces: [] as MockWorkspace[],
+  history: [] as MockSnapshot[],
   layouts: {} as Record<string, MockLayout>,
   create: vi.fn(),
   open: vi.fn(),
   jumpToSession: vi.fn(),
+  removeHistoryEntry: vi.fn(),
 }));
+const mockFindOrCreateProjectByFolder = vi.hoisted(() => vi.fn());
 vi.mock("@/store/workspaces", () => ({
   useWorkspaces: (sel: (s: typeof mockWorkspacesState) => unknown) => sel(mockWorkspacesState),
+  findOrCreateProjectByFolder: mockFindOrCreateProjectByFolder,
 }));
 
 function sessionLeaf(session: MockSession): MockLeaf {
@@ -68,7 +73,9 @@ beforeEach(() => {
   mockProjectsState.projects = [];
   mockProjectsState.create.mockResolvedValue("p-new");
   mockWorkspacesState.workspaces = [];
+  mockWorkspacesState.history = [];
   mockWorkspacesState.layouts = {};
+  mockFindOrCreateProjectByFolder.mockReset();
   mockExtractDroppedFolderPaths.mockReset().mockReturnValue([]);
   mockOpenFoldersAsWorkspaces.mockReset().mockResolvedValue([]);
   toastError.mockReset();
@@ -285,6 +292,104 @@ describe("Dashboard bands", () => {
     expect(screen.queryByText("Needs you")).not.toBeInTheDocument();
     expect(screen.queryByText("Running now")).not.toBeInTheDocument();
     expect(screen.queryByText("Pick up where you left off")).not.toBeInTheDocument();
+    expect(screen.queryByText("Recently closed")).not.toBeInTheDocument();
+  });
+});
+
+describe("Dashboard bands: Recently closed", () => {
+  beforeEach(() => {
+    mockProjectsState.projects = [{ id: "p1", name: "Atelier" }];
+  });
+
+  it("shows no Recently closed band when there is no history", () => {
+    render(<Dashboard {...DEFAULT_PROPS} />);
+    expect(screen.queryByRole("heading", { level: 3, name: "Recently closed" })).not.toBeInTheDocument();
+  });
+
+  it("lists deleted history entries across all projects, not just the current one", () => {
+    mockWorkspacesState.history = [
+      { id: "h1", name: "Atelier session", folder: "/repo/atelier", agentId: "claude", projectId: "p1", lastOpenedAt: 2000 },
+      { id: "h2", name: "Other project session", folder: "/repo/other", agentId: "claude", projectId: "p2", lastOpenedAt: 1000 },
+    ];
+    render(<Dashboard {...DEFAULT_PROPS} />);
+    expect(screen.getByRole("heading", { level: 3, name: "Recently closed" })).toBeInTheDocument();
+    expect(screen.getByText("Atelier session")).toBeInTheDocument();
+    expect(screen.getByText("Other project session")).toBeInTheDocument();
+  });
+
+  it("does not list a history entry that still has a live workspace behind it", () => {
+    mockWorkspacesState.workspaces = [{ id: "h1", name: "Atelier session", projectId: "p1", agentId: "claude" }];
+    mockWorkspacesState.history = [
+      { id: "h1", name: "Atelier session", folder: "/repo/atelier", agentId: "claude", projectId: "p1", lastOpenedAt: 2000 },
+    ];
+    render(<Dashboard {...DEFAULT_PROPS} />);
+    expect(screen.queryByRole("heading", { level: 3, name: "Recently closed" })).not.toBeInTheDocument();
+  });
+
+  it("recreates a deleted workspace from history, scoped to its own project, and opens it", async () => {
+    mockWorkspacesState.history = [
+      { id: "h1", name: "Gone session", folder: "/repo/atelier", agentId: "claude", projectId: "p1", lastOpenedAt: 2000 },
+    ];
+    mockWorkspacesState.create.mockResolvedValue("ws-new");
+    const user = userEvent.setup();
+    render(<Dashboard {...DEFAULT_PROPS} />);
+    await user.click(screen.getByText("Gone session"));
+    await waitFor(() =>
+      expect(mockWorkspacesState.create).toHaveBeenCalledWith({
+        name: "Gone session",
+        folder: "/repo/atelier",
+        agentId: "claude",
+        remoteHost: undefined,
+        projectId: "p1",
+      }),
+    );
+    expect(mockFindOrCreateProjectByFolder).not.toHaveBeenCalled();
+    await waitFor(() => expect(mockWorkspacesState.open).toHaveBeenCalledWith("ws-new"));
+  });
+
+  it("resolves a project for a pre-projects history entry with no projectId", async () => {
+    mockWorkspacesState.history = [
+      { id: "h1", name: "Ancient session", folder: "/repo/old", agentId: "claude", lastOpenedAt: 2000 },
+    ];
+    mockFindOrCreateProjectByFolder.mockResolvedValue("p1");
+    mockWorkspacesState.create.mockResolvedValue("ws-new");
+    const user = userEvent.setup();
+    render(<Dashboard {...DEFAULT_PROPS} />);
+    await user.click(screen.getByText("Ancient session"));
+    await waitFor(() => expect(mockFindOrCreateProjectByFolder).toHaveBeenCalledWith("/repo/old", "claude", undefined));
+    await waitFor(() =>
+      expect(mockWorkspacesState.create).toHaveBeenCalledWith({
+        name: "Ancient session",
+        folder: "/repo/old",
+        agentId: "claude",
+        remoteHost: undefined,
+        projectId: "p1",
+      }),
+    );
+    await waitFor(() => expect(mockWorkspacesState.open).toHaveBeenCalledWith("ws-new"));
+  });
+
+  it("removes a history entry when dismissed", async () => {
+    mockWorkspacesState.history = [
+      { id: "h1", name: "Atelier session", folder: "/repo/atelier", agentId: "claude", projectId: "p1", lastOpenedAt: 2000 },
+    ];
+    const user = userEvent.setup();
+    render(<Dashboard {...DEFAULT_PROPS} />);
+    await user.click(screen.getByLabelText("Remove Atelier session from recent history"));
+    expect(mockWorkspacesState.removeHistoryEntry).toHaveBeenCalledWith("h1");
+  });
+
+  it("caps the Recently closed band at 5 entries", () => {
+    mockWorkspacesState.history = Array.from({ length: 7 }, (_, i) => ({
+      id: `h${i}`,
+      name: `Session ${i}`,
+      folder: `/repo/${i}`,
+      agentId: "claude",
+      projectId: "p1",
+      lastOpenedAt: 1000 + i,
+    }));
+    render(<Dashboard {...DEFAULT_PROPS} />);
+    expect(screen.getAllByText(/^Session \d$/)).toHaveLength(5);
   });
 });
 
