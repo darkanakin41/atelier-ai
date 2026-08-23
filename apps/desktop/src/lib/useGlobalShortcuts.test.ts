@@ -75,6 +75,16 @@ describe("useGlobalShortcuts", () => {
     expect(options.goToDashboard).toHaveBeenCalledOnce();
   });
 
+  it("dispatches a focus-sidebar event on Ctrl+Shift+E", () => {
+    const { result } = render();
+    const listener = vi.fn();
+    window.addEventListener("focus-sidebar", listener);
+    const handled = result.current(new KeyboardEvent("keydown", { key: "E", ctrlKey: true, shiftKey: true }));
+    window.removeEventListener("focus-sidebar", listener);
+    expect(handled).toBe(true);
+    expect(listener).toHaveBeenCalledOnce();
+  });
+
   it("jumps to the next blocked session on Ctrl+Enter", () => {
     const { result } = render();
     const handled = result.current(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true }));
