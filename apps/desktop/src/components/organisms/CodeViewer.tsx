@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
 import { invoke } from "@tauri-apps/api/core";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { Check, Copy, Search, X } from "lucide-react";
-import { getHljs, type Hljs } from "@/lib/highlight";
+import { Check, Code2, Copy, Eye, Search, X } from "lucide-react";
+import { escapeHtml, getHljs, type Hljs } from "@/lib/highlight";
 import { renderMarkdown } from "@/lib/markdown";
 import { parseError, isBinaryFileError } from "@/lib/error";
 import { localOrRemote } from "@/lib/workspaceIpc";
@@ -21,7 +21,7 @@ function highlightCode(hljs: Hljs, content: string, filename: string): string {
     if (lang) return hljs.highlight(content, { language: lang }).value;
     return hljs.highlightAuto(content).value;
   } catch {
-    return content.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    return escapeHtml(content);
   }
 }
 
@@ -29,6 +29,13 @@ function isMarkdown(filename: string): boolean {
   const ext = getFileExtension(filename);
   return ext === "md" || ext === "mdx";
 }
+
+const MD_VIEW_MODES = [
+  { mode: "rendered" as const, icon: Eye, label: "Rendered view", title: "Rendered" },
+  { mode: "raw" as const, icon: Code2, label: "Raw view", title: "Raw" },
+];
+
+const SCROLL_PANE_CLASS = "flex-1 overflow-auto outline-none";
 
 type Props = {
   filename: string;
@@ -43,6 +50,7 @@ export function CodeViewer({ filename, path, remoteHost, hideHeader, onClose, on
   const [content, setContent] = useState<string | null>(null);
   const [highlighted, setHighlighted] = useState<string[] | null>(null);
   const [mdHtml, setMdHtml] = useState<string | null>(null);
+  const [mdViewMode, setMdViewMode] = useState<"rendered" | "raw">("rendered");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isBinary, setIsBinary] = useState(false);
@@ -51,6 +59,7 @@ export function CodeViewer({ filename, path, remoteHost, hideHeader, onClose, on
   const [searchQuery, setSearchQuery] = useState("");
   const [matchIndex, setMatchIndex] = useState(0);
   const parentRef = useRef<HTMLDivElement>(null);
+  const mdScrollRef = useRef<HTMLDivElement>(null);
 
   const lines = highlighted ?? [];
   const virtualizer = useVirtualizer({
@@ -64,16 +73,30 @@ export function CodeViewer({ filename, path, remoteHost, hideHeader, onClose, on
   const matches = useMemo(() => findMatchingLines(contentLines, searchQuery), [contentLines, searchQuery]);
   const matchSet = useMemo(() => new Set(matches), [matches]);
   const currentMatch = matches.length > 0 ? matches[Math.min(matchIndex, matches.length - 1)] : undefined;
+  const showRendered = mdHtml !== null && mdViewMode === "rendered";
 
   useEffect(() => {
-    if (currentMatch !== undefined) virtualizer.scrollToIndex(currentMatch, { align: "center" });
-  }, [currentMatch, virtualizer]);
+    if (showRendered || currentMatch === undefined) return;
+    virtualizer.scrollToIndex(currentMatch, { align: "center" });
+  }, [currentMatch, showRendered, virtualizer]);
+
+  useEffect(() => {
+    if (!showRendered || currentMatch === undefined) return;
+    const el = mdScrollRef.current;
+    if (!el) return;
+    // The rendered HTML has no per-line DOM mapping back to the source, so an
+    // exact scroll-to-match isn't possible here — approximate it by scrolling
+    // proportionally to the match's position among the raw source lines.
+    const ratio = contentLines.length > 1 ? currentMatch / (contentLines.length - 1) : 0;
+    el.scrollTop = ratio * Math.max(el.scrollHeight - el.clientHeight, 0);
+  }, [currentMatch, showRendered, contentLines.length]);
 
   useEffect(() => {
     let cancelled = false;
     setContent(null);
     setHighlighted(null);
     setMdHtml(null);
+    setMdViewMode("rendered");
     setLoading(true);
     setError(null);
     setIsBinary(false);
@@ -89,11 +112,8 @@ export function CodeViewer({ filename, path, remoteHost, hideHeader, onClose, on
         const hljs = await getHljs();
         if (cancelled) return;
         setContent(c);
-        if (isMarkdown(filename)) {
-          setMdHtml(renderMarkdown(c));
-        } else {
-          setHighlighted(highlightCode(hljs, c, filename).split("\n"));
-        }
+        setHighlighted(highlightCode(hljs, c, filename).split("\n"));
+        if (isMarkdown(filename)) setMdHtml(renderMarkdown(c));
         setLoading(false);
       })
       .catch((e) => {
@@ -139,15 +159,23 @@ export function CodeViewer({ filename, path, remoteHost, hideHeader, onClose, on
     setSearchQuery("");
     setMatchIndex(0);
     // The closed search bar's input/close button is unmounted, so the browser
-    // would otherwise drop focus to <body> — return it to the code pane so
-    // Ctrl+F can reopen search immediately without an extra click first.
-    parentRef.current?.focus();
+    // would otherwise drop focus to <body> — return it to whichever pane is
+    // mounted so Ctrl+F can reopen search immediately without an extra click.
+    (showRendered ? mdScrollRef : parentRef).current?.focus();
+  }
+
+  function openSearch() {
+    // Rendered markdown has no per-line DOM mapping, so matches can't be
+    // highlighted or scrolled to precisely there — force raw view, where
+    // search behaves exactly like it does for code files.
+    if (mdHtml !== null) setMdViewMode("raw");
+    setSearchOpen(true);
   }
 
   function handleRootKeyDown(e: KeyboardEvent<HTMLDivElement>) {
     if (canSearch && e.ctrlKey && e.key === "f") {
       e.preventDefault();
-      setSearchOpen(true);
+      openSearch();
     }
   }
 
@@ -168,10 +196,26 @@ export function CodeViewer({ filename, path, remoteHost, hideHeader, onClose, on
           </Tooltip>
         )}
         {hideHeader && <div className="min-w-0 flex-1" />}
+        {mdHtml !== null &&
+          MD_VIEW_MODES.map(({ mode, icon, label, title }) => (
+            <Tooltip key={mode}>
+              <TooltipTrigger asChild>
+                <IconButton
+                  icon={icon}
+                  onClick={() => setMdViewMode(mode)}
+                  label={label}
+                  active={mdViewMode === mode}
+                  aria-current={undefined}
+                  aria-pressed={mdViewMode === mode}
+                />
+              </TooltipTrigger>
+              <TooltipContent>{title}</TooltipContent>
+            </Tooltip>
+          ))}
         {canSearch && (
           <Tooltip>
             <TooltipTrigger asChild>
-              <IconButton icon={Search} onClick={() => setSearchOpen(true)} label="Search in file" />
+              <IconButton icon={Search} onClick={openSearch} label="Search in file" />
             </TooltipTrigger>
             <TooltipContent>Search in file</TooltipContent>
           </Tooltip>
@@ -219,14 +263,12 @@ export function CodeViewer({ filename, path, remoteHost, hideHeader, onClose, on
         <p className="px-3 py-2 font-mono text-micro text-destructive" title={error}>
           {error}
         </p>
-      ) : mdHtml !== null ? (
-        <MarkdownHtml
-          className="md-preview flex-1 overflow-auto px-4 py-3 text-sm"
-          html={mdHtml}
-          onWikilinkClick={onWikilinkClick}
-        />
+      ) : showRendered ? (
+        <div ref={mdScrollRef} className={SCROLL_PANE_CLASS} tabIndex={0}>
+          <MarkdownHtml className="md-preview px-4 py-3 text-sm" html={mdHtml} onWikilinkClick={onWikilinkClick} />
+        </div>
       ) : (
-        <div ref={parentRef} className="flex-1 overflow-auto outline-none" tabIndex={0}>
+        <div ref={parentRef} className={SCROLL_PANE_CLASS} tabIndex={0}>
           <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
             {virtualizer.getVirtualItems().map((vItem) => (
               <div

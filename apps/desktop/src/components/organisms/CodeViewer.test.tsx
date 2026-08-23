@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { screen, waitFor, fireEvent } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import { userEvent } from "@testing-library/user-event";
 
@@ -162,6 +162,146 @@ describe("CodeViewer", () => {
     expect(onWikilinkClick).toHaveBeenCalledWith("designs/foo");
   });
 
+  describe("markdown raw/rendered toggle", () => {
+    it("shows Rendered and Raw toggle buttons for a markdown file, defaulting to Rendered", async () => {
+      mockInvoke.mockResolvedValue("# Hello");
+      mockMarkedParse.mockReturnValue("<h1>Hello</h1>");
+      render(<CodeViewer {...DEFAULT_PROPS} filename="README.md" />);
+      await waitFor(() => expect(document.querySelector(".md-preview")).toBeInTheDocument());
+
+      const renderedBtn = screen.getByRole("button", { name: "Rendered view" });
+      const rawBtn = screen.getByRole("button", { name: "Raw view" });
+      expect(renderedBtn).toHaveAttribute("aria-pressed", "true");
+      expect(rawBtn).toHaveAttribute("aria-pressed", "false");
+    });
+
+    it("does not show the toggle buttons for a non-markdown file", async () => {
+      mockInvoke.mockResolvedValue("const x = 1;");
+      render(<CodeViewer {...DEFAULT_PROPS} filename="foo.ts" />);
+      await waitFor(() => expect(screen.getByText("const x = 1;")).toBeInTheDocument());
+      expect(screen.queryByRole("button", { name: "Rendered view" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Raw view" })).not.toBeInTheDocument();
+    });
+
+    it("switches to raw source lines when Raw is clicked", async () => {
+      mockInvoke.mockResolvedValue("# Hello\nsome text");
+      mockMarkedParse.mockReturnValue("<h1>Hello</h1>");
+      render(<CodeViewer {...DEFAULT_PROPS} filename="README.md" />);
+      await waitFor(() => expect(document.querySelector(".md-preview")).toBeInTheDocument());
+
+      await userEvent.click(screen.getByRole("button", { name: "Raw view" }));
+
+      expect(document.querySelector(".md-preview")).not.toBeInTheDocument();
+      expect(screen.getByText("# Hello")).toBeInTheDocument();
+      expect(screen.getByText("some text")).toBeInTheDocument();
+    });
+
+    it("switches back to the rendered view when Rendered is clicked", async () => {
+      mockInvoke.mockResolvedValue("# Hello");
+      mockMarkedParse.mockReturnValue("<h1>Hello</h1>");
+      render(<CodeViewer {...DEFAULT_PROPS} filename="README.md" />);
+      await waitFor(() => expect(document.querySelector(".md-preview")).toBeInTheDocument());
+
+      await userEvent.click(screen.getByRole("button", { name: "Raw view" }));
+      expect(document.querySelector(".md-preview")).not.toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole("button", { name: "Rendered view" }));
+      expect(document.querySelector(".md-preview")).toBeInTheDocument();
+    });
+
+    it("resets back to Rendered when the file changes", async () => {
+      mockInvoke.mockResolvedValue("# Hello");
+      mockMarkedParse.mockReturnValue("<h1>Hello</h1>");
+      const { rerender } = render(<CodeViewer {...DEFAULT_PROPS} path="/a/first.md" filename="first.md" />);
+      await waitFor(() => expect(document.querySelector(".md-preview")).toBeInTheDocument());
+      await userEvent.click(screen.getByRole("button", { name: "Raw view" }));
+      expect(document.querySelector(".md-preview")).not.toBeInTheDocument();
+
+      mockInvoke.mockResolvedValue("# Second");
+      mockMarkedParse.mockReturnValue("<h1>Second</h1>");
+      rerender(<CodeViewer {...DEFAULT_PROPS} path="/a/second.md" filename="second.md" />);
+      await waitFor(() => expect(document.querySelector(".md-preview")).toBeInTheDocument());
+    });
+
+    it("switches a markdown file to the raw view when search is opened, so matches highlight precisely", async () => {
+      mockInvoke.mockResolvedValue("foo\nbar\nfoobar");
+      mockMarkedParse.mockReturnValue("<p>foo bar foobar</p>");
+      render(<CodeViewer {...DEFAULT_PROPS} filename="README.md" />);
+      await waitFor(() => expect(document.querySelector(".md-preview")).toBeInTheDocument());
+
+      await userEvent.click(screen.getByRole("button", { name: "Search in file" }));
+
+      expect(document.querySelector(".md-preview")).not.toBeInTheDocument();
+      await userEvent.type(screen.getByLabelText("Find in file"), "foo");
+
+      expect(screen.getByText("1/2")).toBeInTheDocument();
+      const fooRow = screen.getByText("foo").closest("div")!;
+      expect(fooRow.className).toContain("bg-[var(--primary)]/25");
+    });
+
+    it("focuses the rendered pane (not the unmounted raw pane) after closing search from the rendered view", async () => {
+      mockInvoke.mockResolvedValue("# Hello");
+      mockMarkedParse.mockReturnValue("<h1>Hello</h1>");
+      render(<CodeViewer {...DEFAULT_PROPS} filename="README.md" />);
+      await waitFor(() => expect(document.querySelector(".md-preview")).toBeInTheDocument());
+
+      await userEvent.click(screen.getByRole("button", { name: "Search in file" }));
+      await userEvent.click(screen.getByRole("button", { name: "Rendered view" }));
+      expect(document.querySelector(".md-preview")).toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole("button", { name: "Close search" }));
+
+      const preview = document.querySelector(".md-preview")!.parentElement!;
+      expect(preview).toHaveFocus();
+
+      await userEvent.keyboard("{Control>}f{/Control}");
+      expect(screen.getByLabelText("Find in file")).toBeInTheDocument();
+    });
+
+    it("focuses the raw/code pane after closing search from the raw view", async () => {
+      mockInvoke.mockResolvedValue("# Hello");
+      mockMarkedParse.mockReturnValue("<h1>Hello</h1>");
+      render(<CodeViewer {...DEFAULT_PROPS} filename="README.md" />);
+      await waitFor(() => expect(document.querySelector(".md-preview")).toBeInTheDocument());
+
+      await userEvent.click(screen.getByRole("button", { name: "Search in file" }));
+      expect(document.querySelector(".md-preview")).not.toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole("button", { name: "Close search" }));
+
+      expect(screen.getByText("# Hello").closest(".overflow-auto")).toHaveFocus();
+
+      await userEvent.keyboard("{Control>}f{/Control}");
+      expect(screen.getByLabelText("Find in file")).toBeInTheDocument();
+    });
+
+    it("scrolls the rendered pane proportionally to the current match when switched back to Rendered mid-search", async () => {
+      const scrollHeightSpy = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(900);
+      const clientHeightSpy = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(100);
+      try {
+        mockInvoke.mockResolvedValue(
+          Array.from({ length: 10 }, (_, i) => (i === 8 ? "target" : `line ${i}`)).join("\n"),
+        );
+        mockMarkedParse.mockReturnValue("<p>rendered content</p>");
+        render(<CodeViewer {...DEFAULT_PROPS} filename="README.md" />);
+        await waitFor(() => expect(document.querySelector(".md-preview")).toBeInTheDocument());
+
+        await userEvent.click(screen.getByRole("button", { name: "Search in file" }));
+        await userEvent.type(screen.getByLabelText("Find in file"), "target");
+        expect(screen.getByText("1/1")).toBeInTheDocument();
+
+        await userEvent.click(screen.getByRole("button", { name: "Rendered view" }));
+
+        const scrollPane = await waitFor(() => document.querySelector(".md-preview")!.parentElement as HTMLDivElement);
+        // Match is at line index 8 of 10 lines (0-indexed, last index 9) -> ratio 8/9.
+        expect(scrollPane.scrollTop).toBeCloseTo((8 / 9) * (900 - 100));
+      } finally {
+        scrollHeightSpy.mockRestore();
+        clientHeightSpy.mockRestore();
+      }
+    });
+  });
+
   it("shows the error message when invoke rejects with a string", async () => {
     mockInvoke.mockRejectedValue("permission denied");
     render(<CodeViewer {...DEFAULT_PROPS} />);
@@ -308,12 +448,12 @@ describe("CodeViewer", () => {
       expect(screen.queryByRole("button", { name: "Search in file" })).not.toBeInTheDocument();
     });
 
-    it("does not show the Find in file button for a markdown file", async () => {
+    it("shows the Find in file button for a markdown file", async () => {
       mockInvoke.mockResolvedValue("# Hello");
       mockMarkedParse.mockReturnValue("<h1>Hello</h1>");
       render(<CodeViewer {...DEFAULT_PROPS} filename="README.md" />);
       await waitFor(() => expect(document.querySelector(".md-preview")).toBeInTheDocument());
-      expect(screen.queryByRole("button", { name: "Search in file" })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Search in file" })).toBeInTheDocument();
     });
 
     it("opens the search bar when the Find in file button is clicked", async () => {
@@ -324,15 +464,19 @@ describe("CodeViewer", () => {
       expect(screen.getByLabelText("Find in file")).toBeInTheDocument();
     });
 
-    it("ignores Ctrl+F for a markdown file, where search is unavailable", async () => {
+    it("opens the search bar with Ctrl+F once the markdown pane has focus", async () => {
       mockInvoke.mockResolvedValue("# Hello");
       mockMarkedParse.mockReturnValue("<h1>Hello</h1>");
-      const { container } = render(<CodeViewer {...DEFAULT_PROPS} filename="README.md" />);
-      await waitFor(() => expect(document.querySelector(".md-preview")).toBeInTheDocument());
+      render(<CodeViewer {...DEFAULT_PROPS} filename="README.md" />);
+      const preview = await waitFor(() => {
+        const el = document.querySelector<HTMLDivElement>(".md-preview")?.parentElement;
+        expect(el).toBeInTheDocument();
+        return el!;
+      });
+      preview.focus();
+      await userEvent.keyboard("{Control>}f{/Control}");
 
-      fireEvent.keyDown(container.firstElementChild!, { key: "f", ctrlKey: true });
-
-      expect(screen.queryByLabelText("Find in file")).not.toBeInTheDocument();
+      expect(screen.getByLabelText("Find in file")).toBeInTheDocument();
     });
 
     it("opens the search bar with Ctrl+F once the code pane has focus", async () => {
