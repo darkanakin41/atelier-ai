@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("@tanstack/react-virtual", async () => {
@@ -147,6 +147,33 @@ describe("DiffHunkList", () => {
     const rows = screen.getAllByTestId("diff-split-row");
     const left = rows[1].querySelector('[data-testid="diff-split-left"]');
     expect(left).toHaveTextContent("2");
+  });
+
+  it("renders the -/+ origin glyph in each split cell, not just colour", () => {
+    render(<DiffHunkList hunks={[hunk]} layout="split" />);
+    const rows = screen.getAllByTestId("diff-split-row");
+    const removedLeft = rows[1].querySelector('[data-testid="diff-split-left"] [data-testid="diff-origin-glyph"]');
+    const addedRight = rows[1].querySelector('[data-testid="diff-split-right"] [data-testid="diff-origin-glyph"]');
+    expect(removedLeft).toHaveTextContent("-");
+    expect(addedRight).toHaveTextContent("+");
+  });
+
+  it("renders an empty origin glyph cell on the padded left side", () => {
+    const { container } = render(<DiffHunkList hunks={[hunk]} layout="split" />);
+    const rows = within(container).getAllByTestId("diff-split-row");
+    const emptyLeftGlyph = rows[2].querySelector('[data-testid="diff-split-left"] [data-testid="diff-origin-glyph"]');
+    expect(emptyLeftGlyph).toBeEmptyDOMElement();
+  });
+
+  it("renders an empty origin glyph cell on the padded right side", () => {
+    const removeOnlyHunk: DiffHunk = {
+      header: "@@ -1,1 +0,0 @@",
+      lines: [{ origin: "-", content: "gone_line();", oldLineno: 1, newLineno: null }],
+    };
+    const { container } = render(<DiffHunkList hunks={[removeOnlyHunk]} layout="split" />);
+    const rows = within(container).getAllByTestId("diff-split-row");
+    const emptyRightGlyph = rows[0].querySelector('[data-testid="diff-split-right"] [data-testid="diff-origin-glyph"]');
+    expect(emptyRightGlyph).toBeEmptyDOMElement();
   });
 
   it("applies syntax highlighting once getHljs resolves, given a path", async () => {

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { cn } from "@/lib/utils";
 import type { DiffHunk, DiffLine } from "@/lib/gitDiff";
@@ -84,7 +84,9 @@ export function DiffHunkList({ hunks, layout, path }: Props) {
           style={{ borderLeftColor: LINE_ACCENT[line.origin] }}
         >
           <LineNumberGutter oldLineno={line.oldLineno} newLineno={line.newLineno} />
-          <span className="w-4 shrink-0 select-none text-subtle-foreground">{line.origin}</span>
+          <span data-testid="diff-origin-glyph" className="w-4 shrink-0 select-none text-subtle-foreground">
+            {line.origin}
+          </span>
           <span className="min-w-0 flex-1 whitespace-pre-wrap" dangerouslySetInnerHTML={{ __html: lineHtml(line) }} />
         </div>
       );
@@ -92,28 +94,27 @@ export function DiffHunkList({ hunks, layout, path }: Props) {
     const { left, right } = row;
     return (
       <div data-testid="diff-split-row" className="flex">
-        <div
-          data-testid="diff-split-left"
-          className={cn("flex w-1/2 border-l-2 px-2.5 py-px font-mono text-micro", left && LINE_BG[left.origin])}
-          style={{ borderLeftColor: left ? LINE_ACCENT[left.origin] : "transparent" }}
-        >
-          {left && <LineNumberGutter oldLineno={left.oldLineno} />}
-          <span
-            className="min-w-0 flex-1 whitespace-pre-wrap"
-            dangerouslySetInnerHTML={{ __html: left ? lineHtml(left) : "" }}
-          />
-        </div>
-        <div
-          data-testid="diff-split-right"
-          className={cn("flex w-1/2 border-l-2 px-2.5 py-px font-mono text-micro", right && LINE_BG[right.origin])}
-          style={{ borderLeftColor: right ? LINE_ACCENT[right.origin] : "transparent" }}
-        >
-          {right && <LineNumberGutter newLineno={right.newLineno} />}
-          <span
-            className="min-w-0 flex-1 whitespace-pre-wrap"
-            dangerouslySetInnerHTML={{ __html: right ? lineHtml(right) : "" }}
-          />
-        </div>
+        {renderSplitCell(left, "diff-split-left", <LineNumberGutter oldLineno={left?.oldLineno} />)}
+        {renderSplitCell(right, "diff-split-right", <LineNumberGutter newLineno={right?.newLineno} />)}
+      </div>
+    );
+  }
+
+  function renderSplitCell(line: DiffLine | null, testId: string, gutter: ReactNode) {
+    return (
+      <div
+        data-testid={testId}
+        className={cn("flex w-1/2 border-l-2 px-2.5 py-px font-mono text-micro", line && LINE_BG[line.origin])}
+        style={{ borderLeftColor: line ? LINE_ACCENT[line.origin] : "transparent" }}
+      >
+        {line && gutter}
+        <span data-testid="diff-origin-glyph" className="w-4 shrink-0 select-none text-subtle-foreground">
+          {line?.origin}
+        </span>
+        <span
+          className="min-w-0 flex-1 whitespace-pre-wrap"
+          dangerouslySetInnerHTML={{ __html: line ? lineHtml(line) : "" }}
+        />
       </div>
     );
   }
