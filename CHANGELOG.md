@@ -1,3 +1,13 @@
+## [2.7.4](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.7.3...v2.7.4) (2026-08-23)
+
+### Bug Fixes
+
+* **sidebar:** always show workspace filter, widen match, keep grouping ([1da4308](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/1da4308716bb7aa2d1b7850e28465c0b4b435f74))
+
+### Documentation
+
+* **changelog:** sync v2.7.3 [skip ci] ([1694480](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/169448049f0043595c48428484f2fd5156882417))
+
 ## [2.7.3](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.7.2...v2.7.3) (2026-08-23)
 
 ### Bug Fixes
