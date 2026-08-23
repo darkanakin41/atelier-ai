@@ -1,3 +1,13 @@
+## [2.7.6](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.7.5...v2.7.6) (2026-08-23)
+
+### Bug Fixes
+
+* **desktop:** stop resize handles stealing 8px of the neighbouring terminal ([1dadcd8](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/1dadcd8e81ec0f2c460fa9fc2a1e89f06dd78dff))
+
+### Documentation
+
+* **changelog:** sync v2.7.5 [skip ci] ([efe582c](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/efe582cf4b41b76cc398dd4c661f93177e32f40d))
+
 ## [2.7.5](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.7.4...v2.7.5) (2026-08-23)
 
 ### Bug Fixes
