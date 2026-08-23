@@ -1,3 +1,14 @@
+## [2.12.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.12.0...v2.12.1) (2026-08-23)
+
+### Bug Fixes
+
+* **desktop:** mark exact search-match ranges in CodeViewer ([9650354](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/9650354b1808edcdaa0078a1d3a36e5139371ddf))
+* **desktop:** render unfiltered recent history on the Dashboard ([594d04a](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/594d04afd251efb2efff7c78f277f1a06527f8a4))
+
+### Documentation
+
+* **changelog:** sync v2.12.0 [skip ci] ([ff40b1c](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/ff40b1cd523d0e30f1b7d8e035e50e4d3f49731e))
+
 ## [2.12.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.11.3...v2.12.0) (2026-08-23)
 
 ### Features
