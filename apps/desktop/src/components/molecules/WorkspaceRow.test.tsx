@@ -238,6 +238,16 @@ describe("WorkspaceRow", () => {
     const subtitle = subtitleSpans[1]; // The second span is the subtitle
     expect(subtitle).not.toHaveClass("text-micro");
   });
+
+  it("dims the row when dimmed is true", () => {
+    const { container } = render(<WorkspaceRow {...DEFAULT_PROPS} dimmed={true} />);
+    expect(container.querySelector("li")).toHaveClass("opacity-40");
+  });
+
+  it("does not dim the row when dimmed is false or omitted", () => {
+    const { container } = render(<WorkspaceRow {...DEFAULT_PROPS} dimmed={false} />);
+    expect(container.querySelector("li")).not.toHaveClass("opacity-40");
+  });
 });
 
 describe("WorkspaceRow flag indicator", () => {

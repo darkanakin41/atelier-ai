@@ -15,7 +15,7 @@ import { useProjects } from "@/store/projects";
 import { useSettings } from "@/store/settings";
 import { aggregateStatus, countByStatus, type SessionStatus } from "@/lib/sessionStatus";
 import { collectLeaves } from "@/lib/paneTree";
-import { sortWorkspaces, attentionSummary, attentionTotal } from "@/lib/workspaceSort";
+import { attentionSummary, attentionTotal } from "@/lib/workspaceSort";
 import { BLOCKED_BADGE_CLASSES } from "@/lib/blockedBadgeClasses";
 import { ATTENTION_BUTTON_CLASSES } from "@/lib/attentionButtonClasses";
 import { groupWorkspaces } from "@/lib/workspaceGroups";
@@ -176,6 +176,7 @@ export function Sidebar({
         hasFlagged={sessions.some((s) => s.flagged)}
         hasExited={sessions.length > 0 && sessions.every((s) => s.status === "exited")}
         hasUnread={sessions.some((s) => s.unread)}
+        dimmed={!matchesFilter(ws)}
         style={staggerDelayStyle(i, 30, reducedMotion)}
         onOpen={() => onOpenWorkspace(ws.id)}
       />
@@ -195,7 +196,6 @@ export function Sidebar({
   const statusOf = (ws: Workspace): SessionStatus => aggregateStatus(sessionsById.get(ws.id) ?? []);
   const blockedCountOf = (ws: Workspace): number => countByStatus(sessionsById.get(ws.id) ?? [], "blocked");
 
-  const sortedWorkspaces = useMemo(() => sortWorkspaces(workspaces, statusOf), [workspaces, sessionsById]);
   // Bundled into one memo so the rail's numeric chip can't skip the same
   // [workspaces, sessionsById] gating every other derived value here uses.
   const attention = useMemo(
@@ -210,9 +210,23 @@ export function Sidebar({
     [workspaces, projects, sessionsById],
   );
   const q = filter.toLowerCase();
-  const visibleWorkspaces = q
-    ? sortedWorkspaces.filter((ws) => ws.name.toLowerCase().includes(q))
-    : sortedWorkspaces;
+  // Substring match on name, folder, and project label (the command palette
+  // uses fuzzy subsequence matching instead — CommandPalette.tsx — but this
+  // stays substring-only, matching the sidebar's pre-existing name check).
+  // Rows are dimmed rather than removed so the group/pinned structure never
+  // flattens while filtering.
+  function matchesFilter(ws: Workspace): boolean {
+    if (!q) return true;
+    const project = projects.find((p) => p.id === ws.projectId);
+    return (
+      ws.name.toLowerCase().includes(q) ||
+      ws.folder.toLowerCase().includes(q) ||
+      (project?.name.toLowerCase().includes(q) ?? false)
+    );
+  }
+  const hasAnyMatch = q
+    ? [...pinned, ...groups.flatMap((g) => g.workspaces)].some(matchesFilter)
+    : true;
 
   if (collapsed) {
     const renderAvatar = (ws: Workspace) => {
@@ -312,22 +326,20 @@ export function Sidebar({
         </div>
       ))}
 
-      {workspaces.length > 3 && (
-        <div className="px-3 pb-1">
-          <div className="flex items-center gap-1.5 rounded border border-border bg-muted/20 px-2 py-1">
-            <Search className="size-2.5 shrink-0 text-subtle-foreground" />
-            <input
-              id="workspace-filter"
-              aria-label="Filter workspaces"
-              type="text"
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-              placeholder="Filter…"
-              className="min-w-0 flex-1 bg-transparent font-mono text-micro text-foreground outline-none placeholder:text-subtle-foreground"
-            />
-          </div>
+      <div className="px-3 pb-1">
+        <div className="flex items-center gap-1.5 rounded border border-border bg-muted/20 px-2 py-1">
+          <Search className="size-2.5 shrink-0 text-subtle-foreground" />
+          <input
+            id="workspace-filter"
+            aria-label="Filter workspaces"
+            type="text"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            placeholder="Filter…"
+            className="min-w-0 flex-1 bg-transparent font-mono text-micro text-foreground outline-none placeholder:text-subtle-foreground"
+          />
         </div>
-      )}
+      </div>
 
       <div className="flex-1 overflow-y-auto px-2 pb-3" onKeyDown={handleListKeyDown}>
         {pinned.length === 0 && groups.length === 0 ? (
@@ -336,28 +348,32 @@ export function Sidebar({
             description="Create one to get started."
             action={{ label: "New workspace", onClick: onNewWorkspace }}
           />
-        ) : q && visibleWorkspaces.length === 0 ? (
+        ) : q && !hasAnyMatch ? (
           <EmptyState title="No matches." />
-        ) : q ? (
-          <ul className="flex flex-col">{visibleWorkspaces.map((ws, i) => renderRow(ws, i))}</ul>
         ) : (
           <div className="flex flex-col gap-1">
             {pinned.length > 0 && <ul className="flex flex-col">{pinned.map((ws, i) => renderRow(ws, i))}</ul>}
             {groups.map((group) => {
               const panelId = `workspace-group-${group.key}`;
+              // A collapsed group must still surface its own match while
+              // filtering — otherwise a hit hidden inside a collapsed group
+              // renders as an all-dimmed tree with no visible match and no
+              // "No matches." state either.
+              const forcedOpen = q !== "" && group.workspaces.some(matchesFilter);
+              const collapsed = collapsedGroups.has(group.key) && !forcedOpen;
               return (
                 <div key={group.key} data-group-key={group.key}>
                   <WorkspaceGroupHeader
                     label={group.label}
                     count={group.workspaces.length}
-                    collapsed={collapsedGroups.has(group.key)}
+                    collapsed={collapsed}
                     onToggle={() => toggleGroup(group.key)}
                     host={group.host}
                     onOpen={() => onOpenProject(group.key)}
                     panelId={panelId}
                     toggleId={groupToggleId(group.key)}
                   />
-                  {!collapsedGroups.has(group.key) && (
+                  {!collapsed && (
                     group.workspaces.length === 0 ? (
                       <div id={panelId}>
                         <EmptyProjectGroup
