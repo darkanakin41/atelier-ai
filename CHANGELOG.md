@@ -1,3 +1,13 @@
+## [2.10.3](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.10.2...v2.10.3) (2026-08-23)
+
+### Bug Fixes
+
+* **a11y:** render SettingsScreen as a real modal dialog with a focus trap ([6aaad41](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/6aaad419b49d568ab538e42d26fd961de19a9d9e))
+
+### Documentation
+
+* **changelog:** sync v2.10.2 [skip ci] ([b9f538b](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/b9f538bea5d152331c64c854fa071b4dbe98bff0))
+
 ## [2.10.2](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.10.1...v2.10.2) (2026-08-23)
 
 ### Bug Fixes
