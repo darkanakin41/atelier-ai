@@ -1,3 +1,13 @@
+## [2.11.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.11.0...v2.11.1) (2026-08-23)
+
+### Bug Fixes
+
+* **desktop:** enable search for markdown files and add a Raw/Rendered toggle ([c281d04](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/c281d04f9133495fd7b20005e601c0d37ef28ccd))
+
+### Documentation
+
+* **changelog:** sync v2.11.0 [skip ci] ([527d110](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/527d110437f6f0fdd7589027324932530b9907a1))
+
 ## [2.11.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.10.5...v2.11.0) (2026-08-23)
 
 ### Features
