@@ -261,7 +261,11 @@ vi.mock("@/components/organisms/PaneTreeView", () => ({
   },
 }));
 const dashboardApi = vi.hoisted(() => ({
-  props: undefined as undefined | { onOpenProject: (projectId: string) => void; onOpenFolder: () => void },
+  props: undefined as undefined | {
+    onOpenProject: (projectId: string) => void;
+    onOpenFolder: () => void;
+    onAddSshHost: () => void;
+  },
 }));
 vi.mock("@/components/organisms/Dashboard", () => ({
   Dashboard: (props: typeof dashboardApi.props) => {
@@ -269,6 +273,7 @@ vi.mock("@/components/organisms/Dashboard", () => ({
     return (
       <div data-testid="dashboard">
         <button onClick={() => props?.onOpenFolder()}>open-folder</button>
+        <button onClick={() => props?.onAddSshHost()}>add-ssh-host</button>
       </div>
     );
   },
@@ -1929,6 +1934,12 @@ describe("navbar — Settings and version buttons", () => {
     expect(toastApi.toast.error).toHaveBeenCalledWith("Could not open folder");
     expect(mockStore.open).not.toHaveBeenCalled();
     expect(mockStore.addSession).not.toHaveBeenCalled();
+  });
+
+  it("cold-start: the Dashboard's Add an SSH host link opens Settings on the SSH Hosts tab", () => {
+    render(<App />);
+    act(() => { dashboardApi.props?.onAddSshHost(); });
+    expect(screen.getByTestId("settings-screen").getAttribute("data-active-tab")).toBe("sshHosts");
   });
 
   it("re-clicking the Settings gear while Settings is already open preserves the current tab (gitlab#276)", () => {
