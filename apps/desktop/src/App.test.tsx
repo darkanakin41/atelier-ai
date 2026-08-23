@@ -4,6 +4,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, act, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useNotifications } from "@/store/notifications";
+import { useAnnouncer } from "@/store/announcer";
 import { CHANGELOG_ENTRIES } from "@/lib/changelog";
 import { useSettings } from "@/store/settings";
 
@@ -493,6 +494,34 @@ describe("header — needs-you chip", () => {
     expect(screen.getAllByText("2 need you").length).toBeGreaterThan(0);
   });
 
+  it("announces a change in blockedSessionCount via the app-level live region", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    mockStore.blockedSessionCount = 0;
+    const { rerender } = renderApp();
+
+    mockStore.blockedSessionCount = 1;
+    act(() => { rerender(<App />); });
+
+    const region = document.querySelector('[aria-live="polite"][aria-atomic="true"]');
+    expect(region).toHaveTextContent("1 needs you");
+  });
+
+  it("announces the all-clear when blockedSessionCount drops back to 0", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    mockStore.blockedSessionCount = 1;
+    const { rerender } = renderApp();
+
+    mockStore.blockedSessionCount = 0;
+    act(() => { rerender(<App />); });
+
+    const region = document.querySelector('[aria-live="polite"][aria-atomic="true"]');
+    expect(region).toHaveTextContent("No sessions need you");
+  });
+
   it("calls focusNextBlockedSession when clicked", () => {
     mockStore.workspaces = [WORKBENCH];
     mockStore.activeId = WORKBENCH.id;
@@ -794,6 +823,22 @@ describe("tray quit confirmation", () => {
     // subscription via SessionManager's fanout listen).
     fireEvent.keyDown(window, { ctrlKey: true, shiftKey: true, key: "R" });
     expect(eventApi.listen).toHaveBeenCalledTimes(callsAfterMount);
+  });
+});
+
+describe("app-level aria-live announcer", () => {
+  beforeEach(() => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    useAnnouncer.setState({ message: "" });
+  });
+
+  it("renders an aria-live=polite region reflecting the announcer store's message", () => {
+    renderApp();
+    act(() => { useAnnouncer.getState().announce("Session finished"); });
+    const region = document.querySelector('[aria-live="polite"][aria-atomic="true"]');
+    expect(region).toHaveTextContent("Session finished");
   });
 });
 

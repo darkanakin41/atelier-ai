@@ -12,6 +12,11 @@ vi.mock("sonner", () => ({
   toast: { error: mockToastError },
 }));
 
+const { mockAnnounce } = vi.hoisted(() => ({ mockAnnounce: vi.fn() }));
+vi.mock("@/store/announcer", () => ({
+  useAnnouncer: { getState: () => ({ announce: mockAnnounce }) },
+}));
+
 import { PermissionGate } from "./PermissionGate";
 
 const YES_NO_SCREEN = "Do you want to proceed?\n❯ 1. Yes\n  2. No\n";
@@ -30,12 +35,59 @@ const N_OPTION_SCREEN = [
 beforeEach(() => {
   mockWrite.mockClear();
   mockToastError.mockClear();
+  mockAnnounce.mockClear();
 });
 
 describe("PermissionGate", () => {
   it("shows a generic label when toolName is unavailable", () => {
     render(<PermissionGate ptyId="p1" getScreen={() => YES_NO_SCREEN} />);
     expect(screen.getByText("Needs you")).toBeInTheDocument();
+  });
+
+  it("announces itself to the screen-reader live region on mount", () => {
+    render(<PermissionGate ptyId="p1" toolName="Write" toolTarget="/a/b/SessionPane.tsx" getScreen={() => YES_NO_SCREEN} />);
+    expect(mockAnnounce).toHaveBeenCalledWith("Needs you — Write: SessionPane.tsx");
+  });
+
+  it("announces the generic label when toolName/toolTarget are unavailable", () => {
+    render(<PermissionGate ptyId="p1" getScreen={() => YES_NO_SCREEN} />);
+    expect(mockAnnounce).toHaveBeenCalledWith("Needs you");
+  });
+
+  it("announces on mount even when this pane isn't the active one", () => {
+    render(<PermissionGate ptyId="p1" toolName="Write" getScreen={() => YES_NO_SCREEN} isActive={false} />);
+    expect(mockAnnounce).toHaveBeenCalledWith("Needs you — Write");
+  });
+
+  it("re-announces when the poll detects a follow-up sub-prompt (option set changes without remounting)", () => {
+    vi.useFakeTimers();
+    try {
+      let screenText = YES_NO_SCREEN;
+      render(<PermissionGate ptyId="p1" toolName="Write" getScreen={() => screenText} />);
+      expect(mockAnnounce).toHaveBeenCalledTimes(1);
+
+      screenText = ALLOW_DENY_SCREEN;
+      vi.advanceTimersByTime(500); // several REFRESH_MS polling ticks
+
+      expect(mockAnnounce).toHaveBeenCalledTimes(2);
+      expect(mockAnnounce).toHaveBeenLastCalledWith("Needs you — Write");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not re-announce on every poll tick when the option set hasn't changed", () => {
+    vi.useFakeTimers();
+    try {
+      render(<PermissionGate ptyId="p1" getScreen={() => YES_NO_SCREEN} />);
+      expect(mockAnnounce).toHaveBeenCalledTimes(1);
+
+      vi.advanceTimersByTime(500);
+
+      expect(mockAnnounce).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("shows the tool name in the label when available", () => {

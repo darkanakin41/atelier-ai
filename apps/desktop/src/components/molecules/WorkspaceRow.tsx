@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils";
 import { FLAGGED_COLOR } from "@/lib/flagColors";
 import { BLOCKED_BADGE_CLASSES } from "@/lib/blockedBadgeClasses";
 import type { SessionStatus } from "@/lib/sessionStatus";
+import { useAnnouncer } from "@/store/announcer";
 
 export type RowProps = {
   workspace: Workspace;
@@ -58,6 +59,7 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, blockedC
   async function handleDelete(e: React.MouseEvent) {
     e.stopPropagation();
     await remove(workspace.id);
+    useAnnouncer.getState().announce(`Workspace ${workspace.name} deleted`);
   }
 
   if (editing) {

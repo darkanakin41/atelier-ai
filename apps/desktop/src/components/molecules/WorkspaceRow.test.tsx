@@ -14,9 +14,20 @@ vi.mock("@/store/workspaces", () => ({
 }));
 
 vi.mock("@/components/molecules/WorkspaceContextMenu", () => ({
-  WorkspaceContextMenu: (props: { onRename?: (e: { stopPropagation: () => void }) => void }) => (
-    <div data-testid="trigger-rename" onClick={() => props.onRename?.({ stopPropagation: () => {} })} />
+  WorkspaceContextMenu: (props: {
+    onRename?: (e: { stopPropagation: () => void }) => void;
+    onDelete?: (e: { stopPropagation: () => void }) => void;
+  }) => (
+    <>
+      <div data-testid="trigger-rename" onClick={() => props.onRename?.({ stopPropagation: () => {} })} />
+      <div data-testid="trigger-delete" onClick={() => props.onDelete?.({ stopPropagation: () => {} })} />
+    </>
   ),
+}));
+
+const { mockAnnounce } = vi.hoisted(() => ({ mockAnnounce: vi.fn() }));
+vi.mock("@/store/announcer", () => ({
+  useAnnouncer: { getState: () => ({ announce: mockAnnounce }) },
 }));
 
 vi.mock("@tauri-apps/plugin-store", () => ({
@@ -58,6 +69,7 @@ const DEFAULT_PROPS = {
 beforeEach(() => {
   mockRename.mockClear();
   mockRemove.mockClear();
+  mockAnnounce.mockClear();
   DEFAULT_PROPS.onOpen.mockClear();
 });
 
@@ -77,6 +89,15 @@ describe("WorkspaceRow", () => {
     render(<WorkspaceRow {...DEFAULT_PROPS} onOpen={onOpen} />);
     fireEvent.click(screen.getByRole("button"));
     expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it("removes the workspace and announces the deletion to the screen-reader live region", async () => {
+    render(<WorkspaceRow {...DEFAULT_PROPS} workspace={makeWorkspace({ id: "ws-1", name: "My Project" })} />);
+    fireEvent.click(screen.getByTestId("trigger-delete"));
+    await Promise.resolve();
+
+    expect(mockRemove).toHaveBeenCalledWith("ws-1");
+    expect(mockAnnounce).toHaveBeenCalledWith("Workspace My Project deleted");
   });
 
   it("sessionCount > 1 shows the session count badge", () => {
