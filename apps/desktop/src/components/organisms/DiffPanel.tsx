@@ -3,7 +3,7 @@ import { RefreshCw } from "lucide-react";
 import type { DiffScope, FileDiff } from "@/lib/gitDiff";
 import type { SectionState } from "@/components/WorkspacePanel";
 import { DiffFileListItem } from "@/components/molecules/DiffFileListItem";
-import { DiffHunkView } from "@/components/molecules/DiffHunkView";
+import { DiffHunkList } from "@/components/molecules/DiffHunkList";
 import { SegmentedControl } from "@/components/molecules/SegmentedControl";
 import { ConsoleCard } from "@/components/atoms/ConsoleCard";
 import { ConsoleCardHeader } from "@/components/atoms/ConsoleCardHeader";
@@ -98,15 +98,13 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
             <ConsoleCardHeader className="flex shrink-0 justify-end">
               <SegmentedControl value={layout} options={["unified", "split"]} onChange={setLayout} />
             </ConsoleCardHeader>
-            <div className="flex-1 overflow-y-auto">
-              {selected.hunks.length === 0 ? (
+            {selected.hunks.length === 0 ? (
+              <div className="flex-1 overflow-y-auto">
                 <p className="px-4 py-3 font-mono text-micro text-subtle-foreground">No hunks (rename only).</p>
-              ) : (
-                selected.hunks.map((hunk, i) => (
-                  <DiffHunkView key={i} hunk={hunk} layout={layout} path={selected.path} />
-                ))
-              )}
-            </div>
+              </div>
+            ) : (
+              <DiffHunkList hunks={selected.hunks} layout={layout} path={selected.path} />
+            )}
           </ConsoleCard>
         </div>
       )}
