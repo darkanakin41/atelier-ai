@@ -69,7 +69,7 @@ const DEFAULT_PROPS = {
   open: true,
   onClose: vi.fn(),
   onSelectWorkspace: vi.fn(),
-  onNewWorkspace: vi.fn(),
+  onOpenDashboard: vi.fn(),
   onOpenSettings: vi.fn(),
   onShowShortcuts: vi.fn(),
   sessionActionsEnabled: false,
@@ -129,7 +129,7 @@ beforeEach(() => {
   mockInvoke.mockClear().mockResolvedValue({ package_manager: "npm", scripts: [] });
   DEFAULT_PROPS.onClose.mockClear();
   DEFAULT_PROPS.onSelectWorkspace.mockClear();
-  DEFAULT_PROPS.onNewWorkspace.mockClear();
+  DEFAULT_PROPS.onOpenDashboard.mockClear();
   DEFAULT_PROPS.onOpenSettings.mockClear();
   DEFAULT_PROPS.onShowShortcuts.mockClear();
   DEFAULT_PROPS.onNewTerminalSession.mockClear();
@@ -304,24 +304,42 @@ describe("CommandPalette", () => {
     expect(screen.getByText("Ghost Project")).toBeInTheDocument();
   });
 
-  it("shows the New workspace action when query is empty", () => {
+  it("shows the Dashboard action when query is empty", () => {
     render(<CommandPalette {...DEFAULT_PROPS} />);
-    expect(screen.getByText("New workspace")).toBeInTheDocument();
+    expect(screen.getByText("Dashboard")).toBeInTheDocument();
   });
 
-  it("shows the New workspace action when query matches", () => {
+  it("shows the Dashboard action when query matches", () => {
     render(<CommandPalette {...DEFAULT_PROPS} />);
     fireEvent.change(screen.getByRole("combobox", { name: "Search workspaces" }), {
-      target: { value: "new" },
+      target: { value: "dash" },
     });
-    expect(screen.getByRole("option", { name: /new workspace/i })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /dashboard/i })).toBeInTheDocument();
   });
 
-  it("hides the New workspace action when query does not match", () => {
+  it("hides the Dashboard action when query does not match", () => {
     render(<CommandPalette {...DEFAULT_PROPS} />);
     fireEvent.change(screen.getByRole("combobox", { name: "Search workspaces" }), {
       target: { value: "zzz" },
     });
+    expect(screen.queryByText("Dashboard")).not.toBeInTheDocument();
+  });
+
+  it("scopes a New workspace action to the active project's active workspace", () => {
+    const onOpenProject = vi.fn();
+    render(<CommandPalette {...DEFAULT_PROPS} activeWorkspace={makeWorkspace({ projectId: "proj-1" })} onOpenProject={onOpenProject} />);
+    fireEvent.click(screen.getByText("New workspace"));
+    expect(onOpenProject).toHaveBeenCalledWith("proj-1");
+    expect(DEFAULT_PROPS.onClose).toHaveBeenCalled();
+  });
+
+  it("hides the New workspace action when there is no active workspace", () => {
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    expect(screen.queryByText("New workspace")).not.toBeInTheDocument();
+  });
+
+  it("hides the New workspace action when there is an active workspace but no onOpenProject callback", () => {
+    render(<CommandPalette {...DEFAULT_PROPS} activeWorkspace={makeWorkspace({ projectId: "proj-1" })} />);
     expect(screen.queryByText("New workspace")).not.toBeInTheDocument();
   });
 
@@ -535,16 +553,16 @@ describe("CommandPalette", () => {
       target: { value: "settings" },
     });
     expect(screen.getByRole("option", { name: /open settings/i })).toBeInTheDocument();
-    expect(screen.queryByRole("option", { name: /new workspace/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /dashboard/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("option", { name: /show keyboard shortcuts/i })).not.toBeInTheDocument();
   });
 
-  it("hovering over the New workspace action item marks it active, after a real mousemove", () => {
+  it("hovering over the Dashboard action item marks it active, after a real mousemove", () => {
     mockState.workspaces = [];
     mockState.history = [];
     render(<CommandPalette {...DEFAULT_PROPS} />);
     fireEvent.mouseMove(window);
-    const option = screen.getByRole("option", { name: /new workspace/i });
+    const option = screen.getByRole("option", { name: /dashboard/i });
     const button = option.querySelector("button") as HTMLElement;
     fireEvent.mouseEnter(button);
     expect(option).toHaveAttribute("aria-selected", "true");
@@ -554,7 +572,7 @@ describe("CommandPalette", () => {
     mockState.workspaces = [];
     mockState.history = [];
     render(<CommandPalette {...DEFAULT_PROPS} />);
-    const option = screen.getByRole("option", { name: /new workspace/i });
+    const option = screen.getByRole("option", { name: /dashboard/i });
     const button = option.querySelector("button") as HTMLElement;
     fireEvent.mouseEnter(button);
     expect(option).toHaveAttribute("aria-selected", "false");

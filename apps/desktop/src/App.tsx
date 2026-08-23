@@ -824,7 +824,7 @@ function App() {
         open={paletteOpen}
         onClose={() => { setPaletteOpen(false); focusActiveTerminalIfWorkspace(isWorkspaceView); }}
         onSelectWorkspace={(id) => { handleOpenWorkspace(id); setPaletteOpen(false); }}
-        onNewWorkspace={() => { goToDashboard(); setPaletteOpen(false); }}
+        onOpenDashboard={() => { goToDashboard(); setPaletteOpen(false); }}
         onOpenSettings={(tab) => { openSettings(tab); setPaletteOpen(false); }}
         onOpenProject={(id) => { openProject(id); setPaletteOpen(false); }}
         onShowShortcuts={() => { setShortcutsOpen(true); setPaletteOpen(false); }}
