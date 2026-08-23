@@ -114,6 +114,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
   const searchRef = useRef<SearchAddon | null>(null);
   const xtermRef = useRef<XTerm | null>(null);
   const terminalTheme = useSettings((s) => s.terminalTheme);
+  const screenReaderMode = useSettings((s) => s.screenReaderMode);
   const copyRef = useRef<CopyModeState>(INACTIVE);
   const [copyMode, setCopyMode] = useState(false);
   // Remote (SSH) sessions can sit blank for up to ~30s (ConnectTimeout) before the
@@ -198,6 +199,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       theme: getTerminalTheme(terminalTheme),
       disableStdin: kind === "log",
       scrollback: 10000,
+      screenReaderMode,
     });
 
     const fitAddon = new FitAddon();
@@ -480,6 +482,13 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     const term = xtermRef.current;
     if (term) term.options.theme = getTerminalTheme(terminalTheme);
   }, [terminalTheme]);
+
+  // Live-apply the screen-reader-mode toggle (#292): flips xterm's live DOM
+  // buffer mirror on/off without needing to remount the terminal.
+  useEffect(() => {
+    const term = xtermRef.current;
+    if (term) term.options.screenReaderMode = screenReaderMode;
+  }, [screenReaderMode]);
 
   // Same for font size: the setup effect only reads it once at mount, so
   // without this a Settings change would not reach already-open panes. The

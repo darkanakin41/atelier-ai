@@ -46,6 +46,7 @@ beforeEach(() => {
   useSettings.setState({
     defaultAgentId: "claude" as const,
     terminalFontSize: 14,
+    screenReaderMode: false,
     notifications: DEFAULT_NOTIFICATIONS,
     defaultLaunchOptions: { model: "sonnet", planMode: false },
     telemetryEnabled: false,
@@ -66,7 +67,18 @@ describe("useSettings.load", () => {
     expect(state.defaultAgentId).toBe("claude");
     expect(state.terminalFontSize).toBe(14);
     expect(state.terminalTheme).toBe("atelier-dark");
+    expect(state.screenReaderMode).toBe(false);
     expect(state.loaded).toBe(true);
+  });
+
+  it("restores a persisted screenReaderMode, and defaults when absent", async () => {
+    mockGet.mockResolvedValue({ screenReaderMode: true });
+    await useSettings.getState().load();
+    expect(useSettings.getState().screenReaderMode).toBe(true);
+
+    mockGet.mockResolvedValue({ terminalFontSize: 18 });
+    await useSettings.getState().load();
+    expect(useSettings.getState().screenReaderMode).toBe(false);
   });
 
   it("restores a persisted terminalTheme, and defaults when absent", async () => {
@@ -120,6 +132,7 @@ describe("useSettings.update", () => {
       defaultAgentId: "claude",
       terminalFontSize: 16,
       terminalTheme: "atelier-dark",
+      screenReaderMode: false,
       notifications: DEFAULT_NOTIFICATIONS,
       defaultLaunchOptions: { model: "sonnet", planMode: false },
       previewBrowserPath: undefined,
@@ -141,6 +154,21 @@ describe("useSettings.update", () => {
     mockSave.mockResolvedValue(undefined);
     await useSettings.getState().update({ terminalTheme: "tokyo-night" });
     expect(useSettings.getState().terminalTheme).toBe("tokyo-night");
+  });
+
+  it("persists screenReaderMode locally", async () => {
+    mockSet.mockResolvedValue(undefined);
+    mockSave.mockResolvedValue(undefined);
+    await useSettings.getState().update({ screenReaderMode: true });
+    expect(useSettings.getState().screenReaderMode).toBe(true);
+  });
+
+  it("persists turning screenReaderMode back off", async () => {
+    mockSet.mockResolvedValue(undefined);
+    mockSave.mockResolvedValue(undefined);
+    await useSettings.getState().update({ screenReaderMode: true });
+    await useSettings.getState().update({ screenReaderMode: false });
+    expect(useSettings.getState().screenReaderMode).toBe(false);
   });
 });
 

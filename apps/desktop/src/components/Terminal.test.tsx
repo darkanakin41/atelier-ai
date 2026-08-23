@@ -6,6 +6,7 @@ import { Terminal, type TerminalHandle } from "./Terminal";
 import { RendererPool } from "@/lib/rendererPool";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type { SessionEvent } from "@/lib/sessionStatus";
+import { useSettings } from "@/store/settings";
 
 type PtyOpts = {
   onFirstOutput?: () => void;
@@ -763,6 +764,46 @@ describe("Terminal live font size", () => {
     rerender(<Terminal {...baseProps} fontSize={18} />);
 
     expect(queryByText(/too small to render/i)).toBeInTheDocument();
+  });
+});
+
+describe("Terminal screen reader mode", () => {
+  afterEach(() => {
+    useSettings.setState({ screenReaderMode: false });
+  });
+
+  it("defaults off in the xterm constructor options", () => {
+    render(<Terminal {...baseProps} />);
+    expect(h.xtermInstance!.options.screenReaderMode).toBe(false);
+  });
+
+  it("passes the setting into the xterm constructor when enabled", () => {
+    useSettings.setState({ screenReaderMode: true });
+    render(<Terminal {...baseProps} />);
+    expect(h.xtermInstance!.options.screenReaderMode).toBe(true);
+  });
+
+  it("live-applies a change to the open terminal without remounting", () => {
+    render(<Terminal {...baseProps} />);
+    expect(h.xtermInstance!.options.screenReaderMode).toBe(false);
+
+    act(() => {
+      useSettings.setState({ screenReaderMode: true });
+    });
+
+    expect(h.xtermInstance!.options.screenReaderMode).toBe(true);
+  });
+
+  it("live-applies turning it back off on an already-open terminal", () => {
+    useSettings.setState({ screenReaderMode: true });
+    render(<Terminal {...baseProps} />);
+    expect(h.xtermInstance!.options.screenReaderMode).toBe(true);
+
+    act(() => {
+      useSettings.setState({ screenReaderMode: false });
+    });
+
+    expect(h.xtermInstance!.options.screenReaderMode).toBe(false);
   });
 });
 

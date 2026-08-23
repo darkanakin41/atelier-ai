@@ -142,6 +142,13 @@ export function SettingsScreen({
                     </SelectContent>
                   </Select>
                 </div>
+
+                <ToggleRow
+                  id="settings-screen-reader-mode"
+                  label="Screen reader mode"
+                  checked={settings.screenReaderMode}
+                  onChange={(v) => settings.update({ screenReaderMode: v })}
+                />
               </section>
 
               <section className="flex flex-col gap-5 border-t border-border/40 pt-6">

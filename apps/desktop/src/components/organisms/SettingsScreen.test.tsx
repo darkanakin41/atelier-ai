@@ -60,11 +60,13 @@ function setupSettings(
   telemetryEnabled = false,
   previewBrowserPath: string | undefined = undefined,
   lastSeenVersion: string | undefined = undefined,
+  screenReaderMode = false,
 ) {
   vi.mocked(useSettings).mockReturnValue({
     defaultAgentId: "claude",
     terminalFontSize,
     terminalTheme,
+    screenReaderMode,
     notifications: {
       enabled: true,
       onBlocked: true,
@@ -109,6 +111,27 @@ describe("SettingsScreen — existing settings", () => {
     renderSettings();
     expect(screen.getByText("Theme")).toBeInTheDocument();
     expect(screen.getByText("Tokyo Night")).toBeInTheDocument();
+  });
+
+  it("reflects settings.screenReaderMode", () => {
+    setupSettings(14, "atelier-dark", false, undefined, undefined, true);
+    renderSettings();
+    expect(screen.getByLabelText("Screen reader mode")).toBeChecked();
+  });
+
+  it("calls update when the screen reader mode toggle is clicked", async () => {
+    const user = userEvent.setup();
+    renderSettings();
+    await user.click(screen.getByLabelText("Screen reader mode"));
+    expect(mockUpdate).toHaveBeenCalledWith({ screenReaderMode: true });
+  });
+
+  it("calls update to turn screen reader mode back off when already enabled", async () => {
+    setupSettings(14, "atelier-dark", false, undefined, undefined, true);
+    const user = userEvent.setup();
+    renderSettings();
+    await user.click(screen.getByLabelText("Screen reader mode"));
+    expect(mockUpdate).toHaveBeenCalledWith({ screenReaderMode: false });
   });
 
   it("decrease button is disabled at the minimum (10)", () => {

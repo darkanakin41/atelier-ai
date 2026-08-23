@@ -42,6 +42,10 @@ export type Settings = {
   defaultAgentId: AgentId;
   terminalFontSize: number;
   terminalTheme: string;
+  // Forces xterm to maintain a live DOM mirror of the buffer for assistive
+  // tech (#292) — off by default since it costs measurable render
+  // performance on a busy multi-pane workspace.
+  screenReaderMode: boolean;
   notifications: NotificationSettings;
   defaultLaunchOptions?: LaunchOptions;
   // Overrides Edge auto-detection (#224 §4) — undefined means "let Rust's
@@ -60,6 +64,7 @@ const DEFAULTS: Settings = {
   defaultAgentId: "claude",
   terminalFontSize: 14,
   terminalTheme: DEFAULT_TERMINAL_THEME,
+  screenReaderMode: false,
   notifications: {
     enabled: true,
     onBlocked: true,
@@ -90,6 +95,7 @@ function serialize(s: Settings): Settings {
     defaultAgentId: s.defaultAgentId,
     terminalFontSize: s.terminalFontSize,
     terminalTheme: s.terminalTheme,
+    screenReaderMode: s.screenReaderMode,
     notifications: s.notifications,
     defaultLaunchOptions: s.defaultLaunchOptions,
     previewBrowserPath: s.previewBrowserPath,
