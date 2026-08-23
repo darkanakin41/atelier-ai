@@ -1,8 +1,10 @@
 import { cn } from "@/lib/utils";
+import { Chip } from "@/components/atoms/Chip";
 
 export type PaneTab = {
   id: string;
   glyph: string;
+  badge?: number;
 };
 
 type Props = {
@@ -44,6 +46,18 @@ export function PaneTabRail({ tabs, activeTab, onSelect, utility }: Props) {
               {tab.glyph}
             </span>
             <span className="truncate">{tab.id}</span>
+            {!!tab.badge && (
+              <Chip
+                data-testid="pane-tab-badge"
+                tone="neutral"
+                variant="outline"
+                size="2xs"
+                className="font-mono tabular-nums"
+                aria-label={`${tab.badge} changed`}
+              >
+                {tab.badge}
+              </Chip>
+            )}
           </button>
         );
       })}

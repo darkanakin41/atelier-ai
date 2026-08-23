@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { Search } from "lucide-react";
@@ -303,6 +303,12 @@ export function WorkspacePanel({
   const filteredScripts = npmSection.data?.scripts.filter((s) => s.name.toLowerCase().includes(q)) ?? [];
   const filteredTargets = makeSection.data?.filter((t) => t.toLowerCase().includes(q)) ?? [];
 
+  const changedFileCount = Object.keys(gitStatus ?? {}).length;
+  const tabs = useMemo(
+    () => TABS.map((t) => (t.id === "diff" ? { ...t, badge: changedFileCount } : t)),
+    [changedFileCount],
+  );
+
   const hasAnyItems =
     (npmSection.data?.scripts.length ?? 0) > 0 ||
     (makeSection.data?.length ?? 0) > 0;
@@ -316,7 +322,7 @@ export function WorkspacePanel({
   return (
     <aside aria-label="Workspace tools" className="flex h-full shrink-0 flex-col overflow-hidden bg-card/40" style={{ width }}>
       <PaneTabRail
-        tabs={TABS}
+        tabs={tabs}
         activeTab={activeTab}
         onSelect={(tab) => setActiveTab(tab as Tab)}
         utility={

@@ -41,6 +41,44 @@ describe("PaneTabRail", () => {
     expect(screen.getByText("tools")).toBeInTheDocument();
   });
 
+  it("renders a badge when a tab has a positive count", () => {
+    render(
+      <PaneTabRail
+        tabs={[{ id: "diff", glyph: "±", badge: 3 }]}
+        activeTab="diff"
+        onSelect={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("3")).toBeInTheDocument();
+  });
+
+  it("does not render a badge when the count is zero", () => {
+    render(
+      <PaneTabRail
+        tabs={[{ id: "diff", glyph: "±", badge: 0 }]}
+        activeTab="diff"
+        onSelect={vi.fn()}
+      />,
+    );
+    expect(screen.queryByText("0")).not.toBeInTheDocument();
+  });
+
+  it("does not render a badge when none is provided", () => {
+    render(<PaneTabRail tabs={[...TABS]} activeTab="tools" onSelect={vi.fn()} />);
+    expect(screen.queryByTestId("pane-tab-badge")).not.toBeInTheDocument();
+  });
+
+  it("gives the badge an accessible label describing the count", () => {
+    render(
+      <PaneTabRail
+        tabs={[{ id: "diff", glyph: "±", badge: 3 }]}
+        activeTab="diff"
+        onSelect={vi.fn()}
+      />,
+    );
+    expect(screen.getByLabelText("3 changed")).toBeInTheDocument();
+  });
+
   it("applies the primary accent to the active tab's glyph", () => {
     render(<PaneTabRail tabs={[...TABS]} activeTab="tools" onSelect={vi.fn()} />);
     const glyph = screen.getByText(">");

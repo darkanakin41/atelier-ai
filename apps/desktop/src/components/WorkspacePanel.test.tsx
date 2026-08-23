@@ -162,10 +162,14 @@ const { mockReadGitDiff, mockReadRemoteGitDiff } = vi.hoisted(() => ({
   mockReadRemoteGitDiff: vi.fn().mockResolvedValue([]),
 }));
 
-vi.mock("@/lib/gitDiff", () => ({
-  readGitDiff: mockReadGitDiff,
-  readRemoteGitDiff: mockReadRemoteGitDiff,
-}));
+vi.mock("@/lib/gitDiff", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/gitDiff")>();
+  return {
+    ...actual,
+    readGitDiff: mockReadGitDiff,
+    readRemoteGitDiff: mockReadRemoteGitDiff,
+  };
+});
 
 // ---------------------------------------------------------------------------
 // Component under test (imported after mocks)
@@ -467,6 +471,42 @@ describe("WorkspacePanel Files tab navigation", () => {
 
     fireEvent.click(screen.getByText("files"));
     expect(capturedFileExplorerProps.current?.currentPath).toEqual([]);
+  });
+
+  it("shows the changed-file count as a badge on the diff tab", async () => {
+    vi.useFakeTimers();
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "read_git_status") {
+        return Promise.resolve({ "src/a.tsx": "M", "src/b.tsx": "A" });
+      }
+      return Promise.resolve(null);
+    });
+    renderPanel();
+
+    await act(async () => {
+      vi.advanceTimersByTime(300);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(screen.getByTestId("pane-tab-badge")).toHaveTextContent("2");
+  });
+
+  it("shows no badge on the diff tab when there are no changed files", async () => {
+    vi.useFakeTimers();
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "read_git_status") return Promise.resolve({});
+      return Promise.resolve(null);
+    });
+    renderPanel();
+
+    await act(async () => {
+      vi.advanceTimersByTime(300);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(screen.queryByTestId("pane-tab-badge")).not.toBeInTheDocument();
   });
 
   it("stays wherever the explorer was on subsequent tab switches", () => {

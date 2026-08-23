@@ -1,5 +1,6 @@
 import { cn } from "@/lib/utils";
 import { GitStatusChip } from "@/components/atoms/GitStatusChip";
+import { DiffStatCounts } from "@/components/atoms/DiffStatCounts";
 import { CONSOLE_ROW_DIVIDER, CONSOLE_ROW_TEXT } from "@/lib/consoleStyles";
 
 type Props = {
@@ -7,9 +8,11 @@ type Props = {
   status: string;
   selected: boolean;
   onSelect: () => void;
+  added?: number;
+  removed?: number;
 };
 
-export function DiffFileListItem({ path, status, selected, onSelect }: Props) {
+export function DiffFileListItem({ path, status, selected, onSelect, added, removed }: Props) {
   return (
     <button
       type="button"
@@ -23,6 +26,7 @@ export function DiffFileListItem({ path, status, selected, onSelect }: Props) {
     >
       <GitStatusChip status={status} />
       <span className="min-w-0 flex-1 truncate font-mono">{path}</span>
+      <DiffStatCounts added={added ?? 0} removed={removed ?? 0} className="shrink-0" />
     </button>
   );
 }

@@ -1,12 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { RefreshCw } from "lucide-react";
-import type { DiffScope, FileDiff } from "@/lib/gitDiff";
+import { computeDiffStat, type DiffScope, type FileDiff } from "@/lib/gitDiff";
 import type { SectionState } from "@/components/WorkspacePanel";
 import { DiffFileListItem } from "@/components/molecules/DiffFileListItem";
 import { DiffHunkList } from "@/components/molecules/DiffHunkList";
 import { SegmentedControl } from "@/components/molecules/SegmentedControl";
 import { ConsoleCard } from "@/components/atoms/ConsoleCard";
 import { ConsoleCardHeader } from "@/components/atoms/ConsoleCardHeader";
+import { DiffStatCounts } from "@/components/atoms/DiffStatCounts";
 import { IconButton } from "@/components/atoms/IconButton";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatRelativeTime } from "@/lib/time";
@@ -36,6 +37,15 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
   }, [list, selectedPath]);
 
   const selected = list.find((f) => f.path === selectedPath) ?? list[0];
+  const stats = useMemo(() => list.map((file) => ({ file, stat: computeDiffStat(file) })), [list]);
+  const totals = useMemo(
+    () =>
+      stats.reduce(
+        (acc, { stat }) => ({ added: acc.added + stat.added, removed: acc.removed + stat.removed }),
+        { added: 0, removed: 0 },
+      ),
+    [stats],
+  );
   // Keyed off `error` rather than `status` so a repeat fetch (poll/manual refresh)
   // after a known error still shows "Couldn't load diff." — not the loading
   // skeleton — while `status` itself is free to go back to "loading" and disable
@@ -81,15 +91,19 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
       ) : (
         <div className="flex min-h-0 flex-1 gap-3">
           <ConsoleCard className="flex w-1/3 shrink-0 flex-col">
-            <ConsoleCardHeader className="shrink-0" label="Files" />
+            <ConsoleCardHeader className="flex shrink-0 items-center justify-between" label="Files">
+              <DiffStatCounts added={totals.added} removed={totals.removed} data-testid="diff-total-stat" />
+            </ConsoleCardHeader>
             <div className="flex flex-col overflow-y-auto">
-              {list.map((f) => (
+              {stats.map(({ file, stat }) => (
                 <DiffFileListItem
-                  key={f.path}
-                  path={f.path}
-                  status={f.status}
-                  selected={f.path === selected.path}
-                  onSelect={() => setSelectedPath(f.path)}
+                  key={file.path}
+                  path={file.path}
+                  status={file.status}
+                  selected={file.path === selected.path}
+                  onSelect={() => setSelectedPath(file.path)}
+                  added={stat.added}
+                  removed={stat.removed}
                 />
               ))}
             </div>
