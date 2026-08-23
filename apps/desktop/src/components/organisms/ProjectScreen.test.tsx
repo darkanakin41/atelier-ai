@@ -65,7 +65,7 @@ beforeEach(() => {
   mockWorkspacesState.create.mockResolvedValue("ws-new");
 });
 
-const DEFAULT_PROPS = { projectId: "p1", onClose: vi.fn(), onOpenWorkspace: vi.fn() };
+const DEFAULT_PROPS = { projectId: "p1", onClose: vi.fn(), onOpenWorkspace: vi.fn(), onLaunchWorkspace: vi.fn() };
 
 describe("ProjectScreen", () => {
   it("shows a not-found state for an unknown project id", () => {
@@ -268,11 +268,7 @@ describe("ProjectScreen", () => {
         projectId: "p1",
       }),
     );
-    await waitFor(() => expect(DEFAULT_PROPS.onOpenWorkspace).toHaveBeenCalledWith("ws-new"));
-    expect(mockWorkspacesState.addSession).toHaveBeenCalledWith("ws-new");
-    expect(DEFAULT_PROPS.onOpenWorkspace.mock.invocationCallOrder[0]).toBeLessThan(
-      mockWorkspacesState.addSession.mock.invocationCallOrder[0],
-    );
+    await waitFor(() => expect(DEFAULT_PROPS.onLaunchWorkspace).toHaveBeenCalledWith("ws-new"));
   });
 
   it("shows 'No history yet.' when there is no recent history for the project", () => {

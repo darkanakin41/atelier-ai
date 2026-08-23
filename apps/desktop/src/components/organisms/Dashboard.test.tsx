@@ -39,12 +39,19 @@ beforeEach(() => {
   useSettings.setState({ defaultAgentId: "claude" });
 });
 
-const DEFAULT_PROPS = { onOpenProject: vi.fn() };
+const DEFAULT_PROPS = { onOpenProject: vi.fn(), onOpenFolder: vi.fn() };
 
 describe("Dashboard", () => {
   it("shows a first-run hint when there are no projects", () => {
     render(<Dashboard {...DEFAULT_PROPS} />);
-    expect(screen.getByText("Create your first project to get started.")).toBeInTheDocument();
+    expect(screen.getByText("Open a folder to get started.")).toBeInTheDocument();
+  });
+
+  it("calls onOpenFolder when the Open a folder button is clicked", async () => {
+    const user = userEvent.setup();
+    render(<Dashboard {...DEFAULT_PROPS} />);
+    await user.click(screen.getByRole("button", { name: "Open a folder" }));
+    expect(DEFAULT_PROPS.onOpenFolder).toHaveBeenCalledTimes(1);
   });
 
   it("renders an h1 heading", () => {
@@ -55,7 +62,7 @@ describe("Dashboard", () => {
   it("hides the first-run hint when a project exists", () => {
     mockProjectsState.projects = [{ id: "p1", name: "Atelier" }];
     render(<Dashboard {...DEFAULT_PROPS} />);
-    expect(screen.queryByText("Create your first project to get started.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Open a folder to get started.")).not.toBeInTheDocument();
   });
 
   it("renders a card for each project with its workspace count and agents", () => {

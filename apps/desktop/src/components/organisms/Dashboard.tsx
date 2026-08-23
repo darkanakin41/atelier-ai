@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Plus, Server, Monitor } from "lucide-react";
+import { Plus, Server, Monitor, FolderOpen } from "lucide-react";
 import { MachineIndicator } from "@/components/atoms/MachineIndicator";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,9 +16,10 @@ const LOCAL = "__local__";
 
 type Props = {
   onOpenProject: (projectId: string) => void;
+  onOpenFolder: () => void;
 };
 
-export function Dashboard({ onOpenProject }: Props) {
+export function Dashboard({ onOpenProject, onOpenFolder }: Props) {
   const projects = useProjects((s) => s.projects);
   const createProject = useProjects((s) => s.create);
   const allWorkspaces = useWorkspaces((s) => s.workspaces);
@@ -66,7 +67,7 @@ export function Dashboard({ onOpenProject }: Props) {
 
       {isFirstRun && !creating && (
         <p className="mb-4 max-w-md font-mono text-xs text-muted-foreground">
-          Create your first project to get started.
+          Open a folder to get started.
         </p>
       )}
 
@@ -124,10 +125,16 @@ export function Dashboard({ onOpenProject }: Props) {
             </div>
           </div>
         ) : (
-          <Button onClick={() => setCreating(true)} className="gap-1.5">
-            <Plus className="size-3.5" />
-            New project
-          </Button>
+          <div className="flex gap-1.5">
+            <Button onClick={onOpenFolder} className="gap-1.5">
+              <FolderOpen className="size-3.5" />
+              Open a folder
+            </Button>
+            <Button variant="outline" onClick={() => setCreating(true)} className="gap-1.5">
+              <Plus className="size-3.5" />
+              New project
+            </Button>
+          </div>
         )}
       </div>
 

@@ -77,6 +77,7 @@ const mockStore = vi.hoisted(() => ({
   loaded: true,
   load: vi.fn(),
   addSession: vi.fn(),
+  create: vi.fn(),
   addTerminalSession: vi.fn(),
   closeSession: vi.fn(),
   focusSession: vi.fn(),
@@ -259,13 +260,21 @@ vi.mock("@/components/organisms/PaneTreeView", () => ({
   },
 }));
 const dashboardApi = vi.hoisted(() => ({
-  props: undefined as undefined | { onOpenProject: (projectId: string) => void },
+  props: undefined as undefined | { onOpenProject: (projectId: string) => void; onOpenFolder: () => void },
 }));
 vi.mock("@/components/organisms/Dashboard", () => ({
   Dashboard: (props: typeof dashboardApi.props) => {
     dashboardApi.props = props;
-    return <div data-testid="dashboard" />;
+    return (
+      <div data-testid="dashboard">
+        <button onClick={() => props?.onOpenFolder()}>open-folder</button>
+      </div>
+    );
   },
+}));
+const openFolderWorkspaceApi = vi.hoisted(() => ({ openFolderAsWorkspace: vi.fn() }));
+vi.mock("@/lib/openFolderWorkspace", () => ({
+  openFolderAsWorkspace: (...args: unknown[]) => openFolderWorkspaceApi.openFolderAsWorkspace(...args),
 }));
 const paneApi = vi.hoisted(() => ({
   onExitById: {} as Record<string, (code: number, elapsedMs: number) => void>,
@@ -355,6 +364,9 @@ const LAYOUT = { activeSessionId: "s1", root: undefined };
 
 beforeEach(() => {
   mockStore.addSession.mockReset();
+  mockStore.create.mockReset();
+  mockStore.open.mockReset();
+  openFolderWorkspaceApi.openFolderAsWorkspace.mockReset();
   mockStore.addTerminalSession.mockReset();
   mockStore.closeSession.mockReset();
   mockStore.stepResize.mockReset();
@@ -1828,6 +1840,50 @@ describe("navbar — Settings and version buttons", () => {
 
     expect(screen.getByTestId("project-screen")).toHaveAttribute("data-project-id", "proj1");
     expect(screen.queryByTestId("dashboard")).not.toBeInTheDocument();
+  });
+
+  it("cold-start: opening a folder from the Dashboard opens the new workspace and adds a session to it", async () => {
+    mockStore.workspaces = [];
+    mockStore.activeId = null;
+    openFolderWorkspaceApi.openFolderAsWorkspace.mockResolvedValue("new-ws-id");
+    render(<App />);
+
+    await act(async () => { dashboardApi.props?.onOpenFolder(); });
+
+    // Regression: the handler must add the session via the addSession store
+    // action (which reads fresh state), not a callback that closes over the
+    // workspaces array from the render before the workspace was created —
+    // that stale closure would silently no-op instead of starting a session.
+    expect(mockStore.open).toHaveBeenCalledWith("new-ws-id");
+    expect(mockStore.addSession).toHaveBeenCalledWith("new-ws-id");
+    expect(mockStore.open.mock.invocationCallOrder[0]).toBeLessThan(
+      mockStore.addSession.mock.invocationCallOrder[0],
+    );
+  });
+
+  it("cold-start: a cancelled folder picker opens nothing and adds no session", async () => {
+    mockStore.workspaces = [];
+    mockStore.activeId = null;
+    openFolderWorkspaceApi.openFolderAsWorkspace.mockResolvedValue(undefined);
+    render(<App />);
+
+    await act(async () => { dashboardApi.props?.onOpenFolder(); });
+
+    expect(mockStore.open).not.toHaveBeenCalled();
+    expect(mockStore.addSession).not.toHaveBeenCalled();
+  });
+
+  it("cold-start: shows an error toast and adds no session when the folder-open flow throws", async () => {
+    mockStore.workspaces = [];
+    mockStore.activeId = null;
+    openFolderWorkspaceApi.openFolderAsWorkspace.mockRejectedValue(new Error("boom"));
+    render(<App />);
+
+    await act(async () => { dashboardApi.props?.onOpenFolder(); });
+
+    expect(toastApi.toast.error).toHaveBeenCalledWith("Could not open folder");
+    expect(mockStore.open).not.toHaveBeenCalled();
+    expect(mockStore.addSession).not.toHaveBeenCalled();
   });
 
   it("re-clicking the Settings gear while Settings is already open preserves the current tab (gitlab#276)", () => {
