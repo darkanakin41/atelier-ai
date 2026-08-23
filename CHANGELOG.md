@@ -1,3 +1,13 @@
+## [2.7.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.6.8...v2.7.0) (2026-08-23)
+
+### Features
+
+* **diff:** show change-size summary — tab badge and per-file/total +/- counts ([5a78ead](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/5a78ead2ccab1ec4fe3c865a3ead3986fd418f6e))
+
+### Documentation
+
+* **changelog:** sync v2.6.8 [skip ci] ([d15b0cc](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/d15b0cc67aca92c34107de97dc85ecda7455b57e))
+
 ## [2.6.8](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.6.7...v2.6.8) (2026-08-23)
 
 ### Bug Fixes
