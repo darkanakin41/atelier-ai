@@ -614,4 +614,257 @@ describe("FileExplorer", () => {
     fireEvent.contextMenu(screen.getByText("package.json").closest("button")!);
     expect(screen.queryByText("Show diff")).not.toBeInTheDocument();
   });
+
+  describe("keyboard navigation", () => {
+    it("renders the list as a tree with treeitem rows", async () => {
+      mockInvoke.mockResolvedValue(DIRS_AND_FILES);
+      render(<FileExplorer {...DEFAULT_PROPS} />);
+      await waitFor(() => expect(screen.getByText("src")).toBeInTheDocument());
+
+      expect(screen.getByRole("tree", { name: "Files" })).toBeInTheDocument();
+      expect(screen.getAllByRole("treeitem")).toHaveLength(2);
+    });
+
+    it("makes only the first row a tab stop, every other row unreachable by Tab", async () => {
+      mockInvoke.mockResolvedValue(DIRS_AND_FILES);
+      render(<FileExplorer {...DEFAULT_PROPS} />);
+      await waitFor(() => expect(screen.getByText("src")).toBeInTheDocument());
+
+      const srcRow = screen.getByText("src").closest("button")!;
+      const pkgRow = screen.getByText("package.json").closest("button")!;
+      expect(srcRow).toHaveAttribute("tabIndex", "0");
+      expect(pkgRow).toHaveAttribute("tabIndex", "-1");
+    });
+
+    it("moves the roving tab stop and DOM focus to the next row on ArrowDown", async () => {
+      mockInvoke.mockResolvedValue(DIRS_AND_FILES);
+      render(<FileExplorer {...DEFAULT_PROPS} />);
+      await waitFor(() => expect(screen.getByText("src")).toBeInTheDocument());
+
+      const srcRow = screen.getByText("src").closest("button")!;
+      const pkgRow = screen.getByText("package.json").closest("button")!;
+      srcRow.focus();
+      fireEvent.keyDown(srcRow, { key: "ArrowDown" });
+
+      await waitFor(() => expect(pkgRow).toHaveFocus());
+      expect(pkgRow).toHaveAttribute("tabIndex", "0");
+      expect(srcRow).toHaveAttribute("tabIndex", "-1");
+    });
+
+    it("moves focus back up on ArrowUp and stops at the first row", async () => {
+      mockInvoke.mockResolvedValue(DIRS_AND_FILES);
+      render(<FileExplorer {...DEFAULT_PROPS} />);
+      await waitFor(() => expect(screen.getByText("src")).toBeInTheDocument());
+
+      const srcRow = screen.getByText("src").closest("button")!;
+      const pkgRow = screen.getByText("package.json").closest("button")!;
+      pkgRow.focus();
+      fireEvent.keyDown(pkgRow, { key: "ArrowUp" });
+      await waitFor(() => expect(srcRow).toHaveFocus());
+
+      fireEvent.keyDown(srcRow, { key: "ArrowUp" });
+      expect(srcRow).toHaveFocus();
+    });
+
+    it("does not move past the last row on ArrowDown", async () => {
+      mockInvoke.mockResolvedValue(DIRS_AND_FILES);
+      render(<FileExplorer {...DEFAULT_PROPS} />);
+      await waitFor(() => expect(screen.getByText("src")).toBeInTheDocument());
+
+      const pkgRow = screen.getByText("package.json").closest("button")!;
+      pkgRow.focus();
+      fireEvent.keyDown(pkgRow, { key: "ArrowDown" });
+      expect(pkgRow).toHaveFocus();
+    });
+
+    it("Enter on the focused directory row expands it", async () => {
+      mockInvoke.mockImplementation((_cmd: string, args: { folder: string }) =>
+        args.folder === "/home/user/project"
+          ? Promise.resolve(DIRS_AND_FILES)
+          : Promise.resolve(NESTED_ENTRIES),
+      );
+      render(<FileExplorer {...DEFAULT_PROPS} />);
+      await waitFor(() => expect(screen.getByText("src")).toBeInTheDocument());
+
+      const srcRow = screen.getByText("src").closest("button")!;
+      srcRow.focus();
+      fireEvent.keyDown(srcRow, { key: "Enter" });
+      await waitFor(() => expect(screen.getByText("components")).toBeInTheDocument());
+    });
+
+    it("ArrowRight expands a collapsed directory row without moving focus off it", async () => {
+      mockInvoke.mockImplementation((_cmd: string, args: { folder: string }) =>
+        args.folder === "/home/user/project"
+          ? Promise.resolve(DIRS_AND_FILES)
+          : Promise.resolve(NESTED_ENTRIES),
+      );
+      render(<FileExplorer {...DEFAULT_PROPS} />);
+      await waitFor(() => expect(screen.getByText("src")).toBeInTheDocument());
+
+      const srcRow = screen.getByText("src").closest("button")!;
+      srcRow.focus();
+      fireEvent.keyDown(srcRow, { key: "ArrowRight" });
+      await waitFor(() => expect(screen.getByText("components")).toBeInTheDocument());
+      expect(srcRow).toHaveFocus();
+    });
+
+    it("ArrowLeft collapses an expanded directory row", async () => {
+      mockInvoke.mockImplementation((_cmd: string, args: { folder: string }) =>
+        args.folder === "/home/user/project"
+          ? Promise.resolve(DIRS_AND_FILES)
+          : Promise.resolve(NESTED_ENTRIES),
+      );
+      render(<FileExplorer {...DEFAULT_PROPS} />);
+      await waitFor(() => expect(screen.getByText("src")).toBeInTheDocument());
+      await userEvent.click(screen.getByText("src"));
+      await waitFor(() => expect(screen.getByText("components")).toBeInTheDocument());
+
+      const srcRow = screen.getByText("src").closest("button")!;
+      srcRow.focus();
+      fireEvent.keyDown(srcRow, { key: "ArrowLeft" });
+      expect(screen.queryByText("components")).not.toBeInTheDocument();
+    });
+
+    it("ArrowRight/ArrowLeft on a focused file row does nothing", async () => {
+      mockInvoke.mockResolvedValue(DIRS_AND_FILES);
+      render(<FileExplorer {...DEFAULT_PROPS} />);
+      await waitFor(() => expect(screen.getByText("package.json")).toBeInTheDocument());
+
+      const pkgRow = screen.getByText("package.json").closest("button")!;
+      pkgRow.focus();
+      fireEvent.keyDown(pkgRow, { key: "ArrowRight" });
+      fireEvent.keyDown(pkgRow, { key: "ArrowLeft" });
+      expect(pkgRow).toHaveFocus();
+    });
+
+    it("Enter on the focused file row selects it", async () => {
+      mockInvoke.mockResolvedValue(DIRS_AND_FILES);
+      const onFileSelect = vi.fn();
+      render(<FileExplorer {...DEFAULT_PROPS} onFileSelect={onFileSelect} />);
+      await waitFor(() => expect(screen.getByText("package.json")).toBeInTheDocument());
+
+      const pkgRow = screen.getByText("package.json").closest("button")!;
+      pkgRow.focus();
+      fireEvent.keyDown(pkgRow, { key: "Enter" });
+      expect(onFileSelect).toHaveBeenCalledWith({
+        name: "package.json",
+        path: "/home/user/project/package.json",
+      });
+    });
+
+    it("'/' focuses the filter input", async () => {
+      mockInvoke.mockResolvedValue(DIRS_AND_FILES);
+      render(<FileExplorer {...DEFAULT_PROPS} />);
+      await waitFor(() => expect(screen.getByText("src")).toBeInTheDocument());
+
+      const srcRow = screen.getByText("src").closest("button")!;
+      srcRow.focus();
+      fireEvent.keyDown(srcRow, { key: "/" });
+
+      expect(screen.getByRole("textbox", { name: "Filter files" })).toHaveFocus();
+    });
+
+    it("clicking a row makes it the new roving tab stop", async () => {
+      mockInvoke.mockResolvedValue(DIRS_AND_FILES);
+      render(<FileExplorer {...DEFAULT_PROPS} />);
+      await waitFor(() => expect(screen.getByText("package.json")).toBeInTheDocument());
+
+      const srcRow = screen.getByText("src").closest("button")!;
+      const pkgRow = screen.getByText("package.json").closest("button")!;
+      await userEvent.click(pkgRow);
+
+      expect(pkgRow).toHaveAttribute("tabIndex", "0");
+      expect(srcRow).toHaveAttribute("tabIndex", "-1");
+    });
+
+    it("resets the roving tab stop to the first row once the previously active row disappears (e.g. collapsed away)", async () => {
+      mockInvoke.mockImplementation((_cmd: string, args: { folder: string }) =>
+        args.folder === "/home/user/project"
+          ? Promise.resolve(DIRS_AND_FILES)
+          : Promise.resolve(NESTED_ENTRIES),
+      );
+      render(<FileExplorer {...DEFAULT_PROPS} />);
+      await waitFor(() => expect(screen.getByText("src")).toBeInTheDocument());
+      await userEvent.click(screen.getByText("src"));
+      await waitFor(() => expect(screen.getByText("components")).toBeInTheDocument());
+
+      const componentsRow = screen.getByText("components").closest("button")!;
+      await userEvent.click(componentsRow);
+      expect(componentsRow).toHaveAttribute("tabIndex", "0");
+
+      // Collapsing "src" removes the "components" row entirely.
+      await userEvent.click(screen.getByText("src"));
+      await waitFor(() => expect(screen.queryByText("components")).not.toBeInTheDocument());
+
+      const srcRow = screen.getByText("src").closest("button")!;
+      expect(srcRow).toHaveAttribute("tabIndex", "0");
+    });
+
+    it("recovers DOM focus onto the new active row when the focused row is removed by a mouse click elsewhere (e.g. an ancestor collapsing)", async () => {
+      mockInvoke.mockImplementation((_cmd: string, args: { folder: string }) =>
+        args.folder === "/home/user/project"
+          ? Promise.resolve(DIRS_AND_FILES)
+          : Promise.resolve(NESTED_ENTRIES),
+      );
+      render(<FileExplorer {...DEFAULT_PROPS} />);
+      await waitFor(() => expect(screen.getByText("src")).toBeInTheDocument());
+      await userEvent.click(screen.getByText("src"));
+      await waitFor(() => expect(screen.getByText("components")).toBeInTheDocument());
+
+      const componentsRow = screen.getByText("components").closest("button")!;
+      componentsRow.focus();
+      expect(componentsRow).toHaveFocus();
+
+      // A plain click (unlike userEvent.click) doesn't itself move focus,
+      // so this reproduces "the ancestor collapses while focus is on a
+      // descendant elsewhere" without the click itself masking the issue.
+      fireEvent.click(screen.getByText("src"));
+      await waitFor(() => expect(screen.queryByText("components")).not.toBeInTheDocument());
+
+      const srcRow = screen.getByText("src").closest("button")!;
+      await waitFor(() => expect(srcRow).toHaveFocus());
+    });
+
+    it("moves from the last recent file straight into the first tree row on ArrowDown, skipping the separator", async () => {
+      mockInvoke.mockResolvedValue(DIRS_AND_FILES);
+      const recentFiles = [{ name: "notes.md", path: "/home/user/project/notes.md" }];
+      render(<FileExplorer {...DEFAULT_PROPS} recentFiles={recentFiles} />);
+      await waitFor(() => expect(screen.getByText("notes.md")).toBeInTheDocument());
+
+      const notesRow = screen.getByText("notes.md").closest("button")!;
+      const srcRow = screen.getByText("src").closest("button")!;
+      notesRow.focus();
+      fireEvent.keyDown(notesRow, { key: "ArrowDown" });
+
+      await waitFor(() => expect(srcRow).toHaveFocus());
+    });
+
+    it("moves from the first tree row back up to the last recent file on ArrowUp", async () => {
+      mockInvoke.mockResolvedValue(DIRS_AND_FILES);
+      const recentFiles = [{ name: "notes.md", path: "/home/user/project/notes.md" }];
+      render(<FileExplorer {...DEFAULT_PROPS} recentFiles={recentFiles} />);
+      await waitFor(() => expect(screen.getByText("notes.md")).toBeInTheDocument());
+
+      const notesRow = screen.getByText("notes.md").closest("button")!;
+      const srcRow = screen.getByText("src").closest("button")!;
+      srcRow.focus();
+      fireEvent.keyDown(srcRow, { key: "ArrowUp" });
+
+      await waitFor(() => expect(notesRow).toHaveFocus());
+    });
+
+    it("leaves no row as a tab stop while the filter matches nothing, without throwing", async () => {
+      mockInvoke.mockResolvedValue(DIRS_AND_FILES);
+      render(<FileExplorer {...DEFAULT_PROPS} />);
+      await waitFor(() => expect(screen.getByText("src")).toBeInTheDocument());
+
+      await userEvent.type(screen.getByRole("textbox", { name: "Filter files" }), "zzz-no-match");
+      await waitFor(() => expect(screen.getByText("No matches.")).toBeInTheDocument());
+
+      expect(screen.queryByRole("treeitem")).not.toBeInTheDocument();
+
+      await userEvent.clear(screen.getByRole("textbox", { name: "Filter files" }));
+      await waitFor(() => expect(screen.getByText("src").closest("button")).toHaveAttribute("tabIndex", "0"));
+    });
+  });
 });
