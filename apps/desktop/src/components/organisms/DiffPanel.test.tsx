@@ -132,6 +132,28 @@ describe("DiffPanel", () => {
     expect(mockGetHljs).not.toHaveBeenCalled();
   });
 
+  it("shows per-file +/- counts and a total in the Files header", () => {
+    render(<DiffPanel files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} />);
+    // src/a.rs: +1/-1, src/b.rs: +1/-0 → total +2/-1
+    const total = screen.getByTestId("diff-total-stat");
+    expect(total).toHaveTextContent("+2");
+    expect(total).toHaveTextContent("-1");
+
+    // Each row must show its own file's counts, not the aggregate total.
+    const rowA = screen.getByText("src/a.rs").closest("button")!;
+    const rowB = screen.getByText("src/b.rs").closest("button")!;
+    expect(rowA).toHaveTextContent("+1");
+    expect(rowA).toHaveTextContent("-1");
+    expect(rowB).toHaveTextContent("+1");
+    expect(rowB.textContent).not.toMatch(/-\d/);
+  });
+
+  it("shows no total badge when the diff has no added/removed lines", () => {
+    const renameOnly: FileDiff[] = [{ path: "src/renamed.rs", status: "R", hunks: [] }];
+    render(<DiffPanel files={renameOnly} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} />);
+    expect(screen.queryByTestId("diff-total-stat")).not.toBeInTheDocument();
+  });
+
   it("clicking the refresh button calls onRefresh", () => {
     const onRefresh = vi.fn();
     render(<DiffPanel files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={onRefresh} />);
