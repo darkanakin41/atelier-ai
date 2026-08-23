@@ -1,3 +1,13 @@
+## [2.10.5](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.10.4...v2.10.5) (2026-08-23)
+
+### Bug Fixes
+
+* **desktop:** unify CodeViewer header so hideHeader only hides the filename ([71bba91](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/71bba91f73d2eb86dd5d95f5745d7b35f6d746de))
+
+### Documentation
+
+* **changelog:** sync v2.10.4 [skip ci] ([66f4538](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/66f4538306fd8310f901895d19d8d74dd7887dcc))
+
 ## [2.10.4](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.10.3...v2.10.4) (2026-08-23)
 
 ### Bug Fixes
