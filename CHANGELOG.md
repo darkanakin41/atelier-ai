@@ -1,3 +1,13 @@
+## [2.8.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.7.9...v2.8.0) (2026-08-23)
+
+### Features
+
+* **desktop:** Ctrl+P fuzzy file open and a persistent explorer filter ([c59660d](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/c59660d9d917d900ec978b527d8e9c00601a3f11))
+
+### Documentation
+
+* **changelog:** sync v2.7.9 [skip ci] ([94ef3e0](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/94ef3e05cd0d65efff861475da7c12e26ee3670b))
+
 ## [2.7.9](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.7.8...v2.7.9) (2026-08-23)
 
 ### Bug Fixes
