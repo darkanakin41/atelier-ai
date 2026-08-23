@@ -1,7 +1,7 @@
 import { useCallback } from "react";
 import { useSettings, type LayoutSettings } from "@/store/settings";
 
-type RecordField = "panelCollapsedByWorkspace" | "panelActiveTabByWorkspace";
+type RecordField = "panelCollapsedByWorkspace" | "panelActiveTabByWorkspace" | "panelActiveRootByWorkspace";
 
 // Shared by App.tsx (panelCollapsed) and WorkspacePanel.tsx (activeTab) — both
 // need a layout field scoped per workspace id rather than global, backed by

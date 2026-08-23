@@ -831,6 +831,7 @@ function App() {
               <WorkspacePanel
                 workspaceId={activeWorkspace.id}
                 folder={activeWorkspace.folder}
+                folders={activeWorkspace.folders}
                 remoteHost={activeWorkspace.remoteHost}
                 width={panelWidth}
                 onRunScript={(spec) => { if (activeId) runScript(activeId, spec); }}

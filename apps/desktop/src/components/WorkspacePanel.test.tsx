@@ -152,7 +152,18 @@ vi.mock("@/components/molecules/AccountPicker", () => ({
 }));
 
 vi.mock("@/components/molecules/ToolSection", () => ({
-  ToolSection: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  ToolSection: ({
+    label,
+    onToggle,
+    children,
+  }: { label: string; onToggle: () => void; children: React.ReactNode }) => (
+    <div>
+      <button type="button" onClick={onToggle}>
+        {label}
+      </button>
+      {children}
+    </div>
+  ),
 }));
 
 vi.mock("@/components/atoms/ToolItem", () => ({
@@ -225,6 +236,7 @@ beforeEach(() => {
     layout: {
       ...useSettings.getState().layout,
       panelActiveTabByWorkspace: {},
+      panelActiveRootByWorkspace: {},
     },
   });
 });
@@ -1262,5 +1274,169 @@ describe("active tab scoped per workspace (#274)", () => {
     });
     renderPanel();
     expect(screen.getByRole("button", { name: "tools" })).toHaveAttribute("aria-current", "true");
+  });
+});
+
+describe("multi-root workspace panel (#288)", () => {
+  it("does not render a root switcher for a single-root workspace", () => {
+    renderPanel();
+    expect(screen.queryByRole("navigation", { name: "Workspace root" })).not.toBeInTheDocument();
+  });
+
+  it("renders a root switcher with the primary root active when the workspace has secondary roots", () => {
+    renderPanel({ folders: ["/home/user/other-root"] });
+    expect(screen.getByRole("navigation", { name: "Workspace root" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "project" })).toHaveAttribute("aria-current", "true");
+    expect(screen.getByRole("button", { name: "other-root" })).not.toHaveAttribute("aria-current");
+  });
+
+  it("scopes git status, git diff and npm scripts to the selected secondary root", async () => {
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "read_run_config") return Promise.resolve({ run_command: "sh", run_args_prefix: [] });
+      if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
+      return Promise.resolve(null);
+    });
+    mockReadGitDiff.mockResolvedValue([]);
+    renderPanel({ folders: ["/home/user/other-root"] });
+
+    fireEvent.click(screen.getByRole("button", { name: "other-root" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(capturedFileExplorerProps.current?.folder).toBe("/home/user/other-root");
+
+    fireEvent.click(screen.getByRole("button", { name: /^diff$/i }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(mockReadGitDiff).toHaveBeenLastCalledWith("/home/user/other-root", "all");
+  });
+
+  it("scopes FileExplorer to the primary folder while a secondary root exists but isn't selected", () => {
+    renderPanel({ folders: ["/home/user/other-root"] });
+    fireEvent.click(screen.getByText("files"));
+    expect(capturedFileExplorerProps.current?.folder).toBe("/home/user/project");
+  });
+
+  it("falls back to the primary folder when the stored root isn't among the workspace's current roots", () => {
+    useSettings.setState({
+      layout: {
+        ...useSettings.getState().layout,
+        panelActiveRootByWorkspace: { "ws-1": "/no/longer/a/root" },
+      },
+    });
+    renderPanel({ folders: ["/home/user/other-root"] });
+    expect(screen.getByRole("button", { name: "project" })).toHaveAttribute("aria-current", "true");
+    fireEvent.click(screen.getByText("files"));
+    expect(capturedFileExplorerProps.current?.folder).toBe("/home/user/project");
+  });
+
+  it("deduplicates a secondary root that repeats the primary folder", () => {
+    renderPanel({ folders: ["/home/user/project", "/home/user/other-root"] });
+    expect(screen.getAllByRole("button", { name: "project" })).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "other-root" })).toBeInTheDocument();
+  });
+
+  it("fetches git status and npm scripts against the selected secondary root", async () => {
+    vi.useFakeTimers();
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "read_run_config") return Promise.resolve({ run_command: "sh", run_args_prefix: [] });
+      if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
+      if (cmd === "read_git_status") return Promise.resolve({});
+      return Promise.resolve(null);
+    });
+    renderPanel({ folders: ["/home/user/other-root"] });
+
+    fireEvent.click(screen.getByRole("button", { name: "other-root" }));
+    await act(async () => {
+      vi.advanceTimersByTime(300);
+      await Promise.resolve();
+    });
+
+    expect(mockInvoke).toHaveBeenCalledWith("read_npm_scripts", { folder: "/home/user/other-root" });
+    expect(mockInvoke).toHaveBeenCalledWith("read_git_status", { folder: "/home/user/other-root" });
+    vi.useRealTimers();
+  });
+
+  it("fetches make targets against the selected secondary root once the make section is expanded", async () => {
+    mockInvoke.mockImplementation((cmd: string, args?: { folder?: string }) => {
+      if (cmd === "read_run_config") return Promise.resolve({ run_command: "sh", run_args_prefix: [] });
+      if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
+      if (cmd === "read_make_targets") {
+        return Promise.resolve(args?.folder === "/home/user/other-root" ? ["build"] : ["default-root-target"]);
+      }
+      return Promise.resolve(null);
+    });
+    renderPanel({ folders: ["/home/user/other-root"] });
+
+    fireEvent.click(screen.getByRole("button", { name: "other-root" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "make targets" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(mockInvoke).toHaveBeenCalledWith("read_make_targets", { folder: "/home/user/other-root" });
+    expect(screen.getByText("build")).toBeInTheDocument();
+  });
+
+  it("resets the Files/Diff tab state on a root switch, the same as on a workspace switch", async () => {
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "read_run_config") return Promise.resolve({ run_command: "sh", run_args_prefix: [] });
+      if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
+      return Promise.resolve(null);
+    });
+    mockReadGitDiff.mockResolvedValue([{ path: "a.txt", status: "M", hunks: [] }]);
+    renderPanel({ folders: ["/home/user/other-root"] });
+
+    fireEvent.click(screen.getByRole("button", { name: /^diff$/i }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Staged" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(mockReadGitDiff).toHaveBeenLastCalledWith("/home/user/project", "staged");
+
+    mockReadGitDiff.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "other-root" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(mockReadGitDiff).toHaveBeenCalledWith("/home/user/other-root", "all");
+  });
+
+  it("still runs the workspace's Setup/Run command in the primary folder when a secondary root is selected", async () => {
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "read_run_config") {
+        return Promise.resolve({ run_command: "pwsh.exe", run_args_prefix: ["-NoLogo", "-Command"] });
+      }
+      if (cmd === "list_local_accounts" || cmd === "list_remote_accounts") return Promise.resolve([]);
+      return Promise.resolve(null);
+    });
+    renderPanel({ folders: ["/home/user/other-root"] });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "other-root" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const onRun = capturedRunPanelProps.current!.onRun as (label: string, command: string) => void;
+    onRun("Run", "npm run dev");
+
+    expect(DEFAULT_PROPS.onRunScript).toHaveBeenCalledWith({
+      name: "Run",
+      command: "pwsh.exe",
+      args: ["-NoLogo", "-Command", "npm run dev"],
+      cwd: "/home/user/project",
+    });
   });
 });
