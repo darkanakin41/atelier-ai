@@ -25,6 +25,10 @@ export type LayoutSettings = {
   // Which root of a multi-root workspace the panel is scoped to (#288) —
   // same per-workspace keying rationale as panelActiveTabByWorkspace.
   panelActiveRootByWorkspace: Record<string, string>;
+  // Whether the file explorer's Recent group is collapsed — global rather
+  // than per-workspace, since it's a "do I want to see this at all" toggle
+  // rather than per-workspace state (#317).
+  recentFilesCollapsed: boolean;
 };
 
 const DEFAULT_LAYOUT: LayoutSettings = {
@@ -36,6 +40,7 @@ const DEFAULT_LAYOUT: LayoutSettings = {
   panelCollapsedByWorkspace: {},
   panelActiveTabByWorkspace: {},
   panelActiveRootByWorkspace: {},
+  recentFilesCollapsed: false,
 };
 
 export type Settings = {

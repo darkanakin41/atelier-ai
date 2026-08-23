@@ -21,6 +21,7 @@ vi.mock("@tanstack/react-virtual", async () => {
 
 import { FileExplorer } from "./FileExplorer";
 import { FILE_DRAG_MIME } from "@/lib/terminalInput";
+import { useSettings } from "@/store/settings";
 
 class FakeDataTransfer {
   private store = new Map<string, string>();
@@ -51,6 +52,9 @@ beforeEach(() => {
   mockRevealItemInDir.mockReset();
   mockRevealItemInDir.mockResolvedValue(undefined);
   mockToastError.mockReset();
+  useSettings.setState({
+    layout: { ...useSettings.getState().layout, recentFilesCollapsed: false },
+  });
 });
 
 describe("FileExplorer", () => {
@@ -520,6 +524,101 @@ describe("FileExplorer", () => {
     expect(screen.getByText("README.md")).toBeInTheDocument();
     expect(screen.queryByText("src")).not.toBeInTheDocument();
     expect(screen.queryByText("package.json")).not.toBeInTheDocument();
+  });
+
+  it("keeps the Recent group visible after expanding a directory (#317)", async () => {
+    mockInvoke.mockImplementation((_cmd: string, args: { folder: string }) =>
+      args.folder === "/home/user/project"
+        ? Promise.resolve(DIRS_AND_FILES)
+        : Promise.resolve(NESTED_ENTRIES),
+    );
+    const recentFiles = [{ name: "notes.md", path: "/home/user/project/notes.md" }];
+    render(<FileExplorer {...DEFAULT_PROPS} recentFiles={recentFiles} />);
+    await waitFor(() => expect(screen.getByText("src")).toBeInTheDocument());
+    expect(screen.getByText("Recent")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByText("src"));
+
+    await waitFor(() => expect(screen.getByText("components")).toBeInTheDocument());
+    expect(screen.getByText("Recent")).toBeInTheDocument();
+    expect(screen.getByText("notes.md")).toBeInTheDocument();
+  });
+
+  it("collapses the Recent group on click, hiding its rows but keeping the header, and persists the setting", async () => {
+    mockInvoke.mockResolvedValue(DIRS_AND_FILES);
+    const recentFiles = [{ name: "notes.md", path: "/home/user/project/notes.md" }];
+    render(<FileExplorer {...DEFAULT_PROPS} recentFiles={recentFiles} />);
+    await waitFor(() => expect(screen.getByText("notes.md")).toBeInTheDocument());
+
+    const toggle = screen.getByRole("button", { name: "Recent" });
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+
+    await userEvent.click(toggle);
+
+    expect(screen.queryByText("notes.md")).not.toBeInTheDocument();
+    expect(screen.getByText("Recent")).toBeInTheDocument();
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(useSettings.getState().layout.recentFilesCollapsed).toBe(true);
+  });
+
+  it("keeps DOM focus on the Recent toggle after clicking it, instead of yanking it onto the active tree row", async () => {
+    mockInvoke.mockResolvedValue(DIRS_AND_FILES);
+    const recentFiles = [{ name: "notes.md", path: "/home/user/project/notes.md" }];
+    render(<FileExplorer {...DEFAULT_PROPS} recentFiles={recentFiles} />);
+    await waitFor(() => expect(screen.getByText("notes.md")).toBeInTheDocument());
+
+    const toggle = screen.getByRole("button", { name: "Recent" });
+    await userEvent.click(toggle);
+
+    expect(toggle).toHaveFocus();
+  });
+
+  it("expands the Recent group again on a second click", async () => {
+    mockInvoke.mockResolvedValue(DIRS_AND_FILES);
+    const recentFiles = [{ name: "notes.md", path: "/home/user/project/notes.md" }];
+    render(<FileExplorer {...DEFAULT_PROPS} recentFiles={recentFiles} />);
+    await waitFor(() => expect(screen.getByText("notes.md")).toBeInTheDocument());
+
+    const toggle = screen.getByRole("button", { name: "Recent" });
+    await userEvent.click(toggle);
+    expect(screen.queryByText("notes.md")).not.toBeInTheDocument();
+
+    await userEvent.click(toggle);
+    expect(screen.getByText("notes.md")).toBeInTheDocument();
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("keeps the Recent group collapsed while expanding a directory", async () => {
+    mockInvoke.mockImplementation((_cmd: string, args: { folder: string }) =>
+      args.folder === "/home/user/project"
+        ? Promise.resolve(DIRS_AND_FILES)
+        : Promise.resolve(NESTED_ENTRIES),
+    );
+    const recentFiles = [{ name: "notes.md", path: "/home/user/project/notes.md" }];
+    render(<FileExplorer {...DEFAULT_PROPS} recentFiles={recentFiles} />);
+    await waitFor(() => expect(screen.getByText("notes.md")).toBeInTheDocument());
+
+    await userEvent.click(screen.getByRole("button", { name: "Recent" }));
+    expect(screen.queryByText("notes.md")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByText("src"));
+
+    await waitFor(() => expect(screen.getByText("components")).toBeInTheDocument());
+    expect(screen.getByText("Recent")).toBeInTheDocument();
+    expect(screen.queryByText("notes.md")).not.toBeInTheDocument();
+  });
+
+  it("renders the Recent group already collapsed when the persisted setting says so", async () => {
+    useSettings.setState({
+      layout: { ...useSettings.getState().layout, recentFilesCollapsed: true },
+    });
+    mockInvoke.mockResolvedValue(DIRS_AND_FILES);
+    const recentFiles = [{ name: "notes.md", path: "/home/user/project/notes.md" }];
+    render(<FileExplorer {...DEFAULT_PROPS} recentFiles={recentFiles} />);
+    await waitFor(() => expect(screen.getByText("Recent")).toBeInTheDocument());
+
+    expect(screen.queryByText("notes.md")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Recent" })).toHaveAttribute("aria-expanded", "false");
   });
 
   it("hides the Recent section while a filter is active", async () => {

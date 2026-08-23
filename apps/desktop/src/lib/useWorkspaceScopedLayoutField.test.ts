@@ -23,6 +23,7 @@ describe("useWorkspaceScopedLayoutField", () => {
         panelCollapsedByWorkspace: {},
         panelActiveTabByWorkspace: {},
         panelActiveRootByWorkspace: {},
+        recentFilesCollapsed: false,
       },
     });
   });
