@@ -1,7 +1,7 @@
 import { useDraggable, useDroppable, useDndContext } from "@dnd-kit/core";
 import { CSS } from "@dnd-kit/utilities";
 import { GripVertical, Download, X, RotateCcw, Maximize2, Minimize2, SplitSquareHorizontal, SplitSquareVertical, Bookmark, BookmarkCheck, Bell, BellOff, Pencil, StickyNote, MoreHorizontal } from "lucide-react";
-import { useEffect, useRef, memo } from "react";
+import { useEffect, useMemo, useRef, memo } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
 import { cn } from "@/lib/utils";
@@ -100,6 +100,41 @@ export const SessionPane = memo(function SessionPane({
   onShellReady,
   onFirstSubmit,
 }: Props) {
+  // Roving tabindex across the header's 5 controls (drag handle, split,
+  // fullscreen, close, more actions) so Tab reaches the header as a single
+  // stop while Left/Right arrow keys move within it — the header never
+  // becomes 5 separate tab stops competing with the embedded terminal.
+  const HEADER_CONTROL_COUNT = 5;
+  const headerControlRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const [rovingHeaderIndex, setRovingHeaderIndex] = useState(0);
+  // Stable per-index setters (rather than a fresh closure per render) so React
+  // doesn't detach/reattach every header control's ref on every re-render.
+  const setHeaderControlRefs = useMemo(
+    () =>
+      Array.from({ length: HEADER_CONTROL_COUNT }, (_, i) => (el: HTMLButtonElement | null) => {
+        headerControlRefs.current[i] = el;
+      }),
+    [],
+  );
+  const handleHeaderControlKeyDown = (i: number) => (e: React.KeyboardEvent) => {
+    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+    // Ctrl+Alt+ArrowRight is the global split-pane shortcut (useGlobalShortcuts);
+    // don't also steal it to move the roving tab stop when a header control has focus.
+    if (e.ctrlKey || e.altKey || e.metaKey) return;
+    e.preventDefault();
+    const next = e.key === "ArrowRight" ? (i + 1) % HEADER_CONTROL_COUNT : (i - 1 + HEADER_CONTROL_COUNT) % HEADER_CONTROL_COUNT;
+    setRovingHeaderIndex(next);
+    headerControlRefs.current[next]?.focus();
+  };
+  // Shared prop triple every header control needs to participate in the
+  // roving-tabindex group — spread onto each IconButton.
+  const rovingTabProps = (i: number) => ({
+    ref: setHeaderControlRefs[i],
+    tabIndex: rovingHeaderIndex === i ? 0 : -1,
+    onFocus: () => setRovingHeaderIndex(i),
+    onKeyDown: handleHeaderControlKeyDown(i),
+  });
+
   const draggable = useDraggable({ id: session.sessionId });
   const droppable = useDroppable({ id: session.sessionId });
   const { attributes, listeners, transform, isDragging } = draggable;
@@ -240,6 +275,8 @@ export const SessionPane = memo(function SessionPane({
         ...(ring ? { boxShadow: `inset 0 0 0 1px ${ring.color}, 0 0 8px ${ring.glow}` } : {}),
       }}
       data-status-ring={ring ? session.status : undefined}
+      role="group"
+      aria-label={`Pane ${label}, ${session.status}`}
       onClick={onFocus}
       onDragOver={handleFileDragOver}
       onDragEnter={handleFileDragEnter}
@@ -303,7 +340,16 @@ export const SessionPane = memo(function SessionPane({
           )}
           {...(!isFullscreen ? attributes : {})}
           {...(!isFullscreen ? listeners : {})}
-          tabIndex={-1}
+          {...rovingTabProps(0)}
+          onKeyDown={(e) => {
+            // dnd-kit's own listeners.onKeyDown (when a KeyboardSensor is
+            // configured) must run first — the roving-tabindex handler below
+            // would otherwise silently shadow it, since it's spread after
+            // listeners and JSX props are last-write-wins.
+            const dragKeyDown = listeners?.onKeyDown as ((e: React.KeyboardEvent<HTMLButtonElement>) => void) | undefined;
+            if (!isFullscreen) dragKeyDown?.(e);
+            if (!e.defaultPrevented) handleHeaderControlKeyDown(0)(e);
+          }}
         />
 
         <StatusDot status={session.status} />
@@ -364,7 +410,7 @@ export const SessionPane = memo(function SessionPane({
               size="sm"
               onClick={(e) => { e.stopPropagation(); onSplit("horizontal"); }}
               className="ml-auto"
-              tabIndex={-1}
+              {...rovingTabProps(1)}
             />
           </TooltipTrigger>
           <TooltipContent>Split right</TooltipContent>
@@ -376,7 +422,7 @@ export const SessionPane = memo(function SessionPane({
               label={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
               size="sm"
               onClick={(e) => { e.stopPropagation(); onToggleFullscreen(); }}
-              tabIndex={-1}
+              {...rovingTabProps(2)}
             />
           </TooltipTrigger>
           <TooltipContent>{isFullscreen ? "Exit fullscreen" : "Fullscreen"}</TooltipContent>
@@ -389,7 +435,7 @@ export const SessionPane = memo(function SessionPane({
               size="sm"
               onClick={(e) => { e.stopPropagation(); requestClose(session.status, onClose); }}
               className="hover:bg-destructive/15 hover:text-destructive"
-              tabIndex={-1}
+              {...rovingTabProps(3)}
             />
           </TooltipTrigger>
           <TooltipContent>Close session</TooltipContent>
@@ -405,7 +451,7 @@ export const SessionPane = memo(function SessionPane({
                   label="More actions"
                   size="sm"
                   onClick={(e) => e.stopPropagation()}
-                  tabIndex={-1}
+                  {...rovingTabProps(4)}
                 />
               </PopoverTrigger>
             </TooltipTrigger>
