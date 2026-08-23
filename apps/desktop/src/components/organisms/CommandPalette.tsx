@@ -20,6 +20,7 @@ import {
   BellOff,
   Download,
   Globe,
+  LayoutDashboard,
 } from "lucide-react";
 import { EmptyState } from "@/components/atoms/EmptyState";
 import { CommandPaletteWorkspaceItem, type WorkspaceItem } from "@/components/molecules/CommandPaletteWorkspaceItem";
@@ -50,7 +51,7 @@ type Props = {
   open: boolean;
   onClose: () => void;
   onSelectWorkspace: (id: string) => void;
-  onNewWorkspace: () => void;
+  onOpenDashboard: () => void;
   onOpenSettings: (tab?: string) => void;
   onOpenProject?: (id: string) => void;
   onShowShortcuts: () => void;
@@ -107,7 +108,7 @@ export function CommandPalette({
   open,
   onClose,
   onSelectWorkspace,
-  onNewWorkspace,
+  onOpenDashboard,
   onOpenSettings,
   onOpenProject,
   onShowShortcuts,
@@ -422,6 +423,9 @@ export function CommandPalette({
   // stays the one way to rename a workspace.
   const workspaceActions: ActionItem[] = activeWorkspace
     ? [
+        ...(onOpenProject
+          ? [mkAction("new-workspace", "New workspace", "", Plus, () => onOpenProject(activeWorkspace.projectId))]
+          : []),
         mkAction(
           "toggle-pin",
           activeWorkspace.pinned ? "Unpin workspace" : "Pin workspace",
@@ -450,7 +454,7 @@ export function CommandPalette({
 
   const allActions: ActionItem[] = [
     mkAction("settings", "Open Settings", "", Settings, onOpenSettings),
-    mkAction("new", "New workspace", "Ctrl+Shift+N", Plus, onNewWorkspace),
+    mkAction("dashboard", "Dashboard", "Ctrl+Shift+N", LayoutDashboard, onOpenDashboard),
     ...(sessionActionsEnabled
       ? [
           mkAction("new-terminal", "New terminal", "Ctrl+Shift+S", SquareTerminal, onNewTerminalSession),

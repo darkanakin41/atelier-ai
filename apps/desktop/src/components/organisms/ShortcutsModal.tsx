@@ -30,7 +30,7 @@ const GROUPS: Group[] = [
       { keys: ["Ctrl", "Alt", "K"], description: "Focus up pane" },
       { keys: ["Ctrl", "Alt", "J"], description: "Focus down pane" },
       { keys: ["Ctrl", "Alt", "W"], description: "Close focused pane" },
-      { keys: ["Ctrl", "Shift", "N"], description: "New workspace / launcher" },
+      { keys: ["Ctrl", "Shift", "N"], description: "Dashboard" },
       { keys: ["Ctrl", "Shift", "R"], description: "Toggle pane resize mode" },
       { keys: ["Ctrl", "Shift", "E"], description: "Focus workspace list" },
       { keys: ["↑", "↓"], description: "Navigate workspace list (when focused)", sep: "/" },

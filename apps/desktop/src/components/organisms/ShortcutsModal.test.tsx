@@ -31,6 +31,11 @@ describe("ShortcutsModal", () => {
     expect(screen.getByText("Close focused pane")).toBeInTheDocument();
   });
 
+  it("labels Ctrl+Shift+N as Dashboard, matching the header button and command palette", () => {
+    render(<ShortcutsModal open onClose={() => {}} />);
+    expect(screen.getByText("Dashboard")).toBeInTheDocument();
+  });
+
   it("lists the sidebar navigation shortcuts (#282)", () => {
     render(<ShortcutsModal open onClose={() => {}} />);
     expect(screen.getByText("Focus workspace list")).toBeInTheDocument();
