@@ -21,6 +21,7 @@ import { useConfirm } from "@/lib/useConfirm";
 import { useConfirmedPaneClose } from "@/lib/useConfirmedPaneClose";
 import { computeDropZone } from "@/lib/dropZone";
 import { FILE_DRAG_MIME, extractDroppedFilePath, quotePathForShell } from "@/lib/terminalInput";
+import { useDragOverlay } from "@/lib/useDragOverlay";
 import { useState } from "react";
 import type { Session, SplitDirection } from "@/store/workspaces";
 import type { SessionEvent } from "@/lib/sessionStatus";
@@ -148,10 +149,7 @@ export const SessionPane = memo(function SessionPane({
   const translated = active?.rect.current.translated;
   const dropZone = isDropTarget && translated ? computeDropZone(over.rect, translated) : null;
 
-  const [fileDragOver, setFileDragOver] = useState(false);
-  // dragenter/dragleave bubble from child elements as the cursor crosses them;
-  // a depth counter keeps the overlay stable until the drag truly leaves the pane.
-  const fileDragDepth = useRef(0);
+  const fileDrag = useDragOverlay();
 
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
@@ -228,23 +226,17 @@ export const SessionPane = memo(function SessionPane({
 
   const handleFileDragEnter = (e: React.DragEvent<HTMLDivElement>) => {
     if (!isFileDrag(e)) return;
-    fileDragDepth.current += 1;
-    setFileDragOver(true);
+    fileDrag.enter();
   };
 
   const handleFileDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
     if (!isFileDrag(e)) return;
-    fileDragDepth.current -= 1;
-    if (fileDragDepth.current <= 0) {
-      fileDragDepth.current = 0;
-      setFileDragOver(false);
-    }
+    fileDrag.leave();
   };
 
   const handleFileDrop = (e: React.DragEvent<HTMLDivElement>) => {
     const path = extractDroppedFilePath(e.dataTransfer);
-    fileDragDepth.current = 0;
-    setFileDragOver(false);
+    fileDrag.reset();
     if (!path) return;
     e.preventDefault();
     termRef.current?.insertText(quotePathForShell(path));
@@ -314,7 +306,7 @@ export const SessionPane = memo(function SessionPane({
       )}
 
       {dropZone && <PaneDropZone zone={dropZone} />}
-      {fileDragOver && <PaneDropZone zone="center" />}
+      {fileDrag.active && <PaneDropZone zone="center" />}
 
       {/* Header */}
       <div

@@ -1,6 +1,8 @@
 import { useMemo, useState } from "react";
 import { Plus, Server, Monitor, FolderOpen } from "lucide-react";
+import { toast } from "sonner";
 import { MachineIndicator } from "@/components/atoms/MachineIndicator";
+import { FolderDropOverlay } from "@/components/atoms/FolderDropOverlay";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -11,6 +13,8 @@ import { useWorkspaces } from "@/store/workspaces";
 import { useSshHosts } from "@/store/sshHosts";
 import { useSettings } from "@/store/settings";
 import { AGENTS, type AgentId } from "@/lib/agents";
+import { useDragOverlay } from "@/lib/useDragOverlay";
+import { extractDroppedFolderPaths, openFoldersAsWorkspaces, OpenFoldersError } from "@/lib/openFolderWorkspace";
 
 const LOCAL = "__local__";
 
@@ -24,6 +28,8 @@ export function Dashboard({ onOpenProject, onOpenFolder, onAddSshHost }: Props) 
   const projects = useProjects((s) => s.projects);
   const createProject = useProjects((s) => s.create);
   const allWorkspaces = useWorkspaces((s) => s.workspaces);
+  const createWorkspace = useWorkspaces((s) => s.create);
+  const openWorkspace = useWorkspaces((s) => s.open);
   const sshHosts = useSshHosts((s) => s.hosts);
   const defaultAgentId = useSettings((s) => s.defaultAgentId);
 
@@ -31,6 +37,62 @@ export function Dashboard({ onOpenProject, onOpenFolder, onAddSshHost }: Props) 
   const [name, setName] = useState("");
   const [machine, setMachine] = useState(LOCAL);
   const [agentId, setAgentId] = useState<AgentId>(defaultAgentId);
+
+  const folderDrag = useDragOverlay();
+  // Tauri's own native drag-drop API (getCurrentWebview().onDragDropEvent)
+  // is unavailable here: dragDropEnabled is off in tauri.conf.json so that
+  // the file-explorer-to-terminal drag (#223) keeps working on Windows/
+  // WebView2, where enabling it disables in-page HTML5 drag-and-drop
+  // entirely. So this reads the OS drop through the ordinary browser drag
+  // events instead, the same as SessionPane's file drag — see
+  // extractDroppedFolderPaths for how the real filesystem path is read off
+  // of it.
+  const isFolderDrag = (e: React.DragEvent) => e.dataTransfer.types.includes("Files");
+  const handleDragEnter = (e: React.DragEvent) => {
+    if (!isFolderDrag(e)) return;
+    e.preventDefault();
+    folderDrag.enter();
+  };
+  const handleDragOver = (e: React.DragEvent) => {
+    if (!isFolderDrag(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+  };
+  const handleDragLeave = (e: React.DragEvent) => {
+    if (!isFolderDrag(e)) return;
+    folderDrag.leave();
+  };
+  const handleDrop = async (e: React.DragEvent) => {
+    if (!isFolderDrag(e)) return;
+    e.preventDefault();
+    folderDrag.reset();
+    const folders = extractDroppedFolderPaths(e.dataTransfer);
+    if (folders.length === 0) return;
+
+    let ids: string[];
+    try {
+      ids = await openFoldersAsWorkspaces(folders, defaultAgentId, createWorkspace);
+    } catch (err) {
+      const reason = err instanceof OpenFoldersError ? err.reason : err;
+      console.error("Could not open the dropped folder(s)", reason);
+      ids = err instanceof OpenFoldersError ? err.createdIds : [];
+      toast.error(
+        ids.length > 0 ? "Some dropped folders could not be opened" : "Could not open the dropped folder(s)",
+      );
+    }
+    if (!ids[0]) return;
+    try {
+      openWorkspace(ids[0]);
+    } catch (err) {
+      console.error("Could not open the created workspace", err);
+    }
+  };
+  const dropHandlers = {
+    onDragEnter: handleDragEnter,
+    onDragOver: handleDragOver,
+    onDragLeave: handleDragLeave,
+    onDrop: (e: React.DragEvent) => void handleDrop(e),
+  };
 
   const statsByProject = useMemo(() => {
     const map = new Map<string, { count: number; agents: AgentId[] }>();
@@ -63,7 +125,11 @@ export function Dashboard({ onOpenProject, onOpenFolder, onAddSshHost }: Props) 
 
   if (isFirstRun) {
     return (
-      <div className="flex h-full w-full flex-col items-start justify-center overflow-y-auto px-12 py-10">
+      <div
+        className="relative flex h-full w-full flex-col items-start justify-center overflow-y-auto px-12 py-10"
+        {...dropHandlers}
+      >
+        {folderDrag.active && <FolderDropOverlay />}
         <div className="flex max-w-md flex-col gap-3">
           <h1 className="text-2xl font-semibold tracking-tight">Atelier</h1>
           <p className="font-mono text-xs text-muted-foreground">
@@ -89,7 +155,8 @@ export function Dashboard({ onOpenProject, onOpenFolder, onAddSshHost }: Props) 
   }
 
   return (
-    <div className="flex h-full w-full flex-col overflow-y-auto px-12 py-10">
+    <div className="relative flex h-full w-full flex-col overflow-y-auto px-12 py-10" {...dropHandlers}>
+      {folderDrag.active && <FolderDropOverlay />}
       <h1
         className="mb-1 font-mono text-micro font-medium tracking-[0.25em] uppercase"
         style={{ color: "var(--primary-dim)" }}

@@ -8,7 +8,12 @@ vi.mock("@/store/workspaces", () => ({
   findOrCreateProjectByFolder: mockFindOrCreateProjectByFolder,
 }));
 
-import { openFolderAsWorkspace } from "./openFolderWorkspace";
+const mockAddFolder = vi.hoisted(() => vi.fn(() => Promise.resolve()));
+vi.mock("@/store/projects", () => ({
+  useProjects: { getState: () => ({ addFolder: mockAddFolder }) },
+}));
+
+import { openFolderAsWorkspace, openFoldersAsWorkspaces, extractDroppedFolderPaths, OpenFoldersError } from "./openFolderWorkspace";
 
 describe("openFolderAsWorkspace", () => {
   const createWorkspace = vi.fn(() => Promise.resolve("new-id"));
@@ -16,6 +21,7 @@ describe("openFolderAsWorkspace", () => {
   beforeEach(() => {
     openDialog.mockReset();
     mockFindOrCreateProjectByFolder.mockReset().mockResolvedValue("p1");
+    mockAddFolder.mockReset().mockResolvedValue(undefined);
     createWorkspace.mockReset().mockResolvedValue("new-id");
   });
 
@@ -45,5 +51,136 @@ describe("openFolderAsWorkspace", () => {
     const id = await openFolderAsWorkspace("claude", createWorkspace);
     expect(id).toBeUndefined();
     expect(createWorkspace).not.toHaveBeenCalled();
+  });
+});
+
+describe("openFoldersAsWorkspaces", () => {
+  const createWorkspace = vi.fn(() => Promise.resolve("new-id"));
+
+  beforeEach(() => {
+    mockFindOrCreateProjectByFolder.mockReset().mockResolvedValue("p1");
+    mockAddFolder.mockReset().mockResolvedValue(undefined);
+    createWorkspace.mockReset();
+    let n = 0;
+    createWorkspace.mockImplementation(() => Promise.resolve(`ws-${++n}`));
+  });
+
+  it("finds-or-creates a project from the first folder and creates one workspace for it", async () => {
+    const ids = await openFoldersAsWorkspaces(["/home/me/app"], "claude", createWorkspace);
+    expect(mockFindOrCreateProjectByFolder).toHaveBeenCalledWith("/home/me/app", "claude");
+    expect(mockAddFolder).not.toHaveBeenCalled();
+    expect(createWorkspace).toHaveBeenCalledWith({
+      name: "app",
+      folder: "/home/me/app",
+      agentId: "claude",
+      projectId: "p1",
+    });
+    expect(ids).toEqual(["ws-1"]);
+  });
+
+  it("puts every dropped folder in the same project, not one project per folder", async () => {
+    const ids = await openFoldersAsWorkspaces(["/root/a", "/root/b", "/root/c"], "claude", createWorkspace);
+
+    expect(mockFindOrCreateProjectByFolder).toHaveBeenCalledTimes(1);
+    expect(mockFindOrCreateProjectByFolder).toHaveBeenCalledWith("/root/a", "claude");
+    expect(mockAddFolder).toHaveBeenCalledWith("p1", "/root/b");
+    expect(mockAddFolder).toHaveBeenCalledWith("p1", "/root/c");
+    expect(createWorkspace).toHaveBeenCalledTimes(3);
+    expect(createWorkspace).toHaveBeenNthCalledWith(1, { name: "a", folder: "/root/a", agentId: "claude", projectId: "p1" });
+    expect(createWorkspace).toHaveBeenNthCalledWith(2, { name: "b", folder: "/root/b", agentId: "claude", projectId: "p1" });
+    expect(createWorkspace).toHaveBeenNthCalledWith(3, { name: "c", folder: "/root/c", agentId: "claude", projectId: "p1" });
+    expect(ids).toEqual(["ws-1", "ws-2", "ws-3"]);
+  });
+
+  it("returns an empty array without touching the project or creating anything", async () => {
+    const ids = await openFoldersAsWorkspaces([], "claude", createWorkspace);
+    expect(ids).toEqual([]);
+    expect(mockFindOrCreateProjectByFolder).not.toHaveBeenCalled();
+    expect(createWorkspace).not.toHaveBeenCalled();
+  });
+
+  it("throws OpenFoldersError carrying the ids already created when a later creation fails", async () => {
+    createWorkspace.mockReset();
+    createWorkspace.mockResolvedValueOnce("ws-1").mockRejectedValueOnce(new Error("disk full"));
+
+    const err = await openFoldersAsWorkspaces(["/root/a", "/root/b"], "claude", createWorkspace).catch((e) => e);
+
+    expect(err).toBeInstanceOf(OpenFoldersError);
+    expect((err as InstanceType<typeof OpenFoldersError>).createdIds).toEqual(["ws-1"]);
+  });
+
+  it("throws OpenFoldersError with no created ids when finding/creating the project itself fails", async () => {
+    mockFindOrCreateProjectByFolder.mockReset().mockRejectedValue(new Error("store unavailable"));
+
+    const err = await openFoldersAsWorkspaces(["/root/a"], "claude", createWorkspace).catch((e) => e);
+
+    expect(err).toBeInstanceOf(OpenFoldersError);
+    expect((err as InstanceType<typeof OpenFoldersError>).createdIds).toEqual([]);
+    expect(createWorkspace).not.toHaveBeenCalled();
+  });
+
+  it("throws OpenFoldersError with no created ids when addFolder fails partway through the remaining folders", async () => {
+    const reason = new Error("store unavailable");
+    mockAddFolder.mockReset().mockRejectedValue(reason);
+
+    const err = await openFoldersAsWorkspaces(["/root/a", "/root/b"], "claude", createWorkspace).catch((e) => e);
+
+    expect(err).toBeInstanceOf(OpenFoldersError);
+    expect((err as InstanceType<typeof OpenFoldersError>).createdIds).toEqual([]);
+    expect((err as InstanceType<typeof OpenFoldersError>).reason).toBe(reason);
+    expect(createWorkspace).not.toHaveBeenCalled();
+  });
+});
+
+describe("extractDroppedFolderPaths", () => {
+  type FakeItem = { path?: string; isDirectory?: boolean; kind?: "file" | "string" };
+
+  function fakeDataTransfer(fileItems: FakeItem[]): DataTransfer {
+    const items = fileItems.map((it) => ({
+      kind: it.kind ?? "file",
+      webkitGetAsEntry: it.isDirectory === undefined ? undefined : () => ({ isDirectory: it.isDirectory }),
+      getAsFile: () => (it.kind === "string" ? null : { path: it.path }),
+    }));
+    return { items } as unknown as DataTransfer;
+  }
+
+  it("returns the path of every dropped entry that has one", () => {
+    const dt = fakeDataTransfer([{ path: "/a" }, { path: "/b" }]);
+    expect(extractDroppedFolderPaths(dt)).toEqual(["/a", "/b"]);
+  });
+
+  it("skips entries with no path (non-filesystem drags)", () => {
+    const dt = fakeDataTransfer([{ path: "/a" }, {}, { path: "" }]);
+    expect(extractDroppedFolderPaths(dt)).toEqual(["/a"]);
+  });
+
+  it("returns an empty array when nothing was dropped", () => {
+    expect(extractDroppedFolderPaths(fakeDataTransfer([]))).toEqual([]);
+  });
+
+  it("drops an entry the Entries API positively identifies as a regular file", () => {
+    const dt = fakeDataTransfer([
+      { path: "/a-folder", isDirectory: true },
+      { path: "/a-file.txt", isDirectory: false },
+    ]);
+    expect(extractDroppedFolderPaths(dt)).toEqual(["/a-folder"]);
+  });
+
+  it("trusts the path when the Entries API is unavailable (no webkitGetAsEntry)", () => {
+    const dt = fakeDataTransfer([{ path: "/a" }]);
+    expect(extractDroppedFolderPaths(dt)).toEqual(["/a"]);
+  });
+
+  it("ignores non-file items (e.g. a text/uri-list flavor dragged alongside the files) without misaligning the rest", () => {
+    const dt = fakeDataTransfer([
+      { kind: "string" },
+      { path: "/a-folder", isDirectory: true },
+      { path: "/a-file.txt", isDirectory: false },
+    ]);
+    expect(extractDroppedFolderPaths(dt)).toEqual(["/a-folder"]);
+  });
+
+  it("skips items with no items list at all (dataTransfer.items undefined)", () => {
+    expect(extractDroppedFolderPaths({} as unknown as DataTransfer)).toEqual([]);
   });
 });
