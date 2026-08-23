@@ -1,3 +1,13 @@
+## [2.11.3](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.11.2...v2.11.3) (2026-08-23)
+
+### Bug Fixes
+
+* **desktop:** render the +/- origin glyph in the split diff view ([9870749](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/9870749d7eab7f3117b388ed80742e6ca9fdff08))
+
+### Documentation
+
+* **changelog:** sync v2.11.2 [skip ci] ([5c0569d](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/5c0569d10d22da820c7e5f1f9f70f0042d18772d))
+
 ## [2.11.2](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.11.1...v2.11.2) (2026-08-23)
 
 ### Bug Fixes
