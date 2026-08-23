@@ -1,3 +1,13 @@
+## [2.9.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.8.1...v2.9.0) (2026-08-23)
+
+### Features
+
+* **a11y:** add a screen reader mode toggle for the terminal ([b8cff3a](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/b8cff3a8a27004afed04788964dea20845a7cb04))
+
+### Documentation
+
+* **changelog:** sync v2.8.1 [skip ci] ([c616078](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/c6160784d33ecc6001f3175cb2c9707487fc477f))
+
 ## [2.8.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.8.0...v2.8.1) (2026-08-23)
 
 ### Bug Fixes
