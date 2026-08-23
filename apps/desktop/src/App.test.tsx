@@ -1213,6 +1213,46 @@ describe("workspace pane actions", () => {
     expect(screen.getByRole("button", { name: "Hide panel" })).toBeInTheDocument();
   });
 
+  it("toggles the panel on Ctrl+Shift+B", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    renderApp();
+    expect(screen.getByRole("button", { name: "Show panel" })).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: "B", ctrlKey: true, shiftKey: true });
+    expect(screen.getByRole("button", { name: "Hide panel" })).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: "B", ctrlKey: true, shiftKey: true });
+    expect(screen.getByRole("button", { name: "Show panel" })).toBeInTheDocument();
+  });
+
+  it("opens the panel on the Diff tab on Ctrl+Shift+D", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    renderApp();
+    expect(screen.getByRole("button", { name: "Show panel" })).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: "D", ctrlKey: true, shiftKey: true });
+
+    expect(screen.getByRole("button", { name: "Hide panel" })).toBeInTheDocument();
+    expect(useSettings.getState().layout.panelActiveTabByWorkspace[WORKBENCH.id]).toBe("diff");
+  });
+
+  it("opens the panel on the Files tab on Ctrl+Shift+F", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    renderApp();
+    expect(screen.getByRole("button", { name: "Show panel" })).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: "F", ctrlKey: true, shiftKey: true });
+
+    expect(screen.getByRole("button", { name: "Hide panel" })).toBeInTheDocument();
+    expect(useSettings.getState().layout.panelActiveTabByWorkspace[WORKBENCH.id]).toBe("files");
+  });
+
   it("does not uncollapse the panel merely from switching to a workspace with a different panelRevealRequest count", () => {
     const OTHER_WORKBENCH = { ...WORKBENCH, id: "ws2" };
     mockStore.workspaces = [WORKBENCH, OTHER_WORKBENCH];

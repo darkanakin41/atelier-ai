@@ -43,6 +43,13 @@ describe("ShortcutsModal", () => {
     expect(screen.getByText("Jump to a workspace by name (when focused)")).toBeInTheDocument();
   });
 
+  it("lists the workspace panel shortcuts (#287)", () => {
+    render(<ShortcutsModal open onClose={() => {}} />);
+    expect(screen.getByText("Toggle workspace panel")).toBeInTheDocument();
+    expect(screen.getByText("Open panel on the Diff tab")).toBeInTheDocument();
+    expect(screen.getByText("Open panel on the Files tab")).toBeInTheDocument();
+  });
+
   it("renders nothing when closed", () => {
     render(<ShortcutsModal open={false} onClose={() => {}} />);
     expect(screen.queryByText("Keyboard Shortcuts")).not.toBeInTheDocument();

@@ -37,6 +37,8 @@ function makeOptions(overrides: Partial<Parameters<typeof useGlobalShortcuts>[0]
     setPaletteOpen: vi.fn(),
     setResizeMode: vi.fn(),
     setFullscreenSessionId: vi.fn(),
+    togglePanel: vi.fn(),
+    openPanelTab: vi.fn(),
     ...overrides,
   };
 }
@@ -83,6 +85,27 @@ describe("useGlobalShortcuts", () => {
     window.removeEventListener("focus-sidebar", listener);
     expect(handled).toBe(true);
     expect(listener).toHaveBeenCalledOnce();
+  });
+
+  it("toggles the panel on Ctrl+Shift+B", () => {
+    const { result } = render();
+    const handled = result.current(new KeyboardEvent("keydown", { key: "B", ctrlKey: true, shiftKey: true }));
+    expect(handled).toBe(true);
+    expect(options.togglePanel).toHaveBeenCalledOnce();
+  });
+
+  it("opens the panel on the Diff tab on Ctrl+Shift+D", () => {
+    const { result } = render();
+    const handled = result.current(new KeyboardEvent("keydown", { key: "D", ctrlKey: true, shiftKey: true }));
+    expect(handled).toBe(true);
+    expect(options.openPanelTab).toHaveBeenCalledWith("diff");
+  });
+
+  it("opens the panel on the Files tab on Ctrl+Shift+F", () => {
+    const { result } = render();
+    const handled = result.current(new KeyboardEvent("keydown", { key: "F", ctrlKey: true, shiftKey: true }));
+    expect(handled).toBe(true);
+    expect(options.openPanelTab).toHaveBeenCalledWith("files");
   });
 
   it("jumps to the next blocked session on Ctrl+Enter", () => {
@@ -205,6 +228,22 @@ describe("useGlobalShortcuts", () => {
       result.current(new KeyboardEvent("keydown", { key: "ArrowRight", ctrlKey: true, altKey: true }));
       result.current(new KeyboardEvent("keydown", { key: "ArrowDown", ctrlKey: true, altKey: true }));
       expect(options.splitPane).not.toHaveBeenCalled();
+    });
+
+    it("does not toggle the panel on Ctrl+Shift+B", () => {
+      const { result } = render();
+      const handled = result.current(new KeyboardEvent("keydown", { key: "B", ctrlKey: true, shiftKey: true }));
+      expect(handled).toBe(false);
+      expect(options.togglePanel).not.toHaveBeenCalled();
+    });
+
+    it("does not open the panel on Ctrl+Shift+D/F", () => {
+      const { result } = render();
+      const handledD = result.current(new KeyboardEvent("keydown", { key: "D", ctrlKey: true, shiftKey: true }));
+      const handledF = result.current(new KeyboardEvent("keydown", { key: "F", ctrlKey: true, shiftKey: true }));
+      expect(handledD).toBe(false);
+      expect(handledF).toBe(false);
+      expect(options.openPanelTab).not.toHaveBeenCalled();
     });
   });
 
