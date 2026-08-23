@@ -32,6 +32,12 @@ type SidebarProps = {
   onOpenProject: (projectId: string) => void;
   blockedSessionCount: number;
   onGoToNextBlocked: () => void;
+  // Mirrors mainView.kind === "workspace" in App — also true for the
+  // no-active-workspace Dashboard fallback, but activeId is null there so no
+  // row can match it anyway. The active workspace should only be highlighted
+  // while its pane tree is actually in view, not while Settings/Dashboard/a
+  // Project screen covers it.
+  isWorkspaceView: boolean;
 };
 
 export function Sidebar({
@@ -42,6 +48,7 @@ export function Sidebar({
   onOpenProject,
   blockedSessionCount,
   onGoToNextBlocked,
+  isWorkspaceView,
 }: SidebarProps) {
   const workspaces = useWorkspaces((s) => s.workspaces);
   const activeId = useWorkspaces((s) => s.activeId);
@@ -70,7 +77,7 @@ export function Sidebar({
       <WorkspaceRow
         key={ws.id}
         workspace={ws}
-        active={ws.id === activeId}
+        active={ws.id === activeId && isWorkspaceView}
         sessionCount={sessions.length}
         status={status}
         blockedCount={countByStatus(sessions, "blocked")}
@@ -118,7 +125,7 @@ export function Sidebar({
   if (collapsed) {
     const renderAvatar = (ws: Workspace) => {
       const status = statusOf(ws);
-      const active = ws.id === activeId;
+      const active = ws.id === activeId && isWorkspaceView;
       const blocked = blockedCountOf(ws);
       return (
         <ContextMenu key={ws.id}>

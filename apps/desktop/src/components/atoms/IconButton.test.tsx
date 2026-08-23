@@ -82,6 +82,25 @@ describe("IconButton", () => {
     expect(screen.getByRole("button", { name: "Close" }).querySelector('span[aria-hidden="true"]')).toBeNull();
   });
 
+  it("does not set aria-current by default", () => {
+    render(<IconButton icon={X} label="Close" />);
+    expect(screen.getByRole("button", { name: "Close" })).not.toHaveAttribute("aria-current");
+  });
+
+  it("marks the button current and styles it distinctly when active", () => {
+    render(<IconButton icon={X} label="Close" active />);
+    const button = screen.getByRole("button", { name: "Close" });
+    expect(button).toHaveAttribute("aria-current", "true");
+    expect(button).toHaveClass("bg-primary/10", "text-primary");
+  });
+
+  it("omits aria-current and applies no active styling when active is false", () => {
+    render(<IconButton icon={X} label="Close" active={false} />);
+    const button = screen.getByRole("button", { name: "Close" });
+    expect(button).not.toHaveAttribute("aria-current");
+    expect(button).not.toHaveClass("bg-primary/10");
+  });
+
   it("forwards a ref to the underlying button element", () => {
     let ref: HTMLButtonElement | null = null;
     render(
