@@ -4,12 +4,19 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { toast } from "sonner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { IconButton } from "@/components/atoms/IconButton";
-import { useWorkspaces, findOrCreateProjectByFolder } from "@/store/workspaces";
+import { useWorkspaces } from "@/store/workspaces";
 import { AGENTS, type AgentId } from "@/lib/agents";
 
 const WORKSPACE_FILE_FILTER = { name: "Atelier Workspace", extensions: ["json"] };
 
-export function ImportWorkspaceButton() {
+type Props = {
+  // The project this import is scoped to — ImportWorkspaceButton lives inside
+  // ProjectScreen (#275), so the imported workspace always joins the project
+  // the user is currently looking at, regardless of the file's own folder.
+  projectId: string;
+};
+
+export function ImportWorkspaceButton({ projectId }: Props) {
   const create = useWorkspaces((s) => s.create);
   const openWorkspace = useWorkspaces((s) => s.open);
 
@@ -56,7 +63,6 @@ export function ImportWorkspaceButton() {
         : undefined;
     const cleanEnv = filteredEnv && Object.keys(filteredEnv).length > 0 ? filteredEnv : undefined;
     const resolvedRemoteHost = typeof remoteHost === "string" ? remoteHost : undefined;
-    const projectId = await findOrCreateProjectByFolder(folder, agentId as AgentId, resolvedRemoteHost);
     const id = await create({
       name,
       folder,

@@ -13,6 +13,9 @@ beforeAll(() => {
 const mockOpenDialog = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: mockOpenDialog }));
 
+const mockInvoke = vi.hoisted(() => vi.fn());
+vi.mock("@tauri-apps/api/core", () => ({ invoke: mockInvoke }));
+
 const { toastSuccess, toastError } = vi.hoisted(() => ({ toastSuccess: vi.fn(), toastError: vi.fn() }));
 vi.mock("sonner", () => ({ toast: { success: toastSuccess, error: toastError } }));
 
@@ -36,6 +39,7 @@ const mockWorkspacesState = vi.hoisted(() => ({
   history: [] as MockSnapshot[],
   layouts: {} as Record<string, unknown>,
   create: vi.fn(),
+  open: vi.fn(),
   addSession: vi.fn(),
   removeHistoryEntry: vi.fn(),
 }));
@@ -167,6 +171,12 @@ describe("ProjectScreen", () => {
     expect(screen.queryByText("Other project ws")).not.toBeInTheDocument();
     await user.click(screen.getByText("Main"));
     expect(DEFAULT_PROPS.onOpenWorkspace).toHaveBeenCalledWith("ws-1");
+  });
+
+  it("renders Import workspace next to New workspace in the Workspaces section (#275)", () => {
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+    expect(screen.getByRole("button", { name: "Import workspace" })).toBeInTheDocument();
+    expect(screen.getByText("New workspace")).toBeInTheDocument();
   });
 
   it("disables Delete project while it has workspaces", () => {

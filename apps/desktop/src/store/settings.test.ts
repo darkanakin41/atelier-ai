@@ -112,6 +112,7 @@ describe("useSettings.update", () => {
       defaultLaunchOptions: { model: "sonnet", planMode: false },
       previewBrowserPath: undefined,
       telemetryEnabled: false,
+      lastSeenVersion: undefined,
     });
   });
 
@@ -226,5 +227,25 @@ describe("previewBrowserPath", () => {
     mockGet.mockResolvedValueOnce({ previewBrowserPath: "C:\\saved\\msedge.exe" });
     await useSettings.getState().load();
     expect(useSettings.getState().previewBrowserPath).toBe("C:\\saved\\msedge.exe");
+  });
+});
+
+describe("lastSeenVersion", () => {
+  it("defaults to undefined", () => {
+    expect(useSettings.getState().lastSeenVersion).toBeUndefined();
+  });
+
+  it("persists lastSeenVersion through update()", async () => {
+    mockSet.mockResolvedValue(undefined);
+    mockSave.mockResolvedValue(undefined);
+    await useSettings.getState().update({ lastSeenVersion: "2.0.16" });
+    expect(useSettings.getState().lastSeenVersion).toBe("2.0.16");
+    expect(mockSet).toHaveBeenCalledWith("settings", expect.objectContaining({ lastSeenVersion: "2.0.16" }));
+  });
+
+  it("restores a saved lastSeenVersion on load()", async () => {
+    mockGet.mockResolvedValueOnce({ lastSeenVersion: "2.0.15" });
+    await useSettings.getState().load();
+    expect(useSettings.getState().lastSeenVersion).toBe("2.0.15");
   });
 });

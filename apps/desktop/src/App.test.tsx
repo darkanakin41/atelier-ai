@@ -4,6 +4,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, act, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useNotifications } from "@/store/notifications";
+import { CHANGELOG_ENTRIES } from "@/lib/changelog";
 
 // --- Tauri stubs ---
 const winApi = vi.hoisted(() => ({
@@ -127,9 +128,14 @@ vi.mock("@/store/sessionMru", () => ({
   ),
 }));
 
+const mockSettingsStore = vi.hoisted(() => ({
+  load: vi.fn(),
+  terminalFontSize: 13,
+  terminalTheme: "default",
+  lastSeenVersion: undefined as string | undefined,
+}));
 vi.mock("@/store/settings", () => ({
-  useSettings: (sel: (s: { load: ReturnType<typeof vi.fn>; terminalFontSize: number; terminalTheme: string }) => unknown) =>
-    sel({ load: vi.fn(), terminalFontSize: 13, terminalTheme: "default" }),
+  useSettings: (sel: (s: typeof mockSettingsStore) => unknown) => sel(mockSettingsStore),
 }));
 
 const mockClaudeAccounts = vi.hoisted(() => ({ hostActiveAccount: {} as Record<string, string> }));
@@ -319,6 +325,7 @@ beforeEach(() => {
   mockStore.blockedQueue = [];
   mockStore.focusNextBlockedSession.mockReset();
   mockStore.focusPreviousBlockedSession.mockReset();
+  mockSettingsStore.lastSeenVersion = undefined;
   mockClaudeAccounts.hostActiveAccount = {};
   mockClaudeAccountsLib.listLocalAccounts.mockReset().mockResolvedValue([]);
   mockClaudeAccountsLib.listRemoteAccounts.mockReset().mockResolvedValue([]);
@@ -1516,6 +1523,33 @@ describe("custom title bar", () => {
     expect(helpIdx).toBeGreaterThanOrEqual(0);
     expect(minimizeIdx).toBeGreaterThan(helpIdx);
   });
+
+  it("orders the right cluster: blocked chip > notifications > settings > help > window controls (#275)", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.blockedSessionCount = 2;
+    render(<App />);
+    const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
+    const buttons = Array.from(header.querySelectorAll("button"));
+    const blockedIdx = buttons.findIndex((b) => (b.textContent ?? "").includes("need"));
+    const labels = buttons.map((b) => b.getAttribute("aria-label"));
+    const notificationsIdx = labels.indexOf("Notifications");
+    const settingsIdx = labels.indexOf("Settings");
+    const helpIdx = labels.indexOf("Keyboard shortcuts");
+    const minimizeIdx = labels.indexOf("Minimize");
+    expect(blockedIdx).toBeGreaterThanOrEqual(0);
+    expect(notificationsIdx).toBeGreaterThan(blockedIdx);
+    expect(settingsIdx).toBeGreaterThan(notificationsIdx);
+    expect(helpIdx).toBeGreaterThan(settingsIdx);
+    expect(minimizeIdx).toBeGreaterThan(helpIdx);
+  });
+
+  it("no longer renders ImportWorkspaceButton or a standalone version chip in the header", () => {
+    render(<App />);
+    const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
+    expect(within(header).queryByRole("button", { name: "Import workspace" })).not.toBeInTheDocument();
+    expect(within(header).queryByRole("button", { name: /^v\d/ })).not.toBeInTheDocument();
+  });
 });
 
 describe("navbar — Settings and version buttons", () => {
@@ -1526,11 +1560,20 @@ describe("navbar — Settings and version buttons", () => {
     expect(screen.getByTestId("settings-screen").getAttribute("data-active-tab")).toBe("general");
   });
 
-  it("clicking the version button opens Settings on the about tab", () => {
+  it("shows a dot on the Settings gear when the current version hasn't been seen yet", () => {
+    mockSettingsStore.lastSeenVersion = "0.0.0-not-current";
     render(<App />);
     const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
-    fireEvent.click(within(header).getByRole("button", { name: /^v\d/ }));
-    expect(screen.getByTestId("settings-screen").getAttribute("data-active-tab")).toBe("about");
+    const settingsButton = within(header).getByRole("button", { name: "Settings" });
+    expect(settingsButton.querySelector('span[aria-hidden="true"]')).not.toBeNull();
+  });
+
+  it("hides the dot on the Settings gear once the current version has been seen", () => {
+    mockSettingsStore.lastSeenVersion = CHANGELOG_ENTRIES[0]?.version;
+    render(<App />);
+    const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
+    const settingsButton = within(header).getByRole("button", { name: "Settings" });
+    expect(settingsButton.querySelector('span[aria-hidden="true"]')).toBeNull();
   });
 
   it("clicking the sidebar-collapse toggle in the navbar flips the sidebar between expanded and collapsed", () => {

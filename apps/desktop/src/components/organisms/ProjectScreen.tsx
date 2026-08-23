@@ -13,6 +13,7 @@ import { FormRow, formRowLabelId } from "@/components/molecules/FormRow";
 import { AgentPicker } from "@/components/molecules/AgentPicker";
 import { RecentCard } from "@/components/molecules/RecentCard";
 import { RemoteFolderPicker } from "@/components/RemoteFolderPicker";
+import { ImportWorkspaceButton } from "@/components/atoms/ImportWorkspaceButton";
 import { useProjects } from "@/store/projects";
 import { useWorkspaces } from "@/store/workspaces";
 import { basename } from "@/lib/basename";
@@ -236,10 +237,13 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace }: Props) {
             <Eyebrow as="h2" tone="section">
               Workspaces ({workspaces.length})
             </Eyebrow>
-            <Button variant="outline" size="sm" onClick={() => setCreatingWorkspace((v) => !v)} className="gap-1.5">
-              <Plus className="size-3.5" />
-              New workspace
-            </Button>
+            <div className="flex items-center gap-1.5">
+              <ImportWorkspaceButton projectId={proj.id} />
+              <Button variant="outline" size="sm" onClick={() => setCreatingWorkspace((v) => !v)} className="gap-1.5">
+                <Plus className="size-3.5" />
+                New workspace
+              </Button>
+            </div>
           </div>
 
           {creatingWorkspace && (

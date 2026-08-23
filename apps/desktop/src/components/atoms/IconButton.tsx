@@ -9,6 +9,9 @@ type Props = {
   icon: LucideIcon;
   label: string;
   size?: IconButtonSize;
+  // Small indicator dot (e.g. "there's something new here") anchored to the
+  // button's top-right corner.
+  dot?: boolean;
 } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, "title" | "aria-label">;
 
 // xs/sm stay visually small (compact toolbars), so their hit area is grown past
@@ -32,7 +35,7 @@ const SIZE_STYLES: Record<IconButtonSize, { box: string; icon: string }> = {
 };
 
 export const IconButton = forwardRef<HTMLButtonElement, Props>(function IconButton(
-  { icon: Icon, label, size = "xs", className, ...rest },
+  { icon: Icon, label, size = "xs", dot, className, ...rest },
   ref,
 ) {
   const { box, icon } = SIZE_STYLES[size];
@@ -42,13 +45,14 @@ export const IconButton = forwardRef<HTMLButtonElement, Props>(function IconButt
       type="button"
       aria-label={label}
       className={cn(
-        "shrink-0 rounded transition-colors disabled:opacity-30 disabled:hover:bg-transparent",
+        "relative shrink-0 rounded transition-colors disabled:opacity-30 disabled:hover:bg-transparent",
         box,
         className,
       )}
       {...rest}
     >
       <Icon className={icon} />
+      {dot && <span aria-hidden="true" className="absolute right-0.5 top-0.5 size-1.5 rounded-full bg-primary" />}
     </button>
   );
 });

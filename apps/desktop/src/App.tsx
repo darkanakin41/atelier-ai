@@ -6,16 +6,14 @@ import {
   useSensors,
   type DragEndEvent,
 } from "@dnd-kit/core";
-import { Plus, SquareTerminal, PanelRightClose, PanelRightOpen, PanelLeftClose, PanelLeftOpen, LayoutDashboard, CircleHelp, Globe, Settings, Tag } from "lucide-react";
+import { Plus, SquareTerminal, PanelRightClose, PanelRightOpen, PanelLeftClose, PanelLeftOpen, LayoutDashboard, CircleHelp, Globe, Settings } from "lucide-react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/atoms/IconButton";
 import { Toaster } from "@/components/ui/sonner";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { Sidebar } from "@/components/Sidebar";
 import { cn } from "@/lib/utils";
 import { ATTENTION_BUTTON_CLASSES } from "@/lib/attentionButtonClasses";
-import { ImportWorkspaceButton } from "@/components/atoms/ImportWorkspaceButton";
 import { WorkspacePanel } from "@/components/WorkspacePanel";
 import { ResizeHandle } from "@/components/atoms/ResizeHandle";
 import { useThemeVars } from "@/lib/useThemeVars";
@@ -108,8 +106,10 @@ function App() {
   const jumpToSession = useWorkspaces((s) => s.jumpToSession);
   const createWorkspace = useWorkspaces((s) => s.create);
   const defaultAgentId = useSettings((s) => s.defaultAgentId);
+  const lastSeenVersion = useSettings((s) => s.lastSeenVersion);
   const blockedSessionCount = useBlockedSessionCount();
   const currentVersion = CHANGELOG_ENTRIES[0]?.version;
+  const hasNewVersion = !!currentVersion && lastSeenVersion !== currentVersion;
 
   const activeWorkspace = useActiveWorkspace();
   const activeLayout = useActiveLayout();
@@ -493,64 +493,46 @@ function App() {
         </div>
 
         <div className="flex items-center gap-1.5">
-          <ImportWorkspaceButton />
-          <div className="ml-0.5 flex items-center gap-1.5 border-l border-border/60 pl-1.5">
-            {blockedSessionCount > 0 && (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <button
-                    type="button"
-                    onClick={focusNextBlockedSession}
-                    className={cn(ATTENTION_BUTTON_CLASSES, "rounded-full px-2 py-0.5")}
-                  >
-                    {blockedSessionCount} need{blockedSessionCount === 1 ? "s" : ""} you
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent>Cycle to the next session that needs you</TooltipContent>
-              </Tooltip>
-            )}
-            <NotificationCenter />
+          {blockedSessionCount > 0 && (
             <Tooltip>
               <TooltipTrigger asChild>
-                <IconButton
-                  size="lg"
-                  icon={CircleHelp}
-                  label="Keyboard shortcuts"
-                  onClick={() => setShortcutsOpen(true)}
-                />
+                <button
+                  type="button"
+                  onClick={focusNextBlockedSession}
+                  className={cn(ATTENTION_BUTTON_CLASSES, "rounded-full px-2 py-0.5")}
+                >
+                  {blockedSessionCount} need{blockedSessionCount === 1 ? "s" : ""} you
+                </button>
               </TooltipTrigger>
-              <TooltipContent>Keyboard shortcuts (?)</TooltipContent>
+              <TooltipContent>Cycle to the next session that needs you</TooltipContent>
             </Tooltip>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <IconButton
-                  size="lg"
-                  icon={Settings}
-                  label="Settings"
-                  onClick={() => openSettings()}
-                />
-              </TooltipTrigger>
-              <TooltipContent>Settings</TooltipContent>
-            </Tooltip>
-            {currentVersion && (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => openSettings("about")}
-                    className="gap-1.5 px-2"
-                  >
-                    <Tag className="size-4" />
-                    <span className="font-mono text-micro tracking-wider">v{currentVersion}</span>
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>Version {currentVersion} — What's new</TooltipContent>
-              </Tooltip>
-            )}
-            <div className="ml-1 border-l border-border/60 pl-1">
-              <WindowControls />
-            </div>
+          )}
+          <NotificationCenter />
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <IconButton
+                size="lg"
+                icon={Settings}
+                label="Settings"
+                dot={hasNewVersion}
+                onClick={() => openSettings()}
+              />
+            </TooltipTrigger>
+            <TooltipContent>Settings{hasNewVersion ? ` — what's new in v${currentVersion}` : ""}</TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <IconButton
+                size="lg"
+                icon={CircleHelp}
+                label="Keyboard shortcuts"
+                onClick={() => setShortcutsOpen(true)}
+              />
+            </TooltipTrigger>
+            <TooltipContent>Keyboard shortcuts (?)</TooltipContent>
+          </Tooltip>
+          <div className="ml-1 border-l border-border/60 pl-1">
+            <WindowControls />
           </div>
         </div>
       </header>
