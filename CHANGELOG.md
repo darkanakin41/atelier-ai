@@ -1,3 +1,13 @@
+## [2.10.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.9.1...v2.10.0) (2026-08-23)
+
+### Features
+
+* **explorer:** add context-menu actions for file rows ([301d340](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/301d34029357c0862da6269caa9badae45de8451))
+
+### Documentation
+
+* **changelog:** sync v2.9.1 [skip ci] ([8faf963](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/8faf9632bc7ac2c86c79fcd58070197d7c82d091))
+
 ## [2.9.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.9.0...v2.9.1) (2026-08-23)
 
 ### Bug Fixes
