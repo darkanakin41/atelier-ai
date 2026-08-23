@@ -9,8 +9,18 @@ import { ConsoleCard } from "@/components/atoms/ConsoleCard";
 import { ConsoleCardHeader } from "@/components/atoms/ConsoleCardHeader";
 import { DiffStatCounts } from "@/components/atoms/DiffStatCounts";
 import { IconButton } from "@/components/atoms/IconButton";
+import { ResizeHandle } from "@/components/atoms/ResizeHandle";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatRelativeTime } from "@/lib/time";
+import { useElementWidth } from "@/lib/useElementWidth";
+
+// Below this, a split view's two code columns (plus the file list) truncate
+// every line — force unified rendering and disable the toggle rather than
+// let the mode render as unusable garbage.
+const SPLIT_MIN_WIDTH = 700;
+const FILE_LIST_MIN_WIDTH = 180;
+const FILE_LIST_MAX_WIDTH = 240;
+const FILE_LIST_DEFAULT_WIDTH = 210;
 
 type Props = {
   files: FileDiff[] | null;
@@ -31,6 +41,13 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
   const list = files ?? [];
   const [selectedPath, setSelectedPath] = useState<string | null>(list[0]?.path ?? null);
   const [layout, setLayout] = useState<"unified" | "split">("unified");
+  const [fileListWidth, setFileListWidth] = useState(FILE_LIST_DEFAULT_WIDTH);
+  const [contentRef, contentWidth] = useElementWidth<HTMLDivElement>();
+  // A width of exactly 0 means the content area is hidden (e.g. a background
+  // tab) rather than genuinely too narrow — treat it like "unmeasured" so
+  // switching tabs doesn't flash split into disabled for a frame.
+  const isTooNarrowForSplit = contentWidth !== null && contentWidth > 0 && contentWidth < SPLIT_MIN_WIDTH;
+  const effectiveLayout = isTooNarrowForSplit ? "unified" : layout;
 
   useEffect(() => {
     if (!list.some((f) => f.path === selectedPath)) {
@@ -143,8 +160,8 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
           <p className="text-center font-mono text-micro text-subtle-foreground">No changes.</p>
         </div>
       ) : (
-        <div className="flex min-h-0 flex-1 gap-3">
-          <ConsoleCard className="flex w-1/3 shrink-0 flex-col">
+        <div ref={contentRef} className="flex min-h-0 flex-1 gap-1">
+          <ConsoleCard data-testid="diff-file-list" className="flex shrink-0 flex-col" style={{ width: fileListWidth }}>
             <ConsoleCardHeader className="flex shrink-0 items-center justify-between" label="Files">
               <DiffStatCounts added={totals.added} removed={totals.removed} data-testid="diff-total-stat" />
             </ConsoleCardHeader>
@@ -163,16 +180,27 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
               ))}
             </div>
           </ConsoleCard>
+          <ResizeHandle
+            onResize={(delta) =>
+              setFileListWidth((w) => Math.max(FILE_LIST_MIN_WIDTH, Math.min(FILE_LIST_MAX_WIDTH, w + delta)))
+            }
+          />
           <ConsoleCard className="flex min-w-0 flex-1 flex-col">
             <ConsoleCardHeader className="flex shrink-0 justify-end">
-              <SegmentedControl value={layout} options={["unified", "split"]} onChange={setLayout} />
+              <SegmentedControl
+                value={effectiveLayout}
+                options={["unified", "split"]}
+                onChange={setLayout}
+                disabledOptions={isTooNarrowForSplit ? ["split"] : undefined}
+                disabledReason="Panel too narrow for split view"
+              />
             </ConsoleCardHeader>
             {selected.hunks.length === 0 ? (
               <div className="flex-1 overflow-y-auto">
                 <p className="px-4 py-3 font-mono text-micro text-subtle-foreground">No hunks (rename only).</p>
               </div>
             ) : (
-              <DiffHunkList hunks={selected.hunks} layout={layout} path={selected.path} />
+              <DiffHunkList hunks={selected.hunks} layout={effectiveLayout} path={selected.path} />
             )}
           </ConsoleCard>
         </div>
