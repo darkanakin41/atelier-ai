@@ -10,10 +10,25 @@ const ROOT_ENTRIES = [
   { name: "package.json", is_dir: false },
 ];
 
-const NESTED_ENTRIES = [
+const SRC_ENTRIES = [
   { name: "components", is_dir: true },
   { name: "index.ts", is_dir: false },
 ];
+
+const COMPONENTS_ENTRIES = [
+  { name: "Foo.tsx", is_dir: false },
+];
+
+function readDir(args?: Record<string, unknown>) {
+  switch (args?.folder) {
+    case "/home/user/project/src":
+      return SRC_ENTRIES;
+    case "/home/user/project/src/components":
+      return COMPONENTS_ENTRIES;
+    default:
+      return ROOT_ENTRIES;
+  }
+}
 
 const meta = {
   title: "Organisms/FileExplorer",
@@ -21,14 +36,12 @@ const meta = {
   tags: ["autodocs"],
   args: {
     folder: "/home/user/project",
-    currentPath: [],
-    onNavigate: fn(),
     onFileSelect: fn(),
   },
   parameters: { layout: "padded" },
   decorators: [
     (Story) => {
-      mockTauriInvoke({ local_read_dir: () => ROOT_ENTRIES });
+      mockTauriInvoke({ local_read_dir: readDir });
       return (
         <div className="h-96 w-72 border border-border">
           <Story />
@@ -53,12 +66,8 @@ export const WithRecentFiles: Story = {
   },
 };
 
-export const NestedFolder: Story = {
-  args: { currentPath: ["src", "components"] },
-  decorators: [
-    (Story) => {
-      mockTauriInvoke({ local_read_dir: () => NESTED_ENTRIES });
-      return <Story />;
-    },
-  ],
+// A file nested two levels deep is selected — the header breadcrumb shows
+// its ancestors; clicking one expands the tree down to it.
+export const NestedSelection: Story = {
+  args: { selectedPath: "/home/user/project/src/components/Foo.tsx" },
 };

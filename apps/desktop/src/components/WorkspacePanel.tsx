@@ -100,7 +100,6 @@ export function WorkspacePanel({
   const installSkill = useSkills((s) => s.install);
   const updateSkill = useSkills((s) => s.update);
   const uploadSkill = useSkills((s) => s.upload);
-  const [filesCurrentPath, setFilesCurrentPath] = useState<string[]>([]);
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set(["make"]));
 
   const recentFiles = useRecentFiles((s) => s.files[workspaceId]) ?? [];
@@ -229,7 +228,6 @@ export function WorkspacePanel({
   useEffect(() => {
     setFilter("");
     setSelectedSkill(null);
-    setFilesCurrentPath([]);
     setCollapsedGroups(new Set(["make"]));
     setMakeSection(idle());
     setGitStatus({});
@@ -499,8 +497,6 @@ export function WorkspacePanel({
             key={`${activeRoot}:${remoteHost ?? ""}`}
             folder={activeRoot}
             remoteHost={remoteHost}
-            currentPath={filesCurrentPath}
-            onNavigate={setFilesCurrentPath}
             onFileSelect={(f) => {
               openFile(workspaceId, f);
               addRecentFile(workspaceId, f);
