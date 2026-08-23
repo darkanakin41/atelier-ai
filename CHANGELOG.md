@@ -1,3 +1,13 @@
+## [2.6.6](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.6.5...v2.6.6) (2026-08-23)
+
+### Bug Fixes
+
+* **desktop:** indicate in the chrome when Settings or a Project screen is open ([8fcb976](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/8fcb9766fdd22f01fd812dca71e3ff5b6fa88742))
+
+### Documentation
+
+* **changelog:** sync v2.6.5 [skip ci] ([4d71e6f](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/4d71e6fd5d6b4e9a4248c20cf7712f397bb4b380))
+
 ## [2.6.5](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.6.4...v2.6.5) (2026-08-23)
 
 ### Bug Fixes
