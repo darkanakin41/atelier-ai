@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { computeDiffStat, type DiffScope, type FileDiff } from "@/lib/gitDiff";
 import type { SectionState } from "@/components/WorkspacePanel";
@@ -20,12 +20,14 @@ type Props = {
   onScopeChange: (scope: DiffScope) => void;
   updatedAt: number | null;
   onRefresh: () => void;
+  onOpenFile?: (path: string) => void;
+  selectRequest?: { path: string; token: number } | null;
 };
 
 const SCOPE_OPTIONS = ["all", "staged", "unstaged"] as const;
 const SCOPE_LABELS: Record<DiffScope, string> = { all: "All", staged: "Staged", unstaged: "Unstaged" };
 
-export function DiffPanel({ files, status, error, scope, onScopeChange, updatedAt, onRefresh }: Props) {
+export function DiffPanel({ files, status, error, scope, onScopeChange, updatedAt, onRefresh, onOpenFile, selectRequest }: Props) {
   const list = files ?? [];
   const [selectedPath, setSelectedPath] = useState<string | null>(list[0]?.path ?? null);
   const [layout, setLayout] = useState<"unified" | "split">("unified");
@@ -35,6 +37,58 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
       setSelectedPath(list[0]?.path ?? null);
     }
   }, [list, selectedPath]);
+
+  // Selecting a file from outside (e.g. the explorer's "Show diff" action) is
+  // a request keyed by `token`. It retries across renders rather than firing
+  // once on token change, because the list on screen when the request arrives
+  // is essentially always stale for it: `jumpToDiff` sets the scope, the tab,
+  // and this request all in the same commit, and per React's child-before-
+  // parent effect order, this effect runs before the *parent* effect that
+  // actually kicks off the new fetch. So "not found in the list/status I see
+  // when the request first arrives" must never be read as "give up" — only a
+  // *settlement that happens after arrival* is a real answer:
+  //   - a new `files` array identity landing (the parent reuses the previous
+  //     array by reference while a refetch is in flight — see
+  //     WorkspacePanel's `data: prev.data` — so a fresh identity means a
+  //     fetch actually completed since this request arrived), or
+  //   - the fetch erroring *after* having been observed in flight (`status`
+  //     passing through "loading") since the request arrived — an error
+  //     already in progress when the request arrives is just as stale as an
+  //     old file list and must wait for the request's own fetch, not the
+  //     leftover one.
+  // `resolvedToken`/`pendingSelect` are both cleared whenever the parent
+  // retracts the request (selectRequest becomes null, e.g. on a workspace
+  // switch) so a *new* request never inherits a stale ref from an unrelated
+  // jump that reused the same token number.
+  const resolvedToken = useRef<number | null>(null);
+  const pendingSelect = useRef<{ token: number; seenFiles: FileDiff[] | null; sawLoading: boolean } | null>(null);
+  useEffect(() => {
+    if (!selectRequest) {
+      resolvedToken.current = null;
+      pendingSelect.current = null;
+      return;
+    }
+    if (resolvedToken.current === selectRequest.token) return;
+
+    if (pendingSelect.current?.token !== selectRequest.token) {
+      pendingSelect.current = { token: selectRequest.token, seenFiles: files, sawLoading: false };
+    }
+    if (status === "loading") pendingSelect.current.sawLoading = true;
+
+    if (list.some((f) => f.path === selectRequest.path)) {
+      resolvedToken.current = selectRequest.token;
+      pendingSelect.current = null;
+      setSelectedPath(selectRequest.path);
+      return;
+    }
+
+    const freshFetchLanded = files !== null && files !== pendingSelect.current.seenFiles;
+    const freshFetchErrored = status === "error" && pendingSelect.current.sawLoading;
+    if (freshFetchLanded || freshFetchErrored) {
+      resolvedToken.current = selectRequest.token;
+      pendingSelect.current = null;
+    }
+  }, [files, status, selectRequest]);
 
   const selected = list.find((f) => f.path === selectedPath) ?? list[0];
   const stats = useMemo(() => list.map((file) => ({ file, stat: computeDiffStat(file) })), [list]);
@@ -102,6 +156,7 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
                   status={file.status}
                   selected={file.path === selected.path}
                   onSelect={() => setSelectedPath(file.path)}
+                  onOpenFile={onOpenFile ? () => onOpenFile(file.path) : undefined}
                   added={stat.added}
                   removed={stat.removed}
                 />

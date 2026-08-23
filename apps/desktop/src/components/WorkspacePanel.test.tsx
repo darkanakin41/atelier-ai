@@ -4,6 +4,14 @@ import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import { useSettings } from "@/store/settings";
 import React from "react";
 
+// DiffPanel's file/hunk lists are virtualized (@tanstack/react-virtual), which
+// renders nothing in jsdom's 0x0 layout — mock it to render every item, same
+// as DiffPanel.test.tsx and FileExplorer.test.tsx do.
+vi.mock("@tanstack/react-virtual", async () => {
+  const { mockUseVirtualizer } = await import("@/test/mockReactVirtual");
+  return { useVirtualizer: mockUseVirtualizer };
+});
+
 // ---------------------------------------------------------------------------
 // Hoisted mock state
 // ---------------------------------------------------------------------------
@@ -78,9 +86,11 @@ vi.mock("@/store/skills", () => ({
     }),
 }));
 
+const { mockAddRecentFile } = vi.hoisted(() => ({ mockAddRecentFile: vi.fn() }));
+
 vi.mock("@/store/recentFiles", () => ({
   useRecentFiles: (sel: (s: unknown) => unknown) =>
-    sel({ files: {}, add: vi.fn() }),
+    sel({ files: {}, add: mockAddRecentFile }),
 }));
 
 const { capturedFileExplorerProps } = vi.hoisted(() => ({
@@ -199,6 +209,8 @@ beforeEach(() => {
   capturedAccountPickerProps.current = null;
   capturedPreviewPaneBodyProps.current = null;
   capturedFileExplorerProps.current = null;
+  mockOpenFile.mockClear();
+  mockAddRecentFile.mockClear();
   mockInvoke.mockReset();
   mockInvoke.mockResolvedValue([]);
   mockReadGitDiff.mockReset();
@@ -438,6 +450,148 @@ describe("WorkspacePanel Files tab file open", () => {
     renderPanel();
     fireEvent.click(screen.getByText("files"));
     expect(capturedFileExplorerProps.current?.selectedPath).toBeUndefined();
+  });
+});
+
+describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
+  beforeEach(() => {
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "read_run_config") return Promise.resolve({ run_command: "sh", run_args_prefix: [] });
+      if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
+      return Promise.resolve(null);
+    });
+  });
+
+  it("FileExplorer's onShowDiff switches to the Diff tab and selects that file, even though the diff was never fetched before", async () => {
+    mockReadGitDiff.mockResolvedValue([
+      { path: "src/a.rs", status: "M", hunks: [{ header: "@@", lines: [{ origin: "+", content: "AAA", oldLineno: null, newLineno: 1 }] }] },
+      { path: "src/b.rs", status: "M", hunks: [{ header: "@@", lines: [{ origin: "+", content: "BBB", oldLineno: null, newLineno: 1 }] }] },
+    ]);
+    renderPanel();
+    fireEvent.click(screen.getByText("files"));
+
+    const onShowDiff = capturedFileExplorerProps.current?.onShowDiff as (path: string) => void;
+    act(() => {
+      onShowDiff("src/b.rs");
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(useSettings.getState().layout.panelActiveTabByWorkspace?.["ws-1"]).toBe("diff");
+    expect(screen.getByText("BBB")).toBeInTheDocument();
+    expect(screen.queryByText("AAA")).not.toBeInTheDocument();
+  });
+
+  it("ctrl-clicking a diff row calls openFile with an absolute path under the workspace folder and switches to the Files tab", async () => {
+    mockReadGitDiff.mockResolvedValue([{ path: "src/a.rs", status: "M", hunks: [] }]);
+    renderPanel();
+    fireEvent.click(screen.getByRole("button", { name: /^diff$/i }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    fireEvent.click(screen.getByText("src/a.rs"), { ctrlKey: true });
+
+    const file = { name: "a.rs", path: "/home/user/project/src/a.rs" };
+    expect(mockOpenFile).toHaveBeenCalledWith("ws-1", file);
+    expect(mockAddRecentFile).toHaveBeenCalledWith("ws-1", file);
+    expect(useSettings.getState().layout.panelActiveTabByWorkspace?.["ws-1"]).toBe("files");
+  });
+
+  it("ctrl-clicking a diff row for a top-level file (no '/' in its path) uses the whole path as the file name", async () => {
+    mockReadGitDiff.mockResolvedValue([{ path: "README.md", status: "M", hunks: [] }]);
+    renderPanel();
+    fireEvent.click(screen.getByRole("button", { name: /^diff$/i }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    fireEvent.click(screen.getByText("README.md"), { ctrlKey: true });
+
+    const file = { name: "README.md", path: "/home/user/project/README.md" };
+    expect(mockOpenFile).toHaveBeenCalledWith("ws-1", file);
+    expect(mockAddRecentFile).toHaveBeenCalledWith("ws-1", file);
+  });
+
+  it("resets the diff scope to 'all' on a Show-diff jump, so a file left out by a prior staged/unstaged filter is still found", async () => {
+    mockReadGitDiff.mockResolvedValue([{ path: "src/a.rs", status: "M", hunks: [] }]);
+    renderPanel();
+    fireEvent.click(screen.getByRole("button", { name: /^diff$/i }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Staged" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(mockReadGitDiff).toHaveBeenLastCalledWith("/home/user/project", "staged");
+
+    fireEvent.click(screen.getByText("files"));
+    const onShowDiff = capturedFileExplorerProps.current?.onShowDiff as (path: string) => void;
+    mockReadGitDiff.mockClear();
+    act(() => {
+      onShowDiff("src/a.rs");
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(mockReadGitDiff).toHaveBeenCalledWith("/home/user/project", "all");
+  });
+
+  it("selects the newly requested file even when Show-diff is invoked twice in quick succession", async () => {
+    mockReadGitDiff.mockResolvedValue([
+      { path: "src/a.rs", status: "M", hunks: [{ header: "@@", lines: [{ origin: "+", content: "AAA", oldLineno: null, newLineno: 1 }] }] },
+      { path: "src/b.rs", status: "M", hunks: [{ header: "@@", lines: [{ origin: "+", content: "BBB", oldLineno: null, newLineno: 1 }] }] },
+    ]);
+    renderPanel();
+    fireEvent.click(screen.getByText("files"));
+    const onShowDiff = capturedFileExplorerProps.current?.onShowDiff as (path: string) => void;
+
+    act(() => {
+      onShowDiff("src/a.rs");
+      onShowDiff("src/b.rs");
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText("BBB")).toBeInTheDocument();
+    expect(screen.queryByText("AAA")).not.toBeInTheDocument();
+  });
+
+  it("clears a pending selectRequest on a workspace switch, so a stale jump can't hijack the new workspace's selection", async () => {
+    mockWorkspaces.current = [{ id: "ws-1" }, { id: "ws-2" }];
+    mockReadGitDiff.mockImplementation((folder: string) => {
+      if (folder === "/home/user/other") {
+        return Promise.resolve([
+          { path: "src/zzz.rs", status: "M", hunks: [{ header: "@@", lines: [{ origin: "+", content: "ZZZ", oldLineno: null, newLineno: 1 }] }] },
+          { path: "src/a.rs", status: "M", hunks: [{ header: "@@", lines: [{ origin: "+", content: "STOLEN", oldLineno: null, newLineno: 1 }] }] },
+        ]);
+      }
+      return Promise.resolve([{ path: "src/a.rs", status: "M", hunks: [] }]);
+    });
+
+    const { rerender } = renderPanel({ workspaceId: "ws-1" });
+    fireEvent.click(screen.getByText("files"));
+    const onShowDiff = capturedFileExplorerProps.current?.onShowDiff as (path: string) => void;
+    act(() => {
+      onShowDiff("src/a.rs");
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    rerender(<WorkspacePanel {...DEFAULT_PROPS} workspaceId="ws-2" folder="/home/user/other" />);
+    fireEvent.click(screen.getByRole("button", { name: /^diff$/i }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText("ZZZ")).toBeInTheDocument();
+    expect(screen.queryByText("STOLEN")).not.toBeInTheDocument();
   });
 });
 

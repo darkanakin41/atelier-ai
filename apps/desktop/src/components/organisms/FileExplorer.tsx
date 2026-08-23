@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { ArrowLeft, Clock, Eye, EyeOff, Folder } from "lucide-react";
+import { ArrowLeft, Clock, Eye, EyeOff, Folder, GitCompare } from "lucide-react";
 import { parseError } from "@/lib/error";
 import { getFileIcon } from "@/lib/fileIcons";
 import { FILE_DRAG_MIME } from "@/lib/terminalInput";
@@ -15,6 +15,7 @@ import { GitStatusChip } from "@/components/atoms/GitStatusChip";
 import { IconButton } from "@/components/atoms/IconButton";
 import { LoadingSpinner } from "@/components/atoms/LoadingSpinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { RowContextMenu } from "@/components/molecules/RowContextMenu";
 
 type FsEntry = { name: string; is_dir: boolean };
 type RecentFile = { name: string; path: string };
@@ -48,6 +49,7 @@ type Props = {
   selectedPath?: string;
   gitStatus?: Record<string, string>;
   recentFiles?: RecentFile[];
+  onShowDiff?: (path: string) => void;
 };
 
 export function FileExplorer({
@@ -59,6 +61,7 @@ export function FileExplorer({
   selectedPath,
   gitStatus,
   recentFiles,
+  onShowDiff,
 }: Props) {
   const [entries, setEntries] = useState<FsEntry[]>([]);
   const [loading, setLoading] = useState(false);
@@ -242,7 +245,7 @@ export function FileExplorer({
                     const fileStatus = gitStatus?.[relPath];
                     const { Icon, color } = getFileIcon(item.entry.name);
                     const filePath = absoluteEntryPath(folder, currentPath, item.entry.name);
-                    return (
+                    const button = (
                       <button
                         type="button"
                         draggable
@@ -258,6 +261,16 @@ export function FileExplorer({
                         {fileStatus && <GitStatusChip status={fileStatus} />}
                         <span className="min-w-0 flex-1 truncate font-mono">{item.entry.name}</span>
                       </button>
+                    );
+
+                    const showDiffAction = fileStatus && onShowDiff
+                      ? { label: "Show diff", icon: GitCompare, onClick: () => onShowDiff(relPath) }
+                      : undefined;
+
+                    return (
+                      <RowContextMenu action={showDiffAction}>
+                        {button}
+                      </RowContextMenu>
                     );
                   })()}
                 </div>

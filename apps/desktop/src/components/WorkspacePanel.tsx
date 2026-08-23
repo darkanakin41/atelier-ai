@@ -126,6 +126,25 @@ export function WorkspacePanel({
   const [diffSection, setDiffSection] = useState<SectionState<FileDiff[]>>(idle);
   const [diffScope, setDiffScope] = useState<DiffScope>("all");
   const [diffUpdatedAt, setDiffUpdatedAt] = useState<number | null>(null);
+  const [diffSelectRequest, setDiffSelectRequest] = useState<{ path: string; token: number } | null>(null);
+
+  const jumpToDiff = useCallback((path: string) => {
+    // Reset to "all" so the requested file — which may only be staged,
+    // only unstaged, or untracked — is guaranteed to be in the list DiffPanel
+    // is about to search; a scope left over from a previous visit could
+    // otherwise exclude it and silently strand the request.
+    setDiffScope("all");
+    setActiveTab("diff");
+    setDiffSelectRequest((prev) => ({ path, token: (prev?.token ?? 0) + 1 }));
+  }, [setActiveTab]);
+
+  const openFileFromDiff = useCallback((path: string) => {
+    const name = path.split("/").pop()!;
+    const file = { name, path: `${folder}/${path}` };
+    openFile(workspaceId, file);
+    addRecentFile(workspaceId, file);
+    setActiveTab("files");
+  }, [workspaceId, folder, openFile, addRecentFile, setActiveTab]);
 
   // Fetch OS run-config once — it's a pure constant on the Rust side
   useEffect(() => {
@@ -173,6 +192,10 @@ export function WorkspacePanel({
     // DiffPanel can keep showing "Couldn't load diff." through a repeat fetch — a
     // persistently unreachable remote host would otherwise flicker skeleton <-> error
     // every 5s — while still marking the fetch in flight (button disabled).
+    // `data: prev.data` also reuses the same array reference while a fetch is merely
+    // in flight (only `applyIfCurrent` below ever produces a new one) — DiffPanel's
+    // selectRequest effect relies on that identity to tell "no new list has landed
+    // yet" apart from "a genuinely new list arrived with no match".
     setDiffSection((prev) => ({ status: "loading", data: prev.data, error: prev.error }));
     const fetcher = remoteHost
       ? readRemoteGitDiff(remoteHost, folder, diffScope)
@@ -199,6 +222,7 @@ export function WorkspacePanel({
     setDiffSection(idle());
     setDiffScope("all");
     setDiffUpdatedAt(null);
+    setDiffSelectRequest(null);
     // Invalidate any in-flight diff fetch from the previous workspace so it
     // can't repopulate diffSection after this reset.
     diffRequestIdRef.current++;
@@ -457,6 +481,7 @@ export function WorkspacePanel({
             selectedPath={openFilePath}
             gitStatus={gitStatus}
             recentFiles={recentFiles}
+            onShowDiff={jumpToDiff}
           />
         </ErrorBoundary>
       </div>
@@ -496,6 +521,8 @@ export function WorkspacePanel({
           onScopeChange={setDiffScope}
           updatedAt={diffUpdatedAt}
           onRefresh={fetchGitDiff}
+          onOpenFile={openFileFromDiff}
+          selectRequest={diffSelectRequest}
         />
       </div>
       {/* Preview tab — floating-browser controls only; the rendered page itself

@@ -26,6 +26,54 @@ describe("DiffFileListItem", () => {
     expect(screen.getByRole("button").className.split(" ")).not.toContain("bg-surface-2");
   });
 
+  it("calls onSelect (not onOpenFile) on a plain click even when onOpenFile is provided", () => {
+    const onSelect = vi.fn();
+    const onOpenFile = vi.fn();
+    render(<DiffFileListItem path="src/a.rs" status="M" selected={false} onSelect={onSelect} onOpenFile={onOpenFile} />);
+    fireEvent.click(screen.getByRole("button"));
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(onOpenFile).not.toHaveBeenCalled();
+  });
+
+  it("calls onOpenFile (not onSelect) on ctrl-click", () => {
+    const onSelect = vi.fn();
+    const onOpenFile = vi.fn();
+    render(<DiffFileListItem path="src/a.rs" status="M" selected={false} onSelect={onSelect} onOpenFile={onOpenFile} />);
+    fireEvent.click(screen.getByRole("button"), { ctrlKey: true });
+    expect(onOpenFile).toHaveBeenCalledTimes(1);
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it("calls onOpenFile (not onSelect) on meta-click", () => {
+    const onSelect = vi.fn();
+    const onOpenFile = vi.fn();
+    render(<DiffFileListItem path="src/a.rs" status="M" selected={false} onSelect={onSelect} onOpenFile={onOpenFile} />);
+    fireEvent.click(screen.getByRole("button"), { metaKey: true });
+    expect(onOpenFile).toHaveBeenCalledTimes(1);
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it("ctrl-click falls back to onSelect when onOpenFile is not provided", () => {
+    const onSelect = vi.fn();
+    render(<DiffFileListItem path="src/a.rs" status="M" selected={false} onSelect={onSelect} />);
+    fireEvent.click(screen.getByRole("button"), { ctrlKey: true });
+    expect(onSelect).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows an 'Open file' context-menu item that calls onOpenFile when onOpenFile is provided", async () => {
+    const onOpenFile = vi.fn();
+    render(<DiffFileListItem path="src/a.rs" status="M" selected={false} onSelect={() => {}} onOpenFile={onOpenFile} />);
+    fireEvent.contextMenu(screen.getByRole("button"));
+    fireEvent.click(await screen.findByText("Open file"));
+    expect(onOpenFile).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not wrap the row in a context menu when onOpenFile is not provided", () => {
+    render(<DiffFileListItem path="src/a.rs" status="M" selected={false} onSelect={() => {}} />);
+    fireEvent.contextMenu(screen.getByRole("button"));
+    expect(screen.queryByText("Open file")).not.toBeInTheDocument();
+  });
+
   it("shows the added and removed counts when both are given", () => {
     render(<DiffFileListItem path="src/a.rs" status="M" selected={false} onSelect={() => {}} added={3} removed={1} />);
     expect(screen.getByText("+3")).toBeInTheDocument();
