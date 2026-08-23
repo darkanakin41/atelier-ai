@@ -53,6 +53,11 @@ vi.mock("@/store/notifications", async (importOriginal) => {
   };
 });
 
+const { mockAnnounce } = vi.hoisted(() => ({ mockAnnounce: vi.fn() }));
+vi.mock("@/store/announcer", () => ({
+  useAnnouncer: { getState: () => ({ announce: mockAnnounce }) },
+}));
+
 import { useNotificationWatcher } from "./useNotificationWatcher";
 
 const FULL_SETTINGS: NotificationSettings = {
@@ -153,6 +158,64 @@ describe("useNotificationWatcher", () => {
 
     expect(toast).not.toHaveBeenCalled();
     expect(sendNotification).not.toHaveBeenCalled();
+  });
+
+  it("announces every transition to the screen-reader live region", () => {
+    renderHook(() => useNotificationWatcher());
+    const { state, prev } = makeTransition();
+    fireTransition(state, prev);
+
+    expect(mockAnnounce).toHaveBeenCalledWith("Workspace 2: agent — Needs your input");
+  });
+
+  it("still announces a transition even when toast/system/sound notifications are all disabled (WCAG 4.1.3 — ungated by shouldNotify)", () => {
+    setSettings({ enabled: false });
+    renderHook(() => useNotificationWatcher());
+
+    const { state, prev } = makeTransition();
+    fireTransition(state, prev);
+
+    expect(toast).not.toHaveBeenCalled();
+    expect(mockAnnounce).toHaveBeenCalledWith("Workspace 2: agent — Needs your input");
+  });
+
+  it("does not announce a transition on a muted workspace", () => {
+    renderHook(() => useNotificationWatcher());
+    const { state, prev } = makeTransition();
+    state.workspaces = [{ id: "w2", name: "Workspace 2", muted: true }];
+    fireTransition(state, prev);
+
+    expect(mockAnnounce).not.toHaveBeenCalled();
+  });
+
+  it("combines multiple transitions landing in the same store update into a single announcement", () => {
+    renderHook(() => useNotificationWatcher());
+    const root = (status: string) => ({
+      id: "split",
+      type: "split" as const,
+      direction: "horizontal" as const,
+      children: [
+        makeLeaf({ sessionId: "s1", status, name: "first" } as unknown as Session),
+        makeLeaf({ sessionId: "s2", status, name: "second" } as unknown as Session),
+      ],
+      sizes: [0.5, 0.5],
+    });
+    // Focus a session that isn't transitioning so both s1 and s2 fire.
+    const prev = { layouts: { w1: { root: root("working"), activeSessionId: "other" } } };
+    const state = {
+      activeId: "w1",
+      layouts: { w1: { root: root("blocked"), activeSessionId: "other" } },
+      workspaces: [{ id: "w1", name: "Workspace 1" }],
+    };
+    fireTransition(state, prev);
+
+    // One announce call for the whole batch, not one per transition — a
+    // per-transition call would have React commit only the last, dropping
+    // the first one from the live region.
+    expect(mockAnnounce).toHaveBeenCalledTimes(1);
+    expect(mockAnnounce).toHaveBeenCalledWith(
+      "Workspace 1: first — Needs your input · Workspace 1: second — Needs your input",
+    );
   });
 
   it("unsubscribes from the store on unmount", () => {

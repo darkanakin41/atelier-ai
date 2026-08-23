@@ -7,6 +7,7 @@ import tauriTransport from "@/lib/SessionManager";
 import { actionableOptions, computeOptionKeystrokes, type OptionTarget } from "@/lib/permissionKeystrokes";
 import type { PromptOption } from "@/lib/classifyScreen";
 import { StatusDot } from "@/components/atoms/StatusDot";
+import { useAnnouncer } from "@/store/announcer";
 
 type Props = {
   ptyId: string;
@@ -64,11 +65,29 @@ export function PermissionGate({ ptyId, toolName, toolTarget, isActive = true, g
 
   const [options, setOptions] = useState(() => actionableOptions(getScreenRef.current()));
 
+  const target = toolTarget ? shortTarget(toolTarget) : undefined;
+
+  // Announced to the screen-reader live region — once on mount (regardless of
+  // `isActive`; a background pane going blocked still needs you even while
+  // you're looking at another one), and again whenever the poll below finds
+  // the option set actually changed (a follow-up sub-prompt from the same
+  // tool, which never leaves "blocked" and so never remounts this bar). Read
+  // via a ref, like getScreenRef above, so the interval closure set up once
+  // in the effect below always speaks the latest toolName/toolTarget.
+  const labelRef = useRef("");
+  labelRef.current = `Needs you${toolName ? ` — ${toolName}` : ""}${target ? `: ${target}` : ""}`;
+
+  useEffect(() => {
+    useAnnouncer.getState().announce(labelRef.current);
+  }, []);
+
   useEffect(() => {
     const refresh = () => {
       setOptions((prev) => {
         const next = actionableOptions(getScreenRef.current());
-        return sameOptions(prev, next) ? prev : next;
+        if (sameOptions(prev, next)) return prev;
+        useAnnouncer.getState().announce(labelRef.current);
+        return next;
       });
     };
     refresh(); // don't wait a full REFRESH_MS if the initial render raced a not-yet-painted screen
@@ -121,9 +140,9 @@ export function PermissionGate({ ptyId, toolName, toolTarget, isActive = true, g
       <Eyebrow id={labelId} size="md" className="shrink-0 text-signal-amber">
         Needs you{toolName ? ` — ${toolName}` : ""}
       </Eyebrow>
-      {toolTarget && (
+      {target && (
         <span className="min-w-0 flex-1 truncate text-muted-foreground normal-case tracking-normal">
-          {shortTarget(toolTarget)}
+          {target}
         </span>
       )}
       {options.length > 0 ? (

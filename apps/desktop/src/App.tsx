@@ -46,10 +46,12 @@ import { useTrayLifecycle } from "@/lib/useTrayLifecycle";
 import { useTraySync } from "@/lib/useTraySync";
 import { CHANGELOG_ENTRIES } from "@/lib/changelog";
 import { sessionLabel } from "@/lib/sessionLabel";
+import { blockedSessionLabel } from "@/lib/blockedSessionLabel";
 import { computeBreadcrumbSegments, type MainView } from "@/lib/breadcrumbSegments";
 import { SETTINGS_TABS } from "@/lib/settingsTabs";
 import { StatusBar } from "@/components/atoms/StatusBar";
 import { useWorkspaces, useActiveWorkspace, useActiveLayout, useBlockedSessionCount, collectBlockedQueue } from "@/store/workspaces";
+import { useAnnouncer } from "@/store/announcer";
 import { useProjects } from "@/store/projects";
 import { useSettings } from "@/store/settings";
 import { useClaudeAccounts } from "@/store/claudeAccounts";
@@ -86,6 +88,8 @@ function dismissOverlayOnJump(jump: () => boolean, hasBlockedSessions: boolean, 
 }
 
 function App() {
+  const announcement = useAnnouncer((s) => s.message);
+  const announcementId = useAnnouncer((s) => s.id);
   useNotificationWatcher();
   useGlobalStatusListener();
   useGlobalExitListener();
@@ -116,6 +120,23 @@ function App() {
   const blockedSessionCount = useBlockedSessionCount();
   const currentVersion = CHANGELOG_ENTRIES[0]?.version;
   const hasNewVersion = !!currentVersion && lastSeenVersion !== currentVersion;
+
+  // Routed through the app-level announcer rather than a role="status" span
+  // on the pill itself: that pill only exists in the DOM while
+  // blockedSessionCount > 0, so a live region nested inside it would neither
+  // announce the very first session going blocked (the region enters the DOM
+  // already populated, which most screen readers don't treat as a mutation)
+  // nor the last one clearing (the region — and its "you're all clear" text —
+  // would be removed, not updated).
+  const prevBlockedSessionCountRef = useRef(blockedSessionCount);
+  useEffect(() => {
+    if (blockedSessionCount !== prevBlockedSessionCountRef.current) {
+      useAnnouncer.getState().announce(
+        blockedSessionCount > 0 ? blockedSessionLabel(blockedSessionCount) : "No sessions need you",
+      );
+      prevBlockedSessionCountRef.current = blockedSessionCount;
+    }
+  }, [blockedSessionCount]);
 
   const activeWorkspace = useActiveWorkspace();
   const activeLayout = useActiveLayout();
@@ -592,7 +613,7 @@ function App() {
                   onClick={focusNextBlockedSession}
                   className={cn(ATTENTION_BUTTON_CLASSES, "rounded-full px-2 py-0.5")}
                 >
-                  {blockedSessionCount} need{blockedSessionCount === 1 ? "s" : ""} you
+                  {blockedSessionLabel(blockedSessionCount)}
                 </button>
               </TooltipTrigger>
               <TooltipContent>Cycle to the next session that needs you</TooltipContent>
@@ -906,6 +927,9 @@ function App() {
       {quitConfirmDialogJsx}
       {closePaneConfirmDialogJsx}
       {accountSwitchConfirmDialogJsx}
+      <div aria-live="polite" aria-atomic="true" className="sr-only">
+        <span key={announcementId}>{announcement}</span>
+      </div>
       <Toaster position="bottom-right" />
     </main>
     </TooltipProvider>

@@ -4,6 +4,7 @@ import { isPermissionGranted, requestPermission, sendNotification } from "@tauri
 import { useWorkspaces } from "@/store/workspaces";
 import { useSettings } from "@/store/settings";
 import { useNotifications, buildNotificationEvent } from "@/store/notifications";
+import { useAnnouncer } from "@/store/announcer";
 import { diffTransitions, forEachChangedSession, shouldNotify, type Transition } from "./notifications";
 import { collectLeaves } from "@/lib/paneTree";
 import type { Session } from "@/lib/workspaceTypes";
@@ -55,6 +56,12 @@ export function useNotificationWatcher() {
       const { notifications } = useSettings.getState();
       const focused = focusedRef.current;
       const focusedSessionId = layouts[state.activeId ?? ""]?.activeSessionId;
+      // Collected across the whole batch rather than announced one-by-one:
+      // several transitions can land in the same store update (that's what
+      // diffTransitions returning an array means), and calling announce()
+      // per transition would have React commit only the last one, silently
+      // dropping the rest from the live region.
+      const announcements: string[] = [];
       for (const t of transitions) {
         const ws = state.workspaces.find((w) => w.id === t.workspaceId);
         // Mute is a deliberate full-silence gate: it skips the workspace
@@ -90,6 +97,11 @@ export function useNotificationWatcher() {
           read: !session?.unread,
         });
 
+        // Ungated by shouldNotify below — the visual toast is suppressed while the
+        // workspace is focused (the sighted user is already looking at it), but a
+        // screen-reader user needs the announcement precisely then too.
+        announcements.push(`${title}: ${body}`);
+
         const decision = shouldNotify(
           t.status,
           t.sessionId,
@@ -103,6 +115,8 @@ export function useNotificationWatcher() {
         if (decision.system) void systemNotify(title, body);
         if (decision.sound) beep();
       }
+
+      if (announcements.length > 0) useAnnouncer.getState().announce(announcements.join(" · "));
     });
 
     return () => { unsub(); };
