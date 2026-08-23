@@ -14,6 +14,7 @@ import { ToolSection } from "@/components/molecules/ToolSection";
 import { FileExplorer } from "@/components/organisms/FileExplorer";
 import { ErrorBoundary } from "@/components/atoms/ErrorBoundary";
 import { useRecentFiles } from "@/store/recentFiles";
+import { useWorkspaceFileIndex } from "@/store/workspaceFileIndex";
 import { buildScriptInvocation } from "@/lib/buildScriptInvocation";
 import { fetchNpmScripts, fetchRunConfig, type NpmScriptsData, type RunConfig } from "@/lib/npmScripts";
 import { SkillList } from "@/components/organisms/SkillList";
@@ -104,6 +105,7 @@ export function WorkspacePanel({
 
   const recentFiles = useRecentFiles((s) => s.files[workspaceId]) ?? [];
   const addRecentFile = useRecentFiles((s) => s.add);
+  const invalidateWorkspaceFiles = useWorkspaceFileIndex((s) => s.invalidate);
 
   const openFile = useWorkspaces((s) => s.openFile);
   const accountId = useWorkspaces((s) => s.workspaces.find((w) => w.id === workspaceId)?.accountId);
@@ -263,6 +265,7 @@ export function WorkspacePanel({
       if (debounce) clearTimeout(debounce);
       debounce = setTimeout(() => {
         fetchGitStatus();
+        invalidateWorkspaceFiles(workspaceId);
         if (activeTabRef.current === "diff") fetchGitDiffRef.current();
       }, 500);
     });
@@ -271,7 +274,7 @@ export function WorkspacePanel({
       invoke("stop_git_watch", { folder: activeRoot }).catch(() => {});
       unlistenPromise.then((fn) => fn());
     };
-  }, [activeRoot, remoteHost, fetchGitStatus]);
+  }, [activeRoot, remoteHost, fetchGitStatus, workspaceId, invalidateWorkspaceFiles]);
 
   // Remote workspaces have no filesystem watcher (SSH can't push change
   // events), so poll the diff instead — only while the diff tab is the one

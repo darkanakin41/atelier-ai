@@ -21,6 +21,7 @@ type UseGlobalShortcutsOptions = {
   focusPreviousBlockedSession: () => boolean;
   setShortcutsOpen: Dispatch<SetStateAction<boolean>>;
   setPaletteOpen: Dispatch<SetStateAction<boolean>>;
+  setPaletteInitialQuery: Dispatch<SetStateAction<string | undefined>>;
   setResizeMode: Dispatch<SetStateAction<boolean>>;
   setFullscreenSessionId: Dispatch<SetStateAction<string | undefined>>;
   togglePanel: () => void;
@@ -48,6 +49,7 @@ export function useGlobalShortcuts({
   focusPreviousBlockedSession,
   setShortcutsOpen,
   setPaletteOpen,
+  setPaletteInitialQuery,
   setResizeMode,
   setFullscreenSessionId,
   togglePanel,
@@ -84,6 +86,12 @@ export function useGlobalShortcuts({
         return true;
       }
       if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key === "k") {
+        setPaletteInitialQuery(undefined);
+        setPaletteOpen(true);
+        return true;
+      }
+      if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key === "p") {
+        setPaletteInitialQuery("/");
         setPaletteOpen(true);
         return true;
       }
@@ -160,7 +168,7 @@ export function useGlobalShortcuts({
       }
       return false;
     },
-    [activeId, addSession, addTerminalSession, goToDashboard, splitPane, focusAdjacentPane, isWorkbenchSpace, canLaunchHere, isDashboardView, closeMainView, closeSession, requestClosePane, focusNextBlockedSession, focusPreviousBlockedSession, setShortcutsOpen, setPaletteOpen, setResizeMode, setFullscreenSessionId, togglePanel, openPanelTab],
+    [activeId, addSession, addTerminalSession, goToDashboard, splitPane, focusAdjacentPane, isWorkbenchSpace, canLaunchHere, isDashboardView, closeMainView, closeSession, requestClosePane, focusNextBlockedSession, focusPreviousBlockedSession, setShortcutsOpen, setPaletteOpen, setPaletteInitialQuery, setResizeMode, setFullscreenSessionId, togglePanel, openPanelTab],
   );
 
   // Catch shortcuts when focus is outside any terminal or other text-entry field —

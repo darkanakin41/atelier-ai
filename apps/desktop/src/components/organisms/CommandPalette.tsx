@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import {
   Search,
@@ -35,7 +35,8 @@ import { useWorkspaces, findOrCreateProjectByFolder, type Workspace } from "@/st
 import { useSessionMru } from "@/store/sessionMru";
 import { useCommandPaletteStore } from "@/store/commandPalette";
 import { useProjects } from "@/store/projects";
-import { useRecentFiles } from "@/store/recentFiles";
+import { useRecentFiles, type RecentFile } from "@/store/recentFiles";
+import { useWorkspaceFileIndex } from "@/store/workspaceFileIndex";
 import { fuzzyMatch } from "@/lib/fuzzyMatch";
 import { findLeaf } from "@/lib/paneTree";
 import { sessionKindLabel } from "@/lib/sessionKindIcon";
@@ -49,6 +50,7 @@ import type { LucideIcon } from "lucide-react";
 
 type Props = {
   open: boolean;
+  initialQuery?: string;
   onClose: () => void;
   onSelectWorkspace: (id: string) => void;
   onOpenDashboard: () => void;
@@ -72,6 +74,14 @@ type ActionItem = { kind: "action"; id: string; label: string; hint: string; ico
 type Item = WorkspaceItem | GhostItem | ActionItem | MruItem;
 
 const MRU_VISIBLE_LIMIT = 8;
+
+// Caps rendered file-open results — the palette list isn't virtualized, and
+// a broad query against a large repo's full file index (unlike every other
+// section here, which is naturally small) can otherwise score-and-render
+// tens of thousands of rows per keystroke.
+const FILE_RESULTS_LIMIT = 50;
+
+const EMPTY_RECENT_FILES: RecentFile[] = [];
 
 // At most ties the weakest possible single-character fuzzy name/folder match
 // (which scores 1 point with no bonuses) — never higher — so a status keyword
@@ -106,6 +116,7 @@ function groupOffsets(sizes: number[]): number[] {
 
 export function CommandPalette({
   open,
+  initialQuery,
   onClose,
   onSelectWorkspace,
   onOpenDashboard,
@@ -137,7 +148,12 @@ export function CommandPalette({
   const revealPanel = useWorkspaces((s) => s.revealPanel);
   const mruEntries = useSessionMru((s) => s.entries);
   const projects = useProjects((s) => s.projects);
-  const recentFiles = useRecentFiles((s) => (activeWorkspace ? s.files[activeWorkspace.id] : undefined)) ?? [];
+  // Stable fallback reference — `?? []` would otherwise allocate a new empty
+  // array on every render for a workspace with no recent files, undermining
+  // the fileCandidates memoization below (which depends on this value).
+  const recentFiles = useRecentFiles((s) => (activeWorkspace ? s.files[activeWorkspace.id] : undefined)) ?? EMPTY_RECENT_FILES;
+  const fileIndexEntry = useWorkspaceFileIndex((s) => (activeWorkspace ? s.entries[activeWorkspace.id] : undefined));
+  const loadWorkspaceFiles = useWorkspaceFileIndex((s) => s.load);
 
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
@@ -174,11 +190,15 @@ export function CommandPalette({
 
   useEffect(() => {
     if (open) {
-      setQuery("");
+      setQuery(initialQuery ?? "");
       setActiveIndex(0);
       hoverEnabledRef.current = false;
       requestAnimationFrame(() => inputRef.current?.focus());
     }
+    // initialQuery is only meant to seed the query the moment the palette
+    // opens (e.g. Ctrl+P dropping straight into files mode) — it must not
+    // fight the user's own typing on every re-render while it stays open.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   // Exposes open/closed state to useGlobalShortcuts so it can no-op while
@@ -231,6 +251,19 @@ export function CommandPalette({
       fetchRunConfig().then(setRunConfig).catch(() => {});
     }
   }, [open, activeWorkspace, prefixMode, npmScripts]);
+
+  // Lazily loads the active workspace's full file list (git-tracked +
+  // untracked, excluding ignored) the first time the "/" files mode is
+  // entered for that workspace — cached (and invalidated on git changes) by
+  // useWorkspaceFileIndex, so this is a no-op once it's already loaded.
+  // `fileIndexEntry` is in the deps (not just `open`/`prefixMode`) so a
+  // git-changed invalidation while the palette is still open in files mode —
+  // which clears the entry but changes none of the other deps — reloads
+  // instead of leaving the list empty until the palette is reopened.
+  useEffect(() => {
+    if (!open || !activeWorkspace || prefixMode !== "files") return;
+    loadWorkspaceFiles(activeWorkspace.id, activeWorkspace.folder, activeWorkspace.remoteHost);
+  }, [open, activeWorkspace, prefixMode, loadWorkspaceFiles, fileIndexEntry]);
 
   const liveIds = new Set(workspaces.map((w) => w.id));
 
@@ -388,10 +421,54 @@ export function CommandPalette({
       )
     : [];
 
+  // Path relative to the workspace folder — recents only carry an absolute
+  // path, so it's derived the same way for every candidate regardless of
+  // source (index entry or recent file).
+  function relativeToFolder(path: string, folder: string): string {
+    return path.startsWith(`${folder}/`) ? path.slice(folder.length + 1) : path;
+  }
+
+  type FileCandidate = { name: string; path: string; rel: string };
+
+  // Recents lead on an empty query (fast access to what you just touched);
+  // once there's a query, search the full cached file index instead, merged
+  // with recents (by absolute path) so a same-path hit doesn't render twice.
+  // Memoized so a re-render that doesn't touch these deps (e.g. hovering a
+  // row, which only moves activeIndex) doesn't rebuild the merged map —
+  // the underlying index can be tens of thousands of entries.
+  const fileCandidates: FileCandidate[] = useMemo(() => {
+    if (!activeWorkspace) return [];
+    const folder = activeWorkspace.folder;
+    if (!effectiveQuery.trim()) {
+      return recentFiles.map((f) => ({ ...f, rel: relativeToFolder(f.path, folder) }));
+    }
+    const byPath = new Map<string, FileCandidate>();
+    for (const rel of fileIndexEntry?.files ?? []) {
+      byPath.set(`${folder}/${rel}`, { name: rel.split("/").pop() ?? rel, path: `${folder}/${rel}`, rel });
+    }
+    for (const f of recentFiles) byPath.set(f.path, { ...f, rel: relativeToFolder(f.path, folder) });
+    return Array.from(byPath.values());
+  }, [activeWorkspace, effectiveQuery, fileIndexEntry, recentFiles]);
+
+  // Scored against both the basename and the full relative path (so a
+  // directory-fragment query like "store/work" can find a file a
+  // basename-only match would miss), then capped *before* building
+  // ActionItems/highlight indices for it — the palette list isn't
+  // virtualized, so a broad query against a large index would otherwise
+  // score-and-render every match.
   const fileItems: Item[] = prefixMode === "files" && activeWorkspace
-    ? buildScoredActions(recentFiles, (f) => f.name, (f) =>
-        mkAction(`file-${f.path}`, f.name, "", FileText, () => openFile(activeWorkspace.id, f)),
-      )
+    ? scoreByMatchers(fileCandidates, [
+        (f) => fuzzyMatch(f.name, effectiveQuery),
+        (f) => fuzzyMatch(f.rel, effectiveQuery),
+      ])
+        .sort((a, b) => b.score - a.score)
+        .slice(0, FILE_RESULTS_LIMIT)
+        .map(({ item: f, nameMatchIndices: indices }) => {
+          const dir = f.rel.includes("/") ? f.rel.slice(0, f.rel.lastIndexOf("/")) : "";
+          const action = mkAction(`file-${f.path}`, f.name, dir, FileText, () => openFile(activeWorkspace.id, { name: f.name, path: f.path }));
+          nameMatchIndices.set(`action:${action.id}`, indices);
+          return action;
+        })
     : [];
 
   const scriptItems: Item[] = prefixMode === "scripts" && activeWorkspace && npmScripts?.workspaceId === activeWorkspace.id

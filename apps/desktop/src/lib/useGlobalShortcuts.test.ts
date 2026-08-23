@@ -35,6 +35,7 @@ function makeOptions(overrides: Partial<Parameters<typeof useGlobalShortcuts>[0]
     focusPreviousBlockedSession: vi.fn(() => true),
     setShortcutsOpen: vi.fn(),
     setPaletteOpen: vi.fn(),
+    setPaletteInitialQuery: vi.fn(),
     setResizeMode: vi.fn(),
     setFullscreenSessionId: vi.fn(),
     togglePanel: vi.fn(),
@@ -68,6 +69,29 @@ describe("useGlobalShortcuts", () => {
     const handled = result.current(new KeyboardEvent("keydown", { key: "k", ctrlKey: true }));
     expect(handled).toBe(true);
     expect(options.setPaletteOpen).toHaveBeenCalledWith(true);
+    expect(options.setPaletteInitialQuery).toHaveBeenCalledWith(undefined);
+  });
+
+  it("opens the command palette straight into files mode on Ctrl+P", () => {
+    const { result } = render();
+    const handled = result.current(new KeyboardEvent("keydown", { key: "p", ctrlKey: true }));
+    expect(handled).toBe(true);
+    expect(options.setPaletteInitialQuery).toHaveBeenCalledWith("/");
+    expect(options.setPaletteOpen).toHaveBeenCalledWith(true);
+  });
+
+  it("does not treat Ctrl+Shift+P as the fuzzy file-open shortcut", () => {
+    const { result } = render();
+    const handled = result.current(new KeyboardEvent("keydown", { key: "P", ctrlKey: true, shiftKey: true }));
+    expect(handled).toBe(false);
+    expect(options.setPaletteOpen).not.toHaveBeenCalled();
+  });
+
+  it("still excludes shift even when a lowercase 'p' key is reported alongside it (the shiftKey guard itself, not just the key-case mismatch)", () => {
+    const { result } = render();
+    const handled = result.current(new KeyboardEvent("keydown", { key: "p", ctrlKey: true, shiftKey: true }));
+    expect(handled).toBe(false);
+    expect(options.setPaletteOpen).not.toHaveBeenCalled();
   });
 
   it("navigates to the dashboard on Ctrl+Shift+N", () => {

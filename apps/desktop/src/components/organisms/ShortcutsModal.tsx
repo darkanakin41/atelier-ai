@@ -19,6 +19,7 @@ const GROUPS: Group[] = [
     title: "Global",
     shortcuts: [
       { keys: ["Ctrl", "K"], description: "Command palette" },
+      { keys: ["Ctrl", "P"], description: "Fuzzy file open" },
       { keys: ["Ctrl", "Enter"], description: "Go to next agent that needs you" },
       { keys: ["Ctrl", "Shift", "Enter"], description: "Go to previous agent that needs you" },
       { keys: ["Ctrl", "Shift", "T"], description: "New agent session (split down)" },

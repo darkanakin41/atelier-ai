@@ -50,6 +50,11 @@ describe("ShortcutsModal", () => {
     expect(screen.getByText("Open panel on the Files tab")).toBeInTheDocument();
   });
 
+  it("lists the fuzzy file-open shortcut (#291)", () => {
+    render(<ShortcutsModal open onClose={() => {}} />);
+    expect(screen.getByText("Fuzzy file open")).toBeInTheDocument();
+  });
+
   it("renders nothing when closed", () => {
     render(<ShortcutsModal open={false} onClose={() => {}} />);
     expect(screen.queryByText("Keyboard Shortcuts")).not.toBeInTheDocument();

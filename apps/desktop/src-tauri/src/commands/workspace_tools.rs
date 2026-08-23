@@ -316,6 +316,104 @@ pub async fn read_remote_git_status(host: String, folder: String) -> Result<std:
         .map_err(AppError::io)?
 }
 
+// Tracked (index) + untracked-not-ignored paths, for the command palette's
+// fuzzy file-open — the full file set, unlike `git_statuses` which only
+// reports files with a pending change. `Repository::discover` walks upward
+// to the repo root, so index/status paths come back root-relative — a
+// multi-root or monorepo `folder` that isn't itself the repo root (e.g. a
+// workspace pointed at a package subdirectory) needs those paths rebased
+// onto `folder` and filtered to it, so the result matches what the remote
+// `git -C folder ls-files` variant already returns naturally.
+fn git_all_files(folder: &str) -> Result<Vec<String>, git2::Error> {
+    let repo = git2::Repository::discover(folder)?;
+    // Canonicalizing is all-or-nothing: if either side fails, comparing a
+    // canonical path against a raw one would never strip_prefix correctly,
+    // silently falling back to unscoped repo-root-relative paths — fail
+    // closed instead (empty list) rather than leak files outside `folder`.
+    let prefix = match repo.workdir() {
+        Some(workdir) => match (std::fs::canonicalize(workdir), std::fs::canonicalize(folder)) {
+            (Ok(workdir), Ok(folder)) => folder
+                .strip_prefix(&workdir)
+                .ok()
+                .filter(|p| !p.as_os_str().is_empty())
+                .map(|p| format!("{}/", p.to_string_lossy().replace('\\', "/"))),
+            _ => return Ok(Vec::new()),
+        },
+        None => None,
+    };
+
+    let mut opts = git2::StatusOptions::new();
+    opts.include_untracked(true).recurse_untracked_dirs(true);
+    let statuses = repo.statuses(Some(&mut opts))?;
+    let mut deleted: HashSet<String> = HashSet::new();
+    let mut untracked: HashSet<String> = HashSet::new();
+    for entry in statuses.iter() {
+        let Some(p) = entry.path() else { continue };
+        let s = entry.status();
+        if s.contains(git2::Status::INDEX_DELETED) || s.contains(git2::Status::WT_DELETED) {
+            deleted.insert(p.to_string());
+        } else if s.contains(git2::Status::WT_NEW) {
+            untracked.insert(p.to_string());
+        }
+    }
+
+    let mut paths: HashSet<String> = HashSet::new();
+    for entry in repo.index()?.iter() {
+        if let Ok(p) = String::from_utf8(entry.path.clone()) {
+            if !deleted.contains(&p) {
+                paths.insert(p);
+            }
+        }
+    }
+    paths.extend(untracked);
+
+    let mut list: Vec<String> = match &prefix {
+        Some(prefix) => paths
+            .into_iter()
+            .filter_map(|p| p.strip_prefix(prefix.as_str()).map(|s| s.to_string()))
+            .collect(),
+        None => paths.into_iter().collect(),
+    };
+    list.sort();
+    Ok(list)
+}
+
+fn read_workspace_files_blocking(folder: &str) -> Vec<String> {
+    git_all_files(folder).unwrap_or_default()
+}
+
+#[tauri::command]
+pub async fn list_workspace_files(folder: String) -> Vec<String> {
+    tauri::async_runtime::spawn_blocking(move || read_workspace_files_blocking(&folder))
+        .await
+        .unwrap_or_default()
+}
+
+fn read_remote_workspace_files_inner(host: &str, folder: &str) -> Result<Vec<String>, AppError> {
+    let safe = shell_escape(folder);
+    let output = ssh_exec(
+        host,
+        &format!("git -C '{}' ls-files -z --cached --others --exclude-standard 2>/dev/null", safe),
+    )
+    .output()
+    .map_err(AppError::io)?;
+    check_ssh_output(&output).map_err(AppError::ssh)?;
+    let mut list: Vec<String> = String::from_utf8_lossy(&output.stdout)
+        .split('\0')
+        .filter(|l| !l.is_empty())
+        .map(|s| s.to_string())
+        .collect();
+    list.sort();
+    Ok(list)
+}
+
+#[tauri::command]
+pub async fn list_remote_workspace_files(host: String, folder: String) -> Result<Vec<String>, AppError> {
+    tauri::async_runtime::spawn_blocking(move || read_remote_workspace_files_inner(&host, &folder))
+        .await
+        .map_err(AppError::io)?
+}
+
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct DiffLine {
@@ -935,6 +1033,87 @@ rename to new_name.txt
         let diffs = read_git_diff_blocking(dir.to_str().unwrap(), "all");
         assert!(diffs.is_empty());
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn workspace_files_includes_tracked_and_untracked_but_not_ignored() {
+        let dir = diff_test_repo("files-list");
+        std::fs::write(dir.join(".gitignore"), "ignored.txt\n").unwrap();
+        std::fs::write(dir.join("untracked.txt"), "new\n").unwrap();
+        std::fs::write(dir.join("ignored.txt"), "skip me\n").unwrap();
+
+        let files = read_workspace_files_blocking(dir.to_str().unwrap());
+        assert!(files.contains(&"tracked.txt".to_string()));
+        assert!(files.contains(&"untracked.txt".to_string()));
+        assert!(!files.contains(&"ignored.txt".to_string()));
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn workspace_files_sorted_and_deduped() {
+        let dir = diff_test_repo("files-list-sorted");
+        std::fs::write(dir.join("zeta.txt"), "z\n").unwrap();
+        std::fs::write(dir.join("alpha.txt"), "a\n").unwrap();
+
+        let files = read_workspace_files_blocking(dir.to_str().unwrap());
+        let mut sorted = files.clone();
+        sorted.sort();
+        assert_eq!(files, sorted);
+        assert_eq!(files.iter().filter(|f| f.as_str() == "tracked.txt").count(), 1);
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn workspace_files_on_non_repo_yields_empty() {
+        let dir = std::env::temp_dir().join(format!(
+            "atelier-not-a-repo-{}-{:?}",
+            std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(read_workspace_files_blocking(dir.to_str().unwrap()).is_empty());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn workspace_files_scoped_to_a_subdirectory_root_are_relative_to_it_not_the_repo_root() {
+        // A workspace folder pointed at a package subdirectory (multi-root /
+        // monorepo case) is not itself the repo root — `Repository::discover`
+        // still walks up and finds it, so the result must be rebased onto the
+        // subdirectory and exclude files outside it, not the repo-root-relative
+        // paths libgit2 returns natively.
+        let dir = diff_test_repo("subdir-scope");
+        std::fs::create_dir_all(dir.join("pkg")).unwrap();
+        std::fs::write(dir.join("pkg").join("inside.txt"), "in\n").unwrap();
+        std::fs::write(dir.join("outside.txt"), "out\n").unwrap();
+
+        let files = read_workspace_files_blocking(dir.join("pkg").to_str().unwrap());
+        assert!(files.contains(&"inside.txt".to_string()));
+        assert!(!files.iter().any(|f| f.contains("outside.txt")));
+        assert!(!files.iter().any(|f| f.contains("tracked.txt")));
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn workspace_files_excludes_deleted_files() {
+        let dir = diff_test_repo("deleted-files");
+        std::fs::remove_file(dir.join("tracked.txt")).unwrap();
+
+        let files = read_workspace_files_blocking(dir.to_str().unwrap());
+        assert!(!files.contains(&"tracked.txt".to_string()));
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn remote_workspace_files_inner_returns_err_for_unreachable_host() {
+        // Only covers the error path: an unreachable SSH host yields Err.
+        // SSH command construction is not asserted here.
+        let result = read_remote_workspace_files_inner("nonexistent-host-for-test", "/tmp");
+        assert!(result.is_err());
     }
 
     #[test]
