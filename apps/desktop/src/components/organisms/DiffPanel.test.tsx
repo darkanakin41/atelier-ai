@@ -193,4 +193,194 @@ describe("DiffPanel", () => {
 
     vi.useRealTimers();
   });
+
+  it("ctrl-clicking a file row calls onOpenFile with that file's path instead of selecting it", () => {
+    const onOpenFile = vi.fn();
+    render(<DiffPanel files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} onOpenFile={onOpenFile} />);
+    fireEvent.click(screen.getByText("src/b.rs"), { ctrlKey: true });
+    expect(onOpenFile).toHaveBeenCalledWith("src/b.rs");
+    expect(screen.queryByText("hi")).not.toBeInTheDocument();
+  });
+
+  it("shows an 'Open file' context-menu item on a row that calls onOpenFile with that file's path", async () => {
+    const onOpenFile = vi.fn();
+    render(<DiffPanel files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} onOpenFile={onOpenFile} />);
+    fireEvent.contextMenu(screen.getByText("src/b.rs"));
+    fireEvent.click(await screen.findByText("Open file"));
+    expect(onOpenFile).toHaveBeenCalledWith("src/b.rs");
+  });
+
+  it("does not offer a context menu or ctrl-click open when onOpenFile is not provided", () => {
+    render(<DiffPanel files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} />);
+    fireEvent.contextMenu(screen.getByText("src/b.rs"));
+    expect(screen.queryByText("Open file")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText("src/b.rs"), { ctrlKey: true });
+    expect(screen.getByText("hi")).toBeInTheDocument();
+  });
+
+  it("applies an external selectRequest by switching to that file's hunks", () => {
+    const { rerender } = render(
+      <DiffPanel files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} selectRequest={null} />,
+    );
+    expect(screen.getByText("old")).toBeInTheDocument();
+    rerender(
+      <DiffPanel files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} selectRequest={{ path: "src/b.rs", token: 1 }} />,
+    );
+    expect(screen.getByText("hi")).toBeInTheDocument();
+    expect(screen.queryByText("old")).not.toBeInTheDocument();
+  });
+
+  it("ignores a selectRequest for a path that is not in the current file list", () => {
+    render(
+      <DiffPanel files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} selectRequest={{ path: "src/missing.rs", token: 1 }} />,
+    );
+    expect(screen.getByText("old")).toBeInTheDocument();
+  });
+
+  it("gives up on an unsatisfiable selectRequest once the fetch triggered by the jump itself settles with no match, so a later unrelated refetch that happens to add a file at that same path can't hijack the selection", () => {
+    const selectRequest = { path: "src/missing.rs", token: 1 };
+    // Render 1: the request arrives alongside whatever list was already on
+    // screen (possibly stale) — this must not be read as the final answer.
+    const { rerender } = render(
+      <DiffPanel files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} selectRequest={selectRequest} />,
+    );
+    // Render 2: the fetch the jump itself triggered settles (a genuinely new
+    // list, i.e. new array identity) and still has no match — this is the
+    // decisive point where the request should be given up on.
+    const afterJumpFetch: FileDiff[] = [...files];
+    rerender(
+      <DiffPanel files={afterJumpFetch} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} selectRequest={selectRequest} />,
+    );
+    fireEvent.click(screen.getByText("src/b.rs"));
+    expect(screen.getByText("hi")).toBeInTheDocument();
+
+    // Render 3: much later, an unrelated refetch happens to add a file at
+    // that same path — the already-given-up request must not resurrect.
+    const withMissingNowPresent: FileDiff[] = [
+      ...files,
+      { path: "src/missing.rs", status: "M", hunks: [{ header: "@@", lines: [{ origin: "+", content: "MISSING", oldLineno: null, newLineno: 1 }] }] },
+    ];
+    rerender(
+      <DiffPanel files={withMissingNowPresent} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} selectRequest={selectRequest} />,
+    );
+
+    expect(screen.getByText("hi")).toBeInTheDocument();
+    expect(screen.queryByText("MISSING")).not.toBeInTheDocument();
+  });
+
+  it("still applies a selectRequest even when the list on screen when the request arrives is stale (a different scope), once the jump's own fetch lands the match", () => {
+    const staleList: FileDiff[] = [
+      { path: "src/staged.rs", status: "M", hunks: [{ header: "@@", lines: [{ origin: "+", content: "STALE", oldLineno: null, newLineno: 1 }] }] },
+    ];
+    const freshList: FileDiff[] = [
+      ...staleList,
+      { path: "src/target.rs", status: "M", hunks: [{ header: "@@", lines: [{ origin: "+", content: "TARGET", oldLineno: null, newLineno: 1 }] }] },
+    ];
+    const selectRequest = { path: "src/target.rs", token: 1 };
+    const { rerender } = render(
+      <DiffPanel files={staleList} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} selectRequest={selectRequest} />,
+    );
+    rerender(
+      <DiffPanel files={freshList} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} selectRequest={selectRequest} />,
+    );
+    expect(screen.getByText("TARGET")).toBeInTheDocument();
+  });
+
+  it("does not swallow a new workspace's jump that reuses a token number a prior (since-cleared) request had already given up on", () => {
+    const requestA = { path: "src/missing.rs", token: 1 };
+    const { rerender } = render(
+      <DiffPanel files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} selectRequest={requestA} />,
+    );
+    // requestA's own fetch settles (a genuinely new list) without a match — it is given up on here.
+    rerender(
+      <DiffPanel files={[...files]} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} selectRequest={requestA} />,
+    );
+    // The workspace switches away before a new request arrives; the parent retracts requestA.
+    rerender(
+      <DiffPanel files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} selectRequest={null} />,
+    );
+
+    // The new workspace's own jump reuses token 1 (its own counter restarts) — without the
+    // reset-on-retraction, this would be swallowed by requestA's already-resolved token.
+    const requestB = { path: "src/b.rs", token: 1 };
+    rerender(
+      <DiffPanel files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} selectRequest={requestB} />,
+    );
+
+    expect(screen.getByText("hi")).toBeInTheDocument();
+  });
+
+  it("still applies a jump made while the previous fetch was in an error state, once the jump's own fetch succeeds", () => {
+    const selectRequest = { path: "src/b.rs", token: 1 };
+    const { rerender } = render(
+      <DiffPanel files={null} status="error" error="boom" scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} selectRequest={selectRequest} />,
+    );
+    // The jump's own fetch is now in flight...
+    rerender(
+      <DiffPanel files={null} status="loading" error="boom" scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} selectRequest={selectRequest} />,
+    );
+    // ...and lands successfully.
+    rerender(
+      <DiffPanel files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} selectRequest={selectRequest} />,
+    );
+    expect(screen.getByText("hi")).toBeInTheDocument();
+  });
+
+  it("gives up on a request whose own fetch errors out, so a much later unrelated refetch can't hijack the selection", () => {
+    const selectRequest = { path: "src/missing.rs", token: 1 };
+    const { rerender } = render(
+      <DiffPanel files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} selectRequest={selectRequest} />,
+    );
+    // The jump's own fetch goes in flight then errors out.
+    rerender(
+      <DiffPanel files={null} status="loading" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} selectRequest={selectRequest} />,
+    );
+    rerender(
+      <DiffPanel files={null} status="error" error="boom" scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} selectRequest={selectRequest} />,
+    );
+    expect(screen.getByText(/couldn't load diff/i)).toBeInTheDocument();
+
+    // Much later, an unrelated successful refetch happens to include the missing path.
+    const withMissingNowPresent: FileDiff[] = [
+      ...files,
+      { path: "src/missing.rs", status: "M", hunks: [{ header: "@@", lines: [{ origin: "+", content: "MISSING", oldLineno: null, newLineno: 1 }] }] },
+    ];
+    rerender(
+      <DiffPanel files={withMissingNowPresent} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} selectRequest={selectRequest} />,
+    );
+    // Default selection (the first file) shows, not a jump to the once-missing, now-present path.
+    expect(screen.getByText("old")).toBeInTheDocument();
+    expect(screen.queryByText("MISSING")).not.toBeInTheDocument();
+  });
+
+  it("still applies a selectRequest once the diff data arrives, even though it was set before the data loaded (same token throughout)", () => {
+    // Regression: the caller sets activeTab="diff" and the selectRequest in the
+    // same tick, but the diff fetch for a workspace's first visit to the tab is
+    // still in flight — files is null a moment before it resolves. The request
+    // must not be dropped just because `list` was empty when the token first appeared.
+    const selectRequest = { path: "src/b.rs", token: 1 };
+    const { rerender } = render(
+      <DiffPanel files={null} status="loading" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} selectRequest={selectRequest} />,
+    );
+    rerender(
+      <DiffPanel files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} selectRequest={selectRequest} />,
+    );
+    expect(screen.getByText("hi")).toBeInTheDocument();
+    expect(screen.queryByText("old")).not.toBeInTheDocument();
+  });
+
+  it("does not re-apply an already-applied selectRequest on an unrelated re-render (fire-once per token)", () => {
+    const selectRequest = { path: "src/b.rs", token: 1 };
+    const { rerender } = render(
+      <DiffPanel files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} selectRequest={selectRequest} />,
+    );
+    fireEvent.click(screen.getByText("src/a.rs"));
+    expect(screen.getByText("old")).toBeInTheDocument();
+
+    rerender(
+      <DiffPanel files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={Date.now()} onRefresh={vi.fn()} selectRequest={selectRequest} />,
+    );
+    expect(screen.getByText("old")).toBeInTheDocument();
+    expect(screen.queryByText("hi")).not.toBeInTheDocument();
+  });
 });

@@ -317,4 +317,40 @@ describe("FileExplorer", () => {
 
     expect(remoteDt.getData(FILE_DRAG_MIME)).toBe(localDt.getData(FILE_DRAG_MIME));
   });
+
+  it("shows a 'Show diff' context-menu item for a file with a git status, calling onShowDiff with its relative path", async () => {
+    mockInvoke.mockResolvedValue(DIRS_AND_FILES);
+    const onShowDiff = vi.fn();
+    render(
+      <FileExplorer
+        {...DEFAULT_PROPS}
+        gitStatus={{ "package.json": "M" }}
+        onShowDiff={onShowDiff}
+      />,
+    );
+    await waitFor(() => expect(screen.getByText("package.json")).toBeInTheDocument());
+
+    fireEvent.contextMenu(screen.getByText("package.json").closest("button")!);
+    fireEvent.click(await screen.findByText("Show diff"));
+    expect(onShowDiff).toHaveBeenCalledWith("package.json");
+  });
+
+  it("does not show a 'Show diff' context-menu item for a file with no git status", async () => {
+    mockInvoke.mockResolvedValue(DIRS_AND_FILES);
+    const onShowDiff = vi.fn();
+    render(<FileExplorer {...DEFAULT_PROPS} onShowDiff={onShowDiff} />);
+    await waitFor(() => expect(screen.getByText("package.json")).toBeInTheDocument());
+
+    fireEvent.contextMenu(screen.getByText("package.json").closest("button")!);
+    expect(screen.queryByText("Show diff")).not.toBeInTheDocument();
+  });
+
+  it("does not show a 'Show diff' context-menu item when onShowDiff is not provided, even with a git status", async () => {
+    mockInvoke.mockResolvedValue(DIRS_AND_FILES);
+    render(<FileExplorer {...DEFAULT_PROPS} gitStatus={{ "package.json": "M" }} />);
+    await waitFor(() => expect(screen.getByText("package.json")).toBeInTheDocument());
+
+    fireEvent.contextMenu(screen.getByText("package.json").closest("button")!);
+    expect(screen.queryByText("Show diff")).not.toBeInTheDocument();
+  });
 });
