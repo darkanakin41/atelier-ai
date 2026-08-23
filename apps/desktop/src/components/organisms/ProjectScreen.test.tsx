@@ -43,11 +43,13 @@ const mockWorkspacesState = vi.hoisted(() => ({
   addSession: vi.fn(),
   removeHistoryEntry: vi.fn(),
 }));
+const mockFindOrCreateProjectByFolder = vi.hoisted(() => vi.fn());
 vi.mock("@/store/workspaces", () => ({
   useWorkspaces: Object.assign(
     (sel: (s: typeof mockWorkspacesState) => unknown) => sel(mockWorkspacesState),
     { getState: () => mockWorkspacesState },
   ),
+  findOrCreateProjectByFolder: mockFindOrCreateProjectByFolder,
 }));
 
 import { ProjectScreen } from "./ProjectScreen";

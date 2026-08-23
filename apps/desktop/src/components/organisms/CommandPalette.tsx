@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { Dialog as DialogPrimitive } from "radix-ui";
+import { toast } from "sonner";
 import {
   Search,
   Settings,
@@ -31,7 +32,7 @@ import { CommandPaletteOptionRow } from "@/components/molecules/CommandPaletteOp
 import { CommandPaletteDivider } from "@/components/molecules/CommandPaletteDivider";
 import { CommandPaletteMruItem, type MruItem } from "@/components/molecules/CommandPaletteMruItem";
 import { Dialog, DialogOverlay, DialogPortal, DialogTitle } from "@/components/ui/dialog";
-import { useWorkspaces, findOrCreateProjectByFolder, type Workspace } from "@/store/workspaces";
+import { useWorkspaces, type Workspace } from "@/store/workspaces";
 import { useSessionMru } from "@/store/sessionMru";
 import { useCommandPaletteStore } from "@/store/commandPalette";
 import { useProjects } from "@/store/projects";
@@ -45,6 +46,7 @@ import { fetchNpmScripts, fetchRunConfig, type NpmScriptsData, type RunConfig } 
 import { buildScriptInvocation } from "@/lib/buildScriptInvocation";
 import { exportWorkspace } from "@/lib/exportWorkspace";
 import { SETTINGS_TABS } from "@/lib/settingsTabs";
+import { reopenSnapshot } from "@/lib/useRecentHistory";
 import type { AgentId } from "@/lib/agents";
 import type { LucideIcon } from "lucide-react";
 
@@ -560,15 +562,23 @@ export function CommandPalette({
     ? buildScoredActions([goToNextBlockedAction], (a) => a.label, (a) => a)
     : [];
 
-  // Recreates a deleted workspace from its history entry, resolving a
-  // project for it (reusing the original if the snapshot predates projects)
-  // before opening it — shared by both places a ghost item can be activated
-  // (Enter on the selected row, clicking a ghost row directly).
+  // Recreates a deleted workspace from its history entry before opening it —
+  // shared by both places a ghost item can be activated (Enter on the
+  // selected row, clicking a ghost row directly).
   async function openGhost(ghost: GhostItem) {
-    const projectId = ghost.projectId ?? await findOrCreateProjectByFolder(ghost.folder, ghost.agentId as AgentId, ghost.remoteHost);
-    const id = await create({ name: ghost.name, folder: ghost.folder, agentId: ghost.agentId as AgentId, remoteHost: ghost.remoteHost, projectId });
-    openWorkspace(id);
-    onClose();
+    try {
+      const knownProjectIds = new Set(projects.map((p) => p.id));
+      const id = await reopenSnapshot(
+        { name: ghost.name, folder: ghost.folder, agentId: ghost.agentId as AgentId, remoteHost: ghost.remoteHost, projectId: ghost.projectId },
+        knownProjectIds,
+        create,
+      );
+      openWorkspace(id);
+      onClose();
+    } catch (err) {
+      console.error("Could not reopen workspace from history", err);
+      toast.error("Could not reopen that workspace");
+    }
   }
 
   type Section = {

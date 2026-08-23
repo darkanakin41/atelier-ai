@@ -21,6 +21,7 @@ import { useSshHosts } from "@/store/sshHosts";
 import { basename } from "@/lib/basename";
 import { useConfirm } from "@/lib/useConfirm";
 import { useEscapeToClose } from "@/lib/useEscapeToClose";
+import { useRecentHistory } from "@/lib/useRecentHistory";
 import { runWithToast } from "@/lib/runWithToast";
 import type { AgentId } from "@/lib/agents";
 
@@ -47,16 +48,8 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
     () => allWorkspaces.filter((w) => w.projectId === projectId),
     [allWorkspaces, projectId],
   );
-  const workspaceById = useMemo(() => new Map(allWorkspaces.map((w) => [w.id, w])), [allWorkspaces]);
-  const liveIds = useMemo(() => new Set(allWorkspaces.map((w) => w.id)), [allWorkspaces]);
   const createWorkspace = useWorkspaces((s) => s.create);
-  const layouts = useWorkspaces((s) => s.layouts);
-  const allHistory = useWorkspaces((s) => s.history);
-  const recentHistory = useMemo(
-    () => allHistory.filter((h) => h.projectId === projectId),
-    [allHistory, projectId],
-  );
-  const removeHistoryEntry = useWorkspaces((s) => s.removeHistoryEntry);
+  const recentHistory = useRecentHistory(onOpenWorkspace, projectId);
 
   const [nameDraft, setNameDraft] = useState(project?.name ?? "");
   const [addingFolder, setAddingFolder] = useState(false);
@@ -335,33 +328,18 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
             <p className="font-mono text-micro text-subtle-foreground">No history yet.</p>
           ) : (
             <ul className="flex flex-col">
-              {recentHistory.map((snap, i) => {
-                const exists = liveIds.has(snap.id);
-                return (
-                  <RecentCard
-                    key={snap.id}
-                    snapshot={snap}
-                    exists={exists}
-                    running={!!layouts[snap.id]}
-                    pinned={workspaceById.get(snap.id)?.pinned}
-                    index={i}
-                    onOpen={() => {
-                      if (exists) {
-                        onOpenWorkspace(snap.id);
-                        return;
-                      }
-                      void createWorkspace({
-                        name: snap.name,
-                        folder: snap.folder,
-                        agentId: snap.agentId,
-                        remoteHost: snap.remoteHost,
-                        projectId: proj.id,
-                      }).then(onOpenWorkspace);
-                    }}
-                    onDismiss={() => void removeHistoryEntry(snap.id)}
-                  />
-                );
-              })}
+              {recentHistory.map((entry, i) => (
+                <RecentCard
+                  key={entry.snapshot.id}
+                  snapshot={entry.snapshot}
+                  exists={entry.exists}
+                  running={entry.running}
+                  pinned={entry.pinned}
+                  index={i}
+                  onOpen={entry.onOpen}
+                  onDismiss={entry.onDismiss}
+                />
+              ))}
             </ul>
           )}
         </section>
