@@ -1,3 +1,13 @@
+## [2.11.2](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.11.1...v2.11.2) (2026-08-23)
+
+### Bug Fixes
+
+* **desktop:** drop MACHINE from project creation, decide host at folder-add time ([a59f950](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/a59f950baae9d118c00941c254915f0a1ca8fb54))
+
+### Documentation
+
+* **changelog:** sync v2.11.1 [skip ci] ([39cf45d](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/39cf45dc8973c04ab34b1655c44de2f9acf13e41))
+
 ## [2.11.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.11.0...v2.11.1) (2026-08-23)
 
 ### Bug Fixes
