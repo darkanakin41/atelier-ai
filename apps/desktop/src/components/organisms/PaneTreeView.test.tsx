@@ -115,6 +115,20 @@ describe("PaneTreeView", () => {
     expect(sibling.style.width).toContain("calc(");
   });
 
+  // Regression: the handle's hit area (w-3/h-3, 12px) is wider than the gap
+  // rect it's positioned in (PANE_GAP_PX, 4px). Without centering, the
+  // overflow bleeds entirely into the neighbouring pane and steals its clicks.
+  it("centers the oversized handle hitbox on the gap so overflow is symmetric", () => {
+    const tree: SplitNode = {
+      id: "s1", type: "split", direction: "horizontal",
+      children: [leaf("a"), leaf("b")], sizes: [0.5, 0.5],
+    };
+    render(<PaneTreeView node={tree} workspaceId="ws1" renderLeaf={makeRenderLeaf(vi.fn())} />);
+    const wrapper = screen.getByRole("separator").parentElement as HTMLElement;
+    expect(wrapper.className).toContain("justify-center");
+    expect(wrapper.className).toContain("items-center");
+  });
+
   it("keeps handles when fullscreenId matches no leaf in the tree", () => {
     const tree: SplitNode = {
       id: "s1", type: "split", direction: "horizontal",
