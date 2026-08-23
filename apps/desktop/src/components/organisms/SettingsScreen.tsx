@@ -19,6 +19,7 @@ import { MachineAccounts } from "@/components/organisms/MachineAccounts";
 import { SshHostsTab } from "@/components/organisms/SshHostsTab";
 import { UsageTab } from "@/components/organisms/UsageTab";
 import { ChangelogPanel } from "@/components/organisms/ChangelogPanel";
+import { CHANGELOG_ENTRIES } from "@/lib/changelog";
 import { type AgentId } from "@/lib/agents";
 import { TERMINAL_THEMES } from "@/lib/terminalThemes";
 import { cn } from "@/lib/utils";
@@ -45,6 +46,15 @@ export function SettingsScreen({
   useEscapeToClose(onClose);
 
   useEffect(() => () => clearTimeout(launchOptionsSavedTimer.current), []);
+
+  // Visiting About marks the current version "seen" — clears the new-version
+  // dot on the header's Settings gear (#275).
+  const currentVersion = CHANGELOG_ENTRIES[0]?.version;
+  useEffect(() => {
+    if (settings.loaded && activeTab === "about" && currentVersion && settings.lastSeenVersion !== currentVersion) {
+      void settings.update({ lastSeenVersion: currentVersion });
+    }
+  }, [settings.loaded, activeTab, currentVersion, settings.lastSeenVersion, settings.update]);
 
   function flashLaunchOptionsSaved() {
     setLaunchOptionsSaved(true);

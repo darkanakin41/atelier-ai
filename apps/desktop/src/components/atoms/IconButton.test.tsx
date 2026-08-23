@@ -67,6 +67,21 @@ describe("IconButton", () => {
     expect(screen.getByRole("button", { name: "Close" })).not.toHaveClass("after:absolute");
   });
 
+  it("renders no dot indicator by default", () => {
+    render(<IconButton icon={X} label="Close" />);
+    expect(screen.getByRole("button", { name: "Close" }).querySelector('span[aria-hidden="true"]')).toBeNull();
+  });
+
+  it("renders a dot indicator when dot is true", () => {
+    render(<IconButton icon={X} label="Close" dot />);
+    expect(screen.getByRole("button", { name: "Close" }).querySelector('span[aria-hidden="true"]')).not.toBeNull();
+  });
+
+  it("does not render a dot indicator when dot is false", () => {
+    render(<IconButton icon={X} label="Close" dot={false} />);
+    expect(screen.getByRole("button", { name: "Close" }).querySelector('span[aria-hidden="true"]')).toBeNull();
+  });
+
   it("forwards a ref to the underlying button element", () => {
     let ref: HTMLButtonElement | null = null;
     render(

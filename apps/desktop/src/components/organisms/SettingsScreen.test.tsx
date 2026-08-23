@@ -59,6 +59,7 @@ function setupSettings(
   terminalTheme = "atelier-dark",
   telemetryEnabled = false,
   previewBrowserPath: string | undefined = undefined,
+  lastSeenVersion: string | undefined = undefined,
 ) {
   vi.mocked(useSettings).mockReturnValue({
     defaultAgentId: "claude",
@@ -75,6 +76,7 @@ function setupSettings(
     },
     telemetryEnabled,
     previewBrowserPath,
+    lastSeenVersion,
     loaded: true,
     load: vi.fn(),
     update: mockUpdate,
@@ -437,6 +439,81 @@ describe("SettingsScreen — tabs", () => {
     await user.click(screen.getByRole("tab", { name: "About" }));
     expect(await screen.findByText("Current version")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "3.1.4" })).toBeInTheDocument();
+  });
+
+  it("marks the current version as seen when the About tab is opened", async () => {
+    mockChangelogEntries.length = 0;
+    mockChangelogEntries.push({
+      version: "3.1.4",
+      compareUrl: "https://example.com/3.1.4",
+      date: "2026-07-01",
+      body: "### Features\n\n* something new",
+    });
+    setupSettings(14, "atelier-dark", false, undefined, "2.9.0");
+    const user = userEvent.setup();
+    renderSettings();
+    await user.click(screen.getByRole("tab", { name: "About" }));
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith({ lastSeenVersion: "3.1.4" }));
+  });
+
+  it("does not mark a version seen before settings have finished loading, to avoid persisting defaults over the saved file", async () => {
+    mockChangelogEntries.length = 0;
+    mockChangelogEntries.push({
+      version: "3.1.4",
+      compareUrl: "https://example.com/3.1.4",
+      date: "2026-07-01",
+      body: "### Features\n\n* something new",
+    });
+    vi.mocked(useSettings).mockReturnValue({
+      defaultAgentId: "claude",
+      terminalFontSize: 14,
+      terminalTheme: "atelier-dark",
+      notifications: {
+        enabled: true,
+        onBlocked: true,
+        onDone: true,
+        toast: true,
+        system: true,
+        systemOnlyWhenUnfocused: true,
+        sound: false,
+      },
+      telemetryEnabled: false,
+      previewBrowserPath: undefined,
+      lastSeenVersion: undefined,
+      loaded: false,
+      load: vi.fn(),
+      update: mockUpdate,
+    } as ReturnType<typeof useSettings>);
+    renderSettings(vi.fn(), "about");
+    await screen.findByText("Current version");
+    expect(mockUpdate).not.toHaveBeenCalled();
+  });
+
+  it("does not call update again once the current version is already marked seen", async () => {
+    mockChangelogEntries.length = 0;
+    mockChangelogEntries.push({
+      version: "3.1.4",
+      compareUrl: "https://example.com/3.1.4",
+      date: "2026-07-01",
+      body: "### Features\n\n* something new",
+    });
+    setupSettings(14, "atelier-dark", false, undefined, "3.1.4");
+    renderSettings(vi.fn(), "about");
+    await screen.findByText("Current version");
+    expect(mockUpdate).not.toHaveBeenCalled();
+  });
+
+  it("does not mark a version seen while on a different tab", async () => {
+    mockChangelogEntries.length = 0;
+    mockChangelogEntries.push({
+      version: "3.1.4",
+      compareUrl: "https://example.com/3.1.4",
+      date: "2026-07-01",
+      body: "### Features\n\n* something new",
+    });
+    setupSettings(14, "atelier-dark", false, undefined, "2.9.0");
+    renderSettings(vi.fn(), "general");
+    expect(mockUpdate).not.toHaveBeenCalled();
   });
 
   it("renders the About tab immediately when mounted with activeTab=\"about\"", async () => {

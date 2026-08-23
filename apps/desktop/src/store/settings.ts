@@ -18,6 +18,9 @@ export type Settings = {
   // Opt-in Sentry error reporting (frontend: @/lib/telemetry.ts; backend:
   // read straight from this same settings.json in src-tauri's lib.rs).
   telemetryEnabled: boolean;
+  // Version the user last viewed on Settings > About — drives the "new
+  // version" dot on the header's Settings gear (#275).
+  lastSeenVersion?: string;
 };
 
 const DEFAULTS: Settings = {
@@ -36,6 +39,7 @@ const DEFAULTS: Settings = {
   defaultLaunchOptions: undefined,
   previewBrowserPath: undefined,
   telemetryEnabled: false,
+  lastSeenVersion: undefined,
 };
 
 const KEY = "settings";
@@ -74,6 +78,7 @@ export const useSettings = create<State>((set, get) => ({
       defaultLaunchOptions: current.defaultLaunchOptions,
       previewBrowserPath: current.previewBrowserPath,
       telemetryEnabled: current.telemetryEnabled,
+      lastSeenVersion: current.lastSeenVersion,
     });
   },
 }));

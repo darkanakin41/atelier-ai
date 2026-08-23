@@ -15,10 +15,8 @@ const mockStore = vi.hoisted(() => ({
   create: vi.fn(() => Promise.resolve("new-id")),
   open: vi.fn(),
 }));
-const mockFindOrCreateProjectByFolder = vi.hoisted(() => vi.fn(() => Promise.resolve("p1")));
 vi.mock("@/store/workspaces", () => ({
   useWorkspaces: (sel: (s: typeof mockStore) => unknown) => sel(mockStore),
-  findOrCreateProjectByFolder: mockFindOrCreateProjectByFolder,
 }));
 
 import { ImportWorkspaceButton } from "./ImportWorkspaceButton";
@@ -34,11 +32,10 @@ beforeEach(() => {
   toastError.mockReset();
   mockStore.create.mockReset().mockResolvedValue("new-id");
   mockStore.open.mockReset();
-  mockFindOrCreateProjectByFolder.mockReset().mockResolvedValue("p1");
 });
 
 function clickImport() {
-  render(<ImportWorkspaceButton />);
+  render(<ImportWorkspaceButton projectId="p1" />);
   fireEvent.click(screen.getByRole("button", { name: "Import workspace" }));
 }
 
@@ -115,6 +112,14 @@ describe("ImportWorkspaceButton", () => {
       setup: "npm install",
       run: "npm run dev",
     });
+  });
+
+  it("scopes the imported workspace to the projectId prop, regardless of the file's folder", async () => {
+    setFile(JSON.stringify({ version: 1, name: "WS", folder: "/some/other/folder", agentId: "claude" }));
+    render(<ImportWorkspaceButton projectId="p2" />);
+    fireEvent.click(screen.getByRole("button", { name: "Import workspace" }));
+    await waitFor(() => expect(mockStore.create).toHaveBeenCalled());
+    expect(mockStore.create).toHaveBeenCalledWith(expect.objectContaining({ projectId: "p2" }));
   });
 
   it("passes env: undefined when every entry is filtered out", async () => {
