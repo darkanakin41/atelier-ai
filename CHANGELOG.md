@@ -1,3 +1,13 @@
+## [2.12.2](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.12.1...v2.12.2) (2026-08-23)
+
+### Bug Fixes
+
+* **explorer:** keep Recent files collapsible and remembered ([a273815](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/a27381582c3e122054ce220ca493ea702c9818aa))
+
+### Documentation
+
+* **changelog:** sync v2.12.1 [skip ci] ([4ee3605](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/4ee3605e281efad6ce3cbeda02f9d8620ce2b23e))
+
 ## [2.12.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.12.0...v2.12.1) (2026-08-23)
 
 ### Bug Fixes
