@@ -17,6 +17,11 @@ type Props = {
   // and exposed via aria-current, since these navigate to a screen rather
   // than toggle (aria-pressed would wrongly promise the click un-presses it).
   active?: boolean;
+  // Marks the button as a pressed toggle (e.g. a search option like
+  // case-sensitive/regex, or a view-mode switch) — same distinct styling as
+  // `active`, but exposed via aria-pressed since clicking it toggles state
+  // rather than navigating. Mutually exclusive with `active`.
+  pressed?: boolean;
 } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, "title" | "aria-label">;
 
 // xs/sm stay visually small (compact toolbars), so their hit area is grown past
@@ -40,7 +45,7 @@ const SIZE_STYLES: Record<IconButtonSize, { box: string; icon: string }> = {
 };
 
 export const IconButton = forwardRef<HTMLButtonElement, Props>(function IconButton(
-  { icon: Icon, label, size = "xs", dot, active, className, ...rest },
+  { icon: Icon, label, size = "xs", dot, active, pressed, className, ...rest },
   ref,
 ) {
   const { box, icon } = SIZE_STYLES[size];
@@ -50,10 +55,11 @@ export const IconButton = forwardRef<HTMLButtonElement, Props>(function IconButt
       type="button"
       aria-label={label}
       aria-current={active ? "true" : undefined}
+      aria-pressed={pressed !== undefined ? pressed : undefined}
       className={cn(
         "relative shrink-0 rounded transition-colors disabled:opacity-30 disabled:hover:bg-transparent",
         box,
-        active && "bg-primary/10 text-primary hover:bg-primary/10 hover:text-primary",
+        (active || pressed) && "bg-primary/10 text-primary hover:bg-primary/10 hover:text-primary",
         className,
       )}
       {...rest}

@@ -48,7 +48,11 @@ function markRange(container: HTMLElement, start: number, end: number, markClass
   }
 }
 
-function injectMarks(html: string, ranges: CharRange[], markClassName: string): string {
+// Wraps character ranges of an already-highlighted HTML string in <mark>
+// tags — shared by the diff viewer (this file's buildLineHtml) and the code
+// viewer's search-match highlighting (CodeViewer.tsx), so both surfaces mark
+// ranges inside hljs output the same way.
+export function injectMarks(html: string, ranges: CharRange[], markClassName: string): string {
   if (ranges.length === 0) return html;
   const container = document.createElement("span");
   container.innerHTML = html;

@@ -9,7 +9,8 @@ import { parseError, isBinaryFileError } from "@/lib/error";
 import { localOrRemote } from "@/lib/workspaceIpc";
 import { getFileExtension } from "@/lib/fileExtension";
 import { detectLanguage } from "@/lib/highlightLanguage";
-import { findMatchingLines } from "@/lib/codeSearch";
+import { findMatches, type Match } from "@/lib/codeSearch";
+import { injectMarks } from "@/lib/diffLineHtml";
 import { MarkdownHtml } from "@/components/molecules/MarkdownHtml";
 import { CodeSearchBar } from "@/components/molecules/CodeSearchBar";
 import { IconButton } from "@/components/atoms/IconButton";
@@ -58,6 +59,8 @@ export function CodeViewer({ filename, path, remoteHost, hideHeader, onClose, on
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [matchIndex, setMatchIndex] = useState(0);
+  const [caseSensitive, setCaseSensitive] = useState(false);
+  const [useRegex, setUseRegex] = useState(false);
   const parentRef = useRef<HTMLDivElement>(null);
   const mdScrollRef = useRef<HTMLDivElement>(null);
 
@@ -70,26 +73,39 @@ export function CodeViewer({ filename, path, remoteHost, hideHeader, onClose, on
   });
 
   const contentLines = useMemo(() => content?.split("\n") ?? [], [content]);
-  const matches = useMemo(() => findMatchingLines(contentLines, searchQuery), [contentLines, searchQuery]);
-  const matchSet = useMemo(() => new Set(matches), [matches]);
-  const currentMatch = matches.length > 0 ? matches[Math.min(matchIndex, matches.length - 1)] : undefined;
+  const matches = useMemo(
+    () => findMatches(contentLines, searchQuery, { caseSensitive, regex: useRegex }),
+    [contentLines, searchQuery, caseSensitive, useRegex],
+  );
+  const matchesByLine = useMemo(() => {
+    const map = new Map<number, Match[]>();
+    for (const m of matches) {
+      const arr = map.get(m.line) ?? [];
+      arr.push(m);
+      map.set(m.line, arr);
+    }
+    return map;
+  }, [matches]);
+  const matchSet = useMemo(() => new Set(matches.map((m) => m.line)), [matches]);
+  const currentMatchObj = matches.length > 0 ? matches[Math.min(matchIndex, matches.length - 1)] : undefined;
+  const currentLine = currentMatchObj?.line;
   const showRendered = mdHtml !== null && mdViewMode === "rendered";
 
   useEffect(() => {
-    if (showRendered || currentMatch === undefined) return;
-    virtualizer.scrollToIndex(currentMatch, { align: "center" });
-  }, [currentMatch, showRendered, virtualizer]);
+    if (showRendered || currentLine === undefined) return;
+    virtualizer.scrollToIndex(currentLine, { align: "center" });
+  }, [currentLine, showRendered, virtualizer]);
 
   useEffect(() => {
-    if (!showRendered || currentMatch === undefined) return;
+    if (!showRendered || currentLine === undefined) return;
     const el = mdScrollRef.current;
     if (!el) return;
     // The rendered HTML has no per-line DOM mapping back to the source, so an
     // exact scroll-to-match isn't possible here — approximate it by scrolling
     // proportionally to the match's position among the raw source lines.
-    const ratio = contentLines.length > 1 ? currentMatch / (contentLines.length - 1) : 0;
+    const ratio = contentLines.length > 1 ? currentLine / (contentLines.length - 1) : 0;
     el.scrollTop = ratio * Math.max(el.scrollHeight - el.clientHeight, 0);
-  }, [currentMatch, showRendered, contentLines.length]);
+  }, [currentLine, showRendered, contentLines.length]);
 
   useEffect(() => {
     let cancelled = false;
@@ -143,6 +159,18 @@ export function CodeViewer({ filename, path, remoteHost, hideHeader, onClose, on
   }
 
   const canSearch = highlighted !== null;
+
+  // Marks the current occurrence (if any) more strongly than the line's other
+  // occurrences, in two passes — inserting <mark> tags never changes the
+  // plain-text length, so the second pass's character offsets stay valid.
+  function markLine(index: number, html: string): string {
+    const lineMatches = matchesByLine.get(index);
+    if (!lineMatches) return html;
+    const other = lineMatches.filter((m) => m !== currentMatchObj).map((m): [number, number] => [m.start, m.end]);
+    const current = lineMatches.filter((m) => m === currentMatchObj).map((m): [number, number] => [m.start, m.end]);
+    const withOther = injectMarks(html, other, "rounded-sm bg-[var(--primary)]/30 text-inherit");
+    return injectMarks(withOther, current, "rounded-sm bg-[var(--primary)]/60 text-inherit");
+  }
 
   function nextMatch() {
     if (matches.length === 0) return;
@@ -204,9 +232,7 @@ export function CodeViewer({ filename, path, remoteHost, hideHeader, onClose, on
                   icon={icon}
                   onClick={() => setMdViewMode(mode)}
                   label={label}
-                  active={mdViewMode === mode}
-                  aria-current={undefined}
-                  aria-pressed={mdViewMode === mode}
+                  pressed={mdViewMode === mode}
                 />
               </TooltipTrigger>
               <TooltipContent>{title}</TooltipContent>
@@ -245,6 +271,10 @@ export function CodeViewer({ filename, path, remoteHost, hideHeader, onClose, on
           onNext={nextMatch}
           onPrev={prevMatch}
           onClose={closeSearch}
+          caseSensitive={caseSensitive}
+          onCaseSensitiveChange={(v) => { setCaseSensitive(v); setMatchIndex(0); }}
+          regex={useRegex}
+          onRegexChange={(v) => { setUseRegex(v); setMatchIndex(0); }}
         />
       )}
 
@@ -274,7 +304,7 @@ export function CodeViewer({ filename, path, remoteHost, hideHeader, onClose, on
               <div
                 key={vItem.key}
                 className={`flex hover:bg-muted/20 ${
-                  vItem.index === currentMatch
+                  vItem.index === currentLine
                     ? "bg-[var(--primary)]/25"
                     : matchSet.has(vItem.index)
                       ? "bg-[var(--primary)]/10"
@@ -297,7 +327,7 @@ export function CodeViewer({ filename, path, remoteHost, hideHeader, onClose, on
                 </span>
                 <span
                   className="pr-4 font-mono text-micro leading-5 whitespace-pre"
-                  dangerouslySetInnerHTML={{ __html: lines[vItem.index] || " " }}
+                  dangerouslySetInnerHTML={{ __html: markLine(vItem.index, lines[vItem.index] || " ") }}
                 />
               </div>
             ))}

@@ -1,5 +1,5 @@
 import { useEffect, useRef, type KeyboardEvent } from "react";
-import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
+import { CaseSensitive, ChevronDown, ChevronUp, Regex, Search, X } from "lucide-react";
 import { IconButton } from "@/components/atoms/IconButton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
@@ -11,9 +11,25 @@ type Props = {
   onNext: () => void;
   onPrev: () => void;
   onClose: () => void;
+  caseSensitive: boolean;
+  onCaseSensitiveChange: (caseSensitive: boolean) => void;
+  regex: boolean;
+  onRegexChange: (regex: boolean) => void;
 };
 
-export function CodeSearchBar({ query, onQueryChange, matchCount, currentIndex, onNext, onPrev, onClose }: Props) {
+export function CodeSearchBar({
+  query,
+  onQueryChange,
+  matchCount,
+  currentIndex,
+  onNext,
+  onPrev,
+  onClose,
+  caseSensitive,
+  onCaseSensitiveChange,
+  regex,
+  onRegexChange,
+}: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -47,6 +63,28 @@ export function CodeSearchBar({ query, onQueryChange, matchCount, currentIndex, 
       <span className="shrink-0 font-mono text-micro text-subtle-foreground">
         {matchCount > 0 ? `${currentIndex + 1}/${matchCount}` : query ? "0/0" : ""}
       </span>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <IconButton
+            icon={CaseSensitive}
+            onClick={() => onCaseSensitiveChange(!caseSensitive)}
+            pressed={caseSensitive}
+            label="Match case"
+          />
+        </TooltipTrigger>
+        <TooltipContent>Match case</TooltipContent>
+      </Tooltip>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <IconButton
+            icon={Regex}
+            onClick={() => onRegexChange(!regex)}
+            pressed={regex}
+            label="Use regular expression"
+          />
+        </TooltipTrigger>
+        <TooltipContent>Use regular expression</TooltipContent>
+      </Tooltip>
       <Tooltip>
         <TooltipTrigger asChild>
           <IconButton icon={ChevronUp} onClick={onPrev} disabled={matchCount === 0} label="Previous match" />
