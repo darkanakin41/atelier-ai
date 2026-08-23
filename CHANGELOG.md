@@ -1,3 +1,13 @@
+## [2.9.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.9.0...v2.9.1) (2026-08-23)
+
+### Bug Fixes
+
+* **a11y:** add keyboard navigation to the file explorer ([c63a8b6](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/c63a8b6c715207349f108ce4cadea1e4956d4d36))
+
+### Documentation
+
+* **changelog:** sync v2.9.0 [skip ci] ([9f3d505](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/9f3d50586f436f51ce77cecbb9d3d4c433dc3a34))
+
 ## [2.9.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.8.1...v2.9.0) (2026-08-23)
 
 ### Features
