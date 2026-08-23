@@ -1,3 +1,13 @@
+## [2.6.7](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.6.6...v2.6.7) (2026-08-23)
+
+### Bug Fixes
+
+* **a11y:** restore keyboard access to pane header controls (WCAG 2.1.1) ([cded0a3](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/cded0a32e1108a31256553db77d22fdb1827323f))
+
+### Documentation
+
+* **changelog:** sync v2.6.6 [skip ci] ([a59b5f0](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/a59b5f060c0f8eff9b787f2ee28b861892b6b935))
+
 ## [2.6.6](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.6.5...v2.6.6) (2026-08-23)
 
 ### Bug Fixes
