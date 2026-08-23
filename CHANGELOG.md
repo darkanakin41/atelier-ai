@@ -1,3 +1,13 @@
+## [2.11.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.10.5...v2.11.0) (2026-08-23)
+
+### Features
+
+* **desktop:** add drag-and-drop folder entry to the Dashboard ([79a3169](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/79a3169808fc3c1d3869db7907a881c7676bc74f))
+
+### Documentation
+
+* **changelog:** sync v2.10.5 [skip ci] ([7077f2d](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/7077f2d8a1dd9b8154b7857b1f2317ccc5f90ad8))
+
 ## [2.10.5](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.10.4...v2.10.5) (2026-08-23)
 
 ### Bug Fixes
