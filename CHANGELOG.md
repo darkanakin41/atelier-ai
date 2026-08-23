@@ -1,3 +1,13 @@
+## [2.7.7](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.7.6...v2.7.7) (2026-08-23)
+
+### Bug Fixes
+
+* **a11y:** make ResizeHandle focusable and keyboard-operable ([9399f12](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/9399f1260927152517f5a0c54fc2a39dccfc6de4))
+
+### Documentation
+
+* **changelog:** sync v2.7.6 [skip ci] ([9441d77](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/9441d77f8ab2858e2d8c33bba942e5b804e37026))
+
 ## [2.7.6](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.7.5...v2.7.6) (2026-08-23)
 
 ### Bug Fixes
