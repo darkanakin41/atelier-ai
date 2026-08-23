@@ -1,3 +1,13 @@
+## [2.10.2](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.10.1...v2.10.2) (2026-08-23)
+
+### Bug Fixes
+
+* **desktop:** add app-level aria-live announcer for agent state changes ([ab961c5](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/ab961c5b81601e88d9375f5361320f04c820d6d1))
+
+### Documentation
+
+* **changelog:** sync v2.10.1 [skip ci] ([5c203a0](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/5c203a02a99ba5a11cc5bcbecea5d9df31d5367f))
+
 ## [2.10.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.10.0...v2.10.1) (2026-08-23)
 
 ### Bug Fixes
