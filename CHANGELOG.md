@@ -1,3 +1,13 @@
+## [2.6.5](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.6.4...v2.6.5) (2026-08-23)
+
+### Bug Fixes
+
+* **desktop:** persist layout state and scope panel per workspace ([4b8e459](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/4b8e4594e891cded217d0473984b43457c25f8ec))
+
+### Documentation
+
+* **changelog:** sync v2.6.4 [skip ci] ([3876052](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/38760520fdb9383113cd64e0b27786789d997b5b))
+
 ## [2.6.4](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.6.3...v2.6.4) (2026-08-23)
 
 ### Bug Fixes
