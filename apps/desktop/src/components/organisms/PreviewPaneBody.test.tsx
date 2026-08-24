@@ -275,16 +275,27 @@ describe("PreviewPaneBody", () => {
     it("renders the confirmation sheet with selector and dimensions once armed and a selection arrives", () => {
       render(<PreviewPaneBody {...baseProps} />);
 
-      // A selection while still disarmed must not render the sheet.
-      emitGrabSelected(grabSelectedPayload({ id: "s1", selector: "div:nth-of-type(2)", width: 120, height: 40 }));
-      expect(screen.queryByText(/div:nth-of-type\(2\)/)).not.toBeInTheDocument();
-
       fireEvent.click(screen.getByRole("button", { name: /enter grab mode/i }));
       emitGrabSelected(grabSelectedPayload({ id: "s1", selector: "div:nth-of-type(2)", width: 120, height: 40 }));
 
       expect(screen.getByText(/Grabbed element/)).toBeInTheDocument();
       expect(screen.getByText(/div:nth-of-type\(2\)/)).toBeInTheDocument();
       expect(screen.getByText(/120×40/)).toBeInTheDocument();
+    });
+
+    it("auto-disarms grab mode once a selection arrives, since arming and reviewing are sequential", () => {
+      render(<PreviewPaneBody {...baseProps} />);
+
+      fireEvent.click(screen.getByRole("button", { name: /enter grab mode/i }));
+      expect(screen.getByRole("button", { name: /exit grab mode/i })).toHaveAttribute("aria-pressed", "true");
+
+      emitGrabSelected(grabSelectedPayload({ id: "s1", selector: "div:nth-of-type(2)", width: 120, height: 40 }));
+
+      expect(mockInvoke).toHaveBeenCalledWith("preview_grab_set_armed", { paneId: "s1", armed: false });
+      // The sheet's Radix modal marks the rest of the tree aria-hidden while open (see the
+      // Save Screenshot test below), so the toggle button must be queried with hidden: true.
+      expect(screen.getByRole("button", { name: /enter grab mode/i, hidden: true })).toHaveAttribute("aria-pressed", "false");
+      expect(screen.getByText(/Grabbed element/)).toBeInTheDocument();
     });
 
     it("surfaces a Save Screenshot write failure via the error banner", async () => {
