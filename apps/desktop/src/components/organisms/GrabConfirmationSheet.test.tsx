@@ -569,6 +569,38 @@ describe("GrabConfirmationSheet", () => {
       expect(screen.getByRole("button", { name: "Annotate (1)" })).toBeInTheDocument();
     });
 
+    it("reflects the annotated flag in the preview as soon as a mark is drawn, without compositing", () => {
+      renderSheet({ selection: baseSelection({ screenshot }) });
+      expect(screen.getByText(/\(screenshot attached\)/)).toBeInTheDocument();
+
+      annotate();
+      drawRect();
+
+      expect(screen.getByText(/Annotated screenshot attached/i)).toBeInTheDocument();
+      expect(compositeAnnotatedPng).not.toHaveBeenCalled();
+    });
+
+    it("resets the preview back to the unannotated wording when a new selection arrives", () => {
+      const { rerender } = renderSheet({ selection: baseSelection({ screenshot }) });
+      annotate();
+      drawRect();
+      expect(screen.getByText(/Annotated screenshot attached/i)).toBeInTheDocument();
+
+      rerender(
+        <GrabConfirmationSheet
+          open
+          onOpenChange={vi.fn()}
+          selection={baseSelection({ screenshot, selector: "div.card > button.other" })}
+          pageContext={pageContext}
+          onCopy={vi.fn()}
+          onAttach={vi.fn()}
+        />,
+      );
+
+      expect(screen.queryByText(/Annotated screenshot attached/i)).not.toBeInTheDocument();
+      expect(screen.getByText(/\(screenshot attached\)/)).toBeInTheDocument();
+    });
+
     it("delivers the composited screenshot through Attach as well as Copy", async () => {
       compositeAnnotatedPng.mockResolvedValue(COMPOSITED);
       const { onAttach } = renderSheet({ selection: baseSelection({ screenshot }) });
@@ -735,6 +767,53 @@ describe("GrabConfirmationSheet", () => {
         expect(onDismissError).not.toHaveBeenCalled();
       });
     });
+  });
+
+  describe("Preview message", () => {
+    it("renders the exact markdown formatGrabPayloadAsMarkdown produces for the assembled payload", () => {
+      renderSheet();
+      expect(screen.getByText("Preview message")).toBeInTheDocument();
+      expect(screen.getByText(/\*\*Change\*\* \(suggestion\):/)).toBeInTheDocument();
+      expect(screen.getByText(/Element: `div\.card > button`/)).toBeInTheDocument();
+    });
+
+    it("omits any screenshot line when the selection carries no screenshot", () => {
+      renderSheet({ selection: baseSelection({ screenshot: null }) });
+      expect(screen.queryByText(/screenshot attached/i)).not.toBeInTheDocument();
+    });
+
+    it("shows the unannotated wording for a valid screenshot with no marks drawn", () => {
+      renderSheet({
+        selection: baseSelection({ screenshot: { dataUrl: "data:image/png;base64,abc123", byteSize: 42 } }),
+      });
+      expect(screen.getByText(/\(screenshot attached\)/)).toBeInTheDocument();
+      expect(screen.queryByText(/annotated screenshot/i)).not.toBeInTheDocument();
+    });
+
+    it("updates as intent, priority, and comment change", async () => {
+      renderSheet();
+      fireEvent.change(screen.getByRole("textbox", { name: /comment/i }), { target: { value: "please fix the spacing" } });
+      fireEvent.click(screen.getByRole("combobox", { name: /intent/i }));
+      fireEvent.click(screen.getByRole("option", { name: "Fix" }));
+
+      await waitFor(() => expect(screen.getByText(/\*\*Fix\*\* \(suggestion\):/)).toBeInTheDocument());
+      // "please fix the spacing" now appears both in the Comment textarea's value and,
+      // verbatim, in the Preview message section below it.
+      expect(screen.getAllByText(/please fix the spacing/).length).toBeGreaterThan(0);
+    });
+
+    it("is not rendered when the assembled payload fails validation", () => {
+      renderSheet();
+      fireEvent.change(screen.getByRole("textbox", { name: /comment/i }), {
+        target: { value: "x".repeat(5000) },
+      });
+      expect(screen.queryByText("Preview message")).not.toBeInTheDocument();
+    });
+  });
+
+  it("states in the footer that Attach inserts into the pane rather than sending it", () => {
+    renderSheet();
+    expect(screen.getByText(/inserts this into the focused pane — it is not sent until you submit it there/i)).toBeInTheDocument();
   });
 
   describe("Attach target (#328)", () => {

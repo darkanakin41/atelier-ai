@@ -11,6 +11,7 @@ import {
   type GrabPriority,
 } from "@atelier/shared";
 import { buildGrabPayload, type GrabPageContext } from "@/lib/buildGrabPayload";
+import { formatGrabPayloadAsMarkdown } from "@/lib/formatGrabPayloadAsMarkdown";
 import { defaultScreenshotFilename } from "@/lib/screenshotFilename";
 import { base64ByteLength, base64ToBytes, dataUrlToBase64 } from "@/lib/dataUrlBase64";
 import { compositeAnnotatedPng } from "@/lib/compositeMarkup";
@@ -141,6 +142,22 @@ export function GrabConfirmationSheet({
     () => buildGrabPayload(selection, pageContext, intent, priority, userComment),
     [selection, pageContext, intent, priority, userComment],
   );
+
+  // Verbatim preview of what Attach/Copy actually ship — rendered from the same formatter so
+  // there is no separate "preview" rendering that could drift from the real payload (#329).
+  // `payload` never carries the composited image (that only happens at delivery time, since
+  // compositing is expensive), but the "Annotated screenshot" vs. "Screenshot" wording only
+  // depends on the `annotated` flag, not the pixels — so the flag alone is overridden here to
+  // keep the wording honest about markup without paying for a canvas re-encode on every
+  // keystroke.
+  const previewMarkdown = useMemo(() => {
+    if (!payload) return null;
+    if (!validScreenshot || markup.shapes.length === 0) return formatGrabPayloadAsMarkdown(payload);
+    const previewPayload = buildGrabPayload(selection, pageContext, intent, priority, userComment, {
+      screenshotOverride: { ...validScreenshot, annotated: true },
+    });
+    return previewPayload ? formatGrabPayloadAsMarkdown(previewPayload) : formatGrabPayloadAsMarkdown(payload);
+  }, [payload, validScreenshot, markup.shapes.length, selection, pageContext, intent, priority, userComment]);
 
   // The single point every delivery path composites through, so Save Screenshot, Copy Image,
   // Copy and Attach all ship the same bytes. The composite is re-validated instead of reusing
@@ -385,11 +402,25 @@ export function GrabConfirmationSheet({
               className="font-mono text-xs"
             />
           </div>
+
+          {previewMarkdown && (
+            <details className="flex flex-col gap-1" open>
+              <summary className="cursor-pointer">
+                <Eyebrow tone="field">Preview message</Eyebrow>
+              </summary>
+              <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded border border-border bg-muted/30 p-2 pt-1 font-mono text-micro text-foreground">
+                <code>{previewMarkdown}</code>
+              </pre>
+            </details>
+          )}
         </div>
 
         {error && <ErrorBanner message={error} onDismiss={onDismissError} />}
 
         <SheetFooter className="gap-2">
+          <p className="font-mono text-micro text-muted-foreground">
+            Attach inserts this into the focused pane — it is not sent until you submit it there.
+          </p>
           <div className="flex flex-wrap justify-end gap-2">
             <Button variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
