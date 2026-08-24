@@ -1,3 +1,13 @@
+## [2.12.12](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.12.11...v2.12.12) (2026-08-24)
+
+### Bug Fixes
+
+* **preview:** populate grab-sheet page title from document.title ([2dc85ad](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/2dc85ad2dac94fe83cb5ba90773e967036791df1))
+
+### Documentation
+
+* **changelog:** sync v2.12.11 [skip ci] ([7191e3f](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/7191e3f64fdabfb43a46430b0cd01787594d26a3))
+
 ## [2.12.11](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.12.10...v2.12.11) (2026-08-24)
 
 ### Bug Fixes
