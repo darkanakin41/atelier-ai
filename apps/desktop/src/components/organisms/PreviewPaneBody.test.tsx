@@ -286,7 +286,9 @@ describe("PreviewPaneBody", () => {
       emitGrabSelected(grabSelectedPayload({ id: "s1", selector: "div:nth-of-type(2)", width: 120, height: 40 }));
 
       expect(screen.getByText(/Grabbed element/)).toBeInTheDocument();
-      expect(screen.getByText(/div:nth-of-type\(2\)/)).toBeInTheDocument();
+      // The selector now also appears verbatim in the "Preview message" section (#329),
+      // alongside the structured "Selected element" field.
+      expect(screen.getAllByText(/div:nth-of-type\(2\)/).length).toBeGreaterThan(0);
       expect(screen.getByText(/120×40/)).toBeInTheDocument();
     });
 
