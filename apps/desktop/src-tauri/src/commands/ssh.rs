@@ -385,9 +385,34 @@ pub fn read_ssh_hosts() -> Vec<SshHost> {
     parse_ssh_config(&content)
 }
 
+/// Turns a finished `find` process into the sorted list of child directory names,
+/// or an error distinguishing "the remote command failed" (e.g. permission denied
+/// on `path`) from "the directory is genuinely empty".
+fn parse_remote_ls_output(output: &Output, host: &str) -> Result<Vec<String>, String> {
+    if let Err(err) = check_ssh_output(output) {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        // Exit 255 is ssh's own transport/auth failure (e.g. "Permission denied
+        // (publickey)"), not the remote `find` failing — don't mistake it for a
+        // folder permission error.
+        if output.status.code() != Some(255) && stderr.to_lowercase().contains("permission denied") {
+            return Err(format!("Can't read this folder — permission denied on {host}."));
+        }
+        return Err(err);
+    }
+
+    let mut dirs: Vec<String> = String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter(|l| !l.is_empty())
+        .map(String::from)
+        .collect();
+    dirs.sort();
+
+    Ok(dirs)
+}
+
 fn remote_ls_blocking(host: &str, path: &str) -> Result<Vec<String>, String> {
     let remote_cmd = format!(
-        "find '{}' -maxdepth 1 -mindepth 1 -type d -printf '%P\\n' 2>/dev/null | sort",
+        "find '{}' -maxdepth 1 -mindepth 1 -type d -printf '%P\\n'",
         shell_escape(path)
     );
 
@@ -398,15 +423,8 @@ fn remote_ls_blocking(host: &str, path: &str) -> Result<Vec<String>, String> {
     let output = ssh_exec_multiplexed(host, &remote_cmd, &control_path)
         .output()
         .map_err(|e| e.to_string())?;
-    check_ssh_output(&output)?;
 
-    let dirs = String::from_utf8_lossy(&output.stdout)
-        .lines()
-        .filter(|l| !l.is_empty())
-        .map(String::from)
-        .collect();
-
-    Ok(dirs)
+    parse_remote_ls_output(&output, host)
 }
 
 #[tauri::command]
@@ -487,6 +505,51 @@ mod tests {
     fn check_ssh_output_falls_back_to_status_when_stderr_empty() {
         let err = check_ssh_output(&output(1, "", "   \n")).unwrap_err();
         assert!(err.starts_with("ssh exited with status"));
+    }
+
+    #[test]
+    fn parse_remote_ls_output_sorts_and_filters_blank_lines() {
+        let dirs = parse_remote_ls_output(&output(0, "beta\n\nalpha\n", ""), "host").unwrap();
+        assert_eq!(dirs, vec!["alpha".to_string(), "beta".to_string()]);
+    }
+
+    #[test]
+    fn parse_remote_ls_output_empty_stdout_is_an_empty_ok() {
+        let dirs = parse_remote_ls_output(&output(0, "", ""), "host").unwrap();
+        assert_eq!(dirs, Vec::<String>::new());
+    }
+
+    #[test]
+    fn parse_remote_ls_output_permission_denied_yields_dedicated_message() {
+        let err = parse_remote_ls_output(
+            &output(1, "", "find: '/root/secret': Permission denied\n"),
+            "myhost",
+        )
+        .unwrap_err();
+        assert_eq!(err, "Can't read this folder — permission denied on myhost.");
+    }
+
+    #[test]
+    fn parse_remote_ls_output_permission_denied_match_is_case_insensitive() {
+        let err = parse_remote_ls_output(&output(1, "", "find: '/x': PERMISSION DENIED\n"), "myhost")
+            .unwrap_err();
+        assert_eq!(err, "Can't read this folder — permission denied on myhost.");
+    }
+
+    #[test]
+    fn parse_remote_ls_output_other_failure_falls_back_to_stderr() {
+        let err = parse_remote_ls_output(&output(127, "", "sh: find: not found\n"), "host").unwrap_err();
+        assert_eq!(err, "sh: find: not found");
+    }
+
+    #[test]
+    fn parse_remote_ls_output_ssh_auth_failure_is_not_mistaken_for_a_folder_permission_error() {
+        let err = parse_remote_ls_output(
+            &output(255, "", "myhost: Permission denied (publickey).\n"),
+            "myhost",
+        )
+        .unwrap_err();
+        assert_eq!(err, "myhost: Permission denied (publickey).");
     }
 
     #[test]
