@@ -269,9 +269,15 @@ type State = {
   // shared by the Globe button and the dev-server-detected toast's "Open
   // preview" action (#242), so both reveal a collapsed panel the same way.
   panelRevealRequest: Record<string, number>;
+  // A bump counter WorkspacePanel/WorkspaceConfigPanel watch to switch to the
+  // tools tab and drop the config panel into edit mode — lets the workspace
+  // context menu's "Environment…" item point at the one editing surface
+  // instead of opening a second dialog (#334).
+  envEditRequest: Record<string, number>;
   setDetectedPreviewUrl: (workspaceId: string, url: string) => void;
   openPreviewPane: (workspaceId: string, url?: string) => void;
   revealPanel: (workspaceId: string) => void;
+  requestEnvEdit: (workspaceId: string) => void;
 
   load: () => Promise<void>;
   create: (input: { name: string; folder: string; folders?: string[]; agentId: AgentId; remoteHost?: string; projectId: string; env?: Record<string, string>; setup?: string; run?: string; launchDefaults?: LaunchOptions }) => Promise<string>;
@@ -619,6 +625,7 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
   previewUrls: {},
   previewFocusRequest: {},
   panelRevealRequest: {},
+  envEditRequest: {},
 
   setDetectedPreviewUrl: (workspaceId, url) => {
     if (get().previewDetections[workspaceId] === url) return;
@@ -651,6 +658,12 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
   revealPanel: (workspaceId) => {
     set((s) => ({
       panelRevealRequest: { ...s.panelRevealRequest, [workspaceId]: (s.panelRevealRequest[workspaceId] ?? 0) + 1 },
+    }));
+  },
+
+  requestEnvEdit: (workspaceId) => {
+    set((s) => ({
+      envEditRequest: { ...s.envEditRequest, [workspaceId]: (s.envEditRequest[workspaceId] ?? 0) + 1 },
     }));
   },
 
@@ -792,6 +805,7 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
     const remainingPreviewUrls = omitKey(get().previewUrls, id);
     const remainingPreviewFocusRequest = omitKey(get().previewFocusRequest, id);
     const remainingPanelRevealRequest = omitKey(get().panelRevealRequest, id);
+    const remainingEnvEditRequest = omitKey(get().envEditRequest, id);
     useRecentFiles.getState().clear(id);
     void useSettings.getState().clearWorkspaceLayout(id);
     for (const leaf of collectLeaves(removedLayout?.root ?? null)) {
@@ -809,6 +823,7 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
       previewUrls: remainingPreviewUrls,
       previewFocusRequest: remainingPreviewFocusRequest,
       panelRevealRequest: remainingPanelRevealRequest,
+      envEditRequest: remainingEnvEditRequest,
       activeId,
     });
     await persistCache(next);

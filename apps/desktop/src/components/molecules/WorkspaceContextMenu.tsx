@@ -12,7 +12,6 @@ import {
 import { useWorkspaces, type Workspace } from "@/store/workspaces";
 import { AgentPicker } from "@/components/molecules/AgentPicker";
 import { useConfirm } from "@/lib/useConfirm";
-import { WorkspaceEnvDialog } from "@/components/organisms/WorkspaceEnvDialog";
 import { WorkspaceLaunchDefaultsDialog } from "@/components/organisms/WorkspaceLaunchDefaultsDialog";
 import { WorkspaceGroupDialog } from "@/components/organisms/WorkspaceGroupDialog";
 
@@ -20,16 +19,27 @@ export type ContextMenuProps = {
   workspace: Workspace;
   onRename?: (e: React.MouseEvent) => void;
   onDelete?: (e: React.MouseEvent) => void;
+  // Selects the workspace so its config panel — the "Environment…" item's
+  // target — is actually on screen (#334). Omitted when the menu is already
+  // rendered for the active workspace.
+  onOpen?: () => void;
 };
 
-export function WorkspaceContextMenu({ workspace, onRename, onDelete }: ContextMenuProps) {
+export function WorkspaceContextMenu({ workspace, onRename, onDelete, onOpen }: ContextMenuProps) {
   const updateAgent = useWorkspaces((s) => s.updateAgent);
   const togglePin = useWorkspaces((s) => s.togglePin);
   const toggleMute = useWorkspaces((s) => s.toggleMute);
+  const revealPanel = useWorkspaces((s) => s.revealPanel);
+  const requestEnvEdit = useWorkspaces((s) => s.requestEnvEdit);
   const { confirm, confirmDialogJsx } = useConfirm();
-  const [envOpen, setEnvOpen] = useState(false);
   const [launchDefaultsOpen, setLaunchDefaultsOpen] = useState(false);
   const [groupOpen, setGroupOpen] = useState(false);
+
+  function handleEditEnvironment() {
+    onOpen?.();
+    revealPanel(workspace.id);
+    requestEnvEdit(workspace.id);
+  }
 
   async function handleDelete(e: React.MouseEvent) {
     e.preventDefault();
@@ -76,10 +86,12 @@ export function WorkspaceContextMenu({ workspace, onRename, onDelete }: ContextM
         </ContextMenuSubContent>
       </ContextMenuSub>
 
-      <ContextMenuItem onClick={() => setEnvOpen(true)}>
-        <Variable className="size-3" />
-        Environment…
-      </ContextMenuItem>
+      {!workspace.remoteHost && (
+        <ContextMenuItem onClick={handleEditEnvironment}>
+          <Variable className="size-3" />
+          Environment…
+        </ContextMenuItem>
+      )}
 
       <ContextMenuItem onClick={() => setLaunchDefaultsOpen(true)}>
         <SlidersHorizontal className="size-3" />
@@ -110,7 +122,6 @@ export function WorkspaceContextMenu({ workspace, onRename, onDelete }: ContextM
       )}
     </ContextMenuContent>
     {confirmDialogJsx}
-    <WorkspaceEnvDialog workspace={workspace} open={envOpen} onOpenChange={setEnvOpen} />
     <WorkspaceLaunchDefaultsDialog workspace={workspace} open={launchDefaultsOpen} onOpenChange={setLaunchDefaultsOpen} />
     <WorkspaceGroupDialog workspace={workspace} open={groupOpen} onOpenChange={setGroupOpen} />
     </>

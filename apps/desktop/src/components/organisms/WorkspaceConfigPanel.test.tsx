@@ -17,6 +17,7 @@ const mockWorkspaces = vi.hoisted(() => ({
   state: {
     workspaces: [] as MockWorkspace[],
     updateConfig: vi.fn(),
+    envEditRequest: {} as Record<string, number>,
   },
 }));
 
@@ -38,6 +39,7 @@ beforeEach(() => {
   mockRead.mockResolvedValue({});
   mockWorkspaces.state.updateConfig = vi.fn().mockResolvedValue(undefined);
   mockWorkspaces.state.workspaces = [];
+  mockWorkspaces.state.envEditRequest = {};
 });
 
 describe("WorkspaceConfigPanel", () => {
@@ -199,6 +201,36 @@ describe("WorkspaceConfigPanel", () => {
         run: "npm run dev",
       }),
     );
+  });
+
+  it("expands and enters edit mode when envEditRequest bumps for this workspace (#334)", () => {
+    setWorkspace({ id: "ws-1", configMigrated: true, env: { FOO: "bar" } });
+    const { rerender } = render(
+      <WorkspaceConfigPanel workspaceId="ws-1" folder="/repo" onRun={vi.fn()} />,
+    );
+    const header = screen.getByRole("button", { name: "Workspace config" });
+    fireEvent.click(header);
+    expect(header).toHaveAttribute("aria-expanded", "false");
+
+    mockWorkspaces.state.envEditRequest = { "ws-1": 1 };
+    rerender(<WorkspaceConfigPanel workspaceId="ws-1" folder="/repo" onRun={vi.fn()} />);
+
+    expect(header).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByLabelText(/variable name/i)).toHaveValue("FOO");
+  });
+
+  it("does not false-trigger edit mode when switching to a workspace whose own envEditRequest counter happens to differ", () => {
+    mockWorkspaces.state.workspaces = [
+      { id: "ws-1", configMigrated: true, run: "npm run dev" },
+      { id: "ws-2", configMigrated: true, run: "npm run build" },
+    ];
+    mockWorkspaces.state.envEditRequest = { "ws-1": 0, "ws-2": 3 };
+    const { rerender } = render(
+      <WorkspaceConfigPanel workspaceId="ws-1" folder="/repo" onRun={vi.fn()} />,
+    );
+
+    rerender(<WorkspaceConfigPanel workspaceId="ws-2" folder="/other" onRun={vi.fn()} />);
+    expect(screen.queryByLabelText(/variable name/i)).not.toBeInTheDocument();
   });
 
   it("does not read the legacy config when already migrated", () => {

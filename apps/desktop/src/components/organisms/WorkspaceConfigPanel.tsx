@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Play, Plus, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -32,6 +32,7 @@ function envFromRows(rows: EnvRow[]): Record<string, string> {
 export function WorkspaceConfigPanel({ workspaceId, folder, onRun }: Props) {
   const workspace = useWorkspaces((s) => s.workspaces.find((w) => w.id === workspaceId));
   const updateConfig = useWorkspaces((s) => s.updateConfig);
+  const envEditRequest = useWorkspaces((s) => s.envEditRequest[workspaceId] ?? 0);
 
   const panelId = useId();
   const [collapsed, setCollapsed] = useState(false);
@@ -58,15 +59,29 @@ export function WorkspaceConfigPanel({ workspaceId, folder, onRun }: Props) {
     };
   }, [workspaceId, folder, migrated, updateConfig]);
 
-  if (!workspace) return null;
-
-  const openEdit = () => {
+  const openEdit = useCallback(() => {
+    if (!workspace) return;
     setEnvRows(rowsFromEnv(workspace.env));
     setSetupDraft(workspace.setup ?? "");
     setRunDraft(workspace.run ?? "");
     setSaveError(null);
     setEditing(true);
-  };
+  }, [workspace]);
+
+  // Lets the workspace context menu's "Environment…" item point at this panel
+  // instead of a second dialog (#334) — bumping envEditRequest expands the
+  // panel and drops it straight into edit mode.
+  const envEditRequestRef = useRef({ workspaceId, value: envEditRequest });
+  useEffect(() => {
+    const prev = envEditRequestRef.current;
+    if (prev.workspaceId === workspaceId && envEditRequest !== prev.value) {
+      setCollapsed(false);
+      openEdit();
+    }
+    envEditRequestRef.current = { workspaceId, value: envEditRequest };
+  }, [workspaceId, envEditRequest, openEdit]);
+
+  if (!workspace) return null;
 
   const handleSave = async () => {
     setSaving(true);
