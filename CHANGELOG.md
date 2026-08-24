@@ -1,3 +1,13 @@
+## [2.12.13](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.12.12...v2.12.13) (2026-08-24)
+
+### Bug Fixes
+
+* **desktop:** add breadcrumb, keyboard nav, and recent paths to remote folder picker ([e09cefc](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/e09cefc5735f9cbb533ffe646de3d471cd0459dd))
+
+### Documentation
+
+* **changelog:** sync v2.12.12 [skip ci] ([33d640f](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/33d640fb4d0b6ecc7794b60d650127c0dbe9e38f))
+
 ## [2.12.12](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.12.11...v2.12.12) (2026-08-24)
 
 ### Bug Fixes
