@@ -9,6 +9,7 @@ type PreviewNavigatedPayload = { paneId: string; url: string; canGoBack: boolean
 type GrabSelectedPayload = {
   id: string;
   type: "select" | "context";
+  pageTitle: string;
   selector: string;
   domPath: string;
   classes: string[];
@@ -48,6 +49,7 @@ const GRAB_COMPUTED_STYLES: BrowserGrabComputedStyles = {
 function grabSelectedPayload(overrides: Partial<GrabSelectedPayload> & Pick<GrabSelectedPayload, "id" | "selector">): GrabSelectedPayload {
   return {
     type: "select",
+    pageTitle: "",
     domPath: overrides.selector,
     classes: [],
     accessibility: { role: null, accessibleName: null },

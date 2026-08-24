@@ -40,6 +40,7 @@ export function formatGrabPayloadAsMarkdown(payload: BrowserGrabPayload, screens
     lines.push(`Component: ${sanitizeUntrustedText(target.reactComponentName)}${sourceFile}`);
   }
   lines.push(`Page: ${pageContext.url}`);
+  if (pageContext.title) lines.push(`Page title: ${sanitizeUntrustedText(pageContext.title)}`);
 
   if (target.accessibility.role || target.accessibility.accessibleName) {
     const role = target.accessibility.role ?? "—";

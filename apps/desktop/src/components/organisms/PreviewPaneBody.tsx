@@ -50,7 +50,10 @@ export function PreviewPaneBody({ paneId, workspaceId, folder, url, detectedUrl,
 
   const { status, open, navigate, goBack, goForward, reload, canGoBack, canGoForward, currentUrl } = usePreviewIpc(paneId, setError);
   const { armed: grabArmed, toggle: toggleGrabMode, disarm: disarmGrabMode, lastSelection: grabSelection } = usePreviewGrabMode(paneId);
-  const grabPageContext = useMemo(() => ({ url: currentUrl ?? url ?? "", title: "" }), [currentUrl, url]);
+  const grabPageContext = useMemo(
+    () => ({ url: currentUrl ?? url ?? "", title: grabSelection?.pageTitle ?? "" }),
+    [currentUrl, url, grabSelection],
+  );
   const lastFocusedTerminalPane = useLastFocusedTerminalPane(workspaceId);
   const lastFocusedTerminalPaneLabel = useLastFocusedTerminalPaneLabel(workspaceId);
 

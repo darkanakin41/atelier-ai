@@ -302,7 +302,9 @@ export function GrabConfirmationSheet({
           <div className="flex flex-col gap-1">
             <Eyebrow tone="field">Page</Eyebrow>
             <TruncatedText value={pageContext.title || pageContext.url} className="font-mono text-xs text-foreground" />
-            <TruncatedText value={pageContext.url} className="font-mono text-micro text-muted-foreground" />
+            {pageContext.title && (
+              <TruncatedText value={pageContext.url} className="font-mono text-micro text-muted-foreground" />
+            )}
           </div>
 
           <div className="flex flex-col gap-1">

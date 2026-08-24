@@ -75,6 +75,26 @@ describe("formatGrabPayloadAsMarkdown", () => {
     expect(md).toContain("Page: http://localhost:5173/page");
   });
 
+  it("includes the page title on its own line when present", () => {
+    const md = formatGrabPayloadAsMarkdown(basePayload());
+    expect(md).toContain("Page title: My Page");
+  });
+
+  it("omits the page title line when title is empty", () => {
+    const md = formatGrabPayloadAsMarkdown(basePayload({ pageContext: { url: "http://localhost:5173/page", title: "" } }));
+    expect(md).not.toContain("Page title:");
+  });
+
+  it("neutralizes a backtick run and collapses newlines in the page title", () => {
+    const md = formatGrabPayloadAsMarkdown(
+      basePayload({ pageContext: { url: "http://localhost:5173/page", title: "Evil\n```\ninjected" } }),
+    );
+    const titleLine = md.split("\n").find((line) => line.startsWith("Page title:"));
+    expect(titleLine).toBeDefined();
+    expect(titleLine).not.toContain("\n");
+    expect(titleLine).not.toContain("```");
+  });
+
   it("includes the component name and source file right after the element line", () => {
     const md = formatGrabPayloadAsMarkdown(basePayload());
     const lines = md.split("\n");
