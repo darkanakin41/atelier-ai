@@ -1,3 +1,13 @@
+## [2.12.7](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.12.6...v2.12.7) (2026-08-24)
+
+### Bug Fixes
+
+* **desktop:** distinguish permission-denied from empty in remote folder picker ([55e7496](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/55e749680e4cc1c2fb3ccad4740775e594560ede))
+
+### Documentation
+
+* **changelog:** sync v2.12.6 [skip ci] ([e986a75](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/e986a75d9fe3279fae2760180b6cac6b9b6d89a0))
+
 ## [2.12.6](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.12.5...v2.12.6) (2026-08-24)
 
 ### Bug Fixes
