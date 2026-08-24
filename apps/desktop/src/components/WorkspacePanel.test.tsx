@@ -629,7 +629,7 @@ describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
   it("ctrl-clicking a diff row calls openFile with an absolute path under the workspace folder and switches to the Files tab", async () => {
     mockReadGitDiff.mockResolvedValue([{ path: "src/a.rs", status: "M", hunks: [] }]);
     renderPanel();
-    fireEvent.click(screen.getByRole("button", { name: /^diff$/i }));
+    fireEvent.click(screen.getByRole("tab", { name: /^diff$/i }));
     await act(async () => {
       await Promise.resolve();
     });
@@ -645,7 +645,7 @@ describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
   it("ctrl-clicking a diff row for a top-level file (no '/' in its path) uses the whole path as the file name", async () => {
     mockReadGitDiff.mockResolvedValue([{ path: "README.md", status: "M", hunks: [] }]);
     renderPanel();
-    fireEvent.click(screen.getByRole("button", { name: /^diff$/i }));
+    fireEvent.click(screen.getByRole("tab", { name: /^diff$/i }));
     await act(async () => {
       await Promise.resolve();
     });
@@ -660,7 +660,7 @@ describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
   it("resets the diff scope to 'all' on a Show-diff jump, so a file left out by a prior staged/unstaged filter is still found", async () => {
     mockReadGitDiff.mockResolvedValue([{ path: "src/a.rs", status: "M", hunks: [] }]);
     renderPanel();
-    fireEvent.click(screen.getByRole("button", { name: /^diff$/i }));
+    fireEvent.click(screen.getByRole("tab", { name: /^diff$/i }));
     await act(async () => {
       await Promise.resolve();
     });
@@ -728,7 +728,7 @@ describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
     });
 
     rerender(<WorkspacePanel {...DEFAULT_PROPS} workspaceId="ws-2" folder="/home/user/other" />);
-    fireEvent.click(screen.getByRole("button", { name: /^diff$/i }));
+    fireEvent.click(screen.getByRole("tab", { name: /^diff$/i }));
     await act(async () => {
       await Promise.resolve();
     });
@@ -1318,7 +1318,7 @@ describe("WorkspacePanel git-changed watch", () => {
 describe("WorkspacePanel preview tab", () => {
   it("renders a preview tab that shows PreviewPaneBody", () => {
     renderPanel();
-    fireEvent.click(screen.getByRole("button", { name: /preview/i }));
+    fireEvent.click(screen.getByRole("tab", { name: /preview/i }));
     expect(screen.getByRole("textbox", { name: /preview url/i })).toBeInTheDocument();
   });
 
@@ -1338,12 +1338,12 @@ describe("WorkspacePanel preview tab", () => {
 
   it("switches to the tools tab when envEditRequest increments for this workspace (#334)", () => {
     const { rerender } = renderPanel();
-    fireEvent.click(screen.getByRole("button", { name: /preview/i }));
-    expect(screen.getByRole("button", { name: "tools" })).not.toHaveAttribute("aria-current", "true");
+    fireEvent.click(screen.getByRole("tab", { name: /preview/i }));
+    expect(screen.getByRole("tab", { name: "tools" })).toHaveAttribute("aria-selected", "false");
 
     mockEnvEditRequest.current = { "ws-1": 1 };
     rerender(<WorkspacePanel {...DEFAULT_PROPS} />);
-    expect(screen.getByRole("button", { name: "tools" })).toHaveAttribute("aria-current", "true");
+    expect(screen.getByRole("tab", { name: "tools" })).toHaveAttribute("aria-selected", "true");
   });
 
   it("does not false-trigger a switch to tools when switching to a workspace whose own envEditRequest counter happens to differ (#334)", () => {
@@ -1356,27 +1356,27 @@ describe("WorkspacePanel preview tab", () => {
       layout: { ...useSettings.getState().layout, panelActiveTabByWorkspace: { "ws-2": "diff" } },
     });
     const { rerender } = renderPanel({ workspaceId: "ws-1" });
-    expect(screen.getByRole("button", { name: "tools" })).toHaveAttribute("aria-current", "true");
+    expect(screen.getByRole("tab", { name: "tools" })).toHaveAttribute("aria-selected", "true");
 
     rerender(<WorkspacePanel {...DEFAULT_PROPS} workspaceId="ws-2" folder="/home/user/other" />);
-    expect(screen.getByRole("button", { name: "diff" })).toHaveAttribute("aria-current", "true");
+    expect(screen.getByRole("tab", { name: "diff" })).toHaveAttribute("aria-selected", "true");
   });
 
   it("does not false-trigger a switch to preview when switching to a workspace whose own counter happens to differ (#274)", () => {
     mockWorkspaces.current = [{ id: "ws-1" }, { id: "ws-2" }];
     mockPreviewFocusRequest.current = { "ws-1": 0, "ws-2": 3 };
     const { rerender } = renderPanel({ workspaceId: "ws-1" });
-    expect(screen.getByRole("button", { name: "tools" })).toHaveAttribute("aria-current", "true");
+    expect(screen.getByRole("tab", { name: "tools" })).toHaveAttribute("aria-selected", "true");
 
     rerender(<WorkspacePanel {...DEFAULT_PROPS} workspaceId="ws-2" folder="/home/user/other" />);
-    expect(screen.getByRole("button", { name: "tools" })).toHaveAttribute("aria-current", "true");
+    expect(screen.getByRole("tab", { name: "tools" })).toHaveAttribute("aria-selected", "true");
   });
 
   it("passes the workspace's preview url, detected url and remoteHost to PreviewPaneBody", () => {
     mockPreviewUrls.current = { "ws-1": "http://localhost:3000" };
     mockPreviewDetections.current = { "ws-1": "http://localhost:4000" };
     renderPanel({ remoteHost: "myserver" });
-    fireEvent.click(screen.getByRole("button", { name: /preview/i }));
+    fireEvent.click(screen.getByRole("tab", { name: /preview/i }));
 
     expect(capturedPreviewPaneBodyProps.current?.paneId).toBe("ws-1");
     expect(capturedPreviewPaneBodyProps.current?.workspaceId).toBe("ws-1");
@@ -1387,7 +1387,7 @@ describe("WorkspacePanel preview tab", () => {
 
   it("forwards onOpenUrl to openPreviewPane for this workspace", () => {
     renderPanel();
-    fireEvent.click(screen.getByRole("button", { name: /preview/i }));
+    fireEvent.click(screen.getByRole("tab", { name: /preview/i }));
 
     const onOpenUrl = capturedPreviewPaneBodyProps.current?.onOpenUrl as (url: string) => void;
     onOpenUrl("http://localhost:5000");
@@ -1398,28 +1398,28 @@ describe("WorkspacePanel preview tab", () => {
 describe("active tab scoped per workspace (#274)", () => {
   it("defaults to the tools tab", () => {
     renderPanel();
-    expect(screen.getByRole("button", { name: "tools" })).toHaveAttribute("aria-current", "true");
+    expect(screen.getByRole("tab", { name: "tools" })).toHaveAttribute("aria-selected", "true");
   });
 
   it("remembers the tab selected for this workspace across re-renders", () => {
     const { rerender } = renderPanel();
-    fireEvent.click(screen.getByRole("button", { name: "files" }));
-    expect(screen.getByRole("button", { name: "files" })).toHaveAttribute("aria-current", "true");
+    fireEvent.click(screen.getByRole("tab", { name: "files" }));
+    expect(screen.getByRole("tab", { name: "files" })).toHaveAttribute("aria-selected", "true");
 
     rerender(<WorkspacePanel {...DEFAULT_PROPS} width={300} />);
-    expect(screen.getByRole("button", { name: "files" })).toHaveAttribute("aria-current", "true");
+    expect(screen.getByRole("tab", { name: "files" })).toHaveAttribute("aria-selected", "true");
   });
 
   it("does not leak the active tab from one workspace into another", () => {
     const { rerender } = renderPanel({ workspaceId: "ws-1" });
-    fireEvent.click(screen.getByRole("button", { name: "files" }));
-    expect(screen.getByRole("button", { name: "files" })).toHaveAttribute("aria-current", "true");
+    fireEvent.click(screen.getByRole("tab", { name: "files" }));
+    expect(screen.getByRole("tab", { name: "files" })).toHaveAttribute("aria-selected", "true");
 
     rerender(<WorkspacePanel {...DEFAULT_PROPS} workspaceId="ws-2" folder="/home/user/other" />);
-    expect(screen.getByRole("button", { name: "tools" })).toHaveAttribute("aria-current", "true");
+    expect(screen.getByRole("tab", { name: "tools" })).toHaveAttribute("aria-selected", "true");
 
     rerender(<WorkspacePanel {...DEFAULT_PROPS} workspaceId="ws-1" />);
-    expect(screen.getByRole("button", { name: "files" })).toHaveAttribute("aria-current", "true");
+    expect(screen.getByRole("tab", { name: "files" })).toHaveAttribute("aria-selected", "true");
   });
 
   it("falls back to the tools tab when the stored value isn't a known tab id (stale/hand-edited settings.json)", () => {
@@ -1430,7 +1430,7 @@ describe("active tab scoped per workspace (#274)", () => {
       },
     });
     renderPanel();
-    expect(screen.getByRole("button", { name: "tools" })).toHaveAttribute("aria-current", "true");
+    expect(screen.getByRole("tab", { name: "tools" })).toHaveAttribute("aria-selected", "true");
   });
 });
 
@@ -1462,7 +1462,7 @@ describe("multi-root workspace panel (#288)", () => {
     });
     expect(capturedFileExplorerProps.current?.folder).toBe("/home/user/other-root");
 
-    fireEvent.click(screen.getByRole("button", { name: /^diff$/i }));
+    fireEvent.click(screen.getByRole("tab", { name: /^diff$/i }));
     await act(async () => {
       await Promise.resolve();
     });
@@ -1549,7 +1549,7 @@ describe("multi-root workspace panel (#288)", () => {
     mockReadGitDiff.mockResolvedValue([{ path: "a.txt", status: "M", hunks: [] }]);
     renderPanel({ folders: ["/home/user/other-root"] });
 
-    fireEvent.click(screen.getByRole("button", { name: /^diff$/i }));
+    fireEvent.click(screen.getByRole("tab", { name: /^diff$/i }));
     await act(async () => {
       await Promise.resolve();
     });

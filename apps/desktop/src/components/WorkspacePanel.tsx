@@ -42,6 +42,21 @@ export type SectionState<T> = {
 const idle = <T,>(): SectionState<T> => ({ status: "idle", data: null, error: null });
 
 type Tab = "tools" | "files" | "skills" | "diff" | "preview";
+// Below this width there isn't room for full tab labels — PaneTabRail
+// collapses to glyph-only tabs (label moves into a tooltip) instead of
+// scrolling them off-screen.
+const TAB_RAIL_COLLAPSE_WIDTH = 260;
+/** Attrs wiring a tab section's wrapper to its PaneTabRail tab as a
+ * role="tabpanel", per the `pane-tab-${id}` / `pane-tabpanel-${id}`
+ * convention PaneTabRail expects. */
+function tabPanelProps(id: Tab) {
+  return {
+    role: "tabpanel" as const,
+    id: `pane-tabpanel-${id}`,
+    "aria-labelledby": `pane-tab-${id}`,
+  };
+}
+
 const TABS: PaneTab[] = [
   { id: "tools", glyph: ">" },
   { id: "files", glyph: "/" },
@@ -408,6 +423,7 @@ export function WorkspacePanel({
         tabs={tabs}
         activeTab={activeTab}
         onSelect={(tab) => setActiveTab(tab as Tab)}
+        collapsed={width < TAB_RAIL_COLLAPSE_WIDTH}
         utility={
           <Tooltip>
             <TooltipTrigger asChild>
@@ -455,7 +471,10 @@ export function WorkspacePanel({
       )}
 
       {/* Tools tab */}
-      <div className={cn("flex flex-col overflow-hidden", activeTab === "tools" ? "flex-1" : "hidden")}>
+      <div
+        {...tabPanelProps("tools")}
+        className={cn("flex flex-col overflow-hidden", activeTab === "tools" ? "flex-1" : "hidden")}
+      >
         {hasAnyItems && (
           <div className="shrink-0 px-3 pb-1 pt-2">
             <div className="flex items-center gap-1.5 rounded border border-border bg-muted/20 px-2 py-1">
@@ -532,7 +551,10 @@ export function WorkspacePanel({
       </div>
 
       {/* Files tab — kept mounted so navigation state survives tab switches */}
-      <div className={cn("flex min-h-0 flex-1 flex-col overflow-hidden", activeTab !== "files" && "hidden")}>
+      <div
+        {...tabPanelProps("files")}
+        className={cn("flex min-h-0 flex-1 flex-col overflow-hidden", activeTab !== "files" && "hidden")}
+      >
         <ErrorBoundary label="Explorer error">
           <FileExplorer
             key={`${activeRoot}:${remoteHost ?? ""}`}
@@ -552,7 +574,10 @@ export function WorkspacePanel({
         </ErrorBoundary>
       </div>
       {/* Skills tab */}
-      <div className={cn("flex min-h-0 flex-1 flex-col overflow-hidden", activeTab !== "skills" && "hidden")}>
+      <div
+        {...tabPanelProps("skills")}
+        className={cn("flex min-h-0 flex-1 flex-col overflow-hidden", activeTab !== "skills" && "hidden")}
+      >
         {selectedSkill ? (
           (() => {
             const skill = skillRows.find((r) => r.name === selectedSkill);
@@ -578,7 +603,10 @@ export function WorkspacePanel({
         )}
       </div>
       {/* Diff tab — uncommitted working-tree changes for the selected root */}
-      <div className={cn("flex min-h-0 flex-1 flex-col overflow-hidden", activeTab !== "diff" && "hidden")}>
+      <div
+        {...tabPanelProps("diff")}
+        className={cn("flex min-h-0 flex-1 flex-col overflow-hidden", activeTab !== "diff" && "hidden")}
+      >
         <DiffPanel
           files={diffSection.data}
           status={diffSection.status}
@@ -595,7 +623,10 @@ export function WorkspacePanel({
           lives in a separate OS window (#224), not inside this panel. Always
           mounted (CSS-hidden only) so switching tabs doesn't tear down the
           preview window via usePreviewIpc's unmount cleanup. */}
-      <div className={cn("flex min-h-0 flex-1 flex-col overflow-hidden", activeTab !== "preview" && "hidden")}>
+      <div
+        {...tabPanelProps("preview")}
+        className={cn("flex min-h-0 flex-1 flex-col overflow-hidden", activeTab !== "preview" && "hidden")}
+      >
         <PreviewPaneBody
           paneId={workspaceId}
           workspaceId={workspaceId}

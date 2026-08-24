@@ -1,5 +1,7 @@
+import { useRef } from "react";
 import { cn } from "@/lib/utils";
 import { Chip } from "@/components/atoms/Chip";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 export type PaneTab = {
   id: string;
@@ -12,25 +14,65 @@ type Props = {
   activeTab: string;
   onSelect: (tab: string) => void;
   utility?: React.ReactNode;
+  /** Below ~260px the panel can't fit full labels — collapse to glyph-only
+   * tabs (label moves into a tooltip) instead of scrolling them off-screen. */
+  collapsed?: boolean;
 };
 
 /** Horizontal segmented tab bar across the top of a panel — active tab gets
  * a filled pill background, matching the flat active-row style used
- * elsewhere (Sidebar, WorkspaceRow). */
-export function PaneTabRail({ tabs, activeTab, onSelect, utility }: Props) {
+ * elsewhere (Sidebar, WorkspaceRow). Implements the ARIA tabs pattern
+ * (role="tablist"/"tab", roving tabindex, Left/Right arrow movement); each
+ * tab's `id` is expected to pair with a `role="tabpanel"` sharing the same
+ * `pane-tab-${id}` / `pane-tabpanel-${id}` id convention. */
+export function PaneTabRail({ tabs, activeTab, onSelect, utility, collapsed }: Props) {
+  const buttonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+
+  function moveSelection(delta: 1 | -1) {
+    const currentIndex = tabs.findIndex((t) => t.id === activeTab);
+    const nextIndex = (currentIndex + delta + tabs.length) % tabs.length;
+    const nextId = tabs[nextIndex].id;
+    onSelect(nextId);
+    buttonRefs.current[nextId]?.focus();
+  }
+
+  function handleKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
+    if (e.key === "ArrowRight") {
+      e.preventDefault();
+      moveSelection(1);
+    } else if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      moveSelection(-1);
+    }
+  }
+
   return (
-    <nav
+    <div
+      role="tablist"
       aria-label="Sections"
-      className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-border bg-muted/10 px-2 py-1.5"
+      onKeyDown={handleKeyDown}
+      className={cn(
+        "flex shrink-0 items-center gap-1 border-b border-border bg-muted/10 px-2 py-1.5",
+        !collapsed && "overflow-x-auto",
+      )}
     >
       {tabs.map((tab) => {
         const active = tab.id === activeTab;
-        return (
+        const collapsedLabel = tab.badge ? `${tab.id}, ${tab.badge} changed` : tab.id;
+        const button = (
           <button
             key={tab.id}
+            ref={(el) => {
+              buttonRefs.current[tab.id] = el;
+            }}
             type="button"
+            role="tab"
+            id={`pane-tab-${tab.id}`}
+            aria-selected={active}
+            aria-controls={`pane-tabpanel-${tab.id}`}
+            aria-label={collapsed ? collapsedLabel : undefined}
+            tabIndex={active ? 0 : -1}
             onClick={() => onSelect(tab.id)}
-            aria-current={active ? "true" : undefined}
             className={cn(
               "flex shrink-0 items-center gap-1 rounded-md px-2 py-1 font-mono text-micro tracking-[0.03em] uppercase transition-colors",
               active
@@ -45,7 +87,7 @@ export function PaneTabRail({ tabs, activeTab, onSelect, utility }: Props) {
             >
               {tab.glyph}
             </span>
-            <span className="truncate">{tab.id}</span>
+            {!collapsed && <span className="truncate">{tab.id}</span>}
             {!!tab.badge && (
               <Chip
                 data-testid="pane-tab-badge"
@@ -60,9 +102,18 @@ export function PaneTabRail({ tabs, activeTab, onSelect, utility }: Props) {
             )}
           </button>
         );
+
+        return collapsed ? (
+          <Tooltip key={tab.id}>
+            <TooltipTrigger asChild>{button}</TooltipTrigger>
+            <TooltipContent>{collapsedLabel}</TooltipContent>
+          </Tooltip>
+        ) : (
+          button
+        );
       })}
       <div className="flex-1" />
       {utility}
-    </nav>
+    </div>
   );
 }
