@@ -32,7 +32,7 @@ const { mockToast } = vi.hoisted(() => ({
 }));
 vi.mock("sonner", () => ({ toast: mockToast }));
 
-const { useWorkspaces, useActiveWorkspace, useActiveLayout, useBlockedSessionCount, useLastFocusedTerminalPane, collectBlockedQueue, collectSessionIds, findOrCreateProjectByFolder } =
+const { useWorkspaces, useActiveWorkspace, useActiveLayout, useBlockedSessionCount, useLastFocusedTerminalPane, useLastFocusedTerminalPaneLabel, collectBlockedQueue, collectSessionIds, findOrCreateProjectByFolder } =
   await import("./workspaces");
 const { useProjects } = await import("./projects");
 
@@ -51,6 +51,7 @@ function reset() {
     layouts: {},
     restorable: {},
     lastFocusedTerminalPane: {},
+    attachHoverPtyId: null,
     loaded: false,
     previewDetections: {},
   } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
@@ -1573,6 +1574,41 @@ describe("tree layout actions", () => {
     });
   });
 
+  describe("useLastFocusedTerminalPaneLabel selector (#328)", () => {
+    it("returns undefined when nothing has been tracked for the workspace", () => {
+      const { result } = renderHook(() => useLastFocusedTerminalPaneLabel("ws-none"));
+      expect(result.current).toBeUndefined();
+    });
+
+    it("returns the default index-based label for an untitled tracked pane", () => {
+      const id = seedActiveWorkspace();
+      useWorkspaces.getState().addSession(id);
+      const { result } = renderHook(() => useLastFocusedTerminalPaneLabel(id));
+      expect(result.current).toBe("#01");
+    });
+
+    it("returns the custom name once the tracked pane is renamed", () => {
+      const id = seedActiveWorkspace();
+      useWorkspaces.getState().addSession(id);
+      const sid = leavesOf(id)[0].session.sessionId;
+      useWorkspaces.getState().renameSession(id, sid, "build");
+      const { result } = renderHook(() => useLastFocusedTerminalPaneLabel(id));
+      expect(result.current).toBe("build");
+    });
+
+    it("returns undefined when the tracked pty id no longer matches any leaf", () => {
+      const id = seedActiveWorkspace();
+      useWorkspaces.getState().addSession(id);
+      // Simulates a stale tracked pty id outliving its leaf — not reachable through the
+      // public actions (they keep the tracker in sync), but the selector must not throw.
+      useWorkspaces.setState({
+        lastFocusedTerminalPane: { [id]: "stale-pty-id" },
+      } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+      const { result } = renderHook(() => useLastFocusedTerminalPaneLabel(id));
+      expect(result.current).toBeUndefined();
+    });
+  });
+
   it("applySessionEvent updates a leaf's status in place", () => {
     const id = seedActiveWorkspace();
     useWorkspaces.getState().addSession(id);
@@ -2339,6 +2375,19 @@ describe("tree layout actions", () => {
       useWorkspaces.getState().revealPanel(idA);
       expect(useWorkspaces.getState().panelRevealRequest[idA]).toBe(1);
       expect(useWorkspaces.getState().panelRevealRequest[idB] ?? 0).toBe(0);
+    });
+  });
+
+  describe("setAttachHoverTarget (#328)", () => {
+    it("sets attachHoverPtyId to the given pty id", () => {
+      useWorkspaces.getState().setAttachHoverTarget("pty-1");
+      expect(useWorkspaces.getState().attachHoverPtyId).toBe("pty-1");
+    });
+
+    it("clears attachHoverPtyId back to null", () => {
+      useWorkspaces.getState().setAttachHoverTarget("pty-1");
+      useWorkspaces.getState().setAttachHoverTarget(null);
+      expect(useWorkspaces.getState().attachHoverPtyId).toBeNull();
     });
   });
 });

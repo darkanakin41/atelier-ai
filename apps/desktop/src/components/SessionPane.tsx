@@ -252,12 +252,17 @@ export const SessionPane = memo(function SessionPane({
 
   const identity = derivePaneIdentity(session.liveCwd);
 
-  const ring =
+  const isAttachHoverTarget = useWorkspaces((s) => s.attachHoverPtyId === ptyId);
+
+  const statusRing =
     session.status === "blocked"
       ? { color: "var(--primary)", glow: "var(--primary-glow)" }
       : session.status === "done"
       ? { color: "var(--sky)", glow: "var(--sky-glow)" }
       : null;
+  const ring = isAttachHoverTarget
+    ? { color: "var(--signal-amber)", glow: "var(--signal-amber-glow)" }
+    : statusRing;
 
   return (
     <div
@@ -266,7 +271,8 @@ export const SessionPane = memo(function SessionPane({
         transform: CSS.Translate.toString(transform),
         ...(ring ? { boxShadow: `inset 0 0 0 1px ${ring.color}, 0 0 8px ${ring.glow}` } : {}),
       }}
-      data-status-ring={ring ? session.status : undefined}
+      data-status-ring={statusRing ? session.status : undefined}
+      data-attach-hover-target={isAttachHoverTarget ? "true" : undefined}
       role="group"
       aria-label={`Pane ${label}, ${session.status}`}
       onClick={onFocus}

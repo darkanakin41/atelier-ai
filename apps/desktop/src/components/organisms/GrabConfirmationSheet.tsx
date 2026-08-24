@@ -20,6 +20,7 @@ import { cn } from "@/lib/utils";
 import { Eyebrow } from "@/components/atoms/Eyebrow";
 import { TruncatedText } from "@/components/atoms/TruncatedText";
 import type { GrabSelection } from "@/lib/usePreviewGrabMode";
+import { useWorkspaces } from "@/store/workspaces";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from "@/components/ui/sheet";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
@@ -66,6 +67,11 @@ type Props = {
   pageContext: GrabPageContext;
   onCopy: (payload: BrowserGrabPayload) => void;
   onAttach: (payload: BrowserGrabPayload) => void;
+  // The pty id and display label of the pane Attach would deliver to — null
+  // when there's no such pane (nothing focused yet), which disables Attach
+  // instead of letting it fail on click (#328).
+  attachTargetPtyId?: string | null;
+  attachTargetLabel?: string | null;
   onError?: (message: string) => void;
   /**
    * Rendered inside the sheet's own portal, above its overlay — the sibling
@@ -83,6 +89,8 @@ export function GrabConfirmationSheet({
   pageContext,
   onCopy,
   onAttach,
+  attachTargetPtyId = null,
+  attachTargetLabel = null,
   onError,
   error,
   onDismissError,
@@ -92,6 +100,15 @@ export function GrabConfirmationSheet({
   const [userComment, setUserComment] = useState("");
   const [annotating, setAnnotating] = useState(false);
   const markup = useMarkupEditor();
+  const setAttachHoverTarget = useWorkspaces((s) => s.setAttachHoverTarget);
+
+  // Clears the hover highlight if the sheet closes (or unmounts) while the
+  // Attach button is still hovered — otherwise the pane would stay
+  // highlighted with no button left to explain why.
+  useEffect(() => {
+    if (!open) setAttachHoverTarget(null);
+  }, [open, setAttachHoverTarget]);
+  useEffect(() => () => setAttachHoverTarget(null), [setAttachHoverTarget]);
 
   // The sheet doesn't unmount between selections while grab mode stays armed (only
   // `selection`'s reference changes), so without this the intent/priority/comment/markup from
@@ -387,9 +404,22 @@ export function GrabConfirmationSheet({
               Save Screenshot
             </Button>
           </div>
-          <Button className="w-full" onClick={() => void deliverPayload(onAttach)} disabled={!payload}>
-            Attach to AI
-          </Button>
+          <div className="flex w-full flex-col gap-1">
+            <Button
+              className="w-full"
+              onClick={() => void deliverPayload(onAttach)}
+              disabled={!payload || !attachTargetPtyId}
+              onMouseEnter={() => attachTargetPtyId && setAttachHoverTarget(attachTargetPtyId)}
+              onMouseLeave={() => setAttachHoverTarget(null)}
+            >
+              {attachTargetLabel ? `Attach to ${attachTargetLabel}` : "Attach to AI"}
+            </Button>
+            {!attachTargetPtyId && (
+              <p className="text-center font-mono text-micro text-muted-foreground">
+                Focus a terminal pane first
+              </p>
+            )}
+          </div>
         </SheetFooter>
       </SheetContent>
     </Sheet>
