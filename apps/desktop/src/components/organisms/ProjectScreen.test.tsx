@@ -362,6 +362,7 @@ describe("ProjectScreen", () => {
     await user.click(screen.getByText("Add folder on prod…"));
     await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith("remote_ls", { host: "prod", path: "~" }));
 
+    await user.click(screen.getByRole("button", { name: "Use this folder" }));
     await user.click(screen.getByText("Add"));
     await waitFor(() => expect(mockProjectsState.update).toHaveBeenCalledWith("p1", { host: "prod" }));
     expect(mockProjectsState.addFolder).toHaveBeenCalledWith("p1", "~");
@@ -378,6 +379,7 @@ describe("ProjectScreen", () => {
     await user.click(screen.getByText("Add folder…"));
     await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith("remote_ls", { host: "prod", path: "~" }));
 
+    await user.click(screen.getByRole("button", { name: "Use this folder" }));
     await user.click(screen.getByText("Add"));
     await waitFor(() => expect(mockProjectsState.addFolder).toHaveBeenCalledWith("p1", "~"));
     expect(mockProjectsState.update).not.toHaveBeenCalled();
