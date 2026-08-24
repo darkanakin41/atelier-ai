@@ -1,3 +1,13 @@
+## [2.12.9](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.12.8...v2.12.9) (2026-08-24)
+
+### Bug Fixes
+
+* **a11y:** make truncated dynamic text recoverable via title (WCAG 1.4.13) ([00e1a94](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/00e1a940e9da6f2f55eaa59d758573e6103d474d))
+
+### Documentation
+
+* **changelog:** sync v2.12.8 [skip ci] ([20231a6](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/20231a642fa0fb48a24a4fe13225de1c5442a1e2))
+
 ## [2.12.8](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.12.7...v2.12.8) (2026-08-24)
 
 ### Bug Fixes
