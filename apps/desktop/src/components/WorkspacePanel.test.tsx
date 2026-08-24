@@ -25,6 +25,7 @@ const {
   mockPreviewUrls,
   mockPreviewDetections,
   mockPreviewFocusRequest,
+  mockEnvEditRequest,
   mockViewSkills,
 } = vi.hoisted(() => ({
   mockWorkspaces: { current: [] as { id: string; accountId?: string }[] },
@@ -36,6 +37,7 @@ const {
   mockPreviewUrls: { current: {} as Record<string, string | null> },
   mockPreviewDetections: { current: {} as Record<string, string> },
   mockPreviewFocusRequest: { current: {} as Record<string, number> },
+  mockEnvEditRequest: { current: {} as Record<string, number> },
   mockViewSkills: vi.fn(),
 }));
 
@@ -70,6 +72,7 @@ vi.mock("@/store/workspaces", () => {
     previewUrls: mockPreviewUrls.current,
     previewDetections: mockPreviewDetections.current,
     previewFocusRequest: mockPreviewFocusRequest.current,
+    envEditRequest: mockEnvEditRequest.current,
     openPreviewPane: mockOpenPreviewPane,
   });
   return {
@@ -244,6 +247,7 @@ beforeEach(() => {
   mockPreviewUrls.current = {};
   mockPreviewDetections.current = {};
   mockPreviewFocusRequest.current = {};
+  mockEnvEditRequest.current = {};
   mockLastFocusedTerminalPane.current = {};
   useSettings.setState({
     layout: {
@@ -1330,6 +1334,32 @@ describe("WorkspacePanel preview tab", () => {
     mockPreviewFocusRequest.current = { "ws-1": 1 };
     rerender(<WorkspacePanel {...DEFAULT_PROPS} />);
     expect(wrapper).not.toHaveClass("hidden");
+  });
+
+  it("switches to the tools tab when envEditRequest increments for this workspace (#334)", () => {
+    const { rerender } = renderPanel();
+    fireEvent.click(screen.getByRole("button", { name: /preview/i }));
+    expect(screen.getByRole("button", { name: "tools" })).not.toHaveAttribute("aria-current", "true");
+
+    mockEnvEditRequest.current = { "ws-1": 1 };
+    rerender(<WorkspacePanel {...DEFAULT_PROPS} />);
+    expect(screen.getByRole("button", { name: "tools" })).toHaveAttribute("aria-current", "true");
+  });
+
+  it("does not false-trigger a switch to tools when switching to a workspace whose own envEditRequest counter happens to differ (#334)", () => {
+    mockWorkspaces.current = [{ id: "ws-1" }, { id: "ws-2" }];
+    mockEnvEditRequest.current = { "ws-1": 0, "ws-2": 3 };
+    // ws-2's own stored tab is "diff" — distinct from the "tools" fallback —
+    // so a false trigger (forcing "tools" purely because envEditRequest's
+    // value changed on switching workspaces) is observable.
+    useSettings.setState({
+      layout: { ...useSettings.getState().layout, panelActiveTabByWorkspace: { "ws-2": "diff" } },
+    });
+    const { rerender } = renderPanel({ workspaceId: "ws-1" });
+    expect(screen.getByRole("button", { name: "tools" })).toHaveAttribute("aria-current", "true");
+
+    rerender(<WorkspacePanel {...DEFAULT_PROPS} workspaceId="ws-2" folder="/home/user/other" />);
+    expect(screen.getByRole("button", { name: "diff" })).toHaveAttribute("aria-current", "true");
   });
 
   it("does not false-trigger a switch to preview when switching to a workspace whose own counter happens to differ (#274)", () => {

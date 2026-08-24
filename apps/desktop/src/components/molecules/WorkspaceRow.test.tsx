@@ -17,10 +17,12 @@ vi.mock("@/components/molecules/WorkspaceContextMenu", () => ({
   WorkspaceContextMenu: (props: {
     onRename?: (e: { stopPropagation: () => void }) => void;
     onDelete?: (e: { stopPropagation: () => void }) => void;
+    onOpen?: () => void;
   }) => (
     <>
       <div data-testid="trigger-rename" onClick={() => props.onRename?.({ stopPropagation: () => {} })} />
       <div data-testid="trigger-delete" onClick={() => props.onDelete?.({ stopPropagation: () => {} })} />
+      <div data-testid="trigger-open" onClick={() => props.onOpen?.()} />
     </>
   ),
 }));
@@ -88,6 +90,13 @@ describe("WorkspaceRow", () => {
     const onOpen = vi.fn();
     render(<WorkspaceRow {...DEFAULT_PROPS} onOpen={onOpen} />);
     fireEvent.click(screen.getByRole("button"));
+    expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it("passes onOpen through to the context menu (#334)", () => {
+    const onOpen = vi.fn();
+    render(<WorkspaceRow {...DEFAULT_PROPS} onOpen={onOpen} />);
+    fireEvent.click(screen.getByTestId("trigger-open"));
     expect(onOpen).toHaveBeenCalledTimes(1);
   });
 

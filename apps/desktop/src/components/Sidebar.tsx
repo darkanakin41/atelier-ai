@@ -264,7 +264,7 @@ export function Sidebar({
             </TooltipTrigger>
             <TooltipContent>{ws.name}</TooltipContent>
           </Tooltip>
-          <WorkspaceContextMenu workspace={ws} />
+          <WorkspaceContextMenu workspace={ws} onOpen={() => onOpenWorkspace(ws.id)} />
         </ContextMenu>
       );
     };

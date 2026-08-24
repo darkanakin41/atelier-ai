@@ -3,13 +3,15 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import type { Workspace } from "@/store/workspaces";
 import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
 
-const { mockUpdateAgent, mockTogglePin, mockToggleMute, mockUpdateConfig, mockUpdateLaunchDefaults, mockSetGroupOverride } = vi.hoisted(() => ({
+const { mockUpdateAgent, mockTogglePin, mockToggleMute, mockUpdateConfig, mockUpdateLaunchDefaults, mockSetGroupOverride, mockRevealPanel, mockRequestEnvEdit } = vi.hoisted(() => ({
   mockUpdateAgent: vi.fn(),
   mockTogglePin: vi.fn(),
   mockToggleMute: vi.fn(),
   mockUpdateConfig: vi.fn(),
   mockUpdateLaunchDefaults: vi.fn(),
   mockSetGroupOverride: vi.fn(),
+  mockRevealPanel: vi.fn(),
+  mockRequestEnvEdit: vi.fn(),
 }));
 
 vi.mock("@/store/workspaces", () => ({
@@ -21,6 +23,8 @@ vi.mock("@/store/workspaces", () => ({
       updateConfig: typeof mockUpdateConfig;
       updateLaunchDefaults: typeof mockUpdateLaunchDefaults;
       setGroupOverride: typeof mockSetGroupOverride;
+      revealPanel: typeof mockRevealPanel;
+      requestEnvEdit: typeof mockRequestEnvEdit;
       workspaces: Workspace[];
     }) => unknown,
   ) =>
@@ -31,6 +35,8 @@ vi.mock("@/store/workspaces", () => ({
       updateConfig: mockUpdateConfig,
       updateLaunchDefaults: mockUpdateLaunchDefaults,
       setGroupOverride: mockSetGroupOverride,
+      revealPanel: mockRevealPanel,
+      requestEnvEdit: mockRequestEnvEdit,
       workspaces: [],
     }),
 }));
@@ -62,7 +68,12 @@ function makeWorkspace(overrides: Partial<Workspace> = {}): Workspace {
   };
 }
 
-function renderMenu(onDelete?: () => void, onRename?: () => void, workspaceOverrides: Partial<Workspace> = {}) {
+function renderMenu(
+  onDelete?: () => void,
+  onRename?: () => void,
+  workspaceOverrides: Partial<Workspace> = {},
+  onOpen?: () => void,
+) {
   const workspace = makeWorkspace(workspaceOverrides);
   render(
     <ContextMenu>
@@ -71,6 +82,7 @@ function renderMenu(onDelete?: () => void, onRename?: () => void, workspaceOverr
         workspace={workspace}
         onDelete={onDelete ? (e) => { e.preventDefault(); onDelete(); } : undefined}
         onRename={onRename ? (e) => { e.preventDefault(); onRename(); } : undefined}
+        onOpen={onOpen}
       />
     </ContextMenu>,
   );
@@ -83,6 +95,8 @@ beforeEach(() => {
   mockToggleMute.mockClear();
   mockUpdateConfig.mockClear();
   mockUpdateLaunchDefaults.mockClear();
+  mockRevealPanel.mockClear();
+  mockRequestEnvEdit.mockClear();
   useAgentAvailability.setState({ availability: {}, checked: false });
 });
 
@@ -180,10 +194,20 @@ describe("WorkspaceContextMenu", () => {
     expect(mockToggleMute).toHaveBeenCalledWith("ws-1");
   });
 
-  it("clicking Environment… opens the env dialog", async () => {
-    renderMenu();
+  it("clicking Environment… opens the workspace, reveals the panel, and requests env edit mode on the config panel", async () => {
+    const onOpen = vi.fn();
+    renderMenu(undefined, undefined, {}, onOpen);
     fireEvent.click(await screen.findByText("Environment…"));
-    expect(await screen.findByText("Environment variables")).toBeInTheDocument();
+    expect(onOpen).toHaveBeenCalledOnce();
+    expect(mockRevealPanel).toHaveBeenCalledWith("ws-1");
+    expect(mockRequestEnvEdit).toHaveBeenCalledWith("ws-1");
+  });
+
+  it("does not show an Environment… item for a remote workspace", async () => {
+    renderMenu(undefined, undefined, { remoteHost: "myserver" });
+    await waitFor(() => {
+      expect(screen.queryByText("Environment…")).not.toBeInTheDocument();
+    });
   });
 
   it("clicking Launch defaults… opens the launch defaults dialog", async () => {

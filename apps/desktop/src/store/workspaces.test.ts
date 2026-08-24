@@ -1519,6 +1519,15 @@ describe("tree layout actions", () => {
       expect(Object.prototype.hasOwnProperty.call(useWorkspaces.getState().panelRevealRequest, id)).toBe(false);
     });
 
+    it("removing a workspace clears its env-edit-request entry", async () => {
+      const id = seedActiveWorkspace();
+      useWorkspaces.getState().requestEnvEdit(id);
+      expect(useWorkspaces.getState().envEditRequest[id]).toBeGreaterThan(0);
+
+      await useWorkspaces.getState().remove(id);
+      expect(Object.prototype.hasOwnProperty.call(useWorkspaces.getState().envEditRequest, id)).toBe(false);
+    });
+
     it("removing a workspace clears its recent-files entry", async () => {
       const id = seedActiveWorkspace();
       useRecentFiles.getState().add(id, { name: "foo.ts", path: "/project/foo.ts" });
@@ -2375,6 +2384,23 @@ describe("tree layout actions", () => {
       useWorkspaces.getState().revealPanel(idA);
       expect(useWorkspaces.getState().panelRevealRequest[idA]).toBe(1);
       expect(useWorkspaces.getState().panelRevealRequest[idB] ?? 0).toBe(0);
+    });
+  });
+
+  describe("requestEnvEdit (#334)", () => {
+    it("bumps envEditRequest[workspaceId] so the config panel can enter edit mode", () => {
+      const id = seedActiveWorkspace();
+      const before = useWorkspaces.getState().envEditRequest[id] ?? 0;
+      useWorkspaces.getState().requestEnvEdit(id);
+      expect(useWorkspaces.getState().envEditRequest[id]).toBeGreaterThan(before);
+    });
+
+    it("tracks separate workspaces independently", () => {
+      const idA = seedActiveWorkspace();
+      const idB = seedActiveWorkspace();
+      useWorkspaces.getState().requestEnvEdit(idA);
+      expect(useWorkspaces.getState().envEditRequest[idA]).toBe(1);
+      expect(useWorkspaces.getState().envEditRequest[idB] ?? 0).toBe(0);
     });
   });
 

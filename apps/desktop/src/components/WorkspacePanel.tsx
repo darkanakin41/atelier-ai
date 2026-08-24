@@ -134,6 +134,19 @@ export function WorkspacePanel({
     previewFocusRequestRef.current = { workspaceId, value: previewFocusRequest };
   }, [workspaceId, previewFocusRequest, setActiveTab]);
 
+  // Same pattern as previewFocusRequest above — the workspace context menu's
+  // "Environment…" item bumps this to jump to the tools tab, where
+  // WorkspaceConfigPanel itself expands and enters edit mode (#334).
+  const envEditRequest = useWorkspaces((s) => s.envEditRequest[workspaceId] ?? 0);
+  const envEditRequestRef = useRef({ workspaceId, value: envEditRequest });
+  useEffect(() => {
+    const prev = envEditRequestRef.current;
+    if (prev.workspaceId === workspaceId && envEditRequest !== prev.value) {
+      setActiveTab("tools");
+    }
+    envEditRequestRef.current = { workspaceId, value: envEditRequest };
+  }, [workspaceId, envEditRequest, setActiveTab]);
+
   const [runConfig, setRunConfig] = useState<RunConfig | null>(null);
   const [npmSection, setNpmSection] = useState<SectionState<NpmScriptsData>>(idle);
   const [makeSection, setMakeSection] = useState<SectionState<string[]>>(idle);

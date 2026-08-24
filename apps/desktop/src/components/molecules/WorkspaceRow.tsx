@@ -185,6 +185,7 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, blockedC
           workspace={workspace}
           onRename={startEdit}
           onDelete={handleDelete}
+          onOpen={onOpen}
         />
       </ContextMenu>
     </li>

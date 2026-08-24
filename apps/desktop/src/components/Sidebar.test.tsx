@@ -4,10 +4,11 @@ import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import type { Workspace } from "@/store/workspaces";
 import type { LeafNode, Session } from "@/lib/workspaceTypes";
 
-const { mockOpen, leavesRef, rowProps, mockAggregateStatus, mockCountByStatus } = vi.hoisted(() => ({
+const { mockOpen, leavesRef, rowProps, contextMenuProps, mockAggregateStatus, mockCountByStatus } = vi.hoisted(() => ({
   mockOpen: vi.fn(),
   leavesRef: { value: [] as LeafNode[] },
   rowProps: [] as Array<Record<string, unknown>>,
+  contextMenuProps: [] as Array<Record<string, unknown>>,
   mockAggregateStatus: vi.fn(() => "idle" as string),
   mockCountByStatus: vi.fn((sessions: Session[], status: string) => sessions.filter((s) => s.status === status).length),
 }));
@@ -40,7 +41,10 @@ vi.mock("@/components/molecules/WorkspaceRow", () => ({
 }));
 
 vi.mock("@/components/molecules/WorkspaceContextMenu", () => ({
-  WorkspaceContextMenu: () => null,
+  WorkspaceContextMenu: (props: Record<string, unknown>) => {
+    contextMenuProps.push(props);
+    return null;
+  },
 }));
 
 vi.mock("@/components/atoms/ImportWorkspaceButton", () => ({
@@ -118,6 +122,7 @@ beforeEach(() => {
   mockProjects = [{ id: "p1", name: "atelier-ai" }];
   leavesRef.value = [];
   rowProps.length = 0;
+  contextMenuProps.length = 0;
   DEFAULT_PROPS.onNewWorkspace.mockClear();
   DEFAULT_PROPS.onOpenWorkspace.mockClear();
   DEFAULT_PROPS.onOpenProject.mockClear();
@@ -153,6 +158,13 @@ describe("Sidebar (collapsed)", () => {
   it("labels the aside landmark", () => {
     render(<Sidebar {...DEFAULT_PROPS} />);
     expect(screen.getByRole("complementary", { name: "Workspaces" })).toBeInTheDocument();
+  });
+
+  it("passes an onOpen that calls onOpenWorkspace to the rail's context menu (#334)", () => {
+    mockWorkspaces = [makeWorkspace({ id: "ws-bench", name: "My Project" })];
+    render(<Sidebar {...DEFAULT_PROPS} />);
+    (contextMenuProps[0].onOpen as () => void)();
+    expect(DEFAULT_PROPS.onOpenWorkspace).toHaveBeenCalledWith("ws-bench");
   });
 });
 
