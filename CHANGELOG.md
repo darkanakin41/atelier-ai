@@ -1,3 +1,13 @@
+## [2.14.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.14.0...v2.14.1) (2026-08-24)
+
+### Bug Fixes
+
+* **desktop:** give PaneTabRail real tablist semantics ([03ad953](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/03ad9537513bdab4dd103a347ad65067a4d0fdfb))
+
+### Documentation
+
+* **changelog:** sync v2.14.0 [skip ci] ([7e6f85c](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/7e6f85c8ecd293ed65ef9a62c9c405c9e1cb099a))
+
 ## [2.14.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.13.1...v2.14.0) (2026-08-24)
 
 ### Features
