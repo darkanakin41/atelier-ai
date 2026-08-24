@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
+import { renderWithTooltip } from "@/test/renderWithProviders";
 import { PaneTabRail } from "./PaneTabRail";
 
 const TABS = [
@@ -14,10 +15,10 @@ describe("PaneTabRail", () => {
     expect(screen.getByText("files")).toBeInTheDocument();
   });
 
-  it("marks the active tab with aria-current", () => {
+  it("marks the active tab with aria-selected", () => {
     render(<PaneTabRail tabs={[...TABS]} activeTab="files" onSelect={vi.fn()} />);
-    expect(screen.getByText("files").closest("button")).toHaveAttribute("aria-current", "true");
-    expect(screen.getByText("tools").closest("button")).not.toHaveAttribute("aria-current");
+    expect(screen.getByText("files").closest("button")).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("tools").closest("button")).toHaveAttribute("aria-selected", "false");
   });
 
   it("calls onSelect with the clicked tab's id", () => {
@@ -86,5 +87,81 @@ describe("PaneTabRail", () => {
 
     const inactiveGlyph = screen.getByText("/");
     expect(inactiveGlyph.getAttribute("style")).toBeFalsy();
+  });
+
+  it("exposes tablist/tab roles wired to aria-selected and aria-controls", () => {
+    render(<PaneTabRail tabs={[...TABS]} activeTab="files" onSelect={vi.fn()} />);
+    expect(screen.getByRole("tablist", { name: "Sections" })).toBeInTheDocument();
+
+    const toolsTab = screen.getByRole("tab", { name: "tools" });
+    const filesTab = screen.getByRole("tab", { name: "files" });
+    expect(toolsTab).toHaveAttribute("aria-selected", "false");
+    expect(filesTab).toHaveAttribute("aria-selected", "true");
+    expect(filesTab).toHaveAttribute("id", "pane-tab-files");
+    expect(filesTab).toHaveAttribute("aria-controls", "pane-tabpanel-files");
+  });
+
+  it("gives only the active tab a zero tabindex (roving tabindex)", () => {
+    render(<PaneTabRail tabs={[...TABS]} activeTab="tools" onSelect={vi.fn()} />);
+    expect(screen.getByRole("tab", { name: "tools" })).toHaveAttribute("tabIndex", "0");
+    expect(screen.getByRole("tab", { name: "files" })).toHaveAttribute("tabIndex", "-1");
+  });
+
+  it("moves selection and focus to the next tab on ArrowRight", () => {
+    const onSelect = vi.fn();
+    render(<PaneTabRail tabs={[...TABS]} activeTab="tools" onSelect={onSelect} />);
+    fireEvent.keyDown(screen.getByRole("tab", { name: "tools" }), { key: "ArrowRight" });
+    expect(onSelect).toHaveBeenCalledWith("files");
+  });
+
+  it("wraps around to the last tab on ArrowLeft from the first tab", () => {
+    const onSelect = vi.fn();
+    render(<PaneTabRail tabs={[...TABS]} activeTab="tools" onSelect={onSelect} />);
+    fireEvent.keyDown(screen.getByRole("tab", { name: "tools" }), { key: "ArrowLeft" });
+    expect(onSelect).toHaveBeenCalledWith("files");
+  });
+
+  it("wraps around to the first tab on ArrowRight from the last tab", () => {
+    const onSelect = vi.fn();
+    render(<PaneTabRail tabs={[...TABS]} activeTab="files" onSelect={onSelect} />);
+    fireEvent.keyDown(screen.getByRole("tab", { name: "files" }), { key: "ArrowRight" });
+    expect(onSelect).toHaveBeenCalledWith("tools");
+  });
+
+  it("collapses to glyph-only tabs with an accessible label when collapsed", () => {
+    renderWithTooltip(
+      <PaneTabRail tabs={[...TABS]} activeTab="tools" onSelect={vi.fn()} collapsed />,
+    );
+    expect(screen.queryByText("tools")).not.toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "tools" })).toBeInTheDocument();
+  });
+
+  it("does not hide labels when not collapsed", () => {
+    render(<PaneTabRail tabs={[...TABS]} activeTab="tools" onSelect={vi.fn()} />);
+    expect(screen.getByText("tools")).toBeInTheDocument();
+  });
+
+  it("folds the badge count into the accessible label when collapsed", () => {
+    renderWithTooltip(
+      <PaneTabRail
+        tabs={[{ id: "diff", glyph: "±", badge: 3 }]}
+        activeTab="diff"
+        onSelect={vi.fn()}
+        collapsed
+      />,
+    );
+    expect(screen.getByRole("tab", { name: "diff, 3 changed" })).toBeInTheDocument();
+  });
+
+  it("allows horizontal scroll as a fallback when not collapsed", () => {
+    render(<PaneTabRail tabs={[...TABS]} activeTab="tools" onSelect={vi.fn()} />);
+    expect(screen.getByRole("tablist")).toHaveClass("overflow-x-auto");
+  });
+
+  it("does not allow horizontal scroll when collapsed, since glyphs always fit", () => {
+    renderWithTooltip(
+      <PaneTabRail tabs={[...TABS]} activeTab="tools" onSelect={vi.fn()} collapsed />,
+    );
+    expect(screen.getByRole("tablist")).not.toHaveClass("overflow-x-auto");
   });
 });
