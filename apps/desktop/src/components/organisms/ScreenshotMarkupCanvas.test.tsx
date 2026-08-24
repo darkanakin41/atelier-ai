@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { fireEvent, render } from "@testing-library/react";
 import { ScreenshotMarkupCanvas } from "@/components/organisms/ScreenshotMarkupCanvas";
-import { MARKUP_STROKE, type MarkupShape } from "@/lib/markupShapes";
+import { MARKUP_COLORS, type MarkupShape } from "@/lib/markupShapes";
 import { useMarkupEditor, type MarkupTool } from "@/lib/useMarkupEditor";
 
 const DATA_URL = "data:image/png;base64,AAAA";
@@ -27,7 +27,15 @@ beforeAll(() => {
 });
 
 function callbacks() {
-  return { onStrokeBegin: vi.fn(), onStrokeExtend: vi.fn(), onStrokeEnd: vi.fn(), onStrokeCancel: vi.fn() };
+  return {
+    onStrokeBegin: vi.fn(),
+    onStrokeExtend: vi.fn(),
+    onStrokeEnd: vi.fn(),
+    onStrokeCancel: vi.fn(),
+    onTextChange: vi.fn(),
+    onTextCommit: vi.fn(),
+    onTextCancel: vi.fn(),
+  };
 }
 
 function MarkupHarness({ tool }: { tool: MarkupTool }) {
@@ -39,10 +47,14 @@ function MarkupHarness({ tool }: { tool: MarkupTool }) {
       dataUrl={DATA_URL}
       shapes={editor.shapes}
       draft={editor.draft}
+      editingTextIndex={editor.editingTextIndex}
       onStrokeBegin={editor.beginStroke}
       onStrokeExtend={editor.extendStroke}
       onStrokeEnd={editor.endStroke}
       onStrokeCancel={editor.cancelStroke}
+      onTextChange={editor.updateText}
+      onTextCommit={editor.commitText}
+      onTextCancel={editor.cancelText}
     />
   );
 }
@@ -62,32 +74,36 @@ function paths(container: HTMLElement): SVGPathElement[] {
 
 describe("ScreenshotMarkupCanvas", () => {
   it("renders no overlay until the image reports its natural size", () => {
-    const { container } = render(<ScreenshotMarkupCanvas dataUrl={DATA_URL} shapes={[]} draft={null} {...callbacks()} />);
+    const { container } = render(<ScreenshotMarkupCanvas dataUrl={DATA_URL} shapes={[]} draft={null} editingTextIndex={null} {...callbacks()} />);
 
     expect(container.querySelector("svg")).toBeNull();
   });
 
   it("sizes the viewBox to the natural image pixels", () => {
-    const { container } = render(<ScreenshotMarkupCanvas dataUrl={DATA_URL} shapes={[]} draft={null} {...callbacks()} />);
+    const { container } = render(<ScreenshotMarkupCanvas dataUrl={DATA_URL} shapes={[]} draft={null} editingTextIndex={null} {...callbacks()} />);
 
     expect(loadSurface(container)).toHaveAttribute("viewBox", "0 0 800 400");
   });
 
   it("drops the overlay when the screenshot is replaced, rather than reusing stale dimensions", () => {
-    const { container, rerender } = render(<ScreenshotMarkupCanvas dataUrl={DATA_URL} shapes={[]} draft={null} {...callbacks()} />);
+    const { container, rerender } = render(
+      <ScreenshotMarkupCanvas dataUrl={DATA_URL} shapes={[]} draft={null} editingTextIndex={null} {...callbacks()} />,
+    );
     loadSurface(container);
 
-    rerender(<ScreenshotMarkupCanvas dataUrl="data:image/png;base64,BBBB" shapes={[]} draft={null} {...callbacks()} />);
+    rerender(<ScreenshotMarkupCanvas dataUrl="data:image/png;base64,BBBB" shapes={[]} draft={null} editingTextIndex={null} {...callbacks()} />);
 
     expect(container.querySelector("svg")).toBeNull();
   });
 
   it("cancels an in-flight stroke when the screenshot is replaced mid-drag", () => {
     const handlers = callbacks();
-    const { container, rerender } = render(<ScreenshotMarkupCanvas dataUrl={DATA_URL} shapes={[]} draft={null} {...handlers} />);
+    const { container, rerender } = render(
+      <ScreenshotMarkupCanvas dataUrl={DATA_URL} shapes={[]} draft={null} editingTextIndex={null} {...handlers} />,
+    );
     fireEvent.pointerDown(loadSurface(container), { ...PRIMARY, clientX: 110, clientY: 60 });
 
-    rerender(<ScreenshotMarkupCanvas dataUrl="data:image/png;base64,BBBB" shapes={[]} draft={null} {...handlers} />);
+    rerender(<ScreenshotMarkupCanvas dataUrl="data:image/png;base64,BBBB" shapes={[]} draft={null} editingTextIndex={null} {...handlers} />);
 
     expect(handlers.onStrokeCancel).toHaveBeenCalledOnce();
 
@@ -102,7 +118,7 @@ describe("ScreenshotMarkupCanvas", () => {
 
   it("reports pointer coordinates in image pixels", () => {
     const handlers = callbacks();
-    const { container } = render(<ScreenshotMarkupCanvas dataUrl={DATA_URL} shapes={[]} draft={null} {...handlers} />);
+    const { container } = render(<ScreenshotMarkupCanvas dataUrl={DATA_URL} shapes={[]} draft={null} editingTextIndex={null} {...handlers} />);
     const svg = loadSurface(container);
 
     fireEvent.pointerDown(svg, { ...PRIMARY, clientX: 110, clientY: 60 });
@@ -116,7 +132,7 @@ describe("ScreenshotMarkupCanvas", () => {
 
   it("ignores a non-primary pointer and a non-left button", () => {
     const handlers = callbacks();
-    const { container } = render(<ScreenshotMarkupCanvas dataUrl={DATA_URL} shapes={[]} draft={null} {...handlers} />);
+    const { container } = render(<ScreenshotMarkupCanvas dataUrl={DATA_URL} shapes={[]} draft={null} editingTextIndex={null} {...handlers} />);
     const svg = loadSurface(container);
 
     fireEvent.pointerDown(svg, { pointerId: 2, isPrimary: false, button: 0, clientX: 110, clientY: 60 });
@@ -127,7 +143,7 @@ describe("ScreenshotMarkupCanvas", () => {
 
   it("ignores pointer events that are not part of a stroke", () => {
     const handlers = callbacks();
-    const { container } = render(<ScreenshotMarkupCanvas dataUrl={DATA_URL} shapes={[]} draft={null} {...handlers} />);
+    const { container } = render(<ScreenshotMarkupCanvas dataUrl={DATA_URL} shapes={[]} draft={null} editingTextIndex={null} {...handlers} />);
     const svg = loadSurface(container);
 
     fireEvent.pointerMove(svg, { ...PRIMARY, clientX: 210, clientY: 160 });
@@ -141,7 +157,7 @@ describe("ScreenshotMarkupCanvas", () => {
 
   it("ends a stroke only once, so a trailing cancel is not replayed", () => {
     const handlers = callbacks();
-    const { container } = render(<ScreenshotMarkupCanvas dataUrl={DATA_URL} shapes={[]} draft={null} {...handlers} />);
+    const { container } = render(<ScreenshotMarkupCanvas dataUrl={DATA_URL} shapes={[]} draft={null} editingTextIndex={null} {...handlers} />);
     const svg = loadSurface(container);
 
     fireEvent.pointerDown(svg, { ...PRIMARY, clientX: 110, clientY: 60 });
@@ -154,7 +170,7 @@ describe("ScreenshotMarkupCanvas", () => {
 
   it("keeps drawing when a second button is released mid-drag", () => {
     const handlers = callbacks();
-    const { container } = render(<ScreenshotMarkupCanvas dataUrl={DATA_URL} shapes={[]} draft={null} {...handlers} />);
+    const { container } = render(<ScreenshotMarkupCanvas dataUrl={DATA_URL} shapes={[]} draft={null} editingTextIndex={null} {...handlers} />);
     const svg = loadSurface(container);
 
     fireEvent.pointerDown(svg, { ...PRIMARY, clientX: 110, clientY: 60 });
@@ -173,7 +189,7 @@ describe("ScreenshotMarkupCanvas", () => {
 
   it("ignores a second pointer's move and release while a stroke is in flight", () => {
     const handlers = callbacks();
-    const { container } = render(<ScreenshotMarkupCanvas dataUrl={DATA_URL} shapes={[]} draft={null} {...handlers} />);
+    const { container } = render(<ScreenshotMarkupCanvas dataUrl={DATA_URL} shapes={[]} draft={null} editingTextIndex={null} {...handlers} />);
     const svg = loadSurface(container);
 
     fireEvent.pointerDown(svg, { ...PRIMARY, clientX: 110, clientY: 60 });
@@ -227,6 +243,91 @@ describe("ScreenshotMarkupCanvas", () => {
     expect(paths(container)[0].getAttribute("d")).toBe("M 20 20 L 120 120 L 220 220");
   });
 
+  it("commits a pin on a plain click, with no drag needed", () => {
+    const { container } = render(<MarkupHarness tool="pin" />);
+    const svg = loadSurface(container);
+
+    fireEvent.pointerDown(svg, { ...PRIMARY, clientX: 110, clientY: 60 });
+    fireEvent.pointerUp(svg, { ...PRIMARY, clientX: 110, clientY: 60 });
+
+    const circle = container.querySelector("circle")!;
+    expect(circle).toHaveAttribute("cx", "20");
+    expect(circle).toHaveAttribute("cy", "20");
+    expect(container.querySelector("text")).toHaveTextContent("1");
+  });
+
+  it("numbers a second pin 2", () => {
+    const { container } = render(<MarkupHarness tool="pin" />);
+    const svg = loadSurface(container);
+
+    fireEvent.pointerDown(svg, { ...PRIMARY, clientX: 110, clientY: 60 });
+    fireEvent.pointerUp(svg, { ...PRIMARY, clientX: 110, clientY: 60 });
+    fireEvent.pointerDown(svg, { ...PRIMARY, clientX: 210, clientY: 160 });
+    fireEvent.pointerUp(svg, { ...PRIMARY, clientX: 210, clientY: 160 });
+
+    const numbers = [...container.querySelectorAll("circle + text")].map((t) => t.textContent);
+    expect(numbers).toEqual(["1", "2"]);
+  });
+
+  it("opens an inline editor for the text tool on click and commits on Enter", () => {
+    const { container } = render(<MarkupHarness tool="text" />);
+    const svg = loadSurface(container);
+
+    fireEvent.pointerDown(svg, { ...PRIMARY, clientX: 110, clientY: 60 });
+    fireEvent.pointerUp(svg, { ...PRIMARY, clientX: 110, clientY: 60 });
+
+    const input = container.querySelector("input")!;
+    expect(input).toBeInTheDocument();
+    fireEvent.change(input, { target: { value: "look here" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    expect(container.querySelector("input")).toBeNull();
+    expect(container.querySelector("text")).toHaveTextContent("look here");
+  });
+
+  it("discards the text shape when Escape is pressed while editing", () => {
+    const { container } = render(<MarkupHarness tool="text" />);
+    const svg = loadSurface(container);
+
+    fireEvent.pointerDown(svg, { ...PRIMARY, clientX: 110, clientY: 60 });
+    fireEvent.pointerUp(svg, { ...PRIMARY, clientX: 110, clientY: 60 });
+
+    const input = container.querySelector("input")!;
+    fireEvent.change(input, { target: { value: "discard me" } });
+    fireEvent.keyDown(input, { key: "Escape" });
+
+    expect(container.querySelector("input")).toBeNull();
+    expect(container.querySelector("text")).toBeNull();
+  });
+
+  it("discards blank text when the editor loses focus", () => {
+    const { container } = render(<MarkupHarness tool="text" />);
+    const svg = loadSurface(container);
+
+    fireEvent.pointerDown(svg, { ...PRIMARY, clientX: 110, clientY: 60 });
+    fireEvent.pointerUp(svg, { ...PRIMARY, clientX: 110, clientY: 60 });
+
+    fireEvent.blur(container.querySelector("input")!);
+
+    expect(container.querySelector("input")).toBeNull();
+    expect(container.querySelector("text")).toBeNull();
+  });
+
+  it("commits non-blank text when the editor loses focus, without needing Enter", () => {
+    const { container } = render(<MarkupHarness tool="text" />);
+    const svg = loadSurface(container);
+
+    fireEvent.pointerDown(svg, { ...PRIMARY, clientX: 110, clientY: 60 });
+    fireEvent.pointerUp(svg, { ...PRIMARY, clientX: 110, clientY: 60 });
+
+    const input = container.querySelector("input")!;
+    fireEvent.change(input, { target: { value: "kept on blur" } });
+    fireEvent.blur(input);
+
+    expect(container.querySelector("input")).toBeNull();
+    expect(container.querySelector("text")).toHaveTextContent("kept on blur");
+  });
+
   it("discards the in-flight shape when the interaction is cancelled", () => {
     const { container } = render(<MarkupHarness tool="rect" />);
     const svg = loadSurface(container);
@@ -238,27 +339,35 @@ describe("ScreenshotMarkupCanvas", () => {
     expect(paths(container)).toHaveLength(0);
   });
 
-  it("keeps every mark transparent to pointers and strokes it in viewBox units", () => {
+  it("keeps every mark transparent to pointers and strokes it in its own colour and width", () => {
     const shapes: MarkupShape[] = [
-      { kind: "rect", x: 0, y: 0, width: 10, height: 10 },
-      { kind: "arrow", x1: 0, y1: 0, x2: 10, y2: 10 },
+      { kind: "rect", x: 0, y: 0, width: 10, height: 10, color: "orange", strokeWidth: 2 },
+      { kind: "arrow", x1: 0, y1: 0, x2: 10, y2: 10, color: "red", strokeWidth: 5 },
       {
         kind: "freehand",
         points: [
           { x: 0, y: 0 },
           { x: 5, y: 5 },
         ],
+        color: "blue",
+        strokeWidth: 2,
       },
     ];
-    const { container } = render(<ScreenshotMarkupCanvas dataUrl={DATA_URL} shapes={shapes} draft={null} {...callbacks()} />);
+    const { container } = render(
+      <ScreenshotMarkupCanvas dataUrl={DATA_URL} shapes={shapes} draft={null} editingTextIndex={null} {...callbacks()} />,
+    );
     loadSurface(container);
 
     const rendered = paths(container);
     expect(rendered).toHaveLength(3);
+    expect(rendered[0]).toHaveAttribute("stroke", MARKUP_COLORS.orange);
+    expect(rendered[0]).toHaveAttribute("stroke-width", "2");
+    expect(rendered[1]).toHaveAttribute("stroke", MARKUP_COLORS.red);
+    expect(rendered[1]).toHaveAttribute("stroke-width", "5");
+    expect(rendered[2]).toHaveAttribute("stroke", MARKUP_COLORS.blue);
+    expect(rendered[2]).toHaveAttribute("stroke-width", "2");
     for (const path of rendered) {
       expect(path).toHaveClass("pointer-events-none");
-      expect(path).toHaveAttribute("stroke-width", String(MARKUP_STROKE.width));
-      expect(path).toHaveAttribute("stroke", MARKUP_STROKE.color);
     }
   });
 });

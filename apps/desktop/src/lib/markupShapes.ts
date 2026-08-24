@@ -1,18 +1,50 @@
 export type MarkupPoint = { x: number; y: number };
 
-export type MarkupShape =
-  | { kind: "rect"; x: number; y: number; width: number; height: number }
-  | { kind: "arrow"; x1: number; y1: number; x2: number; y2: number }
-  | { kind: "freehand"; points: MarkupPoint[] };
+export type MarkupColor = "orange" | "red" | "blue";
 
-// Single source of stroke styling for both renderers: the live SVG overlay (#227) and the
-// canvas replay used for export (compositeMarkup.ts). The colour is the accent orange the
-// grab overlay already highlights armed elements with (grab_overlay.js).
-export const MARKUP_STROKE = {
-  color: "#f97316",
-  width: 3,
-  arrowHeadSize: 14,
-} as const;
+// Single source of the three-colour palette (deliberately small, not a full picker) for both
+// renderers: the live SVG overlay (ScreenshotMarkupCanvas) and the canvas replay used for
+// export (compositeMarkup.ts). Orange is the accent the grab overlay already highlights armed
+// elements with (grab_overlay.js).
+export const MARKUP_COLORS: Record<MarkupColor, string> = {
+  orange: "#f97316",
+  red: "#ef4444",
+  blue: "#3b82f6",
+};
+
+export const DEFAULT_MARKUP_COLOR: MarkupColor = "orange";
+
+// Two stroke widths, not a slider — thin for precise call-outs, thick for marks that need to
+// read at a glance.
+export type MarkupStrokeWidth = 2 | 5;
+
+export const MARKUP_STROKE_WIDTHS: MarkupStrokeWidth[] = [2, 5];
+
+export const DEFAULT_MARKUP_STROKE_WIDTH: MarkupStrokeWidth = 2;
+
+export const MARKUP_ARROW_HEAD_SIZE = 14;
+
+export const MARKUP_PIN_RADIUS = 10;
+
+export const MARKUP_TEXT_FONT_SIZE = 16;
+
+// A screenshot annotation is a call-out, not a comment field — this keeps it that length even
+// though nothing downstream would break on a longer string.
+export const MARKUP_TEXT_MAX_LENGTH = 200;
+
+type MarkupStrokeStyle = { color: MarkupColor; strokeWidth: MarkupStrokeWidth };
+
+export type MarkupShape =
+  | ({ kind: "rect"; x: number; y: number; width: number; height: number } & MarkupStrokeStyle)
+  | ({ kind: "arrow"; x1: number; y1: number; x2: number; y2: number } & MarkupStrokeStyle)
+  | ({ kind: "freehand"; points: MarkupPoint[] } & MarkupStrokeStyle)
+  | { kind: "pin"; x: number; y: number; color: MarkupColor }
+  | { kind: "text"; x: number; y: number; text: string; color: MarkupColor };
+
+// The subset of shapes svgPathForShape traces as a single stroked path — pins and text are
+// drawn as their own SVG/canvas primitives instead (see ScreenshotMarkupCanvas and
+// compositeMarkup.ts).
+export type MarkupStrokeShape = Extract<MarkupShape, { kind: "rect" | "arrow" | "freehand" }>;
 
 // Pointer moves fire far more often than a stroke needs; anything closer than this to the
 // previously kept point is noise that only inflates the shape array and the exported path.
@@ -54,7 +86,7 @@ export function freehandSegments(points: MarkupPoint[]): MarkupPoint[] {
   return rest.length === 0 ? points.slice(0, 1) : rest;
 }
 
-export function svgPathForShape(shape: MarkupShape): string {
+export function svgPathForShape(shape: MarkupStrokeShape): string {
   switch (shape.kind) {
     case "rect": {
       const right = shape.x + shape.width;
@@ -62,7 +94,7 @@ export function svgPathForShape(shape: MarkupShape): string {
       return `M ${coord(shape.x)} ${coord(shape.y)} H ${coord(right)} V ${coord(bottom)} H ${coord(shape.x)} Z`;
     }
     case "arrow": {
-      const [barbA, barbB] = arrowHeadPoints(shape.x1, shape.y1, shape.x2, shape.y2, MARKUP_STROKE.arrowHeadSize);
+      const [barbA, barbB] = arrowHeadPoints(shape.x1, shape.y1, shape.x2, shape.y2, MARKUP_ARROW_HEAD_SIZE);
       const tip = `${coord(shape.x2)} ${coord(shape.y2)}`;
       return `M ${coord(shape.x1)} ${coord(shape.y1)} L ${tip} M ${coord(barbA.x)} ${coord(barbA.y)} L ${tip} L ${coord(barbB.x)} ${coord(barbB.y)}`;
     }
@@ -89,4 +121,15 @@ export function simplifyFreehand(points: MarkupPoint[], tolerance: number = MARK
   }
   kept.push(points[points.length - 1]);
   return kept;
+}
+
+// The 1-based ordinal of the pin at `index` among all pins at or before it in `shapes`. Pins
+// are numbered by position rather than a stored id, so removing an earlier pin (undo, or a
+// future delete) renumbers the rest without leaving a gap.
+export function pinNumber(shapes: MarkupShape[], index: number): number {
+  let count = 0;
+  for (let i = 0; i <= index; i += 1) {
+    if (shapes[i]?.kind === "pin") count += 1;
+  }
+  return count;
 }

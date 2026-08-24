@@ -666,7 +666,9 @@ describe("GrabConfirmationSheet", () => {
       fireEvent.click(screen.getByRole("button", { name: /save screenshot/i }));
 
       await waitFor(() => expect(invoke).toHaveBeenCalled());
-      expect(compositeAnnotatedPng).toHaveBeenCalledWith(screenshot.dataUrl, [{ kind: "rect", x: 10, y: 10, width: 50, height: 50 }]);
+      expect(compositeAnnotatedPng).toHaveBeenCalledWith(screenshot.dataUrl, [
+        { kind: "rect", x: 10, y: 10, width: 50, height: 50, color: "orange", strokeWidth: 2 },
+      ]);
       expect(invoke).toHaveBeenCalledWith("write_binary_file", { path: "/tmp/shot.png", base64Data: "bWFya2Vk" });
       expect(onError).not.toHaveBeenCalled();
     });

@@ -251,9 +251,15 @@ export function GrabConfirmationSheet({
                     <MarkupToolbar
                       tool={markup.tool}
                       onToolChange={markup.setTool}
+                      color={markup.color}
+                      onColorChange={markup.setColor}
+                      strokeWidth={markup.strokeWidth}
+                      onStrokeWidthChange={markup.setStrokeWidth}
                       onUndo={markup.undo}
+                      onRedo={markup.redo}
                       onClear={markup.clear}
-                      hasShapes={markup.shapes.length > 0}
+                      canUndo={markup.canUndo}
+                      canRedo={markup.canRedo}
                     />
                   )}
                   <Button
@@ -284,10 +290,14 @@ export function GrabConfirmationSheet({
                   dataUrl={validScreenshot.dataUrl}
                   shapes={markup.shapes}
                   draft={markup.draft}
+                  editingTextIndex={markup.editingTextIndex}
                   onStrokeBegin={markup.beginStroke}
                   onStrokeExtend={markup.extendStroke}
                   onStrokeEnd={markup.endStroke}
                   onStrokeCancel={markup.cancelStroke}
+                  onTextChange={markup.updateText}
+                  onTextCommit={markup.commitText}
+                  onTextCancel={markup.cancelText}
                 />
               ) : (
                 <img

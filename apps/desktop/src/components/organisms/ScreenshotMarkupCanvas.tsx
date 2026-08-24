@@ -1,5 +1,14 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
-import { MARKUP_STROKE, svgPathForShape, type MarkupPoint, type MarkupShape } from "@/lib/markupShapes";
+import {
+  MARKUP_COLORS,
+  MARKUP_PIN_RADIUS,
+  MARKUP_TEXT_FONT_SIZE,
+  MARKUP_TEXT_MAX_LENGTH,
+  pinNumber,
+  svgPathForShape,
+  type MarkupPoint,
+  type MarkupShape,
+} from "@/lib/markupShapes";
 
 type LoadedImage = { source: string; width: number; height: number };
 
@@ -7,13 +16,29 @@ type Props = {
   dataUrl: string;
   shapes: MarkupShape[];
   draft: MarkupShape | null;
+  editingTextIndex: number | null;
   onStrokeBegin: (point: MarkupPoint) => void;
   onStrokeExtend: (point: MarkupPoint) => void;
   onStrokeEnd: () => void;
   onStrokeCancel: () => void;
+  onTextChange: (text: string) => void;
+  onTextCommit: () => void;
+  onTextCancel: () => void;
 };
 
-export function ScreenshotMarkupCanvas({ dataUrl, shapes, draft, onStrokeBegin, onStrokeExtend, onStrokeEnd, onStrokeCancel }: Props) {
+export function ScreenshotMarkupCanvas({
+  dataUrl,
+  shapes,
+  draft,
+  editingTextIndex,
+  onStrokeBegin,
+  onStrokeExtend,
+  onStrokeEnd,
+  onStrokeCancel,
+  onTextChange,
+  onTextCommit,
+  onTextCancel,
+}: Props) {
   const [loaded, setLoaded] = useState<LoadedImage | null>(null);
   const imgRef = useRef<HTMLImageElement>(null);
   // Which pointer owns the stroke, or null when none is in flight. Read back synchronously
@@ -80,6 +105,7 @@ export function ScreenshotMarkupCanvas({ dataUrl, shapes, draft, onStrokeBegin, 
   }
 
   const rendered = draft ? [...shapes, draft] : shapes;
+  const editingShape = editingTextIndex !== null ? shapes[editingTextIndex] : null;
 
   return (
     <div className="relative w-full overflow-hidden rounded border border-border">
@@ -100,21 +126,74 @@ export function ScreenshotMarkupCanvas({ dataUrl, shapes, draft, onStrokeBegin, 
           onPointerUp={handlePointerUp}
           onPointerCancel={handlePointerCancel}
         >
-          {rendered.map((shape, i) => (
-            <path
-              key={i}
-              d={svgPathForShape(shape)}
-              fill="none"
-              stroke={MARKUP_STROKE.color}
-              // In viewBox units, i.e. natural image pixels, so the on-screen stroke keeps the
-              // same relative thickness as the one compositeMarkup burns into the export.
-              strokeWidth={MARKUP_STROKE.width}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="pointer-events-none"
-            />
-          ))}
+          {rendered.map((shape, i) => {
+            if (shape.kind === "pin") {
+              return (
+                <g key={i} className="pointer-events-none">
+                  <circle cx={shape.x} cy={shape.y} r={MARKUP_PIN_RADIUS} fill={MARKUP_COLORS[shape.color]} stroke="white" strokeWidth={1.5} />
+                  <text x={shape.x} y={shape.y} textAnchor="middle" dominantBaseline="central" fill="white" fontSize={12} fontWeight="bold">
+                    {pinNumber(rendered, i)}
+                  </text>
+                </g>
+              );
+            }
+            if (shape.kind === "text") {
+              // The shape being edited is represented by the input below instead.
+              if (i === editingTextIndex) return null;
+              return (
+                <text
+                  key={i}
+                  x={shape.x}
+                  y={shape.y}
+                  fill={MARKUP_COLORS[shape.color]}
+                  fontSize={MARKUP_TEXT_FONT_SIZE}
+                  fontWeight={600}
+                  stroke="white"
+                  strokeWidth={3}
+                  paintOrder="stroke"
+                  className="pointer-events-none"
+                >
+                  {shape.text}
+                </text>
+              );
+            }
+            return (
+              <path
+                key={i}
+                d={svgPathForShape(shape)}
+                fill="none"
+                stroke={MARKUP_COLORS[shape.color]}
+                // In viewBox units, i.e. natural image pixels, so the on-screen stroke keeps the
+                // same relative thickness as the one compositeMarkup burns into the export.
+                strokeWidth={shape.strokeWidth}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="pointer-events-none"
+              />
+            );
+          })}
         </svg>
+      )}
+      {natural && editingShape?.kind === "text" && (
+        <input
+          aria-label="Annotation text"
+          autoFocus
+          maxLength={MARKUP_TEXT_MAX_LENGTH}
+          value={editingShape.text}
+          onChange={(e) => onTextChange(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              onTextCommit();
+            } else if (e.key === "Escape") {
+              e.preventDefault();
+              onTextCancel();
+            }
+          }}
+          onBlur={onTextCommit}
+          className="absolute -translate-x-1/2 -translate-y-1/2 rounded border border-border bg-background px-1 text-xs text-foreground shadow-sm"
+          style={{ left: `${(editingShape.x / natural.width) * 100}%`, top: `${(editingShape.y / natural.height) * 100}%` }}
+        />
       )}
     </div>
   );
