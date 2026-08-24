@@ -108,6 +108,28 @@ describe("GrabConfirmationSheet", () => {
     expect(screen.getByText('<button class="card primary">Submit</button>')).toBeInTheDocument();
   });
 
+  it("renders the detected React component name and source file", () => {
+    renderSheet();
+    expect(screen.getByText(/component: SubmitButton \(src\/SubmitButton\.tsx:12\)/)).toBeInTheDocument();
+  });
+
+  it("omits the component line when no React component was detected", () => {
+    renderSheet({ selection: baseSelection({ reactComponentName: null, reactSourceFile: null }) });
+    expect(screen.queryByText(/component:/i)).not.toBeInTheDocument();
+  });
+
+  it("omits the component line when a source file is known but no component name was detected", () => {
+    renderSheet({ selection: baseSelection({ reactComponentName: null, reactSourceFile: "src/SubmitButton.tsx:12" }) });
+    expect(screen.queryByText(/component:/i)).not.toBeInTheDocument();
+  });
+
+  it("renders computed styles in a collapsible block", () => {
+    renderSheet();
+    expect(screen.getByText("Computed styles")).toBeInTheDocument();
+    expect(screen.getByText("display: flex")).toBeInTheDocument();
+    expect(screen.getByText("zIndex: auto")).toBeInTheDocument();
+  });
+
   it("renders nearby text entries", () => {
     renderSheet();
     expect(screen.getByText("Are you sure?")).toBeInTheDocument();
