@@ -1,3 +1,13 @@
+## [2.12.8](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.12.7...v2.12.8) (2026-08-24)
+
+### Bug Fixes
+
+* **preview:** keep grab confirmation sheet alive when grab mode disarms ([8512759](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/85127597f595b02e86286c61c470bed6f25a9848))
+
+### Documentation
+
+* **changelog:** sync v2.12.7 [skip ci] ([2a58215](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/2a5821571ff7fe197d6d7f692ffd13dfb8b77ff1))
+
 ## [2.12.7](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.12.6...v2.12.7) (2026-08-24)
 
 ### Bug Fixes
