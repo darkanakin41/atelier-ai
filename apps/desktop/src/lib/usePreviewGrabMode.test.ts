@@ -103,6 +103,25 @@ describe("usePreviewGrabMode", () => {
     expect(mockInvoke).toHaveBeenCalledWith("preview_grab_set_armed", { paneId: "ws-1", armed: false });
   });
 
+  it("disarming sets armed false and invokes preview_grab_set_armed with armed: false", () => {
+    const { result } = renderHook(() => usePreviewGrabMode("ws-1"));
+
+    act(() => result.current.toggle());
+    expect(result.current.armed).toBe(true);
+
+    act(() => result.current.disarm());
+    expect(result.current.armed).toBe(false);
+    expect(mockInvoke).toHaveBeenCalledWith("preview_grab_set_armed", { paneId: "ws-1", armed: false });
+  });
+
+  it("disarming while already disarmed is a no-op on state but still invokes the command", () => {
+    const { result } = renderHook(() => usePreviewGrabMode("ws-1"));
+
+    act(() => result.current.disarm());
+    expect(result.current.armed).toBe(false);
+    expect(mockInvoke).toHaveBeenCalledWith("preview_grab_set_armed", { paneId: "ws-1", armed: false });
+  });
+
   it("updates lastSelection with the full captured payload when a matching event fires", async () => {
     const handler = renderWithHandler();
 

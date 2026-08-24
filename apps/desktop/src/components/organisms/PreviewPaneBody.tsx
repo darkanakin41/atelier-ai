@@ -48,7 +48,7 @@ export function PreviewPaneBody({ paneId, workspaceId, folder, url, detectedUrl,
   const previewBrowserPath = useSettings((s) => s.previewBrowserPath);
 
   const { status, open, navigate, goBack, goForward, reload, canGoBack, canGoForward, currentUrl } = usePreviewIpc(paneId, setError);
-  const { armed: grabArmed, toggle: toggleGrabMode, lastSelection: grabSelection } = usePreviewGrabMode(paneId);
+  const { armed: grabArmed, toggle: toggleGrabMode, disarm: disarmGrabMode, lastSelection: grabSelection } = usePreviewGrabMode(paneId);
   const grabPageContext = useMemo(() => ({ url: currentUrl ?? url ?? "", title: "" }), [currentUrl, url]);
   const lastFocusedTerminalPane = useLastFocusedTerminalPane(workspaceId);
 
@@ -115,9 +115,14 @@ export function PreviewPaneBody({ paneId, workspaceId, folder, url, detectedUrl,
     }
   }
 
+  // Arming and the sheet being open are sequential, not simultaneous — once a selection
+  // lands, grab mode disarms itself so the sheet's lifetime doesn't stay coupled to it.
   useEffect(() => {
-    if (grabSelection) setGrabSheetOpen(true);
-  }, [grabSelection]);
+    if (grabSelection) {
+      setGrabSheetOpen(true);
+      disarmGrabMode();
+    }
+  }, [grabSelection, disarmGrabMode]);
 
   useEffect(() => {
     if (currentUrl !== null && inputRef.current && document.activeElement !== inputRef.current)
@@ -216,7 +221,7 @@ export function PreviewPaneBody({ paneId, workspaceId, folder, url, detectedUrl,
         </span>
       </div>
 
-      {grabArmed && grabSelection && (
+      {grabSelection && (
         <GrabConfirmationSheet
           open={grabSheetOpen}
           onOpenChange={setGrabSheetOpen}

@@ -97,11 +97,13 @@ export function usePreviewGrabMode(workspaceId: string) {
     });
   }, [workspaceId]);
 
-  const toggle = useCallback(() => {
-    const next = !armed;
+  const applyArmed = useCallback((next: boolean) => {
     setArmed(next);
     invoke("preview_grab_set_armed", { paneId: workspaceId, armed: next }).catch(() => {});
-  }, [armed, workspaceId]);
+  }, [workspaceId]);
 
-  return { armed, toggle, lastSelection };
+  const toggle = useCallback(() => applyArmed(!armed), [armed, applyArmed]);
+  const disarm = useCallback(() => applyArmed(false), [applyArmed]);
+
+  return { armed, toggle, disarm, lastSelection };
 }
