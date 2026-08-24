@@ -1,5 +1,5 @@
 use crate::commands::pending_registry::{start_or_reject, stop_or_mark_pending};
-use crate::commands::ssh::{check_ssh_output, ssh_close_multiplexed, ssh_exec_multiplexed};
+use crate::commands::ssh::{check_ssh_output, ssh_close_multiplexed, ssh_control_path, ssh_exec_multiplexed};
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
@@ -149,16 +149,6 @@ fn is_safe_remote_path(path: &str) -> bool {
         && path.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '$' | '/' | '.' | '_' | '-'))
 }
 
-/// A short, stable control-socket path for `id`'s multiplexed ssh connection.
-/// Hashed (rather than the raw id) to keep the path well under the AF_UNIX
-/// socket path length limit regardless of how long the temp dir is.
-fn ssh_control_path(id: &str) -> PathBuf {
-    use std::hash::{Hash, Hasher};
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    id.hash(&mut hasher);
-    std::env::temp_dir().join(format!("atelier-ssh-{:x}.sock", hasher.finish()))
-}
-
 fn ssh_run_multiplexed(host: &str, remote_cmd: &str, control_path: &std::path::Path) -> Result<Vec<u8>, String> {
     let output = ssh_exec_multiplexed(host, remote_cmd, control_path)
         .output()
@@ -283,20 +273,6 @@ mod tests {
         assert!(!is_safe_remote_path("a|b"));
         assert!(!is_safe_remote_path("a b"));
         assert!(!is_safe_remote_path("$HOME/../etc/x"));
-    }
-
-    #[test]
-    fn ssh_control_path_is_stable_and_distinct_per_id() {
-        assert_eq!(ssh_control_path("a"), ssh_control_path("a"));
-        assert_ne!(ssh_control_path("a"), ssh_control_path("b"));
-    }
-
-    #[test]
-    fn ssh_control_path_stays_short_regardless_of_id_length() {
-        let long_id = "x".repeat(500);
-        let path = ssh_control_path(&long_id);
-        let filename = path.file_name().unwrap().to_string_lossy().into_owned();
-        assert!(filename.len() < 64, "control socket filename too long: {filename}");
     }
 
     // Mirrors the map-mutation logic in status_watch_remote_start: inserting a
