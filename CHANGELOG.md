@@ -1,3 +1,13 @@
+## [2.14.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.13.1...v2.14.0) (2026-08-24)
+
+### Features
+
+* **desktop:** colour, stroke width, pin, text and redo for markup toolbar ([3756dfe](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/3756dfec0ff1a1b79a6fc4b4c9b93337dffd9f30))
+
+### Documentation
+
+* **changelog:** sync v2.13.1 [skip ci] ([e0b0b2e](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/e0b0b2ea1468551207130de912c631a9c1666a35))
+
 ## [2.13.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.13.0...v2.13.1) (2026-08-24)
 
 ### Bug Fixes
