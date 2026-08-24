@@ -1,3 +1,13 @@
+## [2.12.5](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.12.4...v2.12.5) (2026-08-24)
+
+### Bug Fixes
+
+* **desktop:** require explicit selection in remote folder picker ([b288cde](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/b288cdefe7e9379a503988706b6c96542897b828))
+
+### Documentation
+
+* **changelog:** sync v2.12.4 [skip ci] ([76321b6](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/76321b680751134b7be53c1c6e5ea1bd5485a55b))
+
 ## [2.12.4](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.12.3...v2.12.4) (2026-08-24)
 
 ### Bug Fixes
