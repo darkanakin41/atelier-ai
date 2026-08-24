@@ -14,6 +14,7 @@ import { FormRow, formRowLabelId } from "@/components/molecules/FormRow";
 import { AgentPicker } from "@/components/molecules/AgentPicker";
 import { RecentCard } from "@/components/molecules/RecentCard";
 import { AddFolderButton } from "@/components/molecules/AddFolderButton";
+import { GitRepoBadge } from "@/components/molecules/GitRepoBadge";
 import { RemoteFolderPicker } from "@/components/RemoteFolderPicker";
 import { ImportWorkspaceButton } from "@/components/atoms/ImportWorkspaceButton";
 import { useProjects } from "@/store/projects";
@@ -24,6 +25,8 @@ import { useConfirm } from "@/lib/useConfirm";
 import { useEscapeToClose } from "@/lib/useEscapeToClose";
 import { useRecentHistory } from "@/lib/useRecentHistory";
 import { runWithToast } from "@/lib/runWithToast";
+import { useAsyncList } from "@/lib/useAsyncList";
+import { readGitRepoInfo, type GitRepoInfo, type GitWorktreeInfo } from "@/lib/gitRepoInfo";
 import type { AgentId } from "@/lib/agents";
 
 type Props = {
@@ -64,6 +67,30 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
 
   useEscapeToClose(onClose);
 
+  // git2 reads the local filesystem directly, so probing only makes sense for
+  // a local project's folders. A remote (SSH) project's git state would need
+  // a separate shelled-out path, which is out of scope here.
+  const localFolders = project && !project.host ? project.folders : [];
+  const { data: gitInfoRows } = useAsyncList<{ folder: string; info: GitRepoInfo }>(
+    () => Promise.all(localFolders.map(async (folder) => ({ folder, info: await readGitRepoInfo(folder) }))),
+    { deps: [localFolders.join(",")] },
+  );
+  const gitInfoByFolder = useMemo(() => new Map(gitInfoRows.map((r) => [r.folder, r.info])), [gitInfoRows]);
+  const projectFolders = project?.folders ?? [];
+  const addableWorktrees = useMemo(() => {
+    const existing = new Set(projectFolders);
+    const seen = new Set<string>();
+    const result: GitWorktreeInfo[] = [];
+    for (const row of gitInfoRows) {
+      for (const wt of row.info?.worktrees ?? []) {
+        if (existing.has(wt.path) || seen.has(wt.path)) continue;
+        seen.add(wt.path);
+        result.push(wt);
+      }
+    }
+    return result;
+  }, [gitInfoRows, projectFolders]);
+
   if (!project) {
     return (
       <div className="flex h-full w-full flex-col items-center justify-center gap-3">
@@ -74,6 +101,25 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
   }
   const proj = project;
   const remoteHost = proj.host ?? pendingHost;
+
+  async function addWorktreesAsWorkspaces() {
+    await runWithToast(
+      async () => {
+        for (const wt of addableWorktrees) {
+          await addFolder(proj.id, wt.path);
+          await createWorkspace({
+            name: wt.branch ?? basename(wt.path),
+            folder: wt.path,
+            agentId: proj.defaultAgentId,
+            remoteHost: proj.host,
+            projectId: proj.id,
+          });
+        }
+      },
+      `Added ${addableWorktrees.length} worktree workspace${addableWorktrees.length === 1 ? "" : "s"}`,
+      "Could not add worktree workspaces",
+    );
+  }
 
   async function pickLocalFolder() {
     const result = await open({ directory: true, multiple: false });
@@ -191,6 +237,7 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
                   value={f}
                   className="min-w-0 flex-1 rounded border border-border bg-muted/20 px-2 py-1 font-mono text-xs"
                 />
+                {gitInfoByFolder.get(f) && <GitRepoBadge info={gitInfoByFolder.get(f)!} />}
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <IconButton icon={X} label={`Remove ${f}`} size="md" onClick={() => void handleRemoveFolder(f)} />
@@ -230,6 +277,12 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
               <AddFolderButton label="Add folder…" onClick={() => setAddingFolder(true)} />
             ) : (
               <AddFolderButton label="Add folder…" onClick={() => void pickLocalFolder()} />
+            )}
+            {addableWorktrees.length > 0 && (
+              <AddFolderButton
+                label={`Also add ${addableWorktrees.length} worktree${addableWorktrees.length === 1 ? "" : "s"} as workspaces`}
+                onClick={() => void addWorktreesAsWorkspaces()}
+              />
             )}
           </div>
         </section>

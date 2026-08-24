@@ -301,6 +301,75 @@ pub async fn read_git_status(folder: String) -> std::collections::HashMap<String
         .unwrap_or_default()
 }
 
+#[derive(Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct GitWorktreeInfo {
+    pub path: String,
+    pub branch: Option<String>,
+}
+
+#[derive(Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct GitRepoInfo {
+    pub is_repo: bool,
+    pub branch: Option<String>,
+    pub dirty_count: usize,
+    // Other worktrees linked to this repo, excluding `folder` itself — the
+    // candidates for the "also add N worktrees" bulk-import offer.
+    pub worktrees: Vec<GitWorktreeInfo>,
+}
+
+fn repo_branch(repo: &git2::Repository) -> Option<String> {
+    repo.head().ok()?.shorthand().map(str::to_string)
+}
+
+// Linked worktrees of `repo`, excluding whichever one resolves to `folder`
+// itself — readable from any of them, since `Repository::worktrees` reads
+// through the shared commondir regardless of which checkout you're in.
+fn git_worktrees(repo: &git2::Repository, folder: &Path) -> Vec<GitWorktreeInfo> {
+    // Canonicalize only for the self-exclusion comparison: on Windows,
+    // `fs::canonicalize` prepends the `\\?\` verbatim prefix, which would
+    // otherwise leak into the path returned to the frontend and break its
+    // string-equality comparisons against folders stored in their original,
+    // non-canonicalized form (see `Project.folders`, `addFolder`).
+    let canon_folder = std::fs::canonicalize(folder).ok();
+    let Ok(names) = repo.worktrees() else { return Vec::new() };
+    names
+        .iter()
+        .flatten()
+        .filter_map(|name| repo.find_worktree(name).ok())
+        .filter_map(|wt| {
+            let raw_path = wt.path().to_path_buf();
+            let is_self = match (&canon_folder, std::fs::canonicalize(&raw_path)) {
+                (Some(a), Ok(b)) => *a == b,
+                _ => false,
+            };
+            if is_self {
+                return None;
+            }
+            let branch = git2::Repository::open_from_worktree(&wt).ok().and_then(|r| repo_branch(&r));
+            Some(GitWorktreeInfo { path: raw_path.to_string_lossy().replace('\\', "/"), branch })
+        })
+        .collect()
+}
+
+fn git_repo_info_blocking(folder: &str) -> GitRepoInfo {
+    let Ok(repo) = git2::Repository::discover(folder) else {
+        return GitRepoInfo::default();
+    };
+    let branch = repo_branch(&repo);
+    let dirty_count = git_statuses(folder).map(|m| m.len()).unwrap_or(0);
+    let worktrees = git_worktrees(&repo, Path::new(folder));
+    GitRepoInfo { is_repo: true, branch, dirty_count, worktrees }
+}
+
+#[tauri::command]
+pub async fn read_git_repo_info(folder: String) -> GitRepoInfo {
+    tauri::async_runtime::spawn_blocking(move || git_repo_info_blocking(&folder))
+        .await
+        .unwrap_or_default()
+}
+
 fn read_remote_git_status_inner(host: &str, folder: &str) -> Result<std::collections::HashMap<String, String>, AppError> {
     let safe = shell_escape(folder);
     let output = ssh_exec(host, &format!("git -C '{}' status --porcelain 2>/dev/null", safe))
@@ -1075,6 +1144,67 @@ rename to new_name.txt
         std::fs::create_dir_all(&dir).unwrap();
         assert!(read_workspace_files_blocking(dir.to_str().unwrap()).is_empty());
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn repo_info_on_non_repo_reports_not_a_repo() {
+        let dir = std::env::temp_dir().join(format!(
+            "atelier-repo-info-non-repo-{}-{:?}",
+            std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let info = git_repo_info_blocking(dir.to_str().unwrap());
+        assert!(!info.is_repo);
+        assert_eq!(info.branch, None);
+        assert_eq!(info.dirty_count, 0);
+        assert!(info.worktrees.is_empty());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn repo_info_on_clean_repo_reports_branch_and_no_dirty_files() {
+        let dir = diff_test_repo("repo-info-clean");
+        let info = git_repo_info_blocking(dir.to_str().unwrap());
+        assert!(info.is_repo);
+        assert!(info.branch.is_some());
+        assert_eq!(info.dirty_count, 0);
+        assert!(info.worktrees.is_empty());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn repo_info_counts_dirty_files() {
+        let dir = diff_test_repo("repo-info-dirty");
+        std::fs::write(dir.join("tracked.txt"), "changed\n").unwrap();
+        std::fs::write(dir.join("untracked.txt"), "new\n").unwrap();
+        let info = git_repo_info_blocking(dir.to_str().unwrap());
+        assert_eq!(info.dirty_count, 2);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn repo_info_lists_linked_worktrees_excluding_self() {
+        let dir = diff_test_repo("repo-info-worktrees");
+        let wt_dir = dir.parent().unwrap().join(format!("{}-wt", dir.file_name().unwrap().to_str().unwrap()));
+        let repo = git2::Repository::open(&dir).unwrap();
+        repo.worktree("feature-x", &wt_dir, None).unwrap();
+
+        let info = git_repo_info_blocking(dir.to_str().unwrap());
+        assert_eq!(info.worktrees.len(), 1);
+        assert!(info.worktrees[0].path.ends_with("-wt"));
+        // The reported path must be the plain path the caller can round-trip
+        // through `addFolder`/`createWorkspace`, not `fs::canonicalize`'s
+        // Windows `\\?\` verbatim-prefixed form — that would never match a
+        // folder string stored by the frontend's own (non-canonicalizing)
+        // folder picker, breaking the "already added" dedup check.
+        assert!(!info.worktrees[0].path.contains("?"), "worktree path must not carry a \\\\?\\ verbatim prefix");
+
+        let info_from_wt = git_repo_info_blocking(wt_dir.to_str().unwrap());
+        assert!(info_from_wt.worktrees.is_empty(), "the main checkout should be excluded when probed from the worktree");
+
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::remove_dir_all(&wt_dir).ok();
     }
 
     #[test]

@@ -1,0 +1,26 @@
+import { describe, it, expect, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({ invoke: vi.fn() }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke }));
+
+import { readGitRepoInfo, type GitRepoInfo } from "./gitRepoInfo";
+
+describe("readGitRepoInfo", () => {
+  it("invokes read_git_repo_info with the folder", async () => {
+    mocks.invoke.mockResolvedValue({ isRepo: false, branch: null, dirtyCount: 0, worktrees: [] });
+    await readGitRepoInfo("/repo");
+    expect(mocks.invoke).toHaveBeenCalledWith("read_git_repo_info", { folder: "/repo" });
+  });
+
+  it("resolves the GitRepoInfo the invoke call returns", async () => {
+    const info: GitRepoInfo = {
+      isRepo: true,
+      branch: "main",
+      dirtyCount: 2,
+      worktrees: [{ path: "/repo-wt", branch: "feature-x" }],
+    };
+    mocks.invoke.mockResolvedValue(info);
+    const result = await readGitRepoInfo("/repo");
+    expect(result).toEqual(info);
+  });
+});
