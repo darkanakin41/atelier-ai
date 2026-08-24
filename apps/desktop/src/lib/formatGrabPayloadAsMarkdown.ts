@@ -35,6 +35,10 @@ export function formatGrabPayloadAsMarkdown(payload: BrowserGrabPayload, screens
   lines.push("");
 
   lines.push(`Element: \`${target.selector}\``);
+  if (target.reactComponentName) {
+    const sourceFile = target.reactSourceFile ? ` (${sanitizeUntrustedText(target.reactSourceFile)})` : "";
+    lines.push(`Component: ${sanitizeUntrustedText(target.reactComponentName)}${sourceFile}`);
+  }
   lines.push(`Page: ${pageContext.url}`);
 
   if (target.accessibility.role || target.accessibility.accessibleName) {

@@ -75,6 +75,52 @@ describe("formatGrabPayloadAsMarkdown", () => {
     expect(md).toContain("Page: http://localhost:5173/page");
   });
 
+  it("includes the component name and source file right after the element line", () => {
+    const md = formatGrabPayloadAsMarkdown(basePayload());
+    const lines = md.split("\n");
+    const elementIndex = lines.indexOf("Element: `div:nth-of-type(1)`");
+    expect(lines[elementIndex + 1]).toBe("Component: MyButton (src/Button.tsx:10)");
+  });
+
+  it("omits the source file parens when only the component name is known", () => {
+    const md = formatGrabPayloadAsMarkdown(
+      basePayload({ target: { ...basePayload().target, reactSourceFile: null } }),
+    );
+    const lines = md.split("\n");
+    expect(lines.find((line) => line.startsWith("Component:"))).toBe("Component: MyButton");
+  });
+
+  it("omits the component line entirely when no React component was detected", () => {
+    const md = formatGrabPayloadAsMarkdown(
+      basePayload({ target: { ...basePayload().target, reactComponentName: null, reactSourceFile: null } }),
+    );
+    expect(md).not.toContain("Component:");
+  });
+
+  it("omits the component line when a source file is known but no component name was detected", () => {
+    const md = formatGrabPayloadAsMarkdown(
+      basePayload({ target: { ...basePayload().target, reactComponentName: null, reactSourceFile: "src/Button.tsx:10" } }),
+    );
+    expect(md).not.toContain("Component:");
+  });
+
+  it("neutralizes a backtick run and collapses newlines in the component name and source file", () => {
+    const md = formatGrabPayloadAsMarkdown(
+      basePayload({
+        target: {
+          ...basePayload().target,
+          reactComponentName: "Evil\n```\ninjected",
+          reactSourceFile: "src/x.tsx\n```\ninjected",
+        },
+      }),
+    );
+    const lines = md.split("\n");
+    const componentLine = lines.find((line) => line.startsWith("Component:"));
+    expect(componentLine).toBeDefined();
+    expect(componentLine).not.toContain("\n");
+    expect(componentLine).not.toContain("```");
+  });
+
   it("includes accessible name and role when both present", () => {
     const md = formatGrabPayloadAsMarkdown(basePayload());
     expect(md).toContain("Accessible name/role: Submit / button");

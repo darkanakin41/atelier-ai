@@ -277,6 +277,12 @@ export function GrabConfirmationSheet({
               role: {selection.accessibility.role ?? "—"} · name: {selection.accessibility.accessibleName ?? "—"} ·{" "}
               {Math.round(selection.width)}×{Math.round(selection.height)}
             </span>
+            {selection.reactComponentName && (
+              <span className="truncate font-mono text-micro text-muted-foreground">
+                component: {selection.reactComponentName}
+                {selection.reactSourceFile ? ` (${selection.reactSourceFile})` : ""}
+              </span>
+            )}
           </div>
 
           <div className="flex flex-col gap-1">
@@ -285,6 +291,19 @@ export function GrabConfirmationSheet({
               <code>{selection.htmlSnippet}</code>
             </pre>
           </div>
+
+          <details className="flex flex-col gap-1">
+            <summary className="cursor-pointer">
+              <Eyebrow tone="field">Computed styles</Eyebrow>
+            </summary>
+            <ul className="grid grid-cols-2 gap-x-2 gap-y-0.5 pt-1">
+              {Object.entries(selection.computedStyles).map(([key, value]) => (
+                <li key={key} className="truncate font-mono text-micro text-muted-foreground">
+                  {key}: {value}
+                </li>
+              ))}
+            </ul>
+          </details>
 
           {selection.nearbyText.length > 0 && (
             <div className="flex flex-col gap-1">
