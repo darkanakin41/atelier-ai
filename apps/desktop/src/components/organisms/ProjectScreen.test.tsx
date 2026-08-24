@@ -390,3 +390,123 @@ describe("ProjectScreen", () => {
     expect(mockProjectsState.update).not.toHaveBeenCalled();
   });
 });
+
+describe("ProjectScreen git repo awareness", () => {
+  it("shows the branch and dirty-count badge for a local git folder", async () => {
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "read_git_repo_info") {
+        return Promise.resolve({ isRepo: true, branch: "main", dirtyCount: 2, worktrees: [] });
+      }
+      return Promise.resolve(undefined);
+    });
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+    expect(await screen.findByTitle("Branch: main")).toHaveTextContent("main");
+    expect(screen.getByTitle("2 uncommitted files")).toHaveTextContent("2");
+  });
+
+  it("does not probe git info for a remote project's folders", async () => {
+    mockProjectsState.projects = [
+      { id: "p1", name: "Remote", host: "prod", folders: ["/remote/one"], defaultAgentId: "claude" },
+    ];
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+    await waitFor(() => expect(screen.getByText("/remote/one")).toBeInTheDocument());
+    expect(mockInvoke).not.toHaveBeenCalledWith("read_git_repo_info", expect.anything());
+  });
+
+  it("does not offer to add worktrees when none are reported", async () => {
+    mockInvoke.mockResolvedValue({ isRepo: true, branch: "main", dirtyCount: 0, worktrees: [] });
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+    await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith("read_git_repo_info", { folder: "/repo/atelier" }));
+    expect(screen.queryByText(/Also add/)).not.toBeInTheDocument();
+  });
+
+  it("offers to add worktrees not already tracked as project folders, deduped across folders", async () => {
+    mockProjectsState.projects = [
+      { id: "p1", name: "Atelier", folders: ["/repo/atelier", "/repo/other"], defaultAgentId: "claude" },
+    ];
+    mockInvoke.mockImplementation((cmd: string, args: { folder: string }) => {
+      if (cmd !== "read_git_repo_info") return Promise.resolve(undefined);
+      if (args.folder === "/repo/atelier") {
+        return Promise.resolve({
+          isRepo: true,
+          branch: "main",
+          dirtyCount: 0,
+          worktrees: [
+            { path: "/repo/atelier-wt", branch: "feature-x" },
+            { path: "/repo/other", branch: "already-tracked" },
+          ],
+        });
+      }
+      return Promise.resolve({
+        isRepo: true,
+        branch: "already-tracked",
+        dirtyCount: 0,
+        worktrees: [{ path: "/repo/atelier-wt", branch: "feature-x" }],
+      });
+    });
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+    expect(await screen.findByText("Also add 1 worktree as workspaces")).toBeInTheDocument();
+  });
+
+  it("pluralizes the bulk-add label for more than one addable worktree", async () => {
+    mockInvoke.mockResolvedValue({
+      isRepo: true,
+      branch: "main",
+      dirtyCount: 0,
+      worktrees: [
+        { path: "/repo/atelier-wt-a", branch: "feature-a" },
+        { path: "/repo/atelier-wt-b", branch: "feature-b" },
+      ],
+    });
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+    expect(await screen.findByText("Also add 2 worktrees as workspaces")).toBeInTheDocument();
+  });
+
+  it("adds each detected worktree as both a project folder and a new workspace", async () => {
+    mockInvoke.mockImplementation((cmd: string, args: { folder: string }) => {
+      if (cmd === "read_git_repo_info" && args.folder === "/repo/atelier") {
+        return Promise.resolve({
+          isRepo: true,
+          branch: "main",
+          dirtyCount: 0,
+          worktrees: [{ path: "/repo/atelier-wt", branch: "feature-x" }],
+        });
+      }
+      return Promise.resolve(undefined);
+    });
+    const user = userEvent.setup();
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+    await user.click(await screen.findByText("Also add 1 worktree as workspaces"));
+    await waitFor(() => expect(mockProjectsState.addFolder).toHaveBeenCalledWith("p1", "/repo/atelier-wt"));
+    expect(mockWorkspacesState.create).toHaveBeenCalledWith({
+      name: "feature-x",
+      folder: "/repo/atelier-wt",
+      agentId: "claude",
+      remoteHost: undefined,
+      projectId: "p1",
+    });
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Added 1 worktree workspace"));
+  });
+
+  it("falls back to the worktree's basename as the workspace name when it has no branch", async () => {
+    mockInvoke.mockImplementation((cmd: string, args: { folder: string }) => {
+      if (cmd === "read_git_repo_info" && args.folder === "/repo/atelier") {
+        return Promise.resolve({
+          isRepo: true,
+          branch: "main",
+          dirtyCount: 0,
+          worktrees: [{ path: "/repo/detached-wt", branch: null }],
+        });
+      }
+      return Promise.resolve(undefined);
+    });
+    const user = userEvent.setup();
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+    await user.click(await screen.findByText("Also add 1 worktree as workspaces"));
+    await waitFor(() =>
+      expect(mockWorkspacesState.create).toHaveBeenCalledWith(
+        expect.objectContaining({ name: "detached-wt", folder: "/repo/detached-wt" }),
+      ),
+    );
+  });
+});

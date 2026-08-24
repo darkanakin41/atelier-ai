@@ -202,6 +202,7 @@ pub fn run() {
             commands::workspace_tools::read_remote_make_targets,
             commands::workspace_tools::read_git_status,
             commands::workspace_tools::read_remote_git_status,
+            commands::workspace_tools::read_git_repo_info,
             commands::workspace_tools::list_workspace_files,
             commands::workspace_tools::list_remote_workspace_files,
             commands::workspace_tools::read_git_diff,
