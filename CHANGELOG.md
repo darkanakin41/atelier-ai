@@ -1,3 +1,13 @@
+## [2.12.6](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.12.5...v2.12.6) (2026-08-24)
+
+### Bug Fixes
+
+* **ssh:** multiplex remote_ls and keep the folder picker responsive during load ([4638b93](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/4638b93c39540dda0a7952096eb67096fdada29a))
+
+### Documentation
+
+* **changelog:** sync v2.12.5 [skip ci] ([f40c547](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/f40c54747f0dce184694bdea8415098811c48de5))
+
 ## [2.12.5](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.12.4...v2.12.5) (2026-08-24)
 
 ### Bug Fixes
