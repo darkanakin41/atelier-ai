@@ -18,6 +18,7 @@ import { useMarkupEditor } from "@/lib/useMarkupEditor";
 import { parseError } from "@/lib/error";
 import { cn } from "@/lib/utils";
 import { Eyebrow } from "@/components/atoms/Eyebrow";
+import { TruncatedText } from "@/components/atoms/TruncatedText";
 import type { GrabSelection } from "@/lib/usePreviewGrabMode";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from "@/components/ui/sheet";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -266,22 +267,22 @@ export function GrabConfirmationSheet({
 
           <div className="flex flex-col gap-1">
             <Eyebrow tone="field">Page</Eyebrow>
-            <span className="truncate font-mono text-xs text-foreground">{pageContext.title || pageContext.url}</span>
-            <span className="truncate font-mono text-micro text-muted-foreground">{pageContext.url}</span>
+            <TruncatedText value={pageContext.title || pageContext.url} className="font-mono text-xs text-foreground" />
+            <TruncatedText value={pageContext.url} className="font-mono text-micro text-muted-foreground" />
           </div>
 
           <div className="flex flex-col gap-1">
             <Eyebrow tone="field">Selected element</Eyebrow>
-            <span className="truncate font-mono text-xs text-foreground">{selection.selector}</span>
+            <TruncatedText value={selection.selector} className="font-mono text-xs text-foreground" />
             <span className="font-mono text-micro text-muted-foreground">
               role: {selection.accessibility.role ?? "—"} · name: {selection.accessibility.accessibleName ?? "—"} ·{" "}
               {Math.round(selection.width)}×{Math.round(selection.height)}
             </span>
             {selection.reactComponentName && (
-              <span className="truncate font-mono text-micro text-muted-foreground">
-                component: {selection.reactComponentName}
-                {selection.reactSourceFile ? ` (${selection.reactSourceFile})` : ""}
-              </span>
+              <TruncatedText
+                value={`component: ${selection.reactComponentName}${selection.reactSourceFile ? ` (${selection.reactSourceFile})` : ""}`}
+                className="font-mono text-micro text-muted-foreground"
+              />
             )}
           </div>
 
@@ -298,8 +299,8 @@ export function GrabConfirmationSheet({
             </summary>
             <ul className="grid grid-cols-2 gap-x-2 gap-y-0.5 pt-1">
               {Object.entries(selection.computedStyles).map(([key, value]) => (
-                <li key={key} className="truncate font-mono text-micro text-muted-foreground">
-                  {key}: {value}
+                <li key={key}>
+                  <TruncatedText value={`${key}: ${value}`} className="block font-mono text-micro text-muted-foreground" />
                 </li>
               ))}
             </ul>
@@ -310,8 +311,8 @@ export function GrabConfirmationSheet({
               <Eyebrow tone="field">Nearby text</Eyebrow>
               <ul className="flex flex-col gap-0.5">
                 {selection.nearbyText.map((text, i) => (
-                  <li key={i} className="truncate font-mono text-micro text-muted-foreground">
-                    {text}
+                  <li key={i}>
+                    <TruncatedText value={text} className="block font-mono text-micro text-muted-foreground" />
                   </li>
                 ))}
               </ul>

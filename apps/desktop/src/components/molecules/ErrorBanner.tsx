@@ -1,4 +1,5 @@
 import { InlineBanner } from "@/components/molecules/InlineBanner";
+import { TruncatedText } from "@/components/atoms/TruncatedText";
 
 type Props = {
   message: string;
@@ -8,9 +9,7 @@ type Props = {
 export function ErrorBanner({ message, onDismiss }: Props) {
   return (
     <InlineBanner tone="danger" onDismiss={onDismiss} dismissLabel="Dismiss error">
-      <span className="flex-1 truncate font-mono text-micro text-destructive" role="alert">
-        {message}
-      </span>
+      <TruncatedText value={message} role="alert" className="flex-1 font-mono text-micro text-destructive" />
     </InlineBanner>
   );
 }

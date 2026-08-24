@@ -1,4 +1,5 @@
 import { StatusDot } from "@/components/atoms/StatusDot";
+import { TruncatedText } from "@/components/atoms/TruncatedText";
 import { accountDot, accountSummary, type MachineRow } from "@/lib/claudeAccount";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
@@ -12,21 +13,25 @@ export function MachineAccountRow({ row }: { row: MachineRow }) {
         <StatusDot status={pending || !account ? "idle" : accountDot(account.status)} />
       </span>
       <div className="flex min-w-0 flex-col gap-0.5 leading-tight">
-        <span className="truncate font-mono text-xs text-foreground">{row.label}</span>
+        <TruncatedText value={row.label} className="font-mono text-xs text-foreground" />
         {pending || !account ? (
           <span className="font-mono text-micro text-subtle-foreground">Checking…</span>
         ) : account.status === "ok" ? (
           <>
-            <span className="truncate font-mono text-micro text-foreground">{account.email}</span>
+            {account.email && (
+              <TruncatedText value={account.email} className="font-mono text-micro text-foreground" />
+            )}
             {account.organizationName && (
-              <span className="truncate font-mono text-micro text-muted-foreground">
-                {account.organizationName}
-              </span>
+              <TruncatedText
+                value={account.organizationName}
+                className="font-mono text-micro text-muted-foreground"
+              />
             )}
             {account.displayName && (
-              <span className="truncate font-mono text-micro text-subtle-foreground">
-                {account.displayName}
-              </span>
+              <TruncatedText
+                value={account.displayName}
+                className="font-mono text-micro text-subtle-foreground"
+              />
             )}
           </>
         ) : account.error ? (
@@ -39,7 +44,7 @@ export function MachineAccountRow({ row }: { row: MachineRow }) {
             <TooltipContent>{account.error}</TooltipContent>
           </Tooltip>
         ) : (
-          <span className="truncate font-mono text-micro text-subtle-foreground">{accountSummary(account)}</span>
+          <TruncatedText value={accountSummary(account)} className="font-mono text-micro text-subtle-foreground" />
         )}
       </div>
     </div>

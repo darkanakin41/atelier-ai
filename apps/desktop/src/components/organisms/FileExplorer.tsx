@@ -18,6 +18,7 @@ import { GitStatusChip } from "@/components/atoms/GitStatusChip";
 import { IconButton } from "@/components/atoms/IconButton";
 import { JetBrainsIcon } from "@/components/atoms/JetBrainsIcon";
 import { LoadingSpinner } from "@/components/atoms/LoadingSpinner";
+import { TruncatedText } from "@/components/atoms/TruncatedText";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { RowContextMenu } from "@/components/molecules/RowContextMenu";
 
@@ -502,6 +503,7 @@ export function FileExplorer({
                 <button
                   type="button"
                   onClick={() => jumpToPath(segmentPath)}
+                  title={segment}
                   className="min-w-0 truncate font-mono text-micro text-muted-foreground transition-colors hover:text-foreground"
                 >
                   {segment}
@@ -603,7 +605,7 @@ export function FileExplorer({
                         }`}
                       >
                         <Icon className="size-3 shrink-0" style={{ color }} />
-                        <span className="min-w-0 flex-1 truncate font-mono">{item.file.name}</span>
+                        <TruncatedText value={item.file.name} className="min-w-0 flex-1 font-mono" />
                       </button>
                     );
                   })()}
@@ -632,7 +634,7 @@ export function FileExplorer({
                       >
                         <Chevron className="size-2.5 shrink-0 text-faint-foreground" />
                         <Folder className="size-3 shrink-0" style={{ color: "var(--primary)" }} />
-                        <span className="min-w-0 flex-1 truncate font-mono">{item.entry.name}</span>
+                        <TruncatedText value={item.entry.name} className="min-w-0 flex-1 font-mono" />
                       </button>
                     );
                   })()}
@@ -693,7 +695,7 @@ export function FileExplorer({
                       >
                         <Icon className="size-3 shrink-0" style={{ color }} />
                         {fileStatus && <GitStatusChip status={fileStatus} />}
-                        <span className="min-w-0 flex-1 truncate font-mono">{item.entry.name}</span>
+                        <TruncatedText value={item.entry.name} className="min-w-0 flex-1 font-mono" />
                       </button>
                     );
 

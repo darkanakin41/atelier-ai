@@ -35,7 +35,9 @@ export function WorkspaceGroupHeader({ label, count, collapsed, onToggle, host, 
       )}
     >
       <MachineIndicator host={host} className="size-2.5 shrink-0 text-subtle-foreground" />
-      <Eyebrow className="truncate font-medium">{label}</Eyebrow>
+      <Eyebrow className="truncate font-medium" title={onOpen ? undefined : label}>
+        {label}
+      </Eyebrow>
       <Eyebrow className="ml-auto font-medium">{count}</Eyebrow>
     </button>
   );

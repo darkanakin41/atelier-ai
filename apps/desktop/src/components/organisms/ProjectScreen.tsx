@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { IconButton } from "@/components/atoms/IconButton";
 import { Eyebrow } from "@/components/atoms/Eyebrow";
+import { TruncatedText } from "@/components/atoms/TruncatedText";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { FormRow, formRowLabelId } from "@/components/molecules/FormRow";
@@ -186,9 +187,10 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
           <div className="flex flex-col gap-1.5">
             {proj.folders.map((f) => (
               <div key={f} className="flex items-center gap-1.5">
-                <span className="min-w-0 flex-1 truncate rounded border border-border bg-muted/20 px-2 py-1 font-mono text-xs">
-                  {f}
-                </span>
+                <TruncatedText
+                  value={f}
+                  className="min-w-0 flex-1 rounded border border-border bg-muted/20 px-2 py-1 font-mono text-xs"
+                />
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <IconButton icon={X} label={`Remove ${f}`} size="md" onClick={() => void handleRemoveFolder(f)} />
@@ -272,7 +274,7 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
                     <SelectContent>
                       {project.folders.map((f) => (
                         <SelectItem key={f} value={f}>
-                          <span className="truncate font-mono text-xs">{f}</span>
+                          <TruncatedText value={f} className="font-mono text-xs" />
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -315,7 +317,7 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
                   className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left font-mono text-xs text-muted-foreground transition-colors hover:bg-surface-1 hover:text-foreground"
                 >
                   {ws.name}
-                  <span className="ml-auto truncate text-subtle-foreground">{ws.folder}</span>
+                  <TruncatedText value={ws.folder} className="ml-auto text-subtle-foreground" />
                 </button>
               </li>
             ))}

@@ -7,6 +7,7 @@ import type { BrowserGrabPayload } from "@atelier/shared";
 import { ErrorBanner } from "@/components/molecules/ErrorBanner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { StatusDot } from "@/components/atoms/StatusDot";
+import { TruncatedText } from "@/components/atoms/TruncatedText";
 import { InlineBanner } from "@/components/molecules/InlineBanner";
 import { GrabConfirmationSheet } from "@/components/organisms/GrabConfirmationSheet";
 import { type PreviewStatus, usePreviewIpc } from "@/lib/usePreviewIpc";
@@ -233,9 +234,10 @@ export function PreviewPaneBody({ paneId, workspaceId, folder, url, detectedUrl,
       {detectedUrl !== null && detectedUrl !== url && (
         <InlineBanner tone="success">
           <StatusDot tone="pulse" />
-          <span className="flex-1 truncate font-mono text-micro text-pulse">
-            Dev server detected — {detectedUrl.replace(/^https?:\/\//, "")}
-          </span>
+          <TruncatedText
+            value={`Dev server detected — ${detectedUrl.replace(/^https?:\/\//, "")}`}
+            className="flex-1 font-mono text-micro text-pulse"
+          />
           <button
             type="button"
             onClick={() => onOpenUrl(detectedUrl)}

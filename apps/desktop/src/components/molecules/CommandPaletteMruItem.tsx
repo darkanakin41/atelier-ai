@@ -5,6 +5,7 @@ import { highlightMatch } from "@/lib/highlightMatch";
 import type { Session } from "@/lib/workspaceTypes";
 import type { SessionStatus } from "@/lib/sessionStatus";
 import { cn } from "@/lib/utils";
+import { TruncatedText } from "@/components/atoms/TruncatedText";
 
 export type MruItem = {
   kind: "mru";
@@ -31,6 +32,7 @@ type Props = {
 
 export function CommandPaletteMruItem({ item, isActive, matchIndices, onActivate, onHover }: Props) {
   const Icon = sessionKindIcon(item.sessionKind);
+  const sessionName = item.sessionName ?? sessionKindLabel(item.sessionKind);
   return (
     <button
       type="button"
@@ -45,14 +47,13 @@ export function CommandPaletteMruItem({ item, isActive, matchIndices, onActivate
       <Icon className="size-3 shrink-0 text-subtle-foreground" />
       <span className="min-w-0 flex-1">
         <span
+          title={sessionName}
           className="block truncate font-mono text-sm font-medium"
           style={{ color: isActive ? "var(--primary)" : undefined }}
         >
-          {highlightMatch(item.sessionName ?? sessionKindLabel(item.sessionKind), matchIndices)}
+          {highlightMatch(sessionName, matchIndices)}
         </span>
-        <span className="block truncate font-mono text-micro text-muted-foreground">
-          {item.workspaceName}
-        </span>
+        <TruncatedText value={item.workspaceName} className="block font-mono text-micro text-muted-foreground" />
       </span>
       <span className="shrink-0 font-mono text-micro text-subtle-foreground">
         {formatRelativeTime(item.timestamp)}

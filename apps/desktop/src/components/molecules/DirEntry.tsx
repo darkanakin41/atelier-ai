@@ -1,4 +1,5 @@
 import { Folder, ChevronRight } from "lucide-react";
+import { TruncatedText } from "@/components/atoms/TruncatedText";
 import { cn } from "@/lib/utils";
 
 type Props = {
@@ -18,7 +19,7 @@ export function DirEntry({ name, onNavigate }: Props) {
         )}
       >
         <Folder className="size-3 shrink-0 text-subtle-foreground group-hover:text-muted-foreground" />
-        <span className="flex-1 truncate font-mono text-micro">{name}</span>
+        <TruncatedText value={name} className="flex-1 font-mono text-micro" />
         {name !== ".." && <ChevronRight className="size-2.5 shrink-0 text-faint-foreground" />}
       </button>
     </li>

@@ -1,6 +1,7 @@
 import { Pin, X } from "lucide-react";
 import { StatusDot } from "@/components/atoms/StatusDot";
 import { RemoteHostIcon } from "@/components/atoms/RemoteHostIcon";
+import { TruncatedText } from "@/components/atoms/TruncatedText";
 import { workspaceFolderLabel } from "@/lib/workspaceType";
 import { cn } from "@/lib/utils";
 import { useReducedMotion } from "@/lib/useReducedMotion";
@@ -19,6 +20,7 @@ type Props = {
 
 export function RecentCard({ snapshot, exists, running, pinned, index, onOpen, onDismiss }: Props) {
   const reducedMotion = useReducedMotion();
+  const folderLabel = workspaceFolderLabel(snapshot.type, snapshot.folder);
   return (
     <li
       className="animate-slide-up"
@@ -46,7 +48,7 @@ export function RecentCard({ snapshot, exists, running, pinned, index, onOpen, o
               "flex items-center gap-1 flex-1 truncate font-mono text-xs font-medium",
               !exists && "line-through decoration-subtle-foreground",
             )}>
-              <span className="truncate">{snapshot.name}</span>
+              <TruncatedText value={snapshot.name} />
             </span>
             {snapshot.remoteHost && (
               <RemoteHostIcon host={snapshot.remoteHost} className="size-2.5 text-subtle-foreground" />
@@ -55,9 +57,7 @@ export function RecentCard({ snapshot, exists, running, pinned, index, onOpen, o
               <Pin className="size-2.5 shrink-0" style={{ color: "var(--primary)" }} />
             )}
           </div>
-          <span className="mt-0.5 truncate pl-3.5 font-mono text-micro text-subtle-foreground">
-            {workspaceFolderLabel(snapshot.type, snapshot.folder)}
-          </span>
+          <TruncatedText value={folderLabel} className="mt-0.5 pl-3.5 font-mono text-micro text-subtle-foreground" />
         </button>
         <button
           type="button"

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { EmptyState } from "@/components/atoms/EmptyState";
 import { StatusDot } from "@/components/atoms/StatusDot";
+import { TruncatedText } from "@/components/atoms/TruncatedText";
 import { cn } from "@/lib/utils";
 import { ariaControlsWhenExpanded } from "@/lib/disclosure";
 import { formatRelativeTime } from "@/lib/time";
@@ -184,7 +185,7 @@ export function NotificationCenter() {
                       !collapsed.has(group.workspaceId) && "rotate-90",
                     )}
                   />
-                  <span className="flex-1 truncate text-xs font-medium text-foreground">{group.name}</span>
+                  <TruncatedText value={group.name} className="flex-1 text-xs font-medium text-foreground" />
                   {group.unread > 0 && (
                     <span className="ml-1 shrink-0 rounded-full bg-primary/20 px-1.5 text-micro font-semibold leading-4 text-primary">
                       {group.unread}
@@ -209,18 +210,17 @@ export function NotificationCenter() {
                         >
                           <StatusDot status={toStatus(event.type)} className="mt-1.5" />
                           <span className="min-w-0 flex-1 leading-tight">
-                            <span
+                            <TruncatedText
+                              value={event.message}
                               className={cn(
-                                "block truncate text-xs",
+                                "block text-xs",
                                 stale
                                   ? "text-muted-foreground line-through"
                                   : unread
                                     ? "font-medium text-foreground"
                                     : "text-muted-foreground",
                               )}
-                            >
-                              {event.message}
-                            </span>
+                            />
                             <Tooltip>
                               <TooltipTrigger asChild>
                                 <span tabIndex={0} className="text-micro text-muted-foreground">

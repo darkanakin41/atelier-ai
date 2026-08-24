@@ -69,6 +69,17 @@ describe("CommandPaletteMruItem", () => {
     expect(screen.getByRole("img", { name: "blocked" })).toBeInTheDocument();
   });
 
+  it("sets the full session name (or kind fallback) and workspace name as title attributes", () => {
+    render(<CommandPaletteMruItem {...DEFAULT_PROPS} item={makeItem({ sessionName: "Fix the bug", workspaceName: "Other Project" })} />);
+    expect(screen.getByText("Fix the bug")).toHaveAttribute("title", "Fix the bug");
+    expect(screen.getByText("Other Project")).toHaveAttribute("title", "Other Project");
+  });
+
+  it("uses the session kind label as the title when no session name is set", () => {
+    render(<CommandPaletteMruItem {...DEFAULT_PROPS} item={makeItem({ sessionKind: "terminal", sessionName: undefined })} />);
+    expect(screen.getByText("Terminal")).toHaveAttribute("title", "Terminal");
+  });
+
   it("highlights the matched characters in the session name", () => {
     render(
       <CommandPaletteMruItem
