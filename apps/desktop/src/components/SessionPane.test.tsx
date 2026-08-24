@@ -71,16 +71,19 @@ vi.mock("@/lib/permissionKeystrokes", () => ({
 
 const mockOpenFile = vi.hoisted(() => vi.fn());
 const mockWorkspaces = vi.hoisted(() => ({ current: [] as { id: string; folder: string }[] }));
+const mockAttachHoverPtyId = vi.hoisted(() => ({ current: null as string | null }));
 vi.mock("@/store/workspaces", () => ({
   useWorkspaces: (
     sel: (s: {
       openFile: typeof mockOpenFile;
       workspaces: { id: string; folder: string }[];
+      attachHoverPtyId: string | null;
     }) => unknown,
   ) =>
     sel({
       openFile: mockOpenFile,
       workspaces: mockWorkspaces.current,
+      attachHoverPtyId: mockAttachHoverPtyId.current,
     }),
 }));
 
@@ -267,6 +270,33 @@ describe("SessionPane status ring", () => {
   it("no ring when exited", () => {
     const { container } = render(<SessionPane {...baseProps} session={makeSession({ status: "exited" })} />);
     expect(container.querySelector("[data-status-ring]")).toBeNull();
+  });
+});
+
+describe("SessionPane attach hover highlight (#328)", () => {
+  afterEach(() => {
+    mockAttachHoverPtyId.current = null;
+  });
+
+  it("rings the pane when it is the hovered attach target", () => {
+    mockAttachHoverPtyId.current = baseProps.ptyId;
+    const { container } = render(<SessionPane {...baseProps} session={makeSession()} />);
+    expect(container.querySelector('[data-attach-hover-target="true"]')).not.toBeNull();
+  });
+
+  it("does not ring a pane that isn't the hovered attach target", () => {
+    mockAttachHoverPtyId.current = "some-other-pty";
+    const { container } = render(<SessionPane {...baseProps} session={makeSession()} />);
+    expect(container.querySelector("[data-attach-hover-target]")).toBeNull();
+  });
+
+  it("marks the pane as an attach-hover target even while a status ring also applies", () => {
+    mockAttachHoverPtyId.current = baseProps.ptyId;
+    const { container } = render(<SessionPane {...baseProps} session={makeSession({ status: "blocked" })} />);
+    expect(container.querySelector('[data-attach-hover-target="true"]')).not.toBeNull();
+    // data-status-ring keeps reflecting the actual status regardless of the hover
+    // highlight — it's a separate, test-only indicator of the status-driven ring.
+    expect(container.querySelector('[data-status-ring="blocked"]')).not.toBeNull();
   });
 });
 

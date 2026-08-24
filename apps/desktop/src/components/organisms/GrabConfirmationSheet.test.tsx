@@ -19,6 +19,12 @@ vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({ writeImage }));
 const compositeAnnotatedPng = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/compositeMarkup", () => ({ compositeAnnotatedPng }));
 
+const setAttachHoverTarget = vi.hoisted(() => vi.fn());
+vi.mock("@/store/workspaces", () => ({
+  useWorkspaces: (sel: (s: { setAttachHoverTarget: typeof setAttachHoverTarget }) => unknown) =>
+    sel({ setAttachHoverTarget }),
+}));
+
 beforeAll(() => {
   // jsdom lacks these APIs that Radix Select relies on for pointer interaction.
   Element.prototype.hasPointerCapture = () => false;
@@ -83,6 +89,8 @@ function renderSheet(overrides: Partial<React.ComponentProps<typeof GrabConfirma
       pageContext={pageContext}
       onCopy={onCopy}
       onAttach={onAttach}
+      attachTargetPtyId="pty-1"
+      attachTargetLabel={null}
       onError={onError}
       {...overrides}
     />,
@@ -726,6 +734,72 @@ describe("GrabConfirmationSheet", () => {
         expect(onError).toHaveBeenCalledWith(expect.stringMatching(/larger than the 2 MiB limit.*used instead/));
         expect(onDismissError).not.toHaveBeenCalled();
       });
+    });
+  });
+
+  describe("Attach target (#328)", () => {
+    beforeEach(() => {
+      setAttachHoverTarget.mockReset();
+    });
+
+    it("labels the button with the resolved target's name", () => {
+      renderSheet({ attachTargetPtyId: "pty-1", attachTargetLabel: "#02" });
+      expect(screen.getByRole("button", { name: "Attach to #02" })).toBeInTheDocument();
+    });
+
+    it("falls back to the generic label when no target is resolved", () => {
+      renderSheet({ attachTargetPtyId: null, attachTargetLabel: null });
+      expect(screen.getByRole("button", { name: "Attach to AI" })).toBeInTheDocument();
+    });
+
+    it("disables Attach and shows an inline reason when there is no target pane", () => {
+      renderSheet({ attachTargetPtyId: null, attachTargetLabel: null });
+      expect(screen.getByRole("button", { name: /attach to ai/i })).toBeDisabled();
+      expect(screen.getByText(/focus a terminal pane first/i)).toBeInTheDocument();
+    });
+
+    it("does not show the inline reason when a target pane is resolved", () => {
+      renderSheet({ attachTargetPtyId: "pty-1", attachTargetLabel: "#02" });
+      expect(screen.queryByText(/focus a terminal pane first/i)).not.toBeInTheDocument();
+    });
+
+    it("flashes the target pane on hover and clears it on mouse leave", () => {
+      renderSheet({ attachTargetPtyId: "pty-1", attachTargetLabel: "#02" });
+      const button = screen.getByRole("button", { name: "Attach to #02" });
+      fireEvent.mouseEnter(button);
+      expect(setAttachHoverTarget).toHaveBeenCalledWith("pty-1");
+      fireEvent.mouseLeave(button);
+      expect(setAttachHoverTarget).toHaveBeenLastCalledWith(null);
+    });
+
+    it("does not flash a target on hover when there is none to attach to", () => {
+      renderSheet({ attachTargetPtyId: null, attachTargetLabel: null });
+      fireEvent.mouseEnter(screen.getByRole("button", { name: /attach to ai/i }));
+      expect(setAttachHoverTarget).not.toHaveBeenCalled();
+    });
+
+    it("clears the hover highlight when the sheet closes", () => {
+      const { rerender } = renderSheet({ attachTargetPtyId: "pty-1", attachTargetLabel: "#02" });
+      rerender(
+        <GrabConfirmationSheet
+          open={false}
+          onOpenChange={vi.fn()}
+          selection={baseSelection()}
+          pageContext={pageContext}
+          onCopy={vi.fn()}
+          onAttach={vi.fn()}
+          attachTargetPtyId="pty-1"
+          attachTargetLabel="#02"
+        />,
+      );
+      expect(setAttachHoverTarget).toHaveBeenCalledWith(null);
+    });
+
+    it("clears the hover highlight on unmount", () => {
+      const { unmount } = renderSheet({ attachTargetPtyId: "pty-1", attachTargetLabel: "#02" });
+      setAttachHoverTarget.mockClear();
+      unmount();
+      expect(setAttachHoverTarget).toHaveBeenCalledWith(null);
     });
   });
 

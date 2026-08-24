@@ -15,6 +15,7 @@ import { TRIGGERS } from "@/lib/notifications";
 import { toBlueprint, rehydrate, migrateBlueprint, type RestorableLayout } from "@/lib/sessionRestore";
 import { ptyIdFor, type Session, type SplitDirection, type WorkspaceLayout, type PaneNode, type DropZone, type PaneCommandSpec } from "@/lib/workspaceTypes";
 import { collectLeaves, makeLeaf, splitLeaf, removeLeaf, dropLeaf, resizeChild, replaceSession, pruneKind, findLeaf, appendRootSplit } from "@/lib/paneTree";
+import { sessionLabel } from "@/lib/sessionLabel";
 import { findAncestorSplit } from "@/lib/resizeMode";
 
 export type StepResizeFn = (workspaceId: string, sessionId: string, axis: SplitDirection, direction: 1 | -1) => void;
@@ -252,6 +253,11 @@ type State = {
   // not persisted: used to route grab-mode Attach feedback (#205) to the
   // agent/terminal session the user was actually working with.
   lastFocusedTerminalPane: Record<string, string>;
+  // The pty id a "grab" Attach control is currently hovered over — lets the
+  // matching pane flash a highlight so its identity as the attach target is
+  // unambiguous (#328). Runtime-only, not persisted.
+  attachHoverPtyId: string | null;
+  setAttachHoverTarget: (ptyId: string | null) => void;
   loaded: boolean;
   previewDetections: Record<string, string>;
   // The active preview URL per workspace, and a bump counter WorkspacePanel
@@ -606,6 +612,8 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
   layouts: {},
   restorable: {},
   lastFocusedTerminalPane: {},
+  attachHoverPtyId: null,
+  setAttachHoverTarget: (ptyId) => set({ attachHoverPtyId: ptyId }),
   loaded: false,
   previewDetections: {},
   previewUrls: {},
@@ -1311,6 +1319,20 @@ export const useActiveLayout = () =>
 // it's stable across renders per the project's Zustand selector convention.
 export const useLastFocusedTerminalPane = (workspaceId: string) =>
   useWorkspaces((s) => s.lastFocusedTerminalPane[workspaceId]);
+
+// The display label (same convention as SessionPane's tab label — a custom
+// name, or the kind/index default) of the last-focused terminal pane, so
+// UI routing feedback to it (grab-mode Attach, #328) can name its actual
+// destination instead of a raw, invisible pty id.
+export const useLastFocusedTerminalPaneLabel = (workspaceId: string): string | undefined =>
+  useWorkspaces((s) => {
+    const ptyId = s.lastFocusedTerminalPane[workspaceId];
+    if (!ptyId) return undefined;
+    const leaves = collectLeaves(s.layouts[workspaceId]?.root ?? null);
+    const index = leaves.findIndex((l) => ptyIdFor(l.session) === ptyId);
+    if (index === -1) return undefined;
+    return sessionLabel(leaves[index].session, index);
+  });
 
 // Global "needs a human" count — sums blocked sessions (leaves in the pane
 // tree, not workspaces) across every open workspace. Single source of truth

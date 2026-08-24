@@ -21,7 +21,7 @@ import { parseError } from "@/lib/error";
 import { ICON_HIT } from "@/lib/iconHit";
 import { cn } from "@/lib/utils";
 import { SOFT_NEWLINE } from "@/lib/terminalInput";
-import { useLastFocusedTerminalPane } from "@/store/workspaces";
+import { useLastFocusedTerminalPane, useLastFocusedTerminalPaneLabel } from "@/store/workspaces";
 import { useSettings } from "@/store/settings";
 
 type Props = {
@@ -52,6 +52,7 @@ export function PreviewPaneBody({ paneId, workspaceId, folder, url, detectedUrl,
   const { armed: grabArmed, toggle: toggleGrabMode, disarm: disarmGrabMode, lastSelection: grabSelection } = usePreviewGrabMode(paneId);
   const grabPageContext = useMemo(() => ({ url: currentUrl ?? url ?? "", title: "" }), [currentUrl, url]);
   const lastFocusedTerminalPane = useLastFocusedTerminalPane(workspaceId);
+  const lastFocusedTerminalPaneLabel = useLastFocusedTerminalPaneLabel(workspaceId);
 
   // Open/re-navigate whenever the resolved (SSH-forward-aware) url changes —
   // mirrors the old bounds-driven effect's open-on-mount behavior, minus bounds.
@@ -230,6 +231,8 @@ export function PreviewPaneBody({ paneId, workspaceId, folder, url, detectedUrl,
           pageContext={grabPageContext}
           onCopy={handleCopy}
           onAttach={handleAttach}
+          attachTargetPtyId={lastFocusedTerminalPane ?? null}
+          attachTargetLabel={lastFocusedTerminalPaneLabel ?? null}
           onError={setError}
           error={error}
           onDismissError={() => setError(null)}

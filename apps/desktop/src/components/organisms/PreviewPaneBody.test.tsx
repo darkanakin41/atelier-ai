@@ -73,6 +73,7 @@ const {
   mockSubscribeById,
   mockSubscribeByPaneId,
   mockUseLastFocusedTerminalPane,
+  mockUseLastFocusedTerminalPaneLabel,
   mockWriteText,
   mockSettingsState,
 } = vi.hoisted(() => ({
@@ -82,6 +83,7 @@ const {
   mockSubscribeById: vi.fn((_event: string, _id: string, _onMatch: (p: GrabSelectedPayload) => void) => () => {}),
   mockSubscribeByPaneId: vi.fn((_event: string, _paneId: string, _onMatch: (p: PreviewNavigatedPayload) => void) => () => {}),
   mockUseLastFocusedTerminalPane: vi.fn(() => undefined as string | undefined),
+  mockUseLastFocusedTerminalPaneLabel: vi.fn(() => undefined as string | undefined),
   mockWriteText: vi.fn().mockResolvedValue(undefined),
   mockSettingsState: { previewBrowserPath: undefined as string | undefined },
 }));
@@ -93,7 +95,11 @@ vi.mock("@/lib/tauriEventSubscription", () => ({
   subscribeById: mockSubscribeById,
   subscribeByPaneId: mockSubscribeByPaneId,
 }));
-vi.mock("@/store/workspaces", () => ({ useLastFocusedTerminalPane: mockUseLastFocusedTerminalPane }));
+vi.mock("@/store/workspaces", () => ({
+  useLastFocusedTerminalPane: mockUseLastFocusedTerminalPane,
+  useLastFocusedTerminalPaneLabel: mockUseLastFocusedTerminalPaneLabel,
+  useWorkspaces: (sel: (s: { setAttachHoverTarget: () => void }) => unknown) => sel({ setAttachHoverTarget: () => {} }),
+}));
 vi.mock("@/store/settings", () => ({
   useSettings: (sel: (s: { previewBrowserPath?: string }) => unknown) => sel(mockSettingsState),
 }));
@@ -128,6 +134,7 @@ const baseProps = {
 beforeEach(() => {
   vi.clearAllMocks();
   mockInvoke.mockResolvedValue(undefined);
+  mockUseLastFocusedTerminalPaneLabel.mockReturnValue(undefined);
   mockSettingsState.previewBrowserPath = undefined;
   // GrabConfirmationSheet's Radix Sheet portals into document.body, outside RTL's
   // per-render container — clear any leftover content between tests.
@@ -357,18 +364,27 @@ describe("PreviewPaneBody", () => {
       expect(data).toContain("\x1b\r");
     });
 
-    it("clears a previous no-pane error once a retried attach succeeds", async () => {
+    it("enables Attach once a pane becomes focused after being disabled with none focused (#328)", async () => {
       mockUseLastFocusedTerminalPane.mockReturnValue(undefined);
       const { rerender } = render(<PreviewPaneBody {...baseProps} />);
       armAndSelect();
-      fireEvent.click(screen.getByRole("button", { name: /attach to ai/i }));
-      expect(screen.getByText(/no active ai pane/i)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /attach to ai/i })).toBeDisabled();
 
       mockUseLastFocusedTerminalPane.mockReturnValue("agent-session-1");
       rerender(<PreviewPaneBody {...baseProps} />);
+      expect(screen.getByRole("button", { name: /attach to ai/i })).toBeEnabled();
       fireEvent.click(screen.getByRole("button", { name: /attach to ai/i }));
 
-      await waitFor(() => expect(screen.queryByText(/no active ai pane/i)).not.toBeInTheDocument());
+      await waitFor(() => expect(ptyWriteCalls()).toHaveLength(1));
+    });
+
+    it("labels Attach with the resolved target pane's name (#328)", () => {
+      mockUseLastFocusedTerminalPane.mockReturnValue("agent-session-1");
+      mockUseLastFocusedTerminalPaneLabel.mockReturnValue("#02");
+      render(<PreviewPaneBody {...baseProps} />);
+      armAndSelect();
+
+      expect(screen.getByRole("button", { name: "Attach to #02" })).toBeEnabled();
     });
 
     it("resolves the last-focused pane by workspaceId, not paneId", () => {
@@ -381,22 +397,20 @@ describe("PreviewPaneBody", () => {
       expect(mockUseLastFocusedTerminalPane).toHaveBeenCalledWith("ws-42");
     });
 
-    it("shows an error banner and does not write or close the sheet when no pane is focused", () => {
+    it("disables Attach with an inline reason, rather than failing on click, when no pane is focused (#328)", () => {
       mockUseLastFocusedTerminalPane.mockReturnValue(undefined);
       render(<PreviewPaneBody {...baseProps} />);
       armAndSelect();
 
-      fireEvent.click(screen.getByRole("button", { name: /attach to ai/i }));
+      const attachButton = screen.getByRole("button", { name: /attach to ai/i });
+      expect(attachButton).toBeDisabled();
+      expect(screen.getByText(/focus a terminal pane first/i)).toBeInTheDocument();
+
+      fireEvent.click(attachButton);
 
       expect(ptyWriteCalls()).toHaveLength(0);
       expect(screen.getByText(/Grabbed element/)).toBeInTheDocument();
-
-      // Exactly one error surface, not two: the outer sibling ErrorBanner must stay
-      // suppressed (it would sit invisibly behind the sheet's overlay) while the
-      // in-sheet one shows the message — this is the actual bug this branch fixes.
-      const errorMatches = screen.getAllByText(/no active ai pane/i);
-      expect(errorMatches).toHaveLength(1);
-      expect(screen.queryAllByLabelText("Dismiss error")).toHaveLength(1);
+      expect(screen.queryByText(/no active ai pane/i)).not.toBeInTheDocument();
     });
 
     it("surfaces a pty_write failure via the in-sheet error banner instead of silently closing", async () => {
