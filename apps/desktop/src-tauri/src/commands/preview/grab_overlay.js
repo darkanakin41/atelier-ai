@@ -27,6 +27,7 @@
   var CLIENT_MAX_TEXT_SNIPPET = 2000;
   var CLIENT_MAX_NEARBY_ENTRIES = 5;
   var CLIENT_MAX_NEARBY_ENTRY = 200;
+  var CLIENT_MAX_PAGE_TITLE = 500;
 
   // Pragmatic implicit-role fallback for the handful of tags most likely to be
   // clicked in a dev preview — not a full ARIA implicit-role table.
@@ -260,6 +261,7 @@
     window.__atelierGrabPost(
       JSON.stringify({
         type: type,
+        pageTitle: document.title.slice(0, CLIENT_MAX_PAGE_TITLE),
         selector: buildSelector(el),
         domPath: buildPath(el),
         classes: getClasses(el),

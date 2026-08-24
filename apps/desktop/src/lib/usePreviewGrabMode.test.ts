@@ -39,6 +39,7 @@ function fullSelectionPayload(overrides: Partial<GrabSelection> = {}): GrabSelec
   return {
     id: "ws-1",
     type: "select",
+    pageTitle: "Example Page",
     selector: "div:nth-of-type(1)",
     domPath: "div:nth-of-type(1)",
     classes: ["foo", "bar"],
@@ -136,6 +137,7 @@ describe("usePreviewGrabMode", () => {
 
     expect(result.current.lastSelection).toEqual({
       type: "select",
+      pageTitle: "Example Page",
       selector: "div:nth-of-type(1)",
       domPath: "div:nth-of-type(1)",
       classes: ["foo", "bar"],
@@ -215,6 +217,38 @@ describe("usePreviewGrabMode", () => {
     expect(result.current.lastSelection?.htmlSnippet).toContain("[redacted]");
   });
 
+  it("trims a whitespace-only pageTitle down to empty", async () => {
+    const handler = renderWithHandler();
+
+    const { result } = renderHook(() => usePreviewGrabMode("ws-1"));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    act(() => {
+      handler({ payload: fullSelectionPayload({ pageTitle: "   " }) });
+    });
+
+    expect(result.current.lastSelection?.pageTitle).toBe("");
+  });
+
+  it("redacts secret-shaped substrings in pageTitle", async () => {
+    const handler = renderWithHandler();
+    const secret = "AKIAABCDEFGHIJKLMNOP";
+
+    const { result } = renderHook(() => usePreviewGrabMode("ws-1"));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    act(() => {
+      handler({ payload: fullSelectionPayload({ pageTitle: `Dashboard ${secret}` }) });
+    });
+
+    expect(result.current.lastSelection?.pageTitle).not.toContain(secret);
+    expect(result.current.lastSelection?.pageTitle).toContain("[redacted]");
+  });
+
   it("caps captured string/array fields to GRAB_BUDGET limits", async () => {
     const handler = renderWithHandler();
 
@@ -226,6 +260,7 @@ describe("usePreviewGrabMode", () => {
     act(() => {
       handler({
         payload: fullSelectionPayload({
+          pageTitle: "t ".repeat(GRAB_BUDGET.maxTitleLength + 50),
           selector: "a".repeat(GRAB_BUDGET.maxSelectorLength + 100),
           domPath: "b".repeat(GRAB_BUDGET.maxDomPathLength + 100),
           classes: Array.from({ length: GRAB_BUDGET.maxClassesCount + 10 }, (_, i) => `class-${i}-${"x".repeat(200)}`),
@@ -246,6 +281,7 @@ describe("usePreviewGrabMode", () => {
     });
 
     const sel = result.current.lastSelection!;
+    expect(sel.pageTitle.length).toBe(GRAB_BUDGET.maxTitleLength);
     expect(sel.selector.length).toBe(GRAB_BUDGET.maxSelectorLength);
     expect(sel.domPath.length).toBe(GRAB_BUDGET.maxDomPathLength);
     expect(sel.classes.length).toBe(GRAB_BUDGET.maxClassesCount);

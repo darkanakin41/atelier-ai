@@ -25,6 +25,7 @@ const baseComputedStyles = {
 function baseSelection(overrides: Partial<GrabSelection> = {}): GrabSelection {
   return {
     type: "select",
+    pageTitle: "",
     selector: "div:nth-of-type(1)",
     domPath: "div:nth-of-type(1)",
     classes: ["foo", "bar"],

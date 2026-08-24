@@ -62,6 +62,7 @@ pub(crate) struct GrabComputedStyles {
 pub(crate) struct GrabMessage {
     #[serde(rename = "type")]
     kind: String,
+    page_title: String,
     selector: String,
     dom_path: String,
     classes: Vec<String>,
@@ -102,6 +103,7 @@ pub(crate) struct GrabSelectedEvent {
     id: String,
     #[serde(rename = "type")]
     kind: String,
+    page_title: String,
     selector: String,
     dom_path: String,
     classes: Vec<String>,
@@ -138,6 +140,7 @@ pub(crate) fn emit_grab_selected(
         GrabSelectedEvent {
             id,
             kind: parsed.kind,
+            page_title: parsed.page_title,
             selector: parsed.selector,
             dom_path: parsed.dom_path,
             classes: parsed.classes,
@@ -246,6 +249,7 @@ mod tests {
 
     const FULL_GRAB_PAYLOAD: &str = r##"{
         "type":"select",
+        "pageTitle":"Example Page",
         "selector":"#my-id",
         "domPath":"div:nth-of-type(1) > span:nth-of-type(2)",
         "classes":["foo","bar"],
@@ -268,6 +272,7 @@ mod tests {
     fn parse_grab_message_parses_a_select_payload() {
         let parsed = parse_grab_message(FULL_GRAB_PAYLOAD).unwrap();
         assert_eq!(parsed.kind, "select");
+        assert_eq!(parsed.page_title, "Example Page");
         assert_eq!(parsed.selector, "#my-id");
         assert_eq!(parsed.dom_path, "div:nth-of-type(1) > span:nth-of-type(2)");
         assert_eq!(parsed.classes, vec!["foo".to_string(), "bar".to_string()]);

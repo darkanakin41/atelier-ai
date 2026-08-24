@@ -55,6 +55,7 @@ const baseComputedStyles = {
 function baseSelection(overrides: Partial<GrabSelection> = {}): GrabSelection {
   return {
     type: "select",
+    pageTitle: "",
     selector: "div.card > button",
     domPath: "div.card > button",
     classes: ["card", "primary"],
@@ -114,6 +115,11 @@ describe("GrabConfirmationSheet", () => {
     expect(screen.getByText("div.card > button")).toBeInTheDocument();
     expect(screen.getByText(/120×40/)).toBeInTheDocument();
     expect(screen.getByText('<button class="card primary">Submit</button>')).toBeInTheDocument();
+  });
+
+  it("falls back to the url as the page heading and hides the duplicate url line when title is empty", () => {
+    renderSheet({ pageContext: { url: "http://localhost:5173/form", title: "" } });
+    expect(screen.getAllByText("http://localhost:5173/form")).toHaveLength(1);
   });
 
   it("renders the detected React component name and source file", () => {

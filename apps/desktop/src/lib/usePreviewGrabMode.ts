@@ -34,6 +34,7 @@ export type GrabScreenshot = {
 
 export type GrabSelection = {
   type: "select" | "context";
+  pageTitle: string;
   selector: string;
   domPath: string;
   classes: string[];
@@ -61,6 +62,9 @@ type GrabSelectedPayload = GrabSelection & { id: string };
 function sanitizeSelection(selection: GrabSelection): GrabSelection {
   return {
     ...selection,
+    // Trimmed before the emptiness check downstream (GrabConfirmationSheet's title-or-url
+    // fallback) treats a whitespace-only title the same as a genuinely empty one.
+    pageTitle: redactSecretsInText(selection.pageTitle.trim()).slice(0, GRAB_BUDGET.maxTitleLength),
     selector: selection.selector.slice(0, GRAB_BUDGET.maxSelectorLength),
     domPath: selection.domPath.slice(0, GRAB_BUDGET.maxDomPathLength),
     classes: selection.classes.slice(0, GRAB_BUDGET.maxClassesCount).map((c) => c.slice(0, GRAB_BUDGET.maxClassNameLength)),
