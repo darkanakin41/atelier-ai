@@ -1,3 +1,13 @@
+## [2.12.11](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.12.10...v2.12.11) (2026-08-24)
+
+### Bug Fixes
+
+* **preview:** show a live preview of the grab-sheet message before Attach ([ac5ca4a](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/ac5ca4aa82c5104f7fae5de52f97c1eca6c2c6e1))
+
+### Documentation
+
+* **changelog:** sync v2.12.10 [skip ci] ([f4b1529](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/f4b152990ac75c39fe9b377af7f987a1129c059c))
+
 ## [2.12.10](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.12.9...v2.12.10) (2026-08-24)
 
 ### Bug Fixes
