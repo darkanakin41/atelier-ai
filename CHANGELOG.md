@@ -1,3 +1,13 @@
+## [2.13.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.13.0...v2.13.1) (2026-08-24)
+
+### Bug Fixes
+
+* **desktop:** unify env-var editing into WorkspaceConfigPanel ([2a77323](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/2a77323dfd8d04b0d8ea5b42b18fb5d03cb9fa8f))
+
+### Documentation
+
+* **changelog:** sync v2.13.0 [skip ci] ([0d1737d](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/0d1737d6f68c8eef5a35ea62ce2769eed336e40a))
+
 ## [2.13.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.12.13...v2.13.0) (2026-08-24)
 
 ### Features
