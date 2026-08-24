@@ -1,3 +1,13 @@
+## [2.12.4](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.12.3...v2.12.4) (2026-08-24)
+
+### Bug Fixes
+
+* **grab:** surface the captured component name and computed styles ([a9fc870](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/a9fc870639fd72c36b0f30499e09af3eb7f960f1))
+
+### Documentation
+
+* **changelog:** sync v2.12.3 [skip ci] ([9c75c19](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/9c75c1968f63b08d401b6c72af8c6f27feb3fd0e))
+
 ## [2.12.3](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.12.2...v2.12.3) (2026-08-23)
 
 ### Bug Fixes
