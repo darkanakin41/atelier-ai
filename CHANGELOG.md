@@ -1,3 +1,13 @@
+## [2.13.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.12.13...v2.13.0) (2026-08-24)
+
+### Features
+
+* **desktop:** git-repo and worktree awareness in the folder-add flow ([a521fea](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/a521fea3cb761bafd8137ad6a7df440e62e34080))
+
+### Documentation
+
+* **changelog:** sync v2.12.13 [skip ci] ([233893d](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/233893d8bf3e5002849cbc3eff8e66998cad12c3))
+
 ## [2.12.13](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.12.12...v2.12.13) (2026-08-24)
 
 ### Bug Fixes
