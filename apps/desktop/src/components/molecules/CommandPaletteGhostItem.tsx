@@ -2,6 +2,7 @@ import { Clock } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { highlightMatch } from "@/lib/highlightMatch";
 import { RemoteHostIcon } from "@/components/atoms/RemoteHostIcon";
+import { TruncatedText } from "@/components/atoms/TruncatedText";
 
 type GhostItem = {
   kind: "ghost";
@@ -34,14 +35,13 @@ export function CommandPaletteGhostItem({ item, isActive, matchIndices, onActiva
       <Clock className="size-3 shrink-0 text-subtle-foreground" />
       <span className="min-w-0 flex-1">
         <span
+          title={item.name}
           className="block truncate font-mono text-sm font-medium"
           style={{ color: isActive ? "var(--primary)" : undefined }}
         >
           {highlightMatch(item.name, matchIndices)}
         </span>
-        <span className="block truncate font-mono text-micro text-muted-foreground">
-          {item.folder}
-        </span>
+        <TruncatedText value={item.folder} className="block font-mono text-micro text-muted-foreground" />
       </span>
       {item.remoteHost && <RemoteHostIcon host={item.remoteHost} />}
     </button>

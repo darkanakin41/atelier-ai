@@ -29,4 +29,15 @@ describe("Breadcrumb", () => {
     render(<Breadcrumb segments={[{ label: "Acme" }, { label: "Workspace" }, { label: "#02" }]} />);
     expect(screen.queryByRole("button", { name: "Workspace" })).not.toBeInTheDocument();
   });
+
+  it("sets the full label as a title attribute on a clickable (button) segment", () => {
+    const onClick = vi.fn();
+    render(<Breadcrumb segments={[{ label: "Acme", onClick }, { label: "Workspace" }]} />);
+    expect(screen.getByRole("button", { name: "Acme" })).toHaveAttribute("title", "Acme");
+  });
+
+  it("sets the full label as a title attribute on a plain-text segment", () => {
+    render(<Breadcrumb segments={[{ label: "Acme" }, { label: "Workspace" }, { label: "#02" }]} />);
+    expect(screen.getByText("Workspace")).toHaveAttribute("title", "Workspace");
+  });
 });

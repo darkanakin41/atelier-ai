@@ -1,6 +1,7 @@
 import { Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { StatusDot } from "@/components/atoms/StatusDot";
+import { TruncatedText } from "@/components/atoms/TruncatedText";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { parseError } from "@/lib/error";
 import type { AccountMeta } from "@/lib/claudeAccounts";
@@ -14,22 +15,21 @@ export function AccountRow({
   onDelete: () => void;
   deleteError?: unknown;
 }) {
-  const linked = !!account.email;
-
   return (
     <div className="flex items-start gap-2 rounded px-2 py-1.5">
       <span className="mt-1">
-        <StatusDot status={linked ? "working" : "idle"} />
+        <StatusDot status={account.email ? "working" : "idle"} />
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5 leading-tight">
-        <span className="truncate font-mono text-xs text-foreground">{account.label}</span>
-        {linked ? (
+        <TruncatedText value={account.label} className="font-mono text-xs text-foreground" />
+        {account.email ? (
           <>
-            <span className="truncate font-mono text-micro text-foreground">{account.email}</span>
+            <TruncatedText value={account.email} className="font-mono text-micro text-foreground" />
             {account.organizationName && (
-              <span className="truncate font-mono text-micro text-muted-foreground">
-                {account.organizationName}
-              </span>
+              <TruncatedText
+                value={account.organizationName}
+                className="font-mono text-micro text-muted-foreground"
+              />
             )}
           </>
         ) : (

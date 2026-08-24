@@ -2,6 +2,7 @@ import { FileText } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { GitStatusChip } from "@/components/atoms/GitStatusChip";
 import { DiffStatCounts } from "@/components/atoms/DiffStatCounts";
+import { TruncatedText } from "@/components/atoms/TruncatedText";
 import { CONSOLE_ROW_DIVIDER, CONSOLE_ROW_TEXT } from "@/lib/consoleStyles";
 import { RowContextMenu } from "@/components/molecules/RowContextMenu";
 
@@ -34,7 +35,7 @@ export function DiffFileListItem({ path, status, selected, onSelect, onOpenFile,
       )}
     >
       <GitStatusChip status={status} />
-      <span className="min-w-0 flex-1 truncate font-mono">{path}</span>
+      <TruncatedText value={path} className="min-w-0 flex-1 font-mono" />
       <DiffStatCounts added={added ?? 0} removed={removed ?? 0} className="shrink-0" />
     </button>
   );

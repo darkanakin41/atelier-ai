@@ -254,6 +254,7 @@ describe("FileExplorer", () => {
     expect(screen.getAllByText("components")).toHaveLength(1);
 
     const crumb = screen.getAllByRole("button", { name: "src" })[0];
+    expect(crumb).toHaveAttribute("title", "src");
     await userEvent.click(crumb);
 
     // Clicking the "src" breadcrumb expands the tree down to "components",

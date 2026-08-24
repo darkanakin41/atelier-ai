@@ -4,6 +4,7 @@ import { FolderOpen, Loader2, AlertCircle } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { DirEntry } from "@/components/molecules/DirEntry";
+import { TruncatedText } from "@/components/atoms/TruncatedText";
 import { cn } from "@/lib/utils";
 
 type Props = {
@@ -131,7 +132,7 @@ export function RemoteFolderPicker({ host, value, onChange }: Props) {
         {state.status === "loading" && (
           <div className="sticky top-0 z-10 flex items-center gap-2 border-b border-border bg-surface-1/95 px-2 py-1.5 font-mono text-micro backdrop-blur-sm">
             <Loader2 className="size-3 shrink-0 animate-spin text-subtle-foreground" />
-            <span className="flex-1 truncate text-subtle-foreground">listing {browsePath}…</span>
+            <TruncatedText value={`listing ${browsePath}…`} className="flex-1 text-subtle-foreground" />
             <Button variant="ghost" size="sm" className="h-5 px-1.5 text-micro" onClick={cancelLoad}>
               Cancel
             </Button>
@@ -141,7 +142,7 @@ export function RemoteFolderPicker({ host, value, onChange }: Props) {
         {state.status === "error" && (
           <div className="sticky top-0 z-10 flex items-center gap-2 border-b border-border bg-surface-1/95 px-2 py-1.5 font-mono text-micro backdrop-blur-sm">
             <AlertCircle className="size-3 shrink-0 text-destructive" />
-            <span className="flex-1 truncate text-destructive">{state.message}</span>
+            <TruncatedText value={state.message} className="flex-1 text-destructive" />
             <Button variant="ghost" size="sm" className="h-5 px-1.5 text-micro" onClick={retry}>
               Retry
             </Button>
@@ -177,7 +178,7 @@ export function RemoteFolderPicker({ host, value, onChange }: Props) {
         {value && (
           <div className="flex min-w-0 items-center gap-1.5">
             <FolderOpen className="size-3 shrink-0" style={{ color: "var(--pulse)" }} />
-            <span className="truncate font-mono text-micro text-muted-foreground">{value}</span>
+            <TruncatedText value={value} className="font-mono text-micro text-muted-foreground" />
           </div>
         )}
       </div>

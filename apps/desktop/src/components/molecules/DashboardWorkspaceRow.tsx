@@ -1,4 +1,5 @@
 import { StatusDot } from "@/components/atoms/StatusDot";
+import { TruncatedText } from "@/components/atoms/TruncatedText";
 import type { SessionStatus } from "@/lib/sessionStatus";
 
 type Props = {
@@ -20,8 +21,8 @@ export function DashboardWorkspaceRow({ name, projectName, status, meta, onOpen 
       className="flex w-full items-center gap-2 rounded px-3 py-1.5 text-left transition-colors hover:bg-surface-1"
     >
       <StatusDot status={status} />
-      <span className="truncate font-mono text-xs font-medium">{name}</span>
-      <span className="truncate font-mono text-micro text-subtle-foreground">{projectName}</span>
+      <TruncatedText value={name} className="font-mono text-xs font-medium" />
+      <TruncatedText value={projectName} className="font-mono text-micro text-subtle-foreground" />
       <span className="ml-auto shrink-0 font-mono text-micro text-subtle-foreground">{meta}</span>
     </button>
   );

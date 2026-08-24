@@ -25,4 +25,16 @@ describe("ToolItem", () => {
     button.focus();
     expect(await screen.findByRole("tooltip")).toHaveTextContent("npm run build");
   });
+
+  it("falls back to the label as a native title attribute on the button when no title is given", () => {
+    renderWithTooltip(<ToolItem label="very-long-script-name-that-truncates.sh" onClick={vi.fn()} />);
+    const button = screen.getByText("very-long-script-name-that-truncates.sh").closest("button")!;
+    expect(button).toHaveAttribute("title", "very-long-script-name-that-truncates.sh");
+  });
+
+  it("omits the native title attribute when a title is given, to avoid a double tooltip", () => {
+    renderWithTooltip(<ToolItem label="build" title="npm run build" onClick={vi.fn()} />);
+    const button = screen.getByText("build").closest("button")!;
+    expect(button).not.toHaveAttribute("title");
+  });
 });

@@ -6,6 +6,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { IconButton } from "@/components/atoms/IconButton";
 import { WorkspaceAvatar } from "@/components/atoms/WorkspaceAvatar";
 import { StatusDot } from "@/components/atoms/StatusDot";
+import { TruncatedText } from "@/components/atoms/TruncatedText";
 import { WorkspaceContextMenu } from "@/components/molecules/WorkspaceContextMenu";
 import { RemoteHostIcon } from "@/components/atoms/RemoteHostIcon";
 import { AGENTS } from "@/lib/agents";
@@ -93,6 +94,13 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, blockedC
     );
   }
 
+  const subtitle = workspaceSubtitle(
+    workspace.type,
+    AGENTS[workspace.agentId]?.label ?? workspace.agentId,
+    workspace.lastOpenedAt,
+    workspace.sessionCount,
+  );
+
   return (
     <li className={cn("animate-slide-up", dimmed && "opacity-40")} style={style}>
       <ContextMenu>
@@ -113,16 +121,9 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, blockedC
 
             <div className="flex min-w-0 flex-1 flex-col leading-tight">
               <span className="flex items-center gap-1 truncate font-mono text-base">
-                <span className="truncate">{workspace.name}</span>
+                <TruncatedText value={workspace.name} />
               </span>
-              <span className="truncate font-mono text-xs text-subtle-foreground">
-                {workspaceSubtitle(
-                  workspace.type,
-                  AGENTS[workspace.agentId]?.label ?? workspace.agentId,
-                  workspace.lastOpenedAt,
-                  workspace.sessionCount,
-                )}
-              </span>
+              <TruncatedText value={subtitle} className="font-mono text-xs text-subtle-foreground" />
             </div>
 
             {workspace.remoteHost && (

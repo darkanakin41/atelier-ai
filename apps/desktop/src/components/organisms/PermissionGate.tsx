@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { Eyebrow } from "@/components/atoms/Eyebrow";
 import { InlineBanner } from "@/components/molecules/InlineBanner";
+import { TruncatedText } from "@/components/atoms/TruncatedText";
 import tauriTransport from "@/lib/SessionManager";
 import { actionableOptions, computeOptionKeystrokes, type OptionTarget } from "@/lib/permissionKeystrokes";
 import type { PromptOption } from "@/lib/classifyScreen";
@@ -141,9 +142,7 @@ export function PermissionGate({ ptyId, toolName, toolTarget, isActive = true, g
         Needs you{toolName ? ` — ${toolName}` : ""}
       </Eyebrow>
       {target && (
-        <span className="min-w-0 flex-1 truncate text-muted-foreground normal-case tracking-normal">
-          {target}
-        </span>
+        <TruncatedText value={target} className="min-w-0 flex-1 text-muted-foreground normal-case tracking-normal" />
       )}
       {options.length > 0 ? (
         <div className="ml-auto flex max-w-[70%] shrink-0 flex-wrap justify-end gap-1">

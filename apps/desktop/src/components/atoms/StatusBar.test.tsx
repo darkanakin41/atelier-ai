@@ -28,6 +28,23 @@ describe("StatusBar", () => {
     expect(screen.queryByText(/model:/)).toBeNull();
   });
 
+  it("renders a long model name in full, relying on CSS truncation rather than cutting the string", () => {
+    const longModel = "claude-opus-4-with-a-very-long-identifier-that-exceeds-24-chars";
+    render(<StatusBar sessionCount={0} activeModel={longModel} />);
+    expect(screen.getByText(`model: ${longModel}`)).toBeDefined();
+  });
+
+  it("sets the full model label as the title attribute when a model is active", () => {
+    render(<StatusBar sessionCount={0} activeModel="claude-opus-4" />);
+    expect(screen.getByText("model: claude-opus-4")).toHaveAttribute("title", "model: claude-opus-4");
+  });
+
+  it("omits the title attribute on the model span when no model is active", () => {
+    const { container } = render(<StatusBar sessionCount={0} />);
+    const modelSpan = container.querySelector(".text-center");
+    expect(modelSpan).not.toHaveAttribute("title");
+  });
+
   it("renders the active identity chip when provided", () => {
     render(<StatusBar sessionCount={0} activeIdentity="Work@local" />);
     expect(screen.getByText("Work@local")).toBeDefined();

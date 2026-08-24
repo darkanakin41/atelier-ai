@@ -58,4 +58,10 @@ describe("CommandPaletteGhostItem", () => {
     expect(highlighted.tagName).toBe("SPAN");
     expect(highlighted).toHaveStyle({ color: "var(--primary)" });
   });
+
+  it("sets the full name and folder as title attributes for hover-inspection when truncated", () => {
+    render(<CommandPaletteGhostItem {...DEFAULT_PROPS} item={makeItem({ name: "Old Project", folder: "/home/user/old" })} />);
+    expect(screen.getByText("Old Project")).toHaveAttribute("title", "Old Project");
+    expect(screen.getByText("/home/user/old")).toHaveAttribute("title", "/home/user/old");
+  });
 });

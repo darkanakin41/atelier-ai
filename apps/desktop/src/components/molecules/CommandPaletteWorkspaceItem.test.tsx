@@ -60,4 +60,12 @@ describe("CommandPaletteWorkspaceItem", () => {
     const { container } = render(<CommandPaletteWorkspaceItem {...DEFAULT_PROPS} item={item} matchIndices={[]} />);
     expect(container.querySelector("span[style*='primary']")).not.toBeInTheDocument();
   });
+
+  it("sets the full name and folder label as title attributes for hover-inspection when truncated", () => {
+    const item = makeItem({ name: "My Project", type: "workbench", folder: "/home/user/project" });
+    const { container } = render(<CommandPaletteWorkspaceItem {...DEFAULT_PROPS} item={item} />);
+    const nameSpan = container.querySelector('[title="My Project"]');
+    expect(nameSpan).not.toBeNull();
+    expect(screen.getByText("/home/user/project")).toHaveAttribute("title", "/home/user/project");
+  });
 });

@@ -27,6 +27,7 @@ export function Breadcrumb({ segments, className }: Props) {
               <button
                 type="button"
                 onClick={segment.onClick}
+                title={segment.label}
                 className="truncate font-mono text-xs text-subtle-foreground transition-colors hover:text-foreground"
               >
                 {segment.label}
@@ -34,6 +35,7 @@ export function Breadcrumb({ segments, className }: Props) {
             ) : (
               <span
                 aria-current={isLast ? "page" : undefined}
+                title={segment.label}
                 className={cn(
                   "truncate font-mono text-xs",
                   isLast ? "font-semibold text-foreground" : "text-subtle-foreground",

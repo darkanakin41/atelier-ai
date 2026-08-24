@@ -43,6 +43,16 @@ describe("WorkspaceGroupHeader", () => {
     expect(screen.getByText("Work Laptop").closest("button")).toBeDisabled();
   });
 
+  it("sets the label as a native title attribute when onOpen is not provided", () => {
+    render(<WorkspaceGroupHeader label="Work Laptop" count={1} collapsed={false} onToggle={vi.fn()} />);
+    expect(screen.getByText("Work Laptop")).toHaveAttribute("title", "Work Laptop");
+  });
+
+  it("omits the native title attribute when onOpen is provided, since the row's Tooltip already carries the full label", () => {
+    render(<WorkspaceGroupHeader label="Work Laptop" count={1} collapsed={false} onToggle={vi.fn()} onOpen={vi.fn()} />);
+    expect(screen.getByText("Work Laptop")).not.toHaveAttribute("title");
+  });
+
   it("shows a Monitor icon when host is not set (local machine)", () => {
     const { container } = render(
       <WorkspaceGroupHeader label="Work Laptop" count={1} collapsed={false} onToggle={vi.fn()} />,
