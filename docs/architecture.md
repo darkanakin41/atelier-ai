@@ -95,8 +95,9 @@ There is no backend service — every store persists locally via `tauri-plugin-s
 
 Preview-grab markup (Milestone E): after grabbing an element in the preview pane,
 `GrabConfirmationSheet` can annotate the captured crop before it is delivered.
-`lib/markupShapes.ts` defines the three shapes (rect, arrow, freehand), the single
-`MARKUP_STROKE` styling both renderers share, and the SVG path builder;
+`lib/markupShapes.ts` defines the five shapes (rect, arrow, freehand, pin, text), the
+colour/stroke-width palette (`MARKUP_COLORS`, `MARKUP_STROKE_WIDTHS`) both renderers share,
+and the SVG path builder;
 `lib/useMarkupEditor.ts` owns the editing state (the *sheet* calls it, so it can read
 `shapes` for export); `MarkupToolbar` + `ScreenshotMarkupCanvas` are the tool row and the
 SVG drawing surface; `lib/compositeMarkup.ts` replays the shapes onto a canvas to burn them
