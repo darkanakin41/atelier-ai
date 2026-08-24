@@ -2,7 +2,7 @@ use serde::Serialize;
 use std::collections::HashMap;
 use std::io::Read;
 use std::net::{TcpListener, TcpStream};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::sync::{Mutex, MutexGuard};
 use std::thread;
@@ -82,6 +82,16 @@ pub fn ssh_exec_multiplexed(host: &str, remote_cmd: &str, control_path: &Path) -
         remote_cmd,
         &["-o", "ControlMaster=auto", "-o", &control_opt, "-o", "ControlPersist=30"],
     )
+}
+
+/// A short, stable control-socket path for `key`'s multiplexed ssh connection.
+/// Hashed (rather than the raw key) to keep the path well under the AF_UNIX
+/// socket path length limit regardless of how long the temp dir or key is.
+pub fn ssh_control_path(key: &str) -> PathBuf {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    key.hash(&mut hasher);
+    std::env::temp_dir().join(format!("atelier-ssh-{:x}.sock", hasher.finish()))
 }
 
 /// Best-effort: ask the multiplexed master for `control_path` to exit, so a
@@ -381,7 +391,11 @@ fn remote_ls_blocking(host: &str, path: &str) -> Result<Vec<String>, String> {
         shell_escape(path)
     );
 
-    let output = ssh_exec(host, &remote_cmd)
+    // Multiplexed against a per-host control socket, so repeated navigation
+    // clicks while browsing reuse one TCP/auth handshake instead of paying
+    // for a fresh negotiation every time (see #320).
+    let control_path = ssh_control_path(host);
+    let output = ssh_exec_multiplexed(host, &remote_cmd, &control_path)
         .output()
         .map_err(|e| e.to_string())?;
     check_ssh_output(&output)?;
@@ -500,6 +514,20 @@ mod tests {
         let dd = args.iter().position(|a| a == "--").expect("`--` present");
         assert_eq!(args[dd + 1], "host");
         assert_eq!(args[dd + 2], "echo hi");
+    }
+
+    #[test]
+    fn ssh_control_path_is_stable_and_distinct_per_key() {
+        assert_eq!(ssh_control_path("a"), ssh_control_path("a"));
+        assert_ne!(ssh_control_path("a"), ssh_control_path("b"));
+    }
+
+    #[test]
+    fn ssh_control_path_stays_short_regardless_of_key_length() {
+        let long_key = "x".repeat(500);
+        let path = ssh_control_path(&long_key);
+        let filename = path.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(filename.len() < 64, "control socket filename too long: {filename}");
     }
 
     #[test]
