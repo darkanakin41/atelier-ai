@@ -6,6 +6,7 @@ import { useSshHosts } from "@/store/sshHosts";
 import { useAgentAvailability } from "@/store/agentAvailability";
 import { useRecentFiles } from "@/store/recentFiles";
 import { useSessionMru } from "@/store/sessionMru";
+import { useRemoteBrowsePaths } from "@/store/remoteBrowsePaths";
 import { getHljs } from "@/lib/highlight";
 
 // Loads all app-level state on mount. No return value — it's pure
@@ -18,6 +19,7 @@ export function useAppBootstrap() {
   const checkAgentAvailability = useAgentAvailability((s) => s.checkAvailability);
   const loadRecentFiles = useRecentFiles((s) => s.load);
   const loadSessionMru = useSessionMru((s) => s.load);
+  const loadRemoteBrowsePaths = useRemoteBrowsePaths((s) => s.load);
 
   useEffect(() => {
     load();
@@ -26,6 +28,7 @@ export function useAppBootstrap() {
     loadSshHosts();
     loadRecentFiles();
     loadSessionMru();
+    loadRemoteBrowsePaths();
     checkAgentAvailability();
     // Warm up highlight.js in the background so first file open is instant
     const t = setTimeout(() => { getHljs().catch(() => {}); }, 1500);
@@ -39,6 +42,7 @@ export function useAppBootstrap() {
     loadSshHosts,
     loadRecentFiles,
     loadSessionMru,
+    loadRemoteBrowsePaths,
     checkAgentAvailability,
   ]);
 }

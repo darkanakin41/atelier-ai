@@ -5,17 +5,20 @@ import { cn } from "@/lib/utils";
 type Props = {
   name: string;
   onNavigate: () => void;
+  selected?: boolean;
 };
 
-export function DirEntry({ name, onNavigate }: Props) {
+export function DirEntry({ name, onNavigate, selected = false }: Props) {
   return (
     <li>
       <button
         type="button"
         onClick={onNavigate}
+        aria-current={selected || undefined}
         className={cn(
           "group flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-surface-1",
           name === ".." && "text-subtle-foreground",
+          selected && "bg-surface-1",
         )}
       >
         <Folder className="size-3 shrink-0 text-subtle-foreground group-hover:text-muted-foreground" />

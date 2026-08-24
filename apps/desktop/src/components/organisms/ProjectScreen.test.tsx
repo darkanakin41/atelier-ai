@@ -19,6 +19,11 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: mockInvoke }));
 const { toastSuccess, toastError } = vi.hoisted(() => ({ toastSuccess: vi.fn(), toastError: vi.fn() }));
 vi.mock("sonner", () => ({ toast: { success: toastSuccess, error: toastError } }));
 
+vi.mock("@/store/remoteBrowsePaths", () => ({
+  useRemoteBrowsePaths: (sel: (s: { paths: Record<string, string[]>; record: ReturnType<typeof vi.fn> }) => unknown) =>
+    sel({ paths: {}, record: vi.fn() }),
+}));
+
 type MockProject = { id: string; name: string; host?: string; folders: string[]; defaultAgentId: string };
 const mockProjectsState = vi.hoisted(() => ({
   projects: [] as MockProject[],

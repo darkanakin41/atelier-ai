@@ -38,6 +38,11 @@ vi.mock("@/store/sshHosts", () => ({
   useSshHosts: (sel: (s: typeof mockSshHosts) => unknown) => sel(mockSshHosts),
 }));
 
+const mockRemoteBrowsePaths = vi.hoisted(() => ({ load: vi.fn() }));
+vi.mock("@/store/remoteBrowsePaths", () => ({
+  useRemoteBrowsePaths: (sel: (s: typeof mockRemoteBrowsePaths) => unknown) => sel(mockRemoteBrowsePaths),
+}));
+
 const mockHighlight = vi.hoisted(() => ({ getHljs: vi.fn(() => Promise.resolve()) }));
 vi.mock("@/lib/highlight", () => ({ getHljs: mockHighlight.getHljs }));
 
@@ -65,6 +70,7 @@ describe("useAppBootstrap", () => {
     expect(mockRecentFiles.load).toHaveBeenCalledOnce();
     expect(mockSessionMru.load).toHaveBeenCalledOnce();
     expect(mockSshHosts.load).toHaveBeenCalledOnce();
+    expect(mockRemoteBrowsePaths.load).toHaveBeenCalledOnce();
     expect(mockAgentAvailability.checkAvailability).toHaveBeenCalledOnce();
   });
 

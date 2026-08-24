@@ -1,10 +1,14 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, type KeyboardEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { FolderOpen, Loader2, AlertCircle } from "lucide-react";
+import { FolderOpen, Loader2, AlertCircle, TerminalSquare } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { DirEntry } from "@/components/molecules/DirEntry";
+import { Chip } from "@/components/atoms/Chip";
 import { TruncatedText } from "@/components/atoms/TruncatedText";
+import { Breadcrumb } from "@/components/molecules/Breadcrumb";
+import { DirEntry } from "@/components/molecules/DirEntry";
+import { buildPathSegments, canAscend, ascendPath, descendPath } from "@/lib/remoteBrowsePath";
+import { useRemoteBrowsePaths } from "@/store/remoteBrowsePaths";
 import { cn } from "@/lib/utils";
 
 type Props = {
@@ -19,16 +23,23 @@ type State =
   | { status: "ok"; dirs: string[] }
   | { status: "error"; message: string; dirs: string[] };
 
+const EMPTY_RECENT_PATHS: string[] = [];
+
 export function RemoteFolderPicker({ host, value, onChange }: Props) {
   const [browsePath, setBrowsePath] = useState(value || "~");
   const [inputDraft, setInputDraft] = useState(value || "~");
   const [state, setState] = useState<State>({ status: "idle" });
+  const [selectedIndex, setSelectedIndex] = useState(0);
+  const [showRawInput, setShowRawInput] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const lastOkRef = useRef<{ path: string; dirs: string[]; loaded: boolean }>({
     path: value || "~",
     dirs: [],
     loaded: false,
   });
+
+  const recentPaths = useRemoteBrowsePaths((s) => s.paths[host]) ?? EMPTY_RECENT_PATHS;
+  const recordPath = useRemoteBrowsePaths((s) => s.record);
 
   // Reset derived state during render rather than in an effect (the React-
   // recommended pattern for "adjust state when a prop changes"): this lands
@@ -43,6 +54,7 @@ export function RemoteFolderPicker({ host, value, onChange }: Props) {
     const resetPath = value || "~";
     setBrowsePath(resetPath);
     setInputDraft(resetPath);
+    setSelectedIndex(0);
     lastOkRef.current = { path: resetPath, dirs: [], loaded: false };
   }
 
@@ -73,6 +85,7 @@ export function RemoteFolderPicker({ host, value, onChange }: Props) {
         if (controller.signal.aborted) return;
         lastOkRef.current = { path, dirs, loaded: true };
         setState({ status: "ok", dirs });
+        recordPath(host, path);
       })
       .catch((err) => {
         if (controller.signal.aborted) return;
@@ -80,23 +93,28 @@ export function RemoteFolderPicker({ host, value, onChange }: Props) {
       });
   }
 
+  function goTo(path: string) {
+    setBrowsePath(path);
+    setInputDraft(path);
+    setSelectedIndex(0);
+  }
+
   function navigate(dir: string) {
-    const next =
-      dir === ".."
-        ? browsePath.replace(/\/[^/]+$/, "") || "/"
-        : `${browsePath.replace(/\/$/, "")}/${dir}`;
-    setBrowsePath(next);
-    setInputDraft(next);
+    if (dir === "..") {
+      if (canAscend(browsePath)) goTo(ascendPath(browsePath));
+    } else {
+      goTo(descendPath(browsePath, dir));
+    }
   }
 
   function commitInput() {
-    setBrowsePath(inputDraft);
+    const trimmed = inputDraft.trim();
+    if (trimmed) goTo(trimmed);
   }
 
   function cancelLoad() {
     const target = lastOkRef.current.path;
-    setBrowsePath(target);
-    setInputDraft(target);
+    goTo(target);
     // Reverting to the already-current browsePath (e.g. cancelling the very
     // first load, before anything has succeeded) is a state no-op, so the
     // effect above wouldn't re-run — load directly so Cancel always resolves
@@ -105,30 +123,91 @@ export function RemoteFolderPicker({ host, value, onChange }: Props) {
   }
 
   function retry() {
+    setSelectedIndex(0);
     load(browsePath);
+  }
+
+  function handleListKeyDown(e: KeyboardEvent<HTMLDivElement>) {
+    if (e.key === "Enter" && e.ctrlKey) {
+      e.preventDefault();
+      if (state.status === "ok") onChange(browsePath);
+      return;
+    }
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setSelectedIndex((i) => Math.min(i + 1, Math.max(dirs.length - 1, 0)));
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setSelectedIndex((i) => Math.max(i - 1, 0));
+    } else if (e.key === "ArrowRight" || e.key === "Enter") {
+      e.preventDefault();
+      const dir = dirs[selectedIndex];
+      if (dir) navigate(dir);
+    } else if (e.key === "ArrowLeft" || e.key === "Backspace") {
+      e.preventDefault();
+      navigate("..");
+    }
   }
 
   const dirs = state.status === "idle" ? [] : state.dirs;
   const isTransient = state.status === "loading" || state.status === "error";
+  const pathSegments = buildPathSegments(browsePath);
+  const breadcrumbSegments = pathSegments.map((segment, index) => ({
+    label: segment.label,
+    onClick: index === pathSegments.length - 1 ? undefined : () => goTo(segment.path),
+  }));
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex gap-1.5">
-        <Input
-          id="remote-folder-path"
-          aria-label="Remote folder path"
-          value={inputDraft}
-          onChange={(e) => setInputDraft(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && commitInput()}
-          placeholder="Remote path (e.g. ~/projects)"
-          className="font-mono text-xs"
-        />
-        <Button variant="outline" size="sm" onClick={commitInput}>
-          Go
+      <div className="flex items-center gap-1.5">
+        <Breadcrumb segments={breadcrumbSegments} className="min-w-0 flex-1 overflow-x-auto" />
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => setShowRawInput((v) => !v)}
+          aria-label={showRawInput ? "Hide path input" : "Type a path"}
+          aria-pressed={showRawInput}
+        >
+          <TerminalSquare className="size-3.5" />
         </Button>
       </div>
 
-      <div className="h-44 overflow-y-auto rounded border border-border bg-muted/20">
+      {showRawInput && (
+        <div className="flex gap-1.5">
+          <Input
+            id="remote-folder-path"
+            aria-label="Remote folder path"
+            value={inputDraft}
+            onChange={(e) => setInputDraft(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && commitInput()}
+            placeholder="Remote path (e.g. ~/projects)"
+            className="font-mono text-xs"
+          />
+          <Button variant="outline" size="sm" onClick={commitInput}>
+            Go
+          </Button>
+        </div>
+      )}
+
+      {recentPaths.length > 0 && (
+        <div className="flex flex-wrap gap-1">
+          {recentPaths.map((path) => (
+            <button key={path} type="button" onClick={() => goTo(path)} className="max-w-full">
+              <Chip variant="outline" tone="muted" className="max-w-full">
+                <TruncatedText value={path} />
+              </Chip>
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div
+        role="group"
+        aria-label="Remote directories"
+        tabIndex={0}
+        onKeyDown={handleListKeyDown}
+        className="h-44 overflow-y-auto rounded border border-border bg-muted/20 outline-none focus-visible:ring-1 focus-visible:ring-ring"
+      >
         {state.status === "loading" && (
           <div className="sticky top-0 z-10 flex items-center gap-2 border-b border-border bg-surface-1/95 px-2 py-1.5 font-mono text-micro backdrop-blur-sm">
             <Loader2 className="size-3 shrink-0 animate-spin text-subtle-foreground" />
@@ -151,16 +230,19 @@ export function RemoteFolderPicker({ host, value, onChange }: Props) {
 
         {state.status !== "idle" && (
           <ul className={cn("p-1", isTransient && "pointer-events-none opacity-40")}>
-            {browsePath !== "/" && browsePath !== "~" && (
-              <DirEntry name=".." onNavigate={() => navigate("..")} />
-            )}
+            {canAscend(browsePath) && <DirEntry name=".." onNavigate={() => navigate("..")} />}
             {dirs.length === 0 && (
               <li className="px-2 py-1.5 font-mono text-micro text-subtle-foreground">
                 no subdirectories
               </li>
             )}
-            {dirs.map((dir) => (
-              <DirEntry key={dir} name={dir} onNavigate={() => navigate(dir)} />
+            {dirs.map((dir, index) => (
+              <DirEntry
+                key={dir}
+                name={dir}
+                onNavigate={() => navigate(dir)}
+                selected={index === selectedIndex}
+              />
             ))}
           </ul>
         )}

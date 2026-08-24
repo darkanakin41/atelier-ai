@@ -204,6 +204,11 @@ vi.mock("@/store/sshHosts", () => ({
     sel({ load: vi.fn(), hosts: [] }),
 }));
 
+vi.mock("@/store/remoteBrowsePaths", () => ({
+  useRemoteBrowsePaths: (sel: (s: { load: ReturnType<typeof vi.fn>; paths: Record<string, string[]> }) => unknown) =>
+    sel({ load: vi.fn(), paths: {} }),
+}));
+
 vi.mock("@/lib/useNotificationWatcher", () => ({ useNotificationWatcher: vi.fn() }));
 vi.mock("@/lib/globalStatusListener", () => ({ useGlobalStatusListener: vi.fn() }));
 vi.mock("@/lib/globalExitListener", () => ({ useGlobalExitListener: vi.fn() }));

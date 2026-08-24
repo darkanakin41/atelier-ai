@@ -1,14 +1,25 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 
+const mockRemoteBrowsePathsState = vi.hoisted(() => ({
+  paths: {} as Record<string, string[]>,
+  record: vi.fn(),
+}));
+vi.mock("@/store/remoteBrowsePaths", () => ({
+  useRemoteBrowsePaths: (sel: (s: typeof mockRemoteBrowsePathsState) => unknown) =>
+    sel(mockRemoteBrowsePathsState),
+}));
+
 import { RemoteFolderPicker } from "./RemoteFolderPicker";
 
 beforeEach(() => {
   invoke.mockReset();
+  mockRemoteBrowsePathsState.paths = {};
+  mockRemoteBrowsePathsState.record.mockReset();
 });
 
 describe("RemoteFolderPicker", () => {
@@ -33,8 +44,9 @@ describe("RemoteFolderPicker", () => {
     await userEvent.click(projects);
 
     // Previous entry stays in the DOM (dimmed via the disabled list wrapper),
-    // not blanked out while the second request is in flight.
-    expect(screen.getByText("projects")).toBeInTheDocument();
+    // not blanked out while the second request is in flight. Scoped to the
+    // directory list since the breadcrumb now also renders a "projects" segment.
+    expect(within(screen.getByRole("group", { name: "Remote directories" })).getByText("projects")).toBeInTheDocument();
     expect(screen.getByText(/listing/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
 
@@ -54,6 +66,27 @@ describe("RemoteFolderPicker", () => {
 
     expect(await screen.findByText("projects")).toBeInTheDocument();
     expect(invoke).toHaveBeenCalledTimes(2);
+  });
+
+  it("resets the keyboard selection back to the first entry after a retry", async () => {
+    const user = userEvent.setup();
+    invoke.mockResolvedValueOnce(["alpha", "beta"]).mockRejectedValueOnce(new Error("boom"));
+    render(<RemoteFolderPicker host="box" value="~" onChange={vi.fn()} />);
+    const group = await screen.findByRole("group", { name: "Remote directories" });
+    group.focus();
+    await screen.findByRole("button", { name: "alpha" });
+
+    await user.click(screen.getByRole("button", { name: "alpha" }));
+    await screen.findByRole("button", { name: "Retry" });
+
+    // Bump the selection past index 0 on the cached (dimmed) listing shown
+    // behind the error banner.
+    await user.keyboard("{ArrowDown}");
+
+    invoke.mockResolvedValueOnce(["only-one"]);
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "only-one" })).toHaveAttribute("aria-current", "true"));
   });
 
   it("cancel reverts to the last known-good listing without re-invoking remote_ls", async () => {
@@ -160,5 +193,171 @@ describe("RemoteFolderPicker", () => {
     expect(screen.getByRole("button", { name: "Use this folder" })).toBeDisabled();
     await waitFor(() => expect(screen.getByText("Error: boom")).toBeInTheDocument());
     expect(screen.getByRole("button", { name: "Use this folder" })).toBeDisabled();
+  });
+
+  it("shows a breadcrumb built from the current path", async () => {
+    invoke.mockResolvedValue(["api"]);
+    render(<RemoteFolderPicker host="box" value="~/work" onChange={vi.fn()} />);
+    await waitFor(() => expect(screen.getByRole("group", { name: "Remote directories" })).toBeInTheDocument());
+    expect(screen.getByText("~")).toBeInTheDocument();
+    expect(screen.getByText("work")).toBeInTheDocument();
+  });
+
+  it("navigates via a breadcrumb segment", async () => {
+    const user = userEvent.setup();
+    invoke.mockResolvedValue(["api"]);
+    render(<RemoteFolderPicker host="box" value="~/work/nested" onChange={vi.fn()} />);
+    await waitFor(() => expect(screen.getByRole("button", { name: "work" })).toBeInTheDocument());
+    invoke.mockClear();
+    await user.click(screen.getByRole("button", { name: "work" }));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("remote_ls", { host: "box", path: "~/work" }));
+  });
+
+  it("does not show a '..' entry at the home directory", async () => {
+    invoke.mockResolvedValue([]);
+    render(<RemoteFolderPicker host="box" value="~" onChange={vi.fn()} />);
+    await waitFor(() => expect(screen.getByText("no subdirectories")).toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: ".." })).not.toBeInTheDocument();
+  });
+
+  it("shows a '..' entry once below the home directory and ascends via it", async () => {
+    const user = userEvent.setup();
+    invoke.mockResolvedValue(["api"]);
+    render(<RemoteFolderPicker host="box" value="~/work" onChange={vi.fn()} />);
+    await waitFor(() => expect(screen.getByRole("button", { name: ".." })).toBeInTheDocument());
+    invoke.mockClear();
+    await user.click(screen.getByRole("button", { name: ".." }));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("remote_ls", { host: "box", path: "~" }));
+  });
+
+  it("hides the raw path input by default and reveals it via the toggle", async () => {
+    const user = userEvent.setup();
+    invoke.mockResolvedValue([]);
+    render(<RemoteFolderPicker host="box" value="~" onChange={vi.fn()} />);
+    await waitFor(() => expect(screen.getByRole("group", { name: "Remote directories" })).toBeInTheDocument());
+    expect(screen.queryByLabelText("Remote folder path")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Type a path" }));
+    expect(screen.getByLabelText("Remote folder path")).toBeInTheDocument();
+  });
+
+  it("commits a typed path on Enter", async () => {
+    const user = userEvent.setup();
+    invoke.mockResolvedValueOnce([]).mockResolvedValueOnce(["etc"]);
+    render(<RemoteFolderPicker host="box" value="~" onChange={vi.fn()} />);
+    await waitFor(() => expect(screen.getByRole("group", { name: "Remote directories" })).toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: "Type a path" }));
+    const input = screen.getByLabelText("Remote folder path");
+    await user.clear(input);
+    await user.type(input, "/srv{Enter}");
+    await waitFor(() => expect(invoke).toHaveBeenLastCalledWith("remote_ls", { host: "box", path: "/srv" }));
+  });
+
+  it("ignores committing a blank or whitespace-only typed path", async () => {
+    const user = userEvent.setup();
+    invoke.mockResolvedValue([]);
+    render(<RemoteFolderPicker host="box" value="~" onChange={vi.fn()} />);
+    await waitFor(() => expect(screen.getByRole("group", { name: "Remote directories" })).toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: "Type a path" }));
+    const input = screen.getByLabelText("Remote folder path");
+    await user.clear(input);
+    invoke.mockClear();
+    await user.type(input, "   {Enter}");
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it("shows recent chips for the host and navigates on click", async () => {
+    const user = userEvent.setup();
+    mockRemoteBrowsePathsState.paths = { box: ["~/projects", "/srv/app"] };
+    invoke.mockResolvedValue([]);
+    render(<RemoteFolderPicker host="box" value="~" onChange={vi.fn()} />);
+    await waitFor(() => expect(screen.getByRole("button", { name: "/srv/app" })).toBeInTheDocument());
+    invoke.mockClear();
+    await user.click(screen.getByRole("button", { name: "/srv/app" }));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("remote_ls", { host: "box", path: "/srv/app" }));
+  });
+
+  it("records the browsed path once a listing succeeds", async () => {
+    invoke.mockResolvedValue(["projects"]);
+    render(<RemoteFolderPicker host="box" value="~" onChange={vi.fn()} />);
+    await waitFor(() => expect(mockRemoteBrowsePathsState.record).toHaveBeenCalledWith("box", "~"));
+  });
+
+  describe("keyboard navigation", () => {
+    async function renderWithTwoDirs(onChange = vi.fn()) {
+      const user = userEvent.setup();
+      invoke.mockResolvedValue(["alpha", "beta"]);
+      render(<RemoteFolderPicker host="box" value="~" onChange={onChange} />);
+      const listbox = await screen.findByRole("group", { name: "Remote directories" });
+      listbox.focus();
+      await waitFor(() => expect(screen.getByRole("button", { name: "alpha" })).toBeInTheDocument());
+      return { user, listbox, onChange };
+    }
+
+    it("moves the selection down and up with arrow keys", async () => {
+      const { user } = await renderWithTwoDirs();
+      expect(screen.getByRole("button", { name: "alpha" })).toHaveAttribute("aria-current", "true");
+      expect(screen.getByRole("button", { name: "beta" })).not.toHaveAttribute("aria-current");
+      await user.keyboard("{ArrowDown}");
+      expect(screen.getByRole("button", { name: "beta" })).toHaveAttribute("aria-current", "true");
+      expect(screen.getByRole("button", { name: "alpha" })).not.toHaveAttribute("aria-current");
+      await user.keyboard("{ArrowUp}");
+      expect(screen.getByRole("button", { name: "alpha" })).toHaveAttribute("aria-current", "true");
+    });
+
+    it("descends into the selected directory on ArrowRight", async () => {
+      const { user } = await renderWithTwoDirs();
+      invoke.mockClear();
+      invoke.mockResolvedValueOnce(["nested"]);
+      await user.keyboard("{ArrowRight}");
+      await waitFor(() => expect(invoke).toHaveBeenCalledWith("remote_ls", { host: "box", path: "~/alpha" }));
+    });
+
+    it("descends into the selected directory on Enter", async () => {
+      const { user } = await renderWithTwoDirs();
+      invoke.mockClear();
+      invoke.mockResolvedValueOnce(["nested"]);
+      await user.keyboard("{Enter}");
+      await waitFor(() => expect(invoke).toHaveBeenCalledWith("remote_ls", { host: "box", path: "~/alpha" }));
+    });
+
+    it("ascends on Backspace when possible", async () => {
+      const user = userEvent.setup();
+      invoke.mockResolvedValueOnce(["alpha"]).mockResolvedValueOnce(["projects"]);
+      render(<RemoteFolderPicker host="box" value="~/alpha" onChange={vi.fn()} />);
+      const listbox = await screen.findByRole("group", { name: "Remote directories" });
+      listbox.focus();
+      await waitFor(() => expect(screen.queryByText(/listing/)).not.toBeInTheDocument());
+      invoke.mockClear();
+      await user.keyboard("{Backspace}");
+      await waitFor(() => expect(invoke).toHaveBeenCalledWith("remote_ls", { host: "box", path: "~" }));
+    });
+
+    it("does not ascend past the home directory", async () => {
+      const { user } = await renderWithTwoDirs();
+      invoke.mockClear();
+      await user.keyboard("{Backspace}");
+      expect(invoke).not.toHaveBeenCalled();
+    });
+
+    it("selects the browsed folder on Ctrl+Enter, same as Use this folder", async () => {
+      const onChange = vi.fn();
+      const { user } = await renderWithTwoDirs(onChange);
+      await user.keyboard("{ArrowDown}");
+      await user.keyboard("{Control>}{Enter}{/Control}");
+      expect(onChange).toHaveBeenCalledWith("~");
+    });
+
+    it("does not select on Ctrl+Enter while the listing is errored", async () => {
+      const user = userEvent.setup();
+      const onChange = vi.fn();
+      invoke.mockRejectedValueOnce(new Error("boom"));
+      render(<RemoteFolderPicker host="box" value="~" onChange={onChange} />);
+      const group = await screen.findByRole("group", { name: "Remote directories" });
+      await screen.findByRole("button", { name: "Retry" });
+      group.focus();
+
+      await user.keyboard("{Control>}{Enter}{/Control}");
+      expect(onChange).not.toHaveBeenCalled();
+    });
   });
 });
