@@ -1,3 +1,13 @@
+## [2.12.10](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.12.9...v2.12.10) (2026-08-24)
+
+### Bug Fixes
+
+* **preview:** label Attach to AI with its resolved target pane ([03eba01](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/03eba0100bcf6f987757b2bcb556c563660496ec))
+
+### Documentation
+
+* **changelog:** sync v2.12.9 [skip ci] ([d5db761](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/d5db7612376cd69cf6e124122c4c56c5351ec43c))
+
 ## [2.12.9](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.12.8...v2.12.9) (2026-08-24)
 
 ### Bug Fixes
