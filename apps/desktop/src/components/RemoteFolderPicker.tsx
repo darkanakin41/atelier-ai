@@ -38,7 +38,6 @@ export function RemoteFolderPicker({ host, value, onChange }: Props) {
       .then((dirs) => {
         if (controller.signal.aborted) return;
         setState({ status: "ok", dirs });
-        onChange(browsePath);
       })
       .catch((err) => {
         if (controller.signal.aborted) return;
@@ -110,12 +109,22 @@ export function RemoteFolderPicker({ host, value, onChange }: Props) {
         )}
       </div>
 
-      {value && (
-        <div className="flex items-center gap-1.5">
-          <FolderOpen className="size-3 shrink-0" style={{ color: "var(--pulse)" }} />
-          <span className="truncate font-mono text-micro text-muted-foreground">{value}</span>
-        </div>
-      )}
+      <div className="flex items-center gap-1.5">
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={state.status !== "ok"}
+          onClick={() => onChange(browsePath)}
+        >
+          Use this folder
+        </Button>
+        {value && (
+          <div className="flex min-w-0 items-center gap-1.5">
+            <FolderOpen className="size-3 shrink-0" style={{ color: "var(--pulse)" }} />
+            <span className="truncate font-mono text-micro text-muted-foreground">{value}</span>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
