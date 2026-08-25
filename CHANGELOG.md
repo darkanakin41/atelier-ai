@@ -1,3 +1,17 @@
+## [2.19.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.18.1...v2.19.0) (2026-08-25)
+
+### Features
+
+* **desktop:** full-width project screen with collapsible env/launch sections ([300df76](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/300df76cc6d81b98af453db8659c1d9c2ffb7939))
+
+### Documentation
+
+* **changelog:** sync v2.18.1 [skip ci] ([a32279e](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/a32279e79b44fde86255e6e61f22ce6a80237caa))
+
+### Code Refactors
+
+* **desktop:** audit-driven layout and grouping fixes on project screen ([479e214](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/479e214246576dee786cb56d1eafe8f367799d31))
+
 ## [2.18.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.18.0...v2.18.1) (2026-08-25)
 
 ### Bug Fixes
