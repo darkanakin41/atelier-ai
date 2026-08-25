@@ -259,7 +259,7 @@ export function buildCommand(
       // a shell-parsed context.
       args: buildSshWrapArgs(
         remoteHost,
-        remoteBashScript(`${prefix}cd '${escapeSingleQuotes(folder)}' && ${REMOTE_OSC_PROLOGUE} && ${remoteLine}`, true),
+        remoteBashScript(`${prefix}cd ${remotePathArg(folder)} && ${REMOTE_OSC_PROLOGUE} && ${remoteLine}`, true),
         { interactive: true },
       ),
       cwd: undefined,
@@ -295,7 +295,7 @@ export function buildTerminalCommand(folder: string, remoteHost?: string): Comma
       command: "ssh",
       args: buildSshWrapArgs(
         remoteHost,
-        remoteBashScript(`cd '${escapeSingleQuotes(folder)}' && ${REMOTE_OSC_PROLOGUE} && exec $SHELL -l`),
+        remoteBashScript(`cd ${remotePathArg(folder)} && ${REMOTE_OSC_PROLOGUE} && exec $SHELL -l`),
         { interactive: true },
       ),
       cwd: undefined,
@@ -309,6 +309,18 @@ export function buildTerminalCommand(folder: string, remoteHost?: string): Comma
 
 export function escapeSingleQuotes(value: string): string {
   return value.replace(/'/g, "'\\''");
+}
+
+// TS counterpart of the Rust `remote_path_arg` helper (src-tauri/src/commands/ssh.rs):
+// a shell-safe argument expression for a remote path, expanding a leading `~` via the
+// remote's own $HOME instead of relying on the shell's tilde expansion — which
+// single-quoting `path` (needed to prevent injection) would otherwise suppress.
+// RemoteFolderPicker defaults to (and can produce) a `~`-relative folder, so every
+// `cd '${folder}'` built from it needs this instead of a plain escape+quote.
+export function remotePathArg(path: string): string {
+  if (path === "~") return `"$HOME"`;
+  if (path.startsWith("~/")) return `"$HOME"/'${escapeSingleQuotes(path.slice(2))}'`;
+  return `'${escapeSingleQuotes(path)}'`;
 }
 
 // bash -l sources the login profile (~/.profile, ~/.bash_profile) so PATH

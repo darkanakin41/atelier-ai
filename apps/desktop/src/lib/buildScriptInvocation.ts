@@ -1,4 +1,4 @@
-import { buildSshWrapArgs, escapeSingleQuotes, remoteBashScript } from "@/lib/agents";
+import { buildSshWrapArgs, remoteBashScript, remotePathArg } from "@/lib/agents";
 import type { PaneCommandSpec } from "@/lib/workspaceTypes";
 import type { RunConfig } from "@/lib/npmScripts";
 
@@ -23,7 +23,7 @@ export function buildScriptInvocation(
       // agents.ts's buildCommand/buildTerminalCommand already apply.
       args: buildSshWrapArgs(
         remoteHost,
-        remoteBashScript(`cd '${escapeSingleQuotes(folder)}' && ${invocation}`, true),
+        remoteBashScript(`cd ${remotePathArg(folder)} && ${invocation}`, true),
         { interactive: true },
       ),
       cwd: undefined,

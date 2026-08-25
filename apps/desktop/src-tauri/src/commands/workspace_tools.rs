@@ -1,4 +1,4 @@
-use crate::commands::ssh::{check_ssh_output, shell_escape, shell_quote, ssh_exec};
+use crate::commands::ssh::{check_ssh_output, remote_path_arg, shell_quote, ssh_exec};
 use crate::AppError;
 use serde::Serialize;
 use std::collections::HashSet;
@@ -98,8 +98,7 @@ fn collect_remote_makefile_targets(
         if !visited.insert(path.clone()) {
             continue;
         }
-        let safe = shell_escape(&path);
-        let Ok(out) = ssh_exec(host, &format!("cat '{}' 2>/dev/null", safe)).output()
+        let Ok(out) = ssh_exec(host, &format!("cat {} 2>/dev/null", remote_path_arg(&path))).output()
         else { continue };
         if out.status.success() {
             let inc_content = String::from_utf8_lossy(&out.stdout).to_string();
@@ -182,10 +181,9 @@ pub async fn read_make_targets(folder: String) -> Vec<String> {
 }
 
 fn read_remote_npm_scripts_blocking(host: &str, folder: &str) -> Result<NpmScriptsResult, AppError> {
-    let safe = shell_escape(folder);
+    let f = remote_path_arg(folder);
     let cmd = format!(
-        "pm=npm; [ -f '{f}/pnpm-lock.yaml' ] && pm=pnpm; [ -f '{f}/yarn.lock' ] && pm=yarn; echo \"$pm\"; cat '{f}/package.json' 2>/dev/null || echo '{{}}'",
-        f = safe
+        "pm=npm; [ -f {f}/pnpm-lock.yaml ] && pm=pnpm; [ -f {f}/yarn.lock ] && pm=yarn; echo \"$pm\"; cat {f}/package.json 2>/dev/null || echo '{{}}'"
     );
     let output = ssh_exec(host, &cmd).output().map_err(AppError::io)?;
     check_ssh_output(&output).map_err(AppError::ssh)?;
@@ -211,8 +209,7 @@ pub async fn read_remote_npm_scripts(host: String, folder: String) -> Result<Npm
 }
 
 fn read_remote_make_targets_blocking(host: &str, folder: &str) -> Result<Vec<String>, AppError> {
-    let safe = shell_escape(folder);
-    let output = ssh_exec(host, &format!("cat '{}/Makefile' 2>/dev/null", safe))
+    let output = ssh_exec(host, &format!("cat {}/Makefile 2>/dev/null", remote_path_arg(folder)))
         .output()
         .map_err(AppError::io)?;
     check_ssh_output(&output).map_err(AppError::ssh)?;
@@ -220,7 +217,7 @@ fn read_remote_make_targets_blocking(host: &str, folder: &str) -> Result<Vec<Str
     let content = String::from_utf8_lossy(&output.stdout);
     let mut visited = HashSet::new();
     visited.insert(format!("{}/Makefile", folder.trim_end_matches('/')));
-    let mut targets = collect_remote_makefile_targets(host, &safe, &content, &mut visited);
+    let mut targets = collect_remote_makefile_targets(host, folder, &content, &mut visited);
     targets.sort();
     targets.dedup();
     Ok(targets)
@@ -371,8 +368,7 @@ pub async fn read_git_repo_info(folder: String) -> GitRepoInfo {
 }
 
 fn read_remote_git_status_inner(host: &str, folder: &str) -> Result<std::collections::HashMap<String, String>, AppError> {
-    let safe = shell_escape(folder);
-    let output = ssh_exec(host, &format!("git -C '{}' status --porcelain 2>/dev/null", safe))
+    let output = ssh_exec(host, &format!("git -C {} status --porcelain 2>/dev/null", remote_path_arg(folder)))
         .output()
         .map_err(AppError::io)?;
     Ok(parse_git_status(&output.stdout))
@@ -459,10 +455,12 @@ pub async fn list_workspace_files(folder: String) -> Vec<String> {
 }
 
 fn read_remote_workspace_files_inner(host: &str, folder: &str) -> Result<Vec<String>, AppError> {
-    let safe = shell_escape(folder);
     let output = ssh_exec(
         host,
-        &format!("git -C '{}' ls-files -z --cached --others --exclude-standard 2>/dev/null", safe),
+        &format!(
+            "git -C {} ls-files -z --cached --others --exclude-standard 2>/dev/null",
+            remote_path_arg(folder)
+        ),
     )
     .output()
     .map_err(AppError::io)?;
@@ -675,13 +673,13 @@ const EMPTY_TREE_SHA: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 // branch) so the diff base always names a valid tree-ish; `--cached` already
 // handles an unborn branch correctly on its own.
 fn build_remote_diff_command(folder: &str, scope: &str) -> String {
-    let safe = shell_escape(folder);
+    let safe = remote_path_arg(folder);
     match scope {
-        "staged" => format!("git -C '{safe}' diff --cached --no-color -U3 -- ."),
-        "unstaged" => format!("git -C '{safe}' diff --no-color -U3 -- ."),
+        "staged" => format!("git -C {safe} diff --cached --no-color -U3 -- ."),
+        "unstaged" => format!("git -C {safe} diff --no-color -U3 -- ."),
         _ => format!(
-            "ref=$(git -C '{safe}' rev-parse -q --verify HEAD || echo {EMPTY_TREE_SHA}); \
-             git -C '{safe}' diff \"$ref\" --no-color -U3 -- ."
+            "ref=$(git -C {safe} rev-parse -q --verify HEAD || echo {EMPTY_TREE_SHA}); \
+             git -C {safe} diff \"$ref\" --no-color -U3 -- ."
         ),
     }
 }
@@ -710,13 +708,13 @@ const UNTRACKED_FILE_CAP_BYTES: u32 = 256 * 1024;
 // `while` loop's own (always-zero) exit status. `base64 | tr -d '\n'` avoids
 // GNU coreutils' `-w0`, which BSD/macOS `base64` doesn't support.
 fn build_remote_untracked_command(folder: &str) -> String {
-    let safe = shell_escape(folder);
+    let safe = remote_path_arg(folder);
     let script = format!(
         "set -o pipefail; \
-         git -C '{safe}' ls-files -z --others --exclude-standard | \
+         git -C {safe} ls-files -z --others --exclude-standard | \
          while IFS= read -r -d '' f; do \
              printf '===ATELIER_FILE===\\n%s\\n' \"$f\"; \
-             head -c {cap} -- '{safe}'/\"$f\" | base64 | tr -d '\\n'; \
+             head -c {cap} -- {safe}/\"$f\" | base64 | tr -d '\\n'; \
              printf '\\n===ATELIER_END===\\n'; \
          done",
         cap = UNTRACKED_FILE_CAP_BYTES,
@@ -1465,6 +1463,12 @@ rename to new_name.txt
     }
 
     #[test]
+    fn build_remote_diff_command_expands_a_tilde_folder() {
+        let cmd = build_remote_diff_command("~/projects/api", "unstaged");
+        assert!(cmd.contains("git -C \"$HOME\"/'projects/api' diff --no-color -U3 -- ."));
+    }
+
+    #[test]
     fn build_remote_untracked_command_runs_under_bash_with_pipefail() {
         let cmd = build_remote_untracked_command("/repo");
         assert!(cmd.starts_with("bash -c "));
@@ -1486,6 +1490,20 @@ rename to new_name.txt
     fn build_remote_untracked_command_caps_bytes_read_per_file() {
         let cmd = build_remote_untracked_command("/repo");
         assert!(cmd.contains(&format!("head -c {}", UNTRACKED_FILE_CAP_BYTES)));
+    }
+
+    #[test]
+    fn build_remote_untracked_command_expands_a_tilde_folder() {
+        // Undo the outer `bash -c '...'` quoting (shell_escape's `'` -> `'\''`
+        // round-trips exactly) to get back the raw inner script, proving $HOME
+        // survives the nesting rather than getting quoted into literal text —
+        // the concern with embedding remote_path_arg's output inside a script
+        // that itself passes through shell_quote.
+        let cmd = build_remote_untracked_command("~/projects");
+        let quoted = cmd.strip_prefix("bash -c '").and_then(|s| s.strip_suffix('\'')).expect("bash -c '...' wrapper");
+        let script = quoted.replace("'\\''", "'");
+        assert!(script.contains("git -C \"$HOME\"/'projects' ls-files -z --others --exclude-standard"));
+        assert!(script.contains(&format!("head -c {UNTRACKED_FILE_CAP_BYTES} -- \"$HOME\"/'projects'/\"$f\"")));
     }
 
     #[test]
