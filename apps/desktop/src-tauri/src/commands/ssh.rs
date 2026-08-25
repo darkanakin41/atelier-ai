@@ -4,6 +4,7 @@ use std::io::Read;
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -76,7 +77,7 @@ fn control_master_args(control_path: &Path) -> [String; 4] {
 /// be created (e.g. a platform/path without AF_UNIX support). It does NOT
 /// degrade gracefully if the path exists but isn't a valid socket (a stale
 /// file, or Win32-OpenSSH AF_UNIX flakiness) — callers must handle that case
-/// themselves (see `remote_ls_blocking`'s stale-socket retry, #417).
+/// themselves (see `remote_ls_blocking`'s plain-connection fallback, #419).
 pub fn ssh_exec_multiplexed(host: &str, remote_cmd: &str, control_path: &Path) -> Command {
     let control_opt = control_path_opt(control_path);
     ssh_exec_opts(
@@ -423,16 +424,32 @@ fn parse_remote_ls_output(output: &Output, host: &str) -> Result<Vec<String>, St
 /// Matches only on `getsockname failed` (ssh's own local diagnostic), not the
 /// generic `not a socket` errno suffix — `stderr` also carries the *remote*
 /// command's output verbatim, so a looser match could be tripped by the
-/// remote host and trigger an unwarranted control-socket deletion + retry.
+/// remote host and permanently disable multiplexing process-wide (see
+/// `MULTIPLEXING_BROKEN`), not just cost one unwarranted retry.
 fn is_stale_control_socket_error(stderr: &str) -> bool {
     stderr.to_lowercase().contains("getsockname failed")
 }
+
+/// Set once `is_stale_control_socket_error` fires, so later `remote_ls` calls
+/// skip the multiplexed attempt outright instead of paying for a guaranteed-
+/// failing ssh spawn on every navigation click — the same `getsockname
+/// failed` diagnostic covers both a one-off stale file (multiplexing would
+/// work again next time) and an ssh install where AF_UNIX ControlMaster
+/// sockets never work at all, and there's no way to tell those apart from
+/// the error text alone. Process-lifetime, not per-host: the failure is a
+/// property of the local ssh install, not the remote (see #419).
+static MULTIPLEXING_BROKEN: AtomicBool = AtomicBool::new(false);
 
 fn remote_ls_blocking(host: &str, path: &str) -> Result<Vec<String>, String> {
     let remote_cmd = format!(
         "find '{}' -maxdepth 1 -mindepth 1 -type d -printf '%P\\n'",
         shell_escape(path)
     );
+
+    if MULTIPLEXING_BROKEN.load(Ordering::Relaxed) {
+        let output = ssh_exec(host, &remote_cmd).output().map_err(|e| e.to_string())?;
+        return parse_remote_ls_output(&output, host);
+    }
 
     // Multiplexed against a per-host control socket, so repeated navigation
     // clicks while browsing reuse one TCP/auth handshake instead of paying
@@ -443,16 +460,12 @@ fn remote_ls_blocking(host: &str, path: &str) -> Result<Vec<String>, String> {
         .map_err(|e| e.to_string())?;
 
     if !output.status.success() && is_stale_control_socket_error(&String::from_utf8_lossy(&output.stderr)) {
-        // The control socket is stale rather than absent — clear it and retry
-        // multiplexed (the path is free now, so multiplexing can succeed).
-        // If it can't be removed, fall back to a plain connection instead of
-        // retrying multiplexed against the same broken path (see #417).
-        let output = if std::fs::remove_file(&control_path).is_ok() {
-            ssh_exec_multiplexed(host, &remote_cmd, &control_path).output()
-        } else {
-            ssh_exec(host, &remote_cmd).output()
-        }
-        .map_err(|e| e.to_string())?;
+        // Always fall back to a plain connection: retrying multiplexed can't
+        // be assumed to help, since the error text can't distinguish a
+        // one-off stale file from an install where multiplexing never works.
+        MULTIPLEXING_BROKEN.store(true, Ordering::Relaxed);
+        let _ = std::fs::remove_file(&control_path);
+        let output = ssh_exec(host, &remote_cmd).output().map_err(|e| e.to_string())?;
         return parse_remote_ls_output(&output, host);
     }
 
