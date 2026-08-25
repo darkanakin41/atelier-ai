@@ -17,6 +17,12 @@ vi.mock("@/store/commandPalette", () => ({
   useCommandPaletteStore: { getState: () => mockPaletteStore },
 }));
 
+const paneFocusApi = vi.hoisted(() => ({ focusActivePane: vi.fn() }));
+vi.mock("@/lib/paneFocusRegistry", () => ({
+  focusActivePane: paneFocusApi.focusActivePane,
+  registerPaneFocus: vi.fn(() => vi.fn()),
+}));
+
 function makeOptions(overrides: Partial<Parameters<typeof useGlobalShortcuts>[0]> = {}) {
   return {
     activeId: "ws1" as string | undefined,
@@ -51,6 +57,7 @@ describe("useGlobalShortcuts", () => {
     options = makeOptions();
     mockStore.layouts = {};
     mockPaletteStore.isOpen = false;
+    paneFocusApi.focusActivePane.mockClear();
   });
 
   function render() {
@@ -224,13 +231,10 @@ describe("useGlobalShortcuts", () => {
     });
 
     it("does not focus the active session's terminal on Escape", () => {
-      const dispatchSpy = vi.spyOn(window, "dispatchEvent");
       const { result } = render();
       const handled = result.current(new KeyboardEvent("keydown", { key: "Escape" }));
       expect(handled).toBe(false);
-      const dispatched = dispatchSpy.mock.calls.map((c: unknown[]) => (c[0] as Event).type);
-      expect(dispatched.some((t: string) => t.startsWith("focus-terminal:"))).toBe(false);
-      dispatchSpy.mockRestore();
+      expect(paneFocusApi.focusActivePane).not.toHaveBeenCalled();
     });
 
     it("does not add a new session on Ctrl+Shift+T", () => {
@@ -275,14 +279,11 @@ describe("useGlobalShortcuts", () => {
     it("returns to the workspace view instead of focusing the hidden terminal", () => {
       options.isDashboardView = true;
       options.canLaunchHere = false;
-      const dispatchSpy = vi.spyOn(window, "dispatchEvent");
       const { result } = render();
       const handled = result.current(new KeyboardEvent("keydown", { key: "Escape" }));
       expect(handled).toBe(true);
       expect(options.closeMainView).toHaveBeenCalledOnce();
-      const dispatched = dispatchSpy.mock.calls.map((c: unknown[]) => (c[0] as Event).type);
-      expect(dispatched.some((t: string) => t.startsWith("focus-terminal:"))).toBe(false);
-      dispatchSpy.mockRestore();
+      expect(paneFocusApi.focusActivePane).not.toHaveBeenCalled();
     });
 
     it("is a no-op when there is no active workspace to return to", () => {
@@ -297,23 +298,12 @@ describe("useGlobalShortcuts", () => {
   });
 
   describe("Escape focuses the active session's terminal", () => {
-    let dispatchSpy: ReturnType<typeof vi.spyOn>;
-
-    beforeEach(() => {
-      dispatchSpy = vi.spyOn(window, "dispatchEvent");
-    });
-
-    afterEach(() => {
-      dispatchSpy.mockRestore();
-    });
-
-    it("dispatches focus-terminal for the active layout's session", () => {
+    it("focuses the active layout's session", () => {
       mockStore.layouts = { ws1: { activeSessionId: "s1" } };
       const { result } = render();
       const handled = result.current(new KeyboardEvent("keydown", { key: "Escape" }));
       expect(handled).toBe(true);
-      const dispatched = dispatchSpy.mock.calls.map((c: unknown[]) => (c[0] as Event).type);
-      expect(dispatched).toContain("focus-terminal:s1");
+      expect(paneFocusApi.focusActivePane).toHaveBeenCalledWith("s1");
     });
 
     it("is a no-op when the active layout has no active session", () => {
@@ -321,8 +311,7 @@ describe("useGlobalShortcuts", () => {
       const { result } = render();
       const handled = result.current(new KeyboardEvent("keydown", { key: "Escape" }));
       expect(handled).toBe(false);
-      const dispatched = dispatchSpy.mock.calls.map((c: unknown[]) => (c[0] as Event).type);
-      expect(dispatched.some((t: string) => t.startsWith("focus-terminal:"))).toBe(false);
+      expect(paneFocusApi.focusActivePane).not.toHaveBeenCalled();
     });
 
     it("reads the active layout fresh, using a session added after the hook was set up", () => {
@@ -336,9 +325,8 @@ describe("useGlobalShortcuts", () => {
       mockStore.layouts = { ws1: { activeSessionId: "s2" } };
 
       result.current(new KeyboardEvent("keydown", { key: "Escape" }));
-      const dispatched = dispatchSpy.mock.calls.map((c: unknown[]) => (c[0] as Event).type);
-      expect(dispatched).toContain("focus-terminal:s2");
-      expect(dispatched).not.toContain("focus-terminal:s1");
+      expect(paneFocusApi.focusActivePane).toHaveBeenCalledWith("s2");
+      expect(paneFocusApi.focusActivePane).not.toHaveBeenCalledWith("s1");
     });
   });
 
@@ -467,15 +455,11 @@ describe("useGlobalShortcuts", () => {
       document.body.appendChild(overlay);
 
       mockStore.layouts = { ws1: { activeSessionId: "s1" } };
-      const dispatchSpy = vi.spyOn(window, "dispatchEvent");
       const { result } = render();
       const handled = result.current(new KeyboardEvent("keydown", { key: "Escape" }));
 
       expect(handled).toBe(false);
-      const dispatched = dispatchSpy.mock.calls.map((c: unknown[]) => (c[0] as Event).type);
-      expect(dispatched.some((t: string) => t.startsWith("focus-terminal:"))).toBe(false);
-
-      dispatchSpy.mockRestore();
+      expect(paneFocusApi.focusActivePane).not.toHaveBeenCalled();
     });
 
     it.each(overlayRoles)("'?' does not open the shortcuts modal while a %s is open", (role) => {
@@ -498,15 +482,11 @@ describe("useGlobalShortcuts", () => {
       document.body.appendChild(overlay);
 
       mockStore.layouts = { ws1: { activeSessionId: "s1" } };
-      const dispatchSpy = vi.spyOn(window, "dispatchEvent");
       const { result } = render();
       const handled = result.current(new KeyboardEvent("keydown", { key: "Escape" }));
 
       expect(handled).toBe(true);
-      const dispatched = dispatchSpy.mock.calls.map((c: unknown[]) => (c[0] as Event).type);
-      expect(dispatched).toContain("focus-terminal:s1");
-
-      dispatchSpy.mockRestore();
+      expect(paneFocusApi.focusActivePane).toHaveBeenCalledWith("s1");
     });
 
     it("Escape and '?' behave normally once the overlay closes", () => {
@@ -517,14 +497,11 @@ describe("useGlobalShortcuts", () => {
       overlay = undefined;
 
       mockStore.layouts = { ws1: { activeSessionId: "s1" } };
-      const dispatchSpy = vi.spyOn(window, "dispatchEvent");
       const { result } = render();
       const handled = result.current(new KeyboardEvent("keydown", { key: "Escape" }));
 
       expect(handled).toBe(true);
-      const dispatched = dispatchSpy.mock.calls.map((c: unknown[]) => (c[0] as Event).type);
-      expect(dispatched).toContain("focus-terminal:s1");
-      dispatchSpy.mockRestore();
+      expect(paneFocusApi.focusActivePane).toHaveBeenCalledWith("s1");
 
       const handledQuestionMark = result.current(new KeyboardEvent("keydown", { key: "?" }));
       expect(handledQuestionMark).toBe(true);

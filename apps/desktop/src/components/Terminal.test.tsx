@@ -7,6 +7,7 @@ import { RendererPool } from "@/lib/rendererPool";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type { SessionEvent } from "@/lib/sessionStatus";
 import { useSettings } from "@/store/settings";
+import { focusActivePane } from "@/lib/paneFocusRegistry";
 
 type PtyOpts = {
   onFirstOutput?: () => void;
@@ -716,6 +717,28 @@ describe("Terminal insert-text window event", () => {
     });
 
     expect(h.input).not.toHaveBeenCalled();
+  });
+});
+
+describe("Terminal pane focus registry", () => {
+  it("registers a focus handler that focuses xterm and touches the renderer pool", () => {
+    const pool = new RendererPool(16);
+    const touchSpy = vi.spyOn(pool, "touch");
+    render(<Terminal {...baseProps} rendererPool={pool} />);
+
+    focusActivePane("s1");
+
+    expect(h.focus).toHaveBeenCalledOnce();
+    expect(touchSpy).toHaveBeenCalledWith("s1:0");
+  });
+
+  it("unregisters its handler on unmount, so focusActivePane falls back instead", () => {
+    const { unmount } = render(<Terminal {...baseProps} />);
+    unmount();
+
+    focusActivePane("s1");
+
+    expect(h.focus).not.toHaveBeenCalled();
   });
 });
 

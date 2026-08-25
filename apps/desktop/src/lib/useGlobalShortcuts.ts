@@ -2,6 +2,7 @@ import { useCallback, useEffect, type Dispatch, type SetStateAction } from "reac
 import { collectLeaves } from "@/lib/paneTree";
 import { useWorkspaces, type SplitDirection } from "@/store/workspaces";
 import { useCommandPaletteStore } from "@/store/commandPalette";
+import { focusActivePane } from "@/lib/paneFocusRegistry";
 import type { SessionStatus } from "@/lib/sessionStatus";
 
 type UseGlobalShortcutsOptions = {
@@ -76,7 +77,7 @@ export function useGlobalShortcuts({
           return true;
         }
         if (canLaunchHere && activeLayout?.activeSessionId) {
-          window.dispatchEvent(new Event(`focus-terminal:${activeLayout.activeSessionId}`));
+          focusActivePane(activeLayout.activeSessionId);
           return true;
         }
       }

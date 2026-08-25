@@ -267,6 +267,8 @@ export const SessionPane = memo(function SessionPane({
   return (
     <div
       ref={setNodeRef}
+      tabIndex={-1}
+      data-pane-focus-wrapper={session.sessionId}
       style={{
         transform: CSS.Translate.toString(transform),
         ...(ring ? { boxShadow: `inset 0 0 0 1px ${ring.color}, 0 0 8px ${ring.glow}` } : {}),
@@ -555,6 +557,7 @@ export const SessionPane = memo(function SessionPane({
       <div className="min-h-0 flex-1 bg-background p-0.5">
         {session.kind === "file" ? (
           <CodeViewer
+            sessionId={session.sessionId}
             filename={session.name ?? ""}
             path={session.filePath ?? ""}
             remoteHost={remoteHost}

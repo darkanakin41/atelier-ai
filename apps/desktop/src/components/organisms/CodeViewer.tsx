@@ -15,6 +15,7 @@ import { MarkdownHtml } from "@/components/molecules/MarkdownHtml";
 import { CodeSearchBar } from "@/components/molecules/CodeSearchBar";
 import { IconButton } from "@/components/atoms/IconButton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { registerPaneFocus } from "@/lib/paneFocusRegistry";
 
 function highlightCode(hljs: Hljs, content: string, filename: string): string {
   const lang = detectLanguage(filename);
@@ -39,6 +40,7 @@ const MD_VIEW_MODES = [
 const SCROLL_PANE_CLASS = "flex-1 overflow-auto outline-none";
 
 type Props = {
+  sessionId?: string;
   filename: string;
   path: string;
   remoteHost?: string;
@@ -47,7 +49,7 @@ type Props = {
   onWikilinkClick?: (path: string) => void;
 };
 
-export function CodeViewer({ filename, path, remoteHost, hideHeader, onClose, onWikilinkClick }: Props) {
+export function CodeViewer({ sessionId, filename, path, remoteHost, hideHeader, onClose, onWikilinkClick }: Props) {
   const [content, setContent] = useState<string | null>(null);
   const [highlighted, setHighlighted] = useState<string[] | null>(null);
   const [mdHtml, setMdHtml] = useState<string | null>(null);
@@ -90,6 +92,20 @@ export function CodeViewer({ filename, path, remoteHost, hideHeader, onClose, on
   const currentMatchObj = matches.length > 0 ? matches[Math.min(matchIndex, matches.length - 1)] : undefined;
   const currentLine = currentMatchObj?.line;
   const showRendered = mdHtml !== null && mdViewMode === "rendered";
+  // Read fresh inside the focus handler below, which is registered once on
+  // mount — a plain closure over `showRendered` would keep focusing whichever
+  // pane was visible at registration time.
+  const showRenderedRef = useRef(showRendered);
+  useEffect(() => {
+    showRenderedRef.current = showRendered;
+  }, [showRendered]);
+
+  useEffect(() => {
+    if (!sessionId) return;
+    return registerPaneFocus(sessionId, () => {
+      (showRenderedRef.current ? mdScrollRef : parentRef).current?.focus();
+    });
+  }, [sessionId]);
 
   useEffect(() => {
     if (showRendered || currentLine === undefined) return;

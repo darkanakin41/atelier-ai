@@ -209,6 +209,12 @@ vi.mock("@/store/remoteBrowsePaths", () => ({
     sel({ load: vi.fn(), paths: {} }),
 }));
 
+const paneFocusApi = vi.hoisted(() => ({ focusActivePane: vi.fn() }));
+vi.mock("@/lib/paneFocusRegistry", () => ({
+  focusActivePane: paneFocusApi.focusActivePane,
+  registerPaneFocus: vi.fn(() => vi.fn()),
+}));
+
 vi.mock("@/lib/useNotificationWatcher", () => ({ useNotificationWatcher: vi.fn() }));
 vi.mock("@/lib/globalStatusListener", () => ({ useGlobalStatusListener: vi.fn() }));
 vi.mock("@/lib/globalExitListener", () => ({ useGlobalExitListener: vi.fn() }));
@@ -374,6 +380,7 @@ const OPENCODE_WB = { id: "ws3", type: "workbench" as const, name: "OC WB", fold
 const LAYOUT = { activeSessionId: "s1", root: undefined };
 
 beforeEach(() => {
+  paneFocusApi.focusActivePane.mockReset();
   mockStore.addSession.mockReset();
   mockStore.create.mockReset();
   mockStore.open.mockReset();
@@ -730,17 +737,14 @@ describe("resize mode", () => {
     expect(screen.getByTestId("pane-tree-container")).not.toHaveAttribute("inert");
   });
 
-  it("dispatches focus-terminal event for active session on Escape while in resize mode", () => {
+  it("focuses the active pane on Escape while in resize mode", () => {
     mockStore.workspaces = [WORKBENCH];
     mockStore.activeId = WORKBENCH.id;
     mockStore.layouts = { [WORKBENCH.id]: { ...LAYOUT, activeSessionId: "s1" } };
-    const spy = vi.fn();
-    window.addEventListener("focus-terminal:s1", spy);
     renderApp();
     fireEvent.keyDown(window, { ctrlKey: true, shiftKey: true, key: "R" });
     fireEvent.keyDown(window, { key: "Escape" });
-    expect(spy).toHaveBeenCalled();
-    window.removeEventListener("focus-terminal:s1", spy);
+    expect(paneFocusApi.focusActivePane).toHaveBeenCalledWith("s1");
   });
 
   it("does not leak the window focus listener when unmounted before onFocusChanged resolves", async () => {
@@ -1787,13 +1791,11 @@ describe("navbar — Settings and version buttons", () => {
     mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
     render(<App />);
     fireEvent.keyDown(window, { ctrlKey: true, shiftKey: true, key: "N" });
-    const dispatchSpy = vi.spyOn(window, "dispatchEvent");
+    paneFocusApi.focusActivePane.mockClear();
 
     commandPaletteApi.props?.onClose();
 
-    const dispatched = dispatchSpy.mock.calls.map((c: unknown[]) => (c[0] as Event).type);
-    expect(dispatched).not.toContain("focus-terminal:s1");
-    dispatchSpy.mockRestore();
+    expect(paneFocusApi.focusActivePane).not.toHaveBeenCalled();
   });
 
   it("focuses the active terminal when the command palette closes over the workspace view", () => {
@@ -1801,13 +1803,11 @@ describe("navbar — Settings and version buttons", () => {
     mockStore.activeId = WORKBENCH.id;
     mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
     render(<App />);
-    const dispatchSpy = vi.spyOn(window, "dispatchEvent");
+    paneFocusApi.focusActivePane.mockClear();
 
     commandPaletteApi.props?.onClose();
 
-    const dispatched = dispatchSpy.mock.calls.map((c: unknown[]) => (c[0] as Event).type);
-    expect(dispatched).toContain("focus-terminal:s1");
-    dispatchSpy.mockRestore();
+    expect(paneFocusApi.focusActivePane).toHaveBeenCalledWith("s1");
   });
 
   it("does not focus the hidden terminal when the shortcuts modal closes over the Dashboard overlay", () => {
@@ -1816,13 +1816,11 @@ describe("navbar — Settings and version buttons", () => {
     mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
     render(<App />);
     fireEvent.keyDown(window, { ctrlKey: true, shiftKey: true, key: "N" });
-    const dispatchSpy = vi.spyOn(window, "dispatchEvent");
+    paneFocusApi.focusActivePane.mockClear();
 
     shortcutsModalApi.props?.onClose();
 
-    const dispatched = dispatchSpy.mock.calls.map((c: unknown[]) => (c[0] as Event).type);
-    expect(dispatched).not.toContain("focus-terminal:s1");
-    dispatchSpy.mockRestore();
+    expect(paneFocusApi.focusActivePane).not.toHaveBeenCalled();
   });
 
   it("focuses the active terminal when the shortcuts modal closes over the workspace view", () => {
@@ -1830,13 +1828,11 @@ describe("navbar — Settings and version buttons", () => {
     mockStore.activeId = WORKBENCH.id;
     mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
     render(<App />);
-    const dispatchSpy = vi.spyOn(window, "dispatchEvent");
+    paneFocusApi.focusActivePane.mockClear();
 
     shortcutsModalApi.props?.onClose();
 
-    const dispatched = dispatchSpy.mock.calls.map((c: unknown[]) => (c[0] as Event).type);
-    expect(dispatched).toContain("focus-terminal:s1");
-    dispatchSpy.mockRestore();
+    expect(paneFocusApi.focusActivePane).toHaveBeenCalledWith("s1");
   });
 
   it("dismisses the Dashboard overlay when a workspace is opened via a path that bypasses App (e.g. NotificationCenter's jump-to)", () => {
@@ -2078,16 +2074,14 @@ describe("toolbar breadcrumb", () => {
     mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("working") } };
     renderApp();
     fireEvent.click(screen.getByText("open-project-p1"));
-    const dispatchSpy = vi.spyOn(window, "dispatchEvent");
+    paneFocusApi.focusActivePane.mockClear();
 
     act(() => {
       projectScreenApi.props?.onClose();
     });
 
-    const dispatched = dispatchSpy.mock.calls.map((c: unknown[]) => (c[0] as Event).type);
-    expect(dispatched).toContain("focus-terminal:s1");
+    expect(paneFocusApi.focusActivePane).toHaveBeenCalledWith("s1");
     expect(screen.queryByTestId("project-screen")).not.toBeInTheDocument();
-    dispatchSpy.mockRestore();
   });
 });
 

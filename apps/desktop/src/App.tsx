@@ -59,6 +59,7 @@ import { useClaudeAccounts } from "@/store/claudeAccounts";
 import { useActiveAccountLabel } from "@/lib/useActiveAccountLabel";
 import { hostKeyFor, hasLiveAgentSessionsOnHost, confirmAccountSwitchIfNeeded } from "@/lib/accountSwitchWarning";
 import { openFolderAsWorkspace } from "@/lib/openFolderWorkspace";
+import { focusActivePane } from "@/lib/paneFocusRegistry";
 import type { LaunchOptions } from "@/lib/agents";
 import { WindowControls } from "@/components/molecules/WindowControls";
 
@@ -232,7 +233,7 @@ function App() {
   // handler, so `mainView.kind` itself hasn't updated yet by the time this runs.
   const focusActiveTerminalIfWorkspace = useCallback(
     (isWorkspaceView: boolean) => {
-      if (isWorkspaceView && activeSessionId) window.dispatchEvent(new Event(`focus-terminal:${activeSessionId}`));
+      if (isWorkspaceView && activeSessionId) focusActivePane(activeSessionId);
     },
     [activeSessionId],
   );
@@ -304,7 +305,7 @@ function App() {
     activeId,
     activeSessionId,
     stepResize,
-    activeSessionId ? () => window.dispatchEvent(new Event(`focus-terminal:${activeSessionId}`)) : undefined,
+    activeSessionId ? () => focusActivePane(activeSessionId) : undefined,
   );
   // Leaving the workspace view (e.g. to the Dashboard overlay) must clear
   // resize mode — its own capture-phase keydown handler (see useResizeMode)
@@ -464,7 +465,7 @@ function App() {
     if (!activeId || !activeSessionId || !isWorkspaceView) return;
 
     const focusActiveTerminal = () => {
-      window.dispatchEvent(new Event(`focus-terminal:${activeSessionId}`));
+      focusActivePane(activeSessionId);
     };
 
     focusActiveTerminal();

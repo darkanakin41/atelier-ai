@@ -34,6 +34,7 @@ import {
 import { useSettings } from "@/store/settings";
 import { readImage, writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { SOFT_NEWLINE, IMAGE_PASTE_TRIGGER, isSoftNewline, isPasteShortcut, consumeAppShortcut } from "@/lib/terminalInput";
+import { registerPaneFocus } from "@/lib/paneFocusRegistry";
 import "@xterm/xterm/css/xterm.css";
 
 // Shared, process-wide budget: the cap must be enforced across ALL mounted
@@ -418,13 +419,13 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     observer.observe(containerRef.current);
 
     const focusHandler = () => { term.focus(); rendererPool.touch(ptyId); };
-    window.addEventListener(`focus-terminal:${sessionId}`, focusHandler);
+    const unregisterPaneFocus = registerPaneFocus(sessionId, focusHandler);
 
     // Named equivalent of dragging a file from the explorer onto this pane
     // (see FileExplorer's "Insert into terminal" action) — the explorer has
     // no direct reference to the active pane's xterm instance, so it reaches
-    // it through this session-scoped event instead, the same way
-    // `focus-terminal:${sessionId}` already does.
+    // it through this session-scoped event instead, the same way the pane
+    // focus registry above resolves a sessionId to its handler.
     const insertTextHandler = (e: Event) => {
       const text = (e as CustomEvent<string>).detail;
       if (text) insertText(text);
@@ -435,7 +436,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       observer.disconnect();
       if (fitFrame !== null) cancelAnimationFrame(fitFrame);
       if (fitTimer !== null) clearTimeout(fitTimer);
-      window.removeEventListener(`focus-terminal:${sessionId}`, focusHandler);
+      unregisterPaneFocus();
       window.removeEventListener(`insert-text:${sessionId}`, insertTextHandler);
       rendererPool.unregister(ptyId);
       osc52Handler.dispose();
