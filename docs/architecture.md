@@ -120,6 +120,12 @@ into the PNG. Two things are load-bearing:
   the sheet widened to `sm:max-w-2xl`) rather than kept, when Annotate is on. The collapsed
   preview shows the raw crop while the marks it hides are still exported, so the toggle reads
   `Annotate (N)` once marks exist — that count is what keeps the collapsed state honest.
+- **Markup is pointer-only (WCAG 2.1.1, #344).** `ScreenshotMarkupCanvas`'s drawing surface
+  has no keyboard equivalent for placing or removing marks — mitigated by annotation being
+  strictly optional (Copy and Attach both work with zero marks), which the sheet says
+  explicitly under the canvas while annotating. The toolbar's Undo/Redo/Clear and the
+  sheet's Copy/Attach/Save Screenshot are ordinary buttons with visible or `aria-label`
+  names, so they stay keyboard-reachable even though freehand drawing itself is not.
 
 ### Desktop backend (`apps/desktop/src-tauri/`)
 
