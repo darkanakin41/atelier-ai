@@ -1,3 +1,13 @@
+## [2.17.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.16.2...v2.17.0) (2026-08-25)
+
+### Features
+
+* **desktop:** Usage view - top-level view, stat tiles, trend chart, workspace rollup ([0e0bb3c](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/0e0bb3cc7c773e1ecb4c5378e33f672c64558cb1))
+
+### Documentation
+
+* **changelog:** sync v2.16.2 [skip ci] ([e66667c](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/e66667c7dc8623df77133f7154ae88f32bb42a25))
+
 ## [2.16.2](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.16.1...v2.16.2) (2026-08-25)
 
 ### Bug Fixes
