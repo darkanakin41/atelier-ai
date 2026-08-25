@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { LazyStore } from "@tauri-apps/plugin-store";
 import { getPersisted, setPersisted } from "@/lib/lazyStorePersist";
 import { removeAndPersist } from "@/lib/removeAndPersist";
-import type { AgentId } from "@/lib/agents";
+import type { AgentId, LaunchOptions } from "@/lib/agents";
 
 export type Project = {
   id: string;
@@ -14,6 +14,12 @@ export type Project = {
   // creating a workspace inside this project.
   folders: string[];
   defaultAgentId: AgentId;
+  // Inherited by every workspace in this project — see
+  // lib/resolveInheritedConfig.ts. A workspace's own env/launchDefaults
+  // override these per key/field; they are resolved at launch time, never
+  // copied onto the workspace.
+  env?: Record<string, string>;
+  launchDefaults?: LaunchOptions;
   createdAt: number;
 };
 
@@ -26,7 +32,10 @@ type State = {
   load: () => Promise<void>;
   create: (input: { name: string; host?: string; folders?: string[]; defaultAgentId: AgentId }) => Promise<string>;
   rename: (id: string, name: string) => Promise<void>;
-  update: (id: string, patch: Partial<Pick<Project, "host" | "defaultAgentId">>) => Promise<void>;
+  update: (
+    id: string,
+    patch: Partial<Pick<Project, "host" | "defaultAgentId" | "env" | "launchDefaults">>,
+  ) => Promise<void>;
   addFolder: (id: string, folder: string) => Promise<void>;
   removeFolder: (id: string, folder: string) => Promise<void>;
   remove: (id: string) => Promise<void>;

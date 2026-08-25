@@ -1,17 +1,20 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { Play, Plus, X } from "lucide-react";
+import { Play } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { IconButton } from "@/components/atoms/IconButton";
 import { CommandField } from "@/components/molecules/CommandField";
+import { EnvVarEditor } from "@/components/molecules/EnvVarEditor";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ConsoleCard } from "@/components/atoms/ConsoleCard";
 import { ConsoleCardHeader } from "@/components/atoms/ConsoleCardHeader";
 import { CONSOLE_ROW_DIVIDER, CONSOLE_ROW_TEXT } from "@/lib/consoleStyles";
 import { Eyebrow } from "@/components/atoms/Eyebrow";
+import { Chip } from "@/components/atoms/Chip";
 import { readAtelierConfig } from "@/lib/atelierConfig";
+import { rowsFromEnv, envFromRows, type EnvRow } from "@/lib/envRows";
+import { resolveInheritedEnv } from "@/lib/resolveInheritedConfig";
 import { useWorkspaces } from "@/store/workspaces";
+import { useProjects } from "@/store/projects";
 
 type Props = {
   workspaceId: string;
@@ -19,20 +22,11 @@ type Props = {
   onRun: (label: string, command: string) => void;
 };
 
-type EnvRow = { key: string; value: string };
-
-function rowsFromEnv(env: Record<string, string> | undefined): EnvRow[] {
-  return Object.entries(env ?? {}).map(([key, value]) => ({ key, value }));
-}
-
-function envFromRows(rows: EnvRow[]): Record<string, string> {
-  return Object.fromEntries(rows.filter((r) => r.key.trim()).map((r) => [r.key.trim(), r.value]));
-}
-
 export function WorkspaceConfigPanel({ workspaceId, folder, onRun }: Props) {
   const workspace = useWorkspaces((s) => s.workspaces.find((w) => w.id === workspaceId));
   const updateConfig = useWorkspaces((s) => s.updateConfig);
   const envEditRequest = useWorkspaces((s) => s.envEditRequest[workspaceId] ?? 0);
+  const project = useProjects((s) => s.projects.find((p) => p.id === workspace?.projectId));
 
   const panelId = useId();
   const [collapsed, setCollapsed] = useState(false);
@@ -110,7 +104,12 @@ export function WorkspaceConfigPanel({ workspaceId, folder, onRun }: Props) {
     { label: "Run", command: workspace.run },
   ].filter((entry): entry is { label: string; command: string } => !!entry.command);
 
-  const envEntries = Object.entries(workspace.env ?? {});
+  const workspaceEnvKeys = new Set(Object.keys(workspace.env ?? {}));
+  const effectiveEnv = resolveInheritedEnv(project?.env, workspace.env);
+  const envEntries = Object.entries(effectiveEnv ?? {});
+
+  const overriddenKeys = new Set(envRows.map((r) => r.key.trim()).filter(Boolean));
+  const inheritedOnlyRows = Object.entries(project?.env ?? {}).filter(([key]) => !overriddenKeys.has(key));
 
   return (
     <ConsoleCard>
@@ -129,47 +128,22 @@ export function WorkspaceConfigPanel({ workspaceId, folder, onRun }: Props) {
                 <Eyebrow size="md" tone="console">
                   Environment variables
                 </Eyebrow>
-                {envRows.map((row, i) => (
-                  <div key={i} className="flex items-center gap-1">
-                    <Input
-                      aria-label="Variable name"
-                      value={row.key}
-                      onChange={(e) =>
-                        setEnvRows((rows) => rows.map((r, ri) => (ri === i ? { ...r, key: e.target.value } : r)))
-                      }
-                      placeholder="KEY"
-                      className="h-6 flex-1 font-mono text-xs"
-                    />
-                    <Input
-                      aria-label="Variable value"
-                      value={row.value}
-                      onChange={(e) =>
-                        setEnvRows((rows) => rows.map((r, ri) => (ri === i ? { ...r, value: e.target.value } : r)))
-                      }
-                      placeholder="value"
-                      className="h-6 flex-1 font-mono text-xs"
-                    />
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <IconButton
-                          icon={X}
-                          label="Remove variable"
-                          size="md"
-                          onClick={() => setEnvRows((rows) => rows.filter((_, ri) => ri !== i))}
-                        />
-                      </TooltipTrigger>
-                      <TooltipContent>Remove variable</TooltipContent>
-                    </Tooltip>
+                <EnvVarEditor rows={envRows} onChange={setEnvRows} />
+                {inheritedOnlyRows.map(([key, value]) => (
+                  <div key={key} className="flex items-center gap-1.5">
+                    <Chip tone="info">From project</Chip>
+                    <p className="flex-1 truncate font-mono text-micro text-muted-foreground" title={`${key}=${value}`}>
+                      {key}=<span className="text-subtle-foreground">{value}</span>
+                    </p>
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      onClick={() => setEnvRows((rows) => [...rows, { key, value }])}
+                    >
+                      Override
+                    </Button>
                   </div>
                 ))}
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  onClick={() => setEnvRows((rows) => [...rows, { key: "", value: "" }])}
-                >
-                  <Plus className="size-3" />
-                  Add variable
-                </Button>
               </div>
 
               <CommandField
@@ -203,13 +177,18 @@ export function WorkspaceConfigPanel({ workspaceId, folder, onRun }: Props) {
               {envEntries.length > 0 && (
                 <div className={cn("flex flex-col gap-0.5 px-3 py-2", CONSOLE_ROW_DIVIDER)}>
                   {envEntries.map(([key, value]) => (
-                    <p
-                      key={key}
-                      className="truncate font-mono text-micro text-muted-foreground"
-                      title={`${key}=${value}`}
-                    >
-                      {key}=<span className="text-subtle-foreground">{value}</span>
-                    </p>
+                    <div key={key} className="flex items-center gap-1.5">
+                      <p
+                        className={cn(
+                          "truncate font-mono text-micro",
+                          workspaceEnvKeys.has(key) ? "text-muted-foreground" : "text-subtle-foreground",
+                        )}
+                        title={`${key}=${value}`}
+                      >
+                        {key}=<span className="text-subtle-foreground">{value}</span>
+                      </p>
+                      {!workspaceEnvKeys.has(key) && <Chip tone="info">From project</Chip>}
+                    </div>
                   ))}
                 </div>
               )}

@@ -15,7 +15,9 @@ import { useMultiRootContext } from "@/lib/useMultiRootContext";
 import { shouldMarkClaudeSessionStarted } from "@/lib/claudeSession";
 import { shouldMarkAgentSessionStarted } from "@/lib/agentSession";
 import { ptyIdFor } from "@/lib/workspaceTypes";
+import { resolveInheritedEnv } from "@/lib/resolveInheritedConfig";
 import { useWorkspaces, type Workspace, type WorkspaceLayout } from "@/store/workspaces";
+import { useProjects } from "@/store/projects";
 import { useSettings } from "@/store/settings";
 
 type Props = {
@@ -66,6 +68,8 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
   const markAgentSessionStarted = useWorkspaces((s) => s.markAgentSessionStarted);
   const markSessionAccount = useWorkspaces((s) => s.markSessionAccount);
   const terminalFontSize = useSettings((s) => s.terminalFontSize);
+  const project = useProjects((s) => s.projects.find((p) => p.id === ws.projectId));
+  const effectiveEnv = useMemo(() => resolveInheritedEnv(project?.env, ws.env), [project?.env, ws.env]);
   const combinedContext = useMultiRootContext(ws.folder, ws.folders);
 
   const leaves = useMemo(() => collectLeaves(layout.root), [layout.root]);
@@ -168,7 +172,7 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
                     }
                   }}
                   onEvent={(ev) => applySessionEvent(wsId, session.sessionId, ev)}
-                  env={ws.env}
+                  env={effectiveEnv}
                   onRename={(name) => renameSession(wsId, session.sessionId, name)}
                   onFlag={(flagged) => flagSession(wsId, session.sessionId, flagged)}
                   onMute={(muted) => muteSession(wsId, session.sessionId, muted)}

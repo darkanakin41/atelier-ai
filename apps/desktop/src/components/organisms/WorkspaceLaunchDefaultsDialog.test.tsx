@@ -11,13 +11,18 @@ beforeAll(() => {
   Element.prototype.scrollIntoView = () => {};
 });
 
-const { mockUpdateLaunchDefaults } = vi.hoisted(() => ({
+const { mockUpdateLaunchDefaults, mockProjects } = vi.hoisted(() => ({
   mockUpdateLaunchDefaults: vi.fn(),
+  mockProjects: [] as { id: string; launchDefaults?: unknown }[],
 }));
 
 vi.mock("@/store/workspaces", () => ({
   useWorkspaces: (sel: (s: { updateLaunchDefaults: typeof mockUpdateLaunchDefaults }) => unknown) =>
     sel({ updateLaunchDefaults: mockUpdateLaunchDefaults }),
+}));
+
+vi.mock("@/store/projects", () => ({
+  useProjects: (sel: (s: { projects: typeof mockProjects }) => unknown) => sel({ projects: mockProjects }),
 }));
 
 import { WorkspaceLaunchDefaultsDialog } from "./WorkspaceLaunchDefaultsDialog";
@@ -38,6 +43,7 @@ function makeWorkspace(overrides: Partial<Workspace> = {}): Workspace {
 
 beforeEach(() => {
   mockUpdateLaunchDefaults.mockClear();
+  mockProjects.length = 0;
 });
 
 describe("WorkspaceLaunchDefaultsDialog", () => {
@@ -111,5 +117,25 @@ describe("WorkspaceLaunchDefaultsDialog", () => {
 
     await Promise.resolve();
     expect(mockUpdateLaunchDefaults).toHaveBeenCalledWith("ws-1", { model: "opus" });
+  });
+
+  it("shows a From project badge when the workspace has no launch-defaults override", () => {
+    mockProjects.push({ id: "p1", launchDefaults: { planMode: true } });
+    render(
+      <WorkspaceLaunchDefaultsDialog workspace={makeWorkspace()} open={true} onOpenChange={vi.fn()} />,
+    );
+    expect(screen.getByText("From project")).toBeInTheDocument();
+  });
+
+  it("does not show a From project badge once the workspace overrides the field", () => {
+    mockProjects.push({ id: "p1", launchDefaults: { planMode: true } });
+    render(
+      <WorkspaceLaunchDefaultsDialog
+        workspace={makeWorkspace({ launchDefaults: { planMode: false } })}
+        open={true}
+        onOpenChange={vi.fn()}
+      />,
+    );
+    expect(screen.queryByText("From project")).not.toBeInTheDocument();
   });
 });

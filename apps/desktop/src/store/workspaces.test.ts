@@ -3483,6 +3483,42 @@ describe("useWorkspaces.launchDefaults", () => {
     const newLeaf = leaves.find((l) => l.session.sessionId !== first)!;
     expect(newLeaf.session.launchOptions).toBeUndefined();
   });
+
+  it("addSession falls back to the project's launch defaults when the workspace has none", async () => {
+    useProjects.setState({
+      projects: [{ id: "p1", name: "P", folders: [], defaultAgentId: "claude", createdAt: 0, launchDefaults: { model: "opus" } }],
+      loaded: true,
+    });
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({
+      workspaces: [ws],
+      activeId: "ws-1",
+      layouts: { "ws-1": { root: null, activeSessionId: "" } },
+      loaded: true,
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().addSession("ws-1");
+    const leaves = collectLeaves(useWorkspaces.getState().layouts["ws-1"].root);
+    const agentLeaf = leaves.find((l) => l.session.kind === "agent")!;
+    expect(agentLeaf.session.launchOptions).toEqual({ model: "opus", planMode: undefined, extraArgs: undefined });
+  });
+
+  it("addSession lets the workspace's own launch defaults override the project's per field", async () => {
+    useProjects.setState({
+      projects: [{ id: "p1", name: "P", folders: [], defaultAgentId: "claude", createdAt: 0, launchDefaults: { model: "opus", planMode: true } }],
+      loaded: true,
+    });
+    const ws = makeWs({ id: "ws-1", launchDefaults: { model: "sonnet" } });
+    useWorkspaces.setState({
+      workspaces: [ws],
+      activeId: "ws-1",
+      layouts: { "ws-1": { root: null, activeSessionId: "" } },
+      loaded: true,
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().addSession("ws-1");
+    const leaves = collectLeaves(useWorkspaces.getState().layouts["ws-1"].root);
+    const agentLeaf = leaves.find((l) => l.session.kind === "agent")!;
+    expect(agentLeaf.session.launchOptions).toEqual({ model: "sonnet", planMode: true, extraArgs: undefined });
+  });
 });
 
 describe("preview actions", () => {

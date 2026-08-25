@@ -107,6 +107,24 @@ describe("useProjects.update", () => {
     expect(project?.host).toBe("myhost");
     expect(project?.defaultAgentId).toBe("opencode");
   });
+
+  it("patches env and launchDefaults", async () => {
+    const id = await useProjects.getState().create({ name: "A", defaultAgentId: "claude" });
+    await useProjects.getState().update(id, {
+      env: { NODE_ENV: "test" },
+      launchDefaults: { planMode: true },
+    });
+    const project = useProjects.getState().projects.find((p) => p.id === id);
+    expect(project?.env).toEqual({ NODE_ENV: "test" });
+    expect(project?.launchDefaults).toEqual({ planMode: true });
+  });
+
+  it("has no env/launchDefaults by default", async () => {
+    const id = await useProjects.getState().create({ name: "A", defaultAgentId: "claude" });
+    const project = useProjects.getState().projects.find((p) => p.id === id);
+    expect(project?.env).toBeUndefined();
+    expect(project?.launchDefaults).toBeUndefined();
+  });
 });
 
 describe("useProjects.addFolder / removeFolder", () => {

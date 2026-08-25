@@ -280,7 +280,7 @@ describe("ProjectScreen", () => {
     render(<ProjectScreen {...DEFAULT_PROPS} />);
 
     await user.click(screen.getByText("New workspace"));
-    await user.click(screen.getByRole("combobox"));
+    await user.click(screen.getByRole("combobox", { name: "FOLDER" }));
     await user.click(await screen.findByRole("option", { name: "/repo/atelier" }));
 
     const nameInput = screen.getByLabelText("NAME");
