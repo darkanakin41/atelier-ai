@@ -1,3 +1,13 @@
+## [2.17.4](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.17.3...v2.17.4) (2026-08-25)
+
+### Bug Fixes
+
+* **desktop:** align textarea and switch styling with input primitive ([113cb19](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/113cb19b8e72dc51d80020a137a9b305baa39895))
+
+### Documentation
+
+* **changelog:** sync v2.17.3 [skip ci] ([5e84cd0](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/5e84cd0e5cf44805a891fa33d0580b3be6161857))
+
 ## [2.17.3](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.17.2...v2.17.3) (2026-08-25)
 
 ### Bug Fixes
