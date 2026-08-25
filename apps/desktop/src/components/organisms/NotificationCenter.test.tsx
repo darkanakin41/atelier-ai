@@ -47,6 +47,12 @@ vi.mock("@/store/workspaces", () => ({
   ),
 }));
 
+const paneFocusApi = vi.hoisted(() => ({ focusActivePane: vi.fn() }));
+vi.mock("@/lib/paneFocusRegistry", () => ({
+  focusActivePane: paneFocusApi.focusActivePane,
+  registerPaneFocus: vi.fn(() => vi.fn()),
+}));
+
 import { NotificationCenter } from "./NotificationCenter";
 
 function makeEvent(overrides: Partial<NotificationEvent> = {}): NotificationEvent {
@@ -72,6 +78,7 @@ beforeEach(() => {
   mockWorkspaces.state.open.mockClear();
   mockWorkspaces.state.focusSession.mockClear();
   mockToast.mockClear();
+  paneFocusApi.focusActivePane.mockClear();
 });
 
 function openPanel() {
@@ -148,32 +155,20 @@ describe("NotificationCenter", () => {
     expect(mockWorkspaces.state.focusSession).not.toHaveBeenCalled();
   });
 
-  it("dispatches a focus-terminal event for the jumped-to pane, so the popover's close doesn't steal focus back to the trigger", () => {
+  it("focuses the jumped-to pane, so the popover's close doesn't steal focus back to the trigger", () => {
     mockNotifications.state.events = [makeEvent({ id: "e1", workspaceId: "w2", paneId: "s5", message: "Finished" })];
-    const spy = vi.fn();
-    window.addEventListener("focus-terminal:s5", spy);
-    try {
-      render(<NotificationCenter />);
-      openPanel();
-      fireEvent.click(screen.getByText("Finished"));
-      expect(spy).toHaveBeenCalledTimes(1);
-    } finally {
-      window.removeEventListener("focus-terminal:s5", spy);
-    }
+    render(<NotificationCenter />);
+    openPanel();
+    fireEvent.click(screen.getByText("Finished"));
+    expect(paneFocusApi.focusActivePane).toHaveBeenCalledWith("s5");
   });
 
-  it("does not dispatch a focus-terminal event when the event has no paneId", () => {
+  it("does not call focusActivePane when the event has no paneId", () => {
     mockNotifications.state.events = [makeEvent({ id: "e1", workspaceId: "w2", paneId: undefined, message: "Workspace-level event" })];
-    const spy = vi.fn();
-    window.addEventListener("focus-terminal:undefined", spy);
-    try {
-      render(<NotificationCenter />);
-      openPanel();
-      fireEvent.click(screen.getByText("Workspace-level event"));
-      expect(spy).not.toHaveBeenCalled();
-    } finally {
-      window.removeEventListener("focus-terminal:undefined", spy);
-    }
+    render(<NotificationCenter />);
+    openPanel();
+    fireEvent.click(screen.getByText("Workspace-level event"));
+    expect(paneFocusApi.focusActivePane).not.toHaveBeenCalled();
   });
 
   it("prevents the popover's default focus-restoration when the close follows a jump", async () => {

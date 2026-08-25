@@ -24,6 +24,7 @@ const { mockWriteText } = vi.hoisted(() => ({ mockWriteText: vi.fn() }));
 vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({ writeText: mockWriteText }));
 
 import { CodeViewer } from "./CodeViewer";
+import { focusActivePane } from "@/lib/paneFocusRegistry";
 
 const fakeHljs = {
   highlight: (code: string) => ({ value: code }),
@@ -672,5 +673,49 @@ describe("CodeViewer", () => {
       expect(screen.getByText("0/0")).toBeInTheDocument();
       expect(document.querySelectorAll("mark")).toHaveLength(0);
     });
+  });
+});
+
+describe("CodeViewer pane focus registry", () => {
+  it("does nothing when no sessionId is given", async () => {
+    mockInvoke.mockResolvedValue("const x = 1;");
+    render(<CodeViewer {...DEFAULT_PROPS} filename="foo.ts" />);
+    await waitFor(() => expect(screen.getByText("const x = 1;")).toBeInTheDocument());
+
+    expect(() => focusActivePane("some-session")).not.toThrow();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("focuses the raw scroll pane when focusActivePane is called for a non-markdown file", async () => {
+    mockInvoke.mockResolvedValue("const x = 1;");
+    const { container } = render(<CodeViewer {...DEFAULT_PROPS} sessionId="s1" filename="foo.ts" />);
+    await waitFor(() => expect(screen.getByText("const x = 1;")).toBeInTheDocument());
+
+    focusActivePane("s1");
+
+    expect(document.activeElement).toBe(container.querySelector(".overflow-auto"));
+  });
+
+  it("focuses the rendered markdown scroll pane, following the current view mode", async () => {
+    mockInvoke.mockResolvedValue("# Hello");
+    mockMarkedParse.mockReturnValue("<h1>Hello</h1>");
+    const { container } = render(<CodeViewer {...DEFAULT_PROPS} sessionId="s1" filename="README.md" />);
+    await waitFor(() => expect(document.querySelector(".md-preview")).toBeInTheDocument());
+
+    focusActivePane("s1");
+    expect(document.activeElement).toBe(container.querySelector(".overflow-auto"));
+
+    await userEvent.click(screen.getByRole("button", { name: "Raw view" }));
+    focusActivePane("s1");
+    expect(document.activeElement).toBe(container.querySelector(".overflow-auto"));
+  });
+
+  it("unregisters its handler on unmount, so focusActivePane falls back instead of throwing", async () => {
+    mockInvoke.mockResolvedValue("const x = 1;");
+    const { unmount } = render(<CodeViewer {...DEFAULT_PROPS} sessionId="s1" filename="foo.ts" />);
+    await waitFor(() => expect(screen.getByText("const x = 1;")).toBeInTheDocument());
+    unmount();
+
+    expect(() => focusActivePane("s1")).not.toThrow();
   });
 });

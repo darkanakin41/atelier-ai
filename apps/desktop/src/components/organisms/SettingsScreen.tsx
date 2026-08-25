@@ -53,7 +53,7 @@ export function SettingsScreen({
 
   // Unmounts the Dialog synchronously before calling onClose so the focus
   // trap's document-level listeners are torn down before the caller's own
-  // refocus (e.g. App.tsx's focus-terminal dispatch, fired synchronously in
+  // refocus (e.g. App.tsx's focusActivePane call, fired synchronously in
   // the same handler) runs — otherwise the still-active trap immediately
   // yanks focus back into Settings. `onCloseAutoFocus` alone (below) is not
   // enough: the trap's own focusin/focusout listeners revert focus before

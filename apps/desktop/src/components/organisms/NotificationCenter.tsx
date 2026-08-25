@@ -19,6 +19,7 @@ import {
 } from "@/store/notifications";
 import { useWorkspaces } from "@/store/workspaces";
 import { statusAccentColor, type SessionStatus } from "@/lib/sessionStatus";
+import { focusActivePane } from "@/lib/paneFocusRegistry";
 
 type FilterType = "all" | "blocked" | "done" | "exited";
 
@@ -77,7 +78,7 @@ export function NotificationCenter() {
     openWorkspace(event.workspaceId);
     if (event.paneId) {
       focusSession(event.workspaceId, event.paneId);
-      window.dispatchEvent(new Event(`focus-terminal:${event.paneId}`));
+      focusActivePane(event.paneId);
       jumpedRef.current = true;
     }
     setOpen(false);
