@@ -1,3 +1,13 @@
+## [2.18.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.18.0...v2.18.1) (2026-08-25)
+
+### Bug Fixes
+
+* **desktop:** expand ~ in remote path commands (folder browsing, sessions, git, screenshots) ([98173c1](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/98173c19b668a2799dd3e4d6a86c6a1fa97fb267))
+
+### Documentation
+
+* **changelog:** sync v2.18.0 [skip ci] ([bb7d53a](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/bb7d53a4f255f23ff0cc04e6306af64214c17a3b))
+
 ## [2.18.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.17.5...v2.18.0) (2026-08-25)
 
 ### Features
