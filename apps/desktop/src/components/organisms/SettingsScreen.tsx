@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import { isTypingTarget } from "@/lib/useGlobalShortcuts";
-import { ArrowLeft, Check } from "lucide-react";
+import { ArrowLeft, RotateCcw } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -18,23 +18,29 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { ToggleRow } from "@/components/molecules/ToggleRow";
 import { SegmentedControl } from "@/components/molecules/SegmentedControl";
 import type { BillingPlan } from "@/store/settings";
 import { LaunchControls } from "@/components/molecules/LaunchControls";
 import { SettingsSectionHeader } from "@/components/molecules/SettingsSectionHeader";
 import { PreviewBrowserPathRow } from "@/components/molecules/PreviewBrowserPathRow";
+import { FormRow } from "@/components/molecules/FormRow";
 import { MachineAccounts } from "@/components/organisms/MachineAccounts";
 import { SshHostsTab } from "@/components/organisms/SshHostsTab";
 import { ChangelogPanel } from "@/components/organisms/ChangelogPanel";
 import { CHANGELOG_ENTRIES } from "@/lib/changelog";
 import { type AgentId } from "@/lib/agents";
 import { TERMINAL_THEMES } from "@/lib/terminalThemes";
-import { cn } from "@/lib/utils";
 import { Eyebrow } from "@/components/atoms/Eyebrow";
 import { useSettings } from "@/store/settings";
 import { SETTINGS_TABS } from "@/lib/settingsTabs";
 import { AgentPicker } from "@/components/molecules/AgentPicker";
+
+const MIN_TERMINAL_FONT_SIZE = 10;
+const MAX_TERMINAL_FONT_SIZE = 20;
+// Mirrors the store default (store/settings.ts DEFAULTS.terminalFontSize).
+const DEFAULT_TERMINAL_FONT_SIZE = 14;
 
 export function SettingsScreen({
   onClose,
@@ -48,8 +54,6 @@ export function SettingsScreen({
   const settings = useSettings();
   const n = settings.notifications;
   const set = (patch: Partial<typeof n>) => settings.update({ notifications: { ...n, ...patch } });
-  const [launchOptionsSaved, setLaunchOptionsSaved] = useState(false);
-  const launchOptionsSavedTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [closed, setClosed] = useState(false);
 
   // Unmounts the Dialog synchronously before calling onClose so the focus
@@ -64,8 +68,6 @@ export function SettingsScreen({
     onClose();
   }
 
-  useEffect(() => () => clearTimeout(launchOptionsSavedTimer.current), []);
-
   // Visiting About marks the current version "seen" — clears the new-version
   // dot on the header's Settings gear (#275).
   const currentVersion = CHANGELOG_ENTRIES[0]?.version;
@@ -74,12 +76,6 @@ export function SettingsScreen({
       void settings.update({ lastSeenVersion: currentVersion });
     }
   }, [settings.loaded, activeTab, currentVersion, settings.lastSeenVersion, settings.update]);
-
-  function flashLaunchOptionsSaved() {
-    setLaunchOptionsSaved(true);
-    clearTimeout(launchOptionsSavedTimer.current);
-    launchOptionsSavedTimer.current = setTimeout(() => setLaunchOptionsSaved(false), 1500);
-  }
 
   if (closed) return null;
 
@@ -108,6 +104,9 @@ export function SettingsScreen({
           <h1 className="font-mono text-xs font-semibold tracking-[0.2em] uppercase">
             Settings
           </h1>
+          <p className="font-mono text-micro text-subtle-foreground">
+            Changes apply immediately.
+          </p>
         </header>
 
         <div className="flex-1 overflow-y-auto p-8">
@@ -127,42 +126,75 @@ export function SettingsScreen({
                   <SettingsSectionHeader title="Appearance" scope="machine" />
 
                   <div className="flex flex-col gap-2">
-                    <Eyebrow as={Label} tone="field">Terminal font size</Eyebrow>
+                    <Eyebrow as={Label} htmlFor="settings-terminal-font-size" tone="field">
+                      Terminal font size
+                    </Eyebrow>
                     <div className="flex items-center gap-3">
                       <Button
                         variant="outline"
                         size="icon-xs"
                         onClick={() =>
-                          settings.update({ terminalFontSize: Math.max(10, settings.terminalFontSize - 1) })
+                          settings.update({
+                            terminalFontSize: Math.max(MIN_TERMINAL_FONT_SIZE, settings.terminalFontSize - 1),
+                          })
                         }
-                        disabled={settings.terminalFontSize <= 10}
+                        disabled={settings.terminalFontSize <= MIN_TERMINAL_FONT_SIZE}
                         aria-label="Decrease font size"
                       >
                         −
                       </Button>
-                      <span className="w-8 text-center font-mono text-sm tabular-nums">
-                        {settings.terminalFontSize}
-                      </span>
+                      <Input
+                        id="settings-terminal-font-size"
+                        type="number"
+                        min={MIN_TERMINAL_FONT_SIZE}
+                        max={MAX_TERMINAL_FONT_SIZE}
+                        value={settings.terminalFontSize}
+                        onChange={(e) => {
+                          const next = Number(e.target.value);
+                          if (Number.isNaN(next)) return;
+                          settings.update({
+                            terminalFontSize: Math.min(
+                              MAX_TERMINAL_FONT_SIZE,
+                              Math.max(MIN_TERMINAL_FONT_SIZE, next),
+                            ),
+                          });
+                        }}
+                        className="w-14 text-center tabular-nums"
+                      />
                       <Button
                         variant="outline"
                         size="icon-xs"
                         onClick={() =>
-                          settings.update({ terminalFontSize: Math.min(20, settings.terminalFontSize + 1) })
+                          settings.update({
+                            terminalFontSize: Math.min(MAX_TERMINAL_FONT_SIZE, settings.terminalFontSize + 1),
+                          })
                         }
-                        disabled={settings.terminalFontSize >= 20}
+                        disabled={settings.terminalFontSize >= MAX_TERMINAL_FONT_SIZE}
                         aria-label="Increase font size"
                       >
                         +
                       </Button>
                       <span className="font-mono text-micro text-subtle-foreground">px</span>
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        onClick={() => settings.update({ terminalFontSize: DEFAULT_TERMINAL_FONT_SIZE })}
+                        disabled={settings.terminalFontSize === DEFAULT_TERMINAL_FONT_SIZE}
+                        aria-label="Reset to default font size"
+                      >
+                        <RotateCcw className="size-3.5" />
+                      </Button>
+                    </div>
+                    <div
+                      className="rounded border border-border bg-muted/20 px-3 py-2 font-mono text-subtle-foreground"
+                      style={{ fontSize: settings.terminalFontSize }}
+                    >
+                      $ atelier run --agent claude
                     </div>
                   </div>
 
                   {/* Theme — drives both the terminal palette and the app chrome */}
-                  <div className="flex flex-col gap-2">
-                    <Eyebrow as={Label} htmlFor="settings-terminal-theme" tone="field">
-                      Theme
-                    </Eyebrow>
+                  <FormRow label="Theme" htmlFor="settings-terminal-theme">
                     <Select
                       value={settings.terminalTheme}
                       onValueChange={(v) => settings.update({ terminalTheme: v })}
@@ -178,7 +210,7 @@ export function SettingsScreen({
                         ))}
                       </SelectContent>
                     </Select>
-                  </div>
+                  </FormRow>
 
                   <ToggleRow
                     id="settings-screen-reader-mode"
@@ -191,10 +223,11 @@ export function SettingsScreen({
                 <section className="flex flex-col gap-5 border-t border-border/40 pt-6">
                   <SettingsSectionHeader title="Workspace Defaults" scope="synced" />
 
-                  <div className="flex flex-col gap-2">
-                    <Eyebrow as={Label} htmlFor="settings-default-agent" tone="field">
-                      Default agent
-                    </Eyebrow>
+                  <FormRow
+                    label="Agent for new workspaces"
+                    htmlFor="settings-default-agent"
+                    helper="Existing workspaces keep the agent they were created with."
+                  >
                     <Select
                       value={settings.defaultAgentId}
                       onValueChange={(v) => settings.update({ defaultAgentId: v as AgentId })}
@@ -206,7 +239,7 @@ export function SettingsScreen({
                         <AgentPicker selectedId={settings.defaultAgentId} />
                       </SelectContent>
                     </Select>
-                  </div>
+                  </FormRow>
                 </section>
 
                 <section className="flex flex-col gap-5 border-t border-border/40 pt-6">
@@ -220,27 +253,18 @@ export function SettingsScreen({
                 <section className="flex flex-col gap-5 border-t border-border/40 pt-6">
                   <SettingsSectionHeader title="Launch Options" scope="machine" />
 
-                  <div className="flex flex-col gap-2">
-                    <div className="flex items-center gap-1.5">
-                      <Eyebrow as={Label} tone="field">Default launch options</Eyebrow>
-                      <Check
-                        className={cn(
-                          "size-3 text-pulse transition-opacity",
-                          launchOptionsSaved ? "opacity-100" : "opacity-0",
-                        )}
-                        aria-hidden={!launchOptionsSaved}
-                      />
-                      {launchOptionsSaved && <span className="sr-only">Saved</span>}
-                    </div>
+                  <FormRow
+                    label="Default launch options for new sessions"
+                    htmlFor="settings-default-launch-options"
+                    groupLabel
+                    helper="Used when a workspace has no launch defaults of its own."
+                  >
                     <LaunchControls
                       agentId={settings.defaultAgentId}
                       value={settings.defaultLaunchOptions ?? {}}
-                      onChange={(next) => {
-                        settings.update({ defaultLaunchOptions: next });
-                        flashLaunchOptionsSaved();
-                      }}
+                      onChange={(next) => settings.update({ defaultLaunchOptions: next })}
                     />
-                  </div>
+                  </FormRow>
                 </section>
 
                 <section className="flex flex-col gap-5 border-t border-border/40 pt-6">
@@ -285,18 +309,20 @@ export function SettingsScreen({
 
               <TabsContent value="notifications" className="flex max-w-md flex-col gap-5">
                 <ToggleRow id="notif-enabled" label="Enable notifications" checked={n.enabled} onChange={(v) => set({ enabled: v })} />
-                <div className="flex flex-col gap-4 border-l border-border/40 pl-4">
-                  <Eyebrow as="h2" tone="field">Notify when</Eyebrow>
+                <fieldset className="m-0 flex flex-col gap-4 border-t-0 border-r-0 border-b-0 border-l border-border/40 p-0 pl-4">
+                  <Eyebrow as="legend" tone="field">Notify me when</Eyebrow>
                   <ToggleRow id="notif-blocked" label="Agent is blocked" checked={n.onBlocked} disabled={!n.enabled} onChange={(v) => set({ onBlocked: v })} />
-                  <ToggleRow id="notif-done" label="Agent finishes (done)" checked={n.onDone} disabled={!n.enabled} onChange={(v) => set({ onDone: v })} />
-                  <Eyebrow as="h2" tone="field" className="mt-1">Delivery</Eyebrow>
+                  <ToggleRow id="notif-done" label="Agent finishes a task" checked={n.onDone} disabled={!n.enabled} onChange={(v) => set({ onDone: v })} />
+                </fieldset>
+                <fieldset className="m-0 flex flex-col gap-4 border-t-0 border-r-0 border-b-0 border-l border-border/40 p-0 pl-4">
+                  <Eyebrow as="legend" tone="field">Delivery</Eyebrow>
                   <ToggleRow id="notif-toast" label="In-app toast" checked={n.toast} disabled={!n.enabled} onChange={(v) => set({ toast: v })} />
                   <ToggleRow id="notif-system" label="System notification" checked={n.system} disabled={!n.enabled} onChange={(v) => set({ system: v })} />
-                  <div className="pl-4">
+                  <div className="border-t-0 border-r-0 border-b-0 border-l border-border/40 pl-4">
                     <ToggleRow id="notif-system-unfocused" label="Only when window unfocused" checked={n.systemOnlyWhenUnfocused} disabled={!n.enabled || !n.system} onChange={(v) => set({ systemOnlyWhenUnfocused: v })} />
                   </div>
                   <ToggleRow id="notif-sound" label="Play sound" checked={n.sound} disabled={!n.enabled} onChange={(v) => set({ sound: v })} />
-                </div>
+                </fieldset>
               </TabsContent>
 
               <TabsContent value="about" className="max-w-2xl">

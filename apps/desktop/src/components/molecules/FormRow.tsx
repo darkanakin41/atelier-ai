@@ -10,6 +10,8 @@ type Props = {
    *  non-labelable element — pass that id via formRowLabelId(htmlFor) to
    *  the group's aria-labelledby. */
   groupLabel?: boolean;
+  /** Optional helper text rendered under the control, explaining the setting. */
+  helper?: string;
   children: React.ReactNode;
 };
 
@@ -20,7 +22,7 @@ export function formRowLabelId(htmlFor: string): string {
   return `${htmlFor}-label`;
 }
 
-export function FormRow({ label, htmlFor, groupLabel, children }: Props) {
+export function FormRow({ label, htmlFor, groupLabel, helper, children }: Props) {
   return (
     <div className="flex flex-col gap-1.5">
       {groupLabel ? (
@@ -33,6 +35,7 @@ export function FormRow({ label, htmlFor, groupLabel, children }: Props) {
         </Eyebrow>
       )}
       {children}
+      {helper && <p className="font-mono text-micro text-subtle-foreground">{helper}</p>}
     </div>
   );
 }
