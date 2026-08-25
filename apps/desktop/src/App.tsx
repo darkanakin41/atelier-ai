@@ -6,11 +6,12 @@ import {
   useSensors,
   type DragEndEvent,
 } from "@dnd-kit/core";
-import { Plus, SquareTerminal, PanelRightClose, PanelRightOpen, PanelLeftClose, PanelLeftOpen, LayoutDashboard, CircleHelp, Globe, Settings } from "lucide-react";
+import { Plus, SquareTerminal, PanelRightClose, PanelRightOpen, PanelLeftClose, PanelLeftOpen, LayoutDashboard, CircleHelp, Globe, Settings, Settings2 } from "lucide-react";
 import { toast } from "sonner";
 import { IconButton } from "@/components/atoms/IconButton";
 import { Toaster } from "@/components/ui/sonner";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { WorkspaceSettingsButton } from "@/components/molecules/WorkspaceSettingsButton";
 import { Sidebar } from "@/components/Sidebar";
 import { cn } from "@/lib/utils";
 import { ATTENTION_BUTTON_CLASSES } from "@/lib/attentionButtonClasses";
@@ -745,6 +746,12 @@ function App() {
                   </Tooltip>
                 </>
               )}
+              <WorkspaceSettingsButton
+                workspace={toolbarWorkspace}
+                icon={Settings2}
+                label="Workspace settings"
+                tooltip="Workspace settings"
+              />
               <Tooltip>
                 <TooltipTrigger asChild>
                   <IconButton

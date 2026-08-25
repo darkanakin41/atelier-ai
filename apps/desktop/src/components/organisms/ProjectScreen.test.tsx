@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, beforeAll } from "vitest";
-import { screen, fireEvent, waitFor } from "@testing-library/react";
+import { screen, within, fireEvent, waitFor } from "@testing-library/react";
 import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import userEvent from "@testing-library/user-event";
 
@@ -262,6 +262,36 @@ describe("ProjectScreen", () => {
     expect(mockProjectsState.remove).not.toHaveBeenCalled();
     expect(DEFAULT_PROPS.onClose).not.toHaveBeenCalled();
     await waitFor(() => expect(toastError).toHaveBeenCalled());
+  });
+
+  it("seeds the new-workspace agent picker with the project's current default agent each time the form is opened (#340)", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<ProjectScreen {...DEFAULT_PROPS} />);
+
+    await user.click(screen.getByText("New workspace"));
+    const agentGroup = () => screen.getByRole("radiogroup", { name: "AGENT" });
+    expect(within(agentGroup()).getByRole("radio", { name: "Claude Code" })).toHaveAttribute("aria-checked", "true");
+
+    // Close the form, then change the project's default agent while
+    // ProjectScreen stays mounted — a stale-at-mount useState initialiser
+    // would otherwise keep offering "Claude Code" for the rest of its life.
+    await user.click(screen.getByText("New workspace"));
+    mockProjectsState.projects = [{ id: "p1", name: "Atelier", folders: ["/repo/atelier"], defaultAgentId: "codex" }];
+    rerender(<ProjectScreen {...DEFAULT_PROPS} />);
+
+    await user.click(screen.getByText("New workspace"));
+    expect(within(agentGroup()).getByRole("radio", { name: "Codex" })).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("shows a context menu with per-workspace settings when its '…' button is clicked (#339)", async () => {
+    mockWorkspacesState.workspaces = [{ id: "ws-1", name: "Main", folder: "/repo/atelier", projectId: "p1" }];
+    const user = userEvent.setup();
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+
+    await user.click(screen.getByRole("button", { name: "Main settings" }));
+    expect(await screen.findByText("Environment…")).toBeInTheDocument();
+    expect(screen.getByText("Launch defaults…")).toBeInTheDocument();
+    expect(screen.getByText("Move to project…")).toBeInTheDocument();
   });
 
   it("associates the FOLDER and AGENT labels with their controls, and the section heading with the default-agent picker", async () => {

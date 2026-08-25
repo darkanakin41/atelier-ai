@@ -1272,6 +1272,20 @@ describe("workspace pane actions", () => {
     expect(mockStore.revealPanel).toHaveBeenCalledWith(WORKBENCH.id);
   });
 
+  it("shows a workspace settings entry point that opens the workspace context menu (#339)", async () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    const user = userEvent.setup();
+    renderApp();
+
+    await user.click(screen.getByRole("button", { name: "Workspace settings" }));
+
+    expect(await screen.findByText("Environment…")).toBeInTheDocument();
+    expect(screen.getByText("Launch defaults…")).toBeInTheDocument();
+    expect(screen.getByText("Move to project…")).toBeInTheDocument();
+  });
+
   it("uncollapses the side panel when panelRevealRequest bumps for the active workspace", () => {
     mockStore.workspaces = [WORKBENCH];
     mockStore.activeId = WORKBENCH.id;
