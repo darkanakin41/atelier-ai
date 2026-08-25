@@ -3,15 +3,15 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 
-import { useSkills } from "./skills";
+import { useSkills, skillContentKey } from "./skills";
 
 describe("useSkills", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    useSkills.setState({ rows: [], status: "idle", error: null, currentKey: null, serverAvailable: true, cache: {}, cacheOrder: [] });
+    useSkills.setState({ rows: [], status: "idle", error: null, currentKey: null, cache: {}, cacheOrder: [], content: {} });
   });
 
-  it("refresh lists local skills with badge 'local' (no skill server exists)", async () => {
+  it("refresh lists local skills with badge 'local'", async () => {
     invoke.mockResolvedValue([{ name: "a", scope: "user", description: "A", hash: "h1" }]);
     await useSkills.getState().refresh("ws-1", "/proj", null);
     const state = useSkills.getState();
@@ -19,7 +19,6 @@ describe("useSkills", () => {
     expect(state.rows).toHaveLength(1);
     expect(state.rows[0].badge).toBe("local");
     expect(state.currentKey).toBe("/proj|");
-    expect(state.serverAvailable).toBe(false);
     expect(invoke).toHaveBeenCalledWith("read_local_skills", { folder: "/proj" });
   });
 
@@ -102,14 +101,6 @@ describe("useSkills", () => {
     expect(invoke.mock.calls.filter((c) => c[0] === "read_local_skills")).toHaveLength(2);
   });
 
-  it("install rejects — no skill server exists", async () => {
-    await expect(useSkills.getState().install("a", "user", "/proj", null)).rejects.toThrow();
-  });
-
-  it("upload rejects — no skill server exists", async () => {
-    await expect(useSkills.getState().upload("a", "user", "/proj", "Desc", null)).rejects.toThrow();
-  });
-
   it("evicts the least-recently-used cache entry once the cap is exceeded", async () => {
     invoke.mockResolvedValue([]);
     for (let i = 0; i < 17; i++) {
@@ -133,5 +124,71 @@ describe("useSkills", () => {
     const cache = useSkills.getState().cache;
     expect(cache["/proj-0|"]).toBeDefined();
     expect(cache["/proj-1|"]).toBeUndefined();
+  });
+
+  describe("loadContent", () => {
+    it("fetches the local skill tree and decodes SKILL.md", async () => {
+      const b64 = btoa("# pdf-tools\n\nDo PDF things.");
+      invoke.mockResolvedValue([{ relPath: "SKILL.md", content: b64 }]);
+      await useSkills.getState().loadContent("pdf-tools", "project", "/proj", null);
+      expect(invoke).toHaveBeenCalledWith("read_local_skill_tree", { folder: "/proj", scope: "project", name: "pdf-tools" });
+      const key = skillContentKey("pdf-tools", "project", "/proj", null);
+      expect(useSkills.getState().content[key]).toMatchObject({ status: "done", markdown: "# pdf-tools\n\nDo PDF things.", error: null });
+    });
+
+    it("strips YAML frontmatter from the decoded SKILL.md before storing it", async () => {
+      const md = "---\nname: pdf-tools\ndescription: PDF things\n---\n# pdf-tools\n";
+      invoke.mockResolvedValue([{ relPath: "SKILL.md", content: btoa(md) }]);
+      await useSkills.getState().loadContent("pdf-tools", "project", "/proj", null);
+      const key = skillContentKey("pdf-tools", "project", "/proj", null);
+      expect(useSkills.getState().content[key].markdown).toBe("# pdf-tools\n");
+    });
+
+    it("fetches the remote skill tree when remoteHost is set", async () => {
+      invoke.mockResolvedValue([{ relPath: "SKILL.md", content: btoa("hi") }]);
+      await useSkills.getState().loadContent("pdf-tools", "user", "/proj", "ssh.example.com");
+      expect(invoke).toHaveBeenCalledWith("read_remote_skill_tree", {
+        host: "ssh.example.com", folder: "/proj", scope: "user", name: "pdf-tools",
+      });
+    });
+
+    it("resolves to empty markdown when SKILL.md is missing from the tree", async () => {
+      invoke.mockResolvedValue([{ relPath: "reference.md", content: btoa("x") }]);
+      await useSkills.getState().loadContent("pdf-tools", "project", "/proj", null);
+      const key = skillContentKey("pdf-tools", "project", "/proj", null);
+      expect(useSkills.getState().content[key]).toMatchObject({ status: "done", markdown: "", error: null });
+    });
+
+    it("surfaces an error when the tree fetch fails", async () => {
+      invoke.mockRejectedValue(new Error("not found"));
+      await useSkills.getState().loadContent("pdf-tools", "project", "/proj", null);
+      const key = skillContentKey("pdf-tools", "project", "/proj", null);
+      expect(useSkills.getState().content[key].status).toBe("error");
+    });
+
+    it("does not refetch a successful load within the TTL", async () => {
+      invoke.mockResolvedValue([{ relPath: "SKILL.md", content: btoa("x") }]);
+      vi.spyOn(Date, "now").mockReturnValue(1_000);
+      await useSkills.getState().loadContent("pdf-tools", "project", "/proj", null);
+      await useSkills.getState().loadContent("pdf-tools", "project", "/proj", null);
+      expect(invoke).toHaveBeenCalledTimes(1);
+    });
+
+    it("re-fetches a successful load once it's older than the TTL — e.g. after the user edited SKILL.md", async () => {
+      invoke.mockResolvedValue([{ relPath: "SKILL.md", content: btoa("x") }]);
+      const now = vi.spyOn(Date, "now").mockReturnValue(1_000);
+      await useSkills.getState().loadContent("pdf-tools", "project", "/proj", null);
+      now.mockReturnValue(1_000 + 5 * 60 * 1000 + 1);
+      await useSkills.getState().loadContent("pdf-tools", "project", "/proj", null);
+      expect(invoke).toHaveBeenCalledTimes(2);
+    });
+
+    it("always retries after a prior error, even within the TTL", async () => {
+      invoke.mockRejectedValue(new Error("not found"));
+      vi.spyOn(Date, "now").mockReturnValue(1_000);
+      await useSkills.getState().loadContent("pdf-tools", "project", "/proj", null);
+      await useSkills.getState().loadContent("pdf-tools", "project", "/proj", null);
+      expect(invoke).toHaveBeenCalledTimes(2);
+    });
   });
 });

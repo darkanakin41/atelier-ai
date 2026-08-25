@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { toast } from "sonner";
 import { Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { parseError } from "@/lib/error";
 import { localOrRemote } from "@/lib/workspaceIpc";
-import { quotePathForShell } from "@/lib/terminalInput";
+import { quotePathForShell, stripControlChars } from "@/lib/terminalInput";
 import { readGitDiff, readRemoteGitDiff, type DiffScope, type FileDiff } from "@/lib/gitDiff";
 import { DiffPanel } from "@/components/organisms/DiffPanel";
 import { collectLeaves, findLeafByPtyId } from "@/lib/paneTree";
@@ -22,7 +23,7 @@ import { fetchNpmScripts, fetchRunConfig, type NpmScriptsData, type RunConfig } 
 import { SkillList } from "@/components/organisms/SkillList";
 import { SkillDetail } from "@/components/organisms/SkillDetail";
 import { PreviewPaneBody } from "@/components/organisms/PreviewPaneBody";
-import { useSkills } from "@/store/skills";
+import { useSkills, skillContentKey } from "@/store/skills";
 import { useWorkspaces, TERMINAL_PANE_KINDS } from "@/store/workspaces";
 import { useWorkspaceScopedLayoutField } from "@/lib/useWorkspaceScopedLayoutField";
 import { WorkspaceConfigPanel } from "@/components/organisms/WorkspaceConfigPanel";
@@ -114,12 +115,10 @@ export function WorkspacePanel({
   const [selectedSkill, setSelectedSkill] = useState<string | null>(null);
   const skillRows = useSkills((s) => s.rows);
   const skillStatus = useSkills((s) => s.status);
-  const skillServerAvailable = useSkills((s) => s.serverAvailable);
   const viewSkills = useSkills((s) => s.view);
   const refreshSkills = useSkills((s) => s.refresh);
-  const installSkill = useSkills((s) => s.install);
-  const updateSkill = useSkills((s) => s.update);
-  const uploadSkill = useSkills((s) => s.upload);
+  const loadSkillContent = useSkills((s) => s.loadContent);
+  const skillContent = useSkills((s) => s.content);
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set(["make"]));
 
   const recentFiles = useRecentFiles((s) => s.files[workspaceId]) ?? [];
@@ -286,6 +285,14 @@ export function WorkspacePanel({
     }
   }, [activeTab, viewSkills, workspaceId, folder, remoteHost, fetchGitDiff]);
 
+  useEffect(() => {
+    if (!selectedSkill) return;
+    const skill = skillRows.find((r) => r.name === selectedSkill);
+    if (!skill) return;
+    const scope = skill.project?.present ? "project" : "user";
+    loadSkillContent(skill.name, scope, folder, remoteHost ?? null);
+  }, [selectedSkill, skillRows, folder, remoteHost, loadSkillContent]);
+
   // Watch local filesystem for changes and refresh git data automatically
   useEffect(() => {
     if (remoteHost) return;
@@ -361,7 +368,7 @@ export function WorkspacePanel({
   // the target pane through the same session-scoped window event Terminal.tsx
   // already listens for, since this component has no direct reference to
   // that pane's xterm instance.
-  const handleInsertIntoTerminal = (path: string) => {
+  const dispatchInsertText = (text: string) => {
     const state = useWorkspaces.getState();
     const layout = state.layouts[workspaceId];
     // `activeSessionId` tracks whichever pane is focused, including a file or
@@ -379,7 +386,30 @@ export function WorkspacePanel({
       toast.error("No terminal to insert into");
       return;
     }
-    window.dispatchEvent(new CustomEvent(`insert-text:${sessionId}`, { detail: quotePathForShell(path) }));
+    window.dispatchEvent(new CustomEvent(`insert-text:${sessionId}`, { detail: text }));
+  };
+
+  const handleInsertIntoTerminal = (path: string) => dispatchInsertText(quotePathForShell(path));
+
+  // The skill name comes from a directory name inside the opened workspace —
+  // attacker-controlled if the repo itself is untrusted — so it's stripped of
+  // control characters the same way a dropped file path is before it reaches
+  // the PTY (an embedded newline would otherwise auto-submit as a command).
+  const handleInsertSkillIntoTerminal = (name: string) => dispatchInsertText(`/${stripControlChars(name)}`);
+
+  const resolveSkillDir = (scope: "user" | "project", name: string) =>
+    invoke<string>("skill_path", { folder, scope, name });
+
+  const handleOpenSkillInEditor = (scope: "user" | "project", name: string) => {
+    resolveSkillDir(scope, name)
+      .then((dir) => openPath(`${dir}/SKILL.md`))
+      .catch(() => toast.error("Couldn't open skill"));
+  };
+
+  const handleRevealSkillInFolder = (scope: "user" | "project", name: string) => {
+    resolveSkillDir(scope, name)
+      .then((dir) => revealItemInDir(dir))
+      .catch(() => toast.error("Couldn't reveal skill"));
   };
 
   const runInvocation = (
@@ -585,14 +615,20 @@ export function WorkspacePanel({
           (() => {
             const skill = skillRows.find((r) => r.name === selectedSkill);
             if (!skill) return null;
+            const scope = skill.project?.present ? "project" : "user";
+            const key = skillContentKey(skill.name, scope, folder, remoteHost ?? null);
+            const entry = skillContent[key];
             return (
               <SkillDetail
                 skill={skill}
-                serverAvailable={skillServerAvailable}
+                scope={scope}
+                content={entry?.markdown ?? ""}
+                contentStatus={entry?.status ?? "loading"}
+                canOpenLocally={!remoteHost}
                 onBack={() => setSelectedSkill(null)}
-                onInstall={(scope) => installSkill(skill.name, scope, folder, remoteHost ?? null)}
-                onUpdate={(scope) => updateSkill(skill.name, scope, folder, remoteHost ?? null)}
-                onUpload={(scope) => uploadSkill(skill.name, scope, folder, skill.description, remoteHost ?? null)}
+                onOpenInEditor={() => handleOpenSkillInEditor(scope, skill.name)}
+                onRevealInFolder={() => handleRevealSkillInFolder(scope, skill.name)}
+                onInsertIntoTerminal={() => handleInsertSkillIntoTerminal(skill.name)}
               />
             );
           })()

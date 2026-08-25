@@ -3,8 +3,8 @@ import { render, screen, fireEvent } from "@testing-library/react";
 import { SkillList } from "./SkillList";
 
 const rows = [
-  { name: "pdf-tools", description: "PDF", badge: "update" as const },
-  { name: "brainstorming", description: "Ideas", badge: "installed" as const },
+  { name: "pdf-tools", description: "PDF", badge: "local" as const },
+  { name: "brainstorming", description: "Ideas", badge: "local" as const },
 ];
 
 describe("SkillList", () => {

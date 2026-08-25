@@ -1,30 +1,51 @@
-import { ChevronLeft } from "lucide-react";
+import { ChevronLeft, FileEdit, FolderOpen, TerminalSquare } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ConsoleCard } from "@/components/atoms/ConsoleCard";
 import { CONSOLE_ROW_DIVIDER } from "@/lib/consoleStyles";
+import { Chip } from "@/components/atoms/Chip";
+import { StatusDot } from "@/components/atoms/StatusDot";
+import { Markdown } from "@/components/molecules/Markdown";
 import type { MergedSkill } from "@/lib/mergeSkills";
 
 type Scope = "user" | "project";
 
 type Props = {
   skill: MergedSkill;
-  serverAvailable: boolean;
+  scope: Scope;
+  content: string;
+  contentStatus: "idle" | "loading" | "done" | "error";
+  canOpenLocally: boolean;
   onBack: () => void;
-  onInstall: (scope: Scope) => void;
-  onUpdate: (scope: Scope) => void;
-  onUpload: (scope: Scope) => void;
+  onOpenInEditor: () => void;
+  onRevealInFolder: () => void;
+  onInsertIntoTerminal: () => void;
 };
 
-function statusLabel(loc: { present: boolean; hash: string | null } | undefined, serverHash: string | null | undefined) {
-  if (!loc?.present) return "✗ not installed";
-  if (serverHash != null && loc.hash !== serverHash) return "⚠ differs";
-  return "✓ installed";
+const SCOPE_LABEL: Record<Scope, string> = { user: "User ~/", project: "Project ./" };
+
+function locationRow(testId: string, label: string, present: boolean) {
+  return (
+    <div data-testid={testId} className={cn(CONSOLE_ROW_DIVIDER, "flex items-center justify-between py-2")}>
+      <span className="text-subtle-foreground">{label}</span>
+      <span className="flex items-center gap-1.5">
+        <StatusDot tone={present ? "primary" : "amber"} label={present ? "installed" : "not installed"} />
+        {present ? "Installed" : "Not installed"}
+      </span>
+    </div>
+  );
 }
 
-export function SkillDetail({ skill, serverAvailable, onBack, onInstall, onUpdate, onUpload }: Props) {
-  const serverHash = skill.server?.hash ?? null;
-  const localScope: Scope | null = skill.project?.present ? "project" : skill.user?.present ? "user" : null;
-
+export function SkillDetail({
+  skill,
+  scope,
+  content,
+  contentStatus,
+  canOpenLocally,
+  onBack,
+  onOpenInEditor,
+  onRevealInFolder,
+  onInsertIntoTerminal,
+}: Props) {
   return (
     <div className="flex flex-1 flex-col overflow-y-auto">
       <button
@@ -35,61 +56,60 @@ export function SkillDetail({ skill, serverAvailable, onBack, onInstall, onUpdat
         <ChevronLeft className="size-3" /> back
       </button>
 
-      <div className="px-4">
-        <h2 className="font-mono text-base text-foreground">{skill.name}</h2>
-        {skill.description && (
-          <p className="mt-0.5 font-mono text-micro text-muted-foreground">{skill.description}</p>
-        )}
+      <div className="flex items-start justify-between gap-2 px-4">
+        <div>
+          <h2 className="font-mono text-base text-foreground">{skill.name}</h2>
+          {skill.description && (
+            <p className="mt-0.5 font-mono text-micro text-muted-foreground">{skill.description}</p>
+          )}
+        </div>
+        <Chip data-testid="skill-scope" tone="info" className="mt-0.5 shrink-0 font-mono uppercase tracking-[0.1em]">
+          {SCOPE_LABEL[scope]}
+        </Chip>
       </div>
 
       <ConsoleCard className="mt-3 px-4 font-mono text-micro">
-        {serverAvailable && (
-          <div className={cn(CONSOLE_ROW_DIVIDER, "flex items-center justify-between py-2")}>
-            <span className="text-subtle-foreground">Server</span>
-            <span>{skill.server?.present ? "✓ available" : "✗ absent"}</span>
-          </div>
-        )}
-        <div className={cn(CONSOLE_ROW_DIVIDER, "flex items-center justify-between py-2")}>
-          <span className="text-subtle-foreground">User ~/</span>
-          <span>{statusLabel(skill.user, serverHash)}</span>
-        </div>
-        <div className={cn(CONSOLE_ROW_DIVIDER, "flex items-center justify-between py-2")}>
-          <span className="text-subtle-foreground">Project ./</span>
-          <span>{statusLabel(skill.project, serverHash)}</span>
-        </div>
+        {locationRow("skill-loc-user", "User ~/", !!skill.user?.present)}
+        {locationRow("skill-loc-project", "Project ./", !!skill.project?.present)}
       </ConsoleCard>
 
       <div className="flex flex-col gap-2 p-4">
-        {skill.server?.present && (["user", "project"] as Scope[]).map((scope) => {
-          const loc = scope === "user" ? skill.user : skill.project;
-          if (!loc?.present) {
-            return (
-              <button key={scope} type="button" onClick={() => onInstall(scope)}
-                className="rounded-sm border border-border bg-surface-1 px-3 py-2 text-left font-mono text-micro hover:bg-surface-2">
-                Install to {scope}
-              </button>
-            );
-          }
-          if (serverHash != null && loc.hash !== serverHash) {
-            return (
-              <button key={scope} type="button" onClick={() => onUpdate(scope)}
-                className="rounded-sm border border-signal-amber/30 bg-surface-1 px-3 py-2 text-left font-mono text-micro text-signal-amber hover:bg-surface-2">
-                Update {scope}
-              </button>
-            );
-          }
-          return null;
-        })}
-
-        {serverAvailable && (
+        <button
+          type="button"
+          onClick={onInsertIntoTerminal}
+          className="flex items-center gap-1.5 rounded-sm border border-border bg-surface-1 px-3 py-2 text-left font-mono text-micro hover:bg-surface-2"
+        >
+          <TerminalSquare className="size-3 shrink-0" /> Insert /{skill.name} into terminal
+        </button>
+        {canOpenLocally && (
           <button
             type="button"
-            disabled={skill.server?.present || !localScope}
-            onClick={() => localScope && onUpload(localScope)}
-            className="rounded-sm border border-border bg-surface-1 px-3 py-2 text-left font-mono text-micro hover:bg-surface-2 disabled:opacity-30"
+            onClick={onOpenInEditor}
+            className="flex items-center gap-1.5 rounded-sm border border-border bg-surface-1 px-3 py-2 text-left font-mono text-micro hover:bg-surface-2"
           >
-            Upload to server
+            <FileEdit className="size-3 shrink-0" /> Open in editor
           </button>
+        )}
+        {canOpenLocally && (
+          <button
+            type="button"
+            onClick={onRevealInFolder}
+            className="flex items-center gap-1.5 rounded-sm border border-border bg-surface-1 px-3 py-2 text-left font-mono text-micro hover:bg-surface-2"
+          >
+            <FolderOpen className="size-3 shrink-0" /> Reveal in folder
+          </button>
+        )}
+      </div>
+
+      <div className="px-4 pb-4">
+        {contentStatus === "loading" ? (
+          <p className="font-mono text-micro text-subtle-foreground">Loading…</p>
+        ) : contentStatus === "error" ? (
+          <p className="font-mono text-micro text-destructive">Couldn't load SKILL.md.</p>
+        ) : content ? (
+          <Markdown>{content}</Markdown>
+        ) : (
+          <p className="font-mono text-micro text-subtle-foreground">No SKILL.md in this skill.</p>
         )}
       </div>
     </div>

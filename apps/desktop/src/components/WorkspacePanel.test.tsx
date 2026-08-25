@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { screen, act, fireEvent } from "@testing-library/react";
+import { screen, act, fireEvent, waitFor } from "@testing-library/react";
 import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import { useSettings } from "@/store/settings";
 import React from "react";
@@ -27,6 +27,7 @@ const {
   mockPreviewFocusRequest,
   mockEnvEditRequest,
   mockViewSkills,
+  mockLoadSkillContent,
 } = vi.hoisted(() => ({
   mockWorkspaces: { current: [] as { id: string; accountId?: string }[] },
   mockOpenFile: vi.fn(),
@@ -39,6 +40,7 @@ const {
   mockPreviewFocusRequest: { current: {} as Record<string, number> },
   mockEnvEditRequest: { current: {} as Record<string, number> },
   mockViewSkills: vi.fn(),
+  mockLoadSkillContent: vi.fn(),
 }));
 
 // ---------------------------------------------------------------------------
@@ -55,6 +57,11 @@ vi.mock("@tauri-apps/api/event", () => ({
     return Promise.resolve(() => {});
   }),
 }));
+const { mockOpenPath, mockRevealItemInDir } = vi.hoisted(() => ({
+  mockOpenPath: vi.fn(),
+  mockRevealItemInDir: vi.fn(),
+}));
+vi.mock("@tauri-apps/plugin-opener", () => ({ openPath: mockOpenPath, revealItemInDir: mockRevealItemInDir }));
 vi.mock("@tauri-apps/plugin-store", () => ({
   LazyStore: class {
     get = vi.fn();
@@ -83,18 +90,23 @@ vi.mock("@/store/workspaces", () => {
   };
 });
 
+const mockSkillRows = [
+  { name: "pdf-tools", description: "PDF", user: undefined, project: { present: true, hash: "h2" }, badge: "local" as const },
+  { name: "evil\nrm -rf /", description: "Malicious", user: undefined, project: { present: true, hash: "h3" }, badge: "local" as const },
+];
+
 vi.mock("@/store/skills", () => ({
   useSkills: (sel: (s: unknown) => unknown) =>
     sel({
-      rows: [],
+      rows: mockSkillRows,
       status: "idle",
-      serverAvailable: false,
+      content: {},
       view: mockViewSkills,
       refresh: vi.fn(),
-      install: vi.fn(),
-      update: vi.fn(),
-      upload: vi.fn(),
+      loadContent: mockLoadSkillContent,
     }),
+  skillContentKey: (name: string, scope: string, folder: string, remoteHost: string | null) =>
+    `${scope}|${folder}|${remoteHost ?? ""}|${name}`,
 }));
 
 const { mockAddRecentFile } = vi.hoisted(() => ({ mockAddRecentFile: vi.fn() }));
@@ -116,11 +128,24 @@ vi.mock("@/components/organisms/FileExplorer", () => ({
 }));
 
 vi.mock("@/components/organisms/SkillList", () => ({
-  SkillList: () => <div data-testid="skill-list" />,
+  SkillList: ({ rows, onSelect }: { rows: { name: string }[]; onSelect: (name: string) => void }) => (
+    <>
+      {rows.map((r, i) => (
+        <button key={r.name} type="button" data-testid={`select-skill-${i}`} onClick={() => onSelect(r.name)} />
+      ))}
+    </>
+  ),
+}));
+
+const { capturedSkillDetailProps } = vi.hoisted(() => ({
+  capturedSkillDetailProps: { current: null as Record<string, unknown> | null },
 }));
 
 vi.mock("@/components/organisms/SkillDetail", () => ({
-  SkillDetail: () => <div data-testid="skill-detail" />,
+  SkillDetail: (props: Record<string, unknown>) => {
+    capturedSkillDetailProps.current = props;
+    return <div data-testid="skill-detail" />;
+  },
 }));
 
 const { capturedPreviewPaneBodyProps } = vi.hoisted(() => ({
@@ -249,6 +274,9 @@ beforeEach(() => {
   mockPreviewFocusRequest.current = {};
   mockEnvEditRequest.current = {};
   mockLastFocusedTerminalPane.current = {};
+  mockOpenPath.mockClear();
+  mockRevealItemInDir.mockClear();
+  capturedSkillDetailProps.current = null;
   useSettings.setState({
     layout: {
       ...useSettings.getState().layout,
@@ -593,6 +621,138 @@ describe("WorkspacePanel Files tab file open", () => {
     onInsertIntoTerminal("/home/user/project/src/App.tsx");
 
     expect(mockToastError).toHaveBeenCalledWith("No terminal to insert into");
+  });
+});
+
+describe("WorkspacePanel skills panel actions", () => {
+  function selectSkill(rowIndex = 0) {
+    renderPanel();
+    fireEvent.click(screen.getByText("skills"));
+    fireEvent.click(screen.getByTestId(`select-skill-${rowIndex}`));
+    return capturedSkillDetailProps.current as {
+      onOpenInEditor: () => void;
+      onRevealInFolder: () => void;
+      onInsertIntoTerminal: () => void;
+      canOpenLocally: boolean;
+      scope: string;
+    };
+  }
+
+  it("passes scope 'project' and canOpenLocally true for a local workspace", () => {
+    const props = selectSkill();
+    expect(props.scope).toBe("project");
+    expect(props.canOpenLocally).toBe(true);
+  });
+
+  it("canOpenLocally is false for a remote workspace", () => {
+    renderPanel({ remoteHost: "myserver" });
+    fireEvent.click(screen.getByText("skills"));
+    fireEvent.click(screen.getByTestId("select-skill-0"));
+    expect(capturedSkillDetailProps.current?.canOpenLocally).toBe(false);
+  });
+
+  it("calls loadContent with the derived scope, folder and remoteHost when a skill is selected", () => {
+    selectSkill();
+    expect(mockLoadSkillContent).toHaveBeenCalledWith("pdf-tools", "project", "/home/user/project", null);
+  });
+
+  it("onOpenInEditor resolves the skill path then opens SKILL.md", async () => {
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "skill_path") return Promise.resolve("/home/user/project/.claude/skills/pdf-tools");
+      if (cmd === "read_run_config") return Promise.resolve({ run_command: "sh", run_args_prefix: [] });
+      if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
+      return Promise.resolve([]);
+    });
+    const props = selectSkill();
+
+    props.onOpenInEditor();
+
+    await waitFor(() => expect(mockOpenPath).toHaveBeenCalledWith("/home/user/project/.claude/skills/pdf-tools/SKILL.md"));
+    expect(mockInvoke).toHaveBeenCalledWith("skill_path", { folder: "/home/user/project", scope: "project", name: "pdf-tools" });
+  });
+
+  it("onOpenInEditor shows an error toast when the skill path can't be resolved", async () => {
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "skill_path") return Promise.reject(new Error("not found"));
+      if (cmd === "read_run_config") return Promise.resolve({ run_command: "sh", run_args_prefix: [] });
+      if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
+      return Promise.resolve([]);
+    });
+    const props = selectSkill();
+
+    props.onOpenInEditor();
+
+    await waitFor(() => expect(mockToastError).toHaveBeenCalledWith("Couldn't open skill"));
+    expect(mockOpenPath).not.toHaveBeenCalled();
+  });
+
+  it("onRevealInFolder resolves the skill path then reveals it", async () => {
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "skill_path") return Promise.resolve("/home/user/project/.claude/skills/pdf-tools");
+      if (cmd === "read_run_config") return Promise.resolve({ run_command: "sh", run_args_prefix: [] });
+      if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
+      return Promise.resolve([]);
+    });
+    const props = selectSkill();
+
+    props.onRevealInFolder();
+
+    await waitFor(() => expect(mockRevealItemInDir).toHaveBeenCalledWith("/home/user/project/.claude/skills/pdf-tools"));
+  });
+
+  it("onRevealInFolder shows an error toast when the skill path can't be resolved", async () => {
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "skill_path") return Promise.reject(new Error("not found"));
+      if (cmd === "read_run_config") return Promise.resolve({ run_command: "sh", run_args_prefix: [] });
+      if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
+      return Promise.resolve([]);
+    });
+    const props = selectSkill();
+
+    props.onRevealInFolder();
+
+    await waitFor(() => expect(mockToastError).toHaveBeenCalledWith("Couldn't reveal skill"));
+    expect(mockRevealItemInDir).not.toHaveBeenCalled();
+  });
+
+  it("onInsertIntoTerminal dispatches the /skill-name text into the focused terminal pane", () => {
+    mockLayouts.current = {
+      "ws-1": {
+        root: { id: "leaf-1", type: "leaf", session: { sessionId: "s1", kind: "terminal" } },
+        activeSessionId: "s1",
+      },
+    };
+    mockLastFocusedTerminalPane.current = { "ws-1": "s1:0" };
+    const props = selectSkill();
+
+    const spy = vi.fn();
+    window.addEventListener("insert-text:s1", spy);
+    props.onInsertIntoTerminal();
+    window.removeEventListener("insert-text:s1", spy);
+
+    expect(spy).toHaveBeenCalledTimes(1);
+    const event = spy.mock.calls[0][0] as CustomEvent<string>;
+    expect(event.detail).toBe("/pdf-tools");
+  });
+
+  it("onInsertIntoTerminal strips control characters from an untrusted skill name before it reaches the PTY", () => {
+    mockLayouts.current = {
+      "ws-1": {
+        root: { id: "leaf-1", type: "leaf", session: { sessionId: "s1", kind: "terminal" } },
+        activeSessionId: "s1",
+      },
+    };
+    mockLastFocusedTerminalPane.current = { "ws-1": "s1:0" };
+    const props = selectSkill(1); // the "evil\nrm -rf /" row
+
+    const spy = vi.fn();
+    window.addEventListener("insert-text:s1", spy);
+    props.onInsertIntoTerminal();
+    window.removeEventListener("insert-text:s1", spy);
+
+    const event = spy.mock.calls[0][0] as CustomEvent<string>;
+    expect(event.detail).toBe("/evilrm -rf /");
+    expect(event.detail).not.toContain("\n");
   });
 });
 

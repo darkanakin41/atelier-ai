@@ -12,13 +12,19 @@ export const IMAGE_PASTE_TRIGGER = "\x16";
 // this specific drag source, not any other text/URL dragged in from outside.
 export const FILE_DRAG_MIME = "application/x-atelier-file-path";
 
+// Strips C0/C1 control characters (including DEL) from text about to be
+// written into a live PTY — a newline would auto-submit as a command with no
+// Enter keypress, and a real filename or skill name never contains them.
+export function stripControlChars(text: string): string {
+  return text.replace(/[\x00-\x1f\x7f]/g, "");
+}
+
 // Dropped file paths are inserted live into a PTY (SessionPane) and can be
 // attacker-controlled filenames. Single-quote wrapping (with POSIX '\'' escaping)
-// makes $(...), backticks, \, spaces and globs inert; C0 control chars — a newline
-// would auto-submit as a command with no Enter keypress — are stripped, since a
-// real filename never contains them.
+// makes $(...), backticks, \, spaces and globs inert; control chars are stripped
+// first via `stripControlChars`.
 export function quotePathForShell(path: string): string {
-  const sanitized = path.replace(/[\x00-\x1f]/g, "");
+  const sanitized = stripControlChars(path);
   return `'${sanitized.replace(/'/g, "'\\''")}'`;
 }
 
