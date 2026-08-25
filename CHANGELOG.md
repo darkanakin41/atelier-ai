@@ -1,3 +1,13 @@
+## [2.18.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.17.5...v2.18.0) (2026-08-25)
+
+### Features
+
+* **desktop:** merge Machines and SSH Hosts tabs, redesign account cards ([3ec0a6f](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/3ec0a6feb9352d0947abe7df3076c87f8d67b571))
+
+### Documentation
+
+* **changelog:** sync v2.17.5 [skip ci] ([40ba4e7](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/40ba4e72d845efb70b88b7786b86b4d1b1e4749b))
+
 ## [2.17.5](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.17.4...v2.17.5) (2026-08-25)
 
 ### Bug Fixes
