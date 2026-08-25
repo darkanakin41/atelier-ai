@@ -15,6 +15,7 @@ type Props = {
   host: string;
   value: string;
   onChange: (path: string) => void;
+  onEditHost?: () => void;
 };
 
 type State =
@@ -25,7 +26,7 @@ type State =
 
 const EMPTY_RECENT_PATHS: string[] = [];
 
-export function RemoteFolderPicker({ host, value, onChange }: Props) {
+export function RemoteFolderPicker({ host, value, onChange, onEditHost }: Props) {
   const [browsePath, setBrowsePath] = useState(value || "~");
   const [inputDraft, setInputDraft] = useState(value || "~");
   const [state, setState] = useState<State>({ status: "idle" });
@@ -219,12 +220,23 @@ export function RemoteFolderPicker({ host, value, onChange }: Props) {
         )}
 
         {state.status === "error" && (
-          <div className="sticky top-0 z-10 flex items-center gap-2 border-b border-border bg-surface-1/95 px-2 py-1.5 font-mono text-micro backdrop-blur-sm">
-            <AlertCircle className="size-3 shrink-0 text-destructive" />
-            <TruncatedText value={state.message} className="flex-1 text-destructive" />
-            <Button variant="ghost" size="sm" className="h-5 px-1.5 text-micro" onClick={retry}>
-              Retry
-            </Button>
+          <div className="sticky top-0 z-10 flex flex-col gap-1 border-b border-border bg-surface-1/95 px-2 py-1.5 font-mono text-micro backdrop-blur-sm">
+            <div className="flex items-center gap-2">
+              <AlertCircle className="size-3 shrink-0 text-destructive" />
+              <TruncatedText value={`Can't reach ${host}.`} className="flex-1 text-destructive" />
+              <Button variant="ghost" size="sm" className="h-5 px-1.5 text-micro" onClick={retry}>
+                Retry
+              </Button>
+              {onEditHost && (
+                <Button variant="ghost" size="sm" className="h-5 px-1.5 text-micro" onClick={onEditHost}>
+                  Edit host…
+                </Button>
+              )}
+            </div>
+            <details className="text-subtle-foreground">
+              <summary className="cursor-pointer">Details</summary>
+              <TruncatedText value={state.message} className="mt-1" />
+            </details>
           </div>
         )}
 
@@ -233,7 +245,9 @@ export function RemoteFolderPicker({ host, value, onChange }: Props) {
             {canAscend(browsePath) && <DirEntry name=".." onNavigate={() => navigate("..")} />}
             {dirs.length === 0 && (
               <li className="px-2 py-1.5 font-mono text-micro text-subtle-foreground">
-                no subdirectories
+                {state.status === "error" && state.message.includes("Permission denied")
+                  ? "Permission denied — you can't list this folder as this user."
+                  : "This folder is empty."}
               </li>
             )}
             {dirs.map((dir, index) => (

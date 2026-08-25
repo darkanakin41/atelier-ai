@@ -15,14 +15,18 @@ type Props = {
 export function ImportSshHostsDialog({ open, onOpenChange }: Props) {
   const importHosts = useSshHosts((s) => s.importHosts);
   const [candidates, setCandidates] = useState<SshHost[]>([]);
+  const [totalHostsFound, setTotalHostsFound] = useState(0);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [status, setStatus] = useState<"loading" | "error" | "ready">("loading");
+  const [errorDismissed, setErrorDismissed] = useState(false);
 
   function load() {
     setStatus("loading");
+    setErrorDismissed(false);
     const registeredAliases = useSshHosts.getState().hosts.map((h) => h.alias);
     invoke<SshHost[]>("read_ssh_hosts")
       .then((hosts) => {
+        setTotalHostsFound(hosts.length);
         setCandidates(hosts.filter((h) => !registeredAliases.includes(h.alias)));
         setSelected(new Set());
         setStatus("ready");
@@ -65,10 +69,22 @@ export function ImportSshHostsDialog({ open, onOpenChange }: Props) {
             <LoadingSpinner className="size-4" />
           </div>
         )}
-        {status === "error" && <ErrorBanner message="Failed to read ~/.ssh/config" onDismiss={load} />}
+        {status === "error" && !errorDismissed && (
+          <div className="flex flex-col gap-2">
+            <ErrorBanner
+              message="No ~/.ssh/config found, or it couldn't be read."
+              onDismiss={() => setErrorDismissed(true)}
+            />
+            <Button variant="outline" size="sm" onClick={load}>
+              Try again
+            </Button>
+          </div>
+        )}
         {status === "ready" && candidates.length === 0 && (
           <p className="font-mono text-micro text-subtle-foreground">
-            No new hosts found in ~/.ssh/config.
+            {totalHostsFound === 0
+              ? "~/.ssh/config has no hosts."
+              : "Every host in ~/.ssh/config is already registered."}
           </p>
         )}
         {status === "ready" && candidates.length > 0 && (
