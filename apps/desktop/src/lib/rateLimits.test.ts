@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
   tightestWindow,
+  tightestWindowLabeled,
+  tightestQuotaAcross,
   hasRenderableQuota,
   formatResetsAt,
   resolveRateLimit,
@@ -50,6 +52,50 @@ describe("tightestWindow", () => {
     const fiveHour = window(15);
     const status: RateLimitStatus = { status: "available", fiveHour, sevenDay: null };
     expect(tightestWindow(status)).toBe(fiveHour);
+  });
+});
+
+describe("tightestWindowLabeled", () => {
+  it("returns null when unavailable", () => {
+    expect(tightestWindowLabeled({ status: "unavailable", reason: "no token" })).toBeNull();
+  });
+
+  it("returns null when no window has a usable percent", () => {
+    const status: RateLimitStatus = { status: "available", fiveHour: window(null), sevenDay: null };
+    expect(tightestWindowLabeled(status)).toBeNull();
+  });
+
+  it("labels the tighter window as 5h", () => {
+    const status: RateLimitStatus = { status: "available", fiveHour: window(87, "r"), sevenDay: window(20) };
+    expect(tightestWindowLabeled(status)).toEqual({ percent: 87, resetsAt: "r", window: "5h" });
+  });
+
+  it("labels the tighter window as 7d", () => {
+    const status: RateLimitStatus = { status: "available", fiveHour: window(20), sevenDay: window(85, "r") };
+    expect(tightestWindowLabeled(status)).toEqual({ percent: 85, resetsAt: "r", window: "7d" });
+  });
+});
+
+describe("tightestQuotaAcross", () => {
+  it("returns null when no status has a renderable quota", () => {
+    expect(tightestQuotaAcross([{ status: "unavailable", reason: "x" }])).toBeNull();
+  });
+
+  it("returns the single machine's tightest window, labeled", () => {
+    const status: RateLimitStatus = { status: "available", fiveHour: window(42, "r"), sevenDay: null };
+    expect(tightestQuotaAcross([status])).toEqual({ percent: 42, windowLabel: "5h window", resetsAt: "r" });
+  });
+
+  it("picks the most urgent window across multiple machines", () => {
+    const local: RateLimitStatus = { status: "available", fiveHour: window(20), sevenDay: null };
+    const remote: RateLimitStatus = { status: "available", fiveHour: null, sevenDay: window(90, "r") };
+    expect(tightestQuotaAcross([local, remote])).toEqual({ percent: 90, windowLabel: "7d window", resetsAt: "r" });
+  });
+
+  it("skips machines with no renderable quota", () => {
+    const unavailable: RateLimitStatus = { status: "unavailable", reason: "x" };
+    const local: RateLimitStatus = { status: "available", fiveHour: window(30), sevenDay: null };
+    expect(tightestQuotaAcross([unavailable, local])).toEqual({ percent: 30, windowLabel: "5h window", resetsAt: null });
   });
 });
 

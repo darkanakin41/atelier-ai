@@ -289,6 +289,9 @@ vi.mock("@/components/organisms/Dashboard", () => ({
     );
   },
 }));
+vi.mock("@/components/organisms/UsageView", () => ({
+  UsageView: () => <div data-testid="usage-view" />,
+}));
 const openFolderWorkspaceApi = vi.hoisted(() => ({ openFolderAsWorkspace: vi.fn() }));
 vi.mock("@/lib/openFolderWorkspace", () => ({
   openFolderAsWorkspace: (...args: unknown[]) => openFolderWorkspaceApi.openFolderAsWorkspace(...args),
@@ -348,6 +351,7 @@ const commandPaletteApi = vi.hoisted(() => ({
     blockedSessionCount: number;
     onGoToNextBlocked: () => void;
     onOpenSettings: (tab?: string) => void;
+    onOpenUsage: () => void;
   },
 }));
 vi.mock("@/components/organisms/CommandPalette", () => ({
@@ -1967,6 +1971,12 @@ describe("navbar — Settings and version buttons", () => {
     fireEvent.click(within(header).getByRole("button", { name: "Settings" }));
 
     expect(screen.getByTestId("settings-screen").getAttribute("data-active-tab")).toBe("usage");
+  });
+
+  it("opens the Usage view via the command palette's Usage action", () => {
+    render(<App />);
+    act(() => { commandPaletteApi.props?.onOpenUsage(); });
+    expect(screen.getByTestId("usage-view")).toBeInTheDocument();
   });
 
   it("marks the Settings header button current only while Settings is open (gitlab#276)", () => {

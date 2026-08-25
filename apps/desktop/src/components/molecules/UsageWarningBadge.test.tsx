@@ -1,5 +1,5 @@
-import { describe, it, expect } from "vitest";
-import { screen } from "@testing-library/react";
+import { describe, it, expect, vi } from "vitest";
+import { screen, fireEvent } from "@testing-library/react";
 import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import { UsageWarningBadge } from "./UsageWarningBadge";
 import type { UsageIndicator } from "@/lib/useUsageWarning";
@@ -29,7 +29,7 @@ describe("UsageWarningBadge", () => {
 
   it("renders a status badge with the rounded percentage for a heuristic warning", () => {
     render(<UsageWarningBadge indicator={heuristicWarningOf(87.6)} />);
-    expect(screen.getByRole("status")).toBeInTheDocument();
+    expect(screen.getByRole("button")).toHaveAccessibleName(/88% of your recent peak day/i);
     expect(screen.getByText(/88% of your recent peak day/i)).toBeInTheDocument();
   });
 
@@ -43,5 +43,19 @@ describe("UsageWarningBadge", () => {
   it("includes the reset time in the tooltip when the endpoint provides one", () => {
     render(<UsageWarningBadge indicator={quotaWarningOf(91.2, "2026-07-23T18:00:00Z")} />);
     expect(screen.getByText(/resets/)).toBeInTheDocument();
+  });
+
+  it("calls onClick when clicked", () => {
+    const onClick = vi.fn();
+    render(<UsageWarningBadge indicator={heuristicWarningOf(87.6)} onClick={onClick} />);
+    fireEvent.click(screen.getByRole("button"));
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
+  it("is a real button, reachable and activatable from the keyboard by default", () => {
+    render(<UsageWarningBadge indicator={heuristicWarningOf(87.6)} />);
+    const button = screen.getByRole("button");
+    expect(button.tagName).toBe("BUTTON");
+    expect(button).toHaveAttribute("type", "button");
   });
 });

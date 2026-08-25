@@ -24,7 +24,6 @@ import { SettingsSectionHeader } from "@/components/molecules/SettingsSectionHea
 import { PreviewBrowserPathRow } from "@/components/molecules/PreviewBrowserPathRow";
 import { MachineAccounts } from "@/components/organisms/MachineAccounts";
 import { SshHostsTab } from "@/components/organisms/SshHostsTab";
-import { UsageTab } from "@/components/organisms/UsageTab";
 import { ChangelogPanel } from "@/components/organisms/ChangelogPanel";
 import { CHANGELOG_ENTRIES } from "@/lib/changelog";
 import { type AgentId } from "@/lib/agents";
@@ -82,6 +81,12 @@ export function SettingsScreen({
 
   if (closed) return null;
 
+  // A persisted mainView can name a tab that no longer exists (e.g. "usage",
+  // promoted to its own top-level view — see #346) — fall back to the first
+  // tab rather than rendering Radix Tabs with a value that matches no
+  // TabsTrigger/TabsContent, which would otherwise render a blank panel.
+  const validActiveTab = SETTINGS_TABS.some((t) => t.id === activeTab) ? activeTab : SETTINGS_TABS[0].id;
+
   return (
     <Dialog open onOpenChange={(open) => { if (!open) close(); }}>
       <DialogContent
@@ -104,7 +109,7 @@ export function SettingsScreen({
         </header>
 
         <div className="flex-1 overflow-y-auto p-8">
-          <Tabs value={activeTab} onValueChange={onTabChange} orientation="vertical" className="mx-auto max-w-4xl gap-10">
+          <Tabs value={validActiveTab} onValueChange={onTabChange} orientation="vertical" className="mx-auto max-w-4xl gap-10">
             <TabsList variant="line" className="w-40 shrink-0">
               {SETTINGS_TABS.map(({ id, label, icon: Icon }) => (
                 <TabsTrigger key={id} value={id} className="gap-2">
@@ -258,10 +263,6 @@ export function SettingsScreen({
 
               <TabsContent value="sshHosts" className="max-w-2xl">
                 <SshHostsTab />
-              </TabsContent>
-
-              <TabsContent value="usage" className="max-w-2xl">
-                <UsageTab />
               </TabsContent>
 
               <TabsContent value="notifications" className="flex max-w-md flex-col gap-5">

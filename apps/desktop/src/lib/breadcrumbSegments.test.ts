@@ -37,6 +37,19 @@ describe("computeBreadcrumbSegments", () => {
     expect(segments).toEqual([{ label: "Project" }]);
   });
 
+  it("usage view: renders 'Usage' as the only, current segment", () => {
+    const mainView: MainView = { kind: "usage" };
+    const segments = computeBreadcrumbSegments({
+      mainView,
+      activeWorkspace: WORKSPACE,
+      activeWorkspaceProject: PROJECT,
+      viewingProject: undefined,
+      activeLayout: undefined,
+      actions: actions(),
+    });
+    expect(segments).toEqual([{ label: "Usage" }]);
+  });
+
   it("settings view: prefixes with the active workspace's project when one exists", () => {
     const act = actions();
     const mainView: MainView = { kind: "settings", tab: "notifications" };

@@ -25,6 +25,7 @@ const meta = {
     onClose: fn(),
     onSelectWorkspace: fn(),
     onOpenDashboard: fn(),
+    onOpenUsage: fn(),
     onOpenSettings: fn(),
     onShowShortcuts: fn(),
     sessionActionsEnabled: true,

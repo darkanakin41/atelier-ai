@@ -165,7 +165,8 @@ Account-detection commands (`src/commands/claude_account.rs`):
   error) on a missing/API-key-only token, a network failure, or a non-2xx/
   malformed response, since the endpoint is unversioned and can change without
   notice. Feeds `useUsageWarning` (prefers this over the peak-day heuristic
-  when available) and a per-machine badge in `UsageTab`.
+  when available) and the quota tile in the top-level Usage view (`UsageView`,
+  `mainView.kind === "usage"`).
 
 Grab-screenshot delivery (`src/commands/fs.rs`):
 

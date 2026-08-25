@@ -26,6 +26,7 @@ import { ErrorBoundary } from "@/components/atoms/ErrorBoundary";
 import { Dashboard } from "@/components/organisms/Dashboard";
 import { SettingsScreen } from "@/components/organisms/SettingsScreen";
 import { ProjectScreen } from "@/components/organisms/ProjectScreen";
+import { UsageView } from "@/components/organisms/UsageView";
 import { CommandPalette } from "@/components/organisms/CommandPalette";
 import { ShortcutsModal } from "@/components/organisms/ShortcutsModal";
 import { NotificationCenter } from "@/components/organisms/NotificationCenter";
@@ -257,6 +258,9 @@ function App() {
   // Leaves activeId untouched — see the Dashboard overlay's render comment below.
   const goToDashboard = useCallback(() => {
     setMainView({ kind: "dashboard" });
+  }, [setMainView]);
+  const openUsage = useCallback(() => {
+    setMainView({ kind: "usage" });
   }, [setMainView]);
   // Jumping to a blocked session focuses it in its workspace, but that
   // workspace stays hidden behind the Dashboard/Settings/Project overlay
@@ -502,6 +506,10 @@ function App() {
       void win.setTitle("Atelier");
       return;
     }
+    if (mainView.kind === "usage") {
+      void win.setTitle("Usage — Atelier");
+      return;
+    }
     if (!activeWorkspace || !activeLayout) {
       void win.setTitle("Atelier");
       return;
@@ -698,7 +706,7 @@ function App() {
               )}
               {activeLayout && (
                 <>
-                  <UsageWarningBadge indicator={usageWarning} />
+                  <UsageWarningBadge indicator={usageWarning} onClick={openUsage} />
                   <Tooltip>
                     <TooltipTrigger asChild>
                       <IconButton
@@ -817,6 +825,12 @@ function App() {
                   </div>
                 )}
 
+                {mainView.kind === "usage" && (
+                  <div className={MAIN_VIEW_OVERLAY_CLASSNAME}>
+                    <UsageView />
+                  </div>
+                )}
+
                 {/*
                  * Only the active workspace's pane tree is mounted — switching
                  * to a different workspace fully unmounts SessionPane/Terminal
@@ -923,6 +937,7 @@ function App() {
         onClose={() => { setPaletteOpen(false); focusActiveTerminalIfWorkspace(isWorkspaceView); }}
         onSelectWorkspace={(id) => { handleOpenWorkspace(id); setPaletteOpen(false); }}
         onOpenDashboard={() => { goToDashboard(); setPaletteOpen(false); }}
+        onOpenUsage={() => { openUsage(); setPaletteOpen(false); }}
         onOpenSettings={(tab) => { openSettings(tab); setPaletteOpen(false); }}
         onOpenProject={(id) => { openProject(id); setPaletteOpen(false); }}
         onShowShortcuts={() => { setShortcutsOpen(true); setPaletteOpen(false); }}

@@ -52,6 +52,8 @@
     --color-signal-amber: var(--signal-amber);
     --color-signal-amber-glow: var(--signal-amber-glow);
     --color-pulse: var(--pulse);
+    --color-violet: var(--violet);
+    --color-flame: var(--flame);
 
     /* Every custom colour needs a `--color-*` alias or Tailwind generates no
        utility for it — which is why call sites reached for `bg-sky-400` and
@@ -176,6 +178,11 @@
     --pulse-glow:   oklch(0.72  0.19  148 / 25%);
     --sky:          rgb(56 189 248);          /* sky for done */
     --sky-glow:     rgb(56 189 248 / 0.5);
+    /* Chart palette (Usage view) — fixed regardless of .dev/.themed, same as
+       --signal-amber above, so per-model-tier chart colors don't collide with
+       whatever the current brand accent happens to be. */
+    --violet:       oklch(0.62  0.19  300);
+    --flame:        oklch(0.68  0.20  40);
 
     /* Syntax + prose, hoisted out of ~25 literals scattered through the rules
        below. Not yet derived from --theme-*, so code views and markdown still

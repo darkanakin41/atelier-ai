@@ -9,7 +9,8 @@ export type MainView =
   | { kind: "workspace" }
   | { kind: "dashboard" }
   | { kind: "project"; projectId: string }
-  | { kind: "settings"; tab: string };
+  | { kind: "settings"; tab: string }
+  | { kind: "usage" };
 
 type WorkspaceLike = Pick<Workspace, "name" | "projectId">;
 type ProjectLike = Pick<Project, "id" | "name">;
@@ -40,6 +41,10 @@ export function computeBreadcrumbSegments(params: {
 
   if (mainView.kind === "project") {
     return [{ label: viewingProject?.name ?? "Project" }];
+  }
+
+  if (mainView.kind === "usage") {
+    return [{ label: "Usage" }];
   }
 
   if (mainView.kind === "settings") {

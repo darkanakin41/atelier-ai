@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { costFor, modelColor, modelLabel, tierFor } from "./modelPricing";
+import { costFor, modelColor, modelLabel, tierChartColor, tierFor } from "./modelPricing";
 
 const tokens = { inputTokens: 1_000_000, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, messages: 1 };
 
@@ -32,6 +32,17 @@ describe("modelColor", () => {
   });
   it("returns amber for an unknown model", () => {
     expect(modelColor("mystery-model")).toBe("#f59e0b");
+  });
+});
+
+describe("tierChartColor", () => {
+  it("returns the chart token for a known tier", () => {
+    expect(tierChartColor("claude-opus-4-8")).toBe("var(--violet)");
+    expect(tierChartColor("claude-sonnet-4-6")).toBe("var(--sky)");
+    expect(tierChartColor("claude-haiku-4-5-20251001")).toBe("var(--pulse)");
+  });
+  it("returns the amber token for an unknown model", () => {
+    expect(tierChartColor("mystery-model")).toBe("var(--signal-amber)");
   });
 });
 

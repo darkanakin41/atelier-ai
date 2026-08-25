@@ -462,18 +462,10 @@ describe("SettingsScreen — tabs", () => {
     expect(await screen.findByText("This machine")).toBeInTheDocument();
   });
 
-  it("switches to the Usage tab", async () => {
-    invoke.mockImplementation((cmd: string) => {
-      if (cmd === "read_local_claude_account")
-        return Promise.resolve({ status: "not_logged_in", email: null, organizationName: null, displayName: null });
-      if (cmd === "read_local_usage") return Promise.resolve({ days: [], files: [] });
-      if (cmd === "list_local_accounts" || cmd === "list_remote_accounts") return Promise.resolve([]);
-      return Promise.resolve(null);
-    });
-    const user = userEvent.setup();
-    renderSettings();
-    await user.click(screen.getByRole("tab", { name: "Usage" }));
-    expect(await screen.findByText("No usage in this window.")).toBeInTheDocument();
+  it("falls back to the first tab when the persisted tab no longer exists (gitlab#346)", () => {
+    renderSettings(vi.fn(), "usage");
+    expect(screen.getByRole("tab", { name: "General" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("Terminal font size")).toBeInTheDocument();
   });
 
   it("switches to the About tab and shows the changelog panel", async () => {
