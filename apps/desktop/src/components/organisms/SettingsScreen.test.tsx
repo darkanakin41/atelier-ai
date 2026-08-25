@@ -271,9 +271,9 @@ describe("SettingsScreen — general tab scope grouping", () => {
     expect(screen.getAllByText("This machine")).toHaveLength(4);
   });
 
-  it("labels the Workspace Defaults and Usage sections as synced", () => {
+  it("labels the Workspace Defaults and Usage sections as applying to all workspaces", () => {
     renderSettings();
-    expect(screen.getAllByText("Synced")).toHaveLength(2);
+    expect(screen.getAllByText("All workspaces")).toHaveLength(2);
   });
 });
 
@@ -622,5 +622,36 @@ describe("SettingsScreen — SSH Hosts tab", () => {
     setupSettings(14);
     renderSettings(vi.fn(), "sshHosts");
     expect(screen.getByText(/No remote machines yet\./)).toBeInTheDocument();
+  });
+
+  it("Escape closes a nested dialog without closing Settings behind it (gitlab#367)", async () => {
+    setupSettings(14);
+    const onClose = vi.fn();
+    const user = userEvent.setup();
+    renderSettings(onClose, "sshHosts");
+
+    await user.click(screen.getByRole("button", { name: "Add host" }));
+    expect(screen.getByRole("dialog", { name: "Add host" })).toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+
+    expect(screen.queryByRole("dialog", { name: "Add host" })).not.toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+describe("SettingsScreen — Escape with a nested Select open (gitlab#367)", () => {
+  it("Escape closes an open Select without closing Settings behind it", async () => {
+    const onClose = vi.fn();
+    const user = userEvent.setup();
+    renderSettings(onClose);
+
+    await user.click(screen.getByLabelText("Default agent"));
+    expect(screen.getByRole("listbox")).toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
   });
 });

@@ -6,7 +6,7 @@ export type SettingsScope = "machine" | "synced";
 
 const SCOPE_LABEL: Record<SettingsScope, string> = {
   machine: "This machine",
-  synced: "Synced",
+  synced: "All workspaces",
 };
 
 const SCOPE_TONE: Record<SettingsScope, ChipTone> = {

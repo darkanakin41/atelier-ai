@@ -239,12 +239,21 @@ function App() {
     },
     [activeSessionId],
   );
+  // Shared by openSettings/resetSettingsTab/SettingsScreen's onTabChange —
+  // every navigation to a Settings tab both switches the view and persists
+  // the tab as the default for the next time Settings opens (#369).
+  const goToSettingsTab = useCallback((tab: string) => {
+    void updateLayout({ mainView: { kind: "settings", tab }, lastSettingsTab: tab });
+  }, [updateLayout]);
   // Preserve the current tab when Settings is already open and no explicit
   // tab was requested (e.g. re-clicking the header gear) — only an explicit
   // tab argument (deep-links from the command palette, etc.) should switch it.
+  // Otherwise falls back to the last tab the user viewed, persisted across
+  // closes and relaunches (#369), rather than always reopening on General.
   const openSettings = useCallback((tab?: string) => {
-    setMainView((v) => ({ kind: "settings", tab: tab ?? (v.kind === "settings" ? v.tab : "general") }));
-  }, [setMainView]);
+    const current = useSettings.getState().layout;
+    goToSettingsTab(tab ?? (current.mainView.kind === "settings" ? current.mainView.tab : current.lastSettingsTab));
+  }, [goToSettingsTab]);
   const openProject = useCallback((projectId: string) => {
     setMainView({ kind: "project", projectId });
   }, [setMainView]);
@@ -289,9 +298,11 @@ function App() {
   useEffect(() => {
     if (openRequest) closeMainView();
   }, [openRequest, closeMainView]);
+  // Only reachable via the breadcrumb's "Settings" segment, which itself
+  // only renders while mainView.kind === "settings" — no guard needed here.
   const resetSettingsTab = useCallback(() => {
-    setMainView((v) => (v.kind === "settings" ? { ...v, tab: SETTINGS_TABS[0].id } : v));
-  }, [setMainView]);
+    goToSettingsTab(SETTINGS_TABS[0].id);
+  }, [goToSettingsTab]);
 
   const breadcrumbSegments = useMemo(
     () =>
@@ -791,7 +802,7 @@ function App() {
                   <SettingsScreen
                     onClose={() => { closeMainView(); focusActiveTerminalIfWorkspace(true); }}
                     activeTab={mainView.tab}
-                    onTabChange={(tab) => setMainView((v) => (v.kind === "settings" ? { ...v, tab } : v))}
+                    onTabChange={goToSettingsTab}
                   />
                 )}
 
@@ -896,6 +907,7 @@ function App() {
           </div>
 
             <StatusBar
+              hidden={!isWorkspaceView || isDashboardView}
               sessionCount={activeLayout ? collectLeaves(activeLayout.root).length : 0}
               activeModel={activeSessionModel}
               activeIdentity={activeIdentity}
