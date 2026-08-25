@@ -24,6 +24,8 @@ const {
   mockSnapshotRemote,
   mockDeleteLocal,
   mockDeleteRemote,
+  mockListLocal,
+  mockListRemote,
 } = vi.hoisted(() => ({
   mockCreateLocal: vi.fn(),
   mockCreateRemote: vi.fn(),
@@ -31,6 +33,8 @@ const {
   mockSnapshotRemote: vi.fn(),
   mockDeleteLocal: vi.fn(),
   mockDeleteRemote: vi.fn(),
+  mockListLocal: vi.fn(),
+  mockListRemote: vi.fn(),
 }));
 vi.mock("@/lib/claudeAccounts", () => ({
   createLocalAccount: mockCreateLocal,
@@ -39,6 +43,8 @@ vi.mock("@/lib/claudeAccounts", () => ({
   snapshotRemoteAccount: mockSnapshotRemote,
   deleteLocalAccount: mockDeleteLocal,
   deleteRemoteAccount: mockDeleteRemote,
+  listLocalAccounts: mockListLocal,
+  listRemoteAccounts: mockListRemote,
 }));
 
 import { AddAccountDialog } from "./AddAccountDialog";
@@ -56,6 +62,8 @@ beforeEach(() => {
   mockSnapshotRemote.mockReset().mockResolvedValue({ id: "id-1", label: "Work", email: "w@y.z", organizationName: null, displayName: null, createdAt: "1" });
   mockDeleteLocal.mockReset().mockResolvedValue(undefined);
   mockDeleteRemote.mockReset().mockResolvedValue(undefined);
+  mockListLocal.mockReset().mockResolvedValue([]);
+  mockListRemote.mockReset().mockResolvedValue([]);
   mockToastError.mockReset();
 });
 
@@ -75,6 +83,52 @@ describe("AddAccountDialog", () => {
     expect(screen.getByRole("button", { name: "Continue to login" })).toBeDisabled();
     await user.type(screen.getByLabelText("Label"), "Work");
     expect(screen.getByRole("button", { name: "Continue to login" })).toBeEnabled();
+  });
+
+  it("caps the label at 40 characters", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    render(<AddAccountDialog open onOpenChange={vi.fn()} onAccountAdded={vi.fn()} />);
+    await user.type(screen.getByLabelText("Label"), "x".repeat(60));
+    expect(screen.getByLabelText("Label")).toHaveValue("x".repeat(40));
+  });
+
+  it("rejects a duplicate label and keeps continue disabled", async () => {
+    mockListLocal.mockResolvedValue([
+      { id: "id-1", label: "Work", email: "w@y.z", organizationName: null, displayName: null, createdAt: "1" },
+    ]);
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    render(<AddAccountDialog open onOpenChange={vi.fn()} onAccountAdded={vi.fn()} />);
+    await user.type(screen.getByLabelText("Label"), "Work");
+
+    expect(await screen.findByText('An account named "Work" already exists.')).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Continue to login" })).toBeDisabled();
+    expect(mockCreateLocal).not.toHaveBeenCalled();
+  });
+
+  it("treats duplicate label matching case-insensitively", async () => {
+    mockListLocal.mockResolvedValue([
+      { id: "id-1", label: "Work", email: "w@y.z", organizationName: null, displayName: null, createdAt: "1" },
+    ]);
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    render(<AddAccountDialog open onOpenChange={vi.fn()} onAccountAdded={vi.fn()} />);
+    await user.type(screen.getByLabelText("Label"), "work");
+
+    expect(await screen.findByText('An account named "work" already exists.')).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Continue to login" })).toBeDisabled();
+  });
+
+  it("checks the given host's accounts (not the local ones) for duplicates", async () => {
+    mockListLocal.mockResolvedValue([
+      { id: "id-1", label: "Work", email: "w@y.z", organizationName: null, displayName: null, createdAt: "1" },
+    ]);
+    mockListRemote.mockResolvedValue([]);
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    render(<AddAccountDialog open host="prod" onOpenChange={vi.fn()} onAccountAdded={vi.fn()} />);
+    await user.type(screen.getByLabelText("Label"), "Work");
+
+    expect(screen.queryByText('An account named "Work" already exists.')).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Continue to login" })).toBeEnabled();
+    expect(mockListRemote).toHaveBeenCalledWith("prod");
   });
 
   it("creates a local account and shows the login terminal on continue", async () => {
@@ -119,7 +173,7 @@ describe("AddAccountDialog", () => {
     await user.click(screen.getByRole("button", { name: "Continue to login" }));
     await screen.findByTestId("login-terminal");
 
-    await user.click(screen.getByRole("button", { name: "Done — I've logged in" }));
+    await user.click(screen.getByRole("button", { name: "I've finished logging in" }));
     await waitFor(() => expect(mockSnapshotLocal).toHaveBeenCalled());
     expect(onAccountAdded).toHaveBeenCalled();
   });
@@ -187,12 +241,12 @@ describe("AddAccountDialog", () => {
     await user.click(screen.getByRole("button", { name: "Continue to login" }));
     await screen.findByTestId("login-terminal");
 
-    await user.click(screen.getByRole("button", { name: "Done — I've logged in" }));
+    await user.click(screen.getByRole("button", { name: "I've finished logging in" }));
     expect(await screen.findByText("snapshot boom")).toBeInTheDocument();
     expect(onAccountAdded).not.toHaveBeenCalled();
     expect(onOpenChange).not.toHaveBeenCalledWith(false);
 
-    await user.click(screen.getByRole("button", { name: "Done — I've logged in" }));
+    await user.click(screen.getByRole("button", { name: "I've finished logging in" }));
     await waitFor(() => expect(mockSnapshotLocal).toHaveBeenCalledTimes(2));
     expect(onAccountAdded).toHaveBeenCalled();
     expect(onOpenChange).toHaveBeenCalledWith(false);
@@ -244,7 +298,7 @@ describe("AddAccountDialog", () => {
     await user.click(screen.getByRole("button", { name: "Continue to login" }));
     await screen.findByTestId("login-terminal");
 
-    await user.click(screen.getByRole("button", { name: "Done — I've logged in" }));
+    await user.click(screen.getByRole("button", { name: "I've finished logging in" }));
     await waitFor(() => expect(onAccountAdded).toHaveBeenCalled());
 
     rerender(<AddAccountDialog open={false} onOpenChange={vi.fn()} onAccountAdded={onAccountAdded} />);
@@ -262,7 +316,7 @@ describe("AddAccountDialog", () => {
     await user.click(screen.getByRole("button", { name: "Continue to login" }));
     await screen.findByTestId("login-terminal");
 
-    await user.click(screen.getByRole("button", { name: "Done — I've logged in" }));
+    await user.click(screen.getByRole("button", { name: "I've finished logging in" }));
     await waitFor(() => expect(mockSnapshotLocal).toHaveBeenCalled());
 
     // Close mid-flight: the close effect defers to finish()'s catch since runningIdRef still matches.
@@ -284,7 +338,7 @@ describe("AddAccountDialog", () => {
     await user.click(screen.getByRole("button", { name: "Continue to login" }));
     await screen.findByTestId("login-terminal");
 
-    await user.click(screen.getByRole("button", { name: "Done — I've logged in" }));
+    await user.click(screen.getByRole("button", { name: "I've finished logging in" }));
     await waitFor(() => expect(mockSnapshotLocal).toHaveBeenCalledTimes(1));
     const staleId = mockCreateLocal.mock.calls[0][0];
 
@@ -314,7 +368,7 @@ describe("AddAccountDialog", () => {
     await user.click(screen.getByRole("button", { name: "Continue to login" }));
     await screen.findByTestId("login-terminal");
 
-    await user.click(screen.getByRole("button", { name: "Done — I've logged in" }));
+    await user.click(screen.getByRole("button", { name: "I've finished logging in" }));
     await waitFor(() => expect(mockSnapshotLocal).toHaveBeenCalledTimes(1));
     const staleId = mockCreateLocal.mock.calls[0][0];
 
@@ -354,7 +408,7 @@ describe("AddAccountDialog", () => {
     await screen.findByTestId("login-terminal");
     const id = mockCreateLocal.mock.calls[0][0];
 
-    await user.click(screen.getByRole("button", { name: "Done — I've logged in" }));
+    await user.click(screen.getByRole("button", { name: "I've finished logging in" }));
     await waitFor(() => expect(mockSnapshotLocal).toHaveBeenCalledTimes(1));
 
     unmount();
@@ -401,13 +455,13 @@ describe("AddAccountDialog", () => {
     await user.type(screen.getByLabelText("Label"), "Work");
     await user.click(screen.getByRole("button", { name: "Continue to login" }));
     await screen.findByTestId("login-terminal");
-    expect(screen.getByRole("button", { name: "Done — I've logged in" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "I've finished logging in" })).toBeEnabled();
 
     // The stale attempt's stray poll tick finally resolves with a detected login.
     resolveStrayRead(LOGGED_IN("stale@y.z"));
     await waitFor(() => expect(mockDeleteLocal).toHaveBeenCalledWith(staleId));
 
-    expect(screen.getByRole("button", { name: "Done — I've logged in" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "I've finished logging in" })).toBeEnabled();
   });
 
   it("does not delete an account that was already promoted when a stray poll tick resolves after the real close", async () => {
@@ -430,7 +484,7 @@ describe("AddAccountDialog", () => {
 
     await vi.advanceTimersByTimeAsync(1500); // the first poll tick fires and hangs
 
-    await user.click(screen.getByRole("button", { name: "Done — I've logged in" }));
+    await user.click(screen.getByRole("button", { name: "I've finished logging in" }));
     await waitFor(() => expect(onAccountAdded).toHaveBeenCalled());
     expect(mockDeleteLocal).not.toHaveBeenCalled();
 

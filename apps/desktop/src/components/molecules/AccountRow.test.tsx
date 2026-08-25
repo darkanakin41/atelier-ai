@@ -1,50 +1,61 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect } from "vitest";
 import { screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import { AccountRow } from "./AccountRow";
-import type { AccountMeta } from "@/lib/claudeAccounts";
-
-const account = (over: Partial<AccountMeta>): AccountMeta => ({
-  id: "acc-1",
-  label: "Work",
-  email: null,
-  organizationName: null,
-  displayName: null,
-  createdAt: "2026-01-01T00:00:00Z",
-  ...over,
-});
 
 describe("AccountRow", () => {
-  it("shows the label and email/org when linked", () => {
-    render(<AccountRow account={account({ email: "x@y.z", organizationName: "Acme" })} onDelete={vi.fn()} />);
-    expect(screen.getByText("Work")).toBeInTheDocument();
+  it("renders the label and a caption when given", () => {
+    render(<AccountRow label="This machine" dot={{ status: "idle" }} caption="Currently logged in" placeholder="Checking…" />);
+    expect(screen.getByText("This machine")).toBeInTheDocument();
+    expect(screen.getByText("Currently logged in")).toBeInTheDocument();
+    expect(screen.getByText("Checking…")).toBeInTheDocument();
+  });
+
+  it("renders lines in decreasing emphasis instead of the placeholder", () => {
+    render(
+      <AccountRow
+        label="This machine"
+        dot={{ status: "working" }}
+        lines={["x@y.z", "Acme", "Jane"]}
+        placeholder="Checking…"
+      />,
+    );
     expect(screen.getByText("x@y.z")).toBeInTheDocument();
     expect(screen.getByText("Acme")).toBeInTheDocument();
+    expect(screen.getByText("Jane")).toBeInTheDocument();
+    expect(screen.queryByText("Checking…")).not.toBeInTheDocument();
   });
 
-  it("shows 'Not linked yet' when there is no email", () => {
-    render(<AccountRow account={account({})} onDelete={vi.fn()} />);
-    expect(screen.getByText("Not linked yet")).toBeInTheDocument();
+  it("shows the placeholder as a tooltip trigger when an errorTooltip is given", async () => {
+    render(<AccountRow label="prod" dot={{ status: "exited" }} placeholder="Connection failed" errorTooltip="timeout" />);
+    const el = screen.getByText("Connection failed");
+    el.focus();
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("timeout");
   });
 
-  it("calls onDelete when the delete button is clicked", async () => {
-    const user = userEvent.setup();
-    const onDelete = vi.fn();
-    render(<AccountRow account={account({})} onDelete={onDelete} />);
-    await user.click(screen.getByRole("button", { name: "Delete account Work" }));
-    expect(onDelete).toHaveBeenCalledOnce();
+  it("does not wrap the placeholder in a tooltip when there is no errorTooltip", async () => {
+    render(<AccountRow label="prod" dot={{ status: "idle" }} placeholder="Not linked yet" />);
+    screen.getByText("Not linked yet").focus();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
   });
 
-  it("does not show a delete error by default", () => {
-    render(<AccountRow account={account({})} onDelete={vi.fn()} />);
-    expect(screen.queryByText("Delete failed.")).not.toBeInTheDocument();
+  it("renders a badge next to the label", () => {
+    render(<AccountRow label="Work" dot={{ tone: "primary" }} placeholder="w@y.z" badge={<span>ACTIVE</span>} />);
+    expect(screen.getByText("ACTIVE")).toBeInTheDocument();
   });
 
-  it("surfaces a delete error with the failure detail in a tooltip", async () => {
-    render(<AccountRow account={account({})} onDelete={vi.fn()} deleteError={new Error("disk full")} />);
-    const errorEl = screen.getByText("Delete failed.");
-    errorEl.focus();
-    expect(await screen.findByRole("tooltip")).toHaveTextContent("disk full");
+  it("renders trailing content and a footnote", () => {
+    render(
+      <AccountRow
+        label="Work"
+        dot={{ tone: "primary" }}
+        lines={["w@y.z"]}
+        trailing={<button>Delete</button>}
+        footnote={<span>Last used 2d ago</span>}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
+    expect(screen.getByText("Last used 2d ago")).toBeInTheDocument();
   });
 });

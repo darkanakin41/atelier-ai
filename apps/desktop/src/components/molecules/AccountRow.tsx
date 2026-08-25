@@ -1,60 +1,66 @@
-import { Trash2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { StatusDot } from "@/components/atoms/StatusDot";
+import type { ReactNode } from "react";
+import { StatusDot, type StatusDotTone } from "@/components/atoms/StatusDot";
 import { TruncatedText } from "@/components/atoms/TruncatedText";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { parseError } from "@/lib/error";
-import type { AccountMeta } from "@/lib/claudeAccounts";
+import { cn } from "@/lib/utils";
+import type { SessionStatus } from "@/lib/sessionStatus";
 
-export function AccountRow({
-  account,
-  onDelete,
-  deleteError,
-}: {
-  account: AccountMeta;
-  onDelete: () => void;
-  deleteError?: unknown;
-}) {
+export type AccountRowDot =
+  | { status: Exclude<SessionStatus, "done"> }
+  | { tone: StatusDotTone };
+
+type Props = {
+  label: string;
+  dot: AccountRowDot;
+  // A small caption shown above the identity content, e.g. "Currently logged in".
+  caption?: string;
+  // Secondary lines rendered top-to-bottom in decreasing emphasis (email, org, display name…).
+  lines?: string[];
+  // Shown instead of `lines` when there's nothing resolved yet (e.g. "Checking…", "Not linked yet").
+  placeholder?: string;
+  // When set, `placeholder` becomes a tooltip trigger revealing this detail on focus/hover.
+  errorTooltip?: string;
+  badge?: ReactNode;
+  trailing?: ReactNode;
+  footnote?: ReactNode;
+};
+
+const LINE_TONE = ["text-foreground", "text-muted-foreground", "text-subtle-foreground"];
+
+/** Shared identity-row layout for both a machine's live connection status and
+ * a saved login entry — the two are the same dot + label + subtext shape,
+ * differing only in what drives the dot and what trails the row. */
+export function AccountRow({ label, dot, caption, lines, placeholder, errorTooltip, badge, trailing, footnote }: Props) {
   return (
-    <div className="flex items-start gap-2 rounded-md px-2 py-1.5">
+    <div className="flex items-start gap-2 rounded px-2 py-1.5">
       <span className="mt-1">
-        <StatusDot status={account.email ? "working" : "idle"} />
+        {"tone" in dot ? <StatusDot tone={dot.tone} /> : <StatusDot status={dot.status} />}
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5 leading-tight">
-        <TruncatedText value={account.label} className="font-mono text-xs text-foreground" />
-        {account.email ? (
-          <>
-            <TruncatedText value={account.email} className="font-mono text-micro text-foreground" />
-            {account.organizationName && (
-              <TruncatedText
-                value={account.organizationName}
-                className="font-mono text-micro text-muted-foreground"
-              />
-            )}
-          </>
-        ) : (
-          <span className="font-mono text-micro text-subtle-foreground">Not linked yet</span>
-        )}
-        {deleteError != null && (
+        <div className="flex items-center gap-1.5">
+          <TruncatedText value={label} className="font-mono text-xs text-foreground" />
+          {badge}
+        </div>
+        {caption && <span className="font-mono text-micro text-subtle-foreground">{caption}</span>}
+        {lines && lines.length > 0 ? (
+          lines.map((line, i) => (
+            <TruncatedText key={i} value={line} className={cn("font-mono text-micro", LINE_TONE[Math.min(i, LINE_TONE.length - 1)])} />
+          ))
+        ) : errorTooltip ? (
           <Tooltip>
             <TooltipTrigger asChild>
-              <span tabIndex={0} className="w-fit font-mono text-micro text-destructive">
-                Delete failed.
+              <span tabIndex={0} className="w-fit truncate font-mono text-micro text-subtle-foreground">
+                {placeholder}
               </span>
             </TooltipTrigger>
-            <TooltipContent>{parseError(deleteError)}</TooltipContent>
+            <TooltipContent>{errorTooltip}</TooltipContent>
           </Tooltip>
-        )}
+        ) : placeholder ? (
+          <span className="font-mono text-micro text-subtle-foreground">{placeholder}</span>
+        ) : null}
+        {footnote}
       </div>
-      <Button
-        variant="ghost"
-        size="icon-xs"
-        onClick={onDelete}
-        aria-label={`Delete account ${account.label}`}
-        className="text-subtle-foreground hover:text-destructive"
-      >
-        <Trash2 className="size-3" />
-      </Button>
+      {trailing}
     </div>
   );
 }
