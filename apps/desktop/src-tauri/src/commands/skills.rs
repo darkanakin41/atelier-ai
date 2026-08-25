@@ -110,6 +110,19 @@ fn home_dir() -> PathBuf {
     dirs::home_dir().unwrap_or_else(|| PathBuf::from("."))
 }
 
+fn local_skill_dir(folder: &str, scope: &str, name: &str) -> PathBuf {
+    let base = if scope == "user" { home_dir() } else { PathBuf::from(folder) };
+    skills_root(&base).join(name)
+}
+
+/// Absolute local path to a skill's directory — used by the frontend to open
+/// a skill in the default editor or reveal it in the file manager. Remote
+/// skills have no local path, so callers gate this on `!remoteHost`.
+#[tauri::command]
+pub fn skill_path(folder: String, scope: String, name: String) -> String {
+    local_skill_dir(&folder, &scope, &name).to_string_lossy().to_string()
+}
+
 #[tauri::command]
 pub async fn read_local_skills(folder: String) -> Vec<LocalSkill> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -124,8 +137,7 @@ pub async fn read_local_skills(folder: String) -> Vec<LocalSkill> {
 #[tauri::command]
 pub async fn read_local_skill_tree(folder: String, scope: String, name: String) -> Result<Vec<SkillFilePayload>, AppError> {
     tauri::async_runtime::spawn_blocking(move || {
-        let base = if scope == "user" { home_dir() } else { PathBuf::from(&folder) };
-        let dir = skills_root(&base).join(&name);
+        let dir = local_skill_dir(&folder, &scope, &name);
         let files = read_tree(&dir);
         if files.is_empty() {
             return Err(AppError::io(std::io::Error::new(std::io::ErrorKind::NotFound, "skill not found")));
@@ -141,8 +153,7 @@ pub async fn read_local_skill_tree(folder: String, scope: String, name: String) 
 #[tauri::command]
 pub async fn write_local_skill_tree(folder: String, scope: String, name: String, files: Vec<SkillFilePayload>) -> Result<(), AppError> {
     tauri::async_runtime::spawn_blocking(move || {
-        let base = if scope == "user" { home_dir() } else { PathBuf::from(&folder) };
-        let dir = skills_root(&base).join(&name);
+        let dir = local_skill_dir(&folder, &scope, &name);
         let _ = std::fs::remove_dir_all(&dir);
         for f in files {
             let bytes = STANDARD.decode(&f.content).map_err(|e| AppError::io(std::io::Error::new(std::io::ErrorKind::InvalidData, e)))?;
@@ -305,6 +316,18 @@ mod tests {
     #[test]
     fn returns_empty_description_when_absent() {
         assert_eq!(parse_skill_description("no frontmatter here"), "");
+    }
+
+    #[test]
+    fn local_skill_dir_uses_home_for_user_scope() {
+        let dir = local_skill_dir("/proj", "user", "pdf-tools");
+        assert_eq!(dir, home_dir().join(".claude").join("skills").join("pdf-tools"));
+    }
+
+    #[test]
+    fn local_skill_dir_uses_folder_for_project_scope() {
+        let dir = local_skill_dir("/proj", "project", "pdf-tools");
+        assert_eq!(dir, PathBuf::from("/proj").join(".claude").join("skills").join("pdf-tools"));
     }
 
     #[test]

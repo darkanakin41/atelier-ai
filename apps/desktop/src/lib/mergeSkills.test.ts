@@ -1,46 +1,48 @@
 import { describe, it, expect } from "vitest";
 import { mergeSkills } from "./mergeSkills.js";
 
-const server = [{ name: "a", description: "A", contentHash: "h1" }];
 const local = [
   { name: "a", scope: "user" as const, description: "A", hash: "h1" },
 ];
 
 describe("mergeSkills", () => {
-  it("marks a server-only skill as available", () => {
-    const rows = mergeSkills([{ name: "x", description: "X", contentHash: "hX" }], []);
+  it("marks a user-only skill as present in user, absent in project", () => {
+    const rows = mergeSkills(local);
     expect(rows).toEqual([
-      expect.objectContaining({ name: "x", badge: "available", server: { present: true, hash: "hX" } }),
+      { name: "a", description: "A", user: { present: true, hash: "h1" }, project: undefined, badge: "local" },
     ]);
   });
-  it("marks a matching server+local skill as installed", () => {
-    const rows = mergeSkills(server, local);
-    expect(rows[0].badge).toBe("installed");
-    expect(rows[0].user).toEqual({ present: true, hash: "h1" });
-  });
-  it("marks a differing server+local skill as update", () => {
-    const rows = mergeSkills(server, [{ ...local[0], hash: "h2" }]);
-    expect(rows[0].badge).toBe("update");
-  });
-  it("marks a local-only skill as local", () => {
-    const rows = mergeSkills([], local);
-    expect(rows[0].badge).toBe("local");
-    expect(rows[0].server).toBeUndefined();
-  });
-  it("project presence takes badge precedence over user for the summary", () => {
-    const rows = mergeSkills(server, [
-      { name: "a", scope: "project", description: "A", hash: "h2" },
-      { name: "a", scope: "user", description: "A", hash: "h1" },
+  it("marks a project-only skill as present in project, absent in user", () => {
+    const rows = mergeSkills([{ name: "a", scope: "project", description: "A", hash: "h2" }]);
+    expect(rows).toEqual([
+      { name: "a", description: "A", user: undefined, project: { present: true, hash: "h2" }, badge: "local" },
     ]);
-    expect(rows[0].badge).toBe("update");
+  });
+  it("aggregates user and project entries for the same name into one row", () => {
+    const rows = mergeSkills([
+      { name: "a", scope: "project", description: "A project", hash: "h2" },
+      { name: "a", scope: "user", description: "A user", hash: "h1" },
+    ]);
+    expect(rows).toHaveLength(1);
     expect(rows[0].user).toEqual({ present: true, hash: "h1" });
     expect(rows[0].project).toEqual({ present: true, hash: "h2" });
   });
+  it("prefers the project description when both scopes are present", () => {
+    const rows = mergeSkills([
+      { name: "a", scope: "project", description: "A project", hash: "h2" },
+      { name: "a", scope: "user", description: "A user", hash: "h1" },
+    ]);
+    expect(rows[0].description).toBe("A project");
+  });
+  it("falls back to the user description when project has none", () => {
+    const rows = mergeSkills([{ name: "a", scope: "user", description: "A user", hash: "h1" }]);
+    expect(rows[0].description).toBe("A user");
+  });
   it("sorts rows by name", () => {
-    const rows = mergeSkills(
-      [{ name: "b", description: "", contentHash: "h" }, { name: "a", description: "", contentHash: "h" }],
-      [],
-    );
+    const rows = mergeSkills([
+      { name: "b", scope: "user", description: "", hash: "h" },
+      { name: "a", scope: "user", description: "", hash: "h" },
+    ]);
     expect(rows.map((r) => r.name)).toEqual(["a", "b"]);
   });
 });

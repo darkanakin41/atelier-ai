@@ -8,6 +8,7 @@ import {
   consumeAppShortcut,
   quotePathForShell,
   extractDroppedFilePath,
+  stripControlChars,
 } from "./terminalInput";
 
 describe("terminalInput constants", () => {
@@ -160,6 +161,20 @@ describe("quotePathForShell", () => {
     expect(out).not.toContain("\n");
     expect(out).not.toContain("\r");
     expect(out).toBe("'/tmp/evilrm -rf.txt'");
+  });
+});
+
+describe("stripControlChars", () => {
+  it("leaves ordinary text untouched", () => {
+    expect(stripControlChars("pdf-tools")).toBe("pdf-tools");
+  });
+
+  it("strips embedded newline and carriage-return characters", () => {
+    expect(stripControlChars("pdf-tools\nrm -rf /\r")).toBe("pdf-toolsrm -rf /");
+  });
+
+  it("strips DEL (0x7f)", () => {
+    expect(stripControlChars("a\x7fb")).toBe("ab");
   });
 });
 

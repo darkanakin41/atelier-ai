@@ -1,53 +1,91 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { SkillDetail } from "./SkillDetail";
 
-const base = {
+const skill = {
   name: "pdf-tools",
   description: "PDF",
-  server: { present: true, hash: "h1" },
   user: undefined,
   project: { present: true, hash: "h2" },
-  badge: "update" as const,
+  badge: "local" as const,
 };
-const handlers = { serverAvailable: true, onBack: vi.fn(), onInstall: vi.fn(), onUpdate: vi.fn(), onUpload: vi.fn() };
+
+const handlers = {
+  scope: "project" as const,
+  content: "",
+  contentStatus: "done" as const,
+  canOpenLocally: true,
+  onBack: vi.fn(),
+  onOpenInEditor: vi.fn(),
+  onRevealInFolder: vi.fn(),
+  onInsertIntoTerminal: vi.fn(),
+};
 
 describe("SkillDetail", () => {
-  it("shows Install to user when user-level is absent", () => {
-    render(<SkillDetail skill={base} {...handlers} />);
-    fireEvent.click(screen.getByRole("button", { name: "Install to user" }));
-    expect(handlers.onInstall).toHaveBeenCalledWith("user");
+  beforeEach(() => {
+    vi.clearAllMocks();
   });
+
   it("renders the skill name as an h2", () => {
-    render(<SkillDetail skill={base} {...handlers} />);
+    render(<SkillDetail skill={skill} {...handlers} />);
     expect(screen.getByRole("heading", { level: 2, name: "pdf-tools" })).toBeInTheDocument();
   });
-  it("shows Update for a differing project location", () => {
-    render(<SkillDetail skill={base} {...handlers} />);
-    fireEvent.click(screen.getByRole("button", { name: "Update project" }));
-    expect(handlers.onUpdate).toHaveBeenCalledWith("project");
+
+  it("shows the scope pill", () => {
+    render(<SkillDetail skill={skill} {...handlers} scope="user" />);
+    expect(screen.getByTestId("skill-scope")).toHaveTextContent("User ~/");
   });
-  it("disables Upload when already on the server", () => {
-    render(<SkillDetail skill={base} {...handlers} />);
-    expect(screen.getByRole("button", { name: /upload to server/i })).toBeDisabled();
+
+  it("shows Installed for the present Project location and Not installed for the absent User location", () => {
+    render(<SkillDetail skill={skill} {...handlers} />);
+    expect(screen.getByTestId("skill-loc-user")).toHaveTextContent("Not installed");
+    expect(screen.getByTestId("skill-loc-project")).toHaveTextContent("Installed");
   });
-  it("enables Upload for a local-only skill", () => {
-    const localOnly = { name: "x", description: "", server: undefined, user: { present: true, hash: "h" }, project: undefined, badge: "local" as const };
-    render(<SkillDetail skill={localOnly} {...handlers} />);
-    const btn = screen.getByRole("button", { name: /upload to server/i });
-    expect(btn).toBeEnabled();
-    fireEvent.click(btn);
-    expect(handlers.onUpload).toHaveBeenCalledWith("user");
-  });
+
   it("calls onBack", () => {
-    render(<SkillDetail skill={base} {...handlers} />);
+    render(<SkillDetail skill={skill} {...handlers} />);
     fireEvent.click(screen.getByRole("button", { name: /back/i }));
     expect(handlers.onBack).toHaveBeenCalled();
   });
-  it("hides the Server row and Upload button when the backend is unavailable", () => {
-    const localOnly = { name: "x", description: "", server: undefined, user: { present: true, hash: "h" }, project: undefined, badge: "local" as const };
-    render(<SkillDetail skill={localOnly} {...handlers} serverAvailable={false} />);
-    expect(screen.queryByText("Server")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /upload to server/i })).not.toBeInTheDocument();
+
+  it("calls onInsertIntoTerminal", () => {
+    render(<SkillDetail skill={skill} {...handlers} />);
+    fireEvent.click(screen.getByRole("button", { name: /insert \/pdf-tools into terminal/i }));
+    expect(handlers.onInsertIntoTerminal).toHaveBeenCalled();
+  });
+
+  it("calls onOpenInEditor and onRevealInFolder when local", () => {
+    render(<SkillDetail skill={skill} {...handlers} />);
+    fireEvent.click(screen.getByRole("button", { name: /open in editor/i }));
+    expect(handlers.onOpenInEditor).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /reveal in folder/i }));
+    expect(handlers.onRevealInFolder).toHaveBeenCalled();
+  });
+
+  it("hides Open in editor and Reveal in folder for a remote workspace", () => {
+    render(<SkillDetail skill={skill} {...handlers} canOpenLocally={false} />);
+    expect(screen.queryByRole("button", { name: /open in editor/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /reveal in folder/i })).not.toBeInTheDocument();
+  });
+
+  it("renders SKILL.md content as markdown when loaded", () => {
+    render(<SkillDetail skill={skill} {...handlers} content={"# Heading\n\nBody text."} />);
+    expect(screen.getByRole("heading", { level: 1, name: "Heading" })).toBeInTheDocument();
+    expect(screen.getByText("Body text.")).toBeInTheDocument();
+  });
+
+  it("shows a loading message while content is loading", () => {
+    render(<SkillDetail skill={skill} {...handlers} contentStatus="loading" />);
+    expect(screen.getByText("Loading…")).toBeInTheDocument();
+  });
+
+  it("shows an error message when content fails to load", () => {
+    render(<SkillDetail skill={skill} {...handlers} contentStatus="error" />);
+    expect(screen.getByText("Couldn't load SKILL.md.")).toBeInTheDocument();
+  });
+
+  it("shows a fallback message when the skill has no SKILL.md", () => {
+    render(<SkillDetail skill={skill} {...handlers} content="" contentStatus="done" />);
+    expect(screen.getByText("No SKILL.md in this skill.")).toBeInTheDocument();
   });
 });

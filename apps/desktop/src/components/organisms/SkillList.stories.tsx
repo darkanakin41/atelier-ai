@@ -3,9 +3,9 @@ import { fn } from "storybook/test";
 import { SkillList } from "./SkillList";
 
 const rows = [
-  { name: "pdf-tools", description: "Read, write, and manipulate PDF documents.", badge: "update" as const },
-  { name: "brainstorming", description: "Explore ideas before implementation.", badge: "installed" as const },
-  { name: "deep-research", description: "Fan-out research with cited sources.", badge: "available" as const },
+  { name: "pdf-tools", description: "Read, write, and manipulate PDF documents.", badge: "local" as const },
+  { name: "brainstorming", description: "Explore ideas before implementation.", badge: "local" as const },
+  { name: "deep-research", description: "Fan-out research with cited sources.", badge: "local" as const },
 ];
 
 const meta = {

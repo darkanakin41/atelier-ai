@@ -7,11 +7,11 @@ const meta = {
   component: SkillDetail,
   tags: ["autodocs"],
   args: {
-    serverAvailable: true,
+    canOpenLocally: true,
     onBack: fn(),
-    onInstall: fn(),
-    onUpdate: fn(),
-    onUpload: fn(),
+    onOpenInEditor: fn(),
+    onRevealInFolder: fn(),
+    onInsertIntoTerminal: fn(),
   },
   parameters: { layout: "padded" },
   decorators: [
@@ -26,25 +26,29 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const NeedsUpdate: Story = {
+export const ProjectScope: Story = {
   args: {
+    scope: "project",
+    content: "# pdf-tools\n\nRead, write, and manipulate PDF documents.",
+    contentStatus: "done",
     skill: {
       name: "pdf-tools",
       description: "Read, write, and manipulate PDF documents.",
-      server: { present: true, hash: "h1" },
       user: undefined,
       project: { present: true, hash: "h2" },
-      badge: "update",
+      badge: "local",
     },
   },
 };
 
-export const LocalOnly: Story = {
+export const UserScope: Story = {
   args: {
+    scope: "user",
+    content: "# brainstorming\n\nExplore ideas before implementation.",
+    contentStatus: "done",
     skill: {
       name: "brainstorming",
       description: "Explore ideas before implementation.",
-      server: undefined,
       user: { present: true, hash: "h" },
       project: undefined,
       badge: "local",
@@ -52,28 +56,17 @@ export const LocalOnly: Story = {
   },
 };
 
-export const NotInstalled: Story = {
+export const RemoteWorkspace: Story = {
   args: {
+    canOpenLocally: false,
+    scope: "project",
+    content: "",
+    contentStatus: "loading",
     skill: {
       name: "deep-research",
       description: "Fan-out research with cited sources.",
-      server: { present: true, hash: "h1" },
       user: undefined,
-      project: undefined,
-      badge: "available",
-    },
-  },
-};
-
-export const NoServer: Story = {
-  args: {
-    serverAvailable: false,
-    skill: {
-      name: "brainstorming",
-      description: "Explore ideas before implementation.",
-      server: undefined,
-      user: { present: true, hash: "h" },
-      project: undefined,
+      project: { present: true, hash: "h1" },
       badge: "local",
     },
   },

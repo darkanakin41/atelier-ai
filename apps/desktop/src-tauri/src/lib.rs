@@ -222,6 +222,7 @@ pub fn run() {
             commands::watcher::start_git_watch,
             commands::watcher::stop_git_watch,
             commands::jetbrains::open_in_jetbrains,
+            commands::skills::skill_path,
             commands::skills::read_local_skills,
             commands::skills::read_local_skill_tree,
             commands::skills::write_local_skill_tree,
