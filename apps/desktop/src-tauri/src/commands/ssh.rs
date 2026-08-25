@@ -73,8 +73,10 @@ fn control_master_args(control_path: &Path) -> [String; 4] {
 /// paying for a fresh negotiation every time (used by status_watch_remote_start's
 /// 1s poll loop, which otherwise spawns a brand-new ssh process every tick).
 /// ControlMaster=auto degrades to a plain connection if the control socket can't
-/// be created (e.g. a platform/path without AF_UNIX support), so this is safe to
-/// use unconditionally.
+/// be created (e.g. a platform/path without AF_UNIX support). It does NOT
+/// degrade gracefully if the path exists but isn't a valid socket (a stale
+/// file, or Win32-OpenSSH AF_UNIX flakiness) — callers must handle that case
+/// themselves (see `remote_ls_blocking`'s stale-socket retry, #417).
 pub fn ssh_exec_multiplexed(host: &str, remote_cmd: &str, control_path: &Path) -> Command {
     let control_opt = control_path_opt(control_path);
     ssh_exec_opts(
@@ -410,6 +412,22 @@ fn parse_remote_ls_output(output: &Output, host: &str) -> Result<Vec<String>, St
     Ok(dirs)
 }
 
+/// True when ssh's stderr indicates its ControlMaster socket exists but is
+/// invalid — a stale file left by a crashed process, or Win32-OpenSSH's flaky
+/// AF_UNIX emulation. `ControlMaster=auto` does NOT fall back to a plain
+/// connection in this case despite the doc comment on `ssh_exec_multiplexed`;
+/// ssh aborts the connection outright with something like:
+///   getsockname failed: Not a socket
+///   Read from remote host <host>: Unknown error
+///
+/// Matches only on `getsockname failed` (ssh's own local diagnostic), not the
+/// generic `not a socket` errno suffix — `stderr` also carries the *remote*
+/// command's output verbatim, so a looser match could be tripped by the
+/// remote host and trigger an unwarranted control-socket deletion + retry.
+fn is_stale_control_socket_error(stderr: &str) -> bool {
+    stderr.to_lowercase().contains("getsockname failed")
+}
+
 fn remote_ls_blocking(host: &str, path: &str) -> Result<Vec<String>, String> {
     let remote_cmd = format!(
         "find '{}' -maxdepth 1 -mindepth 1 -type d -printf '%P\\n'",
@@ -423,6 +441,20 @@ fn remote_ls_blocking(host: &str, path: &str) -> Result<Vec<String>, String> {
     let output = ssh_exec_multiplexed(host, &remote_cmd, &control_path)
         .output()
         .map_err(|e| e.to_string())?;
+
+    if !output.status.success() && is_stale_control_socket_error(&String::from_utf8_lossy(&output.stderr)) {
+        // The control socket is stale rather than absent — clear it and retry
+        // multiplexed (the path is free now, so multiplexing can succeed).
+        // If it can't be removed, fall back to a plain connection instead of
+        // retrying multiplexed against the same broken path (see #417).
+        let output = if std::fs::remove_file(&control_path).is_ok() {
+            ssh_exec_multiplexed(host, &remote_cmd, &control_path).output()
+        } else {
+            ssh_exec(host, &remote_cmd).output()
+        }
+        .map_err(|e| e.to_string())?;
+        return parse_remote_ls_output(&output, host);
+    }
 
     parse_remote_ls_output(&output, host)
 }
@@ -540,6 +572,32 @@ mod tests {
     fn parse_remote_ls_output_other_failure_falls_back_to_stderr() {
         let err = parse_remote_ls_output(&output(127, "", "sh: find: not found\n"), "host").unwrap_err();
         assert_eq!(err, "sh: find: not found");
+    }
+
+    #[test]
+    fn is_stale_control_socket_error_detects_getsockname_failure() {
+        assert!(is_stale_control_socket_error(
+            "getsockname failed: Not a socket\r\nRead from remote host 10.0.10.100: Unknown error\r\n"
+        ));
+    }
+
+    #[test]
+    fn is_stale_control_socket_error_is_case_insensitive() {
+        assert!(is_stale_control_socket_error("GETSOCKNAME FAILED: NOT A SOCKET"));
+    }
+
+    #[test]
+    fn is_stale_control_socket_error_ignores_unrelated_failures() {
+        assert!(!is_stale_control_socket_error("myhost: Permission denied (publickey).\n"));
+        assert!(!is_stale_control_socket_error(""));
+    }
+
+    #[test]
+    fn is_stale_control_socket_error_requires_the_local_ssh_marker() {
+        // "not a socket" alone can come from the *remote* command's stderr
+        // (passed through verbatim) — only ssh's own "getsockname failed"
+        // diagnostic should trigger the control-socket retry.
+        assert!(!is_stale_control_socket_error("find: '/tmp/x': not a socket\n"));
     }
 
     #[test]
