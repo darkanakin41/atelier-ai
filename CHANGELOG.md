@@ -1,3 +1,17 @@
+## [2.16.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.15.2...v2.16.0) (2026-08-25)
+
+### Features
+
+* **desktop:** preview images in the Code Viewer ([5b59811](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/5b598117395c7e755df1eb90757c6378cebff6c4))
+
+### Bug Fixes
+
+* **desktop:** document optional markup annotation for a11y (WCAG 2.1.1) ([69a1479](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/69a1479234ebf48110d45c0a4b476b5720004e32))
+
+### Documentation
+
+* **changelog:** sync v2.15.2 [skip ci] ([07fd2ee](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/07fd2eedeeec866a63e48415482d65a6bddd2ae2))
+
 ## [2.15.2](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.15.1...v2.15.2) (2026-08-25)
 
 ### Bug Fixes
