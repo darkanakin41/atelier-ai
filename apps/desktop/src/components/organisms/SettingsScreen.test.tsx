@@ -105,7 +105,7 @@ describe("SettingsScreen — existing settings", () => {
   it("shows the current font size", () => {
     setupSettings(16);
     renderSettings();
-    expect(screen.getByText("16")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("16")).toBeInTheDocument();
   });
 
   it("renders the theme selector bound to the current theme", () => {
@@ -162,11 +162,59 @@ describe("SettingsScreen — existing settings", () => {
     expect(mockUpdate).toHaveBeenCalledWith({ terminalFontSize: 15 });
   });
 
+  it("typing a font size calls update with the clamped value", () => {
+    setupSettings(14);
+    renderSettings();
+    fireEvent.change(screen.getByLabelText("Terminal font size"), { target: { value: "18" } });
+    expect(mockUpdate).toHaveBeenCalledWith({ terminalFontSize: 18 });
+  });
+
+  it("clamps a typed font size above the maximum", () => {
+    setupSettings(14);
+    renderSettings();
+    fireEvent.change(screen.getByLabelText("Terminal font size"), { target: { value: "99" } });
+    expect(mockUpdate).toHaveBeenCalledWith({ terminalFontSize: 20 });
+  });
+
+  it("clamps a typed font size below the minimum", () => {
+    setupSettings(14);
+    renderSettings();
+    fireEvent.change(screen.getByLabelText("Terminal font size"), { target: { value: "1" } });
+    expect(mockUpdate).toHaveBeenCalledWith({ terminalFontSize: 10 });
+  });
+
+  it("reset-to-default font size button is disabled at the default (14)", () => {
+    setupSettings(14);
+    renderSettings();
+    expect(screen.getByRole("button", { name: "Reset to default font size" })).toBeDisabled();
+  });
+
+  it("reset-to-default font size button is enabled away from the default", () => {
+    setupSettings(18);
+    renderSettings();
+    expect(screen.getByRole("button", { name: "Reset to default font size" })).not.toBeDisabled();
+  });
+
+  it("clicking reset calls update with the default font size", async () => {
+    setupSettings(18);
+    const user = userEvent.setup();
+    renderSettings();
+    await user.click(screen.getByRole("button", { name: "Reset to default font size" }));
+    expect(mockUpdate).toHaveBeenCalledWith({ terminalFontSize: 14 });
+  });
+
+  it("renders a live sample of terminal-styled text at the current font size", () => {
+    setupSettings(18);
+    renderSettings();
+    const sample = screen.getByText("$ atelier run --agent claude");
+    expect(sample).toHaveStyle({ fontSize: "18px" });
+  });
+
   it("grays out an agent whose binary isn't installed in the default-agent select", async () => {
     useAgentAvailability.setState({ availability: { claude: true, opencode: false }, checked: true });
     const user = userEvent.setup();
     renderSettings();
-    await user.click(screen.getByLabelText("Default agent"));
+    await user.click(screen.getByLabelText("Agent for new workspaces"));
     const opencodeOption = await screen.findByRole("option", { name: /OpenCode \(not installed\)/i });
     expect(opencodeOption).toHaveAttribute("aria-disabled", "true");
   });
@@ -175,10 +223,29 @@ describe("SettingsScreen — existing settings", () => {
     useAgentAvailability.setState({ availability: { claude: true, opencode: false }, checked: true });
     const user = userEvent.setup();
     renderSettings();
-    await user.click(screen.getByLabelText("Default agent"));
+    await user.click(screen.getByLabelText("Agent for new workspaces"));
     const opencodeOption = await screen.findByRole("option", { name: /OpenCode \(not installed\)/i });
     await user.click(opencodeOption);
     expect(mockUpdate).not.toHaveBeenCalledWith({ defaultAgentId: "opencode" });
+  });
+
+  it("shows helper text explaining the default agent applies only to new workspaces", () => {
+    renderSettings();
+    expect(
+      screen.getByText("Existing workspaces keep the agent they were created with."),
+    ).toBeInTheDocument();
+  });
+
+  it("shows helper text explaining the default launch options", () => {
+    renderSettings();
+    expect(
+      screen.getByText("Used when a workspace has no launch defaults of its own."),
+    ).toBeInTheDocument();
+  });
+
+  it("shows 'Changes apply immediately.' under the header", () => {
+    renderSettings();
+    expect(screen.getByText("Changes apply immediately.")).toBeInTheDocument();
   });
 
   it("Back button calls onClose", () => {
@@ -230,38 +297,13 @@ describe("SettingsScreen — existing settings", () => {
 });
 
 describe("SettingsScreen — default launch options", () => {
-  it("shows a transient saved indicator after changing a launch option", async () => {
+  it("does not show a saved checkmark when a launch option changes", () => {
     renderSettings();
-
-    expect(screen.queryByText("Saved")).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText("Extra arguments"), { target: { value: "--verbose" } });
 
     expect(mockUpdate).toHaveBeenCalledWith({ defaultLaunchOptions: { extraArgs: "--verbose" } });
-    expect(screen.getByText("Saved")).toBeInTheDocument();
-
-    await waitFor(() => expect(screen.queryByText("Saved")).not.toBeInTheDocument(), { timeout: 2000 });
-  });
-
-  it("restarts the saved timer on a second change instead of hiding on the first change's schedule", async () => {
-    vi.useFakeTimers();
-    try {
-      renderSettings();
-
-      fireEvent.change(screen.getByLabelText("Extra arguments"), { target: { value: "--verbose" } });
-      expect(screen.getByText("Saved")).toBeInTheDocument();
-
-      act(() => vi.advanceTimersByTime(1000));
-      fireEvent.change(screen.getByLabelText("Extra arguments"), { target: { value: "--verbose --debug" } });
-
-      act(() => vi.advanceTimersByTime(1000));
-      expect(screen.getByText("Saved")).toBeInTheDocument();
-
-      act(() => vi.advanceTimersByTime(500));
-      expect(screen.queryByText("Saved")).not.toBeInTheDocument();
-    } finally {
-      vi.useRealTimers();
-    }
+    expect(screen.queryByText("Saved")).not.toBeInTheDocument();
   });
 });
 
@@ -369,10 +411,10 @@ describe("SettingsScreen notifications tab", () => {
     return user;
   }
 
-  it("labels the notifications sub-groups as h2 headings", async () => {
+  it("groups the notifications sub-groups as fieldsets with a legend", async () => {
     await openNotificationsTab();
-    expect(screen.getByRole("heading", { level: 2, name: "Notify when" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 2, name: "Delivery" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Notify me when" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Delivery" })).toBeInTheDocument();
   });
 
   it("clicking System notification checkbox calls update with system toggled", async () => {
@@ -401,7 +443,7 @@ describe("SettingsScreen notifications tab", () => {
 
   it("clicking Agent finishes calls update with onDone toggled", async () => {
     const user = await openNotificationsTab();
-    await user.click(screen.getByLabelText("Agent finishes (done)"));
+    await user.click(screen.getByLabelText("Agent finishes a task"));
     expect(mockUpdate).toHaveBeenCalledWith({
       notifications: expect.objectContaining({ onDone: false }),
     });
@@ -646,7 +688,7 @@ describe("SettingsScreen — Escape with a nested Select open (gitlab#367)", () 
     const user = userEvent.setup();
     renderSettings(onClose);
 
-    await user.click(screen.getByLabelText("Default agent"));
+    await user.click(screen.getByLabelText("Agent for new workspaces"));
     expect(screen.getByRole("listbox")).toBeInTheDocument();
 
     await user.keyboard("{Escape}");

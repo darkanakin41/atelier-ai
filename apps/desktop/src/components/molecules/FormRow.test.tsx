@@ -42,4 +42,22 @@ describe("FormRow", () => {
     expect(heading?.id).toBe(formRowLabelId("agent"));
     expect(heading).not.toHaveAttribute("for");
   });
+
+  it("does not render helper text when helper is omitted", () => {
+    render(
+      <FormRow label="Folder" htmlFor="folder">
+        <input id="folder" />
+      </FormRow>,
+    );
+    expect(screen.queryByRole("paragraph")).not.toBeInTheDocument();
+  });
+
+  it("renders helper text under the control when helper is set", () => {
+    render(
+      <FormRow label="Folder" htmlFor="folder" helper="Used to locate the project.">
+        <input id="folder" />
+      </FormRow>,
+    );
+    expect(screen.getByText("Used to locate the project.")).toBeInTheDocument();
+  });
 });
