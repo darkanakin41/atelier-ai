@@ -14,7 +14,7 @@ function titleFor(indicator: UsageIndicator): string {
   return `Heavy usage today — ${pct}% of your recent peak day. You may be close to a plan or rate limit.`;
 }
 
-export function UsageWarningBadge({ indicator }: { indicator: UsageIndicator }) {
+export function UsageWarningBadge({ indicator, onClick }: { indicator: UsageIndicator; onClick?: () => void }) {
   if (indicator.level !== "warning") return null;
 
   const title = titleFor(indicator);
@@ -22,10 +22,10 @@ export function UsageWarningBadge({ indicator }: { indicator: UsageIndicator }) 
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <span role="status" tabIndex={0} className="flex items-center text-signal-amber">
+        <button type="button" onClick={onClick} className="flex items-center text-signal-amber">
           <TriangleAlert className="size-3.5" aria-hidden="true" />
           <span className="sr-only">{title}</span>
-        </span>
+        </button>
       </TooltipTrigger>
       <TooltipContent>{title}</TooltipContent>
     </Tooltip>

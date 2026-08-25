@@ -22,6 +22,7 @@ import {
   Download,
   Globe,
   LayoutDashboard,
+  Activity,
 } from "lucide-react";
 import { EmptyState } from "@/components/atoms/EmptyState";
 import { CommandPaletteWorkspaceItem, type WorkspaceItem } from "@/components/molecules/CommandPaletteWorkspaceItem";
@@ -56,6 +57,7 @@ type Props = {
   onClose: () => void;
   onSelectWorkspace: (id: string) => void;
   onOpenDashboard: () => void;
+  onOpenUsage: () => void;
   onOpenSettings: (tab?: string) => void;
   onOpenProject?: (id: string) => void;
   onShowShortcuts: () => void;
@@ -122,6 +124,7 @@ export function CommandPalette({
   onClose,
   onSelectWorkspace,
   onOpenDashboard,
+  onOpenUsage,
   onOpenSettings,
   onOpenProject,
   onShowShortcuts,
@@ -534,6 +537,7 @@ export function CommandPalette({
   const allActions: ActionItem[] = [
     mkAction("settings", "Open Settings", "", Settings, onOpenSettings),
     mkAction("dashboard", "Dashboard", "Ctrl+Shift+N", LayoutDashboard, onOpenDashboard),
+    mkAction("usage", "Usage", "", Activity, onOpenUsage),
     ...(sessionActionsEnabled
       ? [
           mkAction("new-terminal", "New terminal", "Ctrl+Shift+S", SquareTerminal, onNewTerminalSession),

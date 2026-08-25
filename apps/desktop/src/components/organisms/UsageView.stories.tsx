@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { UsageTab } from "./UsageTab";
+import { UsageView } from "./UsageView";
 import { mockTauriInvoke } from "@/lib/storybookTauriMock";
 import { useSshHosts } from "@/store/sshHosts";
 
@@ -13,18 +13,18 @@ const usageDay = (date: string, input: number, sid: string) => ({
 });
 
 const meta = {
-  title: "Organisms/UsageTab",
-  component: UsageTab,
+  title: "Organisms/UsageView",
+  component: UsageView,
   tags: ["autodocs"],
-  parameters: { layout: "padded" },
+  parameters: { layout: "fullscreen" },
   decorators: [
     (Story) => (
-      <div className="w-96">
+      <div className="h-screen w-full">
         <Story />
       </div>
     ),
   ],
-} satisfies Meta<typeof UsageTab>;
+} satisfies Meta<typeof UsageView>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;

@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeEach, beforeAll } from "vitest";
 import { render, screen, waitFor, fireEvent } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 
 beforeAll(() => {
   // jsdom lacks these APIs that Radix Select relies on for pointer interaction.
@@ -21,7 +20,7 @@ vi.mock("@tauri-apps/plugin-store", () => ({
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 
-import { UsageTab } from "./UsageTab";
+import { UsageView } from "./UsageView";
 import { useWorkspaces } from "@/store/workspaces";
 import { useSshHosts } from "@/store/sshHosts";
 
@@ -70,11 +69,11 @@ beforeEach(() => {
   useSshHosts.setState({ hosts: [] });
 });
 
-describe("UsageTab", () => {
+describe("UsageView", () => {
   it("renders one session row per transcript file, Unattributed when unmapped", async () => {
     mockInvoke({ localUsage: { days: [], files: [fileFor("s1", TODAY, "claude-sonnet-4-6", 10)] } });
-    render(<UsageTab />);
-    await waitFor(() => expect(screen.getAllByText("Unattributed")).toHaveLength(2));
+    render(<UsageView />);
+    await waitFor(() => expect(screen.getAllByText("Unattributed").length).toBeGreaterThan(0));
   });
 
   it("attributes a mapped session's tokens to its workspace label", async () => {
@@ -91,11 +90,11 @@ describe("UsageTab", () => {
     });
     mockInvoke({ localUsage: { days: [], files: [fileFor("s1", TODAY, "claude-sonnet-4-6", 10)] } });
 
-    render(<UsageTab />);
-    expect(await screen.findByText("Frontend")).toBeInTheDocument();
+    render(<UsageView />);
+    expect(await screen.findAllByText("Frontend")).not.toHaveLength(0);
   });
 
-  it("filters rows by the selected workspace", async () => {
+  it("clicking a workspace bar in the rollup filters the ledger, clicking again clears it", async () => {
     useWorkspaces.setState({
       workspaces: [
         { id: "ws-1", type: "workbench", name: "Frontend", folder: "/p", agentId: "claude", projectId: "p1", createdAt: 1, sessionCount: 0 },
@@ -114,16 +113,15 @@ describe("UsageTab", () => {
       },
     });
 
-    const user = userEvent.setup();
-    render(<UsageTab />);
-    await screen.findByText("Frontend");
+    render(<UsageView />);
+    await screen.findAllByText("Frontend");
     expect(screen.getAllByText("Unattributed").length).toBeGreaterThan(0);
 
-    await user.click(screen.getByRole("combobox", { name: "Filter by workspace" }));
-    await user.click(await screen.findByText("Frontend", { selector: "[role='option'] *" }));
-
+    fireEvent.click(screen.getAllByText("Frontend")[0]);
     await waitFor(() => expect(screen.getAllByRole("row")).toHaveLength(2));
-    expect(screen.getAllByText("Frontend").length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getAllByText("Frontend")[0]);
+    await waitFor(() => expect(screen.getAllByRole("row").length).toBeGreaterThan(2));
   });
 
   it("sorts rows by column, toggling ascending then descending on repeat click", async () => {
@@ -150,8 +148,8 @@ describe("UsageTab", () => {
       },
     });
 
-    render(<UsageTab />);
-    await screen.findByText("Zeta");
+    render(<UsageView />);
+    await screen.findAllByText("Zeta");
 
     const rowOrder = () => screen.getAllByRole("row").slice(1).map((r) => r.textContent ?? "");
 
@@ -164,11 +162,11 @@ describe("UsageTab", () => {
 
   it("shows the empty state when there is no usage in the window", async () => {
     mockInvoke({ localUsage: { days: [], files: [] } });
-    render(<UsageTab />);
+    render(<UsageView />);
     expect(await screen.findByText(/No usage in this window\./i)).toBeInTheDocument();
   });
 
-  it("shows a rate-limit badge once the quota endpoint resolves", async () => {
+  it("shows the quota tile once the rate-limit endpoint resolves", async () => {
     mockInvoke({
       localUsage: { days: [], files: [] },
       localRateLimits: {
@@ -177,27 +175,18 @@ describe("UsageTab", () => {
         sevenDay: null,
       },
     });
-    render(<UsageTab />);
-    expect(await screen.findByText(/This machine: 42%/)).toBeInTheDocument();
+    render(<UsageView />);
+    expect(await screen.findByText("42%")).toBeInTheDocument();
   });
 
-  it("shows no rate-limit badge when the quota endpoint is unavailable", async () => {
+  it("shows a dash on the quota tile when no machine has a renderable quota", async () => {
     mockInvoke({ localUsage: { days: [], files: [] } });
-    render(<UsageTab />);
+    render(<UsageView />);
     await screen.findByText(/No usage in this window\./i);
-    expect(screen.queryByText(/This machine: \d+%/)).not.toBeInTheDocument();
+    expect(screen.getByText("No quota data")).toBeInTheDocument();
   });
 
-  // The runRateLimit timeout-catch branch shares its timeout mechanism with
-  // `run`'s — both go through withTimeout, which has its own direct unit
-  // tests (withTimeout.test.ts) proving it rejects when the input never
-  // settles. A UsageTab-level test can't distinguish "timeout fired" from
-  // "the promise is still pending" here, since both render no badge — so
-  // that assertion would pass even with the .catch() handler deleted. The
-  // "unavailable" test below already covers the rendering side once the
-  // state actually becomes unavailable.
-
-  it("shows independent per-host rate-limit badges, one host's unavailable quota not affecting another's", async () => {
+  it("shows the most urgent quota across machines", async () => {
     useSshHosts.setState({ hosts: [{ alias: "vps", hostname: "vps", user: "u" }] });
     mockInvoke({
       localUsage: { days: [], files: [] },
@@ -206,17 +195,42 @@ describe("UsageTab", () => {
         fiveHour: { percent: 10, resetsAt: null },
         sevenDay: null,
       },
-      remoteRateLimits: UNAVAILABLE,
+      remoteRateLimits: {
+        status: "available",
+        fiveHour: { percent: 90, resetsAt: null },
+        sevenDay: null,
+      },
     });
-    render(<UsageTab />);
-    expect(await screen.findByText(/This machine: 10%/)).toBeInTheDocument();
-    expect(screen.queryByText(/vps: \d+%/)).not.toBeInTheDocument();
+    render(<UsageView />);
+    expect(await screen.findByText("90%")).toBeInTheDocument();
+  });
+
+  it("shows an unreachable-machine message when a machine's usage fetch fails", async () => {
+    invoke.mockImplementation((cmd: string) => {
+      if (cmd === "read_local_claude_account")
+        return Promise.resolve({ status: "ok", email: "x@y.z", organizationName: null, displayName: null });
+      if (cmd === "read_local_usage") return Promise.reject(new Error("boom"));
+      if (cmd === "list_local_accounts") return Promise.resolve([]);
+      if (cmd === "read_local_rate_limits") return Promise.resolve(UNAVAILABLE);
+      return Promise.resolve(null);
+    });
+    render(<UsageView />);
+    expect(await screen.findByText(/1 machine unreachable\./i)).toBeInTheDocument();
+  });
+
+  it("re-fetches usage when the refresh button is clicked", async () => {
+    mockInvoke({ localUsage: { days: [], files: [] } });
+    render(<UsageView />);
+    await screen.findByText(/No usage in this window\./i);
+    const callsBefore = invoke.mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "Refresh usage" }));
+    expect(invoke.mock.calls.length).toBeGreaterThan(callsBefore);
   });
 
   it("switches window without re-fetching", async () => {
     mockInvoke({ localUsage: { days: [], files: [fileFor("old", "2020-01-01", "claude-sonnet-4-6", 99)] } });
 
-    render(<UsageTab />);
+    render(<UsageView />);
     await screen.findByText(/No usage in this window\./i);
     const callsBefore = invoke.mock.calls.length;
     fireEvent.click(screen.getByRole("button", { name: "All" }));

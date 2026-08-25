@@ -31,6 +31,21 @@ export function modelColor(model: string): string {
   return tier ? TIER_COLOR[tier] : "#f59e0b";
 }
 
+// Theme-aware counterpart to modelColor's fixed hex palette, for charts that
+// need to track --violet/--sky/--pulse/--signal-amber rather than a literal
+// color (e.g. across light/dark or a custom terminal theme).
+const TIER_CHART_COLOR: Record<Tier, string> = {
+  opus: "var(--violet)",
+  sonnet: "var(--sky)",
+  haiku: "var(--pulse)",
+};
+
+/** Deterministic chart color per model tier (unknown → --signal-amber). */
+export function tierChartColor(model: string): string {
+  const tier = tierFor(model);
+  return tier ? TIER_CHART_COLOR[tier] : "var(--signal-amber)";
+}
+
 /**
  * Friendly, version-aware label: `claude-opus-4-8` → `Opus 4.8`,
  * `claude-haiku-4-5-20251001` → `Haiku 4.5`. Unknown ids pass through verbatim.

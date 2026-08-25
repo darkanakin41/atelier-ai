@@ -180,6 +180,91 @@ export type SessionRow = {
   lastActive: string;
 };
 
+export type DayTrend = {
+  date: string;
+  models: ModelUsage[];
+  totalCost: number;
+  totalTokens: number;
+  sessionCount: number;
+};
+
+// One entry per calendar day over the trailing `windowDays` days (including
+// today), oldest first, with no gaps — a day with no usage still gets an
+// entry with zeroed totals so a stacked chart's x-axis stays evenly spaced.
+export function dailyTrend(days: DayModel[], now: number, windowDays = 30): DayTrend[] {
+  const byDate = new Map<string, DayModel[]>();
+  for (const d of days) {
+    const bucket = byDate.get(d.date);
+    if (bucket) bucket.push(d);
+    else byDate.set(d.date, [d]);
+  }
+  const result: DayTrend[] = [];
+  const cursor = new Date(now);
+  for (let i = windowDays - 1; i >= 0; i--) {
+    // Step by calendar day via setDate, not a fixed 86_400_000ms offset — a
+    // 23h/25h local day around a DST transition would otherwise skip or
+    // duplicate a calendar date (and duplicate the React key it becomes).
+    const d = new Date(cursor);
+    d.setDate(d.getDate() - i);
+    const date = isoDate(d.getTime());
+    const dayEntries = byDate.get(date) ?? [];
+    result.push({
+      date,
+      models: byModel(dayEntries),
+      totalCost: costForDays(dayEntries).total,
+      totalTokens: totalTokens(sumTotals(dayEntries)),
+      sessionCount: distinctSessions(dayEntries),
+    });
+  }
+  return result;
+}
+
+export type SpendComparison = {
+  today: number;
+  avg7d: number;
+  // null when there's no trailing average to compare against yet.
+  pctChange: number | null;
+};
+
+const SPEND_BASELINE_DAYS = 7;
+
+// Compares today's spend against the mean daily spend of the 7 days before
+// today (today itself excluded, so a heavy day can't inflate its own
+// baseline). Divides by the fixed 7-day window, not by however many of those
+// days happen to have usage — a day with none is a real $0 day, not a
+// missing data point, so it must pull the average down rather than being
+// skipped.
+export function spendComparisonToday(days: DayModel[], now: number): SpendComparison {
+  const today = isoDate(now);
+  const todayCost = costForDays(days.filter((d) => d.date === today)).total;
+
+  const baselineDays = filterDays(days, "7d", now).filter((d) => d.date !== today);
+  const avg7d = costForDays(baselineDays).total / SPEND_BASELINE_DAYS;
+  const pctChange = avg7d > 0 ? ((todayCost - avg7d) / avg7d) * 100 : null;
+  return { today: todayCost, avg7d, pctChange };
+}
+
+// `isOther` marks the synthetic trailing bucket — it folds multiple real
+// workspaces together, so it isn't a valid `workspaceLabel` to filter the
+// ledger by (and would silently collide with a workspace actually named
+// "Other"). Consumers must treat it as display-only, never selectable.
+export type WorkspaceCost = { label: string; cost: number; isOther?: true };
+
+// Rolls session costs up by workspace, sorted descending, folding everything
+// past the top `topN` into a trailing "Other" bucket.
+export function workspaceCostRollup(rows: { workspaceLabel: string; cost: { total: number } }[], topN = 8): WorkspaceCost[] {
+  const map = new Map<string, number>();
+  for (const r of rows) {
+    map.set(r.workspaceLabel, (map.get(r.workspaceLabel) ?? 0) + r.cost.total);
+  }
+  const sorted = [...map.entries()]
+    .map(([label, cost]) => ({ label, cost }))
+    .sort((a, b) => b.cost - a.cost);
+  if (sorted.length <= topN) return sorted;
+  const other = sorted.slice(topN).reduce((sum, w) => sum + w.cost, 0);
+  return [...sorted.slice(0, topN), { label: "Other", cost: other, isOther: true }];
+}
+
 // One row per transcript file (i.e. per Claude session), attributing tokens
 // to the workspace and managed account resolved for that session. Sessions
 // absent from either map (launched outside Atelier, or whose workspace/

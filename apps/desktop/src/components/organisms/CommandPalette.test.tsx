@@ -83,6 +83,7 @@ const DEFAULT_PROPS = {
   onClose: vi.fn(),
   onSelectWorkspace: vi.fn(),
   onOpenDashboard: vi.fn(),
+  onOpenUsage: vi.fn(),
   onOpenSettings: vi.fn(),
   onShowShortcuts: vi.fn(),
   sessionActionsEnabled: false,
@@ -147,6 +148,7 @@ beforeEach(() => {
   DEFAULT_PROPS.onClose.mockClear();
   DEFAULT_PROPS.onSelectWorkspace.mockClear();
   DEFAULT_PROPS.onOpenDashboard.mockClear();
+  DEFAULT_PROPS.onOpenUsage.mockClear();
   DEFAULT_PROPS.onOpenSettings.mockClear();
   DEFAULT_PROPS.onShowShortcuts.mockClear();
   DEFAULT_PROPS.onNewTerminalSession.mockClear();
@@ -355,6 +357,12 @@ describe("CommandPalette", () => {
       target: { value: "zzz" },
     });
     expect(screen.queryByText("Dashboard")).not.toBeInTheDocument();
+  });
+
+  it("shows the Usage action and calls onOpenUsage when selected", () => {
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    fireEvent.click(screen.getByText("Usage"));
+    expect(DEFAULT_PROPS.onOpenUsage).toHaveBeenCalledTimes(1);
   });
 
   it("scopes a New workspace action to the active project's active workspace", () => {
@@ -1072,14 +1080,14 @@ describe("CommandPalette", () => {
   describe("Settings deep-links", () => {
     it("shows a Settings action per settings tab", () => {
       render(<CommandPalette {...DEFAULT_PROPS} />);
-      expect(screen.getByText("Settings: Usage")).toBeInTheDocument();
+      expect(screen.getByText("Settings: Notifications")).toBeInTheDocument();
       expect(screen.getByText("Settings: Machines")).toBeInTheDocument();
     });
 
     it("clicking a settings deep-link calls onOpenSettings with that tab id and closes", () => {
       render(<CommandPalette {...DEFAULT_PROPS} />);
-      fireEvent.click(screen.getByText("Settings: Usage"));
-      expect(DEFAULT_PROPS.onOpenSettings).toHaveBeenCalledWith("usage");
+      fireEvent.click(screen.getByText("Settings: Notifications"));
+      expect(DEFAULT_PROPS.onOpenSettings).toHaveBeenCalledWith("notifications");
       expect(DEFAULT_PROPS.onClose).toHaveBeenCalledTimes(1);
     });
 
@@ -1087,9 +1095,9 @@ describe("CommandPalette", () => {
       mockState.workspaces = [makeWorkspace({ name: "Alpha" })];
       render(<CommandPalette {...DEFAULT_PROPS} />);
       fireEvent.change(screen.getByRole("combobox", { name: "Search workspaces" }), {
-        target: { value: ">usage" },
+        target: { value: ">notifications" },
       });
-      expect(screen.getByRole("option", { name: /settings: usage/i })).toBeInTheDocument();
+      expect(screen.getByRole("option", { name: /settings: notifications/i })).toBeInTheDocument();
       expect(screen.queryByText("Alpha")).not.toBeInTheDocument();
     });
   });

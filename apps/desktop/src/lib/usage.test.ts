@@ -10,6 +10,9 @@ import {
   computeUsageWarning,
   sessionRows,
   USAGE_WARNING_THRESHOLD_PCT,
+  dailyTrend,
+  spendComparisonToday,
+  workspaceCostRollup,
   type DayModel,
   type FileUsage,
 } from "./usage";
@@ -219,5 +222,118 @@ describe("sessionRows", () => {
 
   it("returns an empty array for empty files", () => {
     expect(sessionRows([], {}, {}, accounts)).toEqual([]);
+  });
+});
+
+describe("dailyTrend", () => {
+  const NOW = Date.parse("2026-05-30T12:00:00Z");
+
+  it("returns one entry per day over the window, oldest first, with no gaps", () => {
+    const trend = dailyTrend([], NOW, 5);
+    expect(trend.map((t) => t.date)).toEqual([
+      "2026-05-26",
+      "2026-05-27",
+      "2026-05-28",
+      "2026-05-29",
+      "2026-05-30",
+    ]);
+    expect(trend.every((t) => t.totalTokens === 0 && t.totalCost === 0 && t.sessionCount === 0)).toBe(true);
+  });
+
+  it("aggregates a day's usage by model", () => {
+    const days = [
+      day("2026-05-30", "claude-opus-4-8", 1_000_000, ["a"]),
+      day("2026-05-30", "claude-sonnet-4-6", 1_000_000, ["b"]),
+    ];
+    const trend = dailyTrend(days, NOW, 1);
+    expect(trend).toHaveLength(1);
+    expect(trend[0].models.map((m) => m.model).sort()).toEqual(["claude-opus-4-8", "claude-sonnet-4-6"]);
+    expect(trend[0].sessionCount).toBe(2);
+    expect(trend[0].totalCost).toBeCloseTo(15 + 3, 6);
+  });
+
+  it("drops usage outside the window", () => {
+    const days = [day("2026-01-01", "m", 1000, ["old"])];
+    const trend = dailyTrend(days, NOW, 3);
+    expect(trend.every((t) => t.totalTokens === 0)).toBe(true);
+  });
+
+  it("never produces a duplicate or skipped calendar date across a DST transition", () => {
+    // Europe/Paris springs forward on 2026-03-29 (a 23h local day) — a naive
+    // fixed-86_400_000ms step would either skip or repeat a date here.
+    const originalTz = process.env.TZ;
+    process.env.TZ = "Europe/Paris";
+    try {
+      const now = Date.parse("2026-03-31T10:00:00Z");
+      const trend = dailyTrend([], now, 10);
+      const dates = trend.map((t) => t.date);
+      expect(new Set(dates).size).toBe(dates.length);
+    } finally {
+      process.env.TZ = originalTz;
+    }
+  });
+});
+
+describe("spendComparisonToday", () => {
+  const NOW = Date.parse("2026-05-30T12:00:00Z");
+
+  it("computes today's spend against the mean of the prior 7 days", () => {
+    const priorDays = ["2026-05-23", "2026-05-24", "2026-05-25", "2026-05-26", "2026-05-27", "2026-05-28", "2026-05-29"].map(
+      (date, i) => day(date, "claude-sonnet-4-6", 1_000_000, [`s${i}`]), // $3/day
+    );
+    const days = [day("2026-05-30", "claude-sonnet-4-6", 1_000_000, ["t"]), ...priorDays]; // today: $3
+    const c = spendComparisonToday(days, NOW);
+    expect(c.today).toBeCloseTo(3, 6);
+    expect(c.avg7d).toBeCloseTo(3, 6);
+    expect(c.pctChange).toBeCloseTo(0, 6);
+  });
+
+  it("divides the baseline by the full 7-day window, not just the days with usage", () => {
+    // Only one day of usage ($21) in the trailing 7-day window before today —
+    // the other 6 days are real $0 days, so the average must be 21/7 = $3,
+    // not 21/1 = $21.
+    const days = [day("2026-05-30", "claude-sonnet-4-6", 1_000_000, ["t"]), day("2026-05-29", "claude-sonnet-4-6", 7_000_000, ["a"])];
+    const c = spendComparisonToday(days, NOW);
+    expect(c.avg7d).toBeCloseTo(3, 6);
+  });
+
+  it("excludes today from its own baseline average", () => {
+    const days = [day("2026-05-30", "claude-sonnet-4-6", 10_000_000, ["t"])];
+    const c = spendComparisonToday(days, NOW);
+    expect(c.avg7d).toBe(0);
+    expect(c.pctChange).toBeNull();
+  });
+
+  it("reports zero spend today when there is none", () => {
+    const days = [day("2026-05-29", "claude-sonnet-4-6", 1_000_000, ["a"])];
+    const c = spendComparisonToday(days, NOW);
+    expect(c.today).toBe(0);
+    expect(c.pctChange).toBeCloseTo(-100, 6);
+  });
+});
+
+describe("workspaceCostRollup", () => {
+  const row = (workspaceLabel: string, cost: number) => ({ workspaceLabel, cost: { total: cost } });
+
+  it("sums cost per workspace, sorted descending", () => {
+    const rollup = workspaceCostRollup([row("A", 1), row("B", 5), row("A", 2)]);
+    expect(rollup).toEqual([
+      { label: "B", cost: 5 },
+      { label: "A", cost: 3 },
+    ]);
+  });
+
+  it("folds everything past topN into an Other bucket", () => {
+    const rows = [row("A", 5), row("B", 4), row("C", 3), row("D", 2)];
+    const rollup = workspaceCostRollup(rows, 2);
+    expect(rollup).toEqual([
+      { label: "A", cost: 5 },
+      { label: "B", cost: 4 },
+      { label: "Other", cost: 5, isOther: true },
+    ]);
+  });
+
+  it("returns an empty array for no rows", () => {
+    expect(workspaceCostRollup([])).toEqual([]);
   });
 });
