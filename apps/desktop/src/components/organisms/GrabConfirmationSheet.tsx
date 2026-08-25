@@ -286,19 +286,28 @@ export function GrabConfirmationSheet({
                   box, which only matches the svg's while the image is free to take its natural
                   aspect ratio. */}
               {annotating ? (
-                <ScreenshotMarkupCanvas
-                  dataUrl={validScreenshot.dataUrl}
-                  shapes={markup.shapes}
-                  draft={markup.draft}
-                  editingTextIndex={markup.editingTextIndex}
-                  onStrokeBegin={markup.beginStroke}
-                  onStrokeExtend={markup.extendStroke}
-                  onStrokeEnd={markup.endStroke}
-                  onStrokeCancel={markup.cancelStroke}
-                  onTextChange={markup.updateText}
-                  onTextCommit={markup.commitText}
-                  onTextCancel={markup.cancelText}
-                />
+                <>
+                  <ScreenshotMarkupCanvas
+                    dataUrl={validScreenshot.dataUrl}
+                    shapes={markup.shapes}
+                    draft={markup.draft}
+                    editingTextIndex={markup.editingTextIndex}
+                    onStrokeBegin={markup.beginStroke}
+                    onStrokeExtend={markup.extendStroke}
+                    onStrokeEnd={markup.endStroke}
+                    onStrokeCancel={markup.cancelStroke}
+                    onTextChange={markup.updateText}
+                    onTextCommit={markup.commitText}
+                    onTextCancel={markup.cancelText}
+                  />
+                  {/* The canvas is pointer-only (#344) — marks can't be placed or removed from
+                      the keyboard. Naming that here, rather than only in code comments, is what
+                      keeps it from reading as a silent gap: annotation is strictly optional, so
+                      no task is blocked by it. */}
+                  <p className="font-mono text-micro text-muted-foreground">
+                    Annotation is optional — Copy and Attach work with or without marks.
+                  </p>
+                </>
               ) : (
                 <img
                   src={validScreenshot.dataUrl}

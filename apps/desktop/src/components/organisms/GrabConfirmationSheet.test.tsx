@@ -565,6 +565,27 @@ describe("GrabConfirmationSheet", () => {
       expect(marks()).toHaveLength(0);
     });
 
+    it("tells the user annotation is optional while the canvas is open", () => {
+      renderSheet({ selection: baseSelection({ screenshot }) });
+      expect(screen.queryByText(/annotation is optional/i)).not.toBeInTheDocument();
+
+      annotate();
+
+      expect(screen.getByText(/annotation is optional.*copy and attach work with or without marks/i)).toBeInTheDocument();
+    });
+
+    it("Undo, Copy, and Attach stay real, keyboard-reachable buttons with visible or accessible names while annotating", () => {
+      renderSheet({ selection: baseSelection({ screenshot }) });
+      annotate();
+      drawRect();
+
+      const undo = screen.getByRole("button", { name: /undo last mark/i });
+      expect(undo.tagName).toBe("BUTTON");
+      expect(undo).not.toBeDisabled();
+      expect(screen.getByRole("button", { name: /^copy$/i }).tagName).toBe("BUTTON");
+      expect(screen.getByRole("button", { name: /attach to ai/i }).tagName).toBe("BUTTON");
+    });
+
     it("counts the marks on the toggle, so the collapsed preview cannot hide what will ship", () => {
       renderSheet({ selection: baseSelection({ screenshot }) });
       annotate();
