@@ -331,6 +331,23 @@ describe("ProjectScreen", () => {
     await waitFor(() => expect(DEFAULT_PROPS.onLaunchWorkspace).toHaveBeenCalledWith("ws-new"));
   });
 
+  it("closes the new-workspace form on Escape without leaving the project screen (#352)", async () => {
+    const user = userEvent.setup();
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+    await user.click(screen.getByText("New workspace"));
+    expect(screen.getByLabelText("NAME")).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByLabelText("NAME"), { key: "Escape" });
+    expect(screen.queryByLabelText("NAME")).not.toBeInTheDocument();
+    expect(DEFAULT_PROPS.onClose).not.toHaveBeenCalled();
+  });
+
+  it("moves focus into the new-workspace form on open, so an immediate Escape reaches it (#352)", async () => {
+    const user = userEvent.setup();
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+    await user.click(screen.getByText("New workspace"));
+    expect(screen.getByLabelText("NAME")).toHaveFocus();
+  });
+
   it("shows 'No history yet.' when there is no recent history for the project", () => {
     render(<ProjectScreen {...DEFAULT_PROPS} />);
     expect(screen.getByText("No history yet.")).toBeInTheDocument();
