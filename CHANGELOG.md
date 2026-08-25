@@ -1,3 +1,16 @@
+## [2.17.3](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.17.2...v2.17.3) (2026-08-25)
+
+### Bug Fixes
+
+* **desktop:** always fall back to plain ssh connection when ControlMaster is broken ([dc612fb](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/dc612fb21a6186ae0a42ece8906d0a6284c090e5))
+* **desktop:** design-token cleanup — radius scale, elevation ring, signal-amber ([4c67daf](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/4c67daf4b93079d1c062b621bafd9eda79ee55ac))
+* **desktop:** Settings cleanup - checkmark, labels, FormRow, fieldsets, font-size UX ([ae8d812](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/ae8d812deb0ce0c48c682cb877ef78bc08f74b9b))
+* **desktop:** Settings polish — scope pill, tab persistence, StatusBar gating ([48ae3bb](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/48ae3bb5d0407c83095a36b51713ba9f160eab8a))
+
+### Documentation
+
+* **changelog:** sync v2.17.2 [skip ci] ([08156ea](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/08156eab56d0e256615d9f5c8726c0dbb1a558d1))
+
 ## [2.17.2](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.17.1...v2.17.2) (2026-08-25)
 
 ### Bug Fixes
