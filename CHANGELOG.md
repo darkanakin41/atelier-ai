@@ -1,3 +1,13 @@
+## [2.15.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.14.1...v2.15.0) (2026-08-25)
+
+### Features
+
+* **projects:** inherit env and launch defaults from project to workspace ([720a7d0](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/720a7d0731a1271ce1322c9ff6d4075f5a8262e5))
+
+### Documentation
+
+* **changelog:** sync v2.14.1 [skip ci] ([f408d0a](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/f408d0a9ed79bf69d419764d9cd9d224a77b44fc))
+
 ## [2.14.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.14.0...v2.14.1) (2026-08-24)
 
 ### Bug Fixes
