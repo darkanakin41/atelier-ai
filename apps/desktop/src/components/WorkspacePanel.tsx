@@ -463,7 +463,7 @@ export function WorkspacePanel({
         </Tooltip>
       )}
       {jbHint && (
-        <div className="mx-3 mb-1 mt-2 shrink-0 rounded border border-border bg-muted/20 px-2 py-1.5">
+        <div className="mx-3 mb-1 mt-2 shrink-0 rounded-md border border-border bg-muted/20 px-2 py-1.5">
           <p className="font-mono text-micro leading-relaxed text-muted-foreground">
             Gateway opened. New Connection → SSH:<br />
             <span className="text-foreground">{remoteHost}</span>
@@ -480,7 +480,7 @@ export function WorkspacePanel({
       >
         {hasAnyItems && (
           <div className="shrink-0 px-3 pb-1 pt-2">
-            <div className="flex items-center gap-1.5 rounded border border-border bg-muted/20 px-2 py-1">
+            <div className="flex items-center gap-1.5 rounded-md border border-border bg-muted/20 px-2 py-1">
               <Search className="size-2.5 shrink-0 text-subtle-foreground" />
               <input
                 id="tools-filter"

@@ -284,7 +284,7 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
               <div key={f} className="flex items-center gap-1.5">
                 <TruncatedText
                   value={f}
-                  className="min-w-0 flex-1 rounded border border-border bg-muted/20 px-2 py-1 font-mono text-xs"
+                  className="min-w-0 flex-1 rounded-md border border-border bg-muted/20 px-2 py-1 font-mono text-xs"
                 />
                 {gitInfoByFolder.get(f) && <GitRepoBadge info={gitInfoByFolder.get(f)!} />}
                 <Tooltip>
@@ -388,7 +388,7 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
 
           {creatingWorkspace && (
             <div
-              className="flex flex-col gap-3 rounded border border-border bg-muted/10 p-3"
+              className="flex flex-col gap-3 rounded-md border border-border bg-muted/10 p-3"
               onKeyDown={onFormEscape(() => setCreatingWorkspace(false))}
             >
               <FormRow label="FOLDER" htmlFor="project-new-workspace-folder">

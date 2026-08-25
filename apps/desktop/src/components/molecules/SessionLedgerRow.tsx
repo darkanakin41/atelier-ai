@@ -40,7 +40,7 @@ export function SessionLedgerRow({ row, shareOfCost, plan }: { row: SessionRow; 
             {row.models.map((m) => (
               <span
                 key={m}
-                className="rounded px-1.5 py-0.5 font-mono text-micro"
+                className="rounded-md px-1.5 py-0.5 font-mono text-micro"
                 style={{ backgroundColor: `${modelColor(m)}20`, color: modelColor(m) }}
               >
                 {modelLabel(m)}

@@ -37,7 +37,7 @@ export function CommandPaletteActionItem({ item, isActive, matchIndices, onHover
       >
         {highlightMatch(item.label, matchIndices)}
       </span>
-      <kbd className="rounded border border-border px-1.5 font-mono text-micro text-subtle-foreground">
+      <kbd className="rounded-md border border-border px-1.5 font-mono text-micro text-subtle-foreground">
         {item.hint}
       </kbd>
     </button>

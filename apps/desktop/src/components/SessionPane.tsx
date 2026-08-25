@@ -283,7 +283,7 @@ export const SessionPane = memo(function SessionPane({
       onDragLeave={handleFileDragLeave}
       onDrop={handleFileDrop}
       className={cn(
-        "min-w-0 flex-1 flex-col overflow-hidden rounded border transition-colors",
+        "min-w-0 flex-1 flex-col overflow-hidden rounded-md border transition-colors",
         hidden ? "hidden" : "flex",
         // Fullscreen escapes the tile tree: nested wrappers/dividers in PaneTreeView
         // can't be collapsed by hiding siblings, so overlay the whole workspace area.
@@ -521,12 +521,12 @@ export const SessionPane = memo(function SessionPane({
                   onChange={(e) => setNoteDraft(e.target.value)}
                   rows={3}
                   placeholder="What's left, what to watch for…"
-                  className="w-full resize-none rounded border border-border/40 bg-background p-1.5 text-xs outline-none focus:border-border"
+                  className="w-full resize-none rounded-md border border-border/40 bg-background p-1.5 text-xs outline-none focus:border-border"
                 />
                 <button
                   type="button"
                   onClick={handleSaveNote}
-                  className="self-end rounded border border-border/40 px-2 py-0.5 text-micro font-medium transition-colors hover:bg-surface-1"
+                  className="self-end rounded-md border border-border/40 px-2 py-0.5 text-micro font-medium transition-colors hover:bg-surface-1"
                 >
                   Save
                 </button>

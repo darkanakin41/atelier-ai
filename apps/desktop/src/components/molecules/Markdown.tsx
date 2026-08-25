@@ -6,8 +6,8 @@ const PROSE =
   "[&_strong]:text-foreground [&_a]:text-[var(--primary)] [&_a]:underline [&_a]:underline-offset-2 " +
   "[&_a.wikilink]:text-muted-foreground [&_a.wikilink]:no-underline [&_a.wikilink]:border-b [&_a.wikilink]:border-dashed [&_a.wikilink]:border-faint-foreground [&_a.wikilink]:cursor-default " +
   "[&_p]:my-1.5 [&_ul]:my-1.5 [&_ul]:list-disc [&_ul]:pl-4 [&_ol]:my-1.5 [&_ol]:list-decimal [&_ol]:pl-4 [&_li]:my-0.5 " +
-  "[&_code]:rounded [&_code]:bg-muted/50 [&_code]:px-1 [&_code]:py-px " +
-  "[&_pre]:my-2 [&_pre]:overflow-x-auto [&_pre]:rounded [&_pre]:bg-muted/30 [&_pre]:p-2 [&_pre_code]:bg-transparent [&_pre_code]:p-0 " +
+  "[&_code]:rounded-md [&_code]:bg-muted/50 [&_code]:px-1 [&_code]:py-px " +
+  "[&_pre]:my-2 [&_pre]:overflow-x-auto [&_pre]:rounded-md [&_pre]:bg-muted/30 [&_pre]:p-2 [&_pre_code]:bg-transparent [&_pre_code]:p-0 " +
   "[&_pre.mermaid]:flex [&_pre.mermaid]:justify-center [&_pre.mermaid]:bg-transparent [&_pre.mermaid]:p-0 " +
   "[&_blockquote]:my-1.5 [&_blockquote]:border-l-2 [&_blockquote]:border-border [&_blockquote]:pl-2 " +
   "[&_h1]:mt-3 [&_h1]:mb-1 [&_h1]:text-sm [&_h1]:font-semibold [&_h1]:text-foreground " +

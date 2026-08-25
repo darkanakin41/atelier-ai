@@ -10,7 +10,7 @@ type Props = {
 
 export function SshHostRow({ host, onEdit, onRemove }: Props) {
   return (
-    <div className="flex items-center justify-between gap-2 rounded border border-border/40 px-2 py-1.5">
+    <div className="flex items-center justify-between gap-2 rounded-md border border-border/40 px-2 py-1.5">
       <div className="flex flex-col">
         <span className="font-mono text-xs">{host.alias}</span>
         <span className="font-mono text-micro text-muted-foreground">

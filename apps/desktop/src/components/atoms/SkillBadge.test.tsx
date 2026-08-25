@@ -12,4 +12,11 @@ describe("SkillBadge", () => {
     render(<SkillBadge badge={badge} />);
     expect(screen.getByText(label)).toBeInTheDocument();
   });
+
+  it("renders the update badge with the info tone, not warning", () => {
+    render(<SkillBadge badge="update" />);
+    const el = screen.getByText("Update");
+    expect(el.className).toContain("text-sky");
+    expect(el.className).not.toContain("text-signal-amber");
+  });
 });

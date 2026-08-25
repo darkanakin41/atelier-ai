@@ -207,7 +207,7 @@ export function RemoteFolderPicker({ host, value, onChange, onEditHost }: Props)
         aria-label="Remote directories"
         tabIndex={0}
         onKeyDown={handleListKeyDown}
-        className="h-44 overflow-y-auto rounded border border-border bg-muted/20 outline-none focus-visible:ring-1 focus-visible:ring-ring"
+        className="h-44 overflow-y-auto rounded-md border border-border bg-muted/20 outline-none focus-visible:ring-1 focus-visible:ring-ring"
       >
         {state.status === "loading" && (
           <div className="sticky top-0 z-10 flex items-center gap-2 border-b border-border bg-surface-1/95 px-2 py-1.5 font-mono text-micro backdrop-blur-sm">

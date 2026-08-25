@@ -108,7 +108,7 @@ export function ScreenshotMarkupCanvas({
   const editingShape = editingTextIndex !== null ? shapes[editingTextIndex] : null;
 
   return (
-    <div className="relative w-full overflow-hidden rounded border border-border">
+    <div className="relative w-full overflow-hidden rounded-md border border-border">
       <img
         ref={imgRef}
         src={dataUrl}
@@ -191,7 +191,7 @@ export function ScreenshotMarkupCanvas({
             }
           }}
           onBlur={onTextCommit}
-          className="absolute -translate-x-1/2 -translate-y-1/2 rounded border border-border bg-background px-1 text-xs text-foreground shadow-sm"
+          className="absolute -translate-x-1/2 -translate-y-1/2 rounded-md border border-border bg-background px-1 text-xs text-foreground shadow-sm"
           style={{ left: `${(editingShape.x / natural.width) * 100}%`, top: `${(editingShape.y / natural.height) * 100}%` }}
         />
       )}

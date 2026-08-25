@@ -17,7 +17,7 @@ export function ChangelogPanel() {
         <Eyebrow tone="section">
           Current version
         </Eyebrow>
-        <span className="rounded border border-border px-1.5 py-0.5 font-mono text-micro text-foreground">
+        <span className="rounded-md border border-border px-1.5 py-0.5 font-mono text-micro text-foreground">
           {latest.version}
         </span>
       </div>

@@ -190,7 +190,7 @@ export function AddAccountDialog({ open, onOpenChange, host, onAccountAdded }: P
           </div>
         ) : (
           <div className="flex flex-col gap-3">
-            <div className="h-72 overflow-hidden rounded border border-border/40 bg-background p-0.5">
+            <div className="h-72 overflow-hidden rounded-md border border-border/40 bg-background p-0.5">
               {cmd && (
                 <Terminal
                   sessionId={ptyId}

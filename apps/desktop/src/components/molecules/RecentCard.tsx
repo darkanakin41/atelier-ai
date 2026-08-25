@@ -63,7 +63,7 @@ export function RecentCard({ snapshot, exists, running, pinned, index, onOpen, o
           type="button"
           aria-label={`Remove ${snapshot.name} from recent history`}
           onClick={onDismiss}
-          className="absolute top-2 right-2 hidden rounded p-0.5 text-subtle-foreground hover:text-foreground group-hover:block group-focus-within:block"
+          className="absolute top-2 right-2 hidden rounded-md p-0.5 text-subtle-foreground hover:text-foreground group-hover:block group-focus-within:block"
         >
           <X className="size-3" />
         </button>

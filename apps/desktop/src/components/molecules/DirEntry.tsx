@@ -16,7 +16,7 @@ export function DirEntry({ name, onNavigate, selected = false }: Props) {
         onClick={onNavigate}
         aria-current={selected || undefined}
         className={cn(
-          "group flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-surface-1",
+          "group flex w-full items-center gap-2 rounded-md px-2 py-1 text-left hover:bg-surface-1",
           name === ".." && "text-subtle-foreground",
           selected && "bg-surface-1",
         )}

@@ -21,7 +21,7 @@ export function WorkspaceAvatar({ name, status = "idle", size = "sm" }: Props) {
           white fell under 4.5:1 for 159 of the 360 hues (worst 3.02 at yellow);
           30% clears every hue at 5.01 or better. */}
       <div
-        className={`${dim} flex items-center justify-center rounded font-mono font-bold text-white`}
+        className={`${dim} flex items-center justify-center rounded-md font-mono font-bold text-white`}
         style={{ background: `hsl(${hue} 50% 30%)` }}
       >
         {initial}

@@ -173,7 +173,7 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, blockedC
 
             {sessionCount > 1 && (
               <span
-                className="rounded px-1 font-mono text-xs"
+                className="rounded-md px-1 font-mono text-xs"
                 style={{ background: "var(--primary-glow)", color: "var(--primary)" }}
               >
                 {sessionCount}

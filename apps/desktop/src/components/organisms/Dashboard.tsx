@@ -257,7 +257,7 @@ export function Dashboard({ onOpenProject, onOpenFolder, onAddSshHost }: Props) 
       <div className="mb-6">
         {creating ? (
           <div
-            className="flex max-w-sm flex-col gap-3 rounded border border-border bg-muted/10 p-4"
+            className="flex max-w-sm flex-col gap-3 rounded-md border border-border bg-muted/10 p-4"
             onKeyDown={onFormEscape(() => setCreating(false))}
           >
             <FormRow label="NAME" htmlFor="dashboard-new-project-name">
