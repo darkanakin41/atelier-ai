@@ -1,3 +1,13 @@
+## [2.16.2](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.16.1...v2.16.2) (2026-08-25)
+
+### Bug Fixes
+
+* **desktop:** match projects by folder membership, not name+host ([176e8b9](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/176e8b9f97a2f97aafdf5611850a9ab803d0e14b))
+
+### Documentation
+
+* **changelog:** sync v2.16.1 [skip ci] ([1fd16a5](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/1fd16a5414e6a1ebd38c1a9ddab1bd90d331d784))
+
 ## [2.16.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.16.0...v2.16.1) (2026-08-25)
 
 ### Bug Fixes
