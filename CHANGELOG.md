@@ -1,3 +1,13 @@
+## [2.15.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.15.0...v2.15.1) (2026-08-25)
+
+### Bug Fixes
+
+* **desktop:** make the Preview/Browser tab an honest remote control ([09572a3](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/09572a3e289fb52612259a751f678ff7d55c9931))
+
+### Documentation
+
+* **changelog:** sync v2.15.0 [skip ci] ([1adbf10](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/1adbf1013b5ed626a13f3cadeb095f3d66dc4a35))
+
 ## [2.15.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.14.1...v2.15.0) (2026-08-25)
 
 ### Features
