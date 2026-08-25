@@ -243,11 +243,49 @@ describe("useWorkspaces.load — legacy workspaces migrate to Projects", () => {
     expect(project?.name).toBe("Personal");
   });
 
-  it("merges legacy workspaces sharing the same derived label and host into one project", async () => {
+  it("merges legacy workspaces sharing an explicit groupOverride into one project across different folders, within the same migration batch", async () => {
+    seedStore({
+      workspaces: [
+        { id: "w1", name: "W1", folder: "/repo/api", agentId: "claude", createdAt: 1, sessionCount: 0, groupOverride: "Personal" },
+        { id: "w2", name: "W2", folder: "/repo/frontend", agentId: "opencode", createdAt: 2, sessionCount: 0, groupOverride: "Personal" },
+      ],
+    });
+    await useWorkspaces.getState().load();
+    const [w1, w2] = useWorkspaces.getState().workspaces;
+    expect(w1.projectId).toBe(w2.projectId);
+    expect(useProjects.getState().projects).toHaveLength(1);
+    expect(useProjects.getState().projects[0]).toMatchObject({ name: "Personal", folders: ["/repo/api", "/repo/frontend"] });
+  });
+
+  it("does not let an explicit groupOverride reuse a pre-existing project purely by name — only projects created earlier in the same batch", async () => {
+    seedStore({
+      projects: [{ id: "existing", name: "Personal", folders: ["/repo/other"], defaultAgentId: "claude", createdAt: 0 }],
+      workspaces: [{ id: "w1", name: "W1", folder: "/repo/api", agentId: "claude", createdAt: 1, sessionCount: 0, groupOverride: "Personal" }],
+    });
+    await useWorkspaces.getState().load();
+    const ws = useWorkspaces.getState().workspaces[0];
+    expect(ws.projectId).not.toBe("existing");
+    expect(useProjects.getState().projects).toHaveLength(2);
+  });
+
+  it("keeps legacy workspaces with the same derived label but different folders as separate projects", async () => {
     seedStore({
       workspaces: [
         { id: "w1", name: "W1", folder: "/repo/atelier-ai", agentId: "claude", createdAt: 1, sessionCount: 0 },
         { id: "w2", name: "W2", folder: "/other/atelier-ai", agentId: "opencode", createdAt: 2, sessionCount: 0 },
+      ],
+    });
+    await useWorkspaces.getState().load();
+    const [w1, w2] = useWorkspaces.getState().workspaces;
+    expect(w1.projectId).not.toBe(w2.projectId);
+    expect(useProjects.getState().projects).toHaveLength(2);
+  });
+
+  it("merges legacy workspaces that share a folder into one project even when their derived labels differ", async () => {
+    seedStore({
+      workspaces: [
+        { id: "w1", name: "W1", folder: "/repo/atelier-ai", agentId: "claude", createdAt: 1, sessionCount: 0, groupOverride: "Alpha" },
+        { id: "w2", name: "W2", folder: "/repo/atelier-ai", agentId: "opencode", createdAt: 2, sessionCount: 0, groupOverride: "Beta" },
       ],
     });
     await useWorkspaces.getState().load();
@@ -269,16 +307,26 @@ describe("useWorkspaces.load — legacy workspaces migrate to Projects", () => {
     expect(useProjects.getState().projects).toHaveLength(2);
   });
 
-  it("reuses an existing project matching (label, host) and adds the folder to it rather than duplicating the project", async () => {
+  it("reuses an existing project that already owns the workspace's folder, even under a different name", async () => {
+    seedStore({
+      projects: [{ id: "existing", name: "CustomName", folders: ["/repo/atelier-ai"], defaultAgentId: "claude", createdAt: 0 }],
+      workspaces: [{ id: "w1", name: "W1", folder: "/repo/atelier-ai", agentId: "claude", createdAt: 1, sessionCount: 0 }],
+    });
+    await useWorkspaces.getState().load();
+    const ws = useWorkspaces.getState().workspaces[0];
+    expect(ws.projectId).toBe("existing");
+    expect(useProjects.getState().projects).toHaveLength(1);
+  });
+
+  it("does not reuse a project with a matching label if the workspace's folder isn't part of it — creates a separate project instead", async () => {
     seedStore({
       projects: [{ id: "existing", name: "atelier-ai", folders: ["/repo/atelier-ai"], defaultAgentId: "claude", createdAt: 0 }],
       workspaces: [{ id: "w1", name: "W1", folder: "/other/atelier-ai", agentId: "claude", createdAt: 1, sessionCount: 0 }],
     });
     await useWorkspaces.getState().load();
     const ws = useWorkspaces.getState().workspaces[0];
-    expect(ws.projectId).toBe("existing");
-    expect(useProjects.getState().projects).toHaveLength(1);
-    expect(useProjects.getState().projects[0].folders).toEqual(["/repo/atelier-ai", "/other/atelier-ai"]);
+    expect(ws.projectId).not.toBe("existing");
+    expect(useProjects.getState().projects).toHaveLength(2);
   });
 
   it("does not re-migrate workspaces that already have a projectId", async () => {
@@ -325,33 +373,35 @@ describe("useWorkspaces.load — legacy workspaces migrate to Projects", () => {
 });
 
 describe("findOrCreateProjectByFolder", () => {
-  it("creates a new project when none matches the derived label and host", async () => {
+  it("creates a new project when none owns the folder", async () => {
     seedStore({});
     const id = await findOrCreateProjectByFolder("/repo/atelier-ai", "claude");
     const project = useProjects.getState().projects.find((p) => p.id === id);
     expect(project).toMatchObject({ name: "atelier-ai", host: undefined, defaultAgentId: "claude" });
   });
 
-  it("reuses an existing project matching (label, host) and adds the folder if missing", async () => {
+  it("reuses the project that already owns the folder, even under a different name", async () => {
+    seedStore({
+      projects: [{ id: "existing", name: "CustomName", folders: ["/repo/atelier-ai"], defaultAgentId: "claude", createdAt: 0 }],
+    });
+    await useProjects.getState().load();
+    const id = await findOrCreateProjectByFolder("/repo/atelier-ai", "claude");
+    expect(id).toBe("existing");
+    expect(useProjects.getState().projects).toHaveLength(1);
+  });
+
+  it("does not match a project with the same derived label if the folder isn't part of it — creates a separate project instead", async () => {
     seedStore({
       projects: [{ id: "existing", name: "atelier-ai", folders: ["/repo/atelier-ai"], defaultAgentId: "claude", createdAt: 0 }],
     });
     await useProjects.getState().load();
     const id = await findOrCreateProjectByFolder("/other/atelier-ai", "claude");
-    expect(id).toBe("existing");
-    expect(useProjects.getState().projects[0].folders).toEqual(["/repo/atelier-ai", "/other/atelier-ai"]);
+    expect(id).not.toBe("existing");
+    expect(useProjects.getState().projects).toHaveLength(2);
+    expect(useProjects.getState().projects.find((p) => p.id === "existing")?.folders).toEqual(["/repo/atelier-ai"]);
   });
 
-  it("does not duplicate a folder already present on the matched project", async () => {
-    seedStore({
-      projects: [{ id: "existing", name: "atelier-ai", folders: ["/repo/atelier-ai"], defaultAgentId: "claude", createdAt: 0 }],
-    });
-    await useProjects.getState().load();
-    await findOrCreateProjectByFolder("/repo/atelier-ai", "claude");
-    expect(useProjects.getState().projects[0].folders).toEqual(["/repo/atelier-ai"]);
-  });
-
-  it("treats the same label on a different host as a different project", async () => {
+  it("treats the same folder path on a different host as a different project", async () => {
     seedStore({
       projects: [{ id: "local", name: "api", folders: ["/repo/api"], defaultAgentId: "claude", createdAt: 0 }],
     });
