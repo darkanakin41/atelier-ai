@@ -18,6 +18,10 @@ import { GitRepoBadge } from "@/components/molecules/GitRepoBadge";
 import { EnvVarEditor } from "@/components/molecules/EnvVarEditor";
 import { LaunchControls } from "@/components/molecules/LaunchControls";
 import { CollapsibleSection } from "@/components/molecules/CollapsibleSection";
+import { ConsoleCard } from "@/components/atoms/ConsoleCard";
+import { ConsoleCardHeader } from "@/components/atoms/ConsoleCardHeader";
+import { CONSOLE_ROW_DIVIDER } from "@/lib/consoleStyles";
+import { cn } from "@/lib/utils";
 import { WorkspaceSettingsButton } from "@/components/molecules/WorkspaceSettingsButton";
 import { RemoteFolderPicker } from "@/components/RemoteFolderPicker";
 import { ImportWorkspaceButton } from "@/components/atoms/ImportWorkspaceButton";
@@ -128,6 +132,15 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
   }
   const proj = project;
   const remoteHost = proj.host ?? pendingHost;
+
+  const envCount = Object.keys(envFromRows(envRows)).length;
+  const envSummary = envCount > 0 ? `${envCount} variable${envCount === 1 ? "" : "s"}` : "none set";
+  const launchSummaryParts = [
+    launchDefaults.model,
+    launchDefaults.planMode ? "plan mode" : undefined,
+    launchDefaults.extraArgs ? "extra args" : undefined,
+  ].filter((v): v is string => !!v);
+  const launchSummary = launchSummaryParts.length > 0 ? launchSummaryParts.join(" · ") : "default";
 
   async function addWorktreesAsWorkspaces() {
     await runWithToast(
@@ -259,25 +272,30 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
         Back
       </Eyebrow>
 
-      <div className="flex w-full flex-col gap-6">
-        <div className="flex items-center gap-2">
-          <Input
-            value={nameDraft}
-            onChange={(e) => setNameDraft(e.target.value)}
-            onBlur={() => {
-              const trimmed = nameDraft.trim();
-              if (trimmed && trimmed !== project.name) void renameProject(project.id, trimmed);
-              else setNameDraft(project.name);
-            }}
-            className="h-9 max-w-sm text-xl font-semibold"
-            aria-label="Project name"
-          />
-          <span className="flex items-center gap-1 font-mono text-micro text-subtle-foreground">
-            <MachineIndicator host={project.host} className="size-3.5" />
-            {project.host ?? "This machine"}
-          </span>
-        </div>
+      <div className="flex items-center gap-2">
+        <Input
+          value={nameDraft}
+          onChange={(e) => setNameDraft(e.target.value)}
+          onBlur={() => {
+            const trimmed = nameDraft.trim();
+            if (trimmed && trimmed !== project.name) void renameProject(project.id, trimmed);
+            else setNameDraft(project.name);
+          }}
+          className="h-9 max-w-sm text-xl font-semibold"
+          aria-label="Project name"
+        />
+        <span className="flex items-center gap-1 font-mono text-micro text-subtle-foreground">
+          <MachineIndicator host={project.host} className="size-3.5" />
+          {project.host ?? "This machine"}
+        </span>
+        <span className="font-mono text-micro text-faint-foreground">·</span>
+        <span className="font-mono text-micro text-subtle-foreground">
+          {workspaces.length} workspace{workspaces.length === 1 ? "" : "s"}
+        </span>
+      </div>
 
+      <div className="mt-6 grid w-full max-w-6xl grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
+      <div className="flex flex-col gap-6">
         <section className="flex flex-col gap-2">
           <Eyebrow as="h2" tone="section">Folders</Eyebrow>
           <div className="flex flex-col gap-1.5">
@@ -346,30 +364,6 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
             )}
           </div>
         </section>
-
-        <section className="flex flex-col gap-2">
-          <Eyebrow as="h2" id="project-default-agent-heading" tone="section">Default agent</Eyebrow>
-          <AgentPicker
-            variant="grid"
-            selectedId={project.defaultAgentId}
-            onSelect={(id) => void updateProject(project.id, { defaultAgentId: id })}
-            aria-labelledby="project-default-agent-heading"
-          />
-        </section>
-
-        <CollapsibleSection title="Environment variables" defaultCollapsed>
-          <p className="font-mono text-micro text-muted-foreground">
-            Inherited by every workspace in this project — a workspace's own variables override these.
-          </p>
-          <EnvVarEditor rows={envRows} onChange={(rows) => void saveEnv(rows)} />
-        </CollapsibleSection>
-
-        <CollapsibleSection title="Launch defaults" defaultCollapsed>
-          <p className="font-mono text-micro text-muted-foreground">
-            Inherited by every workspace in this project — a workspace's own launch defaults override these.
-          </p>
-          <LaunchControls agentId={proj.defaultAgentId} value={launchDefaults} onChange={(next) => void saveLaunchDefaults(next)} />
-        </CollapsibleSection>
 
         <section className="flex flex-col gap-2">
           <div className="flex items-center justify-between">
@@ -448,13 +442,17 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
             </p>
           )}
 
-          <ul className="flex flex-col gap-1">
+          {workspaces.length > 0 && (
+          <ul className="flex flex-col overflow-hidden rounded-md border border-border/60">
             {workspaces.map((ws) => (
-              <li key={ws.id} className="group/ws-row flex w-full items-center gap-1">
+              <li
+                key={ws.id}
+                className={cn("group/ws-row flex w-full items-center gap-1 bg-surface-1/40", CONSOLE_ROW_DIVIDER)}
+              >
                 <button
                   type="button"
                   onClick={() => onOpenWorkspace(ws.id)}
-                  className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2.5 py-1.5 text-left font-mono text-xs text-muted-foreground transition-colors hover:bg-surface-1 hover:text-foreground"
+                  className="flex min-w-0 flex-1 items-center gap-2 px-2.5 py-1.5 text-left font-mono text-xs text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground"
                 >
                   {ws.name}
                   <TruncatedText value={ws.folder} className="ml-auto text-subtle-foreground" />
@@ -470,6 +468,7 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
               </li>
             ))}
           </ul>
+          )}
         </section>
 
         <section className="flex flex-col gap-2">
@@ -493,20 +492,55 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
             </ul>
           )}
         </section>
+      </div>
 
-        <section className="flex flex-col gap-2 border-t border-border/40 pt-5">
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={workspaces.length > 0}
-            onClick={() => void handleDelete()}
-            title={workspaces.length > 0 ? "Move or delete this project's workspaces first" : undefined}
-            className="w-fit gap-1.5 text-destructive hover:text-destructive"
-          >
-            <Trash2 className="size-3.5" />
-            Delete project
-          </Button>
-        </section>
+      <ConsoleCard className="h-fit lg:sticky lg:top-0">
+        <ConsoleCardHeader label="Project settings" />
+        <div className="flex flex-col">
+          <div className={cn("flex flex-col gap-2 px-3 py-3", CONSOLE_ROW_DIVIDER)}>
+            <Eyebrow as="h2" id="project-default-agent-heading" tone="section">Default agent</Eyebrow>
+            <AgentPicker
+              variant="grid"
+              selectedId={project.defaultAgentId}
+              onSelect={(id) => void updateProject(project.id, { defaultAgentId: id })}
+              aria-labelledby="project-default-agent-heading"
+            />
+          </div>
+
+          <div className={cn("px-3 py-3", CONSOLE_ROW_DIVIDER)}>
+            <CollapsibleSection title="Environment variables" defaultCollapsed summary={envSummary}>
+              <p className="font-mono text-micro text-muted-foreground">
+                Inherited by every workspace in this project — a workspace's own variables override these.
+              </p>
+              <EnvVarEditor rows={envRows} onChange={(rows) => void saveEnv(rows)} />
+            </CollapsibleSection>
+          </div>
+
+          <div className={cn("px-3 py-3", CONSOLE_ROW_DIVIDER)}>
+            <CollapsibleSection title="Launch defaults" defaultCollapsed summary={launchSummary}>
+              <p className="font-mono text-micro text-muted-foreground">
+                Inherited by every workspace in this project — a workspace's own launch defaults override these.
+              </p>
+              <LaunchControls agentId={proj.defaultAgentId} value={launchDefaults} onChange={(next) => void saveLaunchDefaults(next)} />
+            </CollapsibleSection>
+          </div>
+
+          <div className={cn("flex flex-col gap-2 px-3 py-3", CONSOLE_ROW_DIVIDER)}>
+            <Eyebrow as="h2" tone="section" className="text-destructive/80">Danger zone</Eyebrow>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={workspaces.length > 0}
+              onClick={() => void handleDelete()}
+              title={workspaces.length > 0 ? "Move or delete this project's workspaces first" : undefined}
+              className="w-fit gap-1.5 text-destructive hover:text-destructive"
+            >
+              <Trash2 className="size-3.5" />
+              Delete project
+            </Button>
+          </div>
+        </div>
+      </ConsoleCard>
       </div>
     </div>
   );

@@ -37,4 +37,17 @@ describe("CollapsibleSection", () => {
     await user.click(screen.getByRole("button", { name: "Launch defaults" }));
     expect(screen.queryByText("content")).not.toBeInTheDocument();
   });
+
+  it("shows the summary only while collapsed", async () => {
+    const user = userEvent.setup();
+    render(
+      <CollapsibleSection title="Environment variables" defaultCollapsed summary="3 variables">
+        <p>content</p>
+      </CollapsibleSection>,
+    );
+    expect(screen.getByText("3 variables")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Environment variables/ }));
+    expect(screen.queryByText("3 variables")).not.toBeInTheDocument();
+  });
 });
