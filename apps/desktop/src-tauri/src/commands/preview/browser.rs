@@ -59,6 +59,9 @@ pub(crate) trait CdpBrowser: Send + Sync {
     async fn reload(&self, target_id: &str) -> Result<(), String>;
     async fn set_grab_armed(&self, target_id: &str, armed: bool) -> Result<(), String>;
     async fn capture_screenshot(&self, target_id: &str) -> Result<Vec<u8>, String>;
+    // CDP Page.bringToFront (#336): raises the floating browser window that hosts this
+    // target, so "Bring window to front" is at least a one-click alt-tab.
+    async fn bring_to_front(&self, target_id: &str) -> Result<(), String>;
 
     // Yields the single browser-wide event receiver, `Option::take`-style: exactly one
     // consumer (mod.rs's translation task, spawned right after launch), so it returns
@@ -79,6 +82,11 @@ pub(crate) struct MockCdpBrowser {
     pub(crate) reloaded: std::sync::Mutex<Vec<String>>,            // target_id
     pub(crate) closed: std::sync::Mutex<Vec<String>>,              // target_id
     pub(crate) grab_armed: std::sync::Mutex<Vec<(String, bool)>>,  // (target_id, armed)
+    pub(crate) brought_to_front: std::sync::Mutex<Vec<String>>,    // target_id
+    // Set to force the next capture_screenshot call to fail (#336) — exercises
+    // preview_thumbnail's error propagation for a mid-poll capture failure (e.g. the
+    // tab/browser crashed between polls), which an always-Ok mock couldn't reach.
+    pub(crate) capture_screenshot_error: std::sync::Mutex<Option<String>>,
     next_id: std::sync::atomic::AtomicU64,
 }
 
@@ -114,7 +122,14 @@ impl CdpBrowser for MockCdpBrowser {
         Ok(())
     }
     async fn capture_screenshot(&self, _target_id: &str) -> Result<Vec<u8>, String> {
+        if let Some(err) = self.capture_screenshot_error.lock().unwrap().clone() {
+            return Err(err);
+        }
         Ok(Vec::new())
+    }
+    async fn bring_to_front(&self, target_id: &str) -> Result<(), String> {
+        self.brought_to_front.lock().unwrap().push(target_id.to_string());
+        Ok(())
     }
     fn take_event_receiver(&self) -> Option<mpsc::UnboundedReceiver<CdpEvent>> {
         None
@@ -289,6 +304,14 @@ impl CdpBrowser for ChromiumoxideBrowser {
             .screenshot(ScreenshotParams::builder().build())
             .await
             .map_err(|e| e.to_string())
+    }
+
+    async fn bring_to_front(&self, target_id: &str) -> Result<(), String> {
+        self.page(target_id)?
+            .bring_to_front()
+            .await
+            .map_err(|e| e.to_string())?;
+        Ok(())
     }
 
     fn take_event_receiver(&self) -> Option<mpsc::UnboundedReceiver<CdpEvent>> {

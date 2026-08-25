@@ -80,6 +80,22 @@ describe("PaneTabRail", () => {
     expect(screen.getByLabelText("3 changed")).toBeInTheDocument();
   });
 
+  it("renders a tab's label override instead of its id when provided", () => {
+    const onSelect = vi.fn();
+    render(
+      <PaneTabRail
+        tabs={[{ id: "preview", glyph: "◎", label: "browser" }]}
+        activeTab="preview"
+        onSelect={onSelect}
+      />,
+    );
+    expect(screen.getByText("browser")).toBeInTheDocument();
+    expect(screen.queryByText("preview")).not.toBeInTheDocument();
+    // onSelect must still receive the tab's id, not its label — label is display-only.
+    fireEvent.click(screen.getByText("browser"));
+    expect(onSelect).toHaveBeenCalledWith("preview");
+  });
+
   it("applies the primary accent to the active tab's glyph", () => {
     render(<PaneTabRail tabs={[...TABS]} activeTab="tools" onSelect={vi.fn()} />);
     const glyph = screen.getByText(">");

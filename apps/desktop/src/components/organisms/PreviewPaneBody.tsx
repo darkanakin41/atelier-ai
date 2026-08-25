@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { ExternalLink, MousePointerClick } from "lucide-react";
+import { AppWindow, ExternalLink, MousePointerClick } from "lucide-react";
 import type { BrowserGrabPayload } from "@atelier/shared";
 import { ErrorBanner } from "@/components/molecules/ErrorBanner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -10,9 +10,11 @@ import { StatusDot } from "@/components/atoms/StatusDot";
 import { TruncatedText } from "@/components/atoms/TruncatedText";
 import { InlineBanner } from "@/components/molecules/InlineBanner";
 import { GrabConfirmationSheet } from "@/components/organisms/GrabConfirmationSheet";
+import { Button } from "@/components/ui/button";
 import { type PreviewStatus, usePreviewIpc } from "@/lib/usePreviewIpc";
 import { usePreviewSshForward } from "@/lib/usePreviewSshForward";
 import { usePreviewGrabMode } from "@/lib/usePreviewGrabMode";
+import { usePreviewThumbnail } from "@/lib/usePreviewThumbnail";
 import { formatGrabPayloadAsMarkdown } from "@/lib/formatGrabPayloadAsMarkdown";
 import { defaultScreenshotFilename } from "@/lib/screenshotFilename";
 import { dataUrlToBase64 } from "@/lib/dataUrlBase64";
@@ -31,6 +33,11 @@ type Props = {
   url: string | null;
   detectedUrl: string | null;
   remoteHost?: string;
+  // Whether this pane's tab is the one currently showing (#336) — gates the thumbnail
+  // poll and the "G" grab shortcut so a backgrounded pane doesn't keep firing CDP
+  // round trips or hijack the key while some other tab is focused. Defaults to true so
+  // existing callers/tests that don't pass it keep today's always-on behavior.
+  isActive?: boolean;
   onOpenUrl: (url: string) => void;
 };
 
@@ -41,7 +48,7 @@ const STATUS_LABEL: Record<PreviewStatus, string> = {
   "crashed-disconnected": "Crashed-disconnected",
 };
 
-export function PreviewPaneBody({ paneId, workspaceId, folder, url, detectedUrl, remoteHost, onOpenUrl }: Props) {
+export function PreviewPaneBody({ paneId, workspaceId, folder, url, detectedUrl, remoteHost, isActive = true, onOpenUrl }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
   const { resolvedUrl, error: forwardError, dismissError: dismissForwardError } = usePreviewSshForward(paneId, remoteHost, url);
@@ -50,6 +57,7 @@ export function PreviewPaneBody({ paneId, workspaceId, folder, url, detectedUrl,
 
   const { status, open, navigate, goBack, goForward, reload, canGoBack, canGoForward, currentUrl } = usePreviewIpc(paneId, setError);
   const { armed: grabArmed, toggle: toggleGrabMode, disarm: disarmGrabMode, lastSelection: grabSelection } = usePreviewGrabMode(paneId);
+  const thumbnail = usePreviewThumbnail(paneId, isActive, status);
   const grabPageContext = useMemo(
     () => ({ url: currentUrl ?? url ?? "", title: grabSelection?.pageTitle ?? "" }),
     [currentUrl, url, grabSelection],
@@ -138,6 +146,29 @@ export function PreviewPaneBody({ paneId, workspaceId, folder, url, detectedUrl,
     if (inputRef.current) onOpenUrl(inputRef.current.value);
   };
 
+  function handleBringToFront() {
+    invoke("preview_bring_to_front", { paneId }).catch((e) => setError(parseError(e)));
+  }
+
+  // "G" is Grab's documented shortcut (#336) — scoped to when this pane's tab is
+  // actually showing, and skipped while a form field has focus (e.g. this pane's own
+  // URL input, or another field elsewhere) so typing the letter "g" doesn't toggle
+  // grab mode out from under the user.
+  useEffect(() => {
+    if (!isActive) return;
+    function onKeyDown(e: KeyboardEvent) {
+      const target = e.target as HTMLElement | null;
+      const isFormField = target?.tagName === "INPUT" || target?.tagName === "TEXTAREA" || target?.isContentEditable;
+      if (isFormField || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key.toLowerCase() === "g") {
+        e.preventDefault();
+        toggleGrabMode();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isActive, toggleGrabMode]);
+
   return (
     <div className="flex flex-1 flex-col">
       <div className="flex shrink-0 items-center gap-1 border-b border-border px-2 py-1">
@@ -207,19 +238,39 @@ export function PreviewPaneBody({ paneId, workspaceId, folder, url, detectedUrl,
             <TooltipContent>Open in default browser</TooltipContent>
           </Tooltip>
         )}
+        {status === "connected" && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                onClick={handleBringToFront}
+                className={cn(ICON_HIT, "text-subtle-foreground transition-colors hover:text-foreground")}
+                aria-label="Bring window to front"
+              >
+                <AppWindow className="size-2.5" />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent>Bring window to front</TooltipContent>
+          </Tooltip>
+        )}
+        {/* The explicit primary action for this tab (#336) — labeled and styled as a
+            real button rather than blending into the icon strip, since grabbing an
+            element is the reason this control strip exists. */}
         <Tooltip>
           <TooltipTrigger asChild>
-            <button
+            <Button
               type="button"
+              size="xs"
               onClick={toggleGrabMode}
-              className={cn(ICON_HIT, "transition-colors", grabArmed ? "text-signal-amber hover:brightness-125" : "text-subtle-foreground hover:text-foreground")}
+              className={cn(grabArmed && "bg-signal-amber text-background hover:bg-signal-amber/85")}
               aria-label={grabArmed ? "Exit grab mode" : "Enter grab mode"}
               aria-pressed={grabArmed}
             >
               <MousePointerClick className="size-2.5" />
-            </button>
+              Grab (G)
+            </Button>
           </TooltipTrigger>
-          <TooltipContent>{grabArmed ? "Exit grab mode" : "Enter grab mode"}</TooltipContent>
+          <TooltipContent>{grabArmed ? "Exit grab mode (G)" : "Enter grab mode (G)"}</TooltipContent>
         </Tooltip>
         <span className="ml-1 shrink-0 font-mono text-micro uppercase tracking-wider text-subtle-foreground">
           {STATUS_LABEL[status]}
@@ -277,10 +328,20 @@ export function PreviewPaneBody({ paneId, workspaceId, folder, url, detectedUrl,
         />
       )}
 
-      <div className="flex flex-1 items-center justify-center px-4">
-        <p className="text-center font-mono text-micro text-subtle-foreground">
-          The preview opens in a separate browser window — position it alongside Atelier.
-        </p>
+      <div className="flex flex-1 items-center justify-center overflow-hidden px-4 py-2">
+        {thumbnail ? (
+          <img
+            src={thumbnail}
+            alt="Last captured frame of the browser window"
+            className="max-h-full max-w-full rounded border border-border object-contain"
+          />
+        ) : (
+          <p className="text-center font-mono text-micro text-subtle-foreground">
+            {status === "connected"
+              ? "Waiting for a frame…"
+              : "The page renders in a separate browser window — use Grab (G) or Bring window to front to work with it."}
+          </p>
+        )}
       </div>
     </div>
   );

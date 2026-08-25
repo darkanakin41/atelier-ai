@@ -318,6 +318,34 @@ pub(crate) async fn preview_reload_for_test(
     .await
 }
 
+// #336: raises the floating browser window so an alt-tab is at most one click.
+pub(crate) async fn preview_bring_to_front_for_test(
+    state: &PreviewState,
+    browser_state: &BrowserProcessState,
+    pane_id: &str,
+) -> Result<(), String> {
+    with_target(state, browser_state, pane_id, |browser, target_id| async move {
+        browser.bring_to_front(&target_id).await
+    })
+    .await
+}
+
+// #336: on-demand full-viewport capture for the pane's "last frame" thumbnail — a
+// no-op-returning-None twin of prepare_grab_selection's capture, but unconditional
+// (no armed-gate: the thumbnail is not grab mode) and uncropped (the whole viewport,
+// not a selection rect). Reuses grab::build_screenshot_data_url rather than
+// duplicating the base64/data-url encoding.
+pub(crate) async fn preview_thumbnail_for_test(
+    state: &PreviewState,
+    browser_state: &BrowserProcessState,
+    pane_id: &str,
+) -> Result<Option<String>, String> {
+    let Some(target_id) = target_id_for(state, pane_id) else { return Ok(None) };
+    let Some(browser) = browser_for(browser_state).await else { return Ok(None) };
+    let png = browser.capture_screenshot(&target_id).await?;
+    Ok(Some(grab::build_screenshot_data_url(&png)))
+}
+
 // async required: Page.navigate is a CDP round trip.
 #[tauri::command]
 pub async fn preview_navigate(
@@ -356,6 +384,26 @@ pub async fn preview_reload(
     pane_id: String,
 ) -> Result<(), String> {
     preview_reload_for_test(&state, &browser_state, &pane_id).await
+}
+
+// async required: Page.bringToFront is a CDP round trip.
+#[tauri::command]
+pub async fn preview_bring_to_front(
+    state: State<'_, PreviewState>,
+    browser_state: State<'_, BrowserProcessState>,
+    pane_id: String,
+) -> Result<(), String> {
+    preview_bring_to_front_for_test(&state, &browser_state, &pane_id).await
+}
+
+// async required: Page.captureScreenshot is a CDP round trip.
+#[tauri::command]
+pub async fn preview_thumbnail(
+    state: State<'_, PreviewState>,
+    browser_state: State<'_, BrowserProcessState>,
+    pane_id: String,
+) -> Result<Option<String>, String> {
+    preview_thumbnail_for_test(&state, &browser_state, &pane_id).await
 }
 
 #[tauri::command]
@@ -623,6 +671,89 @@ mod tests {
 
         assert_eq!(*mock.went_forward.lock().unwrap(), vec![target_id.clone()]);
         assert_eq!(*mock.reloaded.lock().unwrap(), vec![target_id]);
+    }
+
+    #[tokio::test]
+    async fn preview_bring_to_front_resolves_the_panes_target_id_and_calls_bring_to_front() {
+        let mock = Arc::new(super::browser::MockCdpBrowser::default());
+        let state = PreviewState::default();
+        let browser_state = BrowserProcessState::new_with(Some(mock.clone() as Arc<dyn CdpBrowser>));
+        open_target_for_test(&state, &browser_state, "pane-1", "http://localhost:5173").await.unwrap();
+        let target_id = lock_previews(&state).get("pane-1").unwrap().target_id.clone();
+
+        preview_bring_to_front_for_test(&state, &browser_state, "pane-1").await.unwrap();
+
+        assert_eq!(*mock.brought_to_front.lock().unwrap(), vec![target_id]);
+    }
+
+    #[tokio::test]
+    async fn preview_bring_to_front_is_a_no_op_for_an_unknown_pane_id() {
+        let mock = Arc::new(super::browser::MockCdpBrowser::default());
+        let state = PreviewState::default();
+        let browser_state = BrowserProcessState::new_with(Some(mock.clone() as Arc<dyn CdpBrowser>));
+
+        preview_bring_to_front_for_test(&state, &browser_state, "missing").await.unwrap();
+
+        assert!(mock.brought_to_front.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn preview_thumbnail_captures_and_wraps_the_panes_screenshot_as_a_data_url() {
+        let mock = Arc::new(super::browser::MockCdpBrowser::default());
+        let state = PreviewState::default();
+        let browser_state = BrowserProcessState::new_with(Some(mock.clone() as Arc<dyn CdpBrowser>));
+        open_target_for_test(&state, &browser_state, "pane-1", "http://localhost:5173").await.unwrap();
+
+        let thumbnail = preview_thumbnail_for_test(&state, &browser_state, "pane-1").await.unwrap();
+
+        // MockCdpBrowser::capture_screenshot returns an empty Vec — still a well-formed
+        // (empty) data URL, proving the wiring rather than the PNG content.
+        assert_eq!(thumbnail, Some("data:image/png;base64,".to_string()));
+    }
+
+    #[tokio::test]
+    async fn preview_thumbnail_returns_none_for_an_unknown_pane_id() {
+        let mock = Arc::new(super::browser::MockCdpBrowser::default());
+        let state = PreviewState::default();
+        let browser_state = BrowserProcessState::new_with(Some(mock.clone() as Arc<dyn CdpBrowser>));
+
+        let thumbnail = preview_thumbnail_for_test(&state, &browser_state, "missing").await.unwrap();
+
+        assert_eq!(thumbnail, None);
+    }
+
+    #[tokio::test]
+    async fn preview_thumbnail_propagates_a_mid_poll_capture_failure() {
+        let mock = Arc::new(super::browser::MockCdpBrowser::default());
+        *mock.capture_screenshot_error.lock().unwrap() = Some("target closed".to_string());
+        let state = PreviewState::default();
+        let browser_state = BrowserProcessState::new_with(Some(mock.clone() as Arc<dyn CdpBrowser>));
+        open_target_for_test(&state, &browser_state, "pane-1", "http://localhost:5173").await.unwrap();
+
+        let err = preview_thumbnail_for_test(&state, &browser_state, "pane-1").await.unwrap_err();
+
+        assert_eq!(err, "target closed");
+    }
+
+    #[tokio::test]
+    async fn preview_thumbnail_returns_none_when_the_browser_is_not_launched() {
+        let state = PreviewState::default();
+        let browser_state = BrowserProcessState::new_with(None);
+        open_target_for_test(
+            &state,
+            &BrowserProcessState::new_with(Some(Arc::new(super::browser::MockCdpBrowser::default()))),
+            "pane-1",
+            "http://localhost:5173",
+        )
+        .await
+        .unwrap();
+
+        // A pane entry alone (no launched browser under this browser_state) resolves to
+        // None, same as an unknown pane — browser_for's None short-circuits before ever
+        // reaching capture_screenshot.
+        let thumbnail = preview_thumbnail_for_test(&state, &browser_state, "pane-1").await.unwrap();
+
+        assert_eq!(thumbnail, None);
     }
 
     #[tokio::test]

@@ -1318,7 +1318,7 @@ describe("WorkspacePanel git-changed watch", () => {
 describe("WorkspacePanel preview tab", () => {
   it("renders a preview tab that shows PreviewPaneBody", () => {
     renderPanel();
-    fireEvent.click(screen.getByRole("tab", { name: /preview/i }));
+    fireEvent.click(screen.getByRole("tab", { name: /browser/i }));
     expect(screen.getByRole("textbox", { name: /preview url/i })).toBeInTheDocument();
   });
 
@@ -1338,7 +1338,7 @@ describe("WorkspacePanel preview tab", () => {
 
   it("switches to the tools tab when envEditRequest increments for this workspace (#334)", () => {
     const { rerender } = renderPanel();
-    fireEvent.click(screen.getByRole("tab", { name: /preview/i }));
+    fireEvent.click(screen.getByRole("tab", { name: /browser/i }));
     expect(screen.getByRole("tab", { name: "tools" })).toHaveAttribute("aria-selected", "false");
 
     mockEnvEditRequest.current = { "ws-1": 1 };
@@ -1376,7 +1376,7 @@ describe("WorkspacePanel preview tab", () => {
     mockPreviewUrls.current = { "ws-1": "http://localhost:3000" };
     mockPreviewDetections.current = { "ws-1": "http://localhost:4000" };
     renderPanel({ remoteHost: "myserver" });
-    fireEvent.click(screen.getByRole("tab", { name: /preview/i }));
+    fireEvent.click(screen.getByRole("tab", { name: /browser/i }));
 
     expect(capturedPreviewPaneBodyProps.current?.paneId).toBe("ws-1");
     expect(capturedPreviewPaneBodyProps.current?.workspaceId).toBe("ws-1");
@@ -1387,11 +1387,22 @@ describe("WorkspacePanel preview tab", () => {
 
   it("forwards onOpenUrl to openPreviewPane for this workspace", () => {
     renderPanel();
-    fireEvent.click(screen.getByRole("tab", { name: /preview/i }));
+    fireEvent.click(screen.getByRole("tab", { name: /browser/i }));
 
     const onOpenUrl = capturedPreviewPaneBodyProps.current?.onOpenUrl as (url: string) => void;
     onOpenUrl("http://localhost:5000");
     expect(mockOpenPreviewPane).toHaveBeenCalledWith("ws-1", "http://localhost:5000");
+  });
+
+  it("passes isActive=false to PreviewPaneBody while another tab is showing, true once the browser tab is selected (#336)", () => {
+    renderPanel();
+    expect(capturedPreviewPaneBodyProps.current?.isActive).toBe(false);
+
+    fireEvent.click(screen.getByRole("tab", { name: /browser/i }));
+    expect(capturedPreviewPaneBodyProps.current?.isActive).toBe(true);
+
+    fireEvent.click(screen.getByRole("tab", { name: "tools" }));
+    expect(capturedPreviewPaneBodyProps.current?.isActive).toBe(false);
   });
 });
 

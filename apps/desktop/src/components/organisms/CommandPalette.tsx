@@ -520,7 +520,7 @@ export function CommandPalette({
           () => void toggleMute(activeWorkspace.id),
         ),
         mkAction("export-workspace", "Export workspace…", "", Download, () => void exportWorkspace(activeWorkspace)),
-        mkAction("open-preview-pane", "Open preview pane", "", Globe, () => {
+        mkAction("open-preview-pane", "Open browser pane", "", Globe, () => {
           revealPanel(activeWorkspace.id);
           openPreviewPane(activeWorkspace.id);
         }),
