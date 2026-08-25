@@ -108,32 +108,29 @@ function migrateWorkspace(raw: Workspace): Workspace {
   return { ...raw, type: raw.type ?? "workbench" };
 }
 
-// Composite key for matching a project by its derived label AND host — two
-// folders sharing a basename (e.g. "api") on different hosts, or a local vs.
-// remote folder of the same name, must never collapse into one project.
-function projectMatchKey(label: string, host: string | undefined): string {
-  return `${label} ${host ?? ""}`;
+// Whether `folder` (on `host`) already belongs to `project` — folder
+// membership is the identity a project is matched on, not its (mutable,
+// duplicable) name. Shared by findOrCreateProjectByFolder and the legacy
+// migration below.
+function ownsFolder(project: { host?: string; folders: string[] }, folder: string, host: string | undefined): boolean {
+  return project.host === host && project.folders.includes(folder);
 }
 
-// Finds an existing project named after `folder`'s derived label on the same
-// host, or creates one (seeded with `folder` and `agentId`/`remoteHost` as
-// its defaults) if none matches yet. On a match, adds `folder` to the
-// project's folder list if it isn't already there. Shared by the
-// legacy-workspace migration below and by recreating a ghost workspace whose
-// history snapshot predates projects.
+// Finds the existing project that already has `folder` (on `remoteHost`)
+// among its folders, or creates one (seeded with `folder` and
+// `agentId`/`remoteHost` as its defaults, named after `folder`'s derived
+// label) if none owns it yet. Shared by the legacy-workspace migration below
+// and by recreating a ghost workspace whose history snapshot predates
+// projects.
 export async function findOrCreateProjectByFolder(
   folder: string,
   agentId: AgentId,
   remoteHost?: string,
 ): Promise<string> {
-  const label = projectLabel(folder);
-  const existing = useProjects.getState().projects.find((p) => p.name === label && p.host === remoteHost);
-  if (existing) {
-    if (!existing.folders.includes(folder)) await useProjects.getState().addFolder(existing.id, folder);
-    return existing.id;
-  }
+  const existing = useProjects.getState().projects.find((p) => ownsFolder(p, folder, remoteHost));
+  if (existing) return existing.id;
   return useProjects.getState().create({
-    name: label,
+    name: projectLabel(folder),
     host: remoteHost,
     folders: [folder],
     defaultAgentId: agentId,
@@ -142,35 +139,42 @@ export async function findOrCreateProjectByFolder(
 
 // Legacy persisted workspaces predate `projectId` (previously an optional
 // `groupOverride` string, falling back to a folder-name heuristic for
-// sidebar grouping). Backfills one real Project per distinct (label, host)
-// pair so existing grouping survives as real Projects rather than being
+// sidebar grouping). Backfills one real Project per distinct folder (on its
+// host) so existing grouping survives as real Projects rather than being
 // lost — runs once per workspace: `projectId` is written back to disk by
-// the caller, so this is a no-op on every subsequent load.
+// the caller, so this is a no-op on every subsequent load. Matches (and
+// merges legacy workspaces into) an existing project by folder membership,
+// not by name — two legacy workspaces sharing a folder land in the same
+// project even if their derived labels differ, and two different folders
+// never collapse into one project just because they derive the same label.
+// The one exception is an explicit `groupOverride` — unlike a derived label,
+// it's the user's own stated grouping intent, so workspaces sharing one are
+// still merged across folders — but only against a project created earlier
+// in this same migration batch, never against a pre-existing project purely
+// by name (that would resurrect the exact name-collision bug this fixes).
 async function migrateToProjects(workspaces: Workspace[]): Promise<Workspace[]> {
   const legacy = workspaces.filter((w) => !w.projectId);
   if (legacy.length === 0) return workspaces;
 
-  const keyToProjectId = new Map<string, string>();
-  for (const project of useProjects.getState().projects) {
-    keyToProjectId.set(projectMatchKey(project.name, project.host), project.id);
-  }
-
+  const createdByOverride = new Map<string, string>();
   const migratedById = new Map<string, Workspace>();
   for (const ws of legacy) {
     const raw = ws as Workspace & { groupOverride?: string };
-    const label = raw.groupOverride?.trim() || projectLabel(ws.folder);
-    const key = projectMatchKey(label, ws.remoteHost);
-    let projectId = keyToProjectId.get(key);
-    if (!projectId) {
+    const overrideName = raw.groupOverride?.trim();
+    const overrideKey = overrideName ? `${overrideName} ${ws.remoteHost ?? ""}` : undefined;
+
+    const existing = useProjects.getState().projects.find((p) => ownsFolder(p, ws.folder, ws.remoteHost));
+    let projectId = existing?.id ?? (overrideKey ? createdByOverride.get(overrideKey) : undefined);
+    if (projectId) {
+      if (!existing) await useProjects.getState().addFolder(projectId, ws.folder);
+    } else {
       projectId = await useProjects.getState().create({
-        name: label,
+        name: overrideName || projectLabel(ws.folder),
         host: ws.remoteHost,
         folders: [ws.folder],
         defaultAgentId: ws.agentId,
       });
-      keyToProjectId.set(key, projectId);
-    } else {
-      await useProjects.getState().addFolder(projectId, ws.folder);
+      if (overrideKey) createdByOverride.set(overrideKey, projectId);
     }
     const { groupOverride: _drop, ...rest } = raw;
     migratedById.set(ws.id, { ...rest, projectId });
