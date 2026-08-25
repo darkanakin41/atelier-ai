@@ -1,3 +1,14 @@
+## [2.17.2](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.17.1...v2.17.2) (2026-08-25)
+
+### Bug Fixes
+
+* **desktop:** retry non-multiplexed on stale ssh ControlMaster socket ([5fea8a9](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/5fea8a9dfbfaac9c4ae5fa7a1caef898fefbf182))
+* **desktop:** rewrite empty/error copy across the entry flow ([667823c](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/667823cf01558030fce8d154f4a204b73f04f386))
+
+### Documentation
+
+* **changelog:** sync v2.17.1 [skip ci] ([3177429](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/31774292d0b83575fadb01dfcbde3129703b52f7))
+
 ## [2.17.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.17.0...v2.17.1) (2026-08-25)
 
 ### Bug Fixes
