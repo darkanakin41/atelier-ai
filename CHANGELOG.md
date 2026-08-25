@@ -1,3 +1,13 @@
+## [2.17.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.17.0...v2.17.1) (2026-08-25)
+
+### Bug Fixes
+
+* **desktop:** labelled Dashboard import entry + Escape-to-cancel on inline forms ([a8b5c5d](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/a8b5c5ded9757923ace210544cfdfad56fa3de14))
+
+### Documentation
+
+* **changelog:** sync v2.17.0 [skip ci] ([7e0c31e](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/7e0c31e3bfef0843de12bae162cbc1ddae3d893c))
+
 ## [2.17.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.16.2...v2.17.0) (2026-08-25)
 
 ### Features
