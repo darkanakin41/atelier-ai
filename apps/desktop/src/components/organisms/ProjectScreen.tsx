@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { toast } from "sonner";
-import { ArrowLeft, X, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, X, Plus, Trash2, MoreHorizontal } from "lucide-react";
 import { MachineIndicator } from "@/components/atoms/MachineIndicator";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -17,6 +17,7 @@ import { AddFolderButton } from "@/components/molecules/AddFolderButton";
 import { GitRepoBadge } from "@/components/molecules/GitRepoBadge";
 import { EnvVarEditor } from "@/components/molecules/EnvVarEditor";
 import { LaunchControls } from "@/components/molecules/LaunchControls";
+import { WorkspaceSettingsButton } from "@/components/molecules/WorkspaceSettingsButton";
 import { RemoteFolderPicker } from "@/components/RemoteFolderPicker";
 import { ImportWorkspaceButton } from "@/components/atoms/ImportWorkspaceButton";
 import { useProjects } from "@/store/projects";
@@ -78,6 +79,12 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
     // the round-trip through updateProject below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId]);
+
+  // Re-seeds on every open rather than just at mount, so a project default
+  // agent changed after this screen first mounted is reflected (#340).
+  useEffect(() => {
+    if (creatingWorkspace) setNewAgentId(project?.defaultAgentId ?? "claude");
+  }, [creatingWorkspace, project?.defaultAgentId]);
 
   useEscapeToClose(onClose);
 
@@ -404,15 +411,23 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
 
           <ul className="flex flex-col gap-1">
             {workspaces.map((ws) => (
-              <li key={ws.id}>
+              <li key={ws.id} className="group/ws-row flex w-full items-center gap-1">
                 <button
                   type="button"
                   onClick={() => onOpenWorkspace(ws.id)}
-                  className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left font-mono text-xs text-muted-foreground transition-colors hover:bg-surface-1 hover:text-foreground"
+                  className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2.5 py-1.5 text-left font-mono text-xs text-muted-foreground transition-colors hover:bg-surface-1 hover:text-foreground"
                 >
                   {ws.name}
                   <TruncatedText value={ws.folder} className="ml-auto text-subtle-foreground" />
                 </button>
+                <WorkspaceSettingsButton
+                  workspace={ws}
+                  icon={MoreHorizontal}
+                  label={`${ws.name} settings`}
+                  size="sm"
+                  className="opacity-0 group-hover/ws-row:opacity-100 focus-visible:opacity-100"
+                  onOpen={() => onOpenWorkspace(ws.id)}
+                />
               </li>
             ))}
           </ul>
