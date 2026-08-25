@@ -144,6 +144,7 @@ const settingsStoreApi = vi.hoisted(() => {
     mainView: { kind: "workspace" as const },
     panelCollapsedByWorkspace: {} as Record<string, boolean>,
     panelActiveTabByWorkspace: {} as Record<string, string>,
+    lastSettingsTab: "general",
   };
   return { DEFAULT_LAYOUT };
 });
@@ -335,8 +336,18 @@ vi.mock("@/components/SessionPane", () => ({
     return <div data-testid="session-pane" data-session-id={props.session.sessionId} />;
   },
 }));
+const settingsScreenApi = vi.hoisted(() => ({
+  props: undefined as undefined | {
+    onClose: () => void;
+    activeTab: string;
+    onTabChange: (tab: string) => void;
+  },
+}));
 vi.mock("@/components/organisms/SettingsScreen", () => ({
-  SettingsScreen: (props: { activeTab: string }) => <div data-testid="settings-screen" data-active-tab={props.activeTab} />,
+  SettingsScreen: (props: { onClose: () => void; activeTab: string; onTabChange: (tab: string) => void }) => {
+    settingsScreenApi.props = props;
+    return <div data-testid="settings-screen" data-active-tab={props.activeTab} />;
+  },
 }));
 const commandPaletteApi = vi.hoisted(() => ({
   props: undefined as undefined | {
@@ -443,6 +454,7 @@ beforeEach(() => {
   mockRecentFiles.files = {};
   mockRecentFiles.load.mockClear();
   mockRecentFiles.add.mockClear();
+  settingsScreenApi.props = undefined;
   useSettings.setState({
     layout: {
       sidebarWidth: 320,
@@ -454,6 +466,7 @@ beforeEach(() => {
       panelActiveTabByWorkspace: {},
       panelActiveRootByWorkspace: {},
       recentFilesCollapsed: false,
+      lastSettingsTab: "general",
     },
   });
 });
@@ -1973,6 +1986,62 @@ describe("navbar — Settings and version buttons", () => {
     expect(screen.getByTestId("settings-screen").getAttribute("data-active-tab")).toBe("usage");
   });
 
+  it("reopening Settings after closing it returns to the last tab viewed, not General (gitlab#369)", () => {
+    render(<App />);
+    const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
+    fireEvent.click(within(header).getByRole("button", { name: "Settings" }));
+    expect(screen.getByTestId("settings-screen").getAttribute("data-active-tab")).toBe("general");
+
+    act(() => settingsScreenApi.props?.onTabChange("sshHosts"));
+    expect(screen.getByTestId("settings-screen").getAttribute("data-active-tab")).toBe("sshHosts");
+
+    act(() => settingsScreenApi.props?.onClose());
+    expect(screen.queryByTestId("settings-screen")).not.toBeInTheDocument();
+
+    fireEvent.click(within(header).getByRole("button", { name: "Settings" }));
+    expect(screen.getByTestId("settings-screen").getAttribute("data-active-tab")).toBe("sshHosts");
+  });
+
+  it("hides the StatusBar while Settings is open, so it doesn't keep reporting the hidden workspace's session count (gitlab#370)", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
+    render(<App />);
+    const statusBar = () => screen.getByText("1 session").parentElement!;
+    expect(statusBar()).toHaveAttribute("aria-hidden", "false");
+
+    const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
+    fireEvent.click(within(header).getByRole("button", { name: "Settings" }));
+    expect(statusBar()).toHaveAttribute("aria-hidden", "true");
+
+    act(() => settingsScreenApi.props?.onClose());
+    expect(statusBar()).toHaveAttribute("aria-hidden", "false");
+  });
+
+  it("hides the StatusBar in the no-active-workspace Dashboard fallback, so it isn't rendered under the Dashboard overlay too (gitlab#370)", () => {
+    render(<App />);
+    expect(screen.getByText("0 sessions").parentElement).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("hides the StatusBar while the Dashboard overlay is open via the header button (gitlab#370)", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
+    render(<App />);
+    const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
+    fireEvent.click(within(header).getByRole("button", { name: "Dashboard" }));
+    expect(screen.getByText("1 session").parentElement).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("hides the StatusBar while the Project overlay is open (gitlab#370)", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
+    render(<App />);
+    fireEvent.click(screen.getByText("open-project-p1"));
+    expect(screen.getByText("1 session").parentElement).toHaveAttribute("aria-hidden", "true");
+  });
+
   it("opens the Usage view via the command palette's Usage action", () => {
     render(<App />);
     act(() => { commandPaletteApi.props?.onOpenUsage(); });
@@ -2067,6 +2136,21 @@ describe("toolbar breadcrumb", () => {
     expect(within(breadcrumb).getByText("My WB")).toBeInTheDocument();
     expect(within(breadcrumb).getByText("Settings")).toBeInTheDocument();
     expect(within(breadcrumb).getByText("General")).toBeInTheDocument();
+  });
+
+  it("clicking the Settings breadcrumb segment resets to the General tab and persists it as the last-viewed tab (gitlab#369)", () => {
+    renderApp();
+    const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
+    fireEvent.click(within(header).getByRole("button", { name: "Settings" }));
+    act(() => settingsScreenApi.props?.onTabChange("sshHosts"));
+
+    const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
+    fireEvent.click(within(breadcrumb).getByRole("button", { name: "Settings" }));
+    expect(screen.getByTestId("settings-screen").getAttribute("data-active-tab")).toBe("general");
+
+    act(() => settingsScreenApi.props?.onClose());
+    fireEvent.click(within(header).getByRole("button", { name: "Settings" }));
+    expect(screen.getByTestId("settings-screen").getAttribute("data-active-tab")).toBe("general");
   });
 
   it("shows just Settings > General with no leading segment when no workspace was ever active", () => {

@@ -24,6 +24,7 @@ describe("useWorkspaceScopedLayoutField", () => {
         panelActiveTabByWorkspace: {},
         panelActiveRootByWorkspace: {},
         recentFilesCollapsed: false,
+        lastSettingsTab: "general",
       },
     });
   });

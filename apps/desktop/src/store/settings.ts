@@ -7,6 +7,7 @@ import type { AgentId, LaunchOptions } from "@/lib/agents";
 import type { NotificationSettings } from "@/lib/notifications";
 import type { MainView } from "@/lib/breadcrumbSegments";
 import { DEFAULT_TERMINAL_THEME } from "@/lib/terminalThemes";
+import { SETTINGS_TABS } from "@/lib/settingsTabs";
 
 // App-shell layout state — window chrome the user arranges by hand
 // (sidebar/panel sizing, collapse state, which screen is showing). Persisted
@@ -29,6 +30,9 @@ export type LayoutSettings = {
   // than per-workspace, since it's a "do I want to see this at all" toggle
   // rather than per-workspace state (#317).
   recentFilesCollapsed: boolean;
+  // The last Settings tab the user viewed — used as the default the next
+  // time Settings opens without an explicit tab requested (#369).
+  lastSettingsTab: string;
 };
 
 const DEFAULT_LAYOUT: LayoutSettings = {
@@ -41,6 +45,7 @@ const DEFAULT_LAYOUT: LayoutSettings = {
   panelActiveTabByWorkspace: {},
   panelActiveRootByWorkspace: {},
   recentFilesCollapsed: false,
+  lastSettingsTab: SETTINGS_TABS[0].id,
 };
 
 export type Settings = {

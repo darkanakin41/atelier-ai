@@ -69,4 +69,18 @@ describe("StatusBar", () => {
     render(<StatusBar sessionCount={0} blockedCount={3} />);
     expect(screen.getByText("3 need you")).toBeDefined();
   });
+
+  it("is not aria-hidden and has no invisible class by default", () => {
+    render(<StatusBar sessionCount={0} />);
+    const root = screen.getByText("0 sessions").parentElement!;
+    expect(root).toHaveAttribute("aria-hidden", "false");
+    expect(root).not.toHaveClass("invisible");
+  });
+
+  it("is visually and semantically hidden without unmounting when hidden is true (gitlab#370)", () => {
+    render(<StatusBar sessionCount={0} hidden />);
+    const root = screen.getByText("0 sessions").parentElement!;
+    expect(root).toHaveAttribute("aria-hidden", "true");
+    expect(root).toHaveClass("invisible");
+  });
 });

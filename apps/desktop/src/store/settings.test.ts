@@ -41,6 +41,7 @@ const DEFAULT_LAYOUT = {
   panelActiveTabByWorkspace: {} as Record<string, string>,
   panelActiveRootByWorkspace: {} as Record<string, string>,
   recentFilesCollapsed: false,
+  lastSettingsTab: "general",
 };
 
 beforeEach(() => {
@@ -340,6 +341,7 @@ describe("layout", () => {
       panelActiveTabByWorkspace: { ws1: "diff" },
       panelActiveRootByWorkspace: { ws1: "/repo/backend" },
       recentFilesCollapsed: true,
+      lastSettingsTab: "about",
     };
     mockGet.mockResolvedValue({ layout: saved });
     await useSettings.getState().load();
