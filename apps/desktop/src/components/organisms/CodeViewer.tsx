@@ -8,6 +8,7 @@ import { renderMarkdown } from "@/lib/markdown";
 import { parseError, isBinaryFileError } from "@/lib/error";
 import { localOrRemote } from "@/lib/workspaceIpc";
 import { getFileExtension } from "@/lib/fileExtension";
+import { imageMimeType } from "@/lib/imagePreview";
 import { detectLanguage } from "@/lib/highlightLanguage";
 import { findMatches, type Match } from "@/lib/codeSearch";
 import { injectMarks } from "@/lib/diffLineHtml";
@@ -57,6 +58,7 @@ export function CodeViewer({ sessionId, filename, path, remoteHost, hideHeader, 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isBinary, setIsBinary] = useState(false);
+  const [imageDataUrl, setImageDataUrl] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -132,9 +134,30 @@ export function CodeViewer({ sessionId, filename, path, remoteHost, hideHeader, 
     setLoading(true);
     setError(null);
     setIsBinary(false);
+    setImageDataUrl(null);
     setSearchOpen(false);
     setSearchQuery("");
     setMatchIndex(0);
+
+    // Images route straight to the binary read: the text-read path's own size cap is far
+    // smaller than the image size cap, so a `parse_error`-only check here would never fire
+    // for a mid-size image that fails the text read as merely "too large" rather than binary.
+    const mime = imageMimeType(filename);
+    if (mime) {
+      const [cmd, args] = localOrRemote(remoteHost, "local_read_file_binary", "remote_read_file_binary", { path });
+      invoke<string>(cmd, args)
+        .then((base64) => {
+          if (cancelled) return;
+          setImageDataUrl(`data:${mime};base64,${base64}`);
+          setLoading(false);
+        })
+        .catch((e) => {
+          if (cancelled) return;
+          setError(parseError(e));
+          setLoading(false);
+        });
+      return () => { cancelled = true; };
+    }
 
     const [cmd, args] = localOrRemote(remoteHost, "local_read_file", "remote_read_file", { path });
 
@@ -300,6 +323,10 @@ export function CodeViewer({ sessionId, filename, path, remoteHost, hideHeader, 
             <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="2" />
             <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
           </svg>
+        </div>
+      ) : imageDataUrl ? (
+        <div className={`${SCROLL_PANE_CLASS} flex items-center justify-center p-4`}>
+          <img src={imageDataUrl} alt={filename} className="max-h-full max-w-full object-contain" />
         </div>
       ) : isBinary ? (
         <p className="px-3 py-2 font-mono text-micro text-muted-foreground">
