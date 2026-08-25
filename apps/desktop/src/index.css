@@ -169,9 +169,11 @@
        amber, or a user theme's accent) without a second, differently-named token. */
     --primary-dim:  oklch(0.50  0.17  17);
     --primary-glow: oklch(0.63  0.23  17 / 20%);
-    /* Attention/pending states — approvals, the global attention count, an agent
-       turn awaiting review. Fixed regardless of .dev/.themed so it never collides
-       with the brand accent those swap in. */
+    /* Reserved for "a human must act" — permission approvals, blocked/needs-you
+       sessions, rate-limit and quota warnings. Not a general attention/pending
+       or informational color; use --sky (Chip's "info" tone) for those. Fixed
+       regardless of .dev/.themed so it never collides with the brand accent
+       those swap in. */
     --signal-amber:      oklch(0.75  0.16  70);
     --signal-amber-glow: oklch(0.75  0.16  70 / 22%);
     --pulse:        oklch(0.72  0.19  148);  /* green for running */

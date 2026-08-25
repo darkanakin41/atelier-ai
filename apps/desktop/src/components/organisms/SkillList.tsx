@@ -20,7 +20,7 @@ export function SkillList({ rows, status, onSelect, onRefresh }: Props) {
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
       <div className="flex shrink-0 items-center gap-1.5 px-3 pb-1 pt-2">
-        <div className="flex flex-1 items-center gap-1.5 rounded border border-border bg-muted/20 px-2 py-1">
+        <div className="flex flex-1 items-center gap-1.5 rounded-md border border-border bg-muted/20 px-2 py-1">
           <Search className="size-2.5 shrink-0 text-subtle-foreground" />
           <input
             id="skills-filter"
@@ -37,7 +37,7 @@ export function SkillList({ rows, status, onSelect, onRefresh }: Props) {
           aria-label="Refresh skills"
           onClick={onRefresh}
           disabled={status === "loading"}
-          className="shrink-0 rounded border border-border bg-muted/20 p-1 text-muted-foreground hover:text-foreground disabled:opacity-50"
+          className="shrink-0 rounded-md border border-border bg-muted/20 p-1 text-muted-foreground hover:text-foreground disabled:opacity-50"
         >
           <RefreshCw className={cn("size-2.5", status === "loading" && "animate-spin")} />
         </button>

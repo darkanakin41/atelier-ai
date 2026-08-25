@@ -154,7 +154,7 @@ export function PermissionGate({ ptyId, toolName, toolTarget, isActive = true, g
               title={option.label}
               onClick={(e) => { e.stopPropagation(); send(option); }}
               className={cn(
-                "max-w-40 truncate rounded border px-2 py-0.5 text-micro font-medium tracking-wide transition-colors",
+                "max-w-40 truncate rounded-md border px-2 py-0.5 text-micro font-medium tracking-wide transition-colors",
                 option.isCursor
                   ? "border-signal-amber bg-signal-amber/10 font-semibold text-signal-amber hover:bg-signal-amber/20"
                   : "border-border/40 text-muted-foreground hover:bg-surface-1 hover:text-foreground",

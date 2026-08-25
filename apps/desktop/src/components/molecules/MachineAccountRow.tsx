@@ -8,7 +8,7 @@ export function MachineAccountRow({ row }: { row: MachineRow }) {
   const account = row.account;
 
   return (
-    <div className="flex items-start gap-2 rounded px-2 py-1.5">
+    <div className="flex items-start gap-2 rounded-md px-2 py-1.5">
       <span className="mt-1">
         <StatusDot status={pending || !account ? "idle" : accountDot(account.status)} />
       </span>

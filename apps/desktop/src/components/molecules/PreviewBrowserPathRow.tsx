@@ -27,7 +27,7 @@ export function PreviewBrowserPathRow({ value, onChange }: Props) {
       <div className="flex items-center gap-1.5">
         <span
           title={value}
-          className="min-w-0 flex-1 truncate rounded border border-border bg-muted/20 px-2 py-1 font-mono text-xs text-muted-foreground"
+          className="min-w-0 flex-1 truncate rounded-md border border-border bg-muted/20 px-2 py-1 font-mono text-xs text-muted-foreground"
         >
           {value ?? "Auto-detected"}
         </span>

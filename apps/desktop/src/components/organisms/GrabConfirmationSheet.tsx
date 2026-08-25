@@ -312,7 +312,7 @@ export function GrabConfirmationSheet({
                 <img
                   src={validScreenshot.dataUrl}
                   alt="Captured screenshot of the selected element"
-                  className="max-h-48 w-full rounded border border-border object-contain"
+                  className="max-h-48 w-full rounded-md border border-border object-contain"
                 />
               )}
             </div>
@@ -343,7 +343,7 @@ export function GrabConfirmationSheet({
 
           <div className="flex flex-col gap-1">
             <Eyebrow tone="field">HTML snippet</Eyebrow>
-            <pre className="max-h-32 overflow-auto whitespace-pre-wrap break-all rounded border border-border bg-muted/30 p-2 font-mono text-micro text-foreground">
+            <pre className="max-h-32 overflow-auto whitespace-pre-wrap break-all rounded-md border border-border bg-muted/30 p-2 font-mono text-micro text-foreground">
               <code>{selection.htmlSnippet}</code>
             </pre>
           </div>
@@ -429,7 +429,7 @@ export function GrabConfirmationSheet({
               <summary className="cursor-pointer">
                 <Eyebrow tone="field">Preview message</Eyebrow>
               </summary>
-              <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded border border-border bg-muted/30 p-2 pt-1 font-mono text-micro text-foreground">
+              <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-md border border-border bg-muted/30 p-2 pt-1 font-mono text-micro text-foreground">
                 <code>{previewMarkdown}</code>
               </pre>
             </details>

@@ -24,7 +24,7 @@ export class ErrorBoundary extends Component<Props, State> {
           <button
             type="button"
             onClick={() => this.setState({ error: null })}
-            className="mt-1 rounded border border-border px-2 py-1 font-mono text-micro text-subtle-foreground transition-colors hover:bg-muted/30 hover:text-foreground"
+            className="mt-1 rounded-md border border-border px-2 py-1 font-mono text-micro text-subtle-foreground transition-colors hover:bg-muted/30 hover:text-foreground"
           >
             Retry
           </button>

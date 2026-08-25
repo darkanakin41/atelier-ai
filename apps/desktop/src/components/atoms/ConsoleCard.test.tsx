@@ -9,7 +9,7 @@ describe("ConsoleCard", () => {
     const el = screen.getByText("content");
     expect(el.tagName).toBe("DIV");
     expect(el.className).toContain("overflow-hidden");
-    expect(el.className).toContain("rounded-sm");
+    expect(el.className).toContain("rounded-md");
     expect(el.className).toContain("border-border");
     expect(el.className).toContain("bg-surface-1");
   });

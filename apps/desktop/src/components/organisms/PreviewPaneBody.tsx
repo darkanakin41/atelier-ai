@@ -333,7 +333,7 @@ export function PreviewPaneBody({ paneId, workspaceId, folder, url, detectedUrl,
           <img
             src={thumbnail}
             alt="Last captured frame of the browser window"
-            className="max-h-full max-w-full rounded border border-border object-contain"
+            className="max-h-full max-w-full rounded-md border border-border object-contain"
           />
         ) : (
           <p className="text-center font-mono text-micro text-subtle-foreground">

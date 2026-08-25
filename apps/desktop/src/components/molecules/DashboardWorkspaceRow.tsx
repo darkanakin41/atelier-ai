@@ -18,7 +18,7 @@ export function DashboardWorkspaceRow({ name, projectName, status, meta, onOpen 
     <button
       type="button"
       onClick={onOpen}
-      className="flex w-full items-center gap-2 rounded px-3 py-1.5 text-left transition-colors hover:bg-surface-1"
+      className="flex w-full items-center gap-2 rounded-md px-3 py-1.5 text-left transition-colors hover:bg-surface-1"
     >
       <StatusDot status={status} />
       <TruncatedText value={name} className="font-mono text-xs font-medium" />

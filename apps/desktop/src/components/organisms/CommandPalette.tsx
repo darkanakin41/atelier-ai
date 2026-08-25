@@ -721,7 +721,7 @@ export function CommandPalette({
         />
         <DialogPrimitive.Content
           data-slot="dialog-content"
-          className="fixed left-1/2 top-[18vh] z-50 w-full max-w-lg -translate-x-1/2 overflow-hidden rounded-lg border border-border bg-card shadow-[var(--elevation-3)] outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95"
+          className="fixed left-1/2 top-[18vh] z-50 w-full max-w-lg -translate-x-1/2 overflow-hidden rounded-lg bg-card shadow-[var(--elevation-3)] outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95"
         >
           <DialogTitle className="sr-only">Command Palette</DialogTitle>
           {/* Input */}
@@ -742,7 +742,7 @@ export function CommandPalette({
               placeholder="Search, or use > # / ! …"
               className="flex-1 bg-transparent font-mono text-sm text-foreground outline-none placeholder:text-subtle-foreground"
             />
-            <kbd className="rounded border border-border px-1.5 font-mono text-micro text-subtle-foreground">
+            <kbd className="rounded-md border border-border px-1.5 font-mono text-micro text-subtle-foreground">
               ESC
             </kbd>
           </div>

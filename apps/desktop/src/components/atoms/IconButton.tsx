@@ -57,7 +57,7 @@ export const IconButton = forwardRef<HTMLButtonElement, Props>(function IconButt
       aria-current={active ? "true" : undefined}
       aria-pressed={pressed !== undefined ? pressed : undefined}
       className={cn(
-        "relative shrink-0 rounded transition-colors disabled:opacity-30 disabled:hover:bg-transparent",
+        "relative shrink-0 rounded-md transition-colors disabled:opacity-30 disabled:hover:bg-transparent",
         box,
         (active || pressed) && "bg-primary/10 text-primary hover:bg-primary/10 hover:text-primary",
         className,

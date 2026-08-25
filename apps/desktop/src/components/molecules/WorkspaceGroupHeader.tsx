@@ -30,7 +30,7 @@ export function WorkspaceGroupHeader({ label, count, collapsed, onToggle, host, 
       onClick={onOpen}
       disabled={!onOpen}
       className={cn(
-        "flex min-w-0 flex-1 items-center gap-1.5 rounded py-1 pr-2 text-left transition-colors",
+        "flex min-w-0 flex-1 items-center gap-1.5 rounded-md py-1 pr-2 text-left transition-colors",
         onOpen && "hover:bg-surface-1 hover:text-foreground",
       )}
     >
@@ -45,7 +45,7 @@ export function WorkspaceGroupHeader({ label, count, collapsed, onToggle, host, 
   return (
     <div
       className={cn(
-        "flex w-full items-center gap-1 rounded text-subtle-foreground",
+        "flex w-full items-center gap-1 rounded-md text-subtle-foreground",
         nested ? "pl-4" : "pl-2",
       )}
     >

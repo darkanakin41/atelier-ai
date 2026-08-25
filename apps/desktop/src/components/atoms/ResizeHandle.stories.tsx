@@ -11,9 +11,9 @@ const meta = {
   decorators: [
     (Story) => (
       <div className="flex h-40 items-stretch gap-2">
-        <div className="w-32 rounded bg-muted" />
+        <div className="w-32 rounded-md bg-muted" />
         <Story />
-        <div className="flex-1 rounded bg-muted" />
+        <div className="flex-1 rounded-md bg-muted" />
       </div>
     ),
   ],

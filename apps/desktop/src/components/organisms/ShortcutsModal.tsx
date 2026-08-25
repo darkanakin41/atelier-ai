@@ -100,7 +100,7 @@ export function ShortcutsModal({ open, onClose }: Props) {
                           {keys.map((key, i) => (
                             <span key={i} className="flex items-center gap-1">
                               <kbd
-                                className="border border-border bg-surface-1 rounded px-1 font-mono text-micro"
+                                className="border border-border bg-surface-1 rounded-md px-1 font-mono text-micro"
                                 style={{ color: "var(--primary)" }}
                               >
                                 {key}

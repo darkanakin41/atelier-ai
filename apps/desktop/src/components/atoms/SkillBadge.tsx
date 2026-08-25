@@ -11,7 +11,7 @@ const LABELS: Record<Badge, string> = {
 const TONES: Record<Badge, ChipTone> = {
   available: "neutral",
   installed: "success",
-  update: "warning",
+  update: "info",
   local: "info",
 };
 

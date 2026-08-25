@@ -7,7 +7,7 @@ type ConsoleCardProps = React.HTMLAttributes<HTMLElement> & {
 export function ConsoleCard({ as: Comp = "div", className, ...props }: ConsoleCardProps) {
   return (
     <Comp
-      className={cn("overflow-hidden rounded-sm border border-border bg-surface-1", className)}
+      className={cn("overflow-hidden rounded-md border border-border bg-surface-1", className)}
       {...props}
     />
   );

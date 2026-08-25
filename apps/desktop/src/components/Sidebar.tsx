@@ -243,7 +243,7 @@ export function Sidebar({
                   onClick={() => onOpenWorkspace(ws.id)}
                   aria-label={blocked > 0 ? `${ws.name}, ${blocked} blocked` : ws.name}
                   className={cn(
-                    "relative rounded p-1 transition-colors",
+                    "relative rounded-md p-1 transition-colors",
                     active ? "bg-primary/10" : "hover:bg-surface-2",
                   )}
                 >
@@ -283,7 +283,7 @@ export function Sidebar({
                 data-testid="rail-attention-chip"
                 tabIndex={0}
                 aria-label={attention.rollup}
-                className="sticky top-0 z-10 mb-1 rounded border border-border px-1 font-mono text-micro font-semibold tabular-nums text-subtle-foreground"
+                className="sticky top-0 z-10 mb-1 rounded-md border border-border px-1 font-mono text-micro font-semibold tabular-nums text-subtle-foreground"
               >
                 {attention.total}
               </span>
@@ -327,7 +327,7 @@ export function Sidebar({
       ))}
 
       <div className="px-3 pb-1">
-        <div className="flex items-center gap-1.5 rounded border border-border bg-muted/20 px-2 py-1">
+        <div className="flex items-center gap-1.5 rounded-md border border-border bg-muted/20 px-2 py-1">
           <Search className="size-2.5 shrink-0 text-subtle-foreground" />
           <input
             id="workspace-filter"

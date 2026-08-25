@@ -16,7 +16,7 @@ export function AccountRow({
   deleteError?: unknown;
 }) {
   return (
-    <div className="flex items-start gap-2 rounded px-2 py-1.5">
+    <div className="flex items-start gap-2 rounded-md px-2 py-1.5">
       <span className="mt-1">
         <StatusDot status={account.email ? "working" : "idle"} />
       </span>

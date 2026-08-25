@@ -105,7 +105,7 @@ export function AgentPicker(props: Props) {
               title={title}
               onClick={() => props.onSelect(id)}
               className={cn(
-                "flex items-center gap-2 rounded border px-3 py-2 text-left text-xs transition-colors",
+                "flex items-center gap-2 rounded-md border px-3 py-2 text-left text-xs transition-colors",
                 "disabled:cursor-not-allowed disabled:opacity-40",
                 selected
                   ? "border-primary/50 bg-primary/10 text-foreground"
