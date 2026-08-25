@@ -211,6 +211,8 @@ pub fn run() {
             commands::fs::remote_read_dir,
             commands::fs::local_read_file,
             commands::fs::remote_read_file,
+            commands::fs::local_read_file_binary,
+            commands::fs::remote_read_file_binary,
             commands::fs::write_text_file,
             commands::fs::write_binary_file,
             commands::fs::remote_write_text_file,

@@ -316,12 +316,52 @@ describe("CodeViewer", () => {
     await waitFor(() => expect(screen.getByText("file not found")).toBeInTheDocument());
   });
 
-  it("shows a distinct binary-file message when invoke rejects with a parse_error", async () => {
+  it("shows a distinct binary-file message when a non-image file rejects with a parse_error", async () => {
     mockInvoke.mockRejectedValue({ code: "parse_error", message: "not a valid UTF-8 text file" });
-    render(<CodeViewer {...DEFAULT_PROPS} filename="image.png" />);
+    render(<CodeViewer {...DEFAULT_PROPS} filename="archive.zip" />);
     await waitFor(() => expect(screen.getByText("Binary file — preview not available")).toBeInTheDocument());
     expect(screen.queryByText("not a valid UTF-8 text file")).not.toBeInTheDocument();
     expect(document.querySelector("svg.animate-spin")).not.toBeInTheDocument();
+    expect(mockInvoke).toHaveBeenCalledTimes(1);
+  });
+
+  it("calls local_read_file_binary directly for a recognized image extension, skipping the text read", async () => {
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "local_read_file_binary") return Promise.resolve("aGVsbG8=");
+      return Promise.reject(new Error(`unexpected command ${cmd}`));
+    });
+    render(<CodeViewer {...DEFAULT_PROPS} filename="photo.png" path="/workspace/photo.png" />);
+    const img = await waitFor(() => screen.getByRole("img"));
+    expect(img).toHaveAttribute("src", "data:image/png;base64,aGVsbG8=");
+    expect(img).toHaveAttribute("alt", "photo.png");
+    expect(mockInvoke).not.toHaveBeenCalledWith("local_read_file", expect.anything());
+    expect(screen.queryByText("Binary file — preview not available")).not.toBeInTheDocument();
+  });
+
+  it("calls remote_read_file_binary with the host when an image preview is fetched remotely", async () => {
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "remote_read_file_binary") return Promise.resolve("YWJj");
+      return Promise.reject(new Error(`unexpected command ${cmd}`));
+    });
+    render(
+      <CodeViewer {...DEFAULT_PROPS} filename="pic.jpg" path="/srv/app/pic.jpg" remoteHost="dev.example.com" />,
+    );
+    await waitFor(() =>
+      expect(mockInvoke).toHaveBeenCalledWith("remote_read_file_binary", {
+        host: "dev.example.com",
+        path: "/srv/app/pic.jpg",
+      }),
+    );
+    const img = await waitFor(() => screen.getByRole("img"));
+    expect(img).toHaveAttribute("src", "data:image/jpeg;base64,YWJj");
+  });
+
+  it("shows the real error, not the binary-file message, when fetching image bytes fails", async () => {
+    mockInvoke.mockRejectedValue({ code: "io_error", message: "File too large (over 8192 KB)" });
+    render(<CodeViewer {...DEFAULT_PROPS} filename="huge.png" />);
+    await waitFor(() => expect(screen.getByText("File too large (over 8192 KB)")).toBeInTheDocument());
+    expect(screen.queryByRole("img")).not.toBeInTheDocument();
+    expect(screen.queryByText("Binary file — preview not available")).not.toBeInTheDocument();
   });
 
   it("shows the plain error text for a non-binary error like file too large", async () => {
@@ -406,8 +446,15 @@ describe("CodeViewer", () => {
 
   it("does not show the copy button for a binary file", async () => {
     mockInvoke.mockRejectedValue({ code: "parse_error", message: "not a valid UTF-8 text file" });
-    render(<CodeViewer {...DEFAULT_PROPS} filename="image.png" />);
+    render(<CodeViewer {...DEFAULT_PROPS} filename="archive.zip" />);
     await waitFor(() => expect(screen.getByText("Binary file — preview not available")).toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: "Copy" })).not.toBeInTheDocument();
+  });
+
+  it("does not show the copy button while an image preview is loading or loaded", async () => {
+    mockInvoke.mockResolvedValue("aGVsbG8=");
+    render(<CodeViewer {...DEFAULT_PROPS} filename="photo.png" />);
+    await waitFor(() => expect(screen.getByRole("img")).toBeInTheDocument());
     expect(screen.queryByRole("button", { name: "Copy" })).not.toBeInTheDocument();
   });
 

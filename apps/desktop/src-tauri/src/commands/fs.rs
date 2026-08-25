@@ -111,19 +111,30 @@ fn not_found_or_io(e: std::io::Error) -> AppError {
     }
 }
 
-#[tauri::command]
-pub fn local_read_file(path: String) -> Result<String, AppError> {
-    let meta = std::fs::metadata(&path).map_err(not_found_or_io)?;
-    if meta.len() > MAX_FILE_BYTES {
+fn read_local_bytes(path: &str, max: u64) -> Result<Vec<u8>, AppError> {
+    let meta = std::fs::metadata(path).map_err(not_found_or_io)?;
+    if meta.len() > max {
         return Err(AppError::io(format!("File too large ({} KB)", meta.len() / 1024)));
     }
-    std::fs::read_to_string(&path).map_err(|e| {
-        if e.kind() == std::io::ErrorKind::InvalidData {
-            AppError::parse("not a valid UTF-8 text file")
-        } else {
-            not_found_or_io(e)
-        }
+    std::fs::read(path).map_err(not_found_or_io)
+}
+
+#[tauri::command]
+pub fn local_read_file(path: String) -> Result<String, AppError> {
+    let bytes = read_local_bytes(&path, MAX_FILE_BYTES)?;
+    String::from_utf8(bytes).map_err(|_| AppError::parse("not a valid UTF-8 text file"))
+}
+
+const MAX_IMAGE_BYTES: u64 = 8 * 1024 * 1024;
+
+#[tauri::command]
+pub async fn local_read_file_binary(path: String) -> Result<String, AppError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        Ok(STANDARD.encode(read_local_bytes(&path, MAX_IMAGE_BYTES)?))
     })
+    .await
+    .map_err(AppError::io)?
 }
 
 fn classify_remote_read_error(stderr: String) -> AppError {
@@ -134,21 +145,45 @@ fn classify_remote_read_error(stderr: String) -> AppError {
     }
 }
 
-fn remote_read_file_blocking(host: &str, path: &str) -> Result<String, AppError> {
-    let safe = shell_escape(path);
-    let output = ssh_exec(host, &format!("cat '{}'", safe))
-        .output()
-        .map_err(AppError::io)?;
-    check_ssh_output(&output).map_err(classify_remote_read_error)?;
-    if output.stdout.len() as u64 > MAX_FILE_BYTES {
-        return Err(AppError::io(format!("File too large ({} KB)", output.stdout.len() / 1024)));
+fn cap_bytes(bytes: Vec<u8>, max: u64) -> Result<Vec<u8>, AppError> {
+    if bytes.len() as u64 > max {
+        return Err(AppError::io(format!("File too large (over {} KB)", max / 1024)));
     }
-    String::from_utf8(output.stdout).map_err(|_| AppError::parse("not a valid UTF-8 text file"))
+    Ok(bytes)
+}
+
+// `head -c` (rather than `cat`) caps what the remote side ever emits, so an oversized file
+// is never buffered in full before `cap_bytes` rejects it — `head` still exits non-zero with
+// the same "No such file or directory" message `cat` would for a missing path.
+fn read_remote_bytes(host: &str, path: &str, max: u64) -> Result<Vec<u8>, AppError> {
+    let safe = shell_escape(path);
+    let cmd = format!("head -c {} -- '{}'", max + 1, safe);
+    let output = ssh_exec(host, &cmd).output().map_err(AppError::io)?;
+    check_ssh_output(&output).map_err(classify_remote_read_error)?;
+    cap_bytes(output.stdout, max)
+}
+
+fn remote_read_file_blocking(host: &str, path: &str) -> Result<String, AppError> {
+    let bytes = read_remote_bytes(host, path, MAX_FILE_BYTES)?;
+    String::from_utf8(bytes).map_err(|_| AppError::parse("not a valid UTF-8 text file"))
 }
 
 #[tauri::command]
 pub async fn remote_read_file(host: String, path: String) -> Result<String, AppError> {
     tauri::async_runtime::spawn_blocking(move || remote_read_file_blocking(&host, &path))
+        .await
+        .map_err(AppError::io)?
+}
+
+fn remote_read_file_binary_blocking(host: &str, path: &str) -> Result<String, AppError> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let bytes = read_remote_bytes(host, path, MAX_IMAGE_BYTES)?;
+    Ok(STANDARD.encode(bytes))
+}
+
+#[tauri::command]
+pub async fn remote_read_file_binary(host: String, path: String) -> Result<String, AppError> {
+    tauri::async_runtime::spawn_blocking(move || remote_read_file_binary_blocking(&host, &path))
         .await
         .map_err(AppError::io)?
 }
@@ -548,6 +583,50 @@ mod tests {
         let err = local_read_file(file.to_string_lossy().to_string()).unwrap_err();
         assert_eq!(err.code, "not_found");
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn local_read_file_binary_encodes_the_exact_bytes_as_base64() {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        let dir = temp_dir("read-binary-encode");
+        let file = dir.join("image.png");
+        let bytes: Vec<u8> = (0..=255).collect();
+        std::fs::write(&file, &bytes).unwrap();
+        let encoded = tauri::async_runtime::block_on(local_read_file_binary(file.to_string_lossy().to_string())).unwrap();
+        assert_eq!(encoded, STANDARD.encode(&bytes));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn local_read_file_binary_reports_not_found_for_missing_file() {
+        let dir = temp_dir("read-binary-missing");
+        let file = dir.join("does-not-exist.png");
+        let err = tauri::async_runtime::block_on(local_read_file_binary(file.to_string_lossy().to_string())).unwrap_err();
+        assert_eq!(err.code, "not_found");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn local_read_file_binary_rejects_a_file_over_the_size_limit() {
+        let dir = temp_dir("read-binary-too-large");
+        let file = dir.join("huge.png");
+        std::fs::write(&file, vec![0u8; (MAX_IMAGE_BYTES + 1) as usize]).unwrap();
+        let err = tauri::async_runtime::block_on(local_read_file_binary(file.to_string_lossy().to_string())).unwrap_err();
+        assert_eq!(err.code, "io_error");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn cap_bytes_passes_through_bytes_within_the_limit() {
+        let bytes = vec![1u8, 2, 3];
+        assert_eq!(cap_bytes(bytes.clone(), 3).unwrap(), bytes);
+    }
+
+    #[test]
+    fn cap_bytes_reports_the_configured_limit_not_the_observed_size() {
+        let err = cap_bytes(vec![0u8; 2049], 2048).unwrap_err();
+        assert_eq!(err.code, "io_error");
+        assert_eq!(err.message, "File too large (over 2 KB)");
     }
 
     #[test]
