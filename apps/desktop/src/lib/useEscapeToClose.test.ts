@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { renderHook } from "@testing-library/react";
-import { useEscapeToClose } from "./useEscapeToClose";
+import { useEscapeToClose, isDismissableLayerOpen } from "./useEscapeToClose";
 
 function pressEscape() {
   window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
@@ -93,5 +93,28 @@ describe("useEscapeToClose", () => {
     unmount();
     pressEscape();
     expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+describe("isDismissableLayerOpen", () => {
+  it("returns false with nothing open", () => {
+    expect(isDismissableLayerOpen()).toBe(false);
+  });
+
+  it("returns true when a listbox is open", () => {
+    const listbox = document.createElement("div");
+    listbox.setAttribute("role", "listbox");
+    document.body.appendChild(listbox);
+    expect(isDismissableLayerOpen()).toBe(true);
+  });
+
+  it("returns false when the only open popper is a tooltip", () => {
+    const popper = document.createElement("div");
+    popper.setAttribute("data-radix-popper-content-wrapper", "");
+    const tooltipContent = document.createElement("div");
+    tooltipContent.setAttribute("data-slot", "tooltip-content");
+    popper.appendChild(tooltipContent);
+    document.body.appendChild(popper);
+    expect(isDismissableLayerOpen()).toBe(false);
   });
 });

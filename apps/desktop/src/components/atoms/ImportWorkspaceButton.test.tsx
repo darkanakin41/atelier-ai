@@ -143,4 +143,20 @@ describe("ImportWorkspaceButton", () => {
       env: undefined,
     });
   });
+
+  it("shows an error toast and does not open a workspace when the dialog or file read fails", async () => {
+    openDialog.mockRejectedValue(new Error("dialog closed"));
+    clickImport();
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith("Could not import workspace"));
+    expect(mockStore.create).not.toHaveBeenCalled();
+    expect(mockStore.open).not.toHaveBeenCalled();
+  });
+
+  it("shows an error toast and does not open a workspace when creating it fails", async () => {
+    setFile(JSON.stringify({ version: 1, name: "WS", folder: "/tmp", agentId: "claude" }));
+    mockStore.create.mockRejectedValue(new Error("disk full"));
+    clickImport();
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith("Could not import workspace"));
+    expect(mockStore.open).not.toHaveBeenCalled();
+  });
 });

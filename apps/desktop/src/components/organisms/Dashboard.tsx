@@ -1,5 +1,7 @@
 import { useMemo, useState } from "react";
-import { Plus, FolderOpen } from "lucide-react";
+import { Plus, FolderOpen, Upload } from "lucide-react";
+import { invoke } from "@tauri-apps/api/core";
+import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import { toast } from "sonner";
 import { FolderDropOverlay } from "@/components/atoms/FolderDropOverlay";
 import { Button } from "@/components/ui/button";
@@ -12,13 +14,16 @@ import { DashboardAttentionRow } from "@/components/molecules/DashboardAttention
 import { DashboardWorkspaceRow } from "@/components/molecules/DashboardWorkspaceRow";
 import { DashboardProjectRow } from "@/components/molecules/DashboardProjectRow";
 import { useProjects } from "@/store/projects";
-import { useWorkspaces } from "@/store/workspaces";
+import { useWorkspaces, findOrCreateProjectByFolder } from "@/store/workspaces";
 import { useSshHosts } from "@/store/sshHosts";
 import { useSettings } from "@/store/settings";
 import type { AgentId } from "@/lib/agents";
 import { useDragOverlay } from "@/lib/useDragOverlay";
 import { useRecentHistory } from "@/lib/useRecentHistory";
 import { extractDroppedFolderPaths, openFoldersAsWorkspaces, OpenFoldersError } from "@/lib/openFolderWorkspace";
+import { WORKSPACE_FILE_FILTER, parseWorkspaceImportFile, describeWorkspaceImport } from "@/lib/workspaceImportFile";
+import { onFormEscape } from "@/lib/onFormEscape";
+import { useConfirm } from "@/lib/useConfirm";
 import { formatRelativeTime } from "@/lib/time";
 import {
   collectBlockedRows,
@@ -52,6 +57,7 @@ export function Dashboard({ onOpenProject, onOpenFolder, onAddSshHost }: Props) 
   const recentHistory = useRecentHistory(openWorkspace);
   const sshHosts = useSshHosts((s) => s.hosts);
   const defaultAgentId = useSettings((s) => s.defaultAgentId);
+  const { confirm, confirmDialogJsx } = useConfirm();
 
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
@@ -158,6 +164,39 @@ export function Dashboard({ onOpenProject, onOpenFolder, onAddSshHost }: Props) 
     onOpenProject(id);
   }
 
+  // Top-level import entry point (#351): unlike ImportWorkspaceButton (scoped
+  // to whatever project it's rendered inside), this has no project in
+  // context, so it resolves/creates one from the file's own folder — the
+  // same rule openFolderAsWorkspace uses for "Open a folder".
+  async function handleImportWorkspace() {
+    try {
+      const path = await openFileDialog({ filters: [WORKSPACE_FILE_FILTER] });
+      if (!path || typeof path !== "string") return;
+      const raw = await invoke<string>("local_read_file", { path });
+      const result = parseWorkspaceImportFile(raw);
+      if (!result.ok) {
+        toast.error("Could not import workspace", { description: result.error });
+        return;
+      }
+      const { name, folder, agentId, remoteHost, env, setup, run } = result.data;
+      // Unlike ImportWorkspaceButton (scoped to a project the user has
+      // already opened), this creates a new project from the file's own
+      // folder/host sight unseen — show exactly what it's about to do first.
+      const proceed = await confirm({
+        title: `Import "${name}"?`,
+        description: describeWorkspaceImport(result.data),
+        confirmLabel: "Import",
+      });
+      if (!proceed) return;
+      const projectId = await findOrCreateProjectByFolder(folder, agentId, remoteHost);
+      const id = await createWorkspace({ name, folder, agentId, remoteHost, projectId, env, setup, run });
+      openWorkspace(id);
+    } catch (err) {
+      console.error("Could not import workspace", err);
+      toast.error("Could not import workspace");
+    }
+  }
+
   // An SSH host configured but no project yet means the user is mid-way
   // through the "remote machine" secondary flow — drop them into the full
   // dashboard (where ProjectScreen's folder-add step can offer that host)
@@ -171,16 +210,23 @@ export function Dashboard({ onOpenProject, onOpenFolder, onAddSshHost }: Props) 
         className="relative flex h-full w-full flex-col items-start justify-center overflow-y-auto px-12 py-10"
         {...dropHandlers}
       >
+        {confirmDialogJsx}
         {folderDrag.active && <FolderDropOverlay />}
         <div className="flex max-w-md flex-col gap-3">
           <h1 className="text-2xl font-semibold tracking-tight">Atelier</h1>
           <p className="font-mono text-xs text-muted-foreground">
             Pick a folder. Atelier starts Claude Code in it.
           </p>
-          <Button onClick={onOpenFolder} className="w-fit gap-1.5">
-            <FolderOpen className="size-3.5" />
-            Open a folder...
-          </Button>
+          <div className="flex gap-1.5">
+            <Button onClick={onOpenFolder} className="w-fit gap-1.5">
+              <FolderOpen className="size-3.5" />
+              Open a folder...
+            </Button>
+            <Button variant="outline" onClick={() => void handleImportWorkspace()} className="w-fit gap-1.5">
+              <Upload className="size-3.5" />
+              Import workspace
+            </Button>
+          </div>
           <p className="font-mono text-micro text-subtle-foreground">
             Working on a remote machine?{" "}
             <button
@@ -198,6 +244,7 @@ export function Dashboard({ onOpenProject, onOpenFolder, onAddSshHost }: Props) 
 
   return (
     <div className="relative flex h-full w-full flex-col overflow-y-auto px-12 py-10" {...dropHandlers}>
+      {confirmDialogJsx}
       {folderDrag.active && <FolderDropOverlay />}
       <h1
         className="mb-1 font-mono text-micro font-medium tracking-[0.25em] uppercase"
@@ -209,7 +256,10 @@ export function Dashboard({ onOpenProject, onOpenFolder, onAddSshHost }: Props) 
 
       <div className="mb-6">
         {creating ? (
-          <div className="flex max-w-sm flex-col gap-3 rounded border border-border bg-muted/10 p-4">
+          <div
+            className="flex max-w-sm flex-col gap-3 rounded border border-border bg-muted/10 p-4"
+            onKeyDown={onFormEscape(() => setCreating(false))}
+          >
             <FormRow label="NAME" htmlFor="dashboard-new-project-name">
               <Input
                 id="dashboard-new-project-name"
@@ -242,6 +292,10 @@ export function Dashboard({ onOpenProject, onOpenFolder, onAddSshHost }: Props) 
             <Button onClick={onOpenFolder} className="gap-1.5">
               <FolderOpen className="size-3.5" />
               Open a folder
+            </Button>
+            <Button variant="outline" onClick={() => void handleImportWorkspace()} className="gap-1.5">
+              <Upload className="size-3.5" />
+              Import workspace
             </Button>
             <Button variant="outline" onClick={() => setCreating(true)} className="gap-1.5">
               <Plus className="size-3.5" />

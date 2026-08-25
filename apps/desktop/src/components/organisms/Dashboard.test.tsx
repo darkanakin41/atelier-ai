@@ -5,6 +5,12 @@ import userEvent from "@testing-library/user-event";
 const toastError = vi.hoisted(() => vi.fn());
 vi.mock("sonner", () => ({ toast: { error: toastError } }));
 
+const mockInvoke = vi.hoisted(() => vi.fn());
+vi.mock("@tauri-apps/api/core", () => ({ invoke: mockInvoke }));
+
+const mockOpenDialog = vi.hoisted(() => vi.fn());
+vi.mock("@tauri-apps/plugin-dialog", () => ({ open: mockOpenDialog }));
+
 beforeAll(() => {
   Element.prototype.hasPointerCapture = () => false;
   Element.prototype.setPointerCapture = () => {};
@@ -79,6 +85,8 @@ beforeEach(() => {
   mockExtractDroppedFolderPaths.mockReset().mockReturnValue([]);
   mockOpenFoldersAsWorkspaces.mockReset().mockResolvedValue([]);
   toastError.mockReset();
+  mockInvoke.mockReset();
+  mockOpenDialog.mockReset();
   useSshHosts.setState({ hosts: [] });
   useSettings.setState({ defaultAgentId: "claude" });
 });
@@ -103,6 +111,11 @@ describe("Dashboard first run", () => {
     render(<Dashboard {...DEFAULT_PROPS} />);
     await user.click(screen.getByRole("button", { name: "Open a folder..." }));
     expect(DEFAULT_PROPS.onOpenFolder).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers a labelled Import workspace action beside Open a folder on first run too", () => {
+    render(<Dashboard {...DEFAULT_PROPS} />);
+    expect(screen.getByRole("button", { name: "Import workspace" })).toBeInTheDocument();
   });
 
   it("calls onAddSshHost when the SSH host link is clicked", async () => {
@@ -204,6 +217,126 @@ describe("Dashboard with existing projects", () => {
     await user.click(screen.getByText("Cancel"));
     expect(mockProjectsState.create).not.toHaveBeenCalled();
     expect(screen.getByText("New project")).toBeInTheDocument();
+  });
+
+  it("closes the new-project form on Escape without creating (#352)", async () => {
+    const user = userEvent.setup();
+    render(<Dashboard {...DEFAULT_PROPS} />);
+    await user.click(screen.getByText("New project"));
+    await user.type(screen.getByLabelText("NAME"), "Draft");
+    fireEvent.keyDown(screen.getByLabelText("NAME"), { key: "Escape" });
+    expect(mockProjectsState.create).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText("NAME")).not.toBeInTheDocument();
+    expect(screen.getByText("New project")).toBeInTheDocument();
+  });
+});
+
+describe("Dashboard import workspace (#351)", () => {
+  beforeEach(() => {
+    mockProjectsState.projects = [{ id: "p1", name: "Atelier" }];
+  });
+
+  it("renders a labelled Import workspace action beside Open a folder", () => {
+    render(<Dashboard {...DEFAULT_PROPS} />);
+    expect(screen.getByRole("button", { name: "Import workspace" })).toBeInTheDocument();
+  });
+
+  it("does nothing when the file dialog is cancelled", async () => {
+    mockOpenDialog.mockResolvedValue(null);
+    const user = userEvent.setup();
+    render(<Dashboard {...DEFAULT_PROPS} />);
+    await user.click(screen.getByRole("button", { name: "Import workspace" }));
+    expect(mockInvoke).not.toHaveBeenCalled();
+    expect(mockWorkspacesState.create).not.toHaveBeenCalled();
+  });
+
+  it("shows an error toast and does not create a workspace for an invalid file", async () => {
+    mockOpenDialog.mockResolvedValue("/path/ws.json");
+    mockInvoke.mockResolvedValue("{ not json");
+    const user = userEvent.setup();
+    render(<Dashboard {...DEFAULT_PROPS} />);
+    await user.click(screen.getByRole("button", { name: "Import workspace" }));
+    await waitFor(() => expect(toastError).toHaveBeenCalled());
+    expect(mockWorkspacesState.create).not.toHaveBeenCalled();
+  });
+
+  it("asks for confirmation, showing the folder, before creating the workspace", async () => {
+    mockOpenDialog.mockResolvedValue("/path/ws.json");
+    mockInvoke.mockResolvedValue(
+      JSON.stringify({ version: 1, name: "WS", folder: "/repo/imported", agentId: "claude" }),
+    );
+    const user = userEvent.setup();
+    render(<Dashboard {...DEFAULT_PROPS} />);
+    await user.click(screen.getByRole("button", { name: "Import workspace" }));
+    expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
+    expect(screen.getByText('Import "WS"?')).toBeInTheDocument();
+    expect(screen.getByText(/Folder: \/repo\/imported/)).toBeInTheDocument();
+    expect(mockWorkspacesState.create).not.toHaveBeenCalled();
+  });
+
+  it("does not create a workspace when the confirmation is cancelled", async () => {
+    mockOpenDialog.mockResolvedValue("/path/ws.json");
+    mockInvoke.mockResolvedValue(
+      JSON.stringify({ version: 1, name: "WS", folder: "/repo/imported", agentId: "claude" }),
+    );
+    const user = userEvent.setup();
+    render(<Dashboard {...DEFAULT_PROPS} />);
+    await user.click(screen.getByRole("button", { name: "Import workspace" }));
+    await user.click(await screen.findByRole("button", { name: "Cancel" }));
+    expect(mockFindOrCreateProjectByFolder).not.toHaveBeenCalled();
+    expect(mockWorkspacesState.create).not.toHaveBeenCalled();
+  });
+
+  it("resolves a project from the file's folder, creates the workspace, and opens it once confirmed", async () => {
+    mockOpenDialog.mockResolvedValue("/path/ws.json");
+    mockInvoke.mockResolvedValue(
+      JSON.stringify({ version: 1, name: "WS", folder: "/repo/imported", agentId: "claude" }),
+    );
+    mockFindOrCreateProjectByFolder.mockResolvedValue("p-imported");
+    mockWorkspacesState.create.mockResolvedValue("ws-imported");
+    const user = userEvent.setup();
+    render(<Dashboard {...DEFAULT_PROPS} />);
+    await user.click(screen.getByRole("button", { name: "Import workspace" }));
+    await user.click(await screen.findByRole("button", { name: "Import" }));
+    await waitFor(() =>
+      expect(mockFindOrCreateProjectByFolder).toHaveBeenCalledWith("/repo/imported", "claude", undefined),
+    );
+    await waitFor(() =>
+      expect(mockWorkspacesState.create).toHaveBeenCalledWith({
+        name: "WS",
+        folder: "/repo/imported",
+        agentId: "claude",
+        remoteHost: undefined,
+        projectId: "p-imported",
+        env: undefined,
+        setup: undefined,
+        run: undefined,
+      }),
+    );
+    await waitFor(() => expect(mockWorkspacesState.open).toHaveBeenCalledWith("ws-imported"));
+  });
+
+  it("shows an error toast and does not open a workspace when project resolution fails", async () => {
+    mockOpenDialog.mockResolvedValue("/path/ws.json");
+    mockInvoke.mockResolvedValue(
+      JSON.stringify({ version: 1, name: "WS", folder: "/repo/imported", agentId: "claude" }),
+    );
+    mockFindOrCreateProjectByFolder.mockRejectedValue(new Error("disk full"));
+    const user = userEvent.setup();
+    render(<Dashboard {...DEFAULT_PROPS} />);
+    await user.click(screen.getByRole("button", { name: "Import workspace" }));
+    await user.click(await screen.findByRole("button", { name: "Import" }));
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith("Could not import workspace"));
+    expect(mockWorkspacesState.create).not.toHaveBeenCalled();
+    expect(mockWorkspacesState.open).not.toHaveBeenCalled();
+  });
+
+  it("shows an error toast when the file dialog or file read itself fails", async () => {
+    mockOpenDialog.mockRejectedValue(new Error("dialog closed"));
+    const user = userEvent.setup();
+    render(<Dashboard {...DEFAULT_PROPS} />);
+    await user.click(screen.getByRole("button", { name: "Import workspace" }));
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith("Could not import workspace"));
   });
 });
 

@@ -26,6 +26,7 @@ import { useSshHosts } from "@/store/sshHosts";
 import { basename } from "@/lib/basename";
 import { useConfirm } from "@/lib/useConfirm";
 import { useEscapeToClose } from "@/lib/useEscapeToClose";
+import { onFormEscape } from "@/lib/onFormEscape";
 import { useRecentHistory } from "@/lib/useRecentHistory";
 import { runWithToast } from "@/lib/runWithToast";
 import { useAsyncList } from "@/lib/useAsyncList";
@@ -360,7 +361,10 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
           </div>
 
           {creatingWorkspace && (
-            <div className="flex flex-col gap-3 rounded border border-border bg-muted/10 p-3">
+            <div
+              className="flex flex-col gap-3 rounded border border-border bg-muted/10 p-3"
+              onKeyDown={onFormEscape(() => setCreatingWorkspace(false))}
+            >
               <FormRow label="FOLDER" htmlFor="project-new-workspace-folder">
                 {project.folders.length === 0 ? (
                   <p className="font-mono text-micro text-muted-foreground">Add a folder above first.</p>
@@ -389,6 +393,7 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
                   onChange={(e) => { setNewName(e.target.value); setNewNameTouched(true); }}
                   onKeyDown={(e) => { if (e.key === "Enter") void launchNewWorkspace(); }}
                   placeholder="Workspace name"
+                  autoFocus
                 />
               </FormRow>
               <FormRow label="AGENT" htmlFor="project-new-workspace-agent" groupLabel>
