@@ -14,12 +14,15 @@ import {
   createRemoteAccount,
   deleteLocalAccount,
   deleteRemoteAccount,
+  listLocalAccounts,
+  listRemoteAccounts,
   snapshotLocalAccount,
   snapshotRemoteAccount,
   type AccountMeta,
 } from "@/lib/claudeAccounts";
 
 const POLL_INTERVAL_MS = 1500;
+const MAX_LABEL_LENGTH = 40;
 
 type Props = {
   open: boolean;
@@ -36,6 +39,7 @@ export function AddAccountDialog({ open, onOpenChange, host, onAccountAdded }: P
   const [accountId, setAccountId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [existingLabels, setExistingLabels] = useState<string[]>([]);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   // Holds the id `finish()` is currently awaiting a snapshot for, so a settling
   // call can tell whether it's still the live attempt or one the dialog has
@@ -74,6 +78,13 @@ export function AddAccountDialog({ open, onOpenChange, host, onAccountAdded }: P
       pollRef.current = null;
     }
   }, [open, accountId, host]);
+
+  useEffect(() => {
+    if (!open) return;
+    (host ? listRemoteAccounts(host) : listLocalAccounts())
+      .then((accs) => setExistingLabels(accs.map((a) => a.label)))
+      .catch(() => setExistingLabels([]));
+  }, [open, host]);
 
   useEffect(() => () => {
     if (pollRef.current) clearInterval(pollRef.current);
@@ -116,7 +127,7 @@ export function AddAccountDialog({ open, onOpenChange, host, onAccountAdded }: P
 
   async function startLogin() {
     const trimmed = label.trim();
-    if (!trimmed) return;
+    if (!trimmed || existingLabels.some((l) => l.toLowerCase() === trimmed.toLowerCase())) return;
     setBusy(true);
     setError(null);
     try {
@@ -150,6 +161,9 @@ export function AddAccountDialog({ open, onOpenChange, host, onAccountAdded }: P
 
   const cmd = accountId ? buildCommand("claude", ".", host) : null;
   const ptyId = accountId ? `add-account:${accountId}` : "";
+  const trimmedLabel = label.trim();
+  const isDuplicateLabel = existingLabels.some((l) => l.toLowerCase() === trimmedLabel.toLowerCase());
+  const labelError = isDuplicateLabel ? `An account named "${trimmedLabel}" already exists.` : null;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -159,9 +173,14 @@ export function AddAccountDialog({ open, onOpenChange, host, onAccountAdded }: P
             Add Claude account
           </DialogTitle>
           <p className="font-mono text-micro text-muted-foreground">
-            {step === "label"
-              ? "This account's identity is snapshotted into Atelier and swapped into place for launches that select it — skills, MCP servers, and other user-level config stay shared across accounts on this machine."
-              : "Complete the login below, then Atelier will detect it automatically."}
+            {step === "label" ? (
+              <>
+                Atelier saves a copy of this login and swaps it in when a workspace selects it. Your skills, MCP
+                servers, and other <code>~/.claude</code> settings stay shared across all accounts on this machine.
+              </>
+            ) : (
+              "Complete the login below, then Atelier will detect it automatically."
+            )}
           </p>
         </DialogHeader>
 
@@ -178,13 +197,15 @@ export function AddAccountDialog({ open, onOpenChange, host, onAccountAdded }: P
                 placeholder="e.g. Work"
                 className="font-mono text-xs"
                 autoFocus
+                maxLength={MAX_LABEL_LENGTH}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" && label.trim() && !busy) void startLogin();
+                  if (e.key === "Enter" && trimmedLabel && !isDuplicateLabel && !busy) void startLogin();
                 }}
               />
+              {labelError && <p className="font-mono text-micro text-destructive">{labelError}</p>}
             </div>
             {error && <p className="font-mono text-micro text-destructive">{error}</p>}
-            <Button onClick={() => void startLogin()} disabled={!label.trim() || busy}>
+            <Button onClick={() => void startLogin()} disabled={!trimmedLabel || isDuplicateLabel || busy}>
               {busy ? "Starting…" : "Continue to login"}
             </Button>
           </div>
@@ -208,7 +229,7 @@ export function AddAccountDialog({ open, onOpenChange, host, onAccountAdded }: P
             </div>
             {error && <p className="font-mono text-micro text-destructive">{error}</p>}
             <Button onClick={() => accountId && void finish(accountId)} disabled={busy}>
-              {busy ? "Checking…" : "Done — I've logged in"}
+              {busy ? "Checking…" : "I've finished logging in"}
             </Button>
           </div>
         )}

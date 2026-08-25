@@ -64,7 +64,13 @@ export function AccountPicker({ workspaceId, remoteHost, accountId }: Props) {
           <SelectItem value={HOST_DEFAULT}>Host default</SelectItem>
           {accounts.map((a) => (
             <SelectItem key={a.id} value={a.id}>
-              {a.label}
+              <div
+                className="flex min-w-0 flex-col leading-tight"
+                aria-label={a.email ? `${a.label} ${a.email}` : a.label}
+              >
+                <span className="truncate">{a.label}</span>
+                {a.email && <span className="truncate text-micro text-muted-foreground">{a.email}</span>}
+              </div>
             </SelectItem>
           ))}
         </SelectContent>

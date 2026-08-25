@@ -659,20 +659,20 @@ describe("SettingsScreen — tabs", () => {
   });
 });
 
-describe("SettingsScreen — SSH Hosts tab", () => {
-  it("renders the SshHostsTab organism when the sshHosts tab is active", () => {
-    setupSettings(14);
-    renderSettings(vi.fn(), "sshHosts");
-    expect(screen.getByText(/No remote machines yet\./)).toBeInTheDocument();
-  });
-
+describe("SettingsScreen — Machines tab", () => {
   it("Escape closes a nested dialog without closing Settings behind it (gitlab#367)", async () => {
     setupSettings(14);
+    invoke.mockImplementation((cmd: string) => {
+      if (cmd === "read_local_claude_account")
+        return Promise.resolve({ status: "not_logged_in", email: null, organizationName: null, displayName: null });
+      if (cmd === "list_local_accounts" || cmd === "list_remote_accounts") return Promise.resolve([]);
+      return Promise.resolve(null);
+    });
     const onClose = vi.fn();
     const user = userEvent.setup();
-    renderSettings(onClose, "sshHosts");
+    renderSettings(onClose, "machines");
 
-    await user.click(screen.getByRole("button", { name: "Add host" }));
+    await user.click(await screen.findByRole("button", { name: "Add host" }));
     expect(screen.getByRole("dialog", { name: "Add host" })).toBeInTheDocument();
 
     await user.keyboard("{Escape}");

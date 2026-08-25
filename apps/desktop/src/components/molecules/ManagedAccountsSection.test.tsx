@@ -17,6 +17,19 @@ vi.mock("@/lib/claudeAccounts", () => ({
   deleteRemoteAccount: mockDeleteRemote,
 }));
 
+const mockWorkspacesState = vi.hoisted(() => ({
+  workspaces: [] as { id: string; remoteHost?: string }[],
+  layouts: {} as Record<string, unknown>,
+}));
+vi.mock("@/store/workspaces", () => ({
+  useWorkspaces: (sel: (s: typeof mockWorkspacesState) => unknown) => sel(mockWorkspacesState),
+}));
+
+const mockClaudeAccountsState = vi.hoisted(() => ({ hostActiveAccount: {} as Record<string, string> }));
+vi.mock("@/store/claudeAccounts", () => ({
+  useClaudeAccounts: (sel: (s: typeof mockClaudeAccountsState) => unknown) => sel(mockClaudeAccountsState),
+}));
+
 const { mockDialog } = vi.hoisted(() => ({ mockDialog: vi.fn() }));
 vi.mock("@/components/organisms/AddAccountDialog", () => ({
   AddAccountDialog: (props: {
@@ -53,6 +66,9 @@ beforeEach(() => {
   mockListRemote.mockResolvedValue([account({ id: "acc-2", label: "Prod" })]);
   mockDeleteLocal.mockResolvedValue(undefined);
   mockDeleteRemote.mockResolvedValue(undefined);
+  mockWorkspacesState.workspaces = [];
+  mockWorkspacesState.layouts = {};
+  mockClaudeAccountsState.hostActiveAccount = {};
 });
 
 describe("ManagedAccountsSection", () => {
@@ -88,6 +104,59 @@ describe("ManagedAccountsSection", () => {
     expect(await screen.findByText("Prod")).toBeInTheDocument();
     expect(mockListRemote).toHaveBeenCalledWith("prod");
     expect(mockListLocal).not.toHaveBeenCalled();
+  });
+
+  it("shows a last-used line derived from createdAt", async () => {
+    mockListLocal.mockResolvedValue([account({ id: "acc-1", label: "Work", createdAt: new Date().toISOString() })]);
+    render(<ManagedAccountsSection />);
+    expect(await screen.findByText(/Last used/)).toBeInTheDocument();
+  });
+
+  it("shows an ACTIVE badge for the account matching hostActiveAccount", async () => {
+    mockClaudeAccountsState.hostActiveAccount = { local: "acc-1" };
+    render(<ManagedAccountsSection />);
+    await screen.findByText("Work");
+    expect(screen.getByText("ACTIVE")).toBeInTheDocument();
+  });
+
+  it("does not show an ACTIVE badge when no account matches", async () => {
+    mockClaudeAccountsState.hostActiveAccount = { local: "some-other-id" };
+    render(<ManagedAccountsSection />);
+    await screen.findByText("Work");
+    expect(screen.queryByText("ACTIVE")).not.toBeInTheDocument();
+  });
+
+  it("shows the shared-identity note when there are multiple saved logins and a live session on the host", async () => {
+    mockListLocal.mockResolvedValue([
+      account({ id: "acc-1", label: "Work" }),
+      account({ id: "acc-2", label: "Personal" }),
+    ]);
+    mockWorkspacesState.workspaces = [{ id: "ws-1", remoteHost: undefined }];
+    mockWorkspacesState.layouts = {
+      "ws-1": { root: { id: "r", type: "leaf", session: { sessionId: "s1", kind: "agent", status: "working" } } },
+    };
+    render(<ManagedAccountsSection />);
+    expect(await screen.findByText(/Sessions on this machine share one login/)).toBeInTheDocument();
+  });
+
+  it("does not show the shared-identity note with only one saved login", async () => {
+    mockWorkspacesState.workspaces = [{ id: "ws-1", remoteHost: undefined }];
+    mockWorkspacesState.layouts = {
+      "ws-1": { root: { id: "r", type: "leaf", session: { sessionId: "s1", kind: "agent", status: "working" } } },
+    };
+    render(<ManagedAccountsSection />);
+    await screen.findByText("Work");
+    expect(screen.queryByText(/Sessions on this machine share one login/)).not.toBeInTheDocument();
+  });
+
+  it("does not show the shared-identity note without a live session on the host", async () => {
+    mockListLocal.mockResolvedValue([
+      account({ id: "acc-1", label: "Work" }),
+      account({ id: "acc-2", label: "Personal" }),
+    ]);
+    render(<ManagedAccountsSection />);
+    await screen.findByText("Work");
+    expect(screen.queryByText(/Sessions on this machine share one login/)).not.toBeInTheDocument();
   });
 
   it("asks for confirmation before deleting a local account, then reloads the list", async () => {

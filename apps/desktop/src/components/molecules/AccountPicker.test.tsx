@@ -59,12 +59,12 @@ describe("AccountPicker", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it("lists local accounts by default", async () => {
+  it("lists local accounts by default, with the email as a secondary line", async () => {
     const user = userEvent.setup();
     render(<AccountPicker workspaceId="ws-1" />);
     await user.click(await screen.findByRole("combobox"));
-    expect(await screen.findByRole("option", { name: "Work" })).toBeInTheDocument();
-    expect(screen.getByRole("option", { name: "Personal" })).toBeInTheDocument();
+    expect(await screen.findByRole("option", { name: "Work w@y.z" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Personal p@y.z" })).toBeInTheDocument();
     expect(mockListLocal).toHaveBeenCalled();
     expect(mockListRemote).not.toHaveBeenCalled();
   });
@@ -74,9 +74,21 @@ describe("AccountPicker", () => {
     render(<AccountPicker workspaceId="ws-1" remoteHost="prod" />);
     await waitFor(() => expect(mockListRemote).toHaveBeenCalledWith("prod"));
     await user.click(await screen.findByRole("combobox"));
-    expect(await screen.findByRole("option", { name: "Work" })).toBeInTheDocument();
-    expect(screen.getByRole("option", { name: "Personal" })).toBeInTheDocument();
+    expect(await screen.findByRole("option", { name: "Work w@y.z" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Personal p@y.z" })).toBeInTheDocument();
     expect(mockListLocal).not.toHaveBeenCalled();
+  });
+
+  it("distinguishes two accounts with the same label by their email", async () => {
+    mockListLocal.mockResolvedValue([
+      { id: "acc-1", label: "Work", email: "a@y.z", organizationName: null, displayName: null, createdAt: "1" },
+      { id: "acc-2", label: "Work", email: "b@y.z", organizationName: null, displayName: null, createdAt: "2" },
+    ]);
+    const user = userEvent.setup();
+    render(<AccountPicker workspaceId="ws-1" />);
+    await user.click(await screen.findByRole("combobox"));
+    expect(await screen.findByRole("option", { name: "Work a@y.z" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Work b@y.z" })).toBeInTheDocument();
   });
 
   it("updates the workspace account directly when no other live session exists", async () => {

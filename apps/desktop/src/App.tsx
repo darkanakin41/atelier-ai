@@ -831,7 +831,7 @@ function App() {
                     <Dashboard
                       onOpenProject={openProject}
                       onOpenFolder={() => void handleOpenFolder()}
-                      onAddSshHost={() => openSettings("sshHosts")}
+                      onAddSshHost={() => openSettings("machines")}
                     />
                   </div>
                 )}

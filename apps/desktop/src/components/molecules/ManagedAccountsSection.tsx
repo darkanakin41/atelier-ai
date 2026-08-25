@@ -1,6 +1,8 @@
 import { useCallback, useState } from "react";
-import { Plus } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Chip } from "@/components/atoms/Chip";
+import { Eyebrow } from "@/components/atoms/Eyebrow";
 import { AccountRow } from "@/components/molecules/AccountRow";
 import { AsyncStatusIndicator } from "@/components/molecules/AsyncStatusIndicator";
 import { AddAccountDialog } from "@/components/organisms/AddAccountDialog";
@@ -13,15 +15,29 @@ import {
   type AccountMeta,
 } from "@/lib/claudeAccounts";
 import { useAsyncList } from "@/lib/useAsyncList";
+import { formatRelativeTime } from "@/lib/time";
+import { hostKeyFor, hasLiveAgentSessionsOnHost } from "@/lib/accountSwitchWarning";
+import { useWorkspaces } from "@/store/workspaces";
+import { useClaudeAccounts } from "@/store/claudeAccounts";
+import { parseError } from "@/lib/error";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 // undefined host = this machine; otherwise an SSH host alias.
 export function ManagedAccountsSection({ host }: { host?: string }) {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [deleteErrors, setDeleteErrors] = useState<Record<string, unknown>>({});
   const { confirm, confirmDialogJsx } = useConfirm();
+  const hostActiveAccount = useClaudeAccounts((s) => s.hostActiveAccount);
+  const workspaces = useWorkspaces((s) => s.workspaces);
+  const layouts = useWorkspaces((s) => s.layouts);
 
   const load = useCallback(() => (host ? listRemoteAccounts(host) : listLocalAccounts()), [host]);
   const { data: accounts, status, error, reload } = useAsyncList<AccountMeta>(load);
+
+  const hostKey = hostKeyFor(host);
+  const activeId = hostActiveAccount[hostKey];
+  const hasLiveSessions = hasLiveAgentSessionsOnHost(workspaces, layouts, hostKey);
+  const showSharedIdentityNote = accounts.length > 1 && hasLiveSessions;
 
   const handleDelete = async (id: string) => {
     const ok = await confirm({
@@ -47,21 +63,60 @@ export function ManagedAccountsSection({ host }: { host?: string }) {
   };
 
   return (
-    <div className="ml-5 flex flex-col gap-1 border-l border-border/20 pl-2">
-      {status === "loading" ? (
-        <AsyncStatusIndicator status="loading" />
-      ) : status === "error" ? (
-        <AsyncStatusIndicator status="error" error={error} />
-      ) : (
-        accounts.map((a) => (
-          <AccountRow
-            key={a.id}
-            account={a}
-            onDelete={() => void handleDelete(a.id)}
-            deleteError={deleteErrors[a.id]}
-          />
-        ))
+    <div className="flex flex-col gap-1.5">
+      <Eyebrow tone="field">Saved logins Atelier can swap in</Eyebrow>
+      {showSharedIdentityNote && (
+        <p className="rounded border border-signal-amber/30 bg-signal-amber-glow px-2 py-1.5 font-mono text-micro text-signal-amber">
+          Sessions on this machine share one login. Launching a workspace with a different account will switch it
+          for all of them.
+        </p>
       )}
+      <div className="flex flex-col gap-1">
+        {status === "loading" ? (
+          <AsyncStatusIndicator status="loading" />
+        ) : status === "error" ? (
+          <AsyncStatusIndicator status="error" error={error} />
+        ) : (
+          accounts.map((a) => (
+            <AccountRow
+              key={a.id}
+              label={a.label}
+              dot={a.email ? { tone: "primary" } : { status: "idle" }}
+              lines={a.email ? [a.email, a.organizationName].filter((v): v is string => !!v) : undefined}
+              placeholder={a.email ? undefined : "Not linked yet"}
+              badge={a.id === activeId ? <Chip tone="success">ACTIVE</Chip> : undefined}
+              footnote={
+                <>
+                  <span className="font-mono text-micro text-subtle-foreground">
+                    Last used {formatRelativeTime(new Date(a.createdAt).getTime())}
+                  </span>
+                  {deleteErrors[a.id] != null && (
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <span tabIndex={0} className="w-fit font-mono text-micro text-destructive">
+                          Delete failed.
+                        </span>
+                      </TooltipTrigger>
+                      <TooltipContent>{parseError(deleteErrors[a.id])}</TooltipContent>
+                    </Tooltip>
+                  )}
+                </>
+              }
+              trailing={
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  onClick={() => void handleDelete(a.id)}
+                  aria-label={`Delete account ${a.label}`}
+                  className="text-subtle-foreground hover:text-destructive"
+                >
+                  <Trash2 className="size-3" />
+                </Button>
+              }
+            />
+          ))
+        )}
+      </div>
       <Button variant="ghost" size="xs" onClick={() => setDialogOpen(true)} className="self-start">
         <Plus className="size-3" /> Add account
       </Button>

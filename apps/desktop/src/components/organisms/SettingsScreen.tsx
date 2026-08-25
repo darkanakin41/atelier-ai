@@ -27,7 +27,6 @@ import { SettingsSectionHeader } from "@/components/molecules/SettingsSectionHea
 import { PreviewBrowserPathRow } from "@/components/molecules/PreviewBrowserPathRow";
 import { FormRow } from "@/components/molecules/FormRow";
 import { MachineAccounts } from "@/components/organisms/MachineAccounts";
-import { SshHostsTab } from "@/components/organisms/SshHostsTab";
 import { ChangelogPanel } from "@/components/organisms/ChangelogPanel";
 import { CHANGELOG_ENTRIES } from "@/lib/changelog";
 import { type AgentId } from "@/lib/agents";
@@ -301,10 +300,6 @@ export function SettingsScreen({
 
               <TabsContent value="machines" className="max-w-2xl">
                 <MachineAccounts />
-              </TabsContent>
-
-              <TabsContent value="sshHosts" className="max-w-2xl">
-                <SshHostsTab />
               </TabsContent>
 
               <TabsContent value="notifications" className="flex max-w-md flex-col gap-5">
