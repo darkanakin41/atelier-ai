@@ -1,3 +1,13 @@
+## [2.16.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.16.0...v2.16.1) (2026-08-25)
+
+### Bug Fixes
+
+* **desktop:** surface per-workspace settings outside the context menu ([8e7b484](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/8e7b484b7a4acdc1752f4bffc773d66f355e70c5))
+
+### Documentation
+
+* **changelog:** sync v2.16.0 [skip ci] ([cb87e75](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/cb87e75a497eff6b4145e470a9d8bd94fc3ffeef))
+
 ## [2.16.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.15.2...v2.16.0) (2026-08-25)
 
 ### Features
