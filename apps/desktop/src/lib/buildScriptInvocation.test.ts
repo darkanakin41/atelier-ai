@@ -50,6 +50,15 @@ describe("buildScriptInvocation", () => {
     expect(decodeRemoteScript(spec!.args[2])).toContain("/home/o'\\''brien/project");
   });
 
+  it("expands a tilde-relative remote folder via $HOME instead of quoting it literally", () => {
+    const spec = buildScriptInvocation("build", "npm run build", {
+      remoteHost: "myhost",
+      folder: "~/projects",
+      runConfig: null,
+    });
+    expect(decodeRemoteScript(spec!.args[2])).toBe("cd \"$HOME\"/'projects' && npm run build");
+  });
+
   it("builds a local invocation via runConfig when there is no remoteHost", () => {
     const spec = buildScriptInvocation("build", "npm run build", {
       folder: "/home/user/project",

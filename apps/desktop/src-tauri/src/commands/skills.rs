@@ -1,4 +1,4 @@
-use crate::commands::ssh::{check_ssh_output, shell_quote, ssh_exec};
+use crate::commands::ssh::{check_ssh_output, remote_path_arg, shell_quote, ssh_exec};
 use crate::AppError;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::{Deserialize, Serialize};
@@ -205,7 +205,7 @@ fn remote_read_tree(host: &str, base_expr: &str, name: &str) -> Result<Vec<(Stri
 pub async fn read_remote_skills(host: String, folder: String) -> Result<Vec<LocalSkill>, AppError> {
     tauri::async_runtime::spawn_blocking(move || {
         let mut out = Vec::new();
-        for (base_expr, scope) in [("$HOME".to_string(), "user"), (shell_quote(&folder), "project")] {
+        for (base_expr, scope) in [("$HOME".to_string(), "user"), (remote_path_arg(&folder), "project")] {
             let cmd = format!(
                 "for d in {base}/.claude/skills/*/; do [ -d \"$d\" ] || continue; basename \"$d\"; done",
                 base = base_expr,
@@ -237,7 +237,7 @@ pub async fn read_remote_skills(host: String, folder: String) -> Result<Vec<Loca
 #[tauri::command]
 pub async fn read_remote_skill_tree(host: String, folder: String, scope: String, name: String) -> Result<Vec<SkillFilePayload>, AppError> {
     tauri::async_runtime::spawn_blocking(move || {
-        let base_expr = if scope == "user" { "$HOME".to_string() } else { shell_quote(&folder) };
+        let base_expr = if scope == "user" { "$HOME".to_string() } else { remote_path_arg(&folder) };
         let files = remote_read_tree(&host, &base_expr, &name)?;
         Ok(files.into_iter().map(|(rel_path, bytes)| SkillFilePayload {
             rel_path, content: STANDARD.encode(bytes), mode: None,
@@ -250,7 +250,7 @@ pub async fn read_remote_skill_tree(host: String, folder: String, scope: String,
 #[tauri::command]
 pub async fn write_remote_skill_tree(host: String, folder: String, scope: String, name: String, files: Vec<SkillFilePayload>) -> Result<(), AppError> {
     tauri::async_runtime::spawn_blocking(move || {
-        let base_expr = if scope == "user" { "$HOME".to_string() } else { shell_quote(&folder) };
+        let base_expr = if scope == "user" { "$HOME".to_string() } else { remote_path_arg(&folder) };
         let mut builder = tar::Builder::new(Vec::new());
         for f in &files {
             let bytes = STANDARD.decode(&f.content)

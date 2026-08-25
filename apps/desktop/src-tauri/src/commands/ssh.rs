@@ -54,6 +54,23 @@ pub fn shell_quote(s: &str) -> String {
     format!("'{}'", shell_escape(s))
 }
 
+/// A shell-safe argument expression for a remote path, expanding a leading
+/// `~` via the remote's own `$HOME` instead of relying on the shell's tilde
+/// expansion — which single-quoting `path` (needed to prevent injection)
+/// would otherwise suppress. `$HOME` is double-quoted rather than escaped
+/// like the rest of `path`: it's a shell expansion, not literal text, and
+/// it's set by the remote environment rather than attacker-controlled, so
+/// leaving it unescaped is safe.
+pub fn remote_path_arg(path: &str) -> String {
+    if path == "~" {
+        "\"$HOME\"".to_string()
+    } else if let Some(rest) = path.strip_prefix("~/") {
+        format!("\"$HOME\"/'{}'", shell_escape(rest))
+    } else {
+        shell_quote(path)
+    }
+}
+
 fn control_path_opt(control_path: &Path) -> String {
     format!("ControlPath={}", control_path.display())
 }
@@ -442,8 +459,8 @@ static MULTIPLEXING_BROKEN: AtomicBool = AtomicBool::new(false);
 
 fn remote_ls_blocking(host: &str, path: &str) -> Result<Vec<String>, String> {
     let remote_cmd = format!(
-        "find '{}' -maxdepth 1 -mindepth 1 -type d -printf '%P\\n'",
-        shell_escape(path)
+        "find {} -maxdepth 1 -mindepth 1 -type d -printf '%P\\n'",
+        remote_path_arg(path)
     );
 
     if MULTIPLEXING_BROKEN.load(Ordering::Relaxed) {
@@ -533,6 +550,34 @@ mod tests {
     fn shell_quote_wraps_escaped_content_in_single_quotes() {
         assert_eq!(shell_quote("plain"), "'plain'");
         assert_eq!(shell_quote("it's"), "'it'\\''s'");
+    }
+
+    #[test]
+    fn remote_path_arg_expands_bare_tilde() {
+        assert_eq!(remote_path_arg("~"), "\"$HOME\"");
+    }
+
+    #[test]
+    fn remote_path_arg_expands_tilde_relative_path() {
+        assert_eq!(remote_path_arg("~/projects/api"), "\"$HOME\"/'projects/api'");
+    }
+
+    #[test]
+    fn remote_path_arg_escapes_the_remainder_after_tilde() {
+        assert_eq!(remote_path_arg("~/it's"), "\"$HOME\"/'it'\\''s'");
+    }
+
+    #[test]
+    fn remote_path_arg_quotes_absolute_paths_unchanged() {
+        assert_eq!(remote_path_arg("/srv/app"), "'/srv/app'");
+    }
+
+    #[test]
+    fn remote_path_arg_does_not_treat_a_mid_string_tilde_specially() {
+        // Only a leading `~` (whole path, or `~/...`) is home-relative — a
+        // tilde elsewhere in the path is just a literal character.
+        assert_eq!(remote_path_arg("/srv/~backup"), "'/srv/~backup'");
+        assert_eq!(remote_path_arg("~user/foo"), "'~user/foo'");
     }
 
     #[test]

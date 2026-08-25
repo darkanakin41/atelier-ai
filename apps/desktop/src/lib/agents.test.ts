@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { AGENTS, agentBinaryName, buildCommand, buildSshWrapArgs, buildTerminalCommand, resolveLaunchOptions, PWSH_OSC_PROLOGUE } from "./agents";
+import { AGENTS, agentBinaryName, buildCommand, buildSshWrapArgs, buildTerminalCommand, remotePathArg, resolveLaunchOptions, PWSH_OSC_PROLOGUE } from "./agents";
 import { decodeRemoteScript } from "@/test/decodeRemoteScript";
 
 // Every local -Command string is prefixed with the OSC marker prologue (see
@@ -133,6 +133,11 @@ describe("buildCommand", () => {
       const result = buildCommand("claude", "/home/プロジェクト/café", "myserver");
       expect(() => decodeRemoteScript(result.args[7])).not.toThrow();
       expect(decodeRemoteScript(result.args[7])).toContain("cd '/home/プロジェクト/café'");
+    });
+
+    it("expands a tilde-relative folder via $HOME instead of quoting it literally", () => {
+      const result = buildCommand("claude", "~/projects/api", "myserver");
+      expect(decodeRemoteScript(result.args[7])).toContain("cd \"$HOME\"/'projects/api'");
     });
 
     it("injects ATELIER_STATUS_FILE export into the remote script when statusPath given", () => {
@@ -283,6 +288,39 @@ describe("buildTerminalCommand", () => {
   it("neutralizes outer-quote-breaking metacharacters in folder via base64", () => {
     const result = buildTerminalCommand('/home/user/$(touch pwned)"`', "myserver");
     expect(decodeRemoteScript(result.args[7])).toContain('cd \'/home/user/$(touch pwned)"`\'');
+  });
+
+  it("expands a bare tilde folder via $HOME instead of quoting it literally", () => {
+    const result = buildTerminalCommand("~", "myserver");
+    expect(decodeRemoteScript(result.args[7])).toContain('cd "$HOME"');
+  });
+
+  it("expands a tilde-relative folder via $HOME instead of quoting it literally", () => {
+    const result = buildTerminalCommand("~/projects", "myserver");
+    expect(decodeRemoteScript(result.args[7])).toContain("cd \"$HOME\"/'projects'");
+  });
+});
+
+describe("remotePathArg", () => {
+  it("expands a bare tilde via $HOME", () => {
+    expect(remotePathArg("~")).toBe('"$HOME"');
+  });
+
+  it("expands a tilde-relative path via $HOME plus the escaped remainder", () => {
+    expect(remotePathArg("~/projects/api")).toBe("\"$HOME\"/'projects/api'");
+  });
+
+  it("escapes a single quote in the remainder after a tilde", () => {
+    expect(remotePathArg("~/it's")).toBe("\"$HOME\"/'it'\\''s'");
+  });
+
+  it("quotes an absolute path unchanged, without expanding it", () => {
+    expect(remotePathArg("/srv/app")).toBe("'/srv/app'");
+  });
+
+  it("does not treat a mid-string or ~user tilde as home-relative", () => {
+    expect(remotePathArg("/srv/~backup")).toBe("'/srv/~backup'");
+    expect(remotePathArg("~user/foo")).toBe("'~user/foo'");
   });
 });
 

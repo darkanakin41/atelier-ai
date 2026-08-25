@@ -1,4 +1,4 @@
-use crate::commands::ssh::{check_ssh_output, shell_escape, ssh_exec};
+use crate::commands::ssh::{check_ssh_output, remote_path_arg, shell_quote, ssh_exec};
 use crate::AppError;
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use serde::Serialize;
@@ -53,7 +53,7 @@ pub fn local_read_dir(folder: String, show_ignored: bool) -> Result<Vec<FsEntry>
 
 fn remote_gitignore_content(host: &str, folder: &str) -> String {
     let path = format!("{}/.gitignore", folder.trim_end_matches('/'));
-    let cmd = format!("cat '{}' 2>/dev/null", shell_escape(&path));
+    let cmd = format!("cat {} 2>/dev/null", remote_path_arg(&path));
     ssh_exec(host, &cmd)
         .output()
         .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
@@ -61,10 +61,9 @@ fn remote_gitignore_content(host: &str, folder: &str) -> String {
 }
 
 fn remote_read_dir_blocking(host: &str, folder: &str, show_ignored: bool) -> Result<Vec<FsEntry>, AppError> {
-    let safe = shell_escape(folder);
     let cmd = format!(
-        "find '{}' -maxdepth 1 -mindepth 1 -printf '%y\\t%f\\n' 2>/dev/null",
-        safe
+        "find {} -maxdepth 1 -mindepth 1 -printf '%y\\t%f\\n' 2>/dev/null",
+        remote_path_arg(folder)
     );
 
     let output = ssh_exec(host, &cmd).output().map_err(AppError::io)?;
@@ -156,8 +155,7 @@ fn cap_bytes(bytes: Vec<u8>, max: u64) -> Result<Vec<u8>, AppError> {
 // is never buffered in full before `cap_bytes` rejects it — `head` still exits non-zero with
 // the same "No such file or directory" message `cat` would for a missing path.
 fn read_remote_bytes(host: &str, path: &str, max: u64) -> Result<Vec<u8>, AppError> {
-    let safe = shell_escape(path);
-    let cmd = format!("head -c {} -- '{}'", max + 1, safe);
+    let cmd = format!("head -c {} -- {}", max + 1, remote_path_arg(path));
     let output = ssh_exec(host, &cmd).output().map_err(AppError::io)?;
     check_ssh_output(&output).map_err(classify_remote_read_error)?;
     cap_bytes(output.stdout, max)
@@ -211,7 +209,7 @@ pub async fn write_binary_file(path: String, base64_data: String) -> Result<(), 
 }
 
 fn remote_write_command(path: &str) -> String {
-    format!("cat > '{}'", shell_escape(path))
+    format!("cat > {}", remote_path_arg(path))
 }
 
 fn remote_write_file_blocking(host: &str, path: &str, content: &str) -> Result<(), AppError> {
@@ -344,18 +342,23 @@ fn remote_write_binary_command(folder: &str, rel_path: &str) -> String {
     let folder = folder.trim_end_matches('/');
     let path = format!("{folder}/{rel_path}");
     let (stem, ext) = split_extension(&path);
+    let (rel_stem, _) = split_extension(rel_path);
     let (parent, _) = path.rsplit_once('/').expect("path is built around a '/' separator");
+    let gitignore_path = format!("{folder}/.gitignore");
     format!(
         "command -v base64 >/dev/null 2>&1 || exit 127; \
-         mkdir -p '{parent}' || exit 1; \
-         gi='{folder}/.gitignore'; grep -qxF '.atelier/' \"$gi\" 2>/dev/null || {{ [ -s \"$gi\" ] && [ -n \"$(tail -c1 \"$gi\")\" ] && printf '\\n' >> \"$gi\"; printf '%s\\n' '.atelier/' >> \"$gi\"; }}; \
-         p='{stem}{ext}'; n=2; while [ -e \"$p\" ]; do p='{stem}'\"-$n\"'{ext}'; n=$((n+1)); done; \
-         base64 -d > \"$p.tmp\" && mv \"$p.tmp\" \"$p\" && printf '{marker}%s\\n' \"$p\"",
+         mkdir -p {parent} || exit 1; \
+         gi={gitignore}; grep -qxF '.atelier/' \"$gi\" 2>/dev/null || {{ [ -s \"$gi\" ] && [ -n \"$(tail -c1 \"$gi\")\" ] && printf '\\n' >> \"$gi\"; printf '%s\\n' '.atelier/' >> \"$gi\"; }}; \
+         rel={rel}; p={full}; n=2; while [ -e \"$p\" ]; do rel={rel_stem}\"-$n\"{ext}; p={stem}\"-$n\"{ext}; n=$((n+1)); done; \
+         base64 -d > \"$p.tmp\" && mv \"$p.tmp\" \"$p\" && printf '{marker}%s\\n' \"$rel\"",
         marker = REMOTE_PATH_MARKER,
-        parent = shell_escape(parent),
-        folder = shell_escape(folder),
-        stem = shell_escape(stem),
-        ext = shell_escape(ext),
+        parent = remote_path_arg(parent),
+        gitignore = remote_path_arg(&gitignore_path),
+        rel = shell_quote(rel_path),
+        full = remote_path_arg(&path),
+        rel_stem = shell_quote(rel_stem),
+        stem = remote_path_arg(stem),
+        ext = shell_quote(ext),
     )
 }
 
@@ -370,12 +373,16 @@ fn classify_remote_write_error(host: &str, code: Option<i32>, stderr: String) ->
     }
 }
 
-fn parse_remote_written_path(stdout: &str, folder: &str) -> Option<String> {
-    let path = stdout
+// The remote script tracks `rel` (the already-relative rel_path) alongside the
+// absolute `p` it writes, and echoes `$rel`, so this only has to pick the marked
+// line out of whatever else came back on stdout (login-shell banners, etc.) — no
+// local prefix-stripping needed, which would otherwise miss for a `~`-relative
+// folder once the remote expands `$HOME` in `p`.
+fn parse_remote_written_path(stdout: &str) -> Option<String> {
+    stdout
         .split(['\n', '\r'])
-        .find_map(|line| line.trim().strip_prefix(REMOTE_PATH_MARKER))?;
-    let prefix = format!("{}/", folder.trim_end_matches('/'));
-    Some(path.strip_prefix(&prefix).unwrap_or(path).to_string())
+        .find_map(|line| line.trim().strip_prefix(REMOTE_PATH_MARKER))
+        .map(str::to_string)
 }
 
 fn remote_write_binary_blocking(host: &str, folder: &str, rel_path: &str, base64_data: &str) -> Result<String, AppError> {
@@ -406,7 +413,7 @@ fn remote_write_binary_blocking(host: &str, folder: &str, rel_path: &str, base64
     }
     writer.join().expect("stdin writer thread panicked").map_err(AppError::io)?;
 
-    parse_remote_written_path(&String::from_utf8_lossy(&output.stdout), folder)
+    parse_remote_written_path(&String::from_utf8_lossy(&output.stdout))
         .ok_or_else(|| AppError::ssh("the remote host reported no written screenshot path"))
 }
 
@@ -789,36 +796,29 @@ mod tests {
         assert!(cmd.contains("mkdir -p '/srv/app/.atelier/screenshots'"));
         assert!(cmd.contains("p='/srv/app/.atelier/screenshots/shot.png'"));
         assert!(cmd.contains("base64 -d > \"$p.tmp\" && mv \"$p.tmp\" \"$p\""));
-        assert!(cmd.trim_end().ends_with("printf 'ATELIER_SCREENSHOT_PATH:%s\\n' \"$p\""));
+        assert!(cmd.trim_end().ends_with("printf 'ATELIER_SCREENSHOT_PATH:%s\\n' \"$rel\""));
     }
 
     #[test]
-    fn parse_remote_written_path_returns_the_marked_line_relative_to_the_folder() {
-        let stdout = format!("{REMOTE_PATH_MARKER}/srv/app/.atelier/screenshots/shot.png\n");
-        assert_eq!(
-            parse_remote_written_path(&stdout, "/srv/app").unwrap(),
-            ".atelier/screenshots/shot.png"
-        );
-        assert_eq!(
-            parse_remote_written_path(&stdout, "/srv/app/").unwrap(),
-            ".atelier/screenshots/shot.png"
-        );
+    fn parse_remote_written_path_returns_the_marked_line() {
+        // The remote script tracks `rel` (the already-relative rel_path) alongside
+        // the absolute `p` it actually writes to, and echoes `$rel` — so the marked
+        // line is the relative path as-is, independent of $HOME expansion.
+        let stdout = format!("{REMOTE_PATH_MARKER}.atelier/screenshots/shot.png\n");
+        assert_eq!(parse_remote_written_path(&stdout).unwrap(), ".atelier/screenshots/shot.png");
     }
 
     #[test]
     fn parse_remote_written_path_ignores_login_shell_chatter_around_it() {
         let stdout = format!(
-            "Welcome to build-box\r\nnvm: v20\n{REMOTE_PATH_MARKER}/srv/app/.atelier/screenshots/shot-2.png\nlogout banner\n"
+            "Welcome to build-box\r\nnvm: v20\n{REMOTE_PATH_MARKER}.atelier/screenshots/shot-2.png\nlogout banner\n"
         );
-        assert_eq!(
-            parse_remote_written_path(&stdout, "/srv/app").unwrap(),
-            ".atelier/screenshots/shot-2.png"
-        );
+        assert_eq!(parse_remote_written_path(&stdout).unwrap(), ".atelier/screenshots/shot-2.png");
     }
 
     #[test]
     fn parse_remote_written_path_returns_none_when_the_marker_is_absent() {
-        assert!(parse_remote_written_path("Welcome to build-box\n", "/srv/app").is_none());
+        assert!(parse_remote_written_path("Welcome to build-box\n").is_none());
     }
 
     #[test]
@@ -833,7 +833,17 @@ mod tests {
     #[test]
     fn remote_write_binary_command_suffixes_a_taken_name_remotely() {
         let cmd = remote_write_binary_command("/srv/app", "shot.png");
-        assert!(cmd.contains("while [ -e \"$p\" ]; do p='/srv/app/shot'\"-$n\"'.png'; n=$((n+1)); done"));
+        assert!(cmd.contains(
+            "while [ -e \"$p\" ]; do rel='shot'\"-$n\"'.png'; p='/srv/app/shot'\"-$n\"'.png'; n=$((n+1)); done"
+        ));
+    }
+
+    #[test]
+    fn remote_write_binary_command_suffixes_a_taken_name_under_a_subdirectory() {
+        // rel_stem must come from the relative path's own segments (".atelier/screenshots/shot"),
+        // not accidentally from the folder-prefixed absolute stem.
+        let cmd = remote_write_binary_command("/srv/app", REL_SHOT);
+        assert!(cmd.contains("rel='.atelier/screenshots/shot'\"-$n\"'.png'"));
     }
 
     #[test]
@@ -849,6 +859,19 @@ mod tests {
         let cmd = remote_write_binary_command("/srv/app/", REL_SHOT);
         assert!(cmd.contains("p='/srv/app/.atelier/screenshots/shot.png'"));
         assert!(!cmd.contains("//"));
+    }
+
+    #[test]
+    fn remote_write_binary_command_expands_a_tilde_folder() {
+        let cmd = remote_write_binary_command("~/projects", REL_SHOT);
+        assert!(cmd.contains("mkdir -p \"$HOME\"/'projects/.atelier/screenshots'"));
+        assert!(cmd.contains("gi=\"$HOME\"/'projects/.gitignore'"));
+        assert!(cmd.contains("p=\"$HOME\"/'projects/.atelier/screenshots/shot.png'"));
+        // `rel` is built from rel_path alone (never the ~-relative folder), so the
+        // echoed path stays relative regardless of $HOME expansion (see #421) —
+        // unlike `p`, it needs no tilde-specific handling at all.
+        assert!(cmd.contains("rel='.atelier/screenshots/shot.png'"));
+        assert!(cmd.trim_end().ends_with("printf 'ATELIER_SCREENSHOT_PATH:%s\\n' \"$rel\""));
     }
 
     #[test]
