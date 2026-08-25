@@ -1,3 +1,17 @@
+## [2.15.2](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.15.1...v2.15.2) (2026-08-25)
+
+### Bug Fixes
+
+* **desktop:** replace focus-terminal event with a per-pane focus registry ([a5260e6](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/a5260e6ae44559a4611a57cbde2867ce8c3b2c4e))
+
+### Documentation
+
+* **changelog:** sync v2.15.1 [skip ci] ([a74dd2f](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/a74dd2f650e5f28ebb41b3307ac7006f1bec9975))
+
+### Miscellaneous Chores
+
+* **desktop:** replace default Tauri icon with app-branded icon ([b6d4c98](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/b6d4c980769cfc2b417b294e90eb77a4109172bf))
+
 ## [2.15.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.15.0...v2.15.1) (2026-08-25)
 
 ### Bug Fixes
