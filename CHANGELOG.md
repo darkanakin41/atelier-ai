@@ -1,3 +1,13 @@
+## [2.17.5](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.17.4...v2.17.5) (2026-08-25)
+
+### Bug Fixes
+
+* **desktop:** Skills panel rewrite — cut dead server half, render SKILL.md ([e26e2d5](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/e26e2d53ede6ae617597c5a6cddcd66feac5a760))
+
+### Documentation
+
+* **changelog:** sync v2.17.4 [skip ci] ([63a984c](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/63a984c0ca5878c5b00aae19946d8f67b30b75be))
+
 ## [2.17.4](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.17.3...v2.17.4) (2026-08-25)
 
 ### Bug Fixes
