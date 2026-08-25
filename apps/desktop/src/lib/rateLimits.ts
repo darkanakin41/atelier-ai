@@ -6,6 +6,68 @@ export type RateLimitWindow = {
   resetsAt: string | null;
 };
 
+// Four levels (#362) rather than a single 80% cliff: "ok" and "approaching"
+// give an early amber signal well before the limit bites, "exhausted" is the
+// hard-stop crimson state (95%+, or an explicit 429), and "recovering" is
+// the same hard-stop condition once there's a known reset time to count
+// down to — shown instead of a bare "exhausted" repeated for the whole
+// cooldown window.
+export type RateLimitLevel = "ok" | "approaching" | "exhausted" | "recovering";
+
+// Single source of truth for level→visual-severity, shared by every place
+// that renders a rate-limit level as a colored chip/pill (MachineRateLimitBadge,
+// UsageWarningBadge) — see CLAUDE.md's "extract duplication immediately" rule.
+export const RATE_LIMIT_TONE: Record<RateLimitLevel, "muted" | "warning" | "danger"> = {
+  ok: "muted",
+  approaching: "warning",
+  exhausted: "danger",
+  recovering: "danger",
+};
+
+export const RATE_LIMIT_APPROACHING_PCT = 70;
+export const RATE_LIMIT_EXHAUSTED_PCT = 95;
+
+/** Epoch ms for a `resetsAt` string in either accepted format (see `formatResetsAt`), or null if unparseable. */
+function parseResetsAtMs(resetsAt: string): number | null {
+  const ms = /^\d+$/.test(resetsAt) ? Number(resetsAt) * 1000 : new Date(resetsAt).getTime();
+  return Number.isNaN(ms) ? null : ms;
+}
+
+/**
+ * Resolves a single window's severity level. `had429` marks a window that
+ * has actually returned a 429 recently — the OAuth usage endpoint doesn't
+ * expose this itself, so it's plumbed in by the caller (e.g. from an error
+ * observed on the last launch attempt) rather than inferred here.
+ */
+export function rateLimitLevel(window: RateLimitWindow | null, now: number = Date.now(), had429 = false): RateLimitLevel | null {
+  if (window === null || window.percent === null) return null;
+  const pct = window.percent;
+  if (pct >= RATE_LIMIT_EXHAUSTED_PCT || had429) {
+    const resetMs = window.resetsAt ? parseResetsAtMs(window.resetsAt) : null;
+    return resetMs !== null && resetMs > now ? "recovering" : "exhausted";
+  }
+  if (pct >= RATE_LIMIT_APPROACHING_PCT) return "approaching";
+  return "ok";
+}
+
+/** Millis remaining until `resetsAt`, floored at 0, or null if there's nothing to count down to. */
+export function msUntilReset(resetsAt: string | null, now: number = Date.now()): number | null {
+  if (resetsAt === null) return null;
+  const resetMs = parseResetsAtMs(resetsAt);
+  if (resetMs === null) return null;
+  return Math.max(0, resetMs - now);
+}
+
+/** "2h 14m" / "45m" countdown string for a recovering window, or null once there's nothing left to count. */
+export function formatCountdown(resetsAt: string | null, now: number = Date.now()): string | null {
+  const remaining = msUntilReset(resetsAt, now);
+  if (remaining === null) return null;
+  const totalMinutes = Math.ceil(remaining / 60_000);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`;
+}
+
 export type RateLimitStatus =
   | { status: "available"; fiveHour: RateLimitWindow | null; sevenDay: RateLimitWindow | null }
   | { status: "unavailable"; reason: string };
@@ -67,7 +129,7 @@ export function tightestWindowLabeled(status: RateLimitStatus): LabeledRateLimit
   return candidates.reduce((tightest, w) => ((w.percent ?? 0) > (tightest.percent ?? 0) ? w : tightest));
 }
 
-export type QuotaSummary = { percent: number; windowLabel: string; resetsAt: string | null };
+export type QuotaSummary = { percent: number; windowLabel: string; resetsAt: string | null; level: RateLimitLevel };
 
 // Picks the single most-urgent quota window across every machine, for the
 // Usage view's one quota tile — the same "worst case wins" idea as
@@ -84,6 +146,7 @@ export function tightestQuotaAcross(statuses: RateLimitStatus[]): QuotaSummary |
     percent: best.percent ?? 0,
     windowLabel: best.window === "5h" ? "5h window" : "7d window",
     resetsAt: best.resetsAt,
+    level: rateLimitLevel(best) ?? "ok",
   };
 }
 

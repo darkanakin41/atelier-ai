@@ -19,6 +19,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { ToggleRow } from "@/components/molecules/ToggleRow";
+import { SegmentedControl } from "@/components/molecules/SegmentedControl";
+import type { BillingPlan } from "@/store/settings";
 import { LaunchControls } from "@/components/molecules/LaunchControls";
 import { SettingsSectionHeader } from "@/components/molecules/SettingsSectionHeader";
 import { PreviewBrowserPathRow } from "@/components/molecules/PreviewBrowserPathRow";
@@ -238,6 +240,22 @@ export function SettingsScreen({
                         flashLaunchOptionsSaved();
                       }}
                     />
+                  </div>
+                </section>
+
+                <section className="flex flex-col gap-5 border-t border-border/40 pt-6">
+                  <SettingsSectionHeader title="Usage" scope="synced" />
+                  <div className="flex flex-col gap-2">
+                    <Eyebrow tone="field">Billing</Eyebrow>
+                    <SegmentedControl<BillingPlan>
+                      value={settings.billingPlan}
+                      options={["subscription", "apiCredits"] as const}
+                      onChange={(v) => settings.update({ billingPlan: v })}
+                      labels={{ subscription: "Subscription", apiCredits: "API credits" }}
+                    />
+                    <p className="font-mono text-micro text-subtle-foreground">
+                      Subscription leads with quota, since dollar figures are only an equivalent estimate. API credits leads with cost.
+                    </p>
                   </div>
                 </section>
 

@@ -35,6 +35,9 @@ describe("Chip", () => {
     ["warning", "outline", "text-signal-amber"],
     ["warning", "filled", "bg-signal-amber-glow"],
     ["warning", "text", "text-signal-amber"],
+    ["danger", "outline", "text-destructive"],
+    ["danger", "filled", "bg-destructive/15"],
+    ["danger", "text", "text-destructive"],
     ["info", "outline", "text-sky"],
     ["muted", "text", "text-subtle-foreground"],
   ] as const)("applies %s/%s tone classes", (tone, variant, expectedClass) => {

@@ -62,8 +62,13 @@ export type Settings = {
   // Version the user last viewed on Settings > About — drives the "new
   // version" dot on the header's Settings gear (#275).
   lastSeenVersion?: string;
+  // Whether the Usage view should lead with quota (Subscription — dollar
+  // figures are fictional) or with USD (API credits, pay-as-you-go). See #357.
+  billingPlan: BillingPlan;
   layout: LayoutSettings;
 };
+
+export type BillingPlan = "subscription" | "apiCredits";
 
 const DEFAULTS: Settings = {
   defaultAgentId: "claude",
@@ -83,6 +88,7 @@ const DEFAULTS: Settings = {
   previewBrowserPath: undefined,
   telemetryEnabled: false,
   lastSeenVersion: undefined,
+  billingPlan: "apiCredits",
   layout: DEFAULT_LAYOUT,
 };
 
@@ -106,6 +112,7 @@ function serialize(s: Settings): Settings {
     previewBrowserPath: s.previewBrowserPath,
     telemetryEnabled: s.telemetryEnabled,
     lastSeenVersion: s.lastSeenVersion,
+    billingPlan: s.billingPlan,
     layout: s.layout,
   };
 }

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, beforeAll } from "vitest";
-import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+import { screen, waitFor, fireEvent, within } from "@testing-library/react";
+import { renderWithTooltip as render } from "@/test/renderWithProviders";
 
 beforeAll(() => {
   // jsdom lacks these APIs that Radix Select relies on for pointer interaction.
@@ -23,6 +24,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 import { UsageView } from "./UsageView";
 import { useWorkspaces } from "@/store/workspaces";
 import { useSshHosts } from "@/store/sshHosts";
+import { useSettings } from "@/store/settings";
 
 const TODAY = new Date().toISOString().slice(0, 10);
 
@@ -47,10 +49,12 @@ function mockInvoke(overrides: {
   remoteAccounts?: unknown[];
   localRateLimits?: unknown;
   remoteRateLimits?: unknown;
+  localEmail?: string | null;
 } = {}) {
+  const localEmail = "localEmail" in overrides ? overrides.localEmail : "x@y.z";
   invoke.mockImplementation((cmd: string) => {
     if (cmd === "read_local_claude_account")
-      return Promise.resolve({ status: "ok", email: "x@y.z", organizationName: null, displayName: null });
+      return Promise.resolve({ status: "ok", email: localEmail, organizationName: null, displayName: null });
     if (cmd === "read_remote_claude_account")
       return Promise.resolve({ status: "ok", email: "x@y.z", organizationName: null, displayName: null });
     if (cmd === "read_local_usage") return Promise.resolve(overrides.localUsage ?? { days: [], files: [] });
@@ -67,6 +71,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   useWorkspaces.setState({ workspaces: [], layouts: {} });
   useSshHosts.setState({ hosts: [] });
+  useSettings.setState({ billingPlan: "apiCredits" });
 });
 
 describe("UsageView", () => {
@@ -74,6 +79,25 @@ describe("UsageView", () => {
     mockInvoke({ localUsage: { days: [], files: [fileFor("s1", TODAY, "claude-sonnet-4-6", 10)] } });
     render(<UsageView />);
     await waitFor(() => expect(screen.getAllByText("Unattributed").length).toBeGreaterThan(0));
+  });
+
+  it("falls through to the machine email, marked (host default), when there is no managed account", async () => {
+    mockInvoke({ localUsage: { days: [], files: [fileFor("s1", TODAY, "claude-sonnet-4-6", 10)] }, localEmail: "dev@machine.local" });
+    render(<UsageView />);
+    expect(await screen.findByText("dev@machine.local")).toBeInTheDocument();
+    expect(screen.getByText("(host default)")).toBeInTheDocument();
+  });
+
+  it("resolves to Unknown, not Unattributed, when there is neither a managed account nor a machine email", async () => {
+    mockInvoke({ localUsage: { days: [], files: [fileFor("s1", TODAY, "claude-sonnet-4-6", 10)] }, localEmail: null });
+    render(<UsageView />);
+    expect(await screen.findByText("Unknown")).toBeInTheDocument();
+  });
+
+  it("shows the machine each session ran on", async () => {
+    mockInvoke({ localUsage: { days: [], files: [fileFor("s1", TODAY, "claude-sonnet-4-6", 10)] } });
+    render(<UsageView />);
+    expect(await screen.findAllByText("This machine")).not.toHaveLength(0);
   });
 
   it("attributes a mapped session's tokens to its workspace label", async () => {
@@ -118,10 +142,10 @@ describe("UsageView", () => {
     expect(screen.getAllByText("Unattributed").length).toBeGreaterThan(0);
 
     fireEvent.click(screen.getAllByText("Frontend")[0]);
-    await waitFor(() => expect(screen.getAllByRole("row")).toHaveLength(2));
+    await waitFor(() => expect(screen.getAllByRole("row")).toHaveLength(3)); // header + 1 data row + totals
 
     fireEvent.click(screen.getAllByText("Frontend")[0]);
-    await waitFor(() => expect(screen.getAllByRole("row").length).toBeGreaterThan(2));
+    await waitFor(() => expect(screen.getAllByRole("row").length).toBeGreaterThan(3));
   });
 
   it("sorts rows by column, toggling ascending then descending on repeat click", async () => {
@@ -151,7 +175,7 @@ describe("UsageView", () => {
     render(<UsageView />);
     await screen.findAllByText("Zeta");
 
-    const rowOrder = () => screen.getAllByRole("row").slice(1).map((r) => r.textContent ?? "");
+    const rowOrder = () => screen.getAllByRole("row").slice(1, -1).map((r) => r.textContent ?? "");
 
     fireEvent.click(screen.getByRole("button", { name: /^Workspace/ }));
     await waitFor(() => expect(rowOrder()[0]).toContain("Alpha"));
@@ -160,10 +184,31 @@ describe("UsageView", () => {
     await waitFor(() => expect(rowOrder()[0]).toContain("Zeta"));
   });
 
-  it("shows the empty state when there is no usage in the window", async () => {
+  it("shows a totals row summing tokens, cost, and messages for the rendered rows", async () => {
+    mockInvoke({
+      localUsage: {
+        days: [],
+        files: [fileFor("s1", TODAY, "claude-sonnet-4-6", 1_000_000), fileFor("s2", TODAY, "claude-sonnet-4-6", 1_000_000)],
+      },
+    });
+    render(<UsageView />);
+    await screen.findAllByText("2.0M");
+    const table = screen.getByRole("table");
+    expect(within(table).getByText("$6.00")).toBeInTheDocument();
+  });
+
+  it("shows the empty state naming the selected range", async () => {
     mockInvoke({ localUsage: { days: [], files: [] } });
     render(<UsageView />);
-    expect(await screen.findByText(/No usage in this window\./i)).toBeInTheDocument();
+    expect(await screen.findByText("No sessions ran today.")).toBeInTheDocument();
+  });
+
+  it("names the selected range in the empty state after switching windows", async () => {
+    mockInvoke({ localUsage: { days: [], files: [] } });
+    render(<UsageView />);
+    await screen.findByText("No sessions ran today.");
+    fireEvent.click(screen.getByRole("button", { name: "7d" }));
+    expect(await screen.findByText(/No sessions ran in the last 7 days\./)).toBeInTheDocument();
   });
 
   it("shows the quota tile once the rate-limit endpoint resolves", async () => {
@@ -182,7 +227,7 @@ describe("UsageView", () => {
   it("shows a dash on the quota tile when no machine has a renderable quota", async () => {
     mockInvoke({ localUsage: { days: [], files: [] } });
     render(<UsageView />);
-    await screen.findByText(/No usage in this window\./i);
+    await screen.findByText("No sessions ran today.");
     expect(screen.getByText("No quota data")).toBeInTheDocument();
   });
 
@@ -205,7 +250,7 @@ describe("UsageView", () => {
     expect(await screen.findByText("90%")).toBeInTheDocument();
   });
 
-  it("shows an unreachable-machine message when a machine's usage fetch fails", async () => {
+  it("names the unreachable machine and offers a Retry", async () => {
     invoke.mockImplementation((cmd: string) => {
       if (cmd === "read_local_claude_account")
         return Promise.resolve({ status: "ok", email: "x@y.z", organizationName: null, displayName: null });
@@ -215,15 +260,28 @@ describe("UsageView", () => {
       return Promise.resolve(null);
     });
     render(<UsageView />);
-    expect(await screen.findByText(/1 machine unreachable\./i)).toBeInTheDocument();
+    expect(await screen.findByText(/Couldn't reach This machine/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
   });
 
   it("re-fetches usage when the refresh button is clicked", async () => {
     mockInvoke({ localUsage: { days: [], files: [] } });
     render(<UsageView />);
-    await screen.findByText(/No usage in this window\./i);
+    await screen.findByText("No sessions ran today.");
     const callsBefore = invoke.mock.calls.length;
     fireEvent.click(screen.getByRole("button", { name: "Refresh usage" }));
+    expect(invoke.mock.calls.length).toBeGreaterThan(callsBefore);
+  });
+
+  it("re-fetches usage when Retry is clicked on the unreachable-machine message", async () => {
+    invoke.mockImplementation((cmd: string) => {
+      if (cmd === "read_local_usage") return Promise.reject(new Error("boom"));
+      return Promise.resolve(UNAVAILABLE);
+    });
+    render(<UsageView />);
+    await screen.findByRole("button", { name: "Retry" });
+    const callsBefore = invoke.mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(invoke.mock.calls.length).toBeGreaterThan(callsBefore);
   });
 
@@ -231,10 +289,17 @@ describe("UsageView", () => {
     mockInvoke({ localUsage: { days: [], files: [fileFor("old", "2020-01-01", "claude-sonnet-4-6", 99)] } });
 
     render(<UsageView />);
-    await screen.findByText(/No usage in this window\./i);
+    await screen.findByText("No sessions ran today.");
     const callsBefore = invoke.mock.calls.length;
-    fireEvent.click(screen.getByRole("button", { name: "All" }));
+    fireEvent.click(screen.getByRole("button", { name: "This month" }));
     expect(invoke.mock.calls.length).toBe(callsBefore);
-    expect(await screen.findByText("2020-01-01")).toBeInTheDocument();
+  });
+
+  it("leads with quota and relabels spend on the subscription plan", async () => {
+    useSettings.setState({ billingPlan: "subscription" });
+    mockInvoke({ localUsage: { days: [], files: [] } });
+    render(<UsageView />);
+    await screen.findByText("No sessions ran today.");
+    expect(screen.getByText("Equivalent API value")).toBeInTheDocument();
   });
 });

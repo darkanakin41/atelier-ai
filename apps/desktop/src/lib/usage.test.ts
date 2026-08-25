@@ -2,6 +2,8 @@ import { describe, it, expect } from "vitest";
 import {
   filterDays,
   filterFileUsage,
+  previousWindowDays,
+  periodDelta,
   sumTotals,
   byModel,
   distinctSessions,
@@ -9,9 +11,7 @@ import {
   emptyTotals,
   computeUsageWarning,
   sessionRows,
-  USAGE_WARNING_THRESHOLD_PCT,
   dailyTrend,
-  spendComparisonToday,
   workspaceCostRollup,
   type DayModel,
   type FileUsage,
@@ -28,8 +28,8 @@ const NOW = Date.parse("2026-05-30T12:00:00Z");
 
 describe("filterDays", () => {
   const days = [day("2026-05-30", "m", 1, ["a"]), day("2026-05-20", "m", 1, ["b"]), day("2026-04-01", "m", 1, ["c"])];
-  it("all returns everything", () => {
-    expect(filterDays(days, "all", NOW)).toHaveLength(3);
+  it("month keeps only days in the current calendar month to date", () => {
+    expect(filterDays(days, "month", NOW).map((d) => d.date).sort()).toEqual(["2026-05-20", "2026-05-30"]);
   });
   it("today keeps only today (local date)", () => {
     expect(filterDays(days, "today", NOW).map((d) => d.date)).toEqual(["2026-05-30"]);
@@ -78,6 +78,7 @@ describe("aggregation", () => {
     const c = costForDays(mixed);
     expect(c.total).toBeCloseTo(3, 6);
     expect(c.hasUnpriced).toBe(true);
+    expect(c.unpricedModels).toEqual(["mystery"]);
   });
 });
 
@@ -98,8 +99,78 @@ describe("filterFileUsage", () => {
     expect(filtered.find((f) => f.sessionId === "s2")).toBeUndefined();
   });
 
-  it("'all' keeps every file unchanged", () => {
-    expect(filterFileUsage(files, "all", NOW2)).toEqual(files);
+  it("'month' keeps files with a day in the current calendar month", () => {
+    expect(filterFileUsage(files, "month", NOW2)).toEqual([files[0]]);
+  });
+});
+
+describe("previousWindowDays", () => {
+  const NOW4 = Date.parse("2026-05-30T12:00:00Z");
+
+  it("today: returns yesterday only", () => {
+    const days = [day("2026-05-30", "m", 1, ["a"]), day("2026-05-29", "m", 1, ["b"]), day("2026-05-28", "m", 1, ["c"])];
+    expect(previousWindowDays(days, "today", NOW4).map((d) => d.date)).toEqual(["2026-05-29"]);
+  });
+
+  it("7d: returns the same 8-day span (matching filterDays' inclusive cutoff) immediately before the current window", () => {
+    const days = Array.from({ length: 21 }, (_, i) => {
+      const d = new Date(NOW4);
+      d.setDate(d.getDate() - i);
+      return day(d.toISOString().slice(0, 10), "m", 1, [`s${i}`]);
+    });
+    // filterDays("7d") keeps today plus the 7 days before it — 8 calendar
+    // days (2026-05-23..2026-05-30) — so the previous period must be the
+    // same 8-day span immediately before that, with no gap and no overlap.
+    const prev = previousWindowDays(days, "7d", NOW4).map((d) => d.date).sort();
+    expect(prev).toHaveLength(8);
+    expect(prev[0]).toBe("2026-05-15");
+    expect(prev[7]).toBe("2026-05-22");
+    expect(filterDays(days, "7d", NOW4).map((d) => d.date)).not.toContain("2026-05-22");
+  });
+
+  it("30d: returns the same 31-day span immediately before the current window", () => {
+    const days = Array.from({ length: 62 }, (_, i) => {
+      const d = new Date(NOW4);
+      d.setDate(d.getDate() - i);
+      return day(d.toISOString().slice(0, 10), "m", 1, [`s${i}`]);
+    });
+    const prev = previousWindowDays(days, "30d", NOW4).map((d) => d.date).sort();
+    expect(prev).toHaveLength(31);
+    const expectedFirst = new Date(NOW4);
+    expectedFirst.setDate(expectedFirst.getDate() - 61);
+    const expectedLast = new Date(NOW4);
+    expectedLast.setDate(expectedLast.getDate() - 31);
+    expect(prev[0]).toBe(expectedFirst.toISOString().slice(0, 10));
+    expect(prev[30]).toBe(expectedLast.toISOString().slice(0, 10));
+  });
+
+  it("month: returns the same elapsed-days range in the previous calendar month", () => {
+    const days = [day("2026-04-15", "m", 1, ["a"]), day("2026-04-30", "m", 1, ["b"]), day("2026-05-01", "m", 1, ["c"])];
+    // NOW4 is 2026-05-30 → previous month's equivalent range is 2026-04-01..2026-04-30
+    expect(previousWindowDays(days, "month", NOW4).map((d) => d.date).sort()).toEqual(["2026-04-15", "2026-04-30"]);
+  });
+
+  it("month: clamps the cutoff to the previous month's last day instead of overflowing into the current month", () => {
+    // Asking on the 31st about a 30-day previous month must not roll the
+    // cutoff forward into May.
+    const now = Date.parse("2026-05-31T12:00:00Z");
+    const days = [day("2026-04-30", "m", 1, ["a"]), day("2026-05-01", "m", 1, ["b"])];
+    expect(previousWindowDays(days, "month", now).map((d) => d.date)).toEqual(["2026-04-30"]);
+  });
+});
+
+describe("periodDelta", () => {
+  it("computes current, previous, and pctChange", () => {
+    const current = [day("2026-05-30", "m", 10, ["a"])];
+    const previous = [day("2026-05-29", "m", 5, ["b"])];
+    const metric = (ds: DayModel[]) => sumTotals(ds).inputTokens;
+    expect(periodDelta(current, previous, metric)).toEqual({ current: 10, previous: 5, pctChange: 100 });
+  });
+
+  it("pctChange is null when there is no previous-period baseline", () => {
+    const current = [day("2026-05-30", "m", 10, ["a"])];
+    const metric = (ds: DayModel[]) => sumTotals(ds).inputTokens;
+    expect(periodDelta(current, [], metric).pctChange).toBeNull();
   });
 });
 
@@ -112,43 +183,49 @@ describe("emptyTotals", () => {
 describe("computeUsageWarning", () => {
   const NOW3 = Date.parse("2026-05-30T12:00:00Z");
 
-  it("warns when today's tokens reach the threshold percent of the trailing-30d peak day", () => {
+  it("is approaching once today's tokens reach the approaching percent of the trailing-30d peak day", () => {
     const days = [
       day("2026-05-01", "m", 100, ["a"]), // peak day within the 30d window
-      day("2026-05-30", "m", 90, ["b"]), // today: 90% of peak, above the 80% default threshold
+      day("2026-05-30", "m", 75, ["b"]), // today: 75% of peak, above the 70% default approaching threshold
     ];
     const w = computeUsageWarning(days, NOW3);
-    expect(w.level).toBe("warning");
-    expect(w.todayTokens).toBe(90);
+    expect(w.level).toBe("approaching");
+    expect(w.todayTokens).toBe(75);
     expect(w.peakTokens).toBe(100);
-    expect(w.percentOfPeak).toBeCloseTo(90, 6);
+    expect(w.percentOfPeak).toBeCloseTo(75, 6);
   });
 
-  it("does not warn when today's tokens are below the threshold percent", () => {
+  it("is exhausted once today's tokens reach the exhausted percent of the trailing-30d peak day", () => {
+    const days = [day("2026-05-01", "m", 100, ["a"]), day("2026-05-30", "m", 96, ["b"])];
+    const w = computeUsageWarning(days, NOW3);
+    expect(w.level).toBe("exhausted");
+  });
+
+  it("is ok when today's tokens are below the approaching percent", () => {
     const days = [day("2026-05-01", "m", 100, ["a"]), day("2026-05-30", "m", 50, ["b"])];
     const w = computeUsageWarning(days, NOW3);
-    expect(w.level).toBe("none");
+    expect(w.level).toBe("ok");
     expect(w.percentOfPeak).toBeCloseTo(50, 6);
   });
 
-  it("does not warn when there is no usage today, even with a high historical peak", () => {
+  it("is ok when there is no usage today, even with a high historical peak", () => {
     const days = [day("2026-05-01", "m", 1_000, ["a"])];
     const w = computeUsageWarning(days, NOW3);
-    expect(w.level).toBe("none");
+    expect(w.level).toBe("ok");
     expect(w.todayTokens).toBe(0);
   });
 
-  it("does not warn on a first-ever day with no prior history to compare against", () => {
+  it("is ok on a first-ever day with no prior history to compare against", () => {
     const days = [day("2026-05-30", "m", 1_000, ["a"])];
     const w = computeUsageWarning(days, NOW3);
-    expect(w.level).toBe("none");
+    expect(w.level).toBe("ok");
     expect(w.peakTokens).toBe(0);
   });
 
   it("ignores days older than the trailing 30d window when finding the peak", () => {
     const days = [day("2026-03-01", "m", 1_000_000, ["old"]), day("2026-05-30", "m", 90, ["b"])];
     const w = computeUsageWarning(days, NOW3);
-    expect(w.level).toBe("none");
+    expect(w.level).toBe("ok");
     expect(w.peakTokens).toBe(0);
   });
 
@@ -162,15 +239,12 @@ describe("computeUsageWarning", () => {
     expect(w.peakTokens).toBe(100);
   });
 
-  it("respects a custom threshold percent", () => {
+  it("respects custom threshold percents", () => {
     const days = [day("2026-05-01", "m", 100, ["a"]), day("2026-05-30", "m", 50, ["b"])];
-    expect(computeUsageWarning(days, NOW3, 40).level).toBe("warning");
-    expect(computeUsageWarning(days, NOW3, 60).level).toBe("none");
+    expect(computeUsageWarning(days, NOW3, 40).level).toBe("approaching");
+    expect(computeUsageWarning(days, NOW3, 60).level).toBe("ok");
   });
 
-  it("defaults the threshold to USAGE_WARNING_THRESHOLD_PCT", () => {
-    expect(USAGE_WARNING_THRESHOLD_PCT).toBe(80);
-  });
 });
 
 describe("sessionRows", () => {
@@ -186,6 +260,7 @@ describe("sessionRows", () => {
       sessionId: "s1",
       workspaceLabel: "Frontend",
       accountLabel: "Work",
+      accountLabelSource: "managed",
       models: ["claude-sonnet-4-6"],
       lastActive: "2026-05-30",
     });
@@ -206,18 +281,48 @@ describe("sessionRows", () => {
     expect(rows[0].models).toEqual(["claude-opus-4-8", "claude-sonnet-4-6"]);
   });
 
-  it("falls back to Unattributed when a session has no workspace or account mapping", () => {
+  it("falls back to Unattributed workspace and Unknown account when a session has no mapping", () => {
     const files: FileUsage[] = [{ sessionId: "s1", days: [day("2026-05-30", "m", 1, ["s1"])] }];
     const rows = sessionRows(files, {}, {}, accounts);
     expect(rows[0].workspaceLabel).toBe("Unattributed");
-    expect(rows[0].accountLabel).toBe("Unattributed");
+    expect(rows[0].accountLabel).toBe("Unknown");
+    expect(rows[0].accountLabelSource).toBe("unknown");
   });
 
-  it("falls back to Unattributed for a null sessionId", () => {
+  it("falls back to Unattributed/Unknown for a null sessionId", () => {
     const files: FileUsage[] = [{ sessionId: null, days: [day("2026-05-30", "m", 1, [])] }];
     const rows = sessionRows(files, {}, {}, accounts);
     expect(rows[0].workspaceLabel).toBe("Unattributed");
-    expect(rows[0].accountLabel).toBe("Unattributed");
+    expect(rows[0].accountLabel).toBe("Unknown");
+  });
+
+  it("falls through to the machine email when there is no managed account", () => {
+    const files: FileUsage[] = [{ sessionId: "s1", days: [day("2026-05-30", "m", 1, ["s1"])] }];
+    const rows = sessionRows(files, {}, {}, accounts, { s1: "dev@machine.local" });
+    expect(rows[0].accountLabel).toBe("dev@machine.local");
+    expect(rows[0].accountLabelSource).toBe("machine");
+  });
+
+  it("prefers the managed account label over the machine email", () => {
+    const files: FileUsage[] = [{ sessionId: "s1", days: [day("2026-05-30", "m", 1, ["s1"])] }];
+    const rows = sessionRows(files, {}, { s1: "acc-1" }, accounts, { s1: "dev@machine.local" });
+    expect(rows[0].accountLabel).toBe("Work");
+    expect(rows[0].accountLabelSource).toBe("managed");
+  });
+
+  it("resolves the machine label from the machine map, dashing when absent", () => {
+    const files: FileUsage[] = [{ sessionId: "s1", days: [day("2026-05-30", "m", 1, ["s1"])] }];
+    const withMachine = sessionRows(files, {}, {}, accounts, {}, { s1: "vps" });
+    expect(withMachine[0].machineLabel).toBe("vps");
+    const withoutMachine = sessionRows(files, {}, {}, accounts);
+    expect(withoutMachine[0].machineLabel).toBe("—");
+  });
+
+  it("carries the file's raw per-day breakdown through for row expansion", () => {
+    const days = [day("2026-05-30", "m", 1, ["s1"])];
+    const files: FileUsage[] = [{ sessionId: "s1", days }];
+    const rows = sessionRows(files, {}, {}, accounts);
+    expect(rows[0].days).toEqual(days);
   });
 
   it("returns an empty array for empty files", () => {
@@ -271,44 +376,6 @@ describe("dailyTrend", () => {
     } finally {
       process.env.TZ = originalTz;
     }
-  });
-});
-
-describe("spendComparisonToday", () => {
-  const NOW = Date.parse("2026-05-30T12:00:00Z");
-
-  it("computes today's spend against the mean of the prior 7 days", () => {
-    const priorDays = ["2026-05-23", "2026-05-24", "2026-05-25", "2026-05-26", "2026-05-27", "2026-05-28", "2026-05-29"].map(
-      (date, i) => day(date, "claude-sonnet-4-6", 1_000_000, [`s${i}`]), // $3/day
-    );
-    const days = [day("2026-05-30", "claude-sonnet-4-6", 1_000_000, ["t"]), ...priorDays]; // today: $3
-    const c = spendComparisonToday(days, NOW);
-    expect(c.today).toBeCloseTo(3, 6);
-    expect(c.avg7d).toBeCloseTo(3, 6);
-    expect(c.pctChange).toBeCloseTo(0, 6);
-  });
-
-  it("divides the baseline by the full 7-day window, not just the days with usage", () => {
-    // Only one day of usage ($21) in the trailing 7-day window before today —
-    // the other 6 days are real $0 days, so the average must be 21/7 = $3,
-    // not 21/1 = $21.
-    const days = [day("2026-05-30", "claude-sonnet-4-6", 1_000_000, ["t"]), day("2026-05-29", "claude-sonnet-4-6", 7_000_000, ["a"])];
-    const c = spendComparisonToday(days, NOW);
-    expect(c.avg7d).toBeCloseTo(3, 6);
-  });
-
-  it("excludes today from its own baseline average", () => {
-    const days = [day("2026-05-30", "claude-sonnet-4-6", 10_000_000, ["t"])];
-    const c = spendComparisonToday(days, NOW);
-    expect(c.avg7d).toBe(0);
-    expect(c.pctChange).toBeNull();
-  });
-
-  it("reports zero spend today when there is none", () => {
-    const days = [day("2026-05-29", "claude-sonnet-4-6", 1_000_000, ["a"])];
-    const c = spendComparisonToday(days, NOW);
-    expect(c.today).toBe(0);
-    expect(c.pctChange).toBeCloseTo(-100, 6);
   });
 });
 
