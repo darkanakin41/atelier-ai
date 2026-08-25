@@ -17,6 +17,7 @@ import { AddFolderButton } from "@/components/molecules/AddFolderButton";
 import { GitRepoBadge } from "@/components/molecules/GitRepoBadge";
 import { EnvVarEditor } from "@/components/molecules/EnvVarEditor";
 import { LaunchControls } from "@/components/molecules/LaunchControls";
+import { CollapsibleSection } from "@/components/molecules/CollapsibleSection";
 import { WorkspaceSettingsButton } from "@/components/molecules/WorkspaceSettingsButton";
 import { RemoteFolderPicker } from "@/components/RemoteFolderPicker";
 import { ImportWorkspaceButton } from "@/components/atoms/ImportWorkspaceButton";
@@ -258,7 +259,7 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
         Back
       </Eyebrow>
 
-      <div className="flex max-w-xl flex-col gap-6">
+      <div className="flex w-full flex-col gap-6">
         <div className="flex items-center gap-2">
           <Input
             value={nameDraft}
@@ -356,21 +357,19 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
           />
         </section>
 
-        <section className="flex flex-col gap-2">
-          <Eyebrow as="h2" tone="section">Environment variables</Eyebrow>
+        <CollapsibleSection title="Environment variables" defaultCollapsed>
           <p className="font-mono text-micro text-muted-foreground">
             Inherited by every workspace in this project — a workspace's own variables override these.
           </p>
           <EnvVarEditor rows={envRows} onChange={(rows) => void saveEnv(rows)} />
-        </section>
+        </CollapsibleSection>
 
-        <section className="flex flex-col gap-2">
-          <Eyebrow as="h2" tone="section">Launch defaults</Eyebrow>
+        <CollapsibleSection title="Launch defaults" defaultCollapsed>
           <p className="font-mono text-micro text-muted-foreground">
             Inherited by every workspace in this project — a workspace's own launch defaults override these.
           </p>
           <LaunchControls agentId={proj.defaultAgentId} value={launchDefaults} onChange={(next) => void saveLaunchDefaults(next)} />
-        </section>
+        </CollapsibleSection>
 
         <section className="flex flex-col gap-2">
           <div className="flex items-center justify-between">
