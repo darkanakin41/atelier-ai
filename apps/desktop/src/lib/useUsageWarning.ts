@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { readLocalUsage, computeUsageWarning, USAGE_WARNING_THRESHOLD_PCT, type UsageWarning } from "@/lib/usage";
-import { readLocalRateLimits, resolveRateLimit, tightestWindow, type RateLimitStatus } from "@/lib/rateLimits";
+import { readLocalUsage, computeUsageWarning, type UsageWarning } from "@/lib/usage";
+import { readLocalRateLimits, resolveRateLimit, tightestWindowLabeled, rateLimitLevel, type RateLimitStatus, type RateLimitLevel } from "@/lib/rateLimits";
 import tauriTransport from "@/lib/SessionManager";
 import { useWindowFocusChanged } from "@/lib/useWindowFocusChanged";
 
-const NONE_WARNING: UsageWarning = { level: "none", percentOfPeak: 0, todayTokens: 0, peakTokens: 0 };
+const NONE_WARNING: UsageWarning = { level: "ok", percentOfPeak: 0, todayTokens: 0, peakTokens: 0 };
 
 // Real quota can shift the moment a session exits or the window regains focus —
 // re-check often enough that the warning doesn't go stale mid-session. The
@@ -18,22 +18,25 @@ const USAGE_POLL_MS = 5 * 60_000;
 // pending state on screen indefinitely.
 const QUOTA_TIMEOUT_MS = 15_000;
 
+// #362 — four levels rather than a binary none/warning: "ok"/"approaching"
+// carry an early amber signal, "exhausted"/"recovering" are the two crimson
+// hard-stop states (the latter once there's a known reset time to count
+// down to). The heuristic fallback has no real reset time, so it can never
+// report "recovering".
 export type UsageIndicator =
-  | { source: "quota"; level: "none" | "warning"; percent: number; resetsAt: string | null }
-  | { source: "heuristic"; level: "none" | "warning"; percentOfPeak: number; todayTokens: number; peakTokens: number };
+  | { source: "quota"; level: RateLimitLevel; percent: number; resetsAt: string | null; window: "5h" | "7d" }
+  | { source: "heuristic"; level: Exclude<RateLimitLevel, "recovering">; percentOfPeak: number; todayTokens: number; peakTokens: number };
 
 /** `null` when the endpoint gave us nothing usable — caller falls back to the heuristic. */
-export function quotaIndicator(
-  status: RateLimitStatus,
-  thresholdPct: number = USAGE_WARNING_THRESHOLD_PCT,
-): UsageIndicator | null {
-  const w = tightestWindow(status);
-  if (w === null || w.percent === null) return null;
+export function quotaIndicator(status: RateLimitStatus): UsageIndicator | null {
+  const w = tightestWindowLabeled(status);
+  if (w === null) return null;
   return {
     source: "quota",
-    level: w.percent >= thresholdPct ? "warning" : "none",
-    percent: w.percent,
+    level: rateLimitLevel(w) ?? "ok",
+    percent: w.percent ?? 0,
     resetsAt: w.resetsAt,
+    window: w.window,
   };
 }
 

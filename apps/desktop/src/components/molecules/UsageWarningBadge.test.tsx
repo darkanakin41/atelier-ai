@@ -4,56 +4,73 @@ import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import { UsageWarningBadge } from "./UsageWarningBadge";
 import type { UsageIndicator } from "@/lib/useUsageWarning";
 
-const heuristicWarningOf = (percentOfPeak: number): UsageIndicator => ({
+const heuristicOf = (percentOfPeak: number, level: UsageIndicator["level"] = "approaching"): UsageIndicator => ({
   source: "heuristic",
-  level: "warning",
+  level: level as Exclude<UsageIndicator["level"], "recovering">,
   percentOfPeak,
   todayTokens: 90,
   peakTokens: 100,
 });
 
-const quotaWarningOf = (percent: number, resetsAt: string | null = null): UsageIndicator => ({
-  source: "quota",
-  level: "warning",
-  percent,
-  resetsAt,
-});
+const quotaOf = (
+  percent: number,
+  level: UsageIndicator["level"],
+  resetsAt: string | null = null,
+  window: "5h" | "7d" = "5h",
+): UsageIndicator => ({ source: "quota", level, percent, resetsAt, window });
 
-const none: UsageIndicator = { source: "heuristic", level: "none", percentOfPeak: 0, todayTokens: 0, peakTokens: 0 };
+const ok: UsageIndicator = { source: "heuristic", level: "ok", percentOfPeak: 0, todayTokens: 0, peakTokens: 0 };
 
 describe("UsageWarningBadge", () => {
-  it("renders nothing when there is no warning", () => {
-    const { container } = render(<UsageWarningBadge indicator={none} />);
+  it("renders nothing at the ok level", () => {
+    const { container } = render(<UsageWarningBadge indicator={ok} />);
     expect(container).toBeEmptyDOMElement();
   });
 
-  it("renders a status badge with the rounded percentage for a heuristic warning", () => {
-    render(<UsageWarningBadge indicator={heuristicWarningOf(87.6)} />);
+  it("renders a visible percentage pill for an approaching heuristic warning", () => {
+    render(<UsageWarningBadge indicator={heuristicOf(87.6)} />);
+    expect(screen.getByRole("button")).toHaveTextContent("88%");
     expect(screen.getByRole("button")).toHaveAccessibleName(/88% of your recent peak day/i);
-    expect(screen.getByText(/88% of your recent peak day/i)).toBeInTheDocument();
   });
 
-  it("renders quota-sourced wording, distinct from the heuristic copy", () => {
-    render(<UsageWarningBadge indicator={quotaWarningOf(91.2)} />);
-    expect(screen.getByText(/91%/)).toBeInTheDocument();
-    expect(screen.getByText(/rate-limit window/i)).toBeInTheDocument();
-    expect(screen.queryByText(/recent peak day/i)).not.toBeInTheDocument();
+  it("renders quota-sourced wording with the reset time, distinct from the heuristic copy", () => {
+    render(<UsageWarningBadge indicator={quotaOf(91.2, "approaching", "2026-07-23T18:00:00Z")} />);
+    const button = screen.getByRole("button");
+    expect(button).toHaveTextContent("91%");
+    expect(button).toHaveTextContent(/resets/);
+    expect(button).not.toHaveTextContent(/recent peak day/i);
   });
 
-  it("includes the reset time in the tooltip when the endpoint provides one", () => {
-    render(<UsageWarningBadge indicator={quotaWarningOf(91.2, "2026-07-23T18:00:00Z")} />);
-    expect(screen.getByText(/resets/)).toBeInTheDocument();
+  it("shows a countdown instead of a reset date/time while recovering", () => {
+    const future = new Date(Date.now() + 90 * 60_000).toISOString();
+    render(<UsageWarningBadge indicator={quotaOf(97, "recovering", future)} />);
+    expect(screen.getByRole("button")).toHaveTextContent("1h 30m");
+  });
+
+  it("applies amber styling at the approaching level", () => {
+    render(<UsageWarningBadge indicator={heuristicOf(75, "approaching")} />);
+    expect(screen.getByRole("button").firstElementChild).toHaveClass("text-signal-amber");
+  });
+
+  it("applies destructive styling at the exhausted level", () => {
+    render(<UsageWarningBadge indicator={quotaOf(96, "exhausted")} />);
+    expect(screen.getByRole("button").firstElementChild).toHaveClass("text-destructive");
+  });
+
+  it("applies destructive styling at the recovering level", () => {
+    render(<UsageWarningBadge indicator={quotaOf(96, "recovering", new Date(Date.now() + 60_000).toISOString())} />);
+    expect(screen.getByRole("button").firstElementChild).toHaveClass("text-destructive");
   });
 
   it("calls onClick when clicked", () => {
     const onClick = vi.fn();
-    render(<UsageWarningBadge indicator={heuristicWarningOf(87.6)} onClick={onClick} />);
+    render(<UsageWarningBadge indicator={heuristicOf(87.6)} onClick={onClick} />);
     fireEvent.click(screen.getByRole("button"));
     expect(onClick).toHaveBeenCalledTimes(1);
   });
 
   it("is a real button, reachable and activatable from the keyboard by default", () => {
-    render(<UsageWarningBadge indicator={heuristicWarningOf(87.6)} />);
+    render(<UsageWarningBadge indicator={heuristicOf(87.6)} />);
     const button = screen.getByRole("button");
     expect(button.tagName).toBe("BUTTON");
     expect(button).toHaveAttribute("type", "button");

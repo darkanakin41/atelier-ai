@@ -6,10 +6,13 @@ const baseRow: SessionRow = {
   sessionId: "s1",
   workspaceLabel: "Alpha",
   accountLabel: "Work",
+  accountLabelSource: "managed",
+  machineLabel: "This machine",
   models: ["claude-sonnet-4-6"],
   totals: { inputTokens: 100, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, messages: 2 },
-  cost: { total: 1, hasUnpriced: false },
+  cost: { total: 1, hasUnpriced: false, unpricedModels: [] },
   lastActive: "2026-05-30",
+  days: [],
 };
 
 const row = (patch: Partial<SessionRow>): SessionRow => ({ ...baseRow, ...patch });
@@ -40,8 +43,8 @@ describe("compareRows", () => {
   });
 
   it("sorts by cost", () => {
-    const a = row({ cost: { total: 1, hasUnpriced: false } });
-    const b = row({ cost: { total: 9, hasUnpriced: false } });
+    const a = row({ cost: { total: 1, hasUnpriced: false, unpricedModels: [] } });
+    const b = row({ cost: { total: 9, hasUnpriced: false, unpricedModels: [] } });
     expect(compareRows(a, b, "cost")).toBeLessThan(0);
     expect(compareRows(b, a, "cost")).toBeGreaterThan(0);
     expect(compareRows(a, a, "cost")).toBe(0);

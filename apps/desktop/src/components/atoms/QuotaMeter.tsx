@@ -1,5 +1,6 @@
-// Thresholds match USAGE_WARNING_THRESHOLD_PCT's spirit (heavy usage) but are
-// fixed per the Usage view's quota tile spec, independent of that constant.
+// Thresholds match RATE_LIMIT_APPROACHING_PCT/RATE_LIMIT_EXHAUSTED_PCT's
+// spirit (lib/rateLimits.ts) but are fixed per the Usage view's quota tile
+// spec, independent of those constants.
 function meterColor(pct: number): string {
   if (pct >= 95) return "var(--primary)";
   if (pct >= 70) return "var(--signal-amber)";

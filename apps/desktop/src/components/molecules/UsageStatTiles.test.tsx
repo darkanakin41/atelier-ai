@@ -3,9 +3,9 @@ import { render, screen } from "@testing-library/react";
 import { UsageStatTiles } from "./UsageStatTiles";
 
 const BASE = {
-  spendToday: 12.4,
-  spendPctChange: 62,
-  tokensToday: 4_200_000,
+  plan: "apiCredits" as const,
+  spend: { current: 12.4, previous: 8, pctChange: 62 },
+  tokens: { current: 4_200_000, previous: 3_000_000, pctChange: 40 },
   cacheHitRatePct: 71,
   quota: { percent: 87, windowLabel: "5h window", resetsText: "18:40" },
   activeSessions: 3,
@@ -23,26 +23,27 @@ describe("UsageStatTiles", () => {
   });
 
   it("shows an up arrow in flame for a positive spend change", () => {
-    render(<UsageStatTiles {...BASE} spendPctChange={62} />);
-    const line = screen.getByText(/62% vs your 7-day average/);
+    render(<UsageStatTiles {...BASE} spend={{ ...BASE.spend, pctChange: 62 }} />);
+    const line = screen.getByText(/62% vs previous period/);
     expect(line.textContent).toContain("▲");
     expect(line).toHaveStyle({ color: "var(--flame)" });
   });
 
   it("shows a down arrow in pulse for a negative spend change", () => {
-    render(<UsageStatTiles {...BASE} spendPctChange={-30} />);
-    const line = screen.getByText(/30% vs your 7-day average/);
+    render(<UsageStatTiles {...BASE} spend={{ ...BASE.spend, pctChange: -30 }} />);
+    const line = screen.getByText(/30% vs previous period/);
     expect(line.textContent).toContain("▼");
     expect(line).toHaveStyle({ color: "var(--pulse)" });
   });
 
   it("omits the spend comparison line when there is no baseline", () => {
-    render(<UsageStatTiles {...BASE} spendPctChange={null} />);
-    expect(screen.queryByText(/vs your 7-day average/)).not.toBeInTheDocument();
+    render(<UsageStatTiles {...BASE} spend={{ ...BASE.spend, pctChange: null }} tokens={{ ...BASE.tokens, pctChange: null }} />);
+    expect(screen.queryByText(/vs previous period/)).not.toBeInTheDocument();
   });
 
-  it("shows the cache hit rate under tokens", () => {
+  it("shows a tokens delta and the cache hit rate", () => {
     render(<UsageStatTiles {...BASE} />);
+    expect(screen.getByText(/40% vs previous period/)).toBeInTheDocument();
     expect(screen.getByText("71% cache hits")).toBeInTheDocument();
   });
 
@@ -66,5 +67,18 @@ describe("UsageStatTiles", () => {
   it("shows the working/blocked session breakdown", () => {
     render(<UsageStatTiles {...BASE} />);
     expect(screen.getByText("2 working · 1 blocked")).toBeInTheDocument();
+  });
+
+  it("labels the spend tile 'Spend' on apiCredits", () => {
+    render(<UsageStatTiles {...BASE} plan="apiCredits" />);
+    expect(screen.getByText("Spend")).toBeInTheDocument();
+  });
+
+  it("relabels the spend tile 'Equivalent API value' and leads with quota on subscription", () => {
+    render(<UsageStatTiles {...BASE} plan="subscription" />);
+    expect(screen.getByText("Equivalent API value")).toBeInTheDocument();
+    expect(screen.queryByText("Spend")).not.toBeInTheDocument();
+    const labels = screen.getAllByText(/Quota|Equivalent API value|Tokens|Active sessions/);
+    expect(labels[0]).toHaveTextContent("Quota");
   });
 });

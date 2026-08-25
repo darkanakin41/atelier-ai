@@ -631,6 +631,7 @@ function App() {
               <TooltipContent>Cycle to the next session that needs you</TooltipContent>
             </Tooltip>
           )}
+          <UsageWarningBadge indicator={usageWarning} onClick={openUsage} />
           <NotificationCenter />
           <Tooltip>
             <TooltipTrigger asChild>
@@ -706,7 +707,6 @@ function App() {
               )}
               {activeLayout && (
                 <>
-                  <UsageWarningBadge indicator={usageWarning} onClick={openUsage} />
                   <Tooltip>
                     <TooltipTrigger asChild>
                       <IconButton

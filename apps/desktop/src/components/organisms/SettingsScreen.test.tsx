@@ -61,6 +61,7 @@ function setupSettings(
   previewBrowserPath: string | undefined = undefined,
   lastSeenVersion: string | undefined = undefined,
   screenReaderMode = false,
+  billingPlan: "subscription" | "apiCredits" = "apiCredits",
 ) {
   vi.mocked(useSettings).mockReturnValue({
     defaultAgentId: "claude",
@@ -79,6 +80,7 @@ function setupSettings(
     telemetryEnabled,
     previewBrowserPath,
     lastSeenVersion,
+    billingPlan,
     loaded: true,
     load: vi.fn(),
     update: mockUpdate,
@@ -269,9 +271,38 @@ describe("SettingsScreen — general tab scope grouping", () => {
     expect(screen.getAllByText("This machine")).toHaveLength(4);
   });
 
-  it("labels the Workspace Defaults section as synced", () => {
+  it("labels the Workspace Defaults and Usage sections as synced", () => {
     renderSettings();
-    expect(screen.getByText("Synced")).toBeInTheDocument();
+    expect(screen.getAllByText("Synced")).toHaveLength(2);
+  });
+});
+
+describe("SettingsScreen — billing plan toggle", () => {
+  it("reflects settings.billingPlan", () => {
+    setupSettings(14, "atelier-dark", false, undefined, undefined, false, "subscription");
+    renderSettings();
+    expect(screen.getByRole("button", { name: "Subscription" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "API credits" })).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("defaults to apiCredits", () => {
+    renderSettings();
+    expect(screen.getByRole("button", { name: "API credits" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("clicking Subscription calls update with billingPlan set to subscription", async () => {
+    const user = userEvent.setup();
+    renderSettings();
+    await user.click(screen.getByRole("button", { name: "Subscription" }));
+    expect(mockUpdate).toHaveBeenCalledWith({ billingPlan: "subscription" });
+  });
+
+  it("clicking API credits calls update with billingPlan set to apiCredits", async () => {
+    setupSettings(14, "atelier-dark", false, undefined, undefined, false, "subscription");
+    const user = userEvent.setup();
+    renderSettings();
+    await user.click(screen.getByRole("button", { name: "API credits" }));
+    expect(mockUpdate).toHaveBeenCalledWith({ billingPlan: "apiCredits" });
   });
 });
 

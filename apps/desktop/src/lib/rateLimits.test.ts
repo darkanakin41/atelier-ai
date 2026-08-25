@@ -6,6 +6,8 @@ import {
   hasRenderableQuota,
   formatResetsAt,
   resolveRateLimit,
+  rateLimitLevel,
+  formatCountdown,
   type RateLimitStatus,
   type RateLimitWindow,
 } from "./rateLimits";
@@ -83,19 +85,86 @@ describe("tightestQuotaAcross", () => {
 
   it("returns the single machine's tightest window, labeled", () => {
     const status: RateLimitStatus = { status: "available", fiveHour: window(42, "r"), sevenDay: null };
-    expect(tightestQuotaAcross([status])).toEqual({ percent: 42, windowLabel: "5h window", resetsAt: "r" });
+    expect(tightestQuotaAcross([status])).toEqual({ percent: 42, windowLabel: "5h window", resetsAt: "r", level: "ok" });
   });
 
   it("picks the most urgent window across multiple machines", () => {
     const local: RateLimitStatus = { status: "available", fiveHour: window(20), sevenDay: null };
     const remote: RateLimitStatus = { status: "available", fiveHour: null, sevenDay: window(90, "r") };
-    expect(tightestQuotaAcross([local, remote])).toEqual({ percent: 90, windowLabel: "7d window", resetsAt: "r" });
+    expect(tightestQuotaAcross([local, remote])).toEqual({ percent: 90, windowLabel: "7d window", resetsAt: "r", level: "approaching" });
   });
 
   it("skips machines with no renderable quota", () => {
     const unavailable: RateLimitStatus = { status: "unavailable", reason: "x" };
     const local: RateLimitStatus = { status: "available", fiveHour: window(30), sevenDay: null };
-    expect(tightestQuotaAcross([unavailable, local])).toEqual({ percent: 30, windowLabel: "5h window", resetsAt: null });
+    expect(tightestQuotaAcross([unavailable, local])).toEqual({ percent: 30, windowLabel: "5h window", resetsAt: null, level: "ok" });
+  });
+});
+
+describe("rateLimitLevel", () => {
+  it("returns null when there is no window", () => {
+    expect(rateLimitLevel(null)).toBeNull();
+  });
+
+  it("returns null when the window has no usable percent", () => {
+    expect(rateLimitLevel(window(null))).toBeNull();
+  });
+
+  it("is ok below the approaching threshold", () => {
+    expect(rateLimitLevel(window(50))).toBe("ok");
+  });
+
+  it("is approaching between 70 and 95", () => {
+    expect(rateLimitLevel(window(70))).toBe("approaching");
+    expect(rateLimitLevel(window(94))).toBe("approaching");
+  });
+
+  it("is exhausted at 95+ with no known reset time", () => {
+    expect(rateLimitLevel(window(95))).toBe("exhausted");
+    expect(rateLimitLevel(window(100))).toBe("exhausted");
+  });
+
+  it("is recovering at 95+ with a future reset time", () => {
+    const now = Date.parse("2026-07-23T12:00:00Z");
+    const future = "2026-07-23T18:00:00Z";
+    expect(rateLimitLevel(window(97, future), now)).toBe("recovering");
+  });
+
+  it("is exhausted, not recovering, once the reset time has already passed", () => {
+    const now = Date.parse("2026-07-23T20:00:00Z");
+    const past = "2026-07-23T18:00:00Z";
+    expect(rateLimitLevel(window(97, past), now)).toBe("exhausted");
+  });
+
+  it("treats an explicit 429 as exhausted even under the percent threshold", () => {
+    expect(rateLimitLevel(window(50), Date.now(), true)).toBe("exhausted");
+  });
+
+  it("treats an explicit 429 with a future reset as recovering", () => {
+    const now = Date.parse("2026-07-23T12:00:00Z");
+    const future = "2026-07-23T18:00:00Z";
+    expect(rateLimitLevel(window(50, future), now, true)).toBe("recovering");
+  });
+});
+
+describe("formatCountdown", () => {
+  it("returns null when there is no reset time", () => {
+    expect(formatCountdown(null)).toBeNull();
+  });
+
+  it("formats hours and minutes", () => {
+    const now = Date.parse("2026-07-23T12:00:00Z");
+    expect(formatCountdown("2026-07-23T14:15:00Z", now)).toBe("2h 15m");
+  });
+
+  it("formats minutes only under an hour", () => {
+    const now = Date.parse("2026-07-23T12:00:00Z");
+    expect(formatCountdown("2026-07-23T12:30:00Z", now)).toBe("30m");
+  });
+
+  it("floors at 0m once the reset time has passed", () => {
+    const now = Date.parse("2026-07-23T12:00:00Z");
+    expect(formatCountdown("2026-07-23T10:00:00Z", now)).toBe("0m");
   });
 });
 

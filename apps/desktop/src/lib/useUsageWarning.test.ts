@@ -55,32 +55,39 @@ afterEach(() => {
 });
 
 describe("useUsageWarning — heuristic fallback (no usable quota data)", () => {
-  it("starts with no warning before the fetch resolves", () => {
+  it("starts ok before the fetch resolves", () => {
     invoke.mockImplementation(() => new Promise(() => {}));
     const { result } = renderHook(() => useUsageWarning());
-    expect(result.current.level).toBe("none");
+    expect(result.current.level).toBe("ok");
     expect(result.current.source).toBe("heuristic");
   });
 
-  it("surfaces a warning once local usage crosses the threshold", async () => {
-    mockInvoke({ localUsage: { days: [day(RECENTLY, 100), day(TODAY, 90)] } });
+  it("is approaching once local usage crosses the approaching threshold", async () => {
+    mockInvoke({ localUsage: { days: [day(RECENTLY, 100), day(TODAY, 75)] } });
     const { result } = renderHook(() => useUsageWarning());
-    await waitFor(() => expect(result.current.level).toBe("warning"));
+    await waitFor(() => expect(result.current.level).toBe("approaching"));
     expect(result.current.source).toBe("heuristic");
   });
 
-  it("stays at no warning when usage is well under the threshold", async () => {
+  it("is exhausted once local usage crosses the exhausted threshold", async () => {
+    mockInvoke({ localUsage: { days: [day(RECENTLY, 100), day(TODAY, 96)] } });
+    const { result } = renderHook(() => useUsageWarning());
+    await waitFor(() => expect(result.current.level).toBe("exhausted"));
+    expect(result.current.source).toBe("heuristic");
+  });
+
+  it("stays ok when usage is well under the threshold", async () => {
     mockInvoke({ localUsage: { days: [day(RECENTLY, 100), day(TODAY, 10)] } });
     const { result } = renderHook(() => useUsageWarning());
     await waitFor(() => expect(invoke).toHaveBeenCalled());
-    expect(result.current.level).toBe("none");
+    expect(result.current.level).toBe("ok");
   });
 
-  it("does not throw and stays at no warning when both reads fail", async () => {
+  it("does not throw and stays ok when both reads fail", async () => {
     invoke.mockRejectedValue(new Error("boom"));
     const { result } = renderHook(() => useUsageWarning());
     await waitFor(() => expect(invoke).toHaveBeenCalled());
-    expect(result.current.level).toBe("none");
+    expect(result.current.level).toBe("ok");
     expect(result.current.source).toBe("heuristic");
   });
 
@@ -90,7 +97,7 @@ describe("useUsageWarning — heuristic fallback (no usable quota data)", () => 
       rateLimits: { status: "unavailable", reason: "no OAuth token" },
     });
     const { result } = renderHook(() => useUsageWarning());
-    await waitFor(() => expect(result.current.level).toBe("warning"));
+    await waitFor(() => expect(result.current.level).toBe("approaching"));
     expect(result.current.source).toBe("heuristic");
   });
 });
@@ -98,23 +105,50 @@ describe("useUsageWarning — heuristic fallback (no usable quota data)", () => 
 describe("useUsageWarning — real quota data", () => {
   it("prefers real quota over the heuristic once it resolves", async () => {
     mockInvoke({
-      localUsage: { days: [day(RECENTLY, 100), day(TODAY, 10)] }, // heuristic alone would say "none"
+      localUsage: { days: [day(RECENTLY, 100), day(TODAY, 10)] }, // heuristic alone would say "ok"
       rateLimits: {
         status: "available",
-        fiveHour: { percent: 92, resetsAt: "2026-07-23T18:00:00Z" },
+        fiveHour: { percent: 96, resetsAt: null },
         sevenDay: null,
       },
     });
     const { result } = renderHook(() => useUsageWarning());
     await waitFor(() => expect(result.current.source).toBe("quota"));
-    expect(result.current.level).toBe("warning");
+    expect(result.current.level).toBe("exhausted");
     if (result.current.source === "quota") {
-      expect(result.current.percent).toBe(92);
-      expect(result.current.resetsAt).toBe("2026-07-23T18:00:00Z");
+      expect(result.current.percent).toBe(96);
+      expect(result.current.resetsAt).toBeNull();
     }
   });
 
-  it("reports no warning when quota is available but under the threshold", async () => {
+  it("reports recovering when quota is exhausted but a reset time is known", async () => {
+    const future = new Date(Date.now() + 3_600_000).toISOString();
+    mockInvoke({
+      rateLimits: {
+        status: "available",
+        fiveHour: { percent: 96, resetsAt: future },
+        sevenDay: null,
+      },
+    });
+    const { result } = renderHook(() => useUsageWarning());
+    await waitFor(() => expect(result.current.source).toBe("quota"));
+    expect(result.current.level).toBe("recovering");
+  });
+
+  it("reports approaching between 70 and 95 percent", async () => {
+    mockInvoke({
+      rateLimits: {
+        status: "available",
+        fiveHour: { percent: 80, resetsAt: null },
+        sevenDay: null,
+      },
+    });
+    const { result } = renderHook(() => useUsageWarning());
+    await waitFor(() => expect(result.current.source).toBe("quota"));
+    expect(result.current.level).toBe("approaching");
+  });
+
+  it("reports ok when quota is available but under the approaching threshold", async () => {
     mockInvoke({
       rateLimits: {
         status: "available",
@@ -124,7 +158,7 @@ describe("useUsageWarning — real quota data", () => {
     });
     const { result } = renderHook(() => useUsageWarning());
     await waitFor(() => expect(result.current.source).toBe("quota"));
-    expect(result.current.level).toBe("none");
+    expect(result.current.level).toBe("ok");
   });
 });
 
@@ -245,7 +279,7 @@ describe("useUsageWarning — refresh triggers", () => {
       if (cmd !== "read_local_usage") return Promise.resolve(UNAVAILABLE);
       calls += 1;
       if (calls === 1) return new Promise((resolve) => { resolveFirst = resolve; });
-      return Promise.resolve({ days: [day(RECENTLY, 100), day(TODAY, 90)] }); // crosses the warning threshold
+      return Promise.resolve({ days: [day(RECENTLY, 100), day(TODAY, 90)] }); // crosses the approaching threshold
     });
 
     vi.useFakeTimers();
@@ -255,14 +289,14 @@ describe("useUsageWarning — refresh triggers", () => {
     // A second, faster request (the 5-minute poll tick) is issued and
     // resolves before the first (still-pending mount fetch) does.
     await vi.advanceTimersByTimeAsync(5 * 60_000);
-    await vi.waitFor(() => expect(result.current.level).toBe("warning"));
+    await vi.waitFor(() => expect(result.current.level).toBe("approaching"));
 
     // The first (slower) request finally resolves with stale (non-warning)
     // data — it must not overwrite the newer, already-applied result.
     resolveFirst({ days: [day(RECENTLY, 100), day(TODAY, 10)] });
     await Promise.resolve();
     await Promise.resolve();
-    expect(result.current.level).toBe("warning");
+    expect(result.current.level).toBe("approaching");
   });
 });
 
@@ -280,13 +314,25 @@ describe("quotaIndicator", () => {
     expect(quotaIndicator(status)).toBeNull();
   });
 
-  it("uses a custom threshold", () => {
+  it("labels which window is tightest", () => {
     const status: RateLimitStatus = {
       status: "available",
-      fiveHour: { percent: 50, resetsAt: null },
-      sevenDay: null,
+      fiveHour: { percent: 30, resetsAt: null },
+      sevenDay: { percent: 80, resetsAt: null },
     };
-    expect(quotaIndicator(status, 40)?.level).toBe("warning");
-    expect(quotaIndicator(status, 60)?.level).toBe("none");
+    const indicator = quotaIndicator(status);
+    expect(indicator?.source).toBe("quota");
+    expect(indicator && indicator.source === "quota" && indicator.window).toBe("7d");
+    expect(indicator?.level).toBe("approaching");
+  });
+
+  it("reports exhausted at 95+", () => {
+    const status: RateLimitStatus = { status: "available", fiveHour: { percent: 96, resetsAt: null }, sevenDay: null };
+    expect(quotaIndicator(status)?.level).toBe("exhausted");
+  });
+
+  it("reports ok under the approaching threshold", () => {
+    const status: RateLimitStatus = { status: "available", fiveHour: { percent: 50, resetsAt: null }, sevenDay: null };
+    expect(quotaIndicator(status)?.level).toBe("ok");
   });
 });

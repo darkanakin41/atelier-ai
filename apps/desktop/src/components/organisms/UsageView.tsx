@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { RefreshCw } from "lucide-react";
+import { RefreshCw, Info, ChevronUp, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Eyebrow } from "@/components/atoms/Eyebrow";
 import { SessionLedgerRow } from "@/components/molecules/SessionLedgerRow";
 import { SortableHeader } from "@/components/molecules/SortableHeader";
 import { LoadingSpinner } from "@/components/atoms/LoadingSpinner";
@@ -21,15 +22,20 @@ import {
 import {
   filterDays,
   filterFileUsage,
+  previousWindowDays,
+  periodDelta,
   sessionRows,
   readLocalUsage,
   readRemoteUsage,
   dailyTrend,
-  spendComparisonToday,
   workspaceCostRollup,
   cacheHitRate,
+  costForDays,
   sumTotals,
   totalTokens,
+  fmtTokens,
+  fmtCost,
+  WINDOW_LABELS,
   type DayModel,
   type FileUsage,
   type Window,
@@ -39,8 +45,10 @@ import { sessionWorkspaceMap } from "@/lib/sessionWorkspaceMap";
 import { withTimeout } from "@/lib/withTimeout";
 import { useWorkspaces } from "@/store/workspaces";
 import { useSshHosts } from "@/store/sshHosts";
+import { useSettings } from "@/store/settings";
 import { collectLeaves } from "@/lib/paneTree";
 import { countByStatus } from "@/lib/sessionStatus";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { SshHost } from "@/lib/agents";
 
 type MachineState = {
@@ -61,7 +69,7 @@ const WINDOWS: { id: Window; label: string }[] = [
   { id: "today", label: "Today" },
   { id: "7d", label: "7d" },
   { id: "30d", label: "30d" },
-  { id: "all", label: "All" },
+  { id: "month", label: "This month" },
 ];
 
 const MACHINE_TIMEOUT_MS = 90_000;
@@ -140,6 +148,26 @@ export function UsageView() {
   const doneMachines = useMemo(() => machines.filter((m) => m.status === "done"), [machines]);
   const allDays = useMemo(() => doneMachines.flatMap((m) => m.days), [doneMachines]);
 
+  // Which machine ran each session (#355's Machine column) and, when it ran
+  // without a managed account, the OS-level Claude email for that machine
+  // (#360) — both keyed by transcript sessionId so they survive the
+  // per-machine files getting flattened together below.
+  const machineLabelBySession = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const m of doneMachines) {
+      for (const f of m.files) if (f.sessionId) map[f.sessionId] = m.label;
+    }
+    return map;
+  }, [doneMachines]);
+  const machineEmailBySession = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const m of doneMachines) {
+      if (!m.email) continue;
+      for (const f of m.files) if (f.sessionId) map[f.sessionId] = m.email;
+    }
+    return map;
+  }, [doneMachines]);
+
   const rows = useMemo(
     () =>
       sessionRows(
@@ -147,8 +175,10 @@ export function UsageView() {
         sessionWorkspaceMap(workspaces, layouts),
         sessionAccountMap(workspaces, layouts),
         doneMachines.flatMap((m) => m.accounts),
+        machineEmailBySession,
+        machineLabelBySession,
       ),
-    [doneMachines, range, now, workspaces, layouts],
+    [doneMachines, range, now, workspaces, layouts, machineEmailBySession, machineLabelBySession],
   );
 
   const filteredRows = workspaceFilter ? rows.filter((r) => r.workspaceLabel === workspaceFilter) : rows;
@@ -161,10 +191,33 @@ export function UsageView() {
   const toggleSort = (key: SortKey) =>
     setSort((s) => (s.key === key ? { key, dir: s.dir === "asc" ? "desc" : "asc" } : { key, dir: "asc" }));
 
+  // Sticky totals row (#355) — sums over exactly what's rendered below
+  // (post window-filter, post workspace-filter), so it always matches the
+  // ledger on screen.
+  const ledgerTotals = sortedRows.reduce(
+    (acc, r) => ({
+      tokens: acc.tokens + totalTokens(r.totals),
+      cost: acc.cost + r.cost.total,
+      messages: acc.messages + r.totals.messages,
+    }),
+    { tokens: 0, cost: 0, messages: 0 },
+  );
+
   const rollup = useMemo(() => workspaceCostRollup(rows), [rows]);
   const trendDays = useMemo(() => dailyTrend(allDays, now, 30), [allDays, now]);
-  const spend = useMemo(() => spendComparisonToday(allDays, now), [allDays, now]);
-  const todayTotals = useMemo(() => sumTotals(filterDays(allDays, "today", now)), [allDays, now]);
+
+  // #358 — every stat tile leads with the selected range (not always
+  // "today") and compares against the equivalent preceding period.
+  const rangeDays = useMemo(() => filterDays(allDays, range, now), [allDays, range, now]);
+  const prevRangeDays = useMemo(() => previousWindowDays(allDays, range, now), [allDays, range, now]);
+  const spend = useMemo(() => periodDelta(rangeDays, prevRangeDays, (ds) => costForDays(ds).total), [rangeDays, prevRangeDays]);
+  const tokens = useMemo(
+    () => periodDelta(rangeDays, prevRangeDays, (ds) => totalTokens(sumTotals(ds))),
+    [rangeDays, prevRangeDays],
+  );
+  const rangeTotals = useMemo(() => sumTotals(rangeDays), [rangeDays]);
+
+  const plan = useSettings((s) => s.billingPlan);
 
   const quotaSummary = useMemo(
     () => tightestQuotaAcross(machines.map((m) => m.rateLimit).filter((r): r is RateLimitStatus => r !== null)),
@@ -182,7 +235,9 @@ export function UsageView() {
   const blockedSessions = countByStatus(allLeaves, "blocked");
 
   const pending = machines.filter((m) => m.status === "pending").length;
-  const errored = machines.filter((m) => m.status === "error").length;
+  const erroredMachines = machines.filter((m) => m.status === "error");
+  const errored = erroredMachines.length;
+  const erroredLabels = erroredMachines.map((m) => m.label);
 
   return (
     <div className="relative flex h-full w-full flex-col overflow-y-auto px-12 py-10">
@@ -195,10 +250,10 @@ export function UsageView() {
         </div>
 
         <UsageStatTiles
-          spendToday={spend.today}
-          spendPctChange={spend.pctChange}
-          tokensToday={totalTokens(todayTotals)}
-          cacheHitRatePct={cacheHitRate(todayTotals)}
+          plan={plan}
+          spend={spend}
+          tokens={tokens}
+          cacheHitRatePct={cacheHitRate(rangeTotals)}
           quota={quota}
           activeSessions={workingSessions + blockedSessions}
           workingSessions={workingSessions}
@@ -234,6 +289,7 @@ export function UsageView() {
               <table className="w-full border-collapse">
                 <thead>
                   <tr className="border-b border-border/50">
+                    <th className="px-1 py-1.5" aria-hidden="true" />
                     <SortableHeader
                       label="Workspace"
                       active={sort.key === "workspaceLabel"}
@@ -247,6 +303,9 @@ export function UsageView() {
                       onClick={() => toggleSort("accountLabel")}
                     />
                     <th className="px-2 py-1.5 text-left font-mono text-micro tracking-[0.1em] text-muted-foreground uppercase">
+                      Machine
+                    </th>
+                    <th className="px-2 py-1.5 text-left font-mono text-micro tracking-[0.1em] text-muted-foreground uppercase">
                       Model(s)
                     </th>
                     <SortableHeader
@@ -256,13 +315,31 @@ export function UsageView() {
                       onClick={() => toggleSort("tokens")}
                       align="right"
                     />
-                    <SortableHeader
-                      label="Est. cost"
-                      active={sort.key === "cost"}
-                      dir={sort.dir}
-                      onClick={() => toggleSort("cost")}
-                      align="right"
-                    />
+                    <th
+                      className="px-2 py-1.5 text-right"
+                      aria-sort={sort.key === "cost" ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}
+                    >
+                      <div className="flex items-center justify-end gap-1">
+                        <Eyebrow
+                          as="button"
+                          type="button"
+                          tone="field"
+                          onClick={() => toggleSort("cost")}
+                          className="inline-flex flex-row-reverse items-center gap-0.5 rounded-sm hover:text-foreground"
+                        >
+                          Est. cost
+                          {sort.key === "cost" && (sort.dir === "asc" ? <ChevronUp className="size-3" /> : <ChevronDown className="size-3" />)}
+                        </Eyebrow>
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <Info className="size-3 text-subtle-foreground" aria-label="How cost is estimated" />
+                          </TooltipTrigger>
+                          <TooltipContent>
+                            Estimated from public per-token list prices. Excludes web search, tool use, and long-context surcharges.
+                          </TooltipContent>
+                        </Tooltip>
+                      </div>
+                    </th>
                     <SortableHeader
                       label="Messages"
                       active={sort.key === "messages"}
@@ -280,9 +357,32 @@ export function UsageView() {
                 </thead>
                 <tbody>
                   {sortedRows.map((r, i) => (
-                    <SessionLedgerRow key={`${r.sessionId}-${i}`} row={r} />
+                    <SessionLedgerRow
+                      key={`${r.sessionId}-${i}`}
+                      row={r}
+                      plan={plan}
+                      shareOfCost={ledgerTotals.cost > 0 ? r.cost.total / ledgerTotals.cost : 0}
+                    />
                   ))}
                 </tbody>
+                <tfoot className="sticky bottom-0 bg-card">
+                  <tr className="border-t border-border font-semibold">
+                    <td className="px-1 py-1.5" aria-hidden="true" />
+                    <td className="px-2 py-1.5 font-mono text-micro text-muted-foreground uppercase" colSpan={4}>
+                      Total
+                    </td>
+                    <td className="px-2 py-1.5 text-right font-mono text-xs tabular-nums text-foreground">
+                      {fmtTokens(ledgerTotals.tokens)}
+                    </td>
+                    <td className="px-2 py-1.5 text-right font-mono text-xs tabular-nums text-foreground">
+                      {fmtCost(ledgerTotals.cost)}
+                    </td>
+                    <td className="px-2 py-1.5 text-right font-mono text-xs tabular-nums text-foreground">
+                      {ledgerTotals.messages}
+                    </td>
+                    <td className="px-2 py-1.5" aria-hidden="true" />
+                  </tr>
+                </tfoot>
               </table>
             )}
 
@@ -292,11 +392,16 @@ export function UsageView() {
               </p>
             )}
             {pending === 0 && sortedRows.length === 0 && (
-              <p className="px-1 py-3 font-mono text-micro text-subtle-foreground">No usage in this window.</p>
+              <p className="px-1 py-3 font-mono text-micro text-subtle-foreground">
+                {range === "today" ? "No sessions ran today." : `No sessions ran in ${WINDOW_LABELS[range]}.`}
+              </p>
             )}
             {errored > 0 && (
               <p className="px-1 font-mono text-micro text-destructive">
-                {errored} machine{errored > 1 ? "s" : ""} unreachable.
+                Couldn't reach {erroredLabels.join(", ")} — totals below exclude them.{" "}
+                <button type="button" className="underline" onClick={() => resolveMachines(hosts)}>
+                  Retry
+                </button>
               </p>
             )}
           </div>

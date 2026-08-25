@@ -1,7 +1,7 @@
 import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
 
-export type ChipTone = "neutral" | "muted" | "success" | "warning" | "info" | "custom";
+export type ChipTone = "neutral" | "muted" | "success" | "warning" | "danger" | "info" | "custom";
 export type ChipVariant = "outline" | "filled" | "ghost" | "text";
 export type ChipShape = "pill" | "square";
 export type ChipSize = "2xs" | "xs" | "sm" | "md";
@@ -22,6 +22,7 @@ const TONE_TEXT: Record<ChipTone, string> = {
   muted: "text-subtle-foreground",
   success: "text-pulse",
   warning: "text-signal-amber",
+  danger: "text-destructive",
   info: "text-sky",
   custom: "",
 };
@@ -31,12 +32,14 @@ const TONE_BORDER: Record<ChipTone, string> = {
   muted: "border-faint-foreground",
   success: "border-pulse/30",
   warning: "border-signal-amber/30",
+  danger: "border-destructive/30",
   info: "border-sky/30",
   custom: "",
 };
 
 const TONE_FILL: Partial<Record<ChipTone, string>> = {
   warning: "bg-signal-amber-glow font-semibold",
+  danger: "bg-destructive/15 font-semibold",
 };
 
 const VARIANT_PADDING: Record<ChipVariant, string> = {

@@ -51,6 +51,7 @@ beforeEach(() => {
     notifications: DEFAULT_NOTIFICATIONS,
     defaultLaunchOptions: { model: "sonnet", planMode: false },
     telemetryEnabled: false,
+    billingPlan: "apiCredits" as const,
     layout: DEFAULT_LAYOUT,
     loaded: false,
   });
@@ -139,6 +140,7 @@ describe("useSettings.update", () => {
       previewBrowserPath: undefined,
       telemetryEnabled: false,
       lastSeenVersion: undefined,
+      billingPlan: "apiCredits",
       layout: DEFAULT_LAYOUT,
     });
   });
@@ -289,6 +291,26 @@ describe("lastSeenVersion", () => {
     mockGet.mockResolvedValueOnce({ lastSeenVersion: "2.0.15" });
     await useSettings.getState().load();
     expect(useSettings.getState().lastSeenVersion).toBe("2.0.15");
+  });
+});
+
+describe("billingPlan", () => {
+  it("defaults to apiCredits", () => {
+    expect(useSettings.getState().billingPlan).toBe("apiCredits");
+  });
+
+  it("persists billingPlan through update()", async () => {
+    mockSet.mockResolvedValue(undefined);
+    mockSave.mockResolvedValue(undefined);
+    await useSettings.getState().update({ billingPlan: "subscription" });
+    expect(useSettings.getState().billingPlan).toBe("subscription");
+    expect(mockSet).toHaveBeenCalledWith("settings", expect.objectContaining({ billingPlan: "subscription" }));
+  });
+
+  it("restores a saved billingPlan on load()", async () => {
+    mockGet.mockResolvedValueOnce({ billingPlan: "subscription" });
+    await useSettings.getState().load();
+    expect(useSettings.getState().billingPlan).toBe("subscription");
   });
 });
 

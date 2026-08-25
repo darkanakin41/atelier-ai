@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { costFor } from "./modelPricing";
+import { RATE_LIMIT_APPROACHING_PCT, RATE_LIMIT_EXHAUSTED_PCT, type RateLimitLevel } from "./rateLimits";
 
 export type UsageTotals = {
   inputTokens: number;
@@ -20,7 +21,17 @@ export type FileUsage = { sessionId: string | null; days: DayModel[] };
 
 export type UsageStats = { days: DayModel[]; files: FileUsage[] };
 
-export type Window = "today" | "7d" | "30d" | "all";
+// "all" was unbounded and meaningless as a cost figure (#358) — every range
+// now maps to a concrete, comparable span. "month" is calendar-month-to-date
+// (a billing-cycle proxy), not a rolling 30 days.
+export type Window = "today" | "7d" | "30d" | "month";
+
+export const WINDOW_LABELS: Record<Window, string> = {
+  today: "today",
+  "7d": "the last 7 days",
+  "30d": "the last 30 days",
+  month: "this month",
+};
 
 export function readLocalUsage(): Promise<UsageStats> {
   return invoke<UsageStats>("read_local_usage");
@@ -62,15 +73,66 @@ export function isoDate(ms: number): string {
   return `${year}-${month}-${day}`;
 }
 
+function monthStart(ms: number): string {
+  const d = new Date(ms);
+  return isoDate(new Date(d.getFullYear(), d.getMonth(), 1).getTime());
+}
+
 export function filterDays(days: DayModel[], window: Window, now: number): DayModel[] {
-  if (window === "all") return days;
   if (window === "today") {
     const today = isoDate(now);
     return days.filter((d) => d.date === today);
   }
+  if (window === "month") {
+    const cutoff = monthStart(now);
+    return days.filter((d) => d.date >= cutoff);
+  }
   const span = window === "7d" ? 7 : 30;
   const cutoff = isoDate(now - span * 86_400_000);
   return days.filter((d) => d.date >= cutoff);
+}
+
+// The equivalent preceding window for a "vs previous period" delta (#358):
+// yesterday for "today", the same number of calendar days immediately before
+// the current window for "7d"/"30d" (matching filterDays' own inclusive
+// cutoff, which makes "7d" actually span 8 calendar days — today plus the 7
+// before it — so the previous period must span the same 8, not 7), and the
+// same elapsed-days-so-far range one calendar month back for "month" (a
+// delta on day 5 of the month compares against days 1-5 of the previous
+// month, not the whole thing).
+export function previousWindowDays(days: DayModel[], window: Window, now: number): DayModel[] {
+  if (window === "today") {
+    const cutoff = isoDate(now - 86_400_000);
+    return days.filter((d) => d.date === cutoff);
+  }
+  if (window === "month") {
+    const d = new Date(now);
+    const prevMonthEnd = new Date(d.getFullYear(), d.getMonth(), 0);
+    const prevMonthStart = isoDate(new Date(prevMonthEnd.getFullYear(), prevMonthEnd.getMonth(), 1).getTime());
+    // Clamp to the previous month's actual last day — a shorter previous
+    // month (e.g. asking on May 31st about April) must not overflow the
+    // cutoff back into the current window.
+    const cutoffDay = Math.min(d.getDate(), prevMonthEnd.getDate());
+    const prevMonthCutoff = isoDate(new Date(prevMonthEnd.getFullYear(), prevMonthEnd.getMonth(), cutoffDay).getTime());
+    return days.filter((d2) => d2.date >= prevMonthStart && d2.date <= prevMonthCutoff);
+  }
+  const span = window === "7d" ? 7 : 30;
+  const lastDay = isoDate(now - (span + 1) * 86_400_000);
+  const firstDay = isoDate(now - (2 * span + 1) * 86_400_000);
+  return days.filter((d) => d.date >= firstDay && d.date <= lastDay);
+}
+
+export type PeriodDelta = { current: number; previous: number; pctChange: number | null };
+
+// Generic "vs previous period" comparison (#358) — used for both the spend
+// and tokens stat tiles, parameterized by whatever total the caller wants
+// to compare (cost, tokens, …). `pctChange` is null when there's no
+// previous-period baseline to compare against yet.
+export function periodDelta(currentDays: DayModel[], previousDays: DayModel[], metric: (days: DayModel[]) => number): PeriodDelta {
+  const current = metric(currentDays);
+  const previous = metric(previousDays);
+  const pctChange = previous > 0 ? ((current - previous) / previous) * 100 : null;
+  return { current, previous, pctChange };
 }
 
 // Same window filter as filterDays, applied per-file so files with no days
@@ -115,27 +177,29 @@ export function byModel(days: DayModel[]): ModelUsage[] {
   return [...map.entries()].map(([model, totals]) => ({ model, totals })).sort((a, b) => a.model.localeCompare(b.model));
 }
 
-export function costForDays(days: DayModel[]): { total: number; hasUnpriced: boolean } {
+export type CostBreakdown = { total: number; hasUnpriced: boolean; unpricedModels: string[] };
+
+export function costForDays(days: DayModel[]): CostBreakdown {
   let total = 0;
-  let hasUnpriced = false;
+  const unpricedModels: string[] = [];
   for (const m of byModel(days)) {
     const c = costFor(m.model, m.totals);
-    if (c === null) hasUnpriced = true;
+    if (c === null) unpricedModels.push(m.model);
     else total += c;
   }
-  return { total, hasUnpriced };
+  return { total, hasUnpriced: unpricedModels.length > 0, unpricedModels };
 }
 
 // Claude Code exposes no plan/rate-limit API via the local usage files, so
 // "close to the limit" is approximated relative to the user's own recent
-// history: today counts as heavy usage once its token total reaches
-// USAGE_WARNING_THRESHOLD_PCT of the busiest day in the trailing 30 days
-// (today excluded, so a single big day can't chase itself). No history (or
-// no usage yet today) means nothing to compare against, so no warning fires.
-export const USAGE_WARNING_THRESHOLD_PCT = 80;
-
+// history: today's percent-of-peak plays the same role real quota percent
+// does for `rateLimitLevel` (today excluded from the peak, so a single big
+// day can't chase itself). No history (or no usage yet today) means nothing
+// to compare against, so the level stays "ok". There's no known reset time
+// for a heuristic peak, so this can never report "recovering" — only
+// `useUsageWarning`'s real-quota branch can.
 export type UsageWarning = {
-  level: "none" | "warning";
+  level: Exclude<RateLimitLevel, "recovering">;
   percentOfPeak: number;
   todayTokens: number;
   peakTokens: number;
@@ -152,32 +216,39 @@ function peakDayTokens(days: DayModel[]): number {
 export function computeUsageWarning(
   days: DayModel[],
   now: number,
-  thresholdPct: number = USAGE_WARNING_THRESHOLD_PCT,
+  approachingPct: number = RATE_LIMIT_APPROACHING_PCT,
+  exhaustedPct: number = RATE_LIMIT_EXHAUSTED_PCT,
 ): UsageWarning {
   const today = isoDate(now);
   const todayTokens = totalTokens(sumTotals(days.filter((d) => d.date === today)));
   const peakTokens = peakDayTokens(filterDays(days, "30d", now).filter((d) => d.date !== today));
 
   if (todayTokens === 0 || peakTokens === 0) {
-    return { level: "none", percentOfPeak: 0, todayTokens, peakTokens };
+    return { level: "ok", percentOfPeak: 0, todayTokens, peakTokens };
   }
   const percentOfPeak = (todayTokens / peakTokens) * 100;
-  return {
-    level: percentOfPeak >= thresholdPct ? "warning" : "none",
-    percentOfPeak,
-    todayTokens,
-    peakTokens,
-  };
+  const level: UsageWarning["level"] =
+    percentOfPeak >= exhaustedPct ? "exhausted" : percentOfPeak >= approachingPct ? "approaching" : "ok";
+  return { level, percentOfPeak, todayTokens, peakTokens };
 }
+
+// "managed" — resolved through a workspace's managed account (labelById).
+// "machine" — fell through to the OS-level Claude account email for the
+// machine the session ran on (rendered with a "(host default)" suffix).
+// "unknown" — neither was available.
+export type AccountLabelSource = "managed" | "machine" | "unknown";
 
 export type SessionRow = {
   sessionId: string;
   workspaceLabel: string;
   accountLabel: string;
+  accountLabelSource: AccountLabelSource;
+  machineLabel: string;
   models: string[];
   totals: UsageTotals;
-  cost: { total: number; hasUnpriced: boolean };
+  cost: CostBreakdown;
   lastActive: string;
+  days: DayModel[];
 };
 
 export type DayTrend = {
@@ -219,30 +290,6 @@ export function dailyTrend(days: DayModel[], now: number, windowDays = 30): DayT
   return result;
 }
 
-export type SpendComparison = {
-  today: number;
-  avg7d: number;
-  // null when there's no trailing average to compare against yet.
-  pctChange: number | null;
-};
-
-const SPEND_BASELINE_DAYS = 7;
-
-// Compares today's spend against the mean daily spend of the 7 days before
-// today (today itself excluded, so a heavy day can't inflate its own
-// baseline). Divides by the fixed 7-day window, not by however many of those
-// days happen to have usage — a day with none is a real $0 day, not a
-// missing data point, so it must pull the average down rather than being
-// skipped.
-export function spendComparisonToday(days: DayModel[], now: number): SpendComparison {
-  const today = isoDate(now);
-  const todayCost = costForDays(days.filter((d) => d.date === today)).total;
-
-  const baselineDays = filterDays(days, "7d", now).filter((d) => d.date !== today);
-  const avg7d = costForDays(baselineDays).total / SPEND_BASELINE_DAYS;
-  const pctChange = avg7d > 0 ? ((todayCost - avg7d) / avg7d) * 100 : null;
-  return { today: todayCost, avg7d, pctChange };
-}
 
 // `isOther` marks the synthetic trailing bucket — it folds multiple real
 // workspaces together, so it isn't a valid `workspaceLabel` to filter the
@@ -266,30 +313,45 @@ export function workspaceCostRollup(rows: { workspaceLabel: string; cost: { tota
 }
 
 // One row per transcript file (i.e. per Claude session), attributing tokens
-// to the workspace and managed account resolved for that session. Sessions
-// absent from either map (launched outside Atelier, or whose workspace/
-// account has since been removed) render as "Unattributed".
+// to the workspace and account resolved for that session. Sessions absent
+// from the workspace map (launched outside Atelier, or whose workspace has
+// since been removed) render as "Unattributed" for the workspace column.
+//
+// The account column instead falls through a chain (#360): a workspace's
+// managed account label, then the OS-level Claude account email for the
+// machine the session ran on (`machineEmailBySession`), then "Unknown" —
+// never straight to "Unattributed", since a machine email is a real,
+// renderable fact about who ran the session even without a managed account.
 export function sessionRows(
   files: FileUsage[],
   workspaceMap: Record<string, string>,
   accountMap: Record<string, string>,
   accounts: { id: string; label: string }[],
+  machineEmailBySession: Record<string, string> = {},
+  machineLabelBySession: Record<string, string> = {},
 ): SessionRow[] {
   const labelById = new Map(accounts.map((a) => [a.id, a.label]));
   return files.map((f, i) => {
     const workspaceLabel = f.sessionId ? (workspaceMap[f.sessionId] ?? "Unattributed") : "Unattributed";
     const accountId = f.sessionId ? accountMap[f.sessionId] : undefined;
-    const accountLabel = accountId ? (labelById.get(accountId) ?? accountId) : "Unattributed";
+    const managedLabel = accountId ? (labelById.get(accountId) ?? accountId) : undefined;
+    const machineEmail = f.sessionId ? machineEmailBySession[f.sessionId] : undefined;
+    const accountLabel = managedLabel ?? machineEmail ?? "Unknown";
+    const accountLabelSource: AccountLabelSource = managedLabel ? "managed" : machineEmail ? "machine" : "unknown";
+    const machineLabel = (f.sessionId ? machineLabelBySession[f.sessionId] : undefined) ?? "—";
     const models = [...new Set(f.days.map((d) => d.model))].sort();
     const lastActive = f.days.reduce((max, d) => (d.date > max ? d.date : max), "");
     return {
       sessionId: f.sessionId ?? `unattributed-${i}`,
       workspaceLabel,
       accountLabel,
+      accountLabelSource,
+      machineLabel,
       models,
       totals: sumTotals(f.days),
       cost: costForDays(f.days),
       lastActive,
+      days: f.days,
     };
   });
 }
