@@ -87,8 +87,8 @@ export function WorkspaceConfigPanel({ workspaceId, folder, onRun }: Props) {
         run: runDraft.trim() || undefined,
       });
       setEditing(false);
-    } catch {
-      setSaveError("Failed to save. Try again.");
+    } catch (err) {
+      setSaveError(`Couldn't save: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setSaving(false);
     }
@@ -194,7 +194,7 @@ export function WorkspaceConfigPanel({ workspaceId, folder, onRun }: Props) {
               )}
               {runnable.length === 0 ? (
                 <p className={cn("px-3 py-2 font-mono text-micro text-subtle-foreground", CONSOLE_ROW_DIVIDER)}>
-                  No run command configured.
+                  No setup or run command yet.
                 </p>
               ) : (
                 <ul className={cn("flex flex-col", CONSOLE_ROW_DIVIDER)}>

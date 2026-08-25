@@ -38,7 +38,9 @@ beforeEach(() => {
 describe("SshHostsTab", () => {
   it("shows an empty state when no hosts are registered", () => {
     render(<SshHostsTab />);
-    expect(screen.getByText("No remote hosts registered yet.")).toBeInTheDocument();
+    expect(
+      screen.getByText((_, node) => node?.textContent === "No remote machines yet. Import them from ~/.ssh/config, or add one by hand."),
+    ).toBeInTheDocument();
   });
 
   it("lists each registered host", () => {

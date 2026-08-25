@@ -1366,12 +1366,12 @@ describe("workspace pane actions", () => {
     expect(screen.getByRole("button", { name: "Show panel" })).toBeInTheDocument();
   });
 
-  it("shows New session/New terminal session in the empty-pane-tree CTA", () => {
+  it("shows Start agent/New terminal session in the empty-pane-tree CTA", () => {
     mockStore.workspaces = [WORKBENCH];
     mockStore.activeId = WORKBENCH.id;
     mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: undefined, root: null } };
     renderApp();
-    expect(screen.getByText("New session")).toBeInTheDocument();
+    expect(screen.getByText("Start agent")).toBeInTheDocument();
     expect(screen.getByText("New terminal session")).toBeInTheDocument();
   });
 

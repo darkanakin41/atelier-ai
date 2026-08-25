@@ -621,6 +621,6 @@ describe("SettingsScreen — SSH Hosts tab", () => {
   it("renders the SshHostsTab organism when the sshHosts tab is active", () => {
     setupSettings(14);
     renderSettings(vi.fn(), "sshHosts");
-    expect(screen.getByText("No remote hosts registered yet.")).toBeInTheDocument();
+    expect(screen.getByText(/No remote machines yet\./)).toBeInTheDocument();
   });
 });

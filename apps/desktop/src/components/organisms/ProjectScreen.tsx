@@ -20,6 +20,7 @@ import { LaunchControls } from "@/components/molecules/LaunchControls";
 import { WorkspaceSettingsButton } from "@/components/molecules/WorkspaceSettingsButton";
 import { RemoteFolderPicker } from "@/components/RemoteFolderPicker";
 import { ImportWorkspaceButton } from "@/components/atoms/ImportWorkspaceButton";
+import { SshHostDialog } from "@/components/organisms/SshHostDialog";
 import { useProjects } from "@/store/projects";
 import { useWorkspaces } from "@/store/workspaces";
 import { useSshHosts } from "@/store/sshHosts";
@@ -71,6 +72,7 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
   const [newAgentId, setNewAgentId] = useState<AgentId>(project?.defaultAgentId ?? "claude");
   const [envRows, setEnvRows] = useState<EnvRow[]>(() => rowsFromEnv(project?.env));
   const [launchDefaults, setLaunchDefaults] = useState<LaunchOptions>(() => project?.launchDefaults ?? {});
+  const [editingRemoteHost, setEditingRemoteHost] = useState(false);
 
   useEffect(() => {
     setEnvRows(rowsFromEnv(project?.env));
@@ -116,8 +118,10 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
   if (!project) {
     return (
       <div className="flex h-full w-full flex-col items-center justify-center gap-3">
-        <p className="font-mono text-xs text-muted-foreground">Project not found.</p>
-        <Button variant="outline" size="sm" onClick={onClose}>Back</Button>
+        <p className="font-mono text-xs text-muted-foreground">
+          This project no longer exists — it may have been deleted.
+        </p>
+        <Button variant="outline" size="sm" onClick={onClose}>Back to dashboard</Button>
       </div>
     );
   }
@@ -143,10 +147,16 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
     );
   }
 
+  function selectNewWorkspaceFolder(folder: string) {
+    setNewFolder(folder);
+    if (!newNameTouched) setNewName(basename(folder));
+  }
+
   async function pickLocalFolder() {
     const result = await open({ directory: true, multiple: false });
     if (typeof result !== "string") return;
     await addFolder(proj.id, result);
+    if (creatingWorkspace) selectNewWorkspaceFolder(result);
   }
 
   async function commitRemoteFolder() {
@@ -155,6 +165,7 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
     // project is left untouched instead of stranded as "remote, no folders".
     await addFolder(proj.id, remoteFolderDraft);
     if (!proj.host && pendingHost) await updateProject(proj.id, { host: pendingHost });
+    if (creatingWorkspace) selectNewWorkspaceFolder(remoteFolderDraft);
     setAddingFolder(false);
     setRemoteFolderDraft("");
     setPendingHost(undefined);
@@ -229,6 +240,11 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
   return (
     <div className="flex h-full w-full flex-col overflow-y-auto px-12 py-10">
       {confirmDialogJsx}
+      <SshHostDialog
+        open={editingRemoteHost}
+        onOpenChange={setEditingRemoteHost}
+        host={sshHosts.find((h) => h.alias === remoteHost)}
+      />
       <Eyebrow as="h1" className="sr-only">{proj.name}</Eyebrow>
       <Eyebrow
         as="button"
@@ -279,6 +295,11 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
                 </Tooltip>
               </div>
             ))}
+            {proj.folders.length === 0 && (
+              <p className="font-mono text-micro text-subtle-foreground">
+                No folders yet. Add the repo you want the agent to work in.
+              </p>
+            )}
             {proj.folders.length === 0 && !proj.host && !addingFolder ? (
               <div className="flex flex-col gap-1.5">
                 <AddFolderButton label="Add local folder…" onClick={() => void pickLocalFolder()} />
@@ -292,7 +313,12 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
               </div>
             ) : addingFolder && remoteHost ? (
               <div className="flex flex-col gap-2">
-                <RemoteFolderPicker host={remoteHost} value={remoteFolderDraft} onChange={setRemoteFolderDraft} />
+                <RemoteFolderPicker
+                  host={remoteHost}
+                  value={remoteFolderDraft}
+                  onChange={setRemoteFolderDraft}
+                  onEditHost={() => setEditingRemoteHost(true)}
+                />
                 <div className="flex gap-1.5">
                   <Button size="sm" disabled={!remoteFolderDraft} onClick={() => void commitRemoteFolder()}>
                     Add
@@ -367,7 +393,10 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
             >
               <FormRow label="FOLDER" htmlFor="project-new-workspace-folder">
                 {project.folders.length === 0 ? (
-                  <p className="font-mono text-micro text-muted-foreground">Add a folder above first.</p>
+                  <AddFolderButton
+                    label="Add a folder…"
+                    onClick={() => (proj.host ? setAddingFolder(true) : void pickLocalFolder())}
+                  />
                 ) : (
                   <Select
                     value={newFolder}
@@ -414,6 +443,12 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
             </div>
           )}
 
+          {workspaces.length === 0 && !creatingWorkspace && (
+            <p className="font-mono text-micro text-subtle-foreground">
+              No workspaces yet — a workspace is one folder plus one agent.
+            </p>
+          )}
+
           <ul className="flex flex-col gap-1">
             {workspaces.map((ws) => (
               <li key={ws.id} className="group/ws-row flex w-full items-center gap-1">
@@ -441,7 +476,7 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
         <section className="flex flex-col gap-2">
           <Eyebrow as="h2" tone="section">Recent</Eyebrow>
           {recentHistory.length === 0 ? (
-            <p className="font-mono text-micro text-subtle-foreground">No history yet.</p>
+            <p className="font-mono text-micro text-subtle-foreground">Workspaces you open show up here.</p>
           ) : (
             <ul className="flex flex-col">
               {recentHistory.map((entry, i) => (

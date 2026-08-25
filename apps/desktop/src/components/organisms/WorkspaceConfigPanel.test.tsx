@@ -53,7 +53,7 @@ describe("WorkspaceConfigPanel", () => {
   it("shows an empty state when no run command is configured", () => {
     setWorkspace({ id: "ws-1", configMigrated: true });
     render(<WorkspaceConfigPanel workspaceId="ws-1" folder="/repo" onRun={vi.fn()} />);
-    expect(screen.getByText(/no run command configured/i)).toBeInTheDocument();
+    expect(screen.getByText(/no setup or run command yet/i)).toBeInTheDocument();
   });
 
   it("renders Setup and Run buttons and env vars when configured", () => {
@@ -172,7 +172,7 @@ describe("WorkspaceConfigPanel", () => {
     fireEvent.change(screen.getByLabelText(/run command/i), { target: { value: "npm run dev" } });
     fireEvent.click(screen.getByRole("button", { name: /save/i }));
 
-    expect(await screen.findByText(/failed to save/i)).toBeInTheDocument();
+    expect(await screen.findByText(/couldn't save: disk full/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/run command/i)).toBeInTheDocument();
   });
 

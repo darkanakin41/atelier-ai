@@ -45,20 +45,36 @@ export function SshHostsTab() {
         <Eyebrow tone="section">
           SSH Hosts
         </Eyebrow>
-        <div className="flex gap-1.5">
-          <Button variant="outline" size="xs" onClick={() => setImportOpen(true)}>
-            <Download className="size-3" />
-            Import from SSH config
-          </Button>
-          <Button variant="outline" size="xs" onClick={openAdd}>
-            <Plus className="size-3" />
-            Add host
-          </Button>
-        </div>
+        {hosts.length > 0 && (
+          <div className="flex gap-1.5">
+            <Button variant="outline" size="xs" onClick={() => setImportOpen(true)}>
+              <Download className="size-3" />
+              Import from SSH config
+            </Button>
+            <Button variant="outline" size="xs" onClick={openAdd}>
+              <Plus className="size-3" />
+              Add host
+            </Button>
+          </div>
+        )}
       </div>
 
       {hosts.length === 0 ? (
-        <p className="font-mono text-micro text-subtle-foreground">No remote hosts registered yet.</p>
+        <div className="flex flex-col items-start gap-2">
+          <p className="font-mono text-micro text-subtle-foreground">
+            No remote machines yet. Import them from <code>~/.ssh/config</code>, or add one by hand.
+          </p>
+          <div className="flex gap-1.5">
+            <Button variant="outline" size="xs" onClick={() => setImportOpen(true)}>
+              <Download className="size-3" />
+              Import from SSH config
+            </Button>
+            <Button variant="outline" size="xs" onClick={openAdd}>
+              <Plus className="size-3" />
+              Add host
+            </Button>
+          </div>
+        </div>
       ) : (
         <div className="flex flex-col gap-1.5">
           {hosts.map((h) => (

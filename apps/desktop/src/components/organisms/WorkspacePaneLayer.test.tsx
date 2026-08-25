@@ -369,14 +369,14 @@ describe("WorkspacePaneLayer", () => {
   describe("empty state", () => {
     const empty = { activeSessionId: "", root: null };
 
-    it("shows the no-sessions message", () => {
+    it("shows a ready-to-start message naming the workspace's folder", () => {
       const { getByText } = render(<WorkspacePaneLayer {...baseProps} layout={empty} />);
-      expect(getByText("No active sessions")).toBeInTheDocument();
+      expect(getByText("Ready. Start Claude Code in tmp.")).toBeInTheDocument();
     });
 
     it("launches an agent or terminal session from the empty-state buttons when launchable", () => {
       const { getByText } = render(<WorkspacePaneLayer {...baseProps} layout={empty} />);
-      fireEvent.click(getByText("New session"));
+      fireEvent.click(getByText("Start agent"));
       expect(baseProps.launchAgentSession).toHaveBeenCalledWith("ws1");
       fireEvent.click(getByText("New terminal session"));
       expect(mockWorkspacesStore.addTerminalSession).toHaveBeenCalledWith("ws1");

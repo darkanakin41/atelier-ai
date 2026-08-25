@@ -58,7 +58,7 @@ describe("RemoteFolderPicker", () => {
     invoke.mockRejectedValueOnce(new Error("connection refused"));
     render(<RemoteFolderPicker host="prod" value="" onChange={vi.fn()} />);
 
-    expect(await screen.findByText("Error: connection refused")).toBeInTheDocument();
+    expect(await screen.findByText("Can't reach prod.")).toBeInTheDocument();
     const retryButton = screen.getByRole("button", { name: "Retry" });
 
     invoke.mockResolvedValueOnce(["projects"]);
@@ -66,6 +66,33 @@ describe("RemoteFolderPicker", () => {
 
     expect(await screen.findByText("projects")).toBeInTheDocument();
     expect(invoke).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the raw stderr behind a Details disclosure", async () => {
+    invoke.mockRejectedValueOnce(new Error("connection refused"));
+    render(<RemoteFolderPicker host="prod" value="" onChange={vi.fn()} />);
+
+    expect(await screen.findByText("Can't reach prod.")).toBeInTheDocument();
+    expect(screen.getByText("Details")).toBeInTheDocument();
+    expect(screen.getByText("Error: connection refused")).toBeInTheDocument();
+  });
+
+  it("shows an Edit host… button that calls onEditHost when provided", async () => {
+    invoke.mockRejectedValueOnce(new Error("connection refused"));
+    const onEditHost = vi.fn();
+    render(<RemoteFolderPicker host="prod" value="" onChange={vi.fn()} onEditHost={onEditHost} />);
+
+    const editButton = await screen.findByRole("button", { name: "Edit host…" });
+    await userEvent.click(editButton);
+    expect(onEditHost).toHaveBeenCalled();
+  });
+
+  it("does not show an Edit host… button when onEditHost is not provided", async () => {
+    invoke.mockRejectedValueOnce(new Error("connection refused"));
+    render(<RemoteFolderPicker host="prod" value="" onChange={vi.fn()} />);
+
+    await screen.findByText("Can't reach prod.");
+    expect(screen.queryByRole("button", { name: "Edit host…" })).not.toBeInTheDocument();
   });
 
   it("resets the keyboard selection back to the first entry after a retry", async () => {
@@ -191,7 +218,7 @@ describe("RemoteFolderPicker", () => {
     render(<RemoteFolderPicker host="box" value="" onChange={vi.fn()} />);
 
     expect(screen.getByRole("button", { name: "Use this folder" })).toBeDisabled();
-    await waitFor(() => expect(screen.getByText("Error: boom")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("Can't reach box.")).toBeInTheDocument());
     expect(screen.getByRole("button", { name: "Use this folder" })).toBeDisabled();
   });
 
@@ -216,8 +243,15 @@ describe("RemoteFolderPicker", () => {
   it("does not show a '..' entry at the home directory", async () => {
     invoke.mockResolvedValue([]);
     render(<RemoteFolderPicker host="box" value="~" onChange={vi.fn()} />);
-    await waitFor(() => expect(screen.getByText("no subdirectories")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("This folder is empty.")).toBeInTheDocument());
     expect(screen.queryByRole("button", { name: ".." })).not.toBeInTheDocument();
+  });
+
+  it("shows a permission-denied hint instead of the empty-folder text when the listing error mentions it", async () => {
+    invoke.mockRejectedValueOnce(new Error("Permission denied (publickey)."));
+    render(<RemoteFolderPicker host="box" value="~" onChange={vi.fn()} />);
+    expect(await screen.findByText("Permission denied — you can't list this folder as this user.")).toBeInTheDocument();
+    expect(screen.queryByText("This folder is empty.")).not.toBeInTheDocument();
   });
 
   it("shows a '..' entry once below the home directory and ascends via it", async () => {

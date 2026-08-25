@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Eyebrow } from "@/components/atoms/Eyebrow";
 import { PaneTreeView } from "@/components/organisms/PaneTreeView";
 import { SessionPane } from "@/components/SessionPane";
+import { basename } from "@/lib/basename";
 import { collectLeaves } from "@/lib/paneTree";
 import { deriveSessionTitle } from "@/lib/sessionTitle";
 import { remoteStatusFilePath } from "@/lib/statusFile";
@@ -92,11 +93,11 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
         {!layout.root ? (
           <div className="flex h-full w-full flex-col items-center justify-center gap-4">
             <p className="font-mono text-xs tracking-widest text-subtle-foreground uppercase">
-              No active sessions
+              {`Ready. Start Claude Code in ${basename(ws.folder)}.`}
             </p>
             <div className="flex items-center gap-2">
-              <Button variant="outline" size="sm" onClick={() => void launchAgentSession(wsId)}>
-                <Plus className="size-3.5" /> New session
+              <Button size="sm" onClick={() => void launchAgentSession(wsId)}>
+                <Plus className="size-3.5" /> Start agent
               </Button>
               <Button variant="outline" size="sm" onClick={() => addTerminalSession(wsId)}>
                 <SquareTerminal className="size-3.5" /> New terminal session

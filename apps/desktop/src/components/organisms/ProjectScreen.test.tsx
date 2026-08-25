@@ -79,7 +79,14 @@ const DEFAULT_PROPS = { projectId: "p1", onClose: vi.fn(), onOpenWorkspace: vi.f
 describe("ProjectScreen", () => {
   it("shows a not-found state for an unknown project id", () => {
     render(<ProjectScreen {...DEFAULT_PROPS} projectId="missing" />);
-    expect(screen.getByText("Project not found.")).toBeInTheDocument();
+    expect(screen.getByText("This project no longer exists — it may have been deleted.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Back to dashboard" })).toBeInTheDocument();
+  });
+
+  it("returns to the dashboard from the not-found state", () => {
+    render(<ProjectScreen {...DEFAULT_PROPS} projectId="missing" />);
+    fireEvent.click(screen.getByRole("button", { name: "Back to dashboard" }));
+    expect(DEFAULT_PROPS.onClose).toHaveBeenCalled();
   });
 
   it("renders the project's name, host, and folders", () => {
@@ -348,9 +355,9 @@ describe("ProjectScreen", () => {
     expect(screen.getByLabelText("NAME")).toHaveFocus();
   });
 
-  it("shows 'No history yet.' when there is no recent history for the project", () => {
+  it("shows a recent-history hint when there is no recent history for the project", () => {
     render(<ProjectScreen {...DEFAULT_PROPS} />);
-    expect(screen.getByText("No history yet.")).toBeInTheDocument();
+    expect(screen.getByText("Workspaces you open show up here.")).toBeInTheDocument();
   });
 
   it("lists only history entries belonging to this project", () => {
@@ -382,12 +389,47 @@ describe("ProjectScreen", () => {
     await waitFor(() => expect(DEFAULT_PROPS.onOpenWorkspace).toHaveBeenCalledWith("ws-new"));
   });
 
-  it("shows a hint instead of a folder picker when the project has no folders", async () => {
+  it("shows an inline add-folder button instead of a folder picker when the project has no folders", async () => {
+    mockOpenDialog.mockResolvedValue("/repo/picked");
     mockProjectsState.projects = [{ id: "p1", name: "Empty", folders: [], defaultAgentId: "claude" }];
     const user = userEvent.setup();
     render(<ProjectScreen {...DEFAULT_PROPS} />);
     await user.click(screen.getByText("New workspace"));
-    expect(screen.getByText("Add a folder above first.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Add a folder…" }));
+    await waitFor(() => expect(mockProjectsState.addFolder).toHaveBeenCalledWith("p1", "/repo/picked"));
+  });
+
+  it("selects the newly added folder in the new-workspace form once picked from the inline button", async () => {
+    mockOpenDialog.mockResolvedValue("/repo/picked");
+    mockProjectsState.projects = [{ id: "p1", name: "Empty", folders: [], defaultAgentId: "claude" }];
+    const user = userEvent.setup();
+    const { rerender } = render(<ProjectScreen {...DEFAULT_PROPS} />);
+    await user.click(screen.getByText("New workspace"));
+    await user.click(screen.getByRole("button", { name: "Add a folder…" }));
+    await waitFor(() => expect(mockProjectsState.addFolder).toHaveBeenCalledWith("p1", "/repo/picked"));
+
+    mockProjectsState.projects = [{ id: "p1", name: "Empty", folders: ["/repo/picked"], defaultAgentId: "claude" }];
+    rerender(<ProjectScreen {...DEFAULT_PROPS} />);
+
+    expect(screen.getByRole("combobox", { name: "FOLDER" })).toBeInTheDocument();
+    expect(screen.getByLabelText("NAME")).toHaveValue("picked");
+  });
+
+  it("shows an empty-folders hint when the project has no folders", () => {
+    mockProjectsState.projects = [{ id: "p1", name: "Empty", folders: [], defaultAgentId: "claude" }];
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+    expect(screen.getByText("No folders yet. Add the repo you want the agent to work in.")).toBeInTheDocument();
+  });
+
+  it("shows an empty-workspaces hint when the project has no workspaces", () => {
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+    expect(screen.getByText("No workspaces yet — a workspace is one folder plus one agent.")).toBeInTheDocument();
+  });
+
+  it("hides the empty-workspaces hint once a workspace exists", () => {
+    mockWorkspacesState.workspaces = [{ id: "ws-1", name: "Main", folder: "/repo/atelier", projectId: "p1" }];
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+    expect(screen.queryByText("No workspaces yet — a workspace is one folder plus one agent.")).not.toBeInTheDocument();
   });
 
   it("offers a local folder and a per-host folder choice when the project has no folders and no host yet", () => {
@@ -418,6 +460,22 @@ describe("ProjectScreen", () => {
     await user.click(screen.getByText("Add"));
     await waitFor(() => expect(mockProjectsState.update).toHaveBeenCalledWith("p1", { host: "prod" }));
     expect(mockProjectsState.addFolder).toHaveBeenCalledWith("p1", "~");
+  });
+
+  it("opens the SSH host dialog for the current remote host from the folder picker's error state", async () => {
+    mockProjectsState.projects = [
+      { id: "p1", name: "Remote", host: "prod", folders: ["/remote/one"], defaultAgentId: "claude" },
+    ];
+    useSshHosts.setState({ hosts: [{ alias: "prod", hostname: "10.0.0.1" }] });
+    mockInvoke.mockRejectedValue(new Error("Connection refused"));
+    const user = userEvent.setup();
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+
+    await user.click(screen.getByText("Add folder…"));
+    await screen.findByText("Can't reach prod.");
+
+    await user.click(screen.getByRole("button", { name: "Edit host…" }));
+    expect(await screen.findByRole("dialog")).toHaveTextContent("Edit host");
   });
 
   it("adds a second folder to an already-remote project without re-persisting its host", async () => {
