@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { getPersisted, setPersisted } from "@/lib/lazyStorePersist";
 import { omitKey } from "@/lib/omitKey";
 import { resolveLaunchOptions, type AgentId, type LaunchOptions } from "@/lib/agents";
+import { resolveInheritedLaunchDefaults } from "@/lib/resolveInheritedConfig";
 import { useRecentFiles } from "./recentFiles";
 import { useSettings } from "./settings";
 import { useProjects } from "./projects";
@@ -579,7 +580,9 @@ function spawnSession(
     const layout = s.layouts[workspaceId];
     if (!layout) return s;
     const ws = s.workspaces.find((w) => w.id === workspaceId);
-    const launchOptions = kind === "agent" ? resolveLaunchOptions(ws?.launchDefaults, override) : undefined;
+    const project = ws ? useProjects.getState().projects.find((p) => p.id === ws.projectId) : undefined;
+    const effectiveDefaults = resolveInheritedLaunchDefaults(project?.launchDefaults, ws?.launchDefaults);
+    const launchOptions = kind === "agent" ? resolveLaunchOptions(effectiveDefaults, override) : undefined;
     const session = makeSession(kind, launchOptions, initialPrompt);
     const root: PaneNode = splitOrSeed(layout, resolveAnchor(layout), direction, session);
     nextWorkspaces = s.workspaces.map((w) =>

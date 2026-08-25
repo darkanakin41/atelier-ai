@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { toast } from "sonner";
 import { ArrowLeft, X, Plus, Trash2 } from "lucide-react";
@@ -15,6 +15,8 @@ import { AgentPicker } from "@/components/molecules/AgentPicker";
 import { RecentCard } from "@/components/molecules/RecentCard";
 import { AddFolderButton } from "@/components/molecules/AddFolderButton";
 import { GitRepoBadge } from "@/components/molecules/GitRepoBadge";
+import { EnvVarEditor } from "@/components/molecules/EnvVarEditor";
+import { LaunchControls } from "@/components/molecules/LaunchControls";
 import { RemoteFolderPicker } from "@/components/RemoteFolderPicker";
 import { ImportWorkspaceButton } from "@/components/atoms/ImportWorkspaceButton";
 import { useProjects } from "@/store/projects";
@@ -27,7 +29,8 @@ import { useRecentHistory } from "@/lib/useRecentHistory";
 import { runWithToast } from "@/lib/runWithToast";
 import { useAsyncList } from "@/lib/useAsyncList";
 import { readGitRepoInfo, type GitRepoInfo, type GitWorktreeInfo } from "@/lib/gitRepoInfo";
-import type { AgentId } from "@/lib/agents";
+import { rowsFromEnv, envFromRows, type EnvRow } from "@/lib/envRows";
+import type { AgentId, LaunchOptions } from "@/lib/agents";
 
 type Props = {
   projectId: string;
@@ -64,6 +67,17 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
   const [newName, setNewName] = useState("");
   const [newNameTouched, setNewNameTouched] = useState(false);
   const [newAgentId, setNewAgentId] = useState<AgentId>(project?.defaultAgentId ?? "claude");
+  const [envRows, setEnvRows] = useState<EnvRow[]>(() => rowsFromEnv(project?.env));
+  const [launchDefaults, setLaunchDefaults] = useState<LaunchOptions>(() => project?.launchDefaults ?? {});
+
+  useEffect(() => {
+    setEnvRows(rowsFromEnv(project?.env));
+    setLaunchDefaults(project?.launchDefaults ?? {});
+    // Only reset the drafts when switching to a different project — not on
+    // every store update, or a user's in-progress edit would be clobbered by
+    // the round-trip through updateProject below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectId]);
 
   useEscapeToClose(onClose);
 
@@ -175,6 +189,17 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
     }
     const deleted = await runWithToast(() => removeProject(proj.id), "Project deleted", "Could not delete project");
     if (deleted) onClose();
+  }
+
+  async function saveEnv(rows: EnvRow[]) {
+    setEnvRows(rows);
+    const env = envFromRows(rows);
+    await updateProject(proj.id, { env: Object.keys(env).length ? env : undefined });
+  }
+
+  async function saveLaunchDefaults(next: LaunchOptions) {
+    setLaunchDefaults(next);
+    await updateProject(proj.id, { launchDefaults: next });
   }
 
   async function launchNewWorkspace() {
@@ -295,6 +320,22 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
             onSelect={(id) => void updateProject(project.id, { defaultAgentId: id })}
             aria-labelledby="project-default-agent-heading"
           />
+        </section>
+
+        <section className="flex flex-col gap-2">
+          <Eyebrow as="h2" tone="section">Environment variables</Eyebrow>
+          <p className="font-mono text-micro text-muted-foreground">
+            Inherited by every workspace in this project — a workspace's own variables override these.
+          </p>
+          <EnvVarEditor rows={envRows} onChange={(rows) => void saveEnv(rows)} />
+        </section>
+
+        <section className="flex flex-col gap-2">
+          <Eyebrow as="h2" tone="section">Launch defaults</Eyebrow>
+          <p className="font-mono text-micro text-muted-foreground">
+            Inherited by every workspace in this project — a workspace's own launch defaults override these.
+          </p>
+          <LaunchControls agentId={proj.defaultAgentId} value={launchDefaults} onChange={(next) => void saveLaunchDefaults(next)} />
         </section>
 
         <section className="flex flex-col gap-2">

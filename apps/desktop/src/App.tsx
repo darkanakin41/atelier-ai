@@ -53,6 +53,7 @@ import { StatusBar } from "@/components/atoms/StatusBar";
 import { useWorkspaces, useActiveWorkspace, useActiveLayout, useBlockedSessionCount, collectBlockedQueue } from "@/store/workspaces";
 import { useAnnouncer } from "@/store/announcer";
 import { useProjects } from "@/store/projects";
+import { resolveInheritedLaunchDefaults } from "@/lib/resolveInheritedConfig";
 import { useSettings } from "@/store/settings";
 import { useClaudeAccounts } from "@/store/claudeAccounts";
 import { useActiveAccountLabel } from "@/lib/useActiveAccountLabel";
@@ -721,7 +722,7 @@ function App() {
                   {activeId && (
                     <LaunchPopover
                       agentId={toolbarWorkspace.agentId}
-                      defaults={toolbarWorkspace.launchDefaults ?? {}}
+                      defaults={resolveInheritedLaunchDefaults(activeWorkspaceProject?.launchDefaults, toolbarWorkspace.launchDefaults)}
                       onLaunch={(opts) => void launchAgentSession(activeId, opts)}
                       onSaveDefault={(opts) => updateLaunchDefaults(activeId, opts)}
                     />
