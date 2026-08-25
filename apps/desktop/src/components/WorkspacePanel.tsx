@@ -62,7 +62,10 @@ const TABS: PaneTab[] = [
   { id: "files", glyph: "/" },
   { id: "skills", glyph: "*" },
   { id: "diff", glyph: "±" },
-  { id: "preview", glyph: "◎" },
+  // Label overridden to "browser" (#336): the tab is an honest remote control for an
+  // external CDP-driven browser window, not an in-app preview — the internal "preview"
+  // id stays put so it doesn't cascade through every Tab/store/event usage below.
+  { id: "preview", glyph: "◎", label: "browser" },
 ];
 
 type Props = {
@@ -634,6 +637,7 @@ export function WorkspacePanel({
           url={previewUrl}
           detectedUrl={previewDetectedUrl}
           remoteHost={remoteHost}
+          isActive={activeTab === "preview"}
           onOpenUrl={(url) => openPreviewPane(workspaceId, url)}
         />
       </div>

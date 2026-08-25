@@ -1100,7 +1100,7 @@ describe("CommandPalette", () => {
       expect(screen.queryByText("Pin workspace")).not.toBeInTheDocument();
       expect(screen.queryByText("Mute notifications")).not.toBeInTheDocument();
       expect(screen.queryByText("Export workspace…")).not.toBeInTheDocument();
-      expect(screen.queryByText("Open preview pane")).not.toBeInTheDocument();
+      expect(screen.queryByText("Open browser pane")).not.toBeInTheDocument();
     });
 
     it("shows Pin workspace when the active workspace is not pinned, and toggles it on click", async () => {
@@ -1135,7 +1135,7 @@ describe("CommandPalette", () => {
     it("opens the preview pane for the active workspace", async () => {
       const ws = makeWorkspace({ id: "ws-1" });
       await act(async () => { render(<CommandPalette {...DEFAULT_PROPS} activeWorkspace={ws} />); });
-      fireEvent.click(screen.getByText("Open preview pane"));
+      fireEvent.click(screen.getByText("Open browser pane"));
       expect(mockState.revealPanel).toHaveBeenCalledWith("ws-1");
       expect(mockState.openPreviewPane).toHaveBeenCalledWith("ws-1");
     });

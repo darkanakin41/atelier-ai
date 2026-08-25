@@ -7,6 +7,9 @@ export type PaneTab = {
   id: string;
   glyph: string;
   badge?: number;
+  // Overrides the displayed text when it must differ from `id` (e.g. an internal id
+  // kept stable for existing state/wiring while the user-facing label changes, #336).
+  label?: string;
 };
 
 type Props = {
@@ -58,7 +61,8 @@ export function PaneTabRail({ tabs, activeTab, onSelect, utility, collapsed }: P
     >
       {tabs.map((tab) => {
         const active = tab.id === activeTab;
-        const collapsedLabel = tab.badge ? `${tab.id}, ${tab.badge} changed` : tab.id;
+        const displayLabel = tab.label ?? tab.id;
+        const collapsedLabel = tab.badge ? `${displayLabel}, ${tab.badge} changed` : displayLabel;
         const button = (
           <button
             key={tab.id}
@@ -87,7 +91,7 @@ export function PaneTabRail({ tabs, activeTab, onSelect, utility, collapsed }: P
             >
               {tab.glyph}
             </span>
-            {!collapsed && <span className="truncate">{tab.id}</span>}
+            {!collapsed && <span className="truncate">{displayLabel}</span>}
             {!!tab.badge && (
               <Chip
                 data-testid="pane-tab-badge"

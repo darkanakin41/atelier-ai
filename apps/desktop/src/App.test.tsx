@@ -1243,7 +1243,7 @@ describe("workspace pane actions", () => {
     mockStore.activeId = WORKBENCH.id;
     mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
     renderApp();
-    expect(screen.getByRole("button", { name: "Open preview pane" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open browser pane" })).toBeInTheDocument();
   });
 
   it("clicking the preview pane button opens a preview pane for the active workspace", () => {
@@ -1252,7 +1252,7 @@ describe("workspace pane actions", () => {
     mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
     renderApp();
 
-    fireEvent.click(screen.getByRole("button", { name: "Open preview pane" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open browser pane" }));
 
     expect(mockStore.openPreviewPane).toHaveBeenCalledWith(WORKBENCH.id);
   });
@@ -1263,7 +1263,7 @@ describe("workspace pane actions", () => {
     mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
     renderApp();
 
-    fireEvent.click(screen.getByRole("button", { name: "Open preview pane" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open browser pane" }));
 
     expect(mockStore.revealPanel).toHaveBeenCalledWith(WORKBENCH.id);
   });

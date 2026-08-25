@@ -241,6 +241,8 @@ pub fn run() {
             commands::preview::preview_forward,
             commands::preview::preview_reload,
             commands::preview::preview_grab_set_armed,
+            commands::preview::preview_bring_to_front,
+            commands::preview::preview_thumbnail,
             commands::preview::detect_edge_path,
             commands::scrollback::scrollback_read,
             commands::scrollback::scrollback_clear,

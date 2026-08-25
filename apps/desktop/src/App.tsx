@@ -731,7 +731,7 @@ function App() {
                       <IconButton
                         size="lg"
                         icon={Globe}
-                        label="Open preview pane"
+                        label="Open browser pane"
                         onClick={() => {
                           if (!activeId) return;
                           revealPanel(activeId);
@@ -739,7 +739,7 @@ function App() {
                         }}
                       />
                     </TooltipTrigger>
-                    <TooltipContent>Open preview pane</TooltipContent>
+                    <TooltipContent>Open browser pane</TooltipContent>
                   </Tooltip>
                 </>
               )}

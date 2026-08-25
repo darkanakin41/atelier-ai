@@ -907,4 +907,95 @@ describe("PreviewPaneBody", () => {
       expect(mockInvoke).not.toHaveBeenCalledWith("preview_ssh_forward_close", { id: "pane-b" });
     });
   });
+
+  describe("honest remote control (#336)", () => {
+    it("labels the primary action button 'Grab (G)'", () => {
+      render(<PreviewPaneBody {...baseProps} />);
+      const btn = screen.getByRole("button", { name: /enter grab mode/i });
+      expect(btn).toHaveTextContent("Grab (G)");
+    });
+
+    it("does not show a Bring window to front button before the preview is connected", () => {
+      mockInvoke.mockReturnValueOnce(new Promise(() => {}));
+      render(<PreviewPaneBody {...baseProps} />);
+      expect(screen.queryByRole("button", { name: /bring window to front/i })).not.toBeInTheDocument();
+    });
+
+    it("shows a Bring window to front button once connected and invokes preview_bring_to_front scoped by paneId", async () => {
+      render(<PreviewPaneBody {...baseProps} />);
+      await waitFor(() => expect(screen.getByText(/connected/i)).toBeInTheDocument());
+
+      fireEvent.click(screen.getByRole("button", { name: /bring window to front/i }));
+
+      expect(mockInvoke).toHaveBeenCalledWith("preview_bring_to_front", { paneId: "s1" });
+    });
+
+    it("surfaces a bring-to-front failure via the error banner", async () => {
+      render(<PreviewPaneBody {...baseProps} />);
+      await waitFor(() => expect(screen.getByText(/connected/i)).toBeInTheDocument());
+      mockInvoke.mockImplementation((cmd: string) =>
+        cmd === "preview_bring_to_front" ? Promise.reject("no such target") : Promise.resolve(undefined),
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: /bring window to front/i }));
+
+      await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("no such target"));
+    });
+
+    it("shows a fallback message and no thumbnail before a frame is captured", () => {
+      render(<PreviewPaneBody {...baseProps} />);
+      expect(screen.queryByRole("img", { name: /last captured frame/i })).not.toBeInTheDocument();
+      expect(screen.getByText(/separate browser window/i)).toBeInTheDocument();
+    });
+
+    it("renders the captured thumbnail once preview_thumbnail resolves a data url", async () => {
+      mockInvoke.mockImplementation((cmd: string) =>
+        cmd === "preview_thumbnail" ? Promise.resolve("data:image/png;base64,abc123") : Promise.resolve(undefined),
+      );
+      render(<PreviewPaneBody {...baseProps} />);
+
+      const img = await screen.findByRole("img", { name: /last captured frame/i });
+      expect(img).toHaveAttribute("src", "data:image/png;base64,abc123");
+      expect(screen.queryByText(/separate browser window/i)).not.toBeInTheDocument();
+    });
+
+    describe("'G' grab shortcut", () => {
+      it("toggles grab mode when the pane is active and no field has focus", async () => {
+        render(<PreviewPaneBody {...baseProps} />);
+        await waitFor(() => expect(screen.getByText(/connected/i)).toBeInTheDocument());
+
+        fireEvent.keyDown(window, { key: "g" });
+
+        expect(mockInvoke).toHaveBeenCalledWith("preview_grab_set_armed", { paneId: "s1", armed: true });
+      });
+
+      it("does nothing while the pane is not the active tab", async () => {
+        render(<PreviewPaneBody {...baseProps} isActive={false} />);
+        await waitFor(() => expect(screen.getByText(/connected/i)).toBeInTheDocument());
+
+        fireEvent.keyDown(window, { key: "g" });
+
+        expect(mockInvoke).not.toHaveBeenCalledWith("preview_grab_set_armed", expect.anything());
+      });
+
+      it("does nothing while typing in the URL input", async () => {
+        render(<PreviewPaneBody {...baseProps} />);
+        await waitFor(() => expect(screen.getByText(/connected/i)).toBeInTheDocument());
+        const input = screen.getByRole("textbox", { name: /preview url/i });
+
+        fireEvent.keyDown(input, { key: "g" });
+
+        expect(mockInvoke).not.toHaveBeenCalledWith("preview_grab_set_armed", expect.anything());
+      });
+
+      it("does nothing when combined with a modifier key", async () => {
+        render(<PreviewPaneBody {...baseProps} />);
+        await waitFor(() => expect(screen.getByText(/connected/i)).toBeInTheDocument());
+
+        fireEvent.keyDown(window, { key: "g", ctrlKey: true });
+
+        expect(mockInvoke).not.toHaveBeenCalledWith("preview_grab_set_armed", expect.anything());
+      });
+    });
+  });
 });
