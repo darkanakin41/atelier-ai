@@ -12,6 +12,10 @@ type WorkspaceCommandContext = {
   // lib/multiRootContext.ts) — only used when folders.length > 1.
   folders?: string[];
   combinedContext?: string;
+  // Project-inherited-then-workspace-overridden env (see resolveInheritedEnv)
+  // — forwarded into the remote script for "agent"/"terminal" sessions, since
+  // ssh does not carry the local client's environment to the remote shell.
+  env?: Record<string, string>;
 };
 
 // Maps a pane's session kind to the command/args/cwd its PTY should launch with.
@@ -25,7 +29,7 @@ export function resolveSessionCommand(
 ): CommandSpec {
   switch (session.kind) {
     case "terminal":
-      return buildTerminalCommand(ws.folder, ws.remoteHost);
+      return buildTerminalCommand(ws.folder, ws.remoteHost, ws.env);
     case "file":
       return { command: "", args: [], cwd: undefined };
     case "script":
@@ -50,6 +54,7 @@ export function resolveSessionCommand(
         session.initialPrompt,
         resolveClaudeSessionArg(session),
         isMultiRoot(ws.folders) ? ws.combinedContext : undefined,
+        ws.env,
       );
   }
 }

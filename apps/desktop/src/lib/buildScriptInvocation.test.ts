@@ -59,6 +59,30 @@ describe("buildScriptInvocation", () => {
     expect(decodeRemoteScript(spec!.args[2])).toBe("cd \"$HOME\"/'projects' && npm run build");
   });
 
+  it("injects env vars as export statements ahead of the cd when remoteHost is set (#416)", () => {
+    const spec = buildScriptInvocation("build", "npm run build", {
+      remoteHost: "myhost",
+      folder: "/home/user/project",
+      runConfig: null,
+      env: { FOO: "bar", API_KEY: "it's a secret" },
+    });
+    expect(decodeRemoteScript(spec!.args[2])).toBe(
+      "export FOO='bar'; export API_KEY='it'\\''s a secret'; cd '/home/user/project' && npm run build",
+    );
+  });
+
+  it("drops env keys that aren't valid shell identifiers rather than injecting them (#416)", () => {
+    const spec = buildScriptInvocation("build", "npm run build", {
+      remoteHost: "myhost",
+      folder: "/home/user/project",
+      runConfig: null,
+      env: { "FOO; rm -rf ~": "bar", OK: "yes" },
+    });
+    const script = decodeRemoteScript(spec!.args[2]);
+    expect(script).not.toContain("rm -rf");
+    expect(script).toBe("export OK='yes'; cd '/home/user/project' && npm run build");
+  });
+
   it("builds a local invocation via runConfig when there is no remoteHost", () => {
     const spec = buildScriptInvocation("build", "npm run build", {
       folder: "/home/user/project",

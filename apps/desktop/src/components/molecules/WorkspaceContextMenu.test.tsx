@@ -203,11 +203,9 @@ describe("WorkspaceContextMenu", () => {
     expect(mockRequestEnvEdit).toHaveBeenCalledWith("ws-1");
   });
 
-  it("does not show an Environment… item for a remote workspace", async () => {
+  it("shows an Environment… item for a remote workspace too (#416)", async () => {
     renderMenu(undefined, undefined, { remoteHost: "myserver" });
-    await waitFor(() => {
-      expect(screen.queryByText("Environment…")).not.toBeInTheDocument();
-    });
+    expect(await screen.findByText("Environment…")).toBeInTheDocument();
   });
 
   it("clicking Launch defaults… opens the launch defaults dialog", async () => {

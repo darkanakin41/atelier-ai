@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { screen, act, fireEvent, waitFor } from "@testing-library/react";
 import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import { useSettings } from "@/store/settings";
+import { decodeRemoteScript } from "@/test/decodeRemoteScript";
 import React from "react";
 
 // DiffPanel's file/hunk lists are virtualized (@tanstack/react-virtual), which
@@ -29,7 +30,7 @@ const {
   mockViewSkills,
   mockLoadSkillContent,
 } = vi.hoisted(() => ({
-  mockWorkspaces: { current: [] as { id: string; accountId?: string }[] },
+  mockWorkspaces: { current: [] as { id: string; accountId?: string; env?: Record<string, string>; projectId?: string }[] },
   mockOpenFile: vi.fn(),
   mockLayouts: { current: {} as Record<string, { root: unknown; activeSessionId?: string }> },
   mockLastFocusedTerminalPane: { current: {} as Record<string, string> },
@@ -304,9 +305,10 @@ describe("workspace config panel", () => {
     expect(capturedRunPanelProps.current!.workspaceId).toBe("ws-1");
   });
 
-  it("does not render WorkspaceConfigPanel for a remote workspace", () => {
+  it("renders WorkspaceConfigPanel for a remote workspace too, passing remoteHost (#416)", () => {
     renderPanel({ remoteHost: "myserver" });
-    expect(screen.queryByTestId("atelier-run-panel")).not.toBeInTheDocument();
+    expect(screen.getByTestId("atelier-run-panel")).toBeInTheDocument();
+    expect(capturedRunPanelProps.current!.remoteHost).toBe("myserver");
   });
 
   it("onRun forwards a local invocation to onRunScript once the OS run-config has loaded", async () => {
@@ -338,6 +340,21 @@ describe("workspace config panel", () => {
     const onRun = capturedRunPanelProps.current!.onRun as (label: string, command: string) => void;
     onRun("Run", "npm run dev");
     expect(DEFAULT_PROPS.onRunScript).not.toHaveBeenCalled();
+  });
+
+  it("onRun tunnels through ssh and forwards workspace env for a remote workspace (#416)", () => {
+    mockWorkspaces.current = [{ id: "ws-1", env: { FOO: "bar" } }];
+    renderPanel({ remoteHost: "myserver" });
+
+    const onRun = capturedRunPanelProps.current!.onRun as (label: string, command: string) => void;
+    onRun("Run", "npm run dev");
+
+    expect(DEFAULT_PROPS.onRunScript).toHaveBeenCalledOnce();
+    const spec = DEFAULT_PROPS.onRunScript.mock.calls[0][0] as { command: string; args: string[] };
+    expect(spec.command).toBe("ssh");
+    const decoded = decodeRemoteScript(spec.args[spec.args.length - 1]);
+    expect(decoded).toContain("export FOO='bar'; ");
+    expect(decoded).toContain("npm run dev");
   });
 });
 
@@ -430,8 +447,6 @@ describe("account picker", () => {
     renderPanel({ remoteHost: "myserver" });
     expect(screen.getByTestId("account-picker")).toBeInTheDocument();
     expect(capturedAccountPickerProps.current!.remoteHost).toBe("myserver");
-    // WorkspaceConfigPanel stays local-only; AccountPicker must not.
-    expect(screen.queryByTestId("atelier-run-panel")).not.toBeInTheDocument();
   });
 
   it("passes the current workspace's own accountId, not another workspace's", () => {

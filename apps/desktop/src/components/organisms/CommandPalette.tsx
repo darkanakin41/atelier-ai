@@ -45,6 +45,7 @@ import { sessionKindLabel } from "@/lib/sessionKindIcon";
 import type { SessionStatus } from "@/lib/sessionStatus";
 import { fetchNpmScripts, fetchRunConfig, type NpmScriptsData, type RunConfig } from "@/lib/npmScripts";
 import { buildScriptInvocation } from "@/lib/buildScriptInvocation";
+import { resolveInheritedEnv } from "@/lib/resolveInheritedConfig";
 import { exportWorkspace } from "@/lib/exportWorkspace";
 import { SETTINGS_TABS } from "@/lib/settingsTabs";
 import { reopenSnapshot } from "@/lib/useRecentHistory";
@@ -483,6 +484,7 @@ export function CommandPalette({
             remoteHost: activeWorkspace.remoteHost,
             folder: activeWorkspace.folder,
             runConfig,
+            env: resolveInheritedEnv(projects.find((p) => p.id === activeWorkspace.projectId)?.env, activeWorkspace.env),
           });
           if (spec) runScript(activeWorkspace.id, spec);
         }),

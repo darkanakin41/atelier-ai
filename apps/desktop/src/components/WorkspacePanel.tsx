@@ -25,6 +25,8 @@ import { SkillDetail } from "@/components/organisms/SkillDetail";
 import { PreviewPaneBody } from "@/components/organisms/PreviewPaneBody";
 import { useSkills, skillContentKey } from "@/store/skills";
 import { useWorkspaces, TERMINAL_PANE_KINDS } from "@/store/workspaces";
+import { useProjects } from "@/store/projects";
+import { resolveInheritedEnv } from "@/lib/resolveInheritedConfig";
 import { useWorkspaceScopedLayoutField } from "@/lib/useWorkspaceScopedLayoutField";
 import { WorkspaceConfigPanel } from "@/components/organisms/WorkspaceConfigPanel";
 import { AccountPicker } from "@/components/molecules/AccountPicker";
@@ -127,6 +129,13 @@ export function WorkspacePanel({
 
   const openFile = useWorkspaces((s) => s.openFile);
   const accountId = useWorkspaces((s) => s.workspaces.find((w) => w.id === workspaceId)?.accountId);
+  const workspaceEnv = useWorkspaces((s) => s.workspaces.find((w) => w.id === workspaceId)?.env);
+  const projectId = useWorkspaces((s) => s.workspaces.find((w) => w.id === workspaceId)?.projectId);
+  const projectEnv = useProjects((s) => s.projects.find((p) => p.id === projectId)?.env);
+  // Forwarded into remote script invocations (Setup/Run, log panes) so
+  // env vars actually reach the remote session — ssh doesn't carry the
+  // local client's environment across by default (#416).
+  const effectiveEnv = useMemo(() => resolveInheritedEnv(projectEnv, workspaceEnv), [projectEnv, workspaceEnv]);
   const openFilePath = useWorkspaces((s) => {
     const root = s.layouts[workspaceId]?.root;
     if (!root) return undefined;
@@ -418,7 +427,7 @@ export function WorkspacePanel({
     target: (spec: PaneCommandSpec) => void = onRunScript,
     root: string = activeRoot,
   ) => {
-    const spec = buildScriptInvocation(name, invocation, { remoteHost, folder: root, runConfig });
+    const spec = buildScriptInvocation(name, invocation, { remoteHost, folder: root, runConfig, env: effectiveEnv });
     if (spec) target(spec);
   };
 
@@ -527,13 +536,12 @@ export function WorkspacePanel({
         <div className="flex-1 overflow-y-auto">
           <div className="flex flex-col gap-2 px-2 pt-2">
             <AccountPicker workspaceId={workspaceId} remoteHost={remoteHost} accountId={accountId} />
-            {!remoteHost && (
-              <WorkspaceConfigPanel
-                workspaceId={workspaceId}
-                folder={folder}
-                onRun={(name, invocation) => runInvocation(name, invocation, onRunScript, folder)}
-              />
-            )}
+            <WorkspaceConfigPanel
+              workspaceId={workspaceId}
+              folder={folder}
+              remoteHost={remoteHost}
+              onRun={(name, invocation) => runInvocation(name, invocation, onRunScript, folder)}
+            />
             <AddLogPaneField onAdd={handleAddLog} />
           </div>
           {bothDoneEmpty ? (

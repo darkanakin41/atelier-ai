@@ -19,10 +19,11 @@ import { useProjects } from "@/store/projects";
 type Props = {
   workspaceId: string;
   folder: string;
+  remoteHost?: string;
   onRun: (label: string, command: string) => void;
 };
 
-export function WorkspaceConfigPanel({ workspaceId, folder, onRun }: Props) {
+export function WorkspaceConfigPanel({ workspaceId, folder, remoteHost, onRun }: Props) {
   const workspace = useWorkspaces((s) => s.workspaces.find((w) => w.id === workspaceId));
   const updateConfig = useWorkspaces((s) => s.updateConfig);
   const envEditRequest = useWorkspaces((s) => s.envEditRequest[workspaceId] ?? 0);
@@ -38,10 +39,12 @@ export function WorkspaceConfigPanel({ workspaceId, folder, onRun }: Props) {
   const [saveError, setSaveError] = useState<string | null>(null);
 
   // One-time migration from the legacy `.atelier/config.json` file into the
-  // workspace store — see Workspace.configMigrated.
+  // workspace store — see Workspace.configMigrated. Local-only: the legacy
+  // file lives on the local filesystem (`local_read_file`), so there's
+  // nothing to migrate for a remote workspace.
   const migrated = workspace?.configMigrated;
   useEffect(() => {
-    if (migrated) return;
+    if (migrated || remoteHost) return;
     let cancelled = false;
     readAtelierConfig(folder).then((legacy) => {
       if (cancelled) return;
@@ -51,7 +54,7 @@ export function WorkspaceConfigPanel({ workspaceId, folder, onRun }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [workspaceId, folder, migrated, updateConfig]);
+  }, [workspaceId, folder, migrated, remoteHost, updateConfig]);
 
   const openEdit = useCallback(() => {
     if (!workspace) return;
@@ -128,6 +131,11 @@ export function WorkspaceConfigPanel({ workspaceId, folder, onRun }: Props) {
                 <Eyebrow size="md" tone="console">
                   Environment variables
                 </Eyebrow>
+                {remoteHost && (
+                  <p className="font-mono text-micro text-subtle-foreground">
+                    Sent to {remoteHost} as shell exports — visible to other users on a shared host via its process list.
+                  </p>
+                )}
                 <EnvVarEditor rows={envRows} onChange={setEnvRows} />
                 {inheritedOnlyRows.map(([key, value]) => (
                   <div key={key} className="flex items-center gap-1.5">
