@@ -1,3 +1,13 @@
+## [2.20.3](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.20.2...v2.20.3) (2026-08-27)
+
+### Bug Fixes
+
+* **desktop:** debounce and run CodeViewer regex search in a terminable worker ([20f5006](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/20f5006e2d0ad7889f36fc70738dd62f8a7b51f0))
+
+### Documentation
+
+* **changelog:** sync v2.20.2 [skip ci] ([80f8730](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/80f873078d08393c56b442d56968d5c4720747fa))
+
 ## [2.20.2](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.20.1...v2.20.2) (2026-08-27)
 
 ### Bug Fixes
