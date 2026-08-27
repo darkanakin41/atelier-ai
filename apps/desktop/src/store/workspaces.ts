@@ -813,6 +813,9 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
     const remainingPreviewFocusRequest = omitKey(get().previewFocusRequest, id);
     const remainingPanelRevealRequest = omitKey(get().panelRevealRequest, id);
     const remainingEnvEditRequest = omitKey(get().envEditRequest, id);
+    // A removed workspace's id is never reused, so a stale entry would
+    // otherwise sit in recentFiles (and its persisted store) for the rest of
+    // the app's lifetime, re-copied on every add() for any other live workspace.
     useRecentFiles.getState().clear(id);
     void useSettings.getState().clearWorkspaceLayout(id);
     for (const leaf of collectLeaves(removedLayout?.root ?? null)) {

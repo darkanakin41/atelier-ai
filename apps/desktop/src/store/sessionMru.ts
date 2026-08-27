@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { LazyStore } from "@tauri-apps/plugin-store";
 import { getPersisted, setPersisted } from "@/lib/lazyStorePersist";
+import { boundedPrepend } from "@/lib/keyedBoundedListStore";
 import { findLeaf } from "@/lib/paneTree";
 import type { Session } from "@/lib/workspaceTypes";
 import { useWorkspaces } from "./workspaces";
@@ -38,9 +39,11 @@ export const useSessionMru = create<State>((set, get) => ({
     set({ entries: saved, loaded: true });
   },
 
+  // A single global MRU across every workspace, not keyed per-workspace like
+  // recentFiles/remoteBrowsePaths — so this uses the shared bounded-list
+  // transform directly rather than createKeyedBoundedListStore.
   record: (entry) => {
-    const deduped = get().entries.filter((e) => e.sessionId !== entry.sessionId);
-    const entries = [{ ...entry, timestamp: Date.now() }, ...deduped].slice(0, MAX_ENTRIES);
+    const entries = boundedPrepend(get().entries, { ...entry, timestamp: Date.now() }, MAX_ENTRIES, (e) => e.sessionId);
     set({ entries });
     void setPersisted(store, KEY, entries);
   },
