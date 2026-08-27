@@ -1,3 +1,13 @@
+## [2.19.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.19.0...v2.19.1) (2026-08-27)
+
+### Bug Fixes
+
+* **desktop:** sync PTY size after font-load terminal refit ([cf966c1](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/cf966c138a66ba3ca60e34c09c4db5f5e2c7a961))
+
+### Documentation
+
+* **changelog:** sync v2.19.0 [skip ci] ([759269e](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/759269ebe72d8ac74238b2a91790168e94e743ef))
+
 ## [2.19.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.18.1...v2.19.0) (2026-08-25)
 
 ### Features
