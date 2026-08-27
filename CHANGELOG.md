@@ -1,3 +1,13 @@
+## [2.20.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.19.2...v2.20.0) (2026-08-27)
+
+### Features
+
+* **desktop:** render env-var editing for remote workspaces too ([e193ecb](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/e193ecbbd637c401b886240efebd134f26d4ac99))
+
+### Documentation
+
+* **changelog:** sync v2.19.2 [skip ci] ([f4091d2](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/f4091d205318dcec8669976d19fc4b989da2354b))
+
 ## [2.19.2](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.19.1...v2.19.2) (2026-08-27)
 
 ### Bug Fixes
