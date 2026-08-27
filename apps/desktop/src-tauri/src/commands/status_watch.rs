@@ -1,5 +1,8 @@
 use crate::commands::pending_registry::{start_or_reject, stop_or_mark_pending};
-use crate::commands::ssh::{check_ssh_output, ssh_close_multiplexed, ssh_control_path, ssh_exec_multiplexed};
+use crate::commands::ssh::{
+    check_ssh_output, is_multiplexing_broken, ssh_close_multiplexed, ssh_control_path,
+    ssh_run_with_multiplexing_fallback,
+};
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
@@ -149,12 +152,30 @@ fn is_safe_remote_path(path: &str) -> bool {
         && path.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '$' | '/' | '.' | '_' | '-'))
 }
 
+/// Runs `remote_cmd` multiplexed against `control_path`, falling back to a
+/// plain (non-multiplexed) connection on a broken ControlMaster socket — the
+/// same detect-and-fallback as `remote_ls_blocking` (ssh.rs, #417/#419),
+/// via the shared `ssh_run_with_multiplexing_fallback` so a broken local ssh
+/// install is only diagnosed once process-wide instead of failing every 1s
+/// poll tick (#418, #420).
 fn ssh_run_multiplexed(host: &str, remote_cmd: &str, control_path: &std::path::Path) -> Result<Vec<u8>, String> {
-    let output = ssh_exec_multiplexed(host, remote_cmd, control_path)
-        .output()
-        .map_err(|e| e.to_string())?;
+    let output = ssh_run_with_multiplexing_fallback(host, remote_cmd, control_path)?;
     check_ssh_output(&output)?;
     Ok(output.stdout)
+}
+
+/// Once multiplexing has latched broken, the fallback pays a full connection
+/// and re-auth per tick instead of reusing a multiplexed one — back the
+/// cadence off so a broken local ssh install doesn't churn a fresh ssh
+/// process every second for the life of the watch (#418, #420). Takes the
+/// latch state as a parameter (rather than reading `is_multiplexing_broken()`
+/// itself) so the 5s-vs-1s choice is a pure, directly testable function.
+fn poll_interval(multiplexing_broken: bool) -> std::time::Duration {
+    if multiplexing_broken {
+        std::time::Duration::from_secs(5)
+    } else {
+        std::time::Duration::from_secs(1)
+    }
 }
 
 // SECURITY: `path` is the $HOME-relative expression produced by the frontend
@@ -182,9 +203,11 @@ pub fn status_watch_remote_start(app: AppHandle, id: String, host: String, path:
     std::thread::spawn(move || {
         let mut offset: u64 = 0;
         // Best-effort: start from a clean file so a prior run doesn't replay.
+        // stderr is discarded (as the tail poll below already does) so remote
+        // shell noise on this command can't trip the stale-socket detector.
         let _ = ssh_run_multiplexed(
             &host,
-            &format!("mkdir -p \"$(dirname {p})\" && : > {p}", p = path),
+            &format!("{{ mkdir -p \"$(dirname {p})\" && : > {p}; }} 2>/dev/null", p = path),
             &control_path,
         );
         while !stop.load(Ordering::Relaxed) {
@@ -212,9 +235,11 @@ pub fn status_watch_remote_start(app: AppHandle, id: String, host: String, path:
                     }
                 }
             }
-            std::thread::sleep(std::time::Duration::from_secs(1));
+            std::thread::sleep(poll_interval(is_multiplexing_broken()));
         }
-        let _ = ssh_close_multiplexed(&host, &control_path);
+        if !is_multiplexing_broken() {
+            let _ = ssh_close_multiplexed(&host, &control_path);
+        }
     });
 }
 
@@ -262,6 +287,16 @@ mod tests {
     #[test]
     fn accepts_expected_remote_path() {
         assert!(is_safe_remote_path("$HOME/.atelier/status/abc-123_0.jsonl"));
+    }
+
+    #[test]
+    fn poll_interval_is_1s_when_multiplexing_is_healthy() {
+        assert_eq!(poll_interval(false), std::time::Duration::from_secs(1));
+    }
+
+    #[test]
+    fn poll_interval_backs_off_to_5s_once_multiplexing_is_broken() {
+        assert_eq!(poll_interval(true), std::time::Duration::from_secs(5));
     }
 
     #[test]
