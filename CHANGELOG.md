@@ -1,3 +1,13 @@
+## [2.20.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.20.0...v2.20.1) (2026-08-27)
+
+### Documentation
+
+* **changelog:** sync v2.20.0 [skip ci] ([9ce8587](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/9ce8587068758d6ee2e907354fc522338f4a8bdb))
+
+### Code Refactors
+
+* **desktop:** extract shared keyed-bounded-list store helper ([29aaf0d](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/29aaf0d00c9b35690005d3dfe0c32531119aae96))
+
 ## [2.20.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.19.2...v2.20.0) (2026-08-27)
 
 ### Features
