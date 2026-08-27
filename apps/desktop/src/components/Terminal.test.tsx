@@ -38,6 +38,7 @@ const h = vi.hoisted(() => {
     usePtySession: vi.fn((_id: string, _ref: unknown, opts: PtyOpts) => {
       state.ptyOpts = opts;
     }),
+    tauriResize: vi.fn(),
   };
   return state;
 });
@@ -83,6 +84,9 @@ vi.mock("@xterm/addon-unicode-graphemes", () => ({ UnicodeGraphemesAddon: class 
 vi.mock("@/lib/webglRenderer", () => ({ attachWebglRenderer: h.attachWebglRenderer }));
 vi.mock("@/lib/usePtySession", () => ({
   usePtySession: h.usePtySession,
+}));
+vi.mock("@/lib/SessionManager", () => ({
+  default: { resize: h.tauriResize },
 }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
 vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({
@@ -135,6 +139,7 @@ beforeEach(() => {
   h.input.mockReset();
   h.termRows = 24;
   h.termCols = 80;
+  h.tauriResize.mockReset();
   vi.mocked(openUrl).mockReset();
 });
 
@@ -222,6 +227,17 @@ describe("Terminal web font race", () => {
     // original family back — it must not leave the terminal on "".
     expect(h.xtermInstance!.options.fontFamily).toBe(originalFamily);
     expect(h.xtermInstance!.options.fontFamily).not.toBe("");
+  });
+
+  it("syncs the PTY to the post-font-load grid size — the refit alone never reaches the running process", async () => {
+    render(<Terminal {...baseProps} />);
+
+    h.xtermInstance!.rows = 31;
+    h.xtermInstance!.cols = 92;
+    resolveFontsReady();
+    await flush();
+
+    expect(h.tauriResize).toHaveBeenCalledWith(baseProps.ptyId, 31, 92);
   });
 
   it("re-checks pane size once the web font finishes loading", async () => {

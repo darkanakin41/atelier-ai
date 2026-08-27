@@ -11,6 +11,7 @@ import { StatusDot } from "@/components/atoms/StatusDot";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { IconButton } from "@/components/atoms/IconButton";
 import { usePtySession } from "@/lib/usePtySession";
+import tauriTransport from "@/lib/SessionManager";
 import type { AgentId } from "@/lib/agents";
 import type { Session } from "@/lib/workspaceTypes";
 import type { SessionEvent } from "@/lib/sessionStatus";
@@ -290,6 +291,15 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
         term.options.fontFamily = family;
         fitAddon.fit();
         checkPaneSize();
+        // This refit can change rows/cols after the PTY was already opened at
+        // the pre-font-load size (see usePtySession's `rows: term.rows, cols:
+        // term.cols` at spawn time). Unlike a user-driven resize, nothing else
+        // notifies the PTY of this change — without it, a TUI that queries its
+        // size and renders a fixed-height frame (e.g. an interactive picker)
+        // can render fewer lines than the pane actually shows, and that output
+        // is already flushed by the time any later resize fires, so it never
+        // reappears.
+        tauriTransport.resize(ptyId, term.rows, term.cols);
       })
       .catch(() => {});
 
