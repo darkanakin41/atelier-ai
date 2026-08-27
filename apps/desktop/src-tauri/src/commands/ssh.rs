@@ -95,12 +95,26 @@ fn control_master_args(control_path: &Path) -> [String; 4] {
 /// degrade gracefully if the path exists but isn't a valid socket (a stale
 /// file, or Win32-OpenSSH AF_UNIX flakiness) — callers must handle that case
 /// themselves (see `remote_ls_blocking`'s plain-connection fallback, #419).
+/// Forces `BatchMode=yes` (via `extra_opts`, which — being prepended ahead of
+/// the shared `-o` block in `ssh_exec_opts` — wins under ssh's first-value-
+/// wins `-o` semantics): the master-setup call runs from a tty-less thread
+/// (status_watch's poll loop), so it must fail fast on an auth prompt rather
+/// than block `.output()` indefinitely with nothing able to answer it.
 pub fn ssh_exec_multiplexed(host: &str, remote_cmd: &str, control_path: &Path) -> Command {
     let control_opt = control_path_opt(control_path);
     ssh_exec_opts(
         host,
         remote_cmd,
-        &["-o", "ControlMaster=auto", "-o", &control_opt, "-o", "ControlPersist=30"],
+        &[
+            "-o",
+            "BatchMode=yes",
+            "-o",
+            "ControlMaster=auto",
+            "-o",
+            &control_opt,
+            "-o",
+            "ControlPersist=30",
+        ],
     )
 }
 
@@ -447,32 +461,39 @@ fn is_stale_control_socket_error(stderr: &str) -> bool {
     stderr.to_lowercase().contains("getsockname failed")
 }
 
-/// Set once `is_stale_control_socket_error` fires, so later `remote_ls` calls
+/// Set once `is_stale_control_socket_error` fires, so later multiplexed calls
 /// skip the multiplexed attempt outright instead of paying for a guaranteed-
 /// failing ssh spawn on every navigation click — the same `getsockname
 /// failed` diagnostic covers both a one-off stale file (multiplexing would
 /// work again next time) and an ssh install where AF_UNIX ControlMaster
 /// sockets never work at all, and there's no way to tell those apart from
 /// the error text alone. Process-lifetime, not per-host: the failure is a
-/// property of the local ssh install, not the remote (see #419).
+/// property of the local ssh install, not the remote (see #419). Shared by
+/// every `ssh_run_with_multiplexing_fallback` caller — `remote_ls` and
+/// status_watch's poll loop (#418, #420) alike.
 static MULTIPLEXING_BROKEN: AtomicBool = AtomicBool::new(false);
 
-fn remote_ls_blocking(host: &str, path: &str) -> Result<Vec<String>, String> {
-    let remote_cmd = format!(
-        "find {} -maxdepth 1 -mindepth 1 -type d -printf '%P\\n'",
-        remote_path_arg(path)
-    );
-
+/// Runs `remote_cmd` multiplexed against `control_path`, falling back to a
+/// plain (non-multiplexed) connection when ControlMaster is broken (see
+/// `MULTIPLEXING_BROKEN`) — the shared detect-and-fallback for every
+/// multiplexed call site (`remote_ls_blocking` here, status_watch's poll
+/// loop, #417/#419/#418/#420). Both the multiplexed attempt (`BatchMode=yes`
+/// on `ssh_exec_multiplexed`) and this plain fallback run `BatchMode=yes`:
+/// status_watch calls this from a tty-less poll thread, so any auth prompt
+/// must fail fast rather than block `.output()` indefinitely with nothing
+/// able to answer it.
+pub(crate) fn ssh_run_with_multiplexing_fallback(
+    host: &str,
+    remote_cmd: &str,
+    control_path: &Path,
+) -> Result<Output, String> {
     if MULTIPLEXING_BROKEN.load(Ordering::Relaxed) {
-        let output = ssh_exec(host, &remote_cmd).output().map_err(|e| e.to_string())?;
-        return parse_remote_ls_output(&output, host);
+        return ssh_exec_opts(host, remote_cmd, &["-o", "BatchMode=yes"])
+            .output()
+            .map_err(|e| e.to_string());
     }
 
-    // Multiplexed against a per-host control socket, so repeated navigation
-    // clicks while browsing reuse one TCP/auth handshake instead of paying
-    // for a fresh negotiation every time (see #320).
-    let control_path = ssh_control_path(host);
-    let output = ssh_exec_multiplexed(host, &remote_cmd, &control_path)
+    let output = ssh_exec_multiplexed(host, remote_cmd, control_path)
         .output()
         .map_err(|e| e.to_string())?;
 
@@ -481,11 +502,33 @@ fn remote_ls_blocking(host: &str, path: &str) -> Result<Vec<String>, String> {
         // be assumed to help, since the error text can't distinguish a
         // one-off stale file from an install where multiplexing never works.
         MULTIPLEXING_BROKEN.store(true, Ordering::Relaxed);
-        let _ = std::fs::remove_file(&control_path);
-        let output = ssh_exec(host, &remote_cmd).output().map_err(|e| e.to_string())?;
-        return parse_remote_ls_output(&output, host);
+        let _ = std::fs::remove_file(control_path);
+        return ssh_exec_opts(host, remote_cmd, &["-o", "BatchMode=yes"])
+            .output()
+            .map_err(|e| e.to_string());
     }
 
+    Ok(output)
+}
+
+/// True once `ssh_run_with_multiplexing_fallback` has latched the local ssh
+/// install as broken — callers on a fixed poll cadence (status_watch) can use
+/// this to back off, since every subsequent tick pays a full connection
+/// instead of reusing a multiplexed one.
+pub(crate) fn is_multiplexing_broken() -> bool {
+    MULTIPLEXING_BROKEN.load(Ordering::Relaxed)
+}
+
+fn remote_ls_blocking(host: &str, path: &str) -> Result<Vec<String>, String> {
+    let remote_cmd = format!(
+        "find {} -maxdepth 1 -mindepth 1 -type d -printf '%P\\n'",
+        remote_path_arg(path)
+    );
+    // Multiplexed against a per-host control socket, so repeated navigation
+    // clicks while browsing reuse one TCP/auth handshake instead of paying
+    // for a fresh negotiation every time (see #320).
+    let control_path = ssh_control_path(host);
+    let output = ssh_run_with_multiplexing_fallback(host, &remote_cmd, &control_path)?;
     parse_remote_ls_output(&output, host)
 }
 
@@ -693,6 +736,22 @@ mod tests {
         let dd = args.iter().position(|a| a == "--").expect("`--` present");
         assert_eq!(args[dd + 1], "host");
         assert_eq!(args[dd + 2], "echo hi");
+    }
+
+    #[test]
+    fn ssh_exec_multiplexed_forces_batch_mode_yes_before_the_shared_batch_mode_no() {
+        // extra_opts must be prepended ahead of the shared block's `BatchMode=no`
+        // (ssh_exec_opts) so ssh's first-obtained-value `-o` semantics pick
+        // `yes` — the master-setup call runs from a tty-less poll thread and
+        // must fail fast on an auth prompt rather than block indefinitely.
+        let cmd = ssh_exec_multiplexed("host", "echo hi", Path::new("/tmp/atelier-ssh-test.sock"));
+        let args: Vec<String> = cmd
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        let yes = args.iter().position(|a| a == "BatchMode=yes").expect("BatchMode=yes present");
+        let no = args.iter().position(|a| a == "BatchMode=no").expect("BatchMode=no present");
+        assert!(yes < no, "BatchMode=yes must precede BatchMode=no for ssh to honor it");
     }
 
     #[test]
