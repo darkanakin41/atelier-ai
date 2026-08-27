@@ -20,21 +20,19 @@ export async function openFolderAsWorkspace(
   return id;
 }
 
-// Reads the absolute filesystem paths of the folders dropped on the window
-// (drag-and-drop entry, #304) — WebView2/Chromium annotate each dropped
-// filesystem entry's File object with a non-standard `path`, still readable
-// here because dragDropEnabled stays false (see tauri.conf.json) so Tauri
-// never intercepts the drop and the browser's own drag-and-drop event fires
-// instead. Entries the Chromium Entries API positively identifies as a
-// regular file (not a directory) are dropped — a stray file dragged
-// alongside a folder would otherwise become a workspace whose cwd isn't a
-// directory. Reads `dataTransfer.items` (not `.files`) and pairs each
-// `webkitGetAsEntry()` with that same item's own `getAsFile()`, rather than
-// correlating separate `items`/`files` lists by index — `items` can also
-// contain non-file entries (e.g. a dragged `text/uri-list`), which would
-// otherwise misalign the two lists. The Entries API is best-effort (a
-// `webkitGetAsEntry` miss, e.g. in a test environment, trusts the path
-// instead of rejecting it).
+// Always returns [] today (#411/#304): `File.path` is an Electron-only,
+// non-standard extension that plain Chromium/WebView2 — what this app
+// actually runs — does not expose, so the dropped `File` object here never
+// carries a real filesystem path. A previous version of this function
+// confidently claimed otherwise and was wrong; a code-quality review caught
+// it before merge. Getting a real absolute path requires Tauri's own native
+// drag-drop API (`getCurrentWebview().onDragDropEvent`), which conflicts
+// with `dragDropEnabled: false` in tauri.conf.json (needed for the
+// file-explorer-to-terminal drag, #223, to keep working on Windows/WebView2)
+// — see #411 for the unresolved tradeoff. Kept as a real (if permanently
+// empty) function rather than deleted so the drop zone's UI/filtering logic
+// (below) stays in place for whenever that's resolved, and so callers keep
+// getting an honest empty result instead of a wrong path.
 export function extractDroppedFolderPaths(dataTransfer: DataTransfer): string[] {
   return Array.from(dataTransfer.items ?? [])
     .filter((item) => item.kind === "file")

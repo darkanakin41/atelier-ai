@@ -68,10 +68,12 @@ export function Dashboard({ onOpenProject, onOpenFolder, onAddSshHost }: Props) 
   // is unavailable here: dragDropEnabled is off in tauri.conf.json so that
   // the file-explorer-to-terminal drag (#223) keeps working on Windows/
   // WebView2, where enabling it disables in-page HTML5 drag-and-drop
-  // entirely. So this reads the OS drop through the ordinary browser drag
-  // events instead, the same as SessionPane's file drag — see
-  // extractDroppedFolderPaths for how the real filesystem path is read off
-  // of it.
+  // entirely. Browser drag events (below) still fire, but a dropped File's
+  // real filesystem path is never readable from them in plain Chromium/
+  // WebView2 (see extractDroppedFolderPaths) — so a folder drop here can
+  // only ever tell the user it isn't supported yet, not actually open one.
+  // The overlay/hover feedback and drop-target scaffolding are kept for
+  // when #411's tradeoff is resolved.
   const isFolderDrag = (e: React.DragEvent) => e.dataTransfer.types.includes("Files");
   const handleDragEnter = (e: React.DragEvent) => {
     if (!isFolderDrag(e)) return;
@@ -92,7 +94,13 @@ export function Dashboard({ onOpenProject, onOpenFolder, onAddSshHost }: Props) 
     e.preventDefault();
     folderDrag.reset();
     const folders = extractDroppedFolderPaths(e.dataTransfer);
-    if (folders.length === 0) return;
+    if (folders.length === 0) {
+      // Always the case today (#411) — extractDroppedFolderPaths can never
+      // resolve a real path in plain Chromium/WebView2. Say so rather than
+      // silently doing nothing, which just looks broken.
+      toast.error("Can't open a dropped folder yet — use “Open a folder…” instead");
+      return;
+    }
 
     let ids: string[];
     try {
