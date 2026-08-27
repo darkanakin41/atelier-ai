@@ -1,3 +1,13 @@
+## [2.19.2](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.19.1...v2.19.2) (2026-08-27)
+
+### Bug Fixes
+
+* **desktop:** fall back to plain ssh in status_watch's remote poll loop ([45c8b66](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/45c8b66294feacec9dfc7798ad4374474772df42))
+
+### Documentation
+
+* **changelog:** sync v2.19.1 [skip ci] ([1ace4e7](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/1ace4e79e028322f496210ff5568051522082ce0))
+
 ## [2.19.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.19.0...v2.19.1) (2026-08-27)
 
 ### Bug Fixes
