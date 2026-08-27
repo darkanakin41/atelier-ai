@@ -238,4 +238,46 @@ describe("WorkspaceConfigPanel", () => {
     render(<WorkspaceConfigPanel workspaceId="ws-1" folder="/repo" onRun={vi.fn()} />);
     expect(mockRead).not.toHaveBeenCalled();
   });
+
+  it("does not read the legacy config for a remote workspace, even when unmigrated (#416)", () => {
+    setWorkspace({ id: "ws-1" });
+    render(<WorkspaceConfigPanel workspaceId="ws-1" folder="/repo" remoteHost="myserver" onRun={vi.fn()} />);
+    expect(mockRead).not.toHaveBeenCalled();
+  });
+
+  it("warns that env vars are visible via the remote host's process list (#416)", () => {
+    setWorkspace({ id: "ws-1", configMigrated: true, env: { FOO: "bar" } });
+    render(<WorkspaceConfigPanel workspaceId="ws-1" folder="/repo" remoteHost="myserver" onRun={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: /edit/i }));
+    expect(screen.getByText(/visible to other users on a shared host/i)).toBeInTheDocument();
+  });
+
+  it("does not show the remote-visibility warning for a local workspace", () => {
+    setWorkspace({ id: "ws-1", configMigrated: true, env: { FOO: "bar" } });
+    render(<WorkspaceConfigPanel workspaceId="ws-1" folder="/repo" onRun={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: /edit/i }));
+    expect(screen.queryByText(/visible to other users on a shared host/i)).not.toBeInTheDocument();
+  });
+
+  it("renders and allows editing env vars for a remote workspace (#416)", async () => {
+    setWorkspace({ id: "ws-1", configMigrated: true, env: { FOO: "bar" } });
+    render(<WorkspaceConfigPanel workspaceId="ws-1" folder="/repo" remoteHost="myserver" onRun={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: /edit/i }));
+    expect(screen.getByLabelText(/variable name/i)).toHaveValue("FOO");
+
+    fireEvent.click(screen.getByRole("button", { name: /add variable/i }));
+    const nameInputs = screen.getAllByLabelText(/variable name/i);
+    fireEvent.change(nameInputs[nameInputs.length - 1], { target: { value: "BAZ" } });
+    const valueInputs = screen.getAllByLabelText(/variable value/i);
+    fireEvent.change(valueInputs[valueInputs.length - 1], { target: { value: "qux" } });
+    fireEvent.click(screen.getByRole("button", { name: /save/i }));
+
+    await waitFor(() =>
+      expect(mockWorkspaces.state.updateConfig).toHaveBeenCalledWith("ws-1", {
+        env: { FOO: "bar", BAZ: "qux" },
+        setup: undefined,
+        run: undefined,
+      }),
+    );
+  });
 });

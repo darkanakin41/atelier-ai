@@ -30,7 +30,7 @@ vi.mock("@/store/workspaces", () => ({
   findOrCreateProjectByFolder: mockFindOrCreateProjectByFolder,
 }));
 
-type Project = { id: string; name: string; host?: string };
+type Project = { id: string; name: string; host?: string; env?: Record<string, string> };
 const mockProjectsState = vi.hoisted(() => ({ projects: [] as Project[] }));
 vi.mock("@/store/projects", () => ({
   useProjects: (sel: (s: typeof mockProjectsState) => unknown) => sel(mockProjectsState),
@@ -1405,6 +1405,31 @@ describe("CommandPalette", () => {
       const b64 = /echo (\S+) \| base64 -d/.exec(scriptArg)?.[1];
       expect(b64).toBeDefined();
       expect(Buffer.from(b64!, "base64").toString("utf8")).toBe("cd '/home/user/project' && npm run build");
+    });
+
+    it("forwards workspace/project env into a remote script run (#416)", async () => {
+      mockProjectsState.projects = [{ id: "p1", name: "Atelier", env: { FROM_PROJECT: "x" } }];
+      const ws = makeWorkspace({ id: "ws-1", folder: "/home/user/project", remoteHost: "myhost", env: { FOO: "bar" } });
+      mockInvoke.mockImplementation((cmd: string) => {
+        if (cmd === "read_remote_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [{ name: "build", command: "vite build" }] });
+        return Promise.resolve(null);
+      });
+      await act(async () => { render(<CommandPalette {...DEFAULT_PROPS} activeWorkspace={ws} />); });
+      await act(async () => {
+        fireEvent.change(screen.getByRole("combobox", { name: "Search workspaces" }), {
+          target: { value: "!" },
+        });
+      });
+      await act(async () => { await Promise.resolve(); });
+      fireEvent.click(screen.getByText("build"));
+
+      const [, spec] = mockState.runScript.mock.calls[0];
+      const scriptArg = spec.args[spec.args.length - 1] as string;
+      const b64 = /echo (\S+) \| base64 -d/.exec(scriptArg)?.[1];
+      const decoded = Buffer.from(b64!, "base64").toString("utf8");
+      expect(decoded).toContain("export FROM_PROJECT='x'; ");
+      expect(decoded).toContain("export FOO='bar'; ");
+      expect(decoded).toContain("npm run build");
     });
 
     it("falls back to an empty scripts list when the npm-scripts fetch fails", async () => {

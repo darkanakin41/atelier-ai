@@ -116,7 +116,7 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
               const isAgentSession = session.kind === "agent";
               const isRemoteAgentSession = isAgentSession && !!ws.remoteHost;
               const remoteStatus = isRemoteAgentSession ? remoteStatusFilePath(ptyId) : undefined;
-              const cmd = resolveSessionCommand({ ...ws, combinedContext }, session, remoteStatus);
+              const cmd = resolveSessionCommand({ ...ws, combinedContext, env: effectiveEnv }, session, remoteStatus);
               return (
                 <SessionPane
                   key={`${session.sessionId}:${session.epoch ?? 0}`}

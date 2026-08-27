@@ -1,4 +1,4 @@
-import { buildSshWrapArgs, remoteBashScript, remotePathArg } from "@/lib/agents";
+import { buildSshWrapArgs, remoteBashScript, remoteEnvExports, remotePathArg } from "@/lib/agents";
 import type { PaneCommandSpec } from "@/lib/workspaceTypes";
 import type { RunConfig } from "@/lib/npmScripts";
 
@@ -10,9 +10,9 @@ import type { RunConfig } from "@/lib/npmScripts";
 export function buildScriptInvocation(
   name: string,
   invocation: string,
-  opts: { remoteHost?: string; folder: string; runConfig: RunConfig | null },
+  opts: { remoteHost?: string; folder: string; runConfig: RunConfig | null; env?: Record<string, string> },
 ): PaneCommandSpec | null {
-  const { remoteHost, folder, runConfig } = opts;
+  const { remoteHost, folder, runConfig, env } = opts;
   if (remoteHost) {
     return {
       name,
@@ -23,7 +23,7 @@ export function buildScriptInvocation(
       // agents.ts's buildCommand/buildTerminalCommand already apply.
       args: buildSshWrapArgs(
         remoteHost,
-        remoteBashScript(`cd ${remotePathArg(folder)} && ${invocation}`, true),
+        remoteBashScript(`${remoteEnvExports(env)}cd ${remotePathArg(folder)} && ${invocation}`, true),
         { interactive: true },
       ),
       cwd: undefined,

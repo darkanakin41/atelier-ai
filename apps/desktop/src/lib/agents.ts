@@ -236,6 +236,7 @@ export function buildCommand(
   // instructions. The caller decides when to pass this (workspace has
   // `folders` with length > 1); buildCommand stays a pure sync composer.
   combinedContext?: string,
+  env?: Record<string, string>,
 ): CommandSpec {
   const agent = AGENTS[agentId];
   const agentCmd = agent.args[agent.args.length - 1];
@@ -244,9 +245,9 @@ export function buildCommand(
   if (remoteHost) {
     // statusPath is a colon-sanitized $HOME-relative path with no shell
     // metacharacters; left unquoted so $HOME expands on the remote host.
-    const prefix = statusPath
-      ? `export ATELIER_STATUS_FILE=${statusPath}; mkdir -p "$(dirname "$ATELIER_STATUS_FILE")"; `
-      : "";
+    const prefix =
+      remoteEnvExports(env) +
+      (statusPath ? `export ATELIER_STATUS_FILE=${statusPath}; mkdir -p "$(dirname "$ATELIER_STATUS_FILE")"; ` : "");
     // The remote model value is single-quoted (free text reaches a bash shell);
     // local stays unquoted above since pwsh re-parses the -Command string.
     const remoteArgs = [...buildSessionArgs(agentId, claudeSession, true), ...buildLaunchArgs(agentId, launch, true)];
@@ -289,13 +290,13 @@ function quotePwsh(value: string): string {
   return value.replace(/`/g, "``").replace(/"/g, '`"').replace(/\$/g, "`$");
 }
 
-export function buildTerminalCommand(folder: string, remoteHost?: string): CommandSpec {
+export function buildTerminalCommand(folder: string, remoteHost?: string, env?: Record<string, string>): CommandSpec {
   if (remoteHost) {
     return {
       command: "ssh",
       args: buildSshWrapArgs(
         remoteHost,
-        remoteBashScript(`cd ${remotePathArg(folder)} && ${REMOTE_OSC_PROLOGUE} && exec $SHELL -l`),
+        remoteBashScript(`${remoteEnvExports(env)}cd ${remotePathArg(folder)} && ${REMOTE_OSC_PROLOGUE} && exec $SHELL -l`),
         { interactive: true },
       ),
       cwd: undefined,
@@ -321,6 +322,25 @@ export function remotePathArg(path: string): string {
   if (path === "~") return `"$HOME"`;
   if (path.startsWith("~/")) return `"$HOME"/'${escapeSingleQuotes(path.slice(2))}'`;
   return `'${escapeSingleQuotes(path)}'`;
+}
+
+// ssh does not forward the local client's environment to the remote session
+// by default (no SendEnv/SetEnv configured) — `cmd.env()` on the spawned ssh
+// process only sets variables the ssh binary itself sees, not the remote
+// shell. So workspace/project env vars must be injected into the remote
+// script itself, the same way ATELIER_STATUS_FILE already is. Keys are
+// validated against the POSIX shell identifier grammar (env vars can come
+// from an imported workspace file — see workspaceImportFile.ts — which
+// doesn't enforce this) so an invalid key can't break out of the `export`
+// statement into the surrounding script.
+const ENV_KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+export function remoteEnvExports(env: Record<string, string> | undefined): string {
+  if (!env) return "";
+  return Object.entries(env)
+    .filter(([key]) => ENV_KEY_PATTERN.test(key))
+    .map(([key, value]) => `export ${key}='${escapeSingleQuotes(value)}'; `)
+    .join("");
 }
 
 // bash -l sources the login profile (~/.profile, ~/.bash_profile) so PATH

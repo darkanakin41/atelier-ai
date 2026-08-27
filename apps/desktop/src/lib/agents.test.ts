@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { AGENTS, agentBinaryName, buildCommand, buildSshWrapArgs, buildTerminalCommand, remotePathArg, resolveLaunchOptions, PWSH_OSC_PROLOGUE } from "./agents";
+import { AGENTS, agentBinaryName, buildCommand, buildSshWrapArgs, buildTerminalCommand, remoteEnvExports, remotePathArg, resolveLaunchOptions, PWSH_OSC_PROLOGUE } from "./agents";
 import { decodeRemoteScript } from "@/test/decodeRemoteScript";
 
 // Every local -Command string is prefixed with the OSC marker prologue (see
@@ -152,6 +152,57 @@ describe("buildCommand", () => {
       expect(decoded).not.toContain("ATELIER_STATUS_FILE");
     });
 
+    it("injects workspace/project env vars as export statements ahead of the cd (#416)", () => {
+      const result = buildCommand(
+        "claude",
+        "/srv/app",
+        "myhost",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { FOO: "bar", API_KEY: "it's a secret" },
+      );
+      const decoded = decodeRemoteScript(result.args[7]);
+      expect(decoded).toContain("export FOO='bar'; ");
+      expect(decoded).toContain("export API_KEY='it'\\''s a secret'; ");
+      expect(decoded.indexOf("export FOO")).toBeLessThan(decoded.indexOf("cd "));
+    });
+
+    it("drops an env key that isn't a valid shell identifier rather than injecting it (#416)", () => {
+      const result = buildCommand(
+        "claude",
+        "/srv/app",
+        "myhost",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { "FOO; rm -rf ~": "bar", OK: "yes" },
+      );
+      const decoded = decodeRemoteScript(result.args[7]);
+      expect(decoded).not.toContain("rm -rf");
+      expect(decoded).toContain("export OK='yes'; ");
+    });
+
+    it("orders env exports before the ATELIER_STATUS_FILE export", () => {
+      const result = buildCommand(
+        "claude",
+        "/srv/app",
+        "myhost",
+        "$HOME/.atelier/status/s1_0.jsonl",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { FOO: "bar" },
+      );
+      const decoded = decodeRemoteScript(result.args[7]);
+      expect(decoded.indexOf("export FOO")).toBeLessThan(decoded.indexOf("ATELIER_STATUS_FILE"));
+    });
+
   });
 });
 
@@ -299,6 +350,13 @@ describe("buildTerminalCommand", () => {
     const result = buildTerminalCommand("~/projects", "myserver");
     expect(decodeRemoteScript(result.args[7])).toContain("cd \"$HOME\"/'projects'");
   });
+
+  it("injects env vars as export statements ahead of the cd (#416)", () => {
+    const result = buildTerminalCommand("/home/user/project", "myserver", { FOO: "bar" });
+    const decoded = decodeRemoteScript(result.args[7]);
+    expect(decoded).toContain("export FOO='bar'; ");
+    expect(decoded.indexOf("export FOO")).toBeLessThan(decoded.indexOf("cd "));
+  });
 });
 
 describe("remotePathArg", () => {
@@ -321,6 +379,33 @@ describe("remotePathArg", () => {
   it("does not treat a mid-string or ~user tilde as home-relative", () => {
     expect(remotePathArg("/srv/~backup")).toBe("'/srv/~backup'");
     expect(remotePathArg("~user/foo")).toBe("'~user/foo'");
+  });
+});
+
+describe("remoteEnvExports", () => {
+  it("returns an empty string for undefined or empty env", () => {
+    expect(remoteEnvExports(undefined)).toBe("");
+    expect(remoteEnvExports({})).toBe("");
+  });
+
+  it("builds one export statement per var, single-quoted", () => {
+    expect(remoteEnvExports({ FOO: "bar" })).toBe("export FOO='bar'; ");
+  });
+
+  it("escapes single quotes in the value", () => {
+    expect(remoteEnvExports({ FOO: "it's" })).toBe("export FOO='it'\\''s'; ");
+  });
+
+  it("preserves insertion order across multiple vars", () => {
+    expect(remoteEnvExports({ A: "1", B: "2" })).toBe("export A='1'; export B='2'; ");
+  });
+
+  it("drops a key that isn't a valid shell identifier", () => {
+    expect(remoteEnvExports({ "FOO BAR": "x", "1FOO": "x", "FOO;rm": "x" })).toBe("");
+  });
+
+  it("allows underscores and leading underscore in keys", () => {
+    expect(remoteEnvExports({ _FOO_BAR: "x" })).toBe("export _FOO_BAR='x'; ");
   });
 });
 

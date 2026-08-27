@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { resolveSessionCommand } from "./resolveSessionCommand";
 import type { Session } from "@/lib/workspaceTypes";
+import { decodeRemoteScript } from "@/test/decodeRemoteScript";
 
 const ws = { agentId: "claude" as const, folder: "/repo" };
 
@@ -115,5 +116,23 @@ describe("resolveSessionCommand", () => {
       undefined,
     );
     expect(cmd.args[cmd.args.length - 1]).not.toContain("should be ignored");
+  });
+
+  it("forwards env into the remote script for a remote agent pane (#416)", () => {
+    const cmd = resolveSessionCommand(
+      { agentId: "claude", folder: "/repo", remoteHost: "box", env: { FOO: "bar" } },
+      session({ kind: "agent" }),
+      undefined,
+    );
+    expect(decodeRemoteScript(cmd.args[cmd.args.length - 1])).toContain("export FOO='bar'; ");
+  });
+
+  it("forwards env into the remote script for a remote terminal pane (#416)", () => {
+    const cmd = resolveSessionCommand(
+      { agentId: "claude", folder: "/repo", remoteHost: "box", env: { FOO: "bar" } },
+      session({ kind: "terminal" }),
+      undefined,
+    );
+    expect(decodeRemoteScript(cmd.args[cmd.args.length - 1])).toContain("export FOO='bar'; ");
   });
 });

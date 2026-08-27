@@ -86,12 +86,10 @@ export function WorkspaceContextMenu({ workspace, onRename, onDelete, onOpen }: 
         </ContextMenuSubContent>
       </ContextMenuSub>
 
-      {!workspace.remoteHost && (
-        <ContextMenuItem onClick={handleEditEnvironment}>
-          <Variable className="size-3" />
-          Environment…
-        </ContextMenuItem>
-      )}
+      <ContextMenuItem onClick={handleEditEnvironment}>
+        <Variable className="size-3" />
+        Environment…
+      </ContextMenuItem>
 
       <ContextMenuItem onClick={() => setLaunchDefaultsOpen(true)}>
         <SlidersHorizontal className="size-3" />
