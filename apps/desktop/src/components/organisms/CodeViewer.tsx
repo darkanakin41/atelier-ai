@@ -10,7 +10,9 @@ import { localOrRemote } from "@/lib/workspaceIpc";
 import { getFileExtension } from "@/lib/fileExtension";
 import { imageMimeType } from "@/lib/imagePreview";
 import { detectLanguage } from "@/lib/highlightLanguage";
-import { findMatches, type Match } from "@/lib/codeSearch";
+import type { Match } from "@/lib/codeSearch";
+import { useDebouncedValue } from "@/lib/useDebouncedValue";
+import { useCodeSearchMatches } from "@/lib/useCodeSearchMatches";
 import { injectMarks } from "@/lib/diffLineHtml";
 import { MarkdownHtml } from "@/components/molecules/MarkdownHtml";
 import { CodeSearchBar } from "@/components/molecules/CodeSearchBar";
@@ -77,10 +79,26 @@ export function CodeViewer({ sessionId, filename, path, remoteHost, hideHeader, 
   });
 
   const contentLines = useMemo(() => content?.split("\n") ?? [], [content]);
-  const matches = useMemo(
-    () => findMatches(contentLines, searchQuery, { caseSensitive, regex: useRegex }),
-    [contentLines, searchQuery, caseSensitive, useRegex],
-  );
+  // Debounced so a slow (or pathological) query doesn't dispatch a new
+  // search worker request on every keystroke — only once typing settles.
+  // The search bar itself still reflects `searchQuery` live.
+  const debouncedSearchQuery = useDebouncedValue(searchQuery, 200);
+  // Runs off the main thread with a hard deadline, since a pathological
+  // regex (e.g. `(a+)+$`) has catastrophic-backtracking worst-case time no
+  // input-length cap can bound (#412) — see useCodeSearchMatches.
+  const { matches, matchedQuery } = useCodeSearchMatches(contentLines, debouncedSearchQuery, {
+    caseSensitive,
+    regex: useRegex,
+  });
+  // Compares against the live (undebounced) query, not just the debounced
+  // one: `matchedQuery` also covers the dispatch-to-response window the
+  // debounce comparison alone would miss. A separate `pending` boolean set
+  // from the hook's own effect was tried and found insufficient — it lags
+  // one commit behind the render where the debounce settles (passive
+  // effects flush after that render), so for exactly one commit `matches`
+  // was stale while the boolean already said "not pending", scrolling the
+  // viewport to the previous query's match before jumping to the right one.
+  const searchOutOfDate = matchedQuery !== searchQuery;
   const matchesByLine = useMemo(() => {
     const map = new Map<number, Match[]>();
     for (const m of matches) {
@@ -110,12 +128,12 @@ export function CodeViewer({ sessionId, filename, path, remoteHost, hideHeader, 
   }, [sessionId]);
 
   useEffect(() => {
-    if (showRendered || currentLine === undefined) return;
+    if (showRendered || currentLine === undefined || searchOutOfDate) return;
     virtualizer.scrollToIndex(currentLine, { align: "center" });
-  }, [currentLine, showRendered, virtualizer]);
+  }, [currentLine, showRendered, virtualizer, searchOutOfDate]);
 
   useEffect(() => {
-    if (!showRendered || currentLine === undefined) return;
+    if (!showRendered || currentLine === undefined || searchOutOfDate) return;
     const el = mdScrollRef.current;
     if (!el) return;
     // The rendered HTML has no per-line DOM mapping back to the source, so an
@@ -123,7 +141,7 @@ export function CodeViewer({ sessionId, filename, path, remoteHost, hideHeader, 
     // proportionally to the match's position among the raw source lines.
     const ratio = contentLines.length > 1 ? currentLine / (contentLines.length - 1) : 0;
     el.scrollTop = ratio * Math.max(el.scrollHeight - el.clientHeight, 0);
-  }, [currentLine, showRendered, contentLines.length]);
+  }, [currentLine, showRendered, contentLines.length, searchOutOfDate]);
 
   useEffect(() => {
     let cancelled = false;
