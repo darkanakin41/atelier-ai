@@ -26,7 +26,19 @@ function buildPattern(query: string, { caseSensitive = false, regex = false }: S
 /** Finds every occurrence of `query` across `lines`, in line/position order.
  * Case-insensitive substring matching by default; pass `caseSensitive`/`regex`
  * to change that. An invalid regex pattern yields no matches rather than
- * throwing. */
+ * throwing.
+ *
+ * Regex mode runs an arbitrary user-typed pattern via `.exec()` in a loop —
+ * a pathological pattern (e.g. `(a+)+$`) has catastrophic-backtracking
+ * worst-case time that's exponential in input length, and can hang the
+ * calling thread for seconds to minutes even on a short line (#412). There
+ * is no length cap that bounds this: exponential blowup makes even a ~30
+ * character line pathological, and a cap generous enough not to silently
+ * break search on long-but-normal lines (minified bundles, JSON/CSV rows)
+ * doesn't help at all. The only way to actually bound worst-case time is to
+ * run this off the main thread and cut it off externally — see
+ * `codeSearch.worker.ts`, which CodeViewer uses instead of calling this
+ * directly for its live search. */
 export function findMatches(lines: string[], query: string, options: SearchOptions = {}): Match[] {
   if (!query) return [];
   const pattern = buildPattern(query, options);

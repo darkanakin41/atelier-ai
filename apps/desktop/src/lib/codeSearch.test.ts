@@ -57,4 +57,14 @@ describe("findMatches", () => {
   it("returns an empty array for an empty lines list", () => {
     expect(findMatches([], "foo")).toEqual([]);
   });
+
+  // findMatches itself has no length cap or timeout — a pathological regex
+  // (e.g. `(a+)+$`) can still take arbitrarily long here. Bounding that is
+  // CodeViewer's responsibility via useCodeSearchMatches, which runs this
+  // function in a terminable worker with a deadline (#412) rather than
+  // trying to make findMatches itself safe to call with untrusted patterns.
+  it("finds a regex match on a very long line — no length cap at this layer", () => {
+    const line = "NEEDLE" + "a".repeat(2000);
+    expect(findMatches([line], "NEEDLE", { regex: true })).toEqual([{ line: 0, start: 0, end: 6 }]);
+  });
 });

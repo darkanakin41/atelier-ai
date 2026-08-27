@@ -23,8 +23,36 @@ vi.mock("marked", () => ({ marked: { parse: mockMarkedParse, use: vi.fn() } }));
 const { mockWriteText } = vi.hoisted(() => ({ mockWriteText: vi.fn() }));
 vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({ writeText: mockWriteText }));
 
+// jsdom has no real Worker, and CodeViewer's live search runs off the main
+// thread with a hard timeout (#412) — a synchronous fake that runs the real
+// findMatches and responds immediately keeps every existing search test's
+// behavior identical, just via the worker-shaped API instead of direct calls.
+const { MockCodeSearchWorker } = vi.hoisted(() => {
+  class MockCodeSearchWorker {
+    private listeners: Record<string, ((e: MessageEvent) => void)[]> = {};
+    addEventListener(type: string, cb: (e: MessageEvent) => void) {
+      (this.listeners[type] ??= []).push(cb);
+    }
+    removeEventListener(type: string, cb: (e: MessageEvent) => void) {
+      this.listeners[type] = (this.listeners[type] ?? []).filter((l) => l !== cb);
+    }
+    postMessage(data: { lines: string[]; query: string; options: { caseSensitive?: boolean; regex?: boolean } }) {
+      Promise.resolve().then(() => {
+        const matches = findMatches(data.lines, data.query, data.options);
+        for (const cb of this.listeners["message"] ?? []) cb({ data: matches } as MessageEvent);
+      });
+    }
+    terminate() {}
+  }
+  return { MockCodeSearchWorker };
+});
+vi.mock("@/lib/codeSearchWorkerFactory", () => ({
+  createCodeSearchWorker: () => new MockCodeSearchWorker(),
+}));
+
 import { CodeViewer } from "./CodeViewer";
 import { focusActivePane } from "@/lib/paneFocusRegistry";
+import { findMatches } from "@/lib/codeSearch";
 
 const fakeHljs = {
   highlight: (code: string) => ({ value: code }),
@@ -235,7 +263,7 @@ describe("CodeViewer", () => {
       expect(document.querySelector(".md-preview")).not.toBeInTheDocument();
       await userEvent.type(screen.getByLabelText("Find in file"), "foo");
 
-      expect(screen.getByText("1/2")).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByText("1/2")).toBeInTheDocument());
       const fooRow = screen.getAllByText("foo")[0].closest("div")!;
       expect(fooRow.className).toContain("bg-[var(--primary)]/25");
     });
@@ -289,7 +317,7 @@ describe("CodeViewer", () => {
 
         await userEvent.click(screen.getByRole("button", { name: "Search in file" }));
         await userEvent.type(screen.getByLabelText("Find in file"), "target");
-        expect(screen.getByText("1/1")).toBeInTheDocument();
+        await waitFor(() => expect(screen.getByText("1/1")).toBeInTheDocument());
 
         await userEvent.click(screen.getByRole("button", { name: "Rendered view" }));
 
@@ -545,7 +573,7 @@ describe("CodeViewer", () => {
       await userEvent.click(await waitFor(() => screen.getByRole("button", { name: "Search in file" })));
       await userEvent.type(screen.getByLabelText("Find in file"), "foo");
 
-      expect(screen.getByText("1/2")).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByText("1/2")).toBeInTheDocument());
       // Marking the matched substring splits each row's text across a <mark>
       // and plain text nodes, so testing-library's text matcher can no longer
       // reliably find a row by its full line content — locate rows by their
@@ -568,10 +596,10 @@ describe("CodeViewer", () => {
       await userEvent.click(await waitFor(() => screen.getByRole("button", { name: "Search in file" })));
       const input = screen.getByLabelText("Find in file");
       await userEvent.type(input, "foo");
-      expect(screen.getByText("1/2")).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByText("1/2")).toBeInTheDocument());
 
       await userEvent.type(input, "xyz");
-      expect(screen.getByText("0/0")).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByText("0/0")).toBeInTheDocument());
       expect(screen.getByText("foo").closest("div")!.className).not.toContain("bg-[var(--primary)]");
       expect(screen.getByText("foobar").closest("div")!.className).not.toContain("bg-[var(--primary)]");
     });
@@ -581,7 +609,7 @@ describe("CodeViewer", () => {
       render(<CodeViewer {...DEFAULT_PROPS} filename="foo.ts" />);
       await userEvent.click(await waitFor(() => screen.getByRole("button", { name: "Search in file" })));
       await userEvent.type(screen.getByLabelText("Find in file"), "foo");
-      expect(screen.getByText("1/2")).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByText("1/2")).toBeInTheDocument());
 
       await userEvent.click(screen.getByRole("button", { name: "Next match" }));
       expect(screen.getByText("2/2")).toBeInTheDocument();
@@ -625,9 +653,13 @@ describe("CodeViewer", () => {
       await userEvent.click(await waitFor(() => screen.getByRole("button", { name: "Search in file" })));
       await userEvent.type(screen.getByLabelText("Find in file"), "bar");
 
-      const mark = document.querySelector("mark");
+      const mark = await waitFor(() => {
+        const el = document.querySelector("mark");
+        expect(el).toBeInTheDocument();
+        return el!;
+      });
       expect(mark).toHaveTextContent("bar");
-      expect(mark?.parentElement).toHaveTextContent("a foobar b");
+      expect(mark.parentElement).toHaveTextContent("a foobar b");
     });
 
     it("marks every occurrence of the query within a single line", async () => {
@@ -636,7 +668,7 @@ describe("CodeViewer", () => {
       await userEvent.click(await waitFor(() => screen.getByRole("button", { name: "Search in file" })));
       await userEvent.type(screen.getByLabelText("Find in file"), "foo");
 
-      expect(document.querySelectorAll("mark")).toHaveLength(2);
+      await waitFor(() => expect(document.querySelectorAll("mark")).toHaveLength(2));
     });
 
     it("counts and navigates each occurrence within a single line separately, not just each matching line", async () => {
@@ -646,7 +678,7 @@ describe("CodeViewer", () => {
       await userEvent.type(screen.getByLabelText("Find in file"), "foo");
 
       // Two occurrences on one line -> 2 total matches, not 1.
-      expect(screen.getByText("1/2")).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByText("1/2")).toBeInTheDocument());
       const marksBefore = document.querySelectorAll("mark");
       expect(marksBefore[0].className).toContain("bg-[var(--primary)]/60");
       expect(marksBefore[1].className).toContain("bg-[var(--primary)]/30");
@@ -663,7 +695,7 @@ describe("CodeViewer", () => {
       render(<CodeViewer {...DEFAULT_PROPS} filename="foo.ts" />);
       await userEvent.click(await waitFor(() => screen.getByRole("button", { name: "Search in file" })));
       await userEvent.type(screen.getByLabelText("Find in file"), "foo");
-      expect(screen.getByText("1/2")).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByText("1/2")).toBeInTheDocument());
 
       await userEvent.click(screen.getByRole("button", { name: "Match case" }));
       expect(screen.getByText("1/1")).toBeInTheDocument();
@@ -674,7 +706,7 @@ describe("CodeViewer", () => {
       render(<CodeViewer {...DEFAULT_PROPS} filename="foo.ts" />);
       await userEvent.click(await waitFor(() => screen.getByRole("button", { name: "Search in file" })));
       await userEvent.type(screen.getByLabelText("Find in file"), "foo");
-      expect(screen.getByText("1/2")).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByText("1/2")).toBeInTheDocument());
 
       await userEvent.click(screen.getByRole("button", { name: "Next match" }));
       expect(screen.getByText("2/2")).toBeInTheDocument();
@@ -698,7 +730,7 @@ describe("CodeViewer", () => {
       await userEvent.click(screen.getByRole("button", { name: "Use regular expression" }));
       await userEvent.type(screen.getByLabelText("Find in file"), "a\\db");
 
-      expect(screen.getByText("1/2")).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByText("1/2")).toBeInTheDocument());
     });
 
     it("treats the query as a literal string when the regex toggle is disabled", async () => {
@@ -707,7 +739,7 @@ describe("CodeViewer", () => {
       await userEvent.click(await waitFor(() => screen.getByRole("button", { name: "Search in file" })));
       await userEvent.type(screen.getByLabelText("Find in file"), "a.b");
 
-      expect(screen.getByText("1/1")).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByText("1/1")).toBeInTheDocument());
     });
 
     it("degrades to no matches, without crashing, when the regex toggle is on and the pattern is invalid", async () => {
@@ -717,7 +749,7 @@ describe("CodeViewer", () => {
       await userEvent.click(screen.getByRole("button", { name: "Use regular expression" }));
       await userEvent.type(screen.getByLabelText("Find in file"), "(");
 
-      expect(screen.getByText("0/0")).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByText("0/0")).toBeInTheDocument());
       expect(document.querySelectorAll("mark")).toHaveLength(0);
     });
   });
