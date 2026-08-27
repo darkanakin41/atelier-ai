@@ -596,13 +596,14 @@ describe("Dashboard folder drag-and-drop", () => {
     expect(screen.queryByTestId("folder-drop-overlay")).not.toBeInTheDocument();
   });
 
-  it("does nothing on drop when the extracted folder list is empty", async () => {
+  it("shows an honest 'not supported yet' toast on drop when the extracted folder list is empty, rather than doing nothing (#411)", async () => {
     mockExtractDroppedFolderPaths.mockReturnValue([]);
     const { container } = render(<Dashboard {...DEFAULT_PROPS} />);
     const root = container.firstChild as Element;
 
     fireEvent.drop(root, { dataTransfer: fakeDataTransfer(["Files"]) });
 
+    expect(toastError).toHaveBeenCalledWith("Can't open a dropped folder yet — use “Open a folder…” instead");
     expect(mockOpenFoldersAsWorkspaces).not.toHaveBeenCalled();
     expect(mockWorkspacesState.open).not.toHaveBeenCalled();
   });
