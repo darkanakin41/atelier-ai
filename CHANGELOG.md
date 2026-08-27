@@ -1,3 +1,13 @@
+## [2.20.2](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.20.1...v2.20.2) (2026-08-27)
+
+### Bug Fixes
+
+* **desktop:** stop silently failing on a dropped folder, correct misleading docs ([77fc555](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/77fc55595bc99916ddfa41bf0f9f5d7db9723bf8))
+
+### Documentation
+
+* **changelog:** sync v2.20.1 [skip ci] ([7eec2f0](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/7eec2f00831722292f2fea629ee35d7bb721f255))
+
 ## [2.20.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.20.0...v2.20.1) (2026-08-27)
 
 ### Documentation
