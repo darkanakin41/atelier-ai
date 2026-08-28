@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 import { useResizeMode } from "@/lib/useResizeMode";
 import type { StepResizeFn } from "@/store/workspaces";
@@ -88,5 +88,57 @@ describe("useResizeMode", () => {
     act(() => { result.current[1](false); });
     act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "h", bubbles: true })); });
     expect(stepResize).not.toHaveBeenCalled();
+  });
+
+  describe("typing-target guard (#404)", () => {
+    function focusInput(): HTMLInputElement {
+      const input = document.createElement("input");
+      document.body.appendChild(input);
+      input.focus();
+      return input;
+    }
+
+    afterEach(() => {
+      document.body.innerHTML = "";
+    });
+
+    it("does not resize on h/j/k/l while an input is focused", () => {
+      const input = focusInput();
+      const { result } = renderMode();
+      act(() => { result.current[1](true); });
+      act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "h", bubbles: true })); });
+      act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "j", bubbles: true })); });
+      act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "k", bubbles: true })); });
+      act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "l", bubbles: true })); });
+      expect(stepResize).not.toHaveBeenCalled();
+    });
+
+    it("does not resize on h/j/k/l while a textarea is focused", () => {
+      const textarea = document.createElement("textarea");
+      document.body.appendChild(textarea);
+      textarea.focus();
+      const { result } = renderMode();
+      act(() => { result.current[1](true); });
+      act(() => { textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "h", bubbles: true })); });
+      expect(stepResize).not.toHaveBeenCalled();
+    });
+
+    it("does not exit resize mode on Escape while an input is focused", () => {
+      const input = focusInput();
+      const { result } = renderMode();
+      act(() => { result.current[1](true); });
+      act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+      expect(result.current[0]).toBe(true);
+    });
+
+    it("still resizes on h/j/k/l once focus leaves the input", () => {
+      const input = focusInput();
+      const { result } = renderMode();
+      act(() => { result.current[1](true); });
+      input.blur();
+      document.body.focus();
+      act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "h", bubbles: true })); });
+      expect(stepResize).toHaveBeenCalledWith("ws1", "s1", "horizontal", -1);
+    });
   });
 });

@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, type Dispatch, type SetStateAction } from "react";
 import type { StepResizeFn } from "@/store/workspaces";
+import { isTypingTarget } from "@/lib/useGlobalShortcuts";
 
 export function useResizeMode(
   activeId: string | null | undefined,
@@ -14,6 +15,7 @@ export function useResizeMode(
   useEffect(() => {
     if (!resizeMode) return;
     const handler = (e: KeyboardEvent) => {
+      if (isTypingTarget(document.activeElement)) return;
       if (e.key === "Escape") {
         setResizeMode(false);
         onExitRef.current?.();
