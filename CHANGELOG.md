@@ -1,3 +1,14 @@
+## [2.21.2](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.21.1...v2.21.2) (2026-08-28)
+
+### Bug Fixes
+
+* **desktop:** factor OS window focus into the per-pane unread gate ([5bf0bb7](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/5bf0bb77d81068879d33a8e974bb4d2ba03158d5))
+* **desktop:** gate workspace export env vars behind an explicit confirm ([fc75c5d](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/fc75c5db89df3a86a7ef0d8a2cfb386f9edd9113))
+
+### Documentation
+
+* **changelog:** sync v2.21.1 [skip ci] ([684a409](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/684a40959c1bb739df3537921a19fed7ebebc433))
+
 ## [2.21.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.21.0...v2.21.1) (2026-08-28)
 
 ### Bug Fixes
