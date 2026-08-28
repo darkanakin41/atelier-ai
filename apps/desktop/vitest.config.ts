@@ -1,9 +1,10 @@
 import path from "node:path";
 import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
+import { changelogRecentPlugin } from "./vite-plugin-changelog";
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), changelogRecentPlugin()],
   resolve: { alias: { "@": path.resolve(__dirname, "src") } },
   test: {
     include: ["src/**/*.test.{ts,tsx}"],
