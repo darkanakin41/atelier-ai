@@ -126,6 +126,15 @@ export function FileExplorer({
   const [activeKey, setActiveKey] = useState<string | null>(null);
 
   const requestIdByPath = useRef<Map<string, number>>(new Map());
+  // Tracks which paths have a fetch in flight, so a hover-prefetch (below)
+  // doesn't fire a duplicate SSH round-trip for a directory that's already
+  // being loaded (e.g. hover, then a quick click before it resolves).
+  const fetchingRef = useRef<Set<string>>(new Set());
+  // Debounced hover/focus intent per row: one independent timer per path,
+  // not a single debounced value — useDebouncedValue debounces one value at
+  // a time, but many rows can be hovered/left in quick succession here, each
+  // needing its own pending-or-not timer keyed by path.
+  const hoverTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
 
   // Narrowing the view by name shouldn't strand the user on a filtered-away
   // listing from a previous folder/remote host.
@@ -137,6 +146,7 @@ export function FileExplorer({
     const key = path.join("/");
     const reqId = (requestIdByPath.current.get(key) ?? 0) + 1;
     requestIdByPath.current.set(key, reqId);
+    fetchingRef.current.add(key);
 
     setErrorByPath((prev) => {
       if (!prev.has(key)) return prev;
@@ -153,13 +163,58 @@ export function FileExplorer({
     invoke<FsEntry[]>(cmd, args)
       .then((entries) => {
         if (requestIdByPath.current.get(key) !== reqId) return;
+        fetchingRef.current.delete(key);
         setChildrenByPath((prev) => new Map(prev).set(key, entries));
       })
       .catch((e) => {
         if (requestIdByPath.current.get(key) !== reqId) return;
+        fetchingRef.current.delete(key);
         setErrorByPath((prev) => new Map(prev).set(key, parseError(e)));
       });
   }, [folder, remoteHost, showIgnored]);
+
+  // Prefetches a collapsed, not-yet-cached directory's children on row
+  // hover/focus (#410) so they're already loaded by the time the user clicks
+  // to expand — the main win is hiding SSH round-trip latency on remote
+  // workspaces. Debounced so a fast mouse sweep across many rows doesn't
+  // fire a request per row it merely passed over.
+  const PREFETCH_DELAY_MS = 200;
+
+  const schedulePrefetch = (path: string[]) => {
+    const key = path.join("/");
+    if (childrenByPath.has(key) || fetchingRef.current.has(key) || hoverTimersRef.current.has(key)) return;
+    const timer = setTimeout(() => {
+      hoverTimersRef.current.delete(key);
+      // Re-check on fire, not just at schedule time: the cursor may have
+      // rested long enough to fire while an unrelated click already
+      // expanded (and so fetched) this same directory in the meantime.
+      if (!childrenByPath.has(key) && !fetchingRef.current.has(key)) fetchDir(path);
+    }, PREFETCH_DELAY_MS);
+    hoverTimersRef.current.set(key, timer);
+  };
+
+  const cancelPrefetch = (path: string[]) => {
+    const key = path.join("/");
+    const timer = hoverTimersRef.current.get(key);
+    if (timer === undefined) return;
+    clearTimeout(timer);
+    hoverTimersRef.current.delete(key);
+  };
+
+  // Keyed on `fetchDir` (not `[]`) so a pending prefetch timer is cleared not
+  // just on unmount but also on a folder/remoteHost/showIgnored switch —
+  // otherwise a timer scheduled just before switching would fire ~200ms
+  // later still holding the *previous* fetchDir closure, fetching the old
+  // folder's directory and writing its result into the new folder's
+  // childrenByPath under a colliding relative-path key (e.g. "src" existing
+  // in both).
+  useEffect(() => {
+    const timers = hoverTimersRef.current;
+    return () => {
+      timers.forEach((timer) => clearTimeout(timer));
+      timers.clear();
+    };
+  }, [fetchDir]);
 
   // Kept in a ref (rather than a fetchDir dependency) so this effect only
   // re-fetches the root and re-expanded directories when the fetch inputs
@@ -627,8 +682,23 @@ export function FileExplorer({
                         aria-level={item.depth + 1}
                         onClick={() => {
                           activateRow(item);
+                          // A click is about to fetch/toggle this directory
+                          // itself — a hover-prefetch timer left pending from
+                          // the same interaction (a click also fires a
+                          // synthetic hover on the way to the click event)
+                          // would otherwise still be sitting in the map,
+                          // redundant at best.
+                          cancelPrefetch(item.path);
                           toggleDir(item.path);
                         }}
+                        onMouseEnter={() => {
+                          if (!isExpanded) schedulePrefetch(item.path);
+                        }}
+                        onMouseLeave={() => cancelPrefetch(item.path)}
+                        onFocus={() => {
+                          if (!isExpanded) schedulePrefetch(item.path);
+                        }}
+                        onBlur={() => cancelPrefetch(item.path)}
                         style={rowIndent(item.depth)}
                         className={`flex h-full w-full items-center gap-1.5 pr-4 text-left ${CONSOLE_ROW_TEXT} text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground`}
                       >

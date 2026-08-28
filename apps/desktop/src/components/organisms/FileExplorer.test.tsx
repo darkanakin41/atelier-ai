@@ -169,6 +169,175 @@ describe("FileExplorer", () => {
     expect(screen.queryByText("components")).not.toBeInTheDocument();
   });
 
+  describe("hover prefetch (#410)", () => {
+    it("prefetches a collapsed directory's children after a hover delay", async () => {
+      mockInvoke.mockImplementation((_cmd: string, args: { folder: string }) =>
+        args.folder === "/home/user/project"
+          ? Promise.resolve(DIRS_AND_FILES)
+          : Promise.resolve(NESTED_ENTRIES),
+      );
+      render(<FileExplorer {...DEFAULT_PROPS} />);
+      await waitFor(() => expect(screen.getByText("src")).toBeInTheDocument());
+      mockInvoke.mockClear();
+
+      await userEvent.hover(screen.getByText("src"));
+
+      await waitFor(() =>
+        expect(mockInvoke).toHaveBeenCalledWith("local_read_dir", {
+          folder: "/home/user/project/src",
+          showIgnored: false,
+        }),
+      );
+      // Clicking afterwards must not be blocked on a second fetch — the
+      // point of prefetching is that the click-time expand is instant.
+      await userEvent.click(screen.getByText("src"));
+      expect(screen.getByText("components")).toBeInTheDocument();
+    });
+
+    it("does not prefetch if the mouse leaves before the hover delay elapses", async () => {
+      mockInvoke.mockImplementation((_cmd: string, args: { folder: string }) =>
+        args.folder === "/home/user/project"
+          ? Promise.resolve(DIRS_AND_FILES)
+          : Promise.resolve(NESTED_ENTRIES),
+      );
+      render(<FileExplorer {...DEFAULT_PROPS} />);
+      await waitFor(() => expect(screen.getByText("src")).toBeInTheDocument());
+      mockInvoke.mockClear();
+
+      const row = screen.getByText("src");
+      await userEvent.hover(row);
+      await userEvent.unhover(row);
+
+      // Give the debounce window time to have fired if it were going to.
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      expect(mockInvoke).not.toHaveBeenCalled();
+    });
+
+    it("does not prefetch an already-expanded directory", async () => {
+      mockInvoke.mockImplementation((_cmd: string, args: { folder: string }) =>
+        args.folder === "/home/user/project"
+          ? Promise.resolve(DIRS_AND_FILES)
+          : Promise.resolve(NESTED_ENTRIES),
+      );
+      render(<FileExplorer {...DEFAULT_PROPS} />);
+      await waitFor(() => expect(screen.getByText("src")).toBeInTheDocument());
+      await userEvent.click(screen.getByText("src"));
+      await waitFor(() => expect(screen.getByText("components")).toBeInTheDocument());
+      mockInvoke.mockClear();
+
+      await userEvent.hover(screen.getByText("src"));
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      expect(mockInvoke).not.toHaveBeenCalled();
+    });
+
+    it("does not re-prefetch a directory whose children are already cached", async () => {
+      mockInvoke.mockImplementation((_cmd: string, args: { folder: string }) =>
+        args.folder === "/home/user/project"
+          ? Promise.resolve(DIRS_AND_FILES)
+          : Promise.resolve(NESTED_ENTRIES),
+      );
+      render(<FileExplorer {...DEFAULT_PROPS} />);
+      await waitFor(() => expect(screen.getByText("src")).toBeInTheDocument());
+      // Expand then collapse — this leaves "src"'s children cached in
+      // childrenByPath while the row itself is collapsed again.
+      await userEvent.click(screen.getByText("src"));
+      await waitFor(() => expect(screen.getByText("components")).toBeInTheDocument());
+      await userEvent.click(screen.getByText("src"));
+      expect(screen.queryByText("components")).not.toBeInTheDocument();
+      mockInvoke.mockClear();
+
+      await userEvent.hover(screen.getByText("src"));
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      expect(mockInvoke).not.toHaveBeenCalled();
+    });
+
+    it("prefetches on keyboard focus as well as mouse hover", async () => {
+      mockInvoke.mockImplementation((_cmd: string, args: { folder: string }) =>
+        args.folder === "/home/user/project"
+          ? Promise.resolve(DIRS_AND_FILES)
+          : Promise.resolve(NESTED_ENTRIES),
+      );
+      render(<FileExplorer {...DEFAULT_PROPS} />);
+      await waitFor(() => expect(screen.getByText("src")).toBeInTheDocument());
+      mockInvoke.mockClear();
+
+      fireEvent.focus(screen.getByText("src").closest("button")!);
+
+      await waitFor(() =>
+        expect(mockInvoke).toHaveBeenCalledWith("local_read_dir", {
+          folder: "/home/user/project/src",
+          showIgnored: false,
+        }),
+      );
+    });
+
+    it("cancels a pending prefetch on blur", async () => {
+      mockInvoke.mockImplementation((_cmd: string, args: { folder: string }) =>
+        args.folder === "/home/user/project"
+          ? Promise.resolve(DIRS_AND_FILES)
+          : Promise.resolve(NESTED_ENTRIES),
+      );
+      render(<FileExplorer {...DEFAULT_PROPS} />);
+      await waitFor(() => expect(screen.getByText("src")).toBeInTheDocument());
+      mockInvoke.mockClear();
+
+      const button = screen.getByText("src").closest("button")!;
+      fireEvent.focus(button);
+      fireEvent.blur(button);
+
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      expect(mockInvoke).not.toHaveBeenCalled();
+    });
+
+    it("cancels a pending prefetch when the folder changes before the delay elapses", async () => {
+      mockInvoke.mockImplementation((_cmd: string, args: { folder: string }) => {
+        if (args.folder === "/home/user/project") return Promise.resolve(DIRS_AND_FILES);
+        if (args.folder === "/home/other/project") return Promise.resolve([]);
+        return Promise.resolve(NESTED_ENTRIES);
+      });
+      const { rerender } = render(<FileExplorer {...DEFAULT_PROPS} />);
+      await waitFor(() => expect(screen.getByText("src")).toBeInTheDocument());
+
+      fireEvent.mouseEnter(screen.getByText("src").closest("button")!);
+      mockInvoke.mockClear();
+
+      // Switch folders before the 200ms hover delay elapses — a stale timer
+      // firing afterwards must not fetch "src" against the *old* folder's
+      // fetchDir closure and pollute the new folder's cache under the same
+      // relative-path key.
+      rerender(<FileExplorer {...DEFAULT_PROPS} folder="/home/other/project" />);
+      await waitFor(() => expect(screen.getByText("Empty.")).toBeInTheDocument());
+      mockInvoke.mockClear();
+
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      expect(mockInvoke).not.toHaveBeenCalledWith("local_read_dir", {
+        folder: "/home/user/project/src",
+        showIgnored: false,
+      });
+    });
+
+    it("also works for remote workspaces, via remote_read_dir", async () => {
+      mockInvoke.mockImplementation((_cmd: string, args: { folder: string }) =>
+        args.folder === "/home/user/project"
+          ? Promise.resolve(DIRS_AND_FILES)
+          : Promise.resolve(NESTED_ENTRIES),
+      );
+      render(<FileExplorer {...DEFAULT_PROPS} remoteHost="myhost" />);
+      await waitFor(() => expect(screen.getByText("src")).toBeInTheDocument());
+      mockInvoke.mockClear();
+
+      await userEvent.hover(screen.getByText("src"));
+
+      await waitFor(() =>
+        expect(mockInvoke).toHaveBeenCalledWith("remote_read_dir", {
+          folder: "/home/user/project/src",
+          host: "myhost",
+          showIgnored: false,
+        }),
+      );
+    });
+  });
+
   it("handleFileClick reports the file's full path for a nested file", async () => {
     mockInvoke.mockImplementation((_cmd: string, args: { folder: string }) =>
       args.folder === "/home/user/project"
