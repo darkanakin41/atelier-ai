@@ -1,3 +1,14 @@
+## [2.23.2](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.23.1...v2.23.2) (2026-08-28)
+
+### Bug Fixes
+
+* **desktop:** consolidate boardLabelClass into the Eyebrow atom ([f98324c](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/f98324c0a9964b729329ba0d848d7c3daa84bfa7))
+* **desktop:** use the field tone for field labels, not the card-header tone ([0b0c05c](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/0b0c05c387be7745a706c48f7738c8b0daedba95))
+
+### Documentation
+
+* **changelog:** sync v2.23.1 [skip ci] ([4214e86](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/4214e866a51fc91ba1b016b9f7b378497657a68a))
+
 ## [2.23.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.23.0...v2.23.1) (2026-08-28)
 
 ### Bug Fixes
