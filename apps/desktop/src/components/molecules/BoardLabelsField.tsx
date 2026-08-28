@@ -1,6 +1,7 @@
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { parseLabels, boardFieldClass, boardLabelClass } from "@/lib/boardQuery";
+import { Eyebrow } from "@/components/atoms/Eyebrow";
+import { parseLabels, boardFieldClass } from "@/lib/boardQuery";
 
 type Props = {
   id: string;
@@ -13,9 +14,9 @@ export function BoardLabelsField({ id, value, onChange, placeholder = "bug, p1" 
   const display = Array.isArray(value) ? (value as string[]).join(", ") : "";
   return (
     <div className="flex flex-col gap-1">
-      <Label htmlFor={id} className={boardLabelClass}>
+      <Eyebrow as={Label} htmlFor={id} tone="field">
         Labels
-      </Label>
+      </Eyebrow>
       <Input
         id={id}
         type="text"
