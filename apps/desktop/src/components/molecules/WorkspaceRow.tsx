@@ -133,14 +133,14 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, blockedC
             {blockedCount > 0 ? (
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <span tabIndex={0} className={BLOCKED_BADGE_CLASSES}>
+                  <span tabIndex={0} data-badge="blocked" className={BLOCKED_BADGE_CLASSES}>
                     {blockedCount}
                   </span>
                 </TooltipTrigger>
                 <TooltipContent>{`${blockedCount} session${blockedCount !== 1 ? "s" : ""} need you`}</TooltipContent>
               </Tooltip>
             ) : hasExited ? (
-              <span className="inline-flex size-3 items-center justify-center rounded-full bg-destructive text-micro font-bold text-destructive-foreground leading-none select-none">×</span>
+              <span data-badge="exited" className="inline-flex size-3 items-center justify-center rounded-full bg-destructive text-micro font-bold text-destructive-foreground leading-none select-none">×</span>
             ) : (status === "done" || hasUnread) ? (
               <StatusDot
                 status="done"

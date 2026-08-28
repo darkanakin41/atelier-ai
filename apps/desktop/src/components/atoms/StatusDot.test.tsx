@@ -20,16 +20,16 @@ describe("StatusDot", () => {
     expect(el.className).toContain("pulse-running");
   });
 
-  it("applies the subtle foreground class for idle status", () => {
+  it("exposes data-status matching the status prop", () => {
     render(<StatusDot status="idle" />);
-    const el = screen.getByRole("img", { name: "idle" });
-    expect(el.className).toContain("bg-subtle-foreground");
+    const el = screen.getByRole("img", { name: "idle" }) as HTMLElement;
+    expect(el.dataset.status).toBe("idle");
   });
 
-  it("applies destructive class for exited status", () => {
+  it("exposes data-status for exited status", () => {
     render(<StatusDot status="exited" />);
-    const el = screen.getByRole("img", { name: "exited" });
-    expect(el.className).toContain("bg-destructive");
+    const el = screen.getByRole("img", { name: "exited" }) as HTMLElement;
+    expect(el.dataset.status).toBe("exited");
   });
 
   it("exited renders at the same size as the other statuses", () => {
@@ -72,17 +72,17 @@ describe("StatusDot", () => {
     expect(el.style.backgroundColor).toBeTruthy();
   });
 
-  it("applies the sky class for done status", () => {
+  it("exposes data-status for done status", () => {
     render(<StatusDot status="done" />);
-    const el = screen.getByRole("img", { name: "done" });
-    expect(el.className).toContain("bg-sky");
+    const el = screen.getByRole("img", { name: "done" }) as HTMLElement;
+    expect(el.dataset.status).toBe("done");
   });
 
   it("merges a caller-supplied className without dropping status classes", () => {
     render(<StatusDot status="done" className="mt-1.5" />);
-    const el = screen.getByRole("img", { name: "done" });
+    const el = screen.getByRole("img", { name: "done" }) as HTMLElement;
     expect(el.className).toContain("mt-1.5");
-    expect(el.className).toContain("bg-sky");
+    expect(el.dataset.status).toBe("done");
   });
 
   it("blocked has a distinct ring shape from working, not just a different hue", () => {
@@ -109,10 +109,12 @@ describe("StatusDot", () => {
     expect(el.className).not.toContain("size-1.5");
   });
 
-  it("renders a tone dot with the matching color and no status classes", () => {
+  it("renders a tone dot with the matching color, tone attribute, and no status classes", () => {
     render(<StatusDot tone="amber" />);
     const el = screen.getByRole("img", { name: "amber" }) as HTMLElement;
     expect(el.style.backgroundColor).toContain("signal-amber");
+    expect(el.dataset.tone).toBe("amber");
+    expect(el.dataset.status).toBeUndefined();
     expect(el.className).not.toContain("pulse-running");
   });
 

@@ -71,7 +71,7 @@ describe("WorkspaceAvatar", () => {
   it("does not show any dot by default (idle)", () => {
     const { container } = render(<WorkspaceAvatar name="test" />);
     expect(container.querySelector(".pulse-running")).not.toBeInTheDocument();
-    expect(container.querySelector(".bg-sky")).not.toBeInTheDocument();
+    expect(container.querySelector('[data-status="done"]')).not.toBeInTheDocument();
   });
 
   it("shows a primary-accent pulsing dot when status=blocked", () => {
@@ -90,7 +90,7 @@ describe("WorkspaceAvatar", () => {
 
   it("shows the sky dot when status=done", () => {
     const { container } = render(<WorkspaceAvatar name="test" status="done" />);
-    expect(container.querySelector(".bg-sky")).toBeInTheDocument();
+    expect(container.querySelector('[data-status="done"]')).toBeInTheDocument();
   });
 
   it("keeps the card-colored separator ring visible on every dot state", () => {

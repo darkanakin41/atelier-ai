@@ -43,6 +43,7 @@ export function StatusDot(props: Props) {
         role="img"
         aria-label={label ?? tone}
         title={label}
+        data-tone={tone}
         className={cn(
           "inline-block shrink-0 rounded-full",
           SIZE_CLASS[size],
@@ -60,6 +61,7 @@ export function StatusDot(props: Props) {
       role="img"
       aria-label={label ?? status}
       title={label}
+      data-status={status}
       className={cn(
         "inline-block shrink-0 rounded-full",
         SIZE_CLASS[size],

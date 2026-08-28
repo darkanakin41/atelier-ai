@@ -722,8 +722,8 @@ describe("SessionPane handoff note editor", () => {
   it("shows 'Edit handoff note' with the active color when a note is set", () => {
     render(<SessionPane {...baseProps} session={makeSession({ handoffNote: "check the flaky test" })} />);
     openOverflow();
-    const btn = screen.getByRole("button", { name: "Edit handoff note" });
-    expect(btn.className).toMatch(/text-sky/);
+    const btn = screen.getByRole("button", { name: "Edit handoff note" }) as HTMLElement;
+    expect(btn.dataset.active).toBe("true");
   });
 
   it("pre-fills the popover textarea with the existing note when opened", () => {
