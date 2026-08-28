@@ -28,6 +28,7 @@ import { PreviewBrowserPathRow } from "@/components/molecules/PreviewBrowserPath
 import { FormRow } from "@/components/molecules/FormRow";
 import { MachineAccounts } from "@/components/organisms/MachineAccounts";
 import { ChangelogPanel } from "@/components/organisms/ChangelogPanel";
+import { AboutDiagnostics } from "@/components/organisms/AboutDiagnostics";
 import { CHANGELOG_ENTRIES } from "@/lib/changelog";
 import { type AgentId } from "@/lib/agents";
 import { TERMINAL_THEMES } from "@/lib/terminalThemes";
@@ -320,7 +321,8 @@ export function SettingsScreen({
                 </fieldset>
               </TabsContent>
 
-              <TabsContent value="about" className="max-w-2xl">
+              <TabsContent value="about" className="flex max-w-2xl flex-col gap-6">
+                <AboutDiagnostics />
                 <ChangelogPanel />
               </TabsContent>
             </div>

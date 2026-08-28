@@ -90,7 +90,12 @@ function setupSettings(
 beforeEach(() => {
   mockUpdate.mockReset();
   toastError.mockReset();
-  invoke.mockReset();
+  // Reset first, then give every unmocked command a safe default: individual
+  // tests still override specific commands via mockImplementation, but a
+  // command a test doesn't care about (e.g. AboutDiagnostics' own fetch,
+  // #396) must not leave `invoke` returning `undefined`, which breaks the
+  // `.then()` any real caller assumes it can chain.
+  invoke.mockReset().mockResolvedValue(null);
   mockOpenDialog.mockReset();
   setupSettings(14);
   useAgentAvailability.setState({ availability: {}, checked: false });

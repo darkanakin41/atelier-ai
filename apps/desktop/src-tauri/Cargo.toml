@@ -48,6 +48,9 @@ ignore = "0.4"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 tokio = { version = "1", features = ["sync", "rt-multi-thread", "process", "macros", "io-util"] }
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+# Already resolved transitively (via sentry's contexts feature) — promoted to
+# a direct dependency for the About tab's OS/version diagnostics (#396).
+os_info = "3"
 
 # CDP-driven preview (#224) — replaces the WebView2-child-HWND preview with a
 # floating browser window controlled over the Chrome DevTools Protocol.
