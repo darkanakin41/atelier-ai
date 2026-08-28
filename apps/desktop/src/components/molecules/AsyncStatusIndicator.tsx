@@ -1,4 +1,5 @@
 import { LoadingSpinner } from "@/components/atoms/LoadingSpinner";
+import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { parseError } from "@/lib/error";
 import { cn } from "@/lib/utils";
@@ -7,9 +8,12 @@ type Props = {
   status: "loading" | "error";
   error?: unknown;
   className?: string;
+  // Renders a "Retry" action next to the error message when the caller has
+  // one available — omitted (not just no-op) when there's nothing to retry.
+  onRetry?: () => void;
 };
 
-export function AsyncStatusIndicator({ status, error, className }: Props) {
+export function AsyncStatusIndicator({ status, error, className, onRetry }: Props) {
   if (status === "loading") {
     return (
       <div className={cn("flex items-center gap-2 px-3 py-2", className)}>
@@ -19,14 +23,28 @@ export function AsyncStatusIndicator({ status, error, className }: Props) {
     );
   }
 
+  const message = error != null ? parseError(error) : null;
+  // Only the first line is shown inline — a multi-line stack trace would
+  // otherwise blow out the layout. The full message is still reachable via
+  // the tooltip below for anyone who needs it.
+  const firstLine = message?.split("\n")[0]?.trim() || null;
+  const headline = firstLine ? `Couldn't load — ${firstLine}` : "Couldn't load.";
+
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <p tabIndex={0} className={cn("px-3 py-2 font-mono text-micro text-destructive", className)}>
-          Error.
-        </p>
-      </TooltipTrigger>
-      <TooltipContent>{error != null ? parseError(error) : ""}</TooltipContent>
-    </Tooltip>
+    <div className={cn("flex items-center gap-2 px-3 py-2", className)}>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <p tabIndex={0} className="min-w-0 flex-1 truncate font-mono text-micro text-destructive">
+            {headline}
+          </p>
+        </TooltipTrigger>
+        <TooltipContent>{message ?? ""}</TooltipContent>
+      </Tooltip>
+      {onRetry && (
+        <Button variant="ghost" size="xs" onClick={onRetry}>
+          Retry
+        </Button>
+      )}
+    </div>
   );
 }

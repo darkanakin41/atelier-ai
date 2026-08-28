@@ -32,17 +32,33 @@ describe("ToolSection", () => {
     expect(screen.getByText("Loading…")).toBeInTheDocument();
   });
 
-  it("shows an error message when status is error", async () => {
+  it("shows the error message inline when status is error", async () => {
     render(
       <ToolSection {...DEFAULT_PROPS} status="error" error="boom">
         <li>child</li>
       </ToolSection>,
     );
-    const errorEl = screen.getByText("Error.");
-    expect(errorEl).toBeInTheDocument();
+    expect(screen.getByText("Couldn't load — boom")).toBeInTheDocument();
+  });
 
-    errorEl.focus();
-    expect(await screen.findByRole("tooltip")).toHaveTextContent("boom");
+  it("does not render a Retry action when onRetry is omitted", () => {
+    render(
+      <ToolSection {...DEFAULT_PROPS} status="error" error="boom">
+        <li>child</li>
+      </ToolSection>,
+    );
+    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+  });
+
+  it("calls onRetry when the Retry action is clicked", () => {
+    const onRetry = vi.fn();
+    render(
+      <ToolSection {...DEFAULT_PROPS} status="error" error="boom" onRetry={onRetry}>
+        <li>child</li>
+      </ToolSection>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(onRetry).toHaveBeenCalledOnce();
   });
 
   it("shows the empty label when status is done and isEmpty is true", () => {

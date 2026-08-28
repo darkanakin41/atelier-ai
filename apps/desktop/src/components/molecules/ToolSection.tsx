@@ -11,10 +11,11 @@ type Props = {
   isEmpty: boolean;
   emptyLabel: string;
   onToggle: () => void;
+  onRetry?: () => void;
   children: React.ReactNode;
 };
 
-export function ToolSection({ label, status, error, collapsed, isEmpty, emptyLabel, onToggle, children }: Props) {
+export function ToolSection({ label, status, error, collapsed, isEmpty, emptyLabel, onToggle, onRetry, children }: Props) {
   const panelId = useId();
   return (
     <ConsoleCard>
@@ -24,7 +25,7 @@ export function ToolSection({ label, status, error, collapsed, isEmpty, emptyLab
           {status === "idle" || status === "loading" ? (
             <AsyncStatusIndicator status="loading" className="border-t border-border/60" />
           ) : status === "error" ? (
-            <AsyncStatusIndicator status="error" error={error} className="border-t border-border/60" />
+            <AsyncStatusIndicator status="error" error={error} onRetry={onRetry} className="border-t border-border/60" />
           ) : isEmpty ? (
             <p className="border-t border-border/60 px-3 py-2 font-mono text-micro text-subtle-foreground">{emptyLabel}</p>
           ) : (
