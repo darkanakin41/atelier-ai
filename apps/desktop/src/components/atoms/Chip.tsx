@@ -66,6 +66,7 @@ export function Chip({
 }: ChipProps) {
   return (
     <span
+      data-tone={tone}
       className={cn(
         "inline-flex shrink-0 items-center",
         shape === "square"

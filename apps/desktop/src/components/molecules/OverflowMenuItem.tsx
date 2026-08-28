@@ -17,6 +17,7 @@ export const OverflowMenuItem = forwardRef<HTMLButtonElement, Props>(function Ov
     <button
       ref={ref}
       type="button"
+      data-active={active}
       className={cn(
         "flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-xs transition-colors hover:bg-surface-1",
         active ? FLAGGED_COLOR : "text-muted-foreground hover:text-foreground",

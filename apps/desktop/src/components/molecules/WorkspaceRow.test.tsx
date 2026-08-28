@@ -182,12 +182,12 @@ describe("WorkspaceRow", () => {
 
   it("does not show the blocked badge when blockedCount is 0", () => {
     const { container } = render(<WorkspaceRow {...DEFAULT_PROPS} status="idle" blockedCount={0} />);
-    expect(container.querySelector(".bg-signal-amber-glow")).toBeNull();
+    expect(container.querySelector('[data-badge="blocked"]')).toBeNull();
   });
 
   it("does not show the blocked badge when blockedCount is omitted (defaults to 0)", () => {
     const { container } = render(<WorkspaceRow {...DEFAULT_PROPS} status="idle" />);
-    expect(container.querySelector(".bg-signal-amber-glow")).toBeNull();
+    expect(container.querySelector('[data-badge="blocked"]')).toBeNull();
   });
 
   it("shows × badge when hasExited is true", () => {
@@ -197,7 +197,7 @@ describe("WorkspaceRow", () => {
 
   it("shows the blocked badge instead of × when both hasExited and blockedCount > 0", () => {
     const { container } = render(<WorkspaceRow {...DEFAULT_PROPS} hasExited={true} status="blocked" blockedCount={2} />);
-    expect(container.querySelector(".bg-signal-amber-glow")).toBeInTheDocument();
+    expect(container.querySelector('[data-badge="blocked"]')).toBeInTheDocument();
     expect(screen.queryByText("×")).not.toBeInTheDocument();
   });
 
@@ -209,21 +209,21 @@ describe("WorkspaceRow", () => {
 
   it("shows sky dot when status=done and no exited or blocked", () => {
     const { container } = render(<WorkspaceRow {...DEFAULT_PROPS} status="done" />);
-    const dot = container.querySelector(".bg-sky");
+    const dot = container.querySelector('[data-status="done"]');
     expect(dot).toBeInTheDocument();
   });
 
   it("shows sky dot when hasUnread=true and no exited or blocked", () => {
     const { container } = render(<WorkspaceRow {...DEFAULT_PROPS} hasUnread={true} />);
-    const dot = container.querySelector(".bg-sky");
+    const dot = container.querySelector('[data-status="done"]');
     expect(dot).toBeInTheDocument();
   });
 
   it("shows no status badge when status=idle and no exited/unread/blocked", () => {
     const { container } = render(<WorkspaceRow {...DEFAULT_PROPS} status="idle" />);
-    expect(container.querySelector(".bg-signal-amber-glow")).toBeNull();
+    expect(container.querySelector('[data-badge="blocked"]')).toBeNull();
     expect(screen.queryByText("×")).not.toBeInTheDocument();
-    expect(container.querySelector(".bg-sky")).not.toBeInTheDocument();
+    expect(container.querySelector('[data-status="done"]')).not.toBeInTheDocument();
   });
 
   it("renders no sky dot when status is idle and hasUnread is false", () => {
@@ -234,7 +234,7 @@ describe("WorkspaceRow", () => {
         hasUnread={false}
       />
     );
-    expect(container.querySelector(".bg-sky")).toBeNull();
+    expect(container.querySelector('[data-status="done"]')).toBeNull();
   });
 
   it("labels the sky dot 'Session done' when status is done", () => {
