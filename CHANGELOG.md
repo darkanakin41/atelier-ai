@@ -1,3 +1,14 @@
+## [2.21.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.21.0...v2.21.1) (2026-08-28)
+
+### Bug Fixes
+
+* **desktop:** apply the global default launch options setting ([450ab68](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/450ab68cd27fa322998d6f492b6a8ec69f489805))
+* **desktop:** stop DiffPanel's refresh button flickering disabled during background polling ([dcb8ffa](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/dcb8ffa67992afd3e972c35d53fac1e9ac1a6323))
+
+### Documentation
+
+* **changelog:** sync v2.21.0 [skip ci] ([096e9ae](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/096e9ae4bd94a182f8d689369c2968b84b9031e1))
+
 ## [2.21.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.20.3...v2.21.0) (2026-08-28)
 
 ### Features
