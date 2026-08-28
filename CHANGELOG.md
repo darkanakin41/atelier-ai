@@ -1,3 +1,13 @@
+## [2.23.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.22.1...v2.23.0) (2026-08-28)
+
+### Features
+
+* **desktop:** ship only the recent changelog via a build-time slice ([70a9609](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/70a96091378a653a12984af0a816cc622571a7d2))
+
+### Documentation
+
+* **changelog:** sync v2.22.1 [skip ci] ([caac2a8](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/caac2a88397b394a41b571808b8d56155284c7c4))
+
 ## [2.22.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.22.0...v2.22.1) (2026-08-28)
 
 ### Bug Fixes
