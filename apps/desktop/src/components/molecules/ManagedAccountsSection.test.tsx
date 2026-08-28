@@ -87,9 +87,22 @@ describe("ManagedAccountsSection", () => {
 
     render(<ManagedAccountsSection />);
 
-    const errorEl = await screen.findByText("Error.");
+    const errorEl = await screen.findByText("Couldn't load — network down");
     errorEl.focus();
     expect(await screen.findByRole("tooltip")).toHaveTextContent("network down");
+  });
+
+  it("retries the failed load when the Retry action is clicked", async () => {
+    const user = userEvent.setup();
+    mockListLocal.mockRejectedValueOnce(new Error("network down"));
+
+    render(<ManagedAccountsSection />);
+    await screen.findByText("Couldn't load — network down");
+
+    mockListLocal.mockResolvedValueOnce([]);
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+
+    expect(mockListLocal).toHaveBeenCalledTimes(2);
   });
 
   it("renders local accounts once listLocalAccounts resolves", async () => {

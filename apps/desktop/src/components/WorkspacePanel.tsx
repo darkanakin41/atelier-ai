@@ -563,6 +563,7 @@ export function WorkspacePanel({
                 isEmpty={filteredScripts.length === 0}
                 emptyLabel={filter ? "No matches." : "No scripts."}
                 onToggle={() => handleToggleSection("npm")}
+                onRetry={fetchNpm}
               >
                 {filteredScripts.map((script) => (
                   <ToolItem
@@ -582,6 +583,7 @@ export function WorkspacePanel({
                 isEmpty={filteredTargets.length === 0}
                 emptyLabel={filter ? "No matches." : "No targets."}
                 onToggle={() => handleToggleSection("make")}
+                onRetry={fetchMake}
               >
                 {filteredTargets.map((target) => (
                   <ToolItem

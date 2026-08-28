@@ -1,5 +1,5 @@
-import { describe, it, expect } from "vitest";
-import { screen } from "@testing-library/react";
+import { describe, it, expect, vi } from "vitest";
+import { screen, fireEvent } from "@testing-library/react";
 import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import { AsyncStatusIndicator } from "./AsyncStatusIndicator";
 
@@ -9,18 +9,23 @@ describe("AsyncStatusIndicator", () => {
     expect(screen.getByText("Loading…")).toBeInTheDocument();
   });
 
-  it("shows an error message with the parsed error in a focusable tooltip", async () => {
+  it("shows the first line of the error message inline, not hidden behind a tooltip", async () => {
     render(<AsyncStatusIndicator status="error" error={new Error("boom")} />);
-    const errorEl = screen.getByText("Error.");
+    expect(screen.getByText("Couldn't load — boom")).toBeInTheDocument();
+  });
+
+  it("truncates the inline message to its first line, keeping the rest in a focusable tooltip", async () => {
+    render(<AsyncStatusIndicator status="error" error={new Error("boom\nstack line 2\nstack line 3")} />);
+    const errorEl = screen.getByText("Couldn't load — boom");
     expect(errorEl).toBeInTheDocument();
 
     errorEl.focus();
-    expect(await screen.findByRole("tooltip")).toHaveTextContent("boom");
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("boom stack line 2 stack line 3");
   });
 
-  it("shows an error message with an empty tooltip when no error is given", async () => {
+  it("shows a generic message with an empty tooltip when no error is given", async () => {
     render(<AsyncStatusIndicator status="error" />);
-    const errorEl = screen.getByText("Error.");
+    const errorEl = screen.getByText("Couldn't load.");
 
     errorEl.focus();
     expect(await screen.findByRole("tooltip")).toHaveTextContent("");
@@ -29,5 +34,22 @@ describe("AsyncStatusIndicator", () => {
   it("applies the given className to the loading wrapper", () => {
     render(<AsyncStatusIndicator status="loading" className="border-t" />);
     expect(screen.getByText("Loading…").closest("div")).toHaveClass("border-t");
+  });
+
+  it("applies the given className to the error wrapper", () => {
+    render(<AsyncStatusIndicator status="error" error={new Error("boom")} className="border-t" />);
+    expect(screen.getByText("Couldn't load — boom").closest("div")).toHaveClass("border-t");
+  });
+
+  it("does not render a Retry action when onRetry is omitted", () => {
+    render(<AsyncStatusIndicator status="error" error={new Error("boom")} />);
+    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+  });
+
+  it("renders a Retry action that calls onRetry when clicked", () => {
+    const onRetry = vi.fn();
+    render(<AsyncStatusIndicator status="error" error={new Error("boom")} onRetry={onRetry} />);
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(onRetry).toHaveBeenCalledOnce();
   });
 });

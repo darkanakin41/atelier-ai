@@ -75,7 +75,7 @@ export function ManagedAccountsSection({ host }: { host?: string }) {
         {status === "loading" ? (
           <AsyncStatusIndicator status="loading" />
         ) : status === "error" ? (
-          <AsyncStatusIndicator status="error" error={error} />
+          <AsyncStatusIndicator status="error" error={error} onRetry={reload} />
         ) : (
           accounts.map((a) => (
             <AccountRow
