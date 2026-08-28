@@ -1,3 +1,13 @@
+## [2.23.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.23.0...v2.23.1) (2026-08-28)
+
+### Bug Fixes
+
+* **desktop:** quantize generated hues to 12 OKLCH values ([d2fb794](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/d2fb794bf50c85840bdbbc8225d998a23909903d))
+
+### Documentation
+
+* **changelog:** sync v2.23.0 [skip ci] ([0d5e2d7](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/0d5e2d7e5e1369373b269be71b1fd92b33053835))
+
 ## [2.23.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.22.1...v2.23.0) (2026-08-28)
 
 ### Features
