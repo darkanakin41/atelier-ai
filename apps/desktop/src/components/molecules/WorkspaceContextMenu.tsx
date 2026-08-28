@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Pencil, Trash2, Bot, Download, Pin, PinOff, Variable, SlidersHorizontal, Bell, BellOff, FolderInput } from "lucide-react";
-import { exportWorkspace } from "@/lib/exportWorkspace";
+import { confirmAndExportWorkspace } from "@/lib/exportWorkspace";
 import {
   ContextMenuContent,
   ContextMenuItem,
@@ -101,7 +101,7 @@ export function WorkspaceContextMenu({ workspace, onRename, onDelete, onOpen }: 
         Move to project…
       </ContextMenuItem>
 
-      <ContextMenuItem onClick={() => void exportWorkspace(workspace)}>
+      <ContextMenuItem onClick={() => void confirmAndExportWorkspace(workspace, confirm)}>
         <Download className="size-3" />
         Export…
       </ContextMenuItem>
