@@ -263,6 +263,14 @@ type State = {
   // unambiguous (#328). Runtime-only, not persisted.
   attachHoverPtyId: string | null;
   setAttachHoverTarget: (ptyId: string | null) => void;
+  // Whether the OS window currently has focus — mirrors useWindowFocusChanged
+  // (Tauri's window focus event), tracked here (not just in a React ref) so
+  // applySessionEvent's per-pane unread gate can consult the same value
+  // useNotificationWatcher's shouldNotify call already does. Runtime-only,
+  // not persisted. Defaults true: a workspace/session freshly loaded before
+  // the first focus event fires shouldn't assume the window is unfocused.
+  windowFocused: boolean;
+  setWindowFocused: (focused: boolean) => void;
   loaded: boolean;
   previewDetections: Record<string, string>;
   // The active preview URL per workspace, and a bump counter WorkspacePanel
@@ -631,6 +639,8 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
   lastFocusedTerminalPane: {},
   attachHoverPtyId: null,
   setAttachHoverTarget: (ptyId) => set({ attachHoverPtyId: ptyId }),
+  windowFocused: true,
+  setWindowFocused: (focused) => set({ windowFocused: focused }),
   loaded: false,
   previewDetections: {},
   previewUrls: {},
@@ -1125,14 +1135,11 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
       const existing = findLeaf(layout.root, sessionId)?.session;
       if (!existing) return s;
       // Same pane-level (not workspace-level) granularity as shouldNotify's own
-      // suppression rule (lib/notifications.ts) — a background workspace, or a
-      // different pane in the active one, still needs the dot/bell even though
-      // "some" workspace is active. Known bug tracked as #405: unlike
-      // shouldNotify, this doesn't also check OS window focus (that lives in a
-      // React ref, not in this store), so a transition on the focused pane
-      // while the app window itself is blurred can system-notify without
-      // lighting the dot/badge.
-      const isFocusedSession = s.activeId === workspaceId && layout.activeSessionId === sessionId;
+      // suppression rule (lib/notifications.ts), and now the same windowFocused
+      // term too (#405) — a transition on the focused pane while the OS window
+      // itself is blurred must still light the dot/badge, matching shouldNotify
+      // firing a system notification for exactly that case.
+      const isFocusedSession = s.activeId === workspaceId && layout.activeSessionId === sessionId && s.windowFocused;
       const nextStatus = reduceStatus(existing.status, event, existing.kind);
       // Gated on an actual status change (not just the resulting status) —
       // otherwise a repeated same-status trigger (e.g. a second Claude Code

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { toast } from "sonner";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
 import { useWorkspaces } from "@/store/workspaces";
@@ -34,9 +34,11 @@ async function systemNotify(title: string, body: string) {
 }
 
 export function useNotificationWatcher() {
-  const focusedRef = useRef(true);
-
-  useWindowFocusChanged((focused) => { focusedRef.current = focused; });
+  // Written to useWorkspaces (not a local ref) so applySessionEvent's
+  // per-pane unread gate and shouldNotify below consult the exact same
+  // value — previously each tracked its own copy, which is what let them
+  // disagree on a transition happening while the window is blurred (#405).
+  useWindowFocusChanged((focused) => { useWorkspaces.getState().setWindowFocused(focused); });
 
   useEffect(() => {
     const unsub = useWorkspaces.subscribe((s) => s.layouts, (layouts, prevLayouts) => {
@@ -54,7 +56,7 @@ export function useNotificationWatcher() {
       if (transitions.length === 0) return;
       const state = useWorkspaces.getState();
       const { notifications } = useSettings.getState();
-      const focused = focusedRef.current;
+      const focused = state.windowFocused;
       const focusedSessionId = layouts[state.activeId ?? ""]?.activeSessionId;
       // Collected across the whole batch rather than announced one-by-one:
       // several transitions can land in the same store update (that's what
@@ -79,19 +81,16 @@ export function useNotificationWatcher() {
         const { title, body, workspaceName, label, status } = buildMessage(t, ws, sessions);
         // The notification-center log is a persistent record of every trigger
         // transition — it must stay ungated so it can't fall behind, even when
-        // the user has toasts/system/sound suppressed below. But a transition
-        // on the focused pane never sets session.unread (see applySessionEvent),
-        // so it must be born read too — isEventUnread's event.read floor can
-        // only ever force an event to count as READ, never as unread, so once
-        // born read:false with session.unread already false there would be
-        // nothing to ever flip it (markSessionRead only reacts to an unread
-        // true->false edge, which never happens here) — it would sit unread
-        // forever and then resurrect the next time this session goes unread for
-        // an unrelated later transition. This does mean a transition on the
-        // focused pane while the OS window itself is blurred is silently not
-        // badged even though shouldNotify still correctly system-notifies for
-        // it (tracked as #405) — accepting that known gap is safer than
-        // reintroducing the resurrection it would otherwise cause.
+        // the user has toasts/system/sound suppressed below. `read` mirrors
+        // session.unread at push time (applySessionEvent already decided it,
+        // using the same windowFocused this watcher reads below — #405): a
+        // transition on the truly-focused pane (window focused too) is born
+        // read, since nothing would ever flip it and it must not resurrect the
+        // next time this session goes unread for an unrelated later transition
+        // (isEventUnread's event.read floor can only ever force READ, never
+        // unread). A transition on that same pane while the window is blurred
+        // is born unread instead, matching shouldNotify's own system-notify
+        // decision for exactly that case.
         useNotifications.getState().push({
           ...buildNotificationEvent({ type: t.status, workspaceId: t.workspaceId, paneId: t.sessionId, workspaceName, label, status }),
           read: !session?.unread,

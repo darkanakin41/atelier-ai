@@ -52,6 +52,7 @@ function reset() {
     restorable: {},
     lastFocusedTerminalPane: {},
     attachHoverPtyId: null,
+    windowFocused: true,
     loaded: false,
     previewDetections: {},
   } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
@@ -2099,6 +2100,46 @@ describe("tree layout actions", () => {
     expect(findLeaf(layoutOf("ws-active").root, sid)?.session.unread).toBeFalsy();
   });
 
+  it("applySessionEvent DOES set unread for the focused pane when the OS window is unfocused (#405)", () => {
+    const ws = makeWs({ id: "ws-active" });
+    useWorkspaces.setState({
+      workspaces: [ws],
+      activeId: "ws-active",
+      layouts: { "ws-active": { root: null, activeSessionId: "" } },
+      loaded: true,
+      windowFocused: false,
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().addSession("ws-active");
+    const sid = leavesOf("ws-active")[0].session.sessionId;
+
+    useWorkspaces.getState().applySessionEvent("ws-active", sid, "done");
+
+    // Matches shouldNotify's own suppression rule (lib/notifications.ts),
+    // which also requires windowFocused before treating this pane as "the
+    // one being looked at" — previously this store's gate ignored window
+    // focus entirely, so a transition here never lit the dot/badge even
+    // though a system notification fired for it.
+    expect(findLeaf(layoutOf("ws-active").root, sid)?.session.unread).toBe(true);
+  });
+
+  it("applySessionEvent restores the not-set-unread behavior once the window regains focus", () => {
+    const ws = makeWs({ id: "ws-active" });
+    useWorkspaces.setState({
+      workspaces: [ws],
+      activeId: "ws-active",
+      layouts: { "ws-active": { root: null, activeSessionId: "" } },
+      loaded: true,
+      windowFocused: false,
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().addSession("ws-active");
+    const sid = leavesOf("ws-active")[0].session.sessionId;
+
+    useWorkspaces.getState().setWindowFocused(true);
+    useWorkspaces.getState().applySessionEvent("ws-active", sid, "done");
+
+    expect(findLeaf(layoutOf("ws-active").root, sid)?.session.unread).toBeFalsy();
+  });
+
   it("applySessionEvent DOES set unread for a background pane in the active workspace (not the focused one)", () => {
     const ws = makeWs({ id: "ws-active" });
     useWorkspaces.setState({
@@ -2464,6 +2505,23 @@ describe("tree layout actions", () => {
       useWorkspaces.getState().setAttachHoverTarget("pty-1");
       useWorkspaces.getState().setAttachHoverTarget(null);
       expect(useWorkspaces.getState().attachHoverPtyId).toBeNull();
+    });
+  });
+
+  describe("setWindowFocused (#405)", () => {
+    it("defaults to true", () => {
+      expect(useWorkspaces.getState().windowFocused).toBe(true);
+    });
+
+    it("sets windowFocused to false", () => {
+      useWorkspaces.getState().setWindowFocused(false);
+      expect(useWorkspaces.getState().windowFocused).toBe(false);
+    });
+
+    it("sets windowFocused back to true", () => {
+      useWorkspaces.getState().setWindowFocused(false);
+      useWorkspaces.getState().setWindowFocused(true);
+      expect(useWorkspaces.getState().windowFocused).toBe(true);
     });
   });
 });
