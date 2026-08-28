@@ -24,6 +24,12 @@ vi.mock("@/lib/useWindowFocusChanged", () => ({
 const mockUnsub = vi.fn();
 let subscribeListener: ((layouts: any, prevLayouts: any) => void) | undefined;
 let mockState: any;
+// Mirrors the real store's separately-tracked windowFocused field — not part
+// of the test-provided `state` object, since the hook now writes to it via
+// setWindowFocused (the focus handler) and reads it back via getState()
+// (the transition handler), the same two-writer/one-source-of-truth shape
+// as the real useWorkspaces store (#405).
+let mockWindowFocused = true;
 
 function fireTransition(state: any, prev: any) {
   mockState = state;
@@ -35,7 +41,11 @@ vi.mock("@/store/workspaces", () => ({
       subscribeListener = listener;
       return mockUnsub;
     }),
-    getState: vi.fn(() => mockState),
+    getState: vi.fn(() => ({
+      ...mockState,
+      windowFocused: mockWindowFocused,
+      setWindowFocused: (focused: boolean) => { mockWindowFocused = focused; },
+    })),
   },
 }));
 
@@ -118,6 +128,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   focusHandler = undefined;
   subscribeListener = undefined;
+  mockWindowFocused = true;
   setSettings({});
 });
 
@@ -489,7 +500,7 @@ describe("useNotificationWatcher", () => {
     expect(mockPush).toHaveBeenCalledWith(expect.objectContaining({ paneId: "s1", read: true }));
   });
 
-  it("still pushes a born-read event for a focused-pane transition even while the app window is blurred (known gap, #405)", () => {
+  it("pushes an unread event for a focused-pane transition while the app window is blurred (#405 fix)", () => {
     renderHook(() => useNotificationWatcher());
     focusHandler!(false);
     const prev = {
@@ -497,18 +508,20 @@ describe("useNotificationWatcher", () => {
     };
     const state = {
       activeId: "w1",
-      layouts: { w1: { root: makeLeaf({ sessionId: "s1", status: "blocked", unread: false } as unknown as Session), activeSessionId: "s1" } },
+      // applySessionEvent (the real store, not this mock) is what actually
+      // flips unread true here now that its isFocusedSession gate also
+      // checks windowFocused — this test's fixture stands in for that
+      // already-applied result, since useNotificationWatcher only reads
+      // session.unread, never recomputes it.
+      layouts: { w1: { root: makeLeaf({ sessionId: "s1", status: "blocked", unread: true } as unknown as Session), activeSessionId: "s1" } },
       workspaces: [{ id: "w1", name: "Workspace 1" }],
     };
     fireTransition(state, prev);
 
-    // isEventUnread's event.read floor can only ever force an event to count
-    // as read, never as unread — session.unread (still false here, #405) is
-    // what actually drives the badge either way. Born read:false here would
-    // achieve nothing for the badge while leaving an unclearable event that
-    // resurrects later, so this must stay read:true regardless of OS window
-    // focus, matching the plain (non-blurred) focused-pane case.
-    expect(mockPush).toHaveBeenCalledWith(expect.objectContaining({ paneId: "s1", read: true }));
+    // Matches shouldNotify's own system-notify decision for this exact case
+    // (focused pane, but the OS window itself is blurred) — the dot/bell and
+    // the system notification must agree instead of diverging.
+    expect(mockPush).toHaveBeenCalledWith(expect.objectContaining({ paneId: "s1", read: false }));
   });
 
   it("pushes an unread event for a transition on a background pane (session.unread goes true)", () => {
