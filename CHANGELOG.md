@@ -1,3 +1,13 @@
+## [2.22.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.21.4...v2.22.0) (2026-08-28)
+
+### Features
+
+* **desktop:** add diagnostics block to the About tab ([aa0ac6c](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/aa0ac6c4051a2fc3cff3eabe9be314e02e5f7171))
+
+### Documentation
+
+* **changelog:** sync v2.21.4 [skip ci] ([beea837](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/beea8377d76e73fecfe795ef62668b74431bbe71))
+
 ## [2.21.4](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.21.3...v2.21.4) (2026-08-28)
 
 ### Bug Fixes
