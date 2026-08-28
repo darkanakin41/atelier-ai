@@ -1,6 +1,42 @@
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream};
 use std::process::Command;
 use std::time::Duration;
+use tauri::Manager;
+
+#[derive(serde::Serialize)]
+pub struct AppDiagnostics {
+    version: String,
+    commit_hash: String,
+    os: String,
+    os_version: String,
+    arch: String,
+    // A user's home directory sits inside this path on Windows/macOS, so it's
+    // not scrubbed — this is a local diagnostics dump the user chooses to
+    // copy/paste themselves, not something sent anywhere automatically, and
+    // the raw path is what actually helps triage a "can't find my config"
+    // report.
+    config_dir: Option<String>,
+}
+
+// Everything the About tab's "Copy diagnostics" action needs (#396) — kept
+// as one command rather than several so the frontend can't display a
+// partially-stale mix of values from independent calls.
+#[tauri::command]
+pub fn get_app_diagnostics(app: tauri::AppHandle) -> AppDiagnostics {
+    let os_info = os_info::get();
+    AppDiagnostics {
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        commit_hash: env!("GIT_HASH").to_string(),
+        os: os_info.os_type().to_string(),
+        os_version: os_info.version().to_string(),
+        arch: std::env::consts::ARCH.to_string(),
+        config_dir: app
+            .path()
+            .app_config_dir()
+            .ok()
+            .map(|p| p.display().to_string()),
+    }
+}
 
 #[cfg(target_os = "windows")]
 fn hostname_command() -> Command {

@@ -175,6 +175,7 @@ pub fn run() {
             commands::agents::check_agent_binary,
             commands::system::get_hostname,
             commands::system::is_port_listening,
+            commands::system::get_app_diagnostics,
             commands::ssh::read_ssh_hosts,
             commands::ssh::remote_ls,
             commands::ssh::preview_ssh_forward_open,
