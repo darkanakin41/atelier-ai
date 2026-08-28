@@ -1,3 +1,13 @@
+## [2.22.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.22.0...v2.22.1) (2026-08-28)
+
+### Bug Fixes
+
+* **desktop:** derive syntax/prose tokens from the selected theme ([66ae7ce](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/66ae7ceb9cd1e241d42ecb91d0ec9963a1259a4a))
+
+### Documentation
+
+* **changelog:** sync v2.22.0 [skip ci] ([024496c](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/024496cd0a0236e38437a5d463112de3d794caa1))
+
 ## [2.22.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.21.4...v2.22.0) (2026-08-28)
 
 ### Features
