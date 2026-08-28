@@ -1,11 +1,13 @@
 import { useEffect, useCallback, useMemo, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
+  KeyboardSensor,
   PointerSensor,
   useSensor,
   useSensors,
   type DragEndEvent,
 } from "@dnd-kit/core";
+import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
 import { Plus, SquareTerminal, PanelRightClose, PanelRightOpen, PanelLeftClose, PanelLeftOpen, LayoutDashboard, CircleHelp, Globe, Settings, Settings2 } from "lucide-react";
 import { toast } from "sonner";
 import { IconButton } from "@/components/atoms/IconButton";
@@ -71,6 +73,11 @@ import { WindowControls } from "@/components/molecules/WindowControls";
 // every WorkspacePaneLayer) change identity every render too and defeating
 // that component's React.memo.
 const SENSOR_OPTIONS = { activationConstraint: { distance: 5 } };
+// sortableKeyboardCoordinates works off DndContext's own droppable rects
+// (closest one in the pressed arrow's direction) — it doesn't require
+// @dnd-kit/sortable's SortableContext, which panes don't use, only its
+// coordinate-getter helper (#409).
+const KEYBOARD_SENSOR_OPTIONS = { coordinateGetter: sortableKeyboardCoordinates };
 
 // Shared by the Dashboard and Project overlays — both sit above the workspace
 // pane tree at the same layer. Settings itself is now a portaled Radix Dialog
@@ -545,7 +552,10 @@ function App() {
   useTrayLifecycle(layouts, confirmQuit);
   useTraySync(workspaces, layouts, jumpToSession);
 
-  const sensors = useSensors(useSensor(PointerSensor, SENSOR_OPTIONS));
+  const sensors = useSensors(
+    useSensor(PointerSensor, SENSOR_OPTIONS),
+    useSensor(KeyboardSensor, KEYBOARD_SENSOR_OPTIONS),
+  );
 
   const handleDragEnd = useCallback(
     (event: DragEndEvent) => {

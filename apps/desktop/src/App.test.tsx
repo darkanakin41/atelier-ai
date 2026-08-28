@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { PaneCommandSpec } from "@/lib/workspaceTypes";
+import { KeyboardSensor, PointerSensor, type SensorDescriptor } from "@dnd-kit/core";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, act, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -985,6 +986,12 @@ describe("App stable prop references for WorkspacePaneLayer", () => {
 
     expect(dndApi.onDragEnd).toBe(handleDragEndFirst);
     expect(dndApi.sensors).toBe(sensorsFirst);
+  });
+
+  it("configures a KeyboardSensor alongside PointerSensor, so a keyboard-only user can operate the pane drag handle (#409)", () => {
+    renderApp();
+    const sensors = dndApi.sensors as SensorDescriptor<object>[];
+    expect(sensors.map((s) => s.sensor)).toEqual(expect.arrayContaining([PointerSensor, KeyboardSensor]));
   });
 });
 
