@@ -59,8 +59,8 @@ When the same logic, data shape, or visual pattern appears in two or more places
 All UI components are organised by Atomic Design level:
 
 ```
-apps/desktop/src/components/atoms/       # Smallest indivisible UI primitives — ShadCN primitives (badge, button, card, …),
-                                         #   StatusDot, GlowCard, PulseDot, BrandIcons
+apps/desktop/src/components/atoms/       # Smallest indivisible UI primitives — ShadCN primitives (button, dialog, tabs, …),
+                                         #   StatusDot, Chip, Eyebrow, IconButton
 apps/desktop/src/components/molecules/   # Small compositions of atoms — ActivityPill, SessionStatusBadge,
                                          #   StatCard, PermissionList
 apps/desktop/src/components/organisms/   # Larger self-contained sections — SessionRow, ClaudeMdEditor,
