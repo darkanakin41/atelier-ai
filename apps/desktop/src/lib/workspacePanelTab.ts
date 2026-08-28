@@ -1,0 +1,27 @@
+import { useSettings } from "@/store/settings";
+
+// Un-collapses the workspace panel and jumps it straight to `tab`, in one
+// atomic settings write. Used by every "reveal the panel already showing a
+// specific tab" action (the preview/browser pane's Globe button, the
+// dev-server-detected toast's "Open preview" action, the command palette's
+// "Open browser pane" action, and App.tsx's own diff/files tab shortcuts).
+//
+// Writing panelActiveTabByWorkspace directly here — rather than bumping a
+// separate "focus request" counter for WorkspacePanel to diff against a ref
+// (the previewFocusRequest pattern this replaces, #403) — avoids a race:
+// WorkspacePanel is conditionally mounted (only rendered while the panel
+// isn't collapsed) and reads its active tab reactively off this same
+// settings store on every render, including its very first one. A
+// counter+ref approach breaks exactly there — if the reveal and the counter
+// bump happen in the same synchronous handler, WorkspacePanel's first
+// render already sees the bumped value, so its ref seeds post-bump and the
+// diff-check that would trigger the tab switch never fires. A direct write
+// has no such ordering to get wrong: whatever this function last set is
+// what any render — pre-existing or freshly mounted — reads.
+export function revealWorkspacePanelTab(workspaceId: string, tab: string): void {
+  const current = useSettings.getState().layout;
+  void useSettings.getState().updateLayout({
+    panelCollapsedByWorkspace: { ...current.panelCollapsedByWorkspace, [workspaceId]: false },
+    panelActiveTabByWorkspace: { ...current.panelActiveTabByWorkspace, [workspaceId]: tab },
+  });
+}

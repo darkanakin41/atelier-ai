@@ -25,7 +25,6 @@ const {
   mockOpenPreviewPane,
   mockPreviewUrls,
   mockPreviewDetections,
-  mockPreviewFocusRequest,
   mockEnvEditRequest,
   mockViewSkills,
   mockLoadSkillContent,
@@ -38,7 +37,6 @@ const {
   mockOpenPreviewPane: vi.fn(),
   mockPreviewUrls: { current: {} as Record<string, string | null> },
   mockPreviewDetections: { current: {} as Record<string, string> },
-  mockPreviewFocusRequest: { current: {} as Record<string, number> },
   mockEnvEditRequest: { current: {} as Record<string, number> },
   mockViewSkills: vi.fn(),
   mockLoadSkillContent: vi.fn(),
@@ -79,7 +77,6 @@ vi.mock("@/store/workspaces", () => {
     openFile: mockOpenFile,
     previewUrls: mockPreviewUrls.current,
     previewDetections: mockPreviewDetections.current,
-    previewFocusRequest: mockPreviewFocusRequest.current,
     envEditRequest: mockEnvEditRequest.current,
     openPreviewPane: mockOpenPreviewPane,
   });
@@ -272,7 +269,6 @@ beforeEach(() => {
   mockOpenPreviewPane.mockClear();
   mockPreviewUrls.current = {};
   mockPreviewDetections.current = {};
-  mockPreviewFocusRequest.current = {};
   mockEnvEditRequest.current = {};
   mockLastFocusedTerminalPane.current = {};
   mockOpenPath.mockClear();
@@ -1553,7 +1549,7 @@ describe("WorkspacePanel preview tab", () => {
     expect(screen.getByRole("textbox", { name: /preview url/i })).toBeInTheDocument();
   });
 
-  it("switches to the preview tab when previewFocusRequest increments for this workspace", () => {
+  it("shows the preview tab when panelActiveTabByWorkspace is set directly to 'preview' (#403)", () => {
     mockLayouts.current = { "ws-1": { root: null, activeSessionId: undefined } };
     const { rerender } = renderPanel();
     // PreviewPaneBody is always mounted (Task 13) so its unmount cleanup never
@@ -1562,7 +1558,14 @@ describe("WorkspacePanel preview tab", () => {
     const wrapper = screen.getByRole("textbox", { name: /preview url/i }).parentElement;
     expect(wrapper).toHaveClass("hidden");
 
-    mockPreviewFocusRequest.current = { "ws-1": 1 };
+    // Mirrors what revealWorkspacePanelTab (Globe button, dev-server-detected
+    // toast, command palette) does: writes panelActiveTabByWorkspace
+    // directly, rather than bumping a counter this component has to diff —
+    // avoids the mount-timing race #403 was filed for, since activeTab reads
+    // this setting reactively on every render, including the very first one.
+    useSettings.setState({
+      layout: { ...useSettings.getState().layout, panelActiveTabByWorkspace: { "ws-1": "preview" } },
+    });
     rerender(<WorkspacePanel {...DEFAULT_PROPS} />);
     expect(wrapper).not.toHaveClass("hidden");
   });
@@ -1591,16 +1594,6 @@ describe("WorkspacePanel preview tab", () => {
 
     rerender(<WorkspacePanel {...DEFAULT_PROPS} workspaceId="ws-2" folder="/home/user/other" />);
     expect(screen.getByRole("tab", { name: "diff" })).toHaveAttribute("aria-selected", "true");
-  });
-
-  it("does not false-trigger a switch to preview when switching to a workspace whose own counter happens to differ (#274)", () => {
-    mockWorkspaces.current = [{ id: "ws-1" }, { id: "ws-2" }];
-    mockPreviewFocusRequest.current = { "ws-1": 0, "ws-2": 3 };
-    const { rerender } = renderPanel({ workspaceId: "ws-1" });
-    expect(screen.getByRole("tab", { name: "tools" })).toHaveAttribute("aria-selected", "true");
-
-    rerender(<WorkspacePanel {...DEFAULT_PROPS} workspaceId="ws-2" folder="/home/user/other" />);
-    expect(screen.getByRole("tab", { name: "tools" })).toHaveAttribute("aria-selected", "true");
   });
 
   it("passes the workspace's preview url, detected url and remoteHost to PreviewPaneBody", () => {
