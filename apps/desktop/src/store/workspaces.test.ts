@@ -1549,16 +1549,14 @@ describe("tree layout actions", () => {
       expect(Object.prototype.hasOwnProperty.call(useWorkspaces.getState().previewDetections, id)).toBe(false);
     });
 
-    it("removing a workspace clears its preview url/focus-request entries", async () => {
+    it("removing a workspace clears its preview url entry", async () => {
       const id = seedActiveWorkspace();
       useWorkspaces.getState().setDetectedPreviewUrl(id, "http://localhost:5173");
       useWorkspaces.getState().openPreviewPane(id, "http://localhost:5173");
       expect(useWorkspaces.getState().previewUrls[id]).toBe("http://localhost:5173");
-      expect(useWorkspaces.getState().previewFocusRequest[id]).toBeGreaterThan(0);
 
       await useWorkspaces.getState().remove(id);
       expect(Object.prototype.hasOwnProperty.call(useWorkspaces.getState().previewUrls, id)).toBe(false);
-      expect(Object.prototype.hasOwnProperty.call(useWorkspaces.getState().previewFocusRequest, id)).toBe(false);
     });
 
     it("removing a workspace clears its panel-reveal-request entry", async () => {
@@ -2433,20 +2431,11 @@ describe("tree layout actions", () => {
       expect(useWorkspaces.getState().previewUrls[id]).toBe("http://localhost:5173");
     });
 
-    it("bumps previewFocusRequest[workspaceId] so the panel can switch to the preview tab", () => {
-      const id = seedActiveWorkspace();
-      const before = useWorkspaces.getState().previewFocusRequest[id] ?? 0;
-      useWorkspaces.getState().openPreviewPane(id, "http://localhost:5173");
-      expect(useWorkspaces.getState().previewFocusRequest[id]).toBeGreaterThan(before);
-    });
-
-    it("bumps previewFocusRequest without changing the url when called with no url", () => {
+    it("leaves the url unchanged when called with no url", () => {
       const id = seedActiveWorkspace();
       useWorkspaces.getState().openPreviewPane(id, "http://localhost:5173");
-      const before = useWorkspaces.getState().previewFocusRequest[id];
       useWorkspaces.getState().openPreviewPane(id);
       expect(useWorkspaces.getState().previewUrls[id]).toBe("http://localhost:5173");
-      expect(useWorkspaces.getState().previewFocusRequest[id]).toBeGreaterThan(before);
     });
 
     it("clears the workspace's stale dev-server detection when a url is opened", () => {
@@ -3693,6 +3682,13 @@ describe("preview actions", () => {
       loaded: true,
       previewDetections: {},
     } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    useSettings.setState({
+      layout: {
+        ...useSettings.getState().layout,
+        panelCollapsedByWorkspace: {},
+        panelActiveTabByWorkspace: {},
+      },
+    });
   });
 
   describe("setDetectedPreviewUrl", () => {
@@ -3722,12 +3718,12 @@ describe("preview actions", () => {
       expect(mockToast.dismiss).toHaveBeenCalledWith("toast-id-1");
     });
 
-    it("reveals the panel when Open preview is clicked, so a collapsed panel opens too", () => {
+    it("reveals the panel on the preview tab when Open preview is clicked, so a collapsed panel opens directly to it (#403)", () => {
       useWorkspaces.getState().setDetectedPreviewUrl("ws-1", "http://localhost:5173");
-      const before = useWorkspaces.getState().panelRevealRequest["ws-1"] ?? 0;
       const [, opts] = mockToast.mock.calls[0];
       opts.action.onClick();
-      expect(useWorkspaces.getState().panelRevealRequest["ws-1"]).toBeGreaterThan(before);
+      expect(useSettings.getState().layout.panelCollapsedByWorkspace["ws-1"]).toBe(false);
+      expect(useSettings.getState().layout.panelActiveTabByWorkspace["ws-1"]).toBe("preview");
     });
 
     it("is a no-op when the workspace already has that URL open as its active preview pane", () => {

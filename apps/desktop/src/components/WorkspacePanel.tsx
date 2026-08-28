@@ -144,25 +144,17 @@ export function WorkspacePanel({
   });
   const previewUrl = useWorkspaces((s) => s.previewUrls[workspaceId] ?? null);
   const previewDetectedUrl = useWorkspaces((s) => s.previewDetections[workspaceId] ?? null);
-  const previewFocusRequest = useWorkspaces((s) => s.previewFocusRequest[workspaceId] ?? 0);
   const openPreviewPane = useWorkspaces((s) => s.openPreviewPane);
-  // Keyed by workspace id, not just the counter value — this component isn't
-  // remounted on a workspace switch (see the activeTab comment above), so
-  // switching to a workspace whose own previewFocusRequest counter happens to
-  // differ from the previous workspace's must not itself read as a focus
-  // request (it would otherwise both jump to the wrong tab and persist it).
-  const previewFocusRequestRef = useRef({ workspaceId, value: previewFocusRequest });
-  useEffect(() => {
-    const prev = previewFocusRequestRef.current;
-    if (prev.workspaceId === workspaceId && previewFocusRequest !== prev.value) {
-      setActiveTab("preview");
-    }
-    previewFocusRequestRef.current = { workspaceId, value: previewFocusRequest };
-  }, [workspaceId, previewFocusRequest, setActiveTab]);
+  // Switching to the preview tab on reveal (Globe button, dev-server-detected
+  // toast, command palette) is handled by the caller writing
+  // panelActiveTabByWorkspace directly (see revealWorkspacePanelTab) rather
+  // than by a counter this component watches — activeTab above already
+  // derives reactively from that same settings field, so no separate
+  // focus-request effect is needed here (#403).
 
-  // Same pattern as previewFocusRequest above — the workspace context menu's
-  // "Environment…" item bumps this to jump to the tools tab, where
-  // WorkspaceConfigPanel itself expands and enters edit mode (#334).
+  // The workspace context menu's "Environment…" item bumps this to jump to
+  // the tools tab, where WorkspaceConfigPanel itself expands and enters edit
+  // mode (#334).
   const envEditRequest = useWorkspaces((s) => s.envEditRequest[workspaceId] ?? 0);
   const envEditRequestRef = useRef({ workspaceId, value: envEditRequest });
   useEffect(() => {

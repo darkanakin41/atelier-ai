@@ -9,6 +9,7 @@ import { resolveLaunchOptions, type AgentId, type LaunchOptions } from "@/lib/ag
 import { resolveInheritedLaunchDefaults } from "@/lib/resolveInheritedConfig";
 import { useRecentFiles } from "./recentFiles";
 import { useSettings } from "./settings";
+import { revealWorkspacePanelTab } from "@/lib/workspacePanelTab";
 import { useProjects } from "./projects";
 import { projectLabel } from "@/lib/workspaceGroups";
 import { reduceStatus, countByStatus, type SessionEvent } from "@/lib/sessionStatus";
@@ -273,14 +274,19 @@ type State = {
   setWindowFocused: (focused: boolean) => void;
   loaded: boolean;
   previewDetections: Record<string, string>;
-  // The active preview URL per workspace, and a bump counter WorkspacePanel
-  // (#224) watches to switch its active tab to "preview" — replaces the old
+  // The active preview URL per workspace (#224) — replaces the old
   // pane-tree "preview" Session kind (no PTY, no layout leaf involved).
+  // Switching WorkspacePanel's active tab to "preview" when this is opened
+  // is handled by the caller directly writing the persisted tab (see
+  // revealWorkspacePanelTab, #403) rather than via a counter here.
   previewUrls: Record<string, string>;
-  previewFocusRequest: Record<string, number>;
-  // A bump counter the app shell watches to uncollapse the side panel —
-  // shared by the Globe button and the dev-server-detected toast's "Open
-  // preview" action (#242), so both reveal a collapsed panel the same way.
+  // A bump counter the app shell watches to uncollapse the side panel — used
+  // by callers that only need "make sure the panel is visible" without also
+  // picking a specific tab (the workspace context menu's "Environment…"
+  // item, #334). Callers that also need a specific tab visible (preview,
+  // diff, files) instead call revealWorkspacePanelTab, which sets both the
+  // collapsed flag and the tab directly — seeing why in that function's
+  // comment (#403).
   panelRevealRequest: Record<string, number>;
   // A bump counter WorkspacePanel/WorkspaceConfigPanel watch to switch to the
   // tools tab and drop the config panel into edit mode — lets the workspace
@@ -644,7 +650,6 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
   loaded: false,
   previewDetections: {},
   previewUrls: {},
-  previewFocusRequest: {},
   panelRevealRequest: {},
   envEditRequest: {},
 
@@ -656,7 +661,7 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
       action: {
         label: "Open preview",
         onClick: () => {
-          useWorkspaces.getState().revealPanel(workspaceId);
+          revealWorkspacePanelTab(workspaceId, "preview");
           useWorkspaces.getState().openPreviewPane(workspaceId, url);
           toast.dismiss(id);
         },
@@ -670,7 +675,6 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
       const { [workspaceId]: _cleared, ...previewDetections } = s.previewDetections;
       return {
         previewUrls: url !== undefined ? { ...s.previewUrls, [workspaceId]: url } : s.previewUrls,
-        previewFocusRequest: { ...s.previewFocusRequest, [workspaceId]: (s.previewFocusRequest[workspaceId] ?? 0) + 1 },
         previewDetections,
       };
     });
@@ -824,7 +828,6 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
     const remainingLastFocused = omitKey(get().lastFocusedTerminalPane, id);
     const remainingPreviewDetections = omitKey(get().previewDetections, id);
     const remainingPreviewUrls = omitKey(get().previewUrls, id);
-    const remainingPreviewFocusRequest = omitKey(get().previewFocusRequest, id);
     const remainingPanelRevealRequest = omitKey(get().panelRevealRequest, id);
     const remainingEnvEditRequest = omitKey(get().envEditRequest, id);
     // A removed workspace's id is never reused, so a stale entry would
@@ -845,7 +848,6 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
       lastFocusedTerminalPane: remainingLastFocused,
       previewDetections: remainingPreviewDetections,
       previewUrls: remainingPreviewUrls,
-      previewFocusRequest: remainingPreviewFocusRequest,
       panelRevealRequest: remainingPanelRevealRequest,
       envEditRequest: remainingEnvEditRequest,
       activeId,

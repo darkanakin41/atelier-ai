@@ -41,6 +41,7 @@ import { useRecentFiles, type RecentFile } from "@/store/recentFiles";
 import { useWorkspaceFileIndex } from "@/store/workspaceFileIndex";
 import { fuzzyMatch } from "@/lib/fuzzyMatch";
 import { findLeaf } from "@/lib/paneTree";
+import { revealWorkspacePanelTab } from "@/lib/workspacePanelTab";
 import { sessionKindLabel } from "@/lib/sessionKindIcon";
 import type { SessionStatus } from "@/lib/sessionStatus";
 import { fetchNpmScripts, fetchRunConfig, type NpmScriptsData, type RunConfig } from "@/lib/npmScripts";
@@ -152,7 +153,6 @@ export function CommandPalette({
   const runScript = useWorkspaces((s) => s.runScript);
   const openFile = useWorkspaces((s) => s.openFile);
   const openPreviewPane = useWorkspaces((s) => s.openPreviewPane);
-  const revealPanel = useWorkspaces((s) => s.revealPanel);
   const mruEntries = useSessionMru((s) => s.entries);
   const projects = useProjects((s) => s.projects);
   const { confirm, confirmDialogJsx } = useConfirm();
@@ -528,7 +528,7 @@ export function CommandPalette({
         ),
         mkAction("export-workspace", "Export workspace…", "", Download, () => void confirmAndExportWorkspace(activeWorkspace, confirm)),
         mkAction("open-preview-pane", "Open browser pane", "", Globe, () => {
-          revealPanel(activeWorkspace.id);
+          revealWorkspacePanelTab(activeWorkspace.id, "preview");
           openPreviewPane(activeWorkspace.id);
         }),
       ]

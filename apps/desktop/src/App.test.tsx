@@ -1311,7 +1311,7 @@ describe("workspace pane actions", () => {
     expect(mockStore.openPreviewPane).toHaveBeenCalledWith(WORKBENCH.id);
   });
 
-  it("clicking the preview pane button calls revealPanel for the active workspace", () => {
+  it("clicking the preview pane button reveals the panel on the preview tab for the active workspace (#403)", () => {
     mockStore.workspaces = [WORKBENCH];
     mockStore.activeId = WORKBENCH.id;
     mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
@@ -1319,7 +1319,8 @@ describe("workspace pane actions", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Open browser pane" }));
 
-    expect(mockStore.revealPanel).toHaveBeenCalledWith(WORKBENCH.id);
+    expect(useSettings.getState().layout.panelCollapsedByWorkspace[WORKBENCH.id]).toBe(false);
+    expect(useSettings.getState().layout.panelActiveTabByWorkspace[WORKBENCH.id]).toBe("preview");
   });
 
   it("shows a workspace settings entry point that opens the workspace context menu (#339)", async () => {

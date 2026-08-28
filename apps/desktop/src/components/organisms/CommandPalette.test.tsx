@@ -18,7 +18,6 @@ const mockState = vi.hoisted(() => ({
   runScript: vi.fn(),
   openFile: vi.fn(),
   openPreviewPane: vi.fn(),
-  revealPanel: vi.fn(),
 }));
 
 const mockFindOrCreateProjectByFolder = vi.hoisted(() => vi.fn().mockResolvedValue("p1"));
@@ -55,6 +54,7 @@ const mockInvoke = vi.hoisted(() => vi.fn().mockResolvedValue({ package_manager:
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...args: unknown[]) => mockInvoke(...args) }));
 
 vi.mock("@/lib/exportWorkspace", () => ({ confirmAndExportWorkspace: vi.fn() }));
+vi.mock("@/lib/workspacePanelTab", () => ({ revealWorkspacePanelTab: vi.fn() }));
 
 type MruEntry = {
   workspaceId: string;
@@ -136,7 +136,6 @@ beforeEach(() => {
   mockState.runScript.mockClear();
   mockState.openFile.mockClear();
   mockState.openPreviewPane.mockClear();
-  mockState.revealPanel.mockClear();
   mockMruState.entries = [];
   mockFindOrCreateProjectByFolder.mockClear().mockResolvedValue("p1");
   mockProjectsState.projects = [];
@@ -1140,11 +1139,12 @@ describe("CommandPalette", () => {
       expect(confirmAndExportWorkspace).toHaveBeenCalledWith(ws, expect.any(Function));
     });
 
-    it("opens the preview pane for the active workspace", async () => {
+    it("opens the preview pane for the active workspace, revealing the panel on the preview tab (#403)", async () => {
+      const { revealWorkspacePanelTab } = await import("@/lib/workspacePanelTab");
       const ws = makeWorkspace({ id: "ws-1" });
       await act(async () => { render(<CommandPalette {...DEFAULT_PROPS} activeWorkspace={ws} />); });
       fireEvent.click(screen.getByText("Open browser pane"));
-      expect(mockState.revealPanel).toHaveBeenCalledWith("ws-1");
+      expect(revealWorkspacePanelTab).toHaveBeenCalledWith("ws-1", "preview");
       expect(mockState.openPreviewPane).toHaveBeenCalledWith("ws-1");
     });
   });

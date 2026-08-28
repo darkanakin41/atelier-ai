@@ -24,6 +24,7 @@ import { collectLeaves, resolveActiveModel } from "@/lib/paneTree";
 import { WorkspacePaneLayer } from "@/components/organisms/WorkspacePaneLayer";
 import { computeDropZone } from "@/lib/dropZone";
 import { useConfirmedPaneClose } from "@/lib/useConfirmedPaneClose";
+import { revealWorkspacePanelTab } from "@/lib/workspacePanelTab";
 import { ErrorBoundary } from "@/components/atoms/ErrorBoundary";
 import { Dashboard } from "@/components/organisms/Dashboard";
 import { SettingsScreen } from "@/components/organisms/SettingsScreen";
@@ -119,7 +120,6 @@ function App() {
   const runScript = useWorkspaces((s) => s.runScript);
   const addLogSession = useWorkspaces((s) => s.addLogSession);
   const openPreviewPane = useWorkspaces((s) => s.openPreviewPane);
-  const revealPanel = useWorkspaces((s) => s.revealPanel);
   const panelRevealRequest = useWorkspaces((s) => (activeId ? s.panelRevealRequest[activeId] ?? 0 : 0));
   const stepResize = useWorkspaces((s) => s.stepResize);
   const focusAdjacentPane = useWorkspaces((s) => s.focusAdjacentPane);
@@ -443,19 +443,12 @@ function App() {
   }, [defaultAgentId, createWorkspace, launchNewWorkspace]);
 
   const togglePanel = useCallback(() => setPanelCollapsed((c) => !c), [setPanelCollapsed]);
-  // Batched into a single updateLayout call (rather than reusing the
-  // panelCollapsed/panelActiveTab setters) so jumping to a tab only persists
-  // once, not twice.
   const openPanelTab = useCallback(
     (tab: "diff" | "files") => {
       if (!activeId) return;
-      const current = useSettings.getState().layout;
-      void updateLayout({
-        panelActiveTabByWorkspace: { ...current.panelActiveTabByWorkspace, [activeId]: tab },
-        panelCollapsedByWorkspace: { ...current.panelCollapsedByWorkspace, [activeId]: false },
-      });
+      revealWorkspacePanelTab(activeId, tab);
     },
-    [activeId, updateLayout],
+    [activeId],
   );
 
   const handleShortcut = useGlobalShortcuts({
@@ -774,7 +767,7 @@ function App() {
                         label="Open browser pane"
                         onClick={() => {
                           if (!activeId) return;
-                          revealPanel(activeId);
+                          revealWorkspacePanelTab(activeId, "preview");
                           openPreviewPane(activeId);
                         }}
                       />
