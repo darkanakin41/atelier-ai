@@ -53,7 +53,7 @@ export function AccountPicker({ workspaceId, remoteHost, accountId }: Props) {
 
   return (
     <div className="flex flex-col gap-1">
-      <Eyebrow as={Label} size="md" tone="console" htmlFor={selectId}>
+      <Eyebrow as={Label} size="md" tone="field" htmlFor={selectId}>
         Claude account
       </Eyebrow>
       <Select value={accountId ?? HOST_DEFAULT} onValueChange={(v) => void handleChange(v)}>

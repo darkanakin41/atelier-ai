@@ -13,7 +13,7 @@ type Props = {
 export function CommandField({ id, label, value, onChange, placeholder }: Props) {
   return (
     <div className="flex flex-col gap-1">
-      <Eyebrow as={Label} size="md" tone="console" htmlFor={id}>
+      <Eyebrow as={Label} size="md" tone="field" htmlFor={id}>
         {label}
       </Eyebrow>
       <Input
