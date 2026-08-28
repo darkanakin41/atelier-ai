@@ -204,6 +204,9 @@ export type ThemeBaseVars = {
   "--theme-accent": string;
   "--theme-green": string;
   "--theme-blue": string;
+  "--theme-yellow": string;
+  "--theme-magenta": string;
+  "--theme-cyan": string;
   "--theme-red": string;
   "--theme-red-fg": string;
   "--theme-fg-muted": string;
@@ -233,6 +236,9 @@ export function themeBaseVars(entry: TerminalTheme): ThemeBaseVars {
     "--theme-accent": accent,
     "--theme-green": p.green ?? "#4ade80",
     "--theme-blue": p.blue ?? "#60a5fa",
+    "--theme-yellow": p.yellow ?? "#facc15",
+    "--theme-magenta": p.magenta ?? "#c084fc",
+    "--theme-cyan": p.cyan ?? "#22d3ee",
     "--theme-red": red,
     "--theme-red-fg": foregroundFor(red),
     "--theme-fg-muted": step("muted"),
