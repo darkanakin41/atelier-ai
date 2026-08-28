@@ -187,8 +187,8 @@
     --flame:        oklch(0.68  0.20  40);
 
     /* Syntax + prose, hoisted out of ~25 literals scattered through the rules
-       below. Not yet derived from --theme-*, so code views and markdown still
-       don't follow the selected theme — hoisting them here is the prerequisite. */
+       below. These are the default (unthemed) values; `:root.themed` below
+       derives the themed equivalents from --theme-* instead. */
     --syntax-comment:  oklch(0.55 0.010 250);
     --syntax-keyword:  oklch(0.70 0.14  290);
     --syntax-string:   oklch(0.73 0.12  145);
@@ -336,6 +336,26 @@
     --pulse-glow:           color-mix(in srgb, var(--theme-green) 25%, transparent);
     --sky:                  var(--theme-blue);
     --sky-glow:             color-mix(in srgb, var(--theme-blue) 50%, transparent);
+
+    /* Syntax + prose — mirrors index.css's :root defaults, but from the
+       selected theme's ANSI colours instead of fixed literals. Mapped by
+       common syntax-highlighting convention (strings green, functions/links
+       blue, keywords magenta, numbers yellow, types cyan, tags red) rather
+       than 1:1 hue-matching the default palette above; --theme-fg-subtle
+       covers comments so they stay legible instead of tracking an arbitrary
+       ANSI hue. */
+    --syntax-comment:   var(--theme-fg-subtle);
+    --syntax-keyword:   var(--theme-magenta);
+    --syntax-string:    var(--theme-green);
+    --syntax-number:    var(--theme-yellow);
+    --syntax-type:      var(--theme-cyan);
+    --syntax-function:  var(--theme-blue);
+    --syntax-variable:  var(--theme-fg);
+    --syntax-tag:       var(--theme-red);
+    --syntax-meta:      var(--theme-magenta);
+    --prose-heading:    var(--theme-fg);
+    --prose-link:       var(--theme-blue);
+    --prose-link-hover: color-mix(in srgb, var(--theme-blue) 80%, var(--theme-fg));
 }
 
 /* ── Markdown preview prose ────────────────────────────────────────────── */

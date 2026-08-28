@@ -81,6 +81,22 @@ describe("themeBaseVars", () => {
     expectHueNear(v["--theme-red"], hueOfHex("#f66"));
   });
 
+  it("maps yellow/magenta/cyan straight from the palette, unlike red they are never adjusted", () => {
+    const v = themeBaseVars(
+      make({ yellow: "#ff0", magenta: "#f0f", cyan: "#0ff" }),
+    );
+    expect(v["--theme-yellow"]).toBe("#ff0");
+    expect(v["--theme-magenta"]).toBe("#f0f");
+    expect(v["--theme-cyan"]).toBe("#0ff");
+  });
+
+  it("falls back yellow/magenta/cyan to the Atelier Dark defaults when the palette omits them", () => {
+    const v = themeBaseVars(make({}));
+    expect(v["--theme-yellow"]).toBe("#facc15");
+    expect(v["--theme-magenta"]).toBe("#c084fc");
+    expect(v["--theme-cyan"]).toBe("#22d3ee");
+  });
+
   it("prefers an explicit accent over the cursor color", () => {
     expect(themeBaseVars(make({ cursor: "#abc" }, "#f0f"))["--theme-accent"]).toBe("#f0f");
   });
