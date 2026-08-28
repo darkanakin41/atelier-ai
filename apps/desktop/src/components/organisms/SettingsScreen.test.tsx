@@ -30,17 +30,27 @@ vi.mock("sonner", () => ({ toast: { error: toastError } }));
 
 const { mockUpdate } = vi.hoisted(() => ({ mockUpdate: vi.fn() }));
 
-vi.mock("@/store/settings", () => ({
-  useSettings: vi.fn(),
-}));
+vi.mock("@/store/settings", () => {
+  const useSettingsMock = vi.fn();
+  // ChangelogPanel (rendered for real by the About tab) reads
+  // useSettings.getState().lastSeenVersion directly rather than via the
+  // hook — proxy it to whatever setupSettings() last configured the hook to
+  // return, same as the real store's getState() would.
+  return { useSettings: Object.assign(useSettingsMock, { getState: () => useSettingsMock() }) };
+});
 
 const { mockChangelogEntries } = vi.hoisted(() => ({ mockChangelogEntries: [] as unknown[] }));
 
-vi.mock("@/lib/changelog", () => ({
-  get CHANGELOG_ENTRIES() {
-    return mockChangelogEntries;
-  },
-}));
+vi.mock("@/lib/changelog", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/changelogParser")>("@/lib/changelogParser");
+  return {
+    get CHANGELOG_ENTRIES() {
+      return mockChangelogEntries;
+    },
+    compareVersions: actual.compareVersions,
+    deriveProjectUrl: actual.deriveProjectUrl,
+  };
+});
 
 const { useSettings } = await import("@/store/settings");
 import { SettingsScreen } from "./SettingsScreen";
