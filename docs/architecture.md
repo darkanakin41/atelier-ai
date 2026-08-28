@@ -321,8 +321,10 @@ Remote agents are launched over `ssh -t` with a base64-encoded inner script. The
 ### Launch controls
 
 Agent sessions can carry `LaunchOptions` (model / plan mode / extra flags). The cascade is
-global default (`settings.defaultLaunchOptions`) → per-workspace default (`workspace.launchDefaults`,
-local-only) → per-launch override (the "+" split-button popover). The resolved options are stored
+global default (`settings.defaultLaunchOptions`) → per-project default (`project.launchDefaults`) →
+per-workspace default (`workspace.launchDefaults`, local-only) → per-launch override (the "+"
+split-button popover), each tier overriding the previous per-field via `resolveLaunchOptions`
+(`resolveInheritedLaunchDefaults` composes the first three). The resolved options are stored
 on the `Session` and appended to the `claude` invocation by `buildCommand` (local `pwsh -Command`
 string and the remote base64 bash script). Default launch (no options) is byte-for-byte unchanged.
 

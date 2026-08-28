@@ -154,6 +154,7 @@ vi.mock("@/store/settings", async () => {
   const useSettings = zustand.create<{
     loaded: boolean;
     defaultAgentId: string;
+    defaultLaunchOptions: { model?: string; planMode?: boolean; extraArgs?: string } | undefined;
     terminalFontSize: number;
     terminalTheme: string;
     lastSeenVersion: string | undefined;
@@ -164,6 +165,7 @@ vi.mock("@/store/settings", async () => {
   }>((set, get) => ({
     loaded: true,
     defaultAgentId: "claude",
+    defaultLaunchOptions: undefined,
     terminalFontSize: 13,
     terminalTheme: "default",
     lastSeenVersion: undefined,
@@ -381,10 +383,14 @@ vi.mock("@/components/organisms/ShortcutsModal", () => ({
     return <div />;
   },
 }));
-const launchApi = vi.hoisted(() => ({ agentId: undefined as string | undefined }));
+const launchApi = vi.hoisted(() => ({
+  agentId: undefined as string | undefined,
+  defaults: undefined as Record<string, unknown> | undefined,
+}));
 vi.mock("@/components/molecules/LaunchPopover", () => ({
-  LaunchPopover: (props: { agentId: string }) => {
+  LaunchPopover: (props: { agentId: string; defaults?: Record<string, unknown> }) => {
     launchApi.agentId = props.agentId;
+    launchApi.defaults = props.defaults;
     return <button data-testid="launch-popover" />;
   },
 }));
@@ -413,7 +419,7 @@ beforeEach(() => {
   mockStore.blockedQueue = [];
   mockStore.focusNextBlockedSession.mockReset();
   mockStore.focusPreviousBlockedSession.mockReset();
-  useSettings.setState({ lastSeenVersion: undefined });
+  useSettings.setState({ lastSeenVersion: undefined, defaultLaunchOptions: undefined });
   mockClaudeAccounts.hostActiveAccount = {};
   mockClaudeAccountsLib.listLocalAccounts.mockReset().mockResolvedValue([]);
   mockClaudeAccountsLib.listRemoteAccounts.mockReset().mockResolvedValue([]);
@@ -440,6 +446,7 @@ beforeEach(() => {
   paneApi.onTitleDetectedById = {};
   paneApi.agentIdById = {};
   launchApi.agentId = undefined;
+  launchApi.defaults = undefined;
   paneApi.onFirstSubmitById = {};
   paneApi.argsById = {};
   paneApi.commandById = {};
@@ -1188,6 +1195,25 @@ describe("agentId wiring", () => {
     renderApp();
     expect(screen.queryByTestId("launch-popover")).not.toBeInTheDocument();
     expect(launchApi.agentId).toBeUndefined();
+  });
+
+  it("passes the global default launch options to LaunchPopover when the workspace sets none (#407)", () => {
+    useSettings.setState({ defaultLaunchOptions: { model: "opus", planMode: true } });
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    renderApp();
+    expect(launchApi.defaults).toEqual({ model: "opus", planMode: true });
+  });
+
+  it("lets the workspace's own launch defaults override the global default field-by-field (#407)", () => {
+    useSettings.setState({ defaultLaunchOptions: { model: "opus", planMode: true } });
+    const withDefaultModel = { ...WORKBENCH, launchDefaults: { model: "sonnet" } };
+    mockStore.workspaces = [withDefaultModel];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    renderApp();
+    expect(launchApi.defaults).toEqual({ model: "sonnet", planMode: true });
   });
 });
 
@@ -2217,6 +2243,25 @@ describe("status bar — active account and model", () => {
     mockStore.layouts = { [withDefaultModel.id]: { activeSessionId: "s1", root: leafRoot("working") } };
     renderApp();
     expect(await screen.findByText("model: opus")).toBeInTheDocument();
+  });
+
+  it("shows the global default model when neither the workspace nor the pane sets one (#407)", async () => {
+    useSettings.setState({ defaultLaunchOptions: { model: "opus" } });
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("working") } };
+    renderApp();
+    expect(await screen.findByText("model: opus")).toBeInTheDocument();
+  });
+
+  it("lets the workspace's launch default override the global default (#407)", async () => {
+    useSettings.setState({ defaultLaunchOptions: { model: "opus" } });
+    const withDefaultModel = { ...WORKBENCH, launchDefaults: { model: "sonnet" } };
+    mockStore.workspaces = [withDefaultModel];
+    mockStore.activeId = withDefaultModel.id;
+    mockStore.layouts = { [withDefaultModel.id]: { activeSessionId: "s1", root: leafRoot("working") } };
+    renderApp();
+    expect(await screen.findByText("model: sonnet")).toBeInTheDocument();
   });
 
   it("prefers the focused pane's own resolved model over the workspace default", async () => {

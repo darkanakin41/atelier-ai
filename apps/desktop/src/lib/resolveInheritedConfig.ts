@@ -11,15 +11,18 @@ export function resolveInheritedEnv(
   return { ...projectEnv, ...workspaceEnv };
 }
 
-// Project launch defaults are the base layer a workspace's own defaults
-// override per field — same per-field "override wins when present" rule as
-// resolveLaunchOptions (workspace defaults -> session override), so a
-// workspace with no launchDefaults at all falls all the way back to the
-// project's, and a workspace that only sets e.g. `model` still inherits the
-// project's `planMode`/`extraArgs`.
+// Three-tier cascade, base to most specific: the global setting
+// (settings.defaultLaunchOptions) -> project launch defaults -> workspace
+// launch defaults, each overriding the previous per-field — same "override
+// wins when present" rule as resolveLaunchOptions (this cascade's own result
+// -> per-launch override), so a workspace with no launchDefaults at all
+// falls all the way back to the project's, and a project with none falls
+// back to the global setting; a workspace that only sets e.g. `model` still
+// inherits `planMode`/`extraArgs` from whichever tier below it sets them.
 export function resolveInheritedLaunchDefaults(
+  globalDefaults: LaunchOptions | undefined,
   projectDefaults: LaunchOptions | undefined,
   workspaceDefaults: LaunchOptions | undefined,
 ): LaunchOptions {
-  return resolveLaunchOptions(projectDefaults, workspaceDefaults);
+  return resolveLaunchOptions(resolveLaunchOptions(globalDefaults, projectDefaults), workspaceDefaults);
 }

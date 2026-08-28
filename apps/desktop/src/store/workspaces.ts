@@ -585,7 +585,11 @@ function spawnSession(
     if (!layout) return s;
     const ws = s.workspaces.find((w) => w.id === workspaceId);
     const project = ws ? useProjects.getState().projects.find((p) => p.id === ws.projectId) : undefined;
-    const effectiveDefaults = resolveInheritedLaunchDefaults(project?.launchDefaults, ws?.launchDefaults);
+    const effectiveDefaults = resolveInheritedLaunchDefaults(
+      useSettings.getState().defaultLaunchOptions,
+      project?.launchDefaults,
+      ws?.launchDefaults,
+    );
     const launchOptions = kind === "agent" ? resolveLaunchOptions(effectiveDefaults, override) : undefined;
     const session = makeSession(kind, launchOptions, initialPrompt);
     const root: PaneNode = splitOrSeed(layout, resolveAnchor(layout), direction, session);

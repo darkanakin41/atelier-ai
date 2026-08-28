@@ -128,6 +128,7 @@ function App() {
   const jumpToSession = useWorkspaces((s) => s.jumpToSession);
   const createWorkspace = useWorkspaces((s) => s.create);
   const defaultAgentId = useSettings((s) => s.defaultAgentId);
+  const globalLaunchDefaults = useSettings((s) => s.defaultLaunchOptions);
   const lastSeenVersion = useSettings((s) => s.lastSeenVersion);
   const blockedSessionCount = useBlockedSessionCount();
   const currentVersion = CHANGELOG_ENTRIES[0]?.version;
@@ -180,9 +181,16 @@ function App() {
   const activeAccountLabel = useActiveAccountLabel(activeWorkspace?.remoteHost, activeAccountId);
   const activeIdentity = activeAccountLabel ? `${activeAccountLabel}@${activeHostKey}` : undefined;
 
+  const activeWorkspaceProject = useProjects((s) =>
+    activeWorkspace ? s.projects.find((p) => p.id === activeWorkspace.projectId) : undefined,
+  );
   const activeSessionModel = useMemo(
-    () => resolveActiveModel(activeLayout, activeWorkspace?.launchDefaults?.model),
-    [activeLayout, activeWorkspace],
+    () =>
+      resolveActiveModel(
+        activeLayout,
+        resolveInheritedLaunchDefaults(globalLaunchDefaults, activeWorkspaceProject?.launchDefaults, activeWorkspace?.launchDefaults).model,
+      ),
+    [activeLayout, activeWorkspace, activeWorkspaceProject, globalLaunchDefaults],
   );
 
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -227,10 +235,6 @@ function App() {
   const viewingProject = useProjects((s) =>
     mainView.kind === "project" ? s.projects.find((p) => p.id === mainView.projectId) : undefined,
   );
-  const activeWorkspaceProject = useProjects((s) =>
-    activeWorkspace ? s.projects.find((p) => p.id === activeWorkspace.projectId) : undefined,
-  );
-
   const closeMainView = useCallback(
     () => setMainView((v) => (v.kind === "workspace" ? v : { kind: "workspace" })),
     [setMainView],
@@ -753,7 +757,11 @@ function App() {
                   {activeId && (
                     <LaunchPopover
                       agentId={toolbarWorkspace.agentId}
-                      defaults={resolveInheritedLaunchDefaults(activeWorkspaceProject?.launchDefaults, toolbarWorkspace.launchDefaults)}
+                      defaults={resolveInheritedLaunchDefaults(
+                        globalLaunchDefaults,
+                        activeWorkspaceProject?.launchDefaults,
+                        toolbarWorkspace.launchDefaults,
+                      )}
                       onLaunch={(opts) => void launchAgentSession(activeId, opts)}
                       onSaveDefault={(opts) => updateLaunchDefaults(activeId, opts)}
                     />
