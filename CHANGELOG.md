@@ -1,3 +1,18 @@
+## [2.21.4](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.21.3...v2.21.4) (2026-08-28)
+
+### Bug Fixes
+
+* **desktop:** show the actual error message inline instead of hiding it in a tooltip ([eb0beb8](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/eb0beb82eb6a07fb2db7e97e68e4abb7a1f86841))
+
+### Documentation
+
+* **changelog:** sync v2.21.3 [skip ci] ([bf931f5](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/bf931f592d34d6d7e6bf63ed1a25ca3221f5a3c5))
+* **claude:** correct CLAUDE.md's stale atoms examples ([5cb47c3](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/5cb47c3f8a2ba9bb5b5b3df7a5e00983d0163ee4))
+
+### Tests
+
+* **desktop:** decouple status/tone test assertions from Tailwind class names ([8cd04d3](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/8cd04d3a2a0f86827888e319c0a51f0924cd69ab))
+
 ## [2.21.3](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.21.2...v2.21.3) (2026-08-28)
 
 ### Bug Fixes
