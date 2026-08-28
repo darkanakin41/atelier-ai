@@ -89,7 +89,7 @@ describe("DiffPanel", () => {
   });
 
   it("keeps showing the error (not the loading skeleton) while a repeat fetch after a failure is in flight", () => {
-    renderWithTooltip(<DiffPanel files={null} status="loading" error="not a git repository" scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} />);
+    renderWithTooltip(<DiffPanel files={null} status="loading" error="not a git repository" scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} refreshing />);
     expect(screen.getByText(/couldn't load diff/i)).toBeInTheDocument();
     expect(screen.queryByLabelText(/loading diff/i)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /refresh diff/i })).toBeDisabled();
@@ -191,9 +191,14 @@ describe("DiffPanel", () => {
     expect(screen.getByText(/updated/i)).toBeInTheDocument();
   });
 
-  it("disables the refresh button while a fetch is in flight", () => {
-    renderWithTooltip(<DiffPanel files={files} status="loading" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={Date.now()} onRefresh={vi.fn()} />);
+  it("disables the refresh button while a manual refresh is in flight", () => {
+    renderWithTooltip(<DiffPanel files={files} status="loading" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={Date.now()} onRefresh={vi.fn()} refreshing />);
     expect(screen.getByRole("button", { name: /refresh diff/i })).toBeDisabled();
+  });
+
+  it("does not disable the refresh button while status is loading due to a background poll/watcher, not a manual refresh (#408)", () => {
+    renderWithTooltip(<DiffPanel files={files} status="loading" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={Date.now()} onRefresh={vi.fn()} refreshing={false} />);
+    expect(screen.getByRole("button", { name: /refresh diff/i })).not.toBeDisabled();
   });
 
   it("keeps the 'last updated' label aging when nothing else re-renders the panel", () => {

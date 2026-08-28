@@ -30,6 +30,11 @@ type Props = {
   onScopeChange: (scope: DiffScope) => void;
   updatedAt: number | null;
   onRefresh: () => void;
+  // Only true for a user-triggered refresh, not the background poll/watcher
+  // refetches that also drive `status` through "loading" — disabling the
+  // button on those would grey it out and steal keyboard focus every few
+  // seconds on a remote workspace even though the user never touched it (#408).
+  refreshing?: boolean;
   onOpenFile?: (path: string) => void;
   selectRequest?: { path: string; token: number } | null;
 };
@@ -37,7 +42,7 @@ type Props = {
 const SCOPE_OPTIONS = ["all", "staged", "unstaged"] as const;
 const SCOPE_LABELS: Record<DiffScope, string> = { all: "All", staged: "Staged", unstaged: "Unstaged" };
 
-export function DiffPanel({ files, status, error, scope, onScopeChange, updatedAt, onRefresh, onOpenFile, selectRequest }: Props) {
+export function DiffPanel({ files, status, error, scope, onScopeChange, updatedAt, onRefresh, refreshing = false, onOpenFile, selectRequest }: Props) {
   const list = files ?? [];
   const [selectedPath, setSelectedPath] = useState<string | null>(list[0]?.path ?? null);
   const [layout, setLayout] = useState<"unified" | "split">("unified");
@@ -138,7 +143,7 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
     <div className="flex min-h-0 flex-1 flex-col gap-3 p-3">
       <div className="flex shrink-0 items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
-          <IconButton icon={RefreshCw} label="Refresh diff" size="sm" onClick={onRefresh} disabled={status === "loading"} />
+          <IconButton icon={RefreshCw} label="Refresh diff" size="sm" onClick={onRefresh} disabled={refreshing} />
           {updatedAt !== null && (
             <span className="font-mono text-micro text-subtle-foreground">Updated {formatRelativeTime(updatedAt)}</span>
           )}

@@ -1488,6 +1488,62 @@ describe("WorkspacePanel git-changed watch", () => {
 
     expect(mockReadGitDiff).toHaveBeenCalledWith("/home/user/project", "staged");
   });
+
+  it("does not disable the diff refresh button while the background remote poll is loading (#408)", async () => {
+    let resolvePoll: (files: { path: string; status: string; hunks: never[] }[]) => void;
+    const pollPromise = new Promise<{ path: string; status: string; hunks: never[] }[]>((resolve) => {
+      resolvePoll = resolve;
+    });
+    mockReadRemoteGitDiff.mockResolvedValueOnce([{ path: "a.txt", status: "M", hunks: [] }]);
+
+    renderPanel({ remoteHost: "myserver" });
+    fireEvent.click(screen.getByText("diff"));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    mockReadRemoteGitDiff.mockImplementation(() => pollPromise);
+
+    // The 5s poll tick is now in flight (status: "loading") without the user
+    // having touched the refresh button.
+    act(() => {
+      vi.advanceTimersByTime(5000);
+    });
+    expect(screen.getByRole("button", { name: "Refresh diff" })).not.toBeDisabled();
+
+    await act(async () => {
+      resolvePoll!([{ path: "a.txt", status: "M", hunks: [] }]);
+      await pollPromise;
+      await Promise.resolve();
+    });
+    expect(screen.getByRole("button", { name: "Refresh diff" })).not.toBeDisabled();
+  });
+
+  it("disables the diff refresh button while a manual refresh is in flight, and re-enables once it resolves", async () => {
+    mockReadGitDiff.mockResolvedValueOnce([{ path: "a.txt", status: "M", hunks: [] }]);
+
+    renderPanel();
+    fireEvent.click(screen.getByText("diff"));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    let resolveManual: (files: { path: string; status: string; hunks: never[] }[]) => void;
+    const manualPromise = new Promise<{ path: string; status: string; hunks: never[] }[]>((resolve) => {
+      resolveManual = resolve;
+    });
+    mockReadGitDiff.mockReturnValueOnce(manualPromise);
+
+    const refreshButton = screen.getByRole("button", { name: "Refresh diff" });
+    fireEvent.click(refreshButton);
+    expect(refreshButton).toBeDisabled();
+
+    await act(async () => {
+      resolveManual!([{ path: "a.txt", status: "M", hunks: [] }]);
+      await manualPromise;
+      await Promise.resolve();
+    });
+    expect(refreshButton).not.toBeDisabled();
+  });
 });
 
 describe("WorkspacePanel preview tab", () => {

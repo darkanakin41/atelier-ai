@@ -265,6 +265,18 @@ export function WorkspacePanel({
     fetchGitDiffRef.current = fetchGitDiff;
   }, [fetchGitDiff]);
 
+  // `diffSection.status` also goes through "loading" for the background
+  // remote poll and the local file-watcher refetch (see below) — disabling
+  // DiffPanel's refresh button on that shared status greys it out, swallows
+  // clicks, and blurs keyboard focus off it every ~5s on a remote workspace
+  // even though the user never touched it (#408). Track only a manually-
+  // triggered fetch instead.
+  const [manualDiffRefreshing, setManualDiffRefreshing] = useState(false);
+  const handleManualDiffRefresh = useCallback(() => {
+    setManualDiffRefreshing(true);
+    void fetchGitDiff().finally(() => setManualDiffRefreshing(false));
+  }, [fetchGitDiff]);
+
   // On workspace change: reset everything and auto-fetch npm (it starts expanded)
   useEffect(() => {
     setFilter("");
@@ -276,6 +288,7 @@ export function WorkspacePanel({
     setDiffScope("all");
     setDiffUpdatedAt(null);
     setDiffSelectRequest(null);
+    setManualDiffRefreshing(false);
     // Invalidate any in-flight diff fetch from the previous workspace so it
     // can't repopulate diffSection after this reset.
     diffRequestIdRef.current++;
@@ -661,7 +674,8 @@ export function WorkspacePanel({
           scope={diffScope}
           onScopeChange={setDiffScope}
           updatedAt={diffUpdatedAt}
-          onRefresh={fetchGitDiff}
+          onRefresh={handleManualDiffRefresh}
+          refreshing={manualDiffRefreshing}
           onOpenFile={openFileFromDiff}
           selectRequest={diffSelectRequest}
         />
