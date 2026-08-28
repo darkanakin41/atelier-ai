@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderHook } from "@testing-library/react";
 import { collectLeaves, findLeaf, makeLeaf } from "@/lib/paneTree";
 import { ptyIdFor, type PaneNode, type LeafNode, type SplitNode, type Session } from "@/lib/workspaceTypes";
@@ -3558,6 +3558,44 @@ describe("useWorkspaces.launchDefaults", () => {
       loaded: true,
     });
     const ws = makeWs({ id: "ws-1", launchDefaults: { model: "sonnet" } });
+    useWorkspaces.setState({
+      workspaces: [ws],
+      activeId: "ws-1",
+      layouts: { "ws-1": { root: null, activeSessionId: "" } },
+      loaded: true,
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().addSession("ws-1");
+    const leaves = collectLeaves(useWorkspaces.getState().layouts["ws-1"].root);
+    const agentLeaf = leaves.find((l) => l.session.kind === "agent")!;
+    expect(agentLeaf.session.launchOptions).toEqual({ model: "sonnet", planMode: true, extraArgs: undefined });
+  });
+
+  afterEach(() => {
+    useSettings.setState({ defaultLaunchOptions: undefined });
+  });
+
+  it("addSession falls back to the global default launch options when neither project nor workspace has any (#407)", async () => {
+    useSettings.setState({ defaultLaunchOptions: { model: "opus", planMode: true } });
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({
+      workspaces: [ws],
+      activeId: "ws-1",
+      layouts: { "ws-1": { root: null, activeSessionId: "" } },
+      loaded: true,
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().addSession("ws-1");
+    const leaves = collectLeaves(useWorkspaces.getState().layouts["ws-1"].root);
+    const agentLeaf = leaves.find((l) => l.session.kind === "agent")!;
+    expect(agentLeaf.session.launchOptions).toEqual({ model: "opus", planMode: true, extraArgs: undefined });
+  });
+
+  it("addSession lets the project's launch defaults override the global default per field (#407)", async () => {
+    useSettings.setState({ defaultLaunchOptions: { model: "opus", planMode: true } });
+    useProjects.setState({
+      projects: [{ id: "p1", name: "P", folders: [], defaultAgentId: "claude", createdAt: 0, launchDefaults: { model: "sonnet" } }],
+      loaded: true,
+    });
+    const ws = makeWs({ id: "ws-1" });
     useWorkspaces.setState({
       workspaces: [ws],
       activeId: "ws-1",

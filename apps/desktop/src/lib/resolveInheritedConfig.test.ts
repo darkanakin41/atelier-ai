@@ -23,20 +23,36 @@ describe("resolveInheritedEnv", () => {
 });
 
 describe("resolveInheritedLaunchDefaults", () => {
-  it("returns an empty object when both are undefined", () => {
-    expect(resolveInheritedLaunchDefaults(undefined, undefined)).toEqual({});
+  it("returns an empty object when all three are undefined", () => {
+    expect(resolveInheritedLaunchDefaults(undefined, undefined, undefined)).toEqual({});
   });
 
-  it("falls back to the project's defaults field-by-field", () => {
-    expect(resolveInheritedLaunchDefaults({ model: "opus", planMode: true }, undefined)).toEqual({
+  it("falls back to the global default when project and workspace have none", () => {
+    expect(resolveInheritedLaunchDefaults({ model: "opus", planMode: true }, undefined, undefined)).toEqual({
       model: "opus",
       planMode: true,
     });
   });
 
-  it("lets the workspace override individual fields while inheriting the rest", () => {
+  it("falls back to the project's defaults field-by-field over the global default", () => {
     expect(
-      resolveInheritedLaunchDefaults({ model: "opus", planMode: true }, { model: "sonnet" }),
+      resolveInheritedLaunchDefaults({ model: "opus", planMode: true }, { model: "sonnet" }, undefined),
     ).toEqual({ model: "sonnet", planMode: true });
+  });
+
+  it("lets the workspace override individual fields while inheriting the rest from project and global", () => {
+    expect(
+      resolveInheritedLaunchDefaults(
+        { model: "opus", planMode: true, extraArgs: "-a" },
+        { model: "sonnet" },
+        { planMode: false },
+      ),
+    ).toEqual({ model: "sonnet", planMode: false, extraArgs: "-a" });
+  });
+
+  it("the workspace wins over the project which wins over the global default on the same field", () => {
+    expect(
+      resolveInheritedLaunchDefaults({ model: "global" }, { model: "project" }, { model: "workspace" }),
+    ).toEqual({ model: "workspace" });
   });
 });
