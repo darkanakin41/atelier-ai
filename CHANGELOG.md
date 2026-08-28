@@ -1,3 +1,14 @@
+## [2.21.3](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.21.2...v2.21.3) (2026-08-28)
+
+### Bug Fixes
+
+* **desktop:** guard resize mode's keydown handler against typing targets ([b9e97ec](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/b9e97ec2becad40a98d55157bcb63930abf28048))
+* **desktop:** reveal preview/panel tab via direct settings write, not a counter+ref race ([9d3c08f](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/9d3c08fab87af31d5f0f634a0f187f0ea36e4b26))
+
+### Documentation
+
+* **changelog:** sync v2.21.2 [skip ci] ([5f222b2](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/5f222b2d00ac31065f14a8f7d8e56836dac96bfc))
+
 ## [2.21.2](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.21.1...v2.21.2) (2026-08-28)
 
 ### Bug Fixes
