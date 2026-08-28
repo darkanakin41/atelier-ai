@@ -54,7 +54,7 @@ vi.mock("@/store/workspaceFileIndex", () => ({
 const mockInvoke = vi.hoisted(() => vi.fn().mockResolvedValue({ package_manager: "npm", scripts: [] }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...args: unknown[]) => mockInvoke(...args) }));
 
-vi.mock("@/lib/exportWorkspace", () => ({ exportWorkspace: vi.fn() }));
+vi.mock("@/lib/exportWorkspace", () => ({ confirmAndExportWorkspace: vi.fn() }));
 
 type MruEntry = {
   workspaceId: string;
@@ -1132,12 +1132,12 @@ describe("CommandPalette", () => {
       expect(mockState.toggleMute).toHaveBeenCalledWith("ws-1");
     });
 
-    it("exports the active workspace", async () => {
-      const { exportWorkspace } = await import("@/lib/exportWorkspace");
+    it("wires the export action to confirmAndExportWorkspace, passing the confirm gate (#406)", async () => {
+      const { confirmAndExportWorkspace } = await import("@/lib/exportWorkspace");
       const ws = makeWorkspace({ id: "ws-1" });
       await act(async () => { render(<CommandPalette {...DEFAULT_PROPS} activeWorkspace={ws} />); });
       fireEvent.click(screen.getByText("Export workspace…"));
-      expect(exportWorkspace).toHaveBeenCalledWith(ws);
+      expect(confirmAndExportWorkspace).toHaveBeenCalledWith(ws, expect.any(Function));
     });
 
     it("opens the preview pane for the active workspace", async () => {

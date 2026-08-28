@@ -219,4 +219,50 @@ describe("WorkspaceContextMenu", () => {
     fireEvent.click(await screen.findByText("Move to project…"));
     expect(await screen.findByText("Move to project")).toBeInTheDocument();
   });
+
+  describe("Export…", () => {
+    it("exports without prompting when the workspace has no env configured", async () => {
+      const { save } = await import("@tauri-apps/plugin-dialog");
+      vi.mocked(save).mockResolvedValue("/tmp/export.atelier.json");
+      renderMenu();
+      fireEvent.click(await screen.findByText("Export…"));
+      await waitFor(() => expect(save).toHaveBeenCalledOnce());
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    });
+
+    it("prompts before exporting a workspace with env configured, not exporting until answered (#406)", async () => {
+      const { save } = await import("@tauri-apps/plugin-dialog");
+      vi.mocked(save).mockClear();
+      renderMenu(undefined, undefined, { env: { SECRET_KEY: "sk-abc123" } });
+      fireEvent.click(await screen.findByText("Export…"));
+      expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
+      expect(save).not.toHaveBeenCalled();
+    });
+
+    it("excludes env from the export when the user declines the prompt (#406)", async () => {
+      const { save } = await import("@tauri-apps/plugin-dialog");
+      const { invoke } = await import("@tauri-apps/api/core");
+      vi.mocked(save).mockClear().mockResolvedValue("/tmp/export.atelier.json");
+      vi.mocked(invoke).mockClear();
+      renderMenu(undefined, undefined, { env: { SECRET_KEY: "sk-abc123" } });
+      fireEvent.click(await screen.findByText("Export…"));
+      fireEvent.click(await screen.findByRole("button", { name: "Exclude" }));
+      await waitFor(() => expect(invoke).toHaveBeenCalledOnce());
+      const content = (vi.mocked(invoke).mock.calls[0][1] as { content: string }).content;
+      expect(content).not.toContain("sk-abc123");
+    });
+
+    it("includes env in the export when the user confirms the prompt", async () => {
+      const { save } = await import("@tauri-apps/plugin-dialog");
+      const { invoke } = await import("@tauri-apps/api/core");
+      vi.mocked(save).mockClear().mockResolvedValue("/tmp/export.atelier.json");
+      vi.mocked(invoke).mockClear();
+      renderMenu(undefined, undefined, { env: { FOO: "bar" } });
+      fireEvent.click(await screen.findByText("Export…"));
+      fireEvent.click(await screen.findByRole("button", { name: "Include" }));
+      await waitFor(() => expect(invoke).toHaveBeenCalledOnce());
+      const content = (vi.mocked(invoke).mock.calls[0][1] as { content: string }).content;
+      expect(JSON.parse(content).env).toEqual({ FOO: "bar" });
+    });
+  });
 });

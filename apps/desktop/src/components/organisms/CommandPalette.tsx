@@ -46,7 +46,8 @@ import type { SessionStatus } from "@/lib/sessionStatus";
 import { fetchNpmScripts, fetchRunConfig, type NpmScriptsData, type RunConfig } from "@/lib/npmScripts";
 import { buildScriptInvocation } from "@/lib/buildScriptInvocation";
 import { resolveInheritedEnv } from "@/lib/resolveInheritedConfig";
-import { exportWorkspace } from "@/lib/exportWorkspace";
+import { confirmAndExportWorkspace } from "@/lib/exportWorkspace";
+import { useConfirm } from "@/lib/useConfirm";
 import { SETTINGS_TABS } from "@/lib/settingsTabs";
 import { reopenSnapshot } from "@/lib/useRecentHistory";
 import type { AgentId } from "@/lib/agents";
@@ -154,6 +155,7 @@ export function CommandPalette({
   const revealPanel = useWorkspaces((s) => s.revealPanel);
   const mruEntries = useSessionMru((s) => s.entries);
   const projects = useProjects((s) => s.projects);
+  const { confirm, confirmDialogJsx } = useConfirm();
   // Stable fallback reference — `?? []` would otherwise allocate a new empty
   // array on every render for a workspace with no recent files, undermining
   // the fileCandidates memoization below (which depends on this value).
@@ -524,7 +526,7 @@ export function CommandPalette({
           activeWorkspace.muted ? Bell : BellOff,
           () => void toggleMute(activeWorkspace.id),
         ),
-        mkAction("export-workspace", "Export workspace…", "", Download, () => void exportWorkspace(activeWorkspace)),
+        mkAction("export-workspace", "Export workspace…", "", Download, () => void confirmAndExportWorkspace(activeWorkspace, confirm)),
         mkAction("open-preview-pane", "Open browser pane", "", Globe, () => {
           revealPanel(activeWorkspace.id);
           openPreviewPane(activeWorkspace.id);
@@ -715,6 +717,7 @@ export function CommandPalette({
   const isEmpty = items.length === 0;
 
   return (
+    <>
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
       <DialogPortal>
         <DialogOverlay
@@ -784,5 +787,7 @@ export function CommandPalette({
         </DialogPrimitive.Content>
       </DialogPortal>
     </Dialog>
+    {confirmDialogJsx}
+    </>
   );
 }
