@@ -19,4 +19,11 @@ describe("hueForName", () => {
       expect(hue).toBeLessThan(360);
     }
   });
+
+  it("never returns a hue in [10, 25], the brand accent's range (#392)", () => {
+    for (const name of ["", "a", "Ada Okoye", "my-project", "\u{1f600}", "x".repeat(200)]) {
+      const hue = hueForName(name);
+      expect(hue < 10 || hue > 25).toBe(true);
+    }
+  });
 });

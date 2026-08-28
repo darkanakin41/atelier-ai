@@ -17,12 +17,13 @@ export function WorkspaceAvatar({ name, status = "idle", size = "sm" }: Props) {
     <div className="relative shrink-0">
       {/* The fill is a generated hue, not a token, so the glyph can't ride on
           --foreground — under a light theme fg that pairing collapses. White is
-          fixed instead, and the fill is held at 30% lightness because at 40%
-          white fell under 4.5:1 for 159 of the 360 hues (worst 3.02 at yellow);
-          30% clears every hue at 5.01 or better. */}
+          fixed instead. The fill is OKLCH, not HSL (#392): OKLCH lightness is
+          perceptually uniform across hue, so contrast against white no longer
+          swings by hue the way it did at fixed HSL lightness (159 of 360 hues
+          fell under 4.5:1 at HSL 40% L, worst case 3.02 at yellow). */}
       <div
         className={`${dim} flex items-center justify-center rounded-md font-mono font-bold text-white`}
-        style={{ background: `hsl(${hue} 50% 30%)` }}
+        style={{ background: `oklch(0.45 0.11 ${hue}deg)` }}
       >
         {initial}
       </div>
