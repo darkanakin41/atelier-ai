@@ -1,3 +1,17 @@
+## [2.21.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.20.3...v2.21.0) (2026-08-28)
+
+### Features
+
+* **desktop:** prefetch directory children on FileExplorer row hover ([5e99f41](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/5e99f419f8d63345012256ffb1601d987039a1d2))
+
+### Bug Fixes
+
+* **desktop:** add KeyboardSensor so the pane drag handle is keyboard-operable ([5f9ba51](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/5f9ba51f631cfb34014402e893407686385d3c11))
+
+### Documentation
+
+* **changelog:** sync v2.20.3 [skip ci] ([13af33e](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/13af33e64a1b737b6f9aa56445f689f2ff82f8dc))
+
 ## [2.20.3](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.20.2...v2.20.3) (2026-08-27)
 
 ### Bug Fixes
