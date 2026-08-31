@@ -2,6 +2,16 @@ import type { SessionEvent } from "@/lib/sessionStatus";
 
 export type ToolDetail = { toolName?: string; toolTarget?: string };
 
+// Status-transition event kinds a SessionEvent consumer (SessionPane's
+// handleEvent, the store's reduceStatus) actually understands. Anything else
+// arriving over the status-event channel — e.g. "subagent_start"/
+// "subagent_done" (see status_hook_relay.rs/status_integration.rs), metadata
+// markers rather than status transitions — must not be forwarded as a
+// SessionEvent, or a consumer's fallback branch (SessionPane's `else` clears
+// the pending permission-prompt tool) fires on an event it was never meant to
+// see.
+const KNOWN_SESSION_EVENTS = new Set(["started", "blocked", "done", "submitted", "focused", "exited"]);
+
 // Correlates the hook relay's "tool" event (fired for every tool call, not
 // just ones needing permission — see status_hook_relay.rs) with the next
 // "blocked" event for the same session, so a permission prompt's detail is
@@ -21,6 +31,9 @@ export function correlateStatusEvent(
     return { sessionEvent: { type: "blocked", ...pendingTool }, nextPendingTool: undefined };
   }
   const nextPendingTool = event === "started" || event === "done" ? undefined : pendingTool;
+  if (!KNOWN_SESSION_EVENTS.has(event)) {
+    return { sessionEvent: undefined, nextPendingTool };
+  }
   return { sessionEvent: event as SessionEvent, nextPendingTool };
 }
 

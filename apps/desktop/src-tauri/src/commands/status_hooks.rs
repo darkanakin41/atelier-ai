@@ -9,8 +9,9 @@ pub const SENTINEL: &str = "atelier-status-hook";
 
 /// One event this integration manages: `source_event` is the harness's own
 /// hook-event name (e.g. Claude's "Stop"), `mapped` is the SessionEvent
-/// string written to the status file ("started"/"done"/"blocked"/"tool"),
-/// `matcher` narrows the hook to a specific notification subtype when the
+/// string written to the status file ("started"/"done"/"blocked"/"tool"/
+/// "subagent_start"/"subagent_done"), `matcher` narrows the hook to a
+/// specific notification subtype when the
 /// harness supports it (e.g. Claude's "permission_prompt"). `captures_tool_data`
 /// marks an event (Claude's "PreToolUse") whose hook command must parse the
 /// tool-call JSON piped on stdin rather than just echo a static event blob —

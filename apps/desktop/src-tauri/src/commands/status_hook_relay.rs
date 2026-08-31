@@ -23,6 +23,13 @@ fn truncate(s: &str, max: usize) -> String {
 /// file — the target file path for file-touching tools (Edit/Write/Read/...),
 /// a truncated command/query for shell/web tools, and a truncated JSON glimpse
 /// as a last resort so an unrecognized tool still shows *something*.
+///
+/// `Task` gets its own arm rather than falling into the JSON-glimpse
+/// catch-all: a subagent's `tool_input` carries a free-form `prompt` field
+/// that routinely contains pasted context, and the catch-all would serialize
+/// the whole object (description *and* prompt) into the on-disk status log —
+/// twice, since a Task dispatch writes both a "tool" and a "subagent_start"
+/// line. `description` alone is both the safer and the more useful target.
 pub fn render_tool_target(tool_name: &str, tool_input: &serde_json::Value) -> Option<String> {
     let path = tool_input
         .get("file_path")
@@ -39,6 +46,7 @@ pub fn render_tool_target(tool_name: &str, tool_input: &serde_json::Value) -> Op
             .or_else(|| tool_input.get("query"))
             .and_then(|v| v.as_str())
             .map(|s| truncate(s, MAX_TARGET_LEN)),
+        "Task" => tool_input.get("description").and_then(|v| v.as_str()).map(|d| truncate(d, MAX_TARGET_LEN)),
         _ => {
             let s = tool_input.to_string();
             (!s.is_empty() && s != "{}" && s != "null").then(|| truncate(&s, MAX_TARGET_LEN))
@@ -53,18 +61,36 @@ fn now_ms() -> u128 {
         .unwrap_or(0)
 }
 
-/// Parse a PreToolUse hook's stdin JSON and build the status-file line to
-/// append. Returns None when there's nothing worth recording (bad JSON, or
-/// no tool_name).
-fn build_status_line(stdin: &str) -> Option<String> {
-    let payload: ToolHookPayload = serde_json::from_str(stdin).ok()?;
-    let tool_name = payload.tool_name?;
-    let target = payload.tool_input.as_ref().and_then(|v| render_tool_target(&tool_name, v));
-    let mut line = serde_json::json!({ "ts": now_ms(), "event": "tool", "tool_name": tool_name });
+/// One status-file line: `{"ts":...,"event":...,"tool_name":...[,"tool_target":...]}`.
+fn status_line(ts: u128, event: &str, tool_name: &str, target: &Option<String>) -> String {
+    let mut line = serde_json::json!({ "ts": ts, "event": event, "tool_name": tool_name });
     if let Some(t) = target {
         line["tool_target"] = serde_json::json!(t);
     }
-    Some(line.to_string())
+    line.to_string()
+}
+
+/// Parse a PreToolUse hook's stdin JSON and build the status-file line(s) to
+/// append. Returns an empty Vec when there's nothing worth recording (bad
+/// JSON, or no tool_name).
+///
+/// A `Task` dispatch (a subagent) gets a second "subagent_start" line
+/// alongside the usual "tool" line — a count of outstanding subagents for
+/// the "subagent_done" line SubagentStop writes (see status_integration.rs),
+/// not a correlated start/stop pair (neither line carries an id) — without
+/// disturbing the existing "tool" event's shape, which the frontend
+/// correlates with permission prompts.
+fn build_status_lines(stdin: &str) -> Vec<String> {
+    let Ok(payload) = serde_json::from_str::<ToolHookPayload>(stdin) else { return vec![] };
+    let Some(tool_name) = payload.tool_name else { return vec![] };
+    let target = payload.tool_input.as_ref().and_then(|v| render_tool_target(&tool_name, v));
+    let ts = now_ms();
+
+    let mut lines = vec![status_line(ts, "tool", &tool_name, &target)];
+    if tool_name == "Task" {
+        lines.push(status_line(ts, "subagent_start", &tool_name, &target));
+    }
+    lines
 }
 
 fn run_status_hook_tool() -> i32 {
@@ -77,11 +103,17 @@ fn run_status_hook_tool() -> i32 {
     if std::io::stdin().read_to_string(&mut input).is_err() {
         return 0;
     }
-    let Some(line) = build_status_line(&input) else {
+    let lines = build_status_lines(&input);
+    if lines.is_empty() {
         return 0;
-    };
+    }
+    // One write_all call for all lines: two separate appends on an O_APPEND
+    // handle can interleave with another hook process's append landing
+    // between them, splitting the "tool"/"subagent_start" pair across a
+    // third process's line.
+    let body: String = lines.into_iter().map(|l| format!("{l}\n")).collect();
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&status_file) {
-        let _ = f.write_all(format!("{line}\n").as_bytes());
+        let _ = f.write_all(body.as_bytes());
     }
     0
 }
@@ -153,33 +185,82 @@ mod tests {
     }
 
     #[test]
-    fn build_status_line_includes_tool_name_and_target() {
+    fn render_tool_target_task_uses_description_not_the_full_prompt() {
+        let input = json!({ "description": "refactor X", "prompt": "You are an agent... lots of context" });
+        assert_eq!(render_tool_target("Task", &input).unwrap(), "refactor X");
+    }
+
+    #[test]
+    fn render_tool_target_task_none_without_description() {
+        assert!(render_tool_target("Task", &json!({ "prompt": "..." })).is_none());
+    }
+
+    #[test]
+    fn build_status_lines_includes_tool_name_and_target() {
         let stdin = json!({ "tool_name": "Edit", "tool_input": { "file_path": "foo.rs" } }).to_string();
-        let line = build_status_line(&stdin).unwrap();
-        let parsed: serde_json::Value = serde_json::from_str(&line).unwrap();
+        let lines = build_status_lines(&stdin);
+        assert_eq!(lines.len(), 1);
+        let parsed: serde_json::Value = serde_json::from_str(&lines[0]).unwrap();
         assert_eq!(parsed["event"], "tool");
         assert_eq!(parsed["tool_name"], "Edit");
         assert_eq!(parsed["tool_target"], "foo.rs");
     }
 
     #[test]
-    fn build_status_line_omits_target_when_unavailable() {
+    fn build_status_lines_omits_target_when_unavailable() {
         let stdin = json!({ "tool_name": "Glob", "tool_input": {} }).to_string();
-        let line = build_status_line(&stdin).unwrap();
-        let parsed: serde_json::Value = serde_json::from_str(&line).unwrap();
+        let lines = build_status_lines(&stdin);
+        let parsed: serde_json::Value = serde_json::from_str(&lines[0]).unwrap();
         assert_eq!(parsed["tool_name"], "Glob");
         assert!(parsed.get("tool_target").is_none());
     }
 
     #[test]
-    fn build_status_line_none_for_malformed_json() {
-        assert!(build_status_line("not json").is_none());
+    fn build_status_lines_empty_for_malformed_json() {
+        assert!(build_status_lines("not json").is_empty());
     }
 
     #[test]
-    fn build_status_line_none_without_tool_name() {
+    fn build_status_lines_empty_without_tool_name() {
         let stdin = json!({ "tool_input": {} }).to_string();
-        assert!(build_status_line(&stdin).is_none());
+        assert!(build_status_lines(&stdin).is_empty());
+    }
+
+    #[test]
+    fn build_status_lines_task_dispatch_adds_subagent_start() {
+        let stdin = json!({ "tool_name": "Task", "tool_input": { "description": "refactor X" } }).to_string();
+        let lines = build_status_lines(&stdin);
+        assert_eq!(lines.len(), 2);
+
+        let tool: serde_json::Value = serde_json::from_str(&lines[0]).unwrap();
+        assert_eq!(tool["event"], "tool");
+        assert_eq!(tool["tool_name"], "Task");
+        assert_eq!(tool["tool_target"], "refactor X");
+
+        let subagent: serde_json::Value = serde_json::from_str(&lines[1]).unwrap();
+        assert_eq!(subagent["event"], "subagent_start");
+        assert_eq!(subagent["tool_name"], "Task");
+        assert_eq!(subagent["tool_target"], "refactor X");
+    }
+
+    #[test]
+    fn build_status_lines_task_dispatch_without_target_omits_tool_target() {
+        let stdin = json!({ "tool_name": "Task", "tool_input": {} }).to_string();
+        let lines = build_status_lines(&stdin);
+        assert_eq!(lines.len(), 2);
+
+        let tool: serde_json::Value = serde_json::from_str(&lines[0]).unwrap();
+        assert!(tool.get("tool_target").is_none());
+
+        let subagent: serde_json::Value = serde_json::from_str(&lines[1]).unwrap();
+        assert!(subagent.get("tool_target").is_none());
+    }
+
+    #[test]
+    fn build_status_lines_non_task_dispatch_has_no_subagent_start() {
+        let stdin = json!({ "tool_name": "Bash", "tool_input": { "command": "ls" } }).to_string();
+        let lines = build_status_lines(&stdin);
+        assert_eq!(lines.len(), 1);
     }
 
     #[test]

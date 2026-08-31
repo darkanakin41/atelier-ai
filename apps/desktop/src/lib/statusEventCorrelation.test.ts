@@ -38,6 +38,21 @@ describe("correlateStatusEvent", () => {
     expect(result.sessionEvent).toBe("submitted");
     expect(result.nextPendingTool).toBe(pending);
   });
+
+  it("drops unknown event kinds (e.g. subagent_start/subagent_done) instead of forwarding them as a SessionEvent", () => {
+    // A blind `event as SessionEvent` cast would leak these through and hit a
+    // consumer's fallback branch (e.g. SessionPane's `else` clearing the
+    // pending permission-prompt tool) on an event it was never meant to see.
+    const pending = { toolName: "Edit", toolTarget: "foo.rs" };
+    expect(correlateStatusEvent("subagent_start", {}, pending)).toEqual({
+      sessionEvent: undefined,
+      nextPendingTool: pending,
+    });
+    expect(correlateStatusEvent("subagent_done", {}, pending)).toEqual({
+      sessionEvent: undefined,
+      nextPendingTool: pending,
+    });
+  });
 });
 
 describe("applyStatusEvent / clearPendingTool (shared cache)", () => {
