@@ -7,7 +7,7 @@ import tauriTransport from "./SessionManager";
 import { base64ToBytes as fromBase64 } from "./dataUrlBase64";
 import { classifyScreen } from "./classifyScreen";
 import { statusTransport } from "./statusTransport";
-import { applyStatusEvent, clearPendingTool } from "./statusEventCorrelation";
+import { applyStatusEvent, clearPendingState } from "./statusEventCorrelation";
 import { shouldStartStatusWatcher, shouldStopStatusWatcher } from "./statusWatcherLifecycle";
 import { sessionTitleTransport } from "./sessionTitleTransport";
 import { activateLocalAccount, activateRemoteAccount } from "./claudeAccounts";
@@ -457,7 +457,7 @@ export function usePtySession(
       if (shouldStopStatusWatcher(deterministic, stillMounted)) {
         if (options.remoteHost) statusTransport.stopRemote(ptySessionId);
         else statusTransport.stopLocal(ptySessionId);
-        clearPendingTool(ptySessionId);
+        clearPendingState(ptySessionId);
       }
       if (!stillMounted) {
         tauriTransport.kill(ptySessionId);
