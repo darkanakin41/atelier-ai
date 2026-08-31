@@ -256,16 +256,14 @@ describe("WorkspaceRow", () => {
   it("subtitle text has text-xs class", () => {
     const ws = makeWorkspace();
     const { container } = render(<WorkspaceRow {...DEFAULT_PROPS} workspace={ws} />);
-    const subtitleSpans = container.querySelectorAll(".font-mono.truncate");
-    const subtitle = subtitleSpans[1]; // The second span is the subtitle
+    const subtitle = container.querySelector(".font-mono.truncate");
     expect(subtitle).toHaveClass("text-xs");
   });
 
   it("subtitle text does NOT have text-micro class", () => {
     const ws = makeWorkspace();
     const { container } = render(<WorkspaceRow {...DEFAULT_PROPS} workspace={ws} />);
-    const subtitleSpans = container.querySelectorAll(".font-mono.truncate");
-    const subtitle = subtitleSpans[1]; // The second span is the subtitle
+    const subtitle = container.querySelector(".font-mono.truncate");
     expect(subtitle).not.toHaveClass("text-micro");
   });
 

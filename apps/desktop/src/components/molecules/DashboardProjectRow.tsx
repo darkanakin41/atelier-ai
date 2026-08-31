@@ -22,7 +22,7 @@ export function DashboardProjectRow({ name, host, workspaceCount, agentIds, onOp
       className="flex w-full items-center gap-2 rounded-md border border-border bg-card/40 px-3 py-2 text-left transition-colors hover:bg-surface-1"
     >
       <MachineIndicator host={host} className="size-3.5 shrink-0 text-subtle-foreground" />
-      <TruncatedText value={name} className="font-mono text-sm font-semibold" />
+      <TruncatedText value={name} className="text-sm font-semibold" />
       {host && <TruncatedText value={host} className="shrink-0 font-mono text-micro text-subtle-foreground" />}
       <span className="ml-auto shrink-0 font-mono text-micro text-subtle-foreground">
         {workspaceCount} workspace{workspaceCount === 1 ? "" : "s"}

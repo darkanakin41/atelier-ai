@@ -120,7 +120,7 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, blockedC
             <WorkspaceAvatar name={workspace.name} status={status} />
 
             <div className="flex min-w-0 flex-1 flex-col leading-tight">
-              <span className="flex items-center gap-1 truncate font-mono text-base">
+              <span className="flex items-center gap-1 truncate text-base">
                 <TruncatedText value={workspace.name} />
               </span>
               <TruncatedText value={subtitle} className="font-mono text-xs text-subtle-foreground" />
