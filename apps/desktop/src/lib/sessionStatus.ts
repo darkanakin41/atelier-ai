@@ -1,5 +1,26 @@
 export type SessionStatus = "blocked" | "working" | "done" | "idle" | "exited";
 
+// A background source a session is currently attentive to, independent of
+// (and orthogonal to) its primary SessionStatus — a session can be "done" or
+// "idle" and still have a dispatched subagent, a background shell, a running
+// Workflow, an active Monitor subscription, or an artifact watch pending.
+// This is a modifier axis, not a new primary state: it's tracked here as a
+// type/shape only — the detectors that populate it (subagent/shell/workflow/
+// monitor/watch) and the badge UI that renders it are separate work.
+export type BackgroundSource = "subagent" | "shell" | "workflow" | "monitor" | "watch";
+
+// Immutable set-like add/remove, shared by every detector (subagent/shell/
+// workflow/monitor/watch, see the epic's other tickets) that maintains a
+// session's backgroundActivity list — so two detectors updating the same
+// list can't diverge on how duplicates or removals are handled.
+export function addBackgroundSource(sources: BackgroundSource[], source: BackgroundSource): BackgroundSource[] {
+  return sources.includes(source) ? sources : [...sources, source];
+}
+
+export function removeBackgroundSource(sources: BackgroundSource[], source: BackgroundSource): BackgroundSource[] {
+  return sources.includes(source) ? sources.filter((s) => s !== source) : sources;
+}
+
 /** A "blocked" event optionally carries what it's blocked on — the pending
  * tool call's name/target, correlated on the frontend from the hooks'
  * separate "tool" status-file line (see usePtySession.ts). Plain "blocked"
