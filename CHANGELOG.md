@@ -1,3 +1,13 @@
+## [2.29.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.28.0...v2.29.0) (2026-08-31)
+
+### Features
+
+* **desktop:** promote classifyScreen to an always-on status backstop ([c2e26ad](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/c2e26add3e0be1f3d776c70d3ab191e46f3e0529))
+
+### Documentation
+
+* **changelog:** sync v2.28.0 [skip ci] ([3aa8659](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/3aa86592ad3fa444a952dd4606bcfd8bd9582995))
+
 ## [2.28.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.27.0...v2.28.0) (2026-08-31)
 
 ### Features
