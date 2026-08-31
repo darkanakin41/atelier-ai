@@ -1,3 +1,14 @@
+## [2.30.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.30.0...v2.30.1) (2026-08-31)
+
+### Bug Fixes
+
+* **desktop:** re-pin the terminal viewport to bottom when a pane enters 'blocked' ([401e406](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/401e4067c0a2691edbe38942c91c03cc735a467d))
+* **desktop:** scope hasClaudeBlockedPrompt's phrase checks to live trailing text ([a099992](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/a0999929a6385f9aaf92a89aa790a274b8de1dbf))
+
+### Documentation
+
+* **changelog:** sync v2.30.0 [skip ci] ([a4864d5](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/a4864d5bed8f19767501152b8305b3c8fd97544f))
+
 ## [2.30.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.29.0...v2.30.0) (2026-08-31)
 
 ### Features
