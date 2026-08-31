@@ -86,7 +86,7 @@ export function CodeViewer({ sessionId, filename, path, remoteHost, hideHeader, 
   // Runs off the main thread with a hard deadline, since a pathological
   // regex (e.g. `(a+)+$`) has catastrophic-backtracking worst-case time no
   // input-length cap can bound (#412) — see useCodeSearchMatches.
-  const { matches, matchedQuery } = useCodeSearchMatches(contentLines, debouncedSearchQuery, {
+  const { matches, matchedQuery, status: searchStatus } = useCodeSearchMatches(content ?? "", debouncedSearchQuery, {
     caseSensitive,
     regex: useRegex,
   });
@@ -99,6 +99,12 @@ export function CodeViewer({ sessionId, filename, path, remoteHost, hideHeader, 
   // was stale while the boolean already said "not pending", scrolling the
   // viewport to the previous query's match before jumping to the right one.
   const searchOutOfDate = matchedQuery !== searchQuery;
+  // A "timed out"/"failed" status describes the resolved (debounced) query,
+  // not necessarily the one the user is currently looking at — same
+  // staleness gap as `matches` above. Fall back to "ok" while out of date
+  // rather than showing a stale verdict for a query that hasn't been
+  // searched yet.
+  const displayedSearchStatus = searchOutOfDate ? "ok" : searchStatus;
   const matchesByLine = useMemo(() => {
     const map = new Map<number, Match[]>();
     for (const m of matches) {
@@ -325,6 +331,7 @@ export function CodeViewer({ sessionId, filename, path, remoteHost, hideHeader, 
           onQueryChange={(q) => { setSearchQuery(q); setMatchIndex(0); }}
           matchCount={matches.length}
           currentIndex={Math.min(matchIndex, Math.max(matches.length - 1, 0))}
+          status={displayedSearchStatus}
           onNext={nextMatch}
           onPrev={prevMatch}
           onClose={closeSearch}

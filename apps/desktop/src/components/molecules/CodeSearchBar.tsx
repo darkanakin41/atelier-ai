@@ -2,12 +2,25 @@ import { useEffect, useRef, type KeyboardEvent } from "react";
 import { CaseSensitive, ChevronDown, ChevronUp, Regex, Search, X } from "lucide-react";
 import { IconButton } from "@/components/atoms/IconButton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import type { CodeSearchStatus } from "@/lib/useCodeSearchMatches";
+
+const STATUS_LABEL: Record<Exclude<CodeSearchStatus, "ok">, string> = {
+  timeout: "search timed out",
+  failed: "search failed",
+};
+
+function searchStatusText(status: CodeSearchStatus, query: string, matchCount: number, currentIndex: number): string {
+  if (status !== "ok") return STATUS_LABEL[status];
+  if (matchCount > 0) return `${currentIndex + 1}/${matchCount}`;
+  return query ? "0/0" : "";
+}
 
 type Props = {
   query: string;
   onQueryChange: (query: string) => void;
   matchCount: number;
   currentIndex: number;
+  status: CodeSearchStatus;
   onNext: () => void;
   onPrev: () => void;
   onClose: () => void;
@@ -22,6 +35,7 @@ export function CodeSearchBar({
   onQueryChange,
   matchCount,
   currentIndex,
+  status,
   onNext,
   onPrev,
   onClose,
@@ -61,7 +75,7 @@ export function CodeSearchBar({
         className="min-w-0 flex-1 bg-transparent font-mono text-micro text-foreground outline-none placeholder:text-subtle-foreground"
       />
       <span className="shrink-0 font-mono text-micro text-subtle-foreground">
-        {matchCount > 0 ? `${currentIndex + 1}/${matchCount}` : query ? "0/0" : ""}
+        {searchStatusText(status, query, matchCount, currentIndex)}
       </span>
       <Tooltip>
         <TooltipTrigger asChild>

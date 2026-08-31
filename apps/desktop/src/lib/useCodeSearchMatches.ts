@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Match, SearchOptions } from "@/lib/codeSearch";
-import type { CodeSearchRequest } from "@/lib/codeSearch.worker";
+import type { CodeSearchRequest, CodeSearchResponse } from "@/lib/codeSearch.worker";
 import { createCodeSearchWorker } from "@/lib/codeSearchWorkerFactory";
 
 // CodeViewer's live search runs findMatches off the main thread and bounds
@@ -9,6 +9,13 @@ import { createCodeSearchWorker } from "@/lib/codeSearchWorkerFactory";
 // ~30-character line can hang for tens of seconds), and a runaway `.exec()`
 // can't be interrupted from inside its own thread — terminating the worker
 // it's running in is the only way to actually cut it off.
+//
+// The 300ms deadline only starts once the worker signals it's ready (#423) —
+// it bounds the search itself, not the module fetch/compile/instantiate that
+// happens before the worker can even receive a request. A separate, longer
+// watchdog covers the ready wait itself, so a worker that never becomes
+// ready (a stalled chunk fetch that never fires `error`) still can't hang
+// a search forever.
 //
 // A worker is never reused across searches — a fresh one is created per
 // effect run and unconditionally terminated in cleanup. Reusing one worker
@@ -21,6 +28,9 @@ import { createCodeSearchWorker } from "@/lib/codeSearchWorkerFactory";
 // prevent. One worker per request sidesteps the whole class of bug: nothing
 // can ever answer for a request other than the one it was created for.
 const SEARCH_TIMEOUT_MS = 300;
+const READY_TIMEOUT_MS = 2000;
+
+export type CodeSearchStatus = "ok" | "timeout" | "failed";
 
 export type CodeSearchResult = {
   matches: Match[];
@@ -33,29 +43,30 @@ export type CodeSearchResult = {
   // render that made `query` change, which produced a real one-tick stale
   // scroll-to-match bug in CodeViewer).
   matchedQuery: string;
+  // `ok` covers a genuine (possibly empty) result. `timeout`/`failed` mean
+  // the search never actually ran to completion — `matches` is `[]` in both
+  // cases, same as a real no-match search, but callers that want to tell
+  // "we gave up" apart from "we looked and found nothing" (#423) should
+  // branch on this instead of `matches.length`.
+  status: CodeSearchStatus;
 };
 
-const EMPTY: CodeSearchResult = { matches: [], matchedQuery: "" };
+const EMPTY: CodeSearchResult = { matches: [], matchedQuery: "", status: "ok" };
 
-export function useCodeSearchMatches(lines: string[], query: string, options: SearchOptions): CodeSearchResult {
+export function useCodeSearchMatches(content: string, query: string, options: SearchOptions): CodeSearchResult {
   const [result, setResult] = useState<CodeSearchResult>(EMPTY);
   const { caseSensitive, regex } = options;
 
   useEffect(() => {
-    // Settles `result` to "no matches for the current query" — used for the
-    // empty-query case, a worker that fails to construct, a timeout, and a
-    // worker error alike, since none of those leave us knowing the true
-    // match set. Bails to the same object when nothing actually changed:
-    // setting a new `{ matches: [], matchedQuery: query }` object here
-    // unconditionally would re-render every time this effect reruns, and if
-    // the caller doesn't memoize `lines` that re-render creates a new
-    // `lines` reference, which reruns this very effect — an infinite loop
-    // entirely within this hook's own control.
-    const clear = () =>
-      setResult((prev) => (prev.matchedQuery === query && prev.matches.length === 0 ? prev : { ...EMPTY, matchedQuery: query }));
+    const clear = (status: CodeSearchStatus) =>
+      setResult((prev) =>
+        prev.matchedQuery === query && prev.matches.length === 0 && prev.status === status
+          ? prev
+          : { matches: [], matchedQuery: query, status },
+      );
 
     if (!query) {
-      clear();
+      clear("ok");
       return;
     }
 
@@ -65,37 +76,45 @@ export function useCodeSearchMatches(lines: string[], query: string, options: Se
     } catch {
       // Worker construction failing (e.g. a bad chunk in a packaged build)
       // shouldn't turn a keystroke into an uncaught error — degrade to no
-      // results, same as a timed-out search.
-      clear();
+      // results, distinguishable from a real empty result via `status`.
+      clear("failed");
       return;
     }
 
-    const giveUp = () => {
-      clearTimeout(deadline);
+    // Exactly one of "waiting for ready" and "waiting for a result" is ever
+    // in flight, so a single timer slot covers both stages.
+    let timer: ReturnType<typeof setTimeout>;
+
+    const giveUp = (status: Exclude<CodeSearchStatus, "ok">) => {
+      clearTimeout(timer);
       worker.terminate();
-      clear();
+      clear(status);
     };
 
-    const deadline = setTimeout(giveUp, SEARCH_TIMEOUT_MS);
+    timer = setTimeout(() => giveUp("failed"), READY_TIMEOUT_MS);
 
-    worker.addEventListener("message", (e: MessageEvent<Match[]>) => {
-      clearTimeout(deadline);
+    worker.addEventListener("message", (e: MessageEvent<CodeSearchResponse>) => {
+      if (e.data.type === "ready") {
+        clearTimeout(timer);
+        const request: CodeSearchRequest = { content, query, options: { caseSensitive, regex } };
+        worker.postMessage(request);
+        timer = setTimeout(() => giveUp("timeout"), SEARCH_TIMEOUT_MS);
+        return;
+      }
+      clearTimeout(timer);
       worker.terminate();
-      setResult({ matches: e.data, matchedQuery: query });
+      setResult({ matches: e.data.matches, matchedQuery: query, status: "ok" });
     });
     // A worker module failing to load (bad chunk, CSP) fires `error`, not
     // `message` — without this, that case is indistinguishable from a hang
     // and would just wait out the same deadline with no way to tell them apart.
-    worker.addEventListener("error", giveUp);
-
-    const request: CodeSearchRequest = { lines, query, options: { caseSensitive, regex } };
-    worker.postMessage(request);
+    worker.addEventListener("error", () => giveUp("failed"));
 
     return () => {
-      clearTimeout(deadline);
+      clearTimeout(timer);
       worker.terminate();
     };
-  }, [lines, query, caseSensitive, regex]);
+  }, [content, query, caseSensitive, regex]);
 
   return result;
 }

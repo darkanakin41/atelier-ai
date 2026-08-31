@@ -9,6 +9,7 @@ const DEFAULT_PROPS = {
   onQueryChange: vi.fn(),
   matchCount: 0,
   currentIndex: 0,
+  status: "ok" as const,
   onNext: vi.fn(),
   onPrev: vi.fn(),
   onClose: vi.fn(),
@@ -45,6 +46,17 @@ describe("CodeSearchBar", () => {
   it("shows the current match position out of the total", () => {
     render(<CodeSearchBar {...DEFAULT_PROPS} query="foo" matchCount={5} currentIndex={2} />);
     expect(screen.getByText("3/5")).toBeInTheDocument();
+  });
+
+  it("shows a timed-out message instead of a match count when the search timed out", () => {
+    render(<CodeSearchBar {...DEFAULT_PROPS} query="(a+)+$" matchCount={0} status="timeout" />);
+    expect(screen.getByText("search timed out")).toBeInTheDocument();
+    expect(screen.queryByText("0/0")).not.toBeInTheDocument();
+  });
+
+  it("shows a failed message instead of a match count when the search failed", () => {
+    render(<CodeSearchBar {...DEFAULT_PROPS} query="foo" matchCount={0} status="failed" />);
+    expect(screen.getByText("search failed")).toBeInTheDocument();
   });
 
   it("calls onNext when Enter is pressed in the input", async () => {

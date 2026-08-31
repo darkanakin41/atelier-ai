@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import { userEvent } from "@testing-library/user-event";
 
@@ -29,18 +29,30 @@ vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({ writeText: mockWriteTex
 // behavior identical, just via the worker-shaped API instead of direct calls.
 const { MockCodeSearchWorker } = vi.hoisted(() => {
   class MockCodeSearchWorker {
+    static instances: MockCodeSearchWorker[] = [];
     private listeners: Record<string, ((e: MessageEvent) => void)[]> = {};
+    constructor() {
+      MockCodeSearchWorker.instances.push(this);
+      Promise.resolve().then(() => {
+        for (const cb of this.listeners["message"] ?? []) cb({ data: { type: "ready" } } as MessageEvent);
+      });
+    }
     addEventListener(type: string, cb: (e: MessageEvent) => void) {
       (this.listeners[type] ??= []).push(cb);
     }
     removeEventListener(type: string, cb: (e: MessageEvent) => void) {
       this.listeners[type] = (this.listeners[type] ?? []).filter((l) => l !== cb);
     }
-    postMessage(data: { lines: string[]; query: string; options: { caseSensitive?: boolean; regex?: boolean } }) {
+    postMessage(data: { content: string; query: string; options: { caseSensitive?: boolean; regex?: boolean } }) {
       Promise.resolve().then(() => {
-        const matches = findMatches(data.lines, data.query, data.options);
-        for (const cb of this.listeners["message"] ?? []) cb({ data: matches } as MessageEvent);
+        const matches = findMatches(data.content.split("\n"), data.query, data.options);
+        for (const cb of this.listeners["message"] ?? []) cb({ data: { type: "result", matches } } as MessageEvent);
       });
+    }
+    // Lets a test force a search to a `failed` status deterministically
+    // (bypassing the hook's real timers) by simulating a worker `error`.
+    emitError() {
+      for (const cb of this.listeners["error"] ?? []) cb({ data: undefined } as MessageEvent);
     }
     terminate() {}
   }
@@ -71,6 +83,7 @@ beforeEach(() => {
   mockMarkedParse.mockReset().mockReturnValue("<p>hello</p>");
   mockWriteText.mockReset().mockResolvedValue(undefined);
   DEFAULT_PROPS.onClose.mockClear();
+  MockCodeSearchWorker.instances = [];
 });
 
 describe("CodeViewer", () => {
@@ -740,6 +753,27 @@ describe("CodeViewer", () => {
       await userEvent.type(screen.getByLabelText("Find in file"), "a.b");
 
       await waitFor(() => expect(screen.getByText("1/1")).toBeInTheDocument());
+    });
+
+    it("shows a failed-search message for a resolved query, but suppresses it once a newer query supersedes it", async () => {
+      mockInvoke.mockResolvedValue("foo\nbar\nfoobar");
+      render(<CodeViewer {...DEFAULT_PROPS} filename="foo.ts" />);
+      await userEvent.click(await waitFor(() => screen.getByRole("button", { name: "Search in file" })));
+      const input = screen.getByLabelText("Find in file");
+      await userEvent.type(input, "xyz");
+
+      await waitFor(() => expect(MockCodeSearchWorker.instances).toHaveLength(1));
+      act(() => {
+        MockCodeSearchWorker.instances[0].emitError();
+      });
+      await waitFor(() => expect(screen.getByText("search failed")).toBeInTheDocument());
+
+      // Typing further supersedes the failed query before its own search
+      // resolves — the stale "search failed" verdict describes "xyz", not
+      // the live "xyzw", and must not keep rendering against it.
+      await userEvent.type(input, "w");
+      expect(screen.queryByText("search failed")).not.toBeInTheDocument();
+      expect(screen.getByText("0/0")).toBeInTheDocument();
     });
 
     it("degrades to no matches, without crashing, when the regex toggle is on and the pattern is invalid", async () => {
