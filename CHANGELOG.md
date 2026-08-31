@@ -1,3 +1,13 @@
+## [2.26.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.25.0...v2.26.0) (2026-08-31)
+
+### Features
+
+* **desktop:** debounce the done status transition to kill badge flicker ([98f3433](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/98f3433ed5efca8b55e79e627a0893ecd5e89125))
+
+### Documentation
+
+* **changelog:** sync v2.25.0 [skip ci] ([aebf0a3](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/aebf0a32480e8a7fddacb3e36b4df996e4547926))
+
 ## [2.25.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.24.0...v2.25.0) (2026-08-31)
 
 ### Features
