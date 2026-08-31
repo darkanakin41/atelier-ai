@@ -346,9 +346,9 @@ describe("workspace config panel", () => {
     onRun("Run", "npm run dev");
 
     expect(DEFAULT_PROPS.onRunScript).toHaveBeenCalledOnce();
-    const spec = DEFAULT_PROPS.onRunScript.mock.calls[0][0] as { command: string; args: string[] };
+    const spec = DEFAULT_PROPS.onRunScript.mock.calls[0][0] as { command: string; args: string[]; stdin?: string };
     expect(spec.command).toBe("ssh");
-    const decoded = decodeRemoteScript(spec.args[spec.args.length - 1]);
+    const decoded = decodeRemoteScript(spec);
     expect(decoded).toContain("export FOO='bar'; ");
     expect(decoded).toContain("npm run dev");
   });
@@ -402,9 +402,12 @@ describe("log pane field", () => {
         "StrictHostKeyChecking=accept-new",
         "--",
         "myserver",
-        "exec \"$SHELL\" -l -i -c \"$(echo Y2QgJy9ob21lL3VzZXIvcHJvamVjdCcgJiYgdGFpbCAtZiBidWlsZC5sb2c= | base64 -d)\"",
+        "bash -s",
       ],
       cwd: undefined,
+      stdin: "cd '/home/user/project' && exec \"$SHELL\" -l -i\ntail -f build.log\n",
+      invocation: "tail -f build.log",
+      folder: "/home/user/project",
     });
   });
 

@@ -128,6 +128,7 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
                   command={cmd.command}
                   args={cmd.args}
                   cwd={cmd.cwd}
+                  stdin={cmd.stdin}
                   agentId={ws.agentId}
                   remoteHost={ws.remoteHost}
                   statusPath={remoteStatus}

@@ -98,6 +98,12 @@ export type CommandSpec = {
   command: string;
   args: string[];
   cwd?: string;
+  // Written to the spawned process's stdin right after it starts (see
+  // usePtySession.ts) instead of being embedded in argv — how a remote ssh
+  // session receives its script (see remoteBashScript) without exposing env
+  // exports/launch args to `ps auxww` on the remote host for the session's
+  // lifetime. Never set for local commands.
+  stdin?: string;
 };
 
 // Shell wrapper prologues emitting the two OSC markers the Rust-side
@@ -254,16 +260,16 @@ export function buildCommand(
     // The prompt is a positional arg; single-quote it for the remote bash shell.
     const promptSuffix = prompt ? ` '${escapeSingleQuotes(flatten(prompt))}'` : "";
     const remoteLine = `${agentCmd}${remoteArgs.length ? ` ${remoteArgs.join(" ")}` : ""}${promptSuffix}`;
+    const { remoteCommand, stdin } = remoteBashScript(
+      `${prefix}cd ${remotePathArg(folder)} && ${REMOTE_OSC_PROLOGUE}`,
+      true,
+      remoteLine,
+    );
     return {
       command: "ssh",
-      // The inner script is base64-encoded so folder metacharacters never reach
-      // a shell-parsed context.
-      args: buildSshWrapArgs(
-        remoteHost,
-        remoteBashScript(`${prefix}cd ${remotePathArg(folder)} && ${REMOTE_OSC_PROLOGUE} && ${remoteLine}`, true),
-        { interactive: true },
-      ),
+      args: buildSshWrapArgs(remoteHost, remoteCommand, { interactive: true }),
       cwd: undefined,
+      stdin,
     };
   }
   const launchArgs = [...buildSessionArgs(agentId, claudeSession), ...buildLaunchArgs(agentId, launch)];
@@ -292,14 +298,14 @@ function quotePwsh(value: string): string {
 
 export function buildTerminalCommand(folder: string, remoteHost?: string, env?: Record<string, string>): CommandSpec {
   if (remoteHost) {
+    const { remoteCommand, stdin } = remoteBashScript(
+      `${remoteEnvExports(env)}cd ${remotePathArg(folder)} && ${REMOTE_OSC_PROLOGUE} && exec $SHELL -l`,
+    );
     return {
       command: "ssh",
-      args: buildSshWrapArgs(
-        remoteHost,
-        remoteBashScript(`${remoteEnvExports(env)}cd ${remotePathArg(folder)} && ${REMOTE_OSC_PROLOGUE} && exec $SHELL -l`),
-        { interactive: true },
-      ),
+      args: buildSshWrapArgs(remoteHost, remoteCommand, { interactive: true }),
       cwd: undefined,
+      stdin,
     };
   }
   // -NoExit runs the prologue (installs the OSC-emitting prompt, prints the
@@ -332,8 +338,11 @@ export function remotePathArg(path: string): string {
 // validated against the POSIX shell identifier grammar (env vars can come
 // from an imported workspace file — see workspaceImportFile.ts — which
 // doesn't enforce this) so an invalid key can't break out of the `export`
-// statement into the surrounding script.
-const ENV_KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
+// statement into the surrounding script. This is a defense-in-depth boundary
+// check, not the primary UX for invalid keys — see envRows.ts/
+// workspaceImportFile.ts for where the editor/import boundaries validate and
+// surface this to the user instead of silently dropping.
+export const ENV_KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 export function remoteEnvExports(env: Record<string, string> | undefined): string {
   if (!env) return "";
@@ -343,19 +352,40 @@ export function remoteEnvExports(env: Record<string, string> | undefined): strin
     .join("");
 }
 
-// bash -l sources the login profile (~/.profile, ~/.bash_profile) so PATH
-// entries added by nvm/npm global installs are available. The script is
-// base64-encoded so no folder metacharacter reaches the outer shell-parsed
-// double-quoted string.
+// The ssh remote command (see buildSshWrapArgs) is a fixed, secret-free
+// string — `bash -s` reads its script from standard input rather than from
+// argv, so nothing this function composes (env exports, cd targets, launch
+// lines/prompts) is ever visible via `ps auxww`/`/proc/<pid>/cmdline` on the
+// remote host, unlike the previous `exec "$SHELL" -l -i -c "<script>"` form
+// which put the whole (base64) script in argv for the session's lifetime.
+// The caller (usePtySession.ts) writes the returned `stdin` to the spawned
+// ssh process's pty right after start, exactly as if it had been typed.
 //
-// interactive=true runs the script through the user's own interactive login
-// shell (`$SHELL -l -i`) instead of bash. A non-interactive `bash -l -c` never
-// sources an rc file like ~/.zshrc, which is where ssh-agent is commonly
-// registered — so git-over-SSH inside the agent would have no agent and fail.
-// An interactive login shell sources that rc, matching what a manual `ssh`
-// session gets. exec replaces the remote login shell so the agent owns the TTY.
-export function remoteBashScript(script: string, interactive = false): string {
-  const encoded = btoa(String.fromCharCode(...new TextEncoder().encode(script)));
-  const decode = `"$(echo ${encoded} | base64 -d)"`;
-  return interactive ? `exec "$SHELL" -l -i -c ${decode}` : `bash -l -c ${decode}`;
+// `tail`, when given, is appended on its own line AFTER `script` rather than
+// chained into it with `&&` — when `interactive` is also true, `script` ends
+// by exec-ing into the user's real login shell (see below), and `tail` is
+// meant to run INSIDE that shell, not the `bash -s` reader.
+//
+// interactive=true has `script` hand off to the user's own interactive login
+// shell (`exec "$SHELL" -l -i`) instead of staying in `bash -s`. A plain
+// `bash -s` never sources an rc file like ~/.zshrc, which is where ssh-agent
+// is commonly registered — so git-over-SSH inside the agent would have no
+// agent and fail. An interactive login shell sources that rc, matching what
+// a manual `ssh` session gets.
+//
+// Tradeoff (documented per issue #422): `tail` relies on bash reading its
+// piped stdin line-by-line (not read-ahead-buffered), so unread bytes
+// (`tail`) are still sitting in the pty for the exec'd `$SHELL -l -i` to
+// read next — the same mechanism self-extracting shell installers depend on
+// to hand off to a payload after `exec`. This is standard, well-established
+// shell behavior, but wasn't verified against a real remote host as part of
+// this change.
+export function remoteBashScript(
+  script: string,
+  interactive = false,
+  tail?: string,
+): { remoteCommand: string; stdin: string } {
+  const handoff = interactive ? ' && exec "$SHELL" -l -i' : "";
+  const tailLine = tail ? `\n${tail}` : "";
+  return { remoteCommand: "bash -s", stdin: `${script}${handoff}${tailLine}\n` };
 }

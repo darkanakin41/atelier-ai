@@ -3,7 +3,8 @@ import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 const toastError = vi.hoisted(() => vi.fn());
-vi.mock("sonner", () => ({ toast: { error: toastError } }));
+const toastWarning = vi.hoisted(() => vi.fn());
+vi.mock("sonner", () => ({ toast: { error: toastError, warning: toastWarning } }));
 
 const mockInvoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mockInvoke }));
@@ -85,6 +86,7 @@ beforeEach(() => {
   mockExtractDroppedFolderPaths.mockReset().mockReturnValue([]);
   mockOpenFoldersAsWorkspaces.mockReset().mockResolvedValue([]);
   toastError.mockReset();
+  toastWarning.mockReset();
   mockInvoke.mockReset();
   mockOpenDialog.mockReset();
   useSshHosts.setState({ hosts: [] });
@@ -314,6 +316,31 @@ describe("Dashboard import workspace (#351)", () => {
       }),
     );
     await waitFor(() => expect(mockWorkspacesState.open).toHaveBeenCalledWith("ws-imported"));
+  });
+
+  it("warns about env keys that aren't valid shell identifiers for a remote import (#422)", async () => {
+    mockOpenDialog.mockResolvedValue("/path/ws.json");
+    mockInvoke.mockResolvedValue(
+      JSON.stringify({
+        version: 1,
+        name: "WS",
+        folder: "/repo/imported",
+        agentId: "claude",
+        remoteHost: "myhost",
+        env: { "FOO BAR": "x", OK: "yes" },
+      }),
+    );
+    mockFindOrCreateProjectByFolder.mockResolvedValue("p-imported");
+    mockWorkspacesState.create.mockResolvedValue("ws-imported");
+    const user = userEvent.setup();
+    render(<Dashboard {...DEFAULT_PROPS} />);
+    await user.click(screen.getByRole("button", { name: "Import workspace" }));
+    await user.click(await screen.findByRole("button", { name: "Import" }));
+    await waitFor(() => expect(mockWorkspacesState.create).toHaveBeenCalled());
+    expect(toastWarning).toHaveBeenCalledWith(
+      expect.stringMatching(/invalid environment variable/i),
+      expect.objectContaining({ description: expect.stringContaining("FOO BAR") }),
+    );
   });
 
   it("shows an error toast and does not open a workspace when project resolution fails", async () => {

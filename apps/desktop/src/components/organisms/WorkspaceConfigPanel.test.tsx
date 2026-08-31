@@ -280,4 +280,31 @@ describe("WorkspaceConfigPanel", () => {
       }),
     );
   });
+
+  it("shows an inline error and blocks save for a remote workspace env key that isn't a valid shell identifier (#422)", () => {
+    setWorkspace({ id: "ws-1", configMigrated: true });
+    render(<WorkspaceConfigPanel workspaceId="ws-1" folder="/repo" remoteHost="myserver" onRun={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: /configure/i }));
+
+    fireEvent.click(screen.getByRole("button", { name: /add variable/i }));
+    fireEvent.change(screen.getByLabelText(/variable name/i), { target: { value: "FOO BAR" } });
+    fireEvent.change(screen.getByLabelText(/variable value/i), { target: { value: "x" } });
+
+    expect(screen.getByText(/invalid for remote/i)).toBeInTheDocument();
+    expect(screen.getByText(/FOO BAR/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /save/i }));
+    expect(mockWorkspaces.state.updateConfig).not.toHaveBeenCalled();
+  });
+
+  it("does not validate env key shape for a local workspace", () => {
+    setWorkspace({ id: "ws-1", configMigrated: true });
+    render(<WorkspaceConfigPanel workspaceId="ws-1" folder="/repo" onRun={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: /configure/i }));
+
+    fireEvent.click(screen.getByRole("button", { name: /add variable/i }));
+    fireEvent.change(screen.getByLabelText(/variable name/i), { target: { value: "FOO BAR" } });
+    fireEvent.change(screen.getByLabelText(/variable value/i), { target: { value: "x" } });
+
+    expect(screen.queryByText(/invalid for remote/i)).not.toBeInTheDocument();
+  });
 });

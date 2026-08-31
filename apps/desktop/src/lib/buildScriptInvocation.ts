@@ -14,19 +14,27 @@ export function buildScriptInvocation(
 ): PaneCommandSpec | null {
   const { remoteHost, folder, runConfig, env } = opts;
   if (remoteHost) {
+    // Delivered over the ssh child's stdin (see remoteBashScript), not argv —
+    // same hardening agents.ts's buildCommand/buildTerminalCommand apply, so
+    // neither env exports nor `invocation` itself ever reach `ps auxww` on
+    // the remote host.
+    const { remoteCommand, stdin } = remoteBashScript(
+      `${remoteEnvExports(env)}cd ${remotePathArg(folder)}`,
+      true,
+      invocation,
+    );
     return {
       name,
       command: "ssh",
-      // Base64-encoded via remoteBashScript so metacharacters in `folder` or
-      // `invocation` (e.g. from an imported workspace file, or a package.json
-      // script name) never reach a shell-parsed context — same hardening
-      // agents.ts's buildCommand/buildTerminalCommand already apply.
-      args: buildSshWrapArgs(
-        remoteHost,
-        remoteBashScript(`${remoteEnvExports(env)}cd ${remotePathArg(folder)} && ${invocation}`, true),
-        { interactive: true },
-      ),
+      args: buildSshWrapArgs(remoteHost, remoteCommand, { interactive: true }),
       cwd: undefined,
+      stdin,
+      // Carried on the Session (see store/workspaces.ts) so resolveSessionCommand
+      // can rebuild this invocation fresh from current env at every spawn,
+      // instead of replaying today's (baked-in) command/args/stdin verbatim
+      // forever — see issue #422 part 2.
+      invocation,
+      folder,
     };
   }
   if (!runConfig) return null;

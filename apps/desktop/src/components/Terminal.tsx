@@ -75,6 +75,10 @@ type Props = {
   args: string[];
   cwd?: string;
   env?: Record<string, string>;
+  /** Written to the spawned process's stdin right after it starts (see
+   * lib/usePtySession.ts) — how a remote ssh session receives its script
+   * without exposing it to `ps` on the remote host. */
+  stdin?: string;
   agentId: AgentId;
   /** Human-readable pane name, used to label the terminal for assistive tech. */
   label?: string;
@@ -108,7 +112,7 @@ type Props = {
 };
 
 export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
-  { sessionId, ptyId, kind, scrollbackId, workspaceId, command, args, cwd, env, agentId, label, remoteHost, statusPath, accountId, agentSessionStarted, fontSize, visible, rendererPool = DEFAULT_RENDERER_POOL, onExit, onEvent, onShortcut, onTitle, onCwdChange, onShellReady, onFirstSubmit },
+  { sessionId, ptyId, kind, scrollbackId, workspaceId, command, args, cwd, env, stdin, agentId, label, remoteHost, statusPath, accountId, agentSessionStarted, fontSize, visible, rendererPool = DEFAULT_RENDERER_POOL, onExit, onEvent, onShortcut, onTitle, onCwdChange, onShellReady, onFirstSubmit },
   ref,
 ) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -472,6 +476,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     args,
     cwd,
     env,
+    stdin,
     workspaceId,
     scrollbackId,
     agentId,

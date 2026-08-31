@@ -1,4 +1,5 @@
 import { buildCommand, buildTerminalCommand, type AgentId, type CommandSpec } from "@/lib/agents";
+import { buildScriptInvocation } from "@/lib/buildScriptInvocation";
 import { resolveClaudeSessionArg } from "@/lib/claudeSession";
 import { isMultiRoot } from "@/lib/multiRootContext";
 import type { Session } from "@/lib/workspaceTypes";
@@ -32,18 +33,44 @@ export function resolveSessionCommand(
       return buildTerminalCommand(ws.folder, ws.remoteHost, ws.env);
     case "file":
       return { command: "", args: [], cwd: undefined };
-    case "script":
-      return {
+    case "script": {
+      // A remote invocation is rebuilt fresh from current env on every spawn
+      // (rather than replaying scriptArgs, which baked in whatever env was
+      // current when the pane was created) — see issue #422 part 2. A local
+      // invocation has no such staleness problem (no env is baked into it),
+      // and a pane from before this fix has no scriptInvocation to rebuild
+      // from, so both fall back to replaying the stored spec verbatim.
+      const rebuilt =
+        ws.remoteHost && session.scriptInvocation
+          ? buildScriptInvocation(session.name ?? "", session.scriptInvocation, {
+              remoteHost: ws.remoteHost,
+              folder: session.scriptFolder ?? ws.folder,
+              runConfig: null,
+              env: ws.env,
+            })
+          : null;
+      return rebuilt ?? {
         command: session.scriptCommand ?? "",
         args: session.scriptArgs ?? [],
         cwd: session.scriptCwd,
       };
-    case "log":
-      return {
+    }
+    case "log": {
+      const rebuilt =
+        ws.remoteHost && session.logInvocation
+          ? buildScriptInvocation(session.name ?? "", session.logInvocation, {
+              remoteHost: ws.remoteHost,
+              folder: session.logFolder ?? ws.folder,
+              runConfig: null,
+              env: ws.env,
+            })
+          : null;
+      return rebuilt ?? {
         command: session.logCommand ?? "",
         args: session.logArgs ?? [],
         cwd: session.logCwd,
       };
+    }
     case "agent":
       return buildCommand(
         ws.agentId,

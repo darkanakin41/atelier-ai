@@ -1,4 +1,4 @@
-import { AGENTS, type AgentId } from "@/lib/agents";
+import { AGENTS, ENV_KEY_PATTERN, type AgentId } from "@/lib/agents";
 
 export const WORKSPACE_FILE_FILTER = { name: "Atelier Workspace", extensions: ["json"] };
 
@@ -13,7 +13,7 @@ export type WorkspaceImportData = {
 };
 
 export type WorkspaceImportResult =
-  | { ok: true; data: WorkspaceImportData }
+  | { ok: true; data: WorkspaceImportData; droppedInvalidEnvKeys: string[] }
   | { ok: false; error: string };
 
 // Process-hijacking (or agent-redirecting) variables an imported file must
@@ -78,8 +78,16 @@ export function parseWorkspaceImportFile(raw: string): WorkspaceImportResult {
           ),
         ) as Record<string, string>)
       : undefined;
-  const cleanEnv = filteredEnv && Object.keys(filteredEnv).length > 0 ? filteredEnv : undefined;
   const resolvedRemoteHost = typeof remoteHost === "string" ? remoteHost : undefined;
+  // A remote workspace injects env as shell `export` statements (see
+  // agents.ts's remoteEnvExports), which silently drops any key that isn't a
+  // valid POSIX shell identifier — surface those here instead, so the caller
+  // can warn the user rather than the var just vanishing (issue #422 part 3).
+  // Local workspaces have no such constraint (cmd.env() accepts any key).
+  const droppedInvalidEnvKeys = resolvedRemoteHost
+    ? Object.keys(filteredEnv ?? {}).filter((key) => !ENV_KEY_PATTERN.test(key))
+    : [];
+  const cleanEnv = filteredEnv && Object.keys(filteredEnv).length > 0 ? filteredEnv : undefined;
   return {
     ok: true,
     data: {
@@ -91,6 +99,7 @@ export function parseWorkspaceImportFile(raw: string): WorkspaceImportResult {
       setup: typeof setup === "string" ? setup : undefined,
       run: typeof run === "string" ? run : undefined,
     },
+    droppedInvalidEnvKeys,
   };
 }
 

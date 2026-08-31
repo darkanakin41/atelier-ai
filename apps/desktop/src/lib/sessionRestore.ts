@@ -26,6 +26,12 @@ export type RestorableNode =
       logCommand?: string;
       logArgs?: string[];
       logCwd?: string;
+      // For a remote log pane, the raw invocation + folder (see
+      // Session.logInvocation/logFolder) — lets a restored pane rebuild its
+      // command fresh from current env instead of replaying logArgs, which
+      // may have baked in env that's since changed or been deleted.
+      logInvocation?: string;
+      logFolder?: string;
     }
   | { type: "split"; direction: SplitDirection; sizes: number[]; children: RestorableNode[] };
 
@@ -61,6 +67,8 @@ function nodeToBlueprint(node: PaneNode): RestorableNode {
       logCommand: node.session.logCommand,
       logArgs: node.session.logArgs,
       logCwd: node.session.logCwd,
+      logInvocation: node.session.logInvocation,
+      logFolder: node.session.logFolder,
     };
   }
   return {
@@ -107,6 +115,8 @@ function blueprintToNode(bp: RestorableNode): PaneNode {
       logCommand: bp.logCommand,
       logArgs: bp.logArgs,
       logCwd: bp.logCwd,
+      logInvocation: bp.logInvocation,
+      logFolder: bp.logFolder,
     });
   }
   const children = bp.children.map(blueprintToNode);

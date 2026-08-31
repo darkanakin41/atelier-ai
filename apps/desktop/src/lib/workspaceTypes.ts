@@ -19,6 +19,13 @@ export type Session = {
   scriptCommand?: string;
   scriptArgs?: string[];
   scriptCwd?: string;
+  // For a remote script pane, the raw invocation text and target folder (see
+  // lib/buildScriptInvocation.ts) — lets resolveSessionCommand rebuild
+  // scriptCommand/scriptArgs fresh from current env at every spawn instead of
+  // replaying the env baked into scriptArgs at creation time (issue #422).
+  // Undefined for a local script pane, which has no such staleness problem.
+  scriptInvocation?: string;
+  scriptFolder?: string;
   // The tool invocation for a log-kind pane (tailing a build/test log or a
   // watch command); only set when kind === "log". Read-only in the terminal —
   // no input is ever forwarded to it. Unlike script panes, the invocation is
@@ -27,6 +34,9 @@ export type Session = {
   logCommand?: string;
   logArgs?: string[];
   logCwd?: string;
+  // Same purpose as scriptInvocation/scriptFolder above, for a remote log pane.
+  logInvocation?: string;
+  logFolder?: string;
   // Absolute path to the file being viewed; only set when kind === "file".
   filePath?: string;
   // The Claude Code session UUID for this pane (agent-kind only); persisted to
@@ -62,7 +72,22 @@ export type Session = {
 
 // The shape of a script/log invocation, shared by store/workspaces.ts's
 // runScript/addLogSession actions and WorkspacePanel.tsx's runInvocation.
-export type PaneCommandSpec = { name: string; command: string; args: string[]; cwd: string | undefined };
+export type PaneCommandSpec = {
+  name: string;
+  command: string;
+  args: string[];
+  cwd: string | undefined;
+  // Written to the spawned process's stdin right after start — see
+  // agents.ts's CommandSpec.stdin. Only set for a remote invocation.
+  stdin?: string;
+  // The raw invocation text (an npm script's run line, a make target, a typed
+  // log command) and the folder it targets — only set for a remote
+  // invocation, so resolveSessionCommand can rebuild this spec fresh from
+  // current env at every spawn instead of replaying a baked-in one. See
+  // Session.scriptInvocation/logInvocation.
+  invocation?: string;
+  folder?: string;
+};
 
 export type SplitDirection = "horizontal" | "vertical";
 
