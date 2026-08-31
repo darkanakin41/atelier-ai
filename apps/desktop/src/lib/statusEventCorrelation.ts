@@ -1,4 +1,5 @@
 import type { SessionEvent } from "@/lib/sessionStatus";
+import { scheduleDone, cancelPendingDone, __resetDoneDebounce } from "@/lib/statusDoneDebounce";
 
 export type ToolDetail = { toolName?: string; toolTarget?: string };
 
@@ -98,14 +99,69 @@ export function correlateStatusEvent(
   return { sessionEvent: event as SessionEvent, nextState: { ...state, pendingTool } };
 }
 
-// A given ptyId's correlation state is one fact, not several — shared here so
-// usePtySession's per-pane subscription (drives pane-local UI while mounted)
-// and globalStatusListener's app-lifetime subscription (drives the store's
-// canonical status, including while backgrounded) can't observe diverging
-// answers to "is a tool call / subagent currently pending for this session".
+// A given ptyId's correlation state is one fact, not several — mutated in
+// exactly one place (applyStatusEvent, called only from globalStatusListener,
+// the single app-lifetime subscriber to the raw status-event channel — see
+// subscribePaneStatusEvents below for how pane-local code gets the result
+// without re-running correlation itself). Two independent callers each
+// calling correlateStatusEvent against this same mutable state for the same
+// raw event would corrupt it: the second call would see state the first
+// already consumed and silently produce a different (usually empty) result —
+// benign for a plain "tool"/"blocked" re-read, but for the subagent-deferred
+// "done" replay it means the second call sees pendingSubagents already back
+// at zero and doneDeferred already cleared, so it never reschedules what the
+// first call's processing effectively requires. Single-owner mutation is
+// what makes the debounce safe.
 const pendingStateByPtyId = new Map<string, PendingState>();
 
-export function applyStatusEvent(ptyId: string, event: string, detail: ToolDetail): SessionEvent | undefined {
+// Pane-local UI (PermissionGate detail, onFirstSubmit) needs the same
+// correlated SessionEvent the store gets, without re-running correlation
+// itself (see the note on pendingStateByPtyId above). usePtySession
+// subscribes here instead of calling applyStatusEvent directly.
+const paneListenersByPtyId = new Map<string, Set<(event: SessionEvent) => void>>();
+
+export function subscribePaneStatusEvents(ptyId: string, listener: (event: SessionEvent) => void): () => void {
+  let listeners = paneListenersByPtyId.get(ptyId);
+  if (!listeners) {
+    listeners = new Set();
+    paneListenersByPtyId.set(ptyId, listeners);
+  }
+  listeners.add(listener);
+  return () => {
+    // Re-look up rather than close over `listeners`: if this ptyId's last
+    // listener already unsubscribed (deleting the map entry) and a new one
+    // registered since (creating a fresh Set), a stale call here must not
+    // delete the live Set out from under it.
+    const current = paneListenersByPtyId.get(ptyId);
+    if (current !== listeners) return;
+    current.delete(listener);
+    if (current.size === 0) paneListenersByPtyId.delete(ptyId);
+  };
+}
+
+function deliver(ptyId: string, event: SessionEvent, emit: (event: SessionEvent) => void) {
+  emit(event);
+  // Snapshot before iterating: a listener that (un)subscribes in response to
+  // this same event must not change which listeners this delivery reaches.
+  const listeners = paneListenersByPtyId.get(ptyId);
+  if (listeners) for (const listener of [...listeners]) listener(event);
+}
+
+// Emit-callback rather than a return value: a "done" transition is debounced
+// (see statusDoneDebounce.ts) and so can't always be delivered synchronously
+// within this call — every event kind goes through the same `emit` path so
+// callers don't need two different ways to receive a SessionEvent.
+//
+// Call this from exactly one place per raw status-event stream (today:
+// globalStatusListener's app-lifetime Tauri subscription) — see the note on
+// pendingStateByPtyId above for why a second independent caller corrupts the
+// correlation.
+export function applyStatusEvent(
+  ptyId: string,
+  event: string,
+  detail: ToolDetail,
+  emit: (event: SessionEvent) => void,
+): void {
   const currentState = pendingStateByPtyId.get(ptyId) ?? INITIAL_PENDING_STATE;
   const { sessionEvent, nextState } = correlateStatusEvent(event, detail, currentState);
   if (nextState.pendingTool || nextState.pendingSubagents > 0 || nextState.doneDeferred) {
@@ -113,7 +169,20 @@ export function applyStatusEvent(ptyId: string, event: string, detail: ToolDetai
   } else {
     pendingStateByPtyId.delete(ptyId);
   }
-  return sessionEvent;
+
+  // A metadata-only event that correlates to no transition (e.g. "tool", or
+  // an unmatched "subagent_done" — status_integration.rs documents this as
+  // expected on remote hosts, where "subagent_start" never installs) is NOT
+  // evidence a still-pending "done" should be distrusted; if anything an
+  // unmatched subagent_done is evidence the opposite. Only cancel once
+  // correlation has actually produced a real transition to deliver instead.
+  if (!sessionEvent) return;
+  if (sessionEvent === "done") {
+    scheduleDone(ptyId, () => deliver(ptyId, "done", emit)); // scheduleDone cancels internally
+    return;
+  }
+  cancelPendingDone(ptyId);
+  deliver(ptyId, sessionEvent, emit);
 }
 
 // Called once a ptyId's session is genuinely gone (not just backgrounded) —
@@ -121,9 +190,12 @@ export function applyStatusEvent(ptyId: string, event: string, detail: ToolDetai
 // grow forever across a long-running app session.
 export function clearPendingState(ptyId: string) {
   pendingStateByPtyId.delete(ptyId);
+  cancelPendingDone(ptyId);
 }
 
 // Test-only: reset the module-level cache between tests.
 export function __resetPendingStateCache() {
   pendingStateByPtyId.clear();
+  paneListenersByPtyId.clear();
+  __resetDoneDebounce();
 }

@@ -1,6 +1,13 @@
-import { describe, it, expect, beforeEach } from "vitest";
-import { correlateStatusEvent, applyStatusEvent, clearPendingState, __resetPendingStateCache } from "@/lib/statusEventCorrelation";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import {
+  correlateStatusEvent,
+  applyStatusEvent,
+  clearPendingState,
+  subscribePaneStatusEvents,
+  __resetPendingStateCache,
+} from "@/lib/statusEventCorrelation";
 import type { PendingState } from "@/lib/statusEventCorrelation";
+import { DONE_DEBOUNCE_MS } from "@/lib/statusDoneDebounce";
 
 const EMPTY: PendingState = { pendingTool: undefined, pendingSubagents: 0, doneDeferred: false };
 
@@ -106,45 +113,124 @@ describe("correlateStatusEvent", () => {
 describe("applyStatusEvent / clearPendingState (shared cache)", () => {
   beforeEach(() => __resetPendingStateCache());
 
+  // applyStatusEvent delivers via an emit callback (not a return value) since
+  // a "done" is debounced (see the "done debounce" describe block below) and
+  // so can't always be delivered synchronously. This collects everything
+  // emitted so far for tests that don't care about the debounce itself.
+  function collectEmitted(ptyId: string, event: string, detail: Parameters<typeof applyStatusEvent>[2] = {}) {
+    const emitted: unknown[] = [];
+    applyStatusEvent(ptyId, event, detail, (e) => emitted.push(e));
+    return emitted;
+  }
+
   it("caches a tool event per ptyId and attaches it to that ptyId's next blocked event", () => {
-    expect(applyStatusEvent("a:0", "tool", { toolName: "Edit", toolTarget: "foo.rs" })).toBeUndefined();
-    expect(applyStatusEvent("a:0", "blocked", {})).toEqual({
-      type: "blocked",
-      toolName: "Edit",
-      toolTarget: "foo.rs",
-    });
+    expect(collectEmitted("a:0", "tool", { toolName: "Edit", toolTarget: "foo.rs" })).toEqual([]);
+    expect(collectEmitted("a:0", "blocked")).toEqual([{ type: "blocked", toolName: "Edit", toolTarget: "foo.rs" }]);
   });
 
   it("keeps two ptyIds' pending tool state independent", () => {
-    applyStatusEvent("a:0", "tool", { toolName: "Edit", toolTarget: "a.rs" });
-    applyStatusEvent("b:0", "tool", { toolName: "Read", toolTarget: "b.rs" });
-    expect(applyStatusEvent("a:0", "blocked", {})).toEqual({ type: "blocked", toolName: "Edit", toolTarget: "a.rs" });
-    expect(applyStatusEvent("b:0", "blocked", {})).toEqual({ type: "blocked", toolName: "Read", toolTarget: "b.rs" });
+    collectEmitted("a:0", "tool", { toolName: "Edit", toolTarget: "a.rs" });
+    collectEmitted("b:0", "tool", { toolName: "Read", toolTarget: "b.rs" });
+    expect(collectEmitted("a:0", "blocked")).toEqual([{ type: "blocked", toolName: "Edit", toolTarget: "a.rs" }]);
+    expect(collectEmitted("b:0", "blocked")).toEqual([{ type: "blocked", toolName: "Read", toolTarget: "b.rs" }]);
   });
 
   it("is the single source of truth for two independent callers correlating the same ptyId", () => {
     // Mirrors usePtySession's per-pane subscription and globalStatusListener's
     // app-lifetime subscription both calling applyStatusEvent for the same
     // ptyId — they must observe the same pending state, not diverge.
-    applyStatusEvent("a:0", "tool", { toolName: "Edit", toolTarget: "foo.rs" });
-    const fromGlobalListener = applyStatusEvent("a:0", "blocked", {});
-    expect(fromGlobalListener).toEqual({ type: "blocked", toolName: "Edit", toolTarget: "foo.rs" });
+    collectEmitted("a:0", "tool", { toolName: "Edit", toolTarget: "foo.rs" });
+    const fromGlobalListener = collectEmitted("a:0", "blocked");
+    expect(fromGlobalListener).toEqual([{ type: "blocked", toolName: "Edit", toolTarget: "foo.rs" }]);
   });
 
   it("clearPendingState drops a ptyId's cached state so a later blocked event is plain", () => {
-    applyStatusEvent("a:0", "tool", { toolName: "Edit", toolTarget: "foo.rs" });
+    collectEmitted("a:0", "tool", { toolName: "Edit", toolTarget: "foo.rs" });
     clearPendingState("a:0");
-    expect(applyStatusEvent("a:0", "blocked", {})).toBe("blocked");
-  });
-
-  it("blocks a done transition end-to-end while a dispatched subagent is still running, then replays it once it finishes", () => {
-    expect(applyStatusEvent("a:0", "subagent_start", {})).toBeUndefined();
-    expect(applyStatusEvent("a:0", "done", {})).toBeUndefined();
-    expect(applyStatusEvent("a:0", "subagent_done", {})).toBe("done");
+    expect(collectEmitted("a:0", "blocked")).toEqual(["blocked"]);
   });
 
   it("keeps a session at rest when subagent_done arrives with nothing pending (unmatched remote-host done)", () => {
-    expect(applyStatusEvent("a:0", "subagent_done", {})).toBeUndefined();
+    expect(collectEmitted("a:0", "subagent_done")).toEqual([]);
+  });
+});
+
+describe("applyStatusEvent — done debounce", () => {
+  beforeEach(() => {
+    __resetPendingStateCache();
+    vi.useFakeTimers();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("does not emit done synchronously", () => {
+    const emit = vi.fn();
+    applyStatusEvent("a:0", "done", {}, emit);
+    expect(emit).not.toHaveBeenCalled();
+  });
+
+  it("emits done once the debounce window elapses undisturbed", () => {
+    const emit = vi.fn();
+    applyStatusEvent("a:0", "done", {}, emit);
+    vi.advanceTimersByTime(DONE_DEBOUNCE_MS);
+    expect(emit).toHaveBeenCalledWith("done");
+  });
+
+  it("cancels a pending done when another event arrives for the same session before the window elapses (flicker case)", () => {
+    const emit = vi.fn();
+    applyStatusEvent("a:0", "done", {}, emit);
+    applyStatusEvent("a:0", "started", {}, emit);
+    vi.advanceTimersByTime(DONE_DEBOUNCE_MS);
+    expect(emit).toHaveBeenCalledTimes(1);
+    expect(emit).toHaveBeenCalledWith("started");
+    expect(emit).not.toHaveBeenCalledWith("done");
+  });
+
+  it("keeps two ptyIds' done debounce timers independent", () => {
+    const emit = vi.fn();
+    applyStatusEvent("a:0", "done", {}, emit);
+    applyStatusEvent("b:0", "started", {}, emit);
+    vi.advanceTimersByTime(DONE_DEBOUNCE_MS);
+    expect(emit).toHaveBeenCalledWith("done");
+    expect(emit).toHaveBeenCalledWith("started");
+  });
+
+  it("debounces a done replayed from the subagent-deferral path too", () => {
+    const emit = vi.fn();
+    applyStatusEvent("a:0", "subagent_start", {}, emit);
+    applyStatusEvent("a:0", "done", {}, emit); // deferred by pendingSubagents, not yet a "done" to debounce
+    applyStatusEvent("a:0", "subagent_done", {}, emit); // replays "done" — now debounced
+    expect(emit).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(DONE_DEBOUNCE_MS);
+    expect(emit).toHaveBeenCalledWith("done");
+  });
+
+  it("does not cancel a pending done on a metadata-only event that correlates to no transition ('tool')", () => {
+    const emit = vi.fn();
+    applyStatusEvent("a:0", "done", {}, emit);
+    applyStatusEvent("a:0", "tool", { toolName: "Bash" }, emit);
+    vi.advanceTimersByTime(DONE_DEBOUNCE_MS);
+    expect(emit).toHaveBeenCalledWith("done");
+  });
+
+  it("regression: an unmatched subagent_done (remote host, no matching subagent_start) does not cancel a pending done", () => {
+    // status_integration.rs documents this as expected on remote hosts:
+    // subagent_start needs the PreToolUse relay, which is skipped remotely,
+    // while subagent_done (no relay needed) still installs — so a remote
+    // session's "done" can be immediately followed by an unmatched
+    // subagent_done. That must not silently drop the done transition.
+    const emit = vi.fn();
+    applyStatusEvent("a:0", "done", {}, emit);
+    applyStatusEvent("a:0", "subagent_done", {}, emit); // nothing pending — correlates to no transition
+    vi.advanceTimersByTime(DONE_DEBOUNCE_MS);
+    expect(emit).toHaveBeenCalledWith("done");
+  });
+
+  it("clearPendingState cancels a still-pending debounced done", () => {
+    const emit = vi.fn();
+    applyStatusEvent("a:0", "done", {}, emit);
+    clearPendingState("a:0");
+    vi.advanceTimersByTime(DONE_DEBOUNCE_MS);
+    expect(emit).not.toHaveBeenCalled();
   });
 
   it("does not wedge future turns when a dispatched subagent's start is never matched by a done (denied/interrupted/crashed)", () => {
@@ -152,10 +238,113 @@ describe("applyStatusEvent / clearPendingState (shared cache)", () => {
     // permission prompt was denied) used to leave pendingSubagents stuck at
     // 1 forever, deferring every later "done" for the rest of the pane's
     // life. A new turn ("started") must fully reset the pending state.
-    expect(applyStatusEvent("a:0", "subagent_start", {})).toBeUndefined();
-    expect(applyStatusEvent("a:0", "done", {})).toBeUndefined(); // deferred, never replayed
+    const emit = vi.fn();
+    applyStatusEvent("a:0", "subagent_start", {}, emit);
+    applyStatusEvent("a:0", "done", {}, emit); // deferred, never replayed
+    vi.advanceTimersByTime(DONE_DEBOUNCE_MS);
+    expect(emit).not.toHaveBeenCalledWith("done");
 
-    expect(applyStatusEvent("a:0", "started", {})).toBe("started");
-    expect(applyStatusEvent("a:0", "done", {})).toBe("done"); // not stuck deferred anymore
+    applyStatusEvent("a:0", "started", {}, emit);
+    expect(emit).toHaveBeenCalledWith("started");
+    applyStatusEvent("a:0", "done", {}, emit); // not stuck deferred anymore
+    vi.advanceTimersByTime(DONE_DEBOUNCE_MS);
+    expect(emit).toHaveBeenCalledWith("done");
+  });
+});
+
+describe("subscribePaneStatusEvents — single-owner correlation fan-out", () => {
+  beforeEach(() => {
+    __resetPendingStateCache();
+    vi.useFakeTimers();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("notifies a registered pane listener with the same event delivered to the caller's emit", () => {
+    const storeEmit = vi.fn();
+    const paneListener = vi.fn();
+    subscribePaneStatusEvents("a:0", paneListener);
+    applyStatusEvent("a:0", "blocked", {}, storeEmit);
+    expect(storeEmit).toHaveBeenCalledWith("blocked");
+    expect(paneListener).toHaveBeenCalledWith("blocked");
+  });
+
+  it("notifies multiple registered pane listeners for the same ptyId", () => {
+    const storeEmit = vi.fn();
+    const paneA = vi.fn();
+    const paneB = vi.fn();
+    subscribePaneStatusEvents("a:0", paneA);
+    subscribePaneStatusEvents("a:0", paneB);
+    applyStatusEvent("a:0", "blocked", {}, storeEmit);
+    expect(paneA).toHaveBeenCalledWith("blocked");
+    expect(paneB).toHaveBeenCalledWith("blocked");
+  });
+
+  it("the returned unsubscribe stops further notifications for that listener only", () => {
+    const storeEmit = vi.fn();
+    const staying = vi.fn();
+    const leaving = vi.fn();
+    subscribePaneStatusEvents("a:0", staying);
+    const unsubscribe = subscribePaneStatusEvents("a:0", leaving);
+    unsubscribe();
+    applyStatusEvent("a:0", "blocked", {}, storeEmit);
+    expect(staying).toHaveBeenCalledWith("blocked");
+    expect(leaving).not.toHaveBeenCalled();
+  });
+
+  it("does not notify a listener registered for a different ptyId", () => {
+    const storeEmit = vi.fn();
+    const listener = vi.fn();
+    subscribePaneStatusEvents("b:0", listener);
+    applyStatusEvent("a:0", "blocked", {}, storeEmit);
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it("regression: a stale unsubscribe from a fully-drained-then-recreated Set does not silently deafen the new subscriber", () => {
+    // The bug: unsubscribe closed over the Set instance from subscribe time.
+    // A drains-to-empty (dropping the map entry) then B subscribes for the
+    // SAME ptyId (a fresh Set), then A's stale unsubscribe fires again —
+    // the buggy version deleted the live Set out from under B.
+    const storeEmit = vi.fn();
+    const a = vi.fn();
+    const b = vi.fn();
+    const unsubscribeA = subscribePaneStatusEvents("a:0", a);
+    unsubscribeA(); // drains a:0's Set to empty, removes the map entry
+    subscribePaneStatusEvents("a:0", b); // fresh Set for the same ptyId
+    unsubscribeA(); // stale — must be a no-op against the new Set
+    applyStatusEvent("a:0", "blocked", {}, storeEmit);
+    expect(b).toHaveBeenCalledWith("blocked");
+  });
+
+  it("delivers a debounced done to pane listeners only once it commits", () => {
+    const storeEmit = vi.fn();
+    const paneListener = vi.fn();
+    subscribePaneStatusEvents("a:0", paneListener);
+    applyStatusEvent("a:0", "done", {}, storeEmit);
+    expect(paneListener).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(DONE_DEBOUNCE_MS);
+    expect(paneListener).toHaveBeenCalledWith("done");
+  });
+
+  it("regression: a second independent caller applying the same raw event no longer corrupts correlation or drops a replayed done", () => {
+    // Before single-owner correlation, both usePtySession's per-pane
+    // subscription and globalStatusListener's app-lifetime subscription
+    // called applyStatusEvent themselves for the SAME raw event. The second
+    // call ran correlateStatusEvent against state the first call had already
+    // mutated, and its unconditional cancelPendingDone at the top of
+    // applyStatusEvent killed the timer the first call had just armed —
+    // silently dropping a subagent-deferred "done" for good. Now there is
+    // exactly one caller (simulated here); a pane only ever subscribes via
+    // subscribePaneStatusEvents and never re-runs correlation itself.
+    const storeEmit = vi.fn();
+    const paneListener = vi.fn();
+    subscribePaneStatusEvents("a:0", paneListener);
+
+    applyStatusEvent("a:0", "subagent_start", {}, storeEmit);
+    applyStatusEvent("a:0", "done", {}, storeEmit); // deferred by pendingSubagents
+    applyStatusEvent("a:0", "subagent_done", {}, storeEmit); // replays "done", now debounced
+
+    vi.advanceTimersByTime(DONE_DEBOUNCE_MS);
+    expect(storeEmit).toHaveBeenCalledWith("done");
+    expect(paneListener).toHaveBeenCalledWith("done");
   });
 });
