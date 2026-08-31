@@ -52,17 +52,39 @@ function hasPromptBox(content: string): boolean {
   return false;
 }
 
+// Phrases that are only meaningful as a LIVE prompt/footer — Claude always
+// renders them as the last thing on screen until the human responds, with
+// nothing but blank lines or trailing chrome after. Matching them anywhere in
+// the whole screen (as a plain .includes()) also matches a STALE copy: an
+// earlier interview/confirmation that already got asked and resolved, whose
+// footer text is still sitting inside the terminal's currently-visible
+// window because later narration (e.g. a long findings dump) hasn't scrolled
+// it out yet. Requiring the phrase's own line to be trailing — nothing
+// substantive follows it — is what distinguishes "still waiting" from "this
+// already happened".
+const TRAILING_BLOCKED_PHRASES = [
+  "do you want to proceed?",
+  "would you like to proceed?",
+  "waiting for permission",
+  "do you want to allow this connection?",
+  "tab to amend",
+  "ctrl+e to explain",
+  "review your answers",
+  "skip interview and plan immediately",
+];
+
+function isTrailingPhrase(lower: string, phrase: string): boolean {
+  const idx = lower.lastIndexOf(phrase);
+  if (idx === -1) return false;
+  const lineEnd = lower.indexOf("\n", idx);
+  const after = lineEnd === -1 ? "" : lower.slice(lineEnd + 1);
+  return after.split("\n").every((line) => line.trim() === "" || isTrailingChromeLine(line) || isBoxBorderLine(line));
+}
+
 function hasClaudeBlockedPrompt(content: string, lower: string): boolean {
   return (
     hasConfirmationPrompt(lower) ||
-    lower.includes("do you want to proceed?") ||
-    lower.includes("would you like to proceed?") ||
-    lower.includes("waiting for permission") ||
-    lower.includes("do you want to allow this connection?") ||
-    lower.includes("tab to amend") ||
-    lower.includes("ctrl+e to explain") ||
-    lower.includes("review your answers") ||
-    lower.includes("skip interview and plan immediately") ||
+    TRAILING_BLOCKED_PHRASES.some((phrase) => isTrailingPhrase(lower, phrase)) ||
     hasClaudeYesNoSelectionPrompt(content)
   );
 }
@@ -465,4 +487,16 @@ function isHorizontalRule(line: string): boolean {
   if (n === 0) return false;
   const suffix = trimmed.slice(n).trimStart();
   return suffix === "" || n >= 3;
+}
+
+// A rounded-box border/side line (Claude's interview/plan picker renders
+// inside one, unlike the straight ─── rules isHorizontalRule matches) — pure
+// box-drawing glyphs and whitespace, no real text. Box-drawing characters
+// essentially never appear in Claude's narrative output, so this can't
+// reintroduce the stale-text false positive isTrailingPhrase exists to fix.
+const BOX_BORDER_CHARS = /^[─│╭╮╰╯├┤┌┐└┘┏┓┗┛┳┻┣┫╋\s]+$/;
+
+function isBoxBorderLine(line: string): boolean {
+  const trimmed = line.trim();
+  return trimmed !== "" && BOX_BORDER_CHARS.test(trimmed);
 }
