@@ -1,3 +1,13 @@
+## [2.28.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.27.0...v2.28.0) (2026-08-31)
+
+### Features
+
+* **desktop:** detect local background shells via ppid-chain enumeration ([3b49e51](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/3b49e512e80cda5fb2ee223fec21a261059e0e99))
+
+### Documentation
+
+* **changelog:** sync v2.27.0 [skip ci] ([5811f83](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/5811f8355c5807086cd38787c091e646fe8a3f21))
+
 ## [2.27.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.26.0...v2.27.0) (2026-08-31)
 
 ### Features
