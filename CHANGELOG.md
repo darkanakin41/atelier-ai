@@ -1,3 +1,13 @@
+## [2.23.5](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.23.4...v2.23.5) (2026-08-31)
+
+### Bug Fixes
+
+* **desktop:** bound CodeViewer search deadline, surface timeout/failure ([7176ca8](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/7176ca855f31741cc2de69ce5b285355c0db3a68))
+
+### Documentation
+
+* **changelog:** sync v2.23.4 [skip ci] ([09cf8f9](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/09cf8f9988feffc1fd008079f9a5ee5e4b6da78d))
+
 ## [2.23.4](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.23.3...v2.23.4) (2026-08-31)
 
 ### Documentation
