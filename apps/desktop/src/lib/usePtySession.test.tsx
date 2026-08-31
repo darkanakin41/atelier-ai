@@ -9,6 +9,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 // applyStatusEvent directly.
 import { applyStatusEvent, __resetPendingStateCache } from "@/lib/statusEventCorrelation";
 import { __resetBackgroundShellTracking } from "@/lib/backgroundShellDetector";
+import { __resetRemoteBackgroundShellTracking } from "@/lib/remoteBackgroundShellDetector";
 
 const mockTransport = vi.hoisted(() => ({
   start: vi.fn(),
@@ -107,6 +108,15 @@ vi.mock("./sessionTitleTransport", () => ({
 const mockInvoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mockInvoke }));
 
+// remoteBackgroundShellDetector.ts (#447) subscribes via the real
+// subscribeById, which calls the real @tauri-apps/api/event listen — mock it
+// the same way tauriEventSubscription.test.ts does, so mounting a remote
+// session in these tests doesn't hit a real Tauri IPC listen() call.
+let capturedRemoteShellHandler: ((e: { payload: { id: string; pids: number[]; rootPid: number } }) => void) | undefined;
+const mockRemoteShellUnlisten = vi.fn();
+const mockEventListen = vi.hoisted(() => vi.fn());
+vi.mock("@tauri-apps/api/event", () => ({ listen: mockEventListen }));
+
 let capturedDataHandler: ((bytes: Uint8Array) => void) | undefined;
 let capturedExitHandler: ((id: string, code: number | null) => void) | undefined;
 let capturedCwdHandler: ((id: string, cwd: string) => void) | undefined;
@@ -166,9 +176,15 @@ describe("usePtySession", () => {
     capturedCwdHandler = undefined;
     capturedReadyHandler = undefined;
     capturedStartId = undefined;
+    capturedRemoteShellHandler = undefined;
     vi.clearAllMocks();
     __resetPendingStateCache();
     __resetBackgroundShellTracking();
+    __resetRemoteBackgroundShellTracking();
+    mockEventListen.mockReset().mockImplementation((_event: string, cb: typeof capturedRemoteShellHandler) => {
+      capturedRemoteShellHandler = cb;
+      return Promise.resolve(mockRemoteShellUnlisten);
+    });
     mockStatus.startLocal.mockResolvedValue("/cache/status/x.jsonl");
     mockStatus.startRemote.mockResolvedValue(undefined);
     mockTitle.start.mockResolvedValue(undefined);
@@ -822,7 +838,7 @@ describe("usePtySession", () => {
       }
     });
 
-    it("never polls for a remote session", async () => {
+    it("never polls locally for a remote session", async () => {
       vi.useFakeTimers();
       try {
         const term = makeFakeTerm();
@@ -849,6 +865,117 @@ describe("usePtySession", () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+
+    it("does not start remote tracking for a remote session without a rootPidPath", async () => {
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      renderHook(() =>
+        usePtySession("s1:0", ref as any, {
+          agentId: "claude",
+          agentSession: true,
+          command: "ssh",
+          args: [],
+          workspaceId: "ws-1",
+          sessionId: "s1",
+          remoteHost: "box",
+        }),
+      );
+      await act(async () => {
+        await Promise.resolve();
+      });
+      const calls = mockInvoke.mock.calls.filter((c) => c[0] === "remote_shell_watch_start");
+      expect(calls).toHaveLength(0);
+    });
+
+    it("starts remote tracking for a remote session with a rootPidPath, and reports confirmed activity", async () => {
+      vi.useFakeTimers();
+      try {
+        const term = makeFakeTerm();
+        const ref = { current: term };
+        renderHook(() =>
+          usePtySession("s1:0", ref as any, {
+            agentId: "claude",
+            agentSession: true,
+            command: "ssh",
+            args: [],
+            workspaceId: "ws-1",
+            sessionId: "s1",
+            remoteHost: "box",
+            rootPidPath: "$HOME/.atelier/pid/s1_0.pid",
+          }),
+        );
+        await act(async () => {
+          await Promise.resolve();
+        });
+        expect(mockInvoke).toHaveBeenCalledWith("remote_shell_watch_start", {
+          id: "s1:0",
+          host: "box",
+          rootPidPath: "$HOME/.atelier/pid/s1_0.pid",
+        });
+        // The settle window is anchored to the first observation received,
+        // not to mount time — prime it with a throwaway observation first.
+        act(() => { capturedRemoteShellHandler?.({ payload: { id: "s1:0", pids: [], rootPid: 999 } }); });
+        act(() => { vi.advanceTimersByTime(5000); }); // clears the remote baseline settle window
+        act(() => { capturedRemoteShellHandler?.({ payload: { id: "s1:0", pids: [111], rootPid: 999 } }); }); // baseline
+        act(() => { capturedRemoteShellHandler?.({ payload: { id: "s1:0", pids: [111, 222], rootPid: 999 } }); });
+        act(() => { capturedRemoteShellHandler?.({ payload: { id: "s1:0", pids: [111, 222], rootPid: 999 } }); });
+        expect(mockSetSessionBackgroundActivity).not.toHaveBeenCalled();
+        act(() => { capturedRemoteShellHandler?.({ payload: { id: "s1:0", pids: [111, 222], rootPid: 999 } }); }); // confirmed (3 consecutive observations)
+        expect(mockSetSessionBackgroundActivity).toHaveBeenCalledWith("ws-1", "s1", "shell", true);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("stops remote tracking once the session is genuinely gone", async () => {
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      const { unmount } = renderHook(() =>
+        usePtySession("s1:0", ref as any, {
+          agentId: "claude",
+          agentSession: true,
+          command: "ssh",
+          args: [],
+          workspaceId: "ws-1",
+          sessionId: "s1",
+          remoteHost: "box",
+          rootPidPath: "$HOME/.atelier/pid/s1_0.pid",
+        }),
+      );
+      await act(async () => {
+        await Promise.resolve();
+      });
+      unmount();
+      expect(mockInvoke).toHaveBeenCalledWith("remote_shell_watch_stop", { id: "s1:0" });
+      expect(mockRemoteShellUnlisten).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps remote tracking running across a background unmount (session still present in some layout)", async () => {
+      mockWorkspacesState.layouts = {
+        ws1: { root: { type: "leaf", session: { sessionId: "s1", epoch: 0 } } },
+      };
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      const { unmount } = renderHook(() =>
+        usePtySession("s1:0", ref as any, {
+          agentId: "claude",
+          agentSession: true,
+          command: "ssh",
+          args: [],
+          workspaceId: "ws-1",
+          sessionId: "s1",
+          remoteHost: "box",
+          rootPidPath: "$HOME/.atelier/pid/s1_0.pid",
+        }),
+      );
+      await act(async () => {
+        await Promise.resolve();
+      });
+      unmount();
+      const stopCalls = mockInvoke.mock.calls.filter((c) => c[0] === "remote_shell_watch_stop");
+      expect(stopCalls).toHaveLength(0);
+      expect(mockRemoteShellUnlisten).not.toHaveBeenCalled();
     });
 
     it("does not poll without a sessionId option", async () => {

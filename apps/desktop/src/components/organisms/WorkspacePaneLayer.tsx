@@ -9,9 +9,9 @@ import { SessionPane } from "@/components/SessionPane";
 import { basename } from "@/lib/basename";
 import { collectLeaves } from "@/lib/paneTree";
 import { deriveSessionTitle } from "@/lib/sessionTitle";
-import { remoteStatusFilePath } from "@/lib/statusFile";
+import { remoteStatusFilePath, remoteRootPidFilePath } from "@/lib/statusFile";
 import { AGENTS, type LaunchOptions } from "@/lib/agents";
-import { resolveSessionCommand } from "@/lib/resolveSessionCommand";
+import { resolveSessionCommand, supportsRemoteBackgroundShellDetection } from "@/lib/resolveSessionCommand";
 import { useMultiRootContext } from "@/lib/useMultiRootContext";
 import { shouldMarkClaudeSessionStarted } from "@/lib/claudeSession";
 import { shouldMarkAgentSessionStarted } from "@/lib/agentSession";
@@ -116,6 +116,14 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
               const isAgentSession = session.kind === "agent";
               const isRemoteAgentSession = isAgentSession && !!ws.remoteHost;
               const remoteStatus = isRemoteAgentSession ? remoteStatusFilePath(ptyId) : undefined;
+              // Unlike remoteStatus (agent-only), background-shell detection
+              // (#447) applies to both interactive remote session kinds —
+              // see supportsRemoteBackgroundShellDetection's own comment for
+              // why this must match resolveSessionCommand's identical gate.
+              const remoteRootPid =
+                ws.remoteHost && supportsRemoteBackgroundShellDetection(session.kind)
+                  ? remoteRootPidFilePath(ptyId)
+                  : undefined;
               const cmd = resolveSessionCommand({ ...ws, combinedContext, env: effectiveEnv }, session, remoteStatus);
               return (
                 <SessionPane
@@ -132,6 +140,7 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
                   agentId={ws.agentId}
                   remoteHost={ws.remoteHost}
                   statusPath={remoteStatus}
+                  rootPidPath={remoteRootPid}
                   accountId={ws.accountId}
                   fontSize={terminalFontSize}
                   isFullscreen={session.sessionId === fsId}

@@ -149,7 +149,9 @@ pub fn status_watch_stop(app: AppHandle, id: String) {
 /// The remote status path is app-generated as `$HOME/.atelier/status/<id>.jsonl`
 /// (colon-sanitized id). Reject anything outside that safe alphabet so an IPC
 /// caller cannot inject shell metacharacters into the remote command.
-fn is_safe_remote_path(path: &str) -> bool {
+/// `pub(crate)`: also used by commands::remote_process_tree to validate the
+/// remote root-pid marker path, which is app-generated the same way.
+pub(crate) fn is_safe_remote_path(path: &str) -> bool {
     !path.is_empty()
         && !path.contains("..")
         && path.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '$' | '/' | '.' | '_' | '-'))
@@ -173,12 +175,56 @@ fn ssh_run_multiplexed(host: &str, remote_cmd: &str, control_path: &std::path::P
 /// process every second for the life of the watch (#418, #420). Takes the
 /// latch state as a parameter (rather than reading `is_multiplexing_broken()`
 /// itself) so the 5s-vs-1s choice is a pure, directly testable function.
-fn poll_interval(multiplexing_broken: bool) -> std::time::Duration {
+/// `pub(crate)`: also used by commands::remote_process_tree, which must poll
+/// at the exact same cadence rather than compounding a second interval onto
+/// the same SSH multiplex (#447's acceptance criteria).
+pub(crate) fn poll_interval(multiplexing_broken: bool) -> std::time::Duration {
     if multiplexing_broken {
         std::time::Duration::from_secs(5)
     } else {
         std::time::Duration::from_secs(1)
     }
+}
+
+/// Displaces (stopping) any prior watch registered for `id` in `map`, then
+/// registers `stop` in its place. Shared by every remote poll-thread watcher
+/// (this module's `status_watch_remote_start`,
+/// `commands::remote_process_tree::remote_shell_watch_start`) so a fresh
+/// start for the same id can never leave the old thread polling forever with
+/// an orphaned flag no one else can set.
+pub(crate) fn displace_remote_watch(map: &Mutex<HashMap<String, Arc<AtomicBool>>>, id: &str, stop: Arc<AtomicBool>) {
+    let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(old) = guard.insert(id.to_string(), stop) {
+        old.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Spawns the stop-flag-driven poll-thread lifecycle every remote watcher
+/// uses: run `setup` once (off the IPC thread — e.g. a best-effort remote
+/// side-effect that shouldn't block the command handler), then `tick` at the
+/// shared 1s/5s backoff cadence (`poll_interval`) until `stop` is set, then
+/// close the multiplexed SSH connection (unless multiplexing has already
+/// latched broken process-wide, in which case there's no real multiplexed
+/// connection left to close). `tick`/`setup` receive nothing — each closes
+/// over whatever per-poll state (an `offset`, a precomputed command string)
+/// its own caller needs.
+pub(crate) fn spawn_remote_poll_thread(
+    host: String,
+    control_path: PathBuf,
+    stop: Arc<AtomicBool>,
+    setup: impl FnOnce() + Send + 'static,
+    mut tick: impl FnMut() + Send + 'static,
+) {
+    std::thread::spawn(move || {
+        setup();
+        while !stop.load(Ordering::Relaxed) {
+            tick();
+            std::thread::sleep(poll_interval(is_multiplexing_broken()));
+        }
+        if !is_multiplexing_broken() {
+            let _ = ssh_close_multiplexed(&host, &control_path);
+        }
+    });
 }
 
 // SECURITY: `path` is the $HOME-relative expression produced by the frontend
@@ -195,28 +241,34 @@ pub fn status_watch_remote_start(app: AppHandle, id: String, host: String, path:
     let stop = Arc::new(AtomicBool::new(false));
     {
         let map = app.state::<StatusWatcherMap>();
-        let mut remote = map.remote.lock().unwrap_or_else(|e| e.into_inner());
-        // A prior watch for this id (if any) is displaced here — stop it so its
-        // thread doesn't poll forever with an orphaned flag no one else can set.
-        if let Some(old) = remote.insert(id.clone(), stop.clone()) {
-            old.store(true, Ordering::Relaxed);
-        }
+        displace_remote_watch(&map.remote, &id, stop.clone());
     }
     let control_path = ssh_control_path(&id);
-    std::thread::spawn(move || {
-        let mut offset: u64 = 0;
-        // Best-effort: start from a clean file so a prior run doesn't replay.
-        // stderr is discarded (as the tail poll below already does) so remote
-        // shell noise on this command can't trip the stale-socket detector.
-        let _ = ssh_run_multiplexed(
-            &host,
-            &format!("{{ mkdir -p \"$(dirname {p})\" && : > {p}; }} 2>/dev/null", p = path),
-            &control_path,
-        );
-        while !stop.load(Ordering::Relaxed) {
+    let mut offset: u64 = 0;
+    let setup_host = host.clone();
+    let setup_control_path = control_path.clone();
+    let setup_path = path.clone();
+    let tick_host = host.clone();
+    let tick_control_path = control_path.clone();
+    spawn_remote_poll_thread(
+        host,
+        control_path,
+        stop,
+        move || {
+            // Best-effort: start from a clean file so a prior run doesn't
+            // replay. stderr is discarded (as the tail poll below already
+            // does) so remote shell noise on this command can't trip the
+            // stale-socket detector.
+            let _ = ssh_run_multiplexed(
+                &setup_host,
+                &format!("{{ mkdir -p \"$(dirname {p})\" && : > {p}; }} 2>/dev/null", p = setup_path),
+                &setup_control_path,
+            );
+        },
+        move || {
             // tail -c +N is 1-based, so request from offset+1.
             let cmd = format!("tail -c +{} {} 2>/dev/null", offset + 1, path);
-            if let Ok(bytes) = ssh_run_multiplexed(&host, &cmd, &control_path) {
+            if let Ok(bytes) = ssh_run_multiplexed(&tick_host, &cmd, &tick_control_path) {
                 // Only consume up to the last newline so a line read mid-append
                 // isn't dropped; the rest is reread next tick from the same offset.
                 if let Some(idx) = bytes.iter().rposition(|&b| b == b'\n') {
@@ -238,12 +290,8 @@ pub fn status_watch_remote_start(app: AppHandle, id: String, host: String, path:
                     }
                 }
             }
-            std::thread::sleep(poll_interval(is_multiplexing_broken()));
-        }
-        if !is_multiplexing_broken() {
-            let _ = ssh_close_multiplexed(&host, &control_path);
-        }
-    });
+        },
+    );
 }
 
 #[tauri::command]
@@ -326,16 +374,36 @@ mod tests {
     fn remote_start_stops_the_previously_displaced_watch() {
         let map = StatusWatcherMap::default();
         let old_stop = Arc::new(AtomicBool::new(false));
-        map.remote.lock().unwrap().insert("a".to_string(), old_stop.clone());
+        displace_remote_watch(&map.remote, "a", old_stop.clone());
 
         let new_stop = Arc::new(AtomicBool::new(false));
-        let displaced = map.remote.lock().unwrap().insert("a".to_string(), new_stop.clone());
-        if let Some(displaced) = displaced {
-            displaced.store(true, Ordering::Relaxed);
-        }
+        displace_remote_watch(&map.remote, "a", new_stop.clone());
 
         assert!(old_stop.load(Ordering::Relaxed), "displaced watch must be flagged stopped");
         assert!(!new_stop.load(Ordering::Relaxed), "the new watch must not be flagged stopped");
+    }
+
+    #[test]
+    fn displace_remote_watch_registers_the_first_watch_with_nothing_to_displace() {
+        let map = StatusWatcherMap::default();
+        let stop = Arc::new(AtomicBool::new(false));
+        displace_remote_watch(&map.remote, "a", stop.clone());
+
+        assert!(!stop.load(Ordering::Relaxed), "a freshly registered watch must not be flagged stopped");
+        assert!(map.remote.lock().unwrap().contains_key("a"));
+    }
+
+    #[test]
+    fn displace_remote_watch_does_not_affect_a_different_id() {
+        let map = StatusWatcherMap::default();
+        let stop_a = Arc::new(AtomicBool::new(false));
+        displace_remote_watch(&map.remote, "a", stop_a.clone());
+
+        let stop_b = Arc::new(AtomicBool::new(false));
+        displace_remote_watch(&map.remote, "b", stop_b.clone());
+
+        assert!(!stop_a.load(Ordering::Relaxed), "an unrelated id's watch must not be displaced");
+        assert!(!stop_b.load(Ordering::Relaxed));
     }
 
     // Regression for the local kill-before-start race, exercised through the

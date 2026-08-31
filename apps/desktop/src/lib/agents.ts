@@ -243,17 +243,27 @@ export function buildCommand(
   // `folders` with length > 1); buildCommand stays a pure sync composer.
   combinedContext?: string,
   env?: Record<string, string>,
+  // $HOME-relative marker path (see lib/statusFile.ts's remoteRootPidFilePath)
+  // the remote-background-shell-detection poll (#447) reads the session's
+  // own root pid from — written here as $$, before the script hands off to
+  // the login shell via `exec`, which preserves the pid across the exec.
+  // Appended last (rather than grouped with statusPath) so every existing
+  // positional call site is unaffected by its addition.
+  rootPidPath?: string,
 ): CommandSpec {
   const agent = AGENTS[agentId];
   const agentCmd = agent.args[agent.args.length - 1];
   const prompt = composePrompt(initialPrompt, combinedContext);
 
   if (remoteHost) {
-    // statusPath is a colon-sanitized $HOME-relative path with no shell
-    // metacharacters; left unquoted so $HOME expands on the remote host.
+    // statusPath/rootPidPath are colon-sanitized $HOME-relative paths with no
+    // shell metacharacters. rootPidPath is double-quoted below — double
+    // quotes still let $HOME expand (only single quotes would suppress it),
+    // and guard against a $HOME containing a space becoming two arguments.
     const prefix =
       remoteEnvExports(env) +
-      (statusPath ? `export ATELIER_STATUS_FILE=${statusPath}; mkdir -p "$(dirname "$ATELIER_STATUS_FILE")"; ` : "");
+      (statusPath ? `export ATELIER_STATUS_FILE=${statusPath}; mkdir -p "$(dirname "$ATELIER_STATUS_FILE")"; ` : "") +
+      (rootPidPath ? `mkdir -p "$(dirname "${rootPidPath}")"; echo $$ > "${rootPidPath}"; ` : "");
     // The remote model value is single-quoted (free text reaches a bash shell);
     // local stays unquoted above since pwsh re-parses the -Command string.
     const remoteArgs = [...buildSessionArgs(agentId, claudeSession, true), ...buildLaunchArgs(agentId, launch, true)];
@@ -296,10 +306,19 @@ function quotePwsh(value: string): string {
   return value.replace(/`/g, "``").replace(/"/g, '`"').replace(/\$/g, "`$");
 }
 
-export function buildTerminalCommand(folder: string, remoteHost?: string, env?: Record<string, string>): CommandSpec {
+export function buildTerminalCommand(
+  folder: string,
+  remoteHost?: string,
+  env?: Record<string, string>,
+  // See buildCommand's rootPidPath param — same marker-write mechanism,
+  // applied here too so remote terminal panes get background-shell
+  // detection symmetrically with remote agent panes.
+  rootPidPath?: string,
+): CommandSpec {
   if (remoteHost) {
+    const rootPidPrefix = rootPidPath ? `mkdir -p "$(dirname "${rootPidPath}")"; echo $$ > "${rootPidPath}"; ` : "";
     const { remoteCommand, stdin } = remoteBashScript(
-      `${remoteEnvExports(env)}cd ${remotePathArg(folder)} && ${REMOTE_OSC_PROLOGUE} && exec $SHELL -l`,
+      `${rootPidPrefix}${remoteEnvExports(env)}cd ${remotePathArg(folder)} && ${REMOTE_OSC_PROLOGUE} && exec $SHELL -l`,
     );
     return {
       command: "ssh",

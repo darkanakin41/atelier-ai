@@ -93,6 +93,7 @@ pub fn run() {
             app.manage(commands::usage::UsageCache::default());
             app.manage(commands::claude_accounts::AccountSwapLocks::default());
             app.manage(commands::status_watch::StatusWatcherMap::default());
+            app.manage(commands::remote_process_tree::RemoteShellWatcherMap::default());
             app.manage(commands::preview::PreviewState::default());
             app.manage(commands::preview::BrowserProcessState::default());
             app.manage(commands::scrollback::ScrollbackLocks::default());
@@ -237,6 +238,8 @@ pub fn run() {
             commands::status_watch::status_watch_stop,
             commands::status_watch::status_watch_remote_start,
             commands::status_watch::status_watch_remote_stop,
+            commands::remote_process_tree::remote_shell_watch_start,
+            commands::remote_process_tree::remote_shell_watch_stop,
             commands::session_title::session_title_watch_start,
             commands::session_title::session_title_watch_stop,
             commands::preview::preview_open,

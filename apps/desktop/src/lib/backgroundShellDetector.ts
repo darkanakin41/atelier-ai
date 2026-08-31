@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { createShellActivityTracker } from "./shellActivityTracker";
 
 // How often a tracked session's PTY child-process tree is re-checked.
 const POLL_INTERVAL_MS = 3000;
@@ -31,27 +32,16 @@ type TrackedSession = { stop: () => void };
 const tracked = new Map<string, TrackedSession>();
 
 // Starts (idempotently) polling `ptyId`'s descendant processes and reports
-// present/absent "shell" transitions to `onChange`. A session's own
-// permanent process(es) — e.g. an agent pane's `claude` child, always
-// present — must never register as background activity: the first poll
-// (after BASELINE_SETTLE_MS) captures whatever's alive as the baseline, and
-// only a pid appearing *beyond* that baseline counts. Beyond-baseline alone
-// isn't enough, though — an agent's own ordinary foreground tool calls
-// (a `git`/`rg`/single Bash invocation) are just as "beyond baseline" as a
-// genuine `run_in_background` shell. A pid only counts as real background
-// activity once it's survived at least one full poll interval (i.e. the
-// SAME pid is beyond-baseline on two consecutive ticks) — a short-lived
-// foreground command has usually already exited by the next tick, while a
-// backgrounded shell trivially persists across many.
+// present/absent "shell" transitions to `onChange` — see
+// shellActivityTracker.ts for the baseline/persistence-filter algorithm this
+// applies to each poll's raw descendant list.
 export function startTracking(ptyId: string, onChange: (present: boolean) => void): void {
   if (tracked.has(ptyId)) return;
 
   let disposed = false;
   let inFlight = false;
-  let baseline: Set<number> | undefined;
-  let previousBeyondBaseline = new Set<number>();
-  let lastPresent = false;
   let interval: ReturnType<typeof setInterval> | undefined;
+  const observe = createShellActivityTracker(onChange);
 
   const tick = async () => {
     if (disposed || inFlight) return;
@@ -59,17 +49,7 @@ export function startTracking(ptyId: string, onChange: (present: boolean) => voi
     const children = await fetchDescendants(ptyId);
     inFlight = false;
     if (disposed || children === undefined) return;
-    if (!baseline) {
-      baseline = new Set(children);
-      return;
-    }
-    const beyondBaseline = children.filter((pid) => !baseline!.has(pid));
-    const confirmed = beyondBaseline.filter((pid) => previousBeyondBaseline.has(pid));
-    previousBeyondBaseline = new Set(beyondBaseline);
-    const present = confirmed.length > 0;
-    if (present === lastPresent) return;
-    lastPresent = present;
-    onChange(present);
+    observe(children);
   };
 
   const settleTimer = setTimeout(() => {
