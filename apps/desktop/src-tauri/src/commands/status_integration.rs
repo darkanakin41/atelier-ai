@@ -13,6 +13,22 @@ const CLAUDE_HOOKS: JsonHookConfig = JsonHookConfig {
         // correlates it with a later "blocked" Notification to know which tool
         // triggered the prompt (see usePtySession.ts).
         ManagedEvent { source_event: "PreToolUse", mapped: "tool", matcher: None, captures_tool_data: true },
+        // Fires when a dispatched Task-tool subagent finishes, giving the
+        // status log a count of outstanding subagent activity that
+        // "tool"/"done" alone can't express — the root session's own Stop
+        // can fire while a subagent it dispatched is still running. Paired
+        // with the "subagent_start" line the PreToolUse relay writes for a
+        // Task dispatch (see status_hook_relay.rs), but it's a count, not a
+        // correlated start/stop pair — neither line carries a subagent id.
+        //
+        // Unlike "subagent_start", this hook has no captures_tool_data
+        // relay dependency, so it installs on remote hosts too (see
+        // status_hooks.rs's skip_tool_relay) — "subagent_start" does not,
+        // since the relay it needs is skipped there. A remote session can
+        // therefore emit a "subagent_done" with no matching "subagent_start";
+        // any consumer counting outstanding subagents must clamp at zero
+        // rather than assume a "done" is always preceded by a "start".
+        ManagedEvent { source_event: "SubagentStop", mapped: "subagent_done", matcher: None, captures_tool_data: false },
     ],
 };
 
@@ -97,5 +113,21 @@ mod tests {
         assert_eq!(family_for("some-future-agent"), Family::Unknown);
         assert_eq!(family_for(""), Family::Unknown);
         assert_eq!(family_for("Claude"), Family::Unknown);
+    }
+
+    #[test]
+    fn claude_hooks_manage_subagent_stop() {
+        let event = CLAUDE_HOOKS
+            .managed_events
+            .iter()
+            .find(|e| e.source_event == "SubagentStop")
+            .expect("SubagentStop must be a managed event");
+        assert_eq!(event.mapped, "subagent_done");
+        assert!(!event.captures_tool_data);
+    }
+
+    #[test]
+    fn codex_hooks_do_not_manage_subagent_stop() {
+        assert!(CODEX_HOOKS.managed_events.iter().all(|e| e.source_event != "SubagentStop"));
     }
 }

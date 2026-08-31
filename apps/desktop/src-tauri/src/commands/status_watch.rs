@@ -39,7 +39,10 @@ struct StatusEvent {
 /// written by the PreToolUse hook relay (see status_hook_relay.rs) — it fires
 /// for every tool call, not just ones needing permission, so the frontend
 /// caches it and correlates it with a later "blocked" event rather than
-/// treating it as a status transition on its own.
+/// treating it as a status transition on its own. "subagent_start" and
+/// "subagent_done" are likewise metadata-only, not status transitions — the
+/// frontend's `correlateStatusEvent` must drop them (not blindly forward the
+/// raw string as a SessionEvent) the same way it treats "tool".
 struct ParsedStatusEvent {
     event: String,
     tool_name: Option<String>,
@@ -50,7 +53,7 @@ struct ParsedStatusEvent {
 fn parse_event(line: &str) -> Option<ParsedStatusEvent> {
     let v: serde_json::Value = serde_json::from_str(line.trim()).ok()?;
     let e = v.get("event")?.as_str()?;
-    if !matches!(e, "started" | "done" | "blocked" | "tool") {
+    if !matches!(e, "started" | "done" | "blocked" | "tool" | "subagent_start" | "subagent_done") {
         return None;
     }
     Some(ParsedStatusEvent {
@@ -267,6 +270,12 @@ mod tests {
         assert_eq!(parse_event("{\"ts\":1,\"event\":\"blocked\"}").unwrap().event, "blocked");
         assert!(parse_event("garbage").is_none());
         assert!(parse_event("{\"event\":\"nope\"}").is_none());
+    }
+
+    #[test]
+    fn parse_event_accepts_subagent_start_and_done() {
+        assert_eq!(parse_event("{\"ts\":1,\"event\":\"subagent_start\"}").unwrap().event, "subagent_start");
+        assert_eq!(parse_event("{\"ts\":1,\"event\":\"subagent_done\"}").unwrap().event, "subagent_done");
     }
 
     #[test]
