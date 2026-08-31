@@ -1,3 +1,13 @@
+## [2.25.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.24.0...v2.25.0) (2026-08-31)
+
+### Features
+
+* **desktop:** block done status while a dispatched subagent is running ([7d38a6f](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/7d38a6fcebba3c1d7f38f5673e461b5b0a4d8f72))
+
+### Documentation
+
+* **changelog:** sync v2.24.0 [skip ci] ([a876de2](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/a876de2e48a1a3ee9df717297a8ac7d8db9f247b))
+
 ## [2.24.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.23.7...v2.24.0) (2026-08-31)
 
 ### Features
