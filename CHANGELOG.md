@@ -1,3 +1,13 @@
+## [2.23.6](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.23.5...v2.23.6) (2026-08-31)
+
+### Bug Fixes
+
+* **desktop:** harden remote env-var delivery (stdin, fresh rebuild, validation) ([4df0b49](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/4df0b49d11c30dff6ce4c45ed5cbf89111b9b21e))
+
+### Documentation
+
+* **changelog:** sync v2.23.5 [skip ci] ([264b367](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/264b3673238a6a5fd90c7d8e9e7a4a8dfa569c17))
+
 ## [2.23.5](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.23.4...v2.23.5) (2026-08-31)
 
 ### Bug Fixes
