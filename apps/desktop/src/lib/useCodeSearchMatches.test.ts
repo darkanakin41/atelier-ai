@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { findMatches } from "@/lib/codeSearch";
 
 type Listener = (e: MessageEvent) => void;
@@ -106,12 +106,25 @@ describe("useCodeSearchMatches", () => {
     expect(MockWorker.instances[0].terminated).toBe(true);
   });
 
-  it("terminates a worker that never responds once the deadline elapses, resolving matchedQuery to an empty result", async () => {
-    MockWorker.hang = true;
-    const { result } = renderHook(() => useCodeSearchMatches(STABLE_LINES, "(a+)+$", { regex: true }));
+  it("terminates a worker that never responds once the deadline elapses, resolving matchedQuery to an empty result", () => {
+    // Uses fake timers rather than a real wall-clock wait so this doesn't
+    // race actual worker termination against CI scheduling jitter (#425) —
+    // the deadline is a plain setTimeout in the hook, so advancing the fake
+    // clock past it deterministically exercises the same give-up path.
+    vi.useFakeTimers();
+    try {
+      MockWorker.hang = true;
+      const { result } = renderHook(() => useCodeSearchMatches(STABLE_LINES, "(a+)+$", { regex: true }));
 
-    await waitFor(() => expect(MockWorker.instances[0].terminated).toBe(true), { timeout: 2000 });
-    expect(result.current).toEqual({ matches: [], matchedQuery: "(a+)+$" });
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+
+      expect(MockWorker.instances[0].terminated).toBe(true);
+      expect(result.current).toEqual({ matches: [], matchedQuery: "(a+)+$" });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("terminates the abandoned worker of a search that's superseded before its deadline, rather than letting it run unbounded", async () => {
