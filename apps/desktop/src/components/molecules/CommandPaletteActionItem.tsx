@@ -32,7 +32,7 @@ export function CommandPaletteActionItem({ item, isActive, matchIndices, onHover
     >
       <Icon className="size-3 shrink-0 text-subtle-foreground" />
       <span
-        className="flex-1 font-mono text-sm"
+        className="flex-1 text-sm"
         style={{ color: isActive ? "var(--primary)" : undefined }}
       >
         {highlightMatch(item.label, matchIndices)}

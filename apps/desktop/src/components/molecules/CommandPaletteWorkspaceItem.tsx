@@ -39,7 +39,7 @@ export function CommandPaletteWorkspaceItem({ item, isActive, matchIndices, onAc
       <span className="min-w-0 flex-1">
         <span
           title={item.name}
-          className="flex items-center gap-1 truncate font-mono text-sm font-medium"
+          className="flex items-center gap-1 truncate text-sm font-medium"
           style={{ color: isActive ? "var(--primary)" : undefined }}
         >
           <span className="truncate">{highlightMatch(item.name, matchIndices)}</span>

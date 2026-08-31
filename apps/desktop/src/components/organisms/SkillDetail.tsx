@@ -58,7 +58,7 @@ export function SkillDetail({
 
       <div className="flex items-start justify-between gap-2 px-4">
         <div>
-          <h2 className="font-mono text-base text-foreground">{skill.name}</h2>
+          <h2 className="text-base text-foreground">{skill.name}</h2>
           {skill.description && (
             <p className="mt-0.5 font-mono text-micro text-muted-foreground">{skill.description}</p>
           )}

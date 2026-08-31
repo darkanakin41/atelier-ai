@@ -14,7 +14,7 @@ export function FolderDropOverlay() {
       }}
     >
       <FolderInput className="size-5" style={{ color: "var(--primary)" }} />
-      <span className="font-mono text-sm font-medium" style={{ color: "var(--primary)" }}>
+      <span className="text-sm font-medium" style={{ color: "var(--primary)" }}>
         Drop a folder to start an agent here.
       </span>
     </div>
