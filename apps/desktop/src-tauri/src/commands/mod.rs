@@ -7,6 +7,7 @@ pub mod jetbrains;
 pub mod osc;
 pub mod pending_registry;
 pub mod pi_session;
+pub mod process_tree;
 pub mod pty;
 pub mod rate_limits;
 pub mod remote_file;

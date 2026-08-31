@@ -1759,6 +1759,60 @@ describe("tree layout actions", () => {
     expect(useWorkspaces.getState().layouts).toBe(before);
   });
 
+  it("setSessionBackgroundActivity adds a source to a leaf's backgroundActivity", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    useWorkspaces.getState().setSessionBackgroundActivity(id, sid, "shell", true);
+    expect(leavesOf(id)[0].session.backgroundActivity).toEqual(["shell"]);
+  });
+
+  it("setSessionBackgroundActivity accumulates distinct sources", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    useWorkspaces.getState().setSessionBackgroundActivity(id, sid, "shell", true);
+    useWorkspaces.getState().setSessionBackgroundActivity(id, sid, "subagent", true);
+    expect(leavesOf(id)[0].session.backgroundActivity).toEqual(["shell", "subagent"]);
+  });
+
+  it("setSessionBackgroundActivity removes a source", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    useWorkspaces.getState().setSessionBackgroundActivity(id, sid, "shell", true);
+    useWorkspaces.getState().setSessionBackgroundActivity(id, sid, "shell", false);
+    expect(leavesOf(id)[0].session.backgroundActivity).toEqual([]);
+  });
+
+  it("setSessionBackgroundActivity is a no-op layouts update when adding an already-present source", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    useWorkspaces.getState().setSessionBackgroundActivity(id, sid, "shell", true);
+    const before = useWorkspaces.getState().layouts;
+    useWorkspaces.getState().setSessionBackgroundActivity(id, sid, "shell", true);
+    expect(useWorkspaces.getState().layouts).toBe(before);
+  });
+
+  it("setSessionBackgroundActivity is a no-op layouts update when removing an absent source", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    const before = useWorkspaces.getState().layouts;
+    useWorkspaces.getState().setSessionBackgroundActivity(id, sid, "shell", false);
+    expect(useWorkspaces.getState().layouts).toBe(before);
+  });
+
+  it("setSessionBackgroundActivity is a no-op for an unknown workspace", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    const before = useWorkspaces.getState().layouts;
+    useWorkspaces.getState().setSessionBackgroundActivity("no-such-workspace", sid, "shell", true);
+    expect(useWorkspaces.getState().layouts).toBe(before);
+  });
+
   it("applySessionEvent drives status through the reducer", () => {
     const id = seedActiveWorkspace();
     useWorkspaces.getState().addSession(id);

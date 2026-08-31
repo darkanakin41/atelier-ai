@@ -8,6 +8,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 // app's real single caller (globalStatusListener) does: by calling
 // applyStatusEvent directly.
 import { applyStatusEvent, __resetPendingStateCache } from "@/lib/statusEventCorrelation";
+import { __resetBackgroundShellTracking } from "@/lib/backgroundShellDetector";
 
 const mockTransport = vi.hoisted(() => ({
   start: vi.fn(),
@@ -39,6 +40,7 @@ const b64 = vi.hoisted(() => {
 });
 
 const mockSetDetectedPreviewUrl = vi.hoisted(() => vi.fn());
+const mockSetSessionBackgroundActivity = vi.hoisted(() => vi.fn());
 // Empty by default: no session ever appears "still mounted" in some workspace's
 // layout, so cleanup's isPtySessionStillMounted check falls through to kill —
 // matching every existing "real close" test unchanged. Tests exercising the
@@ -50,6 +52,7 @@ vi.mock("@/store/workspaces", () => ({
   useWorkspaces: {
     getState: () => ({
       setDetectedPreviewUrl: mockSetDetectedPreviewUrl,
+      setSessionBackgroundActivity: mockSetSessionBackgroundActivity,
       layouts: mockWorkspacesState.layouts,
     }),
   },
@@ -165,6 +168,7 @@ describe("usePtySession", () => {
     capturedStartId = undefined;
     vi.clearAllMocks();
     __resetPendingStateCache();
+    __resetBackgroundShellTracking();
     mockStatus.startLocal.mockResolvedValue("/cache/status/x.jsonl");
     mockStatus.startRemote.mockResolvedValue(undefined);
     mockTitle.start.mockResolvedValue(undefined);
@@ -770,6 +774,177 @@ describe("usePtySession", () => {
       await act(async () => {});
       unmount();
       expect(mockTransport.kill).toHaveBeenCalledWith("s1:0");
+    });
+  });
+
+  describe("background-shell tracking", () => {
+    const SETTLE_MS = 5000;
+    const POLL_MS = 3000;
+
+    it("reports background shell activity through setSessionBackgroundActivity for a local session", async () => {
+      vi.useFakeTimers();
+      try {
+        let backgroundChildrenCalls = 0;
+        mockInvoke.mockImplementation((cmd: string) => {
+          if (cmd === "pty_background_children") {
+            return backgroundChildrenCalls++ === 0 ? Promise.resolve([111]) : Promise.resolve([111, 222]);
+          }
+          return cmd === "is_port_listening" ? Promise.resolve(true) : Promise.resolve(undefined);
+        });
+        const term = makeFakeTerm();
+        const ref = { current: term };
+        renderHook(() =>
+          usePtySession("s1:0", ref as any, {
+            agentId: "claude",
+            agentSession: true,
+            command: "pwsh",
+            args: [],
+            workspaceId: "ws-1",
+            sessionId: "s1",
+          }),
+        );
+        await act(async () => {
+          await Promise.resolve();
+        });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(SETTLE_MS); // captures baseline {111}
+        });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(POLL_MS); // {111, 222} -> 222 is new, not yet confirmed
+        });
+        expect(mockSetSessionBackgroundActivity).not.toHaveBeenCalled();
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(POLL_MS); // 222 still alive -> confirmed present
+        });
+        expect(mockSetSessionBackgroundActivity).toHaveBeenCalledWith("ws-1", "s1", "shell", true);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("never polls for a remote session", async () => {
+      vi.useFakeTimers();
+      try {
+        const term = makeFakeTerm();
+        const ref = { current: term };
+        renderHook(() =>
+          usePtySession("s1:0", ref as any, {
+            agentId: "claude",
+            agentSession: true,
+            command: "ssh",
+            args: [],
+            workspaceId: "ws-1",
+            sessionId: "s1",
+            remoteHost: "box",
+          }),
+        );
+        await act(async () => {
+          await Promise.resolve();
+        });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(SETTLE_MS + POLL_MS);
+        });
+        const calls = mockInvoke.mock.calls.filter((c) => c[0] === "pty_background_children");
+        expect(calls).toHaveLength(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("does not poll without a sessionId option", async () => {
+      vi.useFakeTimers();
+      try {
+        const term = makeFakeTerm();
+        const ref = { current: term };
+        renderHook(() =>
+          usePtySession("s1:0", ref as any, {
+            agentId: "claude",
+            agentSession: true,
+            command: "pwsh",
+            args: [],
+            workspaceId: "ws-1",
+          }),
+        );
+        await act(async () => {
+          await Promise.resolve();
+        });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(SETTLE_MS + POLL_MS);
+        });
+        const calls = mockInvoke.mock.calls.filter((c) => c[0] === "pty_background_children");
+        expect(calls).toHaveLength(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("keeps tracking across a background unmount (session still present in some layout)", async () => {
+      vi.useFakeTimers();
+      try {
+        mockInvoke.mockImplementation((cmd: string) =>
+          cmd === "pty_background_children" ? Promise.resolve([]) : Promise.resolve(undefined),
+        );
+        mockWorkspacesState.layouts = {
+          ws1: { root: { type: "leaf", session: { sessionId: "s1", epoch: 0 } } },
+        };
+        const term = makeFakeTerm();
+        const ref = { current: term };
+        const { unmount } = renderHook(() =>
+          usePtySession("s1:0", ref as any, {
+            agentId: "claude",
+            agentSession: true,
+            command: "pwsh",
+            args: [],
+            workspaceId: "ws-1",
+            sessionId: "s1",
+          }),
+        );
+        await act(async () => {
+          await Promise.resolve();
+        });
+        unmount();
+        mockInvoke.mockClear();
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(SETTLE_MS + POLL_MS);
+        });
+        const calls = mockInvoke.mock.calls.filter((c) => c[0] === "pty_background_children");
+        expect(calls.length).toBeGreaterThan(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("stops tracking once the session is genuinely gone (not present in any layout)", async () => {
+      vi.useFakeTimers();
+      try {
+        mockInvoke.mockImplementation((cmd: string) =>
+          cmd === "pty_background_children" ? Promise.resolve([]) : Promise.resolve(undefined),
+        );
+        const term = makeFakeTerm();
+        const ref = { current: term };
+        const { unmount } = renderHook(() =>
+          usePtySession("s1:0", ref as any, {
+            agentId: "claude",
+            agentSession: true,
+            command: "pwsh",
+            args: [],
+            workspaceId: "ws-1",
+            sessionId: "s1",
+          }),
+        );
+        await act(async () => {
+          await Promise.resolve();
+        });
+        unmount();
+        mockInvoke.mockClear();
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(SETTLE_MS + POLL_MS);
+        });
+        const calls = mockInvoke.mock.calls.filter((c) => c[0] === "pty_background_children");
+        expect(calls).toHaveLength(0);
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 

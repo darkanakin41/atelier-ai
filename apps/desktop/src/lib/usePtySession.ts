@@ -14,6 +14,7 @@ import { sessionTitleTransport } from "./sessionTitleTransport";
 import { activateLocalAccount, activateRemoteAccount } from "./claudeAccounts";
 import type { SessionEvent } from "./sessionStatus";
 import { createDevServerTracker } from "./devServerDetector";
+import { startTracking, stopTracking } from "./backgroundShellDetector";
 import { isHoverMouseReport } from "./mouseReports";
 import { useWorkspaces } from "@/store/workspaces";
 import { useClaudeAccounts } from "@/store/claudeAccounts";
@@ -57,6 +58,10 @@ type Options = {
    * #422). Never set for a local command. */
   stdin?: string;
   workspaceId?: string;
+  /** The pane's stable Session.sessionId (distinct from the ptyId this hook is
+   * keyed by) — needed to address the store's per-session backgroundActivity,
+   * which survives an epoch bump that changes the ptyId. */
+  sessionId?: string;
   /** Local scrollback persistence key — replayed on mount, appended to as output arrives. */
   scrollbackId?: string;
   agentId: AgentId;
@@ -440,6 +445,20 @@ export function usePtySession(
         resizeDisposable = term.onResize(({ rows, cols }) => {
           tauriTransport.resize(ptySessionId, rows, cols);
         });
+        // Local-only (a remote session's ptyId addresses the local `ssh`
+        // child, not anything on the remote host — see #447 for that side).
+        // startTracking is keyed by ptyId and idempotent, not per-mount: a
+        // backgrounded (unmounted-but-kept-alive) pane's process tree must
+        // keep being tracked, so this call may re-fire on a later reattach's
+        // onConnected without double-polling — only the cleanup's
+        // `!stillMounted` branch below ever calls stopTracking.
+        if (!options.remoteHost && options.workspaceId && options.sessionId) {
+          const workspaceId = options.workspaceId;
+          const paneSessionId = options.sessionId;
+          startTracking(ptySessionId, (present) => {
+            useWorkspaces.getState().setSessionBackgroundActivity(workspaceId, paneSessionId, "shell", present);
+          });
+        }
       };
 
       // A backgrounded (unmounted-but-kept-alive) pane's PTY is still running in
@@ -558,8 +577,11 @@ export function usePtySession(
       if (!stillMounted) {
         // The session is genuinely gone — nothing hook-driven should still
         // be pending for it either (the classify-path timer was already
-        // canceled above, unconditionally).
+        // canceled above, unconditionally). Background-shell tracking is
+        // ptyId-keyed and outlives this pane's own mount (see startTracking
+        // above), so it's only torn down here too.
         clearPendingState(ptySessionId);
+        stopTracking(ptySessionId);
         tauriTransport.kill(ptySessionId);
       }
     };
