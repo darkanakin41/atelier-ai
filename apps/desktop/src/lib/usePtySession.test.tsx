@@ -1,6 +1,13 @@
 import { StrictMode } from "react";
 import { renderHook, act } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
+// Real (unmocked) — usePtySession no longer processes the raw hook-driven
+// status-event stream itself; it subscribes to this module's already-
+// correlated result (see statusEventCorrelation.ts's note on single-owner
+// correlation). Tests drive the deterministic hook path the same way the
+// app's real single caller (globalStatusListener) does: by calling
+// applyStatusEvent directly.
+import { applyStatusEvent, __resetPendingStateCache } from "@/lib/statusEventCorrelation";
 
 const mockTransport = vi.hoisted(() => ({
   start: vi.fn(),
@@ -60,8 +67,6 @@ const mockStatus = vi.hoisted(() => ({
   stopLocal: vi.fn(),
   startRemote: vi.fn(),
   stopRemote: vi.fn(),
-  onStatusCb: undefined as undefined | ((event: string, detail?: { toolName?: string; toolTarget?: string }) => void),
-  unStatus: vi.fn(),
 }));
 vi.mock("./statusTransport", () => ({
   statusTransport: {
@@ -69,9 +74,15 @@ vi.mock("./statusTransport", () => ({
     stopLocal: mockStatus.stopLocal,
     startRemote: mockStatus.startRemote,
     stopRemote: mockStatus.stopRemote,
-    onStatus: (_id: string, cb: (e: string, detail?: { toolName?: string; toolTarget?: string }) => void) => { mockStatus.onStatusCb = cb; return mockStatus.unStatus; },
   },
 }));
+
+// Drives the deterministic hook path the same way the app's real single
+// caller (globalStatusListener) does — usePtySession only ever sees the
+// already-correlated result via subscribePaneStatusEvents.
+function dispatchStatusEvent(ptyId: string, event: string, detail: { toolName?: string; toolTarget?: string } = {}) {
+  applyStatusEvent(ptyId, event, detail, () => {});
+}
 
 const mockTitle = vi.hoisted(() => ({
   start: vi.fn(),
@@ -139,6 +150,10 @@ const BLOCKED_FORM = "Apply this change?\n❯ 1. Yes\n  2. No\n─────�
 // Exceeds the producer's 250 ms debounce; advancing past it guarantees a reclassification fires.
 const CLASSIFY_DEBOUNCE_MS = 300;
 
+// Exceeds statusDoneDebounce's 500 ms window; a "done" reclassification still
+// needs this on top of CLASSIFY_DEBOUNCE_MS before it's actually emitted.
+const DONE_DEBOUNCE_MS = 550;
+
 describe("usePtySession", () => {
   let usePtySession: typeof import("./usePtySession").usePtySession;
 
@@ -149,9 +164,9 @@ describe("usePtySession", () => {
     capturedReadyHandler = undefined;
     capturedStartId = undefined;
     vi.clearAllMocks();
+    __resetPendingStateCache();
     mockStatus.startLocal.mockResolvedValue("/cache/status/x.jsonl");
     mockStatus.startRemote.mockResolvedValue(undefined);
-    mockStatus.onStatusCb = undefined;
     mockTitle.start.mockResolvedValue(undefined);
     mockTitle.onTitleCb = undefined;
     mockInvoke.mockReset().mockImplementation((cmd: string) =>
@@ -829,7 +844,7 @@ describe("usePtySession", () => {
     renderHook(() => usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], onEvent }));
     await act(async () => {});
     act(() => { term._setScreen(IDLE_COMPOSER); capturedDataHandler?.(BYTES); });
-    act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
+    act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS + DONE_DEBOUNCE_MS); });
     expect(onEvent).toHaveBeenCalledWith("done");
     vi.useRealTimers();
   });
@@ -874,6 +889,10 @@ describe("usePtySession", () => {
     act(() => { term._setScreen(IDLE_COMPOSER); capturedDataHandler?.(BYTES); });
     expect(onEvent).not.toHaveBeenCalled();
     act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
+    // Classification has happened, but "done" specifically debounces again
+    // (statusDoneDebounce.ts) before it's actually emitted.
+    expect(onEvent).not.toHaveBeenCalledWith("done");
+    act(() => { vi.advanceTimersByTime(DONE_DEBOUNCE_MS); });
     expect(onEvent).toHaveBeenCalledWith("done");
     vi.useRealTimers();
   });
@@ -889,7 +908,7 @@ describe("usePtySession", () => {
     act(() => { term._setScreen(IDLE_COMPOSER); capturedDataHandler?.(BYTES); });
     act(() => { capturedDataHandler?.(BYTES); });
     act(() => { capturedDataHandler?.(BYTES); });
-    act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
+    act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS + DONE_DEBOUNCE_MS); });
     const doneCalls = onEvent.mock.calls.filter((c) => c[0] === "done");
     expect(doneCalls).toHaveLength(1);
     vi.useRealTimers();
@@ -904,7 +923,7 @@ describe("usePtySession", () => {
     renderHook(() => usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], onEvent }));
     await act(async () => {});
     act(() => { term._setScreen(IDLE_COMPOSER); capturedDataHandler?.(BYTES); });
-    act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
+    act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS + DONE_DEBOUNCE_MS); });
     expect(onEvent).toHaveBeenCalledWith("done");
     onEvent.mockClear();
     act(() => { term._setScreen(WORKING_CHROME); capturedDataHandler?.(BYTES); });
@@ -930,6 +949,31 @@ describe("usePtySession", () => {
     unmount();
     act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
     expect(onEvent).not.toHaveBeenCalledWith("done");
+    vi.useRealTimers();
+  });
+
+  it("flushes an already-armed classify-scheduled done on unmount instead of discarding it", async () => {
+    // The previous test unmounts before classifyScreen even runs once. This
+    // one lets the classification happen (arming the done-debounce timer)
+    // and unmounts while that timer is still pending. The unmount cleanup
+    // must FLUSH it (deliver immediately), not silently discard it: the
+    // screen reading was genuinely correct at the time it was taken, and
+    // for a non-deterministic (classifyScreen-only) session there is no
+    // other transport that could ever recover a discarded completion.
+    vi.useFakeTimers();
+    mockInvoke.mockRejectedValue(new Error("no perms"));
+    const term = makeFakeTerm();
+    const ref = { current: term };
+    const onEvent = vi.fn();
+    const { unmount } = renderHook(() =>
+      usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], onEvent }),
+    );
+    await act(async () => {});
+    act(() => { term._setScreen(IDLE_COMPOSER); capturedDataHandler?.(BYTES); });
+    act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
+    expect(onEvent).not.toHaveBeenCalledWith("done"); // classified, but still debouncing
+    unmount();
+    expect(onEvent).toHaveBeenCalledWith("done"); // flushed synchronously, not lost
     vi.useRealTimers();
   });
 
@@ -973,7 +1017,7 @@ describe("usePtySession", () => {
       usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], onEvent }),
     );
     await act(async () => {});
-    act(() => { mockStatus.onStatusCb?.("blocked"); });
+    act(() => { dispatchStatusEvent("s1", "blocked"); });
     expect(onEvent).toHaveBeenCalledWith("blocked");
   });
 
@@ -987,8 +1031,8 @@ describe("usePtySession", () => {
       );
       await act(async () => {});
       act(() => {
-        mockStatus.onStatusCb?.("tool", { toolName: "Bash", toolTarget: "rm -rf /tmp" });
-        mockStatus.onStatusCb?.("blocked");
+        dispatchStatusEvent("s1", "tool", { toolName: "Bash", toolTarget: "rm -rf /tmp" });
+        dispatchStatusEvent("s1", "blocked");
       });
       expect(onEvent).toHaveBeenCalledWith({ type: "blocked", toolName: "Bash", toolTarget: "rm -rf /tmp" });
       expect(onEvent).not.toHaveBeenCalledWith("blocked");
@@ -1002,7 +1046,7 @@ describe("usePtySession", () => {
         usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], onEvent }),
       );
       await act(async () => {});
-      act(() => { mockStatus.onStatusCb?.("tool", { toolName: "Bash" }); });
+      act(() => { dispatchStatusEvent("s1", "tool", { toolName: "Bash" }); });
       expect(onEvent).not.toHaveBeenCalled();
     });
 
@@ -1014,7 +1058,7 @@ describe("usePtySession", () => {
         usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], onEvent }),
       );
       await act(async () => {});
-      act(() => { mockStatus.onStatusCb?.("blocked"); });
+      act(() => { dispatchStatusEvent("s1", "blocked"); });
       expect(onEvent).toHaveBeenCalledWith("blocked");
     });
 
@@ -1027,9 +1071,9 @@ describe("usePtySession", () => {
       );
       await act(async () => {});
       act(() => {
-        mockStatus.onStatusCb?.("tool", { toolName: "Bash", toolTarget: "ls" });
-        mockStatus.onStatusCb?.("started");
-        mockStatus.onStatusCb?.("blocked");
+        dispatchStatusEvent("s1", "tool", { toolName: "Bash", toolTarget: "ls" });
+        dispatchStatusEvent("s1", "started");
+        dispatchStatusEvent("s1", "blocked");
       });
       expect(onEvent).toHaveBeenCalledWith("started");
       expect(onEvent).toHaveBeenCalledWith("blocked");
@@ -1037,6 +1081,7 @@ describe("usePtySession", () => {
     });
 
     it("clears cached tool detail on 'done', so a later 'blocked' stays plain", async () => {
+      vi.useFakeTimers();
       const term = makeFakeTerm();
       const ref = { current: term };
       const onEvent = vi.fn();
@@ -1045,13 +1090,18 @@ describe("usePtySession", () => {
       );
       await act(async () => {});
       act(() => {
-        mockStatus.onStatusCb?.("tool", { toolName: "Bash", toolTarget: "ls" });
-        mockStatus.onStatusCb?.("done");
-        mockStatus.onStatusCb?.("blocked");
+        dispatchStatusEvent("s1", "tool", { toolName: "Bash", toolTarget: "ls" });
+        dispatchStatusEvent("s1", "done");
       });
+      // "done" is debounced (statusDoneDebounce.ts) — let it commit before the
+      // next event, otherwise the immediately-following "blocked" would cancel
+      // it (any event invalidates a still-pending "done" for the same pane).
+      act(() => { vi.advanceTimersByTime(DONE_DEBOUNCE_MS); });
+      act(() => { dispatchStatusEvent("s1", "blocked"); });
       expect(onEvent).toHaveBeenCalledWith("done");
       expect(onEvent).toHaveBeenCalledWith("blocked");
       expect(onEvent).not.toHaveBeenCalledWith(expect.objectContaining({ type: "blocked" }));
+      vi.useRealTimers();
     });
 
     it("clears the cached detail once consumed, so a second bare 'blocked' does not inherit stale tool data", async () => {
@@ -1063,9 +1113,9 @@ describe("usePtySession", () => {
       );
       await act(async () => {});
       act(() => {
-        mockStatus.onStatusCb?.("tool", { toolName: "Bash", toolTarget: "ls" });
-        mockStatus.onStatusCb?.("blocked");
-        mockStatus.onStatusCb?.("blocked");
+        dispatchStatusEvent("s1", "tool", { toolName: "Bash", toolTarget: "ls" });
+        dispatchStatusEvent("s1", "blocked");
+        dispatchStatusEvent("s1", "blocked");
       });
       expect(onEvent).toHaveBeenNthCalledWith(1, { type: "blocked", toolName: "Bash", toolTarget: "ls" });
       expect(onEvent).toHaveBeenNthCalledWith(2, "blocked");
@@ -1133,6 +1183,98 @@ describe("usePtySession", () => {
     vi.useRealTimers();
   });
 
+  it("regression: a classify-scheduled done that the classifier itself later contradicts never fires, and substitutes 'started' (reclassifyBlockedOnly's silent third case)", async () => {
+    // The blocked→done→working sequence, isolated: reclassifyBlockedOnly's
+    // wasBlocked-exit-to-done branch schedules a done, then a LATER tick
+    // reading something else entirely (not blocked, not a wasBlocked exit)
+    // used to fall through with no cancel, letting that stale done commit
+    // 500ms later against a screen that had already moved on. Canceling
+    // alone isn't enough either: resolving the permission prompt fires no
+    // hook event, so if the exit-from-blocked signal is just discarded the
+    // store is stuck on "blocked" forever — "started" must substitute it.
+    vi.useFakeTimers();
+    const term = makeFakeTerm();
+    const ref = { current: term };
+    const onEvent = vi.fn();
+    renderHook(() =>
+      usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], onEvent }),
+    );
+    await act(async () => {});
+    act(() => { term._setScreen(BLOCKED_FORM); capturedDataHandler?.(BYTES); });
+    act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
+    expect(onEvent).toHaveBeenCalledWith("blocked");
+
+    act(() => { term._setScreen(IDLE_COMPOSER); capturedDataHandler?.(BYTES); }); // exits blocked into "done" — schedules
+    act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
+    onEvent.mockClear();
+    act(() => { term._setScreen(WORKING_CHROME); capturedDataHandler?.(BYTES); }); // contradicts it before it fires
+    act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS + DONE_DEBOUNCE_MS); });
+    expect(onEvent).not.toHaveBeenCalledWith("done");
+    expect(onEvent).toHaveBeenCalledWith("started");
+    vi.useRealTimers();
+  });
+
+  it("a hook-confirmed 'started' cancels a still-pending classify-scheduled done", async () => {
+    vi.useFakeTimers();
+    const term = makeFakeTerm();
+    const ref = { current: term };
+    const onEvent = vi.fn();
+    renderHook(() =>
+      usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], onEvent }),
+    );
+    await act(async () => {});
+    act(() => { term._setScreen(BLOCKED_FORM); capturedDataHandler?.(BYTES); });
+    act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
+    act(() => { term._setScreen(IDLE_COMPOSER); capturedDataHandler?.(BYTES); }); // exits blocked into "done" — schedules
+    act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
+    onEvent.mockClear();
+
+    act(() => { dispatchStatusEvent("s1", "started"); }); // hooks say a new turn actually began
+    act(() => { vi.advanceTimersByTime(DONE_DEBOUNCE_MS); });
+    expect(onEvent).not.toHaveBeenCalledWith("done");
+    expect(onEvent).toHaveBeenCalledWith("started");
+    vi.useRealTimers();
+  });
+
+  it("pressing Enter cancels a still-pending done on either transport (cancelPendingDoneEverywhere)", async () => {
+    vi.useFakeTimers();
+    const term = makeFakeTerm();
+    const ref = { current: term };
+    const onEvent = vi.fn();
+    renderHook(() =>
+      usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], onEvent }),
+    );
+    await act(async () => {});
+    act(() => { dispatchStatusEvent("s1", "done"); }); // hook-path done, scheduled but not yet committed
+    onEvent.mockClear();
+
+    act(() => { term._fireData("\r"); });
+    act(() => { vi.advanceTimersByTime(DONE_DEBOUNCE_MS); });
+    expect(onEvent).not.toHaveBeenCalledWith("done");
+    expect(onEvent).toHaveBeenCalledWith("submitted");
+    vi.useRealTimers();
+  });
+
+  it("swallows a hook 'done' locally while the pane still shows a live blocked prompt, but the store still gets it", async () => {
+    vi.useFakeTimers();
+    const term = makeFakeTerm();
+    const ref = { current: term };
+    const onEvent = vi.fn();
+    renderHook(() =>
+      usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], onEvent }),
+    );
+    await act(async () => {});
+    act(() => { term._setScreen(BLOCKED_FORM); capturedDataHandler?.(BYTES); });
+    act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
+    expect(onEvent).toHaveBeenCalledWith("blocked");
+    onEvent.mockClear();
+
+    act(() => { dispatchStatusEvent("s1", "done"); }); // hook-path done, e.g. a stray/racing Stop
+    act(() => { vi.advanceTimersByTime(DONE_DEBOUNCE_MS); });
+    expect(onEvent).not.toHaveBeenCalledWith("done"); // swallowed locally — the prompt is still on screen
+    vi.useRealTimers();
+  });
+
   it("cleanup stops the local status source", async () => {
     const term = makeFakeTerm();
     const ref = { current: term };
@@ -1142,7 +1284,6 @@ describe("usePtySession", () => {
     await act(async () => {});
     unmount();
     expect(mockStatus.stopLocal).toHaveBeenCalled();
-    expect(mockStatus.unStatus).toHaveBeenCalled();
   });
 
   it("cleanup stops the remote status source", async () => {
@@ -1158,7 +1299,6 @@ describe("usePtySession", () => {
     unmount();
     expect(mockStatus.stopRemote).toHaveBeenCalled();
     expect(mockStatus.stopLocal).not.toHaveBeenCalled();
-    expect(mockStatus.unStatus).toHaveBeenCalled();
   });
 
   describe("dev server detection", () => {
@@ -1276,7 +1416,6 @@ describe("usePtySession", () => {
       // Isolate the cache-hit mount: clear status mocks so the assertions below
       // reflect only the second launch's behavior, not the first's.
       mockStatus.startLocal.mockClear();
-      mockStatus.onStatusCb = undefined;
 
       const ref2 = { current: makeFakeTerm() };
       const onEvent = vi.fn();
@@ -1288,9 +1427,10 @@ describe("usePtySession", () => {
       const installCalls = mockInvoke.mock.calls.filter((c) => c[0] === "ensure_status_integration");
       expect(installCalls).toHaveLength(1);
       // The cache-hit mount must still enable deterministic status tracking:
-      // start the local watch and wire onStatus, exactly as a fresh install would.
+      // start the local watch and subscribe to correlated events, exactly as
+      // a fresh install would.
       expect(mockStatus.startLocal).toHaveBeenCalled();
-      act(() => { mockStatus.onStatusCb?.("blocked"); });
+      act(() => { dispatchStatusEvent("s2", "blocked"); });
       expect(onEvent).toHaveBeenCalledWith("blocked");
     });
 
@@ -1306,7 +1446,6 @@ describe("usePtySession", () => {
       // Isolate the retry mount: clear status mocks so the assertions below
       // reflect only the second (successful) attempt.
       mockStatus.startLocal.mockClear();
-      mockStatus.onStatusCb = undefined;
 
       const ref2 = { current: makeFakeTerm() };
       const onEvent = vi.fn();
@@ -1319,7 +1458,7 @@ describe("usePtySession", () => {
       expect(installCalls).toHaveLength(2);
       // The successful retry must actually start the status watch.
       expect(mockStatus.startLocal).toHaveBeenCalled();
-      act(() => { mockStatus.onStatusCb?.("blocked"); });
+      act(() => { dispatchStatusEvent("s2", "blocked"); });
       expect(onEvent).toHaveBeenCalledWith("blocked");
     });
 
@@ -1717,7 +1856,7 @@ describe("usePtySession", () => {
 
       onEvent.mockClear();
       act(() => { term._setScreen(IDLE_COMPOSER); capturedDataHandler?.(BYTES); });
-      act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
+      act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS + DONE_DEBOUNCE_MS); });
       expect(onEvent).toHaveBeenCalledWith("done");
       vi.useRealTimers();
     });

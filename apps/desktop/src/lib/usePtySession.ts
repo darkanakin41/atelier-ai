@@ -7,7 +7,8 @@ import tauriTransport from "./SessionManager";
 import { base64ToBytes as fromBase64 } from "./dataUrlBase64";
 import { classifyScreen } from "./classifyScreen";
 import { statusTransport } from "./statusTransport";
-import { applyStatusEvent, clearPendingState } from "./statusEventCorrelation";
+import { subscribePaneStatusEvents, clearPendingState } from "./statusEventCorrelation";
+import { scheduleDone, cancelPendingDone, flushPendingDone } from "./statusDoneDebounce";
 import { shouldStartStatusWatcher, shouldStopStatusWatcher } from "./statusWatcherLifecycle";
 import { sessionTitleTransport } from "./sessionTitleTransport";
 import { activateLocalAccount, activateRemoteAccount } from "./claudeAccounts";
@@ -115,6 +116,14 @@ export function usePtySession(
     // ensures the phantom (first) mount's cleanup runs before either an attach
     // or a pty_start goes out, so it can never race the live mount's session.
     const ptySessionId = sessionId;
+    // A separate debounce key from the hook path's (which is keyed by bare
+    // ptySessionId, see statusEventCorrelation.ts): the screen-classify
+    // "done" and the hook-driven "done" are corroborating but independent
+    // signals, and sharing one timer would let a hook event arriving mid-
+    // window cancel a classify-scheduled done (or vice versa) out from
+    // under `lastEmitted`, wedging the pane on a status it can no longer
+    // retry. Each transport debounces against itself only.
+    const classifyDoneKey = `${ptySessionId}:classify`;
     let disposed = false;
     let deterministic = false;
     let unlistenExit: (() => void) | undefined;
@@ -157,13 +166,36 @@ export function usePtySession(
 
       let lastEmitted: "working" | "blocked" | "done" | undefined;
 
+      // Both debounce keys — used only at a genuine turn boundary (the user
+      // submitting new input, see the "\r" handler below). Routine classify
+      // ticks must NOT reach into the hook path's key: hooks own "done" for
+      // a deterministic session (see reclassifyBlockedOnly's comment below),
+      // so an ordinary classify observation canceling a hook-confirmed,
+      // already-committing "done" would drop a real transition.
+      const cancelPendingDoneEverywhere = () => {
+        cancelPendingDone(classifyDoneKey);
+        cancelPendingDone(ptySessionId);
+      };
+
+      // Shared by both classify functions below. Either debounces a fresh
+      // "done" (scheduleDone cancels any still-pending one for this key
+      // itself) or cancels-then-emits synchronously — the cancel matters
+      // even off the "done" path, since the classifier's own next tick is
+      // exactly what must be able to invalidate a done it scheduled itself.
+      const settleClassification = (status: "blocked" | "started" | "done") => {
+        if (status === "done") {
+          scheduleDone(classifyDoneKey, () => options.onEvent?.("done"));
+        } else {
+          cancelPendingDone(classifyDoneKey);
+          options.onEvent?.(status);
+        }
+      };
+
       const reclassify = () => {
         const status = classifyScreen(readScreen(term));
         if (status === lastEmitted) return;
         lastEmitted = status;
-        options.onEvent?.(
-          status === "blocked" ? "blocked" : status === "done" ? "done" : "started",
-        );
+        settleClassification(status === "working" ? "started" : status);
       };
 
       // Claude's hooks only fire "blocked" for certain idle/background
@@ -177,15 +209,40 @@ export function usePtySession(
       // never fires UserPromptSubmit/Stop either — without this, approving or
       // denying would leave the pane stuck showing "blocked" forever even
       // after the prompt visibly clears from the screen.
+      // Set only while a blocked-exit "done" this function scheduled is
+      // still pending (not yet committed) — see the silent third case
+      // below, which must substitute "started" for it rather than just
+      // cancelling: resolving a permission prompt fires no hook event
+      // either (this function's own reason for existing), so if this
+      // exit-from-blocked signal is discarded outright nothing else will
+      // ever move the store off "blocked".
+      let pendingBlockedExitDone = false;
+
       const reclassifyBlockedOnly = () => {
         const status = classifyScreen(readScreen(term));
         if (status === lastEmitted) return;
         const wasBlocked = lastEmitted === "blocked";
         lastEmitted = status;
         if (status === "blocked" && !wasBlocked) {
-          options.onEvent?.("blocked");
+          pendingBlockedExitDone = false;
+          settleClassification("blocked");
         } else if (wasBlocked && status !== "blocked") {
-          options.onEvent?.(status === "done" ? "done" : "started");
+          if (status === "done") {
+            pendingBlockedExitDone = true;
+            scheduleDone(classifyDoneKey, () => {
+              pendingBlockedExitDone = false;
+              options.onEvent?.("done");
+            });
+          } else {
+            pendingBlockedExitDone = false;
+            settleClassification("started");
+          }
+        } else {
+          cancelPendingDone(classifyDoneKey);
+          if (pendingBlockedExitDone) {
+            pendingBlockedExitDone = false;
+            options.onEvent?.("started");
+          }
         }
       };
 
@@ -242,6 +299,8 @@ export function usePtySession(
       unlistenExit = tauriTransport.onExit((id, exitCode) => {
         if (id !== ptySessionId || disposed) return;
         if (classifyTimer) clearTimeout(classifyTimer);
+        cancelPendingDoneEverywhere(); // the process is gone — nothing pending can still be right
+        pendingBlockedExitDone = false;
         const code = exitCode ?? 0;
         term.writeln(`\r\n[process exited with code ${code}]`);
         options.onExit?.(code);
@@ -280,7 +339,17 @@ export function usePtySession(
         if (ptyReady) tauriTransport.write(ptySessionId, data);
         else pendingInput.push(data);
         if (data === "\r" || data === "\r\n") {
+          // Cancels the hook-path timer too, not just this pane's own — a
+          // simplification: an Enter isn't always a genuine new turn (it
+          // can be answering a permission form or a TUI menu, not just
+          // submitting a fresh prompt), so this can cancel a hook "done"
+          // that was actually correct. Not a wedge, though: "submitted"
+          // below already forces the local status to "working" regardless,
+          // and if the turn is in fact still going a later real Stop fires
+          // again — this can only cost a display hiccup, not a lost done.
           lastEmitted = "working";
+          cancelPendingDoneEverywhere();
+          pendingBlockedExitDone = false;
           options.onEvent?.("submitted");
           if (shouldScheduleClassify()) scheduleClassify();
         }
@@ -306,20 +375,39 @@ export function usePtySession(
       }
 
       if (deterministic) {
-        // "tool" (from the PreToolUse hook relay) fires for every tool call,
-        // not just ones needing permission — cache its detail and attach it
-        // to the *next* "blocked" event rather than treating it as a status
-        // transition on its own (see status_integration.rs's CLAUDE_HOOKS).
-        // This subscription only drives pane-local UI (PermissionGate detail,
-        // onFirstSubmit via Terminal's onEvent) while mounted. Correlation
-        // shares its pendingTool cache (keyed by ptyId, see
-        // statusEventCorrelation.ts) with the app-lifetime globalStatusListener,
-        // which independently drives the store's canonical status even while
-        // this pane is unmounted — a single shared cache means the two can't
-        // disagree on whether a tool call is currently pending for this session.
-        unStatus = statusTransport.onStatus(ptySessionId, (e, detail) => {
-          const sessionEvent = applyStatusEvent(ptySessionId, e, detail);
-          if (sessionEvent) options.onEvent?.(sessionEvent);
+        // Pane-local UI (PermissionGate detail, onFirstSubmit via Terminal's
+        // onEvent) needs the same correlated SessionEvent the store gets —
+        // subscribed here rather than independently re-processing the raw
+        // status-event stream, since correlation is single-owner (see
+        // statusEventCorrelation.ts's note on pendingStateByPtyId): the
+        // app-lifetime globalStatusListener is the sole caller of
+        // applyStatusEvent, and fans the result out to any registered pane
+        // listener, so this pane and the store can't observe diverging
+        // answers to "is a tool call currently pending for this session".
+        unStatus = subscribePaneStatusEvents(ptySessionId, (sessionEvent) => {
+          const kind = typeof sessionEvent === "string" ? sessionEvent : sessionEvent.type;
+          if (kind === "done") {
+            // A hook "done" can commit after the classify path has already
+            // locally observed a permission prompt still on screen (the
+            // hook and classify debounce windows aren't synchronized) —
+            // deliver it to the store (reduceStatus's own done-while-
+            // blocked guard protects that side) but not to this pane, or
+            // SessionPane's fallback branch clears the prompt's tool detail
+            // out from under a form the user is still looking at.
+            if (lastEmitted === "blocked") return;
+          } else {
+            // A hook-confirmed non-done transition invalidates a still-
+            // pending classify-scheduled done (see reclassify/
+            // reclassifyBlockedOnly) and resyncs lastEmitted so a later
+            // classify tick isn't comparing against a stale value — the two
+            // transports corroborate each other in both directions, not
+            // just classify-cancels-hook.
+            cancelPendingDone(classifyDoneKey);
+            pendingBlockedExitDone = false;
+            if (kind === "started") lastEmitted = "working";
+            else if (kind === "blocked") lastEmitted = "blocked";
+          }
+          options.onEvent?.(sessionEvent);
         });
       }
 
@@ -439,6 +527,15 @@ export function usePtySession(
     return () => {
       disposed = true;
       if (classifyTimer) clearTimeout(classifyTimer);
+      // Flush, don't cancel: the classify loop only runs while this pane's
+      // term ref is alive, so nothing will ever observe this timer firing
+      // later — but the pending "done" was a genuinely correct reading of
+      // the screen at the time it was taken, and for a non-deterministic
+      // (classifyScreen-only) session there is no other transport to
+      // recover it. Discarding it outright would lose a real completion
+      // that happened to land within the debounce window of a workspace
+      // switch or pane close, not just an unconfirmed guess.
+      flushPendingDone(classifyDoneKey);
       writeDisposable?.dispose();
       resizeDisposable?.dispose();
       unlistenExit?.();
@@ -457,9 +554,12 @@ export function usePtySession(
       if (shouldStopStatusWatcher(deterministic, stillMounted)) {
         if (options.remoteHost) statusTransport.stopRemote(ptySessionId);
         else statusTransport.stopLocal(ptySessionId);
-        clearPendingState(ptySessionId);
       }
       if (!stillMounted) {
+        // The session is genuinely gone — nothing hook-driven should still
+        // be pending for it either (the classify-path timer was already
+        // canceled above, unconditionally).
+        clearPendingState(ptySessionId);
         tauriTransport.kill(ptySessionId);
       }
     };

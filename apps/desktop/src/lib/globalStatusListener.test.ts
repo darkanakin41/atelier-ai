@@ -31,8 +31,8 @@ describe("useGlobalStatusListener", () => {
     });
   });
 
-  it("does nothing when applyStatusEvent yields no session event", async () => {
-    mockApplyStatusEvent.mockReturnValue(undefined);
+  it("does nothing when applyStatusEvent never invokes its emit callback", async () => {
+    mockApplyStatusEvent.mockImplementation(() => {});
     mockFindLeafByPtyId.mockReturnValue(undefined);
 
     renderHook(() => useGlobalStatusListener());
@@ -44,7 +44,7 @@ describe("useGlobalStatusListener", () => {
   });
 
   it("does nothing when no local pane leaf matches the ptyId", async () => {
-    mockApplyStatusEvent.mockReturnValue("blocked");
+    mockApplyStatusEvent.mockImplementation((_id, _event, _detail, emit) => emit("blocked"));
     mockFindLeafByPtyId.mockReturnValue(undefined);
 
     renderHook(() => useGlobalStatusListener());
@@ -56,7 +56,7 @@ describe("useGlobalStatusListener", () => {
   });
 
   it("applies the session event to the matching workspace/session", async () => {
-    mockApplyStatusEvent.mockReturnValue("blocked");
+    mockApplyStatusEvent.mockImplementation((_id, _event, _detail, emit) => emit("blocked"));
     mockFindLeafByPtyId.mockReturnValue({ workspaceId: "ws-1", sessionId: "sess-1" });
 
     renderHook(() => useGlobalStatusListener());
@@ -68,7 +68,7 @@ describe("useGlobalStatusListener", () => {
   });
 
   it("passes toolName/toolTarget through to applyStatusEvent", async () => {
-    mockApplyStatusEvent.mockReturnValue(undefined);
+    mockApplyStatusEvent.mockImplementation(() => {});
     mockFindLeafByPtyId.mockReturnValue(undefined);
 
     renderHook(() => useGlobalStatusListener());
@@ -76,6 +76,28 @@ describe("useGlobalStatusListener", () => {
 
     statusHandler({ payload: { id: "pty-1", event: "tool", toolName: "Edit", toolTarget: "foo.rs" } });
 
-    expect(mockApplyStatusEvent).toHaveBeenCalledWith("pty-1", "tool", { toolName: "Edit", toolTarget: "foo.rs" });
+    expect(mockApplyStatusEvent).toHaveBeenCalledWith(
+      "pty-1",
+      "tool",
+      { toolName: "Edit", toolTarget: "foo.rs" },
+      expect.any(Function),
+    );
+  });
+
+  it("resolves the pane leaf at emit time, not at dispatch time (a debounced done can land after the leaf moved)", async () => {
+    let capturedEmit: ((event: string) => void) | undefined;
+    mockApplyStatusEvent.mockImplementation((_id, _event, _detail, emit) => {
+      capturedEmit = emit;
+    });
+    mockFindLeafByPtyId.mockReturnValue({ workspaceId: "ws-1", sessionId: "sess-1" });
+
+    renderHook(() => useGlobalStatusListener());
+    await Promise.resolve();
+
+    statusHandler({ payload: { id: "pty-1", event: "done" } });
+    expect(mockApplySessionEvent).not.toHaveBeenCalled();
+
+    capturedEmit?.("done");
+    expect(mockApplySessionEvent).toHaveBeenCalledWith("ws-1", "sess-1", "done");
   });
 });

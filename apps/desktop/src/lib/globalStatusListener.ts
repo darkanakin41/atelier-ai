@@ -23,11 +23,11 @@ function startGlobalStatusListener(): () => void {
 
   listen<StatusPayload>("status-event", (e) => {
     const { id, event, toolName, toolTarget } = e.payload;
-    const sessionEvent = applyStatusEvent(id, event, { toolName, toolTarget });
-    if (!sessionEvent) return;
-    const target = findLeafByPtyId(useWorkspaces.getState().layouts, id);
-    if (!target) return;
-    useWorkspaces.getState().applySessionEvent(target.workspaceId, target.sessionId, sessionEvent);
+    applyStatusEvent(id, event, { toolName, toolTarget }, (sessionEvent) => {
+      const target = findLeafByPtyId(useWorkspaces.getState().layouts, id);
+      if (!target) return;
+      useWorkspaces.getState().applySessionEvent(target.workspaceId, target.sessionId, sessionEvent);
+    });
   }).then((fn) => {
     if (disposed) {
       fn();
