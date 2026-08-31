@@ -349,6 +349,44 @@ export function isMetaOption(label: string): boolean {
   return META_OPTION_PATTERNS.some((re) => re.test(label));
 }
 
+// Trailing chrome that sits BELOW Claude's actual question when a live
+// picker is on screen but didn't classify as actionable (e.g. no option is
+// cursor-marked yet) — an option row, a box border, or the "Enter to
+// select"-style keybinding hint. currentQuestionLine walks past these so it
+// doesn't hand PermissionGate a menu row or hint text as "the question".
+const FOOTER_HINT_PATTERNS = [/esc to cancel/i, /to navigate/i, /to select/i, /for shortcuts/i];
+
+function isTrailingChromeLine(line: string): boolean {
+  return (
+    isHorizontalRule(line) ||
+    FOOTER_HINT_PATTERNS.some((re) => re.test(line)) ||
+    isNumberedOptionLine(line) ||
+    isOptionCursorLine(line) ||
+    classifyYesNoOptionLine(line) !== null
+  );
+}
+
+// The likely question text when no actionable options were found —
+// PermissionGate falls back to a bare "Respond in the terminal" label in
+// that case, which leaves the human hunting through a long pane (e.g. a
+// multi-paragraph findings dump) for whatever Claude actually asked.
+export function currentQuestionLine(screen: string): string | null {
+  const lower = screen.toLowerCase();
+  const idx = lastQuestionAnchorIndex(lower);
+  // Snap to the start of the anchor's own line rather than slicing mid-line
+  // (currentPromptRegion's char-offset slice is fine for its other callers,
+  // which only match line *shapes*, but here the region's own text is
+  // rendered to the human, so a partial first line would clip it).
+  const region = idx === -1 ? screen : screen.slice(screen.lastIndexOf("\n", idx) + 1);
+  const lines = region.split("\n");
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (isTrailingChromeLine(lines[i])) continue;
+    const trimmed = lines[i].trim();
+    if (trimmed) return trimmed;
+  }
+  return null;
+}
+
 function hasSpinnerActivity(content: string): boolean {
   for (const line of content.split("\n")) {
     const trimmed = line.trim();

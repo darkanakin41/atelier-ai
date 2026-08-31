@@ -6,7 +6,7 @@ import { InlineBanner } from "@/components/molecules/InlineBanner";
 import { TruncatedText } from "@/components/atoms/TruncatedText";
 import tauriTransport from "@/lib/SessionManager";
 import { actionableOptions, computeOptionKeystrokes, type OptionTarget } from "@/lib/permissionKeystrokes";
-import type { PromptOption } from "@/lib/classifyScreen";
+import { currentQuestionLine, type PromptOption } from "@/lib/classifyScreen";
 import { StatusDot } from "@/components/atoms/StatusDot";
 import { useAnnouncer } from "@/store/announcer";
 
@@ -65,6 +65,7 @@ export function PermissionGate({ ptyId, toolName, toolTarget, isActive = true, g
   getScreenRef.current = getScreen;
 
   const [options, setOptions] = useState(() => actionableOptions(getScreenRef.current()));
+  const [questionLine, setQuestionLine] = useState(() => currentQuestionLine(getScreenRef.current()));
 
   const target = toolTarget ? shortTarget(toolTarget) : undefined;
 
@@ -84,11 +85,16 @@ export function PermissionGate({ ptyId, toolName, toolTarget, isActive = true, g
 
   useEffect(() => {
     const refresh = () => {
+      const screen = getScreenRef.current();
       setOptions((prev) => {
-        const next = actionableOptions(getScreenRef.current());
+        const next = actionableOptions(screen);
         if (sameOptions(prev, next)) return prev;
         useAnnouncer.getState().announce(labelRef.current);
         return next;
+      });
+      setQuestionLine((prev) => {
+        const next = currentQuestionLine(screen);
+        return next === prev ? prev : next;
       });
     };
     refresh(); // don't wait a full REFRESH_MS if the initial render raced a not-yet-painted screen
@@ -165,8 +171,15 @@ export function PermissionGate({ ptyId, toolName, toolTarget, isActive = true, g
           ))}
         </div>
       ) : (
-        <span className="ml-auto shrink-0 text-muted-foreground normal-case tracking-normal">
-          Respond in the terminal
+        <span className="ml-auto flex max-w-[70%] min-w-0 shrink items-baseline gap-1.5 text-muted-foreground normal-case tracking-normal">
+          {questionLine ? (
+            <>
+              <span className="shrink-0">Respond in the terminal —</span>
+              <TruncatedText value={questionLine} className="min-w-0 text-foreground" />
+            </>
+          ) : (
+            <span className="shrink-0">Respond in the terminal</span>
+          )}
         </span>
       )}
     </InlineBanner>

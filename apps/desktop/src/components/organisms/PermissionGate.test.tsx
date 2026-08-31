@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 const { mockWrite } = vi.hoisted(() => ({ mockWrite: vi.fn() }));
@@ -194,8 +194,40 @@ describe("PermissionGate", () => {
 
   it("shows a fallback hint instead of an actionless bar when the prompt shape can't be confidently read", () => {
     render(<PermissionGate ptyId="p1" getScreen={() => "Do you want to proceed? (y/n)\n"} />);
-    expect(screen.getByText("Respond in the terminal")).toBeInTheDocument();
+    expect(screen.getByText("Respond in the terminal —")).toBeInTheDocument();
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("surfaces the likely question text in the fallback hint so the human isn't left hunting for it", () => {
+    render(
+      <PermissionGate
+        ptyId="p1"
+        getScreen={() => "Some long narration above.\nTwo decisions are yours: pick one or the other."}
+      />,
+    );
+    expect(screen.getByText("Two decisions are yours: pick one or the other.")).toBeInTheDocument();
+  });
+
+  it("falls back to the plain label (no dash) when the screen has no readable question text at all", () => {
+    render(<PermissionGate ptyId="p1" getScreen={() => ""} />);
+    expect(screen.getByText("Respond in the terminal")).toBeInTheDocument();
+  });
+
+  it("updates the surfaced question text on a later poll tick, not just at initial mount", () => {
+    vi.useFakeTimers();
+    try {
+      let screenText = "Some narration.\nWhich database should this use?";
+      render(<PermissionGate ptyId="p1" getScreen={() => screenText} />);
+      expect(screen.getByText("Which database should this use?")).toBeInTheDocument();
+
+      screenText = "Some narration.\nWhich environment should this deploy to?";
+      act(() => { vi.advanceTimersByTime(500); }); // several REFRESH_MS polling ticks
+
+      expect(screen.getByText("Which environment should this deploy to?")).toBeInTheDocument();
+      expect(screen.queryByText("Which database should this use?")).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   describe("accessibility", () => {

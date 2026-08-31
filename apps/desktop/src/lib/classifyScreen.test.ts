@@ -3,6 +3,7 @@ import {
   classifyScreen,
   classifyYesNoOptionLine,
   currentPromptRegion,
+  currentQuestionLine,
   extractPromptOptions,
   isMetaOption,
   isOptionCursorLine,
@@ -441,5 +442,49 @@ describe("classifyYesNoOptionLine word-boundary guard", () => {
       kind: "yes",
       isExact: false,
     });
+  });
+});
+
+describe("currentQuestionLine", () => {
+  it("returns the last non-blank line as the likely question when no anchor phrase is present", () => {
+    const screen = "Some findings dump.\nMore narration.\n\nTwo decisions are yours: pick one.\n\n";
+    expect(currentQuestionLine(screen)).toBe("Two decisions are yours: pick one.");
+  });
+
+  it("scopes to the region after the LAST question anchor, ignoring an earlier resolved prompt's trailing text", () => {
+    const screen = [
+      "Do you want to proceed?",
+      "❯ 1. Yes",
+      "  2. No",
+      "stale answer text left over from that resolved prompt",
+      "",
+      "Do you want to proceed?",
+      "The live follow-up question is this one.",
+    ].join("\n");
+    expect(currentQuestionLine(screen)).toBe("The live follow-up question is this one.");
+  });
+
+  it("returns null when the screen is entirely blank", () => {
+    expect(currentQuestionLine("\n\n   \n")).toBeNull();
+  });
+
+  it("skips a trailing uncursored option list and keybinding footer to find the actual question", () => {
+    const screen = [
+      "Two decisions are yours:",
+      "1. Yes",
+      "2. No",
+      "Tab/arrow keys to navigate · Enter to select · Esc to cancel",
+    ].join("\n");
+    expect(currentQuestionLine(screen)).toBe("Two decisions are yours:");
+  });
+
+  it("skips a cursor-marked option list below the question too, not just an uncursored one", () => {
+    const screen = ["Do you want to proceed?", "❯ 1. Yes", "  2. No"].join("\n");
+    expect(currentQuestionLine(screen)).toBe("Do you want to proceed?");
+  });
+
+  it("returns the anchor line's full text, not clipped to the character offset the anchor phrase starts at", () => {
+    const screen = "● Claude asks: do you want to proceed with the rebase?\n❯ 1. Yes\n  2. No";
+    expect(currentQuestionLine(screen)).toBe("● Claude asks: do you want to proceed with the rebase?");
   });
 });
