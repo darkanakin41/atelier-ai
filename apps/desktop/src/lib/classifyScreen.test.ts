@@ -163,6 +163,7 @@ describe("classifyScreen", () => {
     });
 
     it.each([
+      "do you want to proceed?",
       "would you like to proceed?",
       "waiting for permission",
       "do you want to allow this connection?",
@@ -171,6 +172,11 @@ describe("classifyScreen", () => {
       "review your answers",
       "skip interview and plan immediately",
     ])("classifies the %j permission/interview prompt as blocked", (marker) => {
+      // No cursor line follows, so this exercises isTrailingPhrase directly —
+      // "do you want to proceed?" in particular would otherwise only ever be
+      // covered via hasConfirmationPrompt's cursor-gated path (see the
+      // "Do you want to proceed?\n❯ Yes\n  No" fixture above), leaving its own
+      // trailing-text branch untested.
       expect(classifyScreen(`Some context\n${marker}`)).toBe("blocked");
     });
 
@@ -180,6 +186,57 @@ describe("classifyScreen", () => {
       "enter to select · esc to cancel · ↑↓ to navigate",
     ])("recognises the navigate variant: %j", (form) => {
       expect(classifyScreen(form)).toBe("blocked");
+    });
+
+    it.each([
+      "do you want to proceed?",
+      "would you like to proceed?",
+      "waiting for permission",
+      "do you want to allow this connection?",
+      "tab to amend",
+      "ctrl+e to explain",
+      "review your answers",
+      "skip interview and plan immediately",
+    ])(
+      "does not stay 'blocked' once a resolved interview's %j footer is stale — newer narration printed after it",
+      (marker) => {
+        // Reproduces a real stuck pane: an earlier interview/confirmation was
+        // already asked and resolved, but its footer text is still sitting
+        // inside the currently-visible window because a later findings dump
+        // hasn't scrolled it out yet. Only a LIVE footer (nothing substantive
+        // after it) should classify as blocked.
+        const screen = [marker, "", "Wrote 1 line to report.md", "All done, see summary above."].join("\n");
+        expect(classifyScreen(screen)).toBe("done");
+      },
+    );
+
+    it("still classifies as blocked when the SAME marker's live occurrence follows a stale one", () => {
+      const screen = [
+        "review your answers",
+        "",
+        "Some narration printed after the stale footer.",
+        "",
+        "review your answers",
+      ].join("\n");
+      expect(classifyScreen(screen)).toBe("blocked");
+    });
+
+    it("still classifies as blocked when the live footer sits inside a rounded box border, not a straight rule", () => {
+      // Claude's interview/plan picker renders inside a rounded box (╭─│─╰),
+      // not the straight ─── rules the composer/prompt box uses — a footer
+      // followed only by that box's own bottom border is still live.
+      const screen = [
+        "Some narration",
+        "╭──────────────────────────────╮",
+        "│ Tab to amend                  │",
+        "╰──────────────────────────────╯",
+      ].join("\n");
+      expect(classifyScreen(screen)).toBe("blocked");
+    });
+
+    it("still classifies as blocked when other recognized trailing chrome (an unnumbered option list) follows the footer", () => {
+      const screen = ["Review your answers", "❯ Yes", "  No"].join("\n");
+      expect(classifyScreen(screen)).toBe("blocked");
     });
   });
 
