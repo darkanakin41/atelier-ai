@@ -134,6 +134,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
   const startedAtRef = useRef(Date.now());
   const firstSubmitFiredRef = useRef(false);
   const turnPendingRef = useRef(false);
+  const lastEventTypeRef = useRef<string | undefined>(undefined);
 
   // Shared by the imperative `insertText` handle and the `insert-text:${sessionId}`
   // window event below — both insert text at the cursor as if typed, without submitting.
@@ -508,6 +509,16 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
         firstSubmitFiredRef.current = true;
         onFirstSubmit?.();
       }
+      // xterm only auto-scrolls to bottom on new output while the viewport is
+      // already pinned there, so a scrolled-up pane can enter "blocked" with
+      // neither the composer bar nor the question visible. Re-pin on the
+      // transition INTO blocked only — the hook path below isn't deduped
+      // against repeats, and re-pinning on every repeat would yank a reading
+      // human back down mid-read while the pane just sits there blocked.
+      if (type === "blocked" && lastEventTypeRef.current !== "blocked" && !copyRef.current.active) {
+        xtermRef.current?.scrollToBottom();
+      }
+      lastEventTypeRef.current = type;
       onEvent?.(event);
     },
     onTitle,

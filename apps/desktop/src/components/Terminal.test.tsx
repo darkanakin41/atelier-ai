@@ -33,6 +33,7 @@ const h = vi.hoisted(() => {
     customKeyEventHandler: null as null | ((e: KeyboardEvent) => boolean),
     focus: vi.fn(),
     input: vi.fn(),
+    scrollToBottom: vi.fn(),
     termRows: 24,
     termCols: 80,
     usePtySession: vi.fn((_id: string, _ref: unknown, opts: PtyOpts) => {
@@ -73,6 +74,7 @@ vi.mock("@xterm/xterm", () => ({
     attachCustomKeyEventHandler(fn: (e: KeyboardEvent) => boolean) { h.customKeyEventHandler = fn; }
     input(text: string) { h.input(text); }
     refresh(start: number, end: number) { h.refresh(start, end); }
+    scrollToBottom() { h.scrollToBottom(); }
     dispose() {}
   },
 }));
@@ -129,6 +131,7 @@ beforeEach(() => {
   h.xtermInstance = null;
   h.ptyOpts = null;
   h.usePtySession.mockClear();
+  h.scrollToBottom.mockReset();
   h.getLine.mockReset();
   h.getLine.mockReturnValue(null);
   h.linkProviderDispose.mockReset();
@@ -500,6 +503,48 @@ describe("Terminal onFirstSubmit prop", () => {
       h.ptyOpts!.onEvent?.("submitted");
       h.ptyOpts!.onEvent?.("done");
     })).not.toThrow();
+  });
+});
+
+describe("Terminal re-pins scroll to bottom on 'blocked'", () => {
+  it("re-pins the terminal viewport to bottom when a pane enters 'blocked'", () => {
+    render(<Terminal {...baseProps} />);
+    act(() => { h.ptyOpts!.onEvent?.("blocked"); });
+    expect(h.scrollToBottom).toHaveBeenCalledTimes(1);
+  });
+
+  it("re-pins to bottom for an object-form blocked event too", () => {
+    render(<Terminal {...baseProps} />);
+    act(() => { h.ptyOpts!.onEvent?.({ type: "blocked", toolName: "Bash", toolTarget: "ls -la" }); });
+    expect(h.scrollToBottom).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not re-pin the viewport for non-blocked events", () => {
+    render(<Terminal {...baseProps} />);
+    act(() => { h.ptyOpts!.onEvent?.("submitted"); });
+    act(() => { h.ptyOpts!.onEvent?.("started"); });
+    act(() => { h.ptyOpts!.onEvent?.("done"); });
+    expect(h.scrollToBottom).not.toHaveBeenCalled();
+  });
+
+  it("does not re-pin again for a repeated 'blocked' event while already blocked", () => {
+    // The hook-delivered event path isn't deduplicated against repeats — a
+    // pane that is already blocked can receive another "blocked" event (a
+    // repeated notification, or hook/classify corroboration). Re-pinning on
+    // every one of those would yank a reading human back down mid-read.
+    render(<Terminal {...baseProps} />);
+    act(() => { h.ptyOpts!.onEvent?.("blocked"); });
+    act(() => { h.ptyOpts!.onEvent?.("blocked"); });
+    act(() => { h.ptyOpts!.onEvent?.("blocked"); });
+    expect(h.scrollToBottom).toHaveBeenCalledTimes(1);
+  });
+
+  it("re-pins again on a fresh transition into 'blocked' after leaving it", () => {
+    render(<Terminal {...baseProps} />);
+    act(() => { h.ptyOpts!.onEvent?.("blocked"); });
+    act(() => { h.ptyOpts!.onEvent?.("done"); });
+    act(() => { h.ptyOpts!.onEvent?.("blocked"); });
+    expect(h.scrollToBottom).toHaveBeenCalledTimes(2);
   });
 });
 
