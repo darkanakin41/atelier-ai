@@ -5,7 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { AGENTS, type AgentId } from "./agents";
 import tauriTransport from "./SessionManager";
 import { base64ToBytes as fromBase64 } from "./dataUrlBase64";
-import { classifyScreen } from "./classifyScreen";
+import { classifyScreen, type ScreenStatus } from "./classifyScreen";
 import { statusTransport } from "./statusTransport";
 import { subscribePaneStatusEvents, clearPendingState } from "./statusEventCorrelation";
 import { scheduleDone, cancelPendingDone, flushPendingDone } from "./statusDoneDebounce";
@@ -169,12 +169,17 @@ export function usePtySession(
         if (disposed) return;
       }
 
-      let lastEmitted: "working" | "blocked" | "done" | undefined;
+      let lastEmitted: ScreenStatus | undefined;
+      // True once at least one real chunk has arrived via onData — set here
+      // (rather than where it's actually assigned, in onData below) so
+      // reclassifyBackstop's "working" corroboration branch can reference it
+      // without a use-before-declaration hazard; see that branch's comment.
+      let sawOutput = false;
 
       // Both debounce keys — used only at a genuine turn boundary (the user
       // submitting new input, see the "\r" handler below). Routine classify
       // ticks must NOT reach into the hook path's key: hooks own "done" for
-      // a deterministic session (see reclassifyBlockedOnly's comment below),
+      // a deterministic session (see reclassifyBackstop's comment below),
       // so an ordinary classify observation canceling a hook-confirmed,
       // already-committing "done" would drop a real transition.
       const cancelPendingDoneEverywhere = () => {
@@ -196,42 +201,67 @@ export function usePtySession(
         }
       };
 
+      // Shared by both classify functions: the mount-time seed tick (armed
+      // right after scrollback replay, before any real PTY output or even
+      // the async ensure_status_integration round-trip resolves) classifies
+      // whatever replay wrote straight to the terminal — a stale snapshot of
+      // the screen up to the app's last close, not this fresh process's
+      // actual current state. Which function that seed tick reaches depends
+      // on a race (classifyTick dispatches on `deterministic`, which isn't
+      // set until ensure_status_integration resolves — slower over SSH), so
+      // both must refuse to trust a "working" reading before real output has
+      // arrived, not just reclassifyBackstop.
+      const isUntrustedWorkingReading = (status: ScreenStatus) => status === "working" && !sawOutput;
+
       const reclassify = () => {
         const status = classifyScreen(readScreen(term));
         if (status === lastEmitted) return;
+        if (isUntrustedWorkingReading(status)) return;
         lastEmitted = status;
         settleClassification(status === "working" ? "started" : status);
       };
 
-      // Claude's hooks only fire "blocked" for certain idle/background
-      // notification subtypes — an inline interactive Yes/No permission
-      // prompt (the common case) never triggers a Notification hook at all,
-      // so a deterministic session would otherwise never leave "working" for
-      // it. This mirrors reclassify()'s screen read but only ever emits
-      // transitions into/out of "blocked", leaving working-vs-done fully
-      // owned by the hooks. The "out of blocked" half matters just as much as
-      // "into": resolving a permission prompt isn't a new turn, so it likely
-      // never fires UserPromptSubmit/Stop either — without this, approving or
-      // denying would leave the pane stuck showing "blocked" forever even
-      // after the prompt visibly clears from the screen.
-      // Set only while a blocked-exit "done" this function scheduled is
-      // still pending (not yet committed) — see the silent third case
-      // below, which must substitute "started" for it rather than just
-      // cancelling: resolving a permission prompt fires no hook event
-      // either (this function's own reason for existing), so if this
-      // exit-from-blocked signal is discarded outright nothing else will
-      // ever move the store off "blocked".
+      // The always-on backstop for a deterministic session: hooks alone are
+      // structurally blind to two things. (1) Claude's hooks only fire
+      // "blocked" for certain idle/background notification subtypes — an
+      // inline interactive Yes/No permission prompt (the common case) never
+      // triggers a Notification hook at all, so a deterministic session
+      // would otherwise never leave "working" for it, and never leave
+      // "blocked" once resolved either (approving/denying isn't a new turn,
+      // so it likely never fires UserPromptSubmit/Stop). (2) Stop fires when
+      // the root turn returns, but a dispatched subagent, a background
+      // shell, or a background Workflow can keep running after that — the
+      // screen keeps showing working/background chrome for as long as any
+      // of that is live, so this corroborates toward "working" regardless of
+      // what the hook path last said. Corroboration is one-directional: it
+      // can only push toward "blocked"/"working", never declare "done"
+      // itself — that stays hook-owned, so a passive "done" screen reading
+      // (not a blocked-exit) is otherwise a no-op.
+      // pendingBlockedExitDone is set only while a blocked-exit "done" this
+      // function scheduled is still pending (not yet committed) — see the
+      // silent third case below, which must substitute "started" for it
+      // rather than just cancelling: resolving a permission prompt fires no
+      // hook event either, so if this exit-from-blocked signal is discarded
+      // outright nothing else will ever move the store off "blocked".
       let pendingBlockedExitDone = false;
 
-      const reclassifyBlockedOnly = () => {
+      const reclassifyBackstop = () => {
         const status = classifyScreen(readScreen(term));
         if (status === lastEmitted) return;
+        // See isUntrustedWorkingReading above. Unlike "blocked" (self-
+        // correcting: a later real screen read can still exit it), a false
+        // "started" here has no recovery path for a deterministic session —
+        // only hooks can emit "done" — so treat it as if this tick never
+        // happened rather than poisoning `lastEmitted`: a later, trustworthy
+        // tick reading the exact same screen must still be free to
+        // corroborate it.
+        if (isUntrustedWorkingReading(status)) return;
         const wasBlocked = lastEmitted === "blocked";
         lastEmitted = status;
-        if (status === "blocked" && !wasBlocked) {
+        if (status === "blocked") {
           pendingBlockedExitDone = false;
           settleClassification("blocked");
-        } else if (wasBlocked && status !== "blocked") {
+        } else if (wasBlocked) {
           if (status === "done") {
             pendingBlockedExitDone = true;
             scheduleDone(classifyDoneKey, () => {
@@ -242,8 +272,25 @@ export function usePtySession(
             pendingBlockedExitDone = false;
             settleClassification("started");
           }
+        } else if (status === "working") {
+          // Also clears a still-pending blocked-exit flag: without this, a
+          // blocked→done(scheduled)→working sequence (a screen that resolves
+          // straight into background/working chrome instead of the idle
+          // composer) leaves pendingBlockedExitDone stuck true — a LATER,
+          // genuinely passive "done" reading (the silent case below) would
+          // then wrongly fire a substitute "started", violating the
+          // documented one-directional-corroboration invariant.
+          pendingBlockedExitDone = false;
+          settleClassification("started");
         } else {
           cancelPendingDone(classifyDoneKey);
+          // Defensive: every path that can move lastEmitted off "done"
+          // (the "working" branch above, the wasBlocked-into-working branch,
+          // the "\r" handler, and a hook-confirmed started/blocked) already
+          // clears this flag first, so it should never actually be true by
+          // the time a passive "done" reading reaches here. Left in place
+          // rather than removed — it costs nothing and guards against a
+          // future dispatch-path change reopening the gap it was written for.
           if (pendingBlockedExitDone) {
             pendingBlockedExitDone = false;
             options.onEvent?.("started");
@@ -251,13 +298,13 @@ export function usePtySession(
         }
       };
 
-      // Gates reclassifyBlockedOnly (see its comment above): only Claude
-      // agent sessions need the inline-permission-prompt fallback.
+      // Gates reclassifyBackstop (see its comment above): only Claude agent
+      // sessions need the screen-text corroboration.
       const isClaudeAgentSession = options.agentSession && options.agentId === "claude";
 
       const classifyTick = () => {
         if (shouldFallbackClassify()) reclassify();
-        else if (deterministic && isClaudeAgentSession) reclassifyBlockedOnly();
+        else if (deterministic && isClaudeAgentSession) reclassifyBackstop();
       };
 
       const scheduleClassify = () => {
@@ -274,12 +321,11 @@ export function usePtySession(
 
       // Scrollback replay above writes directly into the terminal, bypassing
       // onData — schedule one tick so a restored pane's on-screen permission
-      // prompt seeds `lastEmitted`, otherwise reclassifyBlockedOnly can never
+      // prompt seeds `lastEmitted`, otherwise reclassifyBackstop can never
       // detect the transition *out* of "blocked" on this fresh mount.
       if (isClaudeAgentSession) scheduleClassify();
 
       const textDecoder = new TextDecoder();
-      let sawOutput = false;
       const workspaceId = options.workspaceId;
       const trackDevServer = workspaceId
         ? createDevServerTracker(
@@ -400,10 +446,14 @@ export function usePtySession(
             // SessionPane's fallback branch clears the prompt's tool detail
             // out from under a form the user is still looking at.
             if (lastEmitted === "blocked") return;
+            // Still resync lastEmitted so reclassifyBackstop's next tick
+            // correctly sees "not working" (see its "working" corroboration
+            // branch) instead of comparing against a stale pre-done value.
+            lastEmitted = "done";
           } else {
             // A hook-confirmed non-done transition invalidates a still-
             // pending classify-scheduled done (see reclassify/
-            // reclassifyBlockedOnly) and resyncs lastEmitted so a later
+            // reclassifyBackstop) and resyncs lastEmitted so a later
             // classify tick isn't comparing against a stale value — the two
             // transports corroborate each other in both directions, not
             // just classify-cancels-hook.

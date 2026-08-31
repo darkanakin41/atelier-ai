@@ -1358,8 +1358,8 @@ describe("usePtySession", () => {
     vi.useRealTimers();
   });
 
-  it("regression: a classify-scheduled done that the classifier itself later contradicts never fires, and substitutes 'started' (reclassifyBlockedOnly's silent third case)", async () => {
-    // The blocked→done→working sequence, isolated: reclassifyBlockedOnly's
+  it("regression: a classify-scheduled done that the classifier itself later contradicts never fires, and substitutes 'started' (reclassifyBackstop's silent third case)", async () => {
+    // The blocked→done→working sequence, isolated: reclassifyBackstop's
     // wasBlocked-exit-to-done branch schedules a done, then a LATER tick
     // reading something else entirely (not blocked, not a wasBlocked exit)
     // used to fall through with no cancel, letting that stale done commit
@@ -1408,6 +1408,146 @@ describe("usePtySession", () => {
     act(() => { vi.advanceTimersByTime(DONE_DEBOUNCE_MS); });
     expect(onEvent).not.toHaveBeenCalledWith("done");
     expect(onEvent).toHaveBeenCalledWith("started");
+    vi.useRealTimers();
+  });
+
+  it("corroborates 'started' from working chrome when deterministic and no hook has reported it yet", async () => {
+    // The backstop: a dispatched subagent or a background shell can keep a
+    // session busy after the root turn's Stop hook fires — the screen
+    // itself keeps showing working chrome for as long as that's true, so
+    // this must corroborate toward "working" even though nothing hook-driven
+    // said so.
+    vi.useFakeTimers();
+    const term = makeFakeTerm();
+    const ref = { current: term };
+    const onEvent = vi.fn();
+    renderHook(() =>
+      usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], onEvent }),
+    );
+    await act(async () => {});
+    act(() => { term._setScreen(WORKING_CHROME); capturedDataHandler?.(BYTES); });
+    act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
+    expect(onEvent).toHaveBeenCalledWith("started");
+    vi.useRealTimers();
+  });
+
+  it("does not re-emit 'started' from working chrome once already corroborated", async () => {
+    vi.useFakeTimers();
+    const term = makeFakeTerm();
+    const ref = { current: term };
+    const onEvent = vi.fn();
+    renderHook(() =>
+      usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], onEvent }),
+    );
+    await act(async () => {});
+    act(() => { term._setScreen(WORKING_CHROME); capturedDataHandler?.(BYTES); });
+    act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
+    expect(onEvent.mock.calls.filter((c) => c[0] === "started")).toHaveLength(1);
+
+    onEvent.mockClear();
+    act(() => { capturedDataHandler?.(BYTES); }); // same working chrome, still on screen
+    act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
+    expect(onEvent).not.toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+
+  it("never corroborates 'done' from a passive idle-composer reading — that stays hook-owned", async () => {
+    vi.useFakeTimers();
+    const term = makeFakeTerm();
+    const ref = { current: term };
+    const onEvent = vi.fn();
+    renderHook(() =>
+      usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], onEvent }),
+    );
+    await act(async () => {});
+    act(() => { term._setScreen(WORKING_CHROME); capturedDataHandler?.(BYTES); });
+    act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
+    onEvent.mockClear();
+
+    act(() => { term._setScreen(IDLE_COMPOSER); capturedDataHandler?.(BYTES); });
+    act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS + DONE_DEBOUNCE_MS); });
+    expect(onEvent).not.toHaveBeenCalledWith("done");
+    vi.useRealTimers();
+  });
+
+  it("re-corroborates 'started' from working chrome after a hook 'done' resyncs the local baseline", async () => {
+    // Regression for the lastEmitted="done" resync fix: without it, a hook
+    // "done" left the classify path's local baseline stuck on "working"
+    // (never updated), so a LATER genuine return to working chrome would
+    // compare equal to that stale baseline and silently no-op instead of
+    // corroborating again.
+    vi.useFakeTimers();
+    const term = makeFakeTerm();
+    const ref = { current: term };
+    const onEvent = vi.fn();
+    renderHook(() =>
+      usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], onEvent }),
+    );
+    await act(async () => {});
+    act(() => { term._setScreen(WORKING_CHROME); capturedDataHandler?.(BYTES); });
+    act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
+    expect(onEvent).toHaveBeenCalledWith("started");
+    onEvent.mockClear();
+
+    act(() => { dispatchStatusEvent("s1", "done"); }); // a premature Stop while background work is still on screen
+    act(() => { vi.advanceTimersByTime(DONE_DEBOUNCE_MS); });
+    onEvent.mockClear();
+
+    act(() => { capturedDataHandler?.(BYTES); }); // same WORKING_CHROME, still on screen — must corroborate again
+    act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
+    expect(onEvent).toHaveBeenCalledWith("started");
+    vi.useRealTimers();
+  });
+
+  it("corroborates 'started' resolving a blocked prompt straight into working chrome (no intervening idle-composer tick)", async () => {
+    vi.useFakeTimers();
+    const term = makeFakeTerm();
+    const ref = { current: term };
+    const onEvent = vi.fn();
+    renderHook(() =>
+      usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], onEvent }),
+    );
+    await act(async () => {});
+    act(() => { term._setScreen(BLOCKED_FORM); capturedDataHandler?.(BYTES); });
+    act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
+    expect(onEvent).toHaveBeenCalledWith("blocked");
+    onEvent.mockClear();
+
+    act(() => { term._setScreen(WORKING_CHROME); capturedDataHandler?.(BYTES); });
+    act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
+    expect(onEvent).toHaveBeenCalledWith("started");
+    expect(onEvent).not.toHaveBeenCalledWith("blocked");
+    expect(onEvent).not.toHaveBeenCalledWith("done");
+    vi.useRealTimers();
+  });
+
+  it("regression: a blocked-exit-done contradicted by working chrome does not leak into a later passive done reading", async () => {
+    // Without clearing pendingBlockedExitDone in the "working" corroboration
+    // branch, this exact sequence (blocked -> done scheduled -> working
+    // contradicts it -> later genuinely passive idle-composer reading)
+    // wrongly fired a substitute "started" on the final tick — a passive
+    // "done" reading must be a true no-op once the blocked-exit window has
+    // already been resolved by the working-chrome tick.
+    vi.useFakeTimers();
+    const term = makeFakeTerm();
+    const ref = { current: term };
+    const onEvent = vi.fn();
+    renderHook(() =>
+      usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], onEvent }),
+    );
+    await act(async () => {});
+    act(() => { term._setScreen(BLOCKED_FORM); capturedDataHandler?.(BYTES); });
+    act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
+    act(() => { term._setScreen(IDLE_COMPOSER); capturedDataHandler?.(BYTES); }); // exits blocked into "done" — schedules
+    act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
+    act(() => { term._setScreen(WORKING_CHROME); capturedDataHandler?.(BYTES); }); // contradicts it before it fires
+    act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS + DONE_DEBOUNCE_MS); });
+    onEvent.mockClear();
+
+    act(() => { term._setScreen(IDLE_COMPOSER); capturedDataHandler?.(BYTES); }); // a later, genuinely passive done reading
+    act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS + DONE_DEBOUNCE_MS); });
+    expect(onEvent).not.toHaveBeenCalledWith("started");
+    expect(onEvent).not.toHaveBeenCalledWith("done");
     vi.useRealTimers();
   });
 
@@ -2013,7 +2153,7 @@ describe("usePtySession", () => {
 
     it("re-arms the blocked-fallback after replaying a pane that was left mid-permission-prompt", async () => {
       // The replay bypasses onData, so nothing else would schedule a classify
-      // tick on a fresh mount — without one, reclassifyBlockedOnly's mount-local
+      // tick on a fresh mount — without one, reclassifyBackstop's mount-local
       // `lastEmitted` never gets seeded to "blocked", and the later transition
       // out of it (once the prompt actually clears) would silently no-op.
       vi.useFakeTimers();
@@ -2033,6 +2173,72 @@ describe("usePtySession", () => {
       act(() => { term._setScreen(IDLE_COMPOSER); capturedDataHandler?.(BYTES); });
       act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS + DONE_DEBOUNCE_MS); });
       expect(onEvent).toHaveBeenCalledWith("done");
+      vi.useRealTimers();
+    });
+
+    it("does not corroborate 'started' from working chrome in a replayed pane's mount-time seed tick", async () => {
+      // The mount-time seed tick classifies whatever scrollback replay wrote
+      // directly to the terminal (bypassing onData) — that's a snapshot of
+      // the screen up to the app's last close, not this fresh process's
+      // actual current state. Unlike "blocked" (self-correcting: a later
+      // real screen read can still exit it), a false "started" here has no
+      // recovery path for a deterministic session, so it must never fire
+      // before at least one real byte has arrived from the live process.
+      vi.useFakeTimers();
+      readReturns(REPLAY_B64);
+      const term = makeFakeTerm();
+      term._setScreen(WORKING_CHROME);
+      const ref = { current: term };
+      const onEvent = vi.fn();
+      renderHook(() =>
+        usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], scrollbackId: "sb-1", onEvent }),
+      );
+      await act(async () => {});
+      act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
+      expect(onEvent).not.toHaveBeenCalledWith("started");
+
+      // Once real output actually arrives, the same screen IS trustworthy.
+      act(() => { capturedDataHandler?.(BYTES); });
+      act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
+      expect(onEvent).toHaveBeenCalledWith("started");
+      vi.useRealTimers();
+    });
+
+    it("does not corroborate 'started' from replayed working chrome even when the seed tick races ahead of ensure_status_integration (falls through to the fallback classifier)", async () => {
+      // classifyTick dispatches to reclassify() (the always-emitting
+      // fallback) instead of reclassifyBackstop() for as long as
+      // `deterministic` is still unset — which, over SSH especially,
+      // ensure_status_integration can easily still be in flight past the
+      // seed tick's debounce window. Both classifiers must refuse an
+      // untrusted "working" reading, not just the backstop, or this exact
+      // race reopens the "pinned on working forever" failure once
+      // `deterministic` later flips true and only the backstop is left.
+      vi.useFakeTimers();
+      let resolveIntegration: (() => void) | undefined;
+      mockInvoke.mockImplementation((cmd: string) => {
+        if (cmd === "scrollback_read") return Promise.resolve(REPLAY_B64);
+        if (cmd === "ensure_status_integration") {
+          return new Promise<void>((resolve) => { resolveIntegration = resolve; });
+        }
+        return Promise.resolve(undefined);
+      });
+      const term = makeFakeTerm();
+      term._setScreen(WORKING_CHROME);
+      const ref = { current: term };
+      const onEvent = vi.fn();
+      renderHook(() =>
+        usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], scrollbackId: "sb-1", onEvent }),
+      );
+      await act(async () => {});
+      // The seed tick fires while ensure_status_integration is still
+      // pending — classifyTick routes it to reclassify(), not the backstop.
+      act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
+      expect(onEvent).not.toHaveBeenCalledWith("started");
+
+      await act(async () => { resolveIntegration?.(); });
+      act(() => { capturedDataHandler?.(BYTES); }); // real output — now trustworthy, and deterministic is set
+      act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
+      expect(onEvent).toHaveBeenCalledWith("started");
       vi.useRealTimers();
     });
   });
