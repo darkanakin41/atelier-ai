@@ -15,6 +15,10 @@ import { activateLocalAccount, activateRemoteAccount } from "./claudeAccounts";
 import type { SessionEvent } from "./sessionStatus";
 import { createDevServerTracker } from "./devServerDetector";
 import { startTracking, stopTracking } from "./backgroundShellDetector";
+import {
+  startTracking as startRemoteTracking,
+  stopTracking as stopRemoteTracking,
+} from "./remoteBackgroundShellDetector";
 import { isHoverMouseReport } from "./mouseReports";
 import { useWorkspaces } from "@/store/workspaces";
 import { useClaudeAccounts } from "@/store/claudeAccounts";
@@ -70,6 +74,11 @@ type Options = {
   onFirstOutput?: () => void;
   remoteHost?: string;
   statusPath?: string;
+  /** $HOME-relative marker path the remote launch script writes its own pid
+   * into — root of the ppid chain remote background-shell detection walks
+   * (see lib/statusFile.ts's remoteRootPidFilePath, lib/agents.ts). Only
+   * meaningful when remoteHost is set. */
+  rootPidPath?: string;
   /** The managed Claude account to swap in (see store/claudeAccounts.ts)
    * before this session's PTY starts. Only applied for agent sessions. */
   accountId?: string;
@@ -495,19 +504,23 @@ export function usePtySession(
         resizeDisposable = term.onResize(({ rows, cols }) => {
           tauriTransport.resize(ptySessionId, rows, cols);
         });
-        // Local-only (a remote session's ptyId addresses the local `ssh`
-        // child, not anything on the remote host — see #447 for that side).
-        // startTracking is keyed by ptyId and idempotent, not per-mount: a
-        // backgrounded (unmounted-but-kept-alive) pane's process tree must
-        // keep being tracked, so this call may re-fire on a later reattach's
-        // onConnected without double-polling — only the cleanup's
-        // `!stillMounted` branch below ever calls stopTracking.
-        if (!options.remoteHost && options.workspaceId && options.sessionId) {
+        // Both startTracking calls below are keyed by ptyId and idempotent,
+        // not per-mount: a backgrounded (unmounted-but-kept-alive) pane's
+        // process tree (local) or remote poll (SSH) must keep being tracked,
+        // so this may re-fire on a later reattach's onConnected without
+        // double-tracking — only the cleanup's `!stillMounted` branch below
+        // ever calls stopTracking.
+        if (options.workspaceId && options.sessionId) {
           const workspaceId = options.workspaceId;
           const paneSessionId = options.sessionId;
-          startTracking(ptySessionId, (present) => {
+          const onShellActivity = (present: boolean) => {
             useWorkspaces.getState().setSessionBackgroundActivity(workspaceId, paneSessionId, "shell", present);
-          });
+          };
+          if (!options.remoteHost) {
+            startTracking(ptySessionId, onShellActivity);
+          } else if (options.rootPidPath) {
+            startRemoteTracking(ptySessionId, options.remoteHost, options.rootPidPath, onShellActivity);
+          }
         }
       };
 
@@ -632,6 +645,7 @@ export function usePtySession(
         // above), so it's only torn down here too.
         clearPendingState(ptySessionId);
         stopTracking(ptySessionId);
+        stopRemoteTracking(ptySessionId);
         tauriTransport.kill(ptySessionId);
       }
     };

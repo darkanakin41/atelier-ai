@@ -84,6 +84,10 @@ type Props = {
   label?: string;
   remoteHost?: string;
   statusPath?: string;
+  /** $HOME-relative marker path the remote launch script writes its own pid
+   * into — root of the ppid chain remote background-shell detection walks.
+   * See lib/statusFile.ts's remoteRootPidFilePath. */
+  rootPidPath?: string;
   /** The managed Claude account to swap in before this session's PTY starts. */
   accountId?: string;
   /** Whether this pane's agent process has been launched at least once before —
@@ -112,7 +116,7 @@ type Props = {
 };
 
 export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
-  { sessionId, ptyId, kind, scrollbackId, workspaceId, command, args, cwd, env, stdin, agentId, label, remoteHost, statusPath, accountId, agentSessionStarted, fontSize, visible, rendererPool = DEFAULT_RENDERER_POOL, onExit, onEvent, onShortcut, onTitle, onCwdChange, onShellReady, onFirstSubmit },
+  { sessionId, ptyId, kind, scrollbackId, workspaceId, command, args, cwd, env, stdin, agentId, label, remoteHost, statusPath, rootPidPath, accountId, agentSessionStarted, fontSize, visible, rendererPool = DEFAULT_RENDERER_POOL, onExit, onEvent, onShortcut, onTitle, onCwdChange, onShellReady, onFirstSubmit },
   ref,
 ) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -483,6 +487,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     agentId,
     remoteHost,
     statusPath,
+    rootPidPath,
     accountId,
     agentSessionStarted,
     agentSession: kind === "agent",

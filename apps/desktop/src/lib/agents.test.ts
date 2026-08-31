@@ -155,6 +155,30 @@ describe("buildCommand", () => {
       expect(decoded).not.toContain("ATELIER_STATUS_FILE");
     });
 
+    it("writes the shell's own pid to rootPidPath when given (#447)", () => {
+      const result = buildCommand(
+        "claude",
+        "/srv/app",
+        "myhost",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        "$HOME/.atelier/pid/s1_0.pid",
+      );
+      const decoded = decodeRemoteScript(result);
+      expect(decoded).toContain('mkdir -p "$(dirname "$HOME/.atelier/pid/s1_0.pid")"');
+      expect(decoded).toContain('echo $$ > "$HOME/.atelier/pid/s1_0.pid"');
+      expect(decoded).not.toContain("'$HOME"); // not single-quoted — $HOME must expand
+    });
+
+    it("omits the pid marker write when no rootPidPath", () => {
+      const decoded = decodeRemoteScript(buildCommand("claude", "/srv/app", "myhost"));
+      expect(decoded).not.toContain("echo $$");
+    });
+
     it("injects workspace/project env vars as export statements ahead of the cd (#416)", () => {
       const result = buildCommand(
         "claude",
@@ -359,6 +383,18 @@ describe("buildTerminalCommand", () => {
     const decoded = decodeRemoteScript(result);
     expect(decoded).toContain("export FOO='bar'; ");
     expect(decoded.indexOf("export FOO")).toBeLessThan(decoded.indexOf("cd "));
+  });
+
+  it("writes the shell's own pid to rootPidPath when given (#447)", () => {
+    const result = buildTerminalCommand("/home/user/project", "myserver", undefined, "$HOME/.atelier/pid/s1_0.pid");
+    const decoded = decodeRemoteScript(result);
+    expect(decoded).toContain('mkdir -p "$(dirname "$HOME/.atelier/pid/s1_0.pid")"');
+    expect(decoded).toContain('echo $$ > "$HOME/.atelier/pid/s1_0.pid"');
+  });
+
+  it("omits the pid marker write when no rootPidPath", () => {
+    const decoded = decodeRemoteScript(buildTerminalCommand("/home/user/project", "myserver"));
+    expect(decoded).not.toContain("echo $$");
   });
 });
 

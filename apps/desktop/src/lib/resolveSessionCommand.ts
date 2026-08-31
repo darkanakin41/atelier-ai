@@ -2,7 +2,8 @@ import { buildCommand, buildTerminalCommand, type AgentId, type CommandSpec } fr
 import { buildScriptInvocation } from "@/lib/buildScriptInvocation";
 import { resolveClaudeSessionArg } from "@/lib/claudeSession";
 import { isMultiRoot } from "@/lib/multiRootContext";
-import type { Session } from "@/lib/workspaceTypes";
+import { remoteRootPidFilePath } from "@/lib/statusFile";
+import { ptyIdFor, type Session } from "@/lib/workspaceTypes";
 
 type WorkspaceCommandContext = {
   agentId: AgentId;
@@ -19,6 +20,19 @@ type WorkspaceCommandContext = {
   env?: Record<string, string>;
 };
 
+// Remote background-shell detection (#447) needs a root-pid marker written
+// into the launch script (see buildCommand/buildTerminalCommand's
+// rootPidPath param) — only "agent" and "terminal" panes go through a launch
+// script that can write one; "script"/"log" run through the one-shot
+// buildScriptInvocation path below, which never does. Exported so
+// WorkspacePaneLayer.tsx (which starts the watch itself, via a `rootPidPath`
+// prop) gates on the exact same predicate — the writer and the watch-starter
+// must agree, or one polls a marker that's never written, or the other
+// writes a marker nothing ever reads.
+export function supportsRemoteBackgroundShellDetection(kind: Session["kind"]): boolean {
+  return kind === "agent" || kind === "terminal";
+}
+
 // Maps a pane's session kind to the command/args/cwd its PTY should launch with.
 // file panes never spawn a process (empty command); script and log panes run
 // their stored invocation; agent panes go through buildCommand (session
@@ -28,9 +42,13 @@ export function resolveSessionCommand(
   session: Session,
   remoteStatus: string | undefined,
 ): CommandSpec {
+  const rootPidPath =
+    ws.remoteHost && supportsRemoteBackgroundShellDetection(session.kind)
+      ? remoteRootPidFilePath(ptyIdFor(session))
+      : undefined;
   switch (session.kind) {
     case "terminal":
-      return buildTerminalCommand(ws.folder, ws.remoteHost, ws.env);
+      return buildTerminalCommand(ws.folder, ws.remoteHost, ws.env, rootPidPath);
     case "file":
       return { command: "", args: [], cwd: undefined };
     case "script": {
@@ -82,6 +100,7 @@ export function resolveSessionCommand(
         resolveClaudeSessionArg(session),
         isMultiRoot(ws.folders) ? ws.combinedContext : undefined,
         ws.env,
+        rootPidPath,
       );
   }
 }

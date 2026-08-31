@@ -185,6 +185,47 @@ describe("resolveSessionCommand", () => {
     expect(cmd).toEqual({ command: "npm", args: ["run", "dev"], cwd: "/pkg" });
   });
 
+  it("writes the root-pid marker for a remote agent pane (#447)", () => {
+    const cmd = resolveSessionCommand(
+      { agentId: "claude", folder: "/repo", remoteHost: "box" },
+      session({ kind: "agent" }),
+      undefined,
+    );
+    expect(decodeRemoteScript(cmd)).toContain('echo $$ > "$HOME/.atelier/pid/s1_0.pid"');
+  });
+
+  it("writes the root-pid marker for a remote terminal pane (#447)", () => {
+    const cmd = resolveSessionCommand(
+      { agentId: "claude", folder: "/repo", remoteHost: "box" },
+      session({ kind: "terminal" }),
+      undefined,
+    );
+    expect(decodeRemoteScript(cmd)).toContain('echo $$ > "$HOME/.atelier/pid/s1_0.pid"');
+  });
+
+  it("does not write a root-pid marker for a local agent pane", () => {
+    const cmd = resolveSessionCommand(ws, session({ kind: "agent" }), undefined);
+    expect(cmd.args.join(" ")).not.toContain("echo $$");
+  });
+
+  it("does not write a root-pid marker for a remote script pane (no launch script to write it into)", () => {
+    const cmd = resolveSessionCommand(
+      { agentId: "claude", folder: "/repo", remoteHost: "box" },
+      session({ kind: "script", scriptCommand: "npm", scriptArgs: ["run", "dev"], scriptCwd: "/pkg" }),
+      undefined,
+    );
+    expect(cmd).toEqual({ command: "npm", args: ["run", "dev"], cwd: "/pkg" });
+  });
+
+  it("does not write a root-pid marker for a remote log pane (no launch script to write it into)", () => {
+    const cmd = resolveSessionCommand(
+      { agentId: "claude", folder: "/repo", remoteHost: "box" },
+      session({ kind: "log", logCommand: "pwsh.exe", logArgs: ["-Command", "tail -f build.log"], logCwd: "/repo" }),
+      undefined,
+    );
+    expect(cmd).toEqual({ command: "pwsh.exe", args: ["-Command", "tail -f build.log"], cwd: "/repo" });
+  });
+
   it("does not rebuild a local script pane's invocation (no staleness problem to fix)", () => {
     const cmd = resolveSessionCommand(
       ws,
