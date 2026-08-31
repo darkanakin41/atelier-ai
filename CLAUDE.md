@@ -61,14 +61,15 @@ All UI components are organised by Atomic Design level:
 ```
 apps/desktop/src/components/atoms/       # Smallest indivisible UI primitives — ShadCN primitives (button, dialog, tabs, …),
                                          #   StatusDot, Chip, Eyebrow, IconButton
-apps/desktop/src/components/molecules/   # Small compositions of atoms — ActivityPill, SessionStatusBadge,
-                                         #   StatCard, PermissionList
-apps/desktop/src/components/organisms/   # Larger self-contained sections — SessionRow, ClaudeMdEditor,
-                                         #   CommandPalette, Header, Sidebar, PermissionGate, charts/*
-apps/desktop/src/components/templates/   # Page-level layouts with named slots — AppShell
+apps/desktop/src/components/molecules/   # Small compositions of atoms — StatCard, Breadcrumb,
+                                         #   SegmentedControl, ToggleRow
+apps/desktop/src/components/organisms/   # Larger self-contained sections — CommandPalette, Dashboard,
+                                         #   PermissionGate, FileExplorer, SettingsScreen
 ```
 
-`apps/desktop/src/components/ui/` holds ShadCN compound primitives (button, context-menu, dialog, input, label, select, sonner, tabs); these follow ShadCN's own conventions and are exempt from the one-component-per-file rule. There are no `src/components/layout/`, `src/components/charts/`, or `src/components/icons/` folders — everything else has been migrated to Atomic Design levels.
+`apps/desktop/src/components/ui/` holds ShadCN compound primitives (button, context-menu, dialog, input, label, select, sonner, tabs); these follow ShadCN's own conventions and are exempt from the one-component-per-file rule. There is no `templates/` folder — no page-level layout with named slots (e.g. an `AppShell`) currently exists — and there are no `src/components/layout/`, `src/components/charts/`, or `src/components/icons/` folders. If a template-shaped component is ever introduced, create `templates/` for it then.
+
+**Known exception:** a handful of components — `RemoteFolderPicker.tsx`, `SessionPane.tsx`, `Sidebar.tsx`, `Terminal.tsx`, `WorkspacePanel.tsx` — live directly under `apps/desktop/src/components/`, not in any Atomic Design folder. These predate the Atomic Design migration; new components should still go into `atoms/`, `molecules/`, or `organisms/` per the decision guide below rather than the repo root.
 
 Decision guide:
 - Renders raw HTML / a single visual element with no internal composition → **atom**
