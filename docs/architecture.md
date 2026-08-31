@@ -278,7 +278,13 @@ Local:  notify watcher (commands/status_watch.rs) → status-event Tauri event �
 Remote: 1 s SSH poll                              → status-event Tauri event → usePtySession.onEvent
 ```
 
-Both paths feed the same `onEvent → applySessionEvent → reduceStatus` pipeline already used by `classifyScreen`. When `ensure_status_integration` succeeds for a session, `classifyScreen` is skipped — the hook/plugin source is authoritative. If the install fails, `classifyScreen` is the fallback for Claude only; OpenCode (and any future non-Claude agent) never runs it, since it's tuned to Claude's exact TUI rendering.
+Both paths feed the same `onEvent → applySessionEvent → reduceStatus` pipeline already used by `classifyScreen`. If `ensure_status_integration` fails, `classifyScreen` becomes the full fallback transport for Claude only (`reclassify` in `usePtySession.ts`, driving `working`/`blocked`/`done`) — OpenCode (and any future non-Claude agent) never runs it, since it's tuned to Claude's exact TUI rendering.
+
+When `ensure_status_integration` succeeds (the deterministic hook path), `classifyScreen` doesn't stop running — it steps down from primary transport to an always-on **backstop** (`reclassifyBackstop`), corroborating in one direction only:
+- **Into/out of `blocked`.** Claude's Notification hook only fires for certain idle/background subtypes — an inline interactive Yes/No permission prompt never triggers it at all, and resolving one isn't a new turn either (no `UserPromptSubmit`/`Stop`), so hooks alone would leave a session stuck. The backstop reads the same live-blocked-form/prompt-shape classification and emits `blocked`/`started` for these hook-invisible transitions.
+- **Toward `working`.** `Stop` fires when the root turn returns, but is blind to anything that outlives it — a dispatched subagent, a `run_in_background` shell, a background Workflow. `classifyScreen`'s spinner/interrupt-chrome/`"N shell(s)/local agent(s) still running"`/`"waiting for N background agent(s) to finish"` detection keeps reading `working` for as long as any of that is visibly still going, and the backstop corroborates toward `started` regardless of what the hook path last reported. A false `working` read here has no self-correction path (only hooks emit `done` for a deterministic session) — the corroboration branch refuses to trust one until at least one real byte has arrived from the live process, so it can never be pinned by a stale replayed screen at mount time.
+
+It never declares `done` itself — that stays exclusively hook-owned for a deterministic session; a passive `classifyScreen` reading of `done` that isn't an exit-from-blocked is a no-op.
 
 ### Notifications
 
