@@ -29,6 +29,11 @@ pub struct PtySession {
     // the reader thread reap) the process even while it sits in `child.wait()`.
     pub killer: Box<dyn ChildKiller + Send + Sync>,
     pub generation: u64,
+    // The spawned shell's own PID, root of the ppid chain background-shell
+    // detection walks (see commands::process_tree) — None on the rare platform
+    // where portable-pty can't report it, in which case detection just finds no
+    // descendants rather than erroring.
+    pub pid: Option<u32>,
     // Swappable so a frontend pane that was unmounted (workspace backgrounded,
     // not closed) can reattach a fresh Channel via `pty_attach` — the reader
     // thread below always sends through whatever channel is currently here
@@ -54,6 +59,12 @@ impl PtyMap {
     // PTY command must not wedge every other pane's session ops.
     fn lock(&self) -> MutexGuard<'_, PtyMapInner> {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    // Used by commands::process_tree to root its ppid-chain walk at this
+    // session's own spawned PID.
+    pub fn pid_for(&self, id: &str) -> Option<u32> {
+        self.lock().sessions.get(id).and_then(|s| s.pid)
     }
 }
 
@@ -176,6 +187,7 @@ pub fn pty_start(
     let mut child = pair.slave.spawn_command(cmd).map_err(|e| e.to_string())?;
     drop(pair.slave);
 
+    let pid = child.process_id();
     let killer = child.clone_killer();
 
     let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
@@ -189,6 +201,7 @@ pub fn pty_start(
         master: Arc::new(Mutex::new(pair.master)),
         killer,
         generation,
+        pid,
         channel,
     };
 

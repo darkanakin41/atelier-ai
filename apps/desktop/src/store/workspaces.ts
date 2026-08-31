@@ -12,7 +12,14 @@ import { useSettings } from "./settings";
 import { revealWorkspacePanelTab } from "@/lib/workspacePanelTab";
 import { useProjects } from "./projects";
 import { projectLabel } from "@/lib/workspaceGroups";
-import { reduceStatus, countByStatus, type SessionEvent } from "@/lib/sessionStatus";
+import {
+  reduceStatus,
+  countByStatus,
+  addBackgroundSource,
+  removeBackgroundSource,
+  type BackgroundSource,
+  type SessionEvent,
+} from "@/lib/sessionStatus";
 import { TRIGGERS } from "@/lib/notifications";
 import { toBlueprint, rehydrate, migrateBlueprint, type RestorableLayout } from "@/lib/sessionRestore";
 import { ptyIdFor, type Session, type SplitDirection, type WorkspaceLayout, type PaneNode, type DropZone, type PaneCommandSpec } from "@/lib/workspaceTypes";
@@ -336,6 +343,12 @@ type State = {
   restoreSessionsUnread: (pairs: { workspaceId: string; sessionId: string }[]) => void;
   updateLiveCwd: (workspaceId: string, sessionId: string, cwd: string) => void;
   markShellReady: (workspaceId: string, sessionId: string) => void;
+  setSessionBackgroundActivity: (
+    workspaceId: string,
+    sessionId: string,
+    source: BackgroundSource,
+    present: boolean,
+  ) => void;
   renameSession: (workspaceId: string, sessionId: string, name: string) => void;
   applyDerivedTitle: (workspaceId: string, sessionId: string, title: string) => void;
   resetSession: (workspaceId: string, sessionId: string) => void;
@@ -1220,6 +1233,24 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
     });
   },
 
+  setSessionBackgroundActivity: (workspaceId, sessionId, source, present) => {
+    // Runtime-only, like updateLiveCwd/markShellReady — not persisted to the
+    // restore blueprint. addBackgroundSource/removeBackgroundSource return the
+    // same array reference on a no-op, so replaceSession's identity check
+    // below skips a re-render when a detector reports no change.
+    set((s) => {
+      const layout = s.layouts[workspaceId];
+      if (!layout || !layout.root) return s;
+      const root = replaceSession(layout.root, sessionId, (sess) => {
+        const current = sess.backgroundActivity ?? [];
+        const next = present ? addBackgroundSource(current, source) : removeBackgroundSource(current, source);
+        return next === current ? sess : { ...sess, backgroundActivity: next };
+      });
+      if (root === layout.root) return s;
+      return { layouts: { ...s.layouts, [workspaceId]: { ...layout, root } } };
+    });
+  },
+
   renameSession: (workspaceId, sessionId, name) => {
     let nextLayouts: Record<string, WorkspaceLayout> | undefined;
     set((s) => {
@@ -1265,6 +1296,10 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
         epoch: (sess.epoch ?? 0) + 1,
         status: "working" as const,
         unread: false,
+        // The pre-reset pty (and anything tracked under it, e.g. background-
+        // shell detection) is gone — a stale "shell" source must not survive
+        // onto the fresh epoch's session.
+        backgroundActivity: undefined,
         claudeSessionId: sess.kind === "agent" ? crypto.randomUUID() : sess.claudeSessionId,
         claudeSessionStarted: undefined,
         agentSessionStarted: undefined,

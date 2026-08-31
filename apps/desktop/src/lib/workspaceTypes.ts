@@ -1,10 +1,15 @@
-import type { SessionStatus } from "@/lib/sessionStatus";
+import type { BackgroundSource, SessionStatus } from "@/lib/sessionStatus";
 import type { LaunchOptions } from "@/lib/agents";
 
 export type Session = {
   sessionId: string;
   kind: "agent" | "terminal" | "script" | "file" | "log";
   status: SessionStatus;
+  // Background activity detected for this session (subagents, background
+  // shells, workflows, monitors, artifact watches), independent of `status`.
+  // Runtime-only — not persisted to the restore blueprint (a restart has no
+  // live processes/subscriptions to report yet).
+  backgroundActivity?: BackgroundSource[];
   flagged?: boolean; // persisted to the restore blueprint; cleared as undefined (not false) to keep blueprints clean
   muted?: boolean; // persisted to the restore blueprint; cleared as undefined (not false) to keep blueprints clean
   handoffNote?: string; // persisted to the restore blueprint; cleared as undefined (not "") to keep blueprints clean

@@ -172,6 +172,7 @@ pub fn run() {
             commands::pty::pty_write,
             commands::pty::pty_resize,
             commands::pty::pty_kill,
+            commands::process_tree::pty_background_children,
             commands::agents::check_agent_binary,
             commands::system::get_hostname,
             commands::system::is_port_listening,

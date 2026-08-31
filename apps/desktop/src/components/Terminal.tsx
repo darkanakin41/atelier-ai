@@ -478,6 +478,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     env,
     stdin,
     workspaceId,
+    sessionId,
     scrollbackId,
     agentId,
     remoteHost,
