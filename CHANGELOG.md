@@ -1,3 +1,17 @@
+## [2.30.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.29.0...v2.30.0) (2026-08-31)
+
+### Features
+
+* **desktop:** detect remote background shells over SSH ControlMaster ([8b8f4a6](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/8b8f4a63caf9a26798e6222945807086fdbc63a6))
+
+### Bug Fixes
+
+* **desktop:** surface the likely question text when PermissionGate can't parse options ([610e1ec](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/610e1ec41a6ca7ca596ad3fb53543aff8e1a09bf))
+
+### Documentation
+
+* **changelog:** sync v2.29.0 [skip ci] ([e199872](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/e1998722897acdca56baaa5f8c9cd33fb46640b5))
+
 ## [2.29.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.28.0...v2.29.0) (2026-08-31)
 
 ### Features
