@@ -1,3 +1,13 @@
+## [2.24.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.23.7...v2.24.0) (2026-08-31)
+
+### Features
+
+* **desktop:** wire SubagentStop hook and log subagent start/stop events ([d306e3e](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/d306e3e1133b0344d9883c293389e4d02ed800a1))
+
+### Documentation
+
+* **changelog:** sync v2.23.7 [skip ci] ([a25537e](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/a25537e9d9d1f2399d0517c3dd47b0ba1fc1ab06))
+
 ## [2.23.7](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.23.6...v2.23.7) (2026-08-31)
 
 ### Bug Fixes
