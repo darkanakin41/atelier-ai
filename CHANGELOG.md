@@ -1,3 +1,13 @@
+## [2.23.7](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.23.6...v2.23.7) (2026-08-31)
+
+### Bug Fixes
+
+* **desktop:** make font-mono mean machine data, not decoration ([6c4758e](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/6c4758e1498d6fe926cfd9fe0c9eb78c22d82ed0))
+
+### Documentation
+
+* **changelog:** sync v2.23.6 [skip ci] ([736fd25](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/736fd253667017295615cbc9c58a0e2bdf7863dc))
+
 ## [2.23.6](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.23.5...v2.23.6) (2026-08-31)
 
 ### Bug Fixes
