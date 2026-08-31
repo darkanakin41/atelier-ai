@@ -124,7 +124,7 @@ describe("resolveSessionCommand", () => {
       session({ kind: "agent" }),
       undefined,
     );
-    expect(decodeRemoteScript(cmd.args[cmd.args.length - 1])).toContain("export FOO='bar'; ");
+    expect(decodeRemoteScript(cmd)).toContain("export FOO='bar'; ");
   });
 
   it("forwards env into the remote script for a remote terminal pane (#416)", () => {
@@ -133,6 +133,71 @@ describe("resolveSessionCommand", () => {
       session({ kind: "terminal" }),
       undefined,
     );
-    expect(decodeRemoteScript(cmd.args[cmd.args.length - 1])).toContain("export FOO='bar'; ");
+    expect(decodeRemoteScript(cmd)).toContain("export FOO='bar'; ");
+  });
+
+  it("rebuilds a remote script pane's invocation from current env instead of replaying stored scriptArgs (#422)", () => {
+    const stale = session({
+      kind: "script",
+      name: "build",
+      scriptCommand: "ssh",
+      scriptArgs: ["stale", "args", "baked", "with", "old", "env"],
+      scriptInvocation: "npm run build",
+      scriptFolder: "/repo",
+    });
+    const cmd = resolveSessionCommand(
+      { agentId: "claude", folder: "/repo", remoteHost: "box", env: { FOO: "fresh" } },
+      stale,
+      undefined,
+    );
+    expect(cmd.command).toBe("ssh");
+    expect(cmd.args).not.toEqual(["stale", "args", "baked", "with", "old", "env"]);
+    expect(decodeRemoteScript(cmd)).toContain("export FOO='fresh'; ");
+    expect(decodeRemoteScript(cmd)).toContain("npm run build");
+  });
+
+  it("rebuilds a remote log pane's invocation from current env instead of replaying stored logArgs (#422)", () => {
+    const stale = session({
+      kind: "log",
+      name: "tail -f build.log",
+      logCommand: "ssh",
+      logArgs: ["stale", "args", "baked", "with", "old", "env"],
+      logInvocation: "tail -f build.log",
+      logFolder: "/repo",
+    });
+    const cmd = resolveSessionCommand(
+      { agentId: "claude", folder: "/repo", remoteHost: "box", env: { FOO: "fresh" } },
+      stale,
+      undefined,
+    );
+    expect(cmd.command).toBe("ssh");
+    expect(cmd.args).not.toEqual(["stale", "args", "baked", "with", "old", "env"]);
+    expect(decodeRemoteScript(cmd)).toContain("export FOO='fresh'; ");
+    expect(decodeRemoteScript(cmd)).toContain("tail -f build.log");
+  });
+
+  it("replays the stored spec verbatim for a remote script/log pane with no persisted invocation (pre-#422 blueprint)", () => {
+    const cmd = resolveSessionCommand(
+      { agentId: "claude", folder: "/repo", remoteHost: "box", env: { FOO: "fresh" } },
+      session({ kind: "script", scriptCommand: "npm", scriptArgs: ["run", "dev"], scriptCwd: "/pkg" }),
+      undefined,
+    );
+    expect(cmd).toEqual({ command: "npm", args: ["run", "dev"], cwd: "/pkg" });
+  });
+
+  it("does not rebuild a local script pane's invocation (no staleness problem to fix)", () => {
+    const cmd = resolveSessionCommand(
+      ws,
+      session({
+        kind: "script",
+        scriptCommand: "npm",
+        scriptArgs: ["run", "dev"],
+        scriptCwd: "/pkg",
+        scriptInvocation: "npm run dev",
+        scriptFolder: "/pkg",
+      }),
+      undefined,
+    );
+    expect(cmd).toEqual({ command: "npm", args: ["run", "dev"], cwd: "/pkg" });
   });
 });

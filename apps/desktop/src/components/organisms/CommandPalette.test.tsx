@@ -1401,10 +1401,10 @@ describe("CommandPalette", () => {
       expect(spec.cwd).toBeUndefined();
       expect(spec.args).toContain("myhost");
       const scriptArg = spec.args[spec.args.length - 1] as string;
-      expect(scriptArg).not.toContain("/home/user/project");
-      const b64 = /echo (\S+) \| base64 -d/.exec(scriptArg)?.[1];
-      expect(b64).toBeDefined();
-      expect(Buffer.from(b64!, "base64").toString("utf8")).toBe("cd '/home/user/project' && npm run build");
+      // The remote command itself is a fixed, secret-free reader — the script
+      // (including the folder) travels via stdin instead of argv.
+      expect(scriptArg).toBe("bash -s");
+      expect(spec.stdin).toBe("cd '/home/user/project' && exec \"$SHELL\" -l -i\nnpm run build\n");
     });
 
     it("forwards workspace/project env into a remote script run (#416)", async () => {
@@ -1424,12 +1424,9 @@ describe("CommandPalette", () => {
       fireEvent.click(screen.getByText("build"));
 
       const [, spec] = mockState.runScript.mock.calls[0];
-      const scriptArg = spec.args[spec.args.length - 1] as string;
-      const b64 = /echo (\S+) \| base64 -d/.exec(scriptArg)?.[1];
-      const decoded = Buffer.from(b64!, "base64").toString("utf8");
-      expect(decoded).toContain("export FROM_PROJECT='x'; ");
-      expect(decoded).toContain("export FOO='bar'; ");
-      expect(decoded).toContain("npm run build");
+      expect(spec.stdin).toContain("export FROM_PROJECT='x'; ");
+      expect(spec.stdin).toContain("export FOO='bar'; ");
+      expect(spec.stdin).toContain("npm run build");
     });
 
     it("falls back to an empty scripts list when the npm-scripts fetch fails", async () => {

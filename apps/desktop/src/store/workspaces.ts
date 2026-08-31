@@ -944,6 +944,8 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
         scriptCommand: spec.command,
         scriptArgs: spec.args,
         scriptCwd: spec.cwd,
+        scriptInvocation: spec.invocation,
+        scriptFolder: spec.folder,
       };
       const root = appendRootSplit(layout.root, "vertical", session, 0.3);
       nextWorkspaces = s.workspaces.map((w) =>
@@ -970,6 +972,8 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
         logCommand: spec.command,
         logArgs: spec.args,
         logCwd: spec.cwd,
+        logInvocation: spec.invocation,
+        logFolder: spec.folder,
       };
       const root = appendRootSplit(layout.root, "vertical", session, 0.3);
       nextWorkspaces = s.workspaces.map((w) =>

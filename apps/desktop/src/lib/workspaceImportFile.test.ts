@@ -107,6 +107,32 @@ describe("parseWorkspaceImportFile", () => {
     expect(result.data.env).toBeUndefined();
   });
 
+  it("reports env keys that aren't valid shell identifiers when the import targets a remote host (#422)", () => {
+    const result = parseWorkspaceImportFile(
+      JSON.stringify({
+        version: 1,
+        name: "WS",
+        folder: "/tmp",
+        agentId: "claude",
+        remoteHost: "myhost",
+        env: { "FOO BAR": "x", OK: "yes" },
+      }),
+    );
+    if (!result.ok) throw new Error("expected success");
+    expect(result.droppedInvalidEnvKeys).toEqual(["FOO BAR"]);
+    // Still kept on the data (same as before) — only the injection point
+    // (remoteEnvExports) actually drops it; this just surfaces it up front.
+    expect(result.data.env).toEqual({ "FOO BAR": "x", OK: "yes" });
+  });
+
+  it("reports no invalid env keys for a local (non-remote) import", () => {
+    const result = parseWorkspaceImportFile(
+      JSON.stringify({ version: 1, name: "WS", folder: "/tmp", agentId: "claude", env: { "FOO BAR": "x" } }),
+    );
+    if (!result.ok) throw new Error("expected success");
+    expect(result.droppedInvalidEnvKeys).toEqual([]);
+  });
+
   it("passes through remoteHost, setup, and run when present", () => {
     const result = parseWorkspaceImportFile(
       JSON.stringify({

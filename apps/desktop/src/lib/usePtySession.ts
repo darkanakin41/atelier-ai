@@ -51,6 +51,10 @@ type Options = {
   args: string[];
   cwd?: string;
   env?: Record<string, string>;
+  /** Written to the spawned process's stdin right after pty_start resolves —
+   * how a remote ssh session receives its script instead of via argv (issue
+   * #422). Never set for a local command. */
+  stdin?: string;
   workspaceId?: string;
   /** Local scrollback persistence key — replayed on mount, appended to as output arrives. */
   scrollbackId?: string;
@@ -422,6 +426,10 @@ export function usePtySession(
           onData,
         );
         if (disposed) return;
+        // The remote script/env-exports/launch line travel as stdin, not argv
+        // (see agents.ts's remoteBashScript) — write it now, right after the
+        // child starts reading, the same way user keystrokes are forwarded.
+        if (options.stdin) tauriTransport.write(ptySessionId, options.stdin);
         onConnected();
       } catch (err) {
         term.writeln(`\r\n[failed to start pty: ${String(err)}]`);

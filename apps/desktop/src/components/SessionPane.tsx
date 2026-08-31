@@ -40,6 +40,7 @@ type Props = {
   args: string[];
   cwd?: string;
   env?: Record<string, string>;
+  stdin?: string;
   agentId: AgentId;
   remoteHost?: string;
   statusPath?: string;
@@ -76,6 +77,7 @@ export const SessionPane = memo(function SessionPane({
   args,
   cwd,
   env,
+  stdin,
   agentId,
   remoteHost,
   statusPath,
@@ -584,6 +586,7 @@ export const SessionPane = memo(function SessionPane({
             args={args}
             cwd={cwd}
             env={env}
+            stdin={stdin}
             agentId={agentId}
             label={label}
             remoteHost={remoteHost}

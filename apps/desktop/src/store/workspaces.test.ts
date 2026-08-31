@@ -1097,6 +1097,22 @@ describe("tree layout actions", () => {
     expect(leaf.session.scriptCwd).toBe("/repo");
   });
 
+  it("runScript carries a remote invocation/folder onto the session for later rebuilding (#422)", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().runScript(id, {
+      name: "dev",
+      command: "ssh",
+      args: ["-t", "host", "bash -s"],
+      cwd: undefined,
+      stdin: "export FOO='bar'; cd '/repo' && npm run dev\n",
+      invocation: "npm run dev",
+      folder: "/repo",
+    });
+    const leaf = leavesOf(id)[0];
+    expect(leaf.session.scriptInvocation).toBe("npm run dev");
+    expect(leaf.session.scriptFolder).toBe("/repo");
+  });
+
   it("runScript splits the whole root, not the focused leaf", () => {
     const id = seedActiveWorkspace();
     useWorkspaces.getState().addSession(id); // seed an existing agent pane, focused
@@ -1173,6 +1189,22 @@ describe("tree layout actions", () => {
     expect(leaf.session.logCommand).toBe("pwsh.exe");
     expect(leaf.session.logArgs).toEqual(["-Command", "tail -f build.log"]);
     expect(leaf.session.logCwd).toBe("/repo");
+  });
+
+  it("addLogSession carries a remote invocation/folder onto the session for later rebuilding (#422)", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addLogSession(id, {
+      name: "tail",
+      command: "ssh",
+      args: ["-t", "host", "bash -s"],
+      cwd: undefined,
+      stdin: "export FOO='bar'; cd '/repo' && tail -f build.log\n",
+      invocation: "tail -f build.log",
+      folder: "/repo",
+    });
+    const leaf = leavesOf(id)[0];
+    expect(leaf.session.logInvocation).toBe("tail -f build.log");
+    expect(leaf.session.logFolder).toBe("/repo");
   });
 
   it("addLogSession splits the whole root, not the focused leaf, and focuses the new pane", () => {

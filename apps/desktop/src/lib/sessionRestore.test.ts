@@ -279,4 +279,22 @@ describe("sessionRestore tree blueprints", () => {
     expect((root as LeafNode).session.logArgs).toBeUndefined();
     expect((root as LeafNode).session.logCwd).toBeUndefined();
   });
+
+  it("round-trips logInvocation/logFolder through blueprint + rehydrate (#422)", () => {
+    const session = makeLeaf({
+      sessionId: "s1",
+      kind: "log",
+      status: "working",
+      logCommand: "ssh",
+      logArgs: ["-t", "host", "bash -s"],
+      logInvocation: "tail -f build.log",
+      logFolder: "/repo",
+    });
+    const layout: WorkspaceLayout = { root: session, activeSessionId: "s1" };
+
+    const { root } = rehydrate(toBlueprint(layout));
+
+    expect((root as LeafNode).session.logInvocation).toBe("tail -f build.log");
+    expect((root as LeafNode).session.logFolder).toBe("/repo");
+  });
 });

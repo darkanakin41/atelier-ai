@@ -28,6 +28,11 @@ export function ImportWorkspaceButton({ projectId }: Props) {
         toast.error("Could not import workspace", { description: result.error });
         return;
       }
+      if (result.droppedInvalidEnvKeys.length > 0) {
+        toast.warning("Dropped invalid environment variable name(s) for the remote host", {
+          description: result.droppedInvalidEnvKeys.join(", "),
+        });
+      }
       const { name, folder, agentId, remoteHost, env, setup, run } = result.data;
       const id = await create({ name, folder, agentId, remoteHost, projectId, env, setup, run });
       openWorkspace(id);

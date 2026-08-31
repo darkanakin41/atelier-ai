@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { AGENTS, agentBinaryName, buildCommand, buildSshWrapArgs, buildTerminalCommand, remoteEnvExports, remotePathArg, resolveLaunchOptions, PWSH_OSC_PROLOGUE } from "./agents";
+import { AGENTS, agentBinaryName, buildCommand, buildSshWrapArgs, buildTerminalCommand, remoteBashScript, remoteEnvExports, remotePathArg, resolveLaunchOptions, PWSH_OSC_PROLOGUE } from "./agents";
 import { decodeRemoteScript } from "@/test/decodeRemoteScript";
 
 // Every local -Command string is prefixed with the OSC marker prologue (see
@@ -76,22 +76,25 @@ describe("buildCommand", () => {
   });
 
   describe("remote workspace", () => {
-    it("runs the agent through the user's interactive login shell so rc files (ssh-agent) are sourced", () => {
+    it("runs a fixed, secret-free ssh remote command and delivers the script via stdin", () => {
       const result = buildCommand("claude", "/home/user/project", "myserver");
       expect(result.command).toBe("ssh");
       expect(result.args[0]).toBe("-t");
       expect(result.args[5]).toBe("--");
       expect(result.args[6]).toBe("myserver");
+      // The remote command is a fixed, secret-free string — the script (env
+      // exports, cd, launch line) never touches argv/ps.
+      expect(result.args[7]).toBe("bash -s");
       // -l -i so an rc file like ~/.zshrc — where ssh-agent is registered — is
-      // sourced, unlike a non-interactive `bash -l -c` which never reads it.
-      expect(result.args[7]).toContain('exec "$SHELL" -l -i -c');
-      expect(decodeRemoteScript(result.args[7])).toContain("claude");
+      // sourced, unlike a plain `bash -s` which never reads it.
+      expect(decodeRemoteScript(result)).toContain('exec "$SHELL" -l -i');
+      expect(decodeRemoteScript(result)).toContain("claude");
       expect(result.cwd).toBeUndefined();
     });
 
     it("includes the OSC marker prologue before the agent line", () => {
       const result = buildCommand("claude", "/home/user/project", "myserver");
-      const decoded = decodeRemoteScript(result.args[7]);
+      const decoded = decodeRemoteScript(result);
       expect(decoded).toContain("777;ready");
       expect(decoded).toContain("PROMPT_COMMAND");
       expect(decoded.indexOf("777;ready")).toBeLessThan(decoded.indexOf("claude"));
@@ -116,39 +119,39 @@ describe("buildCommand", () => {
 
     it("wraps folder in single quotes", () => {
       const result = buildCommand("claude", "/home/user/my project", "myserver");
-      expect(decodeRemoteScript(result.args[7])).toContain("cd '/home/user/my project'");
+      expect(decodeRemoteScript(result)).toContain("cd '/home/user/my project'");
     });
 
     it("escapes single quotes in folder path", () => {
       const result = buildCommand("claude", "/home/user/it's here", "myserver");
-      expect(decodeRemoteScript(result.args[7])).toContain("cd '/home/user/it'\\''s here'");
+      expect(decodeRemoteScript(result)).toContain("cd '/home/user/it'\\''s here'");
     });
 
-    it("neutralizes outer-quote-breaking metacharacters in folder via base64", () => {
+    it("neutralizes outer-quote-breaking metacharacters in folder via single-quoting", () => {
       const result = buildCommand("claude", '/home/user/$(touch pwned)"`', "myserver");
-      expect(decodeRemoteScript(result.args[7])).toContain('cd \'/home/user/$(touch pwned)"`\'');
+      expect(decodeRemoteScript(result)).toContain('cd \'/home/user/$(touch pwned)"`\'');
     });
 
-    it("round-trips a non-ASCII folder path through utf8 base64", () => {
+    it("round-trips a non-ASCII folder path through stdin", () => {
       const result = buildCommand("claude", "/home/プロジェクト/café", "myserver");
-      expect(() => decodeRemoteScript(result.args[7])).not.toThrow();
-      expect(decodeRemoteScript(result.args[7])).toContain("cd '/home/プロジェクト/café'");
+      expect(() => decodeRemoteScript(result)).not.toThrow();
+      expect(decodeRemoteScript(result)).toContain("cd '/home/プロジェクト/café'");
     });
 
     it("expands a tilde-relative folder via $HOME instead of quoting it literally", () => {
       const result = buildCommand("claude", "~/projects/api", "myserver");
-      expect(decodeRemoteScript(result.args[7])).toContain("cd \"$HOME\"/'projects/api'");
+      expect(decodeRemoteScript(result)).toContain("cd \"$HOME\"/'projects/api'");
     });
 
     it("injects ATELIER_STATUS_FILE export into the remote script when statusPath given", () => {
       const result = buildCommand("claude", "/srv/app", "myhost", "$HOME/.atelier/status/s1_0.jsonl");
-      const decoded = decodeRemoteScript(result.args[7]);
+      const decoded = decodeRemoteScript(result);
       expect(decoded).toContain("export ATELIER_STATUS_FILE=$HOME/.atelier/status/s1_0.jsonl");
       expect(decoded).toContain("$HOME"); // not single-quoted
     });
 
     it("omits the export when no statusPath", () => {
-      const decoded = decodeRemoteScript(buildCommand("claude", "/srv/app", "myhost").args[7]);
+      const decoded = decodeRemoteScript(buildCommand("claude", "/srv/app", "myhost"));
       expect(decoded).not.toContain("ATELIER_STATUS_FILE");
     });
 
@@ -164,7 +167,7 @@ describe("buildCommand", () => {
         undefined,
         { FOO: "bar", API_KEY: "it's a secret" },
       );
-      const decoded = decodeRemoteScript(result.args[7]);
+      const decoded = decodeRemoteScript(result);
       expect(decoded).toContain("export FOO='bar'; ");
       expect(decoded).toContain("export API_KEY='it'\\''s a secret'; ");
       expect(decoded.indexOf("export FOO")).toBeLessThan(decoded.indexOf("cd "));
@@ -182,7 +185,7 @@ describe("buildCommand", () => {
         undefined,
         { "FOO; rm -rf ~": "bar", OK: "yes" },
       );
-      const decoded = decodeRemoteScript(result.args[7]);
+      const decoded = decodeRemoteScript(result);
       expect(decoded).not.toContain("rm -rf");
       expect(decoded).toContain("export OK='yes'; ");
     });
@@ -199,7 +202,7 @@ describe("buildCommand", () => {
         undefined,
         { FOO: "bar" },
       );
-      const decoded = decodeRemoteScript(result.args[7]);
+      const decoded = decodeRemoteScript(result);
       expect(decoded.indexOf("export FOO")).toBeLessThan(decoded.indexOf("ATELIER_STATUS_FILE"));
     });
 
@@ -236,22 +239,22 @@ describe("launch options", () => {
 
   it("remote: flags are appended to claude inside the decoded script", () => {
     const result = buildCommand("claude", "/srv", "host", undefined, { model: "sonnet", planMode: true });
-    expect(decodeRemoteScript(result.args[7])).toContain("claude --model 'sonnet' --permission-mode plan");
+    expect(decodeRemoteScript(result)).toContain("claude --model 'sonnet' --permission-mode plan");
   });
 
   it("remote: a custom model with metacharacters is single-quote-escaped", () => {
     const result = buildCommand("claude", "/srv", "host", undefined, { model: "my model; rm -rf" });
-    expect(decodeRemoteScript(result.args[7])).toContain("--model 'my model; rm -rf'");
+    expect(decodeRemoteScript(result)).toContain("--model 'my model; rm -rf'");
   });
 
   it("remote: single quotes inside a custom model are escaped", () => {
     const result = buildCommand("claude", "/srv", "host", undefined, { model: "it's" });
-    expect(decodeRemoteScript(result.args[7])).toContain("--model 'it'\\''s'");
+    expect(decodeRemoteScript(result)).toContain("--model 'it'\\''s'");
   });
 
-  it("remote: no options leaves the script ending in bare claude", () => {
-    const decoded = decodeRemoteScript(buildCommand("claude", "/srv", "host", undefined, {}).args[7]);
-    expect(decoded).toMatch(/&& claude$/);
+  it("remote: no options leaves the tail line (after the interactive shell handoff) as bare claude", () => {
+    const decoded = decodeRemoteScript(buildCommand("claude", "/srv", "host", undefined, {}));
+    expect(decoded).toMatch(/exec "\$SHELL" -l -i\nclaude\n$/);
   });
 
   it("local: a whitespace-only model produces no --model flag", () => {
@@ -303,13 +306,13 @@ describe("buildTerminalCommand", () => {
     expect(result.args[0]).toBe("-t");
     expect(result.args[5]).toBe("--");
     expect(result.args[6]).toBe("myserver");
-    expect(decodeRemoteScript(result.args[7])).toContain("exec");
+    expect(decodeRemoteScript(result)).toContain("exec");
     expect(result.cwd).toBeUndefined();
   });
 
   it("includes the OSC marker prologue before exec'ing the remote shell", () => {
     const result = buildTerminalCommand("/home/user/project", "myserver");
-    const decoded = decodeRemoteScript(result.args[7]);
+    const decoded = decodeRemoteScript(result);
     expect(decoded).toContain("777;ready");
     expect(decoded.indexOf("777;ready")).toBeLessThan(decoded.indexOf("exec"));
   });
@@ -333,27 +336,27 @@ describe("buildTerminalCommand", () => {
 
   it("escapes single quotes in remote folder path", () => {
     const result = buildTerminalCommand("/home/user/it's here", "myserver");
-    expect(decodeRemoteScript(result.args[7])).toContain("cd '/home/user/it'\\''s here'");
+    expect(decodeRemoteScript(result)).toContain("cd '/home/user/it'\\''s here'");
   });
 
-  it("neutralizes outer-quote-breaking metacharacters in folder via base64", () => {
+  it("neutralizes outer-quote-breaking metacharacters in folder via single-quoting", () => {
     const result = buildTerminalCommand('/home/user/$(touch pwned)"`', "myserver");
-    expect(decodeRemoteScript(result.args[7])).toContain('cd \'/home/user/$(touch pwned)"`\'');
+    expect(decodeRemoteScript(result)).toContain('cd \'/home/user/$(touch pwned)"`\'');
   });
 
   it("expands a bare tilde folder via $HOME instead of quoting it literally", () => {
     const result = buildTerminalCommand("~", "myserver");
-    expect(decodeRemoteScript(result.args[7])).toContain('cd "$HOME"');
+    expect(decodeRemoteScript(result)).toContain('cd "$HOME"');
   });
 
   it("expands a tilde-relative folder via $HOME instead of quoting it literally", () => {
     const result = buildTerminalCommand("~/projects", "myserver");
-    expect(decodeRemoteScript(result.args[7])).toContain("cd \"$HOME\"/'projects'");
+    expect(decodeRemoteScript(result)).toContain("cd \"$HOME\"/'projects'");
   });
 
   it("injects env vars as export statements ahead of the cd (#416)", () => {
     const result = buildTerminalCommand("/home/user/project", "myserver", { FOO: "bar" });
-    const decoded = decodeRemoteScript(result.args[7]);
+    const decoded = decodeRemoteScript(result);
     expect(decoded).toContain("export FOO='bar'; ");
     expect(decoded.indexOf("export FOO")).toBeLessThan(decoded.indexOf("cd "));
   });
@@ -454,6 +457,31 @@ describe("buildSshWrapArgs", () => {
   });
 });
 
+describe("remoteBashScript", () => {
+  it("always returns a fixed, secret-free remote command", () => {
+    expect(remoteBashScript("export SECRET='x'").remoteCommand).toBe("bash -s");
+    expect(remoteBashScript("export SECRET='x'", true, "claude --model x").remoteCommand).toBe("bash -s");
+  });
+
+  it("returns the script unchanged (plus trailing newline) when non-interactive with no tail", () => {
+    expect(remoteBashScript("cd /srv && echo hi").stdin).toBe("cd /srv && echo hi\n");
+  });
+
+  it("hands off to the user's interactive login shell when interactive", () => {
+    expect(remoteBashScript("cd /srv", true).stdin).toBe('cd /srv && exec "$SHELL" -l -i\n');
+  });
+
+  it("appends a tail line for the interactive shell to read after the handoff", () => {
+    expect(remoteBashScript("cd /srv", true, "claude --model x").stdin).toBe(
+      'cd /srv && exec "$SHELL" -l -i\nclaude --model x\n',
+    );
+  });
+
+  it("appends a tail line even when not interactive", () => {
+    expect(remoteBashScript("cd /srv", false, "tail -f build.log").stdin).toBe("cd /srv\ntail -f build.log\n");
+  });
+});
+
 describe("buildCommand initial prompt", () => {
   it("appends a pwsh-double-quoted positional prompt to the local command", () => {
     const result = buildCommand("claude", "/p", undefined, undefined, undefined, "do the thing");
@@ -477,17 +505,17 @@ describe("buildCommand initial prompt", () => {
 
   it("appends a bash-single-quoted positional prompt to the remote command", () => {
     const result = buildCommand("claude", "/p", "host", undefined, undefined, "do it");
-    expect(decodeRemoteScript(result.args[7])).toContain("claude 'do it'");
+    expect(decodeRemoteScript(result)).toContain("claude 'do it'");
   });
 
   it("escapes single quotes in the remote prompt", () => {
     const result = buildCommand("claude", "/p", "host", undefined, undefined, "it's done");
-    expect(decodeRemoteScript(result.args[7])).toContain("claude 'it'\\''s done'");
+    expect(decodeRemoteScript(result)).toContain("claude 'it'\\''s done'");
   });
 
   it("leaves the command unchanged when no prompt is given", () => {
     expect(buildCommand("claude", "/p").args).toEqual(["-NoLogo", "-NoProfile", "-Command", wrapLocal("claude")]);
-    expect(decodeRemoteScript(buildCommand("claude", "/p", "host").args[7])).not.toContain("claude ''");
+    expect(decodeRemoteScript(buildCommand("claude", "/p", "host"))).not.toContain("claude ''");
   });
 
   it("treats a whitespace-only prompt as no prompt", () => {
@@ -504,7 +532,7 @@ describe("buildCommand initial prompt", () => {
   });
 
   it("flattens newlines in the remote prompt", () => {
-    const decoded = decodeRemoteScript(buildCommand("claude", "/p", "host", undefined, undefined, "a\nb").args[7]);
+    const decoded = decodeRemoteScript(buildCommand("claude", "/p", "host", undefined, undefined, "a\nb"));
     expect(decoded).toContain("claude 'a b'");
   });
 });
@@ -554,7 +582,7 @@ describe("buildCommand combinedContext (multi-root)", () => {
       undefined,
       "ctx",
     );
-    expect(decodeRemoteScript(result.args[7])).toContain("claude 'ctx  do the thing'");
+    expect(decodeRemoteScript(result)).toContain("claude 'ctx  do the thing'");
   });
 
   it("is unchanged (no combinedContext, no behavior change) when omitted — regression check for existing single-folder workspaces", () => {
@@ -589,10 +617,7 @@ describe("opencode agent", () => {
   it("remote: opencode launches through the same ssh path as claude", () => {
     const result = buildCommand("opencode", "/srv", "host", undefined, { model: "openai/gpt-5" });
     expect(result.command).toBe("ssh");
-    const decoded = new TextDecoder().decode(
-      Uint8Array.from(atob(result.args[7].match(/echo (\S+) \| base64 -d/)![1]), (c) => c.charCodeAt(0)),
-    );
-    expect(decoded).toContain("opencode tui --model 'openai/gpt-5'");
+    expect(decodeRemoteScript(result)).toContain("opencode tui --model 'openai/gpt-5'");
   });
 });
 
@@ -610,7 +635,7 @@ describe("codex agent", () => {
   it("remote: codex launches through the same ssh path as claude", () => {
     const result = buildCommand("codex", "/srv", "host");
     expect(result.command).toBe("ssh");
-    expect(decodeRemoteScript(result.args[7])).toContain("codex");
+    expect(decodeRemoteScript(result)).toContain("codex");
   });
 
   it("never adds --session-id/--resume for codex", () => {
@@ -641,7 +666,7 @@ describe("pi agent", () => {
   it("remote: pi launches through the same ssh path as claude", () => {
     const result = buildCommand("pi", "/srv", "host", undefined, { model: "openai/gpt-5" });
     expect(result.command).toBe("ssh");
-    expect(decodeRemoteScript(result.args[7])).toContain("pi --model 'openai/gpt-5'");
+    expect(decodeRemoteScript(result)).toContain("pi --model 'openai/gpt-5'");
   });
 
   it("has no supportsSessionResume (Claude-only assign/resume path doesn't apply)", () => {
@@ -700,7 +725,7 @@ describe("buildCommand claudeSession", () => {
       id: "33333333-3333-3333-3333-333333333333",
       resume: true,
     });
-    expect(decodeRemoteScript(result.args[7])).toContain(
+    expect(decodeRemoteScript(result)).toContain(
       "claude --resume '33333333-3333-3333-3333-333333333333'",
     );
   });

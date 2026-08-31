@@ -9,7 +9,8 @@ const openDialog = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: openDialog }));
 
 const toastError = vi.hoisted(() => vi.fn());
-vi.mock("sonner", () => ({ toast: { error: toastError } }));
+const toastWarning = vi.hoisted(() => vi.fn());
+vi.mock("sonner", () => ({ toast: { error: toastError, warning: toastWarning } }));
 
 const mockStore = vi.hoisted(() => ({
   create: vi.fn(() => Promise.resolve("new-id")),
@@ -30,6 +31,7 @@ beforeEach(() => {
   invoke.mockReset();
   openDialog.mockReset();
   toastError.mockReset();
+  toastWarning.mockReset();
   mockStore.create.mockReset().mockResolvedValue("new-id");
   mockStore.open.mockReset();
 });
@@ -142,6 +144,34 @@ describe("ImportWorkspaceButton", () => {
       projectId: "p1",
       env: undefined,
     });
+  });
+
+  it("warns about env keys that aren't valid shell identifiers for a remote import (#422)", async () => {
+    setFile(
+      JSON.stringify({
+        version: 1,
+        name: "WS",
+        folder: "/tmp",
+        agentId: "claude",
+        remoteHost: "myhost",
+        env: { "FOO BAR": "x", OK: "yes" },
+      }),
+    );
+    clickImport();
+    await waitFor(() => expect(mockStore.create).toHaveBeenCalled());
+    expect(toastWarning).toHaveBeenCalledWith(
+      expect.stringMatching(/invalid environment variable/i),
+      expect.objectContaining({ description: expect.stringContaining("FOO BAR") }),
+    );
+  });
+
+  it("does not warn when every env key is a valid shell identifier", async () => {
+    setFile(
+      JSON.stringify({ version: 1, name: "WS", folder: "/tmp", agentId: "claude", remoteHost: "myhost", env: { OK: "yes" } }),
+    );
+    clickImport();
+    await waitFor(() => expect(mockStore.create).toHaveBeenCalled());
+    expect(toastWarning).not.toHaveBeenCalled();
   });
 
   it("shows an error toast and does not open a workspace when the dialog or file read fails", async () => {

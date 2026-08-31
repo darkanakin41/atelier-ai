@@ -196,6 +196,11 @@ export function Dashboard({ onOpenProject, onOpenFolder, onAddSshHost }: Props) 
         confirmLabel: "Import",
       });
       if (!proceed) return;
+      if (result.droppedInvalidEnvKeys.length > 0) {
+        toast.warning("Dropped invalid environment variable name(s) for the remote host", {
+          description: result.droppedInvalidEnvKeys.join(", "),
+        });
+      }
       const projectId = await findOrCreateProjectByFolder(folder, agentId, remoteHost);
       const id = await createWorkspace({ name, folder, agentId, remoteHost, projectId, env, setup, run });
       openWorkspace(id);

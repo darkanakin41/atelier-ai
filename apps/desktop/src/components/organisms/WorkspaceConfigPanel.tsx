@@ -11,7 +11,7 @@ import { CONSOLE_ROW_DIVIDER, CONSOLE_ROW_TEXT } from "@/lib/consoleStyles";
 import { Eyebrow } from "@/components/atoms/Eyebrow";
 import { Chip } from "@/components/atoms/Chip";
 import { readAtelierConfig } from "@/lib/atelierConfig";
-import { rowsFromEnv, envFromRows, type EnvRow } from "@/lib/envRows";
+import { rowsFromEnv, envFromRows, invalidEnvKeys, type EnvRow } from "@/lib/envRows";
 import { resolveInheritedEnv } from "@/lib/resolveInheritedConfig";
 import { useWorkspaces } from "@/store/workspaces";
 import { useProjects } from "@/store/projects";
@@ -80,7 +80,10 @@ export function WorkspaceConfigPanel({ workspaceId, folder, remoteHost, onRun }:
 
   if (!workspace) return null;
 
+  const badEnvKeys = remoteHost ? invalidEnvKeys(envRows) : [];
+
   const handleSave = async () => {
+    if (badEnvKeys.length > 0) return;
     setSaving(true);
     setSaveError(null);
     try {
@@ -137,6 +140,11 @@ export function WorkspaceConfigPanel({ workspaceId, folder, remoteHost, onRun }:
                   </p>
                 )}
                 <EnvVarEditor rows={envRows} onChange={setEnvRows} />
+                {badEnvKeys.length > 0 && (
+                  <p className="font-mono text-micro text-destructive">
+                    Invalid for remote — must start with a letter or underscore, then letters/digits/underscores: {badEnvKeys.join(", ")}
+                  </p>
+                )}
                 {inheritedOnlyRows.map(([key, value]) => (
                   <div key={key} className="flex items-center gap-1.5">
                     <Chip tone="info">From project</Chip>
@@ -172,7 +180,7 @@ export function WorkspaceConfigPanel({ workspaceId, folder, remoteHost, onRun }:
                 <p className="font-mono text-micro text-destructive">{saveError}</p>
               )}
               <div className="flex gap-1.5">
-                <Button size="xs" onClick={() => void handleSave()} disabled={saving}>
+                <Button size="xs" onClick={() => void handleSave()} disabled={saving || badEnvKeys.length > 0}>
                   Save
                 </Button>
                 <Button size="xs" variant="ghost" onClick={handleCancel} disabled={saving}>
