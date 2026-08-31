@@ -1,3 +1,13 @@
+## [2.27.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.26.0...v2.27.0) (2026-08-31)
+
+### Features
+
+* **desktop:** add BackgroundSource type and backgroundActivity list ([5d85330](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/5d85330ddce618f83354295a8789e5cb72fd107e))
+
+### Documentation
+
+* **changelog:** sync v2.26.0 [skip ci] ([7cd330b](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/7cd330b0d8c301cfa9943f5f9a43b5ee31575326))
+
 ## [2.26.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.25.0...v2.26.0) (2026-08-31)
 
 ### Features
