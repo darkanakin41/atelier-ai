@@ -1,5 +1,17 @@
 import { describe, it, expect } from "vitest";
-import { reduceStatus, aggregateStatus, needsCloseConfirm, statusAccentColor, countByStatus, type SessionStatus, type SessionEvent, type SessionKind } from "./sessionStatus";
+import {
+  reduceStatus,
+  aggregateStatus,
+  needsCloseConfirm,
+  statusAccentColor,
+  countByStatus,
+  addBackgroundSource,
+  removeBackgroundSource,
+  type SessionStatus,
+  type SessionEvent,
+  type SessionKind,
+  type BackgroundSource,
+} from "./sessionStatus";
 
 describe("reduceStatus (agent)", () => {
   it("started -> working", () => {
@@ -156,5 +168,70 @@ describe("countByStatus", () => {
   });
   it("returns 0 for an empty list", () => {
     expect(countByStatus([], "blocked")).toBe(0);
+  });
+});
+
+describe("addBackgroundSource / removeBackgroundSource", () => {
+  it("adds a source to an empty list", () => {
+    expect(addBackgroundSource([], "subagent")).toEqual(["subagent"]);
+  });
+
+  it("adds a second, distinct source", () => {
+    expect(addBackgroundSource(["subagent"], "shell")).toEqual(["subagent", "shell"]);
+  });
+
+  it("adding an already-present source is a no-op — same array reference, no re-render for a store subscriber", () => {
+    const sources: BackgroundSource[] = ["subagent"];
+    const result = addBackgroundSource(sources, "subagent");
+    expect(result).toEqual(["subagent"]);
+    expect(result).toBe(sources);
+  });
+
+  it("does not mutate the input array", () => {
+    const sources: BackgroundSource[] = ["subagent"];
+    const result = addBackgroundSource(sources, "shell");
+    expect(sources).toEqual(["subagent"]);
+    expect(result).not.toBe(sources);
+  });
+
+  it("removes a present source", () => {
+    expect(removeBackgroundSource(["subagent", "shell"], "subagent")).toEqual(["shell"]);
+  });
+
+  it("removing an absent source is a no-op — same array reference, no re-render for a store subscriber", () => {
+    const sources: BackgroundSource[] = ["subagent"];
+    const result = removeBackgroundSource(sources, "workflow");
+    expect(result).toEqual(["subagent"]);
+    expect(result).toBe(sources);
+  });
+
+  it("removing from an empty list stays empty and returns the same reference", () => {
+    const sources: BackgroundSource[] = [];
+    expect(removeBackgroundSource(sources, "monitor")).toBe(sources);
+  });
+
+  it("does not mutate the input array", () => {
+    const sources: BackgroundSource[] = ["subagent", "watch"];
+    const result = removeBackgroundSource(sources, "watch");
+    expect(sources).toEqual(["subagent", "watch"]);
+    expect(result).not.toBe(sources);
+  });
+});
+
+describe("aggregateStatus / countByStatus are unaffected by a session also carrying backgroundActivity", () => {
+  it("aggregateStatus ignores an extra backgroundActivity field on the session shape", () => {
+    const sessions = [
+      { status: "working" as SessionStatus, kind: "agent" as SessionKind, backgroundActivity: ["subagent"] as BackgroundSource[] },
+      { status: "idle" as SessionStatus, kind: "agent" as SessionKind, backgroundActivity: [] as BackgroundSource[] },
+    ];
+    expect(aggregateStatus(sessions)).toBe("working");
+  });
+
+  it("countByStatus ignores an extra backgroundActivity field on the session shape", () => {
+    const sessions = [
+      { status: "blocked" as SessionStatus, backgroundActivity: ["shell"] as BackgroundSource[] },
+      { status: "working" as SessionStatus, backgroundActivity: [] as BackgroundSource[] },
+    ];
+    expect(countByStatus(sessions, "blocked")).toBe(1);
   });
 });
