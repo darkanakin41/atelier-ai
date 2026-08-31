@@ -1,3 +1,13 @@
+## [2.23.4](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.23.3...v2.23.4) (2026-08-31)
+
+### Documentation
+
+* **changelog:** sync v2.23.3 [skip ci] ([3642ded](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/3642dedf7653faca599f5561a1787d6c7a6c997a))
+
+### Tests
+
+* make worker-deadline test deterministic under CI load ([ff3e40a](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/ff3e40a830a73b6bee466a192d26ace31f9a1fc1))
+
 ## [2.23.3](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.23.2...v2.23.3) (2026-08-31)
 
 ### Documentation
