@@ -1,3 +1,10 @@
+## [2.23.3](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.23.2...v2.23.3) (2026-08-31)
+
+### Documentation
+
+* **changelog:** sync v2.23.2 [skip ci] ([a910636](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/a9106361c302f638c1178115d4b3e4dadf13f6c4))
+* fix stale Atomic Design examples in CLAUDE.md ([cd96569](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/cd96569059bc82272e9304f4883680564ce8afe0))
+
 ## [2.23.2](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.23.1...v2.23.2) (2026-08-28)
 
 ### Bug Fixes
