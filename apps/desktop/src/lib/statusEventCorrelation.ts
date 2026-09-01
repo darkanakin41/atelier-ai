@@ -5,10 +5,10 @@ export type ToolDetail = { toolName?: string; toolTarget?: string };
 
 // Per-ptyId correlation state: the tool call awaiting a "blocked" event, how
 // many dispatched subagents ("subagent_start" from a Task-tool dispatch) or
-// Workflow runs ("workflow_start") are still outstanding, whether a Monitor
-// watch has been armed since the last turn boundary, and whether a "done"
-// arrived while a subagent was still running and its transition is waiting
-// to be replayed.
+// Workflow runs ("workflow_start") are still outstanding, which artifact
+// URLs are currently watched, whether a Monitor watch has been armed since
+// the last turn boundary, and whether a "done" arrived while a subagent was
+// still running and its transition is waiting to be replayed.
 export type PendingState = {
   pendingTool: ToolDetail | undefined;
   pendingSubagents: number;
@@ -20,6 +20,18 @@ export type PendingState = {
   // is all this state can honestly express (PreToolUse fires before the
   // permission decision, so a denied call still sets this).
   pendingMonitor: boolean;
+  // Keyed by artifact URL, not counted like pendingWorkflows: unlike a
+  // Workflow dispatch (which carries no id to correlate against — every
+  // "workflow_start"/"workflow_done" is fungible), an artifact "watch"/
+  // "unwatch" call names the specific URL it targets (the status line's
+  // tool_target — see status_hook_relay.rs). An unkeyed count would double
+  // itself on a repeat "watch" of an already-watched artifact (the tool
+  // reports "already connected", arming nothing new) and would let an
+  // "unwatch" of a URL that was never watched decrement a *different*
+  // watch's count out from under it. A Set of URLs makes both a no-op: a
+  // repeat "watch" doesn't grow it, and an "unwatch" only ever removes the
+  // one URL it names.
+  pendingWatchUrls: ReadonlySet<string>;
   doneDeferred: boolean;
 };
 
@@ -28,6 +40,7 @@ const INITIAL_PENDING_STATE: PendingState = Object.freeze({
   pendingSubagents: 0,
   pendingWorkflows: 0,
   pendingMonitor: false,
+  pendingWatchUrls: new Set<string>(),
   doneDeferred: false,
 });
 
@@ -38,15 +51,15 @@ const INITIAL_PENDING_STATE: PendingState = Object.freeze({
 // "subagent_start" arrived but whose "subagent_done" never will — permission
 // denied, the turn interrupted, the subagent crashing — would otherwise
 // wedge pendingSubagents above zero forever and defer every later "done" for
-// the rest of the session's life; a Workflow dispatch denied or interrupted
-// before its "workflow_done" would likewise leave the `workflow`
-// backgroundActivity badge latched on until the pane's next turn. A Monitor
-// watch has no "done" event at all (see status_hook_relay.rs), so a turn
-// boundary is the ONLY thing that ever clears `pendingMonitor` short of the
-// session exiting — not a rare-case backstop the way it is for the other two
-// fields. Reset to the initial state rather than clearing fields piecemeal,
-// so a new field added here later can't reintroduce the same wedge by being
-// forgotten in this list.
+// the rest of the session's life; a Workflow dispatch (or an artifact watch)
+// denied or interrupted before its "workflow_done" ("watch_done") would
+// likewise leave the `workflow`/`watch` backgroundActivity badge latched on
+// until the pane's next turn. A Monitor watch has no "done" event at all
+// (see status_hook_relay.rs), so a turn boundary is the ONLY thing that ever
+// clears `pendingMonitor` short of the session exiting — not a rare-case
+// backstop the way it is for the counted fields. Reset to the initial state
+// rather than clearing fields piecemeal, so a new field added here later
+// can't reintroduce the same wedge by being forgotten in this list.
 //
 // "exited" is kept here for a status-file-driven exit, should one ever be
 // wired (status_watch.rs's parse_event doesn't emit it today — see
@@ -127,6 +140,23 @@ export function correlateStatusEvent(
   if (event === "monitor_start") {
     return { sessionEvent: undefined, nextState: { ...state, pendingMonitor: true } };
   }
+  // Keyed by URL (see PendingState's pendingWatchUrls field comment) — a
+  // missing target (the tool's `url` param wasn't present on the status
+  // line) has nothing to key on, so it's a no-op rather than guessing.
+  if (event === "watch_start") {
+    if (!detail.toolTarget) return { sessionEvent: undefined, nextState: state };
+    const pendingWatchUrls = new Set(state.pendingWatchUrls);
+    pendingWatchUrls.add(detail.toolTarget);
+    return { sessionEvent: undefined, nextState: { ...state, pendingWatchUrls } };
+  }
+  if (event === "watch_done") {
+    if (!detail.toolTarget || !state.pendingWatchUrls.has(detail.toolTarget)) {
+      return { sessionEvent: undefined, nextState: state };
+    }
+    const pendingWatchUrls = new Set(state.pendingWatchUrls);
+    pendingWatchUrls.delete(detail.toolTarget);
+    return { sessionEvent: undefined, nextState: { ...state, pendingWatchUrls } };
+  }
   if (event === "blocked" && (state.pendingTool?.toolName || state.pendingTool?.toolTarget)) {
     return {
       sessionEvent: { type: "blocked", ...state.pendingTool },
@@ -186,6 +216,21 @@ export function subscribePaneStatusEvents(ptyId: string, listener: (event: Sessi
   };
 }
 
+// Fires `onBackgroundActivity` only when a source's presence actually
+// changed — shared by every backgroundActivity source in applyStatusEvent
+// below, whether its underlying PendingState field is a count (crossing the
+// zero boundary in either direction) or a flag (pendingMonitor) compared
+// directly. One helper rather than a copy-pasted "was vs is, fire on
+// change" block per source, per this project's DRY convention.
+function fireIfToggled(
+  source: BackgroundSource,
+  wasPresent: boolean,
+  isPresent: boolean,
+  onBackgroundActivity: ((source: BackgroundSource, present: boolean) => void) | undefined,
+) {
+  if (isPresent !== wasPresent) onBackgroundActivity?.(source, isPresent);
+}
+
 function deliver(ptyId: string, event: SessionEvent, emit: (event: SessionEvent) => void) {
   emit(event);
   // Snapshot before iterating: a listener that (un)subscribes in response to
@@ -223,6 +268,7 @@ export function applyStatusEvent(
     nextState.pendingSubagents > 0 ||
     nextState.pendingWorkflows > 0 ||
     nextState.pendingMonitor ||
+    nextState.pendingWatchUrls.size > 0 ||
     nextState.doneDeferred
   ) {
     pendingStateByPtyId.set(ptyId, nextState);
@@ -230,13 +276,9 @@ export function applyStatusEvent(
     pendingStateByPtyId.delete(ptyId);
   }
 
-  const workflowWasPending = currentState.pendingWorkflows > 0;
-  const workflowIsPending = nextState.pendingWorkflows > 0;
-  if (workflowIsPending !== workflowWasPending) onBackgroundActivity?.("workflow", workflowIsPending);
-
-  const monitorWasPending = currentState.pendingMonitor;
-  const monitorIsPending = nextState.pendingMonitor;
-  if (monitorIsPending !== monitorWasPending) onBackgroundActivity?.("monitor", monitorIsPending);
+  fireIfToggled("workflow", currentState.pendingWorkflows > 0, nextState.pendingWorkflows > 0, onBackgroundActivity);
+  fireIfToggled("monitor", currentState.pendingMonitor, nextState.pendingMonitor, onBackgroundActivity);
+  fireIfToggled("watch", currentState.pendingWatchUrls.size > 0, nextState.pendingWatchUrls.size > 0, onBackgroundActivity);
 
   // A metadata-only event that correlates to no transition (e.g. "tool", or
   // an unmatched "subagent_done" — status_integration.rs documents this as
