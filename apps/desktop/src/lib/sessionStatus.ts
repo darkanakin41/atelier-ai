@@ -4,9 +4,11 @@ export type SessionStatus = "blocked" | "working" | "done" | "idle" | "exited";
 // (and orthogonal to) its primary SessionStatus — a session can be "done" or
 // "idle" and still have a dispatched subagent, a background shell, a running
 // Workflow, an active Monitor subscription, or an artifact watch pending.
-// This is a modifier axis, not a new primary state: it's tracked here as a
-// type/shape only — the detectors that populate it (subagent/shell/workflow/
-// monitor/watch) and the badge UI that renders it are separate work.
+// This is a modifier axis, not a new primary state — see docs/architecture.md's
+// "Background activity & scheduled modifiers" for how each source is detected
+// and molecules/StatusBadge for how it renders. "subagent" never actually
+// toggles a badge (see statusEventCorrelation.ts) but stays in the union for
+// exhaustiveness.
 export type BackgroundSource = "subagent" | "shell" | "workflow" | "monitor" | "watch";
 
 // Immutable set-like add/remove, shared by every detector (subagent/shell/
