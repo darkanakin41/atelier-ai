@@ -197,12 +197,24 @@ describe("WorkspacePaneLayer", () => {
         expect(toastMock.error).not.toHaveBeenCalled();
       });
 
-      it("shows a PATH hint when an agent exits immediately with a non-zero code", () => {
+      it("shows a PATH hint when a local agent exits immediately with a non-zero code", () => {
         renderLeafClosure()(leaf).props.onExit(1, 5000);
         expect(toastMock.error).toHaveBeenCalledWith(
           "Claude Code exited immediately",
           expect.objectContaining({ description: expect.stringContaining("PATH") }),
         );
+        expect(toastMock).not.toHaveBeenCalled();
+      });
+
+      it("points at the terminal instead of guessing a PATH cause when a remote agent exits immediately (#461)", () => {
+        const remoteWs = { ...ws, remoteHost: "myserver" };
+        renderLeafClosure({ ws: remoteWs })(leaf).props.onExit(1, 5000);
+        expect(toastMock.error).toHaveBeenCalledWith(
+          "Claude Code exited immediately",
+          expect.objectContaining({ description: expect.stringContaining("Check the terminal") }),
+        );
+        const [, opts] = toastMock.error.mock.calls[0];
+        expect(opts.description).not.toContain("PATH");
         expect(toastMock).not.toHaveBeenCalled();
       });
 

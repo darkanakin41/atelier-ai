@@ -170,12 +170,15 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
                     // A clean (code 0) exit is expected — the inline
                     // "[process exited]" line is enough; skip the toast.
                     if (code === 0) return;
-                    // An agent that dies almost immediately usually means its
-                    // binary isn't installed / on PATH — say so, actionably.
+                    // The PATH diagnosis doesn't fit a remote session's own
+                    // launch-script failures (bad path, ssh auth) — point at
+                    // the terminal instead of misnaming the cause (#461).
                     if (session.kind === "agent" && elapsedMs < 10_000) {
                       const agentLabel = AGENTS[ws.agentId]?.label ?? "Agent";
                       toast.error(`${agentLabel} exited immediately`, {
-                        description: "Is `claude` installed and on PATH?",
+                        description: isRemoteAgentSession
+                          ? "Check the terminal for why — a failed connection, workspace path, or missing remote install can all exit this fast."
+                          : "Is `claude` installed and on PATH?",
                         duration: 8000,
                       });
                     } else {
