@@ -1404,7 +1404,7 @@ describe("CommandPalette", () => {
       // The remote command itself is a fixed, secret-free reader — the script
       // (including the folder) travels via stdin instead of argv.
       expect(scriptArg).toBe("bash -s");
-      expect(spec.stdin).toBe("cd '/home/user/project' && exec \"$SHELL\" -l -i\nnpm run build\n");
+      expect(spec.stdin).toBe("cd '/home/user/project' && exec \"$SHELL\" -l -i || exit $?\nnpm run build\n");
     });
 
     it("forwards workspace/project env into a remote script run (#416)", async () => {

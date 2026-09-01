@@ -405,7 +405,7 @@ describe("log pane field", () => {
         "bash -s",
       ],
       cwd: undefined,
-      stdin: "cd '/home/user/project' && exec \"$SHELL\" -l -i\ntail -f build.log\n",
+      stdin: "cd '/home/user/project' && exec \"$SHELL\" -l -i || exit $?\ntail -f build.log\n",
       invocation: "tail -f build.log",
       folder: "/home/user/project",
     });
