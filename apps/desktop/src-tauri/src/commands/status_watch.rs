@@ -40,17 +40,22 @@ struct StatusEvent {
 /// for every tool call, not just ones needing permission, so the frontend
 /// caches it and correlates it with a later "blocked" event rather than
 /// treating it as a status transition on its own. "subagent_start"/
-/// "subagent_done", "workflow_start"/"workflow_done", "monitor_start", and
-/// "watch_start"/"watch_done" are likewise metadata-only, not status
-/// transitions — the frontend's `correlateStatusEvent` must drop them (not
-/// blindly forward the raw string as a SessionEvent) the same way it treats
-/// "tool", instead toggling a `backgroundActivity` source. "monitor_start"
-/// has no "monitor_done" counterpart — see status_hook_relay.rs's
-/// build_status_lines for why. "watch_start"/"watch_done" DO pair (an
-/// artifact "unwatch" call is a real completion signal, unlike Monitor's
-/// fire-and-forget process), but "watch_start" is sourced from PreToolUse
-/// while "watch_done" is sourced from PostToolUse specifically — see that
-/// same doc comment for why the pair isn't symmetric the way "tool" is.
+/// "subagent_done", "workflow_start"/"workflow_done", "monitor_start",
+/// "watch_start"/"watch_done", and "scheduled_on"/"scheduled_off" are
+/// likewise metadata-only, not status transitions — the frontend's
+/// `correlateStatusEvent` must drop them (not blindly forward the raw
+/// string as a SessionEvent) the same way it treats "tool", instead
+/// toggling a `backgroundActivity` source (for all of these except
+/// "scheduled_on"/"scheduled_off", which toggle the separate, independent
+/// `scheduled` session field instead — see statusEventCorrelation.ts).
+/// "monitor_start" has no "monitor_done" counterpart — see
+/// status_hook_relay.rs's build_status_lines for why. "watch_start"/
+/// "watch_done" and "scheduled_on"/"scheduled_off" DO pair (an artifact
+/// "unwatch" call, or a ScheduleWakeup "stop: true" call, is a real
+/// completion signal, unlike Monitor's fire-and-forget process), but each
+/// pair's "start"/"on" half is sourced from PreToolUse while its "done"/
+/// "off" half is sourced from PostToolUse specifically — see that same doc
+/// comment for why neither pair is symmetric the way "tool" is.
 struct ParsedStatusEvent {
     event: String,
     tool_name: Option<String>,
@@ -74,6 +79,8 @@ fn parse_event(line: &str) -> Option<ParsedStatusEvent> {
             | "monitor_start"
             | "watch_start"
             | "watch_done"
+            | "scheduled_on"
+            | "scheduled_off"
     ) {
         return None;
     }
@@ -362,6 +369,12 @@ mod tests {
     fn parse_event_accepts_watch_start_and_done() {
         assert_eq!(parse_event("{\"ts\":1,\"event\":\"watch_start\"}").unwrap().event, "watch_start");
         assert_eq!(parse_event("{\"ts\":1,\"event\":\"watch_done\"}").unwrap().event, "watch_done");
+    }
+
+    #[test]
+    fn parse_event_accepts_scheduled_on_and_off() {
+        assert_eq!(parse_event("{\"ts\":1,\"event\":\"scheduled_on\"}").unwrap().event, "scheduled_on");
+        assert_eq!(parse_event("{\"ts\":1,\"event\":\"scheduled_off\"}").unwrap().event, "scheduled_off");
     }
 
     #[test]

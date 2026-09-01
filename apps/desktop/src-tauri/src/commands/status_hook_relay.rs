@@ -49,6 +49,13 @@ pub fn render_tool_target(tool_name: &str, tool_input: &serde_json::Value) -> Op
         "Task" | "Monitor" => {
             tool_input.get("description").and_then(|v| v.as_str()).map(|d| truncate(d, MAX_TARGET_LEN))
         }
+        // ScheduleWakeup's `reason` is a required "one short sentence" field
+        // per the tool's own description — short and curated like Task's
+        // `description`, not a free-form field to avoid leaking. Absent on a
+        // `stop: true` call (the tool's own docs say to omit every other
+        // field then), which is fine: that call's target isn't used anyway
+        // (see build_post_tool_status_lines).
+        "ScheduleWakeup" => tool_input.get("reason").and_then(|v| v.as_str()).map(|r| truncate(r, MAX_TARGET_LEN)),
         // Workflow's tool_input schema isn't documented/verified against a
         // live payload — unlike Task, there's no known free-form field (like
         // Task's `prompt`) it needs to specifically avoid leaking, so the
@@ -135,6 +142,21 @@ fn status_line(ts: u128, event: &str, tool_name: &str, target: &Option<String>) 
 /// watch's presence — see that file for the fuller reasoning, including the
 /// accepted gap that `publish`'s own auto-watch (see the Artifact tool's own
 /// description) emits no "watch_start" at all.
+///
+/// A `ScheduleWakeup` call with `tool_input.stop != true` gets a second
+/// "scheduled_on" line the same way — an armed loop, independent of
+/// `backgroundActivity` (see statusEventCorrelation.ts's `scheduled` field).
+/// It carries `target` (the `reason`), same as `monitor_start` and unlike
+/// `workflow_start`'s `&None`: correlateStatusEvent doesn't consume it
+/// either, but Monitor's precedent already established that a curated,
+/// verified-safe target is worth keeping on-disk for a human reading the
+/// raw status file even when nothing in the frontend reads it back.
+/// `stop: true` (disarming) is handled at PostToolUse instead, exactly like
+/// Artifact's "unwatch": a denied/interrupted disarm firing here, before the
+/// permission decision, would clear a still-armed schedule — the unsafe
+/// direction — while arming firing early here is only ever merely-late-if-
+/// denied, the same safe direction workflow_start/monitor_start/watch_start
+/// already accept.
 fn build_status_lines(stdin: &str) -> Vec<String> {
     let Ok(payload) = serde_json::from_str::<ToolHookPayload>(stdin) else { return vec![] };
     let Some(tool_name) = payload.tool_name else { return vec![] };
@@ -150,6 +172,8 @@ fn build_status_lines(stdin: &str) -> Vec<String> {
         lines.push(status_line(ts, "monitor_start", &tool_name, &target));
     } else if tool_name == "Artifact" && artifact_action(&payload.tool_input) == Some("watch") {
         lines.push(status_line(ts, "watch_start", &tool_name, &target));
+    } else if tool_name == "ScheduleWakeup" && !schedule_wakeup_is_stop(&payload.tool_input) {
+        lines.push(status_line(ts, "scheduled_on", &tool_name, &target));
     }
     lines
 }
@@ -158,19 +182,26 @@ fn artifact_action(tool_input: &Option<serde_json::Value>) -> Option<&str> {
     tool_input.as_ref().and_then(|v| v.get("action")).and_then(|v| v.as_str())
 }
 
+fn schedule_wakeup_is_stop(tool_input: &Option<serde_json::Value>) -> bool {
+    tool_input.as_ref().and_then(|v| v.get("stop")).and_then(|v| v.as_bool()).unwrap_or(false)
+}
+
 /// Parse a PostToolUse hook's stdin JSON (same `tool_name`/`tool_input`
 /// envelope as PreToolUse — Claude Code's own hook payload shape, see
 /// ToolHookPayload) and build the status-file line(s) for a completed
-/// `Workflow` run or a completed `Artifact` "unwatch" call. Every other
-/// tool's completion is silently ignored — PostToolUse fires for every tool
-/// call, and only these two completions are something backgroundActivity
-/// needs to know about (a permission-blocking tool's own completion is
-/// already implied by the next "tool"/"blocked" pair; PostToolUse isn't
-/// otherwise wired to anything). `action == "watch"` is deliberately NOT
+/// `Workflow` run, a completed `Artifact` "unwatch" call, or a completed
+/// `ScheduleWakeup` "stop: true" call. Every other tool's completion is
+/// silently ignored — PostToolUse fires for every tool call, and only these
+/// three completions are something backgroundActivity/`scheduled` needs to
+/// know about (a permission-blocking tool's own completion is already
+/// implied by the next "tool"/"blocked" pair; PostToolUse isn't otherwise
+/// wired to anything). `action == "watch"` is deliberately NOT
 /// handled here — arming is recorded at PreToolUse (see build_status_lines),
 /// since a denied/interrupted "watch" merely lighting the badge late is the
 /// safe direction (matches workflow_start/monitor_start), unlike a denied
-/// "unwatch" clearing it early.
+/// "unwatch" clearing it early. A `ScheduleWakeup` call with `stop: true`
+/// gets the same treatment as "unwatch" — resolved here, not at PreToolUse,
+/// for the same denied-call-must-not-disarm reasoning.
 fn build_post_tool_status_lines(stdin: &str) -> Vec<String> {
     let Ok(payload) = serde_json::from_str::<ToolHookPayload>(stdin) else { return vec![] };
     let Some(tool_name) = payload.tool_name else { return vec![] };
@@ -180,6 +211,9 @@ fn build_post_tool_status_lines(stdin: &str) -> Vec<String> {
     if tool_name == "Artifact" && artifact_action(&payload.tool_input) == Some("unwatch") {
         let target = payload.tool_input.as_ref().and_then(|v| render_tool_target(&tool_name, v));
         return vec![status_line(now_ms(), "watch_done", &tool_name, &target)];
+    }
+    if tool_name == "ScheduleWakeup" && schedule_wakeup_is_stop(&payload.tool_input) {
+        return vec![status_line(now_ms(), "scheduled_off", &tool_name, &None)];
     }
     vec![]
 }
@@ -314,6 +348,17 @@ mod tests {
     fn render_tool_target_artifact_uses_url() {
         let input = json!({ "action": "watch", "url": "https://claude.ai/artifact/abc" });
         assert_eq!(render_tool_target("Artifact", &input).unwrap(), "https://claude.ai/artifact/abc");
+    }
+
+    #[test]
+    fn render_tool_target_schedule_wakeup_uses_reason() {
+        let input = json!({ "delaySeconds": 300, "reason": "watching CI run", "noop": false });
+        assert_eq!(render_tool_target("ScheduleWakeup", &input).unwrap(), "watching CI run");
+    }
+
+    #[test]
+    fn render_tool_target_schedule_wakeup_none_without_reason() {
+        assert!(render_tool_target("ScheduleWakeup", &json!({ "stop": true })).is_none());
     }
 
     #[test]
@@ -470,6 +515,33 @@ mod tests {
     }
 
     #[test]
+    fn build_status_lines_schedule_wakeup_arms_adds_scheduled_on() {
+        let stdin = json!({
+            "tool_name": "ScheduleWakeup",
+            "tool_input": { "delaySeconds": 300, "reason": "watching CI run" }
+        })
+        .to_string();
+        let lines = build_status_lines(&stdin);
+        assert_eq!(lines.len(), 2);
+
+        let tool: serde_json::Value = serde_json::from_str(&lines[0]).unwrap();
+        assert_eq!(tool["event"], "tool");
+        assert_eq!(tool["tool_target"], "watching CI run");
+
+        let scheduled: serde_json::Value = serde_json::from_str(&lines[1]).unwrap();
+        assert_eq!(scheduled["event"], "scheduled_on");
+        assert_eq!(scheduled["tool_target"], "watching CI run");
+    }
+
+    #[test]
+    fn build_status_lines_schedule_wakeup_stop_has_no_second_line_at_pre_tool_use() {
+        // scheduled_off is sourced from PostToolUse instead — same
+        // denied-call-must-not-disarm reasoning as Artifact's "unwatch".
+        let stdin = json!({ "tool_name": "ScheduleWakeup", "tool_input": { "stop": true } }).to_string();
+        assert_eq!(build_status_lines(&stdin).len(), 1);
+    }
+
+    #[test]
     fn build_post_tool_status_lines_ignores_monitor_completion_too() {
         // Deliberate: see build_status_lines's doc comment on why Monitor has
         // no PostToolUse-driven completion signal at all.
@@ -511,6 +583,28 @@ mod tests {
             let stdin = json!({ "tool_name": "Artifact", "tool_input": { "action": action } }).to_string();
             assert!(build_post_tool_status_lines(&stdin).is_empty(), "action {action} should not emit watch_done");
         }
+    }
+
+    #[test]
+    fn build_post_tool_status_lines_schedule_wakeup_stop_completion_adds_scheduled_off() {
+        let stdin = json!({ "tool_name": "ScheduleWakeup", "tool_input": { "stop": true } }).to_string();
+        let lines = build_post_tool_status_lines(&stdin);
+        assert_eq!(lines.len(), 1);
+
+        let parsed: serde_json::Value = serde_json::from_str(&lines[0]).unwrap();
+        assert_eq!(parsed["event"], "scheduled_off");
+        assert_eq!(parsed["tool_name"], "ScheduleWakeup");
+        assert!(parsed.get("tool_target").is_none());
+    }
+
+    #[test]
+    fn build_post_tool_status_lines_ignores_schedule_wakeup_arm_completion() {
+        let stdin = json!({
+            "tool_name": "ScheduleWakeup",
+            "tool_input": { "delaySeconds": 300, "reason": "watching CI run" }
+        })
+        .to_string();
+        assert!(build_post_tool_status_lines(&stdin).is_empty());
     }
 
     #[test]

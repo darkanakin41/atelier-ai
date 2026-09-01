@@ -349,6 +349,7 @@ type State = {
     source: BackgroundSource,
     present: boolean,
   ) => void;
+  setSessionScheduled: (workspaceId: string, sessionId: string, scheduled: boolean) => void;
   renameSession: (workspaceId: string, sessionId: string, name: string) => void;
   applyDerivedTitle: (workspaceId: string, sessionId: string, title: string) => void;
   resetSession: (workspaceId: string, sessionId: string) => void;
@@ -1181,10 +1182,22 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
       // ever arrive to clear a still-latched source — same treatment
       // resetSession already gives backgroundActivity below.
       const backgroundActivity = event === "exited" ? undefined : existing.backgroundActivity;
-      if (nextStatus === existing.status && unread === existing.unread && backgroundActivity === existing.backgroundActivity) {
+      const scheduled = event === "exited" ? undefined : existing.scheduled;
+      if (
+        nextStatus === existing.status &&
+        unread === existing.unread &&
+        backgroundActivity === existing.backgroundActivity &&
+        scheduled === existing.scheduled
+      ) {
         return s;
       }
-      const root = replaceSession(layout.root, sessionId, (sess) => ({ ...sess, status: nextStatus, unread, backgroundActivity }));
+      const root = replaceSession(layout.root, sessionId, (sess) => ({
+        ...sess,
+        status: nextStatus,
+        unread,
+        backgroundActivity,
+        scheduled,
+      }));
       if (root === layout.root) return s;
       return { layouts: { ...s.layouts, [workspaceId]: { ...layout, root } } };
     });
@@ -1260,6 +1273,21 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
     });
   },
 
+  setSessionScheduled: (workspaceId, sessionId, scheduled) => {
+    // Runtime-only, like setSessionBackgroundActivity — not persisted to the
+    // restore blueprint (a restart has no live schedule to report yet).
+    set((s) => {
+      const layout = s.layouts[workspaceId];
+      if (!layout || !layout.root) return s;
+      const root = replaceSession(layout.root, sessionId, (sess) => {
+        const next = scheduled || undefined;
+        return sess.scheduled === next ? sess : { ...sess, scheduled: next };
+      });
+      if (root === layout.root) return s;
+      return { layouts: { ...s.layouts, [workspaceId]: { ...layout, root } } };
+    });
+  },
+
   renameSession: (workspaceId, sessionId, name) => {
     let nextLayouts: Record<string, WorkspaceLayout> | undefined;
     set((s) => {
@@ -1307,8 +1335,11 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
         unread: false,
         // The pre-reset pty (and anything tracked under it, e.g. background-
         // shell detection) is gone — a stale "shell" source must not survive
-        // onto the fresh epoch's session.
+        // onto the fresh epoch's session. Same for a stale scheduled-wakeup
+        // flag: the fresh epoch's session is a brand-new conversation with no
+        // loop armed yet.
         backgroundActivity: undefined,
+        scheduled: undefined,
         // The fresh epoch's pty hasn't sent its own OSC 777 ready marker yet —
         // without this, a reset pane would keep the pre-reset shellReady:true
         // and never show the starting indicator for the new process.

@@ -15,6 +15,7 @@ const EMPTY: PendingState = {
   pendingWorkflows: 0,
   pendingMonitor: false,
   pendingWatchUrls: new Set(),
+  pendingScheduled: false,
   doneDeferred: false,
 };
 
@@ -145,6 +146,16 @@ describe("correlateStatusEvent", () => {
     expect(correlateStatusEvent("watch_done", {}, EMPTY).nextState).toEqual(EMPTY);
   });
 
+  it("sets/clears pendingScheduled on scheduled_on/scheduled_off, with no session event", () => {
+    const on = correlateStatusEvent("scheduled_on", {}, EMPTY);
+    expect(on.sessionEvent).toBeUndefined();
+    expect(on.nextState).toEqual({ ...EMPTY, pendingScheduled: true });
+
+    const off = correlateStatusEvent("scheduled_off", {}, on.nextState);
+    expect(off.sessionEvent).toBeUndefined();
+    expect(off.nextState).toEqual(EMPTY);
+  });
+
   it("sets pendingMonitor on monitor_start, idempotently, with no session event", () => {
     const first = correlateStatusEvent("monitor_start", {}, EMPTY);
     expect(first.sessionEvent).toBeUndefined();
@@ -169,6 +180,7 @@ describe("correlateStatusEvent", () => {
       pendingWorkflows: 1,
       pendingMonitor: true,
       pendingWatchUrls: new Set(["https://claude.ai/a"]),
+      pendingScheduled: true,
       doneDeferred: true,
     };
     const result = correlateStatusEvent("started", {}, wedged);
@@ -183,6 +195,7 @@ describe("correlateStatusEvent", () => {
       pendingWorkflows: 1,
       pendingMonitor: true,
       pendingWatchUrls: new Set(["https://claude.ai/a"]),
+      pendingScheduled: true,
       doneDeferred: true,
     };
     const result = correlateStatusEvent("exited", {}, wedged);
@@ -197,6 +210,7 @@ describe("correlateStatusEvent", () => {
       pendingWorkflows: 1,
       pendingMonitor: true,
       pendingWatchUrls: new Set(["https://claude.ai/a"]),
+      pendingScheduled: true,
       doneDeferred: true,
     };
     const result = correlateStatusEvent("submitted", {}, wedged);
@@ -458,6 +472,78 @@ describe("applyStatusEvent — onBackgroundActivity callback", () => {
 
   it("is a no-op when onBackgroundActivity is omitted (existing 4-arg callers are unaffected)", () => {
     expect(() => applyStatusEvent("a:0", "workflow_start", {}, () => {})).not.toThrow();
+  });
+});
+
+describe("applyStatusEvent — onScheduledChange callback", () => {
+  beforeEach(() => __resetPendingStateCache());
+
+  it("fires onScheduledChange(true) on scheduled_on, and does not emit a SessionEvent or onBackgroundActivity", () => {
+    const emitted: unknown[] = [];
+    const backgroundActivity: unknown[] = [];
+    const scheduledChanges: boolean[] = [];
+    applyStatusEvent(
+      "a:0",
+      "scheduled_on",
+      {},
+      (e) => emitted.push(e),
+      (source, present) => backgroundActivity.push([source, present]),
+      (scheduled) => scheduledChanges.push(scheduled),
+    );
+    expect(emitted).toEqual([]);
+    expect(backgroundActivity).toEqual([]);
+    expect(scheduledChanges).toEqual([true]);
+  });
+
+  it("fires onScheduledChange(false) on scheduled_off", () => {
+    const scheduledChanges: boolean[] = [];
+    const onScheduledChange = (scheduled: boolean) => scheduledChanges.push(scheduled);
+    applyStatusEvent("a:0", "scheduled_on", {}, () => {}, undefined, onScheduledChange);
+    applyStatusEvent("a:0", "scheduled_off", {}, () => {}, undefined, onScheduledChange);
+    expect(scheduledChanges).toEqual([true, false]);
+  });
+
+  it("does not re-fire onScheduledChange for a repeat scheduled_on (re-arming an already-armed schedule)", () => {
+    const scheduledChanges: boolean[] = [];
+    const onScheduledChange = (scheduled: boolean) => scheduledChanges.push(scheduled);
+    applyStatusEvent("a:0", "scheduled_on", {}, () => {}, undefined, onScheduledChange);
+    applyStatusEvent("a:0", "scheduled_on", {}, () => {}, undefined, onScheduledChange);
+    expect(scheduledChanges).toEqual([true]);
+  });
+
+  it("does not fire onScheduledChange for an unmatched scheduled_off (already unarmed)", () => {
+    const scheduledChanges: boolean[] = [];
+    applyStatusEvent("a:0", "scheduled_off", {}, () => {}, undefined, (scheduled) => scheduledChanges.push(scheduled));
+    expect(scheduledChanges).toEqual([]);
+  });
+
+  it("clears a latched schedule on a new turn (started) even without a matching scheduled_off", () => {
+    const scheduledChanges: boolean[] = [];
+    const onScheduledChange = (scheduled: boolean) => scheduledChanges.push(scheduled);
+    applyStatusEvent("a:0", "scheduled_on", {}, () => {}, undefined, onScheduledChange);
+    applyStatusEvent("a:0", "started", {}, () => {}, undefined, onScheduledChange);
+    expect(scheduledChanges).toEqual([true, false]);
+  });
+
+  it("clears a latched schedule when the session exits without a matching scheduled_off", () => {
+    const scheduledChanges: boolean[] = [];
+    const onScheduledChange = (scheduled: boolean) => scheduledChanges.push(scheduled);
+    applyStatusEvent("a:0", "scheduled_on", {}, () => {}, undefined, onScheduledChange);
+    applyStatusEvent("a:0", "exited", {}, () => {}, undefined, onScheduledChange);
+    expect(scheduledChanges).toEqual([true, false]);
+  });
+
+  it("never fires onScheduledChange for an ordinary status event", () => {
+    const scheduledChanges: boolean[] = [];
+    const onScheduledChange = (scheduled: boolean) => scheduledChanges.push(scheduled);
+    applyStatusEvent("a:0", "started", {}, () => {}, undefined, onScheduledChange);
+    applyStatusEvent("a:0", "done", {}, () => {}, undefined, onScheduledChange);
+    applyStatusEvent("a:0", "workflow_start", {}, () => {}, undefined, onScheduledChange);
+    expect(scheduledChanges).toEqual([]);
+  });
+
+  it("is a no-op when onScheduledChange is omitted (existing 5-arg callers are unaffected)", () => {
+    expect(() => applyStatusEvent("a:0", "scheduled_on", {}, () => {}, undefined)).not.toThrow();
   });
 });
 

@@ -1730,6 +1730,25 @@ describe("tree layout actions", () => {
     expect(leavesOf(id)[0].session.backgroundActivity).toEqual(["workflow"]);
   });
 
+  it("applySessionEvent('exited') clears a still-latched scheduled flag", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    useWorkspaces.getState().setSessionScheduled(id, sid, true);
+    expect(leavesOf(id)[0].session.scheduled).toBe(true);
+    useWorkspaces.getState().applySessionEvent(id, sid, "exited");
+    expect(leavesOf(id)[0].session.scheduled).toBeUndefined();
+  });
+
+  it("applySessionEvent for a non-exited event leaves scheduled untouched", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    useWorkspaces.getState().setSessionScheduled(id, sid, true);
+    useWorkspaces.getState().applySessionEvent(id, sid, "blocked");
+    expect(leavesOf(id)[0].session.scheduled).toBe(true);
+  });
+
   it("updateLiveCwd sets a leaf's liveCwd field", () => {
     const id = seedActiveWorkspace();
     useWorkspaces.getState().addSession(id);
@@ -1845,6 +1864,41 @@ describe("tree layout actions", () => {
     const sid = leavesOf(id)[0].session.sessionId;
     const before = useWorkspaces.getState().layouts;
     useWorkspaces.getState().setSessionBackgroundActivity("no-such-workspace", sid, "shell", true);
+    expect(useWorkspaces.getState().layouts).toBe(before);
+  });
+
+  it("setSessionScheduled sets a leaf's scheduled flag", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    useWorkspaces.getState().setSessionScheduled(id, sid, true);
+    expect(leavesOf(id)[0].session.scheduled).toBe(true);
+  });
+
+  it("setSessionScheduled clears the flag back to undefined, not false", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    useWorkspaces.getState().setSessionScheduled(id, sid, true);
+    useWorkspaces.getState().setSessionScheduled(id, sid, false);
+    expect(leavesOf(id)[0].session.scheduled).toBeUndefined();
+  });
+
+  it("setSessionScheduled is a no-op layouts update when the value doesn't change", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    const before = useWorkspaces.getState().layouts;
+    useWorkspaces.getState().setSessionScheduled(id, sid, false);
+    expect(useWorkspaces.getState().layouts).toBe(before);
+  });
+
+  it("setSessionScheduled is a no-op for an unknown workspace", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    const before = useWorkspaces.getState().layouts;
+    useWorkspaces.getState().setSessionScheduled("no-such-workspace", sid, true);
     expect(useWorkspaces.getState().layouts).toBe(before);
   });
 
@@ -1993,6 +2047,21 @@ describe("tree layout actions", () => {
     useWorkspaces.getState().resetSession(id, sid);
     const session = findLeaf(layoutOf(id).root, sid)?.session;
     expect(session?.unread).toBeFalsy();
+  });
+
+  it("resetSession clears a latched backgroundActivity and scheduled flag for the fresh epoch", () => {
+    // The pre-reset pty (and anything tracked under it — background-shell
+    // detection, an armed schedule) is gone; a stale source must not survive
+    // onto the fresh epoch's session.
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    useWorkspaces.getState().setSessionBackgroundActivity(id, sid, "workflow", true);
+    useWorkspaces.getState().setSessionScheduled(id, sid, true);
+    useWorkspaces.getState().resetSession(id, sid);
+    const session = findLeaf(layoutOf(id).root, sid)?.session;
+    expect(session?.backgroundActivity).toBeUndefined();
+    expect(session?.scheduled).toBeUndefined();
   });
 
   it("resetSession rotates claudeSessionId and clears claudeSessionStarted", () => {

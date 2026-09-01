@@ -7,8 +7,9 @@ export type ToolDetail = { toolName?: string; toolTarget?: string };
 // many dispatched subagents ("subagent_start" from a Task-tool dispatch) or
 // Workflow runs ("workflow_start") are still outstanding, which artifact
 // URLs are currently watched, whether a Monitor watch has been armed since
-// the last turn boundary, and whether a "done" arrived while a subagent was
-// still running and its transition is waiting to be replayed.
+// the last turn boundary, whether a ScheduleWakeup is currently armed, and
+// whether a "done" arrived while a subagent was still running and its
+// transition is waiting to be replayed.
 export type PendingState = {
   pendingTool: ToolDetail | undefined;
   pendingSubagents: number;
@@ -32,6 +33,13 @@ export type PendingState = {
   // repeat "watch" doesn't grow it, and an "unwatch" only ever removes the
   // one URL it names.
   pendingWatchUrls: ReadonlySet<string>;
+  // A flag like pendingMonitor, not a count — a ScheduleWakeup call arms (or
+  // re-arms) *the* schedule for this session, not one of several fungible
+  // ones, so "is a schedule currently armed" is genuinely binary. Unlike
+  // pendingMonitor, this DOES have a real disarm signal ("scheduled_off"
+  // from a `stop: true` call — see status_hook_relay.rs), so it isn't
+  // limited to the turn-boundary-only backstop the way pendingMonitor is.
+  pendingScheduled: boolean;
   doneDeferred: boolean;
 };
 
@@ -41,6 +49,7 @@ const INITIAL_PENDING_STATE: PendingState = Object.freeze({
   pendingWorkflows: 0,
   pendingMonitor: false,
   pendingWatchUrls: new Set<string>(),
+  pendingScheduled: false,
   doneDeferred: false,
 });
 
@@ -157,6 +166,17 @@ export function correlateStatusEvent(
     pendingWatchUrls.delete(detail.toolTarget);
     return { sessionEvent: undefined, nextState: { ...state, pendingWatchUrls } };
   }
+  // "scheduled_on"/"scheduled_off" toggle the separate `scheduled` field
+  // (see applyStatusEvent's onScheduledChange callback below), not a
+  // backgroundActivity source — a session parked on a schedule is a
+  // different axis from "doing background work" (see PendingState's
+  // pendingScheduled field comment).
+  if (event === "scheduled_on") {
+    return { sessionEvent: undefined, nextState: { ...state, pendingScheduled: true } };
+  }
+  if (event === "scheduled_off") {
+    return { sessionEvent: undefined, nextState: { ...state, pendingScheduled: false } };
+  }
   if (event === "blocked" && (state.pendingTool?.toolName || state.pendingTool?.toolTarget)) {
     return {
       sessionEvent: { type: "blocked", ...state.pendingTool },
@@ -216,19 +236,18 @@ export function subscribePaneStatusEvents(ptyId: string, listener: (event: Sessi
   };
 }
 
-// Fires `onBackgroundActivity` only when a source's presence actually
-// changed — shared by every backgroundActivity source in applyStatusEvent
-// below, whether its underlying PendingState field is a count (crossing the
-// zero boundary in either direction) or a flag (pendingMonitor) compared
-// directly. One helper rather than a copy-pasted "was vs is, fire on
-// change" block per source, per this project's DRY convention.
-function fireIfToggled(
-  source: BackgroundSource,
-  wasPresent: boolean,
-  isPresent: boolean,
-  onBackgroundActivity: ((source: BackgroundSource, present: boolean) => void) | undefined,
-) {
-  if (isPresent !== wasPresent) onBackgroundActivity?.(source, isPresent);
+// Calls `fire` only when a boolean's presence actually changed — shared by
+// every toggled field in applyStatusEvent below (backgroundActivity sources
+// AND `scheduled`), whether the underlying PendingState field is a count
+// (crossing the zero boundary in either direction) or a flag compared
+// directly. `fire` takes just the new value, not a callback shape of its
+// own, so one helper covers onBackgroundActivity's `(source, present)` and
+// onScheduledChange's bare `(scheduled)` alike — call sites close over
+// whichever callback and extra args they need. One helper rather than a
+// copy-pasted "was vs is, fire on change" block per toggled field, per this
+// project's DRY convention.
+function fireIfToggled(wasPresent: boolean, isPresent: boolean, fire: (present: boolean) => void) {
+  if (isPresent !== wasPresent) fire(isPresent);
 }
 
 function deliver(ptyId: string, event: SessionEvent, emit: (event: SessionEvent) => void) {
@@ -244,11 +263,14 @@ function deliver(ptyId: string, event: SessionEvent, emit: (event: SessionEvent)
 // within this call — every event kind goes through the same `emit` path so
 // callers don't need two different ways to receive a SessionEvent.
 //
-// `onBackgroundActivity` is a separate, optional callback (not routed through
-// `emit`/`sessionEvent`) — a backgroundActivity toggle is a different axis
-// from a SessionEvent status transition (see sessionStatus.ts), and neither
-// needs the other's debounce/deferral machinery, so conflating them onto one
-// callback would force every consumer to filter one shape out of the other.
+// `onBackgroundActivity` and `onScheduledChange` are separate, optional
+// callbacks (not routed through `emit`/`sessionEvent`) — a backgroundActivity
+// toggle and the `scheduled` flag are each a different axis from a
+// SessionEvent status transition (see sessionStatus.ts and
+// workspaceTypes.ts's `Session.scheduled`), and none of the three needs
+// another's debounce/deferral machinery, so conflating them onto one
+// callback would force every consumer to filter shapes it doesn't care
+// about out of the others.
 //
 // Call this from exactly one place per raw status-event stream (today:
 // globalStatusListener's app-lifetime Tauri subscription) — see the note on
@@ -260,6 +282,7 @@ export function applyStatusEvent(
   detail: ToolDetail,
   emit: (event: SessionEvent) => void,
   onBackgroundActivity?: (source: BackgroundSource, present: boolean) => void,
+  onScheduledChange?: (scheduled: boolean) => void,
 ): void {
   const currentState = pendingStateByPtyId.get(ptyId) ?? INITIAL_PENDING_STATE;
   const { sessionEvent, nextState } = correlateStatusEvent(event, detail, currentState);
@@ -269,6 +292,7 @@ export function applyStatusEvent(
     nextState.pendingWorkflows > 0 ||
     nextState.pendingMonitor ||
     nextState.pendingWatchUrls.size > 0 ||
+    nextState.pendingScheduled ||
     nextState.doneDeferred
   ) {
     pendingStateByPtyId.set(ptyId, nextState);
@@ -276,9 +300,14 @@ export function applyStatusEvent(
     pendingStateByPtyId.delete(ptyId);
   }
 
-  fireIfToggled("workflow", currentState.pendingWorkflows > 0, nextState.pendingWorkflows > 0, onBackgroundActivity);
-  fireIfToggled("monitor", currentState.pendingMonitor, nextState.pendingMonitor, onBackgroundActivity);
-  fireIfToggled("watch", currentState.pendingWatchUrls.size > 0, nextState.pendingWatchUrls.size > 0, onBackgroundActivity);
+  fireIfToggled(currentState.pendingWorkflows > 0, nextState.pendingWorkflows > 0, (present) =>
+    onBackgroundActivity?.("workflow", present),
+  );
+  fireIfToggled(currentState.pendingMonitor, nextState.pendingMonitor, (present) => onBackgroundActivity?.("monitor", present));
+  fireIfToggled(currentState.pendingWatchUrls.size > 0, nextState.pendingWatchUrls.size > 0, (present) =>
+    onBackgroundActivity?.("watch", present),
+  );
+  fireIfToggled(currentState.pendingScheduled, nextState.pendingScheduled, (present) => onScheduledChange?.(present));
 
   // A metadata-only event that correlates to no transition (e.g. "tool", or
   // an unmatched "subagent_done" — status_integration.rs documents this as
