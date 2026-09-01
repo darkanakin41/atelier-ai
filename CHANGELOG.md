@@ -1,3 +1,13 @@
+## [2.32.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.32.0...v2.32.1) (2026-09-01)
+
+### Bug Fixes
+
+* **desktop:** stop echoing remote setup script, show a starting indicator ([dadddac](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/dadddac73499abbce19d8ee17f22439c4bf2932c))
+
+### Documentation
+
+* **changelog:** sync v2.32.0 [skip ci] ([a923c5e](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/a923c5e597b33f9ca5ea3a4f3d6975cddd2d34c4))
+
 ## [2.32.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.31.0...v2.32.0) (2026-09-01)
 
 ### Features
