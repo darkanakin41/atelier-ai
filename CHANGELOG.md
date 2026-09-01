@@ -1,3 +1,13 @@
+## [2.32.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.31.0...v2.32.0) (2026-09-01)
+
+### Features
+
+* **desktop:** wire Monitor tool active-subscription state into backgroundActivity ([ab48695](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/ab48695df0461486732e5fcda34dc21d8741834c))
+
+### Documentation
+
+* **changelog:** sync v2.31.0 [skip ci] ([655219b](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/655219b8c808c086faf0457d909c87f36bd3d0ba))
+
 ## [2.31.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.30.1...v2.31.0) (2026-09-01)
 
 ### Features
