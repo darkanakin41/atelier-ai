@@ -46,7 +46,9 @@ pub fn render_tool_target(tool_name: &str, tool_input: &serde_json::Value) -> Op
             .or_else(|| tool_input.get("query"))
             .and_then(|v| v.as_str())
             .map(|s| truncate(s, MAX_TARGET_LEN)),
-        "Task" => tool_input.get("description").and_then(|v| v.as_str()).map(|d| truncate(d, MAX_TARGET_LEN)),
+        "Task" | "Monitor" => {
+            tool_input.get("description").and_then(|v| v.as_str()).map(|d| truncate(d, MAX_TARGET_LEN))
+        }
         // Workflow's tool_input schema isn't documented/verified against a
         // live payload — unlike Task, there's no known free-form field (like
         // Task's `prompt`) it needs to specifically avoid leaking, so the
@@ -95,6 +97,21 @@ fn status_line(ts: u128, event: &str, tool_name: &str, target: &Option<String>) 
 /// already on the "tool" line above) would double the exposure of whatever
 /// that schema turns out to contain for no benefit, since the "tool" line
 /// already carries it once.
+///
+/// A `Monitor` dispatch gets a second "monitor_start" line the same way —
+/// but with NO completion counterpart anywhere in this file, deliberately.
+/// Monitor arms a background watch and its own tool call returns
+/// immediately ("you keep working," per its own description) rather than
+/// blocking until the watch ends, so PostToolUse for a Monitor call fires
+/// at arm time, not at the watch's actual end — using it the way
+/// `build_post_tool_status_lines` uses Workflow's PostToolUse would clear
+/// the badge the instant it lit up. A watch ending (the script exits, or is
+/// stopped via TaskStop) is delivered to the agent as a `<task-notification>`
+/// — not a Claude Code hook event of any kind — so there is no synchronous
+/// signal this relay can observe for it at all. The `monitor`
+/// backgroundActivity badge is instead cleared the same way a wedged
+/// `pendingWorkflows`/`pendingSubagents` count is: by the pane's next turn
+/// boundary or by the session exiting (see statusEventCorrelation.ts).
 fn build_status_lines(stdin: &str) -> Vec<String> {
     let Ok(payload) = serde_json::from_str::<ToolHookPayload>(stdin) else { return vec![] };
     let Some(tool_name) = payload.tool_name else { return vec![] };
@@ -106,6 +123,8 @@ fn build_status_lines(stdin: &str) -> Vec<String> {
         lines.push(status_line(ts, "subagent_start", &tool_name, &target));
     } else if tool_name == "Workflow" {
         lines.push(status_line(ts, "workflow_start", &tool_name, &None));
+    } else if tool_name == "Monitor" {
+        lines.push(status_line(ts, "monitor_start", &tool_name, &target));
     }
     lines
 }
@@ -248,6 +267,12 @@ mod tests {
     }
 
     #[test]
+    fn render_tool_target_monitor_uses_description() {
+        let input = json!({ "description": "watching CI run", "command": "gh pr checks --watch" });
+        assert_eq!(render_tool_target("Monitor", &input).unwrap(), "watching CI run");
+    }
+
+    #[test]
     fn build_status_lines_includes_tool_name_and_target() {
         let stdin = json!({ "tool_name": "Edit", "tool_input": { "file_path": "foo.rs" } }).to_string();
         let lines = build_status_lines(&stdin);
@@ -332,6 +357,31 @@ mod tests {
         // Workflow's tool_input schema isn't verified, so nothing from it
         // should be written to disk a second time.
         assert!(workflow.get("tool_target").is_none());
+    }
+
+    #[test]
+    fn build_status_lines_monitor_dispatch_adds_monitor_start() {
+        let stdin = json!({ "tool_name": "Monitor", "tool_input": { "description": "watching CI run" } }).to_string();
+        let lines = build_status_lines(&stdin);
+        assert_eq!(lines.len(), 2);
+
+        let tool: serde_json::Value = serde_json::from_str(&lines[0]).unwrap();
+        assert_eq!(tool["event"], "tool");
+        assert_eq!(tool["tool_name"], "Monitor");
+        assert_eq!(tool["tool_target"], "watching CI run");
+
+        let monitor: serde_json::Value = serde_json::from_str(&lines[1]).unwrap();
+        assert_eq!(monitor["event"], "monitor_start");
+        assert_eq!(monitor["tool_name"], "Monitor");
+        assert_eq!(monitor["tool_target"], "watching CI run");
+    }
+
+    #[test]
+    fn build_post_tool_status_lines_ignores_monitor_completion_too() {
+        // Deliberate: see build_status_lines's doc comment on why Monitor has
+        // no PostToolUse-driven completion signal at all.
+        let stdin = json!({ "tool_name": "Monitor", "tool_input": {} }).to_string();
+        assert!(build_post_tool_status_lines(&stdin).is_empty());
     }
 
     #[test]
