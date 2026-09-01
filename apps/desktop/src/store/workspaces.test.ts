@@ -1773,6 +1773,18 @@ describe("tree layout actions", () => {
     expect(leavesOf(id)[0].session.shellReady).toBe(true);
   });
 
+  it("resetSession clears shellReady so the starting indicator shows again for the new epoch", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    useWorkspaces.getState().markShellReady(id, sid);
+    expect(leavesOf(id)[0].session.shellReady).toBe(true);
+
+    useWorkspaces.getState().resetSession(id, sid);
+
+    expect(leavesOf(id)[0].session.shellReady).toBe(false);
+  });
+
   it("markShellReady is a no-op for an unknown workspace", () => {
     const id = seedActiveWorkspace();
     useWorkspaces.getState().addSession(id);

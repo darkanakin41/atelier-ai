@@ -1309,6 +1309,10 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
         // shell detection) is gone — a stale "shell" source must not survive
         // onto the fresh epoch's session.
         backgroundActivity: undefined,
+        // The fresh epoch's pty hasn't sent its own OSC 777 ready marker yet —
+        // without this, a reset pane would keep the pre-reset shellReady:true
+        // and never show the starting indicator for the new process.
+        shellReady: false,
         claudeSessionId: sess.kind === "agent" ? crypto.randomUUID() : sess.claudeSessionId,
         claudeSessionStarted: undefined,
         agentSessionStarted: undefined,

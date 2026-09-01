@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { AGENTS, agentBinaryName, buildCommand, buildSshWrapArgs, buildTerminalCommand, remoteBashScript, remoteEnvExports, remotePathArg, resolveLaunchOptions, PWSH_OSC_PROLOGUE } from "./agents";
+import { AGENTS, agentBinaryName, buildCommand, buildSshWrapArgs, buildTerminalCommand, remoteBashScript, remoteEnvExports, remotePathArg, resolveLaunchOptions, PWSH_OSC_PROLOGUE, REMOTE_CLEAR_SCREEN } from "./agents";
 import { decodeRemoteScript } from "@/test/decodeRemoteScript";
 
 // Every local -Command string is prefixed with the OSC marker prologue (see
@@ -98,6 +98,15 @@ describe("buildCommand", () => {
       expect(decoded).toContain("777;ready");
       expect(decoded).toContain("PROMPT_COMMAND");
       expect(decoded.indexOf("777;ready")).toBeLessThan(decoded.indexOf("claude"));
+    });
+
+    it("clears the screen (not scrollback) after cd and before the ready marker, so the echoed preamble doesn't linger (#458)", () => {
+      const result = buildCommand("claude", "/home/user/project", "myserver");
+      const decoded = decodeRemoteScript(result);
+      expect(decoded).toContain(REMOTE_CLEAR_SCREEN);
+      expect(REMOTE_CLEAR_SCREEN).not.toContain("\\033[3J"); // scrollback preserved
+      expect(decoded.indexOf(REMOTE_CLEAR_SCREEN)).toBeLessThan(decoded.indexOf("777;ready"));
+      expect(decoded).toContain(`&& ${REMOTE_CLEAR_SCREEN} &&`); // gated on cd succeeding, not unconditional
     });
 
     it("includes a 30-second connection timeout so failures are visible quickly", () => {
@@ -339,6 +348,14 @@ describe("buildTerminalCommand", () => {
     const decoded = decodeRemoteScript(result);
     expect(decoded).toContain("777;ready");
     expect(decoded.indexOf("777;ready")).toBeLessThan(decoded.indexOf("exec"));
+  });
+
+  it("clears the screen (not scrollback) after cd and before the ready marker, so the echoed preamble doesn't linger (#458)", () => {
+    const result = buildTerminalCommand("/home/user/project", "myserver");
+    const decoded = decodeRemoteScript(result);
+    expect(decoded).toContain(REMOTE_CLEAR_SCREEN);
+    expect(decoded.indexOf(REMOTE_CLEAR_SCREEN)).toBeLessThan(decoded.indexOf("777;ready"));
+    expect(decoded).toContain(`&& ${REMOTE_CLEAR_SCREEN} &&`); // gated on cd succeeding, not unconditional
   });
 
   it("includes a 30-second connection timeout so failures are visible quickly", () => {

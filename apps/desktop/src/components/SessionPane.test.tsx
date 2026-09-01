@@ -1197,3 +1197,63 @@ describe("SessionPane file drag-and-drop", () => {
     expect(event).toBe(true);
   });
 });
+
+describe("SessionPane starting indicator", () => {
+  it("shows a starting indicator for a local agent session before the shell reports ready", () => {
+    render(<SessionPane {...baseProps} session={makeSession({ kind: "agent", shellReady: undefined })} />);
+    expect(screen.getByText("Starting…")).toBeInTheDocument();
+  });
+
+  it("shows a starting indicator for a local terminal session before the shell reports ready", () => {
+    render(<SessionPane {...baseProps} session={makeSession({ kind: "terminal", shellReady: undefined })} />);
+    expect(screen.getByText("Starting…")).toBeInTheDocument();
+  });
+
+  it("shows a connecting indicator (not a local starting one) once a remote host is set", () => {
+    render(
+      <SessionPane {...baseProps} session={makeSession({ kind: "terminal" })} remoteHost="myserver" />,
+    );
+    expect(screen.getByText("Connecting…")).toBeInTheDocument();
+    expect(screen.queryByText("Starting…")).not.toBeInTheDocument();
+  });
+
+  it("hides the starting indicator once the session reports shellReady", () => {
+    render(<SessionPane {...baseProps} session={makeSession({ kind: "agent", shellReady: true })} />);
+    expect(screen.queryByText("Starting…")).not.toBeInTheDocument();
+  });
+
+  it("hides the starting indicator once the session has exited, even if never marked ready", () => {
+    render(
+      <SessionPane
+        {...baseProps}
+        session={makeSession({ kind: "agent", shellReady: undefined, status: "exited" })}
+      />,
+    );
+    expect(screen.queryByText("Starting…")).not.toBeInTheDocument();
+  });
+
+  it("hides the connecting indicator for a remote terminal session once it has exited, even if never marked ready", () => {
+    render(
+      <SessionPane
+        {...baseProps}
+        session={makeSession({ kind: "terminal", shellReady: undefined, status: "exited" })}
+        remoteHost="myserver"
+      />,
+    );
+    expect(screen.queryByText("Connecting…")).not.toBeInTheDocument();
+  });
+
+  it("never shows the starting indicator for a file-kind pane, which has no ready marker", () => {
+    render(<SessionPane {...baseProps} session={makeSession({ kind: "file" })} />);
+    expect(screen.queryByText("Starting…")).not.toBeInTheDocument();
+  });
+
+  it("never obscures the terminal — no ancestor is absolutely positioned over it", () => {
+    render(<SessionPane {...baseProps} session={makeSession({ kind: "agent", shellReady: undefined })} />);
+    // A real ssh prompt (password/host-key) renders on the terminal itself; an
+    // `absolute` overlay ancestor (the pre-fix design) would sit in front of
+    // it and hide it. Regression guard for that specific shape, not just that
+    // Terminal renders (which the old overlay also satisfied).
+    expect(screen.getByText("Starting…").closest("[class*='absolute']")).toBeNull();
+  });
+});

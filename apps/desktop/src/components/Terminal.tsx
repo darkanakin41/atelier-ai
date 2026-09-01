@@ -214,6 +214,14 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       theme: getTerminalTheme(terminalTheme),
       disableStdin: kind === "log",
       scrollback: 10000,
+      // xterm.js defaults ED 2 (`\033[2J`, a plain "clear screen") to resetting
+      // the visible rows in place rather than scrolling them into history —
+      // content that hasn't scrolled off yet is destroyed, not just hidden.
+      // A remote pane's launch script clears the screen once its setup echo
+      // is done (see REMOTE_CLEAR_SCREEN in lib/agents.ts); this makes that
+      // (and any other ED 2) push the erased rows into scrollback instead, so
+      // ssh's own warnings printed just before it stay recoverable.
+      scrollOnEraseInDisplay: true,
       screenReaderMode,
     });
 
