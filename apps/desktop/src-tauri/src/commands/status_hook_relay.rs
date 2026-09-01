@@ -41,7 +41,7 @@ pub fn render_tool_target(tool_name: &str, tool_input: &serde_json::Value) -> Op
     }
     match tool_name {
         "Bash" => tool_input.get("command").and_then(|v| v.as_str()).map(|c| truncate(c, MAX_TARGET_LEN)),
-        "WebFetch" | "WebSearch" => tool_input
+        "WebFetch" | "WebSearch" | "Artifact" => tool_input
             .get("url")
             .or_else(|| tool_input.get("query"))
             .and_then(|v| v.as_str())
@@ -112,6 +112,29 @@ fn status_line(ts: u128, event: &str, tool_name: &str, target: &Option<String>) 
 /// backgroundActivity badge is instead cleared the same way a wedged
 /// `pendingWorkflows`/`pendingSubagents` count is: by the pane's next turn
 /// boundary or by the session exiting (see statusEventCorrelation.ts).
+///
+/// An `Artifact` call with `tool_input.action == "watch"` gets a second
+/// "watch_start" line the same way — but its completion is picked up by
+/// `build_post_tool_status_lines` below (PostToolUse), same as Workflow, NOT
+/// resolved here at PreToolUse. That's deliberate, not the obvious choice:
+/// `unwatch` is a distinct, explicit tool call on the very same tool (not a
+/// fire-and-forget background process the way Monitor's watch is), so it
+/// looks reliably PreToolUse-observable — but PreToolUse fires before the
+/// permission decision, and unlike a merely-late `workflow_start`/
+/// `monitor_start`, an early `watch_done` fires in the UNSAFE direction: a
+/// denied or interrupted `unwatch` would still remove the URL from
+/// `pendingWatchUrls` and could clear the badge while the subscription is genuinely still
+/// live. Routing it through PostToolUse instead means a denied `unwatch`
+/// never runs long enough to reach it at all — mirroring exactly why
+/// Workflow's own completion is PostToolUse-sourced. `target` is carried on
+/// "watch_start" (unlike Workflow's `&None`) since Artifact's `url` field is
+/// verified-safe (see `render_tool_target`'s reused WebFetch arm), and
+/// statusEventCorrelation.ts keys `pendingWatchUrls` on that URL (a Set, not
+/// a plain count) so a repeat "watch" on an already-watched artifact, or an
+/// "unwatch" of one that was never watched, can't desync a *different*
+/// watch's presence — see that file for the fuller reasoning, including the
+/// accepted gap that `publish`'s own auto-watch (see the Artifact tool's own
+/// description) emits no "watch_start" at all.
 fn build_status_lines(stdin: &str) -> Vec<String> {
     let Ok(payload) = serde_json::from_str::<ToolHookPayload>(stdin) else { return vec![] };
     let Some(tool_name) = payload.tool_name else { return vec![] };
@@ -125,25 +148,40 @@ fn build_status_lines(stdin: &str) -> Vec<String> {
         lines.push(status_line(ts, "workflow_start", &tool_name, &None));
     } else if tool_name == "Monitor" {
         lines.push(status_line(ts, "monitor_start", &tool_name, &target));
+    } else if tool_name == "Artifact" && artifact_action(&payload.tool_input) == Some("watch") {
+        lines.push(status_line(ts, "watch_start", &tool_name, &target));
     }
     lines
+}
+
+fn artifact_action(tool_input: &Option<serde_json::Value>) -> Option<&str> {
+    tool_input.as_ref().and_then(|v| v.get("action")).and_then(|v| v.as_str())
 }
 
 /// Parse a PostToolUse hook's stdin JSON (same `tool_name`/`tool_input`
 /// envelope as PreToolUse — Claude Code's own hook payload shape, see
 /// ToolHookPayload) and build the status-file line(s) for a completed
-/// `Workflow` call specifically. Every other tool's completion is silently
-/// ignored — PostToolUse fires for every tool call, and only Workflow's
-/// completion is something backgroundActivity needs to know about (a
-/// permission-blocking tool's own completion is already implied by the next
-/// "tool"/"blocked" pair; PostToolUse isn't otherwise wired to anything).
+/// `Workflow` run or a completed `Artifact` "unwatch" call. Every other
+/// tool's completion is silently ignored — PostToolUse fires for every tool
+/// call, and only these two completions are something backgroundActivity
+/// needs to know about (a permission-blocking tool's own completion is
+/// already implied by the next "tool"/"blocked" pair; PostToolUse isn't
+/// otherwise wired to anything). `action == "watch"` is deliberately NOT
+/// handled here — arming is recorded at PreToolUse (see build_status_lines),
+/// since a denied/interrupted "watch" merely lighting the badge late is the
+/// safe direction (matches workflow_start/monitor_start), unlike a denied
+/// "unwatch" clearing it early.
 fn build_post_tool_status_lines(stdin: &str) -> Vec<String> {
     let Ok(payload) = serde_json::from_str::<ToolHookPayload>(stdin) else { return vec![] };
     let Some(tool_name) = payload.tool_name else { return vec![] };
-    if tool_name != "Workflow" {
-        return vec![];
+    if tool_name == "Workflow" {
+        return vec![status_line(now_ms(), "workflow_done", &tool_name, &None)];
     }
-    vec![status_line(now_ms(), "workflow_done", &tool_name, &None)]
+    if tool_name == "Artifact" && artifact_action(&payload.tool_input) == Some("unwatch") {
+        let target = payload.tool_input.as_ref().and_then(|v| render_tool_target(&tool_name, v));
+        return vec![status_line(now_ms(), "watch_done", &tool_name, &target)];
+    }
+    vec![]
 }
 
 /// Appends `lines` to $ATELIER_STATUS_FILE in one `write_all` call — shared
@@ -273,6 +311,12 @@ mod tests {
     }
 
     #[test]
+    fn render_tool_target_artifact_uses_url() {
+        let input = json!({ "action": "watch", "url": "https://claude.ai/artifact/abc" });
+        assert_eq!(render_tool_target("Artifact", &input).unwrap(), "https://claude.ai/artifact/abc");
+    }
+
+    #[test]
     fn build_status_lines_includes_tool_name_and_target() {
         let stdin = json!({ "tool_name": "Edit", "tool_input": { "file_path": "foo.rs" } }).to_string();
         let lines = build_status_lines(&stdin);
@@ -377,6 +421,55 @@ mod tests {
     }
 
     #[test]
+    fn build_status_lines_artifact_watch_adds_watch_start() {
+        let stdin = json!({
+            "tool_name": "Artifact",
+            "tool_input": { "action": "watch", "url": "https://claude.ai/artifact/abc" }
+        })
+        .to_string();
+        let lines = build_status_lines(&stdin);
+        assert_eq!(lines.len(), 2);
+
+        let tool: serde_json::Value = serde_json::from_str(&lines[0]).unwrap();
+        assert_eq!(tool["event"], "tool");
+        assert_eq!(tool["tool_name"], "Artifact");
+        assert_eq!(tool["tool_target"], "https://claude.ai/artifact/abc");
+
+        let watch: serde_json::Value = serde_json::from_str(&lines[1]).unwrap();
+        assert_eq!(watch["event"], "watch_start");
+        assert_eq!(watch["tool_target"], "https://claude.ai/artifact/abc");
+    }
+
+    #[test]
+    fn build_status_lines_artifact_unwatch_has_no_second_line_at_pre_tool_use() {
+        // watch_done is sourced from PostToolUse instead — see
+        // build_post_tool_status_lines and build_status_lines's doc comment
+        // on why (a denied "unwatch" must not clear the badge early).
+        let stdin = json!({
+            "tool_name": "Artifact",
+            "tool_input": { "action": "unwatch", "url": "https://claude.ai/artifact/abc" }
+        })
+        .to_string();
+        assert_eq!(build_status_lines(&stdin).len(), 1);
+    }
+
+    #[test]
+    fn build_status_lines_artifact_other_actions_have_no_second_line() {
+        for action in ["publish", "list", "read", "status", "unwatch"] {
+            let stdin = json!({ "tool_name": "Artifact", "tool_input": { "action": action } }).to_string();
+            assert_eq!(build_status_lines(&stdin).len(), 1, "action {action} should not emit a watch_start line");
+        }
+    }
+
+    #[test]
+    fn build_status_lines_artifact_without_action_has_no_second_line() {
+        // The tool's own `action` param is optional (defaults to publish) —
+        // an absent field must not be misread as "watch"/"unwatch".
+        let stdin = json!({ "tool_name": "Artifact", "tool_input": {} }).to_string();
+        assert_eq!(build_status_lines(&stdin).len(), 1);
+    }
+
+    #[test]
     fn build_post_tool_status_lines_ignores_monitor_completion_too() {
         // Deliberate: see build_status_lines's doc comment on why Monitor has
         // no PostToolUse-driven completion signal at all.
@@ -394,6 +487,30 @@ mod tests {
         assert_eq!(parsed["event"], "workflow_done");
         assert_eq!(parsed["tool_name"], "Workflow");
         assert!(parsed.get("tool_target").is_none());
+    }
+
+    #[test]
+    fn build_post_tool_status_lines_artifact_unwatch_completion_adds_watch_done() {
+        let stdin = json!({
+            "tool_name": "Artifact",
+            "tool_input": { "action": "unwatch", "url": "https://claude.ai/artifact/abc" }
+        })
+        .to_string();
+        let lines = build_post_tool_status_lines(&stdin);
+        assert_eq!(lines.len(), 1);
+
+        let parsed: serde_json::Value = serde_json::from_str(&lines[0]).unwrap();
+        assert_eq!(parsed["event"], "watch_done");
+        assert_eq!(parsed["tool_name"], "Artifact");
+        assert_eq!(parsed["tool_target"], "https://claude.ai/artifact/abc");
+    }
+
+    #[test]
+    fn build_post_tool_status_lines_ignores_artifact_watch_and_other_actions_completion() {
+        for action in ["watch", "publish", "list", "read"] {
+            let stdin = json!({ "tool_name": "Artifact", "tool_input": { "action": action } }).to_string();
+            assert!(build_post_tool_status_lines(&stdin).is_empty(), "action {action} should not emit watch_done");
+        }
     }
 
     #[test]

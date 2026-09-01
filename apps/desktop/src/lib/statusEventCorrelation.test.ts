@@ -14,6 +14,7 @@ const EMPTY: PendingState = {
   pendingSubagents: 0,
   pendingWorkflows: 0,
   pendingMonitor: false,
+  pendingWatchUrls: new Set(),
   doneDeferred: false,
 };
 
@@ -114,6 +115,36 @@ describe("correlateStatusEvent", () => {
     expect(correlateStatusEvent("workflow_done", {}, EMPTY).nextState.pendingWorkflows).toBe(0);
   });
 
+  it("adds/removes a URL from pendingWatchUrls on watch_start/watch_done, keyed by tool_target", () => {
+    const start = correlateStatusEvent("watch_start", { toolTarget: "https://claude.ai/a" }, EMPTY);
+    expect(start.sessionEvent).toBeUndefined();
+    expect(start.nextState).toEqual({ ...EMPTY, pendingWatchUrls: new Set(["https://claude.ai/a"]) });
+
+    const secondStart = correlateStatusEvent("watch_start", { toolTarget: "https://claude.ai/b" }, start.nextState);
+    expect(secondStart.nextState.pendingWatchUrls).toEqual(new Set(["https://claude.ai/a", "https://claude.ai/b"]));
+
+    const done = correlateStatusEvent("watch_done", { toolTarget: "https://claude.ai/a" }, secondStart.nextState);
+    expect(done.sessionEvent).toBeUndefined();
+    expect(done.nextState.pendingWatchUrls).toEqual(new Set(["https://claude.ai/b"]));
+  });
+
+  it("does not add a duplicate entry when the same URL is watched twice (regression: unkeyed count double-counting)", () => {
+    const first = correlateStatusEvent("watch_start", { toolTarget: "https://claude.ai/a" }, EMPTY);
+    const second = correlateStatusEvent("watch_start", { toolTarget: "https://claude.ai/a" }, first.nextState);
+    expect(second.nextState.pendingWatchUrls).toEqual(new Set(["https://claude.ai/a"]));
+  });
+
+  it("does not remove an unrelated URL when unwatching one that was never watched (regression: mismatched unwatch desync)", () => {
+    const watchingA = { ...EMPTY, pendingWatchUrls: new Set(["https://claude.ai/a"]) };
+    const result = correlateStatusEvent("watch_done", { toolTarget: "https://claude.ai/b" }, watchingA);
+    expect(result.nextState.pendingWatchUrls).toEqual(new Set(["https://claude.ai/a"]));
+  });
+
+  it("is a no-op for watch_start/watch_done with no target to key on", () => {
+    expect(correlateStatusEvent("watch_start", {}, EMPTY).nextState).toEqual(EMPTY);
+    expect(correlateStatusEvent("watch_done", {}, EMPTY).nextState).toEqual(EMPTY);
+  });
+
   it("sets pendingMonitor on monitor_start, idempotently, with no session event", () => {
     const first = correlateStatusEvent("monitor_start", {}, EMPTY);
     expect(first.sessionEvent).toBeUndefined();
@@ -137,6 +168,7 @@ describe("correlateStatusEvent", () => {
       pendingSubagents: 1,
       pendingWorkflows: 1,
       pendingMonitor: true,
+      pendingWatchUrls: new Set(["https://claude.ai/a"]),
       doneDeferred: true,
     };
     const result = correlateStatusEvent("started", {}, wedged);
@@ -150,6 +182,7 @@ describe("correlateStatusEvent", () => {
       pendingSubagents: 1,
       pendingWorkflows: 1,
       pendingMonitor: true,
+      pendingWatchUrls: new Set(["https://claude.ai/a"]),
       doneDeferred: true,
     };
     const result = correlateStatusEvent("exited", {}, wedged);
@@ -163,6 +196,7 @@ describe("correlateStatusEvent", () => {
       pendingSubagents: 1,
       pendingWorkflows: 1,
       pendingMonitor: true,
+      pendingWatchUrls: new Set(["https://claude.ai/a"]),
       doneDeferred: true,
     };
     const result = correlateStatusEvent("submitted", {}, wedged);
@@ -286,6 +320,83 @@ describe("applyStatusEvent — onBackgroundActivity callback", () => {
     expect(backgroundActivity).toEqual([
       ["workflow", true],
       ["workflow", false],
+    ]);
+  });
+
+  it("fires onBackgroundActivity('watch', true) on watch_start, and does not emit a SessionEvent", () => {
+    const emitted: unknown[] = [];
+    const backgroundActivity: unknown[] = [];
+    applyStatusEvent(
+      "a:0",
+      "watch_start",
+      { toolTarget: "https://claude.ai/a" },
+      (e) => emitted.push(e),
+      (source, present) => backgroundActivity.push([source, present]),
+    );
+    expect(emitted).toEqual([]);
+    expect(backgroundActivity).toEqual([["watch", true]]);
+  });
+
+  it("fires onBackgroundActivity('watch', false) once the last pending watch_done lands", () => {
+    const backgroundActivity: unknown[] = [];
+    const onBackgroundActivity = (source: string, present: boolean) => backgroundActivity.push([source, present]);
+    applyStatusEvent("a:0", "watch_start", { toolTarget: "https://claude.ai/a" }, () => {}, onBackgroundActivity);
+    applyStatusEvent("a:0", "watch_done", { toolTarget: "https://claude.ai/a" }, () => {}, onBackgroundActivity);
+    expect(backgroundActivity).toEqual([
+      ["watch", true],
+      ["watch", false],
+    ]);
+  });
+
+  it("does not clear the badge when one of two overlapping artifact watches is unwatched", () => {
+    const backgroundActivity: unknown[] = [];
+    const onBackgroundActivity = (source: string, present: boolean) => backgroundActivity.push([source, present]);
+    applyStatusEvent("a:0", "watch_start", { toolTarget: "https://claude.ai/a" }, () => {}, onBackgroundActivity);
+    applyStatusEvent("a:0", "watch_start", { toolTarget: "https://claude.ai/b" }, () => {}, onBackgroundActivity);
+    applyStatusEvent("a:0", "watch_done", { toolTarget: "https://claude.ai/a" }, () => {}, onBackgroundActivity); // a unwatched — b still watched
+    expect(backgroundActivity).toEqual([["watch", true]]); // only the initial true — no premature false
+    applyStatusEvent("a:0", "watch_done", { toolTarget: "https://claude.ai/b" }, () => {}, onBackgroundActivity); // b unwatched too
+    expect(backgroundActivity).toEqual([
+      ["watch", true],
+      ["watch", false],
+    ]);
+  });
+
+  it("does not clear the badge when unwatching a URL that was never watched (regression: mismatched unwatch)", () => {
+    const backgroundActivity: unknown[] = [];
+    const onBackgroundActivity = (source: string, present: boolean) => backgroundActivity.push([source, present]);
+    applyStatusEvent("a:0", "watch_start", { toolTarget: "https://claude.ai/a" }, () => {}, onBackgroundActivity);
+    applyStatusEvent("a:0", "watch_done", { toolTarget: "https://claude.ai/other" }, () => {}, onBackgroundActivity);
+    expect(backgroundActivity).toEqual([["watch", true]]); // no false — "a" is still watched
+  });
+
+  it("does not re-fire onBackgroundActivity for a repeat watch_start on the same URL", () => {
+    const backgroundActivity: unknown[] = [];
+    const onBackgroundActivity = (source: string, present: boolean) => backgroundActivity.push([source, present]);
+    applyStatusEvent("a:0", "watch_start", { toolTarget: "https://claude.ai/a" }, () => {}, onBackgroundActivity);
+    applyStatusEvent("a:0", "watch_start", { toolTarget: "https://claude.ai/a" }, () => {}, onBackgroundActivity);
+    expect(backgroundActivity).toEqual([["watch", true]]);
+  });
+
+  it("clears a latched watch badge on a new turn (started) even without a matching watch_done", () => {
+    const backgroundActivity: unknown[] = [];
+    const onBackgroundActivity = (source: string, present: boolean) => backgroundActivity.push([source, present]);
+    applyStatusEvent("a:0", "watch_start", { toolTarget: "https://claude.ai/a" }, () => {}, onBackgroundActivity);
+    applyStatusEvent("a:0", "started", {}, () => {}, onBackgroundActivity);
+    expect(backgroundActivity).toEqual([
+      ["watch", true],
+      ["watch", false],
+    ]);
+  });
+
+  it("clears a latched watch badge when the session exits without a matching watch_done", () => {
+    const backgroundActivity: unknown[] = [];
+    const onBackgroundActivity = (source: string, present: boolean) => backgroundActivity.push([source, present]);
+    applyStatusEvent("a:0", "watch_start", { toolTarget: "https://claude.ai/a" }, () => {}, onBackgroundActivity);
+    applyStatusEvent("a:0", "exited", {}, () => {}, onBackgroundActivity);
+    expect(backgroundActivity).toEqual([
+      ["watch", true],
+      ["watch", false],
     ]);
   });
 
