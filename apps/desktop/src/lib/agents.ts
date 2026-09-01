@@ -143,6 +143,22 @@ export const PWSH_OSC_PROLOGUE =
 export const REMOTE_OSC_PROLOGUE =
   `printf '\\033]777;ready\\007' && export PROMPT_COMMAND='printf "\\033]7;file://%s%s\\007" "$(hostname)" "$(pwd)"'`;
 
+// The env exports/mkdir/cd preamble is fed to the remote pty as literal
+// stdin (see remoteBashScript below), so the pty's own local echo prints it
+// to the pane exactly as if the user had typed it. Clearing the screen (ED
+// 2, `\033[2J` — not ED 3/`\033[3J`, which discards scrollback outright)
+// right after `cd` succeeds wipes that echoed preamble; ssh's own
+// trust-on-first-use warning and any earlier command's error, printed just
+// before, stay recoverable by scrolling up because Terminal.tsx sets
+// `scrollOnEraseInDisplay: true` (xterm.js's ED 2 default destroys the
+// erased rows in place rather than scrolling them into history). Only `cd`
+// is `&&`-chained to this: the exports/mkdir/pid-file writes ahead of it
+// are `;`-joined best-effort (an unwritable status/pid path shouldn't block
+// the launch), so a failure there is wiped from the visible screen — same
+// as the happy path — into scrollback, not lost; only a failed `cd` is
+// guaranteed to stay on the visible screen.
+export const REMOTE_CLEAR_SCREEN = `printf '\\033[H\\033[2J'`;
+
 // The Claude Code session id (a UUID) to launch or resume a pane's `claude`
 // process with. `resume: false` = first-ever launch, assign the id;
 // `resume: true` = pane was already launched before, resume that conversation.
@@ -271,7 +287,7 @@ export function buildCommand(
     const promptSuffix = prompt ? ` '${escapeSingleQuotes(flatten(prompt))}'` : "";
     const remoteLine = `${agentCmd}${remoteArgs.length ? ` ${remoteArgs.join(" ")}` : ""}${promptSuffix}`;
     const { remoteCommand, stdin } = remoteBashScript(
-      `${prefix}cd ${remotePathArg(folder)} && ${REMOTE_OSC_PROLOGUE}`,
+      `${prefix}cd ${remotePathArg(folder)} && ${REMOTE_CLEAR_SCREEN} && ${REMOTE_OSC_PROLOGUE}`,
       true,
       remoteLine,
     );
@@ -318,7 +334,7 @@ export function buildTerminalCommand(
   if (remoteHost) {
     const rootPidPrefix = rootPidPath ? `mkdir -p "$(dirname "${rootPidPath}")"; echo $$ > "${rootPidPath}"; ` : "";
     const { remoteCommand, stdin } = remoteBashScript(
-      `${rootPidPrefix}${remoteEnvExports(env)}cd ${remotePathArg(folder)} && ${REMOTE_OSC_PROLOGUE} && exec $SHELL -l`,
+      `${rootPidPrefix}${remoteEnvExports(env)}cd ${remotePathArg(folder)} && ${REMOTE_CLEAR_SCREEN} && ${REMOTE_OSC_PROLOGUE} && exec $SHELL -l`,
     );
     return {
       command: "ssh",

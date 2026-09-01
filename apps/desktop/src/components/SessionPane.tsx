@@ -16,6 +16,7 @@ import { PaneIdentityBadge } from "@/components/atoms/PaneIdentityBadge";
 import { PaneDropZone } from "@/components/atoms/PaneDropZone";
 import { derivePaneIdentity } from "@/lib/paneIdentity";
 import { HandoffNoteBanner } from "@/components/molecules/HandoffNoteBanner";
+import { SessionStartingBadge } from "@/components/molecules/SessionStartingBadge";
 import { OverflowMenuItem } from "@/components/molecules/OverflowMenuItem";
 import { useConfirm } from "@/lib/useConfirm";
 import { useConfirmedPaneClose } from "@/lib/useConfirmedPaneClose";
@@ -365,6 +366,11 @@ export const SessionPane = memo(function SessionPane({
             {session.status}
           </span>
         )}
+
+        {/* Drops on "exited" too, so a launch failure before the ready marker doesn't get stuck showing "starting". */}
+        {(session.kind === "agent" || session.kind === "terminal") &&
+          !session.shellReady &&
+          session.status !== "exited" && <SessionStartingBadge remote={!!remoteHost} />}
 
         {editing ? (
           <input
