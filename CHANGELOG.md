@@ -1,3 +1,17 @@
+## [2.33.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.32.1...v2.33.0) (2026-09-01)
+
+### Features
+
+* **desktop:** wire artifact-watch active-subscription state into backgroundActivity ([8a70718](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/8a70718857f8b24b72fa6b513b3d8614823bb8a9))
+
+### Bug Fixes
+
+* **desktop:** stop a failed remote cd from launching the agent anyway ([814ed4e](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/814ed4e4ab493d462d4038c19e1ac8e60e7cb584))
+
+### Documentation
+
+* **changelog:** sync v2.32.1 [skip ci] ([06b8ca2](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/06b8ca290be49205cc5c72b0f99bb3957d0117c2))
+
 ## [2.32.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.32.0...v2.32.1) (2026-09-01)
 
 ### Bug Fixes
