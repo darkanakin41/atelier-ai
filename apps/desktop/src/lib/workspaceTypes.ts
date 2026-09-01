@@ -10,6 +10,15 @@ export type Session = {
   // Runtime-only — not persisted to the restore blueprint (a restart has no
   // live processes/subscriptions to report yet).
   backgroundActivity?: BackgroundSource[];
+  // Independent axis from both `status` and `backgroundActivity` — a session
+  // parked on an active ScheduleWakeup (Claude's own dynamic-loop tool) is
+  // deliberately armed to resume later, not "working" or "at rest" in the
+  // normal sense, and can co-occur with any primary status. Sourced from
+  // Atelier's own hook-driven status file (same mechanism as
+  // backgroundActivity), not inferred from screen text. Runtime-only — not
+  // persisted to the restore blueprint, for the same reason
+  // backgroundActivity isn't: a restart has no live schedule to report yet.
+  scheduled?: boolean;
   flagged?: boolean; // persisted to the restore blueprint; cleared as undefined (not false) to keep blueprints clean
   muted?: boolean; // persisted to the restore blueprint; cleared as undefined (not false) to keep blueprints clean
   handoffNote?: string; // persisted to the restore blueprint; cleared as undefined (not "") to keep blueprints clean

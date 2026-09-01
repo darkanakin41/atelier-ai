@@ -41,6 +41,11 @@ function startGlobalStatusListener(): () => void {
         if (!target) return;
         useWorkspaces.getState().setSessionBackgroundActivity(target.workspaceId, target.sessionId, source, present);
       },
+      (scheduled) => {
+        const target = resolveTarget();
+        if (!target) return;
+        useWorkspaces.getState().setSessionScheduled(target.workspaceId, target.sessionId, scheduled);
+      },
     );
   }).then((fn) => {
     if (disposed) {
