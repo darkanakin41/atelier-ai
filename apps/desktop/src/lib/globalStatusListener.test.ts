@@ -55,7 +55,7 @@ describe("useGlobalStatusListener", () => {
   });
 
   it("does nothing when no local pane leaf matches the ptyId", async () => {
-    mockApplyStatusEvent.mockImplementation((_id, _event, _detail, emit) => emit("blocked"));
+    mockApplyStatusEvent.mockImplementation((_id, _event, _detail, { emit }) => emit("blocked"));
     mockFindLeafByPtyId.mockReturnValue(undefined);
 
     renderHook(() => useGlobalStatusListener());
@@ -67,7 +67,7 @@ describe("useGlobalStatusListener", () => {
   });
 
   it("applies the session event to the matching workspace/session", async () => {
-    mockApplyStatusEvent.mockImplementation((_id, _event, _detail, emit) => emit("blocked"));
+    mockApplyStatusEvent.mockImplementation((_id, _event, _detail, { emit }) => emit("blocked"));
     mockFindLeafByPtyId.mockReturnValue({ workspaceId: "ws-1", sessionId: "sess-1" });
 
     renderHook(() => useGlobalStatusListener());
@@ -91,15 +91,13 @@ describe("useGlobalStatusListener", () => {
       "pty-1",
       "tool",
       { toolName: "Edit", toolTarget: "foo.rs" },
-      expect.any(Function),
-      expect.any(Function),
-      expect.any(Function),
+      { emit: expect.any(Function), onBackgroundActivity: expect.any(Function), onScheduledChange: expect.any(Function) },
     );
   });
 
   it("resolves the pane leaf at emit time, not at dispatch time (a debounced done can land after the leaf moved)", async () => {
     let capturedEmit: ((event: string) => void) | undefined;
-    mockApplyStatusEvent.mockImplementation((_id, _event, _detail, emit) => {
+    mockApplyStatusEvent.mockImplementation((_id, _event, _detail, { emit }) => {
       capturedEmit = emit;
     });
     mockFindLeafByPtyId.mockReturnValue({ workspaceId: "ws-1", sessionId: "sess-1" });
@@ -115,7 +113,7 @@ describe("useGlobalStatusListener", () => {
   });
 
   it("applies backgroundActivity to the matching workspace/session", async () => {
-    mockApplyStatusEvent.mockImplementation((_id, _event, _detail, _emit, onBackgroundActivity) => {
+    mockApplyStatusEvent.mockImplementation((_id, _event, _detail, { onBackgroundActivity }) => {
       onBackgroundActivity?.("workflow", true);
     });
     mockFindLeafByPtyId.mockReturnValue({ workspaceId: "ws-1", sessionId: "sess-1" });
@@ -129,7 +127,7 @@ describe("useGlobalStatusListener", () => {
   });
 
   it("does nothing for backgroundActivity when no local pane leaf matches the ptyId", async () => {
-    mockApplyStatusEvent.mockImplementation((_id, _event, _detail, _emit, onBackgroundActivity) => {
+    mockApplyStatusEvent.mockImplementation((_id, _event, _detail, { onBackgroundActivity }) => {
       onBackgroundActivity?.("workflow", false);
     });
     mockFindLeafByPtyId.mockReturnValue(undefined);
@@ -143,7 +141,7 @@ describe("useGlobalStatusListener", () => {
   });
 
   it("applies scheduled to the matching workspace/session", async () => {
-    mockApplyStatusEvent.mockImplementation((_id, _event, _detail, _emit, _onBackgroundActivity, onScheduledChange) => {
+    mockApplyStatusEvent.mockImplementation((_id, _event, _detail, { onScheduledChange }) => {
       onScheduledChange?.(true);
     });
     mockFindLeafByPtyId.mockReturnValue({ workspaceId: "ws-1", sessionId: "sess-1" });
@@ -157,7 +155,7 @@ describe("useGlobalStatusListener", () => {
   });
 
   it("does nothing for scheduled when no local pane leaf matches the ptyId", async () => {
-    mockApplyStatusEvent.mockImplementation((_id, _event, _detail, _emit, _onBackgroundActivity, onScheduledChange) => {
+    mockApplyStatusEvent.mockImplementation((_id, _event, _detail, { onScheduledChange }) => {
       onScheduledChange?.(false);
     });
     mockFindLeafByPtyId.mockReturnValue(undefined);

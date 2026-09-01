@@ -258,19 +258,28 @@ function deliver(ptyId: string, event: SessionEvent, emit: (event: SessionEvent)
   if (listeners) for (const listener of [...listeners]) listener(event);
 }
 
-// Emit-callback rather than a return value: a "done" transition is debounced
-// (see statusDoneDebounce.ts) and so can't always be delivered synchronously
-// within this call — every event kind goes through the same `emit` path so
-// callers don't need two different ways to receive a SessionEvent.
-//
-// `onBackgroundActivity` and `onScheduledChange` are separate, optional
-// callbacks (not routed through `emit`/`sessionEvent`) — a backgroundActivity
-// toggle and the `scheduled` flag are each a different axis from a
-// SessionEvent status transition (see sessionStatus.ts and
-// workspaceTypes.ts's `Session.scheduled`), and none of the three needs
-// another's debounce/deferral machinery, so conflating them onto one
-// callback would force every consumer to filter shapes it doesn't care
-// about out of the others.
+type ApplyStatusEventCallbacks = {
+  emit: (event: SessionEvent) => void;
+  onBackgroundActivity?: (source: BackgroundSource, present: boolean) => void;
+  onScheduledChange?: (scheduled: boolean) => void;
+};
+
+// `emit`, `onBackgroundActivity`, and `onScheduledChange` bundled into one
+// options object rather than three trailing positional params — a caller
+// that only wants the third no longer has to pass `undefined` for the
+// second, and a future fourth axis is one more named field, not another
+// position to thread through every call site (flagged during #451's review:
+// "the API has reached its limit"). Still three independent callbacks, not
+// one shape: a backgroundActivity toggle and the `scheduled` flag are each a
+// different axis from a SessionEvent status transition (see sessionStatus.ts
+// and workspaceTypes.ts's `Session.scheduled`), and none needs another's
+// debounce/deferral machinery, so conflating them onto one callback would
+// force every consumer to filter shapes it doesn't care about out of the
+// others. `emit` is a callback rather than a return value because a "done"
+// transition is debounced (see statusDoneDebounce.ts) and so can't always be
+// delivered synchronously within this call — every event kind goes through
+// the same `emit` path so callers don't need two different ways to receive a
+// SessionEvent.
 //
 // Call this from exactly one place per raw status-event stream (today:
 // globalStatusListener's app-lifetime Tauri subscription) — see the note on
@@ -280,9 +289,7 @@ export function applyStatusEvent(
   ptyId: string,
   event: string,
   detail: ToolDetail,
-  emit: (event: SessionEvent) => void,
-  onBackgroundActivity?: (source: BackgroundSource, present: boolean) => void,
-  onScheduledChange?: (scheduled: boolean) => void,
+  { emit, onBackgroundActivity, onScheduledChange }: ApplyStatusEventCallbacks,
 ): void {
   const currentState = pendingStateByPtyId.get(ptyId) ?? INITIAL_PENDING_STATE;
   const { sessionEvent, nextState } = correlateStatusEvent(event, detail, currentState);
