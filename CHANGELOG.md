@@ -1,3 +1,13 @@
+## [2.31.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.30.1...v2.31.0) (2026-09-01)
+
+### Features
+
+* **desktop:** wire Workflow tool lifecycle into backgroundActivity ([a4a0557](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/a4a05577f3657d11b2a3383ad7422228d2001466))
+
+### Documentation
+
+* **changelog:** sync v2.30.1 [skip ci] ([7d4d9c3](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/7d4d9c359810ae1cd4b6b51d9a5770a7deaa642e))
+
 ## [2.30.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.30.0...v2.30.1) (2026-08-31)
 
 ### Bug Fixes
