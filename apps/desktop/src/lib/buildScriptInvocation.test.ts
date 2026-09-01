@@ -25,7 +25,7 @@ describe("buildScriptInvocation", () => {
     expect(spec?.args[2]).toBe("bash -s");
     // Same interactive-login-shell handoff as agent/terminal sessions (rc
     // sourcing for ssh-agent), with the invocation as the tail line it reads next.
-    expect(spec?.stdin).toBe('cd \'/home/user/project\' && exec "$SHELL" -l -i\nnpm run build\n');
+    expect(spec?.stdin).toBe('cd \'/home/user/project\' && exec "$SHELL" -l -i || exit $?\nnpm run build\n');
   });
 
   it("never puts the folder or invocation into argv, only into stdin", () => {
@@ -53,7 +53,7 @@ describe("buildScriptInvocation", () => {
       folder: "~/projects",
       runConfig: null,
     });
-    expect(spec?.stdin).toBe('cd "$HOME"/\'projects\' && exec "$SHELL" -l -i\nnpm run build\n');
+    expect(spec?.stdin).toBe('cd "$HOME"/\'projects\' && exec "$SHELL" -l -i || exit $?\nnpm run build\n');
   });
 
   it("injects env vars as export statements ahead of the cd when remoteHost is set (#416)", () => {
@@ -64,7 +64,7 @@ describe("buildScriptInvocation", () => {
       env: { FOO: "bar", API_KEY: "it's a secret" },
     });
     expect(spec?.stdin).toBe(
-      "export FOO='bar'; export API_KEY='it'\\''s a secret'; cd '/home/user/project' && exec \"$SHELL\" -l -i\nnpm run build\n",
+      "export FOO='bar'; export API_KEY='it'\\''s a secret'; cd '/home/user/project' && exec \"$SHELL\" -l -i || exit $?\nnpm run build\n",
     );
   });
 
@@ -77,7 +77,7 @@ describe("buildScriptInvocation", () => {
     });
     expect(spec?.stdin).not.toContain("rm -rf");
     expect(spec?.stdin).toBe(
-      "export OK='yes'; cd '/home/user/project' && exec \"$SHELL\" -l -i\nnpm run build\n",
+      "export OK='yes'; cd '/home/user/project' && exec \"$SHELL\" -l -i || exit $?\nnpm run build\n",
     );
   });
 

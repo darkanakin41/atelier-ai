@@ -421,6 +421,16 @@ export function remoteBashScript(
   tail?: string,
 ): { remoteCommand: string; stdin: string } {
   const handoff = interactive ? ' && exec "$SHELL" -l -i' : "";
+  // `bash -s` reads and runs each stdin line regardless of the previous
+  // line's exit status — so without this, `script` failing at its final,
+  // `&&`-chained step (typically `cd` into a workspace folder that no
+  // longer exists) still let `tail` (the next line — the agent/script
+  // launch command) run, in whatever directory that left it in. `|| exit
+  // $?` makes bash -s exit with that same failure status instead of
+  // reading on, so `tail` never runs after a failed `cd`/handoff (#460).
+  // Only applied when interactive: the non-interactive path has no handoff
+  // to guard and no real caller pairs it with a `tail`.
+  const failSafe = interactive ? " || exit $?" : "";
   const tailLine = tail ? `\n${tail}` : "";
-  return { remoteCommand: "bash -s", stdin: `${script}${handoff}${tailLine}\n` };
+  return { remoteCommand: "bash -s", stdin: `${script}${handoff}${failSafe}${tailLine}\n` };
 }

@@ -287,7 +287,7 @@ describe("launch options", () => {
 
   it("remote: no options leaves the tail line (after the interactive shell handoff) as bare claude", () => {
     const decoded = decodeRemoteScript(buildCommand("claude", "/srv", "host", undefined, {}));
-    expect(decoded).toMatch(/exec "\$SHELL" -l -i\nclaude\n$/);
+    expect(decoded).toMatch(/exec "\$SHELL" -l -i \|\| exit \$\?\nclaude\n$/);
   });
 
   it("local: a whitespace-only model produces no --model flag", () => {
@@ -521,17 +521,31 @@ describe("remoteBashScript", () => {
   });
 
   it("hands off to the user's interactive login shell when interactive", () => {
-    expect(remoteBashScript("cd /srv", true).stdin).toBe('cd /srv && exec "$SHELL" -l -i\n');
+    expect(remoteBashScript("cd /srv", true).stdin).toBe('cd /srv && exec "$SHELL" -l -i || exit $?\n');
   });
 
   it("appends a tail line for the interactive shell to read after the handoff", () => {
     expect(remoteBashScript("cd /srv", true, "claude --model x").stdin).toBe(
-      'cd /srv && exec "$SHELL" -l -i\nclaude --model x\n',
+      'cd /srv && exec "$SHELL" -l -i || exit $?\nclaude --model x\n',
     );
   });
 
   it("appends a tail line even when not interactive", () => {
     expect(remoteBashScript("cd /srv", false, "tail -f build.log").stdin).toBe("cd /srv\ntail -f build.log\n");
+  });
+
+  it("makes a failed cd exit bash -s instead of falling through to the tail line (#460)", () => {
+    // `|| exit $?` sits between the handoff and the tail line: if `cd` (and
+    // so the whole `&&` chain) fails, bash exits before ever reading `tail`
+    // — the agent line no longer launches in the wrong directory on a
+    // failed cd.
+    expect(remoteBashScript("cd /nonexistent", true, "claude --resume abc").stdin).toBe(
+      'cd /nonexistent && exec "$SHELL" -l -i || exit $?\nclaude --resume abc\n',
+    );
+  });
+
+  it("does not add the fail-safe when not interactive, matching the unguarded handoff-free path", () => {
+    expect(remoteBashScript("cd /srv", false).stdin).toBe("cd /srv\n");
   });
 });
 
