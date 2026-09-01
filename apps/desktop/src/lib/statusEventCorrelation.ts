@@ -5,13 +5,21 @@ export type ToolDetail = { toolName?: string; toolTarget?: string };
 
 // Per-ptyId correlation state: the tool call awaiting a "blocked" event, how
 // many dispatched subagents ("subagent_start" from a Task-tool dispatch) or
-// Workflow runs ("workflow_start") are still outstanding, and whether a
-// "done" arrived while a subagent was still running and its transition is
-// waiting to be replayed.
+// Workflow runs ("workflow_start") are still outstanding, whether a Monitor
+// watch has been armed since the last turn boundary, and whether a "done"
+// arrived while a subagent was still running and its transition is waiting
+// to be replayed.
 export type PendingState = {
   pendingTool: ToolDetail | undefined;
   pendingSubagents: number;
   pendingWorkflows: number;
+  // A flag, not a count like pendingWorkflows/pendingSubagents: there is no
+  // "monitor_done" event to decrement it (see status_hook_relay.rs's
+  // build_status_lines) — a Monitor watch's presence is only ever known via
+  // its start, so "at least one was dispatched since the last turn boundary"
+  // is all this state can honestly express (PreToolUse fires before the
+  // permission decision, so a denied call still sets this).
+  pendingMonitor: boolean;
   doneDeferred: boolean;
 };
 
@@ -19,6 +27,7 @@ const INITIAL_PENDING_STATE: PendingState = Object.freeze({
   pendingTool: undefined,
   pendingSubagents: 0,
   pendingWorkflows: 0,
+  pendingMonitor: false,
   doneDeferred: false,
 });
 
@@ -31,10 +40,13 @@ const INITIAL_PENDING_STATE: PendingState = Object.freeze({
 // wedge pendingSubagents above zero forever and defer every later "done" for
 // the rest of the session's life; a Workflow dispatch denied or interrupted
 // before its "workflow_done" would likewise leave the `workflow`
-// backgroundActivity badge latched on until the pane's next turn. Reset to
-// the initial state rather than clearing fields piecemeal, so a new field
-// added here later can't reintroduce the same wedge by being forgotten in
-// this list.
+// backgroundActivity badge latched on until the pane's next turn. A Monitor
+// watch has no "done" event at all (see status_hook_relay.rs), so a turn
+// boundary is the ONLY thing that ever clears `pendingMonitor` short of the
+// session exiting — not a rare-case backstop the way it is for the other two
+// fields. Reset to the initial state rather than clearing fields piecemeal,
+// so a new field added here later can't reintroduce the same wedge by being
+// forgotten in this list.
 //
 // "exited" is kept here for a status-file-driven exit, should one ever be
 // wired (status_watch.rs's parse_event doesn't emit it today — see
@@ -108,6 +120,12 @@ export function correlateStatusEvent(
   }
   if (event === "workflow_done") {
     return { sessionEvent: undefined, nextState: { ...state, pendingWorkflows: Math.max(0, state.pendingWorkflows - 1) } };
+  }
+  // No corresponding "monitor_done" branch — see PendingState's pendingMonitor
+  // field comment for why a Monitor watch is a flag, not a count, and is only
+  // ever cleared by a turn boundary (handled above) or the session exiting.
+  if (event === "monitor_start") {
+    return { sessionEvent: undefined, nextState: { ...state, pendingMonitor: true } };
   }
   if (event === "blocked" && (state.pendingTool?.toolName || state.pendingTool?.toolTarget)) {
     return {
@@ -200,7 +218,13 @@ export function applyStatusEvent(
 ): void {
   const currentState = pendingStateByPtyId.get(ptyId) ?? INITIAL_PENDING_STATE;
   const { sessionEvent, nextState } = correlateStatusEvent(event, detail, currentState);
-  if (nextState.pendingTool || nextState.pendingSubagents > 0 || nextState.pendingWorkflows > 0 || nextState.doneDeferred) {
+  if (
+    nextState.pendingTool ||
+    nextState.pendingSubagents > 0 ||
+    nextState.pendingWorkflows > 0 ||
+    nextState.pendingMonitor ||
+    nextState.doneDeferred
+  ) {
     pendingStateByPtyId.set(ptyId, nextState);
   } else {
     pendingStateByPtyId.delete(ptyId);
@@ -209,6 +233,10 @@ export function applyStatusEvent(
   const workflowWasPending = currentState.pendingWorkflows > 0;
   const workflowIsPending = nextState.pendingWorkflows > 0;
   if (workflowIsPending !== workflowWasPending) onBackgroundActivity?.("workflow", workflowIsPending);
+
+  const monitorWasPending = currentState.pendingMonitor;
+  const monitorIsPending = nextState.pendingMonitor;
+  if (monitorIsPending !== monitorWasPending) onBackgroundActivity?.("monitor", monitorIsPending);
 
   // A metadata-only event that correlates to no transition (e.g. "tool", or
   // an unmatched "subagent_done" — status_integration.rs documents this as

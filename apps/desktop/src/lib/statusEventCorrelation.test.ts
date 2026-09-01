@@ -9,7 +9,13 @@ import {
 import type { PendingState } from "@/lib/statusEventCorrelation";
 import { DONE_DEBOUNCE_MS } from "@/lib/statusDoneDebounce";
 
-const EMPTY: PendingState = { pendingTool: undefined, pendingSubagents: 0, pendingWorkflows: 0, doneDeferred: false };
+const EMPTY: PendingState = {
+  pendingTool: undefined,
+  pendingSubagents: 0,
+  pendingWorkflows: 0,
+  pendingMonitor: false,
+  doneDeferred: false,
+};
 
 describe("correlateStatusEvent", () => {
   it("caches a tool event and emits no session event", () => {
@@ -72,7 +78,7 @@ describe("correlateStatusEvent", () => {
     const oneRunning = { ...EMPTY, pendingSubagents: 1 };
     const result = correlateStatusEvent("done", {}, oneRunning);
     expect(result.sessionEvent).toBeUndefined();
-    expect(result.nextState).toEqual({ pendingTool: undefined, pendingSubagents: 1, pendingWorkflows: 0, doneDeferred: true });
+    expect(result.nextState).toEqual({ ...EMPTY, pendingSubagents: 1, doneDeferred: true });
   });
 
   it("replays the deferred done once the last pending subagent finishes", () => {
@@ -108,6 +114,17 @@ describe("correlateStatusEvent", () => {
     expect(correlateStatusEvent("workflow_done", {}, EMPTY).nextState.pendingWorkflows).toBe(0);
   });
 
+  it("sets pendingMonitor on monitor_start, idempotently, with no session event", () => {
+    const first = correlateStatusEvent("monitor_start", {}, EMPTY);
+    expect(first.sessionEvent).toBeUndefined();
+    expect(first.nextState).toEqual({ ...EMPTY, pendingMonitor: true });
+
+    // A second concurrent Monitor watch is still just "at least one active" —
+    // there's no count to bump, unlike pendingWorkflows.
+    const second = correlateStatusEvent("monitor_start", {}, first.nextState);
+    expect(second.nextState).toEqual({ ...EMPTY, pendingMonitor: true });
+  });
+
   it("resets the full pending state on a new turn (started), not just doneDeferred", () => {
     // A subagent whose "subagent_start" arrived but whose "subagent_done"
     // never will (permission denied, the turn interrupted, the subagent
@@ -119,6 +136,7 @@ describe("correlateStatusEvent", () => {
       pendingTool: { toolName: "Edit", toolTarget: "foo.rs" },
       pendingSubagents: 1,
       pendingWorkflows: 1,
+      pendingMonitor: true,
       doneDeferred: true,
     };
     const result = correlateStatusEvent("started", {}, wedged);
@@ -131,6 +149,7 @@ describe("correlateStatusEvent", () => {
       pendingTool: { toolName: "Edit", toolTarget: "foo.rs" },
       pendingSubagents: 1,
       pendingWorkflows: 1,
+      pendingMonitor: true,
       doneDeferred: true,
     };
     const result = correlateStatusEvent("exited", {}, wedged);
@@ -143,6 +162,7 @@ describe("correlateStatusEvent", () => {
       pendingTool: { toolName: "Edit", toolTarget: "foo.rs" },
       pendingSubagents: 1,
       pendingWorkflows: 1,
+      pendingMonitor: true,
       doneDeferred: true,
     };
     const result = correlateStatusEvent("submitted", {}, wedged);
@@ -266,6 +286,52 @@ describe("applyStatusEvent — onBackgroundActivity callback", () => {
     expect(backgroundActivity).toEqual([
       ["workflow", true],
       ["workflow", false],
+    ]);
+  });
+
+  it("fires onBackgroundActivity('monitor', true) on monitor_start, and does not emit a SessionEvent", () => {
+    const emitted: unknown[] = [];
+    const backgroundActivity: unknown[] = [];
+    applyStatusEvent(
+      "a:0",
+      "monitor_start",
+      {},
+      (e) => emitted.push(e),
+      (source, present) => backgroundActivity.push([source, present]),
+    );
+    expect(emitted).toEqual([]);
+    expect(backgroundActivity).toEqual([["monitor", true]]);
+  });
+
+  it("does not re-fire onBackgroundActivity for a second, overlapping monitor_start", () => {
+    // pendingMonitor is a flag, not a count — a second watch starting while
+    // one is already active is not a state transition to report again.
+    const backgroundActivity: unknown[] = [];
+    const onBackgroundActivity = (source: string, present: boolean) => backgroundActivity.push([source, present]);
+    applyStatusEvent("a:0", "monitor_start", {}, () => {}, onBackgroundActivity);
+    applyStatusEvent("a:0", "monitor_start", {}, () => {}, onBackgroundActivity);
+    expect(backgroundActivity).toEqual([["monitor", true]]);
+  });
+
+  it("clears a latched monitor badge on a new turn (started) — there is no monitor_done event at all", () => {
+    const backgroundActivity: unknown[] = [];
+    const onBackgroundActivity = (source: string, present: boolean) => backgroundActivity.push([source, present]);
+    applyStatusEvent("a:0", "monitor_start", {}, () => {}, onBackgroundActivity);
+    applyStatusEvent("a:0", "started", {}, () => {}, onBackgroundActivity);
+    expect(backgroundActivity).toEqual([
+      ["monitor", true],
+      ["monitor", false],
+    ]);
+  });
+
+  it("clears a latched monitor badge when the session exits", () => {
+    const backgroundActivity: unknown[] = [];
+    const onBackgroundActivity = (source: string, present: boolean) => backgroundActivity.push([source, present]);
+    applyStatusEvent("a:0", "monitor_start", {}, () => {}, onBackgroundActivity);
+    applyStatusEvent("a:0", "exited", {}, () => {}, onBackgroundActivity);
+    expect(backgroundActivity).toEqual([
+      ["monitor", true],
+      ["monitor", false],
     ]);
   });
 

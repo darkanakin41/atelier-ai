@@ -40,11 +40,12 @@ struct StatusEvent {
 /// for every tool call, not just ones needing permission, so the frontend
 /// caches it and correlates it with a later "blocked" event rather than
 /// treating it as a status transition on its own. "subagent_start"/
-/// "subagent_done" and "workflow_start"/"workflow_done" are likewise
-/// metadata-only, not status transitions — the frontend's
+/// "subagent_done", "workflow_start"/"workflow_done", and "monitor_start"
+/// are likewise metadata-only, not status transitions — the frontend's
 /// `correlateStatusEvent` must drop them (not blindly forward the raw string
 /// as a SessionEvent) the same way it treats "tool", instead toggling a
-/// `backgroundActivity` source.
+/// `backgroundActivity` source. "monitor_start" has no "monitor_done"
+/// counterpart — see status_hook_relay.rs's build_status_lines for why.
 struct ParsedStatusEvent {
     event: String,
     tool_name: Option<String>,
@@ -57,7 +58,7 @@ fn parse_event(line: &str) -> Option<ParsedStatusEvent> {
     let e = v.get("event")?.as_str()?;
     if !matches!(
         e,
-        "started" | "done" | "blocked" | "tool" | "subagent_start" | "subagent_done" | "workflow_start" | "workflow_done"
+        "started" | "done" | "blocked" | "tool" | "subagent_start" | "subagent_done" | "workflow_start" | "workflow_done" | "monitor_start"
     ) {
         return None;
     }
@@ -335,6 +336,11 @@ mod tests {
     fn parse_event_accepts_workflow_start_and_done() {
         assert_eq!(parse_event("{\"ts\":1,\"event\":\"workflow_start\"}").unwrap().event, "workflow_start");
         assert_eq!(parse_event("{\"ts\":1,\"event\":\"workflow_done\"}").unwrap().event, "workflow_done");
+    }
+
+    #[test]
+    fn parse_event_accepts_monitor_start() {
+        assert_eq!(parse_event("{\"ts\":1,\"event\":\"monitor_start\"}").unwrap().event, "monitor_start");
     }
 
     #[test]
