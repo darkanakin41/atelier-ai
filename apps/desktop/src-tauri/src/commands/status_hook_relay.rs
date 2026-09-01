@@ -47,6 +47,11 @@ pub fn render_tool_target(tool_name: &str, tool_input: &serde_json::Value) -> Op
             .and_then(|v| v.as_str())
             .map(|s| truncate(s, MAX_TARGET_LEN)),
         "Task" => tool_input.get("description").and_then(|v| v.as_str()).map(|d| truncate(d, MAX_TARGET_LEN)),
+        // Workflow's tool_input schema isn't documented/verified against a
+        // live payload — unlike Task, there's no known free-form field (like
+        // Task's `prompt`) it needs to specifically avoid leaking, so the
+        // generic JSON-glimpse fallback below is used rather than guessing a
+        // field name that might not exist.
         _ => {
             let s = tool_input.to_string();
             (!s.is_empty() && s != "{}" && s != "null").then(|| truncate(&s, MAX_TARGET_LEN))
@@ -79,7 +84,17 @@ fn status_line(ts: u128, event: &str, tool_name: &str, target: &Option<String>) 
 /// the "subagent_done" line SubagentStop writes (see status_integration.rs),
 /// not a correlated start/stop pair (neither line carries an id) — without
 /// disturbing the existing "tool" event's shape, which the frontend
-/// correlates with permission prompts.
+/// correlates with permission prompts. A `Workflow` dispatch similarly gets a
+/// second "workflow_start" line — its completion is picked up by
+/// `build_post_tool_status_lines` below (PostToolUse), since unlike Task
+/// there's no dedicated Stop-shaped hook event for it. Unlike Task, the
+/// "workflow_start" line carries no target: Workflow's `tool_input` schema
+/// isn't verified against a live payload (see `render_tool_target`), so
+/// there's no known-safe field to extract the way Task's `description` is —
+/// writing the unverified JSON-glimpse fallback twice (once here, once
+/// already on the "tool" line above) would double the exposure of whatever
+/// that schema turns out to contain for no benefit, since the "tool" line
+/// already carries it once.
 fn build_status_lines(stdin: &str) -> Vec<String> {
     let Ok(payload) = serde_json::from_str::<ToolHookPayload>(stdin) else { return vec![] };
     let Some(tool_name) = payload.tool_name else { return vec![] };
@@ -89,31 +104,65 @@ fn build_status_lines(stdin: &str) -> Vec<String> {
     let mut lines = vec![status_line(ts, "tool", &tool_name, &target)];
     if tool_name == "Task" {
         lines.push(status_line(ts, "subagent_start", &tool_name, &target));
+    } else if tool_name == "Workflow" {
+        lines.push(status_line(ts, "workflow_start", &tool_name, &None));
     }
     lines
 }
 
-fn run_status_hook_tool() -> i32 {
+/// Parse a PostToolUse hook's stdin JSON (same `tool_name`/`tool_input`
+/// envelope as PreToolUse — Claude Code's own hook payload shape, see
+/// ToolHookPayload) and build the status-file line(s) for a completed
+/// `Workflow` call specifically. Every other tool's completion is silently
+/// ignored — PostToolUse fires for every tool call, and only Workflow's
+/// completion is something backgroundActivity needs to know about (a
+/// permission-blocking tool's own completion is already implied by the next
+/// "tool"/"blocked" pair; PostToolUse isn't otherwise wired to anything).
+fn build_post_tool_status_lines(stdin: &str) -> Vec<String> {
+    let Ok(payload) = serde_json::from_str::<ToolHookPayload>(stdin) else { return vec![] };
+    let Some(tool_name) = payload.tool_name else { return vec![] };
+    if tool_name != "Workflow" {
+        return vec![];
+    }
+    vec![status_line(now_ms(), "workflow_done", &tool_name, &None)]
+}
+
+/// Appends `lines` to $ATELIER_STATUS_FILE in one `write_all` call — shared
+/// by both relay modes below. One call matters even for a single line: two
+/// separate appends on an O_APPEND handle can interleave with another hook
+/// process's append landing between them, splitting a "tool"/"subagent_start"
+/// (or "tool"/"workflow_start") pair across a third process's line.
+fn write_status_lines(lines: Vec<String>) {
+    if lines.is_empty() {
+        return;
+    }
     // ATELIER_STATUS_FILE is trusted: Atelier itself sets it when launching the agent
     // process, so it is not attacker-controlled external input.
     let Ok(status_file) = std::env::var("ATELIER_STATUS_FILE") else {
-        return 0;
+        return;
     };
-    let mut input = String::new();
-    if std::io::stdin().read_to_string(&mut input).is_err() {
-        return 0;
-    }
-    let lines = build_status_lines(&input);
-    if lines.is_empty() {
-        return 0;
-    }
-    // One write_all call for all lines: two separate appends on an O_APPEND
-    // handle can interleave with another hook process's append landing
-    // between them, splitting the "tool"/"subagent_start" pair across a
-    // third process's line.
     let body: String = lines.into_iter().map(|l| format!("{l}\n")).collect();
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&status_file) {
         let _ = f.write_all(body.as_bytes());
+    }
+}
+
+fn read_stdin() -> Option<String> {
+    let mut input = String::new();
+    std::io::stdin().read_to_string(&mut input).ok()?;
+    Some(input)
+}
+
+fn run_status_hook_tool() -> i32 {
+    if let Some(input) = read_stdin() {
+        write_status_lines(build_status_lines(&input));
+    }
+    0
+}
+
+fn run_post_tool_status_hook() -> i32 {
+    if let Some(input) = read_stdin() {
+        write_status_lines(build_post_tool_status_lines(&input));
     }
     0
 }
@@ -121,14 +170,17 @@ fn run_status_hook_tool() -> i32 {
 /// Entry point for a re-invocation of this same binary as a hook subprocess.
 /// Claude Code's PreToolUse hook is installed (see status_hooks.rs) as
 /// `<this exe> --status-hook-tool`, which reads the tool-call JSON piped on
-/// stdin and appends a "tool" line to $ATELIER_STATUS_FILE. Returns
-/// Some(exit code) when argv matched this mode — the caller must exit
-/// immediately rather than start the GUI — or None for a normal launch.
+/// stdin and appends a "tool" line to $ATELIER_STATUS_FILE; PostToolUse is
+/// installed as `<this exe> --status-hook-post-tool`, which only ever writes
+/// a "workflow_done" line (see build_post_tool_status_lines). Returns
+/// Some(exit code) when argv matched one of these modes — the caller must
+/// exit immediately rather than start the GUI — or None for a normal launch.
 pub fn handle_cli_args() -> Option<i32> {
-    if std::env::args().nth(1).as_deref() != Some("--status-hook-tool") {
-        return None;
+    match std::env::args().nth(1).as_deref() {
+        Some("--status-hook-tool") => Some(run_status_hook_tool()),
+        Some("--status-hook-post-tool") => Some(run_post_tool_status_hook()),
+        _ => None,
     }
-    Some(run_status_hook_tool())
 }
 
 #[cfg(test)]
@@ -261,6 +313,54 @@ mod tests {
         let stdin = json!({ "tool_name": "Bash", "tool_input": { "command": "ls" } }).to_string();
         let lines = build_status_lines(&stdin);
         assert_eq!(lines.len(), 1);
+    }
+
+    #[test]
+    fn build_status_lines_workflow_dispatch_adds_workflow_start() {
+        let stdin = json!({ "tool_name": "Workflow", "tool_input": { "goal": "ship the feature" } }).to_string();
+        let lines = build_status_lines(&stdin);
+        assert_eq!(lines.len(), 2);
+
+        let tool: serde_json::Value = serde_json::from_str(&lines[0]).unwrap();
+        assert_eq!(tool["event"], "tool");
+        assert_eq!(tool["tool_name"], "Workflow");
+
+        let workflow: serde_json::Value = serde_json::from_str(&lines[1]).unwrap();
+        assert_eq!(workflow["event"], "workflow_start");
+        assert_eq!(workflow["tool_name"], "Workflow");
+        // Unlike the "tool" line above, "workflow_start" carries no target —
+        // Workflow's tool_input schema isn't verified, so nothing from it
+        // should be written to disk a second time.
+        assert!(workflow.get("tool_target").is_none());
+    }
+
+    #[test]
+    fn build_post_tool_status_lines_workflow_completion_adds_workflow_done() {
+        let stdin = json!({ "tool_name": "Workflow", "tool_input": {} }).to_string();
+        let lines = build_post_tool_status_lines(&stdin);
+        assert_eq!(lines.len(), 1);
+
+        let parsed: serde_json::Value = serde_json::from_str(&lines[0]).unwrap();
+        assert_eq!(parsed["event"], "workflow_done");
+        assert_eq!(parsed["tool_name"], "Workflow");
+        assert!(parsed.get("tool_target").is_none());
+    }
+
+    #[test]
+    fn build_post_tool_status_lines_ignores_every_other_tools_completion() {
+        let stdin = json!({ "tool_name": "Bash", "tool_input": { "command": "ls" } }).to_string();
+        assert!(build_post_tool_status_lines(&stdin).is_empty());
+    }
+
+    #[test]
+    fn build_post_tool_status_lines_empty_for_malformed_json() {
+        assert!(build_post_tool_status_lines("not json").is_empty());
+    }
+
+    #[test]
+    fn build_post_tool_status_lines_empty_without_tool_name() {
+        let stdin = json!({ "tool_input": {} }).to_string();
+        assert!(build_post_tool_status_lines(&stdin).is_empty());
     }
 
     #[test]

@@ -1,34 +1,52 @@
-import type { SessionEvent } from "@/lib/sessionStatus";
+import type { BackgroundSource, SessionEvent } from "@/lib/sessionStatus";
 import { scheduleDone, cancelPendingDone, __resetDoneDebounce } from "@/lib/statusDoneDebounce";
 
 export type ToolDetail = { toolName?: string; toolTarget?: string };
 
 // Per-ptyId correlation state: the tool call awaiting a "blocked" event, how
-// many dispatched subagents ("subagent_start" from a Task-tool dispatch) are
-// still outstanding, and whether a "done" arrived while one was still
-// running and its transition is waiting to be replayed.
+// many dispatched subagents ("subagent_start" from a Task-tool dispatch) or
+// Workflow runs ("workflow_start") are still outstanding, and whether a
+// "done" arrived while a subagent was still running and its transition is
+// waiting to be replayed.
 export type PendingState = {
   pendingTool: ToolDetail | undefined;
   pendingSubagents: number;
+  pendingWorkflows: number;
   doneDeferred: boolean;
 };
 
 const INITIAL_PENDING_STATE: PendingState = Object.freeze({
   pendingTool: undefined,
   pendingSubagents: 0,
+  pendingWorkflows: 0,
   doneDeferred: false,
 });
 
-// "started"/"submitted" are turn boundaries: whatever a previous turn left
-// outstanding can no longer be trusted, since the events carry no subagent
-// id to reconcile against (status_hook_relay.rs says so explicitly). A
-// subagent whose "subagent_start" arrived but whose "subagent_done" never
-// will — permission denied, the turn interrupted, the subagent crashing —
-// would otherwise wedge pendingSubagents above zero forever and defer every
-// later "done" for the rest of the session's life. Reset to the initial
-// state rather than clearing fields piecemeal, so a new field added here
-// later can't reintroduce the same wedge by being forgotten in this list.
-const TURN_BOUNDARY_EVENTS = new Set(["started", "submitted"]);
+// "started"/"submitted" are turn boundaries, and "exited" ends the session
+// outright: whatever a previous turn left outstanding can no longer be
+// trusted, since the events carry no subagent/workflow id to reconcile
+// against (status_hook_relay.rs says so explicitly). A subagent whose
+// "subagent_start" arrived but whose "subagent_done" never will — permission
+// denied, the turn interrupted, the subagent crashing — would otherwise
+// wedge pendingSubagents above zero forever and defer every later "done" for
+// the rest of the session's life; a Workflow dispatch denied or interrupted
+// before its "workflow_done" would likewise leave the `workflow`
+// backgroundActivity badge latched on until the pane's next turn. Reset to
+// the initial state rather than clearing fields piecemeal, so a new field
+// added here later can't reintroduce the same wedge by being forgotten in
+// this list.
+//
+// "exited" is kept here for a status-file-driven exit, should one ever be
+// wired (status_watch.rs's parse_event doesn't emit it today — see
+// KNOWN_SESSION_EVENTS below), but it is NOT what closes the badge on a real
+// PTY exit: that path (globalExitListener.ts / WorkspacePaneLayer.tsx) calls
+// the store's applySessionEvent directly, bypassing this module entirely —
+// see applySessionEvent's own "exited" handling in store/workspaces.ts for
+// the actual fix. Both a remote session (no "workflow_done" ever) and a
+// crashed/killed local one recover the same way: the next real turn
+// (started/submitted) resets pendingWorkflows to 0 here, or the pane exiting
+// clears backgroundActivity in the store — whichever the session hits first.
+const TURN_BOUNDARY_EVENTS = new Set(["started", "submitted", "exited"]);
 
 // Status-transition event kinds a SessionEvent consumer (SessionPane's
 // handleEvent, the store's reduceStatus) actually understands. Anything else
@@ -79,6 +97,17 @@ export function correlateStatusEvent(
       return { sessionEvent: "done", nextState: { ...state, pendingSubagents, doneDeferred: false } };
     }
     return { sessionEvent: undefined, nextState: { ...state, pendingSubagents } };
+  }
+  // Counted (not a plain flag) so two overlapping Workflow dispatches on the
+  // same ptyId don't have the first "workflow_done" clear the badge while
+  // the second run is still going — applyStatusEvent below toggles
+  // backgroundActivity only when this count crosses zero in either
+  // direction, not on every raw event.
+  if (event === "workflow_start") {
+    return { sessionEvent: undefined, nextState: { ...state, pendingWorkflows: state.pendingWorkflows + 1 } };
+  }
+  if (event === "workflow_done") {
+    return { sessionEvent: undefined, nextState: { ...state, pendingWorkflows: Math.max(0, state.pendingWorkflows - 1) } };
   }
   if (event === "blocked" && (state.pendingTool?.toolName || state.pendingTool?.toolTarget)) {
     return {
@@ -152,6 +181,12 @@ function deliver(ptyId: string, event: SessionEvent, emit: (event: SessionEvent)
 // within this call — every event kind goes through the same `emit` path so
 // callers don't need two different ways to receive a SessionEvent.
 //
+// `onBackgroundActivity` is a separate, optional callback (not routed through
+// `emit`/`sessionEvent`) — a backgroundActivity toggle is a different axis
+// from a SessionEvent status transition (see sessionStatus.ts), and neither
+// needs the other's debounce/deferral machinery, so conflating them onto one
+// callback would force every consumer to filter one shape out of the other.
+//
 // Call this from exactly one place per raw status-event stream (today:
 // globalStatusListener's app-lifetime Tauri subscription) — see the note on
 // pendingStateByPtyId above for why a second independent caller corrupts the
@@ -161,14 +196,19 @@ export function applyStatusEvent(
   event: string,
   detail: ToolDetail,
   emit: (event: SessionEvent) => void,
+  onBackgroundActivity?: (source: BackgroundSource, present: boolean) => void,
 ): void {
   const currentState = pendingStateByPtyId.get(ptyId) ?? INITIAL_PENDING_STATE;
   const { sessionEvent, nextState } = correlateStatusEvent(event, detail, currentState);
-  if (nextState.pendingTool || nextState.pendingSubagents > 0 || nextState.doneDeferred) {
+  if (nextState.pendingTool || nextState.pendingSubagents > 0 || nextState.pendingWorkflows > 0 || nextState.doneDeferred) {
     pendingStateByPtyId.set(ptyId, nextState);
   } else {
     pendingStateByPtyId.delete(ptyId);
   }
+
+  const workflowWasPending = currentState.pendingWorkflows > 0;
+  const workflowIsPending = nextState.pendingWorkflows > 0;
+  if (workflowIsPending !== workflowWasPending) onBackgroundActivity?.("workflow", workflowIsPending);
 
   // A metadata-only event that correlates to no transition (e.g. "tool", or
   // an unmatched "subagent_done" — status_integration.rs documents this as

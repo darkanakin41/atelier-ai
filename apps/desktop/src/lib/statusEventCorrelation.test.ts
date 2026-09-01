@@ -9,7 +9,7 @@ import {
 import type { PendingState } from "@/lib/statusEventCorrelation";
 import { DONE_DEBOUNCE_MS } from "@/lib/statusDoneDebounce";
 
-const EMPTY: PendingState = { pendingTool: undefined, pendingSubagents: 0, doneDeferred: false };
+const EMPTY: PendingState = { pendingTool: undefined, pendingSubagents: 0, pendingWorkflows: 0, doneDeferred: false };
 
 describe("correlateStatusEvent", () => {
   it("caches a tool event and emits no session event", () => {
@@ -72,21 +72,40 @@ describe("correlateStatusEvent", () => {
     const oneRunning = { ...EMPTY, pendingSubagents: 1 };
     const result = correlateStatusEvent("done", {}, oneRunning);
     expect(result.sessionEvent).toBeUndefined();
-    expect(result.nextState).toEqual({ pendingTool: undefined, pendingSubagents: 1, doneDeferred: true });
+    expect(result.nextState).toEqual({ pendingTool: undefined, pendingSubagents: 1, pendingWorkflows: 0, doneDeferred: true });
   });
 
   it("replays the deferred done once the last pending subagent finishes", () => {
-    const deferred = { pendingTool: undefined, pendingSubagents: 1, doneDeferred: true };
+    const deferred = { ...EMPTY, pendingSubagents: 1, doneDeferred: true };
     const result = correlateStatusEvent("subagent_done", {}, deferred);
     expect(result.sessionEvent).toBe("done");
-    expect(result.nextState).toEqual({ pendingTool: undefined, pendingSubagents: 0, doneDeferred: false });
+    expect(result.nextState).toEqual({ ...EMPTY, pendingSubagents: 0, doneDeferred: false });
   });
 
   it("does not replay a deferred done while other subagents are still pending", () => {
-    const deferred = { pendingTool: undefined, pendingSubagents: 2, doneDeferred: true };
+    const deferred = { ...EMPTY, pendingSubagents: 2, doneDeferred: true };
     const result = correlateStatusEvent("subagent_done", {}, deferred);
     expect(result.sessionEvent).toBeUndefined();
-    expect(result.nextState).toEqual({ pendingTool: undefined, pendingSubagents: 1, doneDeferred: true });
+    expect(result.nextState).toEqual({ ...EMPTY, pendingSubagents: 1, doneDeferred: true });
+  });
+
+  it("counts workflow_start/workflow_done as no session event, incrementing/decrementing pendingWorkflows", () => {
+    // Counted (not a plain flag) so applyStatusEvent below can tell an
+    // overlapping second Workflow run from the last one finishing — see the
+    // onBackgroundActivity tests for the actual toggle behavior this enables.
+    const pending = { ...EMPTY, pendingTool: { toolName: "Edit", toolTarget: "foo.rs" } };
+    const start = correlateStatusEvent("workflow_start", {}, pending);
+    expect(start.sessionEvent).toBeUndefined();
+    expect(start.nextState).toEqual({ ...pending, pendingWorkflows: 1 });
+
+    const secondStart = correlateStatusEvent("workflow_start", {}, start.nextState);
+    expect(secondStart.nextState.pendingWorkflows).toBe(2);
+
+    const done = correlateStatusEvent("workflow_done", {}, secondStart.nextState);
+    expect(done.sessionEvent).toBeUndefined();
+    expect(done.nextState.pendingWorkflows).toBe(1);
+
+    expect(correlateStatusEvent("workflow_done", {}, EMPTY).nextState.pendingWorkflows).toBe(0);
   });
 
   it("resets the full pending state on a new turn (started), not just doneDeferred", () => {
@@ -96,14 +115,36 @@ describe("correlateStatusEvent", () => {
     // would defer every later "done" for the rest of the session's life.
     // A new turn is the only point at which the stale count can be known
     // to be wrong, since the events carry no subagent id to reconcile.
-    const wedged = { pendingTool: { toolName: "Edit", toolTarget: "foo.rs" }, pendingSubagents: 1, doneDeferred: true };
+    const wedged = {
+      pendingTool: { toolName: "Edit", toolTarget: "foo.rs" },
+      pendingSubagents: 1,
+      pendingWorkflows: 1,
+      doneDeferred: true,
+    };
     const result = correlateStatusEvent("started", {}, wedged);
     expect(result.sessionEvent).toBe("started");
     expect(result.nextState).toEqual(EMPTY);
   });
 
+  it("resets the full pending state on exited too, so a latched workflow badge doesn't outlive the session", () => {
+    const wedged = {
+      pendingTool: { toolName: "Edit", toolTarget: "foo.rs" },
+      pendingSubagents: 1,
+      pendingWorkflows: 1,
+      doneDeferred: true,
+    };
+    const result = correlateStatusEvent("exited", {}, wedged);
+    expect(result.sessionEvent).toBe("exited");
+    expect(result.nextState).toEqual(EMPTY);
+  });
+
   it("resets the full pending state on submitted too, the classifyScreen-path turn boundary", () => {
-    const wedged = { pendingTool: { toolName: "Edit", toolTarget: "foo.rs" }, pendingSubagents: 1, doneDeferred: true };
+    const wedged = {
+      pendingTool: { toolName: "Edit", toolTarget: "foo.rs" },
+      pendingSubagents: 1,
+      pendingWorkflows: 1,
+      doneDeferred: true,
+    };
     const result = correlateStatusEvent("submitted", {}, wedged);
     expect(result.sessionEvent).toBe("submitted");
     expect(result.nextState).toEqual(EMPTY);
@@ -152,6 +193,94 @@ describe("applyStatusEvent / clearPendingState (shared cache)", () => {
 
   it("keeps a session at rest when subagent_done arrives with nothing pending (unmatched remote-host done)", () => {
     expect(collectEmitted("a:0", "subagent_done")).toEqual([]);
+  });
+});
+
+describe("applyStatusEvent — onBackgroundActivity callback", () => {
+  beforeEach(() => __resetPendingStateCache());
+
+  it("fires onBackgroundActivity('workflow', true) on workflow_start, and does not emit a SessionEvent", () => {
+    const emitted: unknown[] = [];
+    const backgroundActivity: unknown[] = [];
+    applyStatusEvent(
+      "a:0",
+      "workflow_start",
+      {},
+      (e) => emitted.push(e),
+      (source, present) => backgroundActivity.push([source, present]),
+    );
+    expect(emitted).toEqual([]);
+    expect(backgroundActivity).toEqual([["workflow", true]]);
+  });
+
+  it("fires onBackgroundActivity('workflow', false) once the last pending workflow_done lands", () => {
+    const backgroundActivity: unknown[] = [];
+    const onBackgroundActivity = (source: string, present: boolean) => backgroundActivity.push([source, present]);
+    applyStatusEvent("a:0", "workflow_start", {}, () => {}, onBackgroundActivity);
+    applyStatusEvent("a:0", "workflow_done", {}, () => {}, onBackgroundActivity);
+    expect(backgroundActivity).toEqual([
+      ["workflow", true],
+      ["workflow", false],
+    ]);
+  });
+
+  it("does not clear the badge when one of two overlapping Workflow runs finishes (regression: unrefcounted toggle)", () => {
+    const backgroundActivity: unknown[] = [];
+    const onBackgroundActivity = (source: string, present: boolean) => backgroundActivity.push([source, present]);
+    applyStatusEvent("a:0", "workflow_start", {}, () => {}, onBackgroundActivity); // first Workflow dispatched
+    applyStatusEvent("a:0", "workflow_start", {}, () => {}, onBackgroundActivity); // second, overlapping
+    applyStatusEvent("a:0", "workflow_done", {}, () => {}, onBackgroundActivity); // first finishes — second still running
+    expect(backgroundActivity).toEqual([["workflow", true]]); // only the initial true — no premature false
+    applyStatusEvent("a:0", "workflow_done", {}, () => {}, onBackgroundActivity); // second finishes too
+    expect(backgroundActivity).toEqual([
+      ["workflow", true],
+      ["workflow", false],
+    ]);
+  });
+
+  it("does not fire onBackgroundActivity for an unmatched workflow_done (already at zero)", () => {
+    const backgroundActivity: unknown[] = [];
+    applyStatusEvent("a:0", "workflow_done", {}, () => {}, (source, present) => backgroundActivity.push([source, present]));
+    expect(backgroundActivity).toEqual([]);
+  });
+
+  it("clears a latched workflow badge on a new turn (started) even without a matching workflow_done", () => {
+    // Regression: a denied/interrupted Workflow call (or one on a remote
+    // host, where workflow_done never arrives at all) must not leave the
+    // badge on for the rest of the session.
+    const backgroundActivity: unknown[] = [];
+    const onBackgroundActivity = (source: string, present: boolean) => backgroundActivity.push([source, present]);
+    applyStatusEvent("a:0", "workflow_start", {}, () => {}, onBackgroundActivity);
+    applyStatusEvent("a:0", "started", {}, () => {}, onBackgroundActivity);
+    expect(backgroundActivity).toEqual([
+      ["workflow", true],
+      ["workflow", false],
+    ]);
+  });
+
+  it("clears a latched workflow badge when the session exits without a matching workflow_done", () => {
+    const backgroundActivity: unknown[] = [];
+    const onBackgroundActivity = (source: string, present: boolean) => backgroundActivity.push([source, present]);
+    applyStatusEvent("a:0", "workflow_start", {}, () => {}, onBackgroundActivity);
+    applyStatusEvent("a:0", "exited", {}, () => {}, onBackgroundActivity);
+    expect(backgroundActivity).toEqual([
+      ["workflow", true],
+      ["workflow", false],
+    ]);
+  });
+
+  it("never fires onBackgroundActivity for an ordinary status event", () => {
+    const backgroundActivity: unknown[] = [];
+    const onBackgroundActivity = (source: string, present: boolean) => backgroundActivity.push([source, present]);
+    applyStatusEvent("a:0", "started", {}, () => {}, onBackgroundActivity);
+    applyStatusEvent("a:0", "done", {}, () => {}, onBackgroundActivity);
+    applyStatusEvent("a:0", "tool", { toolName: "Edit" }, () => {}, onBackgroundActivity);
+    applyStatusEvent("a:0", "subagent_start", {}, () => {}, onBackgroundActivity);
+    expect(backgroundActivity).toEqual([]);
+  });
+
+  it("is a no-op when onBackgroundActivity is omitted (existing 4-arg callers are unaffected)", () => {
+    expect(() => applyStatusEvent("a:0", "workflow_start", {}, () => {})).not.toThrow();
   });
 });
 
