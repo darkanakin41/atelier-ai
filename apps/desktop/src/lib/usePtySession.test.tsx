@@ -85,7 +85,7 @@ vi.mock("./statusTransport", () => ({
 // caller (globalStatusListener) does — usePtySession only ever sees the
 // already-correlated result via subscribePaneStatusEvents.
 function dispatchStatusEvent(ptyId: string, event: string, detail: { toolName?: string; toolTarget?: string } = {}) {
-  applyStatusEvent(ptyId, event, detail, () => {});
+  applyStatusEvent(ptyId, event, detail, { emit: () => {} });
 }
 
 const mockTitle = vi.hoisted(() => ({

@@ -228,7 +228,7 @@ describe("applyStatusEvent / clearPendingState (shared cache)", () => {
   // emitted so far for tests that don't care about the debounce itself.
   function collectEmitted(ptyId: string, event: string, detail: Parameters<typeof applyStatusEvent>[2] = {}) {
     const emitted: unknown[] = [];
-    applyStatusEvent(ptyId, event, detail, (e) => emitted.push(e));
+    applyStatusEvent(ptyId, event, detail, { emit: (e) => emitted.push(e) });
     return emitted;
   }
 
@@ -270,13 +270,10 @@ describe("applyStatusEvent — onBackgroundActivity callback", () => {
   it("fires onBackgroundActivity('workflow', true) on workflow_start, and does not emit a SessionEvent", () => {
     const emitted: unknown[] = [];
     const backgroundActivity: unknown[] = [];
-    applyStatusEvent(
-      "a:0",
-      "workflow_start",
-      {},
-      (e) => emitted.push(e),
-      (source, present) => backgroundActivity.push([source, present]),
-    );
+    applyStatusEvent("a:0", "workflow_start", {}, {
+      emit: (e) => emitted.push(e),
+      onBackgroundActivity: (source, present) => backgroundActivity.push([source, present]),
+    });
     expect(emitted).toEqual([]);
     expect(backgroundActivity).toEqual([["workflow", true]]);
   });
@@ -284,8 +281,8 @@ describe("applyStatusEvent — onBackgroundActivity callback", () => {
   it("fires onBackgroundActivity('workflow', false) once the last pending workflow_done lands", () => {
     const backgroundActivity: unknown[] = [];
     const onBackgroundActivity = (source: string, present: boolean) => backgroundActivity.push([source, present]);
-    applyStatusEvent("a:0", "workflow_start", {}, () => {}, onBackgroundActivity);
-    applyStatusEvent("a:0", "workflow_done", {}, () => {}, onBackgroundActivity);
+    applyStatusEvent("a:0", "workflow_start", {}, { emit: () => {}, onBackgroundActivity });
+    applyStatusEvent("a:0", "workflow_done", {}, { emit: () => {}, onBackgroundActivity });
     expect(backgroundActivity).toEqual([
       ["workflow", true],
       ["workflow", false],
@@ -295,11 +292,11 @@ describe("applyStatusEvent — onBackgroundActivity callback", () => {
   it("does not clear the badge when one of two overlapping Workflow runs finishes (regression: unrefcounted toggle)", () => {
     const backgroundActivity: unknown[] = [];
     const onBackgroundActivity = (source: string, present: boolean) => backgroundActivity.push([source, present]);
-    applyStatusEvent("a:0", "workflow_start", {}, () => {}, onBackgroundActivity); // first Workflow dispatched
-    applyStatusEvent("a:0", "workflow_start", {}, () => {}, onBackgroundActivity); // second, overlapping
-    applyStatusEvent("a:0", "workflow_done", {}, () => {}, onBackgroundActivity); // first finishes — second still running
+    applyStatusEvent("a:0", "workflow_start", {}, { emit: () => {}, onBackgroundActivity }); // first Workflow dispatched
+    applyStatusEvent("a:0", "workflow_start", {}, { emit: () => {}, onBackgroundActivity }); // second, overlapping
+    applyStatusEvent("a:0", "workflow_done", {}, { emit: () => {}, onBackgroundActivity }); // first finishes — second still running
     expect(backgroundActivity).toEqual([["workflow", true]]); // only the initial true — no premature false
-    applyStatusEvent("a:0", "workflow_done", {}, () => {}, onBackgroundActivity); // second finishes too
+    applyStatusEvent("a:0", "workflow_done", {}, { emit: () => {}, onBackgroundActivity }); // second finishes too
     expect(backgroundActivity).toEqual([
       ["workflow", true],
       ["workflow", false],
@@ -308,7 +305,10 @@ describe("applyStatusEvent — onBackgroundActivity callback", () => {
 
   it("does not fire onBackgroundActivity for an unmatched workflow_done (already at zero)", () => {
     const backgroundActivity: unknown[] = [];
-    applyStatusEvent("a:0", "workflow_done", {}, () => {}, (source, present) => backgroundActivity.push([source, present]));
+    applyStatusEvent("a:0", "workflow_done", {}, {
+      emit: () => {},
+      onBackgroundActivity: (source, present) => backgroundActivity.push([source, present]),
+    });
     expect(backgroundActivity).toEqual([]);
   });
 
@@ -318,8 +318,8 @@ describe("applyStatusEvent — onBackgroundActivity callback", () => {
     // badge on for the rest of the session.
     const backgroundActivity: unknown[] = [];
     const onBackgroundActivity = (source: string, present: boolean) => backgroundActivity.push([source, present]);
-    applyStatusEvent("a:0", "workflow_start", {}, () => {}, onBackgroundActivity);
-    applyStatusEvent("a:0", "started", {}, () => {}, onBackgroundActivity);
+    applyStatusEvent("a:0", "workflow_start", {}, { emit: () => {}, onBackgroundActivity });
+    applyStatusEvent("a:0", "started", {}, { emit: () => {}, onBackgroundActivity });
     expect(backgroundActivity).toEqual([
       ["workflow", true],
       ["workflow", false],
@@ -329,8 +329,8 @@ describe("applyStatusEvent — onBackgroundActivity callback", () => {
   it("clears a latched workflow badge when the session exits without a matching workflow_done", () => {
     const backgroundActivity: unknown[] = [];
     const onBackgroundActivity = (source: string, present: boolean) => backgroundActivity.push([source, present]);
-    applyStatusEvent("a:0", "workflow_start", {}, () => {}, onBackgroundActivity);
-    applyStatusEvent("a:0", "exited", {}, () => {}, onBackgroundActivity);
+    applyStatusEvent("a:0", "workflow_start", {}, { emit: () => {}, onBackgroundActivity });
+    applyStatusEvent("a:0", "exited", {}, { emit: () => {}, onBackgroundActivity });
     expect(backgroundActivity).toEqual([
       ["workflow", true],
       ["workflow", false],
@@ -340,13 +340,10 @@ describe("applyStatusEvent — onBackgroundActivity callback", () => {
   it("fires onBackgroundActivity('watch', true) on watch_start, and does not emit a SessionEvent", () => {
     const emitted: unknown[] = [];
     const backgroundActivity: unknown[] = [];
-    applyStatusEvent(
-      "a:0",
-      "watch_start",
-      { toolTarget: "https://claude.ai/a" },
-      (e) => emitted.push(e),
-      (source, present) => backgroundActivity.push([source, present]),
-    );
+    applyStatusEvent("a:0", "watch_start", { toolTarget: "https://claude.ai/a" }, {
+      emit: (e) => emitted.push(e),
+      onBackgroundActivity: (source, present) => backgroundActivity.push([source, present]),
+    });
     expect(emitted).toEqual([]);
     expect(backgroundActivity).toEqual([["watch", true]]);
   });
@@ -354,8 +351,8 @@ describe("applyStatusEvent — onBackgroundActivity callback", () => {
   it("fires onBackgroundActivity('watch', false) once the last pending watch_done lands", () => {
     const backgroundActivity: unknown[] = [];
     const onBackgroundActivity = (source: string, present: boolean) => backgroundActivity.push([source, present]);
-    applyStatusEvent("a:0", "watch_start", { toolTarget: "https://claude.ai/a" }, () => {}, onBackgroundActivity);
-    applyStatusEvent("a:0", "watch_done", { toolTarget: "https://claude.ai/a" }, () => {}, onBackgroundActivity);
+    applyStatusEvent("a:0", "watch_start", { toolTarget: "https://claude.ai/a" }, { emit: () => {}, onBackgroundActivity });
+    applyStatusEvent("a:0", "watch_done", { toolTarget: "https://claude.ai/a" }, { emit: () => {}, onBackgroundActivity });
     expect(backgroundActivity).toEqual([
       ["watch", true],
       ["watch", false],
@@ -365,11 +362,11 @@ describe("applyStatusEvent — onBackgroundActivity callback", () => {
   it("does not clear the badge when one of two overlapping artifact watches is unwatched", () => {
     const backgroundActivity: unknown[] = [];
     const onBackgroundActivity = (source: string, present: boolean) => backgroundActivity.push([source, present]);
-    applyStatusEvent("a:0", "watch_start", { toolTarget: "https://claude.ai/a" }, () => {}, onBackgroundActivity);
-    applyStatusEvent("a:0", "watch_start", { toolTarget: "https://claude.ai/b" }, () => {}, onBackgroundActivity);
-    applyStatusEvent("a:0", "watch_done", { toolTarget: "https://claude.ai/a" }, () => {}, onBackgroundActivity); // a unwatched — b still watched
+    applyStatusEvent("a:0", "watch_start", { toolTarget: "https://claude.ai/a" }, { emit: () => {}, onBackgroundActivity });
+    applyStatusEvent("a:0", "watch_start", { toolTarget: "https://claude.ai/b" }, { emit: () => {}, onBackgroundActivity });
+    applyStatusEvent("a:0", "watch_done", { toolTarget: "https://claude.ai/a" }, { emit: () => {}, onBackgroundActivity }); // a unwatched — b still watched
     expect(backgroundActivity).toEqual([["watch", true]]); // only the initial true — no premature false
-    applyStatusEvent("a:0", "watch_done", { toolTarget: "https://claude.ai/b" }, () => {}, onBackgroundActivity); // b unwatched too
+    applyStatusEvent("a:0", "watch_done", { toolTarget: "https://claude.ai/b" }, { emit: () => {}, onBackgroundActivity }); // b unwatched too
     expect(backgroundActivity).toEqual([
       ["watch", true],
       ["watch", false],
@@ -379,24 +376,24 @@ describe("applyStatusEvent — onBackgroundActivity callback", () => {
   it("does not clear the badge when unwatching a URL that was never watched (regression: mismatched unwatch)", () => {
     const backgroundActivity: unknown[] = [];
     const onBackgroundActivity = (source: string, present: boolean) => backgroundActivity.push([source, present]);
-    applyStatusEvent("a:0", "watch_start", { toolTarget: "https://claude.ai/a" }, () => {}, onBackgroundActivity);
-    applyStatusEvent("a:0", "watch_done", { toolTarget: "https://claude.ai/other" }, () => {}, onBackgroundActivity);
+    applyStatusEvent("a:0", "watch_start", { toolTarget: "https://claude.ai/a" }, { emit: () => {}, onBackgroundActivity });
+    applyStatusEvent("a:0", "watch_done", { toolTarget: "https://claude.ai/other" }, { emit: () => {}, onBackgroundActivity });
     expect(backgroundActivity).toEqual([["watch", true]]); // no false — "a" is still watched
   });
 
   it("does not re-fire onBackgroundActivity for a repeat watch_start on the same URL", () => {
     const backgroundActivity: unknown[] = [];
     const onBackgroundActivity = (source: string, present: boolean) => backgroundActivity.push([source, present]);
-    applyStatusEvent("a:0", "watch_start", { toolTarget: "https://claude.ai/a" }, () => {}, onBackgroundActivity);
-    applyStatusEvent("a:0", "watch_start", { toolTarget: "https://claude.ai/a" }, () => {}, onBackgroundActivity);
+    applyStatusEvent("a:0", "watch_start", { toolTarget: "https://claude.ai/a" }, { emit: () => {}, onBackgroundActivity });
+    applyStatusEvent("a:0", "watch_start", { toolTarget: "https://claude.ai/a" }, { emit: () => {}, onBackgroundActivity });
     expect(backgroundActivity).toEqual([["watch", true]]);
   });
 
   it("clears a latched watch badge on a new turn (started) even without a matching watch_done", () => {
     const backgroundActivity: unknown[] = [];
     const onBackgroundActivity = (source: string, present: boolean) => backgroundActivity.push([source, present]);
-    applyStatusEvent("a:0", "watch_start", { toolTarget: "https://claude.ai/a" }, () => {}, onBackgroundActivity);
-    applyStatusEvent("a:0", "started", {}, () => {}, onBackgroundActivity);
+    applyStatusEvent("a:0", "watch_start", { toolTarget: "https://claude.ai/a" }, { emit: () => {}, onBackgroundActivity });
+    applyStatusEvent("a:0", "started", {}, { emit: () => {}, onBackgroundActivity });
     expect(backgroundActivity).toEqual([
       ["watch", true],
       ["watch", false],
@@ -406,8 +403,8 @@ describe("applyStatusEvent — onBackgroundActivity callback", () => {
   it("clears a latched watch badge when the session exits without a matching watch_done", () => {
     const backgroundActivity: unknown[] = [];
     const onBackgroundActivity = (source: string, present: boolean) => backgroundActivity.push([source, present]);
-    applyStatusEvent("a:0", "watch_start", { toolTarget: "https://claude.ai/a" }, () => {}, onBackgroundActivity);
-    applyStatusEvent("a:0", "exited", {}, () => {}, onBackgroundActivity);
+    applyStatusEvent("a:0", "watch_start", { toolTarget: "https://claude.ai/a" }, { emit: () => {}, onBackgroundActivity });
+    applyStatusEvent("a:0", "exited", {}, { emit: () => {}, onBackgroundActivity });
     expect(backgroundActivity).toEqual([
       ["watch", true],
       ["watch", false],
@@ -417,13 +414,10 @@ describe("applyStatusEvent — onBackgroundActivity callback", () => {
   it("fires onBackgroundActivity('monitor', true) on monitor_start, and does not emit a SessionEvent", () => {
     const emitted: unknown[] = [];
     const backgroundActivity: unknown[] = [];
-    applyStatusEvent(
-      "a:0",
-      "monitor_start",
-      {},
-      (e) => emitted.push(e),
-      (source, present) => backgroundActivity.push([source, present]),
-    );
+    applyStatusEvent("a:0", "monitor_start", {}, {
+      emit: (e) => emitted.push(e),
+      onBackgroundActivity: (source, present) => backgroundActivity.push([source, present]),
+    });
     expect(emitted).toEqual([]);
     expect(backgroundActivity).toEqual([["monitor", true]]);
   });
@@ -433,16 +427,16 @@ describe("applyStatusEvent — onBackgroundActivity callback", () => {
     // one is already active is not a state transition to report again.
     const backgroundActivity: unknown[] = [];
     const onBackgroundActivity = (source: string, present: boolean) => backgroundActivity.push([source, present]);
-    applyStatusEvent("a:0", "monitor_start", {}, () => {}, onBackgroundActivity);
-    applyStatusEvent("a:0", "monitor_start", {}, () => {}, onBackgroundActivity);
+    applyStatusEvent("a:0", "monitor_start", {}, { emit: () => {}, onBackgroundActivity });
+    applyStatusEvent("a:0", "monitor_start", {}, { emit: () => {}, onBackgroundActivity });
     expect(backgroundActivity).toEqual([["monitor", true]]);
   });
 
   it("clears a latched monitor badge on a new turn (started) — there is no monitor_done event at all", () => {
     const backgroundActivity: unknown[] = [];
     const onBackgroundActivity = (source: string, present: boolean) => backgroundActivity.push([source, present]);
-    applyStatusEvent("a:0", "monitor_start", {}, () => {}, onBackgroundActivity);
-    applyStatusEvent("a:0", "started", {}, () => {}, onBackgroundActivity);
+    applyStatusEvent("a:0", "monitor_start", {}, { emit: () => {}, onBackgroundActivity });
+    applyStatusEvent("a:0", "started", {}, { emit: () => {}, onBackgroundActivity });
     expect(backgroundActivity).toEqual([
       ["monitor", true],
       ["monitor", false],
@@ -452,8 +446,8 @@ describe("applyStatusEvent — onBackgroundActivity callback", () => {
   it("clears a latched monitor badge when the session exits", () => {
     const backgroundActivity: unknown[] = [];
     const onBackgroundActivity = (source: string, present: boolean) => backgroundActivity.push([source, present]);
-    applyStatusEvent("a:0", "monitor_start", {}, () => {}, onBackgroundActivity);
-    applyStatusEvent("a:0", "exited", {}, () => {}, onBackgroundActivity);
+    applyStatusEvent("a:0", "monitor_start", {}, { emit: () => {}, onBackgroundActivity });
+    applyStatusEvent("a:0", "exited", {}, { emit: () => {}, onBackgroundActivity });
     expect(backgroundActivity).toEqual([
       ["monitor", true],
       ["monitor", false],
@@ -463,15 +457,15 @@ describe("applyStatusEvent — onBackgroundActivity callback", () => {
   it("never fires onBackgroundActivity for an ordinary status event", () => {
     const backgroundActivity: unknown[] = [];
     const onBackgroundActivity = (source: string, present: boolean) => backgroundActivity.push([source, present]);
-    applyStatusEvent("a:0", "started", {}, () => {}, onBackgroundActivity);
-    applyStatusEvent("a:0", "done", {}, () => {}, onBackgroundActivity);
-    applyStatusEvent("a:0", "tool", { toolName: "Edit" }, () => {}, onBackgroundActivity);
-    applyStatusEvent("a:0", "subagent_start", {}, () => {}, onBackgroundActivity);
+    applyStatusEvent("a:0", "started", {}, { emit: () => {}, onBackgroundActivity });
+    applyStatusEvent("a:0", "done", {}, { emit: () => {}, onBackgroundActivity });
+    applyStatusEvent("a:0", "tool", { toolName: "Edit" }, { emit: () => {}, onBackgroundActivity });
+    applyStatusEvent("a:0", "subagent_start", {}, { emit: () => {}, onBackgroundActivity });
     expect(backgroundActivity).toEqual([]);
   });
 
-  it("is a no-op when onBackgroundActivity is omitted (existing 4-arg callers are unaffected)", () => {
-    expect(() => applyStatusEvent("a:0", "workflow_start", {}, () => {})).not.toThrow();
+  it("is a no-op when onBackgroundActivity is omitted (callers with only emit are unaffected)", () => {
+    expect(() => applyStatusEvent("a:0", "workflow_start", {}, { emit: () => {} })).not.toThrow();
   });
 });
 
@@ -482,14 +476,11 @@ describe("applyStatusEvent — onScheduledChange callback", () => {
     const emitted: unknown[] = [];
     const backgroundActivity: unknown[] = [];
     const scheduledChanges: boolean[] = [];
-    applyStatusEvent(
-      "a:0",
-      "scheduled_on",
-      {},
-      (e) => emitted.push(e),
-      (source, present) => backgroundActivity.push([source, present]),
-      (scheduled) => scheduledChanges.push(scheduled),
-    );
+    applyStatusEvent("a:0", "scheduled_on", {}, {
+      emit: (e) => emitted.push(e),
+      onBackgroundActivity: (source, present) => backgroundActivity.push([source, present]),
+      onScheduledChange: (scheduled) => scheduledChanges.push(scheduled),
+    });
     expect(emitted).toEqual([]);
     expect(backgroundActivity).toEqual([]);
     expect(scheduledChanges).toEqual([true]);
@@ -498,52 +489,55 @@ describe("applyStatusEvent — onScheduledChange callback", () => {
   it("fires onScheduledChange(false) on scheduled_off", () => {
     const scheduledChanges: boolean[] = [];
     const onScheduledChange = (scheduled: boolean) => scheduledChanges.push(scheduled);
-    applyStatusEvent("a:0", "scheduled_on", {}, () => {}, undefined, onScheduledChange);
-    applyStatusEvent("a:0", "scheduled_off", {}, () => {}, undefined, onScheduledChange);
+    applyStatusEvent("a:0", "scheduled_on", {}, { emit: () => {}, onScheduledChange });
+    applyStatusEvent("a:0", "scheduled_off", {}, { emit: () => {}, onScheduledChange });
     expect(scheduledChanges).toEqual([true, false]);
   });
 
   it("does not re-fire onScheduledChange for a repeat scheduled_on (re-arming an already-armed schedule)", () => {
     const scheduledChanges: boolean[] = [];
     const onScheduledChange = (scheduled: boolean) => scheduledChanges.push(scheduled);
-    applyStatusEvent("a:0", "scheduled_on", {}, () => {}, undefined, onScheduledChange);
-    applyStatusEvent("a:0", "scheduled_on", {}, () => {}, undefined, onScheduledChange);
+    applyStatusEvent("a:0", "scheduled_on", {}, { emit: () => {}, onScheduledChange });
+    applyStatusEvent("a:0", "scheduled_on", {}, { emit: () => {}, onScheduledChange });
     expect(scheduledChanges).toEqual([true]);
   });
 
   it("does not fire onScheduledChange for an unmatched scheduled_off (already unarmed)", () => {
     const scheduledChanges: boolean[] = [];
-    applyStatusEvent("a:0", "scheduled_off", {}, () => {}, undefined, (scheduled) => scheduledChanges.push(scheduled));
+    applyStatusEvent("a:0", "scheduled_off", {}, {
+      emit: () => {},
+      onScheduledChange: (scheduled) => scheduledChanges.push(scheduled),
+    });
     expect(scheduledChanges).toEqual([]);
   });
 
   it("clears a latched schedule on a new turn (started) even without a matching scheduled_off", () => {
     const scheduledChanges: boolean[] = [];
     const onScheduledChange = (scheduled: boolean) => scheduledChanges.push(scheduled);
-    applyStatusEvent("a:0", "scheduled_on", {}, () => {}, undefined, onScheduledChange);
-    applyStatusEvent("a:0", "started", {}, () => {}, undefined, onScheduledChange);
+    applyStatusEvent("a:0", "scheduled_on", {}, { emit: () => {}, onScheduledChange });
+    applyStatusEvent("a:0", "started", {}, { emit: () => {}, onScheduledChange });
     expect(scheduledChanges).toEqual([true, false]);
   });
 
   it("clears a latched schedule when the session exits without a matching scheduled_off", () => {
     const scheduledChanges: boolean[] = [];
     const onScheduledChange = (scheduled: boolean) => scheduledChanges.push(scheduled);
-    applyStatusEvent("a:0", "scheduled_on", {}, () => {}, undefined, onScheduledChange);
-    applyStatusEvent("a:0", "exited", {}, () => {}, undefined, onScheduledChange);
+    applyStatusEvent("a:0", "scheduled_on", {}, { emit: () => {}, onScheduledChange });
+    applyStatusEvent("a:0", "exited", {}, { emit: () => {}, onScheduledChange });
     expect(scheduledChanges).toEqual([true, false]);
   });
 
   it("never fires onScheduledChange for an ordinary status event", () => {
     const scheduledChanges: boolean[] = [];
     const onScheduledChange = (scheduled: boolean) => scheduledChanges.push(scheduled);
-    applyStatusEvent("a:0", "started", {}, () => {}, undefined, onScheduledChange);
-    applyStatusEvent("a:0", "done", {}, () => {}, undefined, onScheduledChange);
-    applyStatusEvent("a:0", "workflow_start", {}, () => {}, undefined, onScheduledChange);
+    applyStatusEvent("a:0", "started", {}, { emit: () => {}, onScheduledChange });
+    applyStatusEvent("a:0", "done", {}, { emit: () => {}, onScheduledChange });
+    applyStatusEvent("a:0", "workflow_start", {}, { emit: () => {}, onScheduledChange });
     expect(scheduledChanges).toEqual([]);
   });
 
-  it("is a no-op when onScheduledChange is omitted (existing 5-arg callers are unaffected)", () => {
-    expect(() => applyStatusEvent("a:0", "scheduled_on", {}, () => {}, undefined)).not.toThrow();
+  it("is a no-op when onScheduledChange is omitted (callers without it are unaffected)", () => {
+    expect(() => applyStatusEvent("a:0", "scheduled_on", {}, { emit: () => {} })).not.toThrow();
   });
 });
 
@@ -556,21 +550,21 @@ describe("applyStatusEvent — done debounce", () => {
 
   it("does not emit done synchronously", () => {
     const emit = vi.fn();
-    applyStatusEvent("a:0", "done", {}, emit);
+    applyStatusEvent("a:0", "done", {}, { emit });
     expect(emit).not.toHaveBeenCalled();
   });
 
   it("emits done once the debounce window elapses undisturbed", () => {
     const emit = vi.fn();
-    applyStatusEvent("a:0", "done", {}, emit);
+    applyStatusEvent("a:0", "done", {}, { emit });
     vi.advanceTimersByTime(DONE_DEBOUNCE_MS);
     expect(emit).toHaveBeenCalledWith("done");
   });
 
   it("cancels a pending done when another event arrives for the same session before the window elapses (flicker case)", () => {
     const emit = vi.fn();
-    applyStatusEvent("a:0", "done", {}, emit);
-    applyStatusEvent("a:0", "started", {}, emit);
+    applyStatusEvent("a:0", "done", {}, { emit });
+    applyStatusEvent("a:0", "started", {}, { emit });
     vi.advanceTimersByTime(DONE_DEBOUNCE_MS);
     expect(emit).toHaveBeenCalledTimes(1);
     expect(emit).toHaveBeenCalledWith("started");
@@ -579,8 +573,8 @@ describe("applyStatusEvent — done debounce", () => {
 
   it("keeps two ptyIds' done debounce timers independent", () => {
     const emit = vi.fn();
-    applyStatusEvent("a:0", "done", {}, emit);
-    applyStatusEvent("b:0", "started", {}, emit);
+    applyStatusEvent("a:0", "done", {}, { emit });
+    applyStatusEvent("b:0", "started", {}, { emit });
     vi.advanceTimersByTime(DONE_DEBOUNCE_MS);
     expect(emit).toHaveBeenCalledWith("done");
     expect(emit).toHaveBeenCalledWith("started");
@@ -588,9 +582,9 @@ describe("applyStatusEvent — done debounce", () => {
 
   it("debounces a done replayed from the subagent-deferral path too", () => {
     const emit = vi.fn();
-    applyStatusEvent("a:0", "subagent_start", {}, emit);
-    applyStatusEvent("a:0", "done", {}, emit); // deferred by pendingSubagents, not yet a "done" to debounce
-    applyStatusEvent("a:0", "subagent_done", {}, emit); // replays "done" — now debounced
+    applyStatusEvent("a:0", "subagent_start", {}, { emit });
+    applyStatusEvent("a:0", "done", {}, { emit }); // deferred by pendingSubagents, not yet a "done" to debounce
+    applyStatusEvent("a:0", "subagent_done", {}, { emit }); // replays "done" — now debounced
     expect(emit).not.toHaveBeenCalled();
     vi.advanceTimersByTime(DONE_DEBOUNCE_MS);
     expect(emit).toHaveBeenCalledWith("done");
@@ -598,8 +592,8 @@ describe("applyStatusEvent — done debounce", () => {
 
   it("does not cancel a pending done on a metadata-only event that correlates to no transition ('tool')", () => {
     const emit = vi.fn();
-    applyStatusEvent("a:0", "done", {}, emit);
-    applyStatusEvent("a:0", "tool", { toolName: "Bash" }, emit);
+    applyStatusEvent("a:0", "done", {}, { emit });
+    applyStatusEvent("a:0", "tool", { toolName: "Bash" }, { emit });
     vi.advanceTimersByTime(DONE_DEBOUNCE_MS);
     expect(emit).toHaveBeenCalledWith("done");
   });
@@ -611,15 +605,15 @@ describe("applyStatusEvent — done debounce", () => {
     // session's "done" can be immediately followed by an unmatched
     // subagent_done. That must not silently drop the done transition.
     const emit = vi.fn();
-    applyStatusEvent("a:0", "done", {}, emit);
-    applyStatusEvent("a:0", "subagent_done", {}, emit); // nothing pending — correlates to no transition
+    applyStatusEvent("a:0", "done", {}, { emit });
+    applyStatusEvent("a:0", "subagent_done", {}, { emit }); // nothing pending — correlates to no transition
     vi.advanceTimersByTime(DONE_DEBOUNCE_MS);
     expect(emit).toHaveBeenCalledWith("done");
   });
 
   it("clearPendingState cancels a still-pending debounced done", () => {
     const emit = vi.fn();
-    applyStatusEvent("a:0", "done", {}, emit);
+    applyStatusEvent("a:0", "done", {}, { emit });
     clearPendingState("a:0");
     vi.advanceTimersByTime(DONE_DEBOUNCE_MS);
     expect(emit).not.toHaveBeenCalled();
@@ -631,14 +625,14 @@ describe("applyStatusEvent — done debounce", () => {
     // 1 forever, deferring every later "done" for the rest of the pane's
     // life. A new turn ("started") must fully reset the pending state.
     const emit = vi.fn();
-    applyStatusEvent("a:0", "subagent_start", {}, emit);
-    applyStatusEvent("a:0", "done", {}, emit); // deferred, never replayed
+    applyStatusEvent("a:0", "subagent_start", {}, { emit });
+    applyStatusEvent("a:0", "done", {}, { emit }); // deferred, never replayed
     vi.advanceTimersByTime(DONE_DEBOUNCE_MS);
     expect(emit).not.toHaveBeenCalledWith("done");
 
-    applyStatusEvent("a:0", "started", {}, emit);
+    applyStatusEvent("a:0", "started", {}, { emit });
     expect(emit).toHaveBeenCalledWith("started");
-    applyStatusEvent("a:0", "done", {}, emit); // not stuck deferred anymore
+    applyStatusEvent("a:0", "done", {}, { emit }); // not stuck deferred anymore
     vi.advanceTimersByTime(DONE_DEBOUNCE_MS);
     expect(emit).toHaveBeenCalledWith("done");
   });
@@ -655,7 +649,7 @@ describe("subscribePaneStatusEvents — single-owner correlation fan-out", () =>
     const storeEmit = vi.fn();
     const paneListener = vi.fn();
     subscribePaneStatusEvents("a:0", paneListener);
-    applyStatusEvent("a:0", "blocked", {}, storeEmit);
+    applyStatusEvent("a:0", "blocked", {}, { emit: storeEmit });
     expect(storeEmit).toHaveBeenCalledWith("blocked");
     expect(paneListener).toHaveBeenCalledWith("blocked");
   });
@@ -666,7 +660,7 @@ describe("subscribePaneStatusEvents — single-owner correlation fan-out", () =>
     const paneB = vi.fn();
     subscribePaneStatusEvents("a:0", paneA);
     subscribePaneStatusEvents("a:0", paneB);
-    applyStatusEvent("a:0", "blocked", {}, storeEmit);
+    applyStatusEvent("a:0", "blocked", {}, { emit: storeEmit });
     expect(paneA).toHaveBeenCalledWith("blocked");
     expect(paneB).toHaveBeenCalledWith("blocked");
   });
@@ -678,7 +672,7 @@ describe("subscribePaneStatusEvents — single-owner correlation fan-out", () =>
     subscribePaneStatusEvents("a:0", staying);
     const unsubscribe = subscribePaneStatusEvents("a:0", leaving);
     unsubscribe();
-    applyStatusEvent("a:0", "blocked", {}, storeEmit);
+    applyStatusEvent("a:0", "blocked", {}, { emit: storeEmit });
     expect(staying).toHaveBeenCalledWith("blocked");
     expect(leaving).not.toHaveBeenCalled();
   });
@@ -687,7 +681,7 @@ describe("subscribePaneStatusEvents — single-owner correlation fan-out", () =>
     const storeEmit = vi.fn();
     const listener = vi.fn();
     subscribePaneStatusEvents("b:0", listener);
-    applyStatusEvent("a:0", "blocked", {}, storeEmit);
+    applyStatusEvent("a:0", "blocked", {}, { emit: storeEmit });
     expect(listener).not.toHaveBeenCalled();
   });
 
@@ -703,7 +697,7 @@ describe("subscribePaneStatusEvents — single-owner correlation fan-out", () =>
     unsubscribeA(); // drains a:0's Set to empty, removes the map entry
     subscribePaneStatusEvents("a:0", b); // fresh Set for the same ptyId
     unsubscribeA(); // stale — must be a no-op against the new Set
-    applyStatusEvent("a:0", "blocked", {}, storeEmit);
+    applyStatusEvent("a:0", "blocked", {}, { emit: storeEmit });
     expect(b).toHaveBeenCalledWith("blocked");
   });
 
@@ -711,7 +705,7 @@ describe("subscribePaneStatusEvents — single-owner correlation fan-out", () =>
     const storeEmit = vi.fn();
     const paneListener = vi.fn();
     subscribePaneStatusEvents("a:0", paneListener);
-    applyStatusEvent("a:0", "done", {}, storeEmit);
+    applyStatusEvent("a:0", "done", {}, { emit: storeEmit });
     expect(paneListener).not.toHaveBeenCalled();
     vi.advanceTimersByTime(DONE_DEBOUNCE_MS);
     expect(paneListener).toHaveBeenCalledWith("done");
@@ -731,9 +725,9 @@ describe("subscribePaneStatusEvents — single-owner correlation fan-out", () =>
     const paneListener = vi.fn();
     subscribePaneStatusEvents("a:0", paneListener);
 
-    applyStatusEvent("a:0", "subagent_start", {}, storeEmit);
-    applyStatusEvent("a:0", "done", {}, storeEmit); // deferred by pendingSubagents
-    applyStatusEvent("a:0", "subagent_done", {}, storeEmit); // replays "done", now debounced
+    applyStatusEvent("a:0", "subagent_start", {}, { emit: storeEmit });
+    applyStatusEvent("a:0", "done", {}, { emit: storeEmit }); // deferred by pendingSubagents
+    applyStatusEvent("a:0", "subagent_done", {}, { emit: storeEmit }); // replays "done", now debounced
 
     vi.advanceTimersByTime(DONE_DEBOUNCE_MS);
     expect(storeEmit).toHaveBeenCalledWith("done");
