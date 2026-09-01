@@ -1,3 +1,17 @@
+## [2.34.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.33.0...v2.34.0) (2026-09-01)
+
+### Features
+
+* **desktop:** add scheduled/armed indicator sourced from ScheduleWakeup hooks ([c29d4af](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/c29d4af385ae78ebad09814c9c2ffc9ba8301f4a))
+
+### Bug Fixes
+
+* **desktop:** stop guessing PATH on a remote agent's immediate exit ([c960b13](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/c960b1355e26935d40ccd989dd32463cd51fd49d))
+
+### Documentation
+
+* **changelog:** sync v2.33.0 [skip ci] ([bf486b2](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/bf486b26e8d2a28dd7674cc64f230ccb98b17361))
+
 ## [2.33.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.32.1...v2.33.0) (2026-09-01)
 
 ### Features
