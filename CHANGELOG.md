@@ -1,3 +1,10 @@
+## [2.35.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.35.0...v2.35.1) (2026-09-01)
+
+### Documentation
+
+* **changelog:** sync v2.35.0 [skip ci] ([ba53892](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/ba53892682d20996565adb2b9c3d7086950addf1))
+* **desktop:** document backgroundActivity/scheduled detection in architecture.md ([17e6f52](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/17e6f52a71784bc8ef63a744e58da077bef081c3))
+
 ## [2.35.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.34.0...v2.35.0) (2026-09-01)
 
 ### Features
