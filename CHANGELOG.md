@@ -1,3 +1,13 @@
+## [2.35.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.34.0...v2.35.0) (2026-09-01)
+
+### Features
+
+* **desktop:** design and implement the layered status badge ([afcd7ca](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/afcd7cae8755e575fdb529a0c6f737dbab115700))
+
+### Documentation
+
+* **changelog:** sync v2.34.0 [skip ci] ([354a784](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/354a784fd9ac74a99b123165d80a28de11662a5e))
+
 ## [2.34.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.33.0...v2.34.0) (2026-09-01)
 
 ### Features
