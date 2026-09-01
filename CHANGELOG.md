@@ -1,3 +1,13 @@
+## [2.35.2](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.35.1...v2.35.2) (2026-09-01)
+
+### Documentation
+
+* **changelog:** sync v2.35.1 [skip ci] ([d8d43ef](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/d8d43ef1f2e63591bdbbfb0854b4ca0629957559))
+
+### Code Refactors
+
+* **desktop:** collapse applyStatusEvent's trailing callbacks into an options object ([97dc048](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/97dc048dd751263510a1e76f99103751c2b8b700))
+
 ## [2.35.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.35.0...v2.35.1) (2026-09-01)
 
 ### Documentation
