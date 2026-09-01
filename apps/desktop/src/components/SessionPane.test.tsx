@@ -273,6 +273,24 @@ describe("SessionPane status ring", () => {
   });
 });
 
+describe("SessionPane status badge modifiers (#452)", () => {
+  it("shows the background-activity badge for an active source", () => {
+    const { container } = render(
+      <SessionPane {...baseProps} session={makeSession({ status: "idle", backgroundActivity: ["workflow"] })} />,
+    );
+    expect(container.querySelector('[data-badge="background-activity"]')).not.toBeNull();
+  });
+  it("shows the scheduled badge when scheduled", () => {
+    const { container } = render(<SessionPane {...baseProps} session={makeSession({ scheduled: true })} />);
+    expect(container.querySelector('[data-badge="scheduled"]')).not.toBeNull();
+  });
+  it("shows neither badge with no background activity and not scheduled", () => {
+    const { container } = render(<SessionPane {...baseProps} session={makeSession()} />);
+    expect(container.querySelector('[data-badge="background-activity"]')).toBeNull();
+    expect(container.querySelector('[data-badge="scheduled"]')).toBeNull();
+  });
+});
+
 describe("SessionPane attach hover highlight (#328)", () => {
   afterEach(() => {
     mockAttachHoverPtyId.current = null;

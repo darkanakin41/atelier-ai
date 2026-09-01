@@ -11,7 +11,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { Terminal, type TerminalHandle } from "@/components/Terminal";
 import { CodeViewer } from "@/components/organisms/CodeViewer";
 import { PermissionGate } from "@/components/organisms/PermissionGate";
-import { StatusDot } from "@/components/atoms/StatusDot";
+import { StatusBadge } from "@/components/molecules/StatusBadge";
 import { PaneIdentityBadge } from "@/components/atoms/PaneIdentityBadge";
 import { PaneDropZone } from "@/components/atoms/PaneDropZone";
 import { derivePaneIdentity } from "@/lib/paneIdentity";
@@ -357,7 +357,7 @@ export const SessionPane = memo(function SessionPane({
           }}
         />
 
-        <StatusDot status={session.status} />
+        <StatusBadge status={session.status} backgroundActivity={session.backgroundActivity} scheduled={session.scheduled} />
 
         <PaneIdentityBadge identity={identity} />
 
