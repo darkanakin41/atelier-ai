@@ -23,11 +23,25 @@ function startGlobalStatusListener(): () => void {
 
   listen<StatusPayload>("status-event", (e) => {
     const { id, event, toolName, toolTarget } = e.payload;
-    applyStatusEvent(id, event, { toolName, toolTarget }, (sessionEvent) => {
-      const target = findLeafByPtyId(useWorkspaces.getState().layouts, id);
-      if (!target) return;
-      useWorkspaces.getState().applySessionEvent(target.workspaceId, target.sessionId, sessionEvent);
-    });
+    // Resolved at delivery time, not dispatch time, for both callbacks — a
+    // debounced "done" or a deferred backgroundActivity toggle can land after
+    // the pane has moved (see the resolves-the-pane-leaf-at-emit-time test).
+    const resolveTarget = () => findLeafByPtyId(useWorkspaces.getState().layouts, id);
+    applyStatusEvent(
+      id,
+      event,
+      { toolName, toolTarget },
+      (sessionEvent) => {
+        const target = resolveTarget();
+        if (!target) return;
+        useWorkspaces.getState().applySessionEvent(target.workspaceId, target.sessionId, sessionEvent);
+      },
+      (source, present) => {
+        const target = resolveTarget();
+        if (!target) return;
+        useWorkspaces.getState().setSessionBackgroundActivity(target.workspaceId, target.sessionId, source, present);
+      },
+    );
   }).then((fn) => {
     if (disposed) {
       fn();

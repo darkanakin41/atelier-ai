@@ -1174,8 +1174,17 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
         isTransition && !isMuted && !isFocusedSession && (TRIGGERS as string[]).includes(nextStatus)
           ? true
           : existing.unread;
-      if (nextStatus === existing.status && unread === existing.unread) return s;
-      const root = replaceSession(layout.root, sessionId, (sess) => ({ ...sess, status: nextStatus, unread }));
+      // A real PTY exit (globalExitListener / WorkspacePaneLayer, not just a
+      // status-file "exited" line — see statusEventCorrelation.ts's note on
+      // why the file-driven path alone can't be relied on) is the point past
+      // which no further workflow_done/subagent_done for this session will
+      // ever arrive to clear a still-latched source — same treatment
+      // resetSession already gives backgroundActivity below.
+      const backgroundActivity = event === "exited" ? undefined : existing.backgroundActivity;
+      if (nextStatus === existing.status && unread === existing.unread && backgroundActivity === existing.backgroundActivity) {
+        return s;
+      }
+      const root = replaceSession(layout.root, sessionId, (sess) => ({ ...sess, status: nextStatus, unread, backgroundActivity }));
       if (root === layout.root) return s;
       return { layouts: { ...s.layouts, [workspaceId]: { ...layout, root } } };
     });

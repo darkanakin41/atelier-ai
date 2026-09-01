@@ -11,8 +11,15 @@ const mockFindLeafByPtyId = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/paneTree", () => ({ findLeafByPtyId: mockFindLeafByPtyId }));
 
 const mockApplySessionEvent = vi.hoisted(() => vi.fn());
+const mockSetSessionBackgroundActivity = vi.hoisted(() => vi.fn());
 vi.mock("@/store/workspaces", () => ({
-  useWorkspaces: { getState: () => ({ layouts: {}, applySessionEvent: mockApplySessionEvent }) },
+  useWorkspaces: {
+    getState: () => ({
+      layouts: {},
+      applySessionEvent: mockApplySessionEvent,
+      setSessionBackgroundActivity: mockSetSessionBackgroundActivity,
+    }),
+  },
 }));
 
 const { useGlobalStatusListener } = await import("./globalStatusListener");
@@ -25,6 +32,7 @@ describe("useGlobalStatusListener", () => {
     mockApplyStatusEvent.mockReset();
     mockFindLeafByPtyId.mockReset();
     mockApplySessionEvent.mockReset();
+    mockSetSessionBackgroundActivity.mockReset();
     eventApi.listen.mockImplementation((_channel: string, cb: typeof statusHandler) => {
       statusHandler = cb;
       return Promise.resolve(vi.fn());
@@ -81,6 +89,7 @@ describe("useGlobalStatusListener", () => {
       "tool",
       { toolName: "Edit", toolTarget: "foo.rs" },
       expect.any(Function),
+      expect.any(Function),
     );
   });
 
@@ -99,5 +108,33 @@ describe("useGlobalStatusListener", () => {
 
     capturedEmit?.("done");
     expect(mockApplySessionEvent).toHaveBeenCalledWith("ws-1", "sess-1", "done");
+  });
+
+  it("applies backgroundActivity to the matching workspace/session", async () => {
+    mockApplyStatusEvent.mockImplementation((_id, _event, _detail, _emit, onBackgroundActivity) => {
+      onBackgroundActivity?.("workflow", true);
+    });
+    mockFindLeafByPtyId.mockReturnValue({ workspaceId: "ws-1", sessionId: "sess-1" });
+
+    renderHook(() => useGlobalStatusListener());
+    await Promise.resolve();
+
+    statusHandler({ payload: { id: "pty-1", event: "workflow_start" } });
+
+    expect(mockSetSessionBackgroundActivity).toHaveBeenCalledWith("ws-1", "sess-1", "workflow", true);
+  });
+
+  it("does nothing for backgroundActivity when no local pane leaf matches the ptyId", async () => {
+    mockApplyStatusEvent.mockImplementation((_id, _event, _detail, _emit, onBackgroundActivity) => {
+      onBackgroundActivity?.("workflow", false);
+    });
+    mockFindLeafByPtyId.mockReturnValue(undefined);
+
+    renderHook(() => useGlobalStatusListener());
+    await Promise.resolve();
+
+    statusHandler({ payload: { id: "pty-backgrounded", event: "workflow_done" } });
+
+    expect(mockSetSessionBackgroundActivity).not.toHaveBeenCalled();
   });
 });

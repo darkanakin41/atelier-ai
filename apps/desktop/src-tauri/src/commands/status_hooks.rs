@@ -57,11 +57,15 @@ pub fn hook_command(mapped: &str, os: &str) -> String {
 
 /// Hook command for an event that needs the tool-call JSON stdin parses with
 /// serde_json (not hand-rolled string/regex parsing) — so the command
-/// re-invokes this same binary (`<exe> --status-hook-tool`) rather than doing
-/// the parsing inline in shell. Stdin passes through untouched to the child
+/// re-invokes this same binary (`<exe> <cli_flag>`) rather than doing the
+/// parsing inline in shell. Stdin passes through untouched to the child
 /// process in both PowerShell's `&` and a plain POSIX command invocation, so
-/// Claude Code's piped JSON reaches the relay unchanged.
-pub fn hook_command_tool_relay(os: &str) -> String {
+/// Claude Code's piped JSON reaches the relay unchanged. `cli_flag` selects
+/// which relay mode runs (see status_hook_relay.rs's `handle_cli_args`) —
+/// `--status-hook-tool` for PreToolUse, `--status-hook-post-tool` for
+/// PostToolUse; every other `captures_tool_data` event so far needs the
+/// PreToolUse one.
+pub fn hook_command_tool_relay(os: &str, cli_flag: &str) -> String {
     let exe = std::env::current_exe()
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_else(|_| "atelier-ai".to_string());
@@ -69,9 +73,21 @@ pub fn hook_command_tool_relay(os: &str) -> String {
     // app's own install path (not external input), so we assume it contains no literal
     // `"` that would break out of the surrounding quotes — safe under the trust model.
     if os == "windows" {
-        format!("if ($env:ATELIER_STATUS_FILE) {{ & \"{exe}\" --status-hook-tool }} # {SENTINEL}")
+        format!("if ($env:ATELIER_STATUS_FILE) {{ & \"{exe}\" {cli_flag} }} # {SENTINEL}")
     } else {
-        format!("[ -n \"$ATELIER_STATUS_FILE\" ] && \"{exe}\" --status-hook-tool # {SENTINEL}")
+        format!("[ -n \"$ATELIER_STATUS_FILE\" ] && \"{exe}\" {cli_flag} # {SENTINEL}")
+    }
+}
+
+/// Which relay CLI flag a `captures_tool_data` event's hook command should
+/// invoke — see `hook_command_tool_relay`'s doc comment. Only PostToolUse
+/// needs the completion-only relay; every other captures_tool_data event
+/// uses the PreToolUse one.
+fn relay_cli_flag(source_event: &str) -> &'static str {
+    if source_event == "PostToolUse" {
+        "--status-hook-post-tool"
+    } else {
+        "--status-hook-tool"
     }
 }
 
@@ -122,7 +138,7 @@ pub fn merge_status_hooks(settings: &mut Value, os: &str, cfg: &JsonHookConfig, 
             group.insert("matcher".into(), json!(m));
         }
         let command = if event.captures_tool_data {
-            hook_command_tool_relay(os)
+            hook_command_tool_relay(os, relay_cli_flag(event.source_event))
         } else {
             hook_command(event.mapped, os)
         };
@@ -373,15 +389,33 @@ mod tests {
 
     #[test]
     fn tool_relay_command_is_env_gated_and_marked() {
-        let win = hook_command_tool_relay("windows");
+        let win = hook_command_tool_relay("windows", "--status-hook-tool");
         assert!(win.contains("$env:ATELIER_STATUS_FILE"));
         assert!(win.contains("--status-hook-tool"));
         assert!(win.contains(SENTINEL));
 
-        let unix = hook_command_tool_relay("unix");
+        let unix = hook_command_tool_relay("unix", "--status-hook-tool");
         assert!(unix.contains("$ATELIER_STATUS_FILE"));
         assert!(unix.contains("--status-hook-tool"));
         assert!(unix.contains(SENTINEL));
+    }
+
+    #[test]
+    fn tool_relay_command_embeds_whichever_cli_flag_it_is_given() {
+        let cmd = hook_command_tool_relay("unix", "--status-hook-post-tool");
+        assert!(cmd.contains("--status-hook-post-tool"));
+        // Not the PreToolUse flag: split on whitespace rather than a bare
+        // substring check, since "--status-hook-post-tool" itself contains
+        // "-tool" and would make a naive `!contains("--status-hook-tool")`
+        // check pass vacuously either way — this asserts the actual token.
+        assert!(!cmd.split_whitespace().any(|tok| tok == "--status-hook-tool"));
+    }
+
+    #[test]
+    fn relay_cli_flag_selects_post_tool_for_post_tool_use_and_tool_for_everything_else() {
+        assert_eq!(relay_cli_flag("PostToolUse"), "--status-hook-post-tool");
+        assert_eq!(relay_cli_flag("PreToolUse"), "--status-hook-tool");
+        assert_eq!(relay_cli_flag("SomeFutureEvent"), "--status-hook-tool");
     }
 
     #[test]
@@ -393,6 +427,26 @@ mod tests {
         let command = pre_tool_use[0]["hooks"].as_array().unwrap()[0]["command"].as_str().unwrap();
         assert!(command.contains("--status-hook-tool"));
         assert!(!command.contains("\"event\":\"tool\""));
+    }
+
+    #[test]
+    fn post_tool_use_hook_uses_the_post_tool_relay_command() {
+        const WITH_POST_TOOL_USE: JsonHookConfig = JsonHookConfig {
+            path_components: &[".claude", "settings.json"],
+            managed_events: &[ManagedEvent {
+                source_event: "PostToolUse",
+                mapped: "workflow_done",
+                matcher: None,
+                captures_tool_data: true,
+            }],
+        };
+        let mut settings = json!({});
+        merge_status_hooks(&mut settings, "unix", &WITH_POST_TOOL_USE, false);
+
+        let post_tool_use = settings["hooks"]["PostToolUse"].as_array().unwrap();
+        let command = post_tool_use[0]["hooks"].as_array().unwrap()[0]["command"].as_str().unwrap();
+        assert!(command.contains("--status-hook-post-tool"));
+        assert!(!command.split_whitespace().any(|tok| tok == "--status-hook-tool"));
     }
 
     #[test]

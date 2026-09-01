@@ -1707,6 +1707,29 @@ describe("tree layout actions", () => {
     expect(sessionStatusOf(id, sid)).toBe("exited");
   });
 
+  it("applySessionEvent('exited') clears a still-latched backgroundActivity", () => {
+    // A real PTY exit (globalExitListener.ts / WorkspacePaneLayer.tsx) calls
+    // this directly, bypassing statusEventCorrelation.ts's own turn-boundary
+    // reset — this is the actual path that must clear a `workflow` badge
+    // left on by a denied/interrupted Workflow call, or a crashed session.
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    useWorkspaces.getState().setSessionBackgroundActivity(id, sid, "workflow", true);
+    expect(leavesOf(id)[0].session.backgroundActivity).toEqual(["workflow"]);
+    useWorkspaces.getState().applySessionEvent(id, sid, "exited");
+    expect(leavesOf(id)[0].session.backgroundActivity).toBeUndefined();
+  });
+
+  it("applySessionEvent for a non-exited event leaves backgroundActivity untouched", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    useWorkspaces.getState().setSessionBackgroundActivity(id, sid, "workflow", true);
+    useWorkspaces.getState().applySessionEvent(id, sid, "blocked");
+    expect(leavesOf(id)[0].session.backgroundActivity).toEqual(["workflow"]);
+  });
+
   it("updateLiveCwd sets a leaf's liveCwd field", () => {
     const id = seedActiveWorkspace();
     useWorkspaces.getState().addSession(id);
