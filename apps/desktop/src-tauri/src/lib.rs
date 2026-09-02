@@ -90,6 +90,7 @@ pub fn run() {
 
             app.manage(commands::pty::PtyMap::default());
             app.manage(commands::watcher::WatcherMap::default());
+            app.manage(commands::file_watch::FileWatcherMap::default());
             app.manage(commands::usage::UsageCache::default());
             app.manage(commands::claude_accounts::AccountSwapLocks::default());
             app.manage(commands::status_watch::StatusWatcherMap::default());
@@ -233,6 +234,8 @@ pub fn run() {
             commands::fs::remote_write_atelier_binary_file,
             commands::watcher::start_git_watch,
             commands::watcher::stop_git_watch,
+            commands::file_watch::start_file_watch,
+            commands::file_watch::stop_file_watch,
             commands::jetbrains::open_in_jetbrains,
             commands::skills::skill_path,
             commands::skills::read_local_skills,
