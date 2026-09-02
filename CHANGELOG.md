@@ -1,3 +1,14 @@
+## [2.39.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.38.0...v2.39.0) (2026-09-02)
+
+### Features
+
+* **desktop:** add worktree list, create, and remove to the Git Panel ([b06ee05](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/b06ee054812539d911d2076f7c6810585cb8bb96))
+* **desktop:** auto-reload the file viewer when its file changes on disk ([5675a48](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/5675a48610b94c534284816c16b33462c2c7d70d))
+
+### Documentation
+
+* **changelog:** sync v2.38.0 [skip ci] ([e0a08ea](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/e0a08ead14c3095094c044e79386ffc4599f1049))
+
 ## [2.38.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.37.0...v2.38.0) (2026-09-02)
 
 ### Features
