@@ -24,6 +24,9 @@ vi.mock("@/store/remoteBrowsePaths", () => ({
     sel({ paths: {}, record: vi.fn() }),
 }));
 
+const mockRevealWorkspacePanelTab = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/workspacePanelTab", () => ({ revealWorkspacePanelTab: mockRevealWorkspacePanelTab }));
+
 type MockProject = { id: string; name: string; host?: string; folders: string[]; defaultAgentId: string };
 const mockProjectsState = vi.hoisted(() => ({
   projects: [] as MockProject[],
@@ -591,6 +594,45 @@ describe("ProjectScreen git repo awareness", () => {
       projectId: "p1",
     });
     await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Added 1 worktree workspace"));
+  });
+
+  it("opens the folder's workspace and scopes the Git Panel to it when the badge is clicked", async () => {
+    mockWorkspacesState.workspaces = [{ id: "ws-1", name: "Atelier", folder: "/repo/atelier", projectId: "p1" }];
+    mockInvoke.mockResolvedValue({ isRepo: true, branch: "main", dirtyCount: 1, worktrees: [] });
+    const user = userEvent.setup();
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+
+    await user.click(await screen.findByRole("button", { name: /Git Panel/ }));
+
+    expect(mockRevealWorkspacePanelTab).toHaveBeenCalledWith("ws-1", "files", "/repo/atelier");
+    expect(DEFAULT_PROPS.onOpenWorkspace).toHaveBeenCalledWith("ws-1");
+  });
+
+  it("keeps the badge non-interactive when no workspace is backed by that folder", async () => {
+    mockWorkspacesState.workspaces = [];
+    mockInvoke.mockResolvedValue({ isRepo: true, branch: "main", dirtyCount: 1, worktrees: [] });
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+
+    await screen.findByTitle("Branch: main");
+    expect(screen.queryByRole("button", { name: /Git Panel/ })).not.toBeInTheDocument();
+  });
+
+  it("matches a workspace whose secondary root is this folder, not just its primary folder", async () => {
+    mockProjectsState.projects = [
+      { id: "p1", name: "Atelier", folders: ["/repo/atelier", "/repo/secondary"], defaultAgentId: "claude" },
+    ];
+    mockWorkspacesState.workspaces = [
+      { id: "ws-1", name: "Atelier", folder: "/repo/atelier", projectId: "p1", folders: ["/repo/atelier", "/repo/secondary"] } as unknown as MockWorkspace,
+    ];
+    mockInvoke.mockResolvedValue({ isRepo: true, branch: "main", dirtyCount: 0, worktrees: [] });
+    const user = userEvent.setup();
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+
+    const buttons = await screen.findAllByRole("button", { name: /Git Panel/ });
+    expect(buttons).toHaveLength(2);
+    await user.click(buttons[1]);
+
+    expect(mockRevealWorkspacePanelTab).toHaveBeenCalledWith("ws-1", "files", "/repo/secondary");
   });
 
   it("falls back to the worktree's basename as the workspace name when it has no branch", async () => {
