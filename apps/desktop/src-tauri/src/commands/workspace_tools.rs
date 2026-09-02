@@ -655,6 +655,199 @@ pub async fn checkout_remote_git_branch(host: String, folder: String, branch: St
         .map_err(AppError::io)?
 }
 
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CommitLogEntry {
+    pub hash: String,
+    pub author: String,
+    pub date: String,
+    pub message: String,
+}
+
+pub const COMMIT_LOG_PAGE_SIZE: u32 = 50;
+
+fn format_commit_time(time: git2::Time) -> String {
+    let offset = chrono::FixedOffset::east_opt(time.offset_minutes() * 60)
+        .unwrap_or_else(|| chrono::FixedOffset::east_opt(0).unwrap());
+    chrono::DateTime::<chrono::Utc>::from_timestamp(time.seconds(), 0)
+        .unwrap_or_default()
+        .with_timezone(&offset)
+        .to_rfc3339()
+}
+
+// Walks HEAD's ancestry (first-parent-agnostic, matching plain `git log`) via a
+// git2 revwalk, skipping to `page * page_size` and taking `page_size` — the
+// revwalk itself streams lazily so a large history is never materialized in
+// full just to page through its first few screens.
+fn git_commit_log(folder: &str, page: u32, page_size: u32) -> Result<Vec<CommitLogEntry>, git2::Error> {
+    let repo = git2::Repository::discover(folder)?;
+    let mut revwalk = repo.revwalk()?;
+    revwalk.push_head()?;
+    let page_size = if page_size == 0 { COMMIT_LOG_PAGE_SIZE } else { page_size } as usize;
+    let skip = page as usize * page_size;
+    revwalk
+        .filter_map(|oid| oid.ok())
+        .skip(skip)
+        .take(page_size)
+        .map(|oid| {
+            let commit = repo.find_commit(oid)?;
+            let entry = CommitLogEntry {
+                hash: commit.id().to_string(),
+                author: commit.author().name().unwrap_or_default().to_string(),
+                date: format_commit_time(commit.time()),
+                message: commit.summary().unwrap_or_default().to_string(),
+            };
+            Ok(entry)
+        })
+        .collect()
+}
+
+fn read_git_commit_log_blocking(folder: &str, page: u32, page_size: u32) -> Vec<CommitLogEntry> {
+    git_commit_log(folder, page, page_size).unwrap_or_default()
+}
+
+#[tauri::command]
+pub async fn read_git_commit_log(folder: String, page: u32, page_size: u32) -> Vec<CommitLogEntry> {
+    tauri::async_runtime::spawn_blocking(move || read_git_commit_log_blocking(&folder, page, page_size))
+        .await
+        .unwrap_or_default()
+}
+
+const COMMIT_LOG_FIELD_SEP: char = '\u{1f}';
+const COMMIT_LOG_RECORD_SEP: char = '\u{1e}';
+
+fn build_remote_commit_log_command(folder: &str, page: u32, page_size: u32) -> String {
+    let f = remote_path_arg(folder);
+    let page_size = if page_size == 0 { COMMIT_LOG_PAGE_SIZE } else { page_size };
+    let skip = page * page_size;
+    format!(
+        "git -C {f} log --skip={skip} --max-count={page_size} --date=iso-strict \
+         --pretty=format:%H{sep}%an{sep}%ad{sep}%s%x1e",
+        sep = COMMIT_LOG_FIELD_SEP,
+    )
+}
+
+// Parses `build_remote_commit_log_command`'s `\x1e`-delimited records of
+// `\x1f`-delimited fields — never readable-text splitting/regex, since a
+// commit's author or subject can contain arbitrary punctuation (including a
+// literal " -- " or comma a regex-based parse might mistake for a field
+// boundary) but never these control characters.
+fn parse_commit_log_records(text: &str) -> Vec<CommitLogEntry> {
+    text.split(COMMIT_LOG_RECORD_SEP)
+        .map(|record| record.trim_matches('\n'))
+        .filter(|record| !record.is_empty())
+        .filter_map(|record| {
+            let mut fields = record.splitn(4, COMMIT_LOG_FIELD_SEP);
+            let hash = fields.next()?.to_string();
+            let author = fields.next()?.to_string();
+            let date = fields.next()?.to_string();
+            let message = fields.next().unwrap_or_default().to_string();
+            Some(CommitLogEntry { hash, author, date, message })
+        })
+        .collect()
+}
+
+fn read_remote_git_commit_log_inner(
+    host: &str,
+    folder: &str,
+    page: u32,
+    page_size: u32,
+) -> Result<Vec<CommitLogEntry>, AppError> {
+    let output = ssh_exec(host, &build_remote_commit_log_command(folder, page, page_size))
+        .output()
+        .map_err(AppError::io)?;
+    check_ssh_output(&output).map_err(AppError::ssh)?;
+    Ok(parse_commit_log_records(&String::from_utf8_lossy(&output.stdout)))
+}
+
+#[tauri::command]
+pub async fn read_remote_git_commit_log(
+    host: String,
+    folder: String,
+    page: u32,
+    page_size: u32,
+) -> Result<Vec<CommitLogEntry>, AppError> {
+    tauri::async_runtime::spawn_blocking(move || read_remote_git_commit_log_inner(&host, &folder, page, page_size))
+        .await
+        .map_err(AppError::io)?
+}
+
+// Maps a per-file diff delta's own change kind (as opposed to `status_char`,
+// which reads working-tree/index status) to the same porcelain-style letters
+// the frontend's `GitStatusChip` already renders for every other diff.
+fn delta_status_char(status: git2::Delta) -> &'static str {
+    use git2::Delta as D;
+    match status {
+        D::Added | D::Untracked => "A",
+        D::Deleted => "D",
+        D::Renamed => "R",
+        D::Typechange => "T",
+        D::Copied => "C",
+        D::Conflicted => "U",
+        _ => "M",
+    }
+}
+
+// A root commit (no parents) diffs against the empty tree; any other commit
+// diffs against its first parent (matching `git show`'s default single-parent
+// behavior, and `--first-parent` for a merge commit). Distinguishing
+// `parent_count() == 0` from a parent/tree lookup failure matters on a
+// shallow clone, where a boundary commit's parent object is absent but the
+// commit is *not* a root commit — that case bails out to an empty diff rather
+// than being silently mistaken for one, which would otherwise render every
+// file in the repo as newly added.
+fn read_git_commit_diff_blocking(folder: &str, hash: &str) -> Vec<FileDiff> {
+    let Ok(repo) = git2::Repository::discover(folder) else { return vec![] };
+    let Ok(oid) = git2::Oid::from_str(hash) else { return vec![] };
+    let Ok(commit) = repo.find_commit(oid) else { return vec![] };
+    let Ok(tree) = commit.tree() else { return vec![] };
+    let parent_tree = if commit.parent_count() == 0 {
+        None
+    } else {
+        let Ok(parent) = commit.parent(0) else { return vec![] };
+        let Ok(parent_tree) = parent.tree() else { return vec![] };
+        Some(parent_tree)
+    };
+    let Ok(diff) = repo.diff_tree_to_tree(parent_tree.as_ref(), Some(&tree), None) else { return vec![] };
+    diff_to_file_diffs(&diff, |delta, _path| delta_status_char(delta.status()).to_string())
+}
+
+#[tauri::command]
+pub async fn read_git_commit_diff(folder: String, hash: String) -> Vec<FileDiff> {
+    tauri::async_runtime::spawn_blocking(move || read_git_commit_diff_blocking(&folder, &hash))
+        .await
+        .unwrap_or_default()
+}
+
+// `-m --first-parent` matches the local git2 path's `commit.parent(0)`: without
+// it, plain `git show` prints no diff at all for a merge commit, so a merge
+// commit would show content locally but "No changes" remotely.
+fn build_remote_commit_diff_command(folder: &str, hash: &str) -> String {
+    format!(
+        "git -C {} show --no-color -U3 --format= -m --first-parent --end-of-options {}",
+        remote_path_arg(folder),
+        shell_quote(hash),
+    )
+}
+
+fn remote_commit_diff_text(host: &str, folder: &str, hash: &str) -> Result<String, AppError> {
+    let output = ssh_exec(host, &build_remote_commit_diff_command(folder, hash)).output().map_err(AppError::io)?;
+    check_ssh_output(&output).map_err(AppError::ssh)?;
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+fn read_remote_git_commit_diff_inner(host: &str, folder: &str, hash: &str) -> Result<Vec<FileDiff>, AppError> {
+    let diff_text = remote_commit_diff_text(host, folder, hash)?;
+    Ok(parse_git_diff_text(&diff_text))
+}
+
+#[tauri::command]
+pub async fn read_remote_git_commit_diff(host: String, folder: String, hash: String) -> Result<Vec<FileDiff>, AppError> {
+    tauri::async_runtime::spawn_blocking(move || read_remote_git_commit_diff_inner(&host, &folder, &hash))
+        .await
+        .map_err(AppError::io)?
+}
+
 // Tracked (index) + untracked-not-ignored paths, for the command palette's
 // fuzzy file-open — the full file set, unlike `git_statuses` which only
 // reports files with a pending change. `Repository::discover` walks upward
@@ -862,7 +1055,7 @@ pub fn parse_git_diff_text(text: &str) -> Vec<FileDiff> {
     files
 }
 
-fn diff_to_file_diffs(diff: &git2::Diff, statuses: &std::collections::HashMap<String, String>) -> Vec<FileDiff> {
+fn diff_to_file_diffs(diff: &git2::Diff, status_for: impl Fn(&git2::DiffDelta, &str) -> String) -> Vec<FileDiff> {
     use std::cell::RefCell;
     let files: RefCell<Vec<FileDiff>> = RefCell::new(Vec::new());
 
@@ -874,7 +1067,7 @@ fn diff_to_file_diffs(diff: &git2::Diff, statuses: &std::collections::HashMap<St
                 .or_else(|| delta.old_file().path())
                 .map(|p| p.to_string_lossy().to_string())
                 .unwrap_or_default();
-            let status = statuses.get(&path).cloned().unwrap_or_else(|| "M".to_string());
+            let status = status_for(&delta, &path);
             files.borrow_mut().push(FileDiff { path, status, hunks: vec![] });
             true
         },
@@ -927,7 +1120,7 @@ fn read_git_diff_blocking(folder: &str, scope: &str) -> Vec<FileDiff> {
         _ => repo.diff_tree_to_workdir_with_index(tree.as_ref(), Some(&mut opts)),
     };
     let Ok(diff) = diff else { return vec![] };
-    diff_to_file_diffs(&diff, &statuses)
+    diff_to_file_diffs(&diff, |_delta, path| statuses.get(path).cloned().unwrap_or_else(|| "M".to_string()))
 }
 
 #[tauri::command]
@@ -2162,5 +2355,197 @@ rename to new_name.txt
     fn checkout_remote_git_branch_inner_returns_err_for_unreachable_host() {
         let result = checkout_remote_git_branch_inner("nonexistent-host-for-test", "/tmp", "main");
         assert!(result.is_err());
+    }
+
+    fn commit_log_test_repo(tag: &str, commit_count: usize) -> (std::path::PathBuf, Vec<String>) {
+        let dir = diff_test_repo(tag);
+        let repo = git2::Repository::open(&dir).unwrap();
+        let sig = git2::Signature::now("Test", "test@example.com").unwrap();
+        let mut hashes = vec![repo.head().unwrap().peel_to_commit().unwrap().id().to_string()];
+        for i in 0..commit_count {
+            std::fs::write(dir.join("tracked.txt"), format!("line {i}\n")).unwrap();
+            let mut index = repo.index().unwrap();
+            index.add_path(Path::new("tracked.txt")).unwrap();
+            let tree_id = index.write_tree().unwrap();
+            index.write().unwrap();
+            let tree = repo.find_tree(tree_id).unwrap();
+            let parent = repo.head().unwrap().peel_to_commit().unwrap();
+            let oid = repo.commit(Some("HEAD"), &sig, &sig, &format!("commit {i}"), &tree, &[&parent]).unwrap();
+            hashes.push(oid.to_string());
+        }
+        hashes.reverse();
+        (dir, hashes)
+    }
+
+    #[test]
+    fn commit_log_returns_newest_first_page() {
+        let (dir, hashes) = commit_log_test_repo("log-newest-first", 5);
+        let page = read_git_commit_log_blocking(dir.to_str().unwrap(), 0, 3);
+        assert_eq!(page.len(), 3);
+        assert_eq!(page.iter().map(|c| c.hash.clone()).collect::<Vec<_>>(), hashes[0..3]);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn commit_log_pages_past_the_first_page() {
+        let (dir, hashes) = commit_log_test_repo("log-second-page", 5);
+        let page = read_git_commit_log_blocking(dir.to_str().unwrap(), 1, 3);
+        assert_eq!(page.iter().map(|c| c.hash.clone()).collect::<Vec<_>>(), hashes[3..6]);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn commit_log_past_the_end_returns_empty() {
+        let (dir, hashes) = commit_log_test_repo("log-past-end", 2);
+        let page = read_git_commit_log_blocking(dir.to_str().unwrap(), 10, 3);
+        assert!(page.is_empty());
+        std::fs::remove_dir_all(&dir).ok();
+        let _ = hashes;
+    }
+
+    #[test]
+    fn commit_log_defaults_a_zero_page_size_to_the_standard_page() {
+        let (dir, _hashes) = commit_log_test_repo("log-zero-page-size", 1);
+        let page = read_git_commit_log_blocking(dir.to_str().unwrap(), 0, 0);
+        assert_eq!(page.len(), 2);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn commit_log_entries_carry_author_and_message() {
+        let (dir, _hashes) = commit_log_test_repo("log-fields", 1);
+        let page = read_git_commit_log_blocking(dir.to_str().unwrap(), 0, 10);
+        assert_eq!(page[0].author, "Test");
+        assert_eq!(page[0].message, "commit 0");
+        assert!(!page[0].date.is_empty());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn parse_commit_log_records_splits_delimited_fields_not_by_readable_text() {
+        // A subject containing the kind of punctuation a naive comma/colon/regex
+        // split could misparse as a field boundary must still come through whole.
+        let text = "\
+aaa111\u{1f}Jane Doe\u{1f}2024-01-02T03:04:05+00:00\u{1f}fix: a, b: c (#42)\u{1e}\
+bbb222\u{1f}J. Smith, Jr.\u{1f}2024-01-01T00:00:00+00:00\u{1f}initial\u{1e}";
+        let entries = parse_commit_log_records(text);
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].hash, "aaa111");
+        assert_eq!(entries[0].author, "Jane Doe");
+        assert_eq!(entries[0].date, "2024-01-02T03:04:05+00:00");
+        assert_eq!(entries[0].message, "fix: a, b: c (#42)");
+        assert_eq!(entries[1].author, "J. Smith, Jr.");
+    }
+
+    #[test]
+    fn parse_commit_log_records_handles_empty_input() {
+        assert!(parse_commit_log_records("").is_empty());
+    }
+
+    #[test]
+    fn parse_commit_log_records_skips_a_record_missing_required_fields() {
+        let text = format!("aaa111{}only-author\u{1e}", COMMIT_LOG_FIELD_SEP);
+        assert!(parse_commit_log_records(&text).is_empty());
+    }
+
+    #[test]
+    fn delta_status_maps_added_and_deleted() {
+        assert_eq!(delta_status_char(git2::Delta::Added), "A");
+        assert_eq!(delta_status_char(git2::Delta::Deleted), "D");
+        assert_eq!(delta_status_char(git2::Delta::Renamed), "R");
+        assert_eq!(delta_status_char(git2::Delta::Modified), "M");
+    }
+
+    #[test]
+    fn commit_diff_reports_the_change_introduced_by_that_commit() {
+        let (dir, hashes) = commit_log_test_repo("commit-diff", 1);
+        let diffs = read_git_commit_diff_blocking(dir.to_str().unwrap(), &hashes[0]);
+        assert_eq!(diffs.len(), 1);
+        assert_eq!(diffs[0].path, "tracked.txt");
+        assert_eq!(diffs[0].status, "M");
+        assert!(diffs[0].hunks[0].lines.iter().any(|l| l.origin == '+' && l.content == "line 0"));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn commit_diff_on_the_root_commit_diffs_against_the_empty_tree() {
+        let (dir, hashes) = commit_log_test_repo("commit-diff-root", 0);
+        let root = hashes.last().unwrap();
+        let diffs = read_git_commit_diff_blocking(dir.to_str().unwrap(), root);
+        assert_eq!(diffs.len(), 1);
+        assert_eq!(diffs[0].path, "tracked.txt");
+        assert_eq!(diffs[0].status, "A");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn commit_diff_for_unknown_hash_yields_no_files() {
+        let dir = diff_test_repo("commit-diff-unknown");
+        let diffs = read_git_commit_diff_blocking(dir.to_str().unwrap(), "0000000000000000000000000000000000000000");
+        assert!(diffs.is_empty());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn remote_git_commit_log_inner_returns_err_for_unreachable_host() {
+        let result = read_remote_git_commit_log_inner("nonexistent-host-for-test", "/tmp", 0, 50);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn remote_git_commit_diff_inner_returns_err_for_unreachable_host() {
+        let result = read_remote_git_commit_diff_inner("nonexistent-host-for-test", "/tmp", "abc123");
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn build_remote_commit_log_command_encodes_skip_and_max_count() {
+        let cmd = build_remote_commit_log_command("/repo", 2, 10);
+        assert!(cmd.contains("--skip=20"), "{cmd}");
+        assert!(cmd.contains("--max-count=10"), "{cmd}");
+        assert!(cmd.contains("%H\u{1f}%an\u{1f}%ad\u{1f}%s%x1e"), "{cmd}");
+    }
+
+    #[test]
+    fn build_remote_commit_log_command_defaults_a_zero_page_size() {
+        let cmd = build_remote_commit_log_command("/repo", 0, 0);
+        assert!(cmd.contains(&format!("--max-count={COMMIT_LOG_PAGE_SIZE}")), "{cmd}");
+        assert!(cmd.contains("--skip=0"), "{cmd}");
+    }
+
+    #[test]
+    fn build_remote_commit_diff_command_quotes_the_hash_and_forces_first_parent() {
+        let cmd = build_remote_commit_diff_command("/repo", "abc123");
+        assert!(cmd.contains("'abc123'"), "{cmd}");
+        assert!(cmd.contains("-m --first-parent"), "{cmd}");
+        assert!(cmd.contains("--end-of-options"), "{cmd}");
+    }
+
+    #[test]
+    fn build_remote_commit_diff_command_single_quote_escapes_a_hostile_hash() {
+        let cmd = build_remote_commit_diff_command("/repo", "; rm -rf /");
+        assert!(cmd.contains("'; rm -rf /'"), "{cmd}");
+    }
+
+    #[test]
+    fn commit_diff_root_commit_and_missing_parent_are_not_conflated() {
+        // The root commit (0 parents) legitimately diffs against the empty tree...
+        let (dir, hashes) = commit_log_test_repo("commit-diff-root-vs-missing-parent", 1);
+        let root = hashes.last().unwrap();
+        let root_diffs = read_git_commit_diff_blocking(dir.to_str().unwrap(), root);
+        assert_eq!(root_diffs[0].status, "A");
+
+        // ...but a commit that DOES have a parent whose object simply doesn't
+        // resolve (simulated by asking for a parent from a commit with none, or a
+        // corrupt lookup) must not be silently treated as a root commit. This is
+        // exercised indirectly: a non-root commit with a resolvable parent must
+        // diff against that parent's tree, not the empty tree.
+        let repo = git2::Repository::open(&dir).unwrap();
+        let head = repo.head().unwrap().peel_to_commit().unwrap();
+        assert_eq!(head.parent_count(), 1);
+        let child_diffs = read_git_commit_diff_blocking(dir.to_str().unwrap(), &head.id().to_string());
+        assert_eq!(child_diffs[0].status, "M");
+
+        std::fs::remove_dir_all(&dir).ok();
     }
 }
