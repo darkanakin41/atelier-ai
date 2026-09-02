@@ -6,13 +6,20 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: mockInvoke }));
 
 import { GitPanel } from "./GitPanel";
 
+const NOT_A_REPO = { isRepo: false, branch: null, dirtyCount: 0, worktrees: [] };
+const A_REPO = { isRepo: true, branch: "main", dirtyCount: 0, worktrees: [] };
+
+function mockInvokeByCommand(handlers: Record<string, unknown>) {
+  mockInvoke.mockImplementation((cmd: string) => Promise.resolve(handlers[cmd]));
+}
+
 beforeEach(() => {
   mockInvoke.mockReset();
 });
 
 describe("GitPanel", () => {
   it("renders nothing for a non-repo workspace", async () => {
-    mockInvoke.mockResolvedValue({ isRepo: false, branch: null, dirtyCount: 0, worktrees: [] });
+    mockInvokeByCommand({ read_git_repo_info: NOT_A_REPO });
     const { container } = render(<GitPanel folder="/home/user/project" />);
     await waitFor(() =>
       expect(mockInvoke).toHaveBeenCalledWith("read_git_repo_info", { folder: "/home/user/project" }),
@@ -34,27 +41,39 @@ describe("GitPanel", () => {
   });
 
   it("renders the Branches/Commits/Worktrees sections for a repo workspace", async () => {
-    mockInvoke.mockResolvedValue({ isRepo: true, branch: "main", dirtyCount: 0, worktrees: [] });
+    mockInvokeByCommand({ read_git_repo_info: A_REPO, list_git_branches: [] });
     render(<GitPanel folder="/home/user/project" />);
     await waitFor(() => expect(screen.getByText("Branches")).toBeInTheDocument());
     expect(screen.getByText("Commits")).toBeInTheDocument();
     expect(screen.getByText("Worktrees")).toBeInTheDocument();
   });
 
-  it("renders nothing for a remote workspace, without probing the local filesystem", async () => {
-    mockInvoke.mockResolvedValue({ isRepo: true, branch: "main", dirtyCount: 0, worktrees: [] });
-    const { container } = render(<GitPanel folder="/home/user/project" remoteHost="dev.example.com" />);
-    // Give any wrongly-fired probe a tick to resolve before asserting it didn't.
-    await Promise.resolve();
-    expect(mockInvoke).not.toHaveBeenCalled();
-    expect(container).toBeEmptyDOMElement();
+  it("probes the remote host for repo detection instead of the local filesystem", async () => {
+    mockInvokeByCommand({ read_remote_git_repo_info: A_REPO, list_remote_git_branches: [] });
+    render(<GitPanel folder="/home/user/project" remoteHost="dev.example.com" />);
+    await waitFor(() =>
+      expect(mockInvoke).toHaveBeenCalledWith("read_remote_git_repo_info", {
+        folder: "/home/user/project",
+        host: "dev.example.com",
+      }),
+    );
+    expect(mockInvoke).not.toHaveBeenCalledWith("read_git_repo_info", expect.anything());
+    await waitFor(() => expect(screen.getByText("Branches")).toBeInTheDocument());
   });
 
-  it("re-probes when switching from a remote workspace back to a local one", async () => {
-    mockInvoke.mockResolvedValue({ isRepo: true, branch: "main", dirtyCount: 0, worktrees: [] });
+  it("re-probes with the local command when switching from a remote workspace back to a local one", async () => {
+    mockInvokeByCommand({
+      read_remote_git_repo_info: NOT_A_REPO,
+      read_git_repo_info: A_REPO,
+      list_git_branches: [],
+    });
     const { rerender } = render(<GitPanel folder="/home/user/project" remoteHost="dev.example.com" />);
-    await Promise.resolve();
-    expect(mockInvoke).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(mockInvoke).toHaveBeenCalledWith("read_remote_git_repo_info", {
+        folder: "/home/user/project",
+        host: "dev.example.com",
+      }),
+    );
 
     rerender(<GitPanel folder="/home/user/project" />);
     await waitFor(() =>

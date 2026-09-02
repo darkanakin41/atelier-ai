@@ -23,4 +23,13 @@ describe("readGitRepoInfo", () => {
     const result = await readGitRepoInfo("/repo");
     expect(result).toEqual(info);
   });
+
+  it("invokes read_remote_git_repo_info with the host when remoteHost is set", async () => {
+    mocks.invoke.mockResolvedValue({ isRepo: false, branch: null, dirtyCount: 0, worktrees: [] });
+    await readGitRepoInfo("/repo", "dev.example.com");
+    expect(mocks.invoke).toHaveBeenCalledWith("read_remote_git_repo_info", {
+      folder: "/repo",
+      host: "dev.example.com",
+    });
+  });
 });

@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { localOrRemote } from "@/lib/workspaceIpc";
 
 export type GitWorktreeInfo = { path: string; branch: string | null };
 
@@ -9,6 +10,7 @@ export type GitRepoInfo = {
   worktrees: GitWorktreeInfo[];
 };
 
-export function readGitRepoInfo(folder: string): Promise<GitRepoInfo> {
-  return invoke<GitRepoInfo>("read_git_repo_info", { folder });
+export function readGitRepoInfo(folder: string, remoteHost?: string): Promise<GitRepoInfo> {
+  const [cmd, args] = localOrRemote(remoteHost, "read_git_repo_info", "read_remote_git_repo_info", { folder });
+  return invoke<GitRepoInfo>(cmd, args);
 }
