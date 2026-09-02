@@ -23,10 +23,15 @@ impl AppError {
     pub fn io(message: impl ToString) -> Self { Self::new("io_error", message) }
     pub fn ssh(message: impl ToString) -> Self { Self::new("ssh_error", message) }
     pub fn parse(message: impl ToString) -> Self { Self::new("parse_error", message) }
+    pub fn git(message: impl ToString) -> Self { Self::new("git_error", message) }
 }
 
 impl From<std::io::Error> for AppError {
     fn from(e: std::io::Error) -> Self { Self::io(e) }
+}
+
+impl From<git2::Error> for AppError {
+    fn from(e: git2::Error) -> Self { Self::git(e.message()) }
 }
 
 // "not_found" fires on ordinary control flow (e.g. an optional CLAUDE.md or
@@ -74,5 +79,6 @@ mod tests {
         assert_eq!(AppError::io("x").code, "io_error");
         assert_eq!(AppError::ssh("x").code, "ssh_error");
         assert_eq!(AppError::parse("x").code, "parse_error");
+        assert_eq!(AppError::git("x").code, "git_error");
     }
 }
