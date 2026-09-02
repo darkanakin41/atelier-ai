@@ -1,3 +1,13 @@
+## [2.37.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.36.0...v2.37.0) (2026-09-02)
+
+### Features
+
+* **desktop:** add smart reorganize for workspace panes ([a54a477](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/a54a477e24024dc147eec6dc3a5099923ea12b12))
+
+### Documentation
+
+* **changelog:** sync v2.36.0 [skip ci] ([2bab931](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/2bab931f93e478bffd2fbfe4746c655d765d757a))
+
 ## [2.36.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.35.2...v2.36.0) (2026-09-02)
 
 ### Features
