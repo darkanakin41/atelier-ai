@@ -18,10 +18,14 @@ import { useSettings } from "@/store/settings";
 // diff-check that would trigger the tab switch never fires. A direct write
 // has no such ordering to get wrong: whatever this function last set is
 // what any render — pre-existing or freshly mounted — reads.
-export function revealWorkspacePanelTab(workspaceId: string, tab: string): void {
+// `root` additionally scopes a multi-root workspace's panel (e.g. GitPanel) to
+// a specific folder — otherwise it stays on whatever root the RootSwitcher
+// was last left on, which can be a different repo than the one being revealed.
+export function revealWorkspacePanelTab(workspaceId: string, tab: string, root?: string): void {
   const current = useSettings.getState().layout;
   void useSettings.getState().updateLayout({
     panelCollapsedByWorkspace: { ...current.panelCollapsedByWorkspace, [workspaceId]: false },
     panelActiveTabByWorkspace: { ...current.panelActiveTabByWorkspace, [workspaceId]: tab },
+    ...(root ? { panelActiveRootByWorkspace: { ...current.panelActiveRootByWorkspace, [workspaceId]: root } } : {}),
   });
 }

@@ -299,21 +299,31 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
         <section className="flex flex-col gap-2">
           <Eyebrow as="h2" tone="section">Folders</Eyebrow>
           <div className="flex flex-col gap-1.5">
-            {proj.folders.map((f) => (
-              <div key={f} className="flex items-center gap-1.5">
-                <TruncatedText
-                  value={f}
-                  className="min-w-0 flex-1 rounded-md border border-border bg-muted/20 px-2 py-1 font-mono text-xs"
-                />
-                {gitInfoByFolder.get(f) && <GitRepoBadge info={gitInfoByFolder.get(f)!} />}
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <IconButton icon={X} label={`Remove ${f}`} size="md" onClick={() => void handleRemoveFolder(f)} />
-                  </TooltipTrigger>
-                  <TooltipContent>{`Remove ${f}`}</TooltipContent>
-                </Tooltip>
-              </div>
-            ))}
+            {proj.folders.map((f) => {
+              const gitInfo = gitInfoByFolder.get(f);
+              return (
+                <div key={f} className="flex items-center gap-1.5">
+                  <TruncatedText
+                    value={f}
+                    className="min-w-0 flex-1 rounded-md border border-border bg-muted/20 px-2 py-1 font-mono text-xs"
+                  />
+                  {gitInfo && (
+                    <GitRepoBadge
+                      info={gitInfo}
+                      workspaceId={workspaces.find((w) => w.folder === f || w.folders?.includes(f))?.id}
+                      folder={f}
+                      onOpenWorkspace={onOpenWorkspace}
+                    />
+                  )}
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <IconButton icon={X} label={`Remove ${f}`} size="md" onClick={() => void handleRemoveFolder(f)} />
+                    </TooltipTrigger>
+                    <TooltipContent>{`Remove ${f}`}</TooltipContent>
+                  </Tooltip>
+                </div>
+              );
+            })}
             {proj.folders.length === 0 && (
               <p className="font-mono text-micro text-subtle-foreground">
                 No folders yet. Add the repo you want the agent to work in.
