@@ -5,13 +5,12 @@ import { ConsoleCardHeader } from "@/components/atoms/ConsoleCardHeader";
 import { Eyebrow } from "@/components/atoms/Eyebrow";
 import { GitBranchList } from "@/components/organisms/GitBranchList";
 import { GitCommitList } from "@/components/organisms/GitCommitList";
+import { GitWorktreeList } from "@/components/organisms/GitWorktreeList";
 
 type Props = {
   folder: string;
   remoteHost?: string;
 };
-
-const PLACEHOLDER_SECTIONS = ["Worktrees"] as const;
 
 export function GitPanel({ folder, remoteHost }: Props) {
   const [isRepo, setIsRepo] = useState(false);
@@ -45,12 +44,10 @@ export function GitPanel({ folder, remoteHost }: Props) {
           <Eyebrow tone="section">Commits</Eyebrow>
           <GitCommitList folder={folder} remoteHost={remoteHost} />
         </div>
-        {PLACEHOLDER_SECTIONS.map((section) => (
-          <div key={section} className="flex flex-col gap-1">
-            <Eyebrow tone="section">{section}</Eyebrow>
-            <p className="font-mono text-micro text-subtle-foreground">Nothing here yet.</p>
-          </div>
-        ))}
+        <div className="flex flex-col gap-1">
+          <Eyebrow tone="section">Worktrees</Eyebrow>
+          <GitWorktreeList folder={folder} remoteHost={remoteHost} />
+        </div>
       </div>
     </ConsoleCard>
   );

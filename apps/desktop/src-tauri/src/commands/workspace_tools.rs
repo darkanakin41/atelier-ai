@@ -298,7 +298,7 @@ pub async fn read_git_status(folder: String) -> std::collections::HashMap<String
         .unwrap_or_default()
 }
 
-#[derive(Serialize, Default)]
+#[derive(Serialize, Default, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct GitWorktreeInfo {
     pub path: String,
@@ -382,9 +382,16 @@ pub async fn read_remote_git_status(host: String, folder: String) -> Result<std:
 }
 
 // Builds the remote repo-info probe script: reports whether `folder` is a git
-// work tree, its current branch, and its porcelain status in one round trip.
-// "REPO=" / "BRANCH=" markers (rather than positional lines) keep the branch
-// line unambiguous even though it can itself be empty (detached HEAD).
+// work tree, its current branch, its own canonical worktree root, its linked
+// worktrees, and its porcelain status in one round trip. "REPO=" / "BRANCH="
+// / "TOPLEVEL=" markers (rather than positional lines) keep each line
+// unambiguous even though branch can itself be empty (detached HEAD); the
+// WORKTREES_BEGIN/END markers bracket `git worktree list --porcelain`'s own
+// multi-line, blank-line-separated output so it can't be confused with the
+// status lines that follow it. TOPLEVEL is `rev-parse --show-toplevel` rather
+// than reusing `folder` verbatim for self-exclusion below, since `folder` can
+// be a `~`-relative or otherwise non-canonical path that would never
+// string-match the absolute paths `worktree list` reports.
 fn build_remote_repo_info_command(folder: &str) -> String {
     let f = remote_path_arg(folder);
     let script = format!(
@@ -392,16 +399,65 @@ fn build_remote_repo_info_command(folder: &str) -> String {
          echo \"REPO=$is_repo\"; \
          if [ \"$is_repo\" = \"true\" ]; then \
              echo \"BRANCH=$(git -C {f} branch --show-current 2>/dev/null)\"; \
+             echo \"TOPLEVEL=$(git -C {f} rev-parse --show-toplevel 2>/dev/null)\"; \
+             echo WORKTREES_BEGIN; \
+             git -C {f} worktree list --porcelain 2>/dev/null; \
+             echo WORKTREES_END; \
              git -C {f} status --porcelain 2>/dev/null; \
          fi"
     );
     format!("bash -c {}", shell_quote(&script))
 }
 
-// Parses `build_remote_repo_info_command`'s output into a GitRepoInfo. Worktree
-// discovery isn't implemented for remote hosts yet (the Worktrees section stays
-// a placeholder for remote workspaces), so that field is always empty.
-fn parse_remote_repo_info(text: &str) -> GitRepoInfo {
+// Parses one `git worktree list --porcelain` record block into the linked
+// worktrees, excluding `self_path` (the main worktree the listing always
+// includes first) — matching `git_worktrees`'s local self-exclusion. Callers
+// pass the remote's own `rev-parse --show-toplevel` resolution of the probed
+// folder, not the folder string as stored (see `build_remote_repo_info_command`).
+fn parse_remote_worktree_list(text: &str, self_path: &str) -> Vec<GitWorktreeInfo> {
+    let folder = self_path.trim_end_matches('/');
+    let mut worktrees = Vec::new();
+    let mut path: Option<String> = None;
+    let mut branch: Option<String> = None;
+
+    let mut flush = |path: &mut Option<String>, branch: &mut Option<String>| {
+        if let Some(p) = path.take() {
+            if p.trim_end_matches('/') != folder {
+                worktrees.push(GitWorktreeInfo { path: p, branch: branch.take() });
+            } else {
+                *branch = None;
+            }
+        }
+    };
+
+    for line in text.lines() {
+        if let Some(p) = line.strip_prefix("worktree ") {
+            flush(&mut path, &mut branch);
+            path = Some(p.to_string());
+        } else if let Some(b) = line.strip_prefix("branch ") {
+            branch = Some(b.strip_prefix("refs/heads/").unwrap_or(b).to_string());
+        }
+    }
+    flush(&mut path, &mut branch);
+    worktrees
+}
+
+// Splits `build_remote_repo_info_command`'s output into the bracketed
+// `git worktree list --porcelain` text and everything after it (the status
+// lines), for `parse_remote_worktree_list`/`parse_git_status` to parse
+// independently.
+fn extract_worktrees_section(text: &str) -> (String, String) {
+    const BEGIN: &str = "WORKTREES_BEGIN\n";
+    const END: &str = "WORKTREES_END";
+    let Some(begin) = text.find(BEGIN) else { return (String::new(), text.to_string()) };
+    let after_begin = &text[begin + BEGIN.len()..];
+    let Some(end) = after_begin.find(END) else { return (String::new(), text.to_string()) };
+    let worktrees_text = &after_begin[..end];
+    let after_end = after_begin[end + END.len()..].strip_prefix('\n').unwrap_or(&after_begin[end + END.len()..]);
+    (worktrees_text.to_string(), after_end.to_string())
+}
+
+fn parse_remote_repo_info(text: &str, folder: &str) -> GitRepoInfo {
     let mut lines = text.lines();
     let is_repo = lines.next().map(|l| l == "REPO=true").unwrap_or(false);
     if !is_repo {
@@ -412,9 +468,16 @@ fn parse_remote_repo_info(text: &str) -> GitRepoInfo {
         .and_then(|l| l.strip_prefix("BRANCH="))
         .filter(|b| !b.is_empty())
         .map(str::to_string);
-    let status_text: String = lines.collect::<Vec<_>>().join("\n");
+    let toplevel = lines
+        .next()
+        .and_then(|l| l.strip_prefix("TOPLEVEL="))
+        .filter(|t| !t.is_empty())
+        .map(str::to_string);
+    let rest: String = lines.collect::<Vec<_>>().join("\n");
+    let (worktrees_text, status_text) = extract_worktrees_section(&rest);
+    let worktrees = parse_remote_worktree_list(&worktrees_text, toplevel.as_deref().unwrap_or(folder));
     let dirty_count = parse_git_status(status_text.as_bytes()).len();
-    GitRepoInfo { is_repo: true, branch, dirty_count, worktrees: vec![] }
+    GitRepoInfo { is_repo: true, branch, dirty_count, worktrees }
 }
 
 fn read_remote_git_repo_info_inner(host: &str, folder: &str) -> Result<GitRepoInfo, AppError> {
@@ -422,7 +485,7 @@ fn read_remote_git_repo_info_inner(host: &str, folder: &str) -> Result<GitRepoIn
         .output()
         .map_err(AppError::io)?;
     check_ssh_output(&output).map_err(AppError::ssh)?;
-    Ok(parse_remote_repo_info(&String::from_utf8_lossy(&output.stdout)))
+    Ok(parse_remote_repo_info(&String::from_utf8_lossy(&output.stdout), folder))
 }
 
 #[tauri::command]
@@ -651,6 +714,190 @@ fn checkout_remote_git_branch_inner(host: &str, folder: &str, branch: &str) -> R
 #[tauri::command]
 pub async fn checkout_remote_git_branch(host: String, folder: String, branch: String) -> Result<(), AppError> {
     tauri::async_runtime::spawn_blocking(move || checkout_remote_git_branch_inner(&host, &folder, &branch))
+        .await
+        .map_err(AppError::io)?
+}
+
+// Creates a worktree at `path` checked out onto `branch` — an existing local
+// branch, or (mirroring checkout_git_branch_blocking's DWIM) a newly created
+// one off HEAD when no branch by that name exists yet.
+fn create_git_worktree_blocking(folder: &str, path: &str, branch: &str) -> Result<(), AppError> {
+    let repo = git2::Repository::discover(folder)?;
+    // A relative `path` (the form's own placeholder is "../my-worktree")
+    // resolves against the repo's own workdir, matching `git -C folder
+    // worktree add ../x` — not against this process's own CWD, which
+    // `git2`/`Path` would otherwise silently do.
+    let base = repo.workdir().map(Path::to_path_buf).unwrap_or_else(|| Path::new(folder).to_path_buf());
+    let wt_path = if Path::new(path).is_relative() { base.join(path) } else { Path::new(path).to_path_buf() };
+    let name = wt_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| AppError::git("invalid worktree path"))?;
+
+    let reference = match repo.find_branch(branch, git2::BranchType::Local) {
+        Ok(existing) => existing.into_reference(),
+        Err(_) => {
+            let commit = repo.head()?.peel_to_commit()?;
+            repo.branch(branch, &commit, false)?.into_reference()
+        }
+    };
+
+    let mut opts = git2::WorktreeAddOptions::new();
+    opts.reference(Some(&reference));
+    repo.worktree(name, &wt_path, Some(&opts))?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn create_git_worktree(folder: String, path: String, branch: String) -> Result<(), AppError> {
+    tauri::async_runtime::spawn_blocking(move || create_git_worktree_blocking(&folder, &path, &branch))
+        .await
+        .map_err(AppError::io)?
+}
+
+// `--end-of-options` guards every positional that follows it: right after
+// the subcommand in the existing-branch case (guarding both `path` and the
+// `branch` commit-ish), and right after `-b`'s own required argument in the
+// new-branch case (guarding `path`, the only positional left by then) —
+// placing it after `path` instead would leave `path` itself open to being
+// parsed as an option if it began with `-`.
+fn build_remote_worktree_add_command(folder: &str, path: &str, branch: &str) -> String {
+    let f = remote_path_arg(folder);
+    let path_q = remote_path_arg(path);
+    let branch_q = shell_quote(branch);
+    let ref_q = shell_quote(&format!("refs/heads/{branch}"));
+    let script = format!(
+        "if git -C {f} show-ref --verify --quiet {ref_q}; then \
+             git -C {f} worktree add --end-of-options {path_q} {branch_q}; \
+         else \
+             git -C {f} worktree add -b {branch_q} --end-of-options {path_q}; \
+         fi"
+    );
+    format!("bash -c {}", shell_quote(&script))
+}
+
+fn create_remote_git_worktree_inner(host: &str, folder: &str, path: &str, branch: &str) -> Result<(), AppError> {
+    let output = ssh_exec(host, &build_remote_worktree_add_command(folder, path, branch))
+        .output()
+        .map_err(AppError::io)?;
+    check_ssh_output(&output).map_err(AppError::ssh)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn create_remote_git_worktree(
+    host: String,
+    folder: String,
+    path: String,
+    branch: String,
+) -> Result<(), AppError> {
+    tauri::async_runtime::spawn_blocking(move || create_remote_git_worktree_inner(&host, &folder, &path, &branch))
+        .await
+        .map_err(AppError::io)?
+}
+
+// True when `path`'s own working tree has any pending change. Checked before
+// every removal below so a worktree carrying uncommitted work is refused
+// rather than silently discarded — git2's `Worktree::prune` itself has no
+// such guard (its `valid` flag only governs pruning a still-present
+// worktree, not the state of its contents).
+// `Repository::open` (not `discover`, which walks *up* toward ancestor
+// repos) so a stale or already-gone worktree directory reports "not dirty"
+// — nothing left to lose, so removal can proceed and clean up the
+// registration — rather than either erroring outright or (worse)
+// discovering an unrelated ancestor repo and reporting *its* dirtiness.
+// Matches the remote script, where a missing directory's `git status` is
+// silently empty too.
+fn is_worktree_dirty(path: &str) -> Result<bool, git2::Error> {
+    // Only a genuinely *missing* directory is treated as "nothing to lose" —
+    // an existing-but-unreadable one (corrupt gitdir, transient lock, a
+    // permission error) must still fail loudly via `Repository::open`'s `?`
+    // below rather than being folded into the same "safe to proceed" case,
+    // which would otherwise route a real, populated worktree into the
+    // recursive `working_tree(true)` delete this check exists to prevent.
+    if !Path::new(path).exists() {
+        return Ok(false);
+    }
+    let repo = git2::Repository::open(path)?;
+    let mut opts = git2::StatusOptions::new();
+    opts.include_untracked(true).recurse_untracked_dirs(true);
+    let statuses = repo.statuses(Some(&mut opts))?;
+    Ok(!statuses.is_empty())
+}
+
+fn find_worktree_by_path(repo: &git2::Repository, worktree_path: &str) -> Result<git2::Worktree, AppError> {
+    let canon_target = std::fs::canonicalize(worktree_path).ok();
+    let names = repo.worktrees()?;
+    for name in names.iter().flatten() {
+        let wt = repo.find_worktree(name)?;
+        let matches = match (&canon_target, std::fs::canonicalize(wt.path())) {
+            (Some(a), Ok(b)) => *a == b,
+            _ => wt.path() == Path::new(worktree_path),
+        };
+        if matches {
+            return Ok(wt);
+        }
+    }
+    Err(AppError::git(format!("worktree not found: {worktree_path}")))
+}
+
+fn remove_git_worktree_blocking(folder: &str, worktree_path: &str) -> Result<(), AppError> {
+    if is_worktree_dirty(worktree_path)? {
+        return Err(AppError::git("worktree has uncommitted changes"));
+    }
+    let repo = git2::Repository::discover(folder)?;
+    let worktree = find_worktree_by_path(&repo, worktree_path)?;
+    let mut prune_opts = git2::WorktreePruneOptions::new();
+    // `valid` defaults to false, under which git2 refuses to prune a worktree
+    // that still validates (a resolvable HEAD, no lock) — i.e. exactly the
+    // ordinary, clean worktree this command exists to remove. `working_tree`
+    // additionally deletes the checkout directory itself, not just the
+    // internal `.git/worktrees/<name>` registration.
+    prune_opts.valid(true).working_tree(true);
+    worktree.prune(Some(&mut prune_opts))?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn remove_git_worktree(folder: String, worktree_path: String) -> Result<(), AppError> {
+    tauri::async_runtime::spawn_blocking(move || remove_git_worktree_blocking(&folder, &worktree_path))
+        .await
+        .map_err(AppError::io)?
+}
+
+// Detects dirty state itself (rather than relying on plain `git worktree
+// remove`'s own refusal) so the error message matches the local git2 path's.
+// Only a missing directory skips the check outright (mirrors
+// `is_worktree_dirty` — nothing left to lose, so `worktree remove` can still
+// clean up the stale registration); an existing directory where `git status`
+// itself fails (corrupt gitdir, permission error) blocks with an explicit
+// error instead of being silently treated as clean.
+fn build_remote_worktree_remove_command(folder: &str, worktree_path: &str) -> String {
+    let f = remote_path_arg(folder);
+    let wt = remote_path_arg(worktree_path);
+    let script = format!(
+        "if [ -d {wt} ]; then \
+             if ! dirty=$(git -C {wt} status --porcelain 2>/dev/null); then \
+                 echo 'could not determine worktree status' 1>&2; exit 1; \
+             fi; \
+             if [ -n \"$dirty\" ]; then echo 'worktree has uncommitted changes' 1>&2; exit 1; fi; \
+         fi; \
+         git -C {f} worktree remove --end-of-options {wt}"
+    );
+    format!("bash -c {}", shell_quote(&script))
+}
+
+fn remove_remote_git_worktree_inner(host: &str, folder: &str, worktree_path: &str) -> Result<(), AppError> {
+    let output = ssh_exec(host, &build_remote_worktree_remove_command(folder, worktree_path))
+        .output()
+        .map_err(AppError::io)?;
+    check_ssh_output(&output).map_err(AppError::ssh)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn remove_remote_git_worktree(host: String, folder: String, worktree_path: String) -> Result<(), AppError> {
+    tauri::async_runtime::spawn_blocking(move || remove_remote_git_worktree_inner(&host, &folder, &worktree_path))
         .await
         .map_err(AppError::io)?
 }
@@ -2316,15 +2563,15 @@ rename to new_name.txt
 
     #[test]
     fn parse_remote_repo_info_reports_not_a_repo() {
-        let info = parse_remote_repo_info("REPO=false\n");
+        let info = parse_remote_repo_info("REPO=false\n", "/repo");
         assert!(!info.is_repo);
         assert_eq!(info.branch, None);
     }
 
     #[test]
     fn parse_remote_repo_info_parses_branch_and_dirty_count() {
-        let text = "REPO=true\nBRANCH=main\n M src/a.rs\n?? new.txt\n";
-        let info = parse_remote_repo_info(text);
+        let text = "REPO=true\nBRANCH=main\nTOPLEVEL=/repo\nWORKTREES_BEGIN\nworktree /repo\nHEAD abc\nbranch refs/heads/main\nWORKTREES_END\n M src/a.rs\n?? new.txt\n";
+        let info = parse_remote_repo_info(text, "/repo");
         assert!(info.is_repo);
         assert_eq!(info.branch.as_deref(), Some("main"));
         assert_eq!(info.dirty_count, 2);
@@ -2333,10 +2580,60 @@ rename to new_name.txt
 
     #[test]
     fn parse_remote_repo_info_detached_head_yields_no_branch() {
-        let text = "REPO=true\nBRANCH=\n";
-        let info = parse_remote_repo_info(text);
+        let text = "REPO=true\nBRANCH=\nTOPLEVEL=/repo\nWORKTREES_BEGIN\nWORKTREES_END\n";
+        let info = parse_remote_repo_info(text, "/repo");
         assert!(info.is_repo);
         assert_eq!(info.branch, None);
+    }
+
+    #[test]
+    fn parse_remote_repo_info_lists_linked_worktrees_excluding_self() {
+        let text = "REPO=true\nBRANCH=main\nTOPLEVEL=/repo\nWORKTREES_BEGIN\n\
+worktree /repo\nHEAD abc\nbranch refs/heads/main\n\n\
+worktree /repo-wt\nHEAD def\nbranch refs/heads/feature\n\
+WORKTREES_END\n M src/a.rs\n";
+        let info = parse_remote_repo_info(text, "/repo");
+        assert_eq!(info.worktrees, vec![GitWorktreeInfo { path: "/repo-wt".to_string(), branch: Some("feature".to_string()) }]);
+        assert_eq!(info.dirty_count, 1);
+    }
+
+    #[test]
+    fn parse_remote_repo_info_self_excludes_via_toplevel_not_the_raw_folder_string() {
+        // `folder` as stored can be `~`-relative or otherwise non-canonical;
+        // self-exclusion must key on the remote's own TOPLEVEL resolution, not
+        // a naive string compare against `folder`.
+        let text = "REPO=true\nBRANCH=main\nTOPLEVEL=/home/u/repo\nWORKTREES_BEGIN\n\
+worktree /home/u/repo\nHEAD abc\nbranch refs/heads/main\n\n\
+worktree /home/u/repo-wt\nHEAD def\nbranch refs/heads/feature\n\
+WORKTREES_END\n";
+        let info = parse_remote_repo_info(text, "~/repo");
+        assert_eq!(
+            info.worktrees,
+            vec![GitWorktreeInfo { path: "/home/u/repo-wt".to_string(), branch: Some("feature".to_string()) }]
+        );
+    }
+
+    #[test]
+    fn parse_remote_worktree_list_marks_detached_worktrees_branchless() {
+        let text = "worktree /repo\nHEAD abc\nbranch refs/heads/main\n\nworktree /repo-detached\nHEAD def\ndetached\n";
+        let worktrees = parse_remote_worktree_list(text, "/repo");
+        assert_eq!(worktrees, vec![GitWorktreeInfo { path: "/repo-detached".to_string(), branch: None }]);
+    }
+
+    #[test]
+    fn extract_worktrees_section_splits_worktree_block_from_status() {
+        let text = "WORKTREES_BEGIN\nworktree /repo\nWORKTREES_END\n M a.rs\n";
+        let (worktrees, status) = extract_worktrees_section(text);
+        assert_eq!(worktrees, "worktree /repo\n");
+        assert_eq!(status, " M a.rs\n");
+    }
+
+    #[test]
+    fn extract_worktrees_section_missing_markers_treats_everything_as_status() {
+        let text = " M a.rs\n";
+        let (worktrees, status) = extract_worktrees_section(text);
+        assert_eq!(worktrees, "");
+        assert_eq!(status, " M a.rs\n");
     }
 
     #[test]
@@ -2547,5 +2844,152 @@ bbb222\u{1f}J. Smith, Jr.\u{1f}2024-01-01T00:00:00+00:00\u{1f}initial\u{1e}";
         assert_eq!(child_diffs[0].status, "M");
 
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    // Short and counter-based (not a nanosecond timestamp): the resulting name
+    // becomes a path segment nested inside `.git/worktrees/<name>` on top of
+    // an already-long temp-dir repo path, and Windows' ~260-char MAX_PATH
+    // doesn't leave much room for two verbose, uniqueness-padded names.
+    fn worktree_test_path(tag: &str) -> std::path::PathBuf {
+        static COUNTER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        std::env::temp_dir().join(format!("atelier-wt-{}-{}-{}", tag, std::process::id(), n))
+    }
+
+    #[test]
+    fn create_worktree_with_new_branch_succeeds() {
+        let dir = diff_test_repo("wt-new-branch");
+        let wt_path = worktree_test_path("create-new-branch");
+
+        create_git_worktree_blocking(dir.to_str().unwrap(), wt_path.to_str().unwrap(), "feature-x").unwrap();
+
+        assert!(wt_path.join("tracked.txt").exists());
+        let repo = git2::Repository::open(&dir).unwrap();
+        let branch_repo = git2::Repository::open(&wt_path).unwrap();
+        assert_eq!(branch_repo.head().unwrap().shorthand(), Some("feature-x"));
+        assert_eq!(repo.worktrees().unwrap().iter().flatten().count(), 1);
+
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::remove_dir_all(&wt_path).ok();
+    }
+
+    #[test]
+    fn create_worktree_with_existing_branch_checks_it_out() {
+        let dir = diff_test_repo("wt-existing-branch");
+        let wt_path = worktree_test_path("create-existing-branch");
+        {
+            let repo = git2::Repository::open(&dir).unwrap();
+            let head = repo.head().unwrap().peel_to_commit().unwrap();
+            repo.branch("already-here", &head, false).unwrap();
+        }
+
+        create_git_worktree_blocking(dir.to_str().unwrap(), wt_path.to_str().unwrap(), "already-here").unwrap();
+
+        let branch_repo = git2::Repository::open(&wt_path).unwrap();
+        assert_eq!(branch_repo.head().unwrap().shorthand(), Some("already-here"));
+
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::remove_dir_all(&wt_path).ok();
+    }
+
+    #[test]
+    fn remove_clean_worktree_succeeds() {
+        let dir = diff_test_repo("wt-remove-clean");
+        let wt_path = worktree_test_path("remove-clean");
+        create_git_worktree_blocking(dir.to_str().unwrap(), wt_path.to_str().unwrap(), "to-remove").unwrap();
+
+        remove_git_worktree_blocking(dir.to_str().unwrap(), wt_path.to_str().unwrap()).unwrap();
+
+        let repo = git2::Repository::open(&dir).unwrap();
+        assert_eq!(repo.worktrees().unwrap().iter().flatten().count(), 0);
+        assert!(!wt_path.exists());
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn remove_dirty_worktree_is_blocked() {
+        let dir = diff_test_repo("wt-remove-dirty");
+        let wt_path = worktree_test_path("remove-dirty");
+        create_git_worktree_blocking(dir.to_str().unwrap(), wt_path.to_str().unwrap(), "to-remove-dirty").unwrap();
+        std::fs::write(wt_path.join("tracked.txt"), "uncommitted change\n").unwrap();
+
+        let err = remove_git_worktree_blocking(dir.to_str().unwrap(), wt_path.to_str().unwrap()).unwrap_err();
+        assert!(err.message.contains("uncommitted"), "{}", err.message);
+
+        let repo = git2::Repository::open(&dir).unwrap();
+        assert_eq!(repo.worktrees().unwrap().iter().flatten().count(), 1);
+        assert!(wt_path.exists());
+
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::remove_dir_all(&wt_path).ok();
+    }
+
+    #[test]
+    fn remove_worktree_whose_directory_is_already_gone_still_prunes_the_registration() {
+        let dir = diff_test_repo("wt-remove-stale");
+        let wt_path = worktree_test_path("remove-stale");
+        create_git_worktree_blocking(dir.to_str().unwrap(), wt_path.to_str().unwrap(), "to-remove-stale").unwrap();
+        std::fs::remove_dir_all(&wt_path).unwrap();
+
+        remove_git_worktree_blocking(dir.to_str().unwrap(), wt_path.to_str().unwrap()).unwrap();
+
+        let repo = git2::Repository::open(&dir).unwrap();
+        assert_eq!(repo.worktrees().unwrap().iter().flatten().count(), 0);
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn create_worktree_resolves_a_relative_path_against_the_repo_workdir_not_the_process_cwd() {
+        let dir = diff_test_repo("wt-relative-path");
+        let sibling_name = worktree_test_path("relative-sibling")
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        let relative = format!("../{sibling_name}");
+        let expected_path = dir.parent().unwrap().join(&sibling_name);
+
+        create_git_worktree_blocking(dir.to_str().unwrap(), &relative, "relative-branch").unwrap();
+
+        assert!(expected_path.join("tracked.txt").exists(), "worktree should land next to the repo, not the process cwd");
+        let repo = git2::Repository::open(&dir).unwrap();
+        assert_eq!(repo.worktrees().unwrap().iter().flatten().count(), 1);
+
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::remove_dir_all(&expected_path).ok();
+    }
+
+    #[test]
+    fn build_remote_worktree_add_command_reuses_existing_local_branch() {
+        // Assert on the interpolated path/branch text and the `--end-of-options`
+        // placement rather than exact quoting, which the outer `bash -c`
+        // shell_quote (build_remote_checkout_command's tests hit the same thing)
+        // escapes a second time.
+        let cmd = build_remote_worktree_add_command("/repo", "/repo-wt", "feature");
+        assert!(cmd.contains("show-ref"), "{cmd}");
+        assert!(cmd.contains("worktree add --end-of-options"), "{cmd}");
+        assert!(cmd.contains("worktree add -b"), "{cmd}");
+        assert!(cmd.contains("/repo-wt"), "{cmd}");
+        assert!(cmd.contains("feature"), "{cmd}");
+    }
+
+    #[test]
+    fn build_remote_worktree_add_command_expands_a_home_relative_path() {
+        let cmd = build_remote_worktree_add_command("/repo", "~/wt", "feature");
+        assert!(cmd.contains("$HOME"), "{cmd}");
+        assert!(cmd.contains("wt"), "{cmd}");
+    }
+
+    #[test]
+    fn build_remote_worktree_remove_command_checks_dirty_before_removing() {
+        let cmd = build_remote_worktree_remove_command("/repo", "/repo-wt");
+        assert!(cmd.contains("[ -d"), "{cmd}");
+        assert!(cmd.contains("status --porcelain"), "{cmd}");
+        assert!(cmd.contains("uncommitted changes"), "{cmd}");
+        assert!(cmd.contains("could not determine worktree status"), "{cmd}");
+        assert!(cmd.contains("worktree remove --end-of-options"), "{cmd}");
+        assert!(cmd.contains("/repo-wt"), "{cmd}");
     }
 }
