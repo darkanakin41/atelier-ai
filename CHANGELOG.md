@@ -1,3 +1,13 @@
+## [2.40.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.40.0...v2.40.1) (2026-09-02)
+
+### Bug Fixes
+
+* **desktop:** move Git Panel to its own tab and fix scroll/collapse UX ([67281b8](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/67281b8ecd6ec722c25dd83240bad551e9b04d57))
+
+### Documentation
+
+* **changelog:** sync v2.40.0 [skip ci] ([f5f5146](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/f5f5146643bb52c69854bc1e9b406548eb51f1e7))
+
 ## [2.40.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.39.0...v2.40.0) (2026-09-02)
 
 ### Features
