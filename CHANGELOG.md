@@ -1,3 +1,13 @@
+## [2.36.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.35.2...v2.36.0) (2026-09-02)
+
+### Features
+
+* **desktop:** add Git Panel scaffold to the workspace sidebar ([cfe420e](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/cfe420e726c462f6f4065d0c3f02206a362cb741))
+
+### Documentation
+
+* **changelog:** sync v2.35.2 [skip ci] ([ebf8842](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/ebf8842d6355efe8c2003da2851e030902b95763))
+
 ## [2.35.2](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.35.1...v2.35.2) (2026-09-01)
 
 ### Documentation
