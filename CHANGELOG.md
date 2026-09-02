@@ -1,3 +1,13 @@
+## [2.40.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.39.0...v2.40.0) (2026-09-02)
+
+### Features
+
+* **desktop:** GitRepoBadge opens its workspace and focuses the Git Panel ([19c8ae2](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/19c8ae2f765f1bdf7692b7d7b8d3471431a63164))
+
+### Documentation
+
+* **changelog:** sync v2.39.0 [skip ci] ([33d3ef2](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/33d3ef26ffbacebf5918418891af74fc060bb64d))
+
 ## [2.39.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.38.0...v2.39.0) (2026-09-02)
 
 ### Features
