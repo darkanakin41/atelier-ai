@@ -11,6 +11,16 @@ vi.mock("@tanstack/react-virtual", async () => {
 const { mockInvoke } = vi.hoisted(() => ({ mockInvoke: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mockInvoke }));
 
+const { fileChangedListener } = vi.hoisted(() => ({
+  fileChangedListener: { current: null as ((event: { payload: { id: string } }) => void) | null },
+}));
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: vi.fn((event: string, cb: (event: { payload: { id: string } }) => void) => {
+    if (event === "file-changed") fileChangedListener.current = cb;
+    return Promise.resolve(() => {});
+  }),
+}));
+
 const { mockGetHljs } = vi.hoisted(() => ({ mockGetHljs: vi.fn() }));
 vi.mock("@/lib/highlight", () => ({ getHljs: mockGetHljs }));
 
@@ -77,6 +87,13 @@ const DEFAULT_PROPS = {
   onClose: vi.fn(),
 };
 
+// The file-watch effect defers its start_file_watch call by one microtask
+// (see the effect's comment) to survive a React StrictMode phantom mount —
+// a single `await Promise.resolve()` isn't always enough to observe it land.
+async function flushMicrotasks() {
+  for (let i = 0; i < 5; i++) await Promise.resolve();
+}
+
 beforeEach(() => {
   mockInvoke.mockReset();
   mockGetHljs.mockReset().mockResolvedValue(fakeHljs);
@@ -84,6 +101,7 @@ beforeEach(() => {
   mockWriteText.mockReset().mockResolvedValue(undefined);
   DEFAULT_PROPS.onClose.mockClear();
   MockCodeSearchWorker.instances = [];
+  fileChangedListener.current = null;
 });
 
 describe("CodeViewer", () => {
@@ -363,7 +381,7 @@ describe("CodeViewer", () => {
     await waitFor(() => expect(screen.getByText("Binary file — preview not available")).toBeInTheDocument());
     expect(screen.queryByText("not a valid UTF-8 text file")).not.toBeInTheDocument();
     expect(document.querySelector("svg.animate-spin")).not.toBeInTheDocument();
-    expect(mockInvoke).toHaveBeenCalledTimes(1);
+    expect(mockInvoke.mock.calls.filter(([cmd]) => cmd === "local_read_file")).toHaveLength(1);
   });
 
   it("calls local_read_file_binary directly for a recognized image extension, skipping the text read", async () => {
@@ -453,7 +471,7 @@ describe("CodeViewer", () => {
     mockInvoke.mockResolvedValue("second content");
     rerender(<CodeViewer {...DEFAULT_PROPS} path="/a/second.ts" />);
     await waitFor(() => expect(screen.getByText("second content")).toBeInTheDocument());
-    expect(mockInvoke).toHaveBeenCalledTimes(2);
+    expect(mockInvoke.mock.calls.filter(([cmd]) => cmd === "local_read_file")).toHaveLength(2);
   });
 
   it("copies the raw file content to the clipboard when the copy button is clicked", async () => {
@@ -830,5 +848,190 @@ describe("CodeViewer pane focus registry", () => {
     unmount();
 
     expect(() => focusActivePane("s1")).not.toThrow();
+  });
+});
+
+describe("CodeViewer live reload", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("starts a file watch for the open file and re-reads its content when it changes on disk", async () => {
+    let content = "const x = 1;";
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "local_read_file") return Promise.resolve(content);
+      return Promise.resolve(undefined);
+    });
+
+    render(<CodeViewer {...DEFAULT_PROPS} sessionId="s1" />);
+    await act(flushMicrotasks);
+    expect(screen.getByText("const x = 1;")).toBeInTheDocument();
+    expect(mockInvoke).toHaveBeenCalledWith("start_file_watch", {
+      id: `s1:${DEFAULT_PROPS.path}`,
+      path: DEFAULT_PROPS.path,
+    });
+
+    content = "const x = 2;";
+    act(() => {
+      fileChangedListener.current!({ payload: { id: `s1:${DEFAULT_PROPS.path}` } });
+      vi.advanceTimersByTime(300);
+    });
+    await act(flushMicrotasks);
+
+    expect(screen.getByText("const x = 2;")).toBeInTheDocument();
+  });
+
+  it("ignores a file-changed event for a different watch id", async () => {
+    let content = "const x = 1;";
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "local_read_file") return Promise.resolve(content);
+      return Promise.resolve(undefined);
+    });
+
+    render(<CodeViewer {...DEFAULT_PROPS} sessionId="s1" />);
+    await act(flushMicrotasks);
+    expect(screen.getByText("const x = 1;")).toBeInTheDocument();
+
+    content = "const x = 2;";
+    act(() => {
+      fileChangedListener.current!({ payload: { id: "some-other-pane" } });
+      vi.advanceTimersByTime(300);
+    });
+    await act(flushMicrotasks);
+
+    expect(screen.getByText("const x = 1;")).toBeInTheDocument();
+  });
+
+  it("falls back to the path as the watch id when no sessionId is given", async () => {
+    mockInvoke.mockResolvedValue("const x = 1;");
+    render(<CodeViewer {...DEFAULT_PROPS} />);
+    await act(flushMicrotasks);
+
+    expect(mockInvoke).toHaveBeenCalledWith("start_file_watch", {
+      id: `file:${DEFAULT_PROPS.path}`,
+      path: DEFAULT_PROPS.path,
+    });
+  });
+
+  it("does not start a file watch for a remote file", async () => {
+    mockInvoke.mockResolvedValue("const x = 1;");
+    render(<CodeViewer {...DEFAULT_PROPS} sessionId="s1" remoteHost="host1" />);
+    await act(flushMicrotasks);
+
+    expect(mockInvoke).not.toHaveBeenCalledWith("start_file_watch", expect.anything());
+  });
+
+  it("stops the file watch on unmount", async () => {
+    mockInvoke.mockResolvedValue("const x = 1;");
+    const { unmount } = render(<CodeViewer {...DEFAULT_PROPS} sessionId="s1" />);
+    await act(flushMicrotasks);
+    unmount();
+    await act(flushMicrotasks);
+
+    expect(mockInvoke).toHaveBeenCalledWith("stop_file_watch", { id: `s1:${DEFAULT_PROPS.path}` });
+  });
+
+  it("collapses two file-changed events arriving within the debounce window into a single reload", async () => {
+    let content = "const x = 1;";
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "local_read_file") return Promise.resolve(content);
+      return Promise.resolve(undefined);
+    });
+
+    render(<CodeViewer {...DEFAULT_PROPS} sessionId="s1" />);
+    await act(flushMicrotasks);
+    const readCallsAfterMount = mockInvoke.mock.calls.filter(([cmd]) => cmd === "local_read_file").length;
+
+    content = "const x = 2;";
+    act(() => {
+      fileChangedListener.current!({ payload: { id: `s1:${DEFAULT_PROPS.path}` } });
+      vi.advanceTimersByTime(150);
+      fileChangedListener.current!({ payload: { id: `s1:${DEFAULT_PROPS.path}` } });
+      vi.advanceTimersByTime(150);
+    });
+    await act(flushMicrotasks);
+    // The first event's 300ms timer was cleared by the second before it fired.
+    expect(screen.getByText("const x = 1;")).toBeInTheDocument();
+
+    act(() => { vi.advanceTimersByTime(150); });
+    await act(flushMicrotasks);
+
+    expect(screen.getByText("const x = 2;")).toBeInTheDocument();
+    const readCallsAfterReload = mockInvoke.mock.calls.filter(([cmd]) => cmd === "local_read_file").length;
+    expect(readCallsAfterReload - readCallsAfterMount).toBe(1);
+  });
+
+  it("stops the old file's watch and starts a new one when the pane switches to a different file", async () => {
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "local_read_file") return Promise.resolve("content");
+      return Promise.resolve(undefined);
+    });
+
+    const { rerender } = render(<CodeViewer {...DEFAULT_PROPS} sessionId="s1" path="/a/first.ts" />);
+    await act(flushMicrotasks);
+
+    rerender(<CodeViewer {...DEFAULT_PROPS} sessionId="s1" path="/a/second.ts" />);
+    await act(flushMicrotasks);
+
+    expect(mockInvoke).toHaveBeenCalledWith("stop_file_watch", { id: "s1:/a/first.ts" });
+    expect(mockInvoke).toHaveBeenCalledWith("start_file_watch", { id: "s1:/a/second.ts", path: "/a/second.ts" });
+
+    // A stale event for the old file's watch id must not trigger a reload on the new pane.
+    mockInvoke.mockClear();
+    act(() => {
+      fileChangedListener.current!({ payload: { id: "s1:/a/first.ts" } });
+      vi.advanceTimersByTime(300);
+    });
+    await act(flushMicrotasks);
+    expect(mockInvoke.mock.calls.filter(([cmd]) => cmd === "local_read_file")).toHaveLength(0);
+  });
+
+  it("recovers from a failed silent reload once a later reload succeeds", async () => {
+    let read: () => Promise<string> = () => Promise.resolve("const x = 1;");
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "local_read_file") return read();
+      return Promise.resolve(undefined);
+    });
+
+    render(<CodeViewer {...DEFAULT_PROPS} sessionId="s1" />);
+    await act(flushMicrotasks);
+    expect(screen.getByText("const x = 1;")).toBeInTheDocument();
+
+    // A silent reload (e.g. the file was briefly gone mid-save) fails...
+    read = () => Promise.reject({ code: "io_error", message: "temporarily unavailable" });
+    act(() => {
+      fileChangedListener.current!({ payload: { id: `s1:${DEFAULT_PROPS.path}` } });
+      vi.advanceTimersByTime(300);
+    });
+    await act(flushMicrotasks);
+    expect(screen.getByText("temporarily unavailable")).toBeInTheDocument();
+    // ...but the pane keeps its own loading state (no spinner) while stuck on the error.
+    expect(document.querySelector("svg.animate-spin")).not.toBeInTheDocument();
+
+    // ...and a later reload that succeeds must clear the error, not get stuck behind it forever.
+    read = () => Promise.resolve("const x = 2;");
+    act(() => {
+      fileChangedListener.current!({ payload: { id: `s1:${DEFAULT_PROPS.path}` } });
+      vi.advanceTimersByTime(300);
+    });
+    await act(flushMicrotasks);
+
+    expect(screen.getByText("const x = 2;")).toBeInTheDocument();
+    expect(screen.queryByText("temporarily unavailable")).not.toBeInTheDocument();
+  });
+
+  it("issues exactly one start_file_watch and no stop_file_watch under a React StrictMode phantom mount", async () => {
+    mockInvoke.mockResolvedValue("const x = 1;");
+    render(<CodeViewer {...DEFAULT_PROPS} sessionId="s1" />, { reactStrictMode: true });
+    await act(flushMicrotasks);
+
+    const watchCalls = mockInvoke.mock.calls
+      .map(([cmd]) => cmd)
+      .filter((cmd) => cmd === "start_file_watch" || cmd === "stop_file_watch");
+    expect(watchCalls).toEqual(["start_file_watch"]);
   });
 });

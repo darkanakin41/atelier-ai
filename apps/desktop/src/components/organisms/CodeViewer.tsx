@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { Check, Code2, Copy, Eye, Search, X } from "lucide-react";
@@ -149,6 +150,57 @@ export function CodeViewer({ sessionId, filename, path, remoteHost, hideHeader, 
     el.scrollTop = ratio * Math.max(el.scrollHeight - el.clientHeight, 0);
   }, [currentLine, showRendered, contentLines.length, searchOutOfDate]);
 
+  // `silent` (a background reload triggered by the file watcher below) skips
+  // the `loading`/error-state reset so an external edit doesn't blank the
+  // pane or lose the reader's scroll position while the fresh content loads.
+  const loadContent = useCallback((isCancelled: () => boolean, silent: boolean) => {
+    // Images route straight to the binary read: the text-read path's own size cap is far
+    // smaller than the image size cap, so a `parse_error`-only check here would never fire
+    // for a mid-size image that fails the text read as merely "too large" rather than binary.
+    const mime = imageMimeType(filename);
+    if (mime) {
+      const [cmd, args] = localOrRemote(remoteHost, "local_read_file_binary", "remote_read_file_binary", { path });
+      invoke<string>(cmd, args)
+        .then((base64) => {
+          if (isCancelled()) return;
+          setImageDataUrl(`data:${mime};base64,${base64}`);
+          setError(null);
+          if (!silent) setLoading(false);
+        })
+        .catch((e) => {
+          if (isCancelled()) return;
+          setError(parseError(e));
+          if (!silent) setLoading(false);
+        });
+      return;
+    }
+
+    const [cmd, args] = localOrRemote(remoteHost, "local_read_file", "remote_read_file", { path });
+
+    invoke<string>(cmd, args)
+      .then(async (c) => {
+        if (isCancelled()) return;
+        const hljs = await getHljs();
+        if (isCancelled()) return;
+        setContent(c);
+        setHighlighted(highlightCode(hljs, c, filename).split("\n"));
+        if (isMarkdown(filename)) setMdHtml(renderMarkdown(c));
+        // A silent reload can be the one that recovers from a transient read failure.
+        setError(null);
+        setIsBinary(false);
+        if (!silent) setLoading(false);
+      })
+      .catch((e) => {
+        if (isCancelled()) return;
+        if (isBinaryFileError(e)) {
+          setIsBinary(true);
+        } else {
+          setError(parseError(e));
+        }
+        if (!silent) setLoading(false);
+      });
+  }, [filename, path, remoteHost]);
+
   useEffect(() => {
     let cancelled = false;
     setContent(null);
@@ -163,50 +215,59 @@ export function CodeViewer({ sessionId, filename, path, remoteHost, hideHeader, 
     setSearchQuery("");
     setMatchIndex(0);
 
-    // Images route straight to the binary read: the text-read path's own size cap is far
-    // smaller than the image size cap, so a `parse_error`-only check here would never fire
-    // for a mid-size image that fails the text read as merely "too large" rather than binary.
-    const mime = imageMimeType(filename);
-    if (mime) {
-      const [cmd, args] = localOrRemote(remoteHost, "local_read_file_binary", "remote_read_file_binary", { path });
-      invoke<string>(cmd, args)
-        .then((base64) => {
-          if (cancelled) return;
-          setImageDataUrl(`data:${mime};base64,${base64}`);
-          setLoading(false);
-        })
-        .catch((e) => {
-          if (cancelled) return;
-          setError(parseError(e));
-          setLoading(false);
-        });
-      return () => { cancelled = true; };
-    }
-
-    const [cmd, args] = localOrRemote(remoteHost, "local_read_file", "remote_read_file", { path });
-
-    invoke<string>(cmd, args)
-      .then(async (c) => {
-        if (cancelled) return;
-        const hljs = await getHljs();
-        if (cancelled) return;
-        setContent(c);
-        setHighlighted(highlightCode(hljs, c, filename).split("\n"));
-        if (isMarkdown(filename)) setMdHtml(renderMarkdown(c));
-        setLoading(false);
-      })
-      .catch((e) => {
-        if (cancelled) return;
-        if (isBinaryFileError(e)) {
-          setIsBinary(true);
-        } else {
-          setError(parseError(e));
-        }
-        setLoading(false);
-      });
+    loadContent(() => cancelled, false);
 
     return () => { cancelled = true; };
-  }, [path, remoteHost, filename]);
+  }, [path, remoteHost, filename, loadContent]);
+
+  // Re-reads the file whenever it changes on disk instead of requiring a
+  // close/reopen — local only, matching start_git_watch's own filesystem-watch
+  // limitation (SSH can't push change events for a remote workspace). Keyed
+  // on sessionId *and* path (not sessionId alone): a pane's sessionId is
+  // stable across files (openFile reuses the same pane/session for a newly
+  // selected file), so an id of just the sessionId would let a stale event
+  // from the just-stopped old-file watcher match the new file's watch.
+  const watchId = `${sessionId ?? "file"}:${path}`;
+  useEffect(() => {
+    if (remoteHost) return;
+    let disposed = false;
+    let watchStarted = false;
+    let cancelled = false;
+    let debounce: ReturnType<typeof setTimeout> | null = null;
+
+    const unlistenPromise = listen<{ id: string }>("file-changed", (event) => {
+      if (event.payload.id !== watchId) return;
+      if (debounce) clearTimeout(debounce);
+      debounce = setTimeout(() => loadContent(() => cancelled, true), 300);
+    });
+
+    // Yield one microtask before starting the watch, so React StrictMode's
+    // synchronous effect cleanup (mount → cleanup → mount) lands first —
+    // same pattern as usePtySession.ts. Without it, a same-id remount's
+    // start/stop calls (independent, fire-and-forget IPC with no ordering
+    // guarantee) can interleave as start→start→stop instead of start→stop→
+    // start, since `stop_file_watch` only knows the watch id, not which
+    // start it's meant to undo — that leaves the live mount's watcher
+    // torn down and the pane never notified again. After the yield,
+    // `disposed` means this was the phantom mount: skip starting a watch
+    // (and, in cleanup, skip stopping one) that was never registered.
+    (async () => {
+      await Promise.resolve();
+      if (disposed) return;
+      watchStarted = true;
+      invoke("start_file_watch", { id: watchId, path }).catch((e) => {
+        console.warn(`Couldn't watch ${path} for changes:`, e);
+      });
+    })();
+
+    return () => {
+      disposed = true;
+      cancelled = true;
+      if (debounce) clearTimeout(debounce);
+      if (watchStarted) invoke("stop_file_watch", { id: watchId }).catch(() => {});
+      unlistenPromise.then((fn) => fn());
+    };
+  }, [watchId, path, remoteHost, loadContent]);
 
   useEffect(() => {
     if (!copied) return;
