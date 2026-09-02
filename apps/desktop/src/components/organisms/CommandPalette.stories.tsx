@@ -35,6 +35,8 @@ const meta = {
     onSplitHorizontal: fn(),
     onSplitVertical: fn(),
     onCloseFocusedPane: fn(),
+    onReorganizeLayout: fn(),
+    canReorganizeLayout: true,
     blockedSessionCount: 0,
     onGoToNextBlocked: fn(),
   },

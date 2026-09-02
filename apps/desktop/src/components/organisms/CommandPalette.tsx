@@ -23,6 +23,7 @@ import {
   Globe,
   LayoutDashboard,
   Activity,
+  LayoutGrid,
 } from "lucide-react";
 import { EmptyState } from "@/components/atoms/EmptyState";
 import { CommandPaletteWorkspaceItem, type WorkspaceItem } from "@/components/molecules/CommandPaletteWorkspaceItem";
@@ -72,6 +73,8 @@ type Props = {
   onSplitHorizontal: () => void;
   onSplitVertical: () => void;
   onCloseFocusedPane: () => void;
+  onReorganizeLayout: () => void;
+  canReorganizeLayout: boolean;
   blockedSessionCount: number;
   onGoToNextBlocked: () => void;
 };
@@ -139,6 +142,8 @@ export function CommandPalette({
   onSplitHorizontal,
   onSplitVertical,
   onCloseFocusedPane,
+  onReorganizeLayout,
+  canReorganizeLayout,
   blockedSessionCount,
   onGoToNextBlocked,
 }: Props) {
@@ -554,6 +559,9 @@ export function CommandPalette({
           mkAction("split-vertical", "Split pane down", "Ctrl+Alt+↓", SplitSquareVertical, onSplitVertical),
           mkAction("close-pane", "Close focused pane", "", X, onCloseFocusedPane),
         ]
+      : []),
+    ...(sessionActionsEnabled && canReorganizeLayout
+      ? [mkAction("reorganize-layout", "Reorganize panes", "", LayoutGrid, onReorganizeLayout)]
       : []),
     mkAction("shortcuts", "Show Keyboard Shortcuts", "?", CircleHelp, onShowShortcuts),
     ...workspaceActions,

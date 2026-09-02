@@ -8,7 +8,7 @@ import {
   type DragEndEvent,
 } from "@dnd-kit/core";
 import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
-import { Plus, SquareTerminal, PanelRightClose, PanelRightOpen, PanelLeftClose, PanelLeftOpen, LayoutDashboard, CircleHelp, Globe, Settings, Settings2 } from "lucide-react";
+import { Plus, SquareTerminal, PanelRightClose, PanelRightOpen, PanelLeftClose, PanelLeftOpen, LayoutDashboard, CircleHelp, Globe, Settings, Settings2, LayoutGrid } from "lucide-react";
 import { toast } from "sonner";
 import { IconButton } from "@/components/atoms/IconButton";
 import { Toaster } from "@/components/ui/sonner";
@@ -114,6 +114,7 @@ function App() {
   const addTerminalSession = useWorkspaces((s) => s.addTerminalSession);
   const closeSession = useWorkspaces((s) => s.closeSession);
   const splitPane = useWorkspaces((s) => s.splitPane);
+  const reorganizeLayout = useWorkspaces((s) => s.reorganizeLayout);
   const dropSession = useWorkspaces((s) => s.dropSession);
   const openWorkspace = useWorkspaces((s) => s.open);
   const updateLaunchDefaults = useWorkspaces((s) => s.updateLaunchDefaults);
@@ -588,6 +589,8 @@ function App() {
   // `mainView.kind === "workspace" && activeWorkspace` at each call site.
   const toolbarWorkspace = mainView.kind === "workspace" ? activeWorkspace : undefined;
 
+  const canReorganizeLayout = !!activeLayout && collectLeaves(activeLayout.root).length > 1;
+
   return (
     <TooltipProvider>
     <main className="flex h-screen flex-col bg-background">
@@ -774,6 +777,19 @@ function App() {
                     </TooltipTrigger>
                     <TooltipContent>Open browser pane</TooltipContent>
                   </Tooltip>
+                  {canReorganizeLayout && (
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <IconButton
+                          size="lg"
+                          icon={LayoutGrid}
+                          label="Reorganize panes"
+                          onClick={withActiveWorkspace(reorganizeLayout)}
+                        />
+                      </TooltipTrigger>
+                      <TooltipContent>Reorganize panes into a grid</TooltipContent>
+                    </Tooltip>
+                  )}
                 </>
               )}
               <WorkspaceSettingsButton
@@ -971,6 +987,8 @@ function App() {
         onSplitHorizontal={withFocusedSession((wsId, sessionId) => splitPane(wsId, sessionId, "horizontal", "agent"))}
         onSplitVertical={withFocusedSession((wsId, sessionId) => splitPane(wsId, sessionId, "vertical", "agent"))}
         onCloseFocusedPane={closeFocusedPaneFromPalette}
+        onReorganizeLayout={withActiveWorkspace(reorganizeLayout)}
+        canReorganizeLayout={canReorganizeLayout}
         blockedSessionCount={blockedSessionCount}
         onGoToNextBlocked={focusNextBlockedSession}
       />

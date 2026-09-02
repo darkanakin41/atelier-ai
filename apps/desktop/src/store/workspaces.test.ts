@@ -3212,6 +3212,307 @@ describe("useWorkspaces.dropSession", () => {
   });
 });
 
+describe("useWorkspaces.reorganizeLayout", () => {
+  function openedWith(count: number) {
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().open("ws-1");
+    for (let i = 0; i < count; i += 1) useWorkspaces.getState().addSession("ws-1");
+    return leavesOf("ws-1").map((l) => l.session.sessionId);
+  }
+
+  function paneLeaf(sessionId: string): LeafNode {
+    return makeLeaf({ sessionId, kind: "agent", status: "idle" } as Session);
+  }
+
+  function paneSplit(
+    direction: SplitNode["direction"],
+    children: PaneNode[],
+    sizes: number[],
+  ): SplitNode {
+    return { id: crypto.randomUUID(), type: "split", direction, children, sizes };
+  }
+
+  // Seeds a hand-built tree so the no-op check runs against a shape
+  // reorganizePaneTree can't produce by splitting alone.
+  function openedWithLayout(root: PaneNode) {
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({
+      workspaces: [ws],
+      layouts: { "ws-1": { root, activeSessionId: collectLeaves(root)[0].session.sessionId } },
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+  }
+
+  function expectNoOp(rootBefore: PaneNode | null) {
+    expect(layoutOf("ws-1").root).toBe(rootBefore);
+    vi.advanceTimersByTime(900);
+    expect(mockSet.mock.calls.filter(([k]) => k === "saved-sessions")).toHaveLength(0);
+  }
+
+  function expectRebuilt(rootBefore: PaneNode | null) {
+    expect(layoutOf("ws-1").root).not.toBe(rootBefore);
+    vi.advanceTimersByTime(900);
+    expect(mockSet.mock.calls.filter(([k]) => k === "saved-sessions")).toHaveLength(1);
+  }
+
+  it("no-ops for a workspace with no layout", () => {
+    vi.useFakeTimers();
+    openedWith(4);
+    const before = useWorkspaces.getState().layouts;
+    mockSet.mockClear();
+
+    useWorkspaces.getState().reorganizeLayout("ghost");
+
+    expect(useWorkspaces.getState().layouts).toBe(before);
+    vi.advanceTimersByTime(900);
+    expect(mockSet.mock.calls.filter(([k]) => k === "saved-sessions")).toHaveLength(0);
+    vi.useRealTimers();
+  });
+
+  it("no-ops when the layout has a null root", () => {
+    vi.useFakeTimers();
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().open("ws-1");
+    expect(layoutOf("ws-1").root).toBeNull();
+    const before = useWorkspaces.getState().layouts;
+    mockSet.mockClear();
+
+    useWorkspaces.getState().reorganizeLayout("ws-1");
+
+    expect(useWorkspaces.getState().layouts).toBe(before);
+    vi.advanceTimersByTime(900);
+    expect(mockSet.mock.calls.filter(([k]) => k === "saved-sessions")).toHaveLength(0);
+    vi.useRealTimers();
+  });
+
+  it("no-ops when the layout holds a single pane", () => {
+    vi.useFakeTimers();
+    openedWith(1);
+    const rootBefore = layoutOf("ws-1").root;
+    const layoutsBefore = useWorkspaces.getState().layouts;
+    mockSet.mockClear();
+
+    useWorkspaces.getState().reorganizeLayout("ws-1");
+
+    expect(useWorkspaces.getState().layouts).toBe(layoutsBefore);
+    expect(layoutOf("ws-1").root).toBe(rootBefore);
+    vi.advanceTimersByTime(900);
+    expect(mockSet.mock.calls.filter(([k]) => k === "saved-sessions")).toHaveLength(0);
+    vi.useRealTimers();
+  });
+
+  it("rebuilds the tree, preserves every session and the active pane, and persists", () => {
+    vi.useFakeTimers();
+    const ids = openedWith(4);
+    const activeBefore = layoutOf("ws-1").activeSessionId;
+    const rootBefore = layoutOf("ws-1").root;
+    const sessionsBefore = leavesOf("ws-1").map((l) => l.session);
+    mockSet.mockClear();
+
+    useWorkspaces.getState().reorganizeLayout("ws-1");
+
+    const root = layoutOf("ws-1").root;
+    expect(root).not.toBe(rootBefore);
+    if (root?.type !== "split") throw new Error("expected split root");
+    expect(root.direction).toBe("vertical");
+    expect(root.children).toHaveLength(2); // 4 leaves → 2×2 grid
+    // Uniquely true of the rebuilt grid (the pre-reorganize fixture is one
+    // horizontal split of all four leaves): two horizontal rows of two.
+    expect(root.children.map((c) => c.type === "split" && c.direction)).toEqual(["horizontal", "horizontal"]);
+    expect(root.children.map((c) => collectLeaves(c).map((l) => l.session.sessionId))).toEqual([
+      [ids[0], ids[1]],
+      [ids[2], ids[3]],
+    ]);
+
+    const after = leavesOf("ws-1");
+    expect(after.map((l) => l.session.sessionId).sort()).toEqual([...ids].sort());
+    expect(after.map((l) => l.session)).toEqual(expect.arrayContaining(sessionsBefore));
+    expect(layoutOf("ws-1").activeSessionId).toBe(activeBefore);
+
+    expect(mockSet.mock.calls.filter(([k]) => k === "saved-sessions")).toHaveLength(0);
+    vi.advanceTimersByTime(900);
+    expect(mockSet.mock.calls.filter(([k]) => k === "saved-sessions")).toHaveLength(1);
+    vi.useRealTimers();
+  });
+
+  it("no-ops when the layout is already a canonical two-pane row", () => {
+    vi.useFakeTimers();
+    openedWith(2);
+    const rootBefore = layoutOf("ws-1").root;
+    const layoutsBefore = useWorkspaces.getState().layouts;
+    mockSet.mockClear();
+
+    useWorkspaces.getState().reorganizeLayout("ws-1");
+
+    expect(useWorkspaces.getState().layouts).toBe(layoutsBefore);
+    expectNoOp(rootBefore);
+    vi.useRealTimers();
+  });
+
+  it("no-ops when a nested grid already matches the canonical shape", () => {
+    vi.useFakeTimers();
+    openedWithLayout(
+      paneSplit(
+        "vertical",
+        [
+          paneSplit("horizontal", [paneLeaf("s-1"), paneLeaf("s-2")], [0.5, 0.5]),
+          paneSplit("horizontal", [paneLeaf("s-3"), paneLeaf("s-4")], [0.5, 0.5]),
+        ],
+        [0.5, 0.5],
+      ),
+    );
+    const rootBefore = layoutOf("ws-1").root;
+    mockSet.mockClear();
+
+    useWorkspaces.getState().reorganizeLayout("ws-1");
+
+    expectNoOp(rootBefore);
+    vi.useRealTimers();
+  });
+
+  it("no-ops when sizes differ only by a floating-point epsilon", () => {
+    vi.useFakeTimers();
+    openedWithLayout(
+      paneSplit(
+        "vertical",
+        [
+          paneSplit("horizontal", [paneLeaf("s-1"), paneLeaf("s-2")], [0.5 + 1e-12, 0.5 - 1e-12]),
+          paneSplit("horizontal", [paneLeaf("s-3"), paneLeaf("s-4")], [0.5, 0.5]),
+        ],
+        [0.5 - 1e-12, 0.5 + 1e-12],
+      ),
+    );
+    const rootBefore = layoutOf("ws-1").root;
+    mockSet.mockClear();
+
+    useWorkspaces.getState().reorganizeLayout("ws-1");
+
+    expectNoOp(rootBefore);
+    vi.useRealTimers();
+  });
+
+  it("rebuilds when a nested row's sizes differ from the canonical grid", () => {
+    vi.useFakeTimers();
+    openedWithLayout(
+      paneSplit(
+        "vertical",
+        [
+          paneSplit("horizontal", [paneLeaf("s-1"), paneLeaf("s-2")], [0.7, 0.3]),
+          paneSplit("horizontal", [paneLeaf("s-3"), paneLeaf("s-4")], [0.5, 0.5]),
+        ],
+        [0.5, 0.5],
+      ),
+    );
+    const rootBefore = layoutOf("ws-1").root;
+    mockSet.mockClear();
+
+    useWorkspaces.getState().reorganizeLayout("ws-1");
+
+    const root = layoutOf("ws-1").root;
+    if (root?.type !== "split") throw new Error("expected split root");
+    expect(root.children.map((c) => c.type === "split" && c.sizes)).toEqual([[0.5, 0.5], [0.5, 0.5]]);
+    expectRebuilt(rootBefore);
+    vi.useRealTimers();
+  });
+
+  it("rebuilds when a nested row's direction is transposed", () => {
+    vi.useFakeTimers();
+    openedWithLayout(
+      paneSplit(
+        "vertical",
+        [
+          paneSplit("vertical", [paneLeaf("s-1"), paneLeaf("s-2")], [0.5, 0.5]),
+          paneSplit("horizontal", [paneLeaf("s-3"), paneLeaf("s-4")], [0.5, 0.5]),
+        ],
+        [0.5, 0.5],
+      ),
+    );
+    const rootBefore = layoutOf("ws-1").root;
+    mockSet.mockClear();
+
+    useWorkspaces.getState().reorganizeLayout("ws-1");
+
+    const root = layoutOf("ws-1").root;
+    if (root?.type !== "split") throw new Error("expected split root");
+    expect(root.children.map((c) => c.type === "split" && c.direction)).toEqual(["horizontal", "horizontal"]);
+    expectRebuilt(rootBefore);
+    vi.useRealTimers();
+  });
+
+  it("rebuilds when a child is a leaf where the canonical grid has a row", () => {
+    vi.useFakeTimers();
+    // 3 leaves canonicalise to vertical[horizontal[s-1, s-2], s-3] — this
+    // fixture has the leaf and the row the other way round.
+    openedWithLayout(
+      paneSplit(
+        "vertical",
+        [paneLeaf("s-1"), paneSplit("horizontal", [paneLeaf("s-2"), paneLeaf("s-3")], [0.5, 0.5])],
+        [0.5, 0.5],
+      ),
+    );
+    const rootBefore = layoutOf("ws-1").root;
+    mockSet.mockClear();
+
+    useWorkspaces.getState().reorganizeLayout("ws-1");
+
+    const root = layoutOf("ws-1").root;
+    if (root?.type !== "split") throw new Error("expected split root");
+    expect(root.children.map((c) => c.type)).toEqual(["split", "leaf"]);
+    expectRebuilt(rootBefore);
+    vi.useRealTimers();
+  });
+
+  it("rebuilds a malformed split whose sizes array is longer than its children", () => {
+    vi.useFakeTimers();
+    openedWithLayout(
+      paneSplit(
+        "vertical",
+        [
+          paneSplit("horizontal", [paneLeaf("s-1"), paneLeaf("s-2")], [0.5, 0.5]),
+          paneSplit("horizontal", [paneLeaf("s-3"), paneLeaf("s-4")], [0.5, 0.5]),
+        ],
+        [0.5, 0.5, 0.5],
+      ),
+    );
+    const rootBefore = layoutOf("ws-1").root;
+    mockSet.mockClear();
+
+    useWorkspaces.getState().reorganizeLayout("ws-1");
+
+    const root = layoutOf("ws-1").root;
+    if (root?.type !== "split") throw new Error("expected split root");
+    expect(root.sizes).toEqual([0.5, 0.5]);
+    expectRebuilt(rootBefore);
+    vi.useRealTimers();
+  });
+
+  it("rebuilds when the root has a different number of children than the canonical grid", () => {
+    vi.useFakeTimers();
+    openedWithLayout(
+      paneSplit(
+        "vertical",
+        [
+          paneSplit("horizontal", [paneLeaf("s-1"), paneLeaf("s-2")], [0.5, 0.5]),
+          paneLeaf("s-3"),
+          paneLeaf("s-4"),
+        ],
+        [1 / 3, 1 / 3, 1 / 3],
+      ),
+    );
+    const rootBefore = layoutOf("ws-1").root;
+    mockSet.mockClear();
+
+    useWorkspaces.getState().reorganizeLayout("ws-1");
+
+    const root = layoutOf("ws-1").root;
+    if (root?.type !== "split") throw new Error("expected split root");
+    expect(root.children).toHaveLength(2);
+    expectRebuilt(rootBefore);
+    vi.useRealTimers();
+  });
+});
+
 describe("useWorkspaces.focusAdjacentPane", () => {
   function seedWithTwoPanes() {
     const ws = makeWs({ id: "ws-1" });

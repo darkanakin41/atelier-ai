@@ -23,7 +23,7 @@ import {
 import { TRIGGERS } from "@/lib/notifications";
 import { toBlueprint, rehydrate, migrateBlueprint, type RestorableLayout } from "@/lib/sessionRestore";
 import { ptyIdFor, type Session, type SplitDirection, type WorkspaceLayout, type PaneNode, type DropZone, type PaneCommandSpec } from "@/lib/workspaceTypes";
-import { collectLeaves, makeLeaf, splitLeaf, removeLeaf, dropLeaf, resizeChild, replaceSession, pruneKind, findLeaf, appendRootSplit } from "@/lib/paneTree";
+import { collectLeaves, makeLeaf, splitLeaf, removeLeaf, dropLeaf, resizeChild, replaceSession, pruneKind, findLeaf, appendRootSplit, reorganizeLayout as reorganizePaneTree } from "@/lib/paneTree";
 import { sessionLabel } from "@/lib/sessionLabel";
 import { findAncestorSplit } from "@/lib/resizeMode";
 
@@ -337,6 +337,7 @@ type State = {
   dropSession: (workspaceId: string, sourceId: string, targetId: string, zone: DropZone) => void;
   resizePane: (workspaceId: string, splitId: string, index: number, deltaPx: number, containerPx: number) => void;
   stepResize: StepResizeFn;
+  reorganizeLayout: (workspaceId: string) => void;
   applySessionEvent: (workspaceId: string, sessionId: string, event: SessionEvent) => void;
   clearSessionUnread: (workspaceId: string, sessionId: string) => void;
   clearSessionsUnread: (pairs: { workspaceId: string; sessionId: string }[]) => void;
@@ -450,6 +451,28 @@ function upsertHistory(history: WorkspaceSnapshot[], ws: Workspace): WorkspaceSn
 
 function sessionCountOf(root: PaneNode | null): number {
   return collectLeaves(root).length;
+}
+
+// Structural equality ignoring split ids: reorganizePaneTree always allocates
+// fresh ids for the splits it builds, so referential equality can never tell us
+// the layout was already a canonical grid. Leaves are reused as-is by that
+// function, hence compared by identity.
+// Sizes are compared with a tolerance, not exactly: persisted sizes come back
+// through normalize()'s division (lib/paneSizes.ts), which can land an epsilon
+// away from the freshly-computed equalSizes() value reorganizePaneTree builds.
+const SIZE_EPSILON = 1e-9;
+
+function samePaneShape(a: PaneNode | null, b: PaneNode | null): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.type !== b.type) return false;
+  if (a.type === "leaf" || b.type === "leaf") return false;
+  return (
+    a.direction === b.direction &&
+    a.children.length === b.children.length &&
+    a.sizes.length === b.sizes.length &&
+    a.sizes.every((size, i) => Math.abs(size - b.sizes[i]) < SIZE_EPSILON) &&
+    a.children.every((child, i) => samePaneShape(child, b.children[i]))
+  );
 }
 
 // Every leaf, across every open workspace, whose session matches `predicate`
@@ -1123,6 +1146,19 @@ export const useWorkspaces = create<State>()(subscribeWithSelector((set, get) =>
       if (!layout || !layout.root) return s;
       const root = resizeChild(layout.root, splitId, index, deltaPx / containerPx, MIN_PANE_PX / containerPx);
       if (root === layout.root) return s;
+      nextLayouts = { ...s.layouts, [workspaceId]: { ...layout, root } };
+      return { layouts: nextLayouts };
+    });
+    if (nextLayouts) schedulePersist();
+  },
+
+  reorganizeLayout: (workspaceId) => {
+    let nextLayouts: Record<string, WorkspaceLayout> | undefined;
+    set((s) => {
+      const layout = s.layouts[workspaceId];
+      if (!layout?.root) return s;
+      const root = reorganizePaneTree(layout.root);
+      if (samePaneShape(root, layout.root)) return s;
       nextLayouts = { ...s.layouts, [workspaceId]: { ...layout, root } };
       return { layouts: nextLayouts };
     });

@@ -86,6 +86,7 @@ const mockStore = vi.hoisted(() => ({
   splitPane: vi.fn(),
   dropSession: vi.fn(),
   stepResize: vi.fn(),
+  reorganizeLayout: vi.fn(),
   open: vi.fn(),
   applySessionEvent: vi.fn(),
   renameSession: vi.fn(),
@@ -410,6 +411,7 @@ beforeEach(() => {
   mockStore.addTerminalSession.mockReset();
   mockStore.closeSession.mockReset();
   mockStore.stepResize.mockReset();
+  mockStore.reorganizeLayout.mockReset();
   mockStore.dropSession.mockReset();
   mockStore.workspaces = [];
   mockStore.activeId = null;
@@ -1321,6 +1323,44 @@ describe("workspace pane actions", () => {
 
     expect(useSettings.getState().layout.panelCollapsedByWorkspace[WORKBENCH.id]).toBe(false);
     expect(useSettings.getState().layout.panelActiveTabByWorkspace[WORKBENCH.id]).toBe("preview");
+  });
+
+  it("hides the reorganize panes button when the layout has a single pane", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = {
+      [WORKBENCH.id]: {
+        activeSessionId: "s1",
+        root: { id: "l1", type: "leaf" as const, session: { sessionId: "s1", kind: "agent" as const, status: "idle" } },
+      },
+    };
+    renderApp();
+    expect(screen.queryByRole("button", { name: "Reorganize panes" })).not.toBeInTheDocument();
+  });
+
+  it("clicking the reorganize panes button reorganizes the active workspace layout", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = {
+      [WORKBENCH.id]: {
+        activeSessionId: "s1",
+        root: {
+          id: "root",
+          type: "split" as const,
+          direction: "horizontal" as const,
+          children: [
+            { id: "l1", type: "leaf" as const, session: { sessionId: "s1", kind: "agent" as const, status: "idle" } },
+            { id: "l2", type: "leaf" as const, session: { sessionId: "s2", kind: "agent" as const, status: "idle" } },
+          ],
+          sizes: [0.5, 0.5],
+        },
+      },
+    };
+    renderApp();
+
+    fireEvent.click(screen.getByRole("button", { name: "Reorganize panes" }));
+
+    expect(mockStore.reorganizeLayout).toHaveBeenCalledWith(WORKBENCH.id);
   });
 
   it("shows a workspace settings entry point that opens the workspace context menu (#339)", async () => {

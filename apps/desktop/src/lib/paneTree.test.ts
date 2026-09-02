@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { LeafNode, SplitNode, Session } from "@/lib/workspaceTypes";
-import { makeLeaf, collectLeaves, findLeaf, findLeafByPtyId, replaceSession, splitLeaf, removeLeaf, dropLeaf, resizeChild, pruneKind, appendRootSplit, resolveActiveModel } from "@/lib/paneTree";
+import { makeLeaf, collectLeaves, findLeaf, findLeafByPtyId, replaceSession, splitLeaf, removeLeaf, dropLeaf, resizeChild, pruneKind, appendRootSplit, resolveActiveModel, reorganizeLayout } from "@/lib/paneTree";
 
 function session(id: string, kind: Session["kind"] = "agent"): Session {
   return { sessionId: id, kind, status: "working" };
@@ -382,5 +382,61 @@ describe("appendRootSplit", () => {
     expect(result.direction).toBe("vertical");
     expect(result.children[0]).toBe(existingSplit);
     expect(result.sizes).toEqual([0.75, 0.25]);
+  });
+});
+
+describe("reorganizeLayout", () => {
+  it("returns null unchanged", () => {
+    expect(reorganizeLayout(null)).toBeNull();
+  });
+
+  it("leaves a single leaf as-is", () => {
+    const l = leaf("a");
+    expect(reorganizeLayout(l)).toBe(l);
+  });
+
+  it("collapses any tree of 2 leaves into one even horizontal row", () => {
+    const a = leaf("a");
+    const b = leaf("b");
+    const tree = split("vertical", [split("horizontal", [a]), b]);
+    const result = reorganizeLayout(tree);
+    expect(result).not.toBeNull();
+    if (result?.type !== "split") throw new Error("expected split");
+    expect(result.direction).toBe("horizontal");
+    expect(result.children).toEqual([a, b]);
+    expect(result.sizes).toEqual([0.5, 0.5]);
+  });
+
+  it("arranges 4 leaves into a 2x2 grid, reusing leaf identities", () => {
+    const leaves = ["a", "b", "c", "d"].map(leaf);
+    const tree = split("horizontal", leaves);
+    const result = reorganizeLayout(tree);
+    if (result?.type !== "split") throw new Error("expected split");
+    expect(result.direction).toBe("vertical");
+    expect(result.children).toHaveLength(2);
+    expect(result.sizes).toEqual([0.5, 0.5]);
+    const rows = result.children as SplitNode[];
+    expect(rows[0].direction).toBe("horizontal");
+    expect(rows[0].children).toEqual([leaves[0], leaves[1]]);
+    expect(rows[1].children).toEqual([leaves[2], leaves[3]]);
+  });
+
+  it("puts a leftover leaf alone on the last row", () => {
+    const leaves = ["a", "b", "c"].map(leaf);
+    const tree = split("horizontal", leaves);
+    const result = reorganizeLayout(tree);
+    if (result?.type !== "split") throw new Error("expected split");
+    // cols = ceil(sqrt(3)) = 2 -> rows [a,b], [c]
+    const rows = result.children;
+    expect(rows[0]).not.toBe(leaves[2]);
+    expect((rows[0] as SplitNode).children).toEqual([leaves[0], leaves[1]]);
+    expect(rows[1]).toBe(leaves[2]);
+  });
+
+  it("preserves every original leaf exactly once", () => {
+    const leaves = ["a", "b", "c", "d", "e"].map(leaf);
+    const tree = split("vertical", [leaves[0], split("horizontal", leaves.slice(1))]);
+    const result = reorganizeLayout(tree);
+    expect(collectLeaves(result).map((l) => l.session.sessionId).sort()).toEqual(["a", "b", "c", "d", "e"]);
   });
 });
