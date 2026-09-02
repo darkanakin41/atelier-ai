@@ -310,6 +310,31 @@ export function appendRootSplit(
   };
 }
 
+// Rebuilds the tree into a balanced grid — rows stacked vertically, each row
+// a horizontal split of up to `cols` leaves, all evenly sized — a trailing
+// row with fewer leaves stretches them across the full width. Reuses the
+// existing leaf nodes (same id/session) so no pane remounts, just moves.
+export function reorganizeLayout(root: PaneNode | null): PaneNode | null {
+  const leaves = collectLeaves(root);
+  if (leaves.length <= 1) return root;
+
+  const cols = Math.ceil(Math.sqrt(leaves.length));
+  const rowLeaves: LeafNode[][] = [];
+  for (let i = 0; i < leaves.length; i += cols) {
+    rowLeaves.push(leaves.slice(i, i + cols));
+  }
+
+  const rows: PaneNode[] = rowLeaves.map((row) =>
+    row.length === 1
+      ? row[0]
+      : { id: crypto.randomUUID(), type: "split", direction: "horizontal", children: row, sizes: equalSizes(row.length) },
+  );
+
+  return rows.length === 1
+    ? rows[0]
+    : { id: crypto.randomUUID(), type: "split", direction: "vertical", children: rows, sizes: equalSizes(rows.length) };
+}
+
 export function resizeChild(
   root: PaneNode,
   splitId: string,

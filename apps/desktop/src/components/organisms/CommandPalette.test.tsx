@@ -93,6 +93,8 @@ const DEFAULT_PROPS = {
   onSplitHorizontal: vi.fn(),
   onSplitVertical: vi.fn(),
   onCloseFocusedPane: vi.fn(),
+  onReorganizeLayout: vi.fn(),
+  canReorganizeLayout: true,
   blockedSessionCount: 0,
   onGoToNextBlocked: vi.fn(),
 };
@@ -155,6 +157,7 @@ beforeEach(() => {
   DEFAULT_PROPS.onSplitHorizontal.mockClear();
   DEFAULT_PROPS.onSplitVertical.mockClear();
   DEFAULT_PROPS.onCloseFocusedPane.mockClear();
+  DEFAULT_PROPS.onReorganizeLayout.mockClear();
   DEFAULT_PROPS.onGoToNextBlocked.mockClear();
   // jsdom stubs
   window.HTMLElement.prototype.scrollIntoView = vi.fn();
@@ -759,6 +762,19 @@ describe("CommandPalette", () => {
     fireEvent.click(screen.getByText("Close focused pane"));
     expect(DEFAULT_PROPS.onCloseFocusedPane).toHaveBeenCalledTimes(1);
     expect(DEFAULT_PROPS.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("clicking Reorganize panes calls onReorganizeLayout and closes", () => {
+    render(<CommandPalette {...DEFAULT_PROPS} sessionActionsEnabled hasFocusedSession={false} />);
+    fireEvent.click(screen.getByText("Reorganize panes"));
+    expect(DEFAULT_PROPS.onReorganizeLayout).toHaveBeenCalledTimes(1);
+    expect(DEFAULT_PROPS.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("hides Reorganize panes when canReorganizeLayout is false", () => {
+    render(<CommandPalette {...DEFAULT_PROPS} sessionActionsEnabled hasFocusedSession canReorganizeLayout={false} />);
+    expect(screen.queryByText("Reorganize panes")).not.toBeInTheDocument();
+    expect(screen.getByText("Close focused pane")).toBeInTheDocument();
   });
 
   it("closes the palette before invoking the selected action, so an action that opens its own dialog doesn't race the palette's close", () => {
