@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { readGitRepoInfo } from "@/lib/gitRepoInfo";
-import { ConsoleCard } from "@/components/atoms/ConsoleCard";
+import { readGitRepoInfo, type GitRepoInfo } from "@/lib/gitRepoInfo";
+import { Chip } from "@/components/atoms/Chip";
 import { ConsoleCardHeader } from "@/components/atoms/ConsoleCardHeader";
-import { Eyebrow } from "@/components/atoms/Eyebrow";
+import { CollapsibleSection } from "@/components/molecules/CollapsibleSection";
 import { GitBranchList } from "@/components/organisms/GitBranchList";
 import { GitCommitList } from "@/components/organisms/GitCommitList";
 import { GitWorktreeList } from "@/components/organisms/GitWorktreeList";
@@ -13,42 +13,78 @@ type Props = {
 };
 
 export function GitPanel({ folder, remoteHost }: Props) {
-  const [isRepo, setIsRepo] = useState(false);
+  const [info, setInfo] = useState<GitRepoInfo | null>(null);
 
   useEffect(() => {
-    setIsRepo(false);
+    setInfo(null);
     let cancelled = false;
     readGitRepoInfo(folder, remoteHost)
-      .then((info) => {
-        if (!cancelled) setIsRepo(info.isRepo);
+      .then((result) => {
+        if (!cancelled) setInfo(result);
       })
       .catch(() => {
-        if (!cancelled) setIsRepo(false);
+        if (!cancelled) setInfo(null);
       });
     return () => {
       cancelled = true;
     };
   }, [folder, remoteHost]);
 
-  if (!isRepo) return null;
+  // Re-read after a checkout or worktree create/remove so the always-visible
+  // branch chip and worktree count don't go stale after the panel's own actions.
+  const refresh = () => {
+    readGitRepoInfo(folder, remoteHost)
+      .then(setInfo)
+      .catch(() => {});
+  };
+
+  if (info === null) return null;
+
+  if (!info.isRepo) {
+    return (
+      <div className="flex flex-1 items-center justify-center px-4">
+        <p className="text-center font-mono text-micro text-subtle-foreground">Not a git repository.</p>
+      </div>
+    );
+  }
 
   return (
-    <ConsoleCard className="mx-2 mt-2 flex shrink-0 flex-col">
-      <ConsoleCardHeader label="Git" />
-      <div className="flex flex-col gap-3 px-3 py-2">
-        <div className="flex flex-col gap-1">
-          <Eyebrow tone="section">Branches</Eyebrow>
-          <GitBranchList folder={folder} remoteHost={remoteHost} />
+    <div className="flex min-h-0 flex-1 flex-col">
+      <ConsoleCardHeader label="Git" className="flex shrink-0 items-center justify-between">
+        <div className="flex items-center gap-1">
+          {info.branch && (
+            <Chip tone="muted" variant="outline" size="2xs" className="font-mono" title={`Current branch: ${info.branch}`}>
+              {info.branch}
+            </Chip>
+          )}
+          {info.dirtyCount > 0 && (
+            <Chip
+              tone="warning"
+              variant="outline"
+              size="2xs"
+              className="font-mono"
+              title={`${info.dirtyCount} uncommitted file${info.dirtyCount === 1 ? "" : "s"}`}
+            >
+              {info.dirtyCount}
+            </Chip>
+          )}
         </div>
-        <div className="flex flex-col gap-1">
-          <Eyebrow tone="section">Commits</Eyebrow>
+      </ConsoleCardHeader>
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 py-2">
+        <CollapsibleSection title="Branches" defaultCollapsed>
+          <GitBranchList folder={folder} remoteHost={remoteHost} onCheckedOut={refresh} />
+        </CollapsibleSection>
+        <CollapsibleSection title="Commits" defaultCollapsed>
           <GitCommitList folder={folder} remoteHost={remoteHost} />
-        </div>
-        <div className="flex flex-col gap-1">
-          <Eyebrow tone="section">Worktrees</Eyebrow>
-          <GitWorktreeList folder={folder} remoteHost={remoteHost} />
-        </div>
+        </CollapsibleSection>
+        <CollapsibleSection
+          title="Worktrees"
+          defaultCollapsed
+          summary={info.worktrees.length > 0 ? `${info.worktrees.length}` : undefined}
+        >
+          <GitWorktreeList folder={folder} remoteHost={remoteHost} onChanged={refresh} />
+        </CollapsibleSection>
       </div>
-    </ConsoleCard>
+    </div>
   );
 }

@@ -58,6 +58,29 @@ describe("GitBranchList", () => {
     );
   });
 
+  it("calls onCheckedOut after a successful checkout, so a parent can refresh stale repo info", async () => {
+    mockInvoke.mockResolvedValueOnce(BRANCHES).mockResolvedValueOnce(undefined).mockResolvedValueOnce(BRANCHES);
+    const onCheckedOut = vi.fn();
+    render(<GitBranchList folder="/repo" onCheckedOut={onCheckedOut} />);
+    await waitFor(() => expect(screen.getByText("feature-x")).toBeInTheDocument());
+
+    await userEvent.click(screen.getByText("feature-x"));
+
+    await waitFor(() => expect(onCheckedOut).toHaveBeenCalled());
+  });
+
+  it("does not call onCheckedOut when the checkout fails", async () => {
+    mockInvoke.mockResolvedValueOnce(BRANCHES).mockRejectedValueOnce(new Error("conflict"));
+    const onCheckedOut = vi.fn();
+    render(<GitBranchList folder="/repo" onCheckedOut={onCheckedOut} />);
+    await waitFor(() => expect(screen.getByText("feature-x")).toBeInTheDocument());
+
+    await userEvent.click(screen.getByText("feature-x"));
+
+    await waitFor(() => expect(mockToastError).toHaveBeenCalled());
+    expect(onCheckedOut).not.toHaveBeenCalled();
+  });
+
   it("routes through the remote checkout command when remoteHost is set", async () => {
     mockInvoke.mockResolvedValueOnce(BRANCHES).mockResolvedValueOnce(undefined).mockResolvedValueOnce(BRANCHES);
     render(<GitBranchList folder="/repo" remoteHost="dev.example.com" />);

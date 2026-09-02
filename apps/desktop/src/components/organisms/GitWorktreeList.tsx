@@ -4,6 +4,8 @@ import { parseError } from "@/lib/error";
 import { readGitRepoInfo, type GitWorktreeInfo } from "@/lib/gitRepoInfo";
 import { createGitWorktree, removeGitWorktree } from "@/lib/gitWorktrees";
 import { useConfirm } from "@/lib/useConfirm";
+import { SCROLLABLE_LIST } from "@/lib/consoleStyles";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -11,9 +13,11 @@ import { Label } from "@/components/ui/label";
 type Props = {
   folder: string;
   remoteHost?: string;
+  /** Called after a successful create or remove, so a parent showing the worktree count elsewhere can refresh it. */
+  onChanged?: () => void;
 };
 
-export function GitWorktreeList({ folder, remoteHost }: Props) {
+export function GitWorktreeList({ folder, remoteHost, onChanged }: Props) {
   const [worktrees, setWorktrees] = useState<GitWorktreeInfo[]>([]);
   const [path, setPath] = useState("");
   const [branch, setBranch] = useState("");
@@ -53,6 +57,7 @@ export function GitWorktreeList({ folder, remoteHost }: Props) {
       setPath("");
       setBranch("");
       loadWorktrees();
+      onChanged?.();
     } catch (err) {
       toast.error(parseError(err));
     } finally {
@@ -72,6 +77,7 @@ export function GitWorktreeList({ folder, remoteHost }: Props) {
     try {
       await removeGitWorktree(folder, worktree.path, remoteHost);
       loadWorktrees();
+      onChanged?.();
     } catch (err) {
       toast.error(parseError(err));
     } finally {
@@ -84,7 +90,7 @@ export function GitWorktreeList({ folder, remoteHost }: Props) {
       {worktrees.length === 0 ? (
         <p className="font-mono text-micro text-subtle-foreground">Nothing here yet.</p>
       ) : (
-        <ul className="flex flex-col gap-0.5">
+        <ul className={cn("flex flex-col gap-0.5", SCROLLABLE_LIST)}>
           {worktrees.map((worktree) => (
             <li key={worktree.path} className="flex items-center justify-between gap-2 px-1 py-0.5">
               <div className="flex min-w-0 flex-col">

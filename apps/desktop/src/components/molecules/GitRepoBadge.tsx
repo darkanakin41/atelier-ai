@@ -47,7 +47,7 @@ export function GitRepoBadge({ info, workspaceId, folder, onOpenWorkspace }: Pro
     <button
       type="button"
       onClick={() => {
-        revealWorkspacePanelTab(workspaceId, "files", folder);
+        revealWorkspacePanelTab(workspaceId, "git", folder);
         onOpenWorkspace(workspaceId);
       }}
       aria-label="Open workspace and jump to the Git Panel"

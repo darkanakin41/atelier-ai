@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
-import { ariaControlsWhenExpanded } from "@/lib/disclosure";
 import { Eyebrow } from "@/components/atoms/Eyebrow";
+import { cn } from "@/lib/utils";
 
 type Props = {
   title: string;
@@ -13,16 +13,29 @@ type Props = {
 
 export function CollapsibleSection({ title, defaultCollapsed = false, summary, children }: Props) {
   const [collapsed, setCollapsed] = useState(defaultCollapsed);
+  // Mounting is deferred until the section is first expanded, so a
+  // defaultCollapsed section's children don't fetch data no one asked for
+  // (e.g. every Git Panel section fetching on every workspace open, since
+  // WorkspacePanel keeps all tabs mounted). Once mounted, children stay
+  // mounted and are hidden via CSS instead of unmounted on re-collapse, so
+  // collapsing never discards in-progress state (e.g. a half-typed form) or
+  // forces a re-fetch on every re-expand.
+  const [everExpanded, setEverExpanded] = useState(!defaultCollapsed);
   const panelId = useId();
   const Chevron = collapsed ? ChevronRight : ChevronDown;
+
+  const toggle = () => {
+    setCollapsed((c) => !c);
+    setEverExpanded(true);
+  };
 
   return (
     <section className="flex flex-col gap-2">
       <button
         type="button"
-        onClick={() => setCollapsed((c) => !c)}
+        onClick={toggle}
         aria-expanded={!collapsed}
-        aria-controls={ariaControlsWhenExpanded(collapsed, panelId)}
+        aria-controls={everExpanded ? panelId : undefined}
         className="flex w-full items-center gap-1.5 hover:text-foreground"
       >
         <Chevron className="size-3 shrink-0 text-faint-foreground" />
@@ -33,8 +46,8 @@ export function CollapsibleSection({ title, defaultCollapsed = false, summary, c
           </span>
         )}
       </button>
-      {!collapsed && (
-        <div id={panelId} className="flex flex-col gap-2">
+      {everExpanded && (
+        <div id={panelId} className={cn("flex flex-col gap-2", collapsed && "hidden")}>
           {children}
         </div>
       )}

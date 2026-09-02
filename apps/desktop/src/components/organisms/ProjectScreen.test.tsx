@@ -604,7 +604,7 @@ describe("ProjectScreen git repo awareness", () => {
 
     await user.click(await screen.findByRole("button", { name: /Git Panel/ }));
 
-    expect(mockRevealWorkspacePanelTab).toHaveBeenCalledWith("ws-1", "files", "/repo/atelier");
+    expect(mockRevealWorkspacePanelTab).toHaveBeenCalledWith("ws-1", "git", "/repo/atelier");
     expect(DEFAULT_PROPS.onOpenWorkspace).toHaveBeenCalledWith("ws-1");
   });
 
@@ -632,7 +632,7 @@ describe("ProjectScreen git repo awareness", () => {
     expect(buttons).toHaveLength(2);
     await user.click(buttons[1]);
 
-    expect(mockRevealWorkspacePanelTab).toHaveBeenCalledWith("ws-1", "files", "/repo/secondary");
+    expect(mockRevealWorkspacePanelTab).toHaveBeenCalledWith("ws-1", "git", "/repo/secondary");
   });
 
   it("falls back to the worktree's basename as the workspace name when it has no branch", async () => {
