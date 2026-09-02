@@ -1,3 +1,13 @@
+## [2.38.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.37.0...v2.38.0) (2026-09-02)
+
+### Features
+
+* **desktop:** add commit log + diff view to the Git Panel ([731c98b](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/731c98b9079cac23c14cee5fdb2025e43a7f4674))
+
+### Documentation
+
+* **changelog:** sync v2.37.0 [skip ci] ([79a6166](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/79a61668e621f7fa23aa86f19bca7afc9d14ed9f))
+
 ## [2.37.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.36.0...v2.37.0) (2026-09-02)
 
 ### Features
