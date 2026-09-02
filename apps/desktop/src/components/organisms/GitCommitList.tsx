@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type UIEvent } from "react";
 import { readGitCommitDiff, readGitCommitLog, COMMIT_LOG_PAGE_SIZE, type GitCommit } from "@/lib/gitCommits";
 import type { FileDiff } from "@/lib/gitDiff";
 import { isScrolledNearBottom } from "@/lib/scroll";
+import { SCROLLABLE_LIST } from "@/lib/consoleStyles";
+import { cn } from "@/lib/utils";
 import { formatRelativeTime } from "@/lib/time";
 import { CommitDiffView } from "@/components/organisms/CommitDiffView";
 
@@ -110,7 +112,7 @@ export function GitCommitList({ folder, remoteHost }: Props) {
   }
 
   return (
-    <div onScroll={handleScroll} className="flex max-h-64 flex-col gap-0.5 overflow-y-auto">
+    <div onScroll={handleScroll} className={cn("flex flex-col gap-0.5", SCROLLABLE_LIST)}>
       {commits.map((commit) => (
         <button
           key={commit.hash}

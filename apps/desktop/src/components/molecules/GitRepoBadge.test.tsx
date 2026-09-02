@@ -72,7 +72,7 @@ describe("GitRepoBadge", () => {
 
     await user.click(screen.getByRole("button"));
 
-    expect(revealWorkspacePanelTab).toHaveBeenCalledWith("ws-1", "files", "/repo");
+    expect(revealWorkspacePanelTab).toHaveBeenCalledWith("ws-1", "git", "/repo");
     expect(onOpenWorkspace).toHaveBeenCalledWith("ws-1");
   });
 

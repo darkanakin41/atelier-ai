@@ -18,13 +18,14 @@ beforeEach(() => {
 });
 
 describe("GitPanel", () => {
-  it("renders nothing for a non-repo workspace", async () => {
+  it("shows a not-a-repo message for a non-repo workspace", async () => {
     mockInvokeByCommand({ read_git_repo_info: NOT_A_REPO });
-    const { container } = render(<GitPanel folder="/home/user/project" />);
+    render(<GitPanel folder="/home/user/project" />);
     await waitFor(() =>
       expect(mockInvoke).toHaveBeenCalledWith("read_git_repo_info", { folder: "/home/user/project" }),
     );
-    expect(container).toBeEmptyDOMElement();
+    expect(screen.getByText("Not a git repository.")).toBeInTheDocument();
+    expect(screen.queryByText("Branches")).not.toBeInTheDocument();
   });
 
   it("renders nothing while the repo check is still pending", () => {
@@ -33,19 +34,68 @@ describe("GitPanel", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it("renders nothing when the repo check fails", async () => {
+  it("renders nothing when the repo check fails (distinct from a confirmed non-repo)", async () => {
     mockInvoke.mockRejectedValue(new Error("boom"));
     const { container } = render(<GitPanel folder="/home/user/project" />);
     await waitFor(() => expect(mockInvoke).toHaveBeenCalled());
     await waitFor(() => expect(container).toBeEmptyDOMElement());
+    expect(screen.queryByText("Not a git repository.")).not.toBeInTheDocument();
   });
 
-  it("renders the Branches/Commits/Worktrees sections for a repo workspace", async () => {
+  it("renders the Branches/Commits/Worktrees sections, collapsed by default, for a repo workspace", async () => {
     mockInvokeByCommand({ read_git_repo_info: A_REPO, list_git_branches: [] });
     render(<GitPanel folder="/home/user/project" />);
     await waitFor(() => expect(screen.getByText("Branches")).toBeInTheDocument());
     expect(screen.getByText("Commits")).toBeInTheDocument();
     expect(screen.getByText("Worktrees")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Branches/ })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("button", { name: /Commits/ })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("button", { name: /Worktrees/ })).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("always shows the current branch, independent of the collapsed Branches section", async () => {
+    mockInvokeByCommand({
+      read_git_repo_info: { isRepo: true, branch: "feature/foo", dirtyCount: 3, worktrees: [] },
+      list_git_branches: [],
+    });
+    render(<GitPanel folder="/home/user/project" />);
+    await waitFor(() => expect(screen.getByTitle("Current branch: feature/foo")).toBeInTheDocument());
+    expect(screen.getByTitle("3 uncommitted files")).toBeInTheDocument();
+  });
+
+  it("uses singular wording for exactly one uncommitted file", async () => {
+    mockInvokeByCommand({
+      read_git_repo_info: { isRepo: true, branch: "main", dirtyCount: 1, worktrees: [] },
+      list_git_branches: [],
+    });
+    render(<GitPanel folder="/home/user/project" />);
+    await waitFor(() => expect(screen.getByTitle("1 uncommitted file")).toBeInTheDocument());
+  });
+
+  it("omits the branch and dirty-count chips when there is nothing to show", async () => {
+    mockInvokeByCommand({
+      read_git_repo_info: { isRepo: true, branch: null, dirtyCount: 0, worktrees: [] },
+      list_git_branches: [],
+    });
+    render(<GitPanel folder="/home/user/project" />);
+    await waitFor(() => expect(screen.getByText("Branches")).toBeInTheDocument());
+    expect(screen.queryByTitle(/Current branch/)).not.toBeInTheDocument();
+    expect(screen.queryByTitle(/uncommitted/)).not.toBeInTheDocument();
+  });
+
+  it("shows the worktree count as a summary when there are worktrees", async () => {
+    mockInvokeByCommand({
+      read_git_repo_info: {
+        isRepo: true,
+        branch: "main",
+        dirtyCount: 0,
+        worktrees: [{ path: "/repo-2", branch: "feature/x" }],
+      },
+      list_git_branches: [],
+    });
+    render(<GitPanel folder="/home/user/project" />);
+    await waitFor(() => expect(screen.getByText("Worktrees")).toBeInTheDocument());
+    expect(screen.getByText("1")).toBeInTheDocument();
   });
 
   it("probes the remote host for repo detection instead of the local filesystem", async () => {

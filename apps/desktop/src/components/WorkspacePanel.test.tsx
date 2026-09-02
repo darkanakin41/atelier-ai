@@ -989,7 +989,12 @@ describe("WorkspacePanel Git panel", () => {
       return Promise.resolve([]);
     });
 
-  it("shows the Git panel in the Files tab for a repo workspace", async () => {
+  it("renders a dedicated git tab in the tab bar", () => {
+    renderPanel();
+    expect(screen.getByRole("tab", { name: "git" })).toBeInTheDocument();
+  });
+
+  it("shows the Git panel in its own tab for a repo workspace", async () => {
     mockInvoke.mockImplementation(
       withNpmDefaults((cmd) =>
         cmd === "read_git_repo_info"
@@ -1004,7 +1009,7 @@ describe("WorkspacePanel Git panel", () => {
     expect(screen.getByText("Worktrees")).toBeInTheDocument();
   });
 
-  it("hides the Git panel for a non-repo workspace", async () => {
+  it("shows a not-a-repo message in the git tab for a non-repo workspace", async () => {
     mockInvoke.mockImplementation(
       withNpmDefaults((cmd) =>
         cmd === "read_git_repo_info"
@@ -1015,10 +1020,11 @@ describe("WorkspacePanel Git panel", () => {
     renderPanel();
 
     await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith("read_git_repo_info", { folder: "/home/user/project" }));
+    await waitFor(() => expect(screen.getByText("Not a git repository.")).toBeInTheDocument());
     expect(screen.queryByText("Branches")).not.toBeInTheDocument();
   });
 
-  it("hides the Git panel for a remote workspace", async () => {
+  it("does not show git branches for a remote workspace when the remote probe isn't mocked", async () => {
     mockInvoke.mockImplementation(
       withNpmDefaults((cmd) =>
         cmd === "read_git_repo_info"
@@ -1033,7 +1039,7 @@ describe("WorkspacePanel Git panel", () => {
     expect(screen.queryByText("Branches")).not.toBeInTheDocument();
   });
 
-  it("hides the Files tab pane (Git panel included) via the wrapper's hidden class when another tab is active", async () => {
+  it("hides the git tab pane via the wrapper's hidden class when another tab is active", async () => {
     mockInvoke.mockImplementation(
       withNpmDefaults((cmd) =>
         cmd === "read_git_repo_info"
@@ -1043,15 +1049,14 @@ describe("WorkspacePanel Git panel", () => {
     );
     renderPanel();
     await waitFor(() => expect(screen.getByText("Branches")).toBeInTheDocument());
-    // Files tab content — FileExplorer and GitPanel alike — is kept mounted
-    // across tab switches (same convention PreviewPaneBody uses, see the
-    // preview tab tests below), so visibility is asserted via the wrapper's
-    // `hidden` class, not DOM presence/absence. The default active tab is
-    // "tools", so the Files pane (and GitPanel within it) starts hidden.
-    const wrapper = screen.getByTestId("file-explorer").parentElement;
+    // Git tab content is kept mounted across tab switches (same convention
+    // PreviewPaneBody uses, see the preview tab tests below), so visibility
+    // is asserted via the wrapper's `hidden` class, not DOM presence/absence.
+    // The default active tab is "tools", so the Git pane starts hidden.
+    const wrapper = screen.getByText("Branches").closest('[role="tabpanel"]');
     expect(wrapper).toHaveClass("hidden");
 
-    fireEvent.click(screen.getByRole("tab", { name: "files" }));
+    fireEvent.click(screen.getByRole("tab", { name: "git" }));
     expect(wrapper).not.toHaveClass("hidden");
 
     fireEvent.click(screen.getByRole("tab", { name: "tools" }));

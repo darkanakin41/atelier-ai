@@ -45,7 +45,7 @@ export type SectionState<T> = {
 
 const idle = <T,>(): SectionState<T> => ({ status: "idle", data: null, error: null });
 
-type Tab = "tools" | "files" | "skills" | "diff" | "preview";
+type Tab = "tools" | "files" | "git" | "skills" | "diff" | "preview";
 // Below this width there isn't room for full tab labels — PaneTabRail
 // collapses to glyph-only tabs (label moves into a tooltip) instead of
 // scrolling them off-screen.
@@ -64,6 +64,7 @@ function tabPanelProps(id: Tab) {
 const TABS: PaneTab[] = [
   { id: "tools", glyph: ">" },
   { id: "files", glyph: "/" },
+  { id: "git", glyph: "⎇" },
   { id: "skills", glyph: "*" },
   { id: "diff", glyph: "±" },
   // Label overridden to "browser" (#336): the tab is an honest remote control for an
@@ -604,9 +605,6 @@ export function WorkspacePanel({
         {...tabPanelProps("files")}
         className={cn("flex min-h-0 flex-1 flex-col overflow-hidden", activeTab !== "files" && "hidden")}
       >
-        <ErrorBoundary label="Git panel error">
-          <GitPanel key={`${activeRoot}:${remoteHost ?? ""}`} folder={activeRoot} remoteHost={remoteHost} />
-        </ErrorBoundary>
         <ErrorBoundary label="Explorer error">
           <FileExplorer
             key={`${activeRoot}:${remoteHost ?? ""}`}
@@ -623,6 +621,15 @@ export function WorkspacePanel({
             onOpenInJetBrains={handleOpenJetBrains}
             onInsertIntoTerminal={handleInsertIntoTerminal}
           />
+        </ErrorBoundary>
+      </div>
+      {/* Git tab — branches, commits, and worktrees for the selected root */}
+      <div
+        {...tabPanelProps("git")}
+        className={cn("flex min-h-0 flex-1 flex-col overflow-hidden", activeTab !== "git" && "hidden")}
+      >
+        <ErrorBoundary label="Git panel error">
+          <GitPanel key={`${activeRoot}:${remoteHost ?? ""}`} folder={activeRoot} remoteHost={remoteHost} />
         </ErrorBoundary>
       </div>
       {/* Skills tab */}

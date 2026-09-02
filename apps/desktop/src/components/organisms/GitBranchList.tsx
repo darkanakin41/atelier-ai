@@ -3,13 +3,16 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { parseError } from "@/lib/error";
 import { checkoutGitBranch, listGitBranches, type GitBranch } from "@/lib/gitBranches";
+import { SCROLLABLE_LIST } from "@/lib/consoleStyles";
 
 type Props = {
   folder: string;
   remoteHost?: string;
+  /** Called after a successful checkout, so a parent showing the current branch elsewhere can refresh it. */
+  onCheckedOut?: () => void;
 };
 
-export function GitBranchList({ folder, remoteHost }: Props) {
+export function GitBranchList({ folder, remoteHost, onCheckedOut }: Props) {
   const [branches, setBranches] = useState<GitBranch[]>([]);
   const [checkingOut, setCheckingOut] = useState<string | null>(null);
 
@@ -34,6 +37,7 @@ export function GitBranchList({ folder, remoteHost }: Props) {
       await checkoutGitBranch(folder, branch.name, remoteHost);
       const result = await listGitBranches(folder, remoteHost);
       setBranches(result);
+      onCheckedOut?.();
     } catch (err) {
       toast.error(parseError(err));
     } finally {
@@ -46,7 +50,7 @@ export function GitBranchList({ folder, remoteHost }: Props) {
   }
 
   return (
-    <ul className="flex flex-col gap-0.5">
+    <ul className={cn("flex flex-col gap-0.5", SCROLLABLE_LIST)}>
       {branches.map((branch) => (
         <li key={branch.name}>
           <button
