@@ -15,6 +15,7 @@ import { JetBrainsIcon } from "@/components/atoms/JetBrainsIcon";
 import { ToolItem } from "@/components/atoms/ToolItem";
 import { ToolSection } from "@/components/molecules/ToolSection";
 import { FileExplorer } from "@/components/organisms/FileExplorer";
+import { GitPanel } from "@/components/organisms/GitPanel";
 import { ErrorBoundary } from "@/components/atoms/ErrorBoundary";
 import { useRecentFiles } from "@/store/recentFiles";
 import { useWorkspaceFileIndex } from "@/store/workspaceFileIndex";
@@ -603,6 +604,9 @@ export function WorkspacePanel({
         {...tabPanelProps("files")}
         className={cn("flex min-h-0 flex-1 flex-col overflow-hidden", activeTab !== "files" && "hidden")}
       >
+        <ErrorBoundary label="Git panel error">
+          <GitPanel key={`${activeRoot}:${remoteHost ?? ""}`} folder={activeRoot} remoteHost={remoteHost} />
+        </ErrorBoundary>
         <ErrorBoundary label="Explorer error">
           <FileExplorer
             key={`${activeRoot}:${remoteHost ?? ""}`}
