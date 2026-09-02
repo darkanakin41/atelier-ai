@@ -1,19 +1,13 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { parseError } from "@/lib/error";
 import { checkoutGitBranch, listGitBranches, type GitBranch } from "@/lib/gitBranches";
 
 type Props = {
   folder: string;
   remoteHost?: string;
 };
-
-function errorMessage(err: unknown): string {
-  if (err && typeof err === "object" && "message" in err) {
-    return String((err as { message: unknown }).message);
-  }
-  return String(err);
-}
 
 export function GitBranchList({ folder, remoteHost }: Props) {
   const [branches, setBranches] = useState<GitBranch[]>([]);
@@ -41,7 +35,7 @@ export function GitBranchList({ folder, remoteHost }: Props) {
       const result = await listGitBranches(folder, remoteHost);
       setBranches(result);
     } catch (err) {
-      toast.error(errorMessage(err));
+      toast.error(parseError(err));
     } finally {
       setCheckingOut(null);
     }
