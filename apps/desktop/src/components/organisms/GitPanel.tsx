@@ -5,6 +5,7 @@ import { ConsoleCardHeader } from "@/components/atoms/ConsoleCardHeader";
 import { CollapsibleSection } from "@/components/molecules/CollapsibleSection";
 import { GitBranchList } from "@/components/organisms/GitBranchList";
 import { GitCommitList } from "@/components/organisms/GitCommitList";
+import { GitStashList } from "@/components/organisms/GitStashList";
 import { GitWorktreeList } from "@/components/organisms/GitWorktreeList";
 
 type Props = {
@@ -76,6 +77,9 @@ export function GitPanel({ folder, remoteHost }: Props) {
         </CollapsibleSection>
         <CollapsibleSection title="Commits" defaultCollapsed>
           <GitCommitList folder={folder} remoteHost={remoteHost} />
+        </CollapsibleSection>
+        <CollapsibleSection title="Stash" defaultCollapsed>
+          <GitStashList folder={folder} remoteHost={remoteHost} onChanged={refresh} />
         </CollapsibleSection>
         <CollapsibleSection
           title="Worktrees"
