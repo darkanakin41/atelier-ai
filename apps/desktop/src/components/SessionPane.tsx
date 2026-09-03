@@ -570,6 +570,7 @@ export const SessionPane = memo(function SessionPane({
             sessionId={session.sessionId}
             filename={session.name ?? ""}
             path={session.filePath ?? ""}
+            folder={workspaceFolder}
             remoteHost={remoteHost}
             hideHeader
             onClose={() => requestClose(session.status, onClose)}
