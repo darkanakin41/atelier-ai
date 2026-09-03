@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { parseError } from "@/lib/error";
 import {
@@ -10,6 +10,7 @@ import {
   type RebaseAction,
   type RebaseState,
 } from "@/lib/gitRebase";
+import { usePausedGitOperation } from "@/lib/usePausedGitOperation";
 import { CommandField } from "@/components/molecules/CommandField";
 import { RebasePlanRow } from "@/components/molecules/RebasePlanRow";
 import { ConflictResolutionPanel } from "@/components/organisms/ConflictResolutionPanel";
@@ -32,52 +33,50 @@ const IDLE_STATE: RebaseState = { inProgress: false, conflicted: false };
  * and hands off to the shared ConflictResolutionPanel; on mount this reads
  * git's own on-disk rebase state, so a rebase left in progress from a
  * previous session (or before an Atelier restart) is detected and resumed
- * here rather than needing any state of Atelier's own.
+ * here rather than needing any state of Atelier's own. The pause/continue/
+ * abort machinery itself is shared with GitCommitList's cherry-pick section
+ * via usePausedGitOperation — only starting the operation (Apply here, the
+ * per-commit action there) is rebase-/cherry-pick-specific.
  */
 export function GitRebaseSection({ folder, remoteHost, onChanged }: Props) {
-  const [checking, setChecking] = useState(true);
-  // Distinct from IDLE_STATE: a state read that failed (e.g. an unreachable
-  // remote) must not be presented as "no rebase in progress, safe to Apply"
-  // — that's the one state that unlocks starting a new rebase.
-  const [checkFailed, setCheckFailed] = useState(false);
-  const [rebaseState, setRebaseState] = useState<RebaseState>(IDLE_STATE);
   const [base, setBase] = useState("");
   const [plan, setPlan] = useState<PlanEntry[] | null>(null);
   const [loadingCommits, setLoadingCommits] = useState(false);
   const [applying, setApplying] = useState(false);
-  const [continuing, setContinuing] = useState(false);
-  const [aborting, setAborting] = useState(false);
-  // Bumped every time a new conflict round starts (an Apply/Continue call
-  // resolves with `conflicted: true`) so ConflictResolutionPanel — keyed on
-  // this — remounts and re-fetches, instead of sitting on the previous
-  // round's now-stale (empty) conflict list. A reorder can legitimately
-  // conflict at more than one step in sequence (see rebase.rs's own tests),
-  // so this isn't an edge case.
-  const [conflictRound, setConflictRound] = useState(0);
-  const requestIdRef = useRef(0);
 
-  const [retryToken, setRetryToken] = useState(0);
+  const {
+    checking,
+    checkFailed,
+    state: rebaseState,
+    continuing,
+    aborting,
+    conflictRound,
+    applyResult,
+    refreshAfterFailure,
+    handleContinue,
+    handleAbort,
+    retry,
+  } = usePausedGitOperation<RebaseState>({
+    folder,
+    remoteHost,
+    idleState: IDLE_STATE,
+    readState: readGitRebaseState,
+    continueOp: continueGitRebase,
+    abortOp: abortGitRebase,
+    onSettled: () => {
+      setPlan(null);
+      onChanged?.();
+    },
+  });
 
+  // The shared hook's own mount effect re-reads rebase state on a
+  // folder/remoteHost switch but knows nothing about `plan` — without this,
+  // a plan built against the previous repo would survive a switch (GitPanel
+  // renders this section without a `key`, so it re-renders rather than
+  // remounting) and Apply would send those hashes against the new folder.
   useEffect(() => {
-    const requestId = ++requestIdRef.current;
-    setChecking(true);
-    setCheckFailed(false);
     setPlan(null);
-    readGitRebaseState(folder, remoteHost)
-      .then((result) => {
-        if (requestIdRef.current !== requestId) return;
-        setRebaseState(result);
-        if (result.conflicted) setConflictRound((r) => r + 1);
-      })
-      .catch(() => {
-        if (requestIdRef.current !== requestId) return;
-        setRebaseState(IDLE_STATE);
-        setCheckFailed(true);
-      })
-      .finally(() => {
-        if (requestIdRef.current === requestId) setChecking(false);
-      });
-  }, [folder, remoteHost, retryToken]);
+  }, [folder, remoteHost]);
 
   const handleLoadCommits = async () => {
     const trimmed = base.trim();
@@ -108,23 +107,6 @@ export function GitRebaseSection({ folder, remoteHost, onChanged }: Props) {
     setPlan((prev) => prev?.map((step, i) => (i === index ? { ...step, action } : step)) ?? prev);
   };
 
-  // On a failed Apply/Continue, the underlying rebase can genuinely still be
-  // paused (e.g. a non-conflict failure mid-rebase) — re-read the real state
-  // rather than leaving the UI on its previous (now stale) branch, so the
-  // user always still has a path to Continue/Abort. Guarded by the same
-  // requestId the mount effect uses: a folder/remoteHost switch while this
-  // is in flight must not write the old workspace's state over the new one.
-  const refreshAfterFailure = () => {
-    const requestId = requestIdRef.current;
-    readGitRebaseState(folder, remoteHost)
-      .then((result) => {
-        if (requestIdRef.current !== requestId) return;
-        setRebaseState(result);
-        if (result.conflicted) setConflictRound((r) => r + 1);
-      })
-      .catch(() => {});
-  };
-
   const handleApply = async () => {
     if (!plan || applying) return;
     setApplying(true);
@@ -135,65 +117,28 @@ export function GitRebaseSection({ folder, remoteHost, onChanged }: Props) {
         plan.map(({ hash, action }) => ({ hash, action })),
         remoteHost,
       );
-      setRebaseState(result);
-      if (result.conflicted) setConflictRound((r) => r + 1);
-      if (!result.inProgress) {
-        setPlan(null);
-        onChanged?.();
-      }
+      applyResult(result);
     } catch (err) {
       toast.error(parseError(err));
-      refreshAfterFailure();
+      await refreshAfterFailure();
     } finally {
       setApplying(false);
     }
   };
 
-  // A synchronous ref, not the `continuing` state, guards re-entrancy:
-  // ConflictResolutionPanel's own effect re-invokes `onResolved` on *any*
-  // identity change while its (possibly stale) `files` list is still empty
-  // — including a change caused by this very call's `continuing` toggling,
-  // or by an unrelated re-render of `onChanged` — so a state-dependent
-  // identity is not actually stable enough to prevent a second, concurrent
-  // `rebase --continue`. The ref check is synchronous and can't race itself.
-  const continuingRef = useRef(false);
+  // useCallback (not a plain arrow function) is load-bearing: ConflictResolutionPanel
+  // re-fires `onResolved` whenever its identity changes while its (possibly
+  // stale) `files` list is still empty, so a wrapper recreated every render
+  // would reintroduce the identity churn GitPanel's memoized `refresh` (see
+  // its own comment) exists to avoid — worst case an unbounded `--continue`
+  // retry loop if a continue and its refresh both fail without changing state.
+  const handleContinueClick = useCallback(() => {
+    handleContinue().catch((err) => toast.error(parseError(err)));
+  }, [handleContinue]);
 
-  const handleContinue = useCallback(async () => {
-    if (continuingRef.current) return;
-    continuingRef.current = true;
-    setContinuing(true);
-    try {
-      const result = await continueGitRebase(folder, remoteHost);
-      setRebaseState(result);
-      if (result.conflicted) {
-        setConflictRound((r) => r + 1);
-      } else if (!result.inProgress) {
-        setPlan(null);
-        onChanged?.();
-      }
-    } catch (err) {
-      toast.error(parseError(err));
-      refreshAfterFailure();
-    } finally {
-      continuingRef.current = false;
-      setContinuing(false);
-    }
-  }, [folder, remoteHost, onChanged]);
-
-  const handleAbort = async () => {
-    if (aborting) return;
-    setAborting(true);
-    try {
-      await abortGitRebase(folder, remoteHost);
-      setRebaseState(IDLE_STATE);
-      setPlan(null);
-      onChanged?.();
-    } catch (err) {
-      toast.error(parseError(err));
-    } finally {
-      setAborting(false);
-    }
-  };
+  const handleAbortClick = useCallback(() => {
+    handleAbort().catch((err) => toast.error(parseError(err)));
+  }, [handleAbort]);
 
   if (checking) return null;
 
@@ -201,7 +146,7 @@ export function GitRebaseSection({ folder, remoteHost, onChanged }: Props) {
     return (
       <div className="flex flex-col gap-2">
         <p className="font-mono text-micro text-subtle-foreground">Couldn&rsquo;t determine rebase state.</p>
-        <Button type="button" variant="secondary" size="sm" className="self-start" onClick={() => setRetryToken((t) => t + 1)}>
+        <Button type="button" variant="secondary" size="sm" className="self-start" onClick={retry}>
           Retry
         </Button>
       </div>
@@ -216,8 +161,8 @@ export function GitRebaseSection({ folder, remoteHost, onChanged }: Props) {
           key={conflictRound}
           folder={folder}
           remoteHost={remoteHost}
-          onResolved={handleContinue}
-          onAbort={handleAbort}
+          onResolved={handleContinueClick}
+          onAbort={handleAbortClick}
         />
       </div>
     );
@@ -228,10 +173,10 @@ export function GitRebaseSection({ folder, remoteHost, onChanged }: Props) {
       <div className="flex flex-col gap-2">
         <p className="font-mono text-micro text-foreground">Rebase in progress.</p>
         <div className="flex items-center gap-1.5">
-          <Button type="button" variant="secondary" size="sm" disabled={continuing} onClick={handleContinue}>
+          <Button type="button" variant="secondary" size="sm" disabled={continuing} onClick={handleContinueClick}>
             Continue
           </Button>
-          <Button type="button" variant="destructive" size="sm" disabled={aborting} onClick={handleAbort}>
+          <Button type="button" variant="destructive" size="sm" disabled={aborting} onClick={handleAbortClick}>
             Abort
           </Button>
         </div>

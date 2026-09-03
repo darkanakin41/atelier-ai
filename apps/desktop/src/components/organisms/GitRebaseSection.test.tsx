@@ -382,4 +382,18 @@ describe("GitRebaseSection", () => {
       }),
     );
   });
+
+  it("clears a loaded plan when the workspace switches, so it can't be applied against the wrong repo", async () => {
+    mockInvokeByCommand({ git_rebase_state: IDLE, list_git_rebase_commits: COMMITS });
+    const { rerender } = render(<GitRebaseSection folder="/repo-a" />);
+    await waitFor(() => expect(screen.getByLabelText("Base (rebase onto)")).toBeInTheDocument());
+
+    await userEvent.type(screen.getByLabelText("Base (rebase onto)"), "origin/main");
+    await userEvent.click(screen.getByRole("button", { name: "Load commits" }));
+    await waitFor(() => expect(screen.getByText("first")).toBeInTheDocument());
+
+    rerender(<GitRebaseSection folder="/repo-b" />);
+
+    await waitFor(() => expect(screen.queryByText("first")).not.toBeInTheDocument());
+  });
 });

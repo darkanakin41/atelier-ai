@@ -22,7 +22,8 @@
 // them), then calls `continue_git_rebase` once resolved.
 use crate::commands::ssh::{check_ssh_output, remote_path_arg, shell_quote, ssh_exec, GIT_LOG_FIELD_SEP};
 use crate::commands::workspace_tools::{
-    format_commit_time, git_error_message, folder_git_command, parse_commit_log_records, run_local_git, CommitLogEntry,
+    dirty_working_tree, format_commit_time, git_error_message, folder_git_command, index_has_conflicts,
+    parse_commit_log_records, remote_working_tree_dirty, run_local_git, CommitLogEntry, GitPauseState,
 };
 use crate::AppError;
 use serde::{Deserialize, Serialize};
@@ -58,12 +59,9 @@ pub struct RebasePlanStep {
     pub action: RebaseAction,
 }
 
-#[derive(Serialize, Default, Clone, Copy, Debug, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct RebaseState {
-    pub in_progress: bool,
-    pub conflicted: bool,
-}
+/// Same `{ in_progress, conflicted }` shape `cherry_pick.rs`'s `CherryPickState`
+/// uses — both alias the shared `GitPauseState` (see workspace_tools.rs).
+pub type RebaseState = GitPauseState;
 
 // ---------------------------------------------------------------------------
 // Shared (plan validation + todo generation — used by both local and remote)
@@ -144,19 +142,6 @@ fn build_rebase_todo(candidates: &[CommitLogEntry], plan: &[RebasePlanStep]) -> 
 // ---------------------------------------------------------------------------
 // Local (git2 for reads/state, real `git rebase -i` subprocess to apply)
 // ---------------------------------------------------------------------------
-
-// Untracked files are deliberately excluded: `git rebase` never touches them,
-// so blocking on one would send the user to "commit or stash" for a file
-// that isn't actually in the rebase's way.
-fn dirty_working_tree(repo: &git2::Repository) -> Result<bool, AppError> {
-    let mut opts = git2::StatusOptions::new();
-    opts.include_untracked(false);
-    Ok(!repo.statuses(Some(&mut opts))?.is_empty())
-}
-
-fn index_has_conflicts(repo: &git2::Repository) -> bool {
-    repo.index().and_then(|index| index.conflicts().map(|c| c.count() > 0)).unwrap_or(false)
-}
 
 /// Reads git's OWN on-disk rebase state — `<gitdir>/rebase-merge` or
 /// `rebase-apply` — rather than any state Atelier persists itself. This is
@@ -455,16 +440,6 @@ pub async fn remote_git_rebase_state(host: String, folder: String) -> Result<Reb
     tauri::async_runtime::spawn_blocking(move || remote_git_rebase_state_inner(&host, &folder))
         .await
         .map_err(AppError::io)?
-}
-
-// `--untracked-files=no`, mirroring the local `dirty_working_tree`'s
-// `include_untracked(false)`: `git rebase` never touches untracked files, so
-// they shouldn't block starting one.
-fn remote_working_tree_dirty(host: &str, folder: &str) -> Result<bool, AppError> {
-    let cmd = format!("git -C {} status --porcelain --untracked-files=no", remote_path_arg(folder));
-    let output = ssh_exec(host, &cmd).output().map_err(AppError::io)?;
-    check_ssh_output(&output).map_err(AppError::ssh)?;
-    Ok(!String::from_utf8_lossy(&output.stdout).trim().is_empty())
 }
 
 /// Rejects a range containing a merge commit, mirroring
