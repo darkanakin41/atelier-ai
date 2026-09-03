@@ -2054,8 +2054,13 @@ fn explain_pull_failure(mut err: AppError) -> AppError {
             "Pull aborted: this would overwrite uncommitted local changes. Commit or stash your changes, then pull again.".to_string();
     } else if err.message.contains("Not possible to fast-forward") {
         err.message =
-            "Pull aborted: your branch and the remote have diverged — this pull would conflict. Resolve manually for now (merge or rebase from a terminal)."
+            "Pull aborted: your branch and the remote have diverged. Use \"Merge & resolve conflicts\" to merge and resolve any conflicts in-app, or resolve manually from a terminal."
                 .to_string();
+        // A distinct code (rather than the generic git_error/ssh_error the
+        // message-matching branches above keep) so the frontend can offer the
+        // "Merge & resolve conflicts" action reliably, without re-matching
+        // this same message text against a possibly-localized string.
+        err.code = "git_diverged";
     }
     err
 }
@@ -2141,6 +2146,90 @@ fn fetch_remote_git_remote_inner(host: &str, folder: &str) -> Result<(), AppErro
 #[tauri::command]
 pub async fn fetch_remote_git_remote(host: String, folder: String) -> Result<(), AppError> {
     tauri::async_runtime::spawn_blocking(move || fetch_remote_git_remote_inner(&host, &folder))
+        .await
+        .map_err(AppError::io)?
+}
+
+// The opt-in counterpart to `pull_git_branch`'s ff-only safety: chosen by the
+// user (via the "Merge & resolve conflicts" action surfaced for a
+// `git_diverged` pull failure), a real merge that's allowed to land conflicts
+// in the index/working tree for `commands::conflict_resolution`'s
+// pick-a-side UI to resolve. `git merge` exits non-zero both for a real
+// failure and for "landed conflicts, fix them" — checking whether *this*
+// merge actually entered git's own in-progress-merge state (rather than just
+// "the index has some conflicts", which could be stale leftovers from an
+// unrelated stuck operation this merge never even started because of) tells
+// them apart without depending on git's own message text at all.
+fn merge_git_branch_blocking(folder: &str) -> Result<(), AppError> {
+    let result = run_local_git(folder, "merge", &["merge", "--no-edit", "@{upstream}"]);
+    if result.is_ok() {
+        return Ok(());
+    }
+    if let Ok(repo) = git2::Repository::discover(folder) {
+        if repo.state() == git2::RepositoryState::Merge {
+            return Ok(());
+        }
+    }
+    result
+}
+
+#[tauri::command]
+pub async fn merge_git_branch(folder: String) -> Result<(), AppError> {
+    tauri::async_runtime::spawn_blocking(move || merge_git_branch_blocking(&folder))
+        .await
+        .map_err(AppError::io)?
+}
+
+// Leaves the merge abortable rather than force-resolving anything — the
+// caller (e.g. GitSyncSection) offers this alongside the conflict-resolution
+// panel for a conflict the pick-a-side model can't represent.
+fn abort_git_merge_blocking(folder: &str) -> Result<(), AppError> {
+    run_local_git(folder, "merge --abort", &["merge", "--abort"])
+}
+
+#[tauri::command]
+pub async fn abort_git_merge(folder: String) -> Result<(), AppError> {
+    tauri::async_runtime::spawn_blocking(move || abort_git_merge_blocking(&folder))
+        .await
+        .map_err(AppError::io)?
+}
+
+// `MERGE_HEAD` exists only while a merge is actually in progress (git creates
+// it right before stopping on conflicts, and removes it on `--abort`/commit)
+// — the same "did *this* merge actually enter a conflict state" check
+// `merge_git_branch_blocking` makes via `repo.state()`, mirrored here since
+// there's no git2 index to inspect over SSH.
+fn remote_merge_in_progress(host: &str, folder: &str) -> bool {
+    let cmd = format!("git -C {} rev-parse -q --verify MERGE_HEAD", remote_path_arg(folder));
+    match ssh_exec(host, &cmd).output() {
+        Ok(out) => out.status.success(),
+        Err(_) => false,
+    }
+}
+
+fn merge_remote_git_branch_inner(host: &str, folder: &str) -> Result<(), AppError> {
+    let cmd = format!("git -C {} merge --no-edit @{{upstream}}", remote_path_arg(folder));
+    let result = run_remote_git(host, "merge", &cmd);
+    if result.is_ok() || remote_merge_in_progress(host, folder) {
+        return Ok(());
+    }
+    result
+}
+
+#[tauri::command]
+pub async fn merge_remote_git_branch(host: String, folder: String) -> Result<(), AppError> {
+    tauri::async_runtime::spawn_blocking(move || merge_remote_git_branch_inner(&host, &folder))
+        .await
+        .map_err(AppError::io)?
+}
+
+fn abort_remote_git_merge_inner(host: &str, folder: &str) -> Result<(), AppError> {
+    run_remote_git(host, "merge --abort", &format!("git -C {} merge --abort", remote_path_arg(folder)))
+}
+
+#[tauri::command]
+pub async fn abort_remote_git_merge(host: String, folder: String) -> Result<(), AppError> {
+    tauri::async_runtime::spawn_blocking(move || abort_remote_git_merge_inner(&host, &folder))
         .await
         .map_err(AppError::io)?
 }
@@ -4495,6 +4584,82 @@ bbb222\u{1f}J. Smith, Jr.\u{1f}2024-01-01T00:00:00+00:00\u{1f}initial\u{1e}";
     }
 
     #[test]
+    fn explain_pull_failure_gives_the_diverged_case_a_distinct_code() {
+        let err = explain_pull_failure(AppError::git("fatal: Not possible to fast-forward, aborting."));
+        assert_eq!(err.code, "git_diverged");
+    }
+
+    #[test]
+    fn explain_pull_failure_leaves_the_code_untouched_for_other_cases() {
+        let err = explain_pull_failure(AppError::git(
+            "error: Your local changes to the following files would be overwritten by merge:\n\ttracked.txt\nPlease commit your changes or stash them before you merge.\nAborting",
+        ));
+        assert_eq!(err.code, "git_error");
+    }
+
+    #[test]
+    fn merge_git_branch_blocking_lands_real_conflicts_instead_of_erroring() {
+        let (origin_dir, clone_dir, branch) = sync_test_repo("merge-diverged");
+        let clone2_dir = clone_of(&origin_dir, "clone2-merge-diverged");
+        commit_file(&clone2_dir, "tracked.txt", "remote diverged change\n", "remote commit");
+        push_from(&clone2_dir, &branch);
+
+        commit_file(&clone_dir, "tracked.txt", "local diverged change\n", "local commit");
+        fetch_git_remote_blocking(clone_dir.to_str().unwrap()).unwrap();
+
+        let result = merge_git_branch_blocking(clone_dir.to_str().unwrap());
+        assert!(result.is_ok(), "a real conflict must be reported as Ok, not an error: {result:?}");
+
+        let repo = git2::Repository::open(&clone_dir).unwrap();
+        let index = repo.index().unwrap();
+        assert!(index.conflicts().unwrap().count() > 0, "the merge should have landed a real conflict");
+
+        std::fs::remove_dir_all(&clone_dir).ok();
+        std::fs::remove_dir_all(&clone2_dir).ok();
+        std::fs::remove_dir_all(&origin_dir).ok();
+    }
+
+    #[test]
+    fn merge_git_branch_blocking_propagates_a_real_failure_that_never_entered_a_merge_state() {
+        // No upstream configured at all — `@{upstream}` fails to resolve, so
+        // `git merge` errors out before ever starting a merge (repo.state()
+        // stays Clean). This must propagate as a real error, not be mistaken
+        // for "landed a conflict, go resolve it" the way a genuine conflict
+        // would be.
+        let dir = diff_test_repo("merge-no-upstream");
+
+        let result = merge_git_branch_blocking(dir.to_str().unwrap());
+        assert!(result.is_err(), "a real merge failure must propagate as an error");
+
+        let repo = git2::Repository::open(&dir).unwrap();
+        assert_eq!(repo.state(), git2::RepositoryState::Clean);
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn abort_git_merge_blocking_clears_a_conflicted_merge() {
+        let (origin_dir, clone_dir, branch) = sync_test_repo("merge-abort");
+        let clone2_dir = clone_of(&origin_dir, "clone2-merge-abort");
+        commit_file(&clone2_dir, "tracked.txt", "remote diverged change\n", "remote commit");
+        push_from(&clone2_dir, &branch);
+
+        commit_file(&clone_dir, "tracked.txt", "local diverged change\n", "local commit");
+        fetch_git_remote_blocking(clone_dir.to_str().unwrap()).unwrap();
+        merge_git_branch_blocking(clone_dir.to_str().unwrap()).unwrap();
+
+        let result = abort_git_merge_blocking(clone_dir.to_str().unwrap());
+        assert!(result.is_ok(), "{result:?}");
+
+        let repo = git2::Repository::open(&clone_dir).unwrap();
+        assert_eq!(repo.state(), git2::RepositoryState::Clean);
+
+        std::fs::remove_dir_all(&clone_dir).ok();
+        std::fs::remove_dir_all(&clone2_dir).ok();
+        std::fs::remove_dir_all(&origin_dir).ok();
+    }
+
+    #[test]
     fn explain_pull_failure_leaves_unrelated_errors_untouched() {
         let err = explain_pull_failure(AppError::git("fatal: unable to access 'https://example.invalid/': Could not resolve host"));
         assert!(err.message.contains("Could not resolve host"), "{}", err.message);
@@ -4530,7 +4695,7 @@ bbb222\u{1f}J. Smith, Jr.\u{1f}2024-01-01T00:00:00+00:00\u{1f}initial\u{1e}";
         // rather than AppError::git — the rewrite must apply regardless of
         // which code produced the error.
         let err = explain_pull_failure(AppError::ssh("fatal: Not possible to fast-forward, aborting."));
-        assert_eq!(err.code, "ssh_error");
+        assert_eq!(err.code, "git_diverged");
         assert!(err.message.to_lowercase().contains("diverged"), "{}", err.message);
     }
 

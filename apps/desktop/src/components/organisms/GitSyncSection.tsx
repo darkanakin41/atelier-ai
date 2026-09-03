@@ -1,9 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { parseError } from "@/lib/error";
-import { fetchGitRemote, pullGitBranch, pushGitBranch, readGitSyncStatus, type GitSyncStatus } from "@/lib/gitSync";
+import { isDivergedPullError, parseError } from "@/lib/error";
+import {
+  abortGitMerge,
+  fetchGitRemote,
+  mergeGitBranch,
+  pullGitBranch,
+  pushGitBranch,
+  readGitSyncStatus,
+  type GitSyncStatus,
+} from "@/lib/gitSync";
 import { Chip } from "@/components/atoms/Chip";
 import { Button } from "@/components/ui/button";
+import { ConflictResolutionPanel } from "@/components/organisms/ConflictResolutionPanel";
 
 type Props = {
   folder: string;
@@ -12,11 +21,16 @@ type Props = {
   onChanged?: () => void;
 };
 
-type Action = "push" | "pull" | "fetch" | null;
+type Action = "push" | "pull" | "fetch" | "merge" | "abort" | null;
 
 export function GitSyncSection({ folder, remoteHost, onChanged }: Props) {
   const [status, setStatus] = useState<GitSyncStatus | null>(null);
   const [busy, setBusy] = useState<Action>(null);
+  // Set when a pull fails because the branches have diverged (offers "Merge
+  // & resolve conflicts"), and while that merge's conflicts are being worked
+  // through in the shared ConflictResolutionPanel.
+  const [diverged, setDiverged] = useState(false);
+  const [resolvingConflicts, setResolvingConflicts] = useState(false);
   // Bumped on every folder/remoteHost change — an in-flight push/pull/fetch's
   // post-action refresh checks against this before writing state, so it
   // can't land another workspace's ahead/behind counts if the panel switches
@@ -48,11 +62,51 @@ export function GitSyncSection({ folder, remoteHost, onChanged }: Props) {
     const requestId = requestIdRef.current;
     try {
       await fn();
+      setDiverged(false);
       await loadStatus(requestId);
       onChanged?.();
     } catch (err) {
+      if (action === "pull" && isDivergedPullError(err)) setDiverged(true);
       toast.error(parseError(err));
       await loadStatus(requestId);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleMergeAndResolve = async () => {
+    if (busy) return;
+    setBusy("merge");
+    try {
+      await mergeGitBranch(folder, remoteHost);
+      setDiverged(false);
+      setResolvingConflicts(true);
+    } catch (err) {
+      toast.error(parseError(err));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleConflictsResolved = () => {
+    setResolvingConflicts(false);
+    loadStatus(requestIdRef.current);
+    onChanged?.();
+  };
+
+  const handleAbortMerge = async () => {
+    if (busy) return;
+    setBusy("abort");
+    try {
+      await abortGitMerge(folder, remoteHost);
+      setResolvingConflicts(false);
+      // The abort leaves the branch back in the same diverged state the
+      // "Merge & resolve conflicts" action was offered for — restore that
+      // banner rather than requiring another failed Pull to bring it back.
+      setDiverged(true);
+      await loadStatus(requestIdRef.current);
+    } catch (err) {
+      toast.error(parseError(err));
     } finally {
       setBusy(null);
     }
@@ -109,6 +163,17 @@ export function GitSyncSection({ folder, remoteHost, onChanged }: Props) {
           Fetch
         </Button>
       </div>
+      {diverged && !resolvingConflicts && (
+        <div className="flex flex-col gap-1.5 rounded border border-signal-amber/30 bg-signal-amber-glow p-2">
+          <p className="font-mono text-micro text-foreground">Your branch and the remote have diverged.</p>
+          <Button type="button" variant="secondary" size="sm" disabled={busy !== null} onClick={handleMergeAndResolve} className="self-start">
+            Merge &amp; resolve conflicts
+          </Button>
+        </div>
+      )}
+      {resolvingConflicts && (
+        <ConflictResolutionPanel folder={folder} remoteHost={remoteHost} onResolved={handleConflictsResolved} onAbort={handleAbortMerge} />
+      )}
     </div>
   );
 }

@@ -85,6 +85,8 @@ There is no backend service — every store persists locally via `tauri-plugin-s
 | `components/organisms/GitBranchList.tsx` | Branches section of `GitPanel`: lists local + remote-tracking branches (`listGitBranches`, backed by `list_git_branches`/`list_remote_git_branches`), highlights the current branch, and checks out a clicked branch (`checkoutGitBranch`, backed by `checkout_git_branch`/`checkout_remote_git_branch`), surfacing a failed checkout (e.g. a dirty-tree conflict) via a `sonner` toast. |
 | `components/organisms/GitCommitList.tsx` | Commits section of `GitPanel`: paginated commit log for the current branch (`readGitCommitLog`, backed by `read_git_commit_log`/`read_remote_git_commit_log`, 50 commits/page), loading the next page when scrolled near the bottom (`lib/scroll.ts`'s `isScrolledNearBottom`). Clicking a commit fetches its diff (`readGitCommitDiff`, backed by `read_git_commit_diff`/`read_remote_git_commit_diff`) and swaps in `CommitDiffView`. |
 | `components/organisms/GitWorktreeList.tsx` | Worktrees section of `GitPanel`: lists worktrees from `readGitRepoInfo`'s existing `GitWorktreeInfo[]` (no separate listing command), a path+branch create form (`createGitWorktree`, backed by `create_git_worktree`/`create_remote_git_worktree`), and a remove action per worktree gated by `useConfirm`'s confirmation dialog (`removeGitWorktree`, backed by `remove_git_worktree`/`remove_remote_git_worktree`). A dirty target worktree is refused server-side and surfaced via a `sonner` toast rather than force-removed. |
+| `components/organisms/GitSyncSection.tsx` | Sync section of `GitPanel`: push/pull/fetch (`pushGitBranch`/`pullGitBranch`/`fetchGitRemote`) plus ahead/behind status (`readGitSyncStatus`). Pull stays `--ff-only` (#435) and reports a diverged branch as the distinct `git_diverged` error code (`explain_pull_failure` in `workspace_tools.rs`, set on the `AppError` itself rather than matched by message text) rather than the generic `git_error`/`ssh_error`. A `git_diverged` failure surfaces a "Merge & resolve conflicts" action: `mergeGitBranch` runs a real (non-ff-only) merge that's allowed to land real conflicts (`merge_git_branch`/`merge_remote_git_branch`, which treat "landed real conflicts" as `Ok` by checking the index/`ls-files -u` rather than matching git's exit text), then renders `ConflictResolutionPanel` inline; `abortGitMerge` (`abort_git_merge`/`abort_remote_git_merge`, i.e. `git merge --abort`) backs the panel's `onAbort`. |
+| `components/organisms/ConflictResolutionPanel.tsx` | Shared, caller-agnostic pick-a-side conflict resolution UI (`commands/conflict_resolution.rs`'s `list_git_conflicts`/`list_remote_git_conflicts` + `resolve_git_conflict_hunk`/`resolve_remote_git_conflict_hunk`, via `lib/gitConflicts.ts`). Props are `folder`/`remoteHost` plus `onResolved`/`onAbort` callbacks — it knows nothing about which operation (merge, pull, rebase, cherry-pick) produced the conflict, so future rebase/cherry-pick callers can reuse it unchanged. Renders each conflicting file's hunks side-by-side (ours/theirs, via the `ConflictHunkRow` molecule); picking a side re-fetches the full conflict list (hunk ids are line offsets that shift once a file is edited, so ids aren't reused across an apply). A file the pick-a-side model can't represent (binary, or a delete/modify conflict with no ours/theirs content to choose between) is reported with its `reason` instead of hunks, offering `onAbort` rather than forcing a resolution. `onResolved` fires once no conflicts remain at all (including no unresolvable ones). |
 | `components/molecules/GitRepoBadge.tsx` | Branch + dirty-count badge for a project folder that's a git repo (`ProjectScreen`'s Folders section). Renders as a real `<button>`, not a plain span, once the folder backs a workspace: clicking it calls `lib/workspacePanelTab.ts`'s `revealWorkspacePanelTab(workspaceId, "git", folder)` — the same "reveal the panel on tab X" helper the preview pane's Globe button and command palette already use — and then `onOpenWorkspace`, so opening via the badge lands on the dedicated `git` tab, scoped to the clicked folder, instead of the default `tools` tab. |
 | `components/organisms/CommitDiffView.tsx` | Renders one commit's diff by reusing `DiffPanel`'s own building blocks — the `DiffFileListItem`/`DiffHunkList` molecules and `FileDiff` parsing (`lib/gitDiff.ts`) — rather than a second diff renderer, plus a back button to `GitCommitList`'s log view. |
 | `components/SessionPane.tsx` | Single pane: slim header (split right/down, fullscreen toggle, reset-with-confirm, export, close) + `Terminal`. A draggable + droppable leaf via `@dnd-kit/core`: dropping on another pane's edge (top/bottom/left/right) splits in that direction regardless of the target's current axis, dropping on its center swaps the two panes, and a live `PaneDropZone` overlay previews the landing zone (`lib/dropZone.ts` computes the zone, `lib/paneTree.ts`'s `dropLeaf` performs the tree mutation). |
@@ -140,6 +142,25 @@ into the PNG. Two things are load-bearing:
 | `src/lib.rs` | Tauri builder, plugin registration, PTY commands keyed by session id, reader threads. |
 | `Cargo.toml` | Rust deps. |
 | `capabilities/default.json` | Permissions granted to the main window. |
+
+Conflict resolution commands (`src/commands/conflict_resolution.rs`), backing `ConflictResolutionPanel`:
+
+- `list_git_conflicts(folder)` / `list_remote_git_conflicts(host, folder)` — list conflicting
+  files. Local reads conflicts off `git2`'s `Index::conflicts()`; remote structurally parses
+  `git ls-files -u` (mode/object/stage triples per path — stage 1/2/3 = ancestor/ours/theirs),
+  not a hand-rolled diff regex. A file with both an "ours" and a "theirs" index stage has its
+  working-tree content parsed for standard (optionally diff3) conflict markers into
+  `ConflictHunk { id, ours, theirs }`; a missing side (delete/modify), non-UTF8 content
+  (binary), or a resolvable-looking file with no markers left are all reported as
+  `resolvable: false` with a `reason` instead — the pick-a-side model can't represent them, so
+  nothing is force-resolved.
+- `resolve_git_conflict_hunk(folder, path, hunkId, side)` / `resolve_remote_git_conflict_hunk(host, folder, path, hunkId, side)`
+  — replace one hunk's marker block with the chosen side's content and rewrite the file (local:
+  `std::fs::write`; remote: `cat >` over SSH, mirroring `commands::remote_file`'s pattern).
+  Once a file has no conflict markers left, it's staged (local: `Index::add_path`; remote:
+  `git add`) and the call resolves `true`. A hunk `id` is the 0-based line index of its
+  `<<<<<<<` marker at read time — not stable across an edit — so `ConflictResolutionPanel`
+  re-fetches the full conflict list after every applied hunk rather than reusing stale ids.
 
 Account-detection commands (`src/commands/claude_account.rs`):
 
