@@ -17,3 +17,7 @@ export function isBinaryFileError(e: unknown): boolean {
 export function isNotFoundError(e: unknown): boolean {
   return hasErrorCode(e, "not_found");
 }
+
+export function isDivergedPullError(e: unknown): boolean {
+  return hasErrorCode(e, "git_diverged");
+}

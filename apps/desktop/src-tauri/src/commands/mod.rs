@@ -1,6 +1,7 @@
 pub mod agents;
 pub mod claude_account;
 pub mod claude_accounts;
+pub mod conflict_resolution;
 pub mod preview;
 pub mod file_watch;
 pub mod fs;

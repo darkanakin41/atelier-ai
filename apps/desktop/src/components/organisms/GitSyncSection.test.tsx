@@ -232,4 +232,72 @@ describe("GitSyncSection", () => {
     );
     expect(screen.getByTitle("3 commits behind upstream")).toBeInTheDocument();
   });
+
+  it("offers Merge & resolve conflicts after a diverged pull failure", async () => {
+    mockInvoke
+      .mockResolvedValueOnce(AHEAD_AND_BEHIND)
+      .mockRejectedValueOnce({ code: "git_diverged", message: "your branch and the remote have diverged" })
+      .mockResolvedValueOnce(AHEAD_AND_BEHIND);
+    render(<GitSyncSection folder="/repo" />);
+    await waitFor(() => expect(screen.getByTitle("3 commits behind upstream")).toBeInTheDocument());
+
+    await userEvent.click(screen.getByRole("button", { name: "Pull" }));
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "Merge & resolve conflicts" })).toBeInTheDocument());
+  });
+
+  it("does not offer Merge & resolve conflicts for a non-diverged pull failure", async () => {
+    mockInvoke
+      .mockResolvedValueOnce(AHEAD_AND_BEHIND)
+      .mockRejectedValueOnce({ code: "git_error", message: "auth failed" })
+      .mockResolvedValueOnce(AHEAD_AND_BEHIND);
+    render(<GitSyncSection folder="/repo" />);
+    await waitFor(() => expect(screen.getByTitle("3 commits behind upstream")).toBeInTheDocument());
+
+    await userEvent.click(screen.getByRole("button", { name: "Pull" }));
+
+    await waitFor(() => expect(mockToastError).toHaveBeenCalledWith("auth failed"));
+    expect(screen.queryByRole("button", { name: "Merge & resolve conflicts" })).not.toBeInTheDocument();
+  });
+
+  it("merges via merge_git_branch and opens the conflict resolution panel", async () => {
+    mockInvoke
+      .mockResolvedValueOnce(AHEAD_AND_BEHIND)
+      .mockRejectedValueOnce({ code: "git_diverged", message: "diverged" })
+      .mockResolvedValueOnce(AHEAD_AND_BEHIND)
+      .mockResolvedValueOnce(undefined) // merge_git_branch
+      .mockResolvedValueOnce([{ path: "a.txt", resolvable: true, reason: null, hunks: [{ id: "0", ours: "x", theirs: "y" }] }]); // list_git_conflicts
+    render(<GitSyncSection folder="/repo" />);
+    await waitFor(() => expect(screen.getByTitle("3 commits behind upstream")).toBeInTheDocument());
+    await userEvent.click(screen.getByRole("button", { name: "Pull" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Merge & resolve conflicts" })).toBeInTheDocument());
+
+    await userEvent.click(screen.getByRole("button", { name: "Merge & resolve conflicts" }));
+
+    await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith("merge_git_branch", { folder: "/repo" }));
+    await waitFor(() => expect(screen.getByText("a.txt")).toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: "Merge & resolve conflicts" })).not.toBeInTheDocument();
+  });
+
+  it("aborts the merge via abort_git_merge when Abort is clicked in the panel", async () => {
+    mockInvoke
+      .mockResolvedValueOnce(AHEAD_AND_BEHIND)
+      .mockRejectedValueOnce({ code: "git_diverged", message: "diverged" })
+      .mockResolvedValueOnce(AHEAD_AND_BEHIND)
+      .mockResolvedValueOnce(undefined) // merge_git_branch
+      .mockResolvedValueOnce([{ path: "b.bin", resolvable: false, reason: "binary conflict", hunks: [] }]) // list_git_conflicts
+      .mockResolvedValueOnce(undefined) // abort_git_merge
+      .mockResolvedValueOnce(AHEAD_AND_BEHIND); // read_git_sync_status refresh
+    render(<GitSyncSection folder="/repo" />);
+    await waitFor(() => expect(screen.getByTitle("3 commits behind upstream")).toBeInTheDocument());
+    await userEvent.click(screen.getByRole("button", { name: "Pull" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Merge & resolve conflicts" })).toBeInTheDocument());
+    await userEvent.click(screen.getByRole("button", { name: "Merge & resolve conflicts" }));
+    await waitFor(() => expect(screen.getByText("b.bin")).toBeInTheDocument());
+
+    await userEvent.click(screen.getByRole("button", { name: "Abort" }));
+
+    await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith("abort_git_merge", { folder: "/repo" }));
+    await waitFor(() => expect(screen.queryByText("b.bin")).not.toBeInTheDocument());
+  });
 });

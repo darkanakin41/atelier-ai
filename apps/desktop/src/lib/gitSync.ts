@@ -22,3 +22,15 @@ export function fetchGitRemote(folder: string, remoteHost?: string): Promise<voi
   const [cmd, args] = localOrRemote(remoteHost, "fetch_git_remote", "fetch_remote_git_remote", { folder });
   return invoke<void>(cmd, args);
 }
+
+/** A real (non-ff-only) merge, chosen by the user after a diverged pull — may land real
+ * conflicts in the index for `ConflictResolutionPanel` to resolve, rather than erroring. */
+export function mergeGitBranch(folder: string, remoteHost?: string): Promise<void> {
+  const [cmd, args] = localOrRemote(remoteHost, "merge_git_branch", "merge_remote_git_branch", { folder });
+  return invoke<void>(cmd, args);
+}
+
+export function abortGitMerge(folder: string, remoteHost?: string): Promise<void> {
+  const [cmd, args] = localOrRemote(remoteHost, "abort_git_merge", "abort_remote_git_merge", { folder });
+  return invoke<void>(cmd, args);
+}
