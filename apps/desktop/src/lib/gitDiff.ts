@@ -9,7 +9,7 @@ export type DiffLine = {
 
 export type DiffHunk = { header: string; lines: DiffLine[] };
 
-export type FileDiff = { path: string; status: string; hunks: DiffHunk[] };
+export type FileDiff = { path: string; status: string; hunks: DiffHunk[]; staged: boolean };
 
 export type DiffScope = "staged" | "unstaged" | "all";
 
@@ -33,4 +33,20 @@ export function readGitDiff(folder: string, scope: DiffScope = "all"): Promise<F
 
 export function readRemoteGitDiff(host: string, folder: string, scope: DiffScope = "all"): Promise<FileDiff[]> {
   return invoke<FileDiff[]>("read_remote_git_diff", { host, folder, scope });
+}
+
+export function stageGitFile(folder: string, path: string): Promise<void> {
+  return invoke<void>("stage_git_file", { folder, path });
+}
+
+export function unstageGitFile(folder: string, path: string): Promise<void> {
+  return invoke<void>("unstage_git_file", { folder, path });
+}
+
+export function stageRemoteGitFile(host: string, folder: string, path: string): Promise<void> {
+  return invoke<void>("stage_remote_git_file", { host, folder, path });
+}
+
+export function unstageRemoteGitFile(host: string, folder: string, path: string): Promise<void> {
+  return invoke<void>("unstage_remote_git_file", { host, folder, path });
 }

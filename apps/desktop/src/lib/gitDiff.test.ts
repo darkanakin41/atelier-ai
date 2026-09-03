@@ -3,7 +3,16 @@ import { describe, it, expect, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke }));
 
-import { computeDiffStat, readGitDiff, readRemoteGitDiff, type FileDiff } from "./gitDiff";
+import {
+  computeDiffStat,
+  readGitDiff,
+  readRemoteGitDiff,
+  stageGitFile,
+  unstageGitFile,
+  stageRemoteGitFile,
+  unstageRemoteGitFile,
+  type FileDiff,
+} from "./gitDiff";
 
 describe("gitDiff", () => {
   it("readGitDiff invokes read_git_diff with the folder and default 'all' scope", async () => {
@@ -35,10 +44,38 @@ describe("gitDiff", () => {
   });
 
   it("resolves the FileDiff[] the invoke call returns", async () => {
-    const files = [{ path: "a.txt", status: "M", hunks: [] }];
+    const files = [{ path: "a.txt", status: "M", hunks: [], staged: false }];
     mocks.invoke.mockResolvedValue(files);
     const result = await readGitDiff("/repo");
     expect(result).toEqual(files);
+  });
+
+  it("stageGitFile invokes stage_git_file with the folder and path", async () => {
+    mocks.invoke.mockResolvedValue(undefined);
+    await stageGitFile("/repo", "src/a.ts");
+    expect(mocks.invoke).toHaveBeenCalledWith("stage_git_file", { folder: "/repo", path: "src/a.ts" });
+  });
+
+  it("unstageGitFile invokes unstage_git_file with the folder and path", async () => {
+    mocks.invoke.mockResolvedValue(undefined);
+    await unstageGitFile("/repo", "src/a.ts");
+    expect(mocks.invoke).toHaveBeenCalledWith("unstage_git_file", { folder: "/repo", path: "src/a.ts" });
+  });
+
+  it("stageRemoteGitFile invokes stage_remote_git_file with host, folder, and path", async () => {
+    mocks.invoke.mockResolvedValue(undefined);
+    await stageRemoteGitFile("box1", "/repo", "src/a.ts");
+    expect(mocks.invoke).toHaveBeenCalledWith("stage_remote_git_file", { host: "box1", folder: "/repo", path: "src/a.ts" });
+  });
+
+  it("unstageRemoteGitFile invokes unstage_remote_git_file with host, folder, and path", async () => {
+    mocks.invoke.mockResolvedValue(undefined);
+    await unstageRemoteGitFile("box1", "/repo", "src/a.ts");
+    expect(mocks.invoke).toHaveBeenCalledWith("unstage_remote_git_file", {
+      host: "box1",
+      folder: "/repo",
+      path: "src/a.ts",
+    });
   });
 });
 
@@ -47,6 +84,7 @@ describe("computeDiffStat", () => {
     const file: FileDiff = {
       path: "a.txt",
       status: "M",
+      staged: false,
       hunks: [
         {
           header: "@@ -1,3 +1,3 @@",
@@ -67,7 +105,7 @@ describe("computeDiffStat", () => {
   });
 
   it("returns zero/zero for a file with no hunks (rename only)", () => {
-    const file: FileDiff = { path: "renamed.txt", status: "R", hunks: [] };
+    const file: FileDiff = { path: "renamed.txt", status: "R", hunks: [], staged: false };
     expect(computeDiffStat(file)).toEqual({ added: 0, removed: 0 });
   });
 
@@ -75,6 +113,7 @@ describe("computeDiffStat", () => {
     const file: FileDiff = {
       path: "a.txt",
       status: "M",
+      staged: false,
       hunks: [
         {
           header: "@@ -1,1 +1,1 @@",

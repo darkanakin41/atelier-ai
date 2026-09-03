@@ -1,7 +1,8 @@
-import { FileText } from "lucide-react";
+import { FileText, Minus, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { GitStatusChip } from "@/components/atoms/GitStatusChip";
 import { DiffStatCounts } from "@/components/atoms/DiffStatCounts";
+import { IconButton } from "@/components/atoms/IconButton";
 import { TruncatedText } from "@/components/atoms/TruncatedText";
 import { CONSOLE_ROW_DIVIDER, CONSOLE_ROW_TEXT } from "@/lib/consoleStyles";
 import { RowContextMenu } from "@/components/molecules/RowContextMenu";
@@ -14,35 +15,51 @@ type Props = {
   onOpenFile?: () => void;
   added?: number;
   removed?: number;
+  staged?: boolean;
+  onToggleStage?: () => void;
 };
 
-export function DiffFileListItem({ path, status, selected, onSelect, onOpenFile, added, removed }: Props) {
-  const button = (
-    <button
-      type="button"
-      onClick={(e) => {
-        if ((e.ctrlKey || e.metaKey) && onOpenFile) {
-          onOpenFile();
-          return;
-        }
-        onSelect();
-      }}
-      className={cn(
-        "flex h-full w-full items-center gap-2.5 px-3 py-2 text-left transition-colors hover:bg-surface-2 hover:text-foreground",
-        CONSOLE_ROW_TEXT,
-        CONSOLE_ROW_DIVIDER,
-        selected ? "bg-surface-2 text-foreground" : "text-muted-foreground",
+export function DiffFileListItem({ path, status, selected, onSelect, onOpenFile, added, removed, staged, onToggleStage }: Props) {
+  // The stage/unstage toggle is its own `<button>`, so it can't live inside
+  // the row's select `<button>` (nesting interactive elements is invalid
+  // HTML) — the divider lives on the wrapping div, while the select
+  // button keeps the row/selected/hover styling it always had.
+  const row = (
+    <div className={cn("flex h-full w-full items-center", CONSOLE_ROW_DIVIDER)}>
+      <button
+        type="button"
+        onClick={(e) => {
+          if ((e.ctrlKey || e.metaKey) && onOpenFile) {
+            onOpenFile();
+            return;
+          }
+          onSelect();
+        }}
+        className={cn(
+          "flex h-full min-w-0 flex-1 items-center gap-2.5 px-3 py-2 text-left transition-colors hover:bg-surface-2 hover:text-foreground",
+          CONSOLE_ROW_TEXT,
+          selected ? "bg-surface-2 text-foreground" : "text-muted-foreground",
+        )}
+      >
+        <GitStatusChip status={status} />
+        <TruncatedText value={path} className="min-w-0 flex-1 font-mono" />
+        <DiffStatCounts added={added ?? 0} removed={removed ?? 0} className="shrink-0" />
+      </button>
+      {onToggleStage && (
+        <IconButton
+          icon={staged ? Minus : Plus}
+          label={staged ? `Unstage ${path}` : `Stage ${path}`}
+          size="sm"
+          className="mr-1.5 shrink-0"
+          onClick={onToggleStage}
+        />
       )}
-    >
-      <GitStatusChip status={status} />
-      <TruncatedText value={path} className="min-w-0 flex-1 font-mono" />
-      <DiffStatCounts added={added ?? 0} removed={removed ?? 0} className="shrink-0" />
-    </button>
+    </div>
   );
 
   return (
     <RowContextMenu actions={onOpenFile ? [{ label: "Open file", icon: FileText, onClick: onOpenFile }] : undefined}>
-      {button}
+      {row}
     </RowContextMenu>
   );
 }

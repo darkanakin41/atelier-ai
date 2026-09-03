@@ -37,12 +37,13 @@ type Props = {
   refreshing?: boolean;
   onOpenFile?: (path: string) => void;
   selectRequest?: { path: string; token: number } | null;
+  onToggleStage?: (file: FileDiff) => void;
 };
 
 const SCOPE_OPTIONS = ["all", "staged", "unstaged"] as const;
 const SCOPE_LABELS: Record<DiffScope, string> = { all: "All", staged: "Staged", unstaged: "Unstaged" };
 
-export function DiffPanel({ files, status, error, scope, onScopeChange, updatedAt, onRefresh, refreshing = false, onOpenFile, selectRequest }: Props) {
+export function DiffPanel({ files, status, error, scope, onScopeChange, updatedAt, onRefresh, refreshing = false, onOpenFile, selectRequest, onToggleStage }: Props) {
   const list = files ?? [];
   const [selectedPath, setSelectedPath] = useState<string | null>(list[0]?.path ?? null);
   const [layout, setLayout] = useState<"unified" | "split">("unified");
@@ -181,6 +182,8 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
                   onOpenFile={onOpenFile ? () => onOpenFile(file.path) : undefined}
                   added={stat.added}
                   removed={stat.removed}
+                  staged={file.staged}
+                  onToggleStage={onToggleStage ? () => onToggleStage(file) : undefined}
                 />
               ))}
             </div>
