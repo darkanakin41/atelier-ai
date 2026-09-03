@@ -71,6 +71,25 @@ pub fn remote_path_arg(path: &str) -> String {
     }
 }
 
+/// Field/record separators shared by every `git log --pretty=format:...%x1e`
+/// remote command in this crate (commit log, commit graph, …) — `\x1f` between
+/// fields, `\x1e` between records. Never readable-text splitting/regex: a
+/// commit's author, subject, or ref names can contain arbitrary punctuation
+/// but never these control characters.
+pub const GIT_LOG_FIELD_SEP: char = '\u{1f}';
+pub const GIT_LOG_RECORD_SEP: char = '\u{1e}';
+
+/// Splits a `GIT_LOG_RECORD_SEP`-delimited blob of `git log` output into its
+/// records, each further split into up to `max_fields` `GIT_LOG_FIELD_SEP`-
+/// delimited fields. Shared by every remote `git log` parser in this crate —
+/// callers map the field slices into their own struct via `.next()`.
+pub fn split_git_log_records(text: &str, max_fields: usize) -> impl Iterator<Item = Vec<&str>> {
+    text.split(GIT_LOG_RECORD_SEP)
+        .map(|record| record.trim_matches('\n'))
+        .filter(|record| !record.is_empty())
+        .map(move |record| record.splitn(max_fields, GIT_LOG_FIELD_SEP).collect())
+}
+
 fn control_path_opt(control_path: &Path) -> String {
     format!("ControlPath={}", control_path.display())
 }

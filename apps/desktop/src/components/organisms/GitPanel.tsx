@@ -5,6 +5,7 @@ import { ConsoleCardHeader } from "@/components/atoms/ConsoleCardHeader";
 import { CollapsibleSection } from "@/components/molecules/CollapsibleSection";
 import { GitBranchList } from "@/components/organisms/GitBranchList";
 import { GitCommitList } from "@/components/organisms/GitCommitList";
+import { GitGraphSection } from "@/components/organisms/GitGraphSection";
 import { GitStashList } from "@/components/organisms/GitStashList";
 import { GitSyncSection } from "@/components/organisms/GitSyncSection";
 import { GitWorktreeList } from "@/components/organisms/GitWorktreeList";
@@ -81,6 +82,9 @@ export function GitPanel({ folder, remoteHost }: Props) {
         </CollapsibleSection>
         <CollapsibleSection title="Commits" defaultCollapsed>
           <GitCommitList folder={folder} remoteHost={remoteHost} />
+        </CollapsibleSection>
+        <CollapsibleSection title="Graph" defaultCollapsed>
+          <GitGraphSection folder={folder} remoteHost={remoteHost} />
         </CollapsibleSection>
         <CollapsibleSection title="Stash" defaultCollapsed>
           <GitStashList folder={folder} remoteHost={remoteHost} onChanged={refresh} />

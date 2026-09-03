@@ -246,6 +246,8 @@ pub fn run() {
             commands::workspace_tools::read_remote_git_commit_log,
             commands::workspace_tools::read_git_commit_diff,
             commands::workspace_tools::read_remote_git_commit_diff,
+            commands::git_graph::read_git_commit_graph,
+            commands::git_graph::read_remote_git_commit_graph,
             commands::workspace_tools::merge_git_branch,
             commands::workspace_tools::merge_remote_git_branch,
             commands::workspace_tools::abort_git_merge,
