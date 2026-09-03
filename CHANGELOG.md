@@ -1,3 +1,9 @@
+## [2.40.3](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.40.2...v2.40.3) (2026-09-03)
+
+### Documentation
+
+* **changelog:** sync v2.40.2 [skip ci] ([d55fea5](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/d55fea576a65924f62b35695626425b6b6436ffd))
+
 ## [2.40.2](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.40.1...v2.40.2) (2026-09-03)
 
 ### Documentation
