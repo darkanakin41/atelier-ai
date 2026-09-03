@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { readGitRepoInfo, type GitRepoInfo } from "@/lib/gitRepoInfo";
 import { Chip } from "@/components/atoms/Chip";
 import { ConsoleCardHeader } from "@/components/atoms/ConsoleCardHeader";
@@ -6,6 +6,7 @@ import { CollapsibleSection } from "@/components/molecules/CollapsibleSection";
 import { GitBranchList } from "@/components/organisms/GitBranchList";
 import { GitCommitList } from "@/components/organisms/GitCommitList";
 import { GitGraphSection } from "@/components/organisms/GitGraphSection";
+import { GitRebaseSection } from "@/components/organisms/GitRebaseSection";
 import { GitStashList } from "@/components/organisms/GitStashList";
 import { GitSyncSection } from "@/components/organisms/GitSyncSection";
 import { GitWorktreeList } from "@/components/organisms/GitWorktreeList";
@@ -34,12 +35,16 @@ export function GitPanel({ folder, remoteHost }: Props) {
   }, [folder, remoteHost]);
 
   // Re-read after a checkout or worktree create/remove so the always-visible
-  // branch chip and worktree count don't go stale after the panel's own actions.
-  const refresh = () => {
+  // branch chip and worktree count don't go stale after the panel's own
+  // actions. Memoized (stable across re-renders unless folder/remoteHost
+  // change) so a child that depends on this identity for correctness — e.g.
+  // GitRebaseSection's Continue handler — doesn't get an extra unwanted
+  // identity churn every time this component re-renders.
+  const refresh = useCallback(() => {
     readGitRepoInfo(folder, remoteHost)
       .then(setInfo)
       .catch(() => {});
-  };
+  }, [folder, remoteHost]);
 
   if (info === null) return null;
 
@@ -85,6 +90,9 @@ export function GitPanel({ folder, remoteHost }: Props) {
         </CollapsibleSection>
         <CollapsibleSection title="Graph" defaultCollapsed>
           <GitGraphSection folder={folder} remoteHost={remoteHost} />
+        </CollapsibleSection>
+        <CollapsibleSection title="Rebase" defaultCollapsed>
+          <GitRebaseSection folder={folder} remoteHost={remoteHost} onChanged={refresh} />
         </CollapsibleSection>
         <CollapsibleSection title="Stash" defaultCollapsed>
           <GitStashList folder={folder} remoteHost={remoteHost} onChanged={refresh} />
