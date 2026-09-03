@@ -1,3 +1,13 @@
+## [2.41.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.40.7...v2.41.0) (2026-09-03)
+
+### Features
+
+* **git:** commit graph visualization ([#436](https://gitlab.local.darkanakin41.com/project/atelier-ai/issues/436)) ([3525193](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/35251937cbbd0f85d06199c87eb0c054050d937f))
+
+### Documentation
+
+* **changelog:** sync v2.40.7 [skip ci] ([532a4d6](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/532a4d694563a8a9eb2adfcbdc867070f07f2f63))
+
 ## [2.40.7](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.40.6...v2.40.7) (2026-09-03)
 
 ### Documentation
