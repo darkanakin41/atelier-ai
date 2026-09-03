@@ -4,6 +4,9 @@ use serde::Serialize;
 use std::collections::HashSet;
 use std::path::Path;
 
+// Whole-file stage/unstage only (no hunk-level staging) — see FileDiff.staged
+// and stage_git_file/unstage_git_file below.
+
 // Local git status/diff run in-process via libgit2 (no `git` subprocess). On Windows
 // spawning git pops a console window — Git's PATH launcher re-spawns the real binary as
 // a grandchild that CREATE_NO_WINDOW can't reach. In-process reads sidestep that class
@@ -230,20 +233,29 @@ pub async fn read_remote_make_targets(host: String, folder: String) -> Result<Ve
         .map_err(AppError::io)?
 }
 
+// Splits one `git status --porcelain` line into its index (x) column,
+// worktree (y) column, and destination path — a rename's " -> " arrow is
+// resolved to the path on its right, matching `git status`'s own reporting.
+// Shared by `parse_git_status` (collapsed status char) and
+// `parse_remote_staged_paths` (index-only staged check), which each read a
+// different column of the same two-character prefix.
+fn parse_porcelain_line(line: &str) -> Option<(char, char, String)> {
+    if line.len() < 4 {
+        return None;
+    }
+    let x = line.as_bytes()[0] as char;
+    let y = line.as_bytes()[1] as char;
+    let path = line[3..].trim();
+    let file_path = path.find(" -> ").map(|pos| path[pos + 4..].to_string()).unwrap_or_else(|| path.to_string());
+    Some((x, y, file_path))
+}
+
 fn parse_git_status(output: &[u8]) -> std::collections::HashMap<String, String> {
     let mut map = std::collections::HashMap::new();
     for line in String::from_utf8_lossy(output).lines() {
-        if line.len() < 4 { continue; }
-        let x = &line[0..1];
-        let y = &line[1..2];
-        let path = line[3..].trim();
-        let file_path = if let Some(pos) = path.find(" -> ") {
-            path[pos + 4..].to_string()
-        } else {
-            path.to_string()
-        };
-        let status = if x != " " { x } else { y };
-        map.insert(file_path, status.to_string());
+        let Some((x, y, path)) = parse_porcelain_line(line) else { continue };
+        let status = if x != ' ' { x } else { y };
+        map.insert(path, status.to_string());
     }
     map
 }
@@ -271,24 +283,62 @@ fn status_char(s: git2::Status) -> Option<&'static str> {
     })
 }
 
-fn git_statuses(folder: &str) -> Result<std::collections::HashMap<String, String>, git2::Error> {
+// Whether a git2 status bitset has any change staged to the index — used to
+// tell a "staged" file apart from a merely-changed one in the "all" diff
+// scope, where both are mixed together.
+fn index_staged(s: git2::Status) -> bool {
+    use git2::Status as S;
+    s.intersects(S::INDEX_NEW | S::INDEX_MODIFIED | S::INDEX_DELETED | S::INDEX_RENAMED | S::INDEX_TYPECHANGE)
+}
+
+// A single libgit2 status scan's results — `git_repo_info_blocking`'s dirty
+// count, `read_git_status`'s status map, and `read_git_diff_blocking`'s
+// per-file `staged` flag all used to run this same scan separately; a repo
+// with a large untracked tree paid for the `recurse_untracked_dirs` walk
+// twice per diff refresh.
+#[derive(Default)]
+struct GitStatusScan {
+    by_path: std::collections::HashMap<String, (String, bool)>,
+    // Count of changed entries as libgit2 itself enumerates them (one per
+    // rename, not two) — kept separate from `by_path.len()` because a
+    // rename is indexed under *two* keys there (see below), which would
+    // otherwise double-count it.
+    count: usize,
+}
+
+fn git_statuses(folder: &str) -> Result<GitStatusScan, git2::Error> {
     let repo = git2::Repository::discover(folder)?;
     let mut opts = git2::StatusOptions::new();
     opts.include_untracked(true)
         .recurse_untracked_dirs(true)
         .renames_head_to_index(true)
         .renames_index_to_workdir(true);
-    let mut map = std::collections::HashMap::new();
+    let mut by_path = std::collections::HashMap::new();
+    let mut count = 0;
     for entry in repo.statuses(Some(&mut opts))?.iter() {
-        if let (Some(path), Some(c)) = (entry.path(), status_char(entry.status())) {
-            map.insert(path.to_string(), c.to_string());
+        let Some(c) = status_char(entry.status()) else { continue };
+        count += 1;
+        let staged = index_staged(entry.status());
+        let value = (c.to_string(), staged);
+        // `StatusEntry::path()` resolves to a rename's *old* path (git2 reads
+        // `head_to_index`'s `old_file` when present) — but the diff-based
+        // FileDiff list this feeds into keys a rename by its *new* path, so
+        // without also indexing the new path here, that row's status/staged
+        // lookup would silently miss and fall back to a default.
+        if let Some(path) = entry.path() {
+            by_path.insert(path.to_string(), value.clone());
+        }
+        if let Some(new_path) = entry.head_to_index().and_then(|d| d.new_file().path()).and_then(|p| p.to_str()) {
+            by_path.insert(new_path.to_string(), value);
         }
     }
-    Ok(map)
+    Ok(GitStatusScan { by_path, count })
 }
 
 fn read_git_status_blocking(folder: &str) -> std::collections::HashMap<String, String> {
-    git_statuses(folder).unwrap_or_default()
+    git_statuses(folder)
+        .map(|scan| scan.by_path.into_iter().map(|(path, (status, _staged))| (path, status)).collect())
+        .unwrap_or_default()
 }
 
 #[tauri::command]
@@ -355,7 +405,7 @@ fn git_repo_info_blocking(folder: &str) -> GitRepoInfo {
         return GitRepoInfo::default();
     };
     let branch = repo_branch(&repo);
-    let dirty_count = git_statuses(folder).map(|m| m.len()).unwrap_or(0);
+    let dirty_count = git_statuses(folder).map(|scan| scan.count).unwrap_or(0);
     let worktrees = git_worktrees(&repo, Path::new(folder));
     GitRepoInfo { is_repo: true, branch, dirty_count, worktrees }
 }
@@ -1217,6 +1267,7 @@ pub struct FileDiff {
     pub path: String,
     pub status: String,
     pub hunks: Vec<DiffHunk>,
+    pub staged: bool,
 }
 
 // Parses `git diff --no-color -U3` unified-diff text into the same FileDiff
@@ -1251,7 +1302,7 @@ pub fn parse_git_diff_text(text: &str) -> Vec<FileDiff> {
                 files.push(f);
             }
             let path = rest.split(" b/").last().unwrap_or(rest).to_string();
-            current = Some(FileDiff { path, status: "M".to_string(), hunks: vec![] });
+            current = Some(FileDiff { path, status: "M".to_string(), hunks: vec![], staged: false });
         } else if let Some(f) = current.as_mut() {
             if line.starts_with("new file mode") {
                 f.status = "A".to_string();
@@ -1315,7 +1366,7 @@ fn diff_to_file_diffs(diff: &git2::Diff, status_for: impl Fn(&git2::DiffDelta, &
                 .map(|p| p.to_string_lossy().to_string())
                 .unwrap_or_default();
             let status = status_for(&delta, &path);
-            files.borrow_mut().push(FileDiff { path, status, hunks: vec![] });
+            files.borrow_mut().push(FileDiff { path, status, hunks: vec![], staged: false });
             true
         },
         None,
@@ -1352,7 +1403,7 @@ fn head_tree(repo: &git2::Repository) -> Option<git2::Tree<'_>> {
 
 fn read_git_diff_blocking(folder: &str, scope: &str) -> Vec<FileDiff> {
     let Ok(repo) = git2::Repository::discover(folder) else { return vec![] };
-    let statuses = git_statuses(folder).unwrap_or_default();
+    let statuses = git_statuses(folder).unwrap_or_default().by_path;
     let tree = head_tree(&repo);
     let mut opts = git2::DiffOptions::new();
     // include_untracked alone lists new files with no hunks; show_untracked_content
@@ -1366,8 +1417,27 @@ fn read_git_diff_blocking(folder: &str, scope: &str) -> Vec<FileDiff> {
         "unstaged" => repo.diff_index_to_workdir(None, Some(&mut opts)),
         _ => repo.diff_tree_to_workdir_with_index(tree.as_ref(), Some(&mut opts)),
     };
-    let Ok(diff) = diff else { return vec![] };
-    diff_to_file_diffs(&diff, |_delta, path| statuses.get(path).cloned().unwrap_or_else(|| "M".to_string()))
+    let Ok(mut diff) = diff else { return vec![] };
+    if scope != "staged" && scope != "unstaged" {
+        // `statuses` (below) always collapses a staged rename into one entry
+        // via `renames_head_to_index` — without also detecting renames here,
+        // this diff would instead carry the rename as two unmatched rows (a
+        // deletion at the old path, an addition at the new one), and the old
+        // path's row would silently fall out of `statuses` and its `staged`
+        // flag, since `statuses` never emits an entry for it.
+        let mut find_opts = git2::DiffFindOptions::new();
+        find_opts.renames(true);
+        let _ = diff.find_similar(Some(&mut find_opts));
+    }
+    let mut files = diff_to_file_diffs(&diff, |_delta, path| {
+        statuses.get(path).map(|(c, _)| c.clone()).unwrap_or_else(|| "M".to_string())
+    });
+    match scope {
+        "staged" => files.iter_mut().for_each(|f| f.staged = true),
+        "unstaged" => {}
+        _ => files.iter_mut().for_each(|f| f.staged = statuses.get(&f.path).is_some_and(|(_, staged)| *staged)),
+    }
+    files
 }
 
 #[tauri::command]
@@ -1474,19 +1544,63 @@ fn parse_untracked_blocks(text: &str) -> Vec<FileDiff> {
         } else {
             vec![DiffHunk { header: format!("@@ -0,0 +1,{} @@", lines.len()), lines }]
         };
-        files.push(FileDiff { path: path.to_string(), status: "?".to_string(), hunks });
+        files.push(FileDiff { path: path.to_string(), status: "?".to_string(), hunks, staged: false });
     }
     files
 }
 
+// Porcelain's index (first) column, matching parse_git_status's `x` — staged
+// if it's neither blank (no index change) nor `?` (untracked).
+fn parse_remote_staged_paths(output: &[u8]) -> HashSet<String> {
+    String::from_utf8_lossy(output)
+        .lines()
+        .filter_map(parse_porcelain_line)
+        .filter(|(x, _, _)| *x != ' ' && *x != '?')
+        .map(|(_, _, path)| path)
+        .collect()
+}
+
+// Marks where the "all"-scope combined command's porcelain status output
+// starts, after the diff text — chosen to match `parse_untracked_blocks`'s
+// existing marker style below.
+const ATELIER_STATUS_MARKER: &str = "===ATELIER_STATUS===";
+
+// The "all" scope needs both the diff text and which of its paths are staged
+// (`git diff`'s tree-to-workdir comparison doesn't distinguish index from
+// worktree changes) — bundled into one remote shell round trip rather than
+// two, since `WorkspacePanel` polls this on a timer for a remote workspace.
+fn build_remote_diff_and_status_command(folder: &str) -> String {
+    let safe = remote_path_arg(folder);
+    let diff_cmd = build_remote_diff_command(folder, "all");
+    let script = format!("{diff_cmd}; printf '\\n{ATELIER_STATUS_MARKER}\\n'; git -C {safe} status --porcelain");
+    format!("bash -c {}", shell_quote(&script))
+}
+
+fn remote_diff_and_staged_paths(host: &str, folder: &str) -> Result<(String, HashSet<String>), AppError> {
+    let output = ssh_exec(host, &build_remote_diff_and_status_command(folder)).output().map_err(AppError::io)?;
+    check_ssh_output(&output).map_err(AppError::ssh)?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    let (diff_text, status_text) = text.split_once(&format!("{ATELIER_STATUS_MARKER}\n")).unwrap_or((&text, ""));
+    Ok((diff_text.to_string(), parse_remote_staged_paths(status_text.as_bytes())))
+}
+
 fn read_remote_git_diff_inner(host: &str, folder: &str, scope: &str) -> Result<Vec<FileDiff>, AppError> {
-    let diff_text = remote_diff_text(host, folder, scope)?;
+    let (diff_text, staged_paths) = if scope == "all" {
+        remote_diff_and_staged_paths(host, folder)?
+    } else {
+        (remote_diff_text(host, folder, scope)?, HashSet::new())
+    };
     let mut files = parse_git_diff_text(&diff_text);
     // Degrade rather than fail outright: an untracked-listing error (e.g. no
     // `bash` on the remote) shouldn't wipe out the tracked diff that already
     // fetched successfully above.
     if scope != "staged" {
         files.extend(remote_untracked_files(host, folder).unwrap_or_default());
+    }
+    match scope {
+        "staged" => files.iter_mut().for_each(|f| f.staged = true),
+        "unstaged" => {}
+        _ => files.iter_mut().for_each(|f| f.staged = staged_paths.contains(&f.path)),
     }
     Ok(files)
 }
@@ -1498,6 +1612,79 @@ pub async fn read_remote_git_diff(host: String, folder: String, scope: Option<St
     })
     .await
     .map_err(AppError::io)?
+}
+
+// Stages `path` (relative to the repo root) as `git add` would: an existing
+// working-tree file is added, a locally-deleted-but-still-tracked one is
+// removed from the index — `Index::add_path` errors on a missing file, so the
+// two cases can't share one call.
+fn stage_git_file_blocking(folder: &str, path: &str) -> Result<(), AppError> {
+    let repo = git2::Repository::discover(folder)?;
+    let mut index = repo.index()?;
+    let workdir = repo.workdir().map(Path::to_path_buf).unwrap_or_else(|| Path::new(folder).to_path_buf());
+    if workdir.join(path).exists() {
+        index.add_path(Path::new(path))?;
+    } else {
+        index.remove_path(Path::new(path))?;
+    }
+    index.write()?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn stage_git_file(folder: String, path: String) -> Result<(), AppError> {
+    tauri::async_runtime::spawn_blocking(move || stage_git_file_blocking(&folder, &path))
+        .await
+        .map_err(AppError::io)?
+}
+
+// Unstages `path` as `git restore --staged` would: resets the index entry
+// back to HEAD's (an unborn branch has no HEAD, so a new file's index entry
+// is simply dropped, matching git's own behavior).
+fn unstage_git_file_blocking(folder: &str, path: &str) -> Result<(), AppError> {
+    let repo = git2::Repository::discover(folder)?;
+    let head = repo.head().ok().and_then(|h| h.peel(git2::ObjectType::Commit).ok());
+    repo.reset_default(head.as_ref(), [path])?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn unstage_git_file(folder: String, path: String) -> Result<(), AppError> {
+    tauri::async_runtime::spawn_blocking(move || unstage_git_file_blocking(&folder, &path))
+        .await
+        .map_err(AppError::io)?
+}
+
+fn build_stage_remote_git_file_command(folder: &str, path: &str) -> String {
+    format!("git -C {} add --end-of-options {}", remote_path_arg(folder), shell_quote(path))
+}
+
+fn stage_remote_git_file_inner(host: &str, folder: &str, path: &str) -> Result<(), AppError> {
+    let output = ssh_exec(host, &build_stage_remote_git_file_command(folder, path)).output().map_err(AppError::io)?;
+    check_ssh_output(&output).map_err(AppError::ssh)
+}
+
+#[tauri::command]
+pub async fn stage_remote_git_file(host: String, folder: String, path: String) -> Result<(), AppError> {
+    tauri::async_runtime::spawn_blocking(move || stage_remote_git_file_inner(&host, &folder, &path))
+        .await
+        .map_err(AppError::io)?
+}
+
+fn build_unstage_remote_git_file_command(folder: &str, path: &str) -> String {
+    format!("git -C {} restore --staged --end-of-options {}", remote_path_arg(folder), shell_quote(path))
+}
+
+fn unstage_remote_git_file_inner(host: &str, folder: &str, path: &str) -> Result<(), AppError> {
+    let output = ssh_exec(host, &build_unstage_remote_git_file_command(folder, path)).output().map_err(AppError::io)?;
+    check_ssh_output(&output).map_err(AppError::ssh)
+}
+
+#[tauri::command]
+pub async fn unstage_remote_git_file(host: String, folder: String, path: String) -> Result<(), AppError> {
+    tauri::async_runtime::spawn_blocking(move || unstage_remote_git_file_inner(&host, &folder, &path))
+        .await
+        .map_err(AppError::io)?
 }
 
 #[cfg(test)]
@@ -1896,6 +2083,20 @@ rename to new_name.txt
     }
 
     #[test]
+    fn repo_info_counts_a_staged_rename_once_not_twice() {
+        // git_statuses indexes a rename under both its old and new path (so
+        // the diff pipeline's new-path lookups succeed) — dirty_count must
+        // not double-count it as a result.
+        let dir = diff_test_repo("repo-info-dirty-rename");
+        std::fs::rename(dir.join("tracked.txt"), dir.join("renamed.txt")).unwrap();
+        stage_git_file_blocking(dir.to_str().unwrap(), "tracked.txt").unwrap();
+        stage_git_file_blocking(dir.to_str().unwrap(), "renamed.txt").unwrap();
+        let info = git_repo_info_blocking(dir.to_str().unwrap());
+        assert_eq!(info.dirty_count, 1);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
     fn repo_info_lists_linked_worktrees_excluding_self() {
         let dir = diff_test_repo("repo-info-worktrees");
         let wt_dir = dir.parent().unwrap().join(format!("{}-wt", dir.file_name().unwrap().to_str().unwrap()));
@@ -1963,6 +2164,203 @@ rename to new_name.txt
         // Only covers the error path: an unreachable SSH host yields Err.
         // SSH command construction is not asserted here.
         let result = read_remote_git_diff_inner("nonexistent-host-for-test", "/tmp", "all");
+        assert!(result.is_err());
+    }
+
+    fn is_staged(folder: &str, path: &str) -> bool {
+        git_statuses(folder).unwrap_or_default().by_path.get(path).is_some_and(|(_, staged)| *staged)
+    }
+
+    #[test]
+    fn stage_git_file_moves_a_modified_file_into_the_index() {
+        let dir = diff_test_repo("stage-modified");
+        std::fs::write(dir.join("tracked.txt"), "changed\n").unwrap();
+
+        stage_git_file_blocking(dir.to_str().unwrap(), "tracked.txt").unwrap();
+
+        assert!(is_staged(dir.to_str().unwrap(), "tracked.txt"));
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn stage_git_file_stages_an_untracked_file() {
+        let dir = diff_test_repo("stage-untracked");
+        std::fs::write(dir.join("new_file.txt"), "brand new\n").unwrap();
+
+        stage_git_file_blocking(dir.to_str().unwrap(), "new_file.txt").unwrap();
+
+        assert!(is_staged(dir.to_str().unwrap(), "new_file.txt"));
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn stage_git_file_stages_a_locally_deleted_file() {
+        let dir = diff_test_repo("stage-deleted");
+        std::fs::remove_file(dir.join("tracked.txt")).unwrap();
+
+        stage_git_file_blocking(dir.to_str().unwrap(), "tracked.txt").unwrap();
+
+        assert!(is_staged(dir.to_str().unwrap(), "tracked.txt"));
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn unstage_git_file_moves_a_staged_change_back_to_the_worktree() {
+        let dir = diff_test_repo("unstage-modified");
+        std::fs::write(dir.join("tracked.txt"), "changed\n").unwrap();
+        stage_git_file_blocking(dir.to_str().unwrap(), "tracked.txt").unwrap();
+        assert!(is_staged(dir.to_str().unwrap(), "tracked.txt"));
+
+        unstage_git_file_blocking(dir.to_str().unwrap(), "tracked.txt").unwrap();
+
+        assert!(!is_staged(dir.to_str().unwrap(), "tracked.txt"));
+        let diffs = read_git_diff_blocking(dir.to_str().unwrap(), "unstaged");
+        assert!(diffs.iter().any(|f| f.path == "tracked.txt"));
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn unstage_git_file_drops_a_staged_new_file_from_the_index() {
+        let dir = diff_test_repo("unstage-new");
+        std::fs::write(dir.join("new_file.txt"), "brand new\n").unwrap();
+        stage_git_file_blocking(dir.to_str().unwrap(), "new_file.txt").unwrap();
+        assert!(is_staged(dir.to_str().unwrap(), "new_file.txt"));
+
+        unstage_git_file_blocking(dir.to_str().unwrap(), "new_file.txt").unwrap();
+
+        assert!(!is_staged(dir.to_str().unwrap(), "new_file.txt"));
+        let diffs = read_git_diff_blocking(dir.to_str().unwrap(), "all");
+        let entry = diffs.iter().find(|f| f.path == "new_file.txt").unwrap();
+        assert_eq!(entry.status, "?");
+        assert!(!entry.staged);
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn read_git_diff_all_scope_marks_staged_and_unstaged_files() {
+        let dir = diff_test_repo("all-scope-staged-flag");
+        std::fs::write(dir.join("tracked.txt"), "staged change\n").unwrap();
+        stage_git_file_blocking(dir.to_str().unwrap(), "tracked.txt").unwrap();
+        std::fs::write(dir.join("untracked.txt"), "not staged\n").unwrap();
+
+        let diffs = read_git_diff_blocking(dir.to_str().unwrap(), "all");
+        let staged_entry = diffs.iter().find(|f| f.path == "tracked.txt").unwrap();
+        assert!(staged_entry.staged);
+        let unstaged_entry = diffs.iter().find(|f| f.path == "untracked.txt").unwrap();
+        assert!(!unstaged_entry.staged);
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn read_git_diff_staged_scope_marks_every_file_staged() {
+        let dir = diff_test_repo("staged-scope-flag");
+        std::fs::write(dir.join("tracked.txt"), "staged change\n").unwrap();
+        stage_git_file_blocking(dir.to_str().unwrap(), "tracked.txt").unwrap();
+
+        let diffs = read_git_diff_blocking(dir.to_str().unwrap(), "staged");
+        assert!(diffs.iter().all(|f| f.staged));
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn read_git_diff_all_scope_collapses_a_staged_rename_into_one_correctly_staged_row() {
+        // Without rename detection on the "all" diff, a staged rename would
+        // otherwise show up as two rows (old path deleted, new path added)
+        // that disagree with the rename-collapsing status scan — leaving the
+        // old path's row stuck showing an inert "Stage" toggle.
+        let dir = diff_test_repo("all-scope-staged-rename");
+        std::fs::rename(dir.join("tracked.txt"), dir.join("renamed.txt")).unwrap();
+        stage_git_file_blocking(dir.to_str().unwrap(), "tracked.txt").unwrap();
+        stage_git_file_blocking(dir.to_str().unwrap(), "renamed.txt").unwrap();
+
+        let diffs = read_git_diff_blocking(dir.to_str().unwrap(), "all");
+        assert!(!diffs.iter().any(|f| f.path == "tracked.txt"));
+        let entry = diffs.iter().find(|f| f.path == "renamed.txt").unwrap();
+        assert_eq!(entry.status, "R");
+        assert!(entry.staged);
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn stage_git_file_blocking_errors_on_a_non_repo() {
+        let dir = std::env::temp_dir().join(format!(
+            "atelier-stage-non-repo-{}-{:?}",
+            std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let result = stage_git_file_blocking(dir.to_str().unwrap(), "nope.txt");
+        assert!(result.is_err());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn remote_parse_staged_paths_excludes_untracked_and_unmodified() {
+        let out = b" M src/a.rs\nA  src/b.rs\n?? new.txt\nR  old.txt -> renamed.txt\n";
+        let staged = parse_remote_staged_paths(out);
+        assert!(!staged.contains("src/a.rs"));
+        assert!(staged.contains("src/b.rs"));
+        assert!(!staged.contains("new.txt"));
+        assert!(staged.contains("renamed.txt"));
+    }
+
+    #[test]
+    fn stage_remote_git_file_inner_returns_err_for_unreachable_host() {
+        let result = stage_remote_git_file_inner("nonexistent-host-for-test", "/tmp", "a.txt");
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn unstage_remote_git_file_inner_returns_err_for_unreachable_host() {
+        let result = unstage_remote_git_file_inner("nonexistent-host-for-test", "/tmp", "a.txt");
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn build_stage_remote_git_file_command_quotes_the_path_and_guards_a_leading_dash() {
+        let cmd = build_stage_remote_git_file_command("/home/user/project", "-weird.txt");
+        assert_eq!(cmd, "git -C '/home/user/project' add --end-of-options '-weird.txt'");
+    }
+
+    #[test]
+    fn build_unstage_remote_git_file_command_quotes_the_path() {
+        let cmd = build_unstage_remote_git_file_command("/home/user/project", "src/a.rs");
+        assert_eq!(cmd, "git -C '/home/user/project' restore --staged --end-of-options 'src/a.rs'");
+    }
+
+    #[test]
+    fn build_stage_remote_git_file_command_escapes_a_single_quote_in_the_path() {
+        let cmd = build_stage_remote_git_file_command("/repo", "it's.txt");
+        assert_eq!(cmd, "git -C '/repo' add --end-of-options 'it'\\''s.txt'");
+    }
+
+    #[test]
+    fn parse_porcelain_line_splits_index_worktree_and_path() {
+        assert_eq!(parse_porcelain_line(" M src/a.rs"), Some((' ', 'M', "src/a.rs".to_string())));
+        assert_eq!(parse_porcelain_line("A  src/b.rs"), Some(('A', ' ', "src/b.rs".to_string())));
+        assert_eq!(parse_porcelain_line("R  old.txt -> renamed.txt"), Some(('R', ' ', "renamed.txt".to_string())));
+        assert_eq!(parse_porcelain_line("xx"), None);
+    }
+
+    #[test]
+    fn build_remote_diff_and_status_command_embeds_the_all_scope_diff_and_appends_a_status_marker() {
+        let cmd = build_remote_diff_and_status_command("/repo");
+        assert!(cmd.contains("rev-parse -q --verify HEAD"));
+        assert!(cmd.contains(ATELIER_STATUS_MARKER));
+        assert!(cmd.contains("status --porcelain"));
+    }
+
+    #[test]
+    fn remote_diff_and_staged_paths_returns_err_for_unreachable_host() {
+        let result = remote_diff_and_staged_paths("nonexistent-host-for-test", "/tmp");
         assert!(result.is_err());
     }
 

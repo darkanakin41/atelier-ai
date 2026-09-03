@@ -215,10 +215,15 @@ vi.mock("@/components/atoms/ErrorBoundary", () => ({
 const { mockToastError } = vi.hoisted(() => ({ mockToastError: vi.fn() }));
 vi.mock("sonner", () => ({ toast: { error: mockToastError, success: vi.fn() } }));
 
-const { mockReadGitDiff, mockReadRemoteGitDiff } = vi.hoisted(() => ({
-  mockReadGitDiff: vi.fn().mockResolvedValue([]),
-  mockReadRemoteGitDiff: vi.fn().mockResolvedValue([]),
-}));
+const { mockReadGitDiff, mockReadRemoteGitDiff, mockStageGitFile, mockUnstageGitFile, mockStageRemoteGitFile, mockUnstageRemoteGitFile } =
+  vi.hoisted(() => ({
+    mockReadGitDiff: vi.fn().mockResolvedValue([]),
+    mockReadRemoteGitDiff: vi.fn().mockResolvedValue([]),
+    mockStageGitFile: vi.fn().mockResolvedValue(undefined),
+    mockUnstageGitFile: vi.fn().mockResolvedValue(undefined),
+    mockStageRemoteGitFile: vi.fn().mockResolvedValue(undefined),
+    mockUnstageRemoteGitFile: vi.fn().mockResolvedValue(undefined),
+  }));
 
 vi.mock("@/lib/gitDiff", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/gitDiff")>();
@@ -226,6 +231,10 @@ vi.mock("@/lib/gitDiff", async (importOriginal) => {
     ...actual,
     readGitDiff: mockReadGitDiff,
     readRemoteGitDiff: mockReadRemoteGitDiff,
+    stageGitFile: mockStageGitFile,
+    unstageGitFile: mockUnstageGitFile,
+    stageRemoteGitFile: mockStageRemoteGitFile,
+    unstageRemoteGitFile: mockUnstageRemoteGitFile,
   };
 });
 
@@ -265,6 +274,14 @@ beforeEach(() => {
   mockReadGitDiff.mockResolvedValue([]);
   mockReadRemoteGitDiff.mockReset();
   mockReadRemoteGitDiff.mockResolvedValue([]);
+  mockStageGitFile.mockReset();
+  mockStageGitFile.mockResolvedValue(undefined);
+  mockUnstageGitFile.mockReset();
+  mockUnstageGitFile.mockResolvedValue(undefined);
+  mockStageRemoteGitFile.mockReset();
+  mockStageRemoteGitFile.mockResolvedValue(undefined);
+  mockUnstageRemoteGitFile.mockReset();
+  mockUnstageRemoteGitFile.mockResolvedValue(undefined);
   mockToastError.mockClear();
   mockOpenPreviewPane.mockClear();
   mockPreviewUrls.current = {};
@@ -856,6 +873,78 @@ describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
     });
 
     expect(mockReadGitDiff).toHaveBeenCalledWith("/home/user/project", "all");
+  });
+
+  it("stages an unstaged file via the toggle, then refetches the diff and git status", async () => {
+    mockReadGitDiff.mockResolvedValue([{ path: "src/a.rs", status: "M", hunks: [], staged: false }]);
+    renderPanel();
+    fireEvent.click(screen.getByRole("tab", { name: /^diff$/i }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    mockReadGitDiff.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Stage src/a.rs" }));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(mockStageGitFile).toHaveBeenCalledWith("/home/user/project", "src/a.rs");
+    expect(mockUnstageGitFile).not.toHaveBeenCalled();
+    expect(mockReadGitDiff).toHaveBeenCalled();
+  });
+
+  it("unstages a staged file via the toggle", async () => {
+    mockReadGitDiff.mockResolvedValue([{ path: "src/a.rs", status: "M", hunks: [], staged: true }]);
+    renderPanel();
+    fireEvent.click(screen.getByRole("tab", { name: /^diff$/i }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Unstage src/a.rs" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(mockUnstageGitFile).toHaveBeenCalledWith("/home/user/project", "src/a.rs");
+    expect(mockStageGitFile).not.toHaveBeenCalled();
+  });
+
+  it("stages a file on a remote workspace via stage_remote_git_file", async () => {
+    mockReadRemoteGitDiff.mockResolvedValue([{ path: "src/a.rs", status: "M", hunks: [], staged: false }]);
+    renderPanel({ remoteHost: "myserver" });
+    fireEvent.click(screen.getByRole("tab", { name: /^diff$/i }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Stage src/a.rs" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(mockStageRemoteGitFile).toHaveBeenCalledWith("myserver", "/home/user/project", "src/a.rs");
+    expect(mockStageGitFile).not.toHaveBeenCalled();
+  });
+
+  it("shows a toast and does not refetch when staging fails", async () => {
+    mockReadGitDiff.mockResolvedValue([{ path: "src/a.rs", status: "M", hunks: [], staged: false }]);
+    mockStageGitFile.mockRejectedValue(new Error("boom"));
+    renderPanel();
+    fireEvent.click(screen.getByRole("tab", { name: /^diff$/i }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Stage src/a.rs" }));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(mockToastError).toHaveBeenCalled();
   });
 
   it("selects the newly requested file even when Show-diff is invoked twice in quick succession", async () => {

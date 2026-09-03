@@ -41,7 +41,7 @@ beforeEach(() => {
 const files: FileDiff[] = [
   {
     path: "src/a.rs",
-    status: "M",
+    status: "M", staged: false,
     hunks: [
       {
         header: "@@ -1,2 +1,2 @@",
@@ -52,7 +52,7 @@ const files: FileDiff[] = [
       },
     ],
   },
-  { path: "src/b.rs", status: "A", hunks: [{ header: "@@ -0,0 +1,1 @@", lines: [{ origin: "+", content: "hi", oldLineno: null, newLineno: 1 }] }] },
+  { path: "src/b.rs", status: "A", staged: false, hunks: [{ header: "@@ -0,0 +1,1 @@", lines: [{ origin: "+", content: "hi", oldLineno: null, newLineno: 1 }] }] },
 ];
 
 describe("DiffPanel", () => {
@@ -117,7 +117,7 @@ describe("DiffPanel", () => {
   });
 
   it("shows a 'no hunks (rename only)' state for a rename with no content changes", () => {
-    const renameOnly: FileDiff[] = [{ path: "src/renamed.rs", status: "R", hunks: [] }];
+    const renameOnly: FileDiff[] = [{ path: "src/renamed.rs", status: "R", staged: false, hunks: [] }];
     renderWithTooltip(<DiffPanel files={renameOnly} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} />);
     expect(screen.getByText(/no hunks/i)).toBeInTheDocument();
   });
@@ -146,7 +146,7 @@ describe("DiffPanel", () => {
 
   it("does not trigger highlighting for a file with no recognized language", () => {
     const unknownExt: FileDiff[] = [
-      { path: "src/unknown.xyz", status: "M", hunks: [{ header: "@@ -1,1 +1,1 @@", lines: [{ origin: "+", content: "x", oldLineno: null, newLineno: 1 }] }] },
+      { path: "src/unknown.xyz", status: "M", staged: false, hunks: [{ header: "@@ -1,1 +1,1 @@", lines: [{ origin: "+", content: "x", oldLineno: null, newLineno: 1 }] }] },
     ];
     renderWithTooltip(<DiffPanel files={unknownExt} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} />);
     expect(mockGetHljs).not.toHaveBeenCalled();
@@ -169,7 +169,7 @@ describe("DiffPanel", () => {
   });
 
   it("shows no total badge when the diff has no added/removed lines", () => {
-    const renameOnly: FileDiff[] = [{ path: "src/renamed.rs", status: "R", hunks: [] }];
+    const renameOnly: FileDiff[] = [{ path: "src/renamed.rs", status: "R", staged: false, hunks: [] }];
     renderWithTooltip(<DiffPanel files={renameOnly} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} />);
     expect(screen.queryByTestId("diff-total-stat")).not.toBeInTheDocument();
   });
@@ -283,7 +283,7 @@ describe("DiffPanel", () => {
     // that same path — the already-given-up request must not resurrect.
     const withMissingNowPresent: FileDiff[] = [
       ...files,
-      { path: "src/missing.rs", status: "M", hunks: [{ header: "@@", lines: [{ origin: "+", content: "MISSING", oldLineno: null, newLineno: 1 }] }] },
+      { path: "src/missing.rs", status: "M", staged: false, hunks: [{ header: "@@", lines: [{ origin: "+", content: "MISSING", oldLineno: null, newLineno: 1 }] }] },
     ];
     rerender(
       <DiffPanel files={withMissingNowPresent} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} selectRequest={selectRequest} />,
@@ -295,11 +295,11 @@ describe("DiffPanel", () => {
 
   it("still applies a selectRequest even when the list on screen when the request arrives is stale (a different scope), once the jump's own fetch lands the match", () => {
     const staleList: FileDiff[] = [
-      { path: "src/staged.rs", status: "M", hunks: [{ header: "@@", lines: [{ origin: "+", content: "STALE", oldLineno: null, newLineno: 1 }] }] },
+      { path: "src/staged.rs", status: "M", staged: false, hunks: [{ header: "@@", lines: [{ origin: "+", content: "STALE", oldLineno: null, newLineno: 1 }] }] },
     ];
     const freshList: FileDiff[] = [
       ...staleList,
-      { path: "src/target.rs", status: "M", hunks: [{ header: "@@", lines: [{ origin: "+", content: "TARGET", oldLineno: null, newLineno: 1 }] }] },
+      { path: "src/target.rs", status: "M", staged: false, hunks: [{ header: "@@", lines: [{ origin: "+", content: "TARGET", oldLineno: null, newLineno: 1 }] }] },
     ];
     const selectRequest = { path: "src/target.rs", token: 1 };
     const { rerender } = renderWithTooltip(
@@ -368,7 +368,7 @@ describe("DiffPanel", () => {
     // Much later, an unrelated successful refetch happens to include the missing path.
     const withMissingNowPresent: FileDiff[] = [
       ...files,
-      { path: "src/missing.rs", status: "M", hunks: [{ header: "@@", lines: [{ origin: "+", content: "MISSING", oldLineno: null, newLineno: 1 }] }] },
+      { path: "src/missing.rs", status: "M", staged: false, hunks: [{ header: "@@", lines: [{ origin: "+", content: "MISSING", oldLineno: null, newLineno: 1 }] }] },
     ];
     rerender(
       <DiffPanel files={withMissingNowPresent} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} selectRequest={selectRequest} />,

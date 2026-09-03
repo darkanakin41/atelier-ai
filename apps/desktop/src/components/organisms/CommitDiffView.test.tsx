@@ -21,9 +21,10 @@ const FILES: FileDiff[] = [
   {
     path: "src/a.rs",
     status: "M",
+    staged: false,
     hunks: [{ header: "@@ -1 +1 @@", lines: [{ origin: "-", content: "old", oldLineno: 1, newLineno: null }] }],
   },
-  { path: "src/b.rs", status: "A", hunks: [] },
+  { path: "src/b.rs", status: "A", staged: false, hunks: [] },
 ];
 
 describe("CommitDiffView", () => {

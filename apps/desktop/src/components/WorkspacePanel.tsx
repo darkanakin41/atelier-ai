@@ -8,7 +8,16 @@ import { cn } from "@/lib/utils";
 import { parseError } from "@/lib/error";
 import { localOrRemote } from "@/lib/workspaceIpc";
 import { quotePathForShell, stripControlChars } from "@/lib/terminalInput";
-import { readGitDiff, readRemoteGitDiff, type DiffScope, type FileDiff } from "@/lib/gitDiff";
+import {
+  readGitDiff,
+  readRemoteGitDiff,
+  stageGitFile,
+  unstageGitFile,
+  stageRemoteGitFile,
+  unstageRemoteGitFile,
+  type DiffScope,
+  type FileDiff,
+} from "@/lib/gitDiff";
 import { DiffPanel } from "@/components/organisms/DiffPanel";
 import { collectLeaves, findLeafByPtyId } from "@/lib/paneTree";
 import { JetBrainsIcon } from "@/components/atoms/JetBrainsIcon";
@@ -270,6 +279,25 @@ export function WorkspacePanel({
     setManualDiffRefreshing(true);
     void fetchGitDiff().finally(() => setManualDiffRefreshing(false));
   }, [fetchGitDiff]);
+
+  const handleToggleStage = useCallback(
+    (file: FileDiff) => {
+      const action = file.staged
+        ? remoteHost
+          ? unstageRemoteGitFile(remoteHost, activeRoot, file.path)
+          : unstageGitFile(activeRoot, file.path)
+        : remoteHost
+          ? stageRemoteGitFile(remoteHost, activeRoot, file.path)
+          : stageGitFile(activeRoot, file.path);
+      action
+        .then(() => {
+          fetchGitStatus();
+          void fetchGitDiff();
+        })
+        .catch((e) => toast.error(parseError(e)));
+    },
+    [activeRoot, remoteHost, fetchGitStatus, fetchGitDiff],
+  );
 
   // On workspace change: reset everything and auto-fetch npm (it starts expanded)
   useEffect(() => {
@@ -683,6 +711,7 @@ export function WorkspacePanel({
           refreshing={manualDiffRefreshing}
           onOpenFile={openFileFromDiff}
           selectRequest={diffSelectRequest}
+          onToggleStage={handleToggleStage}
         />
       </div>
       {/* Preview tab — floating-browser controls only; the rendered page itself

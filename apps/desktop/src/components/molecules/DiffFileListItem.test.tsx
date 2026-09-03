@@ -96,4 +96,31 @@ describe("DiffFileListItem", () => {
     render(<DiffFileListItem path="src/a.rs" status="M" selected={false} onSelect={() => {}} />);
     expect(screen.queryByText(/^\+/)).not.toBeInTheDocument();
   });
+
+  it("renders no stage toggle when onToggleStage is not provided", () => {
+    render(<DiffFileListItem path="src/a.rs" status="M" selected={false} onSelect={() => {}} />);
+    expect(screen.getAllByRole("button")).toHaveLength(1);
+  });
+
+  it("shows a 'Stage' toggle when unstaged, and calls onToggleStage without triggering onSelect", () => {
+    const onSelect = vi.fn();
+    const onToggleStage = vi.fn();
+    render(
+      <DiffFileListItem path="src/a.rs" status="M" selected={false} staged={false} onSelect={onSelect} onToggleStage={onToggleStage} />,
+    );
+    const toggle = screen.getByRole("button", { name: "Stage src/a.rs" });
+    fireEvent.click(toggle);
+    expect(onToggleStage).toHaveBeenCalledTimes(1);
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it("shows an 'Unstage' toggle when staged", () => {
+    const onToggleStage = vi.fn();
+    render(
+      <DiffFileListItem path="src/a.rs" status="M" selected={false} staged={true} onSelect={() => {}} onToggleStage={onToggleStage} />,
+    );
+    const toggle = screen.getByRole("button", { name: "Unstage src/a.rs" });
+    fireEvent.click(toggle);
+    expect(onToggleStage).toHaveBeenCalledTimes(1);
+  });
 });
