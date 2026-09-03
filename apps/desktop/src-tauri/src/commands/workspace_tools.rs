@@ -975,7 +975,7 @@ pub(crate) fn format_git_time(seconds: i64, offset_minutes: i32) -> String {
         .to_rfc3339()
 }
 
-fn format_commit_time(time: git2::Time) -> String {
+pub(crate) fn format_commit_time(time: git2::Time) -> String {
     format_git_time(time.seconds(), time.offset_minutes())
 }
 
@@ -1033,7 +1033,7 @@ fn build_remote_commit_log_command(folder: &str, page: u32, page_size: u32) -> S
 // splitting/regex, since a commit's author or subject can contain arbitrary
 // punctuation (including a literal " -- " or comma a regex-based parse might
 // mistake for a field boundary) but never these control characters.
-fn parse_commit_log_records(text: &str) -> Vec<CommitLogEntry> {
+pub(crate) fn parse_commit_log_records(text: &str) -> Vec<CommitLogEntry> {
     crate::commands::ssh::split_git_log_records(text, 4)
         .filter_map(|fields| {
             let mut fields = fields.into_iter();
@@ -1748,7 +1748,7 @@ fn build_remote_commit_command(folder: &str, summary: &str, body: Option<&str>) 
 // it here (rather than the generic "ssh exited with status N") keeps the
 // remote path's error as clear as the local path's dedicated checks. `op`
 // names the subcommand for the final fallback only (e.g. "commit", "stash apply").
-fn git_error_message(op: &str, stdout: &str, stderr: &str, status: impl std::fmt::Display) -> String {
+pub(crate) fn git_error_message(op: &str, stdout: &str, stderr: &str, status: impl std::fmt::Display) -> String {
     let stderr = stderr.trim();
     if !stderr.is_empty() {
         return stderr.to_string();
@@ -1958,7 +1958,7 @@ pub async fn drop_remote_git_stash(host: String, folder: String, index: usize) -
 // already works for them on the CLI — the same tradeoff the milestone's risk
 // notes call out, scoped to sync operations only (status/diff/stage/commit/
 // stash above stay on git2, matching the console-flash rationale up top).
-fn git_command() -> Command {
+pub(crate) fn git_command() -> Command {
     let mut cmd = Command::new("git");
     // Without this, a credential helper or SSH askpass prompt with nothing to
     // answer it (stdin is null via `.output()`) can block the subprocess —
@@ -1979,13 +1979,13 @@ fn git_command() -> Command {
     cmd
 }
 
-fn folder_git_command(folder: &str, args: &[&str]) -> Command {
+pub(crate) fn folder_git_command(folder: &str, args: &[&str]) -> Command {
     let mut cmd = git_command();
     cmd.arg("-C").arg(folder).args(args);
     cmd
 }
 
-fn run_local_git(folder: &str, op: &str, args: &[&str]) -> Result<(), AppError> {
+pub(crate) fn run_local_git(folder: &str, op: &str, args: &[&str]) -> Result<(), AppError> {
     let output = folder_git_command(folder, args).output().map_err(AppError::io)?;
     if output.status.success() {
         return Ok(());

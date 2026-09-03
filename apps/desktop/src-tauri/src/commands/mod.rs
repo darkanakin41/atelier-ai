@@ -14,6 +14,7 @@ pub mod pi_session;
 pub mod process_tree;
 pub mod pty;
 pub mod rate_limits;
+pub mod rebase;
 pub mod remote_file;
 pub mod remote_process_tree;
 pub mod scrollback;

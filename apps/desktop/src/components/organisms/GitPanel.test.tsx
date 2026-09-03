@@ -42,19 +42,21 @@ describe("GitPanel", () => {
     expect(screen.queryByText("Not a git repository.")).not.toBeInTheDocument();
   });
 
-  it("renders the Sync/Branches/Commits/Graph/Stash/Worktrees sections, collapsed by default, for a repo workspace", async () => {
+  it("renders the Sync/Branches/Commits/Graph/Rebase/Stash/Worktrees sections, collapsed by default, for a repo workspace", async () => {
     mockInvokeByCommand({ read_git_repo_info: A_REPO, list_git_branches: [] });
     render(<GitPanel folder="/home/user/project" />);
     await waitFor(() => expect(screen.getByText("Branches")).toBeInTheDocument());
     expect(screen.getByText("Sync")).toBeInTheDocument();
     expect(screen.getByText("Commits")).toBeInTheDocument();
     expect(screen.getByText("Graph")).toBeInTheDocument();
+    expect(screen.getByText("Rebase")).toBeInTheDocument();
     expect(screen.getByText("Stash")).toBeInTheDocument();
     expect(screen.getByText("Worktrees")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Sync/ })).toHaveAttribute("aria-expanded", "false");
     expect(screen.getByRole("button", { name: /Branches/ })).toHaveAttribute("aria-expanded", "false");
     expect(screen.getByRole("button", { name: /Commits/ })).toHaveAttribute("aria-expanded", "false");
     expect(screen.getByRole("button", { name: /Graph/ })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("button", { name: /Rebase/ })).toHaveAttribute("aria-expanded", "false");
     expect(screen.getByRole("button", { name: /Stash/ })).toHaveAttribute("aria-expanded", "false");
     expect(screen.getByRole("button", { name: /Worktrees/ })).toHaveAttribute("aria-expanded", "false");
   });
