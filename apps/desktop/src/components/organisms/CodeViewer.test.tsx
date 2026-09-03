@@ -807,6 +807,179 @@ describe("CodeViewer", () => {
   });
 });
 
+describe("CodeViewer blame gutter", () => {
+  it("does not show the blame toggle when no folder is given", async () => {
+    mockInvoke.mockResolvedValue("const x = 1;");
+    render(<CodeViewer {...DEFAULT_PROPS} filename="foo.ts" />);
+    await waitFor(() => expect(screen.getByText("const x = 1;")).toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: "Toggle blame gutter" })).not.toBeInTheDocument();
+  });
+
+  it("shows the blame toggle once a folder is given, off by default", async () => {
+    mockInvoke.mockResolvedValue("const x = 1;");
+    render(<CodeViewer {...DEFAULT_PROPS} filename="foo.ts" folder="/workspace" />);
+    const toggle = await waitFor(() => screen.getByRole("button", { name: "Toggle blame gutter" }));
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(mockInvoke).not.toHaveBeenCalledWith("read_git_blame", expect.anything());
+  });
+
+  it("fetches and renders per-line blame annotations when toggled on", async () => {
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "local_read_file") return Promise.resolve("line one\nline two");
+      if (cmd === "read_git_blame") {
+        return Promise.resolve([
+          { line: 1, commitHash: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", author: "Alice", date: "2024-03-05T00:00:00+00:00" },
+          { line: 2, commitHash: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", author: "Bob", date: "2024-03-06T00:00:00+00:00" },
+        ]);
+      }
+      return Promise.resolve(undefined);
+    });
+    render(<CodeViewer {...DEFAULT_PROPS} path="/workspace/foo.ts" filename="foo.ts" folder="/workspace" />);
+    await waitFor(() => expect(screen.getByText("line one")).toBeInTheDocument());
+
+    await userEvent.click(screen.getByRole("button", { name: "Toggle blame gutter" }));
+
+    expect(mockInvoke).toHaveBeenCalledWith("read_git_blame", { folder: "/workspace", path: "foo.ts" });
+    await waitFor(() => expect(screen.getByText("2024-03-05 Alice")).toBeInTheDocument());
+    expect(screen.getByText("2024-03-06 Bob")).toBeInTheDocument();
+  });
+
+  it("calls the remote blame command when remoteHost is set", async () => {
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "remote_read_file") return Promise.resolve("line one");
+      if (cmd === "read_remote_git_blame") return Promise.resolve([]);
+      return Promise.resolve(undefined);
+    });
+    render(
+      <CodeViewer
+        {...DEFAULT_PROPS}
+        path="/srv/app/foo.ts"
+        filename="foo.ts"
+        folder="/srv/app"
+        remoteHost="dev.example.com"
+      />,
+    );
+    await waitFor(() => expect(screen.getByText("line one")).toBeInTheDocument());
+
+    await userEvent.click(screen.getByRole("button", { name: "Toggle blame gutter" }));
+
+    await waitFor(() =>
+      expect(mockInvoke).toHaveBeenCalledWith("read_remote_git_blame", {
+        folder: "/srv/app",
+        path: "foo.ts",
+        host: "dev.example.com",
+      }),
+    );
+  });
+
+  it("shows an error message instead of the gutter when blame fails (e.g. file too large)", async () => {
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "local_read_file") return Promise.resolve("line one");
+      if (cmd === "read_git_blame") return Promise.reject({ code: "git_error", message: "file too large for blame" });
+      return Promise.resolve(undefined);
+    });
+    render(<CodeViewer {...DEFAULT_PROPS} path="/workspace/foo.ts" filename="foo.ts" folder="/workspace" />);
+    await waitFor(() => expect(screen.getByText("line one")).toBeInTheDocument());
+
+    await userEvent.click(screen.getByRole("button", { name: "Toggle blame gutter" }));
+
+    await waitFor(() => expect(screen.getByText(/Blame unavailable/)).toBeInTheDocument());
+  });
+
+  it("opens the commit's diff via the existing diff view when a blame annotation is clicked", async () => {
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "local_read_file") return Promise.resolve("line one");
+      if (cmd === "read_git_blame") {
+        return Promise.resolve([
+          { line: 1, commitHash: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", author: "Alice", date: "2024-03-05T00:00:00+00:00" },
+        ]);
+      }
+      if (cmd === "read_git_commit_diff") {
+        return Promise.resolve([
+          { path: "foo.ts", status: "M", staged: false, hunks: [] },
+        ]);
+      }
+      return Promise.resolve(undefined);
+    });
+    render(<CodeViewer {...DEFAULT_PROPS} path="/workspace/foo.ts" filename="foo.ts" folder="/workspace" />);
+    await waitFor(() => expect(screen.getByText("line one")).toBeInTheDocument());
+
+    await userEvent.click(screen.getByRole("button", { name: "Toggle blame gutter" }));
+    const blameCell = await waitFor(() => screen.getByText("2024-03-05 Alice"));
+    await userEvent.click(blameCell);
+
+    expect(mockInvoke).toHaveBeenCalledWith("read_git_commit_diff", {
+      folder: "/workspace",
+      hash: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    });
+    await waitFor(() => expect(screen.getByText("No hunks (rename only).")).toBeInTheDocument());
+    expect(screen.queryByText("line one")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Back to commit log" }));
+    await waitFor(() => expect(screen.getByText("line one")).toBeInTheDocument());
+  });
+
+  it("shows the diff for the most recently clicked commit even if an earlier, abandoned request resolves later", async () => {
+    const HASH_A = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const HASH_B = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    let resolveA: (files: unknown) => void = () => {};
+    const diffAPromise = new Promise((resolve) => {
+      resolveA = resolve;
+    });
+    mockInvoke.mockImplementation((cmd: string, args?: { hash?: string }) => {
+      if (cmd === "local_read_file") return Promise.resolve("line one\nline two");
+      if (cmd === "read_git_blame") {
+        return Promise.resolve([
+          { line: 1, commitHash: HASH_A, author: "Alice", date: "2024-03-05T00:00:00+00:00" },
+          { line: 2, commitHash: HASH_B, author: "Bob", date: "2024-03-06T00:00:00+00:00" },
+        ]);
+      }
+      if (cmd === "read_git_commit_diff") {
+        if (args?.hash === HASH_A) return diffAPromise;
+        return Promise.resolve([{ path: "b.ts", status: "M", staged: false, hunks: [] }]);
+      }
+      return Promise.resolve(undefined);
+    });
+    render(<CodeViewer {...DEFAULT_PROPS} path="/workspace/foo.ts" filename="foo.ts" folder="/workspace" />);
+    await waitFor(() => expect(screen.getByText("line one")).toBeInTheDocument());
+    await userEvent.click(screen.getByRole("button", { name: "Toggle blame gutter" }));
+
+    // Click A's blame cell (its read_git_commit_diff never resolves yet), go
+    // back, then click B's — B's diff must win even once A's stale response
+    // for the now-abandoned request lands.
+    await userEvent.click(await waitFor(() => screen.getByText("2024-03-05 Alice")));
+    await waitFor(() => expect(screen.getByText("Loading diff…")).toBeInTheDocument());
+    await userEvent.click(screen.getByRole("button", { name: "Back to commit log" }));
+    await userEvent.click(await waitFor(() => screen.getByText("2024-03-06 Bob")));
+    await waitFor(() => expect(screen.getByText("b.ts")).toBeInTheDocument());
+
+    resolveA([{ path: "a.ts", status: "M", staged: false, hunks: [] }]);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.getByText("b.ts")).toBeInTheDocument();
+    expect(screen.queryByText("a.ts")).not.toBeInTheDocument();
+  });
+
+  it("turns the gutter and any open commit diff off when the file changes", async () => {
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "local_read_file") return Promise.resolve("content");
+      if (cmd === "read_git_blame") return Promise.resolve([]);
+      return Promise.resolve(undefined);
+    });
+    const { rerender } = render(
+      <CodeViewer {...DEFAULT_PROPS} path="/workspace/first.ts" filename="first.ts" folder="/workspace" />,
+    );
+    await waitFor(() => expect(screen.getByText("content")).toBeInTheDocument());
+    await userEvent.click(screen.getByRole("button", { name: "Toggle blame gutter" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Toggle blame gutter" })).toHaveAttribute("aria-pressed", "true"),
+    );
+
+    rerender(<CodeViewer {...DEFAULT_PROPS} path="/workspace/second.ts" filename="second.ts" folder="/workspace" />);
+    await waitFor(() => expect(screen.getByText("content")).toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "Toggle blame gutter" })).toHaveAttribute("aria-pressed", "false");
+  });
+});
+
 describe("CodeViewer pane focus registry", () => {
   it("does nothing when no sessionId is given", async () => {
     mockInvoke.mockResolvedValue("const x = 1;");

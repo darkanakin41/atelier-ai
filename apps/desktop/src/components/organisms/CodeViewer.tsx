@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { Check, Code2, Copy, Eye, Search, X } from "lucide-react";
+import { Check, Code2, Copy, Eye, History, Search, X } from "lucide-react";
 import { escapeHtml, getHljs, type Hljs } from "@/lib/highlight";
 import { renderMarkdown } from "@/lib/markdown";
 import { parseError, isBinaryFileError } from "@/lib/error";
@@ -14,9 +14,14 @@ import { detectLanguage } from "@/lib/highlightLanguage";
 import type { Match } from "@/lib/codeSearch";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 import { useCodeSearchMatches } from "@/lib/useCodeSearchMatches";
+import { useGitBlame } from "@/lib/useGitBlame";
 import { injectMarks } from "@/lib/diffLineHtml";
+import { readGitCommitDiff } from "@/lib/gitCommits";
+import type { FileDiff } from "@/lib/gitDiff";
 import { MarkdownHtml } from "@/components/molecules/MarkdownHtml";
 import { CodeSearchBar } from "@/components/molecules/CodeSearchBar";
+import { BlameGutterCell } from "@/components/molecules/BlameGutterCell";
+import { CommitDiffView } from "@/components/organisms/CommitDiffView";
 import { IconButton } from "@/components/atoms/IconButton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { registerPaneFocus } from "@/lib/paneFocusRegistry";
@@ -47,13 +52,14 @@ type Props = {
   sessionId?: string;
   filename: string;
   path: string;
+  folder?: string;
   remoteHost?: string;
   hideHeader?: boolean;
   onClose: () => void;
   onWikilinkClick?: (path: string) => void;
 };
 
-export function CodeViewer({ sessionId, filename, path, remoteHost, hideHeader, onClose, onWikilinkClick }: Props) {
+export function CodeViewer({ sessionId, filename, path, folder, remoteHost, hideHeader, onClose, onWikilinkClick }: Props) {
   const [content, setContent] = useState<string | null>(null);
   const [highlighted, setHighlighted] = useState<string[] | null>(null);
   const [mdHtml, setMdHtml] = useState<string | null>(null);
@@ -68,8 +74,31 @@ export function CodeViewer({ sessionId, filename, path, remoteHost, hideHeader, 
   const [matchIndex, setMatchIndex] = useState(0);
   const [caseSensitive, setCaseSensitive] = useState(false);
   const [useRegex, setUseRegex] = useState(false);
+  const [blameOn, setBlameOn] = useState(false);
+  const [blameCommit, setBlameCommit] = useState<string | null>(null);
+  const [blameCommitFiles, setBlameCommitFiles] = useState<FileDiff[] | null>(null);
   const parentRef = useRef<HTMLDivElement>(null);
   const mdScrollRef = useRef<HTMLDivElement>(null);
+  // Tracks which commit's diff is currently wanted, so clicking blame cell A
+  // then B before A's fetch resolves can't have A's response overwrite B's
+  // diff — same out-of-order guard as GitCommitList's diffRequestRef.
+  const blameCommitRequestRef = useRef<string | null>(null);
+
+  const blameState = useGitBlame(blameOn, folder, path, remoteHost);
+
+  function openBlameCommit(commitHash: string) {
+    if (!folder) return;
+    setBlameCommit(commitHash);
+    setBlameCommitFiles(null);
+    blameCommitRequestRef.current = commitHash;
+    readGitCommitDiff(folder, commitHash, remoteHost)
+      .then((files) => {
+        if (blameCommitRequestRef.current === commitHash) setBlameCommitFiles(files);
+      })
+      .catch(() => {
+        if (blameCommitRequestRef.current === commitHash) setBlameCommitFiles([]);
+      });
+  }
 
   const lines = highlighted ?? [];
   const virtualizer = useVirtualizer({
@@ -214,6 +243,10 @@ export function CodeViewer({ sessionId, filename, path, remoteHost, hideHeader, 
     setSearchOpen(false);
     setSearchQuery("");
     setMatchIndex(0);
+    setBlameOn(false);
+    setBlameCommit(null);
+    setBlameCommitFiles(null);
+    blameCommitRequestRef.current = null;
 
     loadContent(() => cancelled, false);
 
@@ -370,6 +403,19 @@ export function CodeViewer({ sessionId, filename, path, remoteHost, hideHeader, 
             <TooltipContent>Search in file</TooltipContent>
           </Tooltip>
         )}
+        {canSearch && folder && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <IconButton
+                icon={History}
+                onClick={() => setBlameOn((v) => !v)}
+                label="Toggle blame gutter"
+                pressed={blameOn}
+              />
+            </TooltipTrigger>
+            <TooltipContent>Blame</TooltipContent>
+          </Tooltip>
+        )}
         {!loading && !error && !isBinary && content !== null && (
           <Tooltip>
             <TooltipTrigger asChild>
@@ -403,12 +449,29 @@ export function CodeViewer({ sessionId, filename, path, remoteHost, hideHeader, 
         />
       )}
 
+      {blameOn && blameState.status === "error" && (
+        <p className="px-3 py-1 font-mono text-micro text-destructive" title={blameState.message}>
+          Blame unavailable: {blameState.message}
+        </p>
+      )}
+
       {loading ? (
         <div className="flex justify-center px-4 py-3">
           <svg className="size-3 animate-spin text-subtle-foreground" viewBox="0 0 24 24" fill="none">
             <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="2" />
             <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
           </svg>
+        </div>
+      ) : blameCommit ? (
+        <div className="min-h-0 flex-1 overflow-y-auto px-2 py-1.5">
+          <CommitDiffView
+            files={blameCommitFiles}
+            onBack={() => {
+              blameCommitRequestRef.current = null;
+              setBlameCommit(null);
+              setBlameCommitFiles(null);
+            }}
+          />
         </div>
       ) : imageDataUrl ? (
         <div className={`${SCROLL_PANE_CLASS} flex items-center justify-center p-4`}>
@@ -451,6 +514,13 @@ export function CodeViewer({ sessionId, filename, path, remoteHost, hideHeader, 
                   height: vItem.size,
                 }}
               >
+                {blameOn && (
+                  <BlameGutterCell
+                    blame={blameState.status === "ready" ? blameState.byLine.get(vItem.index + 1) : undefined}
+                    loading={blameState.status === "loading"}
+                    onSelectCommit={openBlameCommit}
+                  />
+                )}
                 <span className="w-8 shrink-0 select-none pl-2 pr-3 text-right font-mono text-micro leading-5 text-subtle-foreground">
                   {vItem.index + 1}
                 </span>

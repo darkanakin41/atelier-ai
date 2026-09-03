@@ -964,13 +964,19 @@ pub struct CommitLogEntry {
 
 pub const COMMIT_LOG_PAGE_SIZE: u32 = 50;
 
-fn format_commit_time(time: git2::Time) -> String {
-    let offset = chrono::FixedOffset::east_opt(time.offset_minutes() * 60)
+// Shared with commands::git_blame, whose remote (porcelain) path has only a
+// raw `(seconds, offset_minutes)` pair, not a `git2::Time` to format directly.
+pub(crate) fn format_git_time(seconds: i64, offset_minutes: i32) -> String {
+    let offset = chrono::FixedOffset::east_opt(offset_minutes * 60)
         .unwrap_or_else(|| chrono::FixedOffset::east_opt(0).unwrap());
-    chrono::DateTime::<chrono::Utc>::from_timestamp(time.seconds(), 0)
+    chrono::DateTime::<chrono::Utc>::from_timestamp(seconds, 0)
         .unwrap_or_default()
         .with_timezone(&offset)
         .to_rfc3339()
+}
+
+fn format_commit_time(time: git2::Time) -> String {
+    format_git_time(time.seconds(), time.offset_minutes())
 }
 
 // Walks HEAD's ancestry (first-parent-agnostic, matching plain `git log`) via a
