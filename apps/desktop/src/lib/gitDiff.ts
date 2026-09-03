@@ -50,3 +50,11 @@ export function stageRemoteGitFile(host: string, folder: string, path: string): 
 export function unstageRemoteGitFile(host: string, folder: string, path: string): Promise<void> {
   return invoke<void>("unstage_remote_git_file", { host, folder, path });
 }
+
+export function commitGitChanges(folder: string, summary: string, body?: string): Promise<void> {
+  return invoke<void>("commit_git_changes", { folder, summary, body: body ?? null });
+}
+
+export function commitRemoteGitChanges(host: string, folder: string, summary: string, body?: string): Promise<void> {
+  return invoke<void>("commit_remote_git_changes", { host, folder, summary, body: body ?? null });
+}

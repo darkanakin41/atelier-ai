@@ -476,4 +476,36 @@ describe("DiffPanel", () => {
     fireEvent.mouseUp(window);
     expect(fileList.style.width).toBe("180px");
   });
+
+  it("does not render a commit box when onCommit is not provided", () => {
+    renderWithTooltip(<DiffPanel files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: /^commit$/i })).not.toBeInTheDocument();
+  });
+
+  it("renders a disabled commit box when there are no staged changes", () => {
+    renderWithTooltip(
+      <DiffPanel files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} onCommit={vi.fn()} hasStagedChanges={false} />,
+    );
+    expect(screen.getByPlaceholderText(/stage changes to commit/i)).toBeDisabled();
+  });
+
+  it("enables the commit box's summary field when there are staged changes", () => {
+    renderWithTooltip(
+      <DiffPanel files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} onCommit={vi.fn()} hasStagedChanges />,
+    );
+    expect(screen.getByPlaceholderText(/^summary$/i)).not.toBeDisabled();
+  });
+
+  it("clears the commit box's draft when commitBoxKey changes (e.g. a workspace switch)", () => {
+    const { rerender } = renderWithTooltip(
+      <DiffPanel files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} onCommit={vi.fn()} hasStagedChanges commitBoxKey="root-a" />,
+    );
+    fireEvent.change(screen.getByPlaceholderText(/^summary$/i), { target: { value: "Fix bug in A" } });
+    expect(screen.getByPlaceholderText(/^summary$/i)).toHaveValue("Fix bug in A");
+
+    rerender(
+      <DiffPanel files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} onCommit={vi.fn()} hasStagedChanges commitBoxKey="root-b" />,
+    );
+    expect(screen.getByPlaceholderText(/^summary$/i)).toHaveValue("");
+  });
 });

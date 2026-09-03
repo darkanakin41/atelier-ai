@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { computeDiffStat, type DiffScope, type FileDiff } from "@/lib/gitDiff";
 import type { SectionState } from "@/components/WorkspacePanel";
+import { CommitBox } from "@/components/molecules/CommitBox";
 import { DiffFileListItem } from "@/components/molecules/DiffFileListItem";
 import { DiffHunkList } from "@/components/molecules/DiffHunkList";
 import { SegmentedControl } from "@/components/molecules/SegmentedControl";
@@ -38,12 +39,18 @@ type Props = {
   onOpenFile?: (path: string) => void;
   selectRequest?: { path: string; token: number } | null;
   onToggleStage?: (file: FileDiff) => void;
+  hasStagedChanges?: boolean;
+  onCommit?: (summary: string, body?: string) => Promise<void>;
+  // Remounts the commit box (clearing its draft summary/body) when the
+  // workspace root changes — otherwise a message typed for one repo would
+  // survive a switch to another and could be committed there instead.
+  commitBoxKey?: string;
 };
 
 const SCOPE_OPTIONS = ["all", "staged", "unstaged"] as const;
 const SCOPE_LABELS: Record<DiffScope, string> = { all: "All", staged: "Staged", unstaged: "Unstaged" };
 
-export function DiffPanel({ files, status, error, scope, onScopeChange, updatedAt, onRefresh, refreshing = false, onOpenFile, selectRequest, onToggleStage }: Props) {
+export function DiffPanel({ files, status, error, scope, onScopeChange, updatedAt, onRefresh, refreshing = false, onOpenFile, selectRequest, onToggleStage, hasStagedChanges = false, onCommit, commitBoxKey }: Props) {
   const list = files ?? [];
   const [selectedPath, setSelectedPath] = useState<string | null>(list[0]?.path ?? null);
   const [layout, setLayout] = useState<"unified" | "split">("unified");
@@ -216,6 +223,7 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
           </ConsoleCard>
         </div>
       )}
+      {onCommit && <CommitBox key={commitBoxKey} disabled={!hasStagedChanges} onCommit={onCommit} />}
     </div>
   );
 }
