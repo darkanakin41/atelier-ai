@@ -1964,6 +1964,12 @@ fn git_command() -> Command {
     // and the calling button — forever instead of failing with a readable
     // error. `git` itself falls back to a clean "terminal prompts disabled" error.
     cmd.env("GIT_TERMINAL_PROMPT", "0");
+    // Set on every local git invocation, not just pull's: pins git's own
+    // message text to English regardless of the user's locale so
+    // `explain_pull_failure` (see pull_git_branch_blocking) — the only
+    // caller that currently parses this text — can't be silently defeated
+    // by a localized git.
+    cmd.env("LC_ALL", "C");
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt;
@@ -2019,8 +2025,43 @@ pub async fn push_git_branch(folder: String) -> Result<(), AppError> {
 const PULL_FF_ONLY_ARGS: &[&str] =
     &["-c", "merge.autoStash=false", "-c", "rebase.autoStash=false", "-c", "pull.rebase=false", "pull", "--ff-only"];
 
+// `--ff-only`'s failure shapes, rewritten into the actionable guidance #435's
+// acceptance criteria call for — git's own raw messages either bury the
+// actionable part in file-path detail or (for the diverged case) point at
+// conflict-resolution flows ("git merge --no-ff", "git rebase") this phase
+// intentionally doesn't offer in-app. Any other pull failure (network, auth,
+// ...) keeps git's own message untouched.
+//
+// The tracked- and untracked-file overwrite cases need separate messages:
+// Atelier's stash (`stash_save2` with default flags) excludes untracked
+// files, so telling the user to "commit or stash" for the untracked case
+// would send them through a stash that silently leaves the blocking file in
+// place and the same pull failing again.
+fn explain_pull_failure(mut err: AppError) -> AppError {
+    // Not mutually exclusive: git reports every blocking condition it found
+    // in one stderr blob, so a pull can be blocked by both a dirty tracked
+    // file and a conflicting untracked file at once — checked independently
+    // rather than as an if/else chain so neither case gets silently dropped.
+    let overwrites_tracked = err.message.contains("Your local changes to the following files would be overwritten");
+    let overwrites_untracked = err.message.contains("untracked working tree files would be overwritten");
+
+    if overwrites_tracked && overwrites_untracked {
+        err.message = "Pull aborted: this would overwrite both uncommitted local changes and untracked local files. Move or remove the untracked files, then commit or stash the rest, then pull again.".to_string();
+    } else if overwrites_untracked {
+        err.message = "Pull aborted: this would overwrite untracked local files. Move or remove them, then pull again.".to_string();
+    } else if overwrites_tracked {
+        err.message =
+            "Pull aborted: this would overwrite uncommitted local changes. Commit or stash your changes, then pull again.".to_string();
+    } else if err.message.contains("Not possible to fast-forward") {
+        err.message =
+            "Pull aborted: your branch and the remote have diverged — this pull would conflict. Resolve manually for now (merge or rebase from a terminal)."
+                .to_string();
+    }
+    err
+}
+
 fn pull_git_branch_blocking(folder: &str) -> Result<(), AppError> {
-    run_local_git(folder, "pull", PULL_FF_ONLY_ARGS)
+    run_local_git(folder, "pull", PULL_FF_ONLY_ARGS).map_err(explain_pull_failure)
 }
 
 #[tauri::command]
@@ -2049,8 +2090,10 @@ fn build_remote_push_command(folder: &str) -> String {
 fn build_remote_pull_command(folder: &str) -> String {
     // `--ff-only` plus the `-c` overrides — see pull_git_branch_blocking /
     // PULL_FF_ONLY_ARGS for why the config overrides are needed too.
+    // `LC_ALL=C` pins git's message text to English on the remote host too —
+    // see git_command's comment for why explain_pull_failure needs this.
     format!(
-        "git -C {} -c merge.autoStash=false -c rebase.autoStash=false -c pull.rebase=false pull --ff-only",
+        "LC_ALL=C git -C {} -c merge.autoStash=false -c rebase.autoStash=false -c pull.rebase=false pull --ff-only",
         remote_path_arg(folder)
     )
 }
@@ -2081,7 +2124,7 @@ pub async fn push_remote_git_branch(host: String, folder: String) -> Result<(), 
 }
 
 fn pull_remote_git_branch_inner(host: &str, folder: &str) -> Result<(), AppError> {
-    run_remote_git(host, "pull", &build_remote_pull_command(folder))
+    run_remote_git(host, "pull", &build_remote_pull_command(folder)).map_err(explain_pull_failure)
 }
 
 #[tauri::command]
@@ -4362,7 +4405,8 @@ bbb222\u{1f}J. Smith, Jr.\u{1f}2024-01-01T00:00:00+00:00\u{1f}initial\u{1e}";
         std::fs::write(clone_dir.join("tracked.txt"), "local uncommitted change\n").unwrap();
 
         let result = pull_git_branch_blocking(clone_dir.to_str().unwrap());
-        assert!(result.is_err(), "pull must fail rather than overwrite or merge");
+        let err = result.expect_err("pull must fail rather than overwrite or merge");
+        assert!(err.message.to_lowercase().contains("commit or stash"), "{}", err.message);
 
         let content = std::fs::read_to_string(clone_dir.join("tracked.txt")).unwrap();
         assert_eq!(content, "local uncommitted change\n", "the dirty file must be left untouched");
@@ -4395,7 +4439,8 @@ bbb222\u{1f}J. Smith, Jr.\u{1f}2024-01-01T00:00:00+00:00\u{1f}initial\u{1e}";
         std::fs::write(clone_dir.join("tracked.txt"), "local uncommitted change\n").unwrap();
 
         let result = pull_git_branch_blocking(clone_dir.to_str().unwrap());
-        assert!(result.is_err(), "pull must fail rather than autostash/merge");
+        let err = result.expect_err("pull must fail rather than autostash/merge");
+        assert!(err.message.to_lowercase().contains("commit or stash"), "{}", err.message);
 
         let content = std::fs::read_to_string(clone_dir.join("tracked.txt")).unwrap();
         assert_eq!(content, "local uncommitted change\n", "the dirty file must be left untouched");
@@ -4421,7 +4466,9 @@ bbb222\u{1f}J. Smith, Jr.\u{1f}2024-01-01T00:00:00+00:00\u{1f}initial\u{1e}";
         let local_head_before = git2::Repository::open(&clone_dir).unwrap().head().unwrap().target();
 
         let result = pull_git_branch_blocking(clone_dir.to_str().unwrap());
-        assert!(result.is_err(), "pull must fail rather than merge diverged history");
+        let err = result.expect_err("pull must fail rather than merge diverged history");
+        assert!(err.message.to_lowercase().contains("diverged"), "{}", err.message);
+        assert!(err.message.to_lowercase().contains("conflict"), "{}", err.message);
 
         let repo = git2::Repository::open(&clone_dir).unwrap();
         assert_eq!(repo.head().unwrap().target(), local_head_before, "HEAD must not move");
@@ -4430,6 +4477,61 @@ bbb222\u{1f}J. Smith, Jr.\u{1f}2024-01-01T00:00:00+00:00\u{1f}initial\u{1e}";
         std::fs::remove_dir_all(&clone_dir).ok();
         std::fs::remove_dir_all(&clone2_dir).ok();
         std::fs::remove_dir_all(&origin_dir).ok();
+    }
+
+    #[test]
+    fn explain_pull_failure_rewrites_the_overwrite_case() {
+        let err = explain_pull_failure(AppError::git(
+            "error: Your local changes to the following files would be overwritten by merge:\n\ttracked.txt\nPlease commit your changes or stash them before you merge.\nAborting",
+        ));
+        assert!(err.message.to_lowercase().contains("commit or stash"), "{}", err.message);
+    }
+
+    #[test]
+    fn explain_pull_failure_rewrites_the_diverged_case() {
+        let err = explain_pull_failure(AppError::git("fatal: Not possible to fast-forward, aborting."));
+        assert!(err.message.to_lowercase().contains("diverged"), "{}", err.message);
+        assert!(err.message.to_lowercase().contains("conflict"), "{}", err.message);
+    }
+
+    #[test]
+    fn explain_pull_failure_leaves_unrelated_errors_untouched() {
+        let err = explain_pull_failure(AppError::git("fatal: unable to access 'https://example.invalid/': Could not resolve host"));
+        assert!(err.message.contains("Could not resolve host"), "{}", err.message);
+    }
+
+    #[test]
+    fn explain_pull_failure_rewrites_the_untracked_overwrite_case_distinctly_from_tracked() {
+        // Atelier's stash excludes untracked files, so this case must not get
+        // the tracked-overwrite "commit or stash" advice — that would send
+        // the user through a stash that doesn't touch the blocking file.
+        let err = explain_pull_failure(AppError::git(
+            "error: The following untracked working tree files would be overwritten by merge:\n\tnewfile.txt\nPlease move or remove them before you merge.\nAborting",
+        ));
+        assert!(err.message.to_lowercase().contains("move or remove"), "{}", err.message);
+        assert!(!err.message.to_lowercase().contains("stash"), "{}", err.message);
+    }
+
+    #[test]
+    fn explain_pull_failure_covers_both_tracked_and_untracked_overwrites_at_once() {
+        // git reports every blocking condition in one stderr blob (tracked
+        // paragraph first, then untracked, per unpack_trees's own order) — a
+        // pull can be blocked by both at once, and neither should be dropped.
+        let err = explain_pull_failure(AppError::git(
+            "error: Your local changes to the following files would be overwritten by merge:\n\ttracked.txt\nPlease commit your changes or stash them before you merge.\nerror: The following untracked working tree files would be overwritten by merge:\n\tnewfile.txt\nPlease move or remove them before you merge.\nAborting",
+        ));
+        assert!(err.message.to_lowercase().contains("move or remove"), "{}", err.message);
+        assert!(err.message.to_lowercase().contains("commit or stash"), "{}", err.message);
+    }
+
+    #[test]
+    fn explain_pull_failure_rewrites_ssh_wrapped_errors_the_same_way() {
+        // pull_remote_git_branch_inner wraps failures with AppError::ssh
+        // rather than AppError::git — the rewrite must apply regardless of
+        // which code produced the error.
+        let err = explain_pull_failure(AppError::ssh("fatal: Not possible to fast-forward, aborting."));
+        assert_eq!(err.code, "ssh_error");
+        assert!(err.message.to_lowercase().contains("diverged"), "{}", err.message);
     }
 
     #[test]
@@ -4458,6 +4560,7 @@ bbb222\u{1f}J. Smith, Jr.\u{1f}2024-01-01T00:00:00+00:00\u{1f}initial\u{1e}";
         assert!(cmd.contains("-c merge.autoStash=false"), "{cmd}");
         assert!(cmd.contains("-c rebase.autoStash=false"), "{cmd}");
         assert!(cmd.contains("-c pull.rebase=false"), "{cmd}");
+        assert!(cmd.starts_with("LC_ALL=C git "), "{cmd}");
     }
 
     #[test]
