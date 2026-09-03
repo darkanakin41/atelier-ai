@@ -1,4 +1,5 @@
 pub mod agents;
+pub mod cherry_pick;
 pub mod claude_account;
 pub mod claude_accounts;
 pub mod conflict_resolution;

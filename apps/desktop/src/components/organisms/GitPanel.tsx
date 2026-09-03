@@ -86,7 +86,7 @@ export function GitPanel({ folder, remoteHost }: Props) {
           <GitBranchList folder={folder} remoteHost={remoteHost} onCheckedOut={refresh} />
         </CollapsibleSection>
         <CollapsibleSection title="Commits" defaultCollapsed>
-          <GitCommitList folder={folder} remoteHost={remoteHost} />
+          <GitCommitList folder={folder} remoteHost={remoteHost} onChanged={refresh} />
         </CollapsibleSection>
         <CollapsibleSection title="Graph" defaultCollapsed>
           <GitGraphSection folder={folder} remoteHost={remoteHost} />

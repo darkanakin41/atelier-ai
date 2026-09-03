@@ -59,7 +59,10 @@ describe("GitCommitList", () => {
   });
 
   it("renders the empty placeholder rather than crashing when the initial load fails", async () => {
-    mockInvoke.mockRejectedValue(new Error("ssh timed out"));
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "git_cherry_pick_state") return Promise.resolve({ inProgress: false, conflicted: false });
+      return Promise.reject(new Error("ssh timed out"));
+    });
     renderWithTooltip(<GitCommitList folder="/repo" />);
     await waitFor(() => expect(screen.getByText("Nothing here yet.")).toBeInTheDocument());
   });
@@ -200,6 +203,163 @@ describe("GitCommitList", () => {
     await new Promise((r) => setTimeout(r, 0));
 
     expect(screen.getByText("new repo commit")).toBeInTheDocument();
+    expect(screen.queryByText("fix the bug")).not.toBeInTheDocument();
+  });
+
+  it("cherry-picks a commit onto the current branch and reports back once it applies cleanly", async () => {
+    const onChanged = vi.fn();
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "read_git_commit_log") return Promise.resolve(COMMITS);
+      if (cmd === "git_cherry_pick_state") return Promise.resolve({ inProgress: false, conflicted: false });
+      if (cmd === "cherry_pick_git_commit") return Promise.resolve({ inProgress: false, conflicted: false });
+      return Promise.resolve([]);
+    });
+    renderWithTooltip(<GitCommitList folder="/repo" onChanged={onChanged} />);
+    await waitFor(() => expect(screen.getByText("fix the bug")).toBeInTheDocument());
+
+    await userEvent.click(screen.getAllByRole("button", { name: /Cherry-pick/ })[0]);
+
+    await waitFor(() =>
+      expect(mockInvoke).toHaveBeenCalledWith("cherry_pick_git_commit", { folder: "/repo", commitId: COMMITS[0].hash }),
+    );
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+  });
+
+  it("passes the host through when cherry-picking in a remote workspace", async () => {
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "read_remote_git_commit_log") return Promise.resolve(COMMITS);
+      if (cmd === "remote_git_cherry_pick_state") return Promise.resolve({ inProgress: false, conflicted: false });
+      if (cmd === "cherry_pick_remote_git_commit") return Promise.resolve({ inProgress: false, conflicted: false });
+      return Promise.resolve([]);
+    });
+    renderWithTooltip(<GitCommitList folder="/repo" remoteHost="dev.example.com" />);
+    await waitFor(() => expect(screen.getByText("fix the bug")).toBeInTheDocument());
+
+    await userEvent.click(screen.getAllByRole("button", { name: /Cherry-pick/ })[0]);
+
+    await waitFor(() =>
+      expect(mockInvoke).toHaveBeenCalledWith("cherry_pick_remote_git_commit", {
+        folder: "/repo",
+        commitId: COMMITS[0].hash,
+        host: "dev.example.com",
+      }),
+    );
+  });
+
+  it("hands off to the conflict resolution panel when a cherry-pick conflicts", async () => {
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "read_git_commit_log") return Promise.resolve(COMMITS);
+      if (cmd === "git_cherry_pick_state") return Promise.resolve({ inProgress: false, conflicted: false });
+      if (cmd === "cherry_pick_git_commit") return Promise.resolve({ inProgress: true, conflicted: true });
+      if (cmd === "list_git_conflicts") {
+        return Promise.resolve([
+          { path: "a.txt", resolvable: true, reason: null, hunks: [{ id: "0", ours: "mine", theirs: "theirs" }] },
+        ]);
+      }
+      return Promise.resolve([]);
+    });
+    renderWithTooltip(<GitCommitList folder="/repo" />);
+    await waitFor(() => expect(screen.getByText("fix the bug")).toBeInTheDocument());
+
+    await userEvent.click(screen.getAllByRole("button", { name: /Cherry-pick/ })[0]);
+
+    await waitFor(() => expect(screen.getByText("Cherry-pick paused on a conflict.")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("a.txt")).toBeInTheDocument());
+  });
+
+  it("resumes a cherry-pick left in progress from a previous session and can abort it", async () => {
+    const onChanged = vi.fn();
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "read_git_commit_log") return Promise.resolve(COMMITS);
+      if (cmd === "git_cherry_pick_state") return Promise.resolve({ inProgress: true, conflicted: false });
+      if (cmd === "abort_git_cherry_pick") return Promise.resolve(undefined);
+      return Promise.resolve([]);
+    });
+    renderWithTooltip(<GitCommitList folder="/repo" onChanged={onChanged} />);
+
+    await waitFor(() => expect(screen.getByText("Cherry-pick in progress.")).toBeInTheDocument());
+
+    await userEvent.click(screen.getByRole("button", { name: "Abort" }));
+
+    await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith("abort_git_cherry_pick", { folder: "/repo" }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByText("fix the bug")).toBeInTheDocument());
+  });
+
+  it("reloads the commit list once a clean cherry-pick settles, so the new commit appears", async () => {
+    let logCallCount = 0;
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "read_git_commit_log") {
+        logCallCount += 1;
+        return Promise.resolve(logCallCount === 1 ? COMMITS : [...COMMITS, { hash: "ccc", author: "New", date: "2024-03-01T00:00:00+00:00", message: "picked commit" }]);
+      }
+      if (cmd === "git_cherry_pick_state") return Promise.resolve({ inProgress: false, conflicted: false });
+      if (cmd === "cherry_pick_git_commit") return Promise.resolve({ inProgress: false, conflicted: false });
+      return Promise.resolve([]);
+    });
+    renderWithTooltip(<GitCommitList folder="/repo" />);
+    await waitFor(() => expect(screen.getByText("fix the bug")).toBeInTheDocument());
+
+    await userEvent.click(screen.getAllByRole("button", { name: /Cherry-pick/ })[0]);
+
+    await waitFor(() => expect(screen.getByText("picked commit")).toBeInTheDocument());
+    expect(logCallCount).toBe(2);
+  });
+
+  it("hands off to the conflict resolution panel for a remote cherry-pick conflict and can abort it remotely", async () => {
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "read_remote_git_commit_log") return Promise.resolve(COMMITS);
+      if (cmd === "remote_git_cherry_pick_state") return Promise.resolve({ inProgress: false, conflicted: false });
+      if (cmd === "cherry_pick_remote_git_commit") return Promise.resolve({ inProgress: true, conflicted: true });
+      if (cmd === "list_remote_git_conflicts") {
+        return Promise.resolve([{ path: "b.txt", resolvable: false, reason: "binary file", hunks: [] }]);
+      }
+      if (cmd === "abort_remote_git_cherry_pick") return Promise.resolve(undefined);
+      return Promise.resolve([]);
+    });
+    renderWithTooltip(<GitCommitList folder="/repo" remoteHost="dev.example.com" />);
+    await waitFor(() => expect(screen.getByText("fix the bug")).toBeInTheDocument());
+
+    await userEvent.click(screen.getAllByRole("button", { name: /Cherry-pick/ })[0]);
+
+    await waitFor(() => expect(screen.getByText("Cherry-pick paused on a conflict.")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("b.txt")).toBeInTheDocument());
+
+    await userEvent.click(screen.getByRole("button", { name: "Abort" }));
+
+    await waitFor(() =>
+      expect(mockInvoke).toHaveBeenCalledWith("abort_remote_git_cherry_pick", { folder: "/repo", host: "dev.example.com" }),
+    );
+  });
+
+  it("clicking Continue on a resumed, non-conflicted cherry-pick calls continue and settles once clean", async () => {
+    const onChanged = vi.fn();
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "read_git_commit_log") return Promise.resolve(COMMITS);
+      if (cmd === "git_cherry_pick_state") return Promise.resolve({ inProgress: true, conflicted: false });
+      if (cmd === "continue_git_cherry_pick") return Promise.resolve({ inProgress: false, conflicted: false });
+      return Promise.resolve([]);
+    });
+    renderWithTooltip(<GitCommitList folder="/repo" onChanged={onChanged} />);
+
+    await waitFor(() => expect(screen.getByText("Cherry-pick in progress.")).toBeInTheDocument());
+
+    await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+
+    await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith("continue_git_cherry_pick", { folder: "/repo" }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByText("fix the bug")).toBeInTheDocument());
+  });
+
+  it("shows an error toast and keeps the operation reachable when the initial cherry-pick state check fails", async () => {
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "read_git_commit_log") return Promise.resolve(COMMITS);
+      if (cmd === "git_cherry_pick_state") return Promise.reject(new Error("ssh timed out"));
+      return Promise.resolve([]);
+    });
+    renderWithTooltip(<GitCommitList folder="/repo" />);
+
+    await waitFor(() => expect(screen.getByText("Couldn’t determine cherry-pick state.")).toBeInTheDocument());
     expect(screen.queryByText("fix the bug")).not.toBeInTheDocument();
   });
 });

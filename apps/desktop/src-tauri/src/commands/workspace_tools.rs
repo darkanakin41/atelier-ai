@@ -1995,6 +1995,40 @@ pub(crate) fn run_local_git(folder: &str, op: &str, args: &[&str]) -> Result<(),
     Err(AppError::git(git_error_message(op, &stdout, &stderr, output.status)))
 }
 
+/// Shared `{ in_progress, conflicted }` shape read back from git's own
+/// on-disk state for a paused, multi-step git operation — a rebase
+/// (`rebase.rs`) or a cherry-pick (`cherry_pick.rs`). Both mean the same
+/// thing regardless of which operation produced them, so both read/write
+/// this one type rather than each declaring their own identical struct.
+#[derive(Serialize, Default, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GitPauseState {
+    pub in_progress: bool,
+    pub conflicted: bool,
+}
+
+// Untracked files are deliberately excluded: neither `git rebase` nor
+// `git cherry-pick` ever touches them, so blocking on one would send the
+// user to "commit or stash" for a file that isn't actually in the
+// operation's way.
+pub(crate) fn dirty_working_tree(repo: &git2::Repository) -> Result<bool, AppError> {
+    let mut opts = git2::StatusOptions::new();
+    opts.include_untracked(false);
+    Ok(!repo.statuses(Some(&mut opts))?.is_empty())
+}
+
+pub(crate) fn index_has_conflicts(repo: &git2::Repository) -> bool {
+    repo.index().and_then(|index| index.conflicts().map(|c| c.count() > 0)).unwrap_or(false)
+}
+
+// `--untracked-files=no` mirrors `dirty_working_tree`'s `include_untracked(false)`.
+pub(crate) fn remote_working_tree_dirty(host: &str, folder: &str) -> Result<bool, AppError> {
+    let cmd = format!("git -C {} status --porcelain --untracked-files=no", remote_path_arg(folder));
+    let output = ssh_exec(host, &cmd).output().map_err(AppError::io)?;
+    check_ssh_output(&output).map_err(AppError::ssh)?;
+    Ok(!String::from_utf8_lossy(&output.stdout).trim().is_empty())
+}
+
 // `-u origin HEAD` rather than a bare `push`: a branch with no upstream yet
 // (the common "I just made a branch" case, which the Sync section's own
 // "No upstream configured" state explicitly surfaces) would otherwise always
