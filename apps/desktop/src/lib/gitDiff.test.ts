@@ -11,6 +11,8 @@ import {
   unstageGitFile,
   stageRemoteGitFile,
   unstageRemoteGitFile,
+  commitGitChanges,
+  commitRemoteGitChanges,
   type FileDiff,
 } from "./gitDiff";
 
@@ -75,6 +77,44 @@ describe("gitDiff", () => {
       host: "box1",
       folder: "/repo",
       path: "src/a.ts",
+    });
+  });
+
+  it("commitGitChanges invokes commit_git_changes with the folder and summary, and a null body when omitted", async () => {
+    mocks.invoke.mockResolvedValue(undefined);
+    await commitGitChanges("/repo", "Fix bug");
+    expect(mocks.invoke).toHaveBeenCalledWith("commit_git_changes", { folder: "/repo", summary: "Fix bug", body: null });
+  });
+
+  it("commitGitChanges passes an explicit body through", async () => {
+    mocks.invoke.mockResolvedValue(undefined);
+    await commitGitChanges("/repo", "Fix bug", "More detail");
+    expect(mocks.invoke).toHaveBeenCalledWith("commit_git_changes", {
+      folder: "/repo",
+      summary: "Fix bug",
+      body: "More detail",
+    });
+  });
+
+  it("commitRemoteGitChanges invokes commit_remote_git_changes with host, folder, and summary, and a null body when omitted", async () => {
+    mocks.invoke.mockResolvedValue(undefined);
+    await commitRemoteGitChanges("box1", "/repo", "Fix bug");
+    expect(mocks.invoke).toHaveBeenCalledWith("commit_remote_git_changes", {
+      host: "box1",
+      folder: "/repo",
+      summary: "Fix bug",
+      body: null,
+    });
+  });
+
+  it("commitRemoteGitChanges passes an explicit body through", async () => {
+    mocks.invoke.mockResolvedValue(undefined);
+    await commitRemoteGitChanges("box1", "/repo", "Fix bug", "More detail");
+    expect(mocks.invoke).toHaveBeenCalledWith("commit_remote_git_changes", {
+      host: "box1",
+      folder: "/repo",
+      summary: "Fix bug",
+      body: "More detail",
     });
   });
 });

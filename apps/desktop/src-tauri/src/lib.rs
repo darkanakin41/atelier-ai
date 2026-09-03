@@ -216,6 +216,8 @@ pub fn run() {
             commands::workspace_tools::unstage_git_file,
             commands::workspace_tools::stage_remote_git_file,
             commands::workspace_tools::unstage_remote_git_file,
+            commands::workspace_tools::commit_git_changes,
+            commands::workspace_tools::commit_remote_git_changes,
             commands::workspace_tools::list_git_branches,
             commands::workspace_tools::list_remote_git_branches,
             commands::workspace_tools::checkout_git_branch,

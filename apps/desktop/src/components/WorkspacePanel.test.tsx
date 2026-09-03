@@ -215,15 +215,25 @@ vi.mock("@/components/atoms/ErrorBoundary", () => ({
 const { mockToastError } = vi.hoisted(() => ({ mockToastError: vi.fn() }));
 vi.mock("sonner", () => ({ toast: { error: mockToastError, success: vi.fn() } }));
 
-const { mockReadGitDiff, mockReadRemoteGitDiff, mockStageGitFile, mockUnstageGitFile, mockStageRemoteGitFile, mockUnstageRemoteGitFile } =
-  vi.hoisted(() => ({
-    mockReadGitDiff: vi.fn().mockResolvedValue([]),
-    mockReadRemoteGitDiff: vi.fn().mockResolvedValue([]),
-    mockStageGitFile: vi.fn().mockResolvedValue(undefined),
-    mockUnstageGitFile: vi.fn().mockResolvedValue(undefined),
-    mockStageRemoteGitFile: vi.fn().mockResolvedValue(undefined),
-    mockUnstageRemoteGitFile: vi.fn().mockResolvedValue(undefined),
-  }));
+const {
+  mockReadGitDiff,
+  mockReadRemoteGitDiff,
+  mockStageGitFile,
+  mockUnstageGitFile,
+  mockStageRemoteGitFile,
+  mockUnstageRemoteGitFile,
+  mockCommitGitChanges,
+  mockCommitRemoteGitChanges,
+} = vi.hoisted(() => ({
+  mockReadGitDiff: vi.fn().mockResolvedValue([]),
+  mockReadRemoteGitDiff: vi.fn().mockResolvedValue([]),
+  mockStageGitFile: vi.fn().mockResolvedValue(undefined),
+  mockUnstageGitFile: vi.fn().mockResolvedValue(undefined),
+  mockStageRemoteGitFile: vi.fn().mockResolvedValue(undefined),
+  mockUnstageRemoteGitFile: vi.fn().mockResolvedValue(undefined),
+  mockCommitGitChanges: vi.fn().mockResolvedValue(undefined),
+  mockCommitRemoteGitChanges: vi.fn().mockResolvedValue(undefined),
+}));
 
 vi.mock("@/lib/gitDiff", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/gitDiff")>();
@@ -235,6 +245,8 @@ vi.mock("@/lib/gitDiff", async (importOriginal) => {
     unstageGitFile: mockUnstageGitFile,
     stageRemoteGitFile: mockStageRemoteGitFile,
     unstageRemoteGitFile: mockUnstageRemoteGitFile,
+    commitGitChanges: mockCommitGitChanges,
+    commitRemoteGitChanges: mockCommitRemoteGitChanges,
   };
 });
 
@@ -282,6 +294,10 @@ beforeEach(() => {
   mockStageRemoteGitFile.mockResolvedValue(undefined);
   mockUnstageRemoteGitFile.mockReset();
   mockUnstageRemoteGitFile.mockResolvedValue(undefined);
+  mockCommitGitChanges.mockReset();
+  mockCommitGitChanges.mockResolvedValue(undefined);
+  mockCommitRemoteGitChanges.mockReset();
+  mockCommitRemoteGitChanges.mockResolvedValue(undefined);
   mockToastError.mockClear();
   mockOpenPreviewPane.mockClear();
   mockPreviewUrls.current = {};
@@ -945,6 +961,122 @@ describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
     });
 
     expect(mockToastError).toHaveBeenCalled();
+  });
+
+  it("enables the commit box once a staged file is in the 'all' scope list, and commits via commit_git_changes", async () => {
+    mockReadGitDiff.mockResolvedValue([{ path: "src/a.rs", status: "M", hunks: [], staged: true }]);
+    renderPanel();
+    fireEvent.click(screen.getByRole("tab", { name: /^diff$/i }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const summaryInput = screen.getByPlaceholderText(/^summary$/i);
+    expect(summaryInput).not.toBeDisabled();
+    fireEvent.change(summaryInput, { target: { value: "Fix bug" } });
+    fireEvent.click(screen.getByRole("button", { name: /^commit$/i }));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(mockCommitGitChanges).toHaveBeenCalledWith("/home/user/project", "Fix bug", undefined);
+    expect(mockCommitRemoteGitChanges).not.toHaveBeenCalled();
+    expect(mockReadGitDiff).toHaveBeenCalled();
+  });
+
+  it("disables the commit box when there are no staged changes", async () => {
+    mockReadGitDiff.mockResolvedValue([{ path: "src/a.rs", status: "M", hunks: [], staged: false }]);
+    renderPanel();
+    fireEvent.click(screen.getByRole("tab", { name: /^diff$/i }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(screen.getByPlaceholderText(/stage changes to commit/i)).toBeDisabled();
+  });
+
+  it("commits via commit_remote_git_changes on a remote workspace", async () => {
+    mockReadRemoteGitDiff.mockResolvedValue([{ path: "src/a.rs", status: "M", hunks: [], staged: true }]);
+    renderPanel({ remoteHost: "myserver" });
+    fireEvent.click(screen.getByRole("tab", { name: /^diff$/i }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    fireEvent.change(screen.getByPlaceholderText(/^summary$/i), { target: { value: "Fix bug" } });
+    fireEvent.click(screen.getByRole("button", { name: /^commit$/i }));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(mockCommitRemoteGitChanges).toHaveBeenCalledWith("myserver", "/home/user/project", "Fix bug", undefined);
+    expect(mockCommitGitChanges).not.toHaveBeenCalled();
+  });
+
+  it("shows a toast and keeps the commit box's fields when committing fails", async () => {
+    mockReadGitDiff.mockResolvedValue([{ path: "src/a.rs", status: "M", hunks: [], staged: true }]);
+    mockCommitGitChanges.mockRejectedValue(new Error("nothing to commit"));
+    renderPanel();
+    fireEvent.click(screen.getByRole("tab", { name: /^diff$/i }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const summaryInput = screen.getByPlaceholderText(/^summary$/i) as HTMLInputElement;
+    fireEvent.change(summaryInput, { target: { value: "Fix bug" } });
+    fireEvent.click(screen.getByRole("button", { name: /^commit$/i }));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(mockToastError).toHaveBeenCalled();
+    expect(summaryInput.value).toBe("Fix bug");
+  });
+
+  it("keeps the commit box enabled when switching to the 'unstaged' scope while staged changes exist elsewhere", async () => {
+    mockReadGitDiff.mockResolvedValueOnce([{ path: "src/a.rs", status: "M", hunks: [], staged: true }]);
+    renderPanel();
+    fireEvent.click(screen.getByRole("tab", { name: /^diff$/i }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.getByPlaceholderText(/^summary$/i)).not.toBeDisabled();
+
+    // The "unstaged" scope forces every row's `staged` flag to false — a naive
+    // recompute from this fetch's result would wrongly disable the box even
+    // though the staged file from the "all" scope above is still staged.
+    mockReadGitDiff.mockResolvedValueOnce([{ path: "src/b.rs", status: "M", hunks: [], staged: false }]);
+    fireEvent.click(screen.getByRole("button", { name: "Unstaged" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(screen.getByPlaceholderText(/^summary$/i)).not.toBeDisabled();
+  });
+
+  it("enables the commit box immediately after staging a file from the 'unstaged' scope", async () => {
+    mockReadGitDiff.mockResolvedValue([{ path: "src/a.rs", status: "M", hunks: [], staged: false }]);
+    renderPanel();
+    fireEvent.click(screen.getByRole("tab", { name: /^diff$/i }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Unstaged" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.getByPlaceholderText(/stage changes to commit/i)).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Stage src/a.rs" }));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(screen.getByPlaceholderText(/^summary$/i)).not.toBeDisabled();
   });
 
   it("selects the newly requested file even when Show-diff is invoked twice in quick succession", async () => {

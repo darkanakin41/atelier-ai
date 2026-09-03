@@ -15,6 +15,8 @@ import {
   unstageGitFile,
   stageRemoteGitFile,
   unstageRemoteGitFile,
+  commitGitChanges,
+  commitRemoteGitChanges,
   type DiffScope,
   type FileDiff,
 } from "@/lib/gitDiff";
@@ -184,6 +186,7 @@ export function WorkspacePanel({
   const [diffScope, setDiffScope] = useState<DiffScope>("all");
   const [diffUpdatedAt, setDiffUpdatedAt] = useState<number | null>(null);
   const [diffSelectRequest, setDiffSelectRequest] = useState<{ path: string; token: number } | null>(null);
+  const [hasStagedChanges, setHasStagedChanges] = useState(false);
 
   const jumpToDiff = useCallback((path: string) => {
     // Reset to "all" so the requested file — which may only be staged,
@@ -240,6 +243,10 @@ export function WorkspacePanel({
       if (diffRequestIdRef.current === requestId) {
         setDiffSection({ status: "done", data: files, error: null });
         setDiffUpdatedAt(Date.now());
+        // The "unstaged" scope forces every entry's `staged` flag to false, so
+        // it can't tell "nothing staged" apart from "staged files exist but
+        // aren't shown here" — only trust "all"/"staged" fetches to update this.
+        if (diffScope !== "unstaged") setHasStagedChanges(files.some((f) => f.staged));
       }
     };
     const applyErrorIfCurrent = (e: unknown) => {
@@ -291,10 +298,35 @@ export function WorkspacePanel({
           : stageGitFile(activeRoot, file.path);
       action
         .then(() => {
+          // Correct regardless of the current scope: staging a file always
+          // means something is now staged, even in the "unstaged" view (whose
+          // own fetch below can't report it — see the scope guard in
+          // applyIfCurrent above) — without this, staging from that view left
+          // the commit box stuck disabled until the user switched scope by hand.
+          if (!file.staged) setHasStagedChanges(true);
           fetchGitStatus();
           void fetchGitDiff();
         })
         .catch((e) => toast.error(parseError(e)));
+    },
+    [activeRoot, remoteHost, fetchGitStatus, fetchGitDiff],
+  );
+
+  const handleCommit = useCallback(
+    (summary: string, body?: string) => {
+      const action = remoteHost
+        ? commitRemoteGitChanges(remoteHost, activeRoot, summary, body)
+        : commitGitChanges(activeRoot, summary, body);
+      return action
+        .then(() => {
+          setHasStagedChanges(false);
+          fetchGitStatus();
+          void fetchGitDiff();
+        })
+        .catch((e) => {
+          toast.error(parseError(e));
+          throw e;
+        });
     },
     [activeRoot, remoteHost, fetchGitStatus, fetchGitDiff],
   );
@@ -310,6 +342,7 @@ export function WorkspacePanel({
     setDiffScope("all");
     setDiffUpdatedAt(null);
     setDiffSelectRequest(null);
+    setHasStagedChanges(false);
     setManualDiffRefreshing(false);
     // Invalidate any in-flight diff fetch from the previous workspace so it
     // can't repopulate diffSection after this reset.
@@ -712,6 +745,9 @@ export function WorkspacePanel({
           onOpenFile={openFileFromDiff}
           selectRequest={diffSelectRequest}
           onToggleStage={handleToggleStage}
+          hasStagedChanges={hasStagedChanges}
+          onCommit={handleCommit}
+          commitBoxKey={`${activeRoot}:${remoteHost ?? ""}`}
         />
       </div>
       {/* Preview tab — floating-browser controls only; the rendered page itself
