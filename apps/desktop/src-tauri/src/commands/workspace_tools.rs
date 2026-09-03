@@ -1011,9 +1011,6 @@ pub async fn read_git_commit_log(folder: String, page: u32, page_size: u32) -> V
         .unwrap_or_default()
 }
 
-const COMMIT_LOG_FIELD_SEP: char = '\u{1f}';
-const COMMIT_LOG_RECORD_SEP: char = '\u{1e}';
-
 fn build_remote_commit_log_command(folder: &str, page: u32, page_size: u32) -> String {
     let f = remote_path_arg(folder);
     let page_size = if page_size == 0 { COMMIT_LOG_PAGE_SIZE } else { page_size };
@@ -1021,21 +1018,19 @@ fn build_remote_commit_log_command(folder: &str, page: u32, page_size: u32) -> S
     format!(
         "git -C {f} log --skip={skip} --max-count={page_size} --date=iso-strict \
          --pretty=format:%H{sep}%an{sep}%ad{sep}%s%x1e",
-        sep = COMMIT_LOG_FIELD_SEP,
+        sep = crate::commands::ssh::GIT_LOG_FIELD_SEP,
     )
 }
 
-// Parses `build_remote_commit_log_command`'s `\x1e`-delimited records of
-// `\x1f`-delimited fields — never readable-text splitting/regex, since a
-// commit's author or subject can contain arbitrary punctuation (including a
-// literal " -- " or comma a regex-based parse might mistake for a field
-// boundary) but never these control characters.
+// Parses `build_remote_commit_log_command`'s output via the shared
+// `split_git_log_records` convention (see ssh.rs) — never readable-text
+// splitting/regex, since a commit's author or subject can contain arbitrary
+// punctuation (including a literal " -- " or comma a regex-based parse might
+// mistake for a field boundary) but never these control characters.
 fn parse_commit_log_records(text: &str) -> Vec<CommitLogEntry> {
-    text.split(COMMIT_LOG_RECORD_SEP)
-        .map(|record| record.trim_matches('\n'))
-        .filter(|record| !record.is_empty())
-        .filter_map(|record| {
-            let mut fields = record.splitn(4, COMMIT_LOG_FIELD_SEP);
+    crate::commands::ssh::split_git_log_records(text, 4)
+        .filter_map(|fields| {
+            let mut fields = fields.into_iter();
             let hash = fields.next()?.to_string();
             let author = fields.next()?.to_string();
             let date = fields.next()?.to_string();
@@ -4100,7 +4095,7 @@ bbb222\u{1f}J. Smith, Jr.\u{1f}2024-01-01T00:00:00+00:00\u{1f}initial\u{1e}";
 
     #[test]
     fn parse_commit_log_records_skips_a_record_missing_required_fields() {
-        let text = format!("aaa111{}only-author\u{1e}", COMMIT_LOG_FIELD_SEP);
+        let text = format!("aaa111{}only-author\u{1e}", crate::commands::ssh::GIT_LOG_FIELD_SEP);
         assert!(parse_commit_log_records(&text).is_empty());
     }
 

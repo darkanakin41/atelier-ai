@@ -5,6 +5,7 @@ pub mod conflict_resolution;
 pub mod preview;
 pub mod file_watch;
 pub mod fs;
+pub mod git_graph;
 pub mod jetbrains;
 pub mod osc;
 pub mod pending_registry;
