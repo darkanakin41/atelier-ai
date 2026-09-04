@@ -328,12 +328,17 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
-        .run(|_app_handle, event| {
+        .run(|app_handle, event| {
             // Managed state (the Sentry guard included) isn't dropped on quit —
             // the tray's Quit item just hides/destroys the window — so flushing
             // has to happen explicitly here, otherwise the highest-value events
-            // (a panic or error right before exit) never get sent.
+            // (a panic or error right before exit) never get sent, and any
+            // scrollback writer still holding buffered-but-unflushed bytes
+            // would lose them.
             if let tauri::RunEvent::Exit = event {
+                app_handle
+                    .state::<commands::scrollback::ScrollbackLocks>()
+                    .flush_all_blocking();
                 if let Some(client) = sentry::Hub::current().client() {
                     client.close(Some(std::time::Duration::from_secs(2)));
                 }

@@ -1,6 +1,6 @@
 use crate::commands::osc::{OscEvent, OscScanner};
 use crate::commands::pending_registry::{start_or_reject, stop_or_mark_pending, StartOutcome};
-use crate::commands::scrollback::{append_bytes_blocking, ScrollbackLocks};
+use crate::commands::scrollback::{append_bytes_blocking, close_blocking, ScrollbackLocks};
 use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -272,6 +272,16 @@ pub fn pty_start(
                 }
                 Err(_) => break,
             }
+        }
+        // The session is done producing output: close the scrollback writer
+        // now (flushing whatever's still buffered) instead of just flushing
+        // and leaving its file handle open for the rest of the app's
+        // lifetime — a pane that's fully closed may never hit another flush
+        // point (read/clear/app-exit), and every session would otherwise pin
+        // an open handle forever.
+        if let Some(sb_id) = scrollback_id.as_deref() {
+            let locks = app_handle.state::<ScrollbackLocks>();
+            close_blocking(&locks, sb_id);
         }
         let exit_code = child.wait().map(|s| s.exit_code() as i64).ok();
 
