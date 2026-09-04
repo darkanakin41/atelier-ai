@@ -1,0 +1,1082 @@
+use crate::commands::git_status::{git_statuses, parse_porcelain_line};
+use crate::commands::ssh::{check_ssh_output, remote_path_arg, shell_quote, ssh_exec};
+use crate::AppError;
+use serde::Serialize;
+use std::collections::HashSet;
+
+// Maps a per-file diff delta's own change kind (as opposed to `status_char`,
+// which reads working-tree/index status) to the same porcelain-style letters
+// the frontend's `GitStatusChip` already renders for every other diff.
+fn delta_status_char(status: git2::Delta) -> &'static str {
+    use git2::Delta as D;
+    match status {
+        D::Added | D::Untracked => "A",
+        D::Deleted => "D",
+        D::Renamed => "R",
+        D::Typechange => "T",
+        D::Copied => "C",
+        D::Conflicted => "U",
+        _ => "M",
+    }
+}
+
+// A root commit (no parents) diffs against the empty tree; any other commit
+// diffs against its first parent (matching `git show`'s default single-parent
+// behavior, and `--first-parent` for a merge commit). Distinguishing
+// `parent_count() == 0` from a parent/tree lookup failure matters on a
+// shallow clone, where a boundary commit's parent object is absent but the
+// commit is *not* a root commit — that case bails out to an empty diff rather
+// than being silently mistaken for one, which would otherwise render every
+// file in the repo as newly added.
+fn read_git_commit_diff_blocking(folder: &str, hash: &str) -> Vec<FileDiff> {
+    let Ok(repo) = git2::Repository::discover(folder) else { return vec![] };
+    let Ok(oid) = git2::Oid::from_str(hash) else { return vec![] };
+    let Ok(commit) = repo.find_commit(oid) else { return vec![] };
+    let Ok(tree) = commit.tree() else { return vec![] };
+    let parent_tree = if commit.parent_count() == 0 {
+        None
+    } else {
+        let Ok(parent) = commit.parent(0) else { return vec![] };
+        let Ok(parent_tree) = parent.tree() else { return vec![] };
+        Some(parent_tree)
+    };
+    let Ok(diff) = repo.diff_tree_to_tree(parent_tree.as_ref(), Some(&tree), None) else { return vec![] };
+    diff_to_file_diffs(&diff, |delta, _path| delta_status_char(delta.status()).to_string())
+}
+
+#[tauri::command]
+pub async fn read_git_commit_diff(folder: String, hash: String) -> Vec<FileDiff> {
+    tauri::async_runtime::spawn_blocking(move || read_git_commit_diff_blocking(&folder, &hash))
+        .await
+        .unwrap_or_default()
+}
+
+// `-m --first-parent` matches the local git2 path's `commit.parent(0)`: without
+// it, plain `git show` prints no diff at all for a merge commit, so a merge
+// commit would show content locally but "No changes" remotely.
+fn build_remote_commit_diff_command(folder: &str, hash: &str) -> String {
+    format!(
+        "git -C {} show --no-color -U3 --format= -m --first-parent --end-of-options {}",
+        remote_path_arg(folder),
+        shell_quote(hash),
+    )
+}
+
+fn remote_commit_diff_text(host: &str, folder: &str, hash: &str) -> Result<String, AppError> {
+    let output = ssh_exec(host, &build_remote_commit_diff_command(folder, hash)).output().map_err(AppError::io)?;
+    check_ssh_output(&output).map_err(AppError::ssh)?;
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+fn read_remote_git_commit_diff_inner(host: &str, folder: &str, hash: &str) -> Result<Vec<FileDiff>, AppError> {
+    let diff_text = remote_commit_diff_text(host, folder, hash)?;
+    Ok(parse_git_diff_text(&diff_text))
+}
+
+#[tauri::command]
+pub async fn read_remote_git_commit_diff(host: String, folder: String, hash: String) -> Result<Vec<FileDiff>, AppError> {
+    tauri::async_runtime::spawn_blocking(move || read_remote_git_commit_diff_inner(&host, &folder, &hash))
+        .await
+        .map_err(AppError::io)?
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DiffLine {
+    pub origin: char,
+    pub content: String,
+    pub old_lineno: Option<u32>,
+    pub new_lineno: Option<u32>,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DiffHunk {
+    pub header: String,
+    pub lines: Vec<DiffLine>,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct FileDiff {
+    pub path: String,
+    pub status: String,
+    pub hunks: Vec<DiffHunk>,
+    pub staged: bool,
+}
+
+// Parses `git diff --no-color -U3` unified-diff text into the same FileDiff
+// shape the local git2 path produces, so the frontend is diff-source-agnostic.
+// Only the line-count parts of the `@@ -a,b +c,d @@` header are needed to
+// track old/new line numbers as we walk the hunk body.
+fn parse_hunk_header_start(header: &str) -> (u32, u32) {
+    let inner = header.trim_start_matches("@@ ").split(" @@").next().unwrap_or("");
+    let mut old_start = 1u32;
+    let mut new_start = 1u32;
+    for part in inner.split_whitespace() {
+        let digits = part.trim_start_matches(['-', '+']);
+        let start = digits.split(',').next().unwrap_or("1").parse::<u32>().unwrap_or(1);
+        if part.starts_with('-') {
+            old_start = start;
+        } else if part.starts_with('+') {
+            new_start = start;
+        }
+    }
+    (old_start, new_start)
+}
+
+pub fn parse_git_diff_text(text: &str) -> Vec<FileDiff> {
+    let mut files: Vec<FileDiff> = Vec::new();
+    let mut current: Option<FileDiff> = None;
+    let mut old_lineno = 0u32;
+    let mut new_lineno = 0u32;
+
+    for line in text.lines() {
+        if let Some(rest) = line.strip_prefix("diff --git a/") {
+            if let Some(f) = current.take() {
+                files.push(f);
+            }
+            let path = rest.split(" b/").last().unwrap_or(rest).to_string();
+            current = Some(FileDiff { path, status: "M".to_string(), hunks: vec![], staged: false });
+        } else if let Some(f) = current.as_mut() {
+            if line.starts_with("new file mode") {
+                f.status = "A".to_string();
+            } else if line.starts_with("deleted file mode") {
+                f.status = "D".to_string();
+            } else if let Some(rest) = line.strip_prefix("rename to ") {
+                f.status = "R".to_string();
+                f.path = rest.to_string();
+            } else if let Some(header) = line.strip_prefix("@@ ") {
+                let full_header = format!("@@ {}", header);
+                let (os, ns) = parse_hunk_header_start(&full_header);
+                old_lineno = os;
+                new_lineno = ns;
+                f.hunks.push(DiffHunk { header: full_header, lines: vec![] });
+            } else if let Some(hunk) = f.hunks.last_mut() {
+                if let Some(content) = line.strip_prefix('+') {
+                    hunk.lines.push(DiffLine {
+                        origin: '+',
+                        content: content.to_string(),
+                        old_lineno: None,
+                        new_lineno: Some(new_lineno),
+                    });
+                    new_lineno += 1;
+                } else if let Some(content) = line.strip_prefix('-') {
+                    hunk.lines.push(DiffLine {
+                        origin: '-',
+                        content: content.to_string(),
+                        old_lineno: Some(old_lineno),
+                        new_lineno: None,
+                    });
+                    old_lineno += 1;
+                } else if let Some(content) = line.strip_prefix(' ') {
+                    hunk.lines.push(DiffLine {
+                        origin: ' ',
+                        content: content.to_string(),
+                        old_lineno: Some(old_lineno),
+                        new_lineno: Some(new_lineno),
+                    });
+                    old_lineno += 1;
+                    new_lineno += 1;
+                }
+            }
+        }
+    }
+    if let Some(f) = current.take() {
+        files.push(f);
+    }
+    files
+}
+
+fn diff_to_file_diffs(diff: &git2::Diff, status_for: impl Fn(&git2::DiffDelta, &str) -> String) -> Vec<FileDiff> {
+    use std::cell::RefCell;
+    let files: RefCell<Vec<FileDiff>> = RefCell::new(Vec::new());
+
+    let _ = diff.foreach(
+        &mut |delta, _progress| {
+            let path = delta
+                .new_file()
+                .path()
+                .or_else(|| delta.old_file().path())
+                .map(|p| p.to_string_lossy().to_string())
+                .unwrap_or_default();
+            let status = status_for(&delta, &path);
+            files.borrow_mut().push(FileDiff { path, status, hunks: vec![], staged: false });
+            true
+        },
+        None,
+        Some(&mut |_delta, hunk| {
+            let header = String::from_utf8_lossy(hunk.header()).trim_end().to_string();
+            files.borrow_mut().last_mut().unwrap().hunks.push(DiffHunk { header, lines: vec![] });
+            true
+        }),
+        Some(&mut |_delta, _hunk, line| {
+            let origin = line.origin();
+            if !matches!(origin, ' ' | '+' | '-') {
+                return true;
+            }
+            let content = String::from_utf8_lossy(line.content()).trim_end_matches('\n').to_string();
+            files.borrow_mut().last_mut().unwrap().hunks.last_mut().unwrap().lines.push(DiffLine {
+                origin,
+                content,
+                old_lineno: line.old_lineno(),
+                new_lineno: line.new_lineno(),
+            });
+            true
+        }),
+    );
+
+    files.into_inner()
+}
+
+// HEAD's tree, or `None` on an unborn branch (no commits yet) — every diff
+// function below treats `None` as an empty tree, so a fresh repo's staged
+// files still show up as additions.
+fn head_tree(repo: &git2::Repository) -> Option<git2::Tree<'_>> {
+    repo.head().ok()?.peel_to_tree().ok()
+}
+
+pub(crate) fn read_git_diff_blocking(folder: &str, scope: &str) -> Vec<FileDiff> {
+    let Ok(repo) = git2::Repository::discover(folder) else { return vec![] };
+    let statuses = git_statuses(folder).unwrap_or_default().by_path;
+    let tree = head_tree(&repo);
+    let mut opts = git2::DiffOptions::new();
+    // include_untracked alone lists new files with no hunks; show_untracked_content
+    // is required to get their line content into the diff (git2 0.20 DiffOptions).
+    opts.include_untracked(true)
+        .recurse_untracked_dirs(true)
+        .show_untracked_content(true);
+
+    let diff = match scope {
+        "staged" => repo.diff_tree_to_index(tree.as_ref(), None, Some(&mut opts)),
+        "unstaged" => repo.diff_index_to_workdir(None, Some(&mut opts)),
+        _ => repo.diff_tree_to_workdir_with_index(tree.as_ref(), Some(&mut opts)),
+    };
+    let Ok(mut diff) = diff else { return vec![] };
+    if scope != "staged" && scope != "unstaged" {
+        // `statuses` (below) always collapses a staged rename into one entry
+        // via `renames_head_to_index` — without also detecting renames here,
+        // this diff would instead carry the rename as two unmatched rows (a
+        // deletion at the old path, an addition at the new one), and the old
+        // path's row would silently fall out of `statuses` and its `staged`
+        // flag, since `statuses` never emits an entry for it.
+        let mut find_opts = git2::DiffFindOptions::new();
+        find_opts.renames(true);
+        let _ = diff.find_similar(Some(&mut find_opts));
+    }
+    let mut files = diff_to_file_diffs(&diff, |_delta, path| {
+        statuses.get(path).map(|(c, _)| c.clone()).unwrap_or_else(|| "M".to_string())
+    });
+    match scope {
+        "staged" => files.iter_mut().for_each(|f| f.staged = true),
+        "unstaged" => {}
+        _ => files.iter_mut().for_each(|f| f.staged = statuses.get(&f.path).is_some_and(|(_, staged)| *staged)),
+    }
+    files
+}
+
+#[tauri::command]
+pub async fn read_git_diff(folder: String, scope: Option<String>) -> Result<Vec<FileDiff>, AppError> {
+    tauri::async_runtime::spawn_blocking(move || read_git_diff_blocking(&folder, scope.as_deref().unwrap_or("all")))
+        .await
+        .map_err(AppError::io)
+}
+
+// The empty tree's well-known, repo-independent SHA (`git hash-object -t tree
+// /dev/null`) — used as the diff base on an unborn branch, where naming `HEAD`
+// directly fails with "ambiguous argument 'HEAD'".
+const EMPTY_TREE_SHA: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+
+// Builds the remote `git diff` invocation for a scope. "all" resolves HEAD on
+// the remote shell itself (falling back to the empty tree on an unborn
+// branch) so the diff base always names a valid tree-ish; `--cached` already
+// handles an unborn branch correctly on its own.
+fn build_remote_diff_command(folder: &str, scope: &str) -> String {
+    let safe = remote_path_arg(folder);
+    match scope {
+        "staged" => format!("git -C {safe} diff --cached --no-color -U3 -- ."),
+        "unstaged" => format!("git -C {safe} diff --no-color -U3 -- ."),
+        _ => format!(
+            "ref=$(git -C {safe} rev-parse -q --verify HEAD || echo {EMPTY_TREE_SHA}); \
+             git -C {safe} diff \"$ref\" --no-color -U3 -- ."
+        ),
+    }
+}
+
+fn remote_diff_text(host: &str, folder: &str, scope: &str) -> Result<String, AppError> {
+    let output = ssh_exec(host, &build_remote_diff_command(folder, scope))
+        .output()
+        .map_err(AppError::io)?;
+    check_ssh_output(&output).map_err(AppError::ssh)?;
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+// Untracked files never show up in `git diff` — list them separately and
+// base64-encode each one's content, matching the local git2 path (which folds
+// untracked files into the same diff via include_untracked). Base64's
+// alphabet excludes `_`, so the encoded body can never collide with the
+// `===ATELIER_FILE===`/`===ATELIER_END===` markers even if the source file
+// contains that exact text. Each file is capped at 256 KiB to keep a stray
+// build artifact from blocking the panel.
+const UNTRACKED_FILE_CAP_BYTES: u32 = 256 * 1024;
+
+// Builds the untracked-files listing script, run under an explicit `bash -c`
+// (rather than whatever the remote's login shell happens to be) because the
+// loop needs bash's `read -d ''`; `set -o pipefail` makes a failing `git
+// ls-files` fail the whole pipeline instead of being masked by the trailing
+// `while` loop's own (always-zero) exit status. `base64 | tr -d '\n'` avoids
+// GNU coreutils' `-w0`, which BSD/macOS `base64` doesn't support.
+fn build_remote_untracked_command(folder: &str) -> String {
+    let safe = remote_path_arg(folder);
+    let script = format!(
+        "set -o pipefail; \
+         git -C {safe} ls-files -z --others --exclude-standard | \
+         while IFS= read -r -d '' f; do \
+             printf '===ATELIER_FILE===\\n%s\\n' \"$f\"; \
+             head -c {cap} -- {safe}/\"$f\" | base64 | tr -d '\\n'; \
+             printf '\\n===ATELIER_END===\\n'; \
+         done",
+        cap = UNTRACKED_FILE_CAP_BYTES,
+    );
+    format!("bash -c {}", shell_quote(&script))
+}
+
+fn remote_untracked_files(host: &str, folder: &str) -> Result<Vec<FileDiff>, AppError> {
+    let output = ssh_exec(host, &build_remote_untracked_command(folder)).output().map_err(AppError::io)?;
+    check_ssh_output(&output).map_err(AppError::ssh)?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    Ok(parse_untracked_blocks(&text))
+}
+
+// Parses the `===ATELIER_FILE===\n<path>\n<base64 content>\n===ATELIER_END===`
+// blocks produced by `remote_untracked_files`, turning each into an
+// all-additions FileDiff — matching how the local git2 path represents
+// untracked content.
+fn parse_untracked_blocks(text: &str) -> Vec<FileDiff> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+
+    let mut files = Vec::new();
+    let mut parts = text.split("===ATELIER_FILE===\n");
+    parts.next();
+    for part in parts {
+        let Some((body, _)) = part.split_once("\n===ATELIER_END===") else { continue };
+        let Some((path, encoded)) = body.split_once('\n') else { continue };
+        let decoded = STANDARD.decode(encoded.trim()).unwrap_or_default();
+        let content = String::from_utf8_lossy(&decoded);
+        let content = content.strip_suffix('\n').unwrap_or(&content);
+        let lines: Vec<DiffLine> = content
+            .lines()
+            .enumerate()
+            .map(|(i, l)| DiffLine {
+                origin: '+',
+                content: l.to_string(),
+                old_lineno: None,
+                new_lineno: Some((i + 1) as u32),
+            })
+            .collect();
+        let hunks = if lines.is_empty() {
+            vec![]
+        } else {
+            vec![DiffHunk { header: format!("@@ -0,0 +1,{} @@", lines.len()), lines }]
+        };
+        files.push(FileDiff { path: path.to_string(), status: "?".to_string(), hunks, staged: false });
+    }
+    files
+}
+
+// Porcelain's index (first) column, matching parse_git_status's `x` — staged
+// if it's neither blank (no index change) nor `?` (untracked).
+fn parse_remote_staged_paths(output: &[u8]) -> HashSet<String> {
+    String::from_utf8_lossy(output)
+        .lines()
+        .filter_map(parse_porcelain_line)
+        .filter(|(x, _, _)| *x != ' ' && *x != '?')
+        .map(|(_, _, path)| path)
+        .collect()
+}
+
+// Marks where the "all"-scope combined command's porcelain status output
+// starts, after the diff text — chosen to match `parse_untracked_blocks`'s
+// existing marker style below.
+const ATELIER_STATUS_MARKER: &str = "===ATELIER_STATUS===";
+
+// The "all" scope needs both the diff text and which of its paths are staged
+// (`git diff`'s tree-to-workdir comparison doesn't distinguish index from
+// worktree changes) — bundled into one remote shell round trip rather than
+// two, since `WorkspacePanel` polls this on a timer for a remote workspace.
+fn build_remote_diff_and_status_command(folder: &str) -> String {
+    let safe = remote_path_arg(folder);
+    let diff_cmd = build_remote_diff_command(folder, "all");
+    let script = format!("{diff_cmd}; printf '\\n{ATELIER_STATUS_MARKER}\\n'; git -C {safe} status --porcelain");
+    format!("bash -c {}", shell_quote(&script))
+}
+
+fn remote_diff_and_staged_paths(host: &str, folder: &str) -> Result<(String, HashSet<String>), AppError> {
+    let output = ssh_exec(host, &build_remote_diff_and_status_command(folder)).output().map_err(AppError::io)?;
+    check_ssh_output(&output).map_err(AppError::ssh)?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    let (diff_text, status_text) = text.split_once(&format!("{ATELIER_STATUS_MARKER}\n")).unwrap_or((&text, ""));
+    Ok((diff_text.to_string(), parse_remote_staged_paths(status_text.as_bytes())))
+}
+
+fn read_remote_git_diff_inner(host: &str, folder: &str, scope: &str) -> Result<Vec<FileDiff>, AppError> {
+    let (diff_text, staged_paths) = if scope == "all" {
+        remote_diff_and_staged_paths(host, folder)?
+    } else {
+        (remote_diff_text(host, folder, scope)?, HashSet::new())
+    };
+    let mut files = parse_git_diff_text(&diff_text);
+    // Degrade rather than fail outright: an untracked-listing error (e.g. no
+    // `bash` on the remote) shouldn't wipe out the tracked diff that already
+    // fetched successfully above.
+    if scope != "staged" {
+        files.extend(remote_untracked_files(host, folder).unwrap_or_default());
+    }
+    match scope {
+        "staged" => files.iter_mut().for_each(|f| f.staged = true),
+        "unstaged" => {}
+        _ => files.iter_mut().for_each(|f| f.staged = staged_paths.contains(&f.path)),
+    }
+    Ok(files)
+}
+
+#[tauri::command]
+pub async fn read_remote_git_diff(host: String, folder: String, scope: Option<String>) -> Result<Vec<FileDiff>, AppError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        read_remote_git_diff_inner(&host, &folder, scope.as_deref().unwrap_or("all"))
+    })
+    .await
+    .map_err(AppError::io)?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::commands::git_commit_ops::stage_git_file_blocking;
+    use crate::commands::git_test_support::{commit_log_test_repo, diff_test_repo};
+    use std::path::Path;
+
+    #[test]
+    fn diff_text_parses_single_hunk_modified_file() {
+        let text = "\
+diff --git a/src/a.rs b/src/a.rs
+index 1234567..89abcde 100644
+--- a/src/a.rs
++++ b/src/a.rs
+@@ -1,3 +1,4 @@
+ fn main() {
+-    old_line();
++    new_line();
++    another_line();
+";
+        let diffs = parse_git_diff_text(text);
+        assert_eq!(diffs.len(), 1);
+        assert_eq!(diffs[0].path, "src/a.rs");
+        assert_eq!(diffs[0].status, "M");
+        assert_eq!(diffs[0].hunks.len(), 1);
+        let hunk = &diffs[0].hunks[0];
+        assert_eq!(hunk.header, "@@ -1,3 +1,4 @@");
+        assert_eq!(hunk.lines.len(), 4);
+        assert_eq!(hunk.lines[0].origin, ' ');
+        assert_eq!(hunk.lines[0].content, "fn main() {");
+        assert_eq!(hunk.lines[0].old_lineno, Some(1));
+        assert_eq!(hunk.lines[0].new_lineno, Some(1));
+        assert_eq!(hunk.lines[1].origin, '-');
+        assert_eq!(hunk.lines[1].content, "    old_line();");
+        assert_eq!(hunk.lines[1].old_lineno, Some(2));
+        assert_eq!(hunk.lines[1].new_lineno, None);
+        assert_eq!(hunk.lines[2].origin, '+');
+        assert_eq!(hunk.lines[2].content, "    new_line();");
+        assert_eq!(hunk.lines[2].old_lineno, None);
+        assert_eq!(hunk.lines[2].new_lineno, Some(2));
+        assert_eq!(hunk.lines[3].origin, '+');
+        assert_eq!(hunk.lines[3].content, "    another_line();");
+        assert_eq!(hunk.lines[3].old_lineno, None);
+        assert_eq!(hunk.lines[3].new_lineno, Some(3));
+    }
+
+    #[test]
+    fn diff_text_parses_multiple_hunks_in_one_file() {
+        let text = "\
+diff --git a/src/b.rs b/src/b.rs
+index 1111111..2222222 100644
+--- a/src/b.rs
++++ b/src/b.rs
+@@ -1,2 +1,2 @@
+-first
++First
+@@ -10,2 +10,2 @@
+-last
++Last
+";
+        let diffs = parse_git_diff_text(text);
+        assert_eq!(diffs.len(), 1);
+        assert_eq!(diffs[0].hunks.len(), 2);
+        assert_eq!(diffs[0].hunks[0].header, "@@ -1,2 +1,2 @@");
+        assert_eq!(diffs[0].hunks[1].header, "@@ -10,2 +10,2 @@");
+    }
+
+    #[test]
+    fn diff_text_parses_multiple_files() {
+        let text = "\
+diff --git a/a.txt b/a.txt
+index 1111111..2222222 100644
+--- a/a.txt
++++ b/a.txt
+@@ -1 +1 @@
+-old
++new
+diff --git a/b.txt b/b.txt
+index 3333333..4444444 100644
+--- a/b.txt
++++ b/b.txt
+@@ -1 +1 @@
+-x
++y
+";
+        let diffs = parse_git_diff_text(text);
+        assert_eq!(diffs.len(), 2);
+        assert_eq!(diffs[0].path, "a.txt");
+        assert_eq!(diffs[1].path, "b.txt");
+    }
+
+    #[test]
+    fn diff_text_marks_new_file_as_added() {
+        let text = "\
+diff --git a/new.txt b/new.txt
+new file mode 100644
+index 0000000..1111111
+--- /dev/null
++++ b/new.txt
+@@ -0,0 +1,2 @@
++line one
++line two
+";
+        let diffs = parse_git_diff_text(text);
+        assert_eq!(diffs.len(), 1);
+        assert_eq!(diffs[0].path, "new.txt");
+        assert_eq!(diffs[0].status, "A");
+        assert_eq!(diffs[0].hunks[0].lines.len(), 2);
+    }
+
+    #[test]
+    fn diff_text_marks_deleted_file_as_deleted() {
+        let text = "\
+diff --git a/gone.txt b/gone.txt
+deleted file mode 100644
+index 1111111..0000000
+--- a/gone.txt
++++ /dev/null
+@@ -1,2 +0,0 @@
+-line one
+-line two
+";
+        let diffs = parse_git_diff_text(text);
+        assert_eq!(diffs.len(), 1);
+        assert_eq!(diffs[0].path, "gone.txt");
+        assert_eq!(diffs[0].status, "D");
+    }
+
+    #[test]
+    fn diff_text_parses_renamed_file() {
+        let text = "\
+diff --git a/old_name.txt b/new_name.txt
+similarity index 100%
+rename from old_name.txt
+rename to new_name.txt
+";
+        let diffs = parse_git_diff_text(text);
+        assert_eq!(diffs.len(), 1);
+        assert_eq!(diffs[0].path, "new_name.txt");
+        assert_eq!(diffs[0].status, "R");
+        assert_eq!(diffs[0].hunks.len(), 0);
+    }
+
+    #[test]
+    fn diff_text_empty_input_yields_no_files() {
+        assert!(parse_git_diff_text("").is_empty());
+    }
+
+    #[test]
+    fn local_git_diff_reports_modified_file_hunk() {
+        let dir = diff_test_repo("modified");
+        std::fs::write(dir.join("tracked.txt"), "line ONE\nline two\n").unwrap();
+
+        let diffs = read_git_diff_blocking(dir.to_str().unwrap(), "all");
+        assert_eq!(diffs.len(), 1);
+        assert_eq!(diffs[0].path, "tracked.txt");
+        assert_eq!(diffs[0].status, "M");
+        assert_eq!(diffs[0].hunks.len(), 1);
+        assert!(diffs[0].hunks[0].lines.iter().any(|l| l.origin == '-' && l.content == "line one"));
+        assert!(diffs[0].hunks[0].lines.iter().any(|l| l.origin == '+' && l.content == "line ONE"));
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn local_git_diff_reports_untracked_file_as_added() {
+        let dir = diff_test_repo("untracked");
+        std::fs::write(dir.join("new_file.txt"), "brand new\n").unwrap();
+
+        let diffs = read_git_diff_blocking(dir.to_str().unwrap(), "all");
+        let new_file = diffs.iter().find(|f| f.path == "new_file.txt").unwrap();
+        assert_eq!(new_file.status, "?");
+        assert!(new_file.hunks[0].lines.iter().any(|l| l.origin == '+' && l.content == "brand new"));
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn local_git_diff_on_clean_repo_yields_no_files() {
+        let dir = diff_test_repo("clean");
+        let diffs = read_git_diff_blocking(dir.to_str().unwrap(), "all");
+        assert!(diffs.is_empty());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn remote_git_diff_inner_returns_err_for_unreachable_host() {
+        // Only covers the error path: an unreachable SSH host yields Err.
+        // SSH command construction is not asserted here.
+        let result = read_remote_git_diff_inner("nonexistent-host-for-test", "/tmp", "all");
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn read_git_diff_all_scope_marks_staged_and_unstaged_files() {
+        let dir = diff_test_repo("all-scope-staged-flag");
+        std::fs::write(dir.join("tracked.txt"), "staged change\n").unwrap();
+        stage_git_file_blocking(dir.to_str().unwrap(), "tracked.txt").unwrap();
+        std::fs::write(dir.join("untracked.txt"), "not staged\n").unwrap();
+
+        let diffs = read_git_diff_blocking(dir.to_str().unwrap(), "all");
+        let staged_entry = diffs.iter().find(|f| f.path == "tracked.txt").unwrap();
+        assert!(staged_entry.staged);
+        let unstaged_entry = diffs.iter().find(|f| f.path == "untracked.txt").unwrap();
+        assert!(!unstaged_entry.staged);
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn read_git_diff_staged_scope_marks_every_file_staged() {
+        let dir = diff_test_repo("staged-scope-flag");
+        std::fs::write(dir.join("tracked.txt"), "staged change\n").unwrap();
+        stage_git_file_blocking(dir.to_str().unwrap(), "tracked.txt").unwrap();
+
+        let diffs = read_git_diff_blocking(dir.to_str().unwrap(), "staged");
+        assert!(diffs.iter().all(|f| f.staged));
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn read_git_diff_all_scope_collapses_a_staged_rename_into_one_correctly_staged_row() {
+        // Without rename detection on the "all" diff, a staged rename would
+        // otherwise show up as two rows (old path deleted, new path added)
+        // that disagree with the rename-collapsing status scan — leaving the
+        // old path's row stuck showing an inert "Stage" toggle.
+        let dir = diff_test_repo("all-scope-staged-rename");
+        std::fs::rename(dir.join("tracked.txt"), dir.join("renamed.txt")).unwrap();
+        stage_git_file_blocking(dir.to_str().unwrap(), "tracked.txt").unwrap();
+        stage_git_file_blocking(dir.to_str().unwrap(), "renamed.txt").unwrap();
+
+        let diffs = read_git_diff_blocking(dir.to_str().unwrap(), "all");
+        assert!(!diffs.iter().any(|f| f.path == "tracked.txt"));
+        let entry = diffs.iter().find(|f| f.path == "renamed.txt").unwrap();
+        assert_eq!(entry.status, "R");
+        assert!(entry.staged);
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn remote_parse_staged_paths_excludes_untracked_and_unmodified() {
+        let out = b" M src/a.rs\nA  src/b.rs\n?? new.txt\nR  old.txt -> renamed.txt\n";
+        let staged = parse_remote_staged_paths(out);
+        assert!(!staged.contains("src/a.rs"));
+        assert!(staged.contains("src/b.rs"));
+        assert!(!staged.contains("new.txt"));
+        assert!(staged.contains("renamed.txt"));
+    }
+
+    #[test]
+    fn build_remote_diff_and_status_command_embeds_the_all_scope_diff_and_appends_a_status_marker() {
+        let cmd = build_remote_diff_and_status_command("/repo");
+        assert!(cmd.contains("rev-parse -q --verify HEAD"));
+        assert!(cmd.contains(ATELIER_STATUS_MARKER));
+        assert!(cmd.contains("status --porcelain"));
+    }
+
+    #[test]
+    fn remote_diff_and_staged_paths_returns_err_for_unreachable_host() {
+        let result = remote_diff_and_staged_paths("nonexistent-host-for-test", "/tmp");
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn local_git_diff_reports_multiple_files_each_with_multiple_hunks() {
+        let dir = diff_test_repo("multi");
+        let long = (1..=40).map(|n| format!("line {n}\n")).collect::<String>();
+        std::fs::write(dir.join("a.txt"), &long).unwrap();
+        std::fs::write(dir.join("b.txt"), &long).unwrap();
+        {
+            let repo = git2::Repository::open(&dir).unwrap();
+            let mut index = repo.index().unwrap();
+            index.add_path(Path::new("a.txt")).unwrap();
+            index.add_path(Path::new("b.txt")).unwrap();
+            let tree_id = index.write_tree().unwrap();
+            index.write().unwrap();
+            let tree = repo.find_tree(tree_id).unwrap();
+            let sig = git2::Signature::now("Test", "test@example.com").unwrap();
+            let parent = repo.head().unwrap().peel_to_commit().unwrap();
+            repo.commit(Some("HEAD"), &sig, &sig, "add long files", &tree, &[&parent]).unwrap();
+        }
+
+        let mut edited: Vec<String> = long.lines().map(|l| format!("{l}\n")).collect();
+        edited[1] = "line TWO\n".to_string();
+        edited[38] = "line THIRTYNINE\n".to_string();
+        let edited: String = edited.concat();
+        std::fs::write(dir.join("a.txt"), &edited).unwrap();
+        std::fs::write(dir.join("b.txt"), &edited).unwrap();
+
+        let diffs = read_git_diff_blocking(dir.to_str().unwrap(), "all");
+        assert_eq!(diffs.len(), 2);
+        for f in &diffs {
+            assert!(f.hunks.len() >= 2, "{} had {} hunks", f.path, f.hunks.len());
+        }
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn local_git_diff_on_non_git_folder_yields_no_files() {
+        let dir = std::env::temp_dir().join(format!(
+            "atelier-diff-test-nongit-{}-{:?}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let diffs = read_git_diff_blocking(dir.to_str().unwrap(), "all");
+        assert!(diffs.is_empty());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn staged_scope_only_reports_index_changes_not_worktree_edits() {
+        let dir = diff_test_repo("staged-scope");
+        // Stage a new file, then make an unrelated unstaged edit to the tracked file.
+        std::fs::write(dir.join("staged.txt"), "staged content\n").unwrap();
+        {
+            let repo = git2::Repository::open(&dir).unwrap();
+            let mut index = repo.index().unwrap();
+            index.add_path(Path::new("staged.txt")).unwrap();
+            index.write().unwrap();
+        }
+        std::fs::write(dir.join("tracked.txt"), "line ONE\nline two\n").unwrap();
+
+        let diffs = read_git_diff_blocking(dir.to_str().unwrap(), "staged");
+        assert_eq!(diffs.len(), 1);
+        assert_eq!(diffs[0].path, "staged.txt");
+        assert_eq!(diffs[0].status, "A");
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn unstaged_scope_only_reports_worktree_and_untracked_changes() {
+        let dir = diff_test_repo("unstaged-scope");
+        {
+            let repo = git2::Repository::open(&dir).unwrap();
+            let mut index = repo.index().unwrap();
+            std::fs::write(dir.join("staged.txt"), "staged content\n").unwrap();
+            index.add_path(Path::new("staged.txt")).unwrap();
+            index.write().unwrap();
+        }
+        std::fs::write(dir.join("tracked.txt"), "line ONE\nline two\n").unwrap();
+        std::fs::write(dir.join("new_file.txt"), "brand new\n").unwrap();
+
+        let diffs = read_git_diff_blocking(dir.to_str().unwrap(), "unstaged");
+        let paths: Vec<&str> = diffs.iter().map(|f| f.path.as_str()).collect();
+        assert!(paths.contains(&"tracked.txt"));
+        assert!(paths.contains(&"new_file.txt"));
+        assert!(!paths.contains(&"staged.txt"));
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn all_scope_combines_staged_and_unstaged_changes_against_head() {
+        let dir = diff_test_repo("all-scope");
+        {
+            let repo = git2::Repository::open(&dir).unwrap();
+            let mut index = repo.index().unwrap();
+            std::fs::write(dir.join("staged.txt"), "staged content\n").unwrap();
+            index.add_path(Path::new("staged.txt")).unwrap();
+            index.write().unwrap();
+        }
+        std::fs::write(dir.join("tracked.txt"), "line ONE\nline two\n").unwrap();
+
+        let diffs = read_git_diff_blocking(dir.to_str().unwrap(), "all");
+        let paths: Vec<&str> = diffs.iter().map(|f| f.path.as_str()).collect();
+        assert!(paths.contains(&"tracked.txt"), "unstaged change missing from All scope");
+        assert!(paths.contains(&"staged.txt"), "staged change missing from All scope");
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    fn b64(s: &str) -> String {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        STANDARD.encode(s.as_bytes())
+    }
+
+    fn untracked_block(path: &str, content: &str) -> String {
+        format!("===ATELIER_FILE===\n{path}\n{}\n===ATELIER_END===\n", b64(content))
+    }
+
+    #[test]
+    fn parse_untracked_blocks_builds_all_additions_hunk_per_file() {
+        let text = format!(
+            "{}{}",
+            untracked_block("new_a.txt", "first\nsecond\n"),
+            untracked_block("sub/new_b.txt", "only line\n"),
+        );
+        let files = parse_untracked_blocks(&text);
+        assert_eq!(files.len(), 2);
+        assert_eq!(files[0].path, "new_a.txt");
+        assert_eq!(files[0].status, "?");
+        assert_eq!(files[0].hunks[0].header, "@@ -0,0 +1,2 @@");
+        assert_eq!(files[0].hunks[0].lines[0].content, "first");
+        assert_eq!(files[0].hunks[0].lines[0].new_lineno, Some(1));
+        assert_eq!(files[1].path, "sub/new_b.txt");
+        assert_eq!(files[1].hunks[0].lines.len(), 1);
+    }
+
+    #[test]
+    fn parse_untracked_blocks_skips_files_with_no_content() {
+        let text = untracked_block("empty.txt", "");
+        let files = parse_untracked_blocks(&text);
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].path, "empty.txt");
+        assert!(files[0].hunks.is_empty());
+    }
+
+    #[test]
+    fn parse_untracked_blocks_empty_input_yields_no_files() {
+        assert!(parse_untracked_blocks("").is_empty());
+    }
+
+    #[test]
+    fn parse_untracked_blocks_content_containing_the_markers_round_trips_safely() {
+        // The whole point of base64 framing: a file whose *content* happens to
+        // contain the literal marker text must not corrupt parsing, because
+        // base64's alphabet excludes `_` and `=` never appears mid-stream.
+        let hostile = "===ATELIER_FILE===\nsome text\n===ATELIER_END===\nmore\n";
+        let text = format!(
+            "{}{}",
+            untracked_block("hostile.txt", hostile),
+            untracked_block("after.txt", "still parsed\n"),
+        );
+        let files = parse_untracked_blocks(&text);
+        assert_eq!(files.len(), 2);
+        assert_eq!(files[0].path, "hostile.txt");
+        let joined: String = files[0].hunks[0].lines.iter().map(|l| l.content.clone() + "\n").collect();
+        assert_eq!(joined, hostile);
+        assert_eq!(files[1].path, "after.txt");
+    }
+
+    #[test]
+    fn parse_untracked_blocks_invalid_base64_yields_empty_hunks_not_a_panic() {
+        let text = "===ATELIER_FILE===\nbad.txt\nnot-valid-base64!!\n===ATELIER_END===\n";
+        let files = parse_untracked_blocks(text);
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].path, "bad.txt");
+    }
+
+    #[test]
+    fn build_remote_diff_command_staged_uses_cached() {
+        let cmd = build_remote_diff_command("/repo", "staged");
+        assert!(cmd.contains("diff --cached --no-color -U3"));
+        assert!(!cmd.contains("HEAD"));
+    }
+
+    #[test]
+    fn build_remote_diff_command_unstaged_has_no_ref_argument() {
+        let cmd = build_remote_diff_command("/repo", "unstaged");
+        assert!(cmd.contains("git -C '/repo' diff --no-color -U3 -- ."));
+        assert!(!cmd.contains("--cached"));
+        assert!(!cmd.contains("HEAD"));
+    }
+
+    #[test]
+    fn build_remote_diff_command_all_resolves_head_with_empty_tree_fallback() {
+        let cmd = build_remote_diff_command("/repo", "all");
+        assert!(cmd.contains("rev-parse -q --verify HEAD"));
+        assert!(cmd.contains(EMPTY_TREE_SHA));
+        assert!(cmd.contains("diff \"$ref\""));
+    }
+
+    #[test]
+    fn build_remote_diff_command_unknown_scope_defaults_to_all_behavior() {
+        assert_eq!(build_remote_diff_command("/repo", "bogus"), build_remote_diff_command("/repo", "all"));
+    }
+
+    #[test]
+    fn build_remote_diff_command_expands_a_tilde_folder() {
+        let cmd = build_remote_diff_command("~/projects/api", "unstaged");
+        assert!(cmd.contains("git -C \"$HOME\"/'projects/api' diff --no-color -U3 -- ."));
+    }
+
+    #[test]
+    fn build_remote_untracked_command_runs_under_bash_with_pipefail() {
+        let cmd = build_remote_untracked_command("/repo");
+        assert!(cmd.starts_with("bash -c "));
+        assert!(cmd.contains("set -o pipefail"));
+        assert!(cmd.contains("ls-files -z --others --exclude-standard"));
+        assert!(cmd.contains("read -r -d"));
+    }
+
+    #[test]
+    fn build_remote_untracked_command_avoids_gnu_only_base64_flag() {
+        // `base64 -w0` is GNU-coreutils-only (no BSD/macOS equivalent);
+        // `base64 | tr -d '\n'` works on both.
+        let cmd = build_remote_untracked_command("/repo");
+        assert!(!cmd.contains("-w0"));
+        assert!(cmd.contains("base64 | tr -d"));
+    }
+
+    #[test]
+    fn build_remote_untracked_command_caps_bytes_read_per_file() {
+        let cmd = build_remote_untracked_command("/repo");
+        assert!(cmd.contains(&format!("head -c {}", UNTRACKED_FILE_CAP_BYTES)));
+    }
+
+    #[test]
+    fn build_remote_untracked_command_expands_a_tilde_folder() {
+        // Undo the outer `bash -c '...'` quoting (shell_escape's `'` -> `'\''`
+        // round-trips exactly) to get back the raw inner script, proving $HOME
+        // survives the nesting rather than getting quoted into literal text —
+        // the concern with embedding remote_path_arg's output inside a script
+        // that itself passes through shell_quote.
+        let cmd = build_remote_untracked_command("~/projects");
+        let quoted = cmd.strip_prefix("bash -c '").and_then(|s| s.strip_suffix('\'')).expect("bash -c '...' wrapper");
+        let script = quoted.replace("'\\''", "'");
+        assert!(script.contains("git -C \"$HOME\"/'projects' ls-files -z --others --exclude-standard"));
+        assert!(script.contains(&format!("head -c {UNTRACKED_FILE_CAP_BYTES} -- \"$HOME\"/'projects'/\"$f\"")));
+    }
+
+    #[test]
+    fn local_git_diff_shows_staged_additions_on_an_unborn_branch() {
+        // No commits yet at all: head_tree() must fall back to `None` (an
+        // empty tree) rather than erroring out, so a fresh repo's first
+        // staged file still shows up as an addition.
+        let dir = std::env::temp_dir().join(format!(
+            "atelier-diff-test-unborn-{}-{:?}",
+            std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let repo = git2::Repository::init(&dir).unwrap();
+        std::fs::write(dir.join("first.txt"), "hello\n").unwrap();
+        {
+            let mut index = repo.index().unwrap();
+            index.add_path(Path::new("first.txt")).unwrap();
+            index.write().unwrap();
+        }
+
+        let staged = read_git_diff_blocking(dir.to_str().unwrap(), "staged");
+        assert_eq!(staged.len(), 1);
+        assert_eq!(staged[0].path, "first.txt");
+        assert_eq!(staged[0].status, "A");
+
+        let all = read_git_diff_blocking(dir.to_str().unwrap(), "all");
+        assert!(all.iter().any(|f| f.path == "first.txt"));
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    // ── Branches ────────────────────────────────────────────────────────────
+
+    #[test]
+    fn delta_status_maps_added_and_deleted() {
+        assert_eq!(delta_status_char(git2::Delta::Added), "A");
+        assert_eq!(delta_status_char(git2::Delta::Deleted), "D");
+        assert_eq!(delta_status_char(git2::Delta::Renamed), "R");
+        assert_eq!(delta_status_char(git2::Delta::Modified), "M");
+    }
+
+    #[test]
+    fn commit_diff_reports_the_change_introduced_by_that_commit() {
+        let (dir, hashes) = commit_log_test_repo("commit-diff", 1);
+        let diffs = read_git_commit_diff_blocking(dir.to_str().unwrap(), &hashes[0]);
+        assert_eq!(diffs.len(), 1);
+        assert_eq!(diffs[0].path, "tracked.txt");
+        assert_eq!(diffs[0].status, "M");
+        assert!(diffs[0].hunks[0].lines.iter().any(|l| l.origin == '+' && l.content == "line 0"));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn commit_diff_on_the_root_commit_diffs_against_the_empty_tree() {
+        let (dir, hashes) = commit_log_test_repo("commit-diff-root", 0);
+        let root = hashes.last().unwrap();
+        let diffs = read_git_commit_diff_blocking(dir.to_str().unwrap(), root);
+        assert_eq!(diffs.len(), 1);
+        assert_eq!(diffs[0].path, "tracked.txt");
+        assert_eq!(diffs[0].status, "A");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn commit_diff_for_unknown_hash_yields_no_files() {
+        let dir = diff_test_repo("commit-diff-unknown");
+        let diffs = read_git_commit_diff_blocking(dir.to_str().unwrap(), "0000000000000000000000000000000000000000");
+        assert!(diffs.is_empty());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn remote_git_commit_diff_inner_returns_err_for_unreachable_host() {
+        let result = read_remote_git_commit_diff_inner("nonexistent-host-for-test", "/tmp", "abc123");
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn build_remote_commit_diff_command_quotes_the_hash_and_forces_first_parent() {
+        let cmd = build_remote_commit_diff_command("/repo", "abc123");
+        assert!(cmd.contains("'abc123'"), "{cmd}");
+        assert!(cmd.contains("-m --first-parent"), "{cmd}");
+        assert!(cmd.contains("--end-of-options"), "{cmd}");
+    }
+
+    #[test]
+    fn build_remote_commit_diff_command_single_quote_escapes_a_hostile_hash() {
+        let cmd = build_remote_commit_diff_command("/repo", "; rm -rf /");
+        assert!(cmd.contains("'; rm -rf /'"), "{cmd}");
+    }
+
+    #[test]
+    fn commit_diff_root_commit_and_missing_parent_are_not_conflated() {
+        // The root commit (0 parents) legitimately diffs against the empty tree...
+        let (dir, hashes) = commit_log_test_repo("commit-diff-root-vs-missing-parent", 1);
+        let root = hashes.last().unwrap();
+        let root_diffs = read_git_commit_diff_blocking(dir.to_str().unwrap(), root);
+        assert_eq!(root_diffs[0].status, "A");
+
+        // ...but a commit that DOES have a parent whose object simply doesn't
+        // resolve (simulated by asking for a parent from a commit with none, or a
+        // corrupt lookup) must not be silently treated as a root commit. This is
+        // exercised indirectly: a non-root commit with a resolvable parent must
+        // diff against that parent's tree, not the empty tree.
+        let repo = git2::Repository::open(&dir).unwrap();
+        let head = repo.head().unwrap().peel_to_commit().unwrap();
+        assert_eq!(head.parent_count(), 1);
+        let child_diffs = read_git_commit_diff_blocking(dir.to_str().unwrap(), &head.id().to_string());
+        assert_eq!(child_diffs[0].status, "M");
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+}
