@@ -1,16 +1,11 @@
 use crate::commands::process_tree::{descendant_pids, index_by_ppid, ProcessRecord};
 use crate::commands::ssh::{check_ssh_output, ssh_control_path, ssh_run_with_multiplexing_fallback};
-use crate::commands::status_watch::{displace_remote_watch, is_safe_remote_path, spawn_remote_poll_thread};
+use crate::commands::status_watch::{
+    is_safe_remote_path, register_remote_work, shell_slot, spawn_combined_poll_thread, unregister_remote_work,
+    RemoteWatchMap,
+};
 use serde::Serialize;
-use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, Manager};
-
-#[derive(Default)]
-pub struct RemoteShellWatcherMap {
-    pub remote: Mutex<HashMap<String, Arc<AtomicBool>>>,
-}
 
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -70,11 +65,6 @@ pub fn remote_shell_watch_start(app: AppHandle, id: String, host: String, root_p
     if !is_safe_remote_path(&root_pid_path) {
         return; // refuse to poll an unexpected/unsafe remote path
     }
-    let stop = Arc::new(AtomicBool::new(false));
-    {
-        let map = app.state::<RemoteShellWatcherMap>();
-        displace_remote_watch(&map.remote, &id, stop.clone());
-    }
     // Same ControlPath key (the session id) as status_watch_remote_start uses
     // for this session — for an agent pane (which already has a status
     // watch running) this multiplexes onto that same connection rather than
@@ -82,11 +72,19 @@ pub fn remote_shell_watch_start(app: AppHandle, id: String, host: String, root_p
     // connection for this id (its own interactive ssh isn't ControlPath'd at
     // all), so this establishes the one persistent connection the poll
     // itself needs — but every later tick still reuses it via ControlMaster
-    // rather than paying for a fresh connection per tick.
+    // rather than paying for a fresh connection per tick. And for an agent
+    // pane, this tick now also lands on the SAME poll thread as
+    // status_watch_remote_start's tail tick (registered into the other slot
+    // of the same shared `RemoteSessionWatch`, #491) rather than a second
+    // thread of its own.
     let control_path = ssh_control_path(&id);
     let cmd = poll_command(&root_pid_path);
-    spawn_remote_poll_thread(host.clone(), control_path.clone(), stop, || {}, move || {
-        if let Ok(output) = ssh_run_with_multiplexing_fallback(&host, &cmd, &control_path) {
+    let tick_host = host.clone();
+    let tick_control_path = control_path.clone();
+    let app_c = app.clone();
+    let id_c = id.clone();
+    let tick: Box<dyn FnMut() + Send> = Box::new(move || {
+        if let Ok(output) = ssh_run_with_multiplexing_fallback(&tick_host, &cmd, &tick_control_path) {
             if check_ssh_output(&output).is_ok() {
                 let text = String::from_utf8_lossy(&output.stdout);
                 // No emit at all when the marker hasn't been written yet
@@ -103,24 +101,23 @@ pub fn remote_shell_watch_start(app: AppHandle, id: String, host: String, root_p
                     // local detector) needs a fresh observation each poll to
                     // confirm a pid survived across consecutive ticks — an
                     // unchanged-raw-list tick still carries that signal.
-                    let _ = app.emit("remote-shell-children", RemoteShellEvent { id: id.clone(), pids, root_pid });
+                    let _ =
+                        app_c.emit("remote-shell-children", RemoteShellEvent { id: id_c.clone(), pids, root_pid });
                 }
             }
         }
+    });
+
+    let map = app.state::<RemoteWatchMap>();
+    register_remote_work(&map.sessions, &id, shell_slot, tick, move |watch| {
+        spawn_combined_poll_thread(host, control_path, watch);
     });
 }
 
 #[tauri::command]
 pub fn remote_shell_watch_stop(app: AppHandle, id: String) {
-    if let Some(flag) = app
-        .state::<RemoteShellWatcherMap>()
-        .remote
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .remove(&id)
-    {
-        flag.store(true, Ordering::Relaxed);
-    }
+    let map = app.state::<RemoteWatchMap>();
+    unregister_remote_work(&map.sessions, &id, shell_slot);
 }
 
 #[cfg(test)]
