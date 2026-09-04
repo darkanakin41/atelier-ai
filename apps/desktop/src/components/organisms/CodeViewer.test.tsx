@@ -22,13 +22,17 @@ vi.mock("@tauri-apps/api/event", () => ({
 }));
 
 const { mockGetHljs } = vi.hoisted(() => ({ mockGetHljs: vi.fn() }));
-vi.mock("@/lib/highlight", () => ({ getHljs: mockGetHljs }));
+vi.mock("@/lib/highlight", () => ({ getHljs: mockGetHljs, highlightExtension: {} }));
 
 const { mockMarkedParse } = vi.hoisted(() => ({ mockMarkedParse: vi.fn() }));
-// use() is a no-op here: markdown.ts's side-effect imports (highlight.ts,
-// wikilinks.ts) register marked extensions eagerly at module load, but this
-// file mocks marked.parse itself, so those extensions are never exercised.
-vi.mock("marked", () => ({ marked: { parse: mockMarkedParse, use: vi.fn() } }));
+// markdown.ts builds its own Marked instance from highlight.ts's and
+// wikilinks.ts's exported extensions; this file mocks that instance's
+// parse() directly, so those extensions are never exercised.
+vi.mock("marked", () => ({
+  Marked: class {
+    parse = mockMarkedParse;
+  },
+}));
 
 const { mockWriteText } = vi.hoisted(() => ({ mockWriteText: vi.fn() }));
 vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({ writeText: mockWriteText }));

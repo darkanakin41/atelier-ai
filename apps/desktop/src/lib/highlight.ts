@@ -1,4 +1,4 @@
-import { marked } from "marked";
+import type { MarkedExtension } from "marked";
 
 export type Hljs = typeof import("highlight.js/lib/core")["default"];
 
@@ -9,9 +9,10 @@ export function escapeHtml(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
-// Registered eagerly (not gated on hljs finishing its lazy language load) so
-// ```mermaid fences render as diagram containers from the very first paint.
-marked.use({
+// Applied eagerly by markdown.ts (not gated on hljs finishing its lazy
+// language load) so ```mermaid fences render as diagram containers from the
+// very first paint.
+export const highlightExtension: MarkedExtension = {
   renderer: {
     code({ text, lang }) {
       if (lang === "mermaid") return `<pre class="mermaid">${escapeHtml(text)}</pre>`;
@@ -20,7 +21,7 @@ marked.use({
       return `<pre><code class="hljs">${body}</code></pre>`;
     },
   },
-});
+};
 
 // Not `async` on purpose: concurrent callers before the load resolves must
 // get back the exact same in-flight Promise so N mounts share one load
