@@ -1,3 +1,14 @@
+## [2.41.14](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.13...v2.41.14) (2026-09-04)
+
+### Performance Improvements
+
+* **desktop:** merge remote status/shell poll threads into one per session ([a1e1682](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/a1e16820d0adb96162f3da00fe1cd4fb3d994958))
+* **scrollback:** buffer PTY scrollback writes instead of open/write/close per chunk ([6c9cfc0](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/6c9cfc043ea03e095c154570f514a4de009c1c51))
+
+### Documentation
+
+* **changelog:** sync v2.41.13 [skip ci] ([57a0789](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/57a07891da50ad04f1e0e88d23f1facc85f73fa3))
+
 ## [2.41.13](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.12...v2.41.13) (2026-09-04)
 
 ### Performance Improvements
