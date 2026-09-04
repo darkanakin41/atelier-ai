@@ -8,7 +8,13 @@
 // recognizable, or the option set changed since render), so the caller sends
 // nothing rather than guess at keystrokes on someone's real session.
 
-import { extractPromptOptions, isMetaOption, type PromptOption } from "./classifyScreen";
+import {
+  currentQuestionLine,
+  extractPromptOptions,
+  isMetaOption,
+  questionAnchorIndex,
+  type PromptOption,
+} from "./classifyScreen";
 
 /** The literal xterm escape sequences for Up/Down arrow key presses. */
 const ARROW_DOWN = "\x1b[B";
@@ -26,9 +32,18 @@ export type OptionTarget = Pick<PromptOption, "label" | "number">;
 // refuse is worse than no button at all. Shared by PermissionGate's
 // render-time button list and this module's click-time lookup so the two
 // can't disagree on what counts as a real, actionable option.
-export function actionableOptions(screen: string): PromptOption[] {
-  const options = extractPromptOptions(screen).filter((o) => !isMetaOption(o.label));
+export function actionableOptions(screen: string, idx: number = questionAnchorIndex(screen)): PromptOption[] {
+  const options = extractPromptOptions(screen, idx).filter((o) => !isMetaOption(o.label));
   return options.some((o) => o.isCursor) ? options : [];
+}
+
+// PermissionGate needs both the actionable option list and the fallback
+// question text from the same screen read — computing them separately (as it
+// used to) means each one redoes the same toLowerCase()/anchor-search over
+// the whole screen. This computes the anchor once and reuses it for both.
+export function parsePermissionPrompt(screen: string): { options: PromptOption[]; questionLine: string | null } {
+  const idx = questionAnchorIndex(screen);
+  return { options: actionableOptions(screen, idx), questionLine: currentQuestionLine(screen, idx) };
 }
 
 export function computeOptionKeystrokes(screen: string, target: OptionTarget): string | null {

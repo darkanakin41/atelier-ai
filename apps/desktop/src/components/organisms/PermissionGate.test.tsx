@@ -230,6 +230,51 @@ describe("PermissionGate", () => {
     }
   });
 
+  describe("polling while inactive", () => {
+    it("does not pick up a changed option set while the pane is inactive (interval is paused)", () => {
+      vi.useFakeTimers();
+      try {
+        let screenText = YES_NO_SCREEN;
+        render(<PermissionGate ptyId="p1" getScreen={() => screenText} isActive={false} />);
+        expect(mockAnnounce).toHaveBeenCalledTimes(1); // mount-time announce only
+
+        screenText = ALLOW_DENY_SCREEN;
+        vi.advanceTimersByTime(500); // several REFRESH_MS polling ticks, if it were running
+
+        expect(mockAnnounce).toHaveBeenCalledTimes(1);
+        expect(screen.getByRole("button", { name: "Yes" })).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Allow" })).not.toBeInTheDocument();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("re-parses immediately and resumes polling once the pane becomes active again", () => {
+      vi.useFakeTimers();
+      try {
+        let screenText = YES_NO_SCREEN;
+        const { rerender } = render(
+          <PermissionGate ptyId="p1" getScreen={() => screenText} isActive={false} />,
+        );
+
+        screenText = ALLOW_DENY_SCREEN;
+        rerender(<PermissionGate ptyId="p1" getScreen={() => screenText} isActive={true} />);
+
+        // The immediate refresh on becoming active picks up the new screen
+        // without waiting for a poll tick.
+        expect(screen.getByRole("button", { name: "Allow" })).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Yes" })).not.toBeInTheDocument();
+
+        screenText = N_OPTION_SCREEN;
+        act(() => { vi.advanceTimersByTime(500); }); // polling should be running again now that it's active
+
+        expect(screen.getByRole("button", { name: "Read a file" })).toBeInTheDocument();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
   describe("accessibility", () => {
     it("exposes an alert role labelled by the prompt text, so screen readers announce it on mount", () => {
       render(<PermissionGate ptyId="p1" toolName="Write" getScreen={() => YES_NO_SCREEN} />);

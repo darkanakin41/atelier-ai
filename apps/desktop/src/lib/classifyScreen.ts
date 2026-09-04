@@ -232,9 +232,7 @@ function hasClaudeYesNoSelectionPrompt(content: string): boolean {
 // line is present (e.g. a bare "Proceed?\n❯ Yes\n  No" shape). Shared by
 // permissionKeystrokes' option targeting and extractPromptOptions below, so
 // the two can't drift on what counts as "current".
-export function currentPromptRegion(screen: string): string {
-  const lower = screen.toLowerCase();
-  const idx = lastQuestionAnchorIndex(lower);
+export function currentPromptRegion(screen: string, idx: number = questionAnchorIndex(screen)): string {
   return idx === -1 ? screen : screen.slice(idx);
 }
 
@@ -294,8 +292,8 @@ function isContinuationLine(line: string, baseIndent: number): boolean {
 // the whole region when no option-shaped cursor line is found — that shape
 // isn't a live, selectable list anyway (callers that care require a cursor
 // before acting on the result, e.g. computeOptionKeystrokes).
-export function extractPromptOptions(screen: string): PromptOption[] {
-  const region = currentPromptRegion(screen);
+export function extractPromptOptions(screen: string, idx: number = questionAnchorIndex(screen)): PromptOption[] {
+  const region = currentPromptRegion(screen, idx);
   const lines = region.split("\n");
 
   const isOptionShaped = (line: string) => isNumberedOptionLine(line) || classifyYesNoOptionLine(line) !== null;
@@ -392,9 +390,7 @@ function isTrailingChromeLine(line: string): boolean {
 // PermissionGate falls back to a bare "Respond in the terminal" label in
 // that case, which leaves the human hunting through a long pane (e.g. a
 // multi-paragraph findings dump) for whatever Claude actually asked.
-export function currentQuestionLine(screen: string): string | null {
-  const lower = screen.toLowerCase();
-  const idx = lastQuestionAnchorIndex(lower);
+export function currentQuestionLine(screen: string, idx: number = questionAnchorIndex(screen)): string | null {
   // Snap to the start of the anchor's own line rather than slicing mid-line
   // (currentPromptRegion's char-offset slice is fine for its other callers,
   // which only match line *shapes*, but here the region's own text is
@@ -434,6 +430,14 @@ const QUESTION_ANCHOR_PHRASES = ["do you want to", "would you like to", "can i g
 
 export function lastQuestionAnchorIndex(lower: string): number {
   return Math.max(...QUESTION_ANCHOR_PHRASES.map((phrase) => lower.lastIndexOf(phrase)));
+}
+
+// Lowercasing the whole screen and scanning it for the question anchor is the
+// expensive part of both extractPromptOptions and currentQuestionLine — this
+// computes it once so callers that need both (see permissionKeystrokes'
+// parsePermissionPrompt) don't redo it per call.
+export function questionAnchorIndex(screen: string): number {
+  return lastQuestionAnchorIndex(screen.toLowerCase());
 }
 
 // Anchored to the LAST occurrence of the question (not the first) and

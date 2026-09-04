@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { actionableOptions, computeOptionKeystrokes } from "./permissionKeystrokes";
+import { actionableOptions, computeOptionKeystrokes, parsePermissionPrompt } from "./permissionKeystrokes";
+import { currentQuestionLine } from "./classifyScreen";
 
 describe("computeOptionKeystrokes", () => {
   it("selects a numbered option by its digit, not by replaying arrow presses", () => {
@@ -188,5 +189,27 @@ describe("actionableOptions", () => {
   it("returns an empty list when nothing is visibly highlighted, agreeing with computeOptionKeystrokes' own refusal", () => {
     const screen = "Do you want to proceed?\n  1. Yes\n  2. No\n";
     expect(actionableOptions(screen)).toEqual([]);
+  });
+});
+
+describe("parsePermissionPrompt", () => {
+  it("returns the same options actionableOptions would, and the same question line currentQuestionLine would", () => {
+    const screen = [
+      "Test permission request again — which one this time?",
+      "❯ 1. Read a file",
+      "  2. Run a shell command",
+      "  3. Write a file",
+      "  4. Type something.",
+      "  5. Chat about this",
+    ].join("\n");
+    const parsed = parsePermissionPrompt(screen);
+    expect(parsed.options.map((o) => o.label)).toEqual(actionableOptions(screen).map((o) => o.label));
+    expect(parsed.questionLine).toBe(currentQuestionLine(screen));
+  });
+
+  it("falls back to a null question line and an empty option list for a screen with no readable question text at all", () => {
+    const parsed = parsePermissionPrompt("");
+    expect(parsed.options).toEqual([]);
+    expect(parsed.questionLine).toBeNull();
   });
 });

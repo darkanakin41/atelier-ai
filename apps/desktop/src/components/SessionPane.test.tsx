@@ -61,12 +61,19 @@ vi.mock("@/lib/SessionManager", () => ({ default: { write: mockWrite } }));
 // permissionKeystrokes' real parsing.
 const mockGetVisibleScreen = vi.hoisted(() => vi.fn(() => "Do you want to proceed?\n❯ 1. Yes\n  2. No\n"));
 const mockComputeOptionKeystrokes = vi.hoisted(() => vi.fn((): string | null => "1\r"));
-vi.mock("@/lib/permissionKeystrokes", () => ({
-  actionableOptions: vi.fn(() => [
+const mockActionableOptions = vi.hoisted(() =>
+  vi.fn(() => [
     { lineIndex: 1, label: "Yes", number: "1", isCursor: true },
     { lineIndex: 2, label: "No", number: "2", isCursor: false },
   ]),
+);
+vi.mock("@/lib/permissionKeystrokes", () => ({
+  actionableOptions: mockActionableOptions,
   computeOptionKeystrokes: mockComputeOptionKeystrokes,
+  parsePermissionPrompt: vi.fn(() => ({
+    options: mockActionableOptions(),
+    questionLine: "Do you want to proceed?",
+  })),
 }));
 
 const mockOpenFile = vi.hoisted(() => vi.fn());

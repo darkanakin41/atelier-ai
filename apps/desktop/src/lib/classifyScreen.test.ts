@@ -7,6 +7,7 @@ import {
   extractPromptOptions,
   isMetaOption,
   isOptionCursorLine,
+  questionAnchorIndex,
 } from "./classifyScreen";
 
 // Mirrors herdr's `claude_code.rs` test helper: wraps content in the
@@ -543,5 +544,29 @@ describe("currentQuestionLine", () => {
   it("returns the anchor line's full text, not clipped to the character offset the anchor phrase starts at", () => {
     const screen = "● Claude asks: do you want to proceed with the rebase?\n❯ 1. Yes\n  2. No";
     expect(currentQuestionLine(screen)).toBe("● Claude asks: do you want to proceed with the rebase?");
+  });
+
+  it("accepts a precomputed anchor index and produces the same result as computing it internally", () => {
+    const screen = ["Do you want to proceed?", "❯ 1. Yes", "  2. No"].join("\n");
+    const idx = questionAnchorIndex(screen);
+    expect(currentQuestionLine(screen, idx)).toBe(currentQuestionLine(screen));
+  });
+});
+
+describe("questionAnchorIndex", () => {
+  it("returns the index of the last question anchor phrase, matching lastQuestionAnchorIndex on the lowercased screen", () => {
+    const screen = "Some narration.\nDo You Want To Proceed?\n❯ 1. Yes\n  2. No";
+    expect(questionAnchorIndex(screen)).toBe(screen.toLowerCase().indexOf("do you want to"));
+  });
+
+  it("returns -1 when no anchor phrase is present", () => {
+    expect(questionAnchorIndex("Some findings dump.\nNo anchor here.")).toBe(-1);
+  });
+
+  it("feeding its result into extractPromptOptions/currentQuestionLine matches calling them with no idx at all", () => {
+    const screen = ["Do you want to proceed?", "❯ 1. Yes", "  2. No"].join("\n");
+    const idx = questionAnchorIndex(screen);
+    expect(extractPromptOptions(screen, idx)).toEqual(extractPromptOptions(screen));
+    expect(currentQuestionLine(screen, idx)).toBe(currentQuestionLine(screen));
   });
 });
