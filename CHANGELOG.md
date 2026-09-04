@@ -1,3 +1,18 @@
+## [2.41.5](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.4...v2.41.5) (2026-09-04)
+
+### Bug Fixes
+
+* **git:** propagate local git read errors instead of swallowing them ([f2d8c6a](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/f2d8c6a0e7be1ddec5204fa52a6fecff2b537505))
+* **usage:** show quota badge at ok level and follow active session's machine ([e54d91c](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/e54d91c6482a757b125fd153f7eda3eb705a3c6a))
+
+### Documentation
+
+* **changelog:** sync v2.41.4 [skip ci] ([44e12d0](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/44e12d0662633c2b03c20b8b15343ea2ca025784))
+
+### CI/CD
+
+* **desktop:** restore rust:check as a Windows cross-compile job ([7e6c95e](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/7e6c95efd4fba8bcc1194b21cc4f1cb872585320))
+
 ## [2.41.4](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.3...v2.41.4) (2026-09-04)
 
 ### Documentation
