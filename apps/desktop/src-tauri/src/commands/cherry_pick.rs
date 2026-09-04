@@ -9,14 +9,15 @@
 // shared `commands::conflict_resolution` pick-a-side UI unchanged, then calls
 // `continue_git_cherry_pick` once resolved.
 use crate::commands::ssh::{check_ssh_output, remote_path_arg, shell_quote, ssh_exec};
-use crate::commands::workspace_tools::{
-    dirty_working_tree, folder_git_command, git_error_message, index_has_conflicts, remote_working_tree_dirty,
-    run_local_git, GitPauseState,
+use crate::commands::git_commit_ops::git_error_message;
+use crate::commands::git_sync::{
+    dirty_working_tree, folder_git_command, index_has_conflicts, remote_working_tree_dirty, run_local_git,
+    GitPauseState,
 };
 use crate::AppError;
 
 /// Same `{ in_progress, conflicted }` shape `rebase.rs`'s `RebaseState` uses —
-/// both alias the shared `GitPauseState` (see workspace_tools.rs).
+/// both alias the shared `GitPauseState` (see git_sync.rs).
 pub type CherryPickState = GitPauseState;
 
 /// Defense in depth: `commit_id` is free text the operator picks from the

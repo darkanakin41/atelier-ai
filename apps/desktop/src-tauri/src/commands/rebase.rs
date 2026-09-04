@@ -21,9 +21,11 @@
 // the same git2 index conflicts regardless of which operation produced
 // them), then calls `continue_git_rebase` once resolved.
 use crate::commands::ssh::{check_ssh_output, remote_path_arg, shell_quote, ssh_exec, GIT_LOG_FIELD_SEP};
-use crate::commands::workspace_tools::{
-    dirty_working_tree, format_commit_time, git_error_message, folder_git_command, index_has_conflicts,
-    parse_commit_log_records, remote_working_tree_dirty, run_local_git, CommitLogEntry, GitPauseState,
+use crate::commands::git_commit_ops::git_error_message;
+use crate::commands::git_commits::{format_commit_time, parse_commit_log_records, CommitLogEntry};
+use crate::commands::git_sync::{
+    dirty_working_tree, folder_git_command, index_has_conflicts, remote_working_tree_dirty, run_local_git,
+    GitPauseState,
 };
 use crate::AppError;
 use serde::{Deserialize, Serialize};
@@ -60,7 +62,7 @@ pub struct RebasePlanStep {
 }
 
 /// Same `{ in_progress, conflicted }` shape `cherry_pick.rs`'s `CherryPickState`
-/// uses — both alias the shared `GitPauseState` (see workspace_tools.rs).
+/// uses — both alias the shared `GitPauseState` (see git_sync.rs).
 pub type RebaseState = GitPauseState;
 
 // ---------------------------------------------------------------------------
@@ -1152,7 +1154,7 @@ mod tests {
     // Remote (SSH) — no live remote host is available in this environment,
     // so these exercise the real functions (not just their command-string
     // builders) against an unreachable host, matching the established
-    // convention elsewhere in this codebase (workspace_tools.rs,
+    // convention elsewhere in this codebase (git_sync.rs,
     // conflict_resolution.rs): confirms each function actually attempts the
     // ssh round trip and propagates the failure as an `Err` rather than
     // panicking or silently mapping it to a "safe" default.

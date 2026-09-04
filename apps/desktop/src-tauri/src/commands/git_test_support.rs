@@ -1,0 +1,63 @@
+use std::path::Path;
+
+pub(crate) fn diff_test_repo(tag: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "atelier-diff-test-{}-{}-{:?}",
+        tag,
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let repo = git2::Repository::init(&dir).unwrap();
+    std::fs::write(dir.join("tracked.txt"), "line one\nline two\n").unwrap();
+    {
+        let mut index = repo.index().unwrap();
+        index.add_path(Path::new("tracked.txt")).unwrap();
+        let tree_id = index.write_tree().unwrap();
+        index.write().unwrap();
+        let tree = repo.find_tree(tree_id).unwrap();
+        let sig = git2::Signature::now("Test", "test@example.com").unwrap();
+        repo.commit(Some("HEAD"), &sig, &sig, "initial", &tree, &[]).unwrap();
+    }
+    dir
+}
+
+// `repo.signature()` reads `user.name`/`user.email` from git config, which a
+// CI runner's global config may not have set — pin it on the repo itself so
+// commit tests don't depend on the host's config.
+pub(crate) fn set_test_identity(dir: &std::path::Path) {
+    let repo = git2::Repository::open(dir).unwrap();
+    let mut config = repo.config().unwrap();
+    config.set_str("user.name", "Test").unwrap();
+    config.set_str("user.email", "test@example.com").unwrap();
+}
+
+// Windows' global git config commonly sets core.autocrlf=true, which would
+// otherwise have libgit2 rewrite LF to CRLF on checkout — turn it off
+// per-repo so these tests' content assertions are platform-independent.
+pub(crate) fn disable_autocrlf(repo: &git2::Repository) {
+    repo.config().unwrap().set_str("core.autocrlf", "false").unwrap();
+}
+
+pub(crate) fn commit_log_test_repo(tag: &str, commit_count: usize) -> (std::path::PathBuf, Vec<String>) {
+    let dir = diff_test_repo(tag);
+    let repo = git2::Repository::open(&dir).unwrap();
+    let sig = git2::Signature::now("Test", "test@example.com").unwrap();
+    let mut hashes = vec![repo.head().unwrap().peel_to_commit().unwrap().id().to_string()];
+    for i in 0..commit_count {
+        std::fs::write(dir.join("tracked.txt"), format!("line {i}\n")).unwrap();
+        let mut index = repo.index().unwrap();
+        index.add_path(Path::new("tracked.txt")).unwrap();
+        let tree_id = index.write_tree().unwrap();
+        index.write().unwrap();
+        let tree = repo.find_tree(tree_id).unwrap();
+        let parent = repo.head().unwrap().peel_to_commit().unwrap();
+        let oid = repo.commit(Some("HEAD"), &sig, &sig, &format!("commit {i}"), &tree, &[&parent]).unwrap();
+        hashes.push(oid.to_string());
+    }
+    hashes.reverse();
+    (dir, hashes)
+}
