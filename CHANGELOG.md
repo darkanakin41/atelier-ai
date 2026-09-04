@@ -1,3 +1,13 @@
+## [2.41.12](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.11...v2.41.12) (2026-09-04)
+
+### Documentation
+
+* **changelog:** sync v2.41.11 [skip ci] ([82f9c6c](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/82f9c6c1f4fc401dd7a2e494cb8333ebefc97133))
+
+### Code Refactors
+
+* **desktop:** route remaining direct invoke() calls through lib/ wrappers ([171b0e1](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/171b0e1b9448796d5c79c407d2a0d6f97dd032fd))
+
 ## [2.41.11](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.10...v2.41.11) (2026-09-04)
 
 ### Performance Improvements
