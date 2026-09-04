@@ -1,3 +1,14 @@
+## [2.41.10](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.9...v2.41.10) (2026-09-04)
+
+### Performance Improvements
+
+* **desktop:** pause PermissionGate polling for inactive panes, share one screen parse ([477cf6b](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/477cf6b720ed6d19375127089a0102a108c034f2))
+* **desktop:** share one screen-lines split across classifyScreen predicates ([af5760e](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/af5760e135e70e602e7c9fb726de630792d76f1c))
+
+### Documentation
+
+* **changelog:** sync v2.41.9 [skip ci] ([c0d047a](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/c0d047a8940dc6bdf02ecb5b4d5b6ec28b62fcf9))
+
 ## [2.41.9](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.8...v2.41.9) (2026-09-04)
 
 ### Documentation
