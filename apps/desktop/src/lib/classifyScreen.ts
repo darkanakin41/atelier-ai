@@ -11,15 +11,16 @@ export type ScreenStatus = "working" | "blocked" | "done";
 
 export function classifyScreen(content: string): ScreenStatus {
   const lower = content.toLowerCase();
+  const lines = content.split("\n");
 
   if (content.includes("⌕ Search…")) return "done";
   if (lower.includes("ctrl+r to toggle")) return "done";
 
-  if (hasLiveBlockedForm(content)) return "blocked";
-  if (hasWorkingChrome(content)) return "working";
+  if (hasLiveBlockedForm(lines)) return "blocked";
+  if (hasWorkingChrome(lines)) return "working";
 
-  const promptBox = hasPromptBox(content);
-  if (!promptBox && hasClaudeBlockedPrompt(content, lower)) return "blocked";
+  const promptBox = hasPromptBox(lines);
+  if (!promptBox && hasClaudeBlockedPrompt(lower, lines)) return "blocked";
   if (promptBox) return "done";
 
   return "done";
@@ -30,9 +31,9 @@ export function classifyScreen(content: string): ScreenStatus {
 const SPINNER_CHARS =
   "·✱✲✳✴✵✶✷✸✹✺✻✼✽✾✿❀❁❂❃❇❈❉❊❋✢✣✤✥✦✧✨⊛⊕⊙◉◎◍⁂⁕※⍟☼★☆";
 
-function hasWorkingChrome(content: string): boolean {
-  const above = contentAbovePromptBox(content);
-  const lower = above.toLowerCase();
+function hasWorkingChrome(lines: string[]): boolean {
+  const above = linesAbovePromptBox(lines);
+  const lower = above.join("\n").toLowerCase();
   return (
     lower.includes("esc to interrupt") ||
     lower.includes("ctrl+c to interrupt") ||
@@ -41,8 +42,7 @@ function hasWorkingChrome(content: string): boolean {
   );
 }
 
-function hasPromptBox(content: string): boolean {
-  const lines = content.split("\n");
+function hasPromptBox(lines: string[]): boolean {
   const top = promptBoxTopBorderIndex(lines);
   if (top === null) return false;
   for (let i = top + 1; i < lines.length; i++) {
@@ -81,17 +81,17 @@ function isTrailingPhrase(lower: string, phrase: string): boolean {
   return after.split("\n").every((line) => line.trim() === "" || isTrailingChromeLine(line) || isBoxBorderLine(line));
 }
 
-function hasClaudeBlockedPrompt(content: string, lower: string): boolean {
+function hasClaudeBlockedPrompt(lower: string, lines: string[]): boolean {
   return (
     hasConfirmationPrompt(lower) ||
     TRAILING_BLOCKED_PHRASES.some((phrase) => isTrailingPhrase(lower, phrase)) ||
-    hasClaudeYesNoSelectionPrompt(content)
+    hasClaudeYesNoSelectionPrompt(lines)
   );
 }
 
-function hasLiveBlockedForm(content: string): boolean {
-  const region = contentAfterLastHorizontalRule(content);
-  return region.split("\n").some((line) => {
+function hasLiveBlockedForm(lines: string[]): boolean {
+  const region = linesAfterLastHorizontalRule(lines);
+  return region.some((line) => {
     const lower = line.toLowerCase();
     return (
       lower.includes("enter to select") &&
@@ -105,9 +105,9 @@ function hasLiveBlockedForm(content: string): boolean {
   });
 }
 
-function hasRunningStatusLine(above: string): boolean {
+function hasRunningStatusLine(above: string[]): boolean {
   const line = above
-    .split("\n")
+    .slice()
     .reverse()
     .find((l) => l.trim() !== "");
   if (line === undefined) return false;
@@ -214,8 +214,8 @@ export function classifyYesNoOptionLine(
 // (as this used to) lets an unrelated numbered menu (e.g. "❯ 1. Rebuild
 // index") pair up with unrelated narration elsewhere on screen (e.g. "Allowed
 // tools: Bash, Read") and falsely classify as blocked.
-function hasClaudeYesNoSelectionPrompt(content: string): boolean {
-  return content.split("\n").some((line) => {
+function hasClaudeYesNoSelectionPrompt(lines: string[]): boolean {
+  return lines.some((line) => {
     const t = line.trim();
     if (!isOptionCursorLine(t) || !/\d/.test(t) || !t.includes(".")) return false;
     return classifyYesNoOptionLine(line) !== null;
@@ -405,8 +405,8 @@ export function currentQuestionLine(screen: string, idx: number = questionAnchor
   return null;
 }
 
-function hasSpinnerActivity(content: string): boolean {
-  for (const line of content.split("\n")) {
+function hasSpinnerActivity(lines: string[]): boolean {
+  for (const line of lines) {
     const trimmed = line.trim();
     const first = trimmed[0];
     if (first && SPINNER_CHARS.includes(first)) {
@@ -456,20 +456,18 @@ function hasConfirmationPrompt(lower: string): boolean {
 }
 
 // The prompt box is two ─── borders with ❯ between them.
-function contentAbovePromptBox(content: string): string {
-  const lines = content.split("\n");
+function linesAbovePromptBox(lines: string[]): string[] {
   const top = promptBoxTopBorderIndex(lines);
-  if (top === null) return content;
-  return lines.slice(0, top).join("\n");
+  if (top === null) return lines;
+  return lines.slice(0, top);
 }
 
-function contentAfterLastHorizontalRule(content: string): string {
-  const lines = content.split("\n");
+function linesAfterLastHorizontalRule(lines: string[]): string[] {
   let lastRule = -1;
   lines.forEach((line, i) => {
     if (isHorizontalRule(line)) lastRule = i;
   });
-  return lines.slice(lastRule + 1).join("\n");
+  return lines.slice(lastRule + 1);
 }
 
 function promptBoxTopBorderIndex(lines: string[]): number | null {
