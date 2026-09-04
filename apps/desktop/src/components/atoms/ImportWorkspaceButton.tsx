@@ -1,11 +1,11 @@
 import { Upload } from "lucide-react";
-import { invoke } from "@tauri-apps/api/core";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { toast } from "sonner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { IconButton } from "@/components/atoms/IconButton";
 import { useWorkspaces } from "@/store/workspaces";
 import { WORKSPACE_FILE_FILTER, parseWorkspaceImportFile } from "@/lib/workspaceImportFile";
+import { readFileContent } from "@/lib/localFile";
 
 type Props = {
   // The project this import is scoped to — ImportWorkspaceButton lives inside
@@ -22,7 +22,7 @@ export function ImportWorkspaceButton({ projectId }: Props) {
     try {
       const path = await openDialog({ filters: [WORKSPACE_FILE_FILTER] });
       if (!path || typeof path !== "string") return;
-      const raw = await invoke<string>("local_read_file", { path });
+      const raw = await readFileContent(path);
       const result = parseWorkspaceImportFile(raw);
       if (!result.ok) {
         toast.error("Could not import workspace", { description: result.error });

@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { LoadingSpinner } from "@/components/atoms/LoadingSpinner";
 import { ErrorBanner } from "@/components/molecules/ErrorBanner";
 import { useSshHosts } from "@/store/sshHosts";
 import type { SshHost } from "@/lib/agents";
+import { readSystemSshHosts } from "@/lib/sshHostsIpc";
 
 type Props = {
   open: boolean;
@@ -24,7 +24,7 @@ export function ImportSshHostsDialog({ open, onOpenChange }: Props) {
     setStatus("loading");
     setErrorDismissed(false);
     const registeredAliases = useSshHosts.getState().hosts.map((h) => h.alias);
-    invoke<SshHost[]>("read_ssh_hosts")
+    readSystemSshHosts()
       .then((hosts) => {
         setTotalHostsFound(hosts.length);
         setCandidates(hosts.filter((h) => !registeredAliases.includes(h.alias)));

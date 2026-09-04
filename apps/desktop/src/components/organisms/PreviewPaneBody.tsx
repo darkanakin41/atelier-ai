@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { AppWindow, ExternalLink, MousePointerClick } from "lucide-react";
@@ -11,14 +10,15 @@ import { TruncatedText } from "@/components/atoms/TruncatedText";
 import { InlineBanner } from "@/components/molecules/InlineBanner";
 import { GrabConfirmationSheet } from "@/components/organisms/GrabConfirmationSheet";
 import { Button } from "@/components/ui/button";
-import { type PreviewStatus, usePreviewIpc } from "@/lib/usePreviewIpc";
+import { type PreviewStatus, usePreviewIpc, previewBringToFront } from "@/lib/usePreviewIpc";
 import { usePreviewSshForward } from "@/lib/usePreviewSshForward";
 import { usePreviewGrabMode } from "@/lib/usePreviewGrabMode";
 import { usePreviewThumbnail } from "@/lib/usePreviewThumbnail";
 import { formatGrabPayloadAsMarkdown } from "@/lib/formatGrabPayloadAsMarkdown";
 import { defaultScreenshotFilename } from "@/lib/screenshotFilename";
 import { dataUrlToBase64 } from "@/lib/dataUrlBase64";
-import { localOrRemote } from "@/lib/workspaceIpc";
+import { writeAtelierBinaryFile } from "@/lib/localFile";
+import { writePtyAwaited } from "@/lib/SessionManager";
 import { parseError } from "@/lib/error";
 import { ICON_HIT } from "@/lib/iconHit";
 import { cn } from "@/lib/utils";
@@ -100,13 +100,13 @@ export function PreviewPaneBody({ paneId, workspaceId, folder, url, detectedUrl,
     let screenshotPath: string | undefined;
     if (payload.screenshot) {
       const relPath = `.atelier/screenshots/${defaultScreenshotFilename(payload.pageContext.url)}`;
-      const [cmd, args] = localOrRemote(remoteHost, "write_atelier_binary_file", "remote_write_atelier_binary_file", {
-        folder,
-        relPath,
-        base64Data: dataUrlToBase64(payload.screenshot.dataUrl),
-      });
       try {
-        screenshotPath = await invoke<string>(cmd, args);
+        screenshotPath = await writeAtelierBinaryFile(
+          folder,
+          relPath,
+          dataUrlToBase64(payload.screenshot.dataUrl),
+          remoteHost,
+        );
       } catch (e) {
         setError(parseError(e));
         return;
@@ -121,7 +121,7 @@ export function PreviewPaneBody({ paneId, workspaceId, folder, url, detectedUrl,
     // pane id — e.g. its session exited without going through closeSession — surfaces as a
     // visible error instead of the sheet silently closing as if the attach had worked.
     try {
-      await invoke("pty_write", { id: lastFocusedTerminalPane, data: markdown });
+      await writePtyAwaited(lastFocusedTerminalPane, markdown);
       setGrabSheetOpen(false);
     } catch (e) {
       setError(parseError(e));
@@ -147,7 +147,7 @@ export function PreviewPaneBody({ paneId, workspaceId, folder, url, detectedUrl,
   };
 
   function handleBringToFront() {
-    invoke("preview_bring_to_front", { paneId }).catch((e) => setError(parseError(e)));
+    previewBringToFront(paneId).catch((e) => setError(parseError(e)));
   }
 
   // "G" is Grab's documented shortcut (#336) — scoped to when this pane's tab is

@@ -1,5 +1,4 @@
 import { useState, useEffect, useRef, type KeyboardEvent } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import { FolderOpen, Loader2, AlertCircle, TerminalSquare } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -8,6 +7,7 @@ import { TruncatedText } from "@/components/atoms/TruncatedText";
 import { Breadcrumb } from "@/components/molecules/Breadcrumb";
 import { DirEntry } from "@/components/molecules/DirEntry";
 import { buildPathSegments, canAscend, ascendPath, descendPath } from "@/lib/remoteBrowsePath";
+import { remoteLs } from "@/lib/remoteLs";
 import { useRemoteBrowsePaths } from "@/store/remoteBrowsePaths";
 import { cn } from "@/lib/utils";
 
@@ -81,7 +81,7 @@ export function RemoteFolderPicker({ host, value, onChange, onEditHost }: Props)
     abortRef.current = controller;
 
     setState({ status: "loading", dirs: lastOkRef.current.dirs });
-    invoke<string[]>("remote_ls", { host, path })
+    remoteLs(host, path)
       .then((dirs) => {
         if (controller.signal.aborted) return;
         lastOkRef.current = { path, dirs, loaded: true };

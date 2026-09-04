@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
@@ -8,7 +7,7 @@ import { ChevronDown, ChevronRight, Clock, Copy, Eye, EyeOff, Folder, FolderOpen
 import { parseError } from "@/lib/error";
 import { getFileIcon } from "@/lib/fileIcons";
 import { FILE_DRAG_MIME } from "@/lib/terminalInput";
-import { localOrRemote } from "@/lib/workspaceIpc";
+import { fetchDirEntries, type FsEntry } from "@/lib/workspaceFiles";
 import { useSettings } from "@/store/settings";
 import { ConsoleCard } from "@/components/atoms/ConsoleCard";
 import { ConsoleCardHeader } from "@/components/atoms/ConsoleCardHeader";
@@ -22,7 +21,6 @@ import { TruncatedText } from "@/components/atoms/TruncatedText";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { RowContextMenu } from "@/components/molecules/RowContextMenu";
 
-type FsEntry = { name: string; is_dir: boolean };
 type RecentFile = { name: string; path: string };
 
 type ListItem =
@@ -155,12 +153,7 @@ export function FileExplorer({
       return next;
     });
 
-    const [cmd, args] = localOrRemote(remoteHost, "local_read_dir", "remote_read_dir", {
-      folder: absolutePath(folder, path),
-      showIgnored,
-    });
-
-    invoke<FsEntry[]>(cmd, args)
+    fetchDirEntries(absolutePath(folder, path), showIgnored, remoteHost)
       .then((entries) => {
         if (requestIdByPath.current.get(key) !== reqId) return;
         fetchingRef.current.delete(key);

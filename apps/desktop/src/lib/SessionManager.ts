@@ -116,3 +116,10 @@ class TauriPtyTransport implements PtyTransport {
 const tauriTransport: PtyTransport = new TauriPtyTransport();
 
 export default tauriTransport;
+
+// Awaited PTY write, distinct from the transport's fire-and-forget `write` above —
+// a caller that needs a stale/dead pane id to surface as a visible error (rather
+// than a silently swallowed rejection) awaits this directly.
+export async function writePtyAwaited(id: string, data: string): Promise<void> {
+  await invoke("pty_write", { id, data });
+}
