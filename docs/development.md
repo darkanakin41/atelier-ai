@@ -9,7 +9,6 @@ Local setup, the dev loop, and known gotchas. Update this file whenever a new qu
 - Rust stable, MSVC toolchain (`rustup default stable-x86_64-pc-windows-msvc`)
 - Visual Studio Build Tools 2022 with the **Desktop development with C++** workload (the Windows 11 SDK component is also required)
 - WebView2 runtime (already shipped with Windows 11)
-- PostgreSQL 15+ (local or Docker) — required for the backend
 
 ## First-time setup
 
@@ -17,25 +16,8 @@ Local setup, the dev loop, and known gotchas. Update this file whenever a new qu
 pnpm install
 ```
 
-For the backend, copy the env file and run migrations:
-
-```sh
-cp apps/backend/.env.example apps/backend/.env
-# Edit DATABASE_URL if your Postgres credentials differ from the defaults
-pnpm --filter @atelier/backend db:migrate
-```
-
-Then start everything:
-
-```sh
-pnpm dev:all            # backend + desktop app together (from root)
-```
-
-Or run them separately:
-
 ```sh
 pnpm tauri:dev          # desktop app (from apps/desktop/) — or pnpm dev from root
-pnpm --filter @atelier/backend dev   # backend (separate terminal)
 ```
 
 The first `pnpm tauri dev` downloads and compiles the full Rust dependency tree (~400 crates, a few minutes). Subsequent runs are incremental.
@@ -46,8 +28,6 @@ The first `pnpm tauri dev` downloads and compiles the full Rust dependency tree 
 - **Rust changes** (`src-tauri/**`) — Tauri watches and recompiles. The app process is killed and re-spawned; the existing window closes.
 - **Capability/permission changes** (`src-tauri/capabilities/**`) — also triggers a rebuild.
 - **Dep changes** (`package.json` / `Cargo.toml`) — `pnpm install` for JS, automatic for Rust on next build.
-- **Backend changes** (`apps/backend/src/**`) — `tsx watch` picks them up automatically.
-- **Schema changes** (`apps/backend/src/db/schema.ts`) — run `pnpm --filter @atelier/backend db:generate` then `db:migrate`.
 
 ## Pre-merge checks
 
@@ -69,105 +49,6 @@ pnpm check:rust
 This is a hard requirement, not a nicety: **CI never compiles Rust.** The `rust:check` job in `.gitlab-ci.yml` is commented out (the runner fleet can't handle the ~600-crate dependency graph), and even re-enabled it would run on Linux — which strips `#[cfg(windows)]` blocks at parse time and would compile a broken Windows build clean. `pnpm check:rust` on a Windows host is the only thing that compiles that code.
 
 Merging main in first is the part that actually matters. A Rust break can be *semantic*: `v1.118.0` shipped a `main` that didn't build because one branch removed the `webview2-com` / `windows` deps from `Cargo.toml` while another added `#[cfg(windows)]` code using them. Neither branch was broken on its own, git found no textual conflict, and both pipelines were green — only the merged result failed with `error[E0433]: cannot find module or crate 'webview2_com'`. Checking a stale branch would not have caught it.
-
-## Backend
-
-### Running locally
-
-```sh
-cd apps/backend
-cp .env.example .env   # once
-pnpm dev               # starts on http://localhost:3000
-```
-
-The backend needs `DATABASE_URL`, `PORT` (default 3000), and `HOST` (default `0.0.0.0`). A quick Postgres setup with Docker:
-
-```sh
-docker run -d --name atelier-pg \
-  -e POSTGRES_USER=atelier -e POSTGRES_PASSWORD=atelier -e POSTGRES_DB=atelier \
-  -p 5432:5432 postgres:15-alpine
-```
-
-### Pointing the desktop app at the backend
-
-Open Settings in the desktop app (gear icon in the sidebar), enter the backend URL (e.g. `http://localhost:3000`), and click Save. The URL is stored locally; `Connected` / `Disconnected` reflects the live health-check state.
-
-The default URL is `http://localhost:3000`. If you change `PORT` in the backend `.env`, update the URL in Settings to match.
-
-### Offline mode
-
-When the backend is unreachable the desktop app continues to work:
-
-- Workspace changes are cached locally in `workspaces.json` (tauri-plugin-store) and queued in `pendingSync`.
-- On reconnect (30 s probe or at startup) the queue is replayed: PATCH existing, POST if 404, skip if local is gone.
-- Preferences fall back to the last locally-saved value.
-
-### Running migrations
-
-```sh
-pnpm --filter @atelier/backend db:generate   # after changing schema.ts
-pnpm --filter @atelier/backend db:migrate    # applies pending migrations manually
-```
-
-### Integration tests
-
-`src/db/sessionSearch.integration.test.ts` runs the real session-search SQL
-(`ts_headline`, `plainto_tsquery`, the generated `search_vector` tsvector)
-against a real Postgres — every other test for that feature mocks the layer
-beneath it. It's excluded from `pnpm test` / CI's `unit:backend` job and only
-runs via `test:integration` with `DATABASE_URL` set:
-
-```sh
-docker run -d --name atelier-pg -e POSTGRES_USER=atelier \
-  -e POSTGRES_PASSWORD=atelier -e POSTGRES_DB=atelier -p 5432:5432 postgres:15-alpine
-DATABASE_URL=postgresql://atelier:atelier@localhost:5432/atelier \
-  pnpm --filter @atelier/backend db:migrate
-DATABASE_URL=postgresql://atelier:atelier@localhost:5432/atelier \
-  pnpm --filter @atelier/backend test:integration
-```
-
-CI runs it in the `integration:backend` job, which provisions its own
-`postgres:15-alpine` service.
-
-Migration files live in `apps/backend/src/db/migrations/`. `db:generate` (drizzle-kit) is the way to author new migrations after editing `schema.ts`.
-
-The server does **not** migrate on boot. Migrations are applied as a **pre-deploy step**, so they run exactly once per release rather than racing across replicas (the target is multi-replica). The runtime migrator (`runMigrations` in `src/db/migrate.ts`) ships in the image and can be invoked standalone:
-
-```sh
-# inside the production image — no drizzle-kit needed
-node dist/db/migrate.js          # equivalent: pnpm db:deploy
-```
-
-`migrate.ts` resolves the migrations folder relative to itself (`dist/db/migrations`, copied in by the Dockerfile) and exits 0/1, so it works as a one-shot container command. Each migration is tracked in `__drizzle_migrations` and skipped once applied.
-
-> **Write backward-compatible (expand/contract) migrations.** During a rolling update old and new pods run simultaneously against the same DB. Add columns nullable + backfill + switch code first; drop/rename only in a *later* release. A destructive in-place change will break the still-running old pods mid-rollout — regardless of where the migration runs.
-
-### Building the Docker image
-
-```sh
-# from repo root, via compose (preferred — matches CI)
-DATABASE_URL=postgresql://... docker compose up --build
-
-# or directly
-docker build -f apps/backend/Dockerfile --target prod -t atelier-backend:local .
-docker run -e DATABASE_URL=postgresql://... -p 3000:3000 atelier-backend:local
-```
-
-The backend is bundled with esbuild (`apps/backend/esbuild.mjs`, run by `pnpm build`): `src/index.ts` and `src/db/migrate.ts` are bundled into `dist/` as **fully self-contained** ESM — our source, the `@atelier/shared` workspace package (published as raw TypeScript), and every node_modules dependency are inlined. Only pg's optional native/edge backends (`pg-native`, `cloudflare:sockets`) are left external; they're never loaded. The runtime image therefore needs **no `node_modules` at all** — the Dockerfile just copies `dist/` and writes a `{"type":"module"}` package.json into `/app` so Node runs the ESM output. This sidesteps pnpm's symlinked workspace layout, which is otherwise unresolvable from `/app/dist`. `DATABASE_URL` is **not** needed at build time — the backend reads it at runtime in `src/db/client.ts`, so inject it when the container runs.
-
-`docker-compose.yaml` (repo root) defines the `backend` service used by both local builds and CI. CI builds and pushes it to `harbor.local.darkanakin41.com/node-apps/atelier-ai/backend` via the `docker/build-compose` catalog component, gated to changes under `packages/**` or `apps/backend/**` (desktop-only changes don't trigger it). The image is tagged `dev` on branches and with the release tag on tagged pipelines.
-
-### ArgoCD / Helm (production)
-
-The Helm chart and ArgoCD Application live in the infra repo (`kubernetes/argocd-project-apps`), under `my-projects/atelier-ai/backend/`. The ArgoCD application is named **`atelier-ai-backend`** and wraps the shared `fastify-app` chart; `values.yaml` sets `.fastify-app.image.tag` (the image is `harbor.local.darkanakin41.com/node-apps/atelier-ai/backend`).
-
-**Deploy is automated on a release tag.** The `deploy` stage runs the `argocd/deploy` catalog component, which bumps `.fastify-app.image.tag` in that `values.yaml` and commits — ArgoCD then syncs. It needs the `ARGOCD_ACCESS_TOKEN` CI/CD variable (token with push access to the GitOps repo).
-
-**Migrations** run as a pre-deploy step owned by the `fastify-app` chart — `values.yaml` sets `.fastify-app.database.migration.command` to `node dist/db/migrate.js`, which the chart renders as a hook Job before the Deployment rolls. The Deployment itself runs the default image `CMD` (`node dist/index.js`) and does not migrate, so replicas just start serving.
-
-> Keep migrations backward-compatible (expand/contract): during a rolling update old and new pods share the DB, so add-nullable + backfill + switch code first, drop/rename in a later release.
-
-To release a new backend version: build and push the image, update `image.tag` in the Helm `values.yaml`, commit to the infra repo — ArgoCD picks it up automatically.
 
 ## Gotchas
 
