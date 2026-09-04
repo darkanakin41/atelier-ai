@@ -5,8 +5,8 @@ import { Eyebrow } from "@/components/atoms/Eyebrow";
 import { InlineBanner } from "@/components/molecules/InlineBanner";
 import { TruncatedText } from "@/components/atoms/TruncatedText";
 import tauriTransport from "@/lib/SessionManager";
-import { actionableOptions, computeOptionKeystrokes, type OptionTarget } from "@/lib/permissionKeystrokes";
-import { currentQuestionLine, type PromptOption } from "@/lib/classifyScreen";
+import { computeOptionKeystrokes, parsePermissionPrompt, type OptionTarget } from "@/lib/permissionKeystrokes";
+import { type PromptOption } from "@/lib/classifyScreen";
 import { StatusDot } from "@/components/atoms/StatusDot";
 import { useAnnouncer } from "@/store/announcer";
 
@@ -31,11 +31,13 @@ type Props = {
 };
 
 // How often the button list is refreshed from the live screen while this
-// bar is mounted. There's no "the terminal redrew" event to subscribe to
-// while status stays "blocked" (usePtySession only emits a transition INTO
-// blocked, not on every subsequent chunk) — so a light poll is what keeps
-// the buttons matching a menu that wasn't done painting yet, or that changes
-// shape (e.g. a follow-up sub-prompt) without the pane ever leaving "blocked".
+// bar is mounted AND active. There's no "the terminal redrew" event to
+// subscribe to while status stays "blocked" (usePtySession only emits a
+// transition INTO blocked, not on every subsequent chunk) — so a light poll
+// is what keeps the buttons matching a menu that wasn't done painting yet, or
+// that changes shape (e.g. a follow-up sub-prompt) without the pane ever
+// leaving "blocked". Paused entirely for a background pane the human isn't
+// looking at — see the `isActive`-gated effect below.
 const REFRESH_MS = 200;
 
 function sameOptions(a: PromptOption[], b: PromptOption[]): boolean {
@@ -64,8 +66,7 @@ export function PermissionGate({ ptyId, toolName, toolTarget, isActive = true, g
   const getScreenRef = useRef(getScreen);
   getScreenRef.current = getScreen;
 
-  const [options, setOptions] = useState(() => actionableOptions(getScreenRef.current()));
-  const [questionLine, setQuestionLine] = useState(() => currentQuestionLine(getScreenRef.current()));
+  const [{ options, questionLine }, setParsed] = useState(() => parsePermissionPrompt(getScreenRef.current()));
 
   const target = toolTarget ? shortTarget(toolTarget) : undefined;
 
@@ -83,24 +84,27 @@ export function PermissionGate({ ptyId, toolName, toolTarget, isActive = true, g
     useAnnouncer.getState().announce(labelRef.current);
   }, []);
 
+  // Only ticks while this pane is the active one — a blocked pane the human
+  // isn't looking at gains nothing from re-parsing its screen 200ms at a
+  // time. Re-running the effect on `isActive` flips does the resume: it
+  // fires one immediate `refresh()` the moment the pane becomes active again
+  // (same as the initial mount) so the buttons/question reflect whatever
+  // changed while paused, then resumes the interval from there.
   useEffect(() => {
+    if (!isActive) return;
     const refresh = () => {
       const screen = getScreenRef.current();
-      setOptions((prev) => {
-        const next = actionableOptions(screen);
-        if (sameOptions(prev, next)) return prev;
-        useAnnouncer.getState().announce(labelRef.current);
+      const next = parsePermissionPrompt(screen);
+      setParsed((prev) => {
+        if (sameOptions(prev.options, next.options) && next.questionLine === prev.questionLine) return prev;
+        if (!sameOptions(prev.options, next.options)) useAnnouncer.getState().announce(labelRef.current);
         return next;
-      });
-      setQuestionLine((prev) => {
-        const next = currentQuestionLine(screen);
-        return next === prev ? prev : next;
       });
     };
     refresh(); // don't wait a full REFRESH_MS if the initial render raced a not-yet-painted screen
     const id = setInterval(refresh, REFRESH_MS);
     return () => clearInterval(id);
-  }, []);
+  }, [isActive]);
 
   const labelId = useId();
   const firstButtonRef = useRef<HTMLButtonElement>(null);
