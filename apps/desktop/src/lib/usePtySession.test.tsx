@@ -802,8 +802,10 @@ describe("usePtySession", () => {
       try {
         let backgroundChildrenCalls = 0;
         mockInvoke.mockImplementation((cmd: string) => {
-          if (cmd === "pty_background_children") {
-            return backgroundChildrenCalls++ === 0 ? Promise.resolve([111]) : Promise.resolve([111, 222]);
+          if (cmd === "pty_background_children_batch") {
+            return backgroundChildrenCalls++ === 0
+              ? Promise.resolve({ "s1:0": [111] })
+              : Promise.resolve({ "s1:0": [111, 222] });
           }
           return cmd === "is_port_listening" ? Promise.resolve(true) : Promise.resolve(undefined);
         });
@@ -860,7 +862,7 @@ describe("usePtySession", () => {
         await act(async () => {
           await vi.advanceTimersByTimeAsync(SETTLE_MS + POLL_MS);
         });
-        const calls = mockInvoke.mock.calls.filter((c) => c[0] === "pty_background_children");
+        const calls = mockInvoke.mock.calls.filter((c) => c[0] === "pty_background_children_batch");
         expect(calls).toHaveLength(0);
       } finally {
         vi.useRealTimers();
@@ -998,7 +1000,7 @@ describe("usePtySession", () => {
         await act(async () => {
           await vi.advanceTimersByTimeAsync(SETTLE_MS + POLL_MS);
         });
-        const calls = mockInvoke.mock.calls.filter((c) => c[0] === "pty_background_children");
+        const calls = mockInvoke.mock.calls.filter((c) => c[0] === "pty_background_children_batch");
         expect(calls).toHaveLength(0);
       } finally {
         vi.useRealTimers();
@@ -1009,7 +1011,7 @@ describe("usePtySession", () => {
       vi.useFakeTimers();
       try {
         mockInvoke.mockImplementation((cmd: string) =>
-          cmd === "pty_background_children" ? Promise.resolve([]) : Promise.resolve(undefined),
+          cmd === "pty_background_children_batch" ? Promise.resolve({ "s1:0": [] }) : Promise.resolve(undefined),
         );
         mockWorkspacesState.layouts = {
           ws1: { root: { type: "leaf", session: { sessionId: "s1", epoch: 0 } } },
@@ -1034,7 +1036,7 @@ describe("usePtySession", () => {
         await act(async () => {
           await vi.advanceTimersByTimeAsync(SETTLE_MS + POLL_MS);
         });
-        const calls = mockInvoke.mock.calls.filter((c) => c[0] === "pty_background_children");
+        const calls = mockInvoke.mock.calls.filter((c) => c[0] === "pty_background_children_batch");
         expect(calls.length).toBeGreaterThan(0);
       } finally {
         vi.useRealTimers();
@@ -1045,7 +1047,7 @@ describe("usePtySession", () => {
       vi.useFakeTimers();
       try {
         mockInvoke.mockImplementation((cmd: string) =>
-          cmd === "pty_background_children" ? Promise.resolve([]) : Promise.resolve(undefined),
+          cmd === "pty_background_children_batch" ? Promise.resolve({ "s1:0": [] }) : Promise.resolve(undefined),
         );
         const term = makeFakeTerm();
         const ref = { current: term };
@@ -1067,7 +1069,7 @@ describe("usePtySession", () => {
         await act(async () => {
           await vi.advanceTimersByTimeAsync(SETTLE_MS + POLL_MS);
         });
-        const calls = mockInvoke.mock.calls.filter((c) => c[0] === "pty_background_children");
+        const calls = mockInvoke.mock.calls.filter((c) => c[0] === "pty_background_children_batch");
         expect(calls).toHaveLength(0);
       } finally {
         vi.useRealTimers();

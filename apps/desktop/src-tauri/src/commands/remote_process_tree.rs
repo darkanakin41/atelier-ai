@@ -1,4 +1,4 @@
-use crate::commands::process_tree::{descendant_pids, ProcessRecord};
+use crate::commands::process_tree::{descendant_pids, index_by_ppid, ProcessRecord};
 use crate::commands::ssh::{check_ssh_output, ssh_control_path, ssh_run_with_multiplexing_fallback};
 use crate::commands::status_watch::{displace_remote_watch, is_safe_remote_path, spawn_remote_poll_thread};
 use serde::Serialize;
@@ -96,7 +96,8 @@ pub fn remote_shell_watch_start(app: AppHandle, id: String, host: String, root_p
                 // this session's own soon-to-appear permanent children as
                 // background activity once the marker really does land.
                 if let Some((root_pid, processes)) = parse_remote_snapshot(&text) {
-                    let pids: Vec<u32> = descendant_pids(&processes, root_pid).into_iter().collect();
+                    let pids: Vec<u32> =
+                        descendant_pids(&index_by_ppid(&processes), root_pid).into_iter().collect();
                     // Emitted every tick (not just on change): the frontend's
                     // baseline/persistence-filter tracker (shared with the
                     // local detector) needs a fresh observation each poll to
