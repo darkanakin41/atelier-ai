@@ -1,3 +1,13 @@
+## [2.41.7](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.6...v2.41.7) (2026-09-04)
+
+### Documentation
+
+* **changelog:** sync v2.41.6 [skip ci] ([4015c67](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/4015c671e5bf6f7ca045a5964ef83d8b6b75b060))
+
+### Code Refactors
+
+* **desktop:** split workspace_tools.rs into per-domain modules ([75e2ea7](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/75e2ea75eb0413c57e033cab945237939d48d2c8))
+
 ## [2.41.6](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.5...v2.41.6) (2026-09-04)
 
 ### Bug Fixes
