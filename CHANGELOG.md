@@ -1,3 +1,17 @@
+## [2.41.8](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.7...v2.41.8) (2026-09-04)
+
+### Bug Fixes
+
+* **desktop:** remove unused board-query modules, fix stale skills doc claim ([770250c](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/770250cb7d2a7cf9b9015409a5c8fedeb98bbbf2))
+
+### Documentation
+
+* **changelog:** sync v2.41.7 [skip ci] ([ff0501b](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/ff0501be542eb681cc2aa0330b1f0b76549dc7f1))
+
+### Code Refactors
+
+* **git-commands:** dedupe local/remote git commands behind a GitBackend trait ([4f06a1c](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/4f06a1c96413714ac13e616f811427ab7f2e530e))
+
 ## [2.41.7](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.6...v2.41.7) (2026-09-04)
 
 ### Documentation
