@@ -18,3 +18,8 @@ export function fetchNpmScripts(folder: string, remoteHost: string | undefined):
 export function fetchRunConfig(): Promise<RunConfig> {
   return invoke<RunConfig>("read_run_config");
 }
+
+export function fetchMakeTargets(folder: string, remoteHost: string | undefined): Promise<string[]> {
+  const [cmd, args] = localOrRemote(remoteHost, "read_make_targets", "read_remote_make_targets", { folder });
+  return invoke<string[]>(cmd, args);
+}

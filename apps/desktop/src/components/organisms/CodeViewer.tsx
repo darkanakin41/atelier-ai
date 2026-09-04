@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
@@ -7,7 +6,8 @@ import { Check, Code2, Copy, Eye, History, Search, X } from "lucide-react";
 import { escapeHtml, getHljs, type Hljs } from "@/lib/highlight";
 import { renderMarkdown } from "@/lib/markdown";
 import { parseError, isBinaryFileError } from "@/lib/error";
-import { localOrRemote } from "@/lib/workspaceIpc";
+import { readFileContent, readFileContentBinary } from "@/lib/localFile";
+import { startFileWatch, stopFileWatch } from "@/lib/fileWatch";
 import { getFileExtension } from "@/lib/fileExtension";
 import { imageMimeType } from "@/lib/imagePreview";
 import { detectLanguage } from "@/lib/highlightLanguage";
@@ -188,8 +188,7 @@ export function CodeViewer({ sessionId, filename, path, folder, remoteHost, hide
     // for a mid-size image that fails the text read as merely "too large" rather than binary.
     const mime = imageMimeType(filename);
     if (mime) {
-      const [cmd, args] = localOrRemote(remoteHost, "local_read_file_binary", "remote_read_file_binary", { path });
-      invoke<string>(cmd, args)
+      readFileContentBinary(path, remoteHost)
         .then((base64) => {
           if (isCancelled()) return;
           setImageDataUrl(`data:${mime};base64,${base64}`);
@@ -204,9 +203,7 @@ export function CodeViewer({ sessionId, filename, path, folder, remoteHost, hide
       return;
     }
 
-    const [cmd, args] = localOrRemote(remoteHost, "local_read_file", "remote_read_file", { path });
-
-    invoke<string>(cmd, args)
+    readFileContent(path, remoteHost)
       .then(async (c) => {
         if (isCancelled()) return;
         const hljs = await getHljs();
@@ -288,7 +285,7 @@ export function CodeViewer({ sessionId, filename, path, folder, remoteHost, hide
       await Promise.resolve();
       if (disposed) return;
       watchStarted = true;
-      invoke("start_file_watch", { id: watchId, path }).catch((e) => {
+      startFileWatch(watchId, path).catch((e) => {
         console.warn(`Couldn't watch ${path} for changes:`, e);
       });
     })();
@@ -297,7 +294,7 @@ export function CodeViewer({ sessionId, filename, path, folder, remoteHost, hide
       disposed = true;
       cancelled = true;
       if (debounce) clearTimeout(debounce);
-      if (watchStarted) invoke("stop_file_watch", { id: watchId }).catch(() => {});
+      if (watchStarted) stopFileWatch(watchId).catch(() => {});
       unlistenPromise.then((fn) => fn());
     };
   }, [watchId, path, remoteHost, loadContent]);

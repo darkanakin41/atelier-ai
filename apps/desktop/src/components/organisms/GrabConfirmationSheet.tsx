@@ -1,5 +1,4 @@
 import { useEffect, useId, useMemo, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import { save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { writeImage } from "@tauri-apps/plugin-clipboard-manager";
 import {
@@ -14,6 +13,7 @@ import { buildGrabPayload, type GrabPageContext } from "@/lib/buildGrabPayload";
 import { formatGrabPayloadAsMarkdown } from "@/lib/formatGrabPayloadAsMarkdown";
 import { defaultScreenshotFilename } from "@/lib/screenshotFilename";
 import { base64ByteLength, base64ToBytes, dataUrlToBase64 } from "@/lib/dataUrlBase64";
+import { writeBinaryFile } from "@/lib/localFile";
 import { compositeAnnotatedPng } from "@/lib/compositeMarkup";
 import { useMarkupEditor } from "@/lib/useMarkupEditor";
 import { parseError } from "@/lib/error";
@@ -223,7 +223,7 @@ export function GrabConfirmationSheet({
       (e) => void onError?.(parseError(e)),
     );
     if (!path) return;
-    await exportAnnotated(validScreenshot, (dataUrl) => invoke("write_binary_file", { path, base64Data: dataUrlToBase64(dataUrl) }));
+    await exportAnnotated(validScreenshot, (dataUrl) => writeBinaryFile(path, dataUrlToBase64(dataUrl)));
   }
 
   // The PNG bytes go straight to tauri's JsImage, which only decodes them with the

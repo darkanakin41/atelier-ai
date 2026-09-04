@@ -3,7 +3,7 @@ import { describe, it, expect, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke }));
 
-import { readGitRepoInfo, type GitRepoInfo } from "./gitRepoInfo";
+import { readGitRepoInfo, readGitStatus, type GitRepoInfo } from "./gitRepoInfo";
 
 describe("readGitRepoInfo", () => {
   it("invokes read_git_repo_info with the folder", async () => {
@@ -28,6 +28,29 @@ describe("readGitRepoInfo", () => {
     mocks.invoke.mockResolvedValue({ isRepo: false, branch: null, dirtyCount: 0, worktrees: [] });
     await readGitRepoInfo("/repo", "dev.example.com");
     expect(mocks.invoke).toHaveBeenCalledWith("read_remote_git_repo_info", {
+      folder: "/repo",
+      host: "dev.example.com",
+    });
+  });
+});
+
+describe("readGitStatus", () => {
+  it("invokes read_git_status with the folder", async () => {
+    mocks.invoke.mockResolvedValue({});
+    await readGitStatus("/repo");
+    expect(mocks.invoke).toHaveBeenCalledWith("read_git_status", { folder: "/repo" });
+  });
+
+  it("resolves the status map the invoke call returns", async () => {
+    const status = { "src/index.ts": "M" };
+    mocks.invoke.mockResolvedValue(status);
+    await expect(readGitStatus("/repo")).resolves.toEqual(status);
+  });
+
+  it("invokes read_remote_git_status with the host when remoteHost is set", async () => {
+    mocks.invoke.mockResolvedValue({});
+    await readGitStatus("/repo", "dev.example.com");
+    expect(mocks.invoke).toHaveBeenCalledWith("read_remote_git_status", {
       folder: "/repo",
       host: "dev.example.com",
     });

@@ -2,9 +2,9 @@ import { useDraggable, useDroppable, useDndContext } from "@dnd-kit/core";
 import { CSS } from "@dnd-kit/utilities";
 import { GripVertical, Download, X, RotateCcw, Maximize2, Minimize2, SplitSquareHorizontal, SplitSquareVertical, Bookmark, BookmarkCheck, Bell, BellOff, Pencil, StickyNote, MoreHorizontal } from "lucide-react";
 import { useEffect, useMemo, useRef, memo } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
 import { cn } from "@/lib/utils";
+import { writeTextFile } from "@/lib/localFile";
 import { IconButton } from "@/components/atoms/IconButton";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -218,7 +218,7 @@ export const SessionPane = memo(function SessionPane({
       filters: [{ name: "Text", extensions: ["txt", "log"] }],
     });
     if (!path) return;
-    await invoke("write_text_file", { path, content });
+    await writeTextFile(path, content);
   };
 
   const isFileDrag = (e: React.DragEvent) => e.dataTransfer.types.includes(FILE_DRAG_MIME);

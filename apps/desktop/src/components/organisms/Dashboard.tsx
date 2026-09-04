@@ -1,6 +1,5 @@
 import { useMemo, useState } from "react";
 import { Plus, FolderOpen, Upload } from "lucide-react";
-import { invoke } from "@tauri-apps/api/core";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import { toast } from "sonner";
 import { FolderDropOverlay } from "@/components/atoms/FolderDropOverlay";
@@ -22,6 +21,7 @@ import { useDragOverlay } from "@/lib/useDragOverlay";
 import { useRecentHistory } from "@/lib/useRecentHistory";
 import { extractDroppedFolderPaths, openFoldersAsWorkspaces, OpenFoldersError } from "@/lib/openFolderWorkspace";
 import { WORKSPACE_FILE_FILTER, parseWorkspaceImportFile, describeWorkspaceImport } from "@/lib/workspaceImportFile";
+import { readFileContent } from "@/lib/localFile";
 import { onFormEscape } from "@/lib/onFormEscape";
 import { useConfirm } from "@/lib/useConfirm";
 import { formatRelativeTime } from "@/lib/time";
@@ -186,7 +186,7 @@ export function Dashboard({ onOpenProject, onOpenFolder, onAddSshHost }: Props) 
     try {
       const path = await openFileDialog({ filters: [WORKSPACE_FILE_FILTER] });
       if (!path || typeof path !== "string") return;
-      const raw = await invoke<string>("local_read_file", { path });
+      const raw = await readFileContent(path);
       const result = parseWorkspaceImportFile(raw);
       if (!result.ok) {
         toast.error("Could not import workspace", { description: result.error });

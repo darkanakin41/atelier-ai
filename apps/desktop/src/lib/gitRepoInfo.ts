@@ -14,3 +14,8 @@ export function readGitRepoInfo(folder: string, remoteHost?: string): Promise<Gi
   const [cmd, args] = localOrRemote(remoteHost, "read_git_repo_info", "read_remote_git_repo_info", { folder });
   return invoke<GitRepoInfo>(cmd, args);
 }
+
+export function readGitStatus(folder: string, remoteHost?: string): Promise<Record<string, string>> {
+  const [cmd, args] = localOrRemote(remoteHost, "read_git_status", "read_remote_git_status", { folder });
+  return invoke<Record<string, string>>(cmd, args);
+}

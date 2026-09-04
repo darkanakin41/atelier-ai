@@ -4,6 +4,10 @@ import { subscribeByPaneId } from "./tauriEventSubscription";
 
 export type PreviewStatus = "idle" | "launching" | "connected" | "crashed-disconnected";
 
+export function previewBringToFront(paneId: string): Promise<void> {
+  return invoke("preview_bring_to_front", { paneId });
+}
+
 type PreviewNavigatedPayload = { paneId: string; url: string; canGoBack: boolean; canGoForward: boolean };
 type PreviewClosedPayload = { paneId: string };
 type PreviewCrashedPayload = { paneId: string };

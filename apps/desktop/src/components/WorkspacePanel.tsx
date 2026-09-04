@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { toast } from "sonner";
 import { Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { parseError } from "@/lib/error";
-import { localOrRemote } from "@/lib/workspaceIpc";
 import { quotePathForShell, stripControlChars } from "@/lib/terminalInput";
+import { startGitWatch, stopGitWatch } from "@/lib/gitWatch";
+import { openInJetBrains } from "@/lib/jetbrains";
+import { resolveSkillPath } from "@/lib/skillPath";
+import { readGitStatus } from "@/lib/gitRepoInfo";
 import {
   readGitDiff,
   readRemoteGitDiff,
@@ -31,7 +33,7 @@ import { ErrorBoundary } from "@/components/atoms/ErrorBoundary";
 import { useRecentFiles } from "@/store/recentFiles";
 import { useWorkspaceFileIndex } from "@/store/workspaceFileIndex";
 import { buildScriptInvocation } from "@/lib/buildScriptInvocation";
-import { fetchNpmScripts, fetchRunConfig, type NpmScriptsData, type RunConfig } from "@/lib/npmScripts";
+import { fetchNpmScripts, fetchRunConfig, fetchMakeTargets, type NpmScriptsData, type RunConfig } from "@/lib/npmScripts";
 import { SkillList } from "@/components/organisms/SkillList";
 import { SkillDetail } from "@/components/organisms/SkillDetail";
 import { PreviewPaneBody } from "@/components/organisms/PreviewPaneBody";
@@ -220,15 +222,13 @@ export function WorkspacePanel({
 
   const fetchMake = useCallback(() => {
     setMakeSection({ status: "loading", data: null, error: null });
-    const [cmd, args] = localOrRemote(remoteHost, "read_make_targets", "read_remote_make_targets", { folder: activeRoot });
-    invoke<string[]>(cmd, args)
+    fetchMakeTargets(activeRoot, remoteHost)
       .then((data) => setMakeSection({ status: "done", data, error: null }))
       .catch((e) => setMakeSection({ status: "error", data: null, error: parseError(e) }));
   }, [activeRoot, remoteHost]);
 
   const fetchGitStatus = useCallback(() => {
-    const [cmd, args] = localOrRemote(remoteHost, "read_git_status", "read_remote_git_status", { folder: activeRoot });
-    invoke<Record<string, string>>(cmd, args)
+    readGitStatus(activeRoot, remoteHost)
       .then(setGitStatus)
       .catch(() => setGitStatus({}));
   }, [activeRoot, remoteHost]);
@@ -373,7 +373,7 @@ export function WorkspacePanel({
   // Watch local filesystem for changes and refresh git data automatically
   useEffect(() => {
     if (remoteHost) return;
-    invoke("start_git_watch", { folder: activeRoot }).catch(() => {});
+    startGitWatch(activeRoot).catch(() => {});
     let debounce: ReturnType<typeof setTimeout> | null = null;
     const unlistenPromise = listen<string>("git-changed", (event) => {
       if (event.payload !== activeRoot) return;
@@ -386,7 +386,7 @@ export function WorkspacePanel({
     });
     return () => {
       if (debounce) clearTimeout(debounce);
-      invoke("stop_git_watch", { folder: activeRoot }).catch(() => {});
+      stopGitWatch(activeRoot).catch(() => {});
       unlistenPromise.then((fn) => fn());
     };
   }, [activeRoot, remoteHost, fetchGitStatus, workspaceId, invalidateWorkspaceFiles]);
@@ -429,7 +429,7 @@ export function WorkspacePanel({
 
   const handleOpenJetBrains = async (path: string = folder) => {
     try {
-      await invoke("open_in_jetbrains", { target: path, remoteHost: remoteHost ?? null });
+      await openInJetBrains(path, remoteHost ?? null);
       if (remoteHost) {
         setJbHint(true);
         setTimeout(() => setJbHint(false), 6000);
@@ -475,7 +475,7 @@ export function WorkspacePanel({
   const handleInsertSkillIntoTerminal = (name: string) => dispatchInsertText(`/${stripControlChars(name)}`);
 
   const resolveSkillDir = (scope: "user" | "project", name: string) =>
-    invoke<string>("skill_path", { folder, scope, name });
+    resolveSkillPath(folder, scope, name);
 
   const handleOpenSkillInEditor = (scope: "user" | "project", name: string) => {
     resolveSkillDir(scope, name)
