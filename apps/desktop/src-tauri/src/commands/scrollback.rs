@@ -1,7 +1,17 @@
 use crate::AppError;
 use base64::{engine::general_purpose::STANDARD, Engine};
-use std::path::PathBuf;
+use std::fs::{File, OpenOptions};
+use std::io::{BufWriter, Write};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
+
+// A session's writer flushes lazily on its own next write once this much time
+// has passed since the last flush, rather than on every chunk — see
+// ScrollbackWriter::write_and_maybe_trim. scrollback_read/scrollback_clear and
+// app shutdown (lib.rs's RunEvent::Exit) all flush explicitly regardless of
+// this timer, so a reader never observes stale data.
+const FLUSH_INTERVAL: Duration = Duration::from_millis(500);
 
 // Ring-buffer cap: once a session's scrollback exceeds this, it's trimmed back
 // to the last MAX_SCROLLBACK_BYTES so a long-lived pane can't grow its file
@@ -13,6 +23,8 @@ const MAX_SCROLLBACK_BYTES: u64 = 2 * 1024 * 1024;
 // slack we only rewrite once per ~512 KiB of extra growth, then trim back down
 // to MAX_SCROLLBACK_BYTES.
 const TRIM_SLACK_BYTES: u64 = 512 * 1024;
+
+type WriterSlot = std::sync::Arc<tokio::sync::Mutex<Option<ScrollbackWriter>>>;
 
 // Serialize file access per scrollback id, IN INVOCATION ORDER. Making the
 // commands async (so the IO runs off the main thread) removes the implicit
@@ -30,26 +42,57 @@ const TRIM_SLACK_BYTES: u64 = 512 * 1024;
 // PtyMap / WatcherMap, swapped to an async-aware primitive for the reason above.
 #[derive(Default)]
 pub struct ScrollbackLocks {
-    // Each entry pairs its lock with the generation it was created at, so
-    // tests can tell a freshly-created mutex apart from a removed one
-    // without comparing raw pointer addresses — the allocator can (and does,
-    // under parallel `cargo test`) hand a fresh Arc's allocation the same
-    // address as one just freed, making address inequality flaky.
-    map: std::sync::Mutex<std::collections::HashMap<String, (std::sync::Arc<tokio::sync::Mutex<()>>, u64)>>,
+    // Each entry pairs its lock (which also holds the session's open, buffered
+    // writer — None until the first append) with the generation it was
+    // created at, so tests can tell a freshly-created mutex apart from a
+    // removed one without comparing raw pointer addresses — the allocator can
+    // (and does, under parallel `cargo test`) hand a fresh Arc's allocation
+    // the same address as one just freed, making address inequality flaky.
+    map: std::sync::Mutex<std::collections::HashMap<String, (WriterSlot, u64)>>,
     next_generation: std::sync::atomic::AtomicU64,
 }
 
 impl ScrollbackLocks {
-    fn lock_for(&self, id: &str) -> std::sync::Arc<tokio::sync::Mutex<()>> {
+    fn lock_for(&self, id: &str) -> WriterSlot {
         let mut map = self.map.lock().unwrap_or_else(|e| e.into_inner());
         let next_generation = &self.next_generation;
         map.entry(id.to_string())
             .or_insert_with(|| {
                 let generation = next_generation.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                (std::sync::Arc::new(tokio::sync::Mutex::new(())), generation)
+                (std::sync::Arc::new(tokio::sync::Mutex::new(None)), generation)
             })
             .0
             .clone()
+    }
+
+    // Like lock_for, but never creates an entry for an id that has none —
+    // used by close_blocking (session exit) so a pane whose scrollback id was
+    // never appended to (or was already cleared) doesn't leave behind an
+    // orphaned map entry with nothing left to ever remove it.
+    fn get_if_present(&self, id: &str) -> Option<WriterSlot> {
+        self.map
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(id)
+            .map(|(slot, _)| slot.clone())
+    }
+
+    // Flushes every still-open session's buffered writer, in no particular
+    // order. Called once on app shutdown (lib.rs's RunEvent::Exit) to catch
+    // any pane still running (and so still holding its writer open) when the
+    // app quits — a pane whose PTY session already exited was already closed
+    // via close_blocking and holds no buffer to flush.
+    pub fn flush_all_blocking(&self) {
+        let ids: Vec<String> = self
+            .map
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .keys()
+            .cloned()
+            .collect();
+        for id in ids {
+            flush_blocking(self, &id);
+        }
     }
 
     // Removes `id`'s entry only if nothing besides this map currently holds a
@@ -106,28 +149,87 @@ fn should_trim(len: u64) -> bool {
     len > MAX_SCROLLBACK_BYTES + TRIM_SLACK_BYTES
 }
 
-// Shared by the (blocking, reader-thread) and async append paths: write the
-// chunk, then amortized-trim if the file has grown past the cap.
-fn write_and_maybe_trim(path: &PathBuf, bytes: &[u8]) -> Result<(), AppError> {
-    use std::io::Write;
-    let mut opts = std::fs::OpenOptions::new();
-    opts.create(true).append(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
-    }
-    let mut file = opts.open(path).map_err(AppError::io)?;
-    file.write_all(bytes).map_err(AppError::io)?;
-    drop(file);
+// A session's open scrollback file, held across calls instead of being
+// reopened per chunk — the reader thread calls append for every PTY output
+// chunk (hundreds/sec for fast-scrolling output), so opening/closing a file
+// handle per call was the hot path this replaces. `len` is tracked in memory
+// so should_trim doesn't need a metadata() syscall on every write either.
+struct ScrollbackWriter {
+    file: BufWriter<File>,
+    len: u64,
+    last_flush: Instant,
+}
 
-    let len = std::fs::metadata(path).map_err(AppError::io)?.len();
-    if should_trim(len) {
-        let existing = std::fs::read(path).map_err(AppError::io)?;
-        std::fs::write(path, trim_to_cap(&existing, MAX_SCROLLBACK_BYTES as usize))
-            .map_err(AppError::io)?;
+impl ScrollbackWriter {
+    fn open(path: &Path) -> Result<Self, AppError> {
+        let mut opts = OpenOptions::new();
+        opts.create(true).append(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let file = opts.open(path).map_err(AppError::io)?;
+        let len = file.metadata().map_err(AppError::io)?.len();
+        Ok(Self {
+            file: BufWriter::new(file),
+            len,
+            last_flush: Instant::now(),
+        })
     }
-    Ok(())
+
+    fn flush(&mut self) -> Result<(), AppError> {
+        self.file.flush().map_err(AppError::io)?;
+        self.last_flush = Instant::now();
+        Ok(())
+    }
+
+    // Write the chunk, then amortized-trim if the file has grown past the
+    // cap. Flushes only every FLUSH_INTERVAL (or right before a trim, since
+    // trimming reads the file back from disk) rather than after every write.
+    fn write_and_maybe_trim(&mut self, path: &Path, bytes: &[u8]) -> Result<(), AppError> {
+        self.file.write_all(bytes).map_err(AppError::io)?;
+        self.len += bytes.len() as u64;
+
+        if self.last_flush.elapsed() >= FLUSH_INTERVAL {
+            self.flush()?;
+        }
+
+        if should_trim(self.len) {
+            // The trim below reads the file straight off disk, so any bytes
+            // still sitting in the buffer must land first.
+            self.flush()?;
+            let existing = std::fs::read(path).map_err(AppError::io)?;
+            let trimmed = trim_to_cap(&existing, MAX_SCROLLBACK_BYTES as usize);
+            std::fs::write(path, trimmed).map_err(AppError::io)?;
+            self.len = trimmed.len() as u64;
+        }
+        Ok(())
+    }
+}
+
+// Flushes id's buffered writer, if one is open; a no-op if none is (nothing
+// has been appended yet, or the session was already closed). Only used by
+// ScrollbackLocks::flush_all_blocking on app shutdown, to catch sessions
+// still running (and so still holding a writer) at that point.
+fn flush_blocking(locks: &ScrollbackLocks, id: &str) {
+    let slot = locks.lock_for(id);
+    let mut guard = slot.blocking_lock();
+    if let Some(writer) = guard.as_mut() {
+        let _ = writer.flush();
+    }
+}
+
+// Drops id's buffered writer, if one is open (BufWriter's own Drop flushes it
+// first), releasing its file handle instead of holding it open for the rest
+// of the app's lifetime. A no-op — and importantly, one that does NOT create
+// a map entry — if there is no writer for id. Used by the PTY reader thread
+// once a session's process has exited: at that point nothing will append to
+// this id again (unless a new pty_start reuses it, which just reopens).
+pub fn close_blocking(locks: &ScrollbackLocks, id: &str) {
+    if let Some(slot) = locks.get_if_present(id) {
+        *slot.blocking_lock() = None;
+    }
 }
 
 // Persist a PTY chunk directly from the reader thread (a plain OS thread, not
@@ -155,9 +257,12 @@ fn append_bytes_blocking_at(
     id: &str,
     bytes: &[u8],
 ) -> Result<(), AppError> {
-    let lock = locks.lock_for(id);
-    let _guard = lock.blocking_lock();
-    write_and_maybe_trim(path, bytes)
+    let slot = locks.lock_for(id);
+    let mut guard = slot.blocking_lock();
+    if guard.is_none() {
+        *guard = Some(ScrollbackWriter::open(path)?);
+    }
+    guard.as_mut().unwrap().write_and_maybe_trim(path, bytes)
 }
 
 // Keep only the last `cap` bytes — a session's scrollback is read back
@@ -181,7 +286,12 @@ pub async fn scrollback_read(
     let guard = locks.lock_for(&id).lock_owned().await;
 
     tauri::async_runtime::spawn_blocking(move || {
-        let _guard = guard;
+        let mut guard = guard;
+        // The session's writer may be holding recent chunks in its buffer —
+        // flush before reading back off disk so replay-on-remount sees them.
+        if let Some(writer) = guard.as_mut() {
+            writer.flush()?;
+        }
         match std::fs::read(&path) {
             Ok(bytes) => Ok(STANDARD.encode(bytes)),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
@@ -202,7 +312,11 @@ pub async fn scrollback_clear(
     let guard = locks.lock_for(&id).lock_owned().await;
 
     let result = tauri::async_runtime::spawn_blocking(move || {
-        let _guard = guard;
+        // Drop any open writer before removing the file, so a fresh append
+        // reopens a clean file rather than resuming on a handle whose
+        // underlying file was just deleted out from under it.
+        let mut guard = guard;
+        *guard = None;
         match std::fs::remove_file(&path) {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -247,9 +361,9 @@ mod tests {
         assert_eq!(trim_to_cap(b"abcdef", 3), b"def");
     }
 
-    // write_and_maybe_trim is the pure file-IO core shared by the blocking
-    // (reader-thread) and, previously, async append paths — exercised directly
-    // against a scratch file so it doesn't need a Tauri AppHandle.
+    // ScrollbackWriter::write_and_maybe_trim is the pure file-IO core behind
+    // append_bytes_blocking (called from the PTY reader thread) — exercised
+    // directly against a scratch file so it doesn't need a Tauri AppHandle.
     #[test]
     fn write_and_maybe_trim_appends_across_multiple_calls() {
         let dir = std::env::temp_dir().join(format!("atelier-scrollback-test-{}", std::process::id()));
@@ -257,8 +371,10 @@ mod tests {
         let path = dir.join("append.bin");
         let _ = std::fs::remove_file(&path);
 
-        write_and_maybe_trim(&path, b"hello ").unwrap();
-        write_and_maybe_trim(&path, b"world").unwrap();
+        let mut writer = ScrollbackWriter::open(&path).unwrap();
+        writer.write_and_maybe_trim(&path, b"hello ").unwrap();
+        writer.write_and_maybe_trim(&path, b"world").unwrap();
+        writer.flush().unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), b"hello world");
 
         let _ = std::fs::remove_file(&path);
@@ -274,14 +390,185 @@ mod tests {
         // Prime the file just past the trim threshold in one write, then
         // append one more byte to trigger the trim on the next call.
         let filler = vec![b'a'; (MAX_SCROLLBACK_BYTES + TRIM_SLACK_BYTES) as usize];
-        write_and_maybe_trim(&path, &filler).unwrap();
+        let mut writer = ScrollbackWriter::open(&path).unwrap();
+        writer.write_and_maybe_trim(&path, &filler).unwrap();
+        writer.flush().unwrap();
         assert_eq!(std::fs::metadata(&path).unwrap().len(), MAX_SCROLLBACK_BYTES + TRIM_SLACK_BYTES);
 
-        write_and_maybe_trim(&path, b"z").unwrap();
+        writer.write_and_maybe_trim(&path, b"z").unwrap();
+        writer.flush().unwrap();
         let len = std::fs::metadata(&path).unwrap().len();
         assert_eq!(len, MAX_SCROLLBACK_BYTES, "must be trimmed back down to the cap");
+        assert_eq!(writer.len, MAX_SCROLLBACK_BYTES, "in-memory len must track the post-trim size");
         let contents = std::fs::read(&path).unwrap();
         assert_eq!(contents.last(), Some(&b'z'), "the newest byte must survive the trim");
+
+        let _ = std::fs::remove_file(&path);
+    }
+
+    // The other half of the amortized-flush contract: once FLUSH_INTERVAL has
+    // elapsed since the last flush, the NEXT write must flush automatically,
+    // with no explicit flush() call.
+    #[test]
+    fn write_and_maybe_trim_flushes_automatically_once_the_interval_elapses() {
+        let dir = std::env::temp_dir().join(format!("atelier-scrollback-test-interval-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("interval.bin");
+        let _ = std::fs::remove_file(&path);
+
+        let mut writer = ScrollbackWriter::open(&path).unwrap();
+        writer.write_and_maybe_trim(&path, b"first").unwrap();
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            Vec::<u8>::new(),
+            "still within the interval: must stay buffered"
+        );
+
+        writer.last_flush = Instant::now() - FLUSH_INTERVAL;
+        writer.write_and_maybe_trim(&path, b"-second").unwrap();
+
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            b"first-second",
+            "the interval elapsed: this write must flush automatically, with no explicit flush() call"
+        );
+
+        let _ = std::fs::remove_file(&path);
+    }
+
+    // The whole point of the buffered writer: small writes must NOT hit disk
+    // until flushed (either explicitly, or because FLUSH_INTERVAL elapsed).
+    #[test]
+    fn small_writes_stay_buffered_until_flushed() {
+        let dir = std::env::temp_dir().join(format!("atelier-scrollback-test-buf-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("buffered.bin");
+        let _ = std::fs::remove_file(&path);
+
+        let mut writer = ScrollbackWriter::open(&path).unwrap();
+        writer.write_and_maybe_trim(&path, b"hi").unwrap();
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            Vec::<u8>::new(),
+            "bytes below the buffer capacity must not be visible on disk before a flush"
+        );
+
+        writer.flush().unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"hi");
+
+        let _ = std::fs::remove_file(&path);
+    }
+
+    // flush_blocking is what ScrollbackLocks::flush_all_blocking calls (once
+    // per still-open session) on app shutdown — it must make a session's
+    // buffered-but-unflushed bytes visible on disk.
+    #[test]
+    fn flush_blocking_makes_buffered_bytes_visible_on_disk() {
+        let dir = std::env::temp_dir().join(format!("atelier-scrollback-test-flushblk-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("flush.bin");
+        let _ = std::fs::remove_file(&path);
+        let locks = ScrollbackLocks::default();
+
+        append_bytes_blocking_at(&path, &locks, "id", b"hi").unwrap();
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            Vec::<u8>::new(),
+            "must still be buffered before an explicit flush"
+        );
+
+        flush_blocking(&locks, "id");
+        assert_eq!(std::fs::read(&path).unwrap(), b"hi");
+
+        let _ = std::fs::remove_file(&path);
+    }
+
+    // close_blocking is what the PTY reader thread calls when a session's
+    // process exits: it must flush buffered bytes AND release the file
+    // handle (rather than just flushing and leaving it open for the rest of
+    // the app's lifetime), so a later append reopens cleanly.
+    #[test]
+    fn close_blocking_flushes_and_releases_the_handle_so_a_later_append_reopens_cleanly() {
+        let dir = std::env::temp_dir().join(format!("atelier-scrollback-test-closeblk-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("close.bin");
+        let _ = std::fs::remove_file(&path);
+        let locks = ScrollbackLocks::default();
+
+        append_bytes_blocking_at(&path, &locks, "id", b"before").unwrap();
+        close_blocking(&locks, "id");
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            b"before",
+            "close must flush buffered bytes before releasing the handle"
+        );
+
+        append_bytes_blocking_at(&path, &locks, "id", b"-after").unwrap();
+        flush_blocking(&locks, "id");
+        assert_eq!(std::fs::read(&path).unwrap(), b"before-after");
+
+        let _ = std::fs::remove_file(&path);
+    }
+
+    // The PTY reader thread calls close_blocking unconditionally on exit,
+    // even for a scrollback id nothing was ever appended to (or one already
+    // cleared) — it must not resurrect a permanently orphaned map entry.
+    #[test]
+    fn close_blocking_creates_no_entry_for_an_id_it_never_touched() {
+        let locks = ScrollbackLocks::default();
+        close_blocking(&locks, "never-appended");
+        assert!(
+            locks.generation_for("never-appended").is_none(),
+            "close_blocking must not create a map entry for an id with no writer"
+        );
+    }
+
+    // flush_all_blocking must flush every open session, not just one id.
+    #[test]
+    fn flush_all_blocking_flushes_every_open_session() {
+        let dir = std::env::temp_dir().join(format!("atelier-scrollback-test-flushall-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path_a = dir.join("a.bin");
+        let path_b = dir.join("b.bin");
+        let _ = std::fs::remove_file(&path_a);
+        let _ = std::fs::remove_file(&path_b);
+        let locks = ScrollbackLocks::default();
+
+        append_bytes_blocking_at(&path_a, &locks, "id-a", b"aaa").unwrap();
+        append_bytes_blocking_at(&path_b, &locks, "id-b", b"bbb").unwrap();
+
+        locks.flush_all_blocking();
+
+        assert_eq!(std::fs::read(&path_a).unwrap(), b"aaa");
+        assert_eq!(std::fs::read(&path_b).unwrap(), b"bbb");
+
+        let _ = std::fs::remove_file(&path_a);
+        let _ = std::fs::remove_file(&path_b);
+    }
+
+    // scrollback_clear's contract (verified here at the writer-slot level
+    // rather than through the full Tauri command, per the Tauri-IPC-wrapper
+    // testing exemption): once cleared, a subsequent append must reopen a
+    // fresh writer rather than resuming on a stale, now-deleted file handle.
+    #[test]
+    fn clearing_the_writer_slot_lets_a_later_append_reopen_a_fresh_file() {
+        let dir = std::env::temp_dir().join(format!("atelier-scrollback-test-clear-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("clear.bin");
+        let _ = std::fs::remove_file(&path);
+        let locks = ScrollbackLocks::default();
+
+        append_bytes_blocking_at(&path, &locks, "id", b"before").unwrap();
+        flush_blocking(&locks, "id");
+        assert_eq!(std::fs::read(&path).unwrap(), b"before");
+
+        // Mirrors scrollback_clear: drop the writer slot, then delete the file.
+        *locks.lock_for("id").blocking_lock() = None;
+        std::fs::remove_file(&path).unwrap();
+
+        append_bytes_blocking_at(&path, &locks, "id", b"after").unwrap();
+        flush_blocking(&locks, "id");
+        assert_eq!(std::fs::read(&path).unwrap(), b"after");
 
         let _ = std::fs::remove_file(&path);
     }
@@ -339,6 +626,7 @@ mod tests {
 
         append_bytes_blocking_at(&path, &locks, "id", b"hello ").unwrap();
         append_bytes_blocking_at(&path, &locks, "id", b"world").unwrap();
+        flush_blocking(&locks, "id");
         assert_eq!(std::fs::read(&path).unwrap(), b"hello world");
 
         let _ = std::fs::remove_file(&path);
@@ -364,6 +652,7 @@ mod tests {
         let t2 = std::thread::spawn(move || append_bytes_blocking_at(&p2, &l2, "same", &c2));
         t1.join().unwrap().unwrap();
         t2.join().unwrap().unwrap();
+        flush_blocking(&locks, "same");
 
         let contents = std::fs::read(&path).unwrap();
         assert_eq!(contents.len(), chunk_a.len() + chunk_b.len());
@@ -393,6 +682,8 @@ mod tests {
 
         append_bytes_blocking_at(&path_a, &locks, "id-a", b"aaa").unwrap();
         append_bytes_blocking_at(&path_b, &locks, "id-b", b"bbb").unwrap();
+        flush_blocking(&locks, "id-a");
+        flush_blocking(&locks, "id-b");
 
         assert!(!std::sync::Arc::ptr_eq(&locks.lock_for("id-a"), &locks.lock_for("id-b")));
         assert_eq!(std::fs::read(&path_a).unwrap(), b"aaa");
