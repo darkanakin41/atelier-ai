@@ -1,3 +1,13 @@
+## [2.41.11](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.10...v2.41.11) (2026-09-04)
+
+### Performance Improvements
+
+* **desktop:** scope layout selectors so a status tick stops re-rendering every consumer ([1fe1dec](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/1fe1dec19a490eac52c4f775f55a8964ae994be0))
+
+### Documentation
+
+* **changelog:** sync v2.41.10 [skip ci] ([55a21ec](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/55a21ecd275d2e4ad91c5349483b6e624c5e3412))
+
 ## [2.41.10](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.9...v2.41.10) (2026-09-04)
 
 ### Performance Improvements
