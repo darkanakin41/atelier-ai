@@ -1,3 +1,13 @@
+## [2.41.13](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.12...v2.41.13) (2026-09-04)
+
+### Performance Improvements
+
+* **process-tree:** batch background-shell polling into one shared System ([e807f70](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/e807f70f751a89d71dd346b02b585ed20a81b4e5))
+
+### Documentation
+
+* **changelog:** sync v2.41.12 [skip ci] ([bea62a0](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/bea62a0c9843c82bfc3e3ced38c32e0e0f3ed95b))
+
 ## [2.41.12](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.11...v2.41.12) (2026-09-04)
 
 ### Documentation
