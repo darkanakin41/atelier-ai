@@ -1,3 +1,13 @@
+## [2.41.6](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.5...v2.41.6) (2026-09-04)
+
+### Bug Fixes
+
+* **desktop:** isolate marked's shared singleton per concern ([91c271a](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/91c271a232bf7286f53689d15c395fafa197f52f))
+
+### Documentation
+
+* **changelog:** sync v2.41.5 [skip ci] ([c4448a9](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/c4448a900f19b2eb9a5f9e6b60617fa06e8da186))
+
 ## [2.41.5](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.4...v2.41.5) (2026-09-04)
 
 ### Bug Fixes
