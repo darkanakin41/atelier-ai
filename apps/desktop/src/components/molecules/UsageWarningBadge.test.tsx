@@ -4,12 +4,17 @@ import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import { UsageWarningBadge } from "./UsageWarningBadge";
 import type { UsageIndicator } from "@/lib/useUsageWarning";
 
-const heuristicOf = (percentOfPeak: number, level: UsageIndicator["level"] = "approaching"): UsageIndicator => ({
+const heuristicOf = (
+  percentOfPeak: number,
+  level: UsageIndicator["level"] = "approaching",
+  machine = "local",
+): UsageIndicator => ({
   source: "heuristic",
   level: level as Exclude<UsageIndicator["level"], "recovering">,
   percentOfPeak,
   todayTokens: 90,
   peakTokens: 100,
+  machine,
 });
 
 const quotaOf = (
@@ -17,14 +22,34 @@ const quotaOf = (
   level: UsageIndicator["level"],
   resetsAt: string | null = null,
   window: "5h" | "7d" = "5h",
-): UsageIndicator => ({ source: "quota", level, percent, resetsAt, window });
+  machine = "local",
+): UsageIndicator => ({ source: "quota", level, percent, resetsAt, window, machine });
 
-const ok: UsageIndicator = { source: "heuristic", level: "ok", percentOfPeak: 0, todayTokens: 0, peakTokens: 0 };
+const ok: UsageIndicator = { source: "heuristic", level: "ok", percentOfPeak: 0, todayTokens: 0, peakTokens: 0, machine: "local" };
 
 describe("UsageWarningBadge", () => {
-  it("renders nothing at the ok level", () => {
-    const { container } = render(<UsageWarningBadge indicator={ok} />);
-    expect(container).toBeEmptyDOMElement();
+  it("renders a neutral pill at the ok level instead of hiding", () => {
+    render(<UsageWarningBadge indicator={ok} />);
+    const button = screen.getByRole("button");
+    expect(button).toHaveTextContent("0%");
+    expect(button.firstElementChild).toHaveClass("text-subtle-foreground");
+    expect(button.firstElementChild).not.toHaveClass("text-signal-amber");
+    expect(button.firstElementChild).not.toHaveClass("text-destructive");
+  });
+
+  it("omits the warning glyph at the ok level", () => {
+    render(<UsageWarningBadge indicator={ok} />);
+    expect(screen.queryByText("⚠")).not.toBeInTheDocument();
+  });
+
+  it("names the machine the quota belongs to in the tooltip title", () => {
+    render(<UsageWarningBadge indicator={quotaOf(62, "ok", null, "5h", "chiliz")} />);
+    expect(screen.getByRole("button")).toHaveAccessibleName(/chiliz — 62% of/);
+  });
+
+  it("names the local machine when no remote host is set", () => {
+    render(<UsageWarningBadge indicator={heuristicOf(50, "ok")} />);
+    expect(screen.getByRole("button")).toHaveAccessibleName(/local — 50%/);
   });
 
   it("renders a visible percentage pill for an approaching heuristic warning", () => {
