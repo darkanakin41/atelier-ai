@@ -1,8 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { readLocalUsage, computeUsageWarning, type UsageWarning } from "@/lib/usage";
-import { readLocalRateLimits, resolveRateLimit, tightestWindowLabeled, rateLimitLevel, type RateLimitStatus, type RateLimitLevel } from "@/lib/rateLimits";
+import { readLocalUsage, readRemoteUsage, computeUsageWarning, type UsageWarning } from "@/lib/usage";
+import {
+  readLocalRateLimits,
+  readRemoteRateLimits,
+  resolveRateLimit,
+  tightestWindowLabeled,
+  rateLimitLevel,
+  type RateLimitStatus,
+  type RateLimitLevel,
+} from "@/lib/rateLimits";
 import tauriTransport from "@/lib/SessionManager";
 import { useWindowFocusChanged } from "@/lib/useWindowFocusChanged";
+import { useActiveWorkspace } from "@/store/workspaces";
 
 const NONE_WARNING: UsageWarning = { level: "ok", percentOfPeak: 0, todayTokens: 0, peakTokens: 0 };
 
@@ -24,11 +33,18 @@ const QUOTA_TIMEOUT_MS = 15_000;
 // down to). The heuristic fallback has no real reset time, so it can never
 // report "recovering".
 export type UsageIndicator =
-  | { source: "quota"; level: RateLimitLevel; percent: number; resetsAt: string | null; window: "5h" | "7d" }
-  | { source: "heuristic"; level: Exclude<RateLimitLevel, "recovering">; percentOfPeak: number; todayTokens: number; peakTokens: number };
+  | { source: "quota"; level: RateLimitLevel; percent: number; resetsAt: string | null; window: "5h" | "7d"; machine: string }
+  | {
+      source: "heuristic";
+      level: Exclude<RateLimitLevel, "recovering">;
+      percentOfPeak: number;
+      todayTokens: number;
+      peakTokens: number;
+      machine: string;
+    };
 
 /** `null` when the endpoint gave us nothing usable — caller falls back to the heuristic. */
-export function quotaIndicator(status: RateLimitStatus): UsageIndicator | null {
+export function quotaIndicator(status: RateLimitStatus, machine: string = "local"): UsageIndicator | null {
   const w = tightestWindowLabeled(status);
   if (w === null) return null;
   return {
@@ -37,25 +53,31 @@ export function quotaIndicator(status: RateLimitStatus): UsageIndicator | null {
     percent: w.percent ?? 0,
     resetsAt: w.resetsAt,
     window: w.window,
+    machine,
   };
 }
 
-function heuristicIndicator(warning: UsageWarning): UsageIndicator {
+function heuristicIndicator(warning: UsageWarning, machine: string): UsageIndicator {
   return {
     source: "heuristic",
     level: warning.level,
     percentOfPeak: warning.percentOfPeak,
     todayTokens: warning.todayTokens,
     peakTokens: warning.peakTokens,
+    machine,
   };
 }
 
-// Only the local machine's usage matters for a launch decision made on this
-// machine — a remote host's usage/quota reflects a different machine's
-// limits. Real quota data (when the OAuth usage endpoint is reachable) takes
-// priority over the peak-day heuristic, which stays as a fallback for
-// API-key-only setups or whenever the endpoint is unavailable.
+// Resolves against whichever machine the currently focused/active pane's
+// session runs on — local, or its SSH host — since that's the quota that
+// actually gates what the user can do next in that pane. No active
+// workspace (e.g. the dashboard) falls back to the local machine, matching
+// pre-#463 behavior. Real quota data (when the OAuth usage endpoint is
+// reachable) takes priority over the peak-day heuristic, which stays as a
+// fallback for API-key-only setups or whenever the endpoint is unavailable.
 export function useUsageWarning(): UsageIndicator {
+  const remoteHost = useActiveWorkspace()?.remoteHost;
+  const machine = remoteHost ?? "local";
   const [warning, setWarning] = useState<UsageWarning>(NONE_WARNING);
   const [quota, setQuota] = useState<RateLimitStatus | null>(null);
 
@@ -76,21 +98,21 @@ export function useUsageWarning(): UsageIndicator {
 
   const refreshUsage = useCallback(() => {
     const mine = ++usageSeqRef.current;
-    readLocalUsage()
+    (remoteHost ? readRemoteUsage(remoteHost) : readLocalUsage())
       .then((stats) => {
         if (mountedRef.current && mine === usageSeqRef.current) setWarning(computeUsageWarning(stats.days, Date.now()));
       })
       .catch(() => {});
-  }, []);
+  }, [remoteHost]);
 
   const refreshQuota = useCallback(() => {
     const mine = ++quotaSeqRef.current;
-    resolveRateLimit(readLocalRateLimits(), QUOTA_TIMEOUT_MS)
+    resolveRateLimit(remoteHost ? readRemoteRateLimits(remoteHost) : readLocalRateLimits(), QUOTA_TIMEOUT_MS)
       .then((status) => {
         if (mountedRef.current && mine === quotaSeqRef.current) setQuota(status);
       })
       .catch(() => {});
-  }, []);
+  }, [remoteHost]);
 
   useEffect(() => {
     refreshUsage();
@@ -115,6 +137,6 @@ export function useUsageWarning(): UsageIndicator {
     if (focused) refreshQuota();
   });
 
-  const fromQuota = quota ? quotaIndicator(quota) : null;
-  return fromQuota ?? heuristicIndicator(warning);
+  const fromQuota = quota ? quotaIndicator(quota, machine) : null;
+  return fromQuota ?? heuristicIndicator(warning, machine);
 }

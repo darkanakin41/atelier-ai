@@ -16,6 +16,11 @@ const mockUnlistenExit = vi.fn();
 const mockTransport = vi.hoisted(() => ({ onExit: vi.fn() }));
 vi.mock("./SessionManager", () => ({ default: mockTransport }));
 
+const activeWorkspaceMock = vi.hoisted(() => ({ current: undefined as { remoteHost?: string } | undefined }));
+vi.mock("@/store/workspaces", () => ({
+  useActiveWorkspace: () => activeWorkspaceMock.current,
+}));
+
 import { useUsageWarning, quotaIndicator } from "./useUsageWarning";
 import type { RateLimitStatus } from "./rateLimits";
 
@@ -30,8 +35,8 @@ const UNAVAILABLE: RateLimitStatus = { status: "unavailable", reason: "no token"
 
 function mockInvoke(overrides: { localUsage?: unknown; rateLimits?: RateLimitStatus } = {}) {
   invoke.mockImplementation((cmd: string) => {
-    if (cmd === "read_local_usage") return Promise.resolve(overrides.localUsage ?? { days: [], files: [] });
-    if (cmd === "read_local_rate_limits") return Promise.resolve(overrides.rateLimits ?? UNAVAILABLE);
+    if (cmd === "read_local_usage" || cmd === "read_remote_usage") return Promise.resolve(overrides.localUsage ?? { days: [], files: [] });
+    if (cmd === "read_local_rate_limits" || cmd === "read_remote_rate_limits") return Promise.resolve(overrides.rateLimits ?? UNAVAILABLE);
     return Promise.resolve(null);
   });
 }
@@ -43,6 +48,7 @@ beforeEach(() => {
   invoke.mockReset();
   focusHandler = undefined;
   exitHandler = undefined;
+  activeWorkspaceMock.current = undefined;
   mockUnlistenExit.mockReset();
   mockTransport.onExit.mockReset().mockImplementation((handler: () => void) => {
     exitHandler = handler;
@@ -159,6 +165,48 @@ describe("useUsageWarning — real quota data", () => {
     const { result } = renderHook(() => useUsageWarning());
     await waitFor(() => expect(result.current.source).toBe("quota"));
     expect(result.current.level).toBe("ok");
+  });
+});
+
+describe("useUsageWarning — remote-host resolution", () => {
+  it("resolves the local machine when no workspace is focused", async () => {
+    mockInvoke({
+      rateLimits: { status: "available", fiveHour: { percent: 10, resetsAt: null }, sevenDay: null },
+    });
+    const { result } = renderHook(() => useUsageWarning());
+    await waitFor(() => expect(result.current.source).toBe("quota"));
+    expect(result.current.machine).toBe("local");
+    expect(invoke).toHaveBeenCalledWith("read_local_rate_limits");
+  });
+
+  it("queries the remote variants for the focused workspace's SSH host", async () => {
+    activeWorkspaceMock.current = { remoteHost: "chiliz" };
+    mockInvoke({
+      rateLimits: { status: "available", fiveHour: { percent: 42, resetsAt: null }, sevenDay: null },
+    });
+    const { result } = renderHook(() => useUsageWarning());
+    await waitFor(() => expect(result.current.source).toBe("quota"));
+    expect(result.current.machine).toBe("chiliz");
+    expect(invoke).toHaveBeenCalledWith("read_remote_rate_limits", { host: "chiliz" });
+    expect(invoke).toHaveBeenCalledWith("read_remote_usage", { host: "chiliz" });
+    expect(invoke).not.toHaveBeenCalledWith("read_local_rate_limits");
+    expect(invoke).not.toHaveBeenCalledWith("read_local_usage");
+  });
+
+  it("re-resolves against the new host when the focused workspace changes", async () => {
+    mockInvoke({
+      rateLimits: { status: "available", fiveHour: { percent: 10, resetsAt: null }, sevenDay: null },
+    });
+    const { result, rerender } = renderHook(() => useUsageWarning());
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("read_local_rate_limits"));
+    expect(result.current.machine).toBe("local");
+    invoke.mockClear();
+
+    activeWorkspaceMock.current = { remoteHost: "chiliz" };
+    rerender();
+
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("read_remote_rate_limits", { host: "chiliz" }));
+    await waitFor(() => expect(result.current.machine).toBe("chiliz"));
   });
 });
 

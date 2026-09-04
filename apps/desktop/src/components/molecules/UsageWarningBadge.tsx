@@ -15,6 +15,7 @@ function resetLabel(indicator: UsageIndicator): string | null {
 }
 
 function titleFor(indicator: UsageIndicator): string {
+  const machine = indicator.machine;
   if (indicator.source === "quota") {
     const pct = Math.round(indicator.percent);
     const formatted = formatResetsAt(indicator.resetsAt);
@@ -22,22 +23,23 @@ function titleFor(indicator: UsageIndicator): string {
     const windowLabel = indicator.window === "5h" ? "5h window" : "7d window";
     if (indicator.level === "recovering") {
       const countdown = formatCountdown(indicator.resetsAt);
-      return `Rate limit exhausted (${windowLabel}) — recovering${countdown ? `, resets in ${countdown}` : ""}.`;
+      return `${machine} — rate limit exhausted (${windowLabel}) — recovering${countdown ? `, resets in ${countdown}` : ""}.`;
     }
-    return `Heavy usage — ${pct}% of your Claude rate-limit ${windowLabel}${reset}.`;
+    return `${machine} — ${pct}% of your Claude rate-limit ${windowLabel}${reset}.`;
   }
   const pct = Math.round(indicator.percentOfPeak);
-  return `Heavy usage today — ${pct}% of your recent peak day. You may be close to a plan or rate limit.`;
+  return `${machine} — ${pct}% of your recent peak day.`;
 }
 
 /**
  * A visible pill (percent + reset time), not just an icon with sr-only text
- * (#363) — clickable through to the Usage view wherever it's mounted. Hidden
- * entirely at "ok", since that's the state that needs no attention at all.
+ * (#363) — clickable through to the Usage view wherever it's mounted. Renders
+ * at every level including "ok" (#463) so quota is glanceable at all times;
+ * "ok" gets the same neutral `muted` tone as the rest of the app's
+ * unfilled-severity chips (RATE_LIMIT_TONE), distinct from the amber/crimson
+ * warning tones.
  */
 export function UsageWarningBadge({ indicator, onClick }: { indicator: UsageIndicator; onClick?: () => void }) {
-  if (indicator.level === "ok") return null;
-
   const title = titleFor(indicator);
   const pct = Math.round(percentOf(indicator));
   const reset = resetLabel(indicator);
@@ -47,7 +49,7 @@ export function UsageWarningBadge({ indicator, onClick }: { indicator: UsageIndi
       <TooltipTrigger asChild>
         <button type="button" onClick={onClick} className="inline-flex">
           <Chip tone={RATE_LIMIT_TONE[indicator.level]} variant="filled" size="sm" className="gap-1 tabular-nums">
-            <span aria-hidden="true">⚠</span>
+            {indicator.level !== "ok" && <span aria-hidden="true">⚠</span>}
             <span>{pct}%</span>
             {reset && <span className="text-subtle-foreground">· {reset}</span>}
             <span className="sr-only">{title}</span>
