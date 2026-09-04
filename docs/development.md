@@ -46,7 +46,7 @@ git fetch origin main && git merge origin/main   # or rebase — the check must 
 pnpm check:rust
 ```
 
-This is a hard requirement, not a nicety: **CI never compiles Rust.** The `rust:check` job in `.gitlab-ci.yml` is commented out (the runner fleet can't handle the ~600-crate dependency graph), and even re-enabled it would run on Linux — which strips `#[cfg(windows)]` blocks at parse time and would compile a broken Windows build clean. `pnpm check:rust` on a Windows host is the only thing that compiles that code.
+This is a hard requirement, not a nicety. CI does have a `rust:check-windows-cross` job now, but it's a *cross-compile* check, not a native one: this GitLab instance's runner fleet has no Windows runner, so the job cross-compiles `src-tauri` to `x86_64-pc-windows-gnu` from the Linux runner via mingw-w64 (`cfg` attributes evaluate against the target triple, not the host OS, so this does exercise `#[cfg(windows)]` code, unlike a plain Linux-native build). It can't catch MSVC-only failures and doesn't produce a runnable binary, so it's a backstop for the common case, not a substitute for the real thing. `pnpm check:rust` on an actual Windows host is still the only thing that authoritatively compiles that code, and remains required here.
 
 Merging main in first is the part that actually matters. A Rust break can be *semantic*: `v1.118.0` shipped a `main` that didn't build because one branch removed the `webview2-com` / `windows` deps from `Cargo.toml` while another added `#[cfg(windows)]` code using them. Neither branch was broken on its own, git found no textual conflict, and both pipelines were green — only the merged result failed with `error[E0433]: cannot find module or crate 'webview2_com'`. Checking a stale branch would not have caught it.
 
@@ -163,24 +163,6 @@ Components land in `src/components/ui/`. Import via `@/components/ui/<name>`.
 2. Register it in `src-tauri/src/lib.rs` with `.plugin(tauri_plugin_something::init())`.
 3. Add `"something:default"` to `src-tauri/capabilities/default.json` permissions.
 4. Add the JS package: `pnpm add @tauri-apps/plugin-something`.
-
-### A new backend route
-
-1. Create `apps/backend/src/routes/<name>.ts` — export a Fastify plugin function.
-2. Register it in `apps/backend/src/app.ts` with `app.register(...)`.
-3. Add the corresponding typed methods to `apps/desktop/src/lib/backendClient.ts`.
-4. Add Zod schemas for request/response bodies to `packages/shared/src/types/` if shared with the frontend.
-
-### A new ticket-provider adapter (Jira, Linear, …)
-
-The Board Spaces ticketing layer is ports & adapters — a new provider is a backend-only change:
-
-1. Add the provider to `ProviderSchema` in `packages/shared/src/types/connection.ts` (`z.enum([...])`).
-2. Create `apps/backend/src/connectors/<provider>.ts` exporting a `TicketConnector`: a private Zod schema for *that provider's* query params (`validateQuery`), `listTickets`/`getTicket` that call the provider API and map results into the normalized `Ticket` (export a pure `normalize*` for tests), and `testConnection`.
-3. Register it in `apps/backend/src/connectors/registry.ts`.
-4. Add a per-provider query-builder form on the desktop — `apps/desktop/src/components/organisms/<Provider>BoardForm.tsx` — and route to it in `QueryForm.tsx` (`switch (provider)`).
-
-The normalized `Ticket`, the opaque board `query`, the `/tickets` routes, `BoardView`, and the send-to-agent flow are all provider-agnostic and need no changes.
 
 ## Settings → SSH Hosts tab
 
