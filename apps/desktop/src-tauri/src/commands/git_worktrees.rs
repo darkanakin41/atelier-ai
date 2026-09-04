@@ -1,3 +1,4 @@
+use crate::commands::git_backend::{run_backend, GitBackend, LocalGit, RemoteGit};
 use crate::commands::ssh::{check_ssh_output, remote_path_arg, shell_quote, ssh_exec};
 use crate::AppError;
 use std::path::Path;
@@ -5,7 +6,7 @@ use std::path::Path;
 // Creates a worktree at `path` checked out onto `branch` — an existing local
 // branch, or (mirroring checkout_git_branch_blocking's DWIM) a newly created
 // one off HEAD when no branch by that name exists yet.
-fn create_git_worktree_blocking(folder: &str, path: &str, branch: &str) -> Result<(), AppError> {
+pub(crate) fn create_git_worktree_blocking(folder: &str, path: &str, branch: &str) -> Result<(), AppError> {
     let repo = git2::Repository::discover(folder)?;
     // A relative `path` (the form's own placeholder is "../my-worktree")
     // resolves against the repo's own workdir, matching `git -C folder
@@ -34,9 +35,7 @@ fn create_git_worktree_blocking(folder: &str, path: &str, branch: &str) -> Resul
 
 #[tauri::command]
 pub async fn create_git_worktree(folder: String, path: String, branch: String) -> Result<(), AppError> {
-    tauri::async_runtime::spawn_blocking(move || create_git_worktree_blocking(&folder, &path, &branch))
-        .await
-        .map_err(AppError::io)?
+    run_backend(LocalGit, move |b| b.create_worktree(&folder, &path, &branch)).await
 }
 
 // `--end-of-options` guards every positional that follows it: right after
@@ -60,7 +59,7 @@ fn build_remote_worktree_add_command(folder: &str, path: &str, branch: &str) -> 
     format!("bash -c {}", shell_quote(&script))
 }
 
-fn create_remote_git_worktree_inner(host: &str, folder: &str, path: &str, branch: &str) -> Result<(), AppError> {
+pub(crate) fn create_remote_git_worktree_inner(host: &str, folder: &str, path: &str, branch: &str) -> Result<(), AppError> {
     let output = ssh_exec(host, &build_remote_worktree_add_command(folder, path, branch))
         .output()
         .map_err(AppError::io)?;
@@ -75,9 +74,7 @@ pub async fn create_remote_git_worktree(
     path: String,
     branch: String,
 ) -> Result<(), AppError> {
-    tauri::async_runtime::spawn_blocking(move || create_remote_git_worktree_inner(&host, &folder, &path, &branch))
-        .await
-        .map_err(AppError::io)?
+    run_backend(RemoteGit { host }, move |b| b.create_worktree(&folder, &path, &branch)).await
 }
 
 // True when `path`'s own working tree has any pending change. Checked before
@@ -125,7 +122,7 @@ fn find_worktree_by_path(repo: &git2::Repository, worktree_path: &str) -> Result
     Err(AppError::git(format!("worktree not found: {worktree_path}")))
 }
 
-fn remove_git_worktree_blocking(folder: &str, worktree_path: &str) -> Result<(), AppError> {
+pub(crate) fn remove_git_worktree_blocking(folder: &str, worktree_path: &str) -> Result<(), AppError> {
     if is_worktree_dirty(worktree_path)? {
         return Err(AppError::git("worktree has uncommitted changes"));
     }
@@ -144,9 +141,7 @@ fn remove_git_worktree_blocking(folder: &str, worktree_path: &str) -> Result<(),
 
 #[tauri::command]
 pub async fn remove_git_worktree(folder: String, worktree_path: String) -> Result<(), AppError> {
-    tauri::async_runtime::spawn_blocking(move || remove_git_worktree_blocking(&folder, &worktree_path))
-        .await
-        .map_err(AppError::io)?
+    run_backend(LocalGit, move |b| b.remove_worktree(&folder, &worktree_path)).await
 }
 
 // Detects dirty state itself (rather than relying on plain `git worktree
@@ -171,7 +166,7 @@ fn build_remote_worktree_remove_command(folder: &str, worktree_path: &str) -> St
     format!("bash -c {}", shell_quote(&script))
 }
 
-fn remove_remote_git_worktree_inner(host: &str, folder: &str, worktree_path: &str) -> Result<(), AppError> {
+pub(crate) fn remove_remote_git_worktree_inner(host: &str, folder: &str, worktree_path: &str) -> Result<(), AppError> {
     let output = ssh_exec(host, &build_remote_worktree_remove_command(folder, worktree_path))
         .output()
         .map_err(AppError::io)?;
@@ -181,9 +176,7 @@ fn remove_remote_git_worktree_inner(host: &str, folder: &str, worktree_path: &st
 
 #[tauri::command]
 pub async fn remove_remote_git_worktree(host: String, folder: String, worktree_path: String) -> Result<(), AppError> {
-    tauri::async_runtime::spawn_blocking(move || remove_remote_git_worktree_inner(&host, &folder, &worktree_path))
-        .await
-        .map_err(AppError::io)?
+    run_backend(RemoteGit { host }, move |b| b.remove_worktree(&folder, &worktree_path)).await
 }
 
 #[cfg(test)]

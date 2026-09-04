@@ -6,6 +6,7 @@ pub mod conflict_resolution;
 pub mod preview;
 pub mod file_watch;
 pub mod fs;
+pub mod git_backend;
 pub mod git_blame;
 pub mod git_branches;
 pub mod git_commit_ops;
