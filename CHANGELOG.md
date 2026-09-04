@@ -1,3 +1,13 @@
+## [2.41.9](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.8...v2.41.9) (2026-09-04)
+
+### Documentation
+
+* **changelog:** sync v2.41.8 [skip ci] ([e23b6e4](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/e23b6e4ab362c4f3689220aa8f7e6c61c137e61a))
+
+### Code Refactors
+
+* **desktop:** split workspaces store into composable Zustand slices ([c2119bf](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/c2119bfe972f8f42233d7a7fa05f71402a6042ba))
+
 ## [2.41.8](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.7...v2.41.8) (2026-09-04)
 
 ### Bug Fixes
