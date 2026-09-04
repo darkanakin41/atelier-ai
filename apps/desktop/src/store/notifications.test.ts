@@ -15,7 +15,17 @@ vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { dismiss: vi.fn() }) }
 
 const { useNotifications, useUnreadNotificationCount, isEventUnread, isEventStale, buildNotificationEvent } =
   await import("./notifications");
-const { useWorkspaces } = await import("./workspaces");
+const { useWorkspaces, sessionStatusMapOf, sessionUnreadMapOf } = await import("./workspaces");
+
+// isEventUnread/isEventStale now take the flat sessionId-keyed maps
+// (#493) rather than the raw layouts tree — build them fresh from whatever
+// layouts the test just set up.
+function statusMap() {
+  return sessionStatusMapOf(useWorkspaces.getState().layouts);
+}
+function unreadMap() {
+  return sessionUnreadMapOf(useWorkspaces.getState().layouts);
+}
 
 function makeSession(overrides: Partial<Session> = {}): Session {
   return { sessionId: "s1", kind: "agent", status: "idle", unread: false, ...overrides } as Session;
@@ -230,22 +240,22 @@ describe("bell/session unread reconciliation (#257)", () => {
 
   it("isEventUnread follows the session's unread flag while the event is itself unread", () => {
     const event = { id: "e1", type: "done", workspaceId: "w1", paneId: "s1", message: "m", timestamp: 1, read: false };
-    expect(isEventUnread(event, useWorkspaces.getState().layouts)).toBe(true);
+    expect(isEventUnread(event, statusMap(), unreadMap())).toBe(true);
 
     // Opening the workspace directly (not through the bell) clears session.unread
     // without ever touching this event's `read` flag — the badge must follow.
     useWorkspaces.getState().clearSessionUnread("w1", "s1");
-    expect(isEventUnread(event, useWorkspaces.getState().layouts)).toBe(false);
+    expect(isEventUnread(event, statusMap(), unreadMap())).toBe(false);
   });
 
   it("isEventUnread never resurrects an already-read event when its session goes unread again", () => {
     const event = { id: "e1", type: "done", workspaceId: "w1", paneId: "s1", message: "m", timestamp: 1, read: true };
-    expect(isEventUnread(event, useWorkspaces.getState().layouts)).toBe(false);
+    expect(isEventUnread(event, statusMap(), unreadMap())).toBe(false);
   });
 
   it("isEventUnread falls back to event.read when the session can't be resolved", () => {
     const event = { id: "e1", type: "done", workspaceId: "w1", paneId: "no-such-session", message: "m", timestamp: 1, read: false };
-    expect(isEventUnread(event, useWorkspaces.getState().layouts)).toBe(true);
+    expect(isEventUnread(event, statusMap(), unreadMap())).toBe(true);
   });
 
   it("isEventUnread never counts a stale event, even though it's unread and its session is unread", () => {
@@ -256,17 +266,17 @@ describe("bell/session unread reconciliation (#257)", () => {
     } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
     // The session has since resumed work (status "working"), so this "blocked" row is stale.
     const event = { id: "e1", type: "blocked", workspaceId: "w1", paneId: "s1", message: "m", timestamp: 1, read: false };
-    expect(isEventUnread(event, useWorkspaces.getState().layouts)).toBe(false);
+    expect(isEventUnread(event, statusMap(), unreadMap())).toBe(false);
   });
 
   it("isEventStale is false while the session hasn't resumed work (blocked event, session still idle/blocked)", () => {
     const event = { id: "e1", type: "blocked", workspaceId: "w1", paneId: "s1", message: "m", timestamp: 1, read: false };
-    expect(isEventStale(event, useWorkspaces.getState().layouts)).toBe(false);
+    expect(isEventStale(event, statusMap())).toBe(false);
   });
 
   it("isEventStale is false for a done event merely viewed (session settles to idle, not working)", () => {
     const event = { id: "e1", type: "done", workspaceId: "w1", paneId: "s1", message: "m", timestamp: 1, read: false };
-    expect(isEventStale(event, useWorkspaces.getState().layouts)).toBe(false);
+    expect(isEventStale(event, statusMap())).toBe(false);
   });
 
   it("isEventStale is true once the session has resumed active work", () => {
@@ -277,8 +287,8 @@ describe("bell/session unread reconciliation (#257)", () => {
     } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
     const blocked = { id: "e1", type: "blocked", workspaceId: "w1", paneId: "s1", message: "m", timestamp: 1, read: false };
     const done = { id: "e2", type: "done", workspaceId: "w1", paneId: "s1", message: "m", timestamp: 1, read: false };
-    expect(isEventStale(blocked, useWorkspaces.getState().layouts)).toBe(true);
-    expect(isEventStale(done, useWorkspaces.getState().layouts)).toBe(true);
+    expect(isEventStale(blocked, statusMap())).toBe(true);
+    expect(isEventStale(done, statusMap())).toBe(true);
   });
 
   it("isEventStale is always false for an exited event — a session can never leave exited", () => {
@@ -288,15 +298,15 @@ describe("bell/session unread reconciliation (#257)", () => {
       },
     } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
     const event = { id: "e1", type: "exited", workspaceId: "w1", paneId: "s1", message: "m", timestamp: 1, read: false };
-    expect(isEventStale(event, useWorkspaces.getState().layouts)).toBe(false);
+    expect(isEventStale(event, statusMap())).toBe(false);
   });
 
   it("isEventStale is false when the event has no resolvable session", () => {
     const event = { id: "e1", type: "blocked", workspaceId: "w1", paneId: "no-such-session", message: "m", timestamp: 1, read: false };
-    expect(isEventStale(event, useWorkspaces.getState().layouts)).toBe(false);
+    expect(isEventStale(event, statusMap())).toBe(false);
 
     const workspaceLevel = { id: "e2", type: "blocked", workspaceId: "w1", message: "m", timestamp: 1, read: false };
-    expect(isEventStale(workspaceLevel, useWorkspaces.getState().layouts)).toBe(false);
+    expect(isEventStale(workspaceLevel, statusMap())).toBe(false);
   });
 
   it("the bell badge reflects the session's unread flag even though the event was never marked read", () => {

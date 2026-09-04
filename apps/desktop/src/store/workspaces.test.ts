@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { renderHook } from "@testing-library/react";
+import { renderHook, act } from "@testing-library/react";
 import { collectLeaves, findLeaf, makeLeaf } from "@/lib/paneTree";
 import { ptyIdFor, type PaneNode, type LeafNode, type SplitNode, type Session } from "@/lib/workspaceTypes";
 import { useRecentFiles } from "./recentFiles";
@@ -32,8 +32,22 @@ const { mockToast } = vi.hoisted(() => ({
 }));
 vi.mock("sonner", () => ({ toast: mockToast }));
 
-const { useWorkspaces, useActiveWorkspace, useActiveLayout, useBlockedSessionCount, useLastFocusedTerminalPane, useLastFocusedTerminalPaneLabel, collectBlockedQueue, collectSessionIds, findOrCreateProjectByFolder } =
-  await import("./workspaces");
+const {
+  useWorkspaces,
+  useActiveWorkspace,
+  useActiveLayout,
+  useBlockedSessionCount,
+  useLastFocusedTerminalPane,
+  useLastFocusedTerminalPaneLabel,
+  collectBlockedQueue,
+  collectSessionIds,
+  findOrCreateProjectByFolder,
+  useSessionStatusMap,
+  useSessionUnreadMap,
+  useWorkspaceStatusSignatures,
+  useOpenWorkspaceIds,
+  useHasLiveAgentSessionsOnHost,
+} = await import("./workspaces");
 const { useProjects } = await import("./projects");
 
 const layoutOf = (wsId: string) => useWorkspaces.getState().layouts[wsId];
@@ -4320,6 +4334,129 @@ describe("subscribeWithSelector middleware", () => {
       layouts: { ...s.layouts, ws2: { root: leaf("s2"), activeSessionId: "s2" } },
     }));
     expect(listener).toHaveBeenCalledTimes(1);
+  });
+});
+
+// #493: Dashboard/CommandPalette/NotificationCenter/ManagedAccountsSection
+// used to subscribe to the raw `layouts` tree, so ANY field on ANY session
+// (liveCwd, shellReady, unread, a rename, …) — not just an actual status
+// transition — invalidated it and re-rendered every one of them. These
+// derived selectors are scoped/primitive-valued so useShallow's one-level
+// comparison filters that noise out: the hook keeps returning the exact same
+// reference (so a consumer relying on it doesn't re-render) until something
+// it actually cares about changes.
+describe("derived selectors avoid over-invalidation (#493)", () => {
+  beforeEach(() => reset());
+
+  function seedWorkspaceWithSession() {
+    const ws = makeWs();
+    useWorkspaces.setState({
+      workspaces: [ws],
+      activeId: ws.id,
+      layouts: { [ws.id]: { root: null, activeSessionId: "" } },
+      loaded: true,
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().addSession(ws.id);
+    const sid = leavesOf(ws.id)[0].session.sessionId;
+    return { wsId: ws.id, sid };
+  }
+
+  it("useSessionStatusMap keeps the same reference on an unrelated field change, a new one on a real status transition", () => {
+    const { wsId, sid } = seedWorkspaceWithSession();
+    const { result } = renderHook(() => useSessionStatusMap());
+    const before = result.current;
+    expect(before[sid]).toBe("working");
+
+    act(() => { useWorkspaces.getState().updateLiveCwd(wsId, sid, "/tmp/elsewhere"); });
+    expect(result.current).toBe(before);
+
+    act(() => { useWorkspaces.getState().applySessionEvent(wsId, sid, "blocked"); });
+    expect(result.current).not.toBe(before);
+    expect(result.current[sid]).toBe("blocked");
+  });
+
+  it("useSessionUnreadMap keeps the same reference on an unrelated field change, a new one when unread itself flips", () => {
+    const { wsId, sid } = seedWorkspaceWithSession();
+    // Not the focused pane, so the blocked transition below lights `unread`.
+    act(() => { useWorkspaces.setState({ activeId: undefined }); });
+    act(() => { useWorkspaces.getState().applySessionEvent(wsId, sid, "blocked"); });
+    expect(leavesOf(wsId)[0].session.unread).toBe(true);
+
+    const { result } = renderHook(() => useSessionUnreadMap());
+    const before = result.current;
+    expect(before[sid]).toBe(true);
+
+    act(() => { useWorkspaces.getState().renameSession(wsId, sid, "custom name"); });
+    expect(result.current).toBe(before);
+
+    act(() => { useWorkspaces.getState().clearSessionUnread(wsId, sid); });
+    expect(result.current).not.toBe(before);
+    expect(result.current[sid]).toBe(false);
+  });
+
+  it("useWorkspaceStatusSignatures keeps the same reference on an unrelated field change, a new one on a real status transition", () => {
+    const { wsId, sid } = seedWorkspaceWithSession();
+    const { result } = renderHook(() => useWorkspaceStatusSignatures());
+    const before = result.current;
+    expect(before[wsId]).toBe("working:");
+
+    act(() => { useWorkspaces.getState().markShellReady(wsId, sid); });
+    expect(result.current).toBe(before);
+
+    act(() => { useWorkspaces.getState().applySessionEvent(wsId, sid, "blocked"); });
+    expect(result.current).not.toBe(before);
+    expect(result.current[wsId]).toBe("blocked:");
+  });
+
+  // collectBlockedRows (dashboardSections.ts) reads a blocked session's name
+  // to build its row — the signature must fold that in too, or a rename on
+  // an already-blocked session would leave the "Needs you" band showing a
+  // stale name (the regression a code-review pass on #493 caught).
+  it("useWorkspaceStatusSignatures also changes reference on a session rename, so Dashboard's blocked-row name can't go stale", () => {
+    const { wsId, sid } = seedWorkspaceWithSession();
+    const { result } = renderHook(() => useWorkspaceStatusSignatures());
+    const before = result.current;
+
+    act(() => { useWorkspaces.getState().renameSession(wsId, sid, "custom name"); });
+    expect(result.current).not.toBe(before);
+    expect(result.current[wsId]).toBe("working:custom name");
+  });
+
+  it("useOpenWorkspaceIds keeps the same reference across a session status tick in an already-open workspace", () => {
+    const { wsId, sid } = seedWorkspaceWithSession();
+    const { result } = renderHook(() => useOpenWorkspaceIds());
+    const before = result.current;
+    expect(before).toEqual([wsId]);
+
+    act(() => { useWorkspaces.getState().applySessionEvent(wsId, sid, "blocked"); });
+    expect(result.current).toBe(before);
+  });
+
+  it("useOpenWorkspaceIds returns a new reference including the new id once another workspace is actually opened", () => {
+    const { wsId } = seedWorkspaceWithSession();
+    const ws2 = makeWs();
+    act(() => {
+      useWorkspaces.setState((s) => ({ workspaces: [...s.workspaces, ws2] }));
+    });
+    const { result } = renderHook(() => useOpenWorkspaceIds());
+    const before = result.current;
+    expect(before).toEqual([wsId]);
+
+    act(() => { useWorkspaces.getState().open(ws2.id); });
+    expect(result.current).not.toBe(before);
+    expect(result.current.sort()).toEqual([wsId, ws2.id].sort());
+  });
+
+  it("useHasLiveAgentSessionsOnHost only flips when the live/exited state on that host actually changes", () => {
+    const { wsId, sid } = seedWorkspaceWithSession();
+    const { result } = renderHook(() => useHasLiveAgentSessionsOnHost("local"));
+    expect(result.current).toBe(true);
+
+    act(() => { useWorkspaces.getState().updateLiveCwd(wsId, sid, "/tmp/elsewhere"); });
+    expect(result.current).toBe(true);
+
+    act(() => { useWorkspaces.getState().applySessionEvent(wsId, sid, "exited"); });
+    expect(result.current).toBe(false);
   });
 });
 

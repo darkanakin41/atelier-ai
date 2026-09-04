@@ -1,7 +1,6 @@
 import { create } from "zustand";
-import { findLeaf } from "@/lib/paneTree";
-import type { WorkspaceLayout } from "@/lib/workspaceTypes";
-import { useWorkspaces } from "./workspaces";
+import type { SessionStatus } from "@/lib/sessionStatus";
+import { useWorkspaces, useSessionStatusMap, useSessionUnreadMap } from "./workspaces";
 
 // type is a free-form string (not a union) so any producer — session state
 // transitions today, other event sources later — can push without this
@@ -154,11 +153,10 @@ export const useNotifications = create<State>((set, get) => ({
 // that must not read as stale. "exited" rows are never stale (a session can't
 // leave "exited"), and an event with no resolvable session (dismissed pane,
 // no paneId) can't have moved on either.
-export function isEventStale(event: NotificationEvent, layouts: Record<string, WorkspaceLayout>): boolean {
+export function isEventStale(event: NotificationEvent, statusMap: Record<string, SessionStatus>): boolean {
   if (!event.paneId) return false;
   if (event.type !== "blocked" && event.type !== "done") return false;
-  const leaf = findLeaf(layouts[event.workspaceId]?.root ?? null, event.paneId);
-  return leaf?.session.status === "working";
+  return statusMap[event.paneId] === "working";
 }
 
 // event.read is the floor: once an event is marked read it stays read even if
@@ -172,15 +170,20 @@ export function isEventStale(event: NotificationEvent, layouts: Record<string, W
 // `read` flag alone. A stale event never counts as unread — it renders struck
 // through precisely because it no longer describes the session's live state,
 // so it must not still light the badge it would otherwise contribute to.
-export function isEventUnread(event: NotificationEvent, layouts: Record<string, WorkspaceLayout>): boolean {
+export function isEventUnread(
+  event: NotificationEvent,
+  statusMap: Record<string, SessionStatus>,
+  unreadMap: Record<string, boolean>,
+): boolean {
   if (event.read) return false;
-  if (isEventStale(event, layouts)) return false;
-  const leaf = event.paneId ? findLeaf(layouts[event.workspaceId]?.root ?? null, event.paneId) : undefined;
-  return leaf ? Boolean(leaf.session.unread) : true;
+  if (isEventStale(event, statusMap)) return false;
+  if (!event.paneId) return true;
+  return event.paneId in unreadMap ? unreadMap[event.paneId] : true;
 }
 
 export const useUnreadNotificationCount = () => {
   const events = useNotifications((s) => s.events);
-  const layouts = useWorkspaces((s) => s.layouts);
-  return events.reduce((n, e) => n + (isEventUnread(e, layouts) ? 1 : 0), 0);
+  const statusMap = useSessionStatusMap();
+  const unreadMap = useSessionUnreadMap();
+  return events.reduce((n, e) => n + (isEventUnread(e, statusMap, unreadMap) ? 1 : 0), 0);
 };

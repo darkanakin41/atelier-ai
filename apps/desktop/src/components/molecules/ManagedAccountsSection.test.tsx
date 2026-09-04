@@ -3,6 +3,8 @@ import { screen, waitFor } from "@testing-library/react";
 import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import userEvent from "@testing-library/user-event";
 import type { AccountMeta } from "@/lib/claudeAccounts";
+import { hasLiveAgentSessionsOnHost } from "@/lib/accountSwitchWarning";
+import type { WorkspaceLayout } from "@/lib/workspaceTypes";
 
 const { mockListLocal, mockListRemote, mockDeleteLocal, mockDeleteRemote } = vi.hoisted(() => ({
   mockListLocal: vi.fn(),
@@ -19,10 +21,16 @@ vi.mock("@/lib/claudeAccounts", () => ({
 
 const mockWorkspacesState = vi.hoisted(() => ({
   workspaces: [] as { id: string; remoteHost?: string }[],
-  layouts: {} as Record<string, unknown>,
+  layouts: {} as Record<string, WorkspaceLayout>,
 }));
 vi.mock("@/store/workspaces", () => ({
   useWorkspaces: (sel: (s: typeof mockWorkspacesState) => unknown) => sel(mockWorkspacesState),
+  // Mirrors the real useHasLiveAgentSessionsOnHost (store/workspaces.ts)
+  // against this test's own mocked shape, using the real
+  // hasLiveAgentSessionsOnHost (lib/accountSwitchWarning.ts isn't mocked in
+  // this file) so it can't drift from it.
+  useHasLiveAgentSessionsOnHost: (hostKey: string) =>
+    hasLiveAgentSessionsOnHost(mockWorkspacesState.workspaces, mockWorkspacesState.layouts, hostKey),
 }));
 
 const mockClaudeAccountsState = vi.hoisted(() => ({ hostActiveAccount: {} as Record<string, string> }));
@@ -146,7 +154,7 @@ describe("ManagedAccountsSection", () => {
     ]);
     mockWorkspacesState.workspaces = [{ id: "ws-1", remoteHost: undefined }];
     mockWorkspacesState.layouts = {
-      "ws-1": { root: { id: "r", type: "leaf", session: { sessionId: "s1", kind: "agent", status: "working" } } },
+      "ws-1": { root: { id: "r", type: "leaf", session: { sessionId: "s1", kind: "agent", status: "working" } }, activeSessionId: "s1" },
     };
     render(<ManagedAccountsSection />);
     expect(await screen.findByText(/Sessions on this machine share one login/)).toBeInTheDocument();
@@ -155,7 +163,7 @@ describe("ManagedAccountsSection", () => {
   it("does not show the shared-identity note with only one saved login", async () => {
     mockWorkspacesState.workspaces = [{ id: "ws-1", remoteHost: undefined }];
     mockWorkspacesState.layouts = {
-      "ws-1": { root: { id: "r", type: "leaf", session: { sessionId: "s1", kind: "agent", status: "working" } } },
+      "ws-1": { root: { id: "r", type: "leaf", session: { sessionId: "s1", kind: "agent", status: "working" } }, activeSessionId: "s1" },
     };
     render(<ManagedAccountsSection />);
     await screen.findByText("Work");

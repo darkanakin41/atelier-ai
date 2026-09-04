@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach, beforeAll } from "vitest";
 import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { collectLeaves } from "@/lib/paneTree";
+import type { PaneNode } from "@/lib/workspaceTypes";
 
 const toastError = vi.hoisted(() => vi.fn());
 const toastWarning = vi.hoisted(() => vi.fn());
@@ -44,9 +46,25 @@ const mockWorkspacesState = vi.hoisted(() => ({
   removeHistoryEntry: vi.fn(),
 }));
 const mockFindOrCreateProjectByFolder = vi.hoisted(() => vi.fn());
+
 vi.mock("@/store/workspaces", () => ({
-  useWorkspaces: (sel: (s: typeof mockWorkspacesState) => unknown) => sel(mockWorkspacesState),
+  useWorkspaces: Object.assign(
+    (sel: (s: typeof mockWorkspacesState) => unknown) => sel(mockWorkspacesState),
+    { getState: () => mockWorkspacesState },
+  ),
   findOrCreateProjectByFolder: mockFindOrCreateProjectByFolder,
+  // Mirrors the real useWorkspaceStatusSignatures (store/workspaces.ts)
+  // against this test's own mocked layouts, using the real collectLeaves
+  // (paneTree.ts isn't mocked in this file) so it can't drift from it.
+  useWorkspaceStatusSignatures: () => {
+    const sig: Record<string, string> = {};
+    for (const [workspaceId, layout] of Object.entries(mockWorkspacesState.layouts)) {
+      sig[workspaceId] = collectLeaves(layout.root as PaneNode | null)
+        .map((l) => `${l.session.status}:${l.session.name ?? ""}`)
+        .join(",");
+    }
+    return sig;
+  },
 }));
 
 function sessionLeaf(session: MockSession): MockLeaf {
@@ -385,6 +403,23 @@ describe("Dashboard bands", () => {
 
     await user.click(screen.getByText("Fix bug"));
     expect(mockWorkspacesState.jumpToSession).toHaveBeenCalledWith("w1", "s1");
+  });
+
+  it("refreshes a blocked row's name once its session is renamed (#493 — name must be folded into the status signature)", () => {
+    mockWorkspacesState.workspaces = [{ id: "w1", name: "Alpha", projectId: "p1", agentId: "claude" }];
+    mockWorkspacesState.layouts = {
+      w1: { root: sessionLeaf({ sessionId: "s1", kind: "agent", status: "blocked", name: "Fix bug" }), activeSessionId: "s1" },
+    };
+    const { rerender } = render(<Dashboard {...DEFAULT_PROPS} />);
+    expect(screen.getByText("Fix bug")).toBeInTheDocument();
+
+    mockWorkspacesState.layouts = {
+      w1: { root: sessionLeaf({ sessionId: "s1", kind: "agent", status: "blocked", name: "Renamed" }), activeSessionId: "s1" },
+    };
+    rerender(<Dashboard {...DEFAULT_PROPS} />);
+
+    expect(screen.queryByText("Fix bug")).not.toBeInTheDocument();
+    expect(screen.getByText("Renamed")).toBeInTheDocument();
   });
 
   it("shows a 'Running now' row for a workspace with a live pane and opens it on click", async () => {

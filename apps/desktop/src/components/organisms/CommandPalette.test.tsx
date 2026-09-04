@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, act } from "@testing-library/react";
 import type { Workspace, WorkspaceSnapshot } from "@/store/workspaces";
+import { collectLeaves } from "@/lib/paneTree";
+import type { PaneNode } from "@/lib/workspaceTypes";
 
 const toastError = vi.hoisted(() => vi.fn());
 vi.mock("sonner", () => ({ toast: { error: toastError } }));
@@ -21,12 +23,24 @@ const mockState = vi.hoisted(() => ({
 }));
 
 const mockFindOrCreateProjectByFolder = vi.hoisted(() => vi.fn().mockResolvedValue("p1"));
+
 vi.mock("@/store/workspaces", () => ({
   useWorkspaces: Object.assign(
     (sel: (s: typeof mockState) => unknown) => sel(mockState),
     { getState: () => mockState },
   ),
   findOrCreateProjectByFolder: mockFindOrCreateProjectByFolder,
+  // Mirrors the real useSessionStatusMap (store/workspaces.ts) against this
+  // test's own mocked layouts, using the real collectLeaves (paneTree.ts
+  // isn't mocked in this file) so it can't drift from it.
+  useSessionStatusMap: () => {
+    const map: Record<string, string | undefined> = {};
+    for (const layout of Object.values(mockState.layouts) as { root?: PaneNode | null }[]) {
+      for (const leaf of collectLeaves(layout?.root ?? null)) map[leaf.session.sessionId] = leaf.session.status;
+    }
+    return map;
+  },
+  useOpenWorkspaceIds: () => Object.keys(mockState.layouts),
 }));
 
 type Project = { id: string; name: string; host?: string; env?: Record<string, string> };
