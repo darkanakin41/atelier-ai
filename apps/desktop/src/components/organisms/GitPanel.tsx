@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { readGitRepoInfo, type GitRepoInfo } from "@/lib/gitRepoInfo";
 import { Chip } from "@/components/atoms/Chip";
 import { ConsoleCardHeader } from "@/components/atoms/ConsoleCardHeader";
+import { AsyncStatusIndicator } from "@/components/molecules/AsyncStatusIndicator";
 import { CollapsibleSection } from "@/components/molecules/CollapsibleSection";
 import { GitBranchList } from "@/components/organisms/GitBranchList";
 import { GitCommitList } from "@/components/organisms/GitCommitList";
@@ -18,21 +19,7 @@ type Props = {
 
 export function GitPanel({ folder, remoteHost }: Props) {
   const [info, setInfo] = useState<GitRepoInfo | null>(null);
-
-  useEffect(() => {
-    setInfo(null);
-    let cancelled = false;
-    readGitRepoInfo(folder, remoteHost)
-      .then((result) => {
-        if (!cancelled) setInfo(result);
-      })
-      .catch(() => {
-        if (!cancelled) setInfo(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [folder, remoteHost]);
+  const [error, setError] = useState<unknown>(null);
 
   // Re-read after a checkout or worktree create/remove so the always-visible
   // branch chip and worktree count don't go stale after the panel's own
@@ -42,9 +29,37 @@ export function GitPanel({ folder, remoteHost }: Props) {
   // identity churn every time this component re-renders.
   const refresh = useCallback(() => {
     readGitRepoInfo(folder, remoteHost)
-      .then(setInfo)
-      .catch(() => {});
+      .then((result) => {
+        setInfo(result);
+        setError(null);
+      })
+      .catch(setError);
   }, [folder, remoteHost]);
+
+  useEffect(() => {
+    setInfo(null);
+    setError(null);
+    let cancelled = false;
+    readGitRepoInfo(folder, remoteHost)
+      .then((result) => {
+        if (!cancelled) setInfo(result);
+      })
+      .catch((e) => {
+        if (!cancelled) setError(e);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [folder, remoteHost]);
+
+  if (error !== null) {
+    return (
+      <div className="flex flex-1 flex-col">
+        <ConsoleCardHeader label="Git" />
+        <AsyncStatusIndicator status="error" error={error} onRetry={refresh} />
+      </div>
+    );
+  }
 
   if (info === null) return null;
 

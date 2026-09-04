@@ -58,13 +58,32 @@ describe("GitCommitList", () => {
     await waitFor(() => expect(screen.getByText("Nothing here yet.")).toBeInTheDocument());
   });
 
-  it("renders the empty placeholder rather than crashing when the initial load fails", async () => {
+  it("shows a visible error state rather than an empty list when the initial load fails", async () => {
     mockInvoke.mockImplementation((cmd: string) => {
       if (cmd === "git_cherry_pick_state") return Promise.resolve({ inProgress: false, conflicted: false });
       return Promise.reject(new Error("ssh timed out"));
     });
     renderWithTooltip(<GitCommitList folder="/repo" />);
-    await waitFor(() => expect(screen.getByText("Nothing here yet.")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(/Couldn't load/)).toBeInTheDocument());
+    expect(screen.queryByText("Nothing here yet.")).not.toBeInTheDocument();
+  });
+
+  it("retries the commit log load from the error state via the Retry action", async () => {
+    let logCallCount = 0;
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "git_cherry_pick_state") return Promise.resolve({ inProgress: false, conflicted: false });
+      if (cmd === "read_git_commit_log") {
+        logCallCount += 1;
+        return logCallCount === 1 ? Promise.reject(new Error("ssh timed out")) : Promise.resolve(COMMITS);
+      }
+      return Promise.resolve([]);
+    });
+    renderWithTooltip(<GitCommitList folder="/repo" />);
+    await waitFor(() => expect(screen.getByText(/Couldn't load/)).toBeInTheDocument());
+
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+    await waitFor(() => expect(screen.getByText("fix the bug")).toBeInTheDocument());
   });
 
   it("passes the host through for a remote workspace", async () => {

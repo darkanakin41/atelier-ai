@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { renderWithTooltip } from "@/test/renderWithProviders";
 
 const { mockInvoke, mockToastError } = vi.hoisted(() => ({
   mockInvoke: vi.fn(),
@@ -39,11 +40,22 @@ describe("GitBranchList", () => {
     await waitFor(() => expect(screen.getByText("Nothing here yet.")).toBeInTheDocument());
   });
 
-  it("renders the empty placeholder rather than crashing when the initial branch load fails", async () => {
+  it("shows a visible error state rather than an empty list when the branch load fails", async () => {
     mockInvoke.mockRejectedValue(new Error("ssh timed out"));
-    render(<GitBranchList folder="/repo" />);
-    await waitFor(() => expect(screen.getByText("Nothing here yet.")).toBeInTheDocument());
+    renderWithTooltip(<GitBranchList folder="/repo" />);
+    await waitFor(() => expect(screen.getByText(/Couldn't load/)).toBeInTheDocument());
+    expect(screen.queryByText("Nothing here yet.")).not.toBeInTheDocument();
     expect(mockToastError).not.toHaveBeenCalled();
+  });
+
+  it("retries the branch load from the error state via the Retry action", async () => {
+    mockInvoke.mockRejectedValueOnce(new Error("ssh timed out")).mockResolvedValueOnce(BRANCHES);
+    renderWithTooltip(<GitBranchList folder="/repo" />);
+    await waitFor(() => expect(screen.getByText(/Couldn't load/)).toBeInTheDocument());
+
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+    await waitFor(() => expect(screen.getByText(/main/)).toBeInTheDocument());
   });
 
   it("checks out a non-current branch via checkout_git_branch, then refreshes the list", async () => {
