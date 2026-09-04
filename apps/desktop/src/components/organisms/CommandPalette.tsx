@@ -34,14 +34,13 @@ import { CommandPaletteOptionRow } from "@/components/molecules/CommandPaletteOp
 import { CommandPaletteDivider } from "@/components/molecules/CommandPaletteDivider";
 import { CommandPaletteMruItem, type MruItem } from "@/components/molecules/CommandPaletteMruItem";
 import { Dialog, DialogOverlay, DialogPortal, DialogTitle } from "@/components/ui/dialog";
-import { useWorkspaces, type Workspace } from "@/store/workspaces";
+import { useWorkspaces, useSessionStatusMap, useOpenWorkspaceIds, type Workspace } from "@/store/workspaces";
 import { useSessionMru } from "@/store/sessionMru";
 import { useCommandPaletteStore } from "@/store/commandPalette";
 import { useProjects } from "@/store/projects";
 import { useRecentFiles, type RecentFile } from "@/store/recentFiles";
 import { useWorkspaceFileIndex } from "@/store/workspaceFileIndex";
 import { fuzzyMatch } from "@/lib/fuzzyMatch";
-import { findLeaf } from "@/lib/paneTree";
 import { revealWorkspacePanelTab } from "@/lib/workspacePanelTab";
 import { sessionKindLabel } from "@/lib/sessionKindIcon";
 import type { SessionStatus } from "@/lib/sessionStatus";
@@ -148,7 +147,12 @@ export function CommandPalette({
   onGoToNextBlocked,
 }: Props) {
   const workspaces = useWorkspaces((s) => s.workspaces);
-  const layouts = useWorkspaces((s) => s.layouts);
+  // Scoped, primitive-valued derived slices instead of the raw layouts tree
+  // (#493) — a session's liveCwd/shellReady/unread/etc. no longer re-renders
+  // the whole palette; only an actual status transition, or a workspace
+  // opening/closing, does.
+  const sessionStatusMap = useSessionStatusMap();
+  const openWorkspaceIds = useOpenWorkspaceIds();
   const history = useWorkspaces((s) => s.history);
   const create = useWorkspaces((s) => s.create);
   const openWorkspace = useWorkspaces((s) => s.open);
@@ -279,6 +283,7 @@ export function CommandPalette({
   }, [open, activeWorkspace, prefixMode, loadWorkspaceFiles, fileIndexEntry]);
 
   const liveIds = new Set(workspaces.map((w) => w.id));
+  const openWorkspaceIdSet = new Set(openWorkspaceIds);
 
   const nameMatchIndices = new Map<string, number[]>();
 
@@ -326,10 +331,11 @@ export function CommandPalette({
   // prefix mode isolates its own category and hides sessions entirely.
   const mruScored = showDefault
     ? scoreByMatchers(
-        mruEntries.filter((e) => liveIds.has(e.workspaceId)).map((e) => {
-          const leaf = findLeaf(layouts[e.workspaceId]?.root ?? null, e.sessionId);
-          return { ...e, status: leaf?.session.status, name: e.sessionName ?? sessionKindLabel(e.sessionKind) };
-        }),
+        mruEntries.filter((e) => liveIds.has(e.workspaceId)).map((e) => ({
+          ...e,
+          status: sessionStatusMap[e.sessionId],
+          name: e.sessionName ?? sessionKindLabel(e.sessionKind),
+        })),
         [
           (e) => fuzzyMatch(e.name, effectiveQuery),
           (e) => fuzzyMatch(e.workspaceName, effectiveQuery),
@@ -385,7 +391,7 @@ export function CommandPalette({
       name: w.name,
       folder: w.folder,
       remoteHost: w.remoteHost,
-      running: !!layouts[w.id],
+      running: openWorkspaceIdSet.has(w.id),
     };
   });
 

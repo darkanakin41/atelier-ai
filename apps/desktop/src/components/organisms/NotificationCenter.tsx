@@ -17,7 +17,7 @@ import {
   isEventStale,
   type NotificationEvent,
 } from "@/store/notifications";
-import { useWorkspaces } from "@/store/workspaces";
+import { useWorkspaces, useSessionStatusMap, useSessionUnreadMap } from "@/store/workspaces";
 import { statusAccentColor, type SessionStatus } from "@/lib/sessionStatus";
 import { focusActivePane } from "@/lib/paneFocusRegistry";
 
@@ -46,7 +46,12 @@ export function NotificationCenter() {
   const restore = useNotifications((s) => s.restore);
   const unreadCount = useUnreadNotificationCount();
   const workspaces = useWorkspaces((s) => s.workspaces);
-  const layouts = useWorkspaces((s) => s.layouts);
+  // Scoped, primitive-valued derived slices instead of the raw layouts tree
+  // (#493) — isEventUnread/isEventStale only ever look at a session's status
+  // and unread flag, so an unrelated field ticking (liveCwd, shellReady, …)
+  // no longer re-renders the whole notification popover.
+  const sessionStatusMap = useSessionStatusMap();
+  const sessionUnreadMap = useSessionUnreadMap();
 
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState<FilterType>("all");
@@ -67,10 +72,10 @@ export function NotificationCenter() {
         map.set(event.workspaceId, group);
       }
       group.events.push(event);
-      if (isEventUnread(event, layouts)) group.unread += 1;
+      if (isEventUnread(event, sessionStatusMap, sessionUnreadMap)) group.unread += 1;
     }
     return [...map.values()];
-  }, [events, filter, workspaces, layouts]);
+  }, [events, filter, workspaces, sessionStatusMap, sessionUnreadMap]);
 
   function onJump(event: NotificationEvent) {
     markRead(event.id);
@@ -196,8 +201,8 @@ export function NotificationCenter() {
                 {!collapsed.has(group.workspaceId) && (
                   <div id={panelId}>
                     {group.events.map((event) => {
-                      const unread = isEventUnread(event, layouts);
-                      const stale = isEventStale(event, layouts);
+                      const unread = isEventUnread(event, sessionStatusMap, sessionUnreadMap);
+                      const stale = isEventStale(event, sessionStatusMap);
                       return (
                       <div
                         key={event.id}

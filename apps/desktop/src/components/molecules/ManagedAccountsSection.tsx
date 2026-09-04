@@ -16,8 +16,8 @@ import {
 } from "@/lib/claudeAccounts";
 import { useAsyncList } from "@/lib/useAsyncList";
 import { formatRelativeTime } from "@/lib/time";
-import { hostKeyFor, hasLiveAgentSessionsOnHost } from "@/lib/accountSwitchWarning";
-import { useWorkspaces } from "@/store/workspaces";
+import { hostKeyFor } from "@/lib/accountSwitchWarning";
+import { useHasLiveAgentSessionsOnHost } from "@/store/workspaces";
 import { useClaudeAccounts } from "@/store/claudeAccounts";
 import { parseError } from "@/lib/error";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -28,15 +28,16 @@ export function ManagedAccountsSection({ host }: { host?: string }) {
   const [deleteErrors, setDeleteErrors] = useState<Record<string, unknown>>({});
   const { confirm, confirmDialogJsx } = useConfirm();
   const hostActiveAccount = useClaudeAccounts((s) => s.hostActiveAccount);
-  const workspaces = useWorkspaces((s) => s.workspaces);
-  const layouts = useWorkspaces((s) => s.layouts);
 
   const load = useCallback(() => (host ? listRemoteAccounts(host) : listLocalAccounts()), [host]);
   const { data: accounts, status, error, reload } = useAsyncList<AccountMeta>(load);
 
   const hostKey = hostKeyFor(host);
   const activeId = hostActiveAccount[hostKey];
-  const hasLiveSessions = hasLiveAgentSessionsOnHost(workspaces, layouts, hostKey);
+  // A single boolean derived selector instead of the raw layouts tree (#493) —
+  // an unrelated session's field ticking (liveCwd, shellReady, …) no longer
+  // re-renders this section; only this host's live-agent-session state flipping does.
+  const hasLiveSessions = useHasLiveAgentSessionsOnHost(hostKey);
   const showSharedIdentityNote = accounts.length > 1 && hasLiveSessions;
 
   const handleDelete = async (id: string) => {

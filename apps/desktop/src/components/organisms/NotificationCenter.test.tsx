@@ -45,6 +45,10 @@ vi.mock("@/store/workspaces", () => ({
     (sel: (s: typeof mockWorkspaces.state) => unknown) => sel(mockWorkspaces.state),
     { getState: () => mockWorkspaces.state },
   ),
+  // NotificationCenter's own isEventUnread/isEventStale calls are mocked
+  // above to ignore their statusMap/unreadMap args, so these can stay empty.
+  useSessionStatusMap: () => ({}),
+  useSessionUnreadMap: () => ({}),
 }));
 
 const paneFocusApi = vi.hoisted(() => ({ focusActivePane: vi.fn() }));

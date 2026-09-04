@@ -123,6 +123,13 @@ vi.mock("@/store/workspaces", () => ({
   // useTraySync's unread scan — no test here exercises unread tray state,
   // so an empty result (no unread sessions) is the correct default.
   collectSessionIds: () => [],
+  // #493's derived selectors — no test here exercises them directly, so an
+  // empty result (same as an empty mockStore.layouts) is the correct default.
+  useSessionStatusMap: () => ({}),
+  useSessionUnreadMap: () => ({}),
+  useWorkspaceStatusSignatures: () => ({}),
+  useOpenWorkspaceIds: () => [],
+  useHasLiveAgentSessionsOnHost: () => false,
 }));
 
 vi.mock("@/store/sessionMru", () => ({

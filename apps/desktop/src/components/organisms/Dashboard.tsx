@@ -14,7 +14,7 @@ import { DashboardAttentionRow } from "@/components/molecules/DashboardAttention
 import { DashboardWorkspaceRow } from "@/components/molecules/DashboardWorkspaceRow";
 import { DashboardProjectRow } from "@/components/molecules/DashboardProjectRow";
 import { useProjects } from "@/store/projects";
-import { useWorkspaces, findOrCreateProjectByFolder } from "@/store/workspaces";
+import { useWorkspaces, useWorkspaceStatusSignatures, findOrCreateProjectByFolder } from "@/store/workspaces";
 import { useSshHosts } from "@/store/sshHosts";
 import { useSettings } from "@/store/settings";
 import type { AgentId } from "@/lib/agents";
@@ -50,7 +50,13 @@ export function Dashboard({ onOpenProject, onOpenFolder, onAddSshHost }: Props) 
   const projects = useProjects((s) => s.projects);
   const createProject = useProjects((s) => s.create);
   const allWorkspaces = useWorkspaces((s) => s.workspaces);
-  const layouts = useWorkspaces((s) => s.layouts);
+  // Re-renders only when a session's status or name actually changes, not on
+  // every unrelated layouts tick (liveCwd, shellReady, unread, …) — see
+  // useWorkspaceStatusSignatures (#493). The bands below still read the live
+  // layouts tree fresh via getState() once that happens — every field they
+  // read (status, name) must stay folded into the signature or this memo
+  // goes stale; see useWorkspaceStatusSignatures's own comment.
+  const statusSignatures = useWorkspaceStatusSignatures();
   const createWorkspace = useWorkspaces((s) => s.create);
   const openWorkspace = useWorkspaces((s) => s.open);
   const jumpToSession = useWorkspaces((s) => s.jumpToSession);
@@ -140,16 +146,16 @@ export function Dashboard({ onOpenProject, onOpenFolder, onAddSshHost }: Props) 
 
   const projectNameById = useMemo(() => new Map(projects.map((p) => [p.id, p.name])), [projects]);
   const blockedRows = useMemo(
-    () => collectBlockedRows(allWorkspaces, layouts, projectNameById),
-    [allWorkspaces, layouts, projectNameById],
+    () => collectBlockedRows(allWorkspaces, useWorkspaces.getState().layouts, projectNameById),
+    [allWorkspaces, statusSignatures, projectNameById],
   );
   const runningWorkspaces = useMemo(
-    () => collectRunningWorkspaces(allWorkspaces, layouts),
-    [allWorkspaces, layouts],
+    () => collectRunningWorkspaces(allWorkspaces, useWorkspaces.getState().layouts),
+    [allWorkspaces, statusSignatures],
   );
   const recentWorkspaces = useMemo(
-    () => collectRecentWorkspaces(allWorkspaces, layouts, RECENT_WORKSPACES_LIMIT),
-    [allWorkspaces, layouts],
+    () => collectRecentWorkspaces(allWorkspaces, useWorkspaces.getState().layouts, RECENT_WORKSPACES_LIMIT),
+    [allWorkspaces, statusSignatures],
   );
   const sortedProjects = useMemo(
     () => sortProjectsByActivity(projects, allWorkspaces),

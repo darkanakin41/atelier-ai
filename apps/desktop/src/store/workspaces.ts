@@ -1,10 +1,12 @@
 import { create } from "zustand";
 import { subscribeWithSelector } from "zustand/middleware";
-import { countByStatus } from "@/lib/sessionStatus";
+import { useShallow } from "zustand/react/shallow";
+import { countByStatus, type SessionStatus } from "@/lib/sessionStatus";
 import { sessionLabel } from "@/lib/sessionLabel";
 import { collectLeaves } from "@/lib/paneTree";
 import { ptyIdFor } from "@/lib/workspaceTypes";
-import type { State } from "./workspaceSlices/state";
+import { hasLiveAgentSessionsOnHost } from "@/lib/accountSwitchWarning";
+import type { State, WorkspaceLayout } from "./workspaceSlices/state";
 import { createWorkspaceSlice } from "./workspaceSlices/workspace.slice";
 import { createSessionSlice } from "./workspaceSlices/session.slice";
 import { createLayoutSlice } from "./workspaceSlices/layout.slice";
@@ -69,3 +71,70 @@ export const useBlockedSessionCount = () =>
       0,
     ),
   );
+
+// A per-workspace summary of its sessions' live status+name only (not the
+// rest of the pane tree — splits, sizes, liveCwd, shellReady, unread, …) —
+// #493: Dashboard's blocked/running/recent bands read exactly these two
+// fields (collectBlockedRows also needs a blocked session's display name),
+// but subscribing to the raw `layouts` tree re-rendered them on every
+// unrelated field tick (a liveCwd update on every cwd change, a shellReady
+// ping, …). Joined into one string per workspace (rather than an array) so
+// useShallow's one-level comparison — itself unaffected by every other
+// field — can tell an unrelated tick from a real transition without
+// deep-comparing. IMPORTANT: any field a dashboardSections.ts collector
+// reads must be folded in here too, or that collector's memo (keyed on this
+// signature, not on `layouts` itself — see Dashboard.tsx) will go stale.
+export const useWorkspaceStatusSignatures = () =>
+  useWorkspaces(
+    useShallow((s) => {
+      const sig: Record<string, string> = {};
+      for (const [workspaceId, layout] of Object.entries(s.layouts)) {
+        sig[workspaceId] = collectLeaves(layout.root)
+          .map((l) => `${l.session.status}:${l.session.name ?? ""}`)
+          .join(",");
+      }
+      return sig;
+    }),
+  );
+
+// Every session's live status, flattened across every workspace — #493:
+// CommandPalette/NotificationCenter only need a session's status, not the
+// rest of its pane-tree entry. Values are primitive strings, so useShallow's
+// one-level comparison correctly ignores every other field ticking. Exported
+// as a plain function too so non-reactive callers (isEventStale/isEventUnread
+// and their tests) can build the same shape from a `layouts` snapshot.
+export function sessionStatusMapOf(layouts: Record<string, WorkspaceLayout>): Record<string, SessionStatus> {
+  const map: Record<string, SessionStatus> = {};
+  for (const layout of Object.values(layouts)) {
+    for (const leaf of collectLeaves(layout.root)) map[leaf.session.sessionId] = leaf.session.status;
+  }
+  return map;
+}
+
+export const useSessionStatusMap = () => useWorkspaces(useShallow((s) => sessionStatusMapOf(s.layouts)));
+
+// Every session's live `unread` flag, flattened across every workspace —
+// #493, the unread counterpart to sessionStatusMapOf/useSessionStatusMap, for
+// NotificationCenter/useUnreadNotificationCount.
+export function sessionUnreadMapOf(layouts: Record<string, WorkspaceLayout>): Record<string, boolean> {
+  const map: Record<string, boolean> = {};
+  for (const layout of Object.values(layouts)) {
+    for (const leaf of collectLeaves(layout.root)) map[leaf.session.sessionId] = Boolean(leaf.session.unread);
+  }
+  return map;
+}
+
+export const useSessionUnreadMap = () => useWorkspaces(useShallow((s) => sessionUnreadMapOf(s.layouts)));
+
+// The ids of workspaces that currently have a layout entry (i.e. have been
+// opened this session) — #493: CommandPalette's `running` flag only needs
+// this presence check, not the layout content itself.
+export const useOpenWorkspaceIds = () => useWorkspaces(useShallow((s) => Object.keys(s.layouts)));
+
+// Whether any non-exited agent session is live on `hostKey` right now —
+// #493: ManagedAccountsSection only needs this one boolean, not the raw
+// layouts tree. A primitive return is its own equality check — no useShallow
+// needed, Zustand's default Object.is skips the re-render when it hasn't
+// flipped.
+export const useHasLiveAgentSessionsOnHost = (hostKey: string) =>
+  useWorkspaces((s) => hasLiveAgentSessionsOnHost(s.workspaces, s.layouts, hostKey));
