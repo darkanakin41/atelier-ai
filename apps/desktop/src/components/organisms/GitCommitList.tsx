@@ -12,6 +12,7 @@ import { formatRelativeTime } from "@/lib/time";
 import { CommitDiffView } from "@/components/organisms/CommitDiffView";
 import { ConflictResolutionPanel } from "@/components/organisms/ConflictResolutionPanel";
 import { Button } from "@/components/ui/button";
+import { AsyncStatusIndicator } from "@/components/molecules/AsyncStatusIndicator";
 
 type Props = {
   folder: string;
@@ -29,6 +30,7 @@ export function GitCommitList({ folder, remoteHost, onChanged }: Props) {
   const [loadingMore, setLoadingMore] = useState(false);
   const [selectedHash, setSelectedHash] = useState<string | null>(null);
   const [diffFiles, setDiffFiles] = useState<FileDiff[] | null>(null);
+  const [loadError, setLoadError] = useState<unknown>(null);
   const loadingMoreRef = useRef(false);
   // Bumped on every folder/remoteHost switch, or once a cherry-pick settles,
   // so an in-flight page fetch from before — which would otherwise append its
@@ -110,16 +112,18 @@ export function GitCommitList({ folder, remoteHost, onChanged }: Props) {
     setSelectedHash(null);
     setDiffFiles(null);
 
+    setLoadError(null);
     readGitCommitLog(folder, 0, remoteHost)
       .then((result) => {
         if (generation !== loadGenerationRef.current) return;
         setCommits(result);
         setHasMore(result.length === COMMIT_LOG_PAGE_SIZE);
       })
-      .catch(() => {
+      .catch((e) => {
         if (generation !== loadGenerationRef.current) return;
         setCommits([]);
         setHasMore(false);
+        setLoadError(e);
       });
   }, [folder, remoteHost, reloadToken]);
 
@@ -206,6 +210,10 @@ export function GitCommitList({ folder, remoteHost, onChanged }: Props) {
         </div>
       </div>
     );
+  }
+
+  if (loadError !== null) {
+    return <AsyncStatusIndicator status="error" error={loadError} onRetry={() => setReloadToken((t) => t + 1)} />;
   }
 
   if (selectedHash) {

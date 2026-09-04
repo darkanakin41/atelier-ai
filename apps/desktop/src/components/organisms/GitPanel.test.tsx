@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { renderWithTooltip } from "@/test/renderWithProviders";
 
 const { mockInvoke } = vi.hoisted(() => ({ mockInvoke: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mockInvoke }));
@@ -34,12 +36,21 @@ describe("GitPanel", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it("renders nothing when the repo check fails (distinct from a confirmed non-repo)", async () => {
+  it("shows a visible error state when the repo check fails (distinct from a confirmed non-repo)", async () => {
     mockInvoke.mockRejectedValue(new Error("boom"));
-    const { container } = render(<GitPanel folder="/home/user/project" />);
-    await waitFor(() => expect(mockInvoke).toHaveBeenCalled());
-    await waitFor(() => expect(container).toBeEmptyDOMElement());
+    renderWithTooltip(<GitPanel folder="/home/user/project" />);
+    await waitFor(() => expect(screen.getByText(/Couldn't load/)).toBeInTheDocument());
     expect(screen.queryByText("Not a git repository.")).not.toBeInTheDocument();
+  });
+
+  it("retries the repo check from the error state via the Retry action", async () => {
+    mockInvoke.mockRejectedValueOnce(new Error("boom")).mockResolvedValueOnce(A_REPO).mockResolvedValue([]);
+    renderWithTooltip(<GitPanel folder="/home/user/project" />);
+    await waitFor(() => expect(screen.getByText(/Couldn't load/)).toBeInTheDocument());
+
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+    await waitFor(() => expect(screen.getByText("Branches")).toBeInTheDocument());
   });
 
   it("renders the Sync/Branches/Commits/Graph/Rebase/Stash/Worktrees sections, collapsed by default, for a repo workspace", async () => {

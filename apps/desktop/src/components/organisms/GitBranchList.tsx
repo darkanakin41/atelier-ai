@@ -1,9 +1,11 @@
-import { useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { parseError } from "@/lib/error";
 import { checkoutGitBranch, listGitBranches, type GitBranch } from "@/lib/gitBranches";
 import { SCROLLABLE_LIST } from "@/lib/consoleStyles";
+import { useAsyncList } from "@/lib/useAsyncList";
+import { AsyncStatusIndicator } from "@/components/molecules/AsyncStatusIndicator";
 
 type Props = {
   folder: string;
@@ -13,30 +15,17 @@ type Props = {
 };
 
 export function GitBranchList({ folder, remoteHost, onCheckedOut }: Props) {
-  const [branches, setBranches] = useState<GitBranch[]>([]);
   const [checkingOut, setCheckingOut] = useState<string | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
-    listGitBranches(folder, remoteHost)
-      .then((result) => {
-        if (!cancelled) setBranches(result);
-      })
-      .catch(() => {
-        if (!cancelled) setBranches([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [folder, remoteHost]);
+  const load = useCallback(() => listGitBranches(folder, remoteHost), [folder, remoteHost]);
+  const { data: branches, status, error, reload } = useAsyncList<GitBranch>(load, { deps: [folder, remoteHost] });
 
   const handleCheckout = async (branch: GitBranch) => {
     if (branch.isCurrent || checkingOut) return;
     setCheckingOut(branch.name);
     try {
       await checkoutGitBranch(folder, branch.name, remoteHost);
-      const result = await listGitBranches(folder, remoteHost);
-      setBranches(result);
+      reload();
       onCheckedOut?.();
     } catch (err) {
       toast.error(parseError(err));
@@ -44,6 +33,14 @@ export function GitBranchList({ folder, remoteHost, onCheckedOut }: Props) {
       setCheckingOut(null);
     }
   };
+
+  if (status === "loading") {
+    return <AsyncStatusIndicator status="loading" />;
+  }
+
+  if (status === "error") {
+    return <AsyncStatusIndicator status="error" error={error} onRetry={reload} />;
+  }
 
   if (branches.length === 0) {
     return <p className="font-mono text-micro text-subtle-foreground">Nothing here yet.</p>;

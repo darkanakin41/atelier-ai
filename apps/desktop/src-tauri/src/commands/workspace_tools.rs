@@ -336,17 +336,28 @@ fn git_statuses(folder: &str) -> Result<GitStatusScan, git2::Error> {
     Ok(GitStatusScan { by_path, count })
 }
 
-fn read_git_status_blocking(folder: &str) -> std::collections::HashMap<String, String> {
-    git_statuses(folder)
-        .map(|scan| scan.by_path.into_iter().map(|(path, (status, _staged))| (path, status)).collect())
-        .unwrap_or_default()
+// A folder that simply isn't a git repo yet is a legitimate "nothing here"
+// result (matching the remote twin, which folds a failed `is-inside-work-tree`
+// probe into the same empty response) — only propagated as an `Err` when
+// libgit2 actually failed to read a repo it did find (corrupt repo,
+// permissions failure), which is what these functions exist to surface.
+fn is_repo_not_found(e: &git2::Error) -> bool {
+    e.code() == git2::ErrorCode::NotFound
+}
+
+fn read_git_status_blocking(folder: &str) -> Result<std::collections::HashMap<String, String>, AppError> {
+    match git_statuses(folder) {
+        Ok(scan) => Ok(scan.by_path.into_iter().map(|(path, (status, _staged))| (path, status)).collect()),
+        Err(e) if is_repo_not_found(&e) => Ok(std::collections::HashMap::new()),
+        Err(e) => Err(e.into()),
+    }
 }
 
 #[tauri::command]
-pub async fn read_git_status(folder: String) -> std::collections::HashMap<String, String> {
+pub async fn read_git_status(folder: String) -> Result<std::collections::HashMap<String, String>, AppError> {
     tauri::async_runtime::spawn_blocking(move || read_git_status_blocking(&folder))
         .await
-        .unwrap_or_default()
+        .map_err(AppError::io)?
 }
 
 #[derive(Serialize, Default, Clone, Debug, PartialEq)]
@@ -401,21 +412,23 @@ fn git_worktrees(repo: &git2::Repository, folder: &Path) -> Vec<GitWorktreeInfo>
         .collect()
 }
 
-fn git_repo_info_blocking(folder: &str) -> GitRepoInfo {
-    let Ok(repo) = git2::Repository::discover(folder) else {
-        return GitRepoInfo::default();
+fn git_repo_info_blocking(folder: &str) -> Result<GitRepoInfo, AppError> {
+    let repo = match git2::Repository::discover(folder) {
+        Ok(repo) => repo,
+        Err(e) if is_repo_not_found(&e) => return Ok(GitRepoInfo::default()),
+        Err(e) => return Err(e.into()),
     };
     let branch = repo_branch(&repo);
-    let dirty_count = git_statuses(folder).map(|scan| scan.count).unwrap_or(0);
+    let dirty_count = git_statuses(folder)?.count;
     let worktrees = git_worktrees(&repo, Path::new(folder));
-    GitRepoInfo { is_repo: true, branch, dirty_count, worktrees }
+    Ok(GitRepoInfo { is_repo: true, branch, dirty_count, worktrees })
 }
 
 #[tauri::command]
-pub async fn read_git_repo_info(folder: String) -> GitRepoInfo {
+pub async fn read_git_repo_info(folder: String) -> Result<GitRepoInfo, AppError> {
     tauri::async_runtime::spawn_blocking(move || git_repo_info_blocking(&folder))
         .await
-        .unwrap_or_default()
+        .map_err(AppError::io)?
 }
 
 fn read_remote_git_status_inner(host: &str, folder: &str) -> Result<std::collections::HashMap<String, String>, AppError> {
@@ -580,15 +593,19 @@ fn git_branches(folder: &str) -> Result<Vec<GitBranchInfo>, git2::Error> {
     Ok(finalize_branches(branches))
 }
 
-fn list_git_branches_blocking(folder: &str) -> Vec<GitBranchInfo> {
-    git_branches(folder).unwrap_or_default()
+fn list_git_branches_blocking(folder: &str) -> Result<Vec<GitBranchInfo>, AppError> {
+    match git_branches(folder) {
+        Ok(branches) => Ok(branches),
+        Err(e) if is_repo_not_found(&e) => Ok(Vec::new()),
+        Err(e) => Err(e.into()),
+    }
 }
 
 #[tauri::command]
-pub async fn list_git_branches(folder: String) -> Vec<GitBranchInfo> {
+pub async fn list_git_branches(folder: String) -> Result<Vec<GitBranchInfo>, AppError> {
     tauri::async_runtime::spawn_blocking(move || list_git_branches_blocking(&folder))
         .await
-        .unwrap_or_default()
+        .map_err(AppError::io)?
 }
 
 // Parses `git for-each-ref`'s NUL-delimited `<is-remote>\t<name>` records — not
@@ -1006,15 +1023,19 @@ fn git_commit_log(folder: &str, page: u32, page_size: u32) -> Result<Vec<CommitL
         .collect()
 }
 
-fn read_git_commit_log_blocking(folder: &str, page: u32, page_size: u32) -> Vec<CommitLogEntry> {
-    git_commit_log(folder, page, page_size).unwrap_or_default()
+fn read_git_commit_log_blocking(folder: &str, page: u32, page_size: u32) -> Result<Vec<CommitLogEntry>, AppError> {
+    match git_commit_log(folder, page, page_size) {
+        Ok(entries) => Ok(entries),
+        Err(e) if is_repo_not_found(&e) => Ok(Vec::new()),
+        Err(e) => Err(e.into()),
+    }
 }
 
 #[tauri::command]
-pub async fn read_git_commit_log(folder: String, page: u32, page_size: u32) -> Vec<CommitLogEntry> {
+pub async fn read_git_commit_log(folder: String, page: u32, page_size: u32) -> Result<Vec<CommitLogEntry>, AppError> {
     tauri::async_runtime::spawn_blocking(move || read_git_commit_log_blocking(&folder, page, page_size))
         .await
-        .unwrap_or_default()
+        .map_err(AppError::io)?
 }
 
 fn build_remote_commit_log_command(folder: &str, page: u32, page_size: u32) -> String {
@@ -1209,15 +1230,19 @@ fn git_all_files(folder: &str) -> Result<Vec<String>, git2::Error> {
     Ok(list)
 }
 
-fn read_workspace_files_blocking(folder: &str) -> Vec<String> {
-    git_all_files(folder).unwrap_or_default()
+fn read_workspace_files_blocking(folder: &str) -> Result<Vec<String>, AppError> {
+    match git_all_files(folder) {
+        Ok(files) => Ok(files),
+        Err(e) if is_repo_not_found(&e) => Ok(Vec::new()),
+        Err(e) => Err(e.into()),
+    }
 }
 
 #[tauri::command]
-pub async fn list_workspace_files(folder: String) -> Vec<String> {
+pub async fn list_workspace_files(folder: String) -> Result<Vec<String>, AppError> {
     tauri::async_runtime::spawn_blocking(move || read_workspace_files_blocking(&folder))
         .await
-        .unwrap_or_default()
+        .map_err(AppError::io)?
 }
 
 fn read_remote_workspace_files_inner(host: &str, folder: &str) -> Result<Vec<String>, AppError> {
@@ -2676,7 +2701,7 @@ rename to new_name.txt
         std::fs::write(dir.join("untracked.txt"), "new\n").unwrap();
         std::fs::write(dir.join("ignored.txt"), "skip me\n").unwrap();
 
-        let files = read_workspace_files_blocking(dir.to_str().unwrap());
+        let files = read_workspace_files_blocking(dir.to_str().unwrap()).unwrap();
         assert!(files.contains(&"tracked.txt".to_string()));
         assert!(files.contains(&"untracked.txt".to_string()));
         assert!(!files.contains(&"ignored.txt".to_string()));
@@ -2690,7 +2715,7 @@ rename to new_name.txt
         std::fs::write(dir.join("zeta.txt"), "z\n").unwrap();
         std::fs::write(dir.join("alpha.txt"), "a\n").unwrap();
 
-        let files = read_workspace_files_blocking(dir.to_str().unwrap());
+        let files = read_workspace_files_blocking(dir.to_str().unwrap()).unwrap();
         let mut sorted = files.clone();
         sorted.sort();
         assert_eq!(files, sorted);
@@ -2707,7 +2732,36 @@ rename to new_name.txt
             std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
         ));
         std::fs::create_dir_all(&dir).unwrap();
-        assert!(read_workspace_files_blocking(dir.to_str().unwrap()).is_empty());
+        assert!(read_workspace_files_blocking(dir.to_str().unwrap()).unwrap().is_empty());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    // Corrupting the index (rather than removing the repo outright) forces a
+    // real read failure past the "not a repo" case both these functions
+    // already fold into an empty result — this is the "corrupt repo" failure
+    // mode the ticket is about, and it must come back as `Err`, not `Ok(vec![])`
+    // / `Ok(HashMap::new())`.
+    #[test]
+    fn read_workspace_files_blocking_errors_on_a_corrupt_index() {
+        let dir = diff_test_repo("workspace-files-corrupt-index");
+        std::fs::write(dir.join(".git").join("index"), b"not a valid index").unwrap();
+        assert!(read_workspace_files_blocking(dir.to_str().unwrap()).is_err());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn read_git_status_blocking_errors_on_a_corrupt_index() {
+        let dir = diff_test_repo("git-status-corrupt-index");
+        std::fs::write(dir.join(".git").join("index"), b"not a valid index").unwrap();
+        assert!(read_git_status_blocking(dir.to_str().unwrap()).is_err());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn git_repo_info_blocking_errors_on_a_corrupt_index() {
+        let dir = diff_test_repo("repo-info-corrupt-index");
+        std::fs::write(dir.join(".git").join("index"), b"not a valid index").unwrap();
+        assert!(git_repo_info_blocking(dir.to_str().unwrap()).is_err());
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -2719,7 +2773,7 @@ rename to new_name.txt
             std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
         ));
         std::fs::create_dir_all(&dir).unwrap();
-        let info = git_repo_info_blocking(dir.to_str().unwrap());
+        let info = git_repo_info_blocking(dir.to_str().unwrap()).unwrap();
         assert!(!info.is_repo);
         assert_eq!(info.branch, None);
         assert_eq!(info.dirty_count, 0);
@@ -2730,7 +2784,7 @@ rename to new_name.txt
     #[test]
     fn repo_info_on_clean_repo_reports_branch_and_no_dirty_files() {
         let dir = diff_test_repo("repo-info-clean");
-        let info = git_repo_info_blocking(dir.to_str().unwrap());
+        let info = git_repo_info_blocking(dir.to_str().unwrap()).unwrap();
         assert!(info.is_repo);
         assert!(info.branch.is_some());
         assert_eq!(info.dirty_count, 0);
@@ -2743,7 +2797,7 @@ rename to new_name.txt
         let dir = diff_test_repo("repo-info-dirty");
         std::fs::write(dir.join("tracked.txt"), "changed\n").unwrap();
         std::fs::write(dir.join("untracked.txt"), "new\n").unwrap();
-        let info = git_repo_info_blocking(dir.to_str().unwrap());
+        let info = git_repo_info_blocking(dir.to_str().unwrap()).unwrap();
         assert_eq!(info.dirty_count, 2);
         std::fs::remove_dir_all(&dir).ok();
     }
@@ -2757,7 +2811,7 @@ rename to new_name.txt
         std::fs::rename(dir.join("tracked.txt"), dir.join("renamed.txt")).unwrap();
         stage_git_file_blocking(dir.to_str().unwrap(), "tracked.txt").unwrap();
         stage_git_file_blocking(dir.to_str().unwrap(), "renamed.txt").unwrap();
-        let info = git_repo_info_blocking(dir.to_str().unwrap());
+        let info = git_repo_info_blocking(dir.to_str().unwrap()).unwrap();
         assert_eq!(info.dirty_count, 1);
         std::fs::remove_dir_all(&dir).ok();
     }
@@ -2769,7 +2823,7 @@ rename to new_name.txt
         let repo = git2::Repository::open(&dir).unwrap();
         repo.worktree("feature-x", &wt_dir, None).unwrap();
 
-        let info = git_repo_info_blocking(dir.to_str().unwrap());
+        let info = git_repo_info_blocking(dir.to_str().unwrap()).unwrap();
         assert_eq!(info.worktrees.len(), 1);
         assert!(info.worktrees[0].path.ends_with("-wt"));
         // The reported path must be the plain path the caller can round-trip
@@ -2779,7 +2833,7 @@ rename to new_name.txt
         // folder picker, breaking the "already added" dedup check.
         assert!(!info.worktrees[0].path.contains("?"), "worktree path must not carry a \\\\?\\ verbatim prefix");
 
-        let info_from_wt = git_repo_info_blocking(wt_dir.to_str().unwrap());
+        let info_from_wt = git_repo_info_blocking(wt_dir.to_str().unwrap()).unwrap();
         assert!(info_from_wt.worktrees.is_empty(), "the main checkout should be excluded when probed from the worktree");
 
         std::fs::remove_dir_all(&dir).ok();
@@ -2798,7 +2852,7 @@ rename to new_name.txt
         std::fs::write(dir.join("pkg").join("inside.txt"), "in\n").unwrap();
         std::fs::write(dir.join("outside.txt"), "out\n").unwrap();
 
-        let files = read_workspace_files_blocking(dir.join("pkg").to_str().unwrap());
+        let files = read_workspace_files_blocking(dir.join("pkg").to_str().unwrap()).unwrap();
         assert!(files.contains(&"inside.txt".to_string()));
         assert!(!files.iter().any(|f| f.contains("outside.txt")));
         assert!(!files.iter().any(|f| f.contains("tracked.txt")));
@@ -2811,7 +2865,7 @@ rename to new_name.txt
         let dir = diff_test_repo("deleted-files");
         std::fs::remove_file(dir.join("tracked.txt")).unwrap();
 
-        let files = read_workspace_files_blocking(dir.to_str().unwrap());
+        let files = read_workspace_files_blocking(dir.to_str().unwrap()).unwrap();
         assert!(!files.contains(&"tracked.txt".to_string()));
 
         std::fs::remove_dir_all(&dir).ok();
@@ -3687,7 +3741,7 @@ rename to new_name.txt
     #[test]
     fn git_branches_lists_local_branches_and_flags_current() {
         let (dir, initial_branch) = two_branch_test_repo("branches-local");
-        let branches = list_git_branches_blocking(dir.to_str().unwrap());
+        let branches = list_git_branches_blocking(dir.to_str().unwrap()).unwrap();
 
         let current = branches.iter().find(|b| b.name == initial_branch).unwrap();
         assert!(current.is_current);
@@ -3708,7 +3762,7 @@ rename to new_name.txt
         repo.reference("refs/remotes/origin/feature", feature_commit.id(), true, "test").unwrap();
         repo.reference_symbolic("refs/remotes/origin/HEAD", "refs/remotes/origin/feature", true, "test").unwrap();
 
-        let branches = list_git_branches_blocking(dir.to_str().unwrap());
+        let branches = list_git_branches_blocking(dir.to_str().unwrap()).unwrap();
         let remote_feature = branches.iter().find(|b| b.name == "origin/feature").unwrap();
         assert!(remote_feature.is_remote);
         assert!(!branches.iter().any(|b| b.name == "origin/HEAD"));
@@ -3724,7 +3778,7 @@ rename to new_name.txt
             std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
         ));
         std::fs::create_dir_all(&dir).unwrap();
-        assert!(list_git_branches_blocking(dir.to_str().unwrap()).is_empty());
+        assert!(list_git_branches_blocking(dir.to_str().unwrap()).unwrap().is_empty());
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -4071,16 +4125,32 @@ WORKTREES_END\n";
     #[test]
     fn commit_log_returns_newest_first_page() {
         let (dir, hashes) = commit_log_test_repo("log-newest-first", 5);
-        let page = read_git_commit_log_blocking(dir.to_str().unwrap(), 0, 3);
+        let page = read_git_commit_log_blocking(dir.to_str().unwrap(), 0, 3).unwrap();
         assert_eq!(page.len(), 3);
         assert_eq!(page.iter().map(|c| c.hash.clone()).collect::<Vec<_>>(), hashes[0..3]);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    // A HEAD that resolves to garbage (as opposed to no repo at all, already
+    // covered elsewhere) must fail the revwalk with `Err`, not come back as
+    // an empty page indistinguishable from "no commits yet".
+    #[test]
+    fn read_git_commit_log_blocking_errors_on_a_corrupt_head_ref() {
+        let (dir, _hashes) = commit_log_test_repo("log-corrupt-head", 1);
+        let branch = {
+            let repo = git2::Repository::open(&dir).unwrap();
+            let head = repo.head().unwrap();
+            head.shorthand().unwrap().to_string()
+        };
+        std::fs::write(dir.join(".git").join("refs").join("heads").join(&branch), b"not-a-valid-oid\n").unwrap();
+        assert!(read_git_commit_log_blocking(dir.to_str().unwrap(), 0, 10).is_err());
         std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
     fn commit_log_pages_past_the_first_page() {
         let (dir, hashes) = commit_log_test_repo("log-second-page", 5);
-        let page = read_git_commit_log_blocking(dir.to_str().unwrap(), 1, 3);
+        let page = read_git_commit_log_blocking(dir.to_str().unwrap(), 1, 3).unwrap();
         assert_eq!(page.iter().map(|c| c.hash.clone()).collect::<Vec<_>>(), hashes[3..6]);
         std::fs::remove_dir_all(&dir).ok();
     }
@@ -4088,7 +4158,7 @@ WORKTREES_END\n";
     #[test]
     fn commit_log_past_the_end_returns_empty() {
         let (dir, hashes) = commit_log_test_repo("log-past-end", 2);
-        let page = read_git_commit_log_blocking(dir.to_str().unwrap(), 10, 3);
+        let page = read_git_commit_log_blocking(dir.to_str().unwrap(), 10, 3).unwrap();
         assert!(page.is_empty());
         std::fs::remove_dir_all(&dir).ok();
         let _ = hashes;
@@ -4097,7 +4167,7 @@ WORKTREES_END\n";
     #[test]
     fn commit_log_defaults_a_zero_page_size_to_the_standard_page() {
         let (dir, _hashes) = commit_log_test_repo("log-zero-page-size", 1);
-        let page = read_git_commit_log_blocking(dir.to_str().unwrap(), 0, 0);
+        let page = read_git_commit_log_blocking(dir.to_str().unwrap(), 0, 0).unwrap();
         assert_eq!(page.len(), 2);
         std::fs::remove_dir_all(&dir).ok();
     }
@@ -4105,7 +4175,7 @@ WORKTREES_END\n";
     #[test]
     fn commit_log_entries_carry_author_and_message() {
         let (dir, _hashes) = commit_log_test_repo("log-fields", 1);
-        let page = read_git_commit_log_blocking(dir.to_str().unwrap(), 0, 10);
+        let page = read_git_commit_log_blocking(dir.to_str().unwrap(), 0, 10).unwrap();
         assert_eq!(page[0].author, "Test");
         assert_eq!(page[0].message, "commit 0");
         assert!(!page[0].date.is_empty());
