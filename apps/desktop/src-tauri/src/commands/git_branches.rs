@@ -1,3 +1,4 @@
+use crate::commands::git_backend::{run_backend, GitBackend, LocalGit, RemoteGit};
 use crate::commands::git_status::is_repo_not_found;
 use crate::commands::ssh::{check_ssh_output, remote_path_arg, shell_quote, ssh_exec};
 use crate::AppError;
@@ -37,7 +38,7 @@ fn git_branches(folder: &str) -> Result<Vec<GitBranchInfo>, git2::Error> {
     Ok(finalize_branches(branches))
 }
 
-fn list_git_branches_blocking(folder: &str) -> Result<Vec<GitBranchInfo>, AppError> {
+pub(crate) fn list_git_branches_blocking(folder: &str) -> Result<Vec<GitBranchInfo>, AppError> {
     match git_branches(folder) {
         Ok(branches) => Ok(branches),
         Err(e) if is_repo_not_found(&e) => Ok(Vec::new()),
@@ -47,9 +48,7 @@ fn list_git_branches_blocking(folder: &str) -> Result<Vec<GitBranchInfo>, AppErr
 
 #[tauri::command]
 pub async fn list_git_branches(folder: String) -> Result<Vec<GitBranchInfo>, AppError> {
-    tauri::async_runtime::spawn_blocking(move || list_git_branches_blocking(&folder))
-        .await
-        .map_err(AppError::io)?
+    run_backend(LocalGit, move |b| b.list_branches(&folder)).await
 }
 
 // Parses `git for-each-ref`'s NUL-delimited `<is-remote>\t<name>` records — not
@@ -105,7 +104,7 @@ fn parse_remote_git_branches(text: &str) -> Vec<GitBranchInfo> {
     branches
 }
 
-fn list_remote_git_branches_inner(host: &str, folder: &str) -> Result<Vec<GitBranchInfo>, AppError> {
+pub(crate) fn list_remote_git_branches_inner(host: &str, folder: &str) -> Result<Vec<GitBranchInfo>, AppError> {
     let output = ssh_exec(host, &build_remote_branches_command(folder))
         .output()
         .map_err(AppError::io)?;
@@ -115,9 +114,7 @@ fn list_remote_git_branches_inner(host: &str, folder: &str) -> Result<Vec<GitBra
 
 #[tauri::command]
 pub async fn list_remote_git_branches(host: String, folder: String) -> Result<Vec<GitBranchInfo>, AppError> {
-    tauri::async_runtime::spawn_blocking(move || list_remote_git_branches_inner(&host, &folder))
-        .await
-        .map_err(AppError::io)?
+    run_backend(RemoteGit { host }, move |b| b.list_branches(&folder)).await
 }
 
 // Checks out `refname` (a full ref, e.g. `refs/heads/feature`), leaving HEAD
@@ -144,7 +141,7 @@ fn short_branch_name(branch: &str) -> &str {
 // short name already exists (e.g. checking out "origin/feature" again after
 // switching away from "feature"), that existing local branch is checked out
 // directly rather than erroring on "branch already exists".
-fn checkout_git_branch_blocking(folder: &str, branch: &str) -> Result<(), AppError> {
+pub(crate) fn checkout_git_branch_blocking(folder: &str, branch: &str) -> Result<(), AppError> {
     let repo = git2::Repository::discover(folder)?;
 
     if let Ok(local) = repo.find_branch(branch, git2::BranchType::Local) {
@@ -179,9 +176,7 @@ fn checkout_git_branch_blocking(folder: &str, branch: &str) -> Result<(), AppErr
 
 #[tauri::command]
 pub async fn checkout_git_branch(folder: String, branch: String) -> Result<(), AppError> {
-    tauri::async_runtime::spawn_blocking(move || checkout_git_branch_blocking(&folder, &branch))
-        .await
-        .map_err(AppError::io)?
+    run_backend(LocalGit, move |b| b.checkout_branch(&folder, &branch)).await
 }
 
 // Mirrors checkout_git_branch_blocking's local/remote-tracking distinction over
@@ -215,7 +210,7 @@ fn build_remote_checkout_command(folder: &str, branch: &str) -> String {
     format!("bash -c {}", shell_quote(&script))
 }
 
-fn checkout_remote_git_branch_inner(host: &str, folder: &str, branch: &str) -> Result<(), AppError> {
+pub(crate) fn checkout_remote_git_branch_inner(host: &str, folder: &str, branch: &str) -> Result<(), AppError> {
     let output = ssh_exec(host, &build_remote_checkout_command(folder, branch))
         .output()
         .map_err(AppError::io)?;
@@ -225,9 +220,7 @@ fn checkout_remote_git_branch_inner(host: &str, folder: &str, branch: &str) -> R
 
 #[tauri::command]
 pub async fn checkout_remote_git_branch(host: String, folder: String, branch: String) -> Result<(), AppError> {
-    tauri::async_runtime::spawn_blocking(move || checkout_remote_git_branch_inner(&host, &folder, &branch))
-        .await
-        .map_err(AppError::io)?
+    run_backend(RemoteGit { host }, move |b| b.checkout_branch(&folder, &branch)).await
 }
 
 #[cfg(test)]
