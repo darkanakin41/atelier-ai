@@ -21,7 +21,34 @@ pub struct StatusWatcherMap {
     // PtyMap (pty.rs) and TitleWatcherMap (session_title.rs) (a pane can
     // unmount while the watcher setup is still in flight).
     local_pending_stops: Mutex<HashSet<String>>,
-    pub remote: Mutex<HashMap<String, Arc<AtomicBool>>>,
+}
+
+/// One remote session's shared poll work. Replaces the old design where
+/// `status_watch_remote_start`'s status-file tail and
+/// `remote_process_tree::remote_shell_watch_start`'s `ps` poll each got
+/// their own `thread::spawn` + `sleep(1s)` loop per session — two OS
+/// threads per remote agent pane even though both already reuse the same
+/// `ssh_control_path(&id)` multiplexed connection. Now both land on the
+/// same thread: whichever call registers first creates the entry (and its
+/// thread, via `register_remote_work`'s `spawn_thread`), and the other
+/// call just fills in its own slot on the entry already there (#491).
+pub(crate) struct RemoteSessionWatch {
+    stop: Arc<AtomicBool>,
+    status_tick: Mutex<Option<Box<dyn FnMut() + Send>>>,
+    shell_tick: Mutex<Option<Box<dyn FnMut() + Send>>>,
+}
+
+#[derive(Default)]
+pub struct RemoteWatchMap {
+    pub sessions: Mutex<HashMap<String, Arc<RemoteSessionWatch>>>,
+}
+
+pub(crate) fn status_slot(w: &RemoteSessionWatch) -> &Mutex<Option<Box<dyn FnMut() + Send>>> {
+    &w.status_tick
+}
+
+pub(crate) fn shell_slot(w: &RemoteSessionWatch) -> &Mutex<Option<Box<dyn FnMut() + Send>>> {
+    &w.shell_tick
 }
 
 #[derive(Serialize, Clone)]
@@ -214,39 +241,80 @@ pub(crate) fn poll_interval(multiplexing_broken: bool) -> std::time::Duration {
     }
 }
 
-/// Displaces (stopping) any prior watch registered for `id` in `map`, then
-/// registers `stop` in its place. Shared by every remote poll-thread watcher
-/// (this module's `status_watch_remote_start`,
-/// `commands::remote_process_tree::remote_shell_watch_start`) so a fresh
-/// start for the same id can never leave the old thread polling forever with
-/// an orphaned flag no one else can set.
-pub(crate) fn displace_remote_watch(map: &Mutex<HashMap<String, Arc<AtomicBool>>>, id: &str, stop: Arc<AtomicBool>) {
+/// Registers `tick` into the `field`-selected slot (`status_slot`/
+/// `shell_slot`) of `id`'s shared `RemoteSessionWatch`, creating the entry
+/// if none exists yet for `id`. `spawn_thread` runs exactly once — only when
+/// this call creates a genuinely new entry — so the second of the two
+/// call-sites to register for the same id lands its tick on the thread the
+/// first one already spawned instead of starting a second one. Re-
+/// registering the same slot on an existing entry (a restart without an
+/// intervening stop) just replaces the closure in place; the shared thread
+/// and its SSH connection are left running.
+pub(crate) fn register_remote_work(
+    map: &Mutex<HashMap<String, Arc<RemoteSessionWatch>>>,
+    id: &str,
+    field: fn(&RemoteSessionWatch) -> &Mutex<Option<Box<dyn FnMut() + Send>>>,
+    tick: Box<dyn FnMut() + Send>,
+    spawn_thread: impl FnOnce(Arc<RemoteSessionWatch>),
+) {
     let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(old) = guard.insert(id.to_string(), stop) {
-        old.store(true, Ordering::Relaxed);
+    let is_new = !guard.contains_key(id);
+    let watch = guard
+        .entry(id.to_string())
+        .or_insert_with(|| {
+            Arc::new(RemoteSessionWatch {
+                stop: Arc::new(AtomicBool::new(false)),
+                status_tick: Mutex::new(None),
+                shell_tick: Mutex::new(None),
+            })
+        })
+        .clone();
+    *field(&watch).lock().unwrap_or_else(|e| e.into_inner()) = Some(tick);
+    if is_new {
+        spawn_thread(watch);
     }
 }
 
-/// Spawns the stop-flag-driven poll-thread lifecycle every remote watcher
-/// uses: run `setup` once (off the IPC thread — e.g. a best-effort remote
-/// side-effect that shouldn't block the command handler), then `tick` at the
-/// shared 1s/5s backoff cadence (`poll_interval`) until `stop` is set, then
-/// close the multiplexed SSH connection (unless multiplexing has already
-/// latched broken process-wide, in which case there's no real multiplexed
-/// connection left to close). `tick`/`setup` receive nothing — each closes
-/// over whatever per-poll state (an `offset`, a precomputed command string)
-/// its own caller needs.
-pub(crate) fn spawn_remote_poll_thread(
-    host: String,
-    control_path: PathBuf,
-    stop: Arc<AtomicBool>,
-    setup: impl FnOnce() + Send + 'static,
-    mut tick: impl FnMut() + Send + 'static,
+/// Clears the `field`-selected slot for `id`. Once both slots are empty (the
+/// other watcher isn't running, or has already stopped too) the session's
+/// shared poll thread is signalled to stop and the entry is dropped —
+/// mirroring the old per-watcher stop, but shared across both slots so
+/// stopping one doesn't kill a thread the other slot still needs. A no-op
+/// for an id with no entry (already stopped, or never started).
+pub(crate) fn unregister_remote_work(
+    map: &Mutex<HashMap<String, Arc<RemoteSessionWatch>>>,
+    id: &str,
+    field: fn(&RemoteSessionWatch) -> &Mutex<Option<Box<dyn FnMut() + Send>>>,
 ) {
+    let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(watch) = guard.get(id) else {
+        return;
+    };
+    *field(watch).lock().unwrap_or_else(|e| e.into_inner()) = None;
+    let both_empty = watch.status_tick.lock().unwrap_or_else(|e| e.into_inner()).is_none()
+        && watch.shell_tick.lock().unwrap_or_else(|e| e.into_inner()).is_none();
+    if both_empty {
+        watch.stop.store(true, Ordering::Relaxed);
+        guard.remove(id);
+    }
+}
+
+/// The shared per-remote-session poll thread: at the 1s/5s backoff cadence
+/// (`poll_interval`), runs whichever of `status_tick`/`shell_tick` is
+/// currently registered (either, both, or briefly neither, if one slot's
+/// owner stopped just as the other's start call is mid-registration), until
+/// `stop` is set — then closes the multiplexed SSH connection (unless
+/// multiplexing has already latched broken process-wide, in which case
+/// there's no real multiplexed connection left to close).
+pub(crate) fn spawn_combined_poll_thread(host: String, control_path: PathBuf, watch: Arc<RemoteSessionWatch>) {
     std::thread::spawn(move || {
-        setup();
-        while !stop.load(Ordering::Relaxed) {
-            tick();
+        while !watch.stop.load(Ordering::Relaxed) {
+            if let Some(tick) = watch.status_tick.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+                tick();
+            }
+            if let Some(tick) = watch.shell_tick.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+                tick();
+            }
             std::thread::sleep(poll_interval(is_multiplexing_broken()));
         }
         if !is_multiplexing_broken() {
@@ -266,73 +334,67 @@ pub fn status_watch_remote_start(app: AppHandle, id: String, host: String, path:
     if !is_safe_remote_path(&path) {
         return; // refuse to poll an unexpected/unsafe remote path
     }
-    let stop = Arc::new(AtomicBool::new(false));
-    {
-        let map = app.state::<StatusWatcherMap>();
-        displace_remote_watch(&map.remote, &id, stop.clone());
-    }
     let control_path = ssh_control_path(&id);
-    let mut offset: u64 = 0;
+
+    // Best-effort: start from a clean file so a prior run doesn't replay.
+    // Run off this call's thread (a side effect that shouldn't block the
+    // command handler) regardless of whether the shared poll thread already
+    // exists for this id. stderr is discarded (as the tail poll below
+    // already does) so remote shell noise on this command can't trip the
+    // stale-socket detector.
     let setup_host = host.clone();
     let setup_control_path = control_path.clone();
     let setup_path = path.clone();
+    std::thread::spawn(move || {
+        let _ = ssh_run_multiplexed(
+            &setup_host,
+            &format!("{{ mkdir -p \"$(dirname {p})\" && : > {p}; }} 2>/dev/null", p = setup_path),
+            &setup_control_path,
+        );
+    });
+
+    let mut offset: u64 = 0;
     let tick_host = host.clone();
     let tick_control_path = control_path.clone();
-    spawn_remote_poll_thread(
-        host,
-        control_path,
-        stop,
-        move || {
-            // Best-effort: start from a clean file so a prior run doesn't
-            // replay. stderr is discarded (as the tail poll below already
-            // does) so remote shell noise on this command can't trip the
-            // stale-socket detector.
-            let _ = ssh_run_multiplexed(
-                &setup_host,
-                &format!("{{ mkdir -p \"$(dirname {p})\" && : > {p}; }} 2>/dev/null", p = setup_path),
-                &setup_control_path,
-            );
-        },
-        move || {
-            // tail -c +N is 1-based, so request from offset+1.
-            let cmd = format!("tail -c +{} {} 2>/dev/null", offset + 1, path);
-            if let Ok(bytes) = ssh_run_multiplexed(&tick_host, &cmd, &tick_control_path) {
-                // Only consume up to the last newline so a line read mid-append
-                // isn't dropped; the rest is reread next tick from the same offset.
-                if let Some(idx) = bytes.iter().rposition(|&b| b == b'\n') {
-                    let consumed = idx + 1;
-                    offset += consumed as u64;
-                    let chunk = String::from_utf8_lossy(&bytes[..consumed]);
-                    for line in chunk.lines() {
-                        if let Some(parsed) = parse_event(line) {
-                            let _ = app.emit(
-                                "status-event",
-                                StatusEvent {
-                                    id: id.clone(),
-                                    event: parsed.event,
-                                    tool_name: parsed.tool_name,
-                                    tool_target: parsed.tool_target,
-                                },
-                            );
-                        }
+    let app_c = app.clone();
+    let id_c = id.clone();
+    let tick: Box<dyn FnMut() + Send> = Box::new(move || {
+        // tail -c +N is 1-based, so request from offset+1.
+        let cmd = format!("tail -c +{} {} 2>/dev/null", offset + 1, path);
+        if let Ok(bytes) = ssh_run_multiplexed(&tick_host, &cmd, &tick_control_path) {
+            // Only consume up to the last newline so a line read mid-append
+            // isn't dropped; the rest is reread next tick from the same offset.
+            if let Some(idx) = bytes.iter().rposition(|&b| b == b'\n') {
+                let consumed = idx + 1;
+                offset += consumed as u64;
+                let chunk = String::from_utf8_lossy(&bytes[..consumed]);
+                for line in chunk.lines() {
+                    if let Some(parsed) = parse_event(line) {
+                        let _ = app_c.emit(
+                            "status-event",
+                            StatusEvent {
+                                id: id_c.clone(),
+                                event: parsed.event,
+                                tool_name: parsed.tool_name,
+                                tool_target: parsed.tool_target,
+                            },
+                        );
                     }
                 }
             }
-        },
-    );
+        }
+    });
+
+    let map = app.state::<RemoteWatchMap>();
+    register_remote_work(&map.sessions, &id, status_slot, tick, move |watch| {
+        spawn_combined_poll_thread(host, control_path, watch);
+    });
 }
 
 #[tauri::command]
 pub fn status_watch_remote_stop(app: AppHandle, id: String) {
-    if let Some(flag) = app
-        .state::<StatusWatcherMap>()
-        .remote
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .remove(&id)
-    {
-        flag.store(true, Ordering::Relaxed);
-    }
+    let map = app.state::<RemoteWatchMap>();
+    unregister_remote_work(&map.sessions, &id, status_slot);
 }
 
 #[cfg(test)]
@@ -418,43 +480,94 @@ mod tests {
         assert!(!is_safe_remote_path("$HOME/../etc/x"));
     }
 
-    // Mirrors the map-mutation logic in status_watch_remote_start: inserting a
-    // new watch for an id that already has one must stop the displaced one,
-    // otherwise its thread polls forever with a flag nothing can set again.
+    // #491: the second call-site to register work for an id (status or
+    // shell, whichever comes second) must land on the entry the first one
+    // already created rather than spawning a second thread.
     #[test]
-    fn remote_start_stops_the_previously_displaced_watch() {
-        let map = StatusWatcherMap::default();
-        let old_stop = Arc::new(AtomicBool::new(false));
-        displace_remote_watch(&map.remote, "a", old_stop.clone());
+    fn register_remote_work_spawns_the_thread_only_for_a_new_entry() {
+        let map: Mutex<HashMap<String, Arc<RemoteSessionWatch>>> = Mutex::new(HashMap::new());
+        let spawn_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
 
-        let new_stop = Arc::new(AtomicBool::new(false));
-        displace_remote_watch(&map.remote, "a", new_stop.clone());
+        let calls = spawn_calls.clone();
+        register_remote_work(&map, "a", status_slot, Box::new(|| {}), move |_watch| {
+            calls.fetch_add(1, Ordering::Relaxed);
+        });
+        assert_eq!(spawn_calls.load(Ordering::Relaxed), 1);
 
-        assert!(old_stop.load(Ordering::Relaxed), "displaced watch must be flagged stopped");
-        assert!(!new_stop.load(Ordering::Relaxed), "the new watch must not be flagged stopped");
+        let calls = spawn_calls.clone();
+        register_remote_work(&map, "a", shell_slot, Box::new(|| {}), move |_watch| {
+            calls.fetch_add(1, Ordering::Relaxed);
+        });
+        assert_eq!(
+            spawn_calls.load(Ordering::Relaxed),
+            1,
+            "the second slot registered for an id must reuse the existing entry, not spawn a second thread"
+        );
+
+        let guard = map.lock().unwrap();
+        let watch = guard.get("a").unwrap();
+        assert!(watch.status_tick.lock().unwrap().is_some());
+        assert!(watch.shell_tick.lock().unwrap().is_some());
     }
 
     #[test]
-    fn displace_remote_watch_registers_the_first_watch_with_nothing_to_displace() {
-        let map = StatusWatcherMap::default();
-        let stop = Arc::new(AtomicBool::new(false));
-        displace_remote_watch(&map.remote, "a", stop.clone());
+    fn register_remote_work_on_an_existing_slot_replaces_the_closure_in_place() {
+        let map: Mutex<HashMap<String, Arc<RemoteSessionWatch>>> = Mutex::new(HashMap::new());
+        register_remote_work(&map, "a", status_slot, Box::new(|| {}), |_watch| {});
 
-        assert!(!stop.load(Ordering::Relaxed), "a freshly registered watch must not be flagged stopped");
-        assert!(map.remote.lock().unwrap().contains_key("a"));
+        // A restart without an intervening stop must not tear down and
+        // recreate the shared entry/thread.
+        register_remote_work(&map, "a", status_slot, Box::new(|| {}), |_watch| {
+            panic!("must not spawn a second thread for an id that already has an entry");
+        });
+
+        assert_eq!(map.lock().unwrap().len(), 1);
     }
 
     #[test]
-    fn displace_remote_watch_does_not_affect_a_different_id() {
-        let map = StatusWatcherMap::default();
-        let stop_a = Arc::new(AtomicBool::new(false));
-        displace_remote_watch(&map.remote, "a", stop_a.clone());
+    fn unregister_remote_work_keeps_the_entry_alive_while_the_other_slot_is_still_registered() {
+        let map: Mutex<HashMap<String, Arc<RemoteSessionWatch>>> = Mutex::new(HashMap::new());
+        register_remote_work(&map, "a", status_slot, Box::new(|| {}), |_watch| {});
+        register_remote_work(&map, "a", shell_slot, Box::new(|| {}), |_watch| {});
 
-        let stop_b = Arc::new(AtomicBool::new(false));
-        displace_remote_watch(&map.remote, "b", stop_b.clone());
+        unregister_remote_work(&map, "a", status_slot);
 
-        assert!(!stop_a.load(Ordering::Relaxed), "an unrelated id's watch must not be displaced");
-        assert!(!stop_b.load(Ordering::Relaxed));
+        let guard = map.lock().unwrap();
+        let watch = guard.get("a").expect("entry must survive while the shell slot is still registered");
+        assert!(!watch.stop.load(Ordering::Relaxed));
+        assert!(watch.status_tick.lock().unwrap().is_none());
+        assert!(watch.shell_tick.lock().unwrap().is_some());
+    }
+
+    #[test]
+    fn unregister_remote_work_stops_and_removes_the_entry_once_both_slots_are_empty() {
+        let map: Mutex<HashMap<String, Arc<RemoteSessionWatch>>> = Mutex::new(HashMap::new());
+        register_remote_work(&map, "a", status_slot, Box::new(|| {}), |_watch| {});
+        let stop_flag = map.lock().unwrap().get("a").unwrap().stop.clone();
+
+        unregister_remote_work(&map, "a", status_slot);
+
+        assert!(stop_flag.load(Ordering::Relaxed), "the shared thread must be signalled to stop");
+        assert!(!map.lock().unwrap().contains_key("a"));
+    }
+
+    #[test]
+    fn unregister_remote_work_on_an_unknown_id_is_a_no_op() {
+        let map: Mutex<HashMap<String, Arc<RemoteSessionWatch>>> = Mutex::new(HashMap::new());
+        unregister_remote_work(&map, "nope", status_slot);
+        assert!(map.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn unregister_remote_work_does_not_affect_a_different_id() {
+        let map: Mutex<HashMap<String, Arc<RemoteSessionWatch>>> = Mutex::new(HashMap::new());
+        register_remote_work(&map, "a", status_slot, Box::new(|| {}), |_watch| {});
+        register_remote_work(&map, "b", status_slot, Box::new(|| {}), |_watch| {});
+
+        unregister_remote_work(&map, "a", status_slot);
+
+        assert!(!map.lock().unwrap().contains_key("a"));
+        assert!(map.lock().unwrap().contains_key("b"));
     }
 
     // Regression for the local kill-before-start race, exercised through the

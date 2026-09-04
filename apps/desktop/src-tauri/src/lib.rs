@@ -95,7 +95,7 @@ pub fn run() {
             app.manage(commands::usage::UsageCache::default());
             app.manage(commands::claude_accounts::AccountSwapLocks::default());
             app.manage(commands::status_watch::StatusWatcherMap::default());
-            app.manage(commands::remote_process_tree::RemoteShellWatcherMap::default());
+            app.manage(commands::status_watch::RemoteWatchMap::default());
             app.manage(commands::preview::PreviewState::default());
             app.manage(commands::preview::BrowserProcessState::default());
             app.manage(commands::scrollback::ScrollbackLocks::default());
