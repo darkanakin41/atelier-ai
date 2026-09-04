@@ -1,7 +1,8 @@
 import { describe, it, expect } from "vitest";
-import { marked } from "marked";
-import "./wikilinks";
-import { resolveWikilinkPath } from "./wikilinks";
+import { Marked } from "marked";
+import { wikilinkExtension, resolveWikilinkPath } from "./wikilinks";
+
+const marked = new Marked(wikilinkExtension);
 
 describe("wikilink marked extension", () => {
   it("renders a bare wikilink as a clickable anchor with the path as both label and data attribute", () => {

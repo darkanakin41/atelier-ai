@@ -1,6 +1,8 @@
 import { describe, it, expect, vi } from "vitest";
-import { marked } from "marked";
-import { getHljs, escapeHtml } from "./highlight";
+import { Marked } from "marked";
+import { getHljs, escapeHtml, highlightExtension } from "./highlight";
+
+const marked = new Marked(highlightExtension);
 
 describe("getHljs", () => {
   it("resolves to an hljs instance with a highlight function", async () => {

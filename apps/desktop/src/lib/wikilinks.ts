@@ -1,4 +1,4 @@
-import { marked } from "marked";
+import type { MarkedExtension } from "marked";
 import { escapeHtml } from "@/lib/highlight";
 import { basename } from "@/lib/basename";
 
@@ -11,7 +11,7 @@ type WikilinkToken = { type: "wikilink"; raw: string; path: string; label: strin
 // file relative to the workspace root by resolveWikilinkPath, and only made
 // clickable where a navigation target exists (CodeViewer) — see MarkdownHtml's
 // onWikilinkClick prop.
-marked.use({
+export const wikilinkExtension: MarkedExtension = {
   extensions: [
     {
       name: "wikilink",
@@ -31,7 +31,7 @@ marked.use({
       },
     },
   ],
-});
+};
 
 // Rejects anything that could escape the workspace root once joined onto
 // `folder` — local_read_file/remote_read_file have no containment guard of

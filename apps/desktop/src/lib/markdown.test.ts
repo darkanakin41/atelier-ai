@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { renderMarkdown } from "./markdown";
 
 describe("renderMarkdown", () => {
@@ -42,5 +42,25 @@ describe("renderMarkdown", () => {
     const html = renderMarkdown("See [[designs/cross-service-hmac-request-signing]] for details.");
     expect(html).toContain('class="wikilink"');
     expect(html).toContain('data-wikilink-path="designs/cross-service-hmac-request-signing"');
+  });
+});
+
+describe("renderMarkdown import order independence", () => {
+  const md = "```mermaid\ngraph TD;\n```\nSee [[designs/foo]] here.";
+
+  it("renders identically whether highlight.ts or wikilinks.ts is imported first", async () => {
+    vi.resetModules();
+    const { renderMarkdown: renderWithDefaultOrder } = await import("./markdown");
+    const defaultOrderHtml = renderWithDefaultOrder(md);
+
+    vi.resetModules();
+    await import("./wikilinks");
+    await import("./highlight");
+    const { renderMarkdown: renderWithReversedOrder } = await import("./markdown");
+    const reversedOrderHtml = renderWithReversedOrder(md);
+
+    expect(reversedOrderHtml).toBe(defaultOrderHtml);
+    expect(defaultOrderHtml).toContain('<pre class="mermaid">');
+    expect(defaultOrderHtml).toContain('class="wikilink"');
   });
 });
