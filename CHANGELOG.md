@@ -1,3 +1,10 @@
+## [2.41.4](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.3...v2.41.4) (2026-09-04)
+
+### Documentation
+
+* **changelog:** sync v2.41.3 [skip ci] ([6e13816](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/6e13816323ece7739b032e8d5d9f8d0a55582567))
+* remove stale backend setup instructions ([c5173fd](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/c5173fdb95ba9ca703f16b27962e0ebf086545e8))
+
 ## [2.41.3](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.2...v2.41.3) (2026-09-03)
 
 ### Documentation
