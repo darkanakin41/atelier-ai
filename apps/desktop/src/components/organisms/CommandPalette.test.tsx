@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, act } from "@testing-library/react";
+import { render, screen, fireEvent, act, within } from "@testing-library/react";
 import type { Workspace, WorkspaceSnapshot } from "@/store/workspaces";
 import { collectLeaves } from "@/lib/paneTree";
 import type { PaneNode } from "@/lib/workspaceTypes";
@@ -247,6 +247,44 @@ describe("CommandPalette", () => {
       target: { value: "zz" },
     });
     expect(screen.getByText('No matches for "zz"')).toBeInTheDocument();
+    expect(screen.getByText("Try a different search, or clear it.")).toBeInTheDocument();
+  });
+
+  it("offers a Clear search action in the empty state, which resets the query and refocuses the input", () => {
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    const input = screen.getByRole("combobox", { name: "Search workspaces" });
+    fireEvent.change(input, { target: { value: "zz" } });
+    fireEvent.click(screen.getByText("Clear search"));
+    expect(input).toHaveValue("");
+    expect(input).toHaveFocus();
+  });
+
+  it("shows a category-specific empty-state message inside a prefix mode", () => {
+    mockState.workspaces = [];
+    render(<CommandPalette {...DEFAULT_PROPS} onOpenProject={vi.fn()} />);
+    fireEvent.change(screen.getByRole("combobox", { name: "Search workspaces" }), {
+      target: { value: "#zz" },
+    });
+    expect(screen.getByText('No matches for "#zz"')).toBeInTheDocument();
+    expect(screen.getByText("Nothing in this category — clear the search to see everything.")).toBeInTheDocument();
+  });
+
+  it("shows a workspace-needed empty-state message for the ! scripts prefix without an active workspace", () => {
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    fireEvent.change(screen.getByRole("combobox", { name: "Search workspaces" }), {
+      target: { value: "!" },
+    });
+    expect(screen.getByText('No matches for "!"')).toBeInTheDocument();
+    expect(screen.getByText("This category needs an open workspace.")).toBeInTheDocument();
+  });
+
+  it("shows a legend of the prefix modes, always available even without a query", () => {
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    const legend = within(screen.getByRole("group", { name: "Search prefixes" }));
+    expect(legend.getByText("Actions")).toBeInTheDocument();
+    expect(legend.getByText("Projects")).toBeInTheDocument();
+    expect(legend.getByText("Files")).toBeInTheDocument();
+    expect(legend.getByText("Scripts")).toBeInTheDocument();
   });
 
   it("collapses the combobox and clears aria-activedescendant when there are no results", () => {
@@ -597,7 +635,7 @@ describe("CommandPalette", () => {
 
   it("shows the Actions group with Open Settings and Show Keyboard Shortcuts", () => {
     render(<CommandPalette {...DEFAULT_PROPS} />);
-    expect(screen.getByText("Actions")).toBeInTheDocument();
+    expect(within(screen.getByRole("listbox")).getByText("Actions")).toBeInTheDocument();
     expect(screen.getByText("Open Settings")).toBeInTheDocument();
     expect(screen.getByText("Show Keyboard Shortcuts")).toBeInTheDocument();
   });
@@ -1072,13 +1110,13 @@ describe("CommandPalette", () => {
     it("does not show a Projects section when onOpenProject is not provided", () => {
       mockProjectsState.projects = [{ id: "p1", name: "Atelier" }];
       render(<CommandPalette {...DEFAULT_PROPS} />);
-      expect(screen.queryByText("Projects")).not.toBeInTheDocument();
+      expect(within(screen.getByRole("listbox")).queryByText("Projects")).not.toBeInTheDocument();
     });
 
     it("shows a Projects section with each project when onOpenProject is provided", () => {
       mockProjectsState.projects = [{ id: "p1", name: "Atelier" }, { id: "p2", name: "Other" }];
       render(<CommandPalette {...DEFAULT_PROPS} onOpenProject={vi.fn()} />);
-      expect(screen.getByText("Projects")).toBeInTheDocument();
+      expect(within(screen.getByRole("listbox")).getByText("Projects")).toBeInTheDocument();
       expect(screen.getByText("Atelier")).toBeInTheDocument();
       expect(screen.getByText("Other")).toBeInTheDocument();
     });
@@ -1102,7 +1140,7 @@ describe("CommandPalette", () => {
       expect(screen.getByRole("option", { name: /frontend/i })).toBeInTheDocument();
       expect(screen.queryByRole("option", { name: /backend/i })).not.toBeInTheDocument();
       expect(screen.queryByText("Alpha")).not.toBeInTheDocument();
-      expect(screen.queryByText("Actions")).not.toBeInTheDocument();
+      expect(within(screen.getByRole("listbox")).queryByText("Actions")).not.toBeInTheDocument();
     });
   });
 
@@ -1207,12 +1245,15 @@ describe("CommandPalette", () => {
       expect(DEFAULT_PROPS.onClose).toHaveBeenCalledTimes(1);
     });
 
-    it("shows no file items without an active workspace", () => {
+    it("shows no file items without an active workspace, and does not enter files mode", () => {
       render(<CommandPalette {...DEFAULT_PROPS} />);
       fireEvent.change(screen.getByRole("combobox", { name: "Search workspaces" }), {
         target: { value: "/" },
       });
-      expect(screen.queryByText("Files")).not.toBeInTheDocument();
+      expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+      const filesHint = within(screen.getByRole("group", { name: "Search prefixes" })).getByText("Files");
+      expect(filesHint.className).not.toContain("text-foreground");
+      expect(filesHint.className).toContain("text-faint-foreground");
     });
 
     it("does not hijack folder-path search when there is no active workspace to show files for", () => {

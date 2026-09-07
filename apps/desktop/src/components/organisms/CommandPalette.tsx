@@ -33,6 +33,7 @@ import { CommandPaletteSectionHeader } from "@/components/molecules/CommandPalet
 import { CommandPaletteOptionRow } from "@/components/molecules/CommandPaletteOptionRow";
 import { CommandPaletteDivider } from "@/components/molecules/CommandPaletteDivider";
 import { CommandPaletteMruItem, type MruItem } from "@/components/molecules/CommandPaletteMruItem";
+import { CommandPaletteModeLegend } from "@/components/molecules/CommandPaletteModeLegend";
 import { Dialog, DialogOverlay, DialogPortal, DialogTitle } from "@/components/ui/dialog";
 import { useWorkspaces, useSessionStatusMap, useOpenWorkspaceIds, type Workspace } from "@/store/workspaces";
 import { useSessionMru } from "@/store/sessionMru";
@@ -52,6 +53,7 @@ import { useConfirm } from "@/lib/useConfirm";
 import { SETTINGS_TABS } from "@/lib/settingsTabs";
 import { reopenSnapshot } from "@/lib/useRecentHistory";
 import type { AgentId } from "@/lib/agents";
+import { PREFIX_MODES, type PrefixMode } from "@/lib/commandPalettePrefixModes";
 import type { LucideIcon } from "lucide-react";
 
 type Props = {
@@ -104,11 +106,6 @@ function statusPrefixMatch(status: SessionStatus, query: string): boolean {
   const q = query.trim().toLowerCase();
   return q.length > 0 && status.startsWith(q);
 }
-
-// Raycast-style prefixes: the first character of the query switches the
-// palette into a single-category mode instead of the default mixed view.
-type PrefixMode = "actions" | "projects" | "files" | "scripts" | null;
-const PREFIX_MODES: Record<string, PrefixMode> = { ">": "actions", "#": "projects", "/": "files", "!": "scripts" };
 
 // Cumulative start index of each group within the flat keyboard-nav space,
 // derived from group sizes so adding/removing a group can't desync the
@@ -729,6 +726,12 @@ export function CommandPalette({
   }
 
   const isEmpty = items.length === 0;
+  const emptyStateDescription =
+    (prefixMode === "files" || prefixMode === "scripts") && !activeWorkspace
+      ? "This category needs an open workspace."
+      : prefixMode
+      ? "Nothing in this category — clear the search to see everything."
+      : "Try a different search, or clear it.";
 
   return (
     <>
@@ -768,7 +771,12 @@ export function CommandPalette({
 
           {/* Results */}
           {isEmpty ? (
-            <EmptyState title={`No matches for "${query.trim()}"`} className="px-4 py-6 text-center" />
+            <EmptyState
+              title={`No matches for "${query.trim()}"`}
+              description={emptyStateDescription}
+              action={{ label: "Clear search", onClick: () => { setQuery(""); inputRef.current?.focus(); } }}
+              className="px-4 py-6 text-center"
+            />
           ) : (
             <ul ref={listRef} id="command-palette-list" className="max-h-[min(24rem,60vh)] overflow-y-auto overscroll-contain scroll-py-2 py-2" role="listbox" aria-label="Results">
               {(() => {
@@ -798,6 +806,8 @@ export function CommandPalette({
               })()}
             </ul>
           )}
+
+          <CommandPaletteModeLegend activeMode={prefixMode} workspaceAvailable={!!activeWorkspace} />
         </DialogPrimitive.Content>
       </DialogPortal>
     </Dialog>
