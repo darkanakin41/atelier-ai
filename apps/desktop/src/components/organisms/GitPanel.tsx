@@ -61,7 +61,14 @@ export function GitPanel({ folder, remoteHost }: Props) {
     );
   }
 
-  if (info === null) return null;
+  if (info === null) {
+    return (
+      <div className="flex flex-1 flex-col">
+        <ConsoleCardHeader label="Git" />
+        <AsyncStatusIndicator status="loading" />
+      </div>
+    );
+  }
 
   if (!info.isRepo) {
     return (
