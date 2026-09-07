@@ -98,7 +98,7 @@ function makeSession(overrides?: Partial<Session>): Session {
   return { sessionId: "s1", kind: "agent", status: "working", ...overrides };
 }
 
-// Reset/Export/Split-down/Flag/Mute/Handoff-note now live inside the header's
+// Reset/Export/Flag/Mute/Handoff-note live inside the header's
 // overflow menu — open it before interacting with any of them.
 function openOverflow() {
   fireEvent.click(screen.getByRole("button", { name: "More actions" }));
@@ -391,10 +391,14 @@ describe("SessionPane header controls", () => {
     const onSplit = vi.fn();
     render(<SessionPane {...baseProps} onSplit={onSplit} session={makeSession()} />);
     fireEvent.click(screen.getByRole("button", { name: "Split right" }));
-    expect(onSplit).toHaveBeenCalledWith("horizontal");
+    fireEvent.click(screen.getByRole("button", { name: "Split down" }));
+    expect(onSplit.mock.calls).toEqual([["horizontal"], ["vertical"]]);
+  });
+
+  it("does not duplicate split down inside the overflow menu, since it's already a header button", () => {
+    render(<SessionPane {...baseProps} session={makeSession()} />);
     openOverflow();
-    fireEvent.click(screen.getByRole("button", { name: /split down/i }));
-    expect(onSplit).toHaveBeenCalledWith("vertical");
+    expect(screen.getAllByRole("button", { name: /split down/i })).toHaveLength(1);
   });
 
   it("close button closes immediately without a dialog when idle", () => {
@@ -927,17 +931,19 @@ describe("SessionPane header roving tabindex", () => {
     return {
       grip: screen.getByRole("button", { name: "Drag to reorder pane" }),
       split: screen.getByRole("button", { name: "Split right" }),
+      splitDown: screen.getByRole("button", { name: "Split down" }),
       fullscreen: screen.getByRole("button", { name: "Fullscreen" }),
       close: screen.getByRole("button", { name: "Close session" }),
       more: screen.getByRole("button", { name: "More actions" }),
     };
   }
 
-  it("only the drag handle is a tab stop initially; the other four controls are reachable via arrow keys, not Tab", () => {
+  it("only the drag handle is a tab stop initially; the other five controls are reachable via arrow keys, not Tab", () => {
     render(<SessionPane {...baseProps} session={makeSession()} />);
-    const { grip, split, fullscreen, close, more } = headerButtons();
+    const { grip, split, splitDown, fullscreen, close, more } = headerButtons();
     expect(grip).toHaveAttribute("tabIndex", "0");
     expect(split).toHaveAttribute("tabIndex", "-1");
+    expect(splitDown).toHaveAttribute("tabIndex", "-1");
     expect(fullscreen).toHaveAttribute("tabIndex", "-1");
     expect(close).toHaveAttribute("tabIndex", "-1");
     expect(more).toHaveAttribute("tabIndex", "-1");
@@ -1007,11 +1013,11 @@ describe("SessionPane header roving tabindex", () => {
 
   it("ArrowLeft moves the roving tab stop to the previous control from a middle index", () => {
     render(<SessionPane {...baseProps} session={makeSession()} />);
-    const { split, fullscreen } = headerButtons();
+    const { splitDown, fullscreen } = headerButtons();
     fullscreen.focus();
     fireEvent.keyDown(fullscreen, { key: "ArrowLeft" });
-    expect(document.activeElement).toBe(split);
-    expect(split).toHaveAttribute("tabIndex", "0");
+    expect(document.activeElement).toBe(splitDown);
+    expect(splitDown).toHaveAttribute("tabIndex", "0");
     expect(fullscreen).toHaveAttribute("tabIndex", "-1");
   });
 

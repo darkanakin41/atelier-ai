@@ -106,11 +106,11 @@ export const SessionPane = memo(function SessionPane({
   onShellReady,
   onFirstSubmit,
 }: Props) {
-  // Roving tabindex across the header's 5 controls (drag handle, split,
-  // fullscreen, close, more actions) so Tab reaches the header as a single
-  // stop while Left/Right arrow keys move within it — the header never
-  // becomes 5 separate tab stops competing with the embedded terminal.
-  const HEADER_CONTROL_COUNT = 5;
+  // Roving tabindex across the header's 6 controls (drag handle, split right,
+  // split down, fullscreen, close, more actions) so Tab reaches the header as
+  // a single stop while Left/Right arrow keys move within it — the header
+  // never becomes 6 separate tab stops competing with the embedded terminal.
+  const HEADER_CONTROL_COUNT = 6;
   const headerControlRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const [rovingHeaderIndex, setRovingHeaderIndex] = useState(0);
   // Stable per-index setters (rather than a fresh closure per render) so React
@@ -409,9 +409,10 @@ export const SessionPane = memo(function SessionPane({
           </Tooltip>
         )}
 
-        {/* Only the 3 actions used mid-flow stay always-visible; everything
-            else lives in the overflow menu below so the header never
-            reflows as a pane resizes. */}
+        {/* Split right and split down are the same action in a different
+            direction, so both stay always-visible at the same interaction
+            level; only the less-frequent actions live in the overflow menu
+            below so the always-visible cluster stays small as a pane resizes. */}
         <Tooltip>
           <TooltipTrigger asChild>
             <IconButton
@@ -428,11 +429,23 @@ export const SessionPane = memo(function SessionPane({
         <Tooltip>
           <TooltipTrigger asChild>
             <IconButton
+              icon={SplitSquareVertical}
+              label="Split down"
+              size="sm"
+              onClick={(e) => { e.stopPropagation(); onSplit("vertical"); }}
+              {...rovingTabProps(2)}
+            />
+          </TooltipTrigger>
+          <TooltipContent>Split down</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <IconButton
               icon={isFullscreen ? Minimize2 : Maximize2}
               label={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
               size="sm"
               onClick={(e) => { e.stopPropagation(); onToggleFullscreen(); }}
-              {...rovingTabProps(2)}
+              {...rovingTabProps(3)}
             />
           </TooltipTrigger>
           <TooltipContent>{isFullscreen ? "Exit fullscreen" : "Fullscreen"}</TooltipContent>
@@ -445,7 +458,7 @@ export const SessionPane = memo(function SessionPane({
               size="sm"
               onClick={(e) => { e.stopPropagation(); requestClose(session.status, onClose); }}
               className="hover:bg-destructive/15 hover:text-destructive"
-              {...rovingTabProps(3)}
+              {...rovingTabProps(4)}
             />
           </TooltipTrigger>
           <TooltipContent>Close session</TooltipContent>
@@ -461,18 +474,13 @@ export const SessionPane = memo(function SessionPane({
                   label="More actions"
                   size="sm"
                   onClick={(e) => e.stopPropagation()}
-                  {...rovingTabProps(4)}
+                  {...rovingTabProps(5)}
                 />
               </PopoverTrigger>
             </TooltipTrigger>
             <TooltipContent>More actions</TooltipContent>
           </Tooltip>
           <PopoverContent onClick={(e) => e.stopPropagation()} className="w-44 p-1" align="end">
-            <OverflowMenuItem
-              icon={SplitSquareVertical}
-              label="Split down"
-              onClick={() => { setOverflowOpen(false); onSplit("vertical"); }}
-            />
             {session.kind !== "file" && (
               <>
                 <OverflowMenuItem
