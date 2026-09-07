@@ -214,7 +214,8 @@ export function SettingsScreen({
 
                   <ToggleRow
                     id="settings-screen-reader-mode"
-                    label="Screen reader mode"
+                    label="Terminal screen-reader output"
+                    helper="Optimizes terminal rendering for assistive tech. Doesn't affect the rest of the app."
                     checked={settings.screenReaderMode}
                     onChange={(v) => settings.update({ screenReaderMode: v })}
                   />
@@ -285,17 +286,13 @@ export function SettingsScreen({
 
                 <section className="flex flex-col gap-5 border-t border-border/40 pt-6">
                   <SettingsSectionHeader title="Privacy" scope="machine" />
-                  <div className="flex flex-col gap-1.5">
-                    <ToggleRow
-                      id="settings-telemetry"
-                      label="Send crash & error reports to Sentry"
-                      checked={settings.telemetryEnabled}
-                      onChange={(v) => settings.update({ telemetryEnabled: v })}
-                    />
-                    <p className="font-mono text-micro text-subtle-foreground">
-                      Applies immediately in the app; native crash reporting needs a restart to pick up changes.
-                    </p>
-                  </div>
+                  <ToggleRow
+                    id="settings-telemetry"
+                    label="Send crash & error reports to Sentry"
+                    helper="Applies immediately in the app; native crash reporting needs a restart to pick up changes."
+                    checked={settings.telemetryEnabled}
+                    onChange={(v) => settings.update({ telemetryEnabled: v })}
+                  />
                 </section>
               </TabsContent>
 
