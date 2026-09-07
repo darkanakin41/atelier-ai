@@ -1,3 +1,13 @@
+## [2.41.19](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.18...v2.41.19) (2026-09-07)
+
+### Bug Fixes
+
+* **desktop:** surface no-agent-installed hint on first run ([4c94bd4](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/4c94bd45e290ca45f7580809320acd1cc75add8d))
+
+### Documentation
+
+* **changelog:** sync v2.41.18 [skip ci] ([67a1c9c](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/67a1c9c6eb49821586c0753bcfd7e3ef6b52395f))
+
 ## [2.41.18](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.17...v2.41.18) (2026-09-07)
 
 ### Bug Fixes
