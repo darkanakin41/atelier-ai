@@ -1,3 +1,13 @@
+## [2.41.21](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.20...v2.41.21) (2026-09-07)
+
+### Bug Fixes
+
+* **desktop:** show loading state in Git panel instead of blank rectangle ([b1237f9](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/b1237f9aece508cfdeb5eb9f991513b075984895))
+
+### Documentation
+
+* **changelog:** sync v2.41.20 [skip ci] ([44af1e4](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/44af1e42ae7655bf775f3c686e0524dda25ca84f))
+
 ## [2.41.20](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.19...v2.41.20) (2026-09-07)
 
 ### Bug Fixes
