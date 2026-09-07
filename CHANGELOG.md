@@ -1,3 +1,14 @@
+## [2.41.22](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.21...v2.41.22) (2026-09-07)
+
+### Bug Fixes
+
+* **desktop:** explain why git affordances are absent on remote projects ([932c38c](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/932c38c47a575707ee7f8daf3ab50c76dc53c312))
+* **desktop:** show effective-value source for launch options ([370f20e](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/370f20e195732b755ddef0b032bc335bc04fcf61))
+
+### Documentation
+
+* **changelog:** sync v2.41.21 [skip ci] ([da25dbd](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/da25dbd4f3d9d93262ff991ade6fdae9dc8d1f02))
+
 ## [2.41.21](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.20...v2.41.21) (2026-09-07)
 
 ### Bug Fixes
