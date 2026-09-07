@@ -131,6 +131,10 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
   // first PTY byte; show a placeholder until the first output or the process exits.
   const [connecting, setConnecting] = useState(!!remoteHost);
   const [paneTooSmall, setPaneTooSmall] = useState(false);
+  // True once this pane has lost (or never got) its WebGL context — e.g. evicted
+  // by RendererPool's cap (#495) or a GPU context loss — and is running on
+  // xterm's slower DOM renderer instead.
+  const [usingFallbackRenderer, setUsingFallbackRenderer] = useState(false);
   const startedAtRef = useRef(Date.now());
   const firstSubmitFiredRef = useRef(false);
   const turnPendingRef = useRef(false);
@@ -275,16 +279,26 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
         if (webglAddon) return;
         const addon = attachWebglRenderer(term);
         webglAddon = addon;
+        setUsingFallbackRenderer(!addon);
         // On context loss the addon self-disposes; clear our ref so the next
         // acquire (a later show/focus) re-attaches instead of staying on DOM.
-        addon?.onContextLoss(() => { if (webglAddon === addon) webglAddon = null; });
+        addon?.onContextLoss(() => {
+          if (webglAddon === addon) {
+            webglAddon = null;
+            setUsingFallbackRenderer(true);
+          }
+        });
         // fit() no-ops when rows/cols haven't changed (the common case on a
         // workspace switch), so it won't repaint a WebGL context whose first
         // frame attached stale/torn. Force the repaint directly instead of
         // waiting for an unrelated resize to force a refit.
         if (addon) term.refresh(0, term.rows - 1);
       },
-      onEvict: () => { webglAddon?.dispose(); webglAddon = null; },
+      onEvict: () => {
+        webglAddon?.dispose();
+        webglAddon = null;
+        setUsingFallbackRenderer(true);
+      },
     });
 
     term.open(containerRef.current);
@@ -480,8 +494,16 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
   // Acquire a WebGL renderer while visible; release it (→ DOM fallback) when
   // hidden, so background workspaces/panes don't hold live GL contexts.
   useEffect(() => {
-    if (visible) rendererPool.acquire(ptyId);
-    else rendererPool.release(ptyId);
+    if (visible) {
+      rendererPool.acquire(ptyId);
+    } else {
+      rendererPool.release(ptyId);
+      // Hiding always evicts (a hidden pane holds no context by design), which
+      // would otherwise leave the fallback flag set from the eviction it just
+      // triggered — flashing the indicator on the next show before the acquire
+      // effect below has a chance to re-attach and clear it.
+      setUsingFallbackRenderer(false);
+    }
   }, [visible, ptyId]);
 
   usePtySession(ptyId, xtermRef, {
@@ -603,6 +625,12 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
           <span className="font-mono text-xs tracking-wide text-subtle-foreground">
             Pane too small to render reliably — resize for more room
           </span>
+        </div>
+      )}
+
+      {visible && usingFallbackRenderer && (
+        <div className="pointer-events-none absolute bottom-2 right-2 z-20">
+          <StatusDot tone="amber" label="Fallback renderer — this pane isn't using WebGL" />
         </div>
       )}
 
