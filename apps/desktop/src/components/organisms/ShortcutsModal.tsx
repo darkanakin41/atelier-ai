@@ -50,7 +50,7 @@ const GROUPS: Group[] = [
     shortcuts: [
       { keys: ["Ctrl", "F"], description: "Search terminal output" },
       { keys: ["Shift", "Enter"], description: "Insert line break (don't submit)" },
-      { keys: ["Ctrl", "V"], description: "Paste image into the agent" },
+      { keys: ["Ctrl", "V"], description: "Paste image into the agent (experimental — may not attach)" },
       { keys: ["Ctrl", "Shift", "Space"], description: "Enter copy mode" },
     ],
   },

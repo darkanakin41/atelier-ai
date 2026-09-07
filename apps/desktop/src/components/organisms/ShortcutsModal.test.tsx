@@ -14,7 +14,9 @@ describe("ShortcutsModal", () => {
     render(<ShortcutsModal open onClose={() => {}} />);
     expect(screen.getByText("Enter copy mode")).toBeInTheDocument();
     expect(screen.getByText("Insert line break (don't submit)")).toBeInTheDocument();
-    expect(screen.getByText("Paste image into the agent")).toBeInTheDocument();
+    expect(
+      screen.getByText("Paste image into the agent (experimental — may not attach)")
+    ).toBeInTheDocument();
     expect(screen.getByText("Yank selection to clipboard")).toBeInTheDocument();
     expect(screen.getByText("Space")).toBeInTheDocument(); // Ctrl+Shift+Space key chip
   });
@@ -53,6 +55,12 @@ describe("ShortcutsModal", () => {
   it("lists the fuzzy file-open shortcut (#291)", () => {
     render(<ShortcutsModal open onClose={() => {}} />);
     expect(screen.getByText("Fuzzy file open")).toBeInTheDocument();
+  });
+
+  it("marks the Ctrl+V image paste shortcut as experimental (#476)", () => {
+    render(<ShortcutsModal open onClose={() => {}} />);
+    expect(screen.queryByText("Paste image into the agent")).not.toBeInTheDocument();
+    expect(screen.getByText(/Paste image into the agent \(experimental/)).toBeInTheDocument();
   });
 
   it("renders nothing when closed", () => {
