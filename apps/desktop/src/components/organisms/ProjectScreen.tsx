@@ -547,12 +547,17 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
               size="sm"
               disabled={workspaces.length > 0}
               onClick={() => void handleDelete()}
-              title={workspaces.length > 0 ? "Move or delete this project's workspaces first" : undefined}
+              aria-describedby={workspaces.length > 0 ? "delete-project-hint" : undefined}
               className="w-fit gap-1.5 text-destructive hover:text-destructive"
             >
               <Trash2 className="size-3.5" />
               Delete project
             </Button>
+            {workspaces.length > 0 && (
+              <p id="delete-project-hint" className="font-mono text-micro text-muted-foreground">
+                Move or delete this project's workspaces first
+              </p>
+            )}
           </div>
         </div>
       </ConsoleCard>
