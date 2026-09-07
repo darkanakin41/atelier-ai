@@ -1,3 +1,13 @@
+## [2.41.23](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.22...v2.41.23) (2026-09-07)
+
+### Bug Fixes
+
+* **a11y:** relabel screen-reader toggle to its actual terminal-only scope ([cdcb99b](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/cdcb99bfca1d9233a525d61affd4089e04332efa))
+
+### Documentation
+
+* **changelog:** sync v2.41.22 [skip ci] ([8476874](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/8476874a599d9055fef0322cd3a7879d56284f4c))
+
 ## [2.41.22](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.21...v2.41.22) (2026-09-07)
 
 ### Bug Fixes
