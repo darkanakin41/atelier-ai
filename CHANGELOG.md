@@ -1,3 +1,13 @@
+## [2.41.16](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.15...v2.41.16) (2026-09-07)
+
+### Bug Fixes
+
+* **desktop:** restore missing pageTitle field in preview grab test fixture ([b2060c4](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/b2060c456c8db008e2befd1a7fdda72b82dcf295))
+
+### Documentation
+
+* **changelog:** sync v2.41.15 [skip ci] ([60e4f01](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/60e4f01351584aab616d21c8591779fe0526d3ed))
+
 ## [2.41.15](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.14...v2.41.15) (2026-09-07)
 
 ### Bug Fixes
