@@ -133,13 +133,20 @@ describe("SettingsScreen — existing settings", () => {
   it("reflects settings.screenReaderMode", () => {
     setupSettings(14, "atelier-dark", false, undefined, undefined, true);
     renderSettings();
-    expect(screen.getByLabelText("Screen reader mode")).toBeChecked();
+    expect(screen.getByLabelText("Terminal screen-reader output")).toBeChecked();
+  });
+
+  it("explains the screen reader toggle is terminal-only, not app-wide", () => {
+    renderSettings();
+    expect(
+      screen.getByText("Optimizes terminal rendering for assistive tech. Doesn't affect the rest of the app."),
+    ).toBeInTheDocument();
   });
 
   it("calls update when the screen reader mode toggle is clicked", async () => {
     const user = userEvent.setup();
     renderSettings();
-    await user.click(screen.getByLabelText("Screen reader mode"));
+    await user.click(screen.getByLabelText("Terminal screen-reader output"));
     expect(mockUpdate).toHaveBeenCalledWith({ screenReaderMode: true });
   });
 
@@ -147,7 +154,7 @@ describe("SettingsScreen — existing settings", () => {
     setupSettings(14, "atelier-dark", false, undefined, undefined, true);
     const user = userEvent.setup();
     renderSettings();
-    await user.click(screen.getByLabelText("Screen reader mode"));
+    await user.click(screen.getByLabelText("Terminal screen-reader output"));
     expect(mockUpdate).toHaveBeenCalledWith({ screenReaderMode: false });
   });
 
