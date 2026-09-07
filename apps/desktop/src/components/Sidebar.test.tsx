@@ -537,7 +537,7 @@ describe("Sidebar (expanded) grouping", () => {
     expect(document.getElementById(panelId!)).not.toBeInTheDocument();
   });
 
-  it("keeps the project grouping intact and dims non-matching rows when the filter box has text", () => {
+  it("keeps the project grouping intact and hides non-matching rows when the filter box has text", () => {
     mockProjects = [{ id: "p1", name: "Group One" }];
     mockWorkspaces = [
       makeWorkspace({ id: "ws-1", name: "Alpha", folder: "/home/me/alpha", projectId: "p1" }),
@@ -552,8 +552,8 @@ describe("Sidebar (expanded) grouping", () => {
 
     // Group header stays — grouping is never flattened while filtering.
     expect(screen.getByText("Group One")).toBeInTheDocument();
-    expect(propsForWorkspace("ws-1")?.dimmed).toBe(false);
-    expect(propsForWorkspace("ws-2")?.dimmed).toBe(true);
+    expect(propsForWorkspace("ws-1")).toBeTruthy();
+    expect(propsForWorkspace("ws-2")).toBeFalsy();
   });
 
   it("matches on folder as well as name", () => {
@@ -561,7 +561,7 @@ describe("Sidebar (expanded) grouping", () => {
     render(<Sidebar {...EXPANDED_PROPS} />);
     rowProps.length = 0;
     fireEvent.change(screen.getByLabelText("Filter workspaces"), { target: { value: "special-folder" } });
-    expect(propsForWorkspace("ws-1")?.dimmed).toBe(false);
+    expect(propsForWorkspace("ws-1")).toBeTruthy();
   });
 
   it("matches on the workspace's project name", () => {
@@ -570,7 +570,7 @@ describe("Sidebar (expanded) grouping", () => {
     render(<Sidebar {...EXPANDED_PROPS} />);
     rowProps.length = 0;
     fireEvent.change(screen.getByLabelText("Filter workspaces"), { target: { value: "special project" } });
-    expect(propsForWorkspace("ws-1")?.dimmed).toBe(false);
+    expect(propsForWorkspace("ws-1")).toBeTruthy();
   });
 
   it("force-expands a collapsed group that contains a match while filtering", () => {
@@ -631,8 +631,68 @@ describe("Sidebar (expanded) grouping", () => {
     fireEvent.change(screen.getByLabelText("Filter workspaces"), { target: { value: "alpha" } });
 
     expect(screen.queryByText("No matches.")).not.toBeInTheDocument();
-    expect(propsForWorkspace("ws-pinned")?.dimmed).toBe(false);
-    expect(propsForWorkspace("ws-grouped")?.dimmed).toBe(true);
+    expect(propsForWorkspace("ws-pinned")).toBeTruthy();
+    expect(propsForWorkspace("ws-grouped")).toBeFalsy();
+  });
+
+  it("does not show a clear button or match count while the filter is empty", () => {
+    mockWorkspaces = [makeWorkspace({ id: "ws-1", name: "Alpha", folder: "/home/me/alpha" })];
+    render(<Sidebar {...EXPANDED_PROPS} />);
+    expect(screen.queryByLabelText("Clear filter")).not.toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
+  it("shows a clear button and a match count once the filter has text, and the button clears it and refocuses the input", () => {
+    mockWorkspaces = [
+      makeWorkspace({ id: "ws-1", name: "Alpha", folder: "/home/me/alpha" }),
+      makeWorkspace({ id: "ws-2", name: "Beta", folder: "/home/me/beta" }),
+    ];
+    render(<Sidebar {...EXPANDED_PROPS} />);
+    const input = screen.getByLabelText("Filter workspaces");
+    fireEvent.change(input, { target: { value: "alpha" } });
+
+    expect(screen.getByRole("status")).toHaveTextContent("1");
+    const clearButton = screen.getByLabelText("Clear filter");
+    expect(clearButton).toBeInTheDocument();
+
+    fireEvent.click(clearButton);
+    expect(input).toHaveValue("");
+    expect(screen.queryByLabelText("Clear filter")).not.toBeInTheDocument();
+    expect(input).toHaveFocus();
+  });
+
+  it("shows a zero match count when the filter matches nothing", () => {
+    mockWorkspaces = [makeWorkspace({ id: "ws-1", name: "Alpha", folder: "/home/me/alpha" })];
+    render(<Sidebar {...EXPANDED_PROPS} />);
+    fireEvent.change(screen.getByLabelText("Filter workspaces"), { target: { value: "zzz-no-match" } });
+
+    expect(screen.getByText("No matches.")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("0");
+  });
+
+  it("updates a group's header count to the filtered count, not the group's full size", () => {
+    mockProjects = [{ id: "p1", name: "Group One" }];
+    mockWorkspaces = [
+      makeWorkspace({ id: "ws-1", name: "Alpha", folder: "/home/me/alpha", projectId: "p1" }),
+      makeWorkspace({ id: "ws-2", name: "Beta", folder: "/home/me/beta", projectId: "p1" }),
+    ];
+    const { container } = render(<Sidebar {...EXPANDED_PROPS} />);
+    fireEvent.change(screen.getByLabelText("Filter workspaces"), { target: { value: "alpha" } });
+
+    const groupHeader = container.querySelector('[data-group-key="p1"]');
+    expect(groupHeader).toHaveTextContent("Group One1");
+    expect(groupHeader).not.toHaveTextContent("Group One2");
+  });
+
+  it("clears the filter when Escape is pressed in the filter input", () => {
+    mockWorkspaces = [makeWorkspace({ id: "ws-1", name: "Alpha", folder: "/home/me/alpha" })];
+    render(<Sidebar {...EXPANDED_PROPS} />);
+    const input = screen.getByLabelText("Filter workspaces");
+    fireEvent.change(input, { target: { value: "alpha" } });
+    expect(input).toHaveValue("alpha");
+
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(input).toHaveValue("");
   });
 
   it("renders the filter box even with 3 or fewer workspaces", () => {
@@ -655,6 +715,16 @@ describe("Sidebar (expanded) grouping", () => {
     render(<Sidebar {...EXPANDED_PROPS} />);
     fireEvent.click(screen.getByText("New workspace"));
     expect(DEFAULT_PROPS.onOpenProject).toHaveBeenCalledWith("p2");
+  });
+
+  it("hides an empty project group's New workspace affordance while filtering", () => {
+    mockProjects = [{ id: "p1", name: "Has Workspace" }, { id: "p2", name: "Empty Project" }];
+    mockWorkspaces = [makeWorkspace({ id: "ws-1", name: "Alpha", folder: "/home/me/alpha", projectId: "p1" })];
+    render(<Sidebar {...EXPANDED_PROPS} />);
+    fireEvent.change(screen.getByLabelText("Filter workspaces"), { target: { value: "alpha" } });
+
+    expect(screen.getByText("Empty Project")).toBeInTheDocument();
+    expect(screen.queryByText("New workspace")).not.toBeInTheDocument();
   });
 
   it("shows a freshly created project's empty group instead of the blanket empty state, even with zero workspaces anywhere", () => {
