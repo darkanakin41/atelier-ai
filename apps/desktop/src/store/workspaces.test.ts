@@ -4324,7 +4324,7 @@ describe("preview actions", () => {
       expect(mockToast).toHaveBeenCalledOnce();
       const [msg, opts] = mockToast.mock.calls[0];
       expect(msg).toContain("Dev server detected");
-      expect(opts.action.label).toBe("Open preview");
+      expect(opts.action.label).toBe("Open browser");
     });
 
     it("is a no-op when the same URL is already detected (no duplicate toast)", () => {
@@ -4333,14 +4333,14 @@ describe("preview actions", () => {
       expect(mockToast).toHaveBeenCalledOnce();
     });
 
-    it("dismisses the toast when Open preview is clicked", () => {
+    it("dismisses the toast when Open browser is clicked", () => {
       useWorkspaces.getState().setDetectedPreviewUrl("ws-1", "http://localhost:5173");
       const [, opts] = mockToast.mock.calls[0];
       opts.action.onClick();
       expect(mockToast.dismiss).toHaveBeenCalledWith("toast-id-1");
     });
 
-    it("reveals the panel on the preview tab when Open preview is clicked, so a collapsed panel opens directly to it (#403)", () => {
+    it("reveals the panel on the preview tab when Open browser is clicked, so a collapsed panel opens directly to it (#403)", () => {
       useWorkspaces.getState().setDetectedPreviewUrl("ws-1", "http://localhost:5173");
       const [, opts] = mockToast.mock.calls[0];
       opts.action.onClick();

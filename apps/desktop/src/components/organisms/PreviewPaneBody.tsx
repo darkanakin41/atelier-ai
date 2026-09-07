@@ -206,7 +206,7 @@ export function PreviewPaneBody({ paneId, workspaceId, folder, url, detectedUrl,
               type="button"
               onClick={reload}
               className={cn(ICON_HIT, "text-subtle-foreground transition-colors hover:text-foreground")}
-              aria-label="Reload preview"
+              aria-label="Reload browser"
             >
               <span className="text-micro">⟳</span>
             </button>
@@ -217,7 +217,7 @@ export function PreviewPaneBody({ paneId, workspaceId, folder, url, detectedUrl,
           key={url ?? ""}
           ref={inputRef}
           id={`preview-url-${paneId}`}
-          aria-label="Preview URL"
+          aria-label="Browser URL"
           defaultValue={url ?? detectedUrl ?? ""}
           placeholder="http://localhost:3000"
           onKeyDown={(e) => { if (e.key === "Enter") handleNavigate(); }}

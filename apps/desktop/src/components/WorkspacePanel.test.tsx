@@ -153,7 +153,7 @@ const { capturedPreviewPaneBodyProps } = vi.hoisted(() => ({
 vi.mock("@/components/organisms/PreviewPaneBody", () => ({
   PreviewPaneBody: (props: Record<string, unknown>) => {
     capturedPreviewPaneBodyProps.current = props;
-    return <input aria-label="Preview URL" defaultValue="" />;
+    return <input aria-label="Browser URL" defaultValue="" />;
   },
 }));
 
@@ -1858,7 +1858,7 @@ describe("WorkspacePanel preview tab", () => {
   it("renders a preview tab that shows PreviewPaneBody", () => {
     renderPanel();
     fireEvent.click(screen.getByRole("tab", { name: /browser/i }));
-    expect(screen.getByRole("textbox", { name: /preview url/i })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: /browser url/i })).toBeInTheDocument();
   });
 
   it("shows the preview tab when panelActiveTabByWorkspace is set directly to 'preview' (#403)", () => {
@@ -1867,7 +1867,7 @@ describe("WorkspacePanel preview tab", () => {
     // PreviewPaneBody is always mounted (Task 13) so its unmount cleanup never
     // closes the floating preview window on tab switch — assert visibility via
     // the wrapper's `hidden` class rather than presence in the DOM.
-    const wrapper = screen.getByRole("textbox", { name: /preview url/i }).parentElement;
+    const wrapper = screen.getByRole("textbox", { name: /browser url/i }).parentElement;
     expect(wrapper).toHaveClass("hidden");
 
     // Mirrors what revealWorkspacePanelTab (Globe button, dev-server-detected

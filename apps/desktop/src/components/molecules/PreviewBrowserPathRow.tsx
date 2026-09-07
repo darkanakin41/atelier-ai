@@ -23,7 +23,7 @@ export function PreviewBrowserPathRow({ value, onChange }: Props) {
 
   return (
     <div className="flex flex-col gap-2">
-      <Eyebrow as="span" tone="field">Preview browser executable</Eyebrow>
+      <Eyebrow as="span" tone="field">Browser executable</Eyebrow>
       <div className="flex items-center gap-1.5">
         <span
           title={value}
@@ -50,8 +50,8 @@ export function PreviewBrowserPathRow({ value, onChange }: Props) {
         </Button>
       </div>
       <p className="font-mono text-micro text-subtle-foreground">
-        Overrides automatic browser detection used by the preview pane. Takes effect the next
-        time the preview browser starts (existing sessions keep the browser already launched).
+        Overrides automatic browser detection used by the browser pane. Takes effect the next
+        time a browser is launched (existing sessions keep the browser already launched).
       </p>
     </div>
   );

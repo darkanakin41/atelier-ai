@@ -244,7 +244,7 @@ export function SettingsScreen({
                 </section>
 
                 <section className="flex flex-col gap-5 border-t border-border/40 pt-6">
-                  <SettingsSectionHeader title="Preview" scope="machine" />
+                  <SettingsSectionHeader title="Browser" scope="machine" />
                   <PreviewBrowserPathRow
                     value={settings.previewBrowserPath}
                     onChange={(v) => settings.update({ previewBrowserPath: v })}
