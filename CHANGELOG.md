@@ -1,3 +1,13 @@
+## [2.41.15](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.14...v2.41.15) (2026-09-07)
+
+### Bug Fixes
+
+* **security:** set a restrictive CSP and narrow the HTTP capability allowlist ([901ec28](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/901ec28cd04200cb5a14aeaeab83e77e8d6d4439))
+
+### Documentation
+
+* **changelog:** sync v2.41.14 [skip ci] ([2e0f9f7](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/2e0f9f7bb1f8c9cdf649582d48afeebe5246d4af))
+
 ## [2.41.14](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.13...v2.41.14) (2026-09-04)
 
 ### Performance Improvements
