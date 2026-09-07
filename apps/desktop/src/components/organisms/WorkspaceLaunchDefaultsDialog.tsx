@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { LaunchControls } from "@/components/molecules/LaunchControls";
 import { useWorkspaces, type Workspace } from "@/store/workspaces";
 import { useProjects } from "@/store/projects";
+import { useSettings } from "@/store/settings";
 import type { LaunchOptions } from "@/lib/agents";
 
 type Props = {
@@ -15,6 +16,7 @@ type Props = {
 export function WorkspaceLaunchDefaultsDialog({ workspace, open, onOpenChange }: Props) {
   const updateLaunchDefaults = useWorkspaces((s) => s.updateLaunchDefaults);
   const project = useProjects((s) => s.projects.find((p) => p.id === workspace.projectId));
+  const globalDefaults = useSettings((s) => s.defaultLaunchOptions);
   const [value, setValue] = useState<LaunchOptions>(() => workspace.launchDefaults ?? {});
 
   useEffect(() => {
@@ -38,7 +40,13 @@ export function WorkspaceLaunchDefaultsDialog({ workspace, open, onOpenChange }:
           </p>
         </DialogHeader>
 
-        <LaunchControls agentId={workspace.agentId} value={value} onChange={setValue} inherited={project?.launchDefaults} />
+        <LaunchControls
+          agentId={workspace.agentId}
+          value={value}
+          onChange={setValue}
+          inheritedProject={project?.launchDefaults}
+          inheritedGlobal={globalDefaults}
+        />
 
         <DialogFooter>
           <Button onClick={() => void save()}>Save</Button>

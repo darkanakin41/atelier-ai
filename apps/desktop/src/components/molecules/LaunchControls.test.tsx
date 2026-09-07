@@ -100,4 +100,89 @@ describe("LaunchControls", () => {
     render(<LaunchControls agentId="claude" value={{}} onChange={() => {}} />);
     expect(screen.getByText("Plan mode")).toBeInTheDocument();
   });
+
+  it("shows a From project badge for a field inherited from the project", () => {
+    render(
+      <LaunchControls
+        agentId="claude"
+        value={{}}
+        onChange={() => {}}
+        inheritedProject={{ planMode: true }}
+      />,
+    );
+    expect(screen.getByText("From project")).toBeInTheDocument();
+  });
+
+  it("shows a From global defaults badge for a field inherited only from global defaults", () => {
+    render(
+      <LaunchControls
+        agentId="claude"
+        value={{}}
+        onChange={() => {}}
+        inheritedGlobal={{ planMode: true }}
+      />,
+    );
+    expect(screen.getByText("From global defaults")).toBeInTheDocument();
+  });
+
+  it("prefers the project's value over the global default when both set the same field", () => {
+    render(
+      <LaunchControls
+        agentId="claude"
+        value={{}}
+        onChange={() => {}}
+        inheritedProject={{ planMode: true }}
+        inheritedGlobal={{ planMode: false }}
+      />,
+    );
+    expect(screen.getByText("From project")).toBeInTheDocument();
+    expect(screen.queryByText("From global defaults")).not.toBeInTheDocument();
+  });
+
+  it("shows no inherited badge once the value itself sets the field", () => {
+    render(
+      <LaunchControls
+        agentId="claude"
+        value={{ planMode: false }}
+        onChange={() => {}}
+        inheritedProject={{ planMode: true }}
+        inheritedGlobal={{ planMode: true }}
+      />,
+    );
+    expect(screen.queryByText("From project")).not.toBeInTheDocument();
+    expect(screen.queryByText("From global defaults")).not.toBeInTheDocument();
+  });
+
+  it("shows the global default model as the selected alias when neither this level nor the project override it", () => {
+    render(
+      <LaunchControls agentId="claude" value={{}} onChange={() => {}} inheritedGlobal={{ model: "opus" }} />,
+    );
+    expect(screen.getByText("Opus")).toBeInTheDocument();
+    expect(screen.getByText("From global defaults")).toBeInTheDocument();
+  });
+
+  it("greys out and pre-fills the custom model input from the global default", () => {
+    render(
+      <LaunchControls
+        agentId="claude"
+        value={{}}
+        onChange={() => {}}
+        inheritedGlobal={{ model: "claude-opus-4-8" }}
+      />,
+    );
+    expect(screen.getByLabelText(/custom model/i)).toHaveValue("claude-opus-4-8");
+  });
+
+  it("shows the global default extra args as the input's value with a From global defaults badge", () => {
+    render(
+      <LaunchControls
+        agentId="claude"
+        value={{}}
+        onChange={() => {}}
+        inheritedGlobal={{ extraArgs: "--verbose" }}
+      />,
+    );
+    expect(screen.getByLabelText(/extra arguments/i)).toHaveValue("--verbose");
+    expect(screen.getByText("From global defaults")).toBeInTheDocument();
+  });
 });

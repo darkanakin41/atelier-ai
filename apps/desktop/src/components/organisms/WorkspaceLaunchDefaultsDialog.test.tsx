@@ -11,9 +11,10 @@ beforeAll(() => {
   Element.prototype.scrollIntoView = () => {};
 });
 
-const { mockUpdateLaunchDefaults, mockProjects } = vi.hoisted(() => ({
+const { mockUpdateLaunchDefaults, mockProjects, mockSettings } = vi.hoisted(() => ({
   mockUpdateLaunchDefaults: vi.fn(),
   mockProjects: [] as { id: string; launchDefaults?: unknown }[],
+  mockSettings: { defaultLaunchOptions: undefined as unknown },
 }));
 
 vi.mock("@/store/workspaces", () => ({
@@ -23,6 +24,10 @@ vi.mock("@/store/workspaces", () => ({
 
 vi.mock("@/store/projects", () => ({
   useProjects: (sel: (s: { projects: typeof mockProjects }) => unknown) => sel({ projects: mockProjects }),
+}));
+
+vi.mock("@/store/settings", () => ({
+  useSettings: (sel: (s: typeof mockSettings) => unknown) => sel(mockSettings),
 }));
 
 import { WorkspaceLaunchDefaultsDialog } from "./WorkspaceLaunchDefaultsDialog";
@@ -44,6 +49,7 @@ function makeWorkspace(overrides: Partial<Workspace> = {}): Workspace {
 beforeEach(() => {
   mockUpdateLaunchDefaults.mockClear();
   mockProjects.length = 0;
+  mockSettings.defaultLaunchOptions = undefined;
 });
 
 describe("WorkspaceLaunchDefaultsDialog", () => {
@@ -137,5 +143,36 @@ describe("WorkspaceLaunchDefaultsDialog", () => {
       />,
     );
     expect(screen.queryByText("From project")).not.toBeInTheDocument();
+  });
+
+  it("shows a From global defaults badge when neither the workspace nor the project override the field", () => {
+    mockProjects.push({ id: "p1" });
+    mockSettings.defaultLaunchOptions = { planMode: true };
+    render(
+      <WorkspaceLaunchDefaultsDialog workspace={makeWorkspace()} open={true} onOpenChange={vi.fn()} />,
+    );
+    expect(screen.getByText("From global defaults")).toBeInTheDocument();
+  });
+
+  it("prefers the project's value over the global default when both are set", () => {
+    mockProjects.push({ id: "p1", launchDefaults: { planMode: true } });
+    mockSettings.defaultLaunchOptions = { planMode: false };
+    render(
+      <WorkspaceLaunchDefaultsDialog workspace={makeWorkspace()} open={true} onOpenChange={vi.fn()} />,
+    );
+    expect(screen.getByText("From project")).toBeInTheDocument();
+    expect(screen.queryByText("From global defaults")).not.toBeInTheDocument();
+  });
+
+  it("does not show a From global defaults badge once the workspace overrides the field", () => {
+    mockSettings.defaultLaunchOptions = { planMode: true };
+    render(
+      <WorkspaceLaunchDefaultsDialog
+        workspace={makeWorkspace({ launchDefaults: { planMode: false } })}
+        open={true}
+        onOpenChange={vi.fn()}
+      />,
+    );
+    expect(screen.queryByText("From global defaults")).not.toBeInTheDocument();
   });
 });
