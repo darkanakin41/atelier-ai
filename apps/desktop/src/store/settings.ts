@@ -26,6 +26,9 @@ export type LayoutSettings = {
   // Which root of a multi-root workspace the panel is scoped to (#288) —
   // same per-workspace keying rationale as panelActiveTabByWorkspace.
   panelActiveRootByWorkspace: Record<string, string>;
+  // Per-workspace collapse state of each Git panel section, keyed by section
+  // id (#483) — same per-workspace keying rationale as panelActiveTabByWorkspace.
+  gitPanelSectionsCollapsedByWorkspace: Record<string, Record<string, boolean>>;
   // Whether the file explorer's Recent group is collapsed — global rather
   // than per-workspace, since it's a "do I want to see this at all" toggle
   // rather than per-workspace state (#317).
@@ -44,6 +47,7 @@ const DEFAULT_LAYOUT: LayoutSettings = {
   panelCollapsedByWorkspace: {},
   panelActiveTabByWorkspace: {},
   panelActiveRootByWorkspace: {},
+  gitPanelSectionsCollapsedByWorkspace: {},
   recentFilesCollapsed: false,
   lastSettingsTab: SETTINGS_TABS[0].id,
 };
@@ -202,7 +206,8 @@ export const useSettings = create<State>((set, get) => ({
     if (
       !(workspaceId in s.layout.panelCollapsedByWorkspace) &&
       !(workspaceId in s.layout.panelActiveTabByWorkspace) &&
-      !(workspaceId in s.layout.panelActiveRootByWorkspace)
+      !(workspaceId in s.layout.panelActiveRootByWorkspace) &&
+      !(workspaceId in s.layout.gitPanelSectionsCollapsedByWorkspace)
     ) {
       return;
     }
@@ -210,6 +215,7 @@ export const useSettings = create<State>((set, get) => ({
       panelCollapsedByWorkspace: omitKey(s.layout.panelCollapsedByWorkspace, workspaceId),
       panelActiveTabByWorkspace: omitKey(s.layout.panelActiveTabByWorkspace, workspaceId),
       panelActiveRootByWorkspace: omitKey(s.layout.panelActiveRootByWorkspace, workspaceId),
+      gitPanelSectionsCollapsedByWorkspace: omitKey(s.layout.gitPanelSectionsCollapsedByWorkspace, workspaceId),
     });
   },
 

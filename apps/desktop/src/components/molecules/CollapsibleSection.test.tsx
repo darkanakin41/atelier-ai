@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { CollapsibleSection } from "@/components/molecules/CollapsibleSection";
@@ -79,5 +79,66 @@ describe("CollapsibleSection", () => {
 
     await user.click(screen.getByRole("button", { name: /Environment variables/ }));
     expect(screen.queryByText("3 variables")).not.toBeInTheDocument();
+  });
+
+  it("in controlled mode, reflects the collapsed prop instead of managing its own state", () => {
+    render(
+      <CollapsibleSection title="Sync" collapsed={false} onCollapsedChange={() => {}}>
+        <p>content</p>
+      </CollapsibleSection>,
+    );
+    expect(screen.getByRole("button", { name: "Sync" })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("content")).toBeInTheDocument();
+  });
+
+  it("in controlled mode, calls onCollapsedChange instead of toggling internal state on click", async () => {
+    const user = userEvent.setup();
+    const onCollapsedChange = vi.fn();
+    render(
+      <CollapsibleSection title="Sync" collapsed={true} onCollapsedChange={onCollapsedChange}>
+        <p>content</p>
+      </CollapsibleSection>,
+    );
+    await user.click(screen.getByRole("button", { name: "Sync" }));
+    expect(onCollapsedChange).toHaveBeenCalledWith(false);
+    // The parent owns the state — until it re-renders with a new `collapsed`
+    // prop, the section stays visually collapsed rather than flipping itself.
+    expect(screen.getByRole("button", { name: "Sync" })).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("in controlled mode, re-renders reflect a new collapsed prop from the parent", () => {
+    const { rerender } = render(
+      <CollapsibleSection title="Sync" collapsed={true} onCollapsedChange={() => {}}>
+        <p>content</p>
+      </CollapsibleSection>,
+    );
+    expect(screen.getByRole("button", { name: "Sync" })).toHaveAttribute("aria-expanded", "false");
+
+    rerender(
+      <CollapsibleSection title="Sync" collapsed={false} onCollapsedChange={() => {}}>
+        <p>content</p>
+      </CollapsibleSection>,
+    );
+    expect(screen.getByRole("button", { name: "Sync" })).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("in controlled mode, mounts the body when expanded externally (not via a click)", () => {
+    const { rerender } = render(
+      <CollapsibleSection title="Sync" collapsed={true} onCollapsedChange={() => {}}>
+        <p>content</p>
+      </CollapsibleSection>,
+    );
+    // Never clicked, so the click-latched `everExpanded` alone would stay
+    // false — the body must still mount because `collapsed` itself flipped.
+    expect(screen.queryByText("content")).not.toBeInTheDocument();
+
+    rerender(
+      <CollapsibleSection title="Sync" collapsed={false} onCollapsedChange={() => {}}>
+        <p>content</p>
+      </CollapsibleSection>,
+    );
+    const button = screen.getByRole("button", { name: "Sync" });
+    expect(screen.getByText("content")).toBeInTheDocument();
+    expect(button).toHaveAttribute("aria-controls", screen.getByText("content").parentElement?.id);
   });
 });
