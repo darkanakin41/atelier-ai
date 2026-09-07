@@ -329,6 +329,11 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
                 No folders yet. Add the repo you want the agent to work in.
               </p>
             )}
+            {proj.host && proj.folders.length > 0 && (
+              <p className="font-mono text-micro text-subtle-foreground">
+                Git details unavailable for remote projects.
+              </p>
+            )}
             {proj.folders.length === 0 && !proj.host && !addingFolder ? (
               <div className="flex flex-col gap-1.5">
                 <AddFolderButton label="Add local folder…" onClick={() => void pickLocalFolder()} />

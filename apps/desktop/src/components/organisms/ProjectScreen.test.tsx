@@ -521,6 +521,27 @@ describe("ProjectScreen git repo awareness", () => {
     expect(mockInvoke).not.toHaveBeenCalledWith("read_git_repo_info", expect.anything());
   });
 
+  it("explains why git badges/shortcuts are absent for a remote project's folders", () => {
+    mockProjectsState.projects = [
+      { id: "p1", name: "Remote", host: "prod", folders: ["/remote/one"], defaultAgentId: "claude" },
+    ];
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+    expect(screen.getByText("Git details unavailable for remote projects.")).toBeInTheDocument();
+  });
+
+  it("does not show the remote-git explanation for a remote project with no folders yet", () => {
+    mockProjectsState.projects = [{ id: "p1", name: "Remote", host: "prod", folders: [], defaultAgentId: "claude" }];
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+    expect(screen.queryByText("Git details unavailable for remote projects.")).not.toBeInTheDocument();
+  });
+
+  it("does not show the remote-git explanation for a local project", async () => {
+    mockInvoke.mockResolvedValue({ isRepo: false, branch: null, dirtyCount: 0, worktrees: [] });
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+    await waitFor(() => expect(screen.getByText("/repo/atelier")).toBeInTheDocument());
+    expect(screen.queryByText("Git details unavailable for remote projects.")).not.toBeInTheDocument();
+  });
+
   it("does not offer to add worktrees when none are reported", async () => {
     mockInvoke.mockResolvedValue({ isRepo: true, branch: "main", dirtyCount: 0, worktrees: [] });
     render(<ProjectScreen {...DEFAULT_PROPS} />);
