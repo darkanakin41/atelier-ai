@@ -16,7 +16,9 @@ import { useProjects } from "@/store/projects";
 import { useWorkspaces, useWorkspaceStatusSignatures, findOrCreateProjectByFolder } from "@/store/workspaces";
 import { useSshHosts } from "@/store/sshHosts";
 import { useSettings } from "@/store/settings";
-import type { AgentId } from "@/lib/agents";
+import { useAgentAvailability, isAgentAvailable } from "@/store/agentAvailability";
+import { AGENTS, type AgentId } from "@/lib/agents";
+import { InlineBanner } from "@/components/molecules/InlineBanner";
 import { useDragOverlay } from "@/lib/useDragOverlay";
 import { useRecentHistory } from "@/lib/useRecentHistory";
 import { extractDroppedFolderPaths, openFoldersAsWorkspaces, OpenFoldersError } from "@/lib/openFolderWorkspace";
@@ -64,6 +66,15 @@ export function Dashboard({ onOpenProject, onOpenFolder, onAddSshHost }: Props) 
   const sshHosts = useSshHosts((s) => s.hosts);
   const defaultAgentId = useSettings((s) => s.defaultAgentId);
   const { confirm, confirmDialogJsx } = useConfirm();
+  const agentAvailability = useAgentAvailability((s) => s.availability);
+  const agentAvailabilityChecked = useAgentAvailability((s) => s.checked);
+  const recheckAgentAvailability = useAgentAvailability((s) => s.recheck);
+  // Gates the first-run "no agent installed" hint (#477): only fires once the
+  // install check has actually completed, so it can't flash true during the
+  // brief window before checkAvailability() (useAppBootstrap) resolves.
+  const noAgentInstalled =
+    agentAvailabilityChecked &&
+    (Object.keys(AGENTS) as AgentId[]).every((id) => !isAgentAvailable(agentAvailability, id));
 
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
@@ -236,6 +247,29 @@ export function Dashboard({ onOpenProject, onOpenFolder, onAddSshHost }: Props) 
           <p className="font-mono text-xs text-muted-foreground">
             Pick a folder. Atelier starts Claude Code in it.
           </p>
+          {noAgentInstalled && (
+            <InlineBanner tone="attention" role="status" className="flex-col items-start rounded-md border">
+              <p className="font-mono text-micro text-foreground">
+                No agent CLI found on this machine — install{" "}
+                <a
+                  href="https://docs.claude.com/en/docs/claude-code"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="underline underline-offset-2"
+                >
+                  Claude Code
+                </a>{" "}
+                (or another supported agent) before opening a local folder, or the session won't be able to start.
+              </p>
+              <button
+                type="button"
+                onClick={() => void recheckAgentAvailability()}
+                className="font-mono text-micro underline underline-offset-2 text-subtle-foreground hover:text-foreground"
+              >
+                I installed it — recheck
+              </button>
+            </InlineBanner>
+          )}
           <div className="flex gap-1.5">
             <Button onClick={onOpenFolder} className="w-fit gap-1.5">
               <FolderOpen className="size-3.5" />

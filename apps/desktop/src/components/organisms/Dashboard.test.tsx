@@ -92,6 +92,7 @@ vi.mock("@/lib/openFolderWorkspace", () => ({
 import { Dashboard } from "./Dashboard";
 import { useSshHosts } from "@/store/sshHosts";
 import { useSettings } from "@/store/settings";
+import { useAgentAvailability } from "@/store/agentAvailability";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -109,6 +110,7 @@ beforeEach(() => {
   mockOpenDialog.mockReset();
   useSshHosts.setState({ hosts: [] });
   useSettings.setState({ defaultAgentId: "claude" });
+  useAgentAvailability.setState({ availability: {}, checked: false, recheck: vi.fn() });
 });
 
 const DEFAULT_PROPS = {
@@ -151,6 +153,46 @@ describe("Dashboard first run", () => {
     expect(screen.queryByRole("heading", { level: 1, name: "Atelier" })).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1, name: "Dashboard" })).toBeInTheDocument();
     expect(screen.getByText("New project")).toBeInTheDocument();
+  });
+
+  it("does not show the no-agent hint before the install check has completed (#477)", () => {
+    render(<Dashboard {...DEFAULT_PROPS} />);
+    expect(screen.queryByText(/No agent CLI found/)).not.toBeInTheDocument();
+  });
+
+  it("does not show the no-agent hint once at least one agent is installed (#477)", () => {
+    useAgentAvailability.setState({
+      availability: { claude: true, opencode: false, codex: false, pi: false },
+      checked: true,
+    });
+    render(<Dashboard {...DEFAULT_PROPS} />);
+    expect(screen.queryByText(/No agent CLI found/)).not.toBeInTheDocument();
+  });
+
+  it("shows a clear message with an install link before creating a workspace when no agent CLI is installed (#477)", () => {
+    useAgentAvailability.setState({
+      availability: { claude: false, opencode: false, codex: false, pi: false },
+      checked: true,
+    });
+    render(<Dashboard {...DEFAULT_PROPS} />);
+    expect(screen.getByRole("status")).toHaveTextContent(/No agent CLI found on this machine/);
+    expect(screen.getByRole("link", { name: "Claude Code" })).toHaveAttribute(
+      "href",
+      "https://docs.claude.com/en/docs/claude-code",
+    );
+  });
+
+  it("re-runs the install check when the no-agent hint's recheck action is clicked (#477)", async () => {
+    const recheck = vi.fn().mockResolvedValue(undefined);
+    useAgentAvailability.setState({
+      availability: { claude: false, opencode: false, codex: false, pi: false },
+      checked: true,
+      recheck,
+    });
+    const user = userEvent.setup();
+    render(<Dashboard {...DEFAULT_PROPS} />);
+    await user.click(screen.getByRole("button", { name: "I installed it — recheck" }));
+    expect(recheck).toHaveBeenCalledTimes(1);
   });
 });
 
