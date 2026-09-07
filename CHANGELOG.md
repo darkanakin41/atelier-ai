@@ -1,3 +1,13 @@
+## [2.41.31](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.30...v2.41.31) (2026-09-07)
+
+### Bug Fixes
+
+* **desktop:** surface a fallback-renderer indicator on terminal panes ([0f87b61](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/0f87b6193a267140c3d3003384a40a05034bf925))
+
+### Documentation
+
+* **changelog:** sync v2.41.30 [skip ci] ([f10235b](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/f10235b49dfa81832f809027cf648126358e9e5d))
+
 ## [2.41.30](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.29...v2.41.30) (2026-09-07)
 
 ### Bug Fixes
