@@ -45,6 +45,21 @@ describe("useAgentAvailability", () => {
     await useAgentAvailability.getState().checkAvailability();
     expect(invoke).toHaveBeenCalledTimes(callsAfterFirstCheck);
   });
+
+  it("recheck clears the checked flag and re-invokes every agent's binary check (#477)", async () => {
+    invoke.mockResolvedValue(false);
+    await useAgentAvailability.getState().checkAvailability();
+    expect(invoke).toHaveBeenCalledTimes(Object.keys(AGENTS).length);
+
+    invoke.mockClear();
+    invoke.mockResolvedValue(true);
+    await useAgentAvailability.getState().recheck();
+
+    expect(invoke).toHaveBeenCalledTimes(Object.keys(AGENTS).length);
+    const state = useAgentAvailability.getState();
+    expect(state.checked).toBe(true);
+    expect(state.availability.claude).toBe(true);
+  });
 });
 
 describe("isAgentAvailable", () => {

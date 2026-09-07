@@ -6,6 +6,7 @@ type State = {
   availability: Partial<Record<AgentId, boolean>>;
   checked: boolean;
   checkAvailability: () => Promise<void>;
+  recheck: () => Promise<void>;
 };
 
 // Shared by every agent picker so the "unavailable" label/title/disabled
@@ -45,5 +46,13 @@ export const useAgentAvailability = create<State>((set, get) => ({
     const availability: Partial<Record<AgentId, boolean>> = {};
     ids.forEach((id, i) => { availability[id] = !!results[i]; });
     set({ availability, checked: true });
+  },
+
+  // checkAvailability short-circuits once `checked` is true (the app-bootstrap
+  // fast path), so a user who installs an agent after that has no way back in
+  // — this clears the flag so the next checkAvailability() actually re-probes.
+  recheck: async () => {
+    set({ checked: false });
+    await get().checkAvailability();
   },
 }));
