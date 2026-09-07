@@ -160,6 +160,23 @@ describe("PermissionGate", () => {
     });
   });
 
+  it("renders a long option label in full rather than truncating it (#488)", () => {
+    const LONG_OPTION_SCREEN = [
+      "Which one?",
+      "❯ 1. Yes, write to this file and every other file matched by the same glob pattern",
+      "  2. No",
+      "",
+    ].join("\n");
+    render(<PermissionGate ptyId="p1" getScreen={() => LONG_OPTION_SCREEN} />);
+    const button = screen.getByRole("button", {
+      name: "Yes, write to this file and every other file matched by the same glob pattern",
+    });
+    expect(button).toBeInTheDocument();
+    expect(button.className).not.toMatch(/\btruncate\b/);
+    expect(button.className).toMatch(/\bwhitespace-normal\b/);
+    expect(button.className).toMatch(/\bbreak-words\b/);
+  });
+
   it("does not write anything when the prompt shape can't be confidently read", async () => {
     render(<PermissionGate ptyId="p1" getScreen={() => "Do you want to proceed? (y/n)\n"} />);
     expect(screen.queryByRole("button")).not.toBeInTheDocument();

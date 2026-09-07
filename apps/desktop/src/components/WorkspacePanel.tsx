@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { toast } from "sonner";
@@ -48,6 +48,7 @@ import { AddLogPaneField } from "@/components/molecules/AddLogPaneField";
 import type { PaneCommandSpec } from "@/lib/workspaceTypes";
 import { PaneTabRail, type PaneTab } from "@/components/molecules/PaneTabRail";
 import { RootSwitcher } from "@/components/molecules/RootSwitcher";
+import { ErrorBanner } from "@/components/molecules/ErrorBanner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 export type SectionState<T> = {
@@ -129,6 +130,20 @@ export function WorkspacePanel({
   const [filter, setFilter] = useState("");
   const [jbError, setJbError] = useState<string | null>(null);
   const [jbHint, setJbHint] = useState(false);
+  // This component isn't remounted on workspace switch — a stale launch
+  // error/hint from a previously viewed workspace must not linger onto this
+  // one, nor must an in-flight launch's result land on a workspace switched
+  // to after it was kicked off. A layout effect (not a passive one) updates
+  // the ref synchronously within the same commit, so an already-settled
+  // launch promise can't read the pre-switch workspace id first.
+  const jbWorkspaceRef = useRef(workspaceId);
+  const jbHintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useLayoutEffect(() => {
+    jbWorkspaceRef.current = workspaceId;
+    setJbError(null);
+    setJbHint(false);
+    if (jbHintTimerRef.current) clearTimeout(jbHintTimerRef.current);
+  }, [workspaceId]);
   const [selectedSkill, setSelectedSkill] = useState<string | null>(null);
   const skillRows = useSkills((s) => s.rows);
   const skillStatus = useSkills((s) => s.status);
@@ -428,15 +443,19 @@ export function WorkspacePanel({
   };
 
   const handleOpenJetBrains = async (path: string = folder) => {
+    const launchedFor = workspaceId;
+    setJbError(null);
     try {
       await openInJetBrains(path, remoteHost ?? null);
+      if (jbWorkspaceRef.current !== launchedFor) return;
       if (remoteHost) {
+        if (jbHintTimerRef.current) clearTimeout(jbHintTimerRef.current);
         setJbHint(true);
-        setTimeout(() => setJbHint(false), 6000);
+        jbHintTimerRef.current = setTimeout(() => setJbHint(false), 6000);
       }
     } catch (e) {
+      if (jbWorkspaceRef.current !== launchedFor) return;
       setJbError(parseError(e));
-      setTimeout(() => setJbError(null), 4000);
     }
   };
 
@@ -556,19 +575,7 @@ export function WorkspacePanel({
         <RootSwitcher roots={roots} activeRoot={activeRoot} onSelect={setStoredRoot} />
       )}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-      {jbError && (
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <p
-              tabIndex={0}
-              className="shrink-0 px-4 pb-2 pt-1 font-mono text-micro text-destructive"
-            >
-              JetBrains not found.
-            </p>
-          </TooltipTrigger>
-          <TooltipContent>{jbError}</TooltipContent>
-        </Tooltip>
-      )}
+      {jbError && <ErrorBanner message={jbError} onDismiss={() => setJbError(null)} wrap />}
       {jbHint && (
         <div className="mx-3 mb-1 mt-2 shrink-0 rounded-md border border-border bg-muted/20 px-2 py-1.5">
           <p className="font-mono text-micro leading-relaxed text-muted-foreground">
