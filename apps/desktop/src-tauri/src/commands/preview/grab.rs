@@ -244,10 +244,12 @@ pub(crate) fn crop_to_selection(parsed: &GrabMessage, viewport_png: &[u8]) -> Op
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    const FULL_GRAB_PAYLOAD: &str = r##"{
+    // pub(crate): reused as mod.rs's grab-selection test fixture (#454) so the two
+    // don't drift out of sync with GrabMessage's actual fields again.
+    pub(crate) const FULL_GRAB_PAYLOAD: &str = r##"{
         "type":"select",
         "pageTitle":"Example Page",
         "selector":"#my-id",

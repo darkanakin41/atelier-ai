@@ -800,22 +800,10 @@ mod tests {
         assert!(lock_previews(&state).contains_key("pane-1"));
     }
 
-    // A complete, parseable grab payload mirroring grab_overlay.js's posted shape —
-    // enough for prepare_grab_selection's parse step to succeed.
-    const VALID_GRAB_PAYLOAD: &str = r##"{
-        "type":"select","selector":"#my-id",
-        "domPath":"div:nth-of-type(1)","classes":["foo"],
-        "accessibility":{"role":"button","accessibleName":"Submit"},
-        "computedStyles":{
-            "display":"flex","position":"static","width":"10px","height":"20px",
-            "margin":"0px","padding":"0px","color":"rgb(0,0,0)","backgroundColor":"rgb(255,255,255)",
-            "border":"0px","borderRadius":"0px","fontFamily":"sans-serif","fontSize":"14px",
-            "fontWeight":"400","lineHeight":"20px","textAlign":"left","zIndex":"auto"
-        },
-        "htmlSnippet":"<div>hi</div>","textSnippet":"hi","nearbyText":["before"],
-        "reactComponentName":null,"reactSourceFile":null,
-        "x":1.5,"y":2.5,"width":10.0,"height":20.0,"devicePixelRatio":1.0
-    }"##;
+    // Reuses grab::tests::FULL_GRAB_PAYLOAD (#454) rather than keeping a second,
+    // independently hand-maintained copy of GrabMessage's shape that can drift out
+    // of sync with it the way this pane's fixture once did.
+    use super::grab::tests::FULL_GRAB_PAYLOAD as VALID_GRAB_PAYLOAD;
 
     #[tokio::test]
     async fn prepare_grab_selection_resolves_pane_and_composes_for_a_valid_message() {

@@ -48,6 +48,8 @@ pnpm check:rust
 
 This is a hard requirement, not a nicety. CI does have a `rust:check-windows-cross` job now, but it's a *cross-compile* check, not a native one: this GitLab instance's runner fleet has no Windows runner, so the job cross-compiles `src-tauri` to `x86_64-pc-windows-gnu` from the Linux runner via mingw-w64 (`cfg` attributes evaluate against the target triple, not the host OS, so this does exercise `#[cfg(windows)]` code, unlike a plain Linux-native build). It can't catch MSVC-only failures and doesn't produce a runnable binary, so it's a backstop for the common case, not a substitute for the real thing. `pnpm check:rust` on an actual Windows host is still the only thing that authoritatively compiles that code, and remains required here.
 
+`pnpm check:rust` runs `cargo check` *and* `cargo test --lib` (#454) — a plain `cargo check` never executes test bodies, so a test that panics or a stale fixture (e.g. one that drifted out of sync with a struct's required fields) can ship silently otherwise, exactly as happened in #454.
+
 Merging main in first is the part that actually matters. A Rust break can be *semantic*: `v1.118.0` shipped a `main` that didn't build because one branch removed the `webview2-com` / `windows` deps from `Cargo.toml` while another added `#[cfg(windows)]` code using them. Neither branch was broken on its own, git found no textual conflict, and both pipelines were green — only the merged result failed with `error[E0433]: cannot find module or crate 'webview2_com'`. Checking a stale branch would not have caught it.
 
 ## Gotchas
