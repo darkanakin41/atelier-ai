@@ -581,6 +581,198 @@ describe("WorkspacePanel Files tab file open", () => {
     });
   });
 
+  it("shows the full launch error message, not truncated or a generic placeholder, when open_in_jetbrains fails (#488)", async () => {
+    const longMessage =
+      "JetBrains Toolbox is not installed at the configured path — checked C:\\Program Files\\JetBrains\\Toolbox\\bin\\jetbrains-toolbox.exe";
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "open_in_jetbrains") return Promise.reject(new Error(longMessage));
+      if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
+      return Promise.resolve([]);
+    });
+    renderPanel();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Open in JetBrains" }));
+      await Promise.resolve();
+    });
+
+    const alert = screen.getByText(longMessage);
+    expect(alert).toBeInTheDocument();
+    expect(alert.className).not.toMatch(/\btruncate\b/);
+  });
+
+  it("keeps the JetBrains launch error visible until dismissed, rather than auto-clearing", async () => {
+    vi.useFakeTimers();
+    try {
+      mockInvoke.mockImplementation((cmd: string) => {
+        if (cmd === "open_in_jetbrains") return Promise.reject(new Error("boom"));
+        if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
+        return Promise.resolve([]);
+      });
+      renderPanel();
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Open in JetBrains" }));
+        await Promise.resolve();
+      });
+      expect(screen.getByText("boom")).toBeInTheDocument();
+
+      await act(async () => {
+        vi.advanceTimersByTime(10_000);
+      });
+      expect(screen.getByText("boom")).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss error" }));
+      expect(screen.queryByText("boom")).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("clears a previous launch error once a retry succeeds", async () => {
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "open_in_jetbrains") return Promise.reject(new Error("boom"));
+      if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
+      return Promise.resolve([]);
+    });
+    renderPanel();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Open in JetBrains" }));
+      await Promise.resolve();
+    });
+    expect(screen.getByText("boom")).toBeInTheDocument();
+
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "open_in_jetbrains") return Promise.resolve(undefined);
+      if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
+      return Promise.resolve([]);
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Open in JetBrains" }));
+      await Promise.resolve();
+    });
+
+    expect(screen.queryByText("boom")).not.toBeInTheDocument();
+  });
+
+  it("clears a stale launch error from a previous workspace on workspace switch (#488)", async () => {
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "open_in_jetbrains") return Promise.reject(new Error("boom"));
+      if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
+      return Promise.resolve([]);
+    });
+    const { rerender } = renderPanel();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Open in JetBrains" }));
+      await Promise.resolve();
+    });
+    expect(screen.getByText("boom")).toBeInTheDocument();
+
+    rerender(<WorkspacePanel {...DEFAULT_PROPS} workspaceId="ws-2" />);
+
+    expect(screen.queryByText("boom")).not.toBeInTheDocument();
+  });
+
+  it("does not paint a still in-flight launch's error onto a workspace switched to after it was kicked off (#488)", async () => {
+    let rejectLaunch: (e: Error) => void = () => {};
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "open_in_jetbrains") return new Promise((_resolve, reject) => { rejectLaunch = reject; });
+      if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
+      return Promise.resolve([]);
+    });
+    const { rerender } = renderPanel();
+
+    fireEvent.click(screen.getByRole("button", { name: "Open in JetBrains" }));
+    expect(mockInvoke).toHaveBeenCalledWith("open_in_jetbrains", expect.anything());
+    rerender(<WorkspacePanel {...DEFAULT_PROPS} workspaceId="ws-2" />);
+
+    await act(async () => {
+      rejectLaunch(new Error("boom"));
+      await Promise.resolve();
+    });
+
+    expect(screen.queryByText("boom")).not.toBeInTheDocument();
+  });
+
+  it("does not paint a still in-flight remote launch's success hint onto a workspace switched to after it was kicked off (#488)", async () => {
+    let resolveLaunch: () => void = () => {};
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "open_in_jetbrains") return new Promise<void>((resolve) => { resolveLaunch = resolve; });
+      if (cmd === "read_remote_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
+      return Promise.resolve([]);
+    });
+    const { rerender } = renderPanel({ remoteHost: "myserver" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Open in JetBrains" }));
+    expect(mockInvoke).toHaveBeenCalledWith("open_in_jetbrains", expect.anything());
+    rerender(<WorkspacePanel {...DEFAULT_PROPS} remoteHost="myserver" workspaceId="ws-2" />);
+
+    await act(async () => {
+      resolveLaunch();
+      await Promise.resolve();
+    });
+
+    expect(screen.queryByText(/Gateway opened/)).not.toBeInTheDocument();
+  });
+
+  it("clears a stale success hint from a previous workspace on workspace switch", async () => {
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "open_in_jetbrains") return Promise.resolve(undefined);
+      if (cmd === "read_remote_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
+      return Promise.resolve([]);
+    });
+    const { rerender } = renderPanel({ remoteHost: "myserver" });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Open in JetBrains" }));
+      await Promise.resolve();
+    });
+    expect(screen.getByText(/Gateway opened/)).toBeInTheDocument();
+
+    rerender(<WorkspacePanel {...DEFAULT_PROPS} remoteHost="myserver" workspaceId="ws-2" />);
+
+    expect(screen.queryByText(/Gateway opened/)).not.toBeInTheDocument();
+  });
+
+  it("does not let a previous launch's stale hint timer clear a newer launch's hint early", async () => {
+    vi.useFakeTimers();
+    try {
+      mockInvoke.mockImplementation((cmd: string) => {
+        if (cmd === "open_in_jetbrains") return Promise.resolve(undefined);
+        if (cmd === "read_remote_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
+        return Promise.resolve([]);
+      });
+      renderPanel({ remoteHost: "myserver" });
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Open in JetBrains" }));
+        await Promise.resolve();
+      });
+      expect(screen.getByText(/Gateway opened/)).toBeInTheDocument();
+
+      await act(async () => {
+        vi.advanceTimersByTime(4000);
+        fireEvent.click(screen.getByRole("button", { name: "Open in JetBrains" }));
+        await Promise.resolve();
+      });
+      expect(screen.getByText(/Gateway opened/)).toBeInTheDocument();
+
+      await act(async () => {
+        vi.advanceTimersByTime(2000); // first launch's original 6s timer would fire here
+      });
+      expect(screen.getByText(/Gateway opened/)).toBeInTheDocument();
+
+      await act(async () => {
+        vi.advanceTimersByTime(4000); // second launch's own 6s timer
+      });
+      expect(screen.queryByText(/Gateway opened/)).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("passes onInsertIntoTerminal, which dispatches an insert-text event for the workspace's last-focused terminal pane", () => {
     mockLayouts.current = {
       "ws-1": {
