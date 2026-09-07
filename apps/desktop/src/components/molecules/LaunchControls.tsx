@@ -6,6 +6,7 @@ import { FormRow } from "@/components/molecules/FormRow";
 import { Chip } from "@/components/atoms/Chip";
 import { cn } from "@/lib/utils";
 import { AGENTS, type AgentId, type LaunchOptions } from "@/lib/agents";
+import { resolveInheritedLaunchDefaults } from "@/lib/resolveInheritedConfig";
 
 const ALIASES = ["opus", "sonnet", "haiku"] as const;
 const DEFAULT = "__default__";
@@ -16,11 +17,34 @@ function selectValueFrom(model?: string): string {
   return (ALIASES as readonly string[]).includes(model) ? model : CUSTOM;
 }
 
+type InheritedSource = "project" | "global";
+
+const SOURCE_LABEL: Record<InheritedSource, string> = {
+  project: "From project",
+  global: "From global defaults",
+};
+
+// Which tier resolveInheritedLaunchDefaults' cascade actually pulled this
+// field's effective value from, so the UI can label it instead of just
+// greying it out.
+function inheritedSource<K extends keyof LaunchOptions>(
+  value: LaunchOptions,
+  inheritedProject: LaunchOptions | undefined,
+  inheritedGlobal: LaunchOptions | undefined,
+  key: K,
+): InheritedSource | undefined {
+  if (value[key] !== undefined) return undefined;
+  if (inheritedProject?.[key] !== undefined) return "project";
+  if (inheritedGlobal?.[key] !== undefined) return "global";
+  return undefined;
+}
+
 export function LaunchControls({
   agentId,
   value,
   onChange,
-  inherited,
+  inheritedProject,
+  inheritedGlobal,
 }: {
   agentId: AgentId;
   value: LaunchOptions;
@@ -28,15 +52,22 @@ export function LaunchControls({
   // The project's launch defaults, shown greyed out with a "From project"
   // tag for any field this workspace hasn't overridden. Editing such a field
   // writes an explicit override into `value`.
-  inherited?: LaunchOptions;
+  inheritedProject?: LaunchOptions;
+  // The global default launch options (Settings > Default launch options),
+  // shown as "From global defaults" for any field neither this level nor
+  // the project overrides.
+  inheritedGlobal?: LaunchOptions;
 }) {
   // Holds "Custom…" selected while value.model is still empty (before the user types).
   // Without this flag, clearing the model string would silently flip the select back to Default.
   const [customMode, setCustomMode] = useState(false);
-  const modelInherited = value.model === undefined && inherited?.model !== undefined;
-  const planModeInherited = value.planMode === undefined && inherited?.planMode !== undefined;
-  const extraArgsInherited = value.extraArgs === undefined && inherited?.extraArgs !== undefined;
-  const effectiveModel = value.model ?? inherited?.model;
+  const modelSource = inheritedSource(value, inheritedProject, inheritedGlobal, "model");
+  const planModeSource = inheritedSource(value, inheritedProject, inheritedGlobal, "planMode");
+  const extraArgsSource = inheritedSource(value, inheritedProject, inheritedGlobal, "extraArgs");
+  // Same cascade inheritedSource resolves per-field — resolving it once here
+  // keeps the rendered value and the badge from ever disagreeing.
+  const effective = resolveInheritedLaunchDefaults(inheritedGlobal, inheritedProject, value);
+  const effectiveModel = effective.model;
   const sel =
     customMode || (effectiveModel && !(ALIASES as readonly string[]).includes(effectiveModel))
       ? CUSTOM
@@ -48,7 +79,7 @@ export function LaunchControls({
   return (
     <div className="flex flex-col gap-4">
       <FormRow label="Model" htmlFor={modelId}>
-        {modelInherited && <Chip tone="info">From project</Chip>}
+        {modelSource && <Chip tone="info">{SOURCE_LABEL[modelSource]}</Chip>}
         <Select
           value={sel}
           onValueChange={(v) => {
@@ -60,7 +91,7 @@ export function LaunchControls({
             onChange({ ...value, model: v === DEFAULT ? undefined : v });
           }}
         >
-          <SelectTrigger id={modelId} className={cn("w-full", modelInherited && "text-muted-foreground")}>
+          <SelectTrigger id={modelId} className={cn("w-full", modelSource && "text-muted-foreground")}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -74,10 +105,10 @@ export function LaunchControls({
         {sel === CUSTOM && (
           <Input
             aria-label="Custom model ID"
-            value={value.model ?? effectiveModel ?? ""}
+            value={effectiveModel ?? ""}
             onChange={(e) => onChange({ ...value, model: e.target.value })}
             placeholder="claude-opus-4-8"
-            className={cn("font-mono text-xs", modelInherited && "text-muted-foreground")}
+            className={cn("font-mono text-xs", modelSource && "text-muted-foreground")}
           />
         )}
       </FormRow>
@@ -87,21 +118,21 @@ export function LaunchControls({
           <ToggleRow
             id={planModeId}
             label="Plan mode"
-            checked={value.planMode ?? inherited?.planMode ?? false}
+            checked={effective.planMode ?? false}
             onChange={(v) => onChange({ ...value, planMode: v })}
           />
-          {planModeInherited && <Chip tone="info">From project</Chip>}
+          {planModeSource && <Chip tone="info">{SOURCE_LABEL[planModeSource]}</Chip>}
         </div>
       )}
 
       <FormRow label="Extra arguments" htmlFor={extraArgsId}>
-        {extraArgsInherited && <Chip tone="info">From project</Chip>}
+        {extraArgsSource && <Chip tone="info">{SOURCE_LABEL[extraArgsSource]}</Chip>}
         <Input
           id={extraArgsId}
-          value={value.extraArgs ?? inherited?.extraArgs ?? ""}
+          value={effective.extraArgs ?? ""}
           onChange={(e) => onChange({ ...value, extraArgs: e.target.value })}
           placeholder="--append-system-prompt …"
-          className={cn("font-mono text-xs", extraArgsInherited && "text-muted-foreground")}
+          className={cn("font-mono text-xs", extraArgsSource && "text-muted-foreground")}
         />
       </FormRow>
     </div>
