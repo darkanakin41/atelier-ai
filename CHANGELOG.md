@@ -1,3 +1,13 @@
+## [2.41.25](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.24...v2.41.25) (2026-09-07)
+
+### Bug Fixes
+
+* **sidebar:** hide non-matching rows instead of dimming them ([3be819a](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/3be819ac299efecd0343f8ba025a1bb49ee5c0b2))
+
+### Documentation
+
+* **changelog:** sync v2.41.24 [skip ci] ([b740a25](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/b740a25bddbe9c7f99b6bc0622e1be5f6c36e97f))
+
 ## [2.41.24](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.23...v2.41.24) (2026-09-07)
 
 ### Bug Fixes
