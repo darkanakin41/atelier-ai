@@ -1,3 +1,13 @@
+## [2.41.26](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.25...v2.41.26) (2026-09-07)
+
+### Bug Fixes
+
+* **desktop:** promote split down to header level ([ef4834f](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/ef4834f65418c048fbb958dbc4384b5320f979e1))
+
+### Documentation
+
+* **changelog:** sync v2.41.25 [skip ci] ([f1250c7](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/f1250c703fbdc0cfd14288dfc7429dfe8b1c57dd))
+
 ## [2.41.25](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.24...v2.41.25) (2026-09-07)
 
 ### Bug Fixes
