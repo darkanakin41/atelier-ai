@@ -1,3 +1,13 @@
+## [2.41.20](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.19...v2.41.20) (2026-09-07)
+
+### Bug Fixes
+
+* **dashboard:** stop drag-drop overlay advertising a failing drop ([006c7ea](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/006c7ea66bdc658494cadb7eb5e5e3da2d053f37))
+
+### Documentation
+
+* **changelog:** sync v2.41.19 [skip ci] ([3ba4565](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/3ba4565d622e4d498fdc203731cc5bc0c9e746d3))
+
 ## [2.41.19](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.18...v2.41.19) (2026-09-07)
 
 ### Bug Fixes
