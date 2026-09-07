@@ -4,6 +4,9 @@ import { collectLeaves, findLeaf, makeLeaf } from "@/lib/paneTree";
 import { ptyIdFor, type PaneNode, type LeafNode, type SplitNode, type Session } from "@/lib/workspaceTypes";
 import { useRecentFiles } from "./recentFiles";
 import { useSettings } from "./settings";
+import * as backgroundShellDetector from "@/lib/backgroundShellDetector";
+import * as remoteBackgroundShellDetector from "@/lib/remoteBackgroundShellDetector";
+import * as statusEventCorrelation from "@/lib/statusEventCorrelation";
 
 const { mockGet, mockSet, mockSave, mockInvoke } = vi.hoisted(() => ({
   mockGet: vi.fn(),
@@ -784,6 +787,40 @@ describe("useWorkspaces.remove", () => {
     expect(mockInvoke).toHaveBeenCalledWith("scrollback_clear", { id: "sb-a" });
     expect(mockInvoke).toHaveBeenCalledWith("scrollback_clear", { id: "sb-b" });
   });
+
+  it("tears down the Rust PTY and status watcher for every session in a removed workspace that wasn't the active one, without any pane ever mounting (#455)", async () => {
+    const removed = makeWs({ id: "ws-1" });
+    const active = makeWs({ id: "ws-2" });
+    const leafA = makeLeaf({ sessionId: "s-a", kind: "agent", status: "idle" } as Session);
+    const leafB = makeLeaf({ sessionId: "s-b", kind: "agent", status: "idle" } as Session);
+    useWorkspaces.setState({
+      workspaces: [removed, active],
+      activeId: "ws-2",
+      layouts: {
+        "ws-1": { root: { id: "split", type: "split", direction: "horizontal", children: [leafA, leafB], sizes: [0.5, 0.5] } as PaneNode, activeSessionId: "s-a" },
+      },
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    const ptyIdA = ptyIdFor(leafA.session);
+    const ptyIdB = ptyIdFor(leafB.session);
+    mockInvoke.mockClear();
+    const stopTracking = vi.spyOn(backgroundShellDetector, "stopTracking");
+    const stopRemoteTracking = vi.spyOn(remoteBackgroundShellDetector, "stopTracking");
+    const clearPendingState = vi.spyOn(statusEventCorrelation, "clearPendingState");
+
+    await useWorkspaces.getState().remove("ws-1");
+
+    for (const ptyId of [ptyIdA, ptyIdB]) {
+      expect(mockInvoke).toHaveBeenCalledWith("pty_kill", { id: ptyId });
+      expect(mockInvoke).toHaveBeenCalledWith("status_watch_stop", { id: ptyId });
+      expect(mockInvoke).toHaveBeenCalledWith("status_watch_remote_stop", { id: ptyId });
+      expect(stopTracking).toHaveBeenCalledWith(ptyId);
+      expect(stopRemoteTracking).toHaveBeenCalledWith(ptyId);
+      expect(clearPendingState).toHaveBeenCalledWith(ptyId);
+    }
+    stopTracking.mockRestore();
+    stopRemoteTracking.mockRestore();
+    clearPendingState.mockRestore();
+  });
 });
 
 // --- open() rehydrate ---
@@ -1344,6 +1381,46 @@ describe("tree layout actions", () => {
     useWorkspaces.getState().closeSession(id, sid);
 
     expect(mockInvoke).toHaveBeenCalledWith("scrollback_clear", { id: scrollbackId });
+  });
+
+  it("closeSession tears down the Rust PTY and status watcher for a session whose workspace isn't the active one, without any pane ever mounting (#455)", () => {
+    const inactive = makeWs({ id: "ws-inactive" });
+    const active = makeWs({ id: "ws-active" });
+    const leaf = makeLeaf({ sessionId: "s-1", kind: "agent", status: "idle" } as Session);
+    useWorkspaces.setState({
+      workspaces: [inactive, active],
+      activeId: "ws-active",
+      layouts: {
+        "ws-inactive": { root: leaf, activeSessionId: "s-1" },
+        "ws-active": { root: null, activeSessionId: "" },
+      },
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    const ptyId = ptyIdFor(leaf.session);
+    mockInvoke.mockClear();
+    const stopTracking = vi.spyOn(backgroundShellDetector, "stopTracking");
+    const stopRemoteTracking = vi.spyOn(remoteBackgroundShellDetector, "stopTracking");
+    const clearPendingState = vi.spyOn(statusEventCorrelation, "clearPendingState");
+
+    useWorkspaces.getState().closeSession("ws-inactive", "s-1");
+
+    expect(mockInvoke).toHaveBeenCalledWith("pty_kill", { id: ptyId });
+    expect(mockInvoke).toHaveBeenCalledWith("status_watch_stop", { id: ptyId });
+    expect(mockInvoke).toHaveBeenCalledWith("status_watch_remote_stop", { id: ptyId });
+    expect(stopTracking).toHaveBeenCalledWith(ptyId);
+    expect(stopRemoteTracking).toHaveBeenCalledWith(ptyId);
+    expect(clearPendingState).toHaveBeenCalledWith(ptyId);
+    stopTracking.mockRestore();
+    stopRemoteTracking.mockRestore();
+    clearPendingState.mockRestore();
+  });
+
+  it("closeSession is a no-op for teardown when the session isn't found in the layout", () => {
+    const id = seedActiveWorkspace();
+    mockInvoke.mockClear();
+
+    expect(() => useWorkspaces.getState().closeSession(id, "ghost-session")).not.toThrow();
+
+    expect(mockInvoke).not.toHaveBeenCalledWith("pty_kill", expect.anything());
   });
 
   it("closeSession collapses a nested sub-split and reassigns active at depth > 1", () => {
@@ -2027,6 +2104,46 @@ describe("tree layout actions", () => {
     const session = findLeaf(layoutOf(id).root, sid)?.session;
     expect(session?.epoch).toBe(1);
     expect(session?.status).toBe("working");
+  });
+
+  it("resetSession tears down the pre-reset Rust PTY and status watcher for a session whose workspace isn't the active one, without any pane ever mounting (#455)", () => {
+    const inactive = makeWs({ id: "ws-inactive" });
+    const active = makeWs({ id: "ws-active" });
+    const leaf = makeLeaf({ sessionId: "s-1", kind: "agent", status: "working" } as Session);
+    useWorkspaces.setState({
+      workspaces: [inactive, active],
+      activeId: "ws-active",
+      layouts: {
+        "ws-inactive": { root: leaf, activeSessionId: "s-1" },
+        "ws-active": { root: null, activeSessionId: "" },
+      },
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    const preResetPtyId = ptyIdFor(leaf.session);
+    mockInvoke.mockClear();
+    const stopTracking = vi.spyOn(backgroundShellDetector, "stopTracking");
+    const stopRemoteTracking = vi.spyOn(remoteBackgroundShellDetector, "stopTracking");
+    const clearPendingState = vi.spyOn(statusEventCorrelation, "clearPendingState");
+
+    useWorkspaces.getState().resetSession("ws-inactive", "s-1");
+
+    expect(mockInvoke).toHaveBeenCalledWith("pty_kill", { id: preResetPtyId });
+    expect(mockInvoke).toHaveBeenCalledWith("status_watch_stop", { id: preResetPtyId });
+    expect(mockInvoke).toHaveBeenCalledWith("status_watch_remote_stop", { id: preResetPtyId });
+    expect(stopTracking).toHaveBeenCalledWith(preResetPtyId);
+    expect(stopRemoteTracking).toHaveBeenCalledWith(preResetPtyId);
+    expect(clearPendingState).toHaveBeenCalledWith(preResetPtyId);
+    stopTracking.mockRestore();
+    stopRemoteTracking.mockRestore();
+    clearPendingState.mockRestore();
+  });
+
+  it("resetSession is a no-op for teardown when the session isn't found in the layout", () => {
+    const id = seedActiveWorkspace();
+    mockInvoke.mockClear();
+
+    expect(() => useWorkspaces.getState().resetSession(id, "ghost-session")).not.toThrow();
+
+    expect(mockInvoke).not.toHaveBeenCalledWith("pty_kill", expect.anything());
   });
 
   it("resetSession refreshes lastFocusedTerminalPane to the bumped-epoch pty id when this session was tracked", () => {

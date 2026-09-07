@@ -6,6 +6,7 @@ import { useProjects } from "../projects";
 import { reduceStatus, addBackgroundSource, removeBackgroundSource, type BackgroundSource } from "@/lib/sessionStatus";
 import { TRIGGERS } from "@/lib/notifications";
 import { ptyIdFor, type Session, type SplitDirection, type WorkspaceLayout, type PaneNode } from "@/lib/workspaceTypes";
+import { teardownPtySession } from "@/lib/ptySessionTeardown";
 import { collectLeaves, makeLeaf, splitLeaf, removeLeaf, replaceSession, findLeaf, appendRootSplit } from "@/lib/paneTree";
 import type { State } from "./state";
 import {
@@ -318,6 +319,14 @@ export function createSessionSlice(
       let nextLayouts: Record<string, WorkspaceLayout> | undefined;
       let nextWorkspaces: State["workspaces"] | undefined;
       const scrollbackId = scrollbackIdOf(get().layouts, workspaceId, sessionId);
+      // The pane for this session may not be mounted (its workspace can be
+      // backgrounded — App.tsx only mounts the active workspace's pane
+      // tree), so usePtySession's unmount-cleanup teardown may never run.
+      // Tear down here too, at the point the session actually leaves the
+      // layout. See ptySessionTeardown.ts's note on why this is safe to call
+      // alongside a still-mounted pane's own cleanup. See #455.
+      const closingSession = findLeaf(get().layouts[workspaceId]?.root ?? null, sessionId)?.session;
+      if (closingSession) teardownPtySession(ptyIdFor(closingSession));
       set((s) => {
         const layout = s.layouts[workspaceId];
         if (!layout || !layout.root) return s;
@@ -553,6 +562,12 @@ export function createSessionSlice(
       // conversation, for any agent.
       let nextLayouts: Record<string, WorkspaceLayout> | undefined;
       const oldScrollbackId = scrollbackIdOf(get().layouts, workspaceId, sessionId);
+      // The pre-reset pty is gone the moment the epoch bumps below, whether or
+      // not this pane happens to be mounted right now (its workspace can be
+      // backgrounded) — tear it down here rather than relying on a mounted
+      // pane's own effect remount to do it. See #455.
+      const preResetSession = findLeaf(get().layouts[workspaceId]?.root ?? null, sessionId)?.session;
+      if (preResetSession) teardownPtySession(ptyIdFor(preResetSession));
       set((s) => {
         const layout = s.layouts[workspaceId];
         if (!layout || !layout.root) return s;

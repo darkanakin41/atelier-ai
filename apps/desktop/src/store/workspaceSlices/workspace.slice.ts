@@ -5,6 +5,8 @@ import { useRecentFiles } from "../recentFiles";
 import { useSettings } from "../settings";
 import { collectLeaves, findLeaf, replaceSession } from "@/lib/paneTree";
 import { rehydrate, migrateBlueprint, type RestorableLayout } from "@/lib/sessionRestore";
+import { ptyIdFor } from "@/lib/workspaceTypes";
+import { teardownPtySession } from "@/lib/ptySessionTeardown";
 import type { Workspace, WorkspaceLayout, WorkspaceSnapshot, State } from "./state";
 import {
   store,
@@ -216,7 +218,16 @@ export function createWorkspaceSlice(
       // the app's lifetime, re-copied on every add() for any other live workspace.
       useRecentFiles.getState().clear(id);
       void useSettings.getState().clearWorkspaceLayout(id);
+      // A removed workspace may not be the active one — App.tsx only mounts
+      // the active workspace's pane tree, so no Terminal is mounted for any
+      // of its sessions and usePtySession's unmount-cleanup teardown never
+      // fires for them. Tear each one down here instead. See #455. Kill the
+      // pty before clearing its scrollback file: for a still-live pane (an
+      // active workspace being removed) the pty's reader thread keeps
+      // appending until it's killed, so clearing first can let it recreate
+      // the file after this loop deletes it.
       for (const leaf of collectLeaves(removedLayout?.root ?? null)) {
+        teardownPtySession(ptyIdFor(leaf.session));
         clearScrollback(leaf.session.scrollbackId);
       }
       const wasActive = get().activeId === id;
