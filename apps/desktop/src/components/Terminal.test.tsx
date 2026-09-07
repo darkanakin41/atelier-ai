@@ -674,6 +674,104 @@ describe("Terminal WebGL renderer attach repaint", () => {
   });
 });
 
+describe("Terminal fallback renderer indicator (#495)", () => {
+  it("shows no indicator once the WebGL renderer attaches", () => {
+    const addon = { dispose: vi.fn(), onContextLoss: vi.fn() };
+    h.attachWebglRenderer.mockReturnValueOnce(addon);
+
+    const { queryByLabelText } = render(<Terminal {...baseProps} rendererPool={new RendererPool(16)} />);
+
+    expect(h.attachWebglRenderer).toHaveBeenCalledTimes(1);
+    expect(queryByLabelText(/fallback/i)).not.toBeInTheDocument();
+  });
+
+  it("shows the indicator when the WebGL addon fails to attach on a visible pane", () => {
+    h.attachWebglRenderer.mockReturnValueOnce(null);
+
+    const { queryByLabelText } = render(
+      <Terminal {...baseProps} visible rendererPool={new RendererPool(16)} />,
+    );
+
+    expect(queryByLabelText(/fallback/i)).toBeInTheDocument();
+  });
+
+  it("hides the indicator on a hidden pane even when it has no WebGL context", () => {
+    h.attachWebglRenderer.mockReturnValueOnce(null);
+
+    const { queryByLabelText } = render(
+      <Terminal {...baseProps} visible={false} rendererPool={new RendererPool(16)} />,
+    );
+
+    expect(queryByLabelText(/fallback/i)).not.toBeInTheDocument();
+  });
+
+  it("shows the indicator once the pool evicts this pane's WebGL context past the cap", () => {
+    const addon = { dispose: vi.fn(), onContextLoss: vi.fn() };
+    h.attachWebglRenderer.mockReturnValueOnce(addon);
+    const pool = new RendererPool(1);
+
+    const { queryByLabelText } = render(<Terminal {...baseProps} rendererPool={pool} />);
+    expect(queryByLabelText(/fallback/i)).not.toBeInTheDocument();
+
+    pool.register("other-pane", { onAcquire: () => {}, onEvict: () => {} });
+    act(() => { pool.acquire("other-pane"); });
+
+    expect(queryByLabelText(/fallback/i)).toBeInTheDocument();
+  });
+
+  it("shows the indicator on GPU context loss", () => {
+    let contextLossCb: (() => void) | null = null;
+    const addon = {
+      dispose: vi.fn(),
+      onContextLoss: vi.fn((cb: () => void) => { contextLossCb = cb; }),
+    };
+    h.attachWebglRenderer.mockReturnValueOnce(addon);
+
+    const { queryByLabelText } = render(<Terminal {...baseProps} rendererPool={new RendererPool(16)} />);
+    expect(queryByLabelText(/fallback/i)).not.toBeInTheDocument();
+
+    act(() => { contextLossCb!(); });
+
+    expect(queryByLabelText(/fallback/i)).toBeInTheDocument();
+  });
+
+  it("clears the indicator once a later acquire successfully re-attaches WebGL", () => {
+    const addonBeforeEviction = { dispose: vi.fn(), onContextLoss: vi.fn() };
+    h.attachWebglRenderer.mockReturnValueOnce(addonBeforeEviction);
+    const pool = new RendererPool(1);
+
+    const { queryByLabelText } = render(<Terminal {...baseProps} rendererPool={pool} />);
+    expect(queryByLabelText(/fallback/i)).not.toBeInTheDocument();
+
+    pool.register("other-pane", { onAcquire: () => {}, onEvict: () => {} });
+    act(() => { pool.acquire("other-pane"); });
+    expect(queryByLabelText(/fallback/i)).toBeInTheDocument();
+
+    const addonAfterReacquire = { dispose: vi.fn(), onContextLoss: vi.fn() };
+    h.attachWebglRenderer.mockReturnValueOnce(addonAfterReacquire);
+    act(() => { pool.release("other-pane"); });
+
+    expect(queryByLabelText(/fallback/i)).not.toBeInTheDocument();
+  });
+
+  it("resets the flag on hide so a later show reflects the fresh attach, not the eviction the hide itself caused", () => {
+    const addonBeforeHide = { dispose: vi.fn(), onContextLoss: vi.fn() };
+    h.attachWebglRenderer.mockReturnValueOnce(addonBeforeHide);
+    const pool = new RendererPool(16);
+
+    const { queryByLabelText, rerender } = render(<Terminal {...baseProps} rendererPool={pool} />);
+    expect(queryByLabelText(/fallback/i)).not.toBeInTheDocument();
+
+    rerender(<Terminal {...baseProps} visible={false} rendererPool={pool} />);
+
+    const addonAfterShow = { dispose: vi.fn(), onContextLoss: vi.fn() };
+    h.attachWebglRenderer.mockReturnValueOnce(addonAfterShow);
+    rerender(<Terminal {...baseProps} visible rendererPool={pool} />);
+
+    expect(queryByLabelText(/fallback/i)).not.toBeInTheDocument();
+  });
+});
+
 describe("Terminal getVisibleScreen imperative handle", () => {
   it("joins the visible rows (baseY .. baseY+rows) into newline-separated text", () => {
     h.getLine.mockImplementation((i: number) => {
