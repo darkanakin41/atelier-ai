@@ -1,3 +1,13 @@
+## [2.41.24](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.23...v2.41.24) (2026-09-07)
+
+### Bug Fixes
+
+* **git-panel:** persist section collapse state per-workspace ([56fddaa](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/56fddaa3d83bf8cd3b91592f2e4a91721733fc0b))
+
+### Documentation
+
+* **changelog:** sync v2.41.23 [skip ci] ([be6aa85](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/be6aa85d06a2d471b0c55eb99d034d76599777ab))
+
 ## [2.41.23](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.22...v2.41.23) (2026-09-07)
 
 ### Bug Fixes
