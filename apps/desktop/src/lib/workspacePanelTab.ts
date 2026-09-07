@@ -3,7 +3,7 @@ import { useSettings } from "@/store/settings";
 // Un-collapses the workspace panel and jumps it straight to `tab`, in one
 // atomic settings write. Used by every "reveal the panel already showing a
 // specific tab" action (the preview/browser pane's Globe button, the
-// dev-server-detected toast's "Open preview" action, the command palette's
+// dev-server-detected toast's "Open browser" action, the command palette's
 // "Open browser pane" action, and App.tsx's own diff/files tab shortcuts).
 //
 // Writing panelActiveTabByWorkspace directly here — rather than bumping a

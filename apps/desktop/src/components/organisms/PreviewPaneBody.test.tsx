@@ -181,7 +181,7 @@ describe("PreviewPaneBody", () => {
 
   it("renders the active URL in the URL bar input", () => {
     render(<PreviewPaneBody {...baseProps} />);
-    const input = screen.getByRole("textbox", { name: /preview url/i });
+    const input = screen.getByRole("textbox", { name: /browser url/i });
     expect(input).toHaveValue("http://localhost:5173");
   });
 
@@ -236,7 +236,7 @@ describe("PreviewPaneBody", () => {
   it("calls onOpenUrl when Enter is pressed in the URL input", () => {
     const onOpenUrl = vi.fn();
     render(<PreviewPaneBody {...baseProps} onOpenUrl={onOpenUrl} />);
-    const input = screen.getByRole("textbox", { name: /preview url/i });
+    const input = screen.getByRole("textbox", { name: /browser url/i });
     fireEvent.change(input, { target: { value: "http://localhost:3000" } });
     fireEvent.keyDown(input, { key: "Enter" });
     expect(onOpenUrl).toHaveBeenCalledWith("http://localhost:3000");
@@ -244,22 +244,22 @@ describe("PreviewPaneBody", () => {
 
   it("pre-fills input with detectedUrl when url is null", () => {
     render(<PreviewPaneBody {...baseProps} url={null} detectedUrl="http://localhost:5173" />);
-    const input = screen.getByRole("textbox", { name: /preview url/i });
+    const input = screen.getByRole("textbox", { name: /browser url/i });
     expect(input).toHaveValue("http://localhost:5173");
   });
 
   it("pre-fills input with empty string when both url and detectedUrl are null", () => {
     render(<PreviewPaneBody {...baseProps} url={null} detectedUrl={null} />);
-    const input = screen.getByRole("textbox", { name: /preview url/i });
+    const input = screen.getByRole("textbox", { name: /browser url/i });
     expect(input).toHaveValue("");
   });
 
   it("input shows the new url when the url prop changes", () => {
     const { rerender } = render(<PreviewPaneBody {...baseProps} url="http://localhost:5173" />);
-    expect(screen.getByRole("textbox", { name: /preview url/i })).toHaveValue("http://localhost:5173");
+    expect(screen.getByRole("textbox", { name: /browser url/i })).toHaveValue("http://localhost:5173");
 
     rerender(<PreviewPaneBody {...baseProps} url="http://localhost:3000" />);
-    expect(screen.getByRole("textbox", { name: /preview url/i })).toHaveValue("http://localhost:3000");
+    expect(screen.getByRole("textbox", { name: /browser url/i })).toHaveValue("http://localhost:3000");
   });
 
   describe("grab mode (#199)", () => {
@@ -642,7 +642,7 @@ describe("PreviewPaneBody", () => {
 
       expect(screen.getByRole("button", { name: "Go back" })).not.toBeDisabled();
       expect(screen.getByRole("button", { name: "Go forward" })).not.toBeDisabled();
-      expect(screen.getByRole("textbox", { name: /preview url/i })).toHaveValue("http://localhost:5173/page2");
+      expect(screen.getByRole("textbox", { name: /browser url/i })).toHaveValue("http://localhost:5173/page2");
     });
 
     it("disables Forward again when a subsequent event reports no forward history", async () => {
@@ -688,7 +688,7 @@ describe("PreviewPaneBody", () => {
         expect(mockInvoke).toHaveBeenCalledWith("preview_open", expect.anything()),
       );
 
-      fireEvent.click(screen.getByRole("button", { name: /reload preview/i }));
+      fireEvent.click(screen.getByRole("button", { name: /reload browser/i }));
       expect(mockInvoke).toHaveBeenCalledWith("preview_reload", { paneId: "s1" });
     });
   });
@@ -981,7 +981,7 @@ describe("PreviewPaneBody", () => {
       it("does nothing while typing in the URL input", async () => {
         render(<PreviewPaneBody {...baseProps} />);
         await waitFor(() => expect(screen.getByText(/connected/i)).toBeInTheDocument());
-        const input = screen.getByRole("textbox", { name: /preview url/i });
+        const input = screen.getByRole("textbox", { name: /browser url/i });
 
         fireEvent.keyDown(input, { key: "g" });
 

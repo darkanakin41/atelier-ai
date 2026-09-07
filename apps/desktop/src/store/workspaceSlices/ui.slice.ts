@@ -33,7 +33,7 @@ export function createUiSlice(
       set({ previewDetections: { ...get().previewDetections, [workspaceId]: url } });
       const id = toast(`Dev server detected — ${url.replace(/^https?:\/\//, "")}`, {
         action: {
-          label: "Open preview",
+          label: "Open browser",
           onClick: () => {
             revealWorkspacePanelTab(workspaceId, "preview");
             get().openPreviewPane(workspaceId, url);
