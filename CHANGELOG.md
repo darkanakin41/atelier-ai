@@ -1,3 +1,13 @@
+## [2.41.27](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.26...v2.41.27) (2026-09-07)
+
+### Bug Fixes
+
+* **command-palette:** surface prefix mode legend and empty-state action ([3c1df6e](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/3c1df6e564736dec1ec90c0034e57c6f1bf1a44f))
+
+### Documentation
+
+* **changelog:** sync v2.41.26 [skip ci] ([814314c](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/814314cf2501229ce810e1fbeecae6c68eddc5c8))
+
 ## [2.41.26](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.25...v2.41.26) (2026-09-07)
 
 ### Bug Fixes
