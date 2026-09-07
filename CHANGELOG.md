@@ -1,3 +1,13 @@
+## [2.41.17](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.16...v2.41.17) (2026-09-07)
+
+### Bug Fixes
+
+* **desktop:** tear down pty/watcher/tracker when a session leaves an inactive workspace ([e09eb74](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/e09eb745d9a1d3ff35df191de1bb43901e176228))
+
+### Documentation
+
+* **changelog:** sync v2.41.16 [skip ci] ([ea44a70](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/ea44a70baffad8778f015542a00f4eb0a6246fc6))
+
 ## [2.41.16](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.15...v2.41.16) (2026-09-07)
 
 ### Bug Fixes
