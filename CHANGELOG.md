@@ -1,3 +1,13 @@
+## [2.41.28](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.27...v2.41.28) (2026-09-07)
+
+### Bug Fixes
+
+* **desktop:** show Delete project disabled reason as visible text ([eb730bf](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/eb730bf003a6e0cf093255e8db33d15b217613d3))
+
+### Documentation
+
+* **changelog:** sync v2.41.27 [skip ci] ([a016ce4](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/a016ce44d5b866f414672051bd64df250c99a927))
+
 ## [2.41.27](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.26...v2.41.27) (2026-09-07)
 
 ### Bug Fixes
