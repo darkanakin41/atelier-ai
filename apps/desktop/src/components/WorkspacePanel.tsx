@@ -690,7 +690,12 @@ export function WorkspacePanel({
         className={cn("flex min-h-0 flex-1 flex-col overflow-hidden", activeTab !== "git" && "hidden")}
       >
         <ErrorBoundary label="Git panel error">
-          <GitPanel key={`${activeRoot}:${remoteHost ?? ""}`} folder={activeRoot} remoteHost={remoteHost} />
+          <GitPanel
+            key={`${activeRoot}:${remoteHost ?? ""}`}
+            folder={activeRoot}
+            remoteHost={remoteHost}
+            workspaceId={workspaceId}
+          />
         </ErrorBoundary>
       </div>
       {/* Skills tab */}

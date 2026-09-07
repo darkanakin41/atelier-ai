@@ -23,6 +23,7 @@ describe("useWorkspaceScopedLayoutField", () => {
         panelCollapsedByWorkspace: {},
         panelActiveTabByWorkspace: {},
         panelActiveRootByWorkspace: {},
+        gitPanelSectionsCollapsedByWorkspace: {},
         recentFilesCollapsed: false,
         lastSettingsTab: "general",
       },
