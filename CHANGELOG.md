@@ -1,3 +1,13 @@
+## [2.41.29](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.28...v2.41.29) (2026-09-07)
+
+### Bug Fixes
+
+* **desktop:** unify browser/preview terminology in user-facing copy ([0e73c73](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/0e73c732ce18cd665c3f8a9518cc2d2d37eda812))
+
+### Documentation
+
+* **changelog:** sync v2.41.28 [skip ci] ([befd447](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/befd44706deeec87e5f597995dc1d9ce849f01a8))
+
 ## [2.41.28](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.27...v2.41.28) (2026-09-07)
 
 ### Bug Fixes
