@@ -225,6 +225,21 @@ describe("ProjectScreen", () => {
     expect(screen.getByText("Delete project").closest("button")).toBeDisabled();
   });
 
+  it("shows the disabled reason as visible helper text under Delete project, wired via aria-describedby (#487)", () => {
+    mockWorkspacesState.workspaces = [{ id: "ws-1", name: "Main", folder: "/repo/atelier", projectId: "p1" }];
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+    const button = screen.getByText("Delete project").closest("button")!;
+    const hint = screen.getByText("Move or delete this project's workspaces first");
+    expect(hint).toBeInTheDocument();
+    expect(button).toHaveAttribute("aria-describedby", hint.id);
+  });
+
+  it("hides the disabled-reason helper text once Delete project is enabled", () => {
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+    expect(screen.queryByText("Move or delete this project's workspaces first")).not.toBeInTheDocument();
+    expect(screen.getByText("Delete project").closest("button")).not.toHaveAttribute("aria-describedby");
+  });
+
   it("clicking Delete project opens a confirmation dialog instead of deleting immediately", async () => {
     const user = userEvent.setup();
     render(<ProjectScreen {...DEFAULT_PROPS} />);
