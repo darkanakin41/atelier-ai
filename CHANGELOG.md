@@ -1,3 +1,14 @@
+## [2.41.18](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.17...v2.41.18) (2026-09-07)
+
+### Bug Fixes
+
+* **desktop:** anchor classifyScreen's working-chrome interrupt check ([f397834](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/f397834286ec157785ccbec1ba67ec9ce311f521))
+* **desktop:** mark Ctrl+V image paste as experimental in shortcuts modal ([a5f2245](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/a5f224525dcae7e562d2f800c515759d224cc512))
+
+### Documentation
+
+* **changelog:** sync v2.41.17 [skip ci] ([226d426](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/226d426475b73c331b6bcf09fe3d4728d3afcf25))
+
 ## [2.41.17](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.16...v2.41.17) (2026-09-07)
 
 ### Bug Fixes
