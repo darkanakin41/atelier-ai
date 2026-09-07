@@ -103,6 +103,30 @@ describe("classifyScreen", () => {
       const screen = promptBoxBelow("✻ Worked for 4s · 0 shells still running");
       expect(classifyScreen(screen)).toBe("done");
     });
+
+    it("does not treat 'esc to interrupt' in pasted/scrollback content as working", () => {
+      const screen = promptBoxBelow(
+        "● Here's that log you asked about:\n\n  Processing... esc to interrupt\n  done.\n\n● All set.",
+      );
+      expect(classifyScreen(screen)).toBe("done");
+    });
+
+    it("does not treat 'ctrl+c to interrupt' in pasted/scrollback content as working", () => {
+      const screen = promptBoxBelow(
+        "● Here's that --help output:\n\n  Press ctrl+c to interrupt at any time.\n\n● All set.",
+      );
+      expect(classifyScreen(screen)).toBe("done");
+    });
+
+    it("classifies the interrupt phrase mixed into a non-spinner status line as working", () => {
+      const screen = promptBoxBelow("Thinking (esc to interrupt)");
+      expect(classifyScreen(screen)).toBe("working");
+    });
+
+    it("classifies the interrupt phrase as working when a sub-line follows it with no blank line between", () => {
+      const screen = promptBoxBelow("Crunching (12s · esc to interrupt)\n  ⎿  1 background shell");
+      expect(classifyScreen(screen)).toBe("working");
+    });
   });
 
   describe("blocked forms", () => {

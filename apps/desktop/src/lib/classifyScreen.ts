@@ -7,6 +7,10 @@
 // "done" here is herdr's `Idle` — the agent has finished and is sitting at its
 // composer waiting for input. The producer maps it onto the existing
 // SessionEvent model (see usePtySession).
+//
+// These patterns are tied to the current Claude Code TUI's rendering and can
+// drift silently if that rendering changes, with no compile-time signal —
+// only the hand-written fixtures in classifyScreen.test.ts catch it.
 export type ScreenStatus = "working" | "blocked" | "done";
 
 export function classifyScreen(content: string): ScreenStatus {
@@ -33,13 +37,34 @@ const SPINNER_CHARS =
 
 function hasWorkingChrome(lines: string[]): boolean {
   const above = linesAbovePromptBox(lines);
-  const lower = above.join("\n").toLowerCase();
   return (
-    lower.includes("esc to interrupt") ||
-    lower.includes("ctrl+c to interrupt") ||
+    hasInterruptChrome(trailingFooterBlock(above)) ||
     hasRunningStatusLine(above) ||
     hasSpinnerActivity(above)
   );
+}
+
+// The contiguous run of non-blank lines at the very end of the region above
+// the prompt box — the live status footer. In normal rendering, pasted or
+// scrollback text is separated from that footer by at least one blank line,
+// so bounding the interrupt-chrome match to this block (rather than the
+// single last line) keeps most of the same blast-radius reduction while
+// still tolerating a status line followed by its own continuation/sub-line
+// (e.g. a background-shell note) with no blank line between them.
+function trailingFooterBlock(above: string[]): string[] {
+  const block: string[] = [];
+  for (let i = above.length - 1; i >= 0; i--) {
+    if (above[i].trim() === "") break;
+    block.unshift(above[i]);
+  }
+  return block;
+}
+
+function hasInterruptChrome(footer: string[]): boolean {
+  return footer.some((line) => {
+    const lower = line.toLowerCase();
+    return lower.includes("esc to interrupt") || lower.includes("ctrl+c to interrupt");
+  });
 }
 
 function hasPromptBox(lines: string[]): boolean {
@@ -105,11 +130,15 @@ function hasLiveBlockedForm(lines: string[]): boolean {
   });
 }
 
-function hasRunningStatusLine(above: string[]): boolean {
-  const line = above
+function lastNonBlankLine(above: string[]): string | undefined {
+  return above
     .slice()
     .reverse()
     .find((l) => l.trim() !== "");
+}
+
+function hasRunningStatusLine(above: string[]): boolean {
+  const line = lastNonBlankLine(above);
   if (line === undefined) return false;
   return isBackgroundAgentWaitLine(line) || isStillRunningStatusLine(line);
 }
