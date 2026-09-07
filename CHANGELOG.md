@@ -1,3 +1,17 @@
+## [2.41.30](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.29...v2.41.30) (2026-09-07)
+
+### Bug Fixes
+
+* **desktop:** keep transient error/option text visible without a timeout or hover ([8f6092a](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/8f6092adb8d41fc2ead53625e94a3c02e922c9cc))
+
+### Performance Improvements
+
+* **watcher:** coalesce git-watch events and cache ignore decisions ([11a0e66](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/11a0e6645ee479ee8462506b13245232292c475d))
+
+### Documentation
+
+* **changelog:** sync v2.41.29 [skip ci] ([ae8b95d](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/ae8b95dbd01068e43bb4308958cc11aab98cac0c))
+
 ## [2.41.29](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.28...v2.41.29) (2026-09-07)
 
 ### Bug Fixes
