@@ -1,5 +1,5 @@
 import { useMemo, useState, useCallback, useEffect, useRef } from "react";
-import { Search } from "lucide-react";
+import { Search, X } from "lucide-react";
 import {
   ContextMenu,
   ContextMenuTrigger,
@@ -7,6 +7,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { WorkspaceAvatar } from "@/components/atoms/WorkspaceAvatar";
 import { EmptyState } from "@/components/atoms/EmptyState";
+import { IconButton } from "@/components/atoms/IconButton";
 import { WorkspaceRow } from "@/components/molecules/WorkspaceRow";
 import { WorkspaceContextMenu } from "@/components/molecules/WorkspaceContextMenu";
 import { cn } from "@/lib/utils";
@@ -24,6 +25,7 @@ import { EmptyProjectGroup } from "@/components/molecules/EmptyProjectGroup";
 import { useReducedMotion } from "@/lib/useReducedMotion";
 import { staggerDelayStyle } from "@/lib/staggerDelayStyle";
 import { findTypeAheadIndex } from "@/lib/sidebarTypeAhead";
+import { onFormEscape } from "@/lib/onFormEscape";
 
 // Shared by the group toggle's rendered id and handleListKeyDown's lookup of
 // it, so the two stay in lockstep the way panelId already does above.
@@ -67,6 +69,7 @@ export function Sidebar({
   const collapsedGroups = useMemo(() => new Set(collapsedSidebarGroups), [collapsedSidebarGroups]);
   const reducedMotion = useReducedMotion();
   const asideRef = useRef<HTMLElement>(null);
+  const filterInputRef = useRef<HTMLInputElement>(null);
   const typeAheadRef = useRef({ buffer: "", anchorIndex: -1, timer: undefined as ReturnType<typeof setTimeout> | undefined });
 
   useEffect(() => () => clearTimeout(typeAheadRef.current.timer), []);
@@ -176,7 +179,6 @@ export function Sidebar({
         hasFlagged={sessions.some((s) => s.flagged)}
         hasExited={sessions.length > 0 && sessions.every((s) => s.status === "exited")}
         hasUnread={sessions.some((s) => s.unread)}
-        dimmed={!matchesFilter(ws)}
         style={staggerDelayStyle(i, 30, reducedMotion)}
         onOpen={() => onOpenWorkspace(ws.id)}
       />
@@ -213,8 +215,9 @@ export function Sidebar({
   // Substring match on name, folder, and project label (the command palette
   // uses fuzzy subsequence matching instead — CommandPalette.tsx — but this
   // stays substring-only, matching the sidebar's pre-existing name check).
-  // Rows are dimmed rather than removed so the group/pinned structure never
-  // flattens while filtering.
+  // Non-matching rows are hidden outright rather than dimmed (#484) — the
+  // group/pinned structure still stays intact, since group headers keep
+  // rendering even when their filtered row list is empty.
   function matchesFilter(ws: Workspace): boolean {
     if (!q) return true;
     const project = projects.find((p) => p.id === ws.projectId);
@@ -224,9 +227,9 @@ export function Sidebar({
       (project?.name.toLowerCase().includes(q) ?? false)
     );
   }
-  const hasAnyMatch = q
-    ? [...pinned, ...groups.flatMap((g) => g.workspaces)].some(matchesFilter)
-    : true;
+  const visiblePinned = q ? pinned.filter(matchesFilter) : pinned;
+  const matchCount = q ? [...pinned, ...groups.flatMap((g) => g.workspaces)].filter(matchesFilter).length : 0;
+  const hasAnyMatch = q ? matchCount > 0 : true;
 
   if (collapsed) {
     const renderAvatar = (ws: Workspace) => {
@@ -330,14 +333,36 @@ export function Sidebar({
         <div className="flex items-center gap-1.5 rounded-md border border-border bg-muted/20 px-2 py-1">
           <Search className="size-2.5 shrink-0 text-subtle-foreground" />
           <input
+            ref={filterInputRef}
             id="workspace-filter"
             aria-label="Filter workspaces"
             type="text"
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
+            onKeyDown={onFormEscape(() => setFilter(""))}
             placeholder="Filter…"
             className="min-w-0 flex-1 bg-transparent font-mono text-micro text-foreground outline-none placeholder:text-subtle-foreground"
           />
+          {filter && (
+            <>
+              <span
+                role="status"
+                aria-label={`${matchCount} match${matchCount === 1 ? "" : "es"}`}
+                className="shrink-0 font-mono text-micro text-subtle-foreground tabular-nums"
+              >
+                {matchCount}
+              </span>
+              <IconButton
+                icon={X}
+                label="Clear filter"
+                size="sm"
+                onClick={() => {
+                  setFilter("");
+                  filterInputRef.current?.focus();
+                }}
+              />
+            </>
+          )}
         </div>
       </div>
 
@@ -352,20 +377,21 @@ export function Sidebar({
           <EmptyState title="No matches." />
         ) : (
           <div className="flex flex-col gap-1">
-            {pinned.length > 0 && <ul className="flex flex-col">{pinned.map((ws, i) => renderRow(ws, i))}</ul>}
+            {visiblePinned.length > 0 && <ul className="flex flex-col">{visiblePinned.map((ws, i) => renderRow(ws, i))}</ul>}
             {groups.map((group) => {
               const panelId = `workspace-group-${group.key}`;
+              const visibleGroupWorkspaces = q ? group.workspaces.filter(matchesFilter) : group.workspaces;
               // A collapsed group must still surface its own match while
               // filtering — otherwise a hit hidden inside a collapsed group
-              // renders as an all-dimmed tree with no visible match and no
+              // renders as an empty tree with no visible match and no
               // "No matches." state either.
-              const forcedOpen = q !== "" && group.workspaces.some(matchesFilter);
+              const forcedOpen = q !== "" && visibleGroupWorkspaces.length > 0;
               const collapsed = collapsedGroups.has(group.key) && !forcedOpen;
               return (
                 <div key={group.key} data-group-key={group.key}>
                   <WorkspaceGroupHeader
                     label={group.label}
-                    count={group.workspaces.length}
+                    count={visibleGroupWorkspaces.length}
                     collapsed={collapsed}
                     onToggle={() => toggleGroup(group.key)}
                     host={group.host}
@@ -375,14 +401,16 @@ export function Sidebar({
                   />
                   {!collapsed && (
                     group.workspaces.length === 0 ? (
-                      <div id={panelId}>
-                        <EmptyProjectGroup
-                          projectLabel={group.label}
-                          onNewWorkspace={() => onOpenProject(group.key)}
-                        />
-                      </div>
+                      q ? null : (
+                        <div id={panelId}>
+                          <EmptyProjectGroup
+                            projectLabel={group.label}
+                            onNewWorkspace={() => onOpenProject(group.key)}
+                          />
+                        </div>
+                      )
                     ) : (
-                      <ul id={panelId} className="flex flex-col">{group.workspaces.map((ws, i) => renderRow(ws, i))}</ul>
+                      <ul id={panelId} className="flex flex-col">{visibleGroupWorkspaces.map((ws, i) => renderRow(ws, i))}</ul>
                     )
                   )}
                 </div>

@@ -27,14 +27,11 @@ export type RowProps = {
   hasFlagged?: boolean;
   hasExited?: boolean;
   hasUnread?: boolean;
-  // True while a sidebar filter is active and this row doesn't match it —
-  // dimmed rather than removed so the group/pinned structure stays intact.
-  dimmed?: boolean;
   style?: React.CSSProperties;
   onOpen: () => void;
 };
 
-export function WorkspaceRow({ workspace, active, sessionCount, status, blockedCount = 0, hasFlagged, hasExited, hasUnread, dimmed, style, onOpen }: RowProps) {
+export function WorkspaceRow({ workspace, active, sessionCount, status, blockedCount = 0, hasFlagged, hasExited, hasUnread, style, onOpen }: RowProps) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(workspace.name);
   const rename = useWorkspaces((s) => s.rename);
@@ -102,7 +99,7 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, blockedC
   );
 
   return (
-    <li className={cn("animate-slide-up", dimmed && "opacity-40")} style={style}>
+    <li className="animate-slide-up" style={style}>
       <ContextMenu>
         <ContextMenuTrigger asChild>
           <button
