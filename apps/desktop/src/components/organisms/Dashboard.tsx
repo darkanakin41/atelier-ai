@@ -115,7 +115,7 @@ export function Dashboard({ onOpenProject, onOpenFolder, onAddSshHost }: Props) 
       // Always the case today (#411) — extractDroppedFolderPaths can never
       // resolve a real path in plain Chromium/WebView2. Say so rather than
       // silently doing nothing, which just looks broken.
-      toast.error("Can't open a dropped folder yet — use “Open a folder…” instead");
+      toast.error("Drag-and-drop isn't supported yet — use “Open a folder” instead");
       return;
     }
 

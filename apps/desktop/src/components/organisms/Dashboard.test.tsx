@@ -707,7 +707,7 @@ describe("Dashboard folder drag-and-drop", () => {
 
     fireEvent.drop(root, { dataTransfer: fakeDataTransfer(["Files"]) });
 
-    expect(toastError).toHaveBeenCalledWith("Can't open a dropped folder yet — use “Open a folder…” instead");
+    expect(toastError).toHaveBeenCalledWith("Drag-and-drop isn't supported yet — use “Open a folder” instead");
     expect(mockOpenFoldersAsWorkspaces).not.toHaveBeenCalled();
     expect(mockWorkspacesState.open).not.toHaveBeenCalled();
   });
