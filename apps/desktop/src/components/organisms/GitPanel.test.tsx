@@ -30,10 +30,10 @@ describe("GitPanel", () => {
     expect(screen.queryByText("Branches")).not.toBeInTheDocument();
   });
 
-  it("renders nothing while the repo check is still pending", () => {
+  it("shows a loading state while the repo check is still pending", () => {
     mockInvoke.mockReturnValue(new Promise(() => {}));
-    const { container } = render(<GitPanel folder="/home/user/project" />);
-    expect(container).toBeEmptyDOMElement();
+    render(<GitPanel folder="/home/user/project" />);
+    expect(screen.getByText("Loading…")).toBeInTheDocument();
   });
 
   it("shows a visible error state when the repo check fails (distinct from a confirmed non-repo)", async () => {
