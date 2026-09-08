@@ -1,3 +1,17 @@
+## [2.41.33](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.32...v2.41.33) (2026-09-08)
+
+### Documentation
+
+* **changelog:** sync v2.41.32 [skip ci] ([3f147b4](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/3f147b4eef594747da27f4bd60d5b96d08c180e0))
+
+### Miscellaneous Chores
+
+* **desktop:** lower vitest maxWorkers to reduce CI resource usage ([7a23612](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/7a23612be970fabca7215fe372b41cd102ce9aff))
+
+### CI/CD
+
+* **desktop:** split unit:desktop into 8 shards to reduce per-shard memory ([574511b](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/574511b5680d80cec6ae1042832ed65af4179de4))
+
 ## [2.41.32](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.31...v2.41.32) (2026-09-08)
 
 ### Bug Fixes
