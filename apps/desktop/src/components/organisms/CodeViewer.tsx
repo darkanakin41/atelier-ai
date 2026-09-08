@@ -13,6 +13,7 @@ import { imageMimeType } from "@/lib/imagePreview";
 import { detectLanguage } from "@/lib/highlightLanguage";
 import type { Match } from "@/lib/codeSearch";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
+import { FocusableTooltipTarget } from "@/components/atoms/FocusableTooltipTarget";
 import { useCodeSearchMatches } from "@/lib/useCodeSearchMatches";
 import { useGitBlame } from "@/lib/useGitBlame";
 import { injectMarks } from "@/lib/diffLineHtml";
@@ -362,17 +363,17 @@ export function CodeViewer({ sessionId, filename, path, folder, remoteHost, hide
   }
 
   return (
+    // Not itself interactive — just a Ctrl+F shortcut listener bubbled up from
+    // whatever real control (scroll pane, search input) currently has focus.
+    // eslint-disable-next-line jsx-a11y/no-static-element-interactions
     <div className="flex h-full w-full flex-col overflow-hidden" onKeyDown={handleRootKeyDown}>
       <div className="flex shrink-0 items-center gap-1.5 border-b border-border px-2 py-1.5">
         {!hideHeader && (
           <Tooltip>
             <TooltipTrigger asChild>
-              <span
-                tabIndex={0}
-                className="min-w-0 flex-1 truncate font-mono text-micro text-muted-foreground"
-              >
+              <FocusableTooltipTarget className="min-w-0 flex-1 truncate font-mono text-micro text-muted-foreground">
                 {filename}
-              </span>
+              </FocusableTooltipTarget>
             </TooltipTrigger>
             <TooltipContent>{path}</TooltipContent>
           </Tooltip>
@@ -483,10 +484,14 @@ export function CodeViewer({ sessionId, filename, path, folder, remoteHost, hide
           {error}
         </p>
       ) : showRendered ? (
+        // Scrollable region made keyboard-operable (arrow/Page keys scroll it
+        // once focused) per WCAG 2.1.1 — it has no other action of its own.
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
         <div ref={mdScrollRef} className={SCROLL_PANE_CLASS} tabIndex={0}>
           <MarkdownHtml className="md-preview px-4 py-3 text-sm" html={mdHtml} onWikilinkClick={onWikilinkClick} />
         </div>
       ) : (
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
         <div ref={parentRef} className={SCROLL_PANE_CLASS} tabIndex={0}>
           <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
             {virtualizer.getVirtualItems().map((vItem) => (

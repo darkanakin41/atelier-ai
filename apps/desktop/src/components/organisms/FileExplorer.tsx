@@ -316,6 +316,14 @@ export function FileExplorer({
   const rootError = errorByPath.get("");
   const rootLoading = rootEntries === undefined && !rootError;
 
+  // `items` is rebuilt fresh every render (it's derived from a recursive,
+  // multi-map tree walk via `buildRows`), so effects that depend on it (the
+  // scroll-to-target effect below) rerun more than strictly necessary —
+  // harmless there since it no-ops immediately once its own condition is
+  // false. Memoizing `items` correctly would mean threading `buildRows`'s
+  // own closures (childrenByPath/errorByPath/expanded/filter) through a
+  // useMemo dependency list; left for a follow-up.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   const items: ListItem[] = [
     ...(showRecents ? [
       { kind: "recent-header" as const },
@@ -596,13 +604,20 @@ export function FileExplorer({
       ) : rootError ? (
         <Tooltip>
           <TooltipTrigger asChild>
-            <p tabIndex={0} className="px-4 py-2 font-mono text-micro text-destructive">
+            <button
+              type="button"
+              className="px-4 py-2 text-left font-mono text-micro text-destructive"
+            >
               Error reading directory.
-            </p>
+            </button>
           </TooltipTrigger>
           <TooltipContent>{rootError}</TooltipContent>
         </Tooltip>
       ) : (
+        // Roving-tabindex composite widget: focus lives on the active
+        // treeitem child (see treeItemProps above), not the tree container
+        // itself — jsx-a11y can't see that through the virtualized children.
+        // eslint-disable-next-line jsx-a11y/interactive-supports-focus
         <div
           ref={parentRef}
           role="tree"
@@ -637,6 +652,10 @@ export function FileExplorer({
                   {item.kind === "recent" && (() => {
                     const { Icon, color } = getFileIcon(item.file.name);
                     return (
+                      // jsx-a11y can't see through the spread — treeItemProps sets
+                      // role="treeitem", not the <button>'s implicit "button" role
+                      // it checks aria-selected/aria-level against here.
+                      // eslint-disable-next-line jsx-a11y/role-supports-aria-props
                       <button
                         {...treeItemProps(vItem.index)}
                         type="button"
@@ -667,6 +686,10 @@ export function FileExplorer({
                     const isExpanded = expanded.has(key);
                     const Chevron = isExpanded ? ChevronDown : ChevronRight;
                     return (
+                      // jsx-a11y can't see through the spread — treeItemProps sets
+                      // role="treeitem", not the <button>'s implicit "button" role
+                      // it checks aria-selected/aria-level against here.
+                      // eslint-disable-next-line jsx-a11y/role-supports-aria-props
                       <button
                         {...treeItemProps(vItem.index)}
                         type="button"
@@ -714,13 +737,13 @@ export function FileExplorer({
                   {item.kind === "dir-error" && (
                     <Tooltip>
                       <TooltipTrigger asChild>
-                        <p
-                          tabIndex={0}
+                        <button
+                          type="button"
                           style={rowIndent(item.depth)}
-                          className="flex h-full w-full items-center pr-4 font-mono text-micro text-destructive"
+                          className="flex h-full w-full items-center pr-4 text-left font-mono text-micro text-destructive"
                         >
                           Error reading directory.
-                        </p>
+                        </button>
                       </TooltipTrigger>
                       <TooltipContent>{item.message}</TooltipContent>
                     </Tooltip>
@@ -741,6 +764,10 @@ export function FileExplorer({
                     const { Icon, color } = getFileIcon(item.entry.name);
                     const filePath = absolutePath(folder, item.path);
                     const button = (
+                      // jsx-a11y can't see through the spread — treeItemProps sets
+                      // role="treeitem", not the <button>'s implicit "button" role
+                      // it checks aria-selected/aria-level against here.
+                      // eslint-disable-next-line jsx-a11y/role-supports-aria-props
                       <button
                         {...treeItemProps(vItem.index)}
                         type="button"

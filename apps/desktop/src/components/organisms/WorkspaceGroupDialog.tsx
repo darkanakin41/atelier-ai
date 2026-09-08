@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Plus } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -20,6 +20,11 @@ export function WorkspaceGroupDialog({ workspace, open, onOpenChange }: Props) {
   const [selected, setSelected] = useState(workspace.projectId);
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState("");
+  const newNameInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (creating) newNameInputRef.current?.focus();
+  }, [creating]);
 
   useEffect(() => {
     if (open) {
@@ -83,7 +88,7 @@ export function WorkspaceGroupDialog({ workspace, open, onOpenChange }: Props) {
             <Input
               id="new-project-name"
               aria-label="New project name"
-              autoFocus
+              ref={newNameInputRef}
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter") void handleCreate(); }}

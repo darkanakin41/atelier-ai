@@ -1,4 +1,5 @@
 import { LoadingSpinner } from "@/components/atoms/LoadingSpinner";
+import { FocusableTooltipTarget } from "@/components/atoms/FocusableTooltipTarget";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { parseError } from "@/lib/error";
@@ -34,9 +35,9 @@ export function AsyncStatusIndicator({ status, error, className, onRetry }: Prop
     <div className={cn("flex items-center gap-2 px-3 py-2", className)}>
       <Tooltip>
         <TooltipTrigger asChild>
-          <p tabIndex={0} className="min-w-0 flex-1 truncate font-mono text-micro text-destructive">
+          <FocusableTooltipTarget className="min-w-0 flex-1 truncate font-mono text-micro text-destructive">
             {headline}
-          </p>
+          </FocusableTooltipTarget>
         </TooltipTrigger>
         <TooltipContent>{message ?? ""}</TooltipContent>
       </Tooltip>

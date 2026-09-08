@@ -211,14 +211,14 @@ vi.mock("@/store/recentFiles", () => ({
   useRecentFiles: (sel: (s: typeof mockRecentFiles) => unknown) => sel(mockRecentFiles),
 }));
 
+const mockSshHosts = vi.hoisted(() => ({ load: vi.fn(), hosts: [] as unknown[] }));
 vi.mock("@/store/sshHosts", () => ({
-  useSshHosts: (sel: (s: { load: ReturnType<typeof vi.fn>; hosts: unknown[] }) => unknown) =>
-    sel({ load: vi.fn(), hosts: [] }),
+  useSshHosts: (sel: (s: typeof mockSshHosts) => unknown) => sel(mockSshHosts),
 }));
 
+const mockRemoteBrowsePaths = vi.hoisted(() => ({ load: vi.fn(), paths: {} as Record<string, string[]> }));
 vi.mock("@/store/remoteBrowsePaths", () => ({
-  useRemoteBrowsePaths: (sel: (s: { load: ReturnType<typeof vi.fn>; paths: Record<string, string[]> }) => unknown) =>
-    sel({ load: vi.fn(), paths: {} }),
+  useRemoteBrowsePaths: (sel: (s: typeof mockRemoteBrowsePaths) => unknown) => sel(mockRemoteBrowsePaths),
 }));
 
 const paneFocusApi = vi.hoisted(() => ({ focusActivePane: vi.fn() }));

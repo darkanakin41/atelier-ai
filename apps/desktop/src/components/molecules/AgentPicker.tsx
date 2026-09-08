@@ -79,6 +79,9 @@ export function AgentPicker(props: Props) {
     }
 
     return (
+      // Roving-tabindex composite widget: focus lives on the active radio
+      // button (tabStopId, below), not this group container.
+      // eslint-disable-next-line jsx-a11y/interactive-supports-focus
       <div
         role="radiogroup"
         aria-labelledby={props["aria-labelledby"]}

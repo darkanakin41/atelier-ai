@@ -157,6 +157,10 @@ export const SessionPane = memo(function SessionPane({
   const fileDrag = useDragOverlay();
 
   const [editing, setEditing] = useState(false);
+  const editingInputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (editing) editingInputRef.current?.focus();
+  }, [editing]);
   const [draft, setDraft] = useState("");
   const [noteOpen, setNoteOpen] = useState(false);
   const [noteDraft, setNoteDraft] = useState("");
@@ -270,6 +274,10 @@ export const SessionPane = memo(function SessionPane({
     : statusRing;
 
   return (
+    // Click-anywhere-to-focus-this-pane convenience wrapper, not itself the
+    // interactive control — keyboard users reach the real controls inside via
+    // Tab, so a keyboard-equivalent for the wrapper's own click isn't meaningful.
+    // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions
     <div
       ref={setNodeRef}
       tabIndex={-1}
@@ -376,7 +384,7 @@ export const SessionPane = memo(function SessionPane({
           <input
             id={`session-label-${session.sessionId}`}
             aria-label="Session name"
-            autoFocus
+            ref={editingInputRef}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onBlur={() => {
@@ -395,17 +403,30 @@ export const SessionPane = memo(function SessionPane({
         ) : (
           <Tooltip>
             <TooltipTrigger asChild>
-              <span
-                tabIndex={0}
+              <button
+                type="button"
                 className="group flex items-center select-none font-mono text-micro font-medium tracking-wider cursor-text"
                 style={{ color: isActive ? "var(--primary)" : undefined }}
                 onDoubleClick={() => { setDraft(label); setEditing(true); }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    // A button's default Enter activation fires a synthetic
+                    // click, which would bubble to the pane wrapper's onClick
+                    // (focus-this-pane) — suppress it so entering rename mode
+                    // doesn't also trigger a pane-focus/refocus race that
+                    // steals focus back off the input that's about to mount.
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setDraft(label);
+                    setEditing(true);
+                  }
+                }}
               >
                 {label}
                 <Pencil className="size-2.5 ml-0.5 opacity-0 group-hover:opacity-40" />
-              </span>
+              </button>
             </TooltipTrigger>
-            <TooltipContent>Double-click to rename</TooltipContent>
+            <TooltipContent>Double-click (or Enter) to rename</TooltipContent>
           </Tooltip>
         )}
 

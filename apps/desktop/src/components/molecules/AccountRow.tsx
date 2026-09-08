@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { StatusDot, type StatusDotTone } from "@/components/atoms/StatusDot";
+import { FocusableTooltipTarget } from "@/components/atoms/FocusableTooltipTarget";
 import { TruncatedText } from "@/components/atoms/TruncatedText";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
@@ -49,9 +50,9 @@ export function AccountRow({ label, dot, caption, lines, placeholder, errorToolt
         ) : errorTooltip ? (
           <Tooltip>
             <TooltipTrigger asChild>
-              <span tabIndex={0} className="w-fit truncate font-mono text-micro text-subtle-foreground">
+              <FocusableTooltipTarget className="w-fit truncate font-mono text-micro text-subtle-foreground">
                 {placeholder}
-              </span>
+              </FocusableTooltipTarget>
             </TooltipTrigger>
             <TooltipContent>{errorTooltip}</TooltipContent>
           </Tooltip>

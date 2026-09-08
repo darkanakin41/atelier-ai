@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Minus, Square, Copy, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -6,7 +6,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 
 export function WindowControls() {
   const [maximized, setMaximized] = useState(false);
-  const win = getCurrentWindow();
+  const win = useMemo(() => getCurrentWindow(), []);
 
   useEffect(() => {
     let unlisten: (() => void) | undefined;
@@ -30,7 +30,7 @@ export function WindowControls() {
       disposed = true;
       unlisten?.();
     };
-  }, []);
+  }, [win]);
 
   return (
     <div className="flex items-center gap-0.5">

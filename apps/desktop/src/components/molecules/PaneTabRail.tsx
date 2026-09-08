@@ -50,6 +50,9 @@ export function PaneTabRail({ tabs, activeTab, onSelect, utility, collapsed }: P
   }
 
   return (
+    // Roving-tabindex composite widget: focus lives on the active tab
+    // (see each tab's tabIndex below), not this tablist container.
+    // eslint-disable-next-line jsx-a11y/interactive-supports-focus
     <div
       role="tablist"
       aria-label="Sections"

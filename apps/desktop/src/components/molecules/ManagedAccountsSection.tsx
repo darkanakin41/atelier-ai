@@ -2,6 +2,7 @@ import { useCallback, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/atoms/Chip";
+import { FocusableTooltipTarget } from "@/components/atoms/FocusableTooltipTarget";
 import { Eyebrow } from "@/components/atoms/Eyebrow";
 import { AccountRow } from "@/components/molecules/AccountRow";
 import { AsyncStatusIndicator } from "@/components/molecules/AsyncStatusIndicator";
@@ -94,9 +95,9 @@ export function ManagedAccountsSection({ host }: { host?: string }) {
                   {deleteErrors[a.id] != null && (
                     <Tooltip>
                       <TooltipTrigger asChild>
-                        <span tabIndex={0} className="w-fit font-mono text-micro text-destructive">
+                        <FocusableTooltipTarget className="w-fit font-mono text-micro text-destructive">
                           Delete failed.
-                        </span>
+                        </FocusableTooltipTarget>
                       </TooltipTrigger>
                       <TooltipContent>{parseError(deleteErrors[a.id])}</TooltipContent>
                     </Tooltip>

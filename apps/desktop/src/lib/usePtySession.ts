@@ -650,6 +650,9 @@ export function usePtySession(
       }
     };
     // `sessionId` (the ptyId) is both the remount trigger and the Rust session
-    // key — command/args/cwd/env are launch-time only and intentionally excluded.
+    // key — command/args/cwd/env (and the rest of `options`) are launch-time
+    // only and intentionally excluded, as is `termRef` (a stable ref object;
+    // its `.current` is read at effect-run time, not tracked reactively).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionId]);
 }

@@ -49,6 +49,15 @@ export function AddAccountDialog({ open, onOpenChange, host, onAccountAdded }: P
   accountIdRef.current = accountId;
   const hostRef = useRef(host);
   hostRef.current = host;
+  const labelInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    // Dialog stays mounted (and `step` resets to "label") across
+    // open/close, so `open` — not just `step` — has to gate this: without
+    // it, reopening never re-triggers the effect since step was already
+    // "label" from the previous close.
+    if (open && step === "label") labelInputRef.current?.focus();
+  }, [open, step]);
 
   function discardAccount(id: string, discardHost: string | undefined, silent = false) {
     void (discardHost ? deleteRemoteAccount(discardHost, id) : deleteLocalAccount(id)).catch((err) => {
@@ -196,7 +205,7 @@ export function AddAccountDialog({ open, onOpenChange, host, onAccountAdded }: P
                 onChange={(e) => setLabel(e.target.value)}
                 placeholder="e.g. Work"
                 className="font-mono text-xs"
-                autoFocus
+                ref={labelInputRef}
                 maxLength={MAX_LABEL_LENGTH}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && trimmedLabel && !isDuplicateLabel && !busy) void startLogin();

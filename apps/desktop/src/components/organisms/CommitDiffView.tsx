@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft } from "lucide-react";
 import { computeDiffStat, type FileDiff } from "@/lib/gitDiff";
 import { DiffFileListItem } from "@/components/molecules/DiffFileListItem";
@@ -11,7 +11,7 @@ type Props = {
 };
 
 export function CommitDiffView({ files, onBack }: Props) {
-  const list = files ?? [];
+  const list = useMemo(() => files ?? [], [files]);
   const [selectedPath, setSelectedPath] = useState<string | null>(list[0]?.path ?? null);
 
   useEffect(() => {

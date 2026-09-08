@@ -5,6 +5,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { EmptyState } from "@/components/atoms/EmptyState";
+import { FocusableTooltipTarget } from "@/components/atoms/FocusableTooltipTarget";
 import { StatusDot } from "@/components/atoms/StatusDot";
 import { TruncatedText } from "@/components/atoms/TruncatedText";
 import { cn } from "@/lib/utils";
@@ -229,9 +230,9 @@ export function NotificationCenter() {
                             />
                             <Tooltip>
                               <TooltipTrigger asChild>
-                                <span tabIndex={0} className="text-micro text-muted-foreground">
+                                <FocusableTooltipTarget className="text-micro text-muted-foreground">
                                   {formatRelativeTime(event.timestamp)}
-                                </span>
+                                </FocusableTooltipTarget>
                               </TooltipTrigger>
                               <TooltipContent>{new Date(event.timestamp).toLocaleString()}</TooltipContent>
                             </Tooltip>

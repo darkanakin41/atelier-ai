@@ -501,6 +501,15 @@ describe("SessionPane inline rename", () => {
     expect(input.value).toBe("CUSTOM");
   });
 
+  it("pressing Enter on the label enters edit mode pre-filled with the current label", () => {
+    render(<SessionPane {...baseProps} session={makeSession({ name: "OLD" })} />);
+    expect(screen.queryByLabelText("Session name")).not.toBeInTheDocument();
+    fireEvent.keyDown(screen.getByText("OLD"), { key: "Enter" });
+    const input = screen.getByLabelText("Session name") as HTMLInputElement;
+    expect(input).toBeInTheDocument();
+    expect(input.value).toBe("OLD");
+  });
+
   it("blurring with a new trimmed name calls onRename and exits edit mode", () => {
     const onRename = vi.fn();
     render(<SessionPane {...baseProps} onRename={onRename} session={makeSession({ name: "OLD" })} />);

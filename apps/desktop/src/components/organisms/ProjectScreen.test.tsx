@@ -19,9 +19,9 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: mockInvoke }));
 const { toastSuccess, toastError } = vi.hoisted(() => ({ toastSuccess: vi.fn(), toastError: vi.fn() }));
 vi.mock("sonner", () => ({ toast: { success: toastSuccess, error: toastError } }));
 
+const mockRemoteBrowsePaths = vi.hoisted(() => ({ paths: {} as Record<string, string[]>, record: vi.fn() }));
 vi.mock("@/store/remoteBrowsePaths", () => ({
-  useRemoteBrowsePaths: (sel: (s: { paths: Record<string, string[]>; record: ReturnType<typeof vi.fn> }) => unknown) =>
-    sel({ paths: {}, record: vi.fn() }),
+  useRemoteBrowsePaths: (sel: (s: typeof mockRemoteBrowsePaths) => unknown) => sel(mockRemoteBrowsePaths),
 }));
 
 const mockRevealWorkspacePanelTab = vi.hoisted(() => vi.fn());
@@ -73,7 +73,7 @@ import { useSshHosts } from "@/store/sshHosts";
 import { useSettings } from "@/store/settings";
 
 beforeEach(() => {
-  vi.clearAllMocks();
+  vi.resetAllMocks();
   useAgentAvailability.setState({ availability: {}, checked: false });
   useSshHosts.setState({ hosts: [] });
   useSettings.setState({ defaultLaunchOptions: undefined });

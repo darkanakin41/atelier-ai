@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Plus, FolderOpen, Upload } from "lucide-react";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import { toast } from "sonner";
@@ -77,6 +77,10 @@ export function Dashboard({ onOpenProject, onOpenFolder, onAddSshHost }: Props) 
     (Object.keys(AGENTS) as AgentId[]).every((id) => !isAgentAvailable(agentAvailability, id));
 
   const [creating, setCreating] = useState(false);
+  const newProjectInputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (creating) newProjectInputRef.current?.focus();
+  }, [creating]);
   const [name, setName] = useState("");
   const [agentId, setAgentId] = useState<AgentId>(defaultAgentId);
 
@@ -156,16 +160,23 @@ export function Dashboard({ onOpenProject, onOpenFolder, onAddSshHost }: Props) 
   }, [allWorkspaces]);
 
   const projectNameById = useMemo(() => new Map(projects.map((p) => [p.id, p.name])), [projects]);
+  // statusSignatures isn't read in the callback body — it's a subscribed
+  // dependency purely to re-run the memo when session status changes, since
+  // `layouts` is read imperatively via getState() to avoid subscribing to it
+  // directly (which would re-render on every layout change, not just status).
   const blockedRows = useMemo(
     () => collectBlockedRows(allWorkspaces, useWorkspaces.getState().layouts, projectNameById),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [allWorkspaces, statusSignatures, projectNameById],
   );
   const runningWorkspaces = useMemo(
     () => collectRunningWorkspaces(allWorkspaces, useWorkspaces.getState().layouts),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [allWorkspaces, statusSignatures],
   );
   const recentWorkspaces = useMemo(
     () => collectRecentWorkspaces(allWorkspaces, useWorkspaces.getState().layouts, RECENT_WORKSPACES_LIMIT),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [allWorkspaces, statusSignatures],
   );
   const sortedProjects = useMemo(
@@ -309,6 +320,9 @@ export function Dashboard({ onOpenProject, onOpenFolder, onAddSshHost }: Props) 
 
       <div className="mb-6">
         {creating ? (
+          // Not itself interactive — an Escape-to-close listener bubbled up
+          // from the real, natively-focusable input inside.
+          // eslint-disable-next-line jsx-a11y/no-static-element-interactions
           <div
             className="flex max-w-sm flex-col gap-3 rounded-md border border-border bg-muted/10 p-4"
             onKeyDown={onFormEscape(() => setCreating(false))}
@@ -320,7 +334,7 @@ export function Dashboard({ onOpenProject, onOpenFolder, onAddSshHost }: Props) 
                 onChange={(e) => setName(e.target.value)}
                 onKeyDown={(e) => { if (e.key === "Enter") void submit(); }}
                 placeholder="Project name"
-                autoFocus
+                ref={newProjectInputRef}
               />
             </FormRow>
             <FormRow label="DEFAULT AGENT" htmlFor="dashboard-new-project-agent" groupLabel>
