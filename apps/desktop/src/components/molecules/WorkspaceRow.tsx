@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, X, Bookmark, BellOff } from "lucide-react";
 import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { Input } from "@/components/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { IconButton } from "@/components/atoms/IconButton";
+import { FocusableTooltipTarget } from "@/components/atoms/FocusableTooltipTarget";
 import { WorkspaceAvatar } from "@/components/atoms/WorkspaceAvatar";
 import { StatusDot } from "@/components/atoms/StatusDot";
 import { TruncatedText } from "@/components/atoms/TruncatedText";
@@ -34,8 +35,13 @@ export type RowProps = {
 export function WorkspaceRow({ workspace, active, sessionCount, status, blockedCount = 0, hasFlagged, hasExited, hasUnread, style, onOpen }: RowProps) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(workspace.name);
+  const renameInputRef = useRef<HTMLInputElement>(null);
   const rename = useWorkspaces((s) => s.rename);
   const remove = useWorkspaces((s) => s.remove);
+
+  useEffect(() => {
+    if (editing) renameInputRef.current?.focus();
+  }, [editing]);
 
   function startEdit(e: React.MouseEvent) {
     e.stopPropagation();
@@ -64,7 +70,7 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, blockedC
     return (
       <li className="flex items-center gap-1 px-1 py-0.5">
         <Input
-          autoFocus
+          ref={renameInputRef}
           id="workspace-name-rename"
           aria-label="Workspace name"
           value={draft}
@@ -130,9 +136,9 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, blockedC
             {blockedCount > 0 ? (
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <span tabIndex={0} data-badge="blocked" className={BLOCKED_BADGE_CLASSES}>
+                  <FocusableTooltipTarget data-badge="blocked" className={BLOCKED_BADGE_CLASSES}>
                     {blockedCount}
-                  </span>
+                  </FocusableTooltipTarget>
                 </TooltipTrigger>
                 <TooltipContent>{`${blockedCount} session${blockedCount !== 1 ? "s" : ""} need you`}</TooltipContent>
               </Tooltip>
@@ -149,9 +155,9 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, blockedC
             {workspace.muted && (
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <span tabIndex={0}>
+                  <FocusableTooltipTarget>
                     <BellOff className="size-2.5 text-subtle-foreground" />
-                  </span>
+                  </FocusableTooltipTarget>
                 </TooltipTrigger>
                 <TooltipContent>Notifications muted</TooltipContent>
               </Tooltip>
@@ -160,9 +166,9 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, blockedC
             {hasFlagged && (
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <span tabIndex={0}>
+                  <FocusableTooltipTarget>
                     <Bookmark className={`size-2.5 ${FLAGGED_COLOR}`} />
-                  </span>
+                  </FocusableTooltipTarget>
                 </TooltipTrigger>
                 <TooltipContent>Flagged for follow-up</TooltipContent>
               </Tooltip>

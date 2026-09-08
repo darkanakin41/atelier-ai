@@ -36,7 +36,6 @@ export function ImportSshHostsDialog({ open, onOpenChange }: Props) {
 
   useEffect(() => {
     if (open) load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   function toggle(alias: string) {

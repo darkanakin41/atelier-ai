@@ -33,6 +33,14 @@ export function useAsyncList<T>(
   onSettledRef.current = onSettled;
   const requestId = useRef(0);
 
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   const load = useCallback(() => {
     const id = ++requestId.current;
     setStatus("loading");
@@ -40,20 +48,20 @@ export function useAsyncList<T>(
     fetcherRef
       .current()
       .then((rows) => {
-        if (id !== requestId.current) return;
+        if (id !== requestId.current || !mountedRef.current) return;
         setData(rows);
         setStatus("ready");
         onSettledRef.current?.(rows);
       })
       .catch((e) => {
-        if (id !== requestId.current) return;
+        if (id !== requestId.current || !mountedRef.current) return;
         setError(e);
         setStatus("error");
         onSettledRef.current?.([]);
       });
   }, []);
 
-  useEffect(load, deps);
+  useEffect(load, [...deps, load]);
 
   return { data, status, error, reload: load };
 }

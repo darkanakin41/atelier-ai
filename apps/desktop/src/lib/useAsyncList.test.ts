@@ -117,4 +117,32 @@ describe("useAsyncList", () => {
     await waitFor(() => expect(result.current.status).toBe("error"));
     expect(onSettled).toHaveBeenCalledWith([]);
   });
+
+  it("ignores a resolution that arrives after unmount", async () => {
+    let resolveFetch!: (rows: string[]) => void;
+    const fetcher = vi.fn().mockReturnValue(new Promise<string[]>((resolve) => { resolveFetch = resolve; }));
+    const onSettled = vi.fn();
+    const { result, unmount } = renderHook(() => useAsyncList(fetcher, { onSettled }));
+
+    unmount();
+    act(() => resolveFetch(["late"]));
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(onSettled).not.toHaveBeenCalled();
+    expect(result.current.data).toEqual([]);
+    expect(result.current.status).toBe("loading");
+  });
+
+  it("ignores a rejection that arrives after unmount", async () => {
+    let rejectFetch!: (e: unknown) => void;
+    const fetcher = vi.fn().mockReturnValue(new Promise<string[]>((_resolve, reject) => { rejectFetch = reject; }));
+    const onSettled = vi.fn();
+    const { unmount } = renderHook(() => useAsyncList(fetcher, { onSettled }));
+
+    unmount();
+    act(() => rejectFetch(new Error("late boom")));
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(onSettled).not.toHaveBeenCalled();
+  });
 });

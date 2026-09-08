@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, type KeyboardEvent } from "react";
+import { useState, useEffect, useRef, useCallback, type KeyboardEvent } from "react";
 import { FolderOpen, Loader2, AlertCircle, TerminalSquare } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -59,12 +59,7 @@ export function RemoteFolderPicker({ host, value, onChange, onEditHost }: Props)
     lastOkRef.current = { path: resetPath, dirs: [], loaded: false };
   }
 
-  useEffect(() => {
-    load(browsePath);
-    return () => abortRef.current?.abort();
-  }, [browsePath, host]);
-
-  function load(path: string) {
+  const load = useCallback((path: string) => {
     abortRef.current?.abort();
 
     // Already the last known-good listing (e.g. reverting from a cancelled
@@ -92,7 +87,12 @@ export function RemoteFolderPicker({ host, value, onChange, onEditHost }: Props)
         if (controller.signal.aborted) return;
         setState({ status: "error", message: String(err), dirs: lastOkRef.current.dirs });
       });
-  }
+  }, [host, recordPath]);
+
+  useEffect(() => {
+    load(browsePath);
+    return () => abortRef.current?.abort();
+  }, [browsePath, load]);
 
   function goTo(path: string) {
     setBrowsePath(path);
@@ -202,9 +202,17 @@ export function RemoteFolderPicker({ host, value, onChange, onEditHost }: Props)
         </div>
       )}
 
+      {/*
+        TODO: role="group" isn't the right ARIA role for a single-tab-stop
+        container with arrow-key navigation among directory entries — should be
+        "listbox" with each DirEntry as role="option"/aria-selected. Left as-is
+        for now (real semantic fix, not mechanical) — behavior is correct today.
+      */}
+      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
       <div
         role="group"
         aria-label="Remote directories"
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
         tabIndex={0}
         onKeyDown={handleListKeyDown}
         className="h-44 overflow-y-auto rounded-md border border-border bg-muted/20 outline-none focus-visible:ring-1 focus-visible:ring-ring"

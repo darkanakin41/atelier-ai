@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { toast } from "sonner";
 import { ArrowLeft, X, Plus, Trash2, MoreHorizontal } from "lucide-react";
@@ -73,6 +73,10 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
   const [remoteFolderDraft, setRemoteFolderDraft] = useState("");
   const [pendingHost, setPendingHost] = useState<string | undefined>(undefined);
   const [creatingWorkspace, setCreatingWorkspace] = useState(false);
+  const newWorkspaceNameRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (creatingWorkspace) newWorkspaceNameRef.current?.focus();
+  }, [creatingWorkspace]);
   const [newFolder, setNewFolder] = useState("");
   const [newName, setNewName] = useState("");
   const [newNameTouched, setNewNameTouched] = useState(false);
@@ -107,9 +111,8 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
     { deps: [localFolders.join(",")] },
   );
   const gitInfoByFolder = useMemo(() => new Map(gitInfoRows.map((r) => [r.folder, r.info])), [gitInfoRows]);
-  const projectFolders = project?.folders ?? [];
   const addableWorktrees = useMemo(() => {
-    const existing = new Set(projectFolders);
+    const existing = new Set(project?.folders ?? []);
     const seen = new Set<string>();
     const result: GitWorktreeInfo[] = [];
     for (const row of gitInfoRows) {
@@ -120,7 +123,7 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
       }
     }
     return result;
-  }, [gitInfoRows, projectFolders]);
+  }, [gitInfoRows, project?.folders]);
 
   if (!project) {
     return (
@@ -400,6 +403,9 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
           </div>
 
           {creatingWorkspace && (
+            // Not itself interactive — an Escape-to-close listener bubbled up
+            // from the real, natively-focusable controls inside.
+            // eslint-disable-next-line jsx-a11y/no-static-element-interactions
             <div
               className="flex flex-col gap-3 rounded-md border border-border bg-muted/10 p-3"
               onKeyDown={onFormEscape(() => setCreatingWorkspace(false))}
@@ -435,7 +441,7 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
                   onChange={(e) => { setNewName(e.target.value); setNewNameTouched(true); }}
                   onKeyDown={(e) => { if (e.key === "Enter") void launchNewWorkspace(); }}
                   placeholder="Workspace name"
-                  autoFocus
+                  ref={newWorkspaceNameRef}
                 />
               </FormRow>
               <FormRow label="AGENT" htmlFor="project-new-workspace-agent" groupLabel>

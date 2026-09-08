@@ -195,8 +195,14 @@ export function Sidebar({
       ),
     [workspaces, layouts],
   );
-  const statusOf = (ws: Workspace): SessionStatus => aggregateStatus(sessionsById.get(ws.id) ?? []);
-  const blockedCountOf = (ws: Workspace): number => countByStatus(sessionsById.get(ws.id) ?? [], "blocked");
+  const statusOf = useCallback(
+    (ws: Workspace): SessionStatus => aggregateStatus(sessionsById.get(ws.id) ?? []),
+    [sessionsById],
+  );
+  const blockedCountOf = useCallback(
+    (ws: Workspace): number => countByStatus(sessionsById.get(ws.id) ?? [], "blocked"),
+    [sessionsById],
+  );
 
   // Bundled into one memo so the rail's numeric chip can't skip the same
   // [workspaces, sessionsById] gating every other derived value here uses.
@@ -205,11 +211,11 @@ export function Sidebar({
       rollup: attentionSummary(workspaces, statusOf, blockedCountOf),
       total: attentionTotal(workspaces, statusOf, blockedCountOf),
     }),
-    [workspaces, sessionsById],
+    [workspaces, statusOf, blockedCountOf],
   );
   const { pinned, groups } = useMemo(
     () => groupWorkspaces(workspaces, projects, statusOf),
-    [workspaces, projects, sessionsById],
+    [workspaces, projects, statusOf],
   );
   const q = filter.toLowerCase();
   // Substring match on name, folder, and project label (the command palette
@@ -282,8 +288,11 @@ export function Sidebar({
         {attention.rollup && (
           <Tooltip>
             <TooltipTrigger asChild>
+              {/* Non-interactive info chip made focusable so keyboard/AT users
+                  can still reach its tooltip content — no action to trigger. */}
               <span
                 data-testid="rail-attention-chip"
+                // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
                 tabIndex={0}
                 aria-label={attention.rollup}
                 className="sticky top-0 z-10 mb-1 rounded-md border border-border px-1 font-mono text-micro font-semibold tabular-nums text-subtle-foreground"
@@ -366,6 +375,10 @@ export function Sidebar({
         </div>
       </div>
 
+      {/* Not itself interactive — captures bubbled keydown for typeahead/arrow-key
+          navigation that focuses the real, natively-focusable <button>s inside
+          (see handleListKeyDown), so it carries neither a role nor a tabIndex. */}
+      {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions */}
       <div className="flex-1 overflow-y-auto px-2 pb-3" onKeyDown={handleListKeyDown}>
         {pinned.length === 0 && groups.length === 0 ? (
           <EmptyState

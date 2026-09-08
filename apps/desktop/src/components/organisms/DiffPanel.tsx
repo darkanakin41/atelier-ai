@@ -51,7 +51,7 @@ const SCOPE_OPTIONS = ["all", "staged", "unstaged"] as const;
 const SCOPE_LABELS: Record<DiffScope, string> = { all: "All", staged: "Staged", unstaged: "Unstaged" };
 
 export function DiffPanel({ files, status, error, scope, onScopeChange, updatedAt, onRefresh, refreshing = false, onOpenFile, selectRequest, onToggleStage, hasStagedChanges = false, onCommit, commitBoxKey }: Props) {
-  const list = files ?? [];
+  const list = useMemo(() => files ?? [], [files]);
   const [selectedPath, setSelectedPath] = useState<string | null>(list[0]?.path ?? null);
   const [layout, setLayout] = useState<"unified" | "split">("unified");
   const [fileListWidth, setFileListWidth] = useState(FILE_LIST_DEFAULT_WIDTH);
@@ -118,7 +118,7 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
       resolvedToken.current = selectRequest.token;
       pendingSelect.current = null;
     }
-  }, [files, status, selectRequest]);
+  }, [files, status, selectRequest, list]);
 
   const selected = list.find((f) => f.path === selectedPath) ?? list[0];
   const stats = useMemo(() => list.map((file) => ({ file, stat: computeDiffStat(file) })), [list]);

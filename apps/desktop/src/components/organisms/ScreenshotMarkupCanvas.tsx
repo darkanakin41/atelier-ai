@@ -106,6 +106,19 @@ export function ScreenshotMarkupCanvas({
 
   const rendered = draft ? [...shapes, draft] : shapes;
   const editingShape = editingTextIndex !== null ? shapes[editingTextIndex] : null;
+  const editingTextInputRef = useRef<HTMLInputElement>(null);
+  const shapesRef = useRef(shapes);
+  shapesRef.current = shapes;
+  useEffect(() => {
+    // Keyed on the index, not `editingShape` itself: onTextChange replaces
+    // the shape on every keystroke (new object identity), which would
+    // otherwise re-run this on every keystroke instead of once when text
+    // editing begins. `shapesRef` reads the current shapes without making
+    // this reactive to their (keystroke-driven) identity churn.
+    if (editingTextIndex !== null && shapesRef.current[editingTextIndex]?.kind === "text") {
+      editingTextInputRef.current?.focus();
+    }
+  }, [editingTextIndex]);
 
   return (
     <div className="relative w-full overflow-hidden rounded-md border border-border">
@@ -177,7 +190,7 @@ export function ScreenshotMarkupCanvas({
       {natural && editingShape?.kind === "text" && (
         <input
           aria-label="Annotation text"
-          autoFocus
+          ref={editingTextInputRef}
           maxLength={MARKUP_TEXT_MAX_LENGTH}
           value={editingShape.text}
           onChange={(e) => onTextChange(e.target.value)}

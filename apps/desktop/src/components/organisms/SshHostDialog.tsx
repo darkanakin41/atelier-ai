@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -34,10 +34,15 @@ export function SshHostDialog({ open, onOpenChange, host }: Props) {
   const addHost = useSshHosts((s) => s.addHost);
   const updateHost = useSshHosts((s) => s.updateHost);
   const [values, setValues] = useState<SshHostFormValues>(() => toFormValues(host));
+  const aliasInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (open) setValues(toFormValues(host));
   }, [open, host]);
+
+  useEffect(() => {
+    if (open) aliasInputRef.current?.focus();
+  }, [open]);
 
   const errors = validateSshHost(values, hosts.map((h) => h.alias), host?.alias);
   const isValid = Object.keys(errors).length === 0;
@@ -75,7 +80,7 @@ export function SshHostDialog({ open, onOpenChange, host }: Props) {
               onChange={(e) => setValues((v) => ({ ...v, alias: e.target.value }))}
               placeholder="e.g. prod"
               className="font-mono text-xs"
-              autoFocus
+              ref={aliasInputRef}
               disabled={!!host}
             />
             {errors.alias && <p className="font-mono text-micro text-destructive">{errors.alias}</p>}

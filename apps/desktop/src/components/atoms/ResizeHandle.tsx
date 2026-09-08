@@ -71,6 +71,10 @@ export function ResizeHandle({ onResize, orientation = "horizontal", value, min,
   const keyboardOperable = value !== undefined && min !== undefined && max !== undefined;
 
   return (
+    // A `role="separator"` with a defined range (aria-value*) is a focusable
+    // ARIA widget per spec — jsx-a11y's role list doesn't treat "separator"
+    // as interactive, but the keyboard support above (arrow keys) is real.
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
     <div
       className={`group shrink-0 flex items-stretch outline-none focus-visible:ring-1 focus-visible:ring-primary/60 ${
         vertical
@@ -79,6 +83,7 @@ export function ResizeHandle({ onResize, orientation = "horizontal", value, min,
       }`}
       role="separator"
       aria-orientation={vertical ? "horizontal" : "vertical"}
+      // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
       tabIndex={keyboardOperable ? 0 : undefined}
       aria-valuenow={value}
       aria-valuemin={min}

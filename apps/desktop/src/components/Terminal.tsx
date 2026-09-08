@@ -179,9 +179,13 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const searchOpenRef = useRef(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const onShortcutRef = useRef(onShortcut);
 
   useEffect(() => { searchOpenRef.current = searchOpen; }, [searchOpen]);
+  useEffect(() => {
+    if (searchOpen) searchInputRef.current?.focus();
+  }, [searchOpen]);
   useEffect(() => { onShortcutRef.current = onShortcut; }, [onShortcut]);
 
   const closeSearch = useCallback(() => {
@@ -489,6 +493,12 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       searchRef.current = null;
       copyRef.current = INACTIVE;
     };
+    // Deliberately scoped to `sessionId` only: this constructs the xterm
+    // instance once per pane and reads the other values (fontSize, kind,
+    // terminalTheme, etc.) as their initial value at construction time —
+    // adding them would tear down and rebuild the terminal (losing
+    // scrollback/state) on every unrelated prop change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionId]);
 
   // Acquire a WebGL renderer while visible; release it (→ DOM fallback) when
@@ -504,7 +514,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       // effect below has a chance to re-attach and clear it.
       setUsingFallbackRenderer(false);
     }
-  }, [visible, ptyId]);
+  }, [visible, ptyId, rendererPool]);
 
   usePtySession(ptyId, xtermRef, {
     command,
@@ -602,11 +612,17 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
           is only ever :focus-within and never :focus. The offset is negative
           because the host fills an overflow-hidden pane, which would clip a ring
           drawn outside the box. */}
+      {/* role="application" is genuinely interactive (see comment above) — xterm's
+          own hidden textarea handles all real keyboard interaction once focused,
+          so no separate onKeyDown is needed here. jsx-a11y doesn't recognize
+          "application" as an interactive role. */}
+      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/click-events-have-key-events */}
       <div
         ref={containerRef}
         className="h-full w-full focus-within:outline-2 focus-within:outline-ring focus-within:-outline-offset-2"
         role="application"
         aria-label={label ? `Terminal: ${label}` : "Terminal"}
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
         tabIndex={0}
         onFocus={() => xtermRef.current?.focus()}
         onClick={() => xtermRef.current?.focus()}
@@ -654,7 +670,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
           <input
             id="terminal-search"
             aria-label="Search terminal"
-            autoFocus
+            ref={searchInputRef}
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}

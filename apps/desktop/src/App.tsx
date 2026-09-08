@@ -274,7 +274,7 @@ function App() {
       setMainView({ kind: "workspace" });
       openWorkspace(id);
     },
-    [openWorkspace],
+    [openWorkspace, setMainView],
   );
   // Leaves activeId untouched — see the Dashboard overlay's render comment below.
   const goToDashboard = useCallback(() => {
@@ -347,7 +347,7 @@ function App() {
       setResizeMode(false);
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     }
-  }, [mainView.kind, setResizeMode]);
+  }, [mainView.kind, isWorkspaceView, setResizeMode]);
   const sidebarWidth = layout.sidebarWidth;
   const panelWidth = layout.panelWidth;
   const COLLAPSED_SIDEBAR_WIDTH = 48;

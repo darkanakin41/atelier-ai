@@ -75,7 +75,7 @@ export function SettingsScreen({
     if (settings.loaded && activeTab === "about" && currentVersion && settings.lastSeenVersion !== currentVersion) {
       void settings.update({ lastSeenVersion: currentVersion });
     }
-  }, [settings.loaded, activeTab, currentVersion, settings.lastSeenVersion, settings.update]);
+  }, [settings, settings.loaded, activeTab, currentVersion, settings.lastSeenVersion, settings.update]);
 
   if (closed) return null;
 
