@@ -188,13 +188,16 @@ unit:shared:
     when: always
   - when: never
 
-# Split across 4 shards so each job runs a quarter of the suite in parallel.
+# Split across 8 shards so each job runs an eighth of the suite in parallel.
+# Coverage instrumentation (v8 provider) is memory-heavy per-shard; 4 shards
+# pushed some past the runner's memory limit (OOM). 8 keeps each shard's
+# file set — and thus its memory footprint — well under it.
 # Each shard writes a Vitest blob report; unit:desktop:report merges them
 # back into a single JUnit + cobertura result for the MR/pipeline view.
 unit:desktop:
   <<: *node_base
   stage: test
-  parallel: 4
+  parallel: 8
   cache:
     <<: *pnpm_cache
     policy: pull
