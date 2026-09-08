@@ -29,6 +29,7 @@ import { SshHostDialog } from "@/components/organisms/SshHostDialog";
 import { useProjects } from "@/store/projects";
 import { useWorkspaces } from "@/store/workspaces";
 import { useSshHosts } from "@/store/sshHosts";
+import { useSettings } from "@/store/settings";
 import { basename } from "@/lib/basename";
 import { useConfirm } from "@/lib/useConfirm";
 import { useEscapeToClose } from "@/lib/useEscapeToClose";
@@ -57,6 +58,7 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
   const { confirm, confirmDialogJsx } = useConfirm();
 
   const sshHosts = useSshHosts((s) => s.hosts);
+  const globalLaunchDefaults = useSettings((s) => s.defaultLaunchOptions);
 
   const allWorkspaces = useWorkspaces((s) => s.workspaces);
   const workspaces = useMemo(
@@ -136,7 +138,10 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
   const envCount = Object.keys(envFromRows(envRows)).length;
   const envSummary = envCount > 0 ? `${envCount} variable${envCount === 1 ? "" : "s"}` : "none set";
   const launchSummaryParts = [
-    launchDefaults.model,
+    // model === "" is the explicit "no model" override (#507) — distinct from
+    // undefined ("unset, inherit"), so it must not fold into the same filter
+    // as the other falsy-means-unset fields below.
+    launchDefaults.model === "" ? "no model" : launchDefaults.model,
     launchDefaults.planMode ? "plan mode" : undefined,
     launchDefaults.extraArgs ? "extra args" : undefined,
   ].filter((v): v is string => !!v);
@@ -536,7 +541,12 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
               <p className="font-mono text-micro text-muted-foreground">
                 Inherited by every workspace in this project — a workspace's own launch defaults override these.
               </p>
-              <LaunchControls agentId={proj.defaultAgentId} value={launchDefaults} onChange={(next) => void saveLaunchDefaults(next)} />
+              <LaunchControls
+                agentId={proj.defaultAgentId}
+                value={launchDefaults}
+                onChange={(next) => void saveLaunchDefaults(next)}
+                inheritedGlobal={globalLaunchDefaults}
+              />
             </CollapsibleSection>
           </div>
 
