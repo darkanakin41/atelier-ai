@@ -1,3 +1,13 @@
+## [2.41.34](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.33...v2.41.34) (2026-09-08)
+
+### Bug Fixes
+
+* **desktop:** enable react-hooks and jsx-a11y recommended lint rules ([bcfc30f](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/bcfc30f2465221e472d4e06abc572d86aea18ae9))
+
+### Documentation
+
+* **changelog:** sync v2.41.33 [skip ci] ([8541d20](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/8541d20605142c5f9f49ee1962aa519f627c308c))
+
 ## [2.41.33](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.32...v2.41.33) (2026-09-08)
 
 ### Documentation
