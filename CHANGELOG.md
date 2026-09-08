@@ -1,3 +1,13 @@
+## [2.41.32](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.31...v2.41.32) (2026-09-08)
+
+### Bug Fixes
+
+* **desktop:** distinguish explicit "no model" from inherit in launch options ([57fe8b0](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/57fe8b0dca8a3958606648db1682584271a4c0a7))
+
+### Documentation
+
+* **changelog:** sync v2.41.31 [skip ci] ([b82a5c6](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/b82a5c6a40b3ac053f81a55a87f35e39af970c8b))
+
 ## [2.41.31](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.30...v2.41.31) (2026-09-07)
 
 ### Bug Fixes
