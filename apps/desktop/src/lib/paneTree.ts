@@ -19,14 +19,16 @@ export function findLeaf(node: PaneNode | null, sessionId: string): LeafNode | u
 // The model actually driving the focused pane: its own launch override when
 // one was resolved at spawn time, otherwise the workspace's launch default —
 // a non-agent pane (no launchOptions) or a plain override-less agent pane both
-// fall through to that default rather than rendering blank.
+// fall through to that default rather than rendering blank. `??` (not `||`)
+// so an explicit "" ("no model", #507) is kept rather than mislabeled with
+// the fallback — StatusBar already renders "" as no model chip.
 export function resolveActiveModel(
   layout: WorkspaceLayout | undefined,
   fallbackModel: string | undefined,
 ): string | undefined {
   if (!layout) return undefined;
   const leaf = findLeaf(layout.root, layout.activeSessionId);
-  return leaf?.session.launchOptions?.model || fallbackModel;
+  return leaf?.session.launchOptions?.model ?? fallbackModel;
 }
 
 // Reverse-lookup a live PTY id back to the workspace/session leaf that owns it,

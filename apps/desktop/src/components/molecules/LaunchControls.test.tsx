@@ -40,6 +40,13 @@ describe("LaunchControls", () => {
     expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ model: "claude-opus-4-8" }));
   });
 
+  it("clearing the custom model field emits model:undefined, not the No-model sentinel (#507)", () => {
+    const onChange = vi.fn();
+    render(<LaunchControls agentId="claude" value={{ model: "claude-custom" }} onChange={onChange} />);
+    fireEvent.change(screen.getByLabelText(/custom model/i), { target: { value: "" } });
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ model: undefined }));
+  });
+
   it("toggling plan mode when on emits planMode:false", () => {
     const onChange = vi.fn();
     render(<LaunchControls agentId="claude" value={{ planMode: true }} onChange={onChange} />);
@@ -89,6 +96,79 @@ describe("LaunchControls", () => {
     await user.click(screen.getByRole("combobox"));
     await user.click(screen.getByRole("option", { name: "Default" }));
     expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ model: undefined }));
+  });
+
+  it("selecting No model emits model:'' while a project value is inherited (#507)", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <LaunchControls
+        agentId="claude"
+        value={{}}
+        onChange={onChange}
+        inheritedProject={{ model: "opus" }}
+      />,
+    );
+    // The select shows the inherited alias, not "Default", before the click.
+    expect(screen.getByText("Opus")).toBeInTheDocument();
+    await user.click(screen.getByRole("combobox"));
+    await user.click(screen.getByRole("option", { name: "No model" }));
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ model: "" }));
+  });
+
+  it("selecting No model emits model:'' even when this level already has its own explicit model (#507)", async () => {
+    // Reproduces the workspace-dialog case: workspace already overrides the
+    // project's model, so there is no inherited badge/source in play — the
+    // fix must not depend on one to offer an explicit "no model" choice.
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <LaunchControls
+        agentId="claude"
+        value={{ model: "sonnet" }}
+        onChange={onChange}
+        inheritedProject={{ model: "opus" }}
+      />,
+    );
+    await user.click(screen.getByRole("combobox"));
+    await user.click(screen.getByRole("option", { name: "No model" }));
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ model: "" }));
+  });
+
+  it("selecting No model emits model:'' with no inherited props passed at all (LaunchPopover surface, #507)", async () => {
+    // LaunchPopover seeds `value` with the already-resolved defaults and
+    // passes no inheritedProject/inheritedGlobal, so the fix must not
+    // require either prop to make the choice available.
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<LaunchControls agentId="claude" value={{ model: "opus" }} onChange={onChange} />);
+    await user.click(screen.getByRole("combobox"));
+    await user.click(screen.getByRole("option", { name: "No model" }));
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ model: "" }));
+  });
+
+  it("selecting Default after No model emits model:undefined, restoring inheritance", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    function Wrapper() {
+      const [value, setValue] = useState<LaunchOptions>({});
+      return (
+        <LaunchControls
+          agentId="claude"
+          value={value}
+          onChange={(v) => { setValue(v); onChange(v); }}
+          inheritedProject={{ model: "opus" }}
+        />
+      );
+    }
+    render(<Wrapper />);
+    await user.click(screen.getByRole("combobox"));
+    await user.click(screen.getByRole("option", { name: "No model" }));
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ model: "" }));
+
+    await user.click(screen.getByRole("combobox"));
+    await user.click(screen.getByRole("option", { name: "Default" }));
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ model: undefined }));
   });
 
   it("hides Plan mode for an agent without supportsPlanMode", () => {

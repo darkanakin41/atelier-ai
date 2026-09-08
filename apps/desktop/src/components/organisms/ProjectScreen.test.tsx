@@ -27,7 +27,14 @@ vi.mock("@/store/remoteBrowsePaths", () => ({
 const mockRevealWorkspacePanelTab = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/workspacePanelTab", () => ({ revealWorkspacePanelTab: mockRevealWorkspacePanelTab }));
 
-type MockProject = { id: string; name: string; host?: string; folders: string[]; defaultAgentId: string };
+type MockProject = {
+  id: string;
+  name: string;
+  host?: string;
+  folders: string[];
+  defaultAgentId: string;
+  launchDefaults?: { model?: string; planMode?: boolean; extraArgs?: string };
+};
 const mockProjectsState = vi.hoisted(() => ({
   projects: [] as MockProject[],
   rename: vi.fn(),
@@ -63,11 +70,13 @@ vi.mock("@/store/workspaces", () => ({
 import { ProjectScreen } from "./ProjectScreen";
 import { useAgentAvailability } from "@/store/agentAvailability";
 import { useSshHosts } from "@/store/sshHosts";
+import { useSettings } from "@/store/settings";
 
 beforeEach(() => {
   vi.clearAllMocks();
   useAgentAvailability.setState({ availability: {}, checked: false });
   useSshHosts.setState({ hosts: [] });
+  useSettings.setState({ defaultLaunchOptions: undefined });
   mockProjectsState.projects = [
     { id: "p1", name: "Atelier", folders: ["/repo/atelier"], defaultAgentId: "claude" },
   ];
@@ -306,6 +315,22 @@ describe("ProjectScreen", () => {
 
     await user.click(screen.getByText("New workspace"));
     expect(within(agentGroup()).getByRole("radio", { name: "Codex" })).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("shows a From global defaults badge in the project's own launch defaults editor (#507)", async () => {
+    useSettings.setState({ defaultLaunchOptions: { planMode: true } });
+    const user = userEvent.setup();
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+    await user.click(screen.getByText("Launch defaults"));
+    expect(screen.getByText("From global defaults")).toBeInTheDocument();
+  });
+
+  it("summarises an explicit \"no model\" launch default as \"no model\", not \"default\" (#507)", () => {
+    mockProjectsState.projects = [
+      { id: "p1", name: "Atelier", folders: ["/repo/atelier"], defaultAgentId: "claude", launchDefaults: { model: "" } },
+    ];
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+    expect(screen.getByText("no model")).toBeInTheDocument();
   });
 
   it("shows a context menu with per-workspace settings when its '…' button is clicked (#339)", async () => {

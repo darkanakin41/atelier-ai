@@ -10,10 +10,15 @@ import { resolveInheritedLaunchDefaults } from "@/lib/resolveInheritedConfig";
 
 const ALIASES = ["opus", "sonnet", "haiku"] as const;
 const DEFAULT = "__default__";
+const NONE = "__none__";
 const CUSTOM = "__custom__";
 
+// Distinguishing DEFAULT (undefined, "unset, inherit") from NONE ("", explicit
+// "no model") here is what lets the two stay reversible from each other
+// regardless of what any ancestor tier currently provides (#507).
 function selectValueFrom(model?: string): string {
-  if (!model) return DEFAULT;
+  if (model === undefined) return DEFAULT;
+  if (model === "") return NONE;
   return (ALIASES as readonly string[]).includes(model) ? model : CUSTOM;
 }
 
@@ -88,7 +93,11 @@ export function LaunchControls({
               return;
             }
             setCustomMode(false);
-            onChange({ ...value, model: v === DEFAULT ? undefined : v });
+            // "" is a defined override (resolveLaunchOptions' `??` doesn't fall
+            // through to it) that buildLaunchArgs trims to no `--model` flag, so
+            // NONE reaches the cascade as an explicit "no model" distinct from
+            // DEFAULT's true "unset, inherit" (#507).
+            onChange({ ...value, model: v === DEFAULT ? undefined : v === NONE ? "" : v });
           }}
         >
           <SelectTrigger id={modelId} className={cn("w-full", modelSource && "text-muted-foreground")}>
@@ -96,6 +105,7 @@ export function LaunchControls({
           </SelectTrigger>
           <SelectContent>
             <SelectItem value={DEFAULT}>Default</SelectItem>
+            <SelectItem value={NONE}>No model</SelectItem>
             <SelectItem value="opus">Opus</SelectItem>
             <SelectItem value="sonnet">Sonnet</SelectItem>
             <SelectItem value="haiku">Haiku</SelectItem>
@@ -106,7 +116,9 @@ export function LaunchControls({
           <Input
             aria-label="Custom model ID"
             value={effectiveModel ?? ""}
-            onChange={(e) => onChange({ ...value, model: e.target.value })}
+            // Clearing this field must stay "unset, inherit" (undefined), not the
+            // NONE sentinel — customMode keeps the select on Custom… regardless.
+            onChange={(e) => onChange({ ...value, model: e.target.value || undefined })}
             placeholder="claude-opus-4-8"
             className={cn("font-mono text-xs", modelSource && "text-muted-foreground")}
           />

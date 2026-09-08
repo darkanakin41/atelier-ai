@@ -299,6 +299,11 @@ describe("launch options", () => {
     const result = buildCommand("claude", "/p", undefined, undefined, { extraArgs: "\t" });
     expect(result.args[3]).toBe(wrapLocal("claude"));
   });
+
+  it("local: an explicit empty-string model (#507 sentinel) produces no --model flag", () => {
+    const result = buildCommand("claude", "/p", undefined, undefined, { model: "" });
+    expect(result.args[3]).toBe(wrapLocal("claude"));
+  });
 });
 
 describe("resolveLaunchOptions", () => {
@@ -316,6 +321,10 @@ describe("resolveLaunchOptions", () => {
 
   it("an explicit planMode:false override beats a default of true", () => {
     expect(resolveLaunchOptions({ planMode: true }, { planMode: false }).planMode).toBe(false);
+  });
+
+  it("an explicit empty-string model override (#507 sentinel) beats a default model, unlike undefined", () => {
+    expect(resolveLaunchOptions({ model: "opus" }, { model: "" }).model).toBe("");
   });
 
   it("handles both undefined", () => {

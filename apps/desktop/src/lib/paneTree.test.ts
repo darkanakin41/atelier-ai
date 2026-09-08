@@ -85,10 +85,10 @@ describe("paneTree traversal", () => {
     expect(resolveActiveModel(layout, "opus")).toBe("opus");
   });
 
-  it("resolveActiveModel falls back to the workspace default when the pane's own model was cleared to an empty string", () => {
+  it("resolveActiveModel keeps an explicit empty-string model (\"no model\", #507) instead of falling back to the workspace default", () => {
     const cleared = { ...session("a"), launchOptions: { model: "" } };
     const layout = { root: makeLeaf(cleared), activeSessionId: "a" };
-    expect(resolveActiveModel(layout, "opus")).toBe("opus");
+    expect(resolveActiveModel(layout, "opus")).toBe("");
   });
 
   it("replaceSession immutably updates one leaf", () => {

@@ -55,4 +55,10 @@ describe("resolveInheritedLaunchDefaults", () => {
       resolveInheritedLaunchDefaults({ model: "global" }, { model: "project" }, { model: "workspace" }),
     ).toEqual({ model: "workspace" });
   });
+
+  it("an explicit empty-string model override (\"no model\", #507) beats an inherited project/global model", () => {
+    expect(
+      resolveInheritedLaunchDefaults({ model: "global" }, { model: "project" }, { model: "" }),
+    ).toEqual({ model: "" });
+  });
 });
