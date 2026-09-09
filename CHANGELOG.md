@@ -1,3 +1,13 @@
+## [2.43.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.43.0...v2.43.1) (2026-09-09)
+
+### Bug Fixes
+
+* **desktop:** chat-mode debug console + hidden event-type fixes ([0a78e10](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/0a78e10b479d1111ad5a32b758ba0195af36b2b5))
+
+### Documentation
+
+* **changelog:** sync v2.43.0 [skip ci] ([0150ccc](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/0150ccc9725c5df0b4575bdbd74c18dfb1414a83))
+
 ## [2.43.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.42.1...v2.43.0) (2026-09-09)
 
 ### Features
