@@ -221,6 +221,11 @@ vi.mock("@/store/remoteBrowsePaths", () => ({
   useRemoteBrowsePaths: (sel: (s: typeof mockRemoteBrowsePaths) => unknown) => sel(mockRemoteBrowsePaths),
 }));
 
+const mockChatMessages = vi.hoisted(() => ({ load: vi.fn(), messages: {} as Record<string, unknown[]>, loaded: false }));
+vi.mock("@/store/chatMessages", () => ({
+  useChatMessages: (sel: (s: typeof mockChatMessages) => unknown) => sel(mockChatMessages),
+}));
+
 const paneFocusApi = vi.hoisted(() => ({ focusActivePane: vi.fn() }));
 vi.mock("@/lib/paneFocusRegistry", () => ({
   focusActivePane: paneFocusApi.focusActivePane,

@@ -75,7 +75,15 @@ function heuristicIndicator(warning: UsageWarning, machine: string): UsageIndica
 // pre-#463 behavior. Real quota data (when the OAuth usage endpoint is
 // reachable) takes priority over the peak-day heuristic, which stays as a
 // fallback for API-key-only setups or whenever the endpoint is unavailable.
-export function useUsageWarning(): UsageIndicator {
+//
+// `enabled` (default true, matching every pre-existing caller) gates the
+// fetch/poll-interval/focus-listener effect: false skips IPC calls and timer
+// setup entirely rather than just discarding the result, so a caller that
+// only sometimes wants this (e.g. ChatStatusStrip's badge, only relevant
+// while the Chat tab is open) doesn't pay for N panes' worth of polling and
+// listeners regardless of whether any of them show the badge — reported
+// live 2026-09-09 for SessionPane specifically.
+export function useUsageWarning(enabled = true): UsageIndicator {
   const remoteHost = useActiveWorkspace()?.remoteHost;
   const machine = remoteHost ?? "local";
   const [warning, setWarning] = useState<UsageWarning>(NONE_WARNING);
@@ -115,6 +123,7 @@ export function useUsageWarning(): UsageIndicator {
   }, [remoteHost]);
 
   useEffect(() => {
+    if (!enabled) return;
     refreshUsage();
     refreshQuota();
 
@@ -131,10 +140,10 @@ export function useUsageWarning(): UsageIndicator {
       clearInterval(quotaInterval);
       unlistenExit();
     };
-  }, [refreshUsage, refreshQuota]);
+  }, [enabled, refreshUsage, refreshQuota]);
 
   useWindowFocusChanged((focused) => {
-    if (focused) refreshQuota();
+    if (enabled && focused) refreshQuota();
   });
 
   const fromQuota = quota ? quotaIndicator(quota, machine) : null;

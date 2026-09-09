@@ -6,6 +6,7 @@ import { SessionPane } from "./SessionPane";
 import { Terminal } from "@/components/Terminal";
 import { CodeViewer } from "@/components/organisms/CodeViewer";
 import { quotePathForShell } from "@/lib/terminalInput";
+import { invoke } from "@tauri-apps/api/core";
 import type { Session } from "@/store/workspaces";
 
 const mockDndContext = vi.hoisted(() => ({
@@ -33,7 +34,20 @@ vi.mock("@dnd-kit/core", () => ({
 vi.mock("@dnd-kit/utilities", () => ({
   CSS: { Translate: { toString: () => "" } },
 }));
-vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+// Resolves rather than returning undefined: the chat transport chains
+// .catch() onto every invoke (see ChatSessionManager.kill).
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(() => Promise.resolve()) }));
+// Backs useChatMessages' (and every other keyedBoundedListStore-based store's)
+// persistence — unmocked, a real send()'s record() write hits the real
+// @tauri-apps/plugin-store client, which has no Tauri runtime to talk to in
+// jsdom.
+vi.mock("@tauri-apps/plugin-store", () => ({
+  LazyStore: class {
+    get = vi.fn();
+    set = vi.fn();
+    save = vi.fn();
+  },
+}));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ save: vi.fn() }));
 const mockInsertText = vi.hoisted(() => vi.fn());
 const mockFocus = vi.hoisted(() => vi.fn());
@@ -52,8 +66,26 @@ vi.mock("@/components/Terminal", () => ({
   }),
 }));
 vi.mock("@/components/organisms/CodeViewer", () => ({ CodeViewer: vi.fn(() => null) }));
+// useUsageWarning pulls in useActiveWorkspace (not part of this file's own
+// @/store/workspaces mock below), tauriTransport.onExit, window-focus
+// listeners, and polling intervals — none of which this file's tests care
+// about. Stubbed to a fixed "ok" indicator, same isolation as the Terminal/
+// SessionManager mocks above.
+vi.mock("@/lib/useUsageWarning", () => ({
+  useUsageWarning: () => ({ source: "heuristic", level: "ok", percentOfPeak: 0, todayTokens: 0, peakTokens: 0, machine: "local" }),
+}));
 const mockWrite = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/SessionManager", () => ({ default: { write: mockWrite } }));
+const mockKill = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/SessionManager", () => ({
+  default: { write: mockWrite, kill: mockKill },
+  // Real implementation needed here too — ChatSessionManager.ts (pulled in
+  // transitively via SessionPane -> useChatSession -> ChatSessionManager)
+  // calls this at module-load time to build its chat-event subscribers, so a
+  // stub that just returns a no-op subscribe/unsubscribe pair is enough;
+  // the fanout behavior itself is exercised in SessionManager.test.ts and
+  // ChatSessionManager.test.ts, not here.
+  createFanoutSubscriber: () => () => () => {},
+}));
 // PermissionGate now renders one button per real on-screen option, read via
 // getScreen() — mocked Terminal.getVisibleScreen() returns a plain Yes/No
 // screen so buttons named "Yes"/"No" render, and the keystroke computation
@@ -79,18 +111,24 @@ vi.mock("@/lib/permissionKeystrokes", () => ({
 const mockOpenFile = vi.hoisted(() => vi.fn());
 const mockWorkspaces = vi.hoisted(() => ({ current: [] as { id: string; folder: string }[] }));
 const mockAttachHoverPtyId = vi.hoisted(() => ({ current: null as string | null }));
+const mockSetChatTabActive = vi.hoisted(() => vi.fn());
+const mockMarkClaudeSessionStarted = vi.hoisted(() => vi.fn());
 vi.mock("@/store/workspaces", () => ({
   useWorkspaces: (
     sel: (s: {
       openFile: typeof mockOpenFile;
       workspaces: { id: string; folder: string }[];
       attachHoverPtyId: string | null;
+      setChatTabActive: typeof mockSetChatTabActive;
+      markClaudeSessionStarted: typeof mockMarkClaudeSessionStarted;
     }) => unknown,
   ) =>
     sel({
       openFile: mockOpenFile,
       workspaces: mockWorkspaces.current,
       attachHoverPtyId: mockAttachHoverPtyId.current,
+      setChatTabActive: mockSetChatTabActive,
+      markClaudeSessionStarted: mockMarkClaudeSessionStarted,
     }),
 }));
 
@@ -1107,6 +1145,180 @@ describe("SessionPane agentSessionStarted", () => {
   it("forwards undefined when the session has never started", () => {
     render(<SessionPane {...baseProps} session={makeSession()} />);
     expect(Terminal).toHaveBeenCalledWith(expect.objectContaining({ agentSessionStarted: undefined }), undefined);
+  });
+});
+
+describe("SessionPane chat mode", () => {
+  beforeEach(() => {
+    mockKill.mockClear();
+    vi.mocked(Terminal).mockClear();
+  });
+
+  function chatTab() {
+    return screen.getByRole("tab", { name: /chat/i });
+  }
+
+  it("offers a Chat tab for an agent whose capabilities include chat mode", () => {
+    render(<SessionPane {...baseProps} agentId="claude" session={makeSession({ kind: "agent" })} />);
+    expect(chatTab()).toBeInTheDocument();
+  });
+
+  it("offers no Chat tab for an agent without chat-mode support", () => {
+    render(<SessionPane {...baseProps} agentId="opencode" session={makeSession({ kind: "agent" })} />);
+    expect(screen.queryByRole("tab", { name: /chat/i })).not.toBeInTheDocument();
+    expect(Terminal).toHaveBeenCalled();
+  });
+
+  it("offers no Chat tab for a remote session, which chat mode can't drive", () => {
+    render(
+      <SessionPane {...baseProps} agentId="claude" remoteHost="myserver" session={makeSession({ kind: "agent" })} />,
+    );
+    expect(screen.queryByRole("tab", { name: /chat/i })).not.toBeInTheDocument();
+  });
+
+  it("reopens on the Chat tab when the session's last-shown tab was Chat, instead of always starting on Terminal", () => {
+    render(
+      <SessionPane
+        {...baseProps}
+        agentId="claude"
+        session={makeSession({ kind: "agent", chatTabActive: true })}
+      />,
+    );
+    expect(screen.getByRole("tab", { name: /chat/i })).toHaveAttribute("aria-selected", "true");
+    expect(document.getElementById("chat-composer-input")).not.toBeNull();
+  });
+
+  it("persists which tab is active on switch, so a later remount can restore it", () => {
+    render(<SessionPane {...baseProps} agentId="claude" session={makeSession({ kind: "agent" })} />);
+    fireEvent.click(chatTab());
+    expect(mockSetChatTabActive).toHaveBeenCalledWith("ws-1", "s1", true);
+
+    fireEvent.click(screen.getByRole("tab", { name: /terminal/i }));
+    expect(mockSetChatTabActive).toHaveBeenCalledWith("ws-1", "s1", false);
+  });
+
+  it("kills the terminal's pty when switching to Chat, so only one live process drives the session", () => {
+    render(<SessionPane {...baseProps} agentId="claude" session={makeSession({ kind: "agent" })} />);
+    fireEvent.click(chatTab());
+    expect(mockKill).toHaveBeenCalledWith(baseProps.ptyId);
+  });
+
+  it("unmounts the Terminal once Chat is active", () => {
+    const { container } = render(
+      <SessionPane {...baseProps} agentId="claude" session={makeSession({ kind: "agent" })} />,
+    );
+    fireEvent.click(chatTab());
+    expect(container.querySelector("#chat-composer-input")).not.toBeNull();
+  });
+
+  it("does not kill the pty again when switching back to Terminal", () => {
+    render(<SessionPane {...baseProps} agentId="claude" session={makeSession({ kind: "agent" })} />);
+    fireEvent.click(chatTab());
+    mockKill.mockClear();
+    fireEvent.click(screen.getByRole("tab", { name: /terminal/i }));
+    expect(mockKill).not.toHaveBeenCalled();
+  });
+
+  it("lets the model be switched live in chat mode, independent of the pane's configured model", () => {
+    // jsdom lacks these APIs that Radix Select relies on for pointer interaction.
+    Element.prototype.hasPointerCapture = () => false;
+    Element.prototype.setPointerCapture = () => {};
+    Element.prototype.releasePointerCapture = () => {};
+    Element.prototype.scrollIntoView = () => {};
+
+    render(
+      <SessionPane
+        {...baseProps}
+        agentId="claude"
+        session={makeSession({ kind: "agent", launchOptions: { model: "opus" } })}
+      />,
+    );
+    fireEvent.click(chatTab());
+    const modelCombobox = screen.getByRole("combobox", { name: "Model" });
+    expect(modelCombobox).toHaveTextContent("Opus");
+
+    fireEvent.click(modelCombobox);
+    fireEvent.click(screen.getByRole("option", { name: "Sonnet" }));
+    expect(modelCombobox).toHaveTextContent("Sonnet");
+  });
+
+  it("lets the permission mode be switched live in chat mode", () => {
+    Element.prototype.hasPointerCapture = () => false;
+    Element.prototype.setPointerCapture = () => {};
+    Element.prototype.releasePointerCapture = () => {};
+    Element.prototype.scrollIntoView = () => {};
+
+    render(<SessionPane {...baseProps} agentId="claude" session={makeSession({ kind: "agent" })} />);
+    fireEvent.click(chatTab());
+    const modeCombobox = screen.getByRole("combobox", { name: "Permission mode" });
+    expect(modeCombobox).toHaveTextContent("Plan");
+
+    fireEvent.click(modeCombobox);
+    fireEvent.click(screen.getByRole("option", { name: "Accept edits" }));
+    expect(modeCombobox).toHaveTextContent("Accept edits");
+  });
+
+  it("threads a sticky 'Bypass permissions' selection all the way to the spawned command's args, end-to-end (not just the display label) — the real, security-relevant path for this branch's most consequential new control", () => {
+    Element.prototype.hasPointerCapture = () => false;
+    Element.prototype.setPointerCapture = () => {};
+    Element.prototype.releasePointerCapture = () => {};
+    Element.prototype.scrollIntoView = () => {};
+
+    render(<SessionPane {...baseProps} agentId="claude" session={makeSession({ kind: "agent" })} />);
+    fireEvent.click(chatTab());
+
+    const modeCombobox = screen.getByRole("combobox", { name: "Permission mode" });
+    fireEvent.click(modeCombobox);
+    fireEvent.click(screen.getByRole("option", { name: "Bypass permissions" }));
+    expect(modeCombobox).toHaveTextContent("Bypass permissions");
+
+    vi.mocked(invoke).mockClear();
+    fireEvent.change(screen.getByLabelText("Message Claude"), { target: { value: "do something" } });
+    fireEvent.click(screen.getByLabelText("Send message"));
+
+    const chatStartCall = vi.mocked(invoke).mock.calls.find(([cmd]) => cmd === "chat_start");
+    expect(chatStartCall).toBeDefined();
+    const spawnedArgs = (chatStartCall?.[1] as { args: { args: string[] } }).args.args;
+    expect(spawnedArgs.join(" ")).toContain("--permission-mode bypassPermissions");
+  });
+
+  it("does not let a blocked Terminal session's permission gate cover the Chat tab's tab rail and status strip (regression: the gate is an absolute overlay with no paneMode guard, reported live 2026-09-09)", () => {
+    render(
+      <SessionPane
+        {...baseProps}
+        agentId="claude"
+        session={makeSession({ kind: "agent", status: "blocked" })}
+      />,
+    );
+    expect(screen.getByText("Needs you")).toBeInTheDocument();
+
+    fireEvent.click(chatTab());
+
+    expect(screen.queryByText("Needs you")).not.toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Model" })).toBeInTheDocument();
+  });
+
+  it("renders the permission gate inside the content region, after the tab rail, not before it — so it can only ever overlay the terminal viewport, never the tab rail's own buttons (regression: anchored to the pane root, the gate used to sit on top of the Chat tab button even while still in Terminal mode, blocking the click — reported live 2026-09-09)", () => {
+    const { container } = render(
+      <SessionPane
+        {...baseProps}
+        agentId="claude"
+        session={makeSession({ kind: "agent", status: "blocked" })}
+      />,
+    );
+    const gate = screen.getByText("Needs you");
+    const tabRailChatButton = chatTab();
+    // The tab rail must come BEFORE the gate in DOM order — regardless of any
+    // z-index, that's what makes the gate's own containing block start below
+    // the tab rail's rendered box instead of the pane root (which is where
+    // the tab rail itself starts).
+    expect(gate.compareDocumentPosition(tabRailChatButton) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    expect(container.contains(tabRailChatButton)).toBe(true);
+
+    // The concrete functional regression: the tab must still be clickable
+    // and actually switch panes while the gate is showing.
+    fireEvent.click(tabRailChatButton);
+    expect(screen.getByRole("combobox", { name: "Model" })).toBeInTheDocument();
   });
 });
 

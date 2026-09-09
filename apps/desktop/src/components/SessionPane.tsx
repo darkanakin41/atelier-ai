@@ -10,8 +10,13 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Terminal, type TerminalHandle } from "@/components/Terminal";
 import { CodeViewer } from "@/components/organisms/CodeViewer";
+import { ChatThread } from "@/components/organisms/ChatThread";
 import { PermissionGate } from "@/components/organisms/PermissionGate";
 import { StatusBadge } from "@/components/molecules/StatusBadge";
+import { ChatComposer } from "@/components/organisms/ChatComposer";
+import { ChatStatusStrip } from "@/components/molecules/ChatStatusStrip";
+import { PaneTabRail } from "@/components/molecules/PaneTabRail";
+import { basename } from "@/lib/basename";
 import { PaneIdentityBadge } from "@/components/atoms/PaneIdentityBadge";
 import { PaneDropZone } from "@/components/atoms/PaneDropZone";
 import { derivePaneIdentity } from "@/lib/paneIdentity";
@@ -27,9 +32,13 @@ import { useState } from "react";
 import type { Session, SplitDirection } from "@/store/workspaces";
 import type { SessionEvent } from "@/lib/sessionStatus";
 import { defaultSessionLabel } from "@/lib/sessionLabel";
-import type { AgentId } from "@/lib/agents";
+import { AGENTS, type AgentId } from "@/lib/agents";
 import { useWorkspaces } from "@/store/workspaces";
 import { resolveWikilinkPath } from "@/lib/wikilinks";
+import { useChatSession } from "@/lib/useChatSession";
+import { useGitRepoInfo } from "@/lib/gitRepoInfo";
+import { useUsageWarning } from "@/lib/useUsageWarning";
+import tauriTransport from "@/lib/SessionManager";
 
 type Props = {
   session: Session;
@@ -192,6 +201,47 @@ export const SessionPane = memo(function SessionPane({
   };
   useEffect(() => setNoteDismissed(false), [session.handoffNote]);
   const termRef = useRef<TerminalHandle | null>(null);
+
+  // Chat mode (see the chat-session-mode design note): a second tab next to
+  // Terminal, spawning `claude -p --output-format stream-json` per turn
+  // instead of the interactive TUI. Which tab is active is persisted
+  // (Session.chatTabActive, see below) and so is the underlying claude
+  // session-id resume state (markClaudeSessionStarted below), so a
+  // conversation started in chat mode resumes correctly, on the tab it was
+  // last shown on, even after a remount/restart. See useChatSession.ts's own
+  // doc comment for remaining parity gaps vs. the terminal path.
+  const chatCapable = session.kind === "agent" && !remoteHost && !!AGENTS[agentId]?.capabilities.supportsChatMode;
+  // Restored from the persisted session field on mount so a pane reopens on
+  // whichever tab was last shown, instead of always starting on Terminal.
+  const [paneMode, setPaneMode] = useState<"terminal" | "chat">(session.chatTabActive ? "chat" : "terminal");
+  const markClaudeSessionStarted = useWorkspaces((s) => s.markClaudeSessionStarted);
+  const setChatTabActive = useWorkspaces((s) => s.setChatTabActive);
+  // Live, chat-mode-only, per-pane override — not persisted, not the
+  // workspace default. Every chat turn is a fresh `claude -p` spawn (unlike
+  // Terminal's one long-lived process), so a new model takes effect on the
+  // very next send with no relaunch needed. `undefined` = "use the pane's
+  // configured model" (session.launchOptions?.model).
+  const [chatModelOverride, setChatModelOverride] = useState<string | undefined>(undefined);
+  const chatModel = chatModelOverride ?? session.launchOptions?.model;
+  // Same shape as chatModelOverride: live, chat-mode-only, per-pane, not
+  // persisted. `undefined` = the pane's standing default (buildChatCommand's
+  // own "--permission-mode plan" unless a per-turn "Approve & run" escalates
+  // just that one turn). Set, it's appended AFTER the pane's own extraArgs
+  // below, so it wins over both that default and any --permission-mode the
+  // user typed into Extra arguments (last-flag-wins, same as the CLI itself).
+  const [chatModeOverride, setChatModeOverride] = useState<string | undefined>(undefined);
+  const chatExtraArgs = [session.launchOptions?.extraArgs, chatModeOverride ? `--permission-mode ${chatModeOverride}` : undefined]
+    .filter(Boolean)
+    .join(" ") || undefined;
+  const { send: sendChat, approve: approveChat, stop: stopChat, working: chatWorking, awaitingApproval: chatAwaitingApproval, activeModel: chatActiveModel } = useChatSession(session.sessionId, {
+    agentId,
+    folder: cwd ?? "",
+    claudeSessionId: session.claudeSessionId,
+    claudeSessionStarted: session.claudeSessionStarted,
+    launch: { ...session.launchOptions, model: chatModel, extraArgs: chatExtraArgs },
+    enabled: chatCapable && paneMode === "chat",
+    onFirstSubmit: () => markClaudeSessionStarted(workspaceId, session.sessionId),
+  });
   // Whether the PermissionGate is currently rendered for this pane. Tracked
   // separately (rather than restoring focus only from the gate's own
   // onResolved) so focus returns to the terminal on ANY path the gate can
@@ -209,6 +259,18 @@ export const SessionPane = memo(function SessionPane({
     wasPermissionGateVisibleRef.current = permissionGateVisible;
   }, [permissionGateVisible, isActive]);
   const workspaceFolder = useWorkspaces((s) => s.workspaces.find((w) => w.id === workspaceId)?.folder);
+  // Only fetched while the Chat tab is actually open — a chat-capable pane
+  // that never opens Chat shouldn't pay for git-status probing it never
+  // shows. Local-only (chatCapable already excludes remoteHost sessions).
+  const chatGitInfo = useGitRepoInfo(chatCapable && paneMode === "chat" ? workspaceFolder : undefined);
+  // Whichever machine the active workspace runs on — same indicator the
+  // app's own global usage badge (App.tsx) already computes; reused rather
+  // than re-deriving it here. Gated the same way as chatGitInfo above (only
+  // while Chat is actually open) — otherwise every pane, including file
+  // panes and non-chat-capable agents, would run this hook's IPC polling and
+  // listeners regardless of whether anything ever shows the badge (found
+  // live 2026-09-09).
+  const chatUsage = useUsageWarning(chatCapable && paneMode === "chat");
   const openFile = useWorkspaces((s) => s.openFile);
   const { confirm: confirmReset, confirmDialogJsx: resetConfirmDialogJsx } = useConfirm();
   const { requestClose, confirmDialogJsx: closeConfirmDialogJsx } = useConfirmedPaneClose();
@@ -575,74 +637,131 @@ export const SessionPane = memo(function SessionPane({
         </Popover>
       </div>
 
-      {/* Permission gate — absolute overlay so toggling it never resizes the
-          terminal (a height change would trigger fit() and jump the viewport). */}
-      {permissionGateVisible && (
-        <PermissionGate
-          ptyId={ptyId}
-          toolName={pendingTool?.toolName}
-          toolTarget={pendingTool?.toolTarget}
-          isActive={isActive}
-          getScreen={() => termRef.current?.getVisibleScreen() ?? ""}
-          onResolved={() => setPermissionDismissed(true)}
-        />
-      )}
-
       <HandoffNoteBanner
         note={noteDismissed ? undefined : session.handoffNote}
         onDismiss={() => setNoteDismissed(true)}
       />
 
-      <div className="min-h-0 flex-1 bg-background p-0.5">
-        {session.kind === "file" ? (
-          <CodeViewer
-            sessionId={session.sessionId}
-            filename={session.name ?? ""}
-            path={session.filePath ?? ""}
-            folder={workspaceFolder}
-            remoteHost={remoteHost}
-            hideHeader
-            onClose={() => requestClose(session.status, onClose)}
-            onWikilinkClick={
-              workspaceFolder
-                ? (relPath) => {
-                    const resolved = resolveWikilinkPath(workspaceFolder, relPath);
-                    if (resolved) openFile(workspaceId, resolved);
-                  }
-                : undefined
-            }
-          />
-        ) : (
-          <Terminal
-            ref={termRef}
-            sessionId={session.sessionId}
-            ptyId={ptyId}
-            kind={session.kind}
-            scrollbackId={session.scrollbackId}
-            workspaceId={workspaceId}
-            command={command}
-            args={args}
-            cwd={cwd}
-            env={env}
-            stdin={stdin}
-            agentId={agentId}
-            label={label}
-            remoteHost={remoteHost}
-            statusPath={statusPath}
-            rootPidPath={rootPidPath}
-            accountId={accountId}
-            agentSessionStarted={session.agentSessionStarted}
-            fontSize={fontSize}
-            visible={visible}
-            onExit={onExit}
-            onEvent={handleEvent}
-            onShortcut={onShortcut}
-            onTitle={onTitleDetected}
-            onCwdChange={onCwdChange}
-            onShellReady={onShellReady}
-            onFirstSubmit={onFirstSubmit}
+      <div className="flex min-h-0 flex-1 flex-col bg-background">
+        {chatCapable && (
+          <PaneTabRail
+            tabs={[
+              { id: "terminal", glyph: "▢", label: "Terminal" },
+              { id: "chat", glyph: "◆", label: "Chat" },
+            ]}
+            activeTab={paneMode}
+            onSelect={(tab) => {
+              // Only one live process per session (see the chat-session-mode
+              // design note) — Terminal's own pty and chat_start's subprocess
+              // must never run concurrently against the same claudeSessionId,
+              // or the two transports fork the conversation. Explicitly
+              // killing here (rather than relying on Terminal's unmount,
+              // which the layout-tree "still mounted, just backgrounded"
+              // check would treat as a pane-background, NOT a real kill) is
+              // what makes entering Chat actually stop the terminal's TUI.
+              // Re-entering Terminal remounts it fresh below; chat's own
+              // subprocess is killed by useChatSession's effect cleanup the
+              // same way once `enabled` flips false.
+              if (tab === "chat" && paneMode === "terminal") tauriTransport.kill(ptyId);
+              setPaneMode(tab as "terminal" | "chat");
+              setChatTabActive(workspaceId, session.sessionId, tab === "chat");
+            }}
           />
         )}
+        <div className="relative min-h-0 flex-1 p-0.5">
+          {/* Permission gate — absolute overlay so toggling it never resizes
+              the terminal (a height change would trigger fit() and jump the
+              viewport). Scoped to THIS content region (below the header and,
+              for a chat-capable pane, below PaneTabRail too) rather than the
+              whole pane — anchoring it to the pane root instead used to sit
+              the banner right on top of the tab rail's buttons even while
+              still in Terminal mode, blocking the click to switch tabs
+              (reported live 2026-09-09). Terminal-only: session.status
+              "blocked" is a PTY/tool-permission concept chat mode doesn't use
+              (its own gating is the per-turn plan mode + "Approve & run"
+              banner, in-flow inside ChatComposer, not a floating overlay). */}
+          {permissionGateVisible && paneMode === "terminal" && (
+            <PermissionGate
+              ptyId={ptyId}
+              toolName={pendingTool?.toolName}
+              toolTarget={pendingTool?.toolTarget}
+              isActive={isActive}
+              getScreen={() => termRef.current?.getVisibleScreen() ?? ""}
+              onResolved={() => setPermissionDismissed(true)}
+            />
+          )}
+          {session.kind === "file" ? (
+            <CodeViewer
+              sessionId={session.sessionId}
+              filename={session.name ?? ""}
+              path={session.filePath ?? ""}
+              folder={workspaceFolder}
+              remoteHost={remoteHost}
+              hideHeader
+              onClose={() => requestClose(session.status, onClose)}
+              onWikilinkClick={
+                workspaceFolder
+                  ? (relPath) => {
+                      const resolved = resolveWikilinkPath(workspaceFolder, relPath);
+                      if (resolved) openFile(workspaceId, resolved);
+                    }
+                  : undefined
+              }
+            />
+          ) : chatCapable && paneMode === "chat" ? (
+            <div className="flex h-full min-h-0 flex-col">
+              <ChatStatusStrip
+                projectName={workspaceFolder ? basename(workspaceFolder) : "workspace"}
+                model={chatModel ?? chatActiveModel ?? undefined}
+                extraArgs={chatExtraArgs}
+                onModelChange={setChatModelOverride}
+                onModeChange={setChatModeOverride}
+                gitInfo={chatGitInfo}
+                usage={chatUsage}
+              />
+              <ChatThread sessionId={session.sessionId} working={chatWorking} />
+              <ChatComposer
+                onSend={sendChat}
+                disabled={chatWorking}
+                awaitingApproval={chatAwaitingApproval}
+                onApprove={approveChat}
+                working={chatWorking}
+                onStop={stopChat}
+                folder={workspaceFolder}
+              />
+            </div>
+          ) : (
+            <Terminal
+              ref={termRef}
+              sessionId={session.sessionId}
+              ptyId={ptyId}
+              kind={session.kind}
+              scrollbackId={session.scrollbackId}
+              workspaceId={workspaceId}
+              command={command}
+              args={args}
+              cwd={cwd}
+              env={env}
+              stdin={stdin}
+              agentId={agentId}
+              label={label}
+              remoteHost={remoteHost}
+              statusPath={statusPath}
+              rootPidPath={rootPidPath}
+              accountId={accountId}
+              agentSessionStarted={session.agentSessionStarted}
+              fontSize={fontSize}
+              visible={visible}
+              onExit={onExit}
+              onEvent={handleEvent}
+              onShortcut={onShortcut}
+              onTitle={onTitleDetected}
+              onCwdChange={onCwdChange}
+              onShellReady={onShellReady}
+              onFirstSubmit={onFirstSubmit}
+            />
+          )}
+        </div>
       </div>
 
       {resetConfirmDialogJsx}

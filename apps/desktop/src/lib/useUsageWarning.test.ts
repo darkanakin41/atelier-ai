@@ -348,6 +348,33 @@ describe("useUsageWarning — refresh triggers", () => {
   });
 });
 
+describe("useUsageWarning — enabled param (default true, opt-out for a caller that shouldn't poll)", () => {
+  it("skips the initial fetch, interval setup, and focus refresh entirely when enabled is false", async () => {
+    mockInvoke();
+    renderHook(() => useUsageWarning(false));
+    await Promise.resolve();
+    expect(invoke).not.toHaveBeenCalled();
+
+    focusHandler?.(true);
+    await Promise.resolve();
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it("starts fetching once enabled flips true", async () => {
+    mockInvoke({
+      rateLimits: { status: "available", fiveHour: { percent: 10, resetsAt: null }, sevenDay: null },
+    });
+    const { rerender } = renderHook(({ enabled }: { enabled: boolean }) => useUsageWarning(enabled), {
+      initialProps: { enabled: false },
+    });
+    await Promise.resolve();
+    expect(invoke).not.toHaveBeenCalled();
+
+    rerender({ enabled: true });
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("read_local_rate_limits"));
+  });
+});
+
 describe("quotaIndicator", () => {
   it("returns null when unavailable", () => {
     expect(quotaIndicator(UNAVAILABLE)).toBeNull();

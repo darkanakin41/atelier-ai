@@ -5,10 +5,10 @@ import { ToggleRow } from "@/components/molecules/ToggleRow";
 import { FormRow } from "@/components/molecules/FormRow";
 import { Chip } from "@/components/atoms/Chip";
 import { cn } from "@/lib/utils";
-import { AGENTS, type AgentId, type LaunchOptions } from "@/lib/agents";
+import { AGENTS, MODEL_ALIASES, MODEL_ALIAS_LABELS, type AgentId, type LaunchOptions } from "@/lib/agents";
 import { resolveInheritedLaunchDefaults } from "@/lib/resolveInheritedConfig";
 
-const ALIASES = ["opus", "sonnet", "haiku"] as const;
+const ALIASES = MODEL_ALIASES;
 const DEFAULT = "__default__";
 const NONE = "__none__";
 const CUSTOM = "__custom__";
@@ -106,9 +106,11 @@ export function LaunchControls({
           <SelectContent>
             <SelectItem value={DEFAULT}>Default</SelectItem>
             <SelectItem value={NONE}>No model</SelectItem>
-            <SelectItem value="opus">Opus</SelectItem>
-            <SelectItem value="sonnet">Sonnet</SelectItem>
-            <SelectItem value="haiku">Haiku</SelectItem>
+            {MODEL_ALIASES.map((alias) => (
+              <SelectItem key={alias} value={alias}>
+                {MODEL_ALIAS_LABELS[alias]}
+              </SelectItem>
+            ))}
             <SelectItem value={CUSTOM}>Custom…</SelectItem>
           </SelectContent>
         </Select>

@@ -57,6 +57,19 @@ pub fn stop_or_mark_pending<V>(
     }
 }
 
+/// Remove `id`'s value iff `matches` holds for it — used by a reader thread's
+/// self-reap so a stale (superseded-by-restart) instance's exit doesn't
+/// remove or misattribute exit to a newer, still-live instance. Returns
+/// whether it matched (and was removed). Shared by pty.rs and chat.rs, both
+/// of which key their session map by a monotonic per-instance generation.
+pub fn reap_if<V>(sessions: &mut HashMap<String, V>, id: &str, matches: impl FnOnce(&V) -> bool) -> bool {
+    let is_match = sessions.get(id).is_some_and(matches);
+    if is_match {
+        sessions.remove(id);
+    }
+    is_match
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -107,5 +120,27 @@ mod tests {
             _ => panic!("expected the second start to displace the first"),
         }
         assert_eq!(sessions.get("a"), Some(&2));
+    }
+
+    #[test]
+    fn reap_if_removes_only_the_matching_generation() {
+        let mut sessions: HashMap<String, u64> = HashMap::new();
+        sessions.insert("a".to_string(), 1);
+        // A restart replaces the entry before the first instance's exit is reaped.
+        sessions.insert("a".to_string(), 2);
+
+        // A stale (superseded) generation's exit must not remove the newer entry.
+        assert!(!reap_if(&mut sessions, "a", |gen| *gen == 1));
+        assert!(sessions.contains_key("a"));
+
+        // The current (matching) generation's exit does remove the entry.
+        assert!(reap_if(&mut sessions, "a", |gen| *gen == 2));
+        assert!(!sessions.contains_key("a"));
+    }
+
+    #[test]
+    fn reap_if_is_a_no_op_when_the_id_is_absent() {
+        let mut sessions: HashMap<String, u64> = HashMap::new();
+        assert!(!reap_if(&mut sessions, "missing", |_| true));
     }
 }

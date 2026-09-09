@@ -43,6 +43,11 @@ vi.mock("@/store/remoteBrowsePaths", () => ({
   useRemoteBrowsePaths: (sel: (s: typeof mockRemoteBrowsePaths) => unknown) => sel(mockRemoteBrowsePaths),
 }));
 
+const mockChatMessages = vi.hoisted(() => ({ load: vi.fn() }));
+vi.mock("@/store/chatMessages", () => ({
+  useChatMessages: (sel: (s: typeof mockChatMessages) => unknown) => sel(mockChatMessages),
+}));
+
 const mockHighlight = vi.hoisted(() => ({ getHljs: vi.fn(() => Promise.resolve()) }));
 vi.mock("@/lib/highlight", () => ({ getHljs: mockHighlight.getHljs }));
 
@@ -72,6 +77,13 @@ describe("useAppBootstrap", () => {
     expect(mockSshHosts.load).toHaveBeenCalledOnce();
     expect(mockRemoteBrowsePaths.load).toHaveBeenCalledOnce();
     expect(mockAgentAvailability.checkAvailability).toHaveBeenCalledOnce();
+  });
+
+  // Not cosmetic: an unhydrated chat-messages store persists its empty map on
+  // the first record() of the run, wiping every session's saved history.
+  it("hydrates the chat-messages store on mount", () => {
+    renderHook(() => useAppBootstrap());
+    expect(mockChatMessages.load).toHaveBeenCalledOnce();
   });
 
   it("warms up highlight.js after the 1.5s timeout", () => {
