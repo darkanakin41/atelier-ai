@@ -1,3 +1,13 @@
+## [2.42.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.42.0...v2.42.1) (2026-09-09)
+
+### Bug Fixes
+
+* **desktop:** show the source plugin name in the skill list badge ([55441ff](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/55441ffd8288c05f05fb4f6f1f91880617be9f59))
+
+### Documentation
+
+* **changelog:** sync v2.42.0 [skip ci] ([7038344](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/7038344a3f70732b73d31c8ab8c43e18351db254))
+
 ## [2.42.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.34...v2.42.0) (2026-09-09)
 
 ### Features
