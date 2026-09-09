@@ -1,5 +1,6 @@
 pub mod agents;
 pub mod chat;
+pub mod chat_debug_log;
 pub mod cherry_pick;
 pub mod claude_account;
 pub mod claude_accounts;
@@ -20,6 +21,7 @@ pub mod git_sync;
 #[cfg(test)]
 pub(crate) mod git_test_support;
 pub mod git_worktrees;
+pub mod id_validation;
 pub mod jetbrains;
 pub mod osc;
 pub mod pending_registry;

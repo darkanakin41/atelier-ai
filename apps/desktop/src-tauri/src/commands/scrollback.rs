@@ -1,3 +1,4 @@
+use super::id_validation::is_safe_id;
 use crate::AppError;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use std::fs::{File, OpenOptions};
@@ -118,12 +119,6 @@ impl ScrollbackLocks {
             .get(id)
             .map(|(_, generation)| *generation)
     }
-}
-
-// `id` is a pane-generated UUID, never user input, but treat it as untrusted
-// anyway: reject anything that could escape the scrollback directory.
-fn is_safe_id(id: &str) -> bool {
-    !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
 }
 
 fn scrollback_path(app: &AppHandle, id: &str) -> Result<PathBuf, AppError> {
@@ -337,19 +332,8 @@ pub async fn scrollback_clear(
 mod tests {
     use super::*;
 
-    #[test]
-    fn is_safe_id_accepts_uuid_shape() {
-        assert!(is_safe_id("3f9b6b3a-1c2d-4e5f-8a9b-0c1d2e3f4a5b"));
-    }
-
-    #[test]
-    fn is_safe_id_rejects_path_escapes_and_empty() {
-        assert!(!is_safe_id(""));
-        assert!(!is_safe_id("../../etc/passwd"));
-        assert!(!is_safe_id("a/b"));
-        assert!(!is_safe_id("a.bin"));
-        assert!(!is_safe_id("a b"));
-    }
+    // is_safe_id's own charset behavior is tested in id_validation.rs, where
+    // it now lives — nothing scrollback-specific to re-test here.
 
     #[test]
     fn trim_to_cap_leaves_short_data_untouched() {

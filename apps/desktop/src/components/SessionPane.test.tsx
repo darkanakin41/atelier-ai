@@ -1282,6 +1282,23 @@ describe("SessionPane chat mode", () => {
     expect(spawnedArgs.join(" ")).toContain("--permission-mode bypassPermissions");
   });
 
+  it("threads the debug console toggle to chat_start's debugConsole param, end-to-end, without adding a raw --debug flag to the spawned args (that would swallow the prompt — see chat_debug_log.rs's inject_debug_file_arg)", () => {
+    render(<SessionPane {...baseProps} agentId="claude" session={makeSession({ kind: "agent" })} />);
+    fireEvent.click(chatTab());
+
+    fireEvent.click(screen.getByRole("button", { name: "Debug console" }));
+
+    vi.mocked(invoke).mockClear();
+    fireEvent.change(screen.getByLabelText("Message Claude"), { target: { value: "do something" } });
+    fireEvent.click(screen.getByLabelText("Send message"));
+
+    const chatStartCall = vi.mocked(invoke).mock.calls.find(([cmd]) => cmd === "chat_start");
+    expect(chatStartCall).toBeDefined();
+    const startArgs = chatStartCall?.[1] as { args: { args: string[]; debugConsole?: boolean } };
+    expect(startArgs.args.debugConsole).toBe(true);
+    expect(startArgs.args.args.join(" ")).not.toContain("--debug");
+  });
+
   it("does not let a blocked Terminal session's permission gate cover the Chat tab's tab rail and status strip (regression: the gate is an absolute overlay with no paneMode guard, reported live 2026-09-09)", () => {
     render(
       <SessionPane

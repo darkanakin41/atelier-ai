@@ -230,6 +230,16 @@ export const SessionPane = memo(function SessionPane({
   // below, so it wins over both that default and any --permission-mode the
   // user typed into Extra arguments (last-flag-wins, same as the CLI itself).
   const [chatModeOverride, setChatModeOverride] = useState<string | undefined>(undefined);
+  // Live, chat-mode-only, per-pane, not persisted — never on unless the user
+  // explicitly flips it in ChatStatusStrip. Just a boolean passed through to
+  // useChatSession/chat_start (debugConsole below) — chat_debug_log.rs itself
+  // splices `--debug-file <path>` into the turn's `claude` command LINE (not
+  // this pane's args array) when this is on, rather than this pane appending
+  // a raw `--debug` flag: `-d, --debug [filter]` takes an OPTIONAL argument,
+  // so appended here (right before extraArgs' own trailing positional
+  // prompt) it would swallow the prompt itself as its filter value —
+  // verified live 2026-09-09 against the real CLI.
+  const [chatDebugConsole, setChatDebugConsole] = useState(false);
   const chatExtraArgs = [session.launchOptions?.extraArgs, chatModeOverride ? `--permission-mode ${chatModeOverride}` : undefined]
     .filter(Boolean)
     .join(" ") || undefined;
@@ -240,6 +250,7 @@ export const SessionPane = memo(function SessionPane({
     claudeSessionStarted: session.claudeSessionStarted,
     launch: { ...session.launchOptions, model: chatModel, extraArgs: chatExtraArgs },
     enabled: chatCapable && paneMode === "chat",
+    debugConsole: chatDebugConsole,
     onFirstSubmit: () => markClaudeSessionStarted(workspaceId, session.sessionId),
   });
   // Whether the PermissionGate is currently rendered for this pane. Tracked
@@ -718,6 +729,8 @@ export const SessionPane = memo(function SessionPane({
                 onModeChange={setChatModeOverride}
                 gitInfo={chatGitInfo}
                 usage={chatUsage}
+                debugConsole={chatDebugConsole}
+                onDebugConsoleChange={setChatDebugConsole}
               />
               <ChatThread sessionId={session.sessionId} working={chatWorking} />
               <ChatComposer

@@ -7,6 +7,11 @@ export type ChatStartParams = {
   args: string[];
   cwd?: string;
   env?: Record<string, string>;
+  /** Opt-in only: opens a visible OS console tailing the turn's own
+   * `--debug-file` log as `claude` writes it — see chat_debug_log.rs's
+   * maybe_create_debug_log/inject_debug_file_arg for why. Off by default
+   * (undefined/false), never on unless the caller explicitly asks. */
+  debugConsole?: boolean;
 };
 
 export interface ChatTransport {

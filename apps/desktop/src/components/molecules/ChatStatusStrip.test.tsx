@@ -192,4 +192,25 @@ describe("ChatStatusStrip", () => {
     render(<ChatStatusStrip projectName="atelier-ai" />);
     expect(screen.queryByText(/%$/)).not.toBeInTheDocument();
   });
+
+  it("omits the debug console toggle when onDebugConsoleChange is not given", () => {
+    render(<ChatStatusStrip projectName="atelier-ai" />);
+    expect(screen.queryByRole("button", { name: "Debug console" })).not.toBeInTheDocument();
+  });
+
+  it("renders the debug console toggle unpressed by default, and toggles it on click", async () => {
+    const user = userEvent.setup();
+    const onDebugConsoleChange = vi.fn();
+    render(<ChatStatusStrip projectName="atelier-ai" debugConsole={false} onDebugConsoleChange={onDebugConsoleChange} />);
+    const toggle = screen.getByRole("button", { name: "Debug console" });
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+
+    await user.click(toggle);
+    expect(onDebugConsoleChange).toHaveBeenCalledWith(true);
+  });
+
+  it("shows the debug console toggle as pressed when debugConsole is true", () => {
+    render(<ChatStatusStrip projectName="atelier-ai" debugConsole onDebugConsoleChange={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Debug console" })).toHaveAttribute("aria-pressed", "true");
+  });
 });

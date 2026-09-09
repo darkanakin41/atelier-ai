@@ -71,6 +71,11 @@ const HIDDEN_BOOKKEEPING_TYPES = new Set([
   // File-backup/undo-snapshot bookkeeping (verified live 2026-09-09) — tracks
   // edited-file backups for the CLI's own undo, not conversation content.
   "file-history-snapshot",
+  // Artifact tracking (verified live 2026-09-09) — the CLI's own bookkeeping
+  // for artifacts it created/rendered (autoreact ledger, comment-monitor
+  // arming state), not conversation content.
+  "artifact-autoreact-ledger",
+  "artifact-comment-monitor",
 ]);
 
 function fallbackId(sessionId: string, createdAt: number, suffix: string | number): string {

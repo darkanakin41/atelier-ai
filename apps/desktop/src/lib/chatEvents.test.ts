@@ -127,6 +127,8 @@ describe("parseChatEvent", () => {
     "permission-mode",
     "cost-state",
     "file-history-snapshot",
+    "artifact-autoreact-ledger",
+    "artifact-comment-monitor",
   ])(
     "hides a %s event as a system record instead of showing it as unrecognized (regression: a newer CLI build's session-bookkeeping events flooded the thread as visible 'unrecognized event' rows, verified live 2026-09-09)",
     (type) => {

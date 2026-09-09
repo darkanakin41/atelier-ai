@@ -1,3 +1,4 @@
+use crate::commands::chat_debug_log::{cleanup_orphaned_debug_log, inject_debug_file_arg, maybe_create_debug_log, spawn_debug_console};
 use crate::commands::pending_registry::{reap_if, start_or_reject, stop_or_mark_pending, StartOutcome};
 use crate::commands::process_tree::{descendant_pids, index_by_ppid, ProcessRecord};
 use serde::{Deserialize, Serialize};
@@ -105,6 +106,10 @@ pub(crate) struct ChatStartArgs {
     cwd: Option<String>,
     #[serde(default)]
     env: HashMap<String, String>,
+    // Opt-in, off by default: never on its own. Windows-only end to end — see
+    // maybe_create_debug_log's own doc comment for why.
+    #[serde(default)]
+    debug_console: bool,
 }
 
 #[derive(Serialize, Clone)]
@@ -159,8 +164,17 @@ pub fn chat_start(
         }
     }
 
+    // Allocated before the child spawns (not after, as originally) because
+    // the debug log's path needs it — see maybe_create_debug_log.
+    let generation = NEXT_GENERATION.fetch_add(1, Ordering::Relaxed);
+    let debug_log_path = maybe_create_debug_log(args.debug_console, &args.id, generation);
+    let effective_args: Vec<String> = match &debug_log_path {
+        Some(path) => inject_debug_file_arg(&args.args, path),
+        None => args.args.clone(),
+    };
+
     let mut cmd = Command::new(&args.command);
-    cmd.args(&args.args)
+    cmd.args(&effective_args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -175,11 +189,29 @@ pub fn chat_start(
         cmd.env(k, v);
     }
 
-    let mut child = cmd.spawn().map_err(|e| e.to_string())?;
-    let stdout = child.stdout.take().ok_or("chat_start: child has no stdout")?;
-    let stderr = child.stderr.take().ok_or("chat_start: child has no stderr")?;
+    // No console is ever opened for this generation on any of the three
+    // early-return paths below (the earliest that happens is after
+    // start_or_reject, further down) — remove the debug log created for it
+    // directly, rather than leaving it to accumulate until the next
+    // app-startup sweep (see sweep_stale_debug_logs' own doc comment for
+    // why that's the only sweep, not a per-turn one).
+    let fail_and_cleanup = |msg: String| -> Result<(), String> {
+        cleanup_orphaned_debug_log(&debug_log_path);
+        Err(msg)
+    };
+    let mut child = match cmd.spawn() {
+        Ok(child) => child,
+        Err(e) => return fail_and_cleanup(e.to_string()),
+    };
+    let stdout = match child.stdout.take() {
+        Some(stdout) => stdout,
+        None => return fail_and_cleanup("chat_start: child has no stdout".to_string()),
+    };
+    let stderr = match child.stderr.take() {
+        Some(stderr) => stderr,
+        None => return fail_and_cleanup("chat_start: child has no stderr".to_string()),
+    };
 
-    let generation = NEXT_GENERATION.fetch_add(1, Ordering::Relaxed);
     let session = ChatSession {
         pid: child.id(),
         generation,
@@ -215,6 +247,9 @@ pub fn chat_start(
             thread::spawn(move || {
                 let _ = child.wait();
             });
+            // Same reasoning as the spawn-failure branch above: no reader
+            // thread means no sweep will ever clean this one up.
+            cleanup_orphaned_debug_log(&debug_log_path);
             return Err("chat_start: rejected by a pending kill for this session id".to_string());
         }
         // A concurrent chat_start for the same id won the race and inserted
@@ -223,8 +258,15 @@ pub fn chat_start(
         StartOutcome::Inserted => {}
     }
 
+    if let Some(path) = &debug_log_path {
+        spawn_debug_console(&args.id, generation, path);
+    }
+
     // stderr isn't structured (auth errors, warnings, etc. — not
     // stream-json), so it's forwarded as plain lines rather than parsed.
+    // Nothing here writes to debug_log_path — claude itself is the only
+    // writer of that file (see inject_debug_file_arg) — so there's no
+    // tee/synchronization for this thread to own.
     let app_handle_stderr = app.clone();
     let id_stderr = args.id.clone();
     thread::spawn(move || {
@@ -394,4 +436,9 @@ mod tests {
         let value = parse_ndjson_line("  {\"type\":\"ping\"}  \r").unwrap();
         assert_eq!(value["type"], "ping");
     }
+
+    // The debug-log subsystem (path naming, sweeping, argv-splicing, pwsh
+    // quoting, console spawning) lives in chat_debug_log.rs now, tested
+    // there — nothing chat_start-specific left to test here beyond what's
+    // above.
 }
