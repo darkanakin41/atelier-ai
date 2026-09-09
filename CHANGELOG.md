@@ -1,3 +1,13 @@
+## [2.42.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.34...v2.42.0) (2026-09-09)
+
+### Features
+
+* **desktop:** surface plugin-provided skills in skill discovery ([990f902](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/990f902cc461a6a1524beaa4b1b1f6ce55a70546))
+
+### Documentation
+
+* **changelog:** sync v2.41.34 [skip ci] ([c44ef32](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/c44ef32705c1c24cd7c7083c89d2214a0146295d))
+
 ## [2.41.34](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.41.33...v2.41.34) (2026-09-08)
 
 ### Bug Fixes
