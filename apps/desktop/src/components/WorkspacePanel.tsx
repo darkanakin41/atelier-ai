@@ -9,6 +9,7 @@ import { quotePathForShell, stripControlChars } from "@/lib/terminalInput";
 import { startGitWatch, stopGitWatch } from "@/lib/gitWatch";
 import { openInJetBrains } from "@/lib/jetbrains";
 import { resolveSkillPath } from "@/lib/skillPath";
+import { skillScope, type MergedSkill } from "@/lib/mergeSkills";
 import { readGitStatus } from "@/lib/gitRepoInfo";
 import {
   readGitDiff,
@@ -381,7 +382,7 @@ export function WorkspacePanel({
     if (!selectedSkill) return;
     const skill = skillRows.find((r) => r.name === selectedSkill);
     if (!skill) return;
-    const scope = skill.project?.present ? "project" : "user";
+    const scope = skillScope(skill);
     loadSkillContent(skill.name, scope, folder, remoteHost ?? null);
   }, [selectedSkill, skillRows, folder, remoteHost, loadSkillContent]);
 
@@ -487,22 +488,29 @@ export function WorkspacePanel({
 
   const handleInsertIntoTerminal = (path: string) => dispatchInsertText(quotePathForShell(path));
 
-  // The skill name comes from a directory name inside the opened workspace —
-  // attacker-controlled if the repo itself is untrusted — so it's stripped of
-  // control characters the same way a dropped file path is before it reaches
-  // the PTY (an embedded newline would otherwise auto-submit as a command).
-  const handleInsertSkillIntoTerminal = (name: string) => dispatchInsertText(`/${stripControlChars(name)}`);
+  // The skill name (and plugin name) come from a directory name inside the
+  // opened workspace or plugin cache — attacker-controlled if the repo itself
+  // is untrusted — so both are stripped of control characters the same way a
+  // dropped file path is before it reaches the PTY (an embedded newline would
+  // otherwise auto-submit as a command). A plugin skill invokes as
+  // /<plugin>:<name>, not /<name> — Claude Code namespaces plugin commands.
+  const handleInsertSkillIntoTerminal = (skill: MergedSkill) => {
+    const name = stripControlChars(skill.name);
+    const scope = skillScope(skill);
+    const command = scope === "plugin" && skill.plugin?.plugin ? `${stripControlChars(skill.plugin.plugin)}:${name}` : name;
+    dispatchInsertText(`/${command}`);
+  };
 
-  const resolveSkillDir = (scope: "user" | "project", name: string) =>
+  const resolveSkillDir = (scope: "user" | "project" | "plugin", name: string) =>
     resolveSkillPath(folder, scope, name);
 
-  const handleOpenSkillInEditor = (scope: "user" | "project", name: string) => {
+  const handleOpenSkillInEditor = (scope: "user" | "project" | "plugin", name: string) => {
     resolveSkillDir(scope, name)
       .then((dir) => openPath(`${dir}/SKILL.md`))
       .catch(() => toast.error("Couldn't open skill"));
   };
 
-  const handleRevealSkillInFolder = (scope: "user" | "project", name: string) => {
+  const handleRevealSkillInFolder = (scope: "user" | "project" | "plugin", name: string) => {
     resolveSkillDir(scope, name)
       .then((dir) => revealItemInDir(dir))
       .catch(() => toast.error("Couldn't reveal skill"));
@@ -714,7 +722,7 @@ export function WorkspacePanel({
           (() => {
             const skill = skillRows.find((r) => r.name === selectedSkill);
             if (!skill) return null;
-            const scope = skill.project?.present ? "project" : "user";
+            const scope = skillScope(skill);
             const key = skillContentKey(skill.name, scope, folder, remoteHost ?? null);
             const entry = skillContent[key];
             return (
@@ -727,7 +735,7 @@ export function WorkspacePanel({
                 onBack={() => setSelectedSkill(null)}
                 onOpenInEditor={() => handleOpenSkillInEditor(scope, skill.name)}
                 onRevealInFolder={() => handleRevealSkillInFolder(scope, skill.name)}
-                onInsertIntoTerminal={() => handleInsertSkillIntoTerminal(skill.name)}
+                onInsertIntoTerminal={() => handleInsertSkillIntoTerminal(skill)}
               />
             );
           })()

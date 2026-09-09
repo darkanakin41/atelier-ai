@@ -7,7 +7,7 @@ import { StatusDot } from "@/components/atoms/StatusDot";
 import { Markdown } from "@/components/molecules/Markdown";
 import type { MergedSkill } from "@/lib/mergeSkills";
 
-type Scope = "user" | "project";
+type Scope = "user" | "project" | "plugin";
 
 type Props = {
   skill: MergedSkill;
@@ -21,7 +21,7 @@ type Props = {
   onInsertIntoTerminal: () => void;
 };
 
-const SCOPE_LABEL: Record<Scope, string> = { user: "User ~/", project: "Project ./" };
+const SCOPE_LABEL: Record<Scope, string> = { user: "User ~/", project: "Project ./", plugin: "Plugin" };
 
 function locationRow(testId: string, label: string, present: boolean) {
   return (
@@ -64,13 +64,14 @@ export function SkillDetail({
           )}
         </div>
         <Chip data-testid="skill-scope" tone="info" className="mt-0.5 shrink-0 font-mono uppercase tracking-[0.1em]">
-          {SCOPE_LABEL[scope]}
+          {scope === "plugin" && skill.plugin?.source ? skill.plugin.source : SCOPE_LABEL[scope]}
         </Chip>
       </div>
 
       <ConsoleCard className="mt-3 px-4 font-mono text-micro">
         {locationRow("skill-loc-user", "User ~/", !!skill.user?.present)}
         {locationRow("skill-loc-project", "Project ./", !!skill.project?.present)}
+        {locationRow("skill-loc-plugin", "Plugin", !!skill.plugin?.present)}
       </ConsoleCard>
 
       <div className="flex flex-col gap-2 p-4">
