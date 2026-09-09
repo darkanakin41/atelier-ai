@@ -1,3 +1,13 @@
+## [2.43.0](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.42.1...v2.43.0) (2026-09-09)
+
+### Features
+
+* **desktop:** Chat session mode — claude -p stream-json chat thread ([c2590da](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/c2590da1c130dad2a98b1ffc87c617a1c516ce9f))
+
+### Documentation
+
+* **changelog:** sync v2.42.1 [skip ci] ([7a07ea0](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/7a07ea01904214b68c13c9849dbc3f6ee4232705))
+
 ## [2.42.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.42.0...v2.42.1) (2026-09-09)
 
 ### Bug Fixes
