@@ -17,4 +17,22 @@ describe("SkillRow", () => {
     fireEvent.click(screen.getByRole("button"));
     expect(onSelect).toHaveBeenCalledWith("pdf-tools");
   });
+
+  it("shows the plugin name in the badge for a plugin-only skill", () => {
+    const pluginRow = {
+      name: "capture-note",
+      description: "Save a note",
+      badge: "plugin" as const,
+      plugin: { present: true, hash: "h4", plugin: "obsidian-tools", source: "obsidian-tools (dark-tools)" },
+    };
+    render(<SkillRow skill={pluginRow} onSelect={() => {}} />);
+    expect(screen.getByText("obsidian-tools")).toBeInTheDocument();
+    expect(screen.queryByText("Plugin")).not.toBeInTheDocument();
+  });
+
+  it("falls back to the generic Plugin badge when a plugin-badged row has no plugin metadata", () => {
+    const pluginRow = { name: "capture-note", description: "Save a note", badge: "plugin" as const };
+    render(<SkillRow skill={pluginRow} onSelect={() => {}} />);
+    expect(screen.getByText("Plugin")).toBeInTheDocument();
+  });
 });

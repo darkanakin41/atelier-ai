@@ -5,7 +5,7 @@ import { CONSOLE_ROW_DIVIDER } from "@/lib/consoleStyles";
 import type { MergedSkill } from "@/lib/mergeSkills";
 
 type Props = {
-  skill: Pick<MergedSkill, "name" | "description" | "badge">;
+  skill: Pick<MergedSkill, "name" | "description" | "badge" | "plugin">;
   onSelect: (name: string) => void;
 };
 
@@ -18,8 +18,13 @@ export function SkillRow({ skill, onSelect }: Props) {
     >
       <div className="flex w-full items-center gap-2">
         <TruncatedText value={skill.name} className="font-mono text-xs text-foreground" />
-        <span className="ml-auto">
-          <SkillBadge badge={skill.badge} />
+        {/* `flex` here is load-bearing, not decorative: it makes this span the badge's
+            containing block, so `max-w-[45%]` resolves against the row's definite width
+            instead of the badge's own shrink-to-fit size. Moving max-w-[45%] onto the
+            Chip instead (as this once was) silently caps every badge to 45% of its own
+            content width — clipping even the short "Local"/"Plugin" labels. */}
+        <span className="ml-auto flex min-w-0 max-w-[45%] shrink">
+          <SkillBadge badge={skill.badge} pluginName={skill.plugin?.plugin} />
         </span>
       </div>
       {skill.description && (
