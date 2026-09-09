@@ -37,7 +37,7 @@ impl From<git2::Error> for AppError {
 // "not_found" fires on ordinary control flow (e.g. an optional CLAUDE.md or
 // .atelier/config.json most repos don't have) — routine, not a fault.
 fn should_report(code: &str) -> bool {
-    code != "not_found"
+    code != "not_found" && code != "read_only"
 }
 
 // Only `code` is sent, never `message` — messages can carry SSH stderr,
@@ -58,6 +58,11 @@ mod tests {
     #[test]
     fn should_report_excludes_not_found() {
         assert!(!should_report("not_found"));
+    }
+
+    #[test]
+    fn should_report_excludes_read_only() {
+        assert!(!should_report("read_only"));
     }
 
     #[test]

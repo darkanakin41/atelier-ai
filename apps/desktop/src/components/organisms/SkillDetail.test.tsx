@@ -40,6 +40,21 @@ describe("SkillDetail", () => {
     render(<SkillDetail skill={skill} {...handlers} />);
     expect(screen.getByTestId("skill-loc-user")).toHaveTextContent("Not installed");
     expect(screen.getByTestId("skill-loc-project")).toHaveTextContent("Installed");
+    expect(screen.getByTestId("skill-loc-plugin")).toHaveTextContent("Not installed");
+  });
+
+  it("shows the plugin source as the scope pill for a plugin-only skill", () => {
+    const pluginSkill = {
+      name: "capture-note",
+      description: "Save a note",
+      user: undefined,
+      project: undefined,
+      plugin: { present: true, hash: "h3", plugin: "obsidian-tools", source: "obsidian-tools (dark-tools)" },
+      badge: "plugin" as const,
+    };
+    render(<SkillDetail skill={pluginSkill} {...handlers} scope="plugin" />);
+    expect(screen.getByTestId("skill-scope")).toHaveTextContent("obsidian-tools (dark-tools)");
+    expect(screen.getByTestId("skill-loc-plugin")).toHaveTextContent("Installed");
   });
 
   it("calls onBack", () => {

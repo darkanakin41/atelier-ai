@@ -91,6 +91,14 @@ vi.mock("@/store/workspaces", () => {
 const mockSkillRows = [
   { name: "pdf-tools", description: "PDF", user: undefined, project: { present: true, hash: "h2" }, badge: "local" as const },
   { name: "evil\nrm -rf /", description: "Malicious", user: undefined, project: { present: true, hash: "h3" }, badge: "local" as const },
+  {
+    name: "capture-note",
+    description: "Save a note",
+    user: undefined,
+    project: undefined,
+    plugin: { present: true, hash: "h4", plugin: "obsidian-tools", source: "obsidian-tools (dark-tools)" },
+    badge: "plugin" as const,
+  },
 ];
 
 vi.mock("@/store/skills", () => ({
@@ -895,6 +903,30 @@ describe("WorkspacePanel skills panel actions", () => {
     expect(mockLoadSkillContent).toHaveBeenCalledWith("pdf-tools", "project", "/home/user/project", null);
   });
 
+  it("passes scope 'plugin' and calls loadContent with 'plugin' for a plugin-only skill", () => {
+    const props = selectSkill(2); // the "capture-note" plugin row
+    expect(props.scope).toBe("plugin");
+    expect(mockLoadSkillContent).toHaveBeenCalledWith("capture-note", "plugin", "/home/user/project", null);
+  });
+
+  it("onOpenInEditor and onRevealInFolder resolve skill_path with scope 'plugin' for a plugin skill", async () => {
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "skill_path") return Promise.resolve("/home/user/.claude/plugins/cache/dark-tools/obsidian-tools/skills/capture-note");
+      if (cmd === "read_run_config") return Promise.resolve({ run_command: "sh", run_args_prefix: [] });
+      if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
+      return Promise.resolve([]);
+    });
+    const props = selectSkill(2);
+
+    props.onOpenInEditor();
+
+    await waitFor(() => expect(mockOpenPath).toHaveBeenCalledWith("/home/user/.claude/plugins/cache/dark-tools/obsidian-tools/skills/capture-note/SKILL.md"));
+    expect(mockInvoke).toHaveBeenCalledWith("skill_path", { folder: "/home/user/project", scope: "plugin", name: "capture-note" });
+
+    props.onRevealInFolder();
+    await waitFor(() => expect(mockRevealItemInDir).toHaveBeenCalledWith("/home/user/.claude/plugins/cache/dark-tools/obsidian-tools/skills/capture-note"));
+  });
+
   it("onOpenInEditor resolves the skill path then opens SKILL.md", async () => {
     mockInvoke.mockImplementation((cmd: string) => {
       if (cmd === "skill_path") return Promise.resolve("/home/user/project/.claude/skills/pdf-tools");
@@ -992,6 +1024,25 @@ describe("WorkspacePanel skills panel actions", () => {
     const event = spy.mock.calls[0][0] as CustomEvent<string>;
     expect(event.detail).toBe("/evilrm -rf /");
     expect(event.detail).not.toContain("\n");
+  });
+
+  it("onInsertIntoTerminal namespaces a plugin skill as /<plugin>:<name>", () => {
+    mockLayouts.current = {
+      "ws-1": {
+        root: { id: "leaf-1", type: "leaf", session: { sessionId: "s1", kind: "terminal" } },
+        activeSessionId: "s1",
+      },
+    };
+    mockLastFocusedTerminalPane.current = { "ws-1": "s1:0" };
+    const props = selectSkill(2); // the "capture-note" plugin row
+
+    const spy = vi.fn();
+    window.addEventListener("insert-text:s1", spy);
+    props.onInsertIntoTerminal();
+    window.removeEventListener("insert-text:s1", spy);
+
+    const event = spy.mock.calls[0][0] as CustomEvent<string>;
+    expect(event.detail).toBe("/obsidian-tools:capture-note");
   });
 });
 

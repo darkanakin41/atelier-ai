@@ -4,7 +4,7 @@ import { mergeSkills, type MergedSkill, type LocalSkill } from "@/lib/mergeSkill
 import { bumpRecency, evictBeyondCap } from "@/lib/lruOrder";
 import { stripFrontmatter } from "@/lib/skillMarkdown";
 
-type Scope = "user" | "project";
+type Scope = "user" | "project" | "plugin";
 
 const SKILLS_TTL = 5 * 60 * 1000;
 

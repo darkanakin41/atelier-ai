@@ -26,6 +26,10 @@ pub struct LocalSkill {
     pub scope: String,
     pub description: String,
     pub hash: String,
+    #[serde(rename = "pluginName")]
+    pub plugin_name: Option<String>,
+    #[serde(rename = "pluginMarketplace")]
+    pub plugin_marketplace: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -77,9 +81,8 @@ fn read_tree(dir: &Path) -> Vec<(String, Vec<u8>)> {
     out
 }
 
-fn enumerate_scope(base: &Path, scope: &str) -> Vec<LocalSkill> {
-    let root = skills_root(base);
-    let Ok(entries) = std::fs::read_dir(&root) else { return vec![] };
+fn enumerate_skills_in(root: &Path, scope: &str, plugin: Option<(&str, &str)>) -> Vec<LocalSkill> {
+    let Ok(entries) = std::fs::read_dir(root) else { return vec![] };
     let mut skills = Vec::new();
     for e in entries.flatten() {
         let dir = e.path();
@@ -101,9 +104,79 @@ fn enumerate_scope(base: &Path, scope: &str) -> Vec<LocalSkill> {
             scope: scope.to_string(),
             description,
             hash: hash_skill_files(&files),
+            plugin_name: plugin.map(|(name, _)| name.to_string()),
+            plugin_marketplace: plugin.map(|(_, marketplace)| marketplace.to_string()),
         });
     }
     skills
+}
+
+fn enumerate_scope(base: &Path, scope: &str) -> Vec<LocalSkill> {
+    enumerate_skills_in(&skills_root(base), scope, None)
+}
+
+#[derive(Deserialize)]
+struct InstalledPluginEntry {
+    #[serde(rename = "installPath")]
+    install_path: String,
+}
+
+#[derive(Deserialize)]
+struct InstalledPluginsFile {
+    plugins: std::collections::HashMap<String, Vec<InstalledPluginEntry>>,
+}
+
+#[derive(Deserialize, Default)]
+struct SettingsFile {
+    #[serde(rename = "enabledPlugins", default)]
+    enabled_plugins: std::collections::HashMap<String, bool>,
+}
+
+/// (skills dir, plugin name, marketplace) for every installed plugin whose
+/// `enabledPlugins` entry in settings.json isn't explicitly `false` — absent
+/// from that map means enabled (see settings.json where several installed
+/// plugins carry no entry at all). Sorted by (plugin, marketplace, path) so
+/// a skill name that collides across plugins resolves the same installed
+/// plugin every time, rather than whichever `HashMap` iteration turned up
+/// first.
+fn plugin_skill_roots(home: &Path) -> Vec<(PathBuf, String, String)> {
+    let installed_path = home.join(".claude").join("plugins").join("installed_plugins.json");
+    let Ok(installed_raw) = std::fs::read_to_string(&installed_path) else { return vec![] };
+    let Ok(installed) = serde_json::from_str::<InstalledPluginsFile>(&installed_raw) else { return vec![] };
+
+    let settings_path = home.join(".claude").join("settings.json");
+    let enabled_plugins = std::fs::read_to_string(&settings_path)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<SettingsFile>(&raw).ok())
+        .map(|s| s.enabled_plugins)
+        .unwrap_or_default();
+
+    let mut out = Vec::new();
+    for (key, entries) in installed.plugins {
+        if enabled_plugins.get(&key) == Some(&false) {
+            continue;
+        }
+        let Some((plugin_name, marketplace)) = key.split_once('@') else { continue };
+        for entry in entries {
+            out.push((PathBuf::from(&entry.install_path).join("skills"), plugin_name.to_string(), marketplace.to_string()));
+        }
+    }
+    out.sort_by(|a, b| (&a.1, &a.2, &a.0).cmp(&(&b.1, &b.2, &b.0)));
+    out
+}
+
+fn enumerate_plugin_skills(home: &Path) -> Vec<LocalSkill> {
+    plugin_skill_roots(home)
+        .iter()
+        .flat_map(|(root, name, marketplace)| enumerate_skills_in(root, "plugin", Some((name, marketplace))))
+        .collect()
+}
+
+fn find_plugin_skill_dir(home: &Path, name: &str) -> Option<PathBuf> {
+    plugin_skill_roots(home)
+        .into_iter()
+        .map(|(root, _, _)| root.join(name))
+        .find(|dir| dir.is_dir())
 }
 
 fn home_dir() -> PathBuf {
@@ -111,6 +184,9 @@ fn home_dir() -> PathBuf {
 }
 
 fn local_skill_dir(folder: &str, scope: &str, name: &str) -> PathBuf {
+    if scope == "plugin" {
+        return find_plugin_skill_dir(&home_dir(), name).unwrap_or_default();
+    }
     let base = if scope == "user" { home_dir() } else { PathBuf::from(folder) };
     skills_root(&base).join(name)
 }
@@ -119,15 +195,22 @@ fn local_skill_dir(folder: &str, scope: &str, name: &str) -> PathBuf {
 /// a skill in the default editor or reveal it in the file manager. Remote
 /// skills have no local path, so callers gate this on `!remoteHost`.
 #[tauri::command]
-pub fn skill_path(folder: String, scope: String, name: String) -> String {
-    local_skill_dir(&folder, &scope, &name).to_string_lossy().to_string()
+pub fn skill_path(folder: String, scope: String, name: String) -> Result<String, AppError> {
+    if scope == "plugin" {
+        return find_plugin_skill_dir(&home_dir(), &name)
+            .map(|dir| dir.to_string_lossy().to_string())
+            .ok_or_else(|| AppError::new("not_found", "plugin skill not found"));
+    }
+    Ok(local_skill_dir(&folder, &scope, &name).to_string_lossy().to_string())
 }
 
 #[tauri::command]
 pub async fn read_local_skills(folder: String) -> Vec<LocalSkill> {
     tauri::async_runtime::spawn_blocking(move || {
-        let mut out = enumerate_scope(&home_dir(), "user");
+        let home = home_dir();
+        let mut out = enumerate_scope(&home, "user");
         out.extend(enumerate_scope(Path::new(&folder), "project"));
+        out.extend(enumerate_plugin_skills(&home));
         out
     })
     .await
@@ -152,6 +235,9 @@ pub async fn read_local_skill_tree(folder: String, scope: String, name: String) 
 
 #[tauri::command]
 pub async fn write_local_skill_tree(folder: String, scope: String, name: String, files: Vec<SkillFilePayload>) -> Result<(), AppError> {
+    if scope == "plugin" {
+        return Err(AppError::new("read_only", "plugin skills are managed by the plugin, not editable here"));
+    }
     tauri::async_runtime::spawn_blocking(move || {
         let dir = local_skill_dir(&folder, &scope, &name);
         let _ = std::fs::remove_dir_all(&dir);
@@ -225,6 +311,8 @@ pub async fn read_remote_skills(host: String, folder: String) -> Result<Vec<Loca
                     scope: scope.to_string(),
                     description,
                     hash: hash_skill_files(&files),
+                    plugin_name: None,
+                    plugin_marketplace: None,
                 });
             }
         }
@@ -354,5 +442,123 @@ mod tests {
         let json = serde_json::to_string(&p).unwrap();
         assert!(json.contains("\"relPath\""), "expected camelCase relPath, got {json}");
         assert!(!json.contains("rel_path"), "should not contain snake_case rel_path: {json}");
+    }
+
+    fn fake_home(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("atelier-skills-test-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn write_installed_plugins(home: &Path, install_path: &Path, keys: &[&str]) {
+        let dir = home.join(".claude").join("plugins");
+        std::fs::create_dir_all(&dir).unwrap();
+        let plugins: std::collections::HashMap<&str, Value> = keys.iter().map(|k| {
+            (*k, serde_json::json!([{ "installPath": install_path.to_string_lossy() }]))
+        }).collect();
+        let body = serde_json::json!({ "version": 2, "plugins": plugins });
+        std::fs::write(dir.join("installed_plugins.json"), serde_json::to_string(&body).unwrap()).unwrap();
+    }
+
+    fn write_settings(home: &Path, enabled_plugins: &Value) {
+        let body = serde_json::json!({ "enabledPlugins": enabled_plugins });
+        std::fs::write(home.join(".claude").join("settings.json"), serde_json::to_string(&body).unwrap()).unwrap();
+    }
+
+    fn write_plugin_skill(install_path: &Path, name: &str, description: &str) {
+        let dir = install_path.join("skills").join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("SKILL.md"), format!("---\ndescription: {description}\n---\nbody\n")).unwrap();
+    }
+
+    #[test]
+    fn plugin_skill_roots_excludes_explicitly_disabled_plugins() {
+        let home = fake_home("roots-disabled");
+        let install_path = home.join("plugin-cache").join("foo");
+        write_installed_plugins(&home, &install_path, &["foo@dark-tools"]);
+        write_settings(&home, &serde_json::json!({ "foo@dark-tools": false }));
+
+        assert!(plugin_skill_roots(&home).is_empty());
+    }
+
+    #[test]
+    fn plugin_skill_roots_treats_absent_settings_entry_as_enabled() {
+        let home = fake_home("roots-absent");
+        let install_path = home.join("plugin-cache").join("foo");
+        write_installed_plugins(&home, &install_path, &["foo@dark-tools"]);
+        write_settings(&home, &serde_json::json!({ "other@dark-tools": true }));
+
+        let roots = plugin_skill_roots(&home);
+        assert_eq!(roots.len(), 1);
+        assert_eq!(roots[0].0, install_path.join("skills"));
+        assert_eq!(roots[0].1, "foo");
+        assert_eq!(roots[0].2, "dark-tools");
+    }
+
+    #[test]
+    fn plugin_skill_roots_returns_empty_when_installed_plugins_missing() {
+        let home = fake_home("roots-missing-file");
+        assert!(plugin_skill_roots(&home).is_empty());
+    }
+
+    #[test]
+    fn plugin_skill_roots_sorts_deterministically_by_plugin_then_marketplace() {
+        let home = fake_home("roots-sorted");
+        let dir = home.join(".claude").join("plugins");
+        std::fs::create_dir_all(&dir).unwrap();
+        let body = serde_json::json!({
+            "version": 2,
+            "plugins": {
+                "zeta@dark-tools": [{ "installPath": home.join("plugin-cache").join("zeta").to_string_lossy() }],
+                "alpha@other-market": [{ "installPath": home.join("plugin-cache").join("alpha").to_string_lossy() }],
+                "alpha@dark-tools": [{ "installPath": home.join("plugin-cache").join("alpha2").to_string_lossy() }],
+            },
+        });
+        std::fs::write(dir.join("installed_plugins.json"), serde_json::to_string(&body).unwrap()).unwrap();
+
+        let roots = plugin_skill_roots(&home);
+        let names: Vec<(&str, &str)> = roots.iter().map(|(_, n, m)| (n.as_str(), m.as_str())).collect();
+        assert_eq!(names, vec![("alpha", "dark-tools"), ("alpha", "other-market"), ("zeta", "dark-tools")]);
+    }
+
+    #[test]
+    fn enumerate_plugin_skills_tags_scope_name_and_marketplace() {
+        let home = fake_home("enumerate");
+        let install_path = home.join("plugin-cache").join("capture-note");
+        write_installed_plugins(&home, &install_path, &["capture-note@dark-tools"]);
+        write_plugin_skill(&install_path, "capture-note", "Save a note");
+
+        let skills = enumerate_plugin_skills(&home);
+        assert_eq!(skills.len(), 1);
+        assert_eq!(skills[0].name, "capture-note");
+        assert_eq!(skills[0].scope, "plugin");
+        assert_eq!(skills[0].description, "Save a note");
+        assert_eq!(skills[0].plugin_name.as_deref(), Some("capture-note"));
+        assert_eq!(skills[0].plugin_marketplace.as_deref(), Some("dark-tools"));
+    }
+
+    #[test]
+    fn find_plugin_skill_dir_locates_an_installed_skill() {
+        let home = fake_home("find-hit");
+        let install_path = home.join("plugin-cache").join("capture-note");
+        write_installed_plugins(&home, &install_path, &["capture-note@dark-tools"]);
+        write_plugin_skill(&install_path, "capture-note", "Save a note");
+
+        assert_eq!(find_plugin_skill_dir(&home, "capture-note"), Some(install_path.join("skills").join("capture-note")));
+    }
+
+    #[test]
+    fn find_plugin_skill_dir_returns_none_when_absent() {
+        let home = fake_home("find-miss");
+        assert_eq!(find_plugin_skill_dir(&home, "does-not-exist"), None);
+    }
+
+    #[tokio::test]
+    async fn write_local_skill_tree_rejects_plugin_scope() {
+        let err = write_local_skill_tree("/proj".into(), "plugin".into(), "capture-note".into(), vec![])
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, "read_only");
     }
 }

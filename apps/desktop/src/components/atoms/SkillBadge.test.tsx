@@ -7,4 +7,9 @@ describe("SkillBadge", () => {
     render(<SkillBadge badge="local" />);
     expect(screen.getByText("Local")).toBeInTheDocument();
   });
+
+  it("renders the Plugin label", () => {
+    render(<SkillBadge badge="plugin" />);
+    expect(screen.getByText("Plugin")).toBeInTheDocument();
+  });
 });

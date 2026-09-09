@@ -3,10 +3,12 @@ import type { SkillBadge as Badge } from "@/lib/mergeSkills";
 
 const LABELS: Record<Badge, string> = {
   local: "Local",
+  plugin: "Plugin",
 };
 
 const TONES: Record<Badge, ChipTone> = {
   local: "info",
+  plugin: "muted",
 };
 
 export function SkillBadge({ badge }: { badge: Badge }) {
