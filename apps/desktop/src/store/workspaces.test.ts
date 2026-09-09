@@ -2279,6 +2279,38 @@ describe("tree layout actions", () => {
     expect(layoutOf(id).root).toBe(rootBefore);
   });
 
+  it("setChatTabActive sets the chatTabActive field on the session", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    useWorkspaces.getState().setChatTabActive(id, sid, true);
+    expect(findLeaf(layoutOf(id).root, sid)?.session.chatTabActive).toBe(true);
+  });
+
+  it("setChatTabActive clears the chatTabActive field when passed false", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    useWorkspaces.getState().setChatTabActive(id, sid, true);
+    useWorkspaces.getState().setChatTabActive(id, sid, false);
+    expect(findLeaf(layoutOf(id).root, sid)?.session.chatTabActive).toBeUndefined();
+  });
+
+  it("setChatTabActive is a no-op for an unknown workspaceId", () => {
+    const id = seedActiveWorkspace();
+    const before = layoutOf(id);
+    useWorkspaces.getState().setChatTabActive("nonexistent-ws", "any-session", true);
+    expect(layoutOf(id)).toBe(before);
+  });
+
+  it("setChatTabActive is a no-op for an unknown sessionId", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const rootBefore = layoutOf(id).root;
+    useWorkspaces.getState().setChatTabActive(id, "nonexistent-session", true);
+    expect(layoutOf(id).root).toBe(rootBefore);
+  });
+
   it("setHandoffNote sets the handoffNote field on the session", () => {
     const id = seedActiveWorkspace();
     useWorkspaces.getState().addSession(id);
@@ -3073,6 +3105,21 @@ describe("persist side effects", () => {
     expect(mockSet.mock.calls.map(([k]) => k)).toContain("saved-sessions");
     const saved = setLastCallFor("saved-sessions");
     expect(saved["ws-1"].root.flagged).toBe(true);
+  });
+
+  it("setChatTabActive persists the blueprint with the chatTabActive field, so a pane reopens on Chat instead of always starting on Terminal", () => {
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().open("ws-1");
+    useWorkspaces.getState().addSession("ws-1");
+    const sid = leavesOf("ws-1")[0].session.sessionId;
+    mockSet.mockClear();
+
+    useWorkspaces.getState().setChatTabActive("ws-1", sid, true);
+
+    expect(mockSet.mock.calls.map(([k]) => k)).toContain("saved-sessions");
+    const saved = setLastCallFor("saved-sessions");
+    expect(saved["ws-1"].root.chatTabActive).toBe(true);
   });
 
   it("flagSession does not persist when the flag value is unchanged", () => {

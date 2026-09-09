@@ -145,7 +145,7 @@ export function PermissionGate({ ptyId, toolName, toolTarget, isActive = true, g
       tone="attention"
       role="alert"
       aria-labelledby={labelId}
-      className="pointer-events-auto absolute inset-x-0 top-7 z-20 bg-[color-mix(in_srgb,var(--signal-amber)_14%,var(--background))] py-1.5 font-mono text-micro"
+      className="pointer-events-auto absolute inset-x-0 top-0 z-20 bg-[color-mix(in_srgb,var(--signal-amber)_14%,var(--background))] py-1.5 font-mono text-micro"
     >
       <StatusDot tone="amber" animate />
       <Eyebrow id={labelId} size="md" className="shrink-0 text-signal-amber">

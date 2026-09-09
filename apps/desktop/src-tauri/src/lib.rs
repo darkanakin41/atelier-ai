@@ -89,6 +89,7 @@ pub fn run() {
             }
 
             app.manage(commands::pty::PtyMap::default());
+            app.manage(commands::chat::ChatMap::default());
             app.manage(commands::process_tree::SharedSystem::default());
             app.manage(commands::watcher::WatcherMap::default());
             app.manage(commands::file_watch::FileWatcherMap::default());
@@ -175,6 +176,9 @@ pub fn run() {
             commands::pty::pty_write,
             commands::pty::pty_resize,
             commands::pty::pty_kill,
+            commands::chat::chat_start,
+            commands::chat::chat_kill,
+            commands::chat::read_session_transcript,
             commands::process_tree::pty_background_children_batch,
             commands::agents::check_agent_binary,
             commands::system::get_hostname,

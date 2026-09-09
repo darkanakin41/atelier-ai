@@ -1,5 +1,5 @@
 use crate::commands::osc::{OscEvent, OscScanner};
-use crate::commands::pending_registry::{start_or_reject, stop_or_mark_pending, StartOutcome};
+use crate::commands::pending_registry::{reap_if, start_or_reject, stop_or_mark_pending, StartOutcome};
 use crate::commands::scrollback::{append_bytes_blocking, close_blocking, ScrollbackLocks};
 use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
 use serde::{Deserialize, Serialize};
@@ -78,18 +78,6 @@ fn close_session_detached(mut session: PtySession) {
         let _ = session.killer.kill();
         drop(session);
     });
-}
-
-/// Remove `id`'s session iff `matches` holds for it (used for the reader
-/// thread's self-reap: only remove when this exit is still the live
-/// instance, not a stale generation superseded by a restart). Returns
-/// whether it matched (and was removed).
-fn reap_if<V>(sessions: &mut HashMap<String, V>, id: &str, matches: impl FnOnce(&V) -> bool) -> bool {
-    let is_match = sessions.get(id).is_some_and(matches);
-    if is_match {
-        sessions.remove(id);
-    }
-    is_match
 }
 
 /// Core of `pty_attach`: if a session is registered for `id`, run `swap` on it
@@ -441,27 +429,8 @@ mod tests {
         assert!(!swapped_again);
     }
 
-    #[test]
-    fn self_reap_removes_only_the_matching_generation() {
-        let mut sessions: HashMap<String, u64> = HashMap::new();
-        sessions.insert("a".to_string(), 1);
-        // A restart replaces the entry before the first instance's exit is reaped.
-        sessions.insert("a".to_string(), 2);
-
-        // A stale (superseded) generation's exit must not remove the newer entry.
-        assert!(!reap_if(&mut sessions, "a", |gen| *gen == 1));
-        assert!(sessions.contains_key("a"));
-
-        // The current (matching) generation's exit does remove the entry.
-        assert!(reap_if(&mut sessions, "a", |gen| *gen == 2));
-        assert!(!sessions.contains_key("a"));
-    }
-
-    #[test]
-    fn reap_if_is_a_no_op_when_the_id_is_absent() {
-        let mut sessions: HashMap<String, u64> = HashMap::new();
-        assert!(!reap_if(&mut sessions, "missing", |_| true));
-    }
+    // reap_if itself (self-reap-by-generation semantics) is unit-tested in
+    // pending_registry.rs, which now owns it — shared with chat.rs.
 
     // Sanity check that Cursor (a plain in-memory Write+Read impl) is usable
     // through the same Arc<Mutex<Box<dyn Write+Send>>> shape as the real writer,
