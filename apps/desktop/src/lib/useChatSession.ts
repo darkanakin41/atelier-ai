@@ -15,6 +15,11 @@ type Options = {
    * buildChatCommand's --model/--permission-mode flags. */
   launch?: LaunchOptions;
   enabled?: boolean;
+  /** Opt-in debug aid: opens a visible OS console tailing claude's own
+   * `--debug-file` log for the turn — see ChatSessionManager.ts's
+   * ChatStartParams.debugConsole and chat_debug_log.rs's
+   * maybe_create_debug_log. Off by default. */
+  debugConsole?: boolean;
   /** Fires once, the first time `send` actually launches with --session-id
    * (not --resume) — the caller's cue to persist claudeSessionStarted, the
    * same way Terminal's own onFirstSubmit does. Without this, a session
@@ -340,7 +345,7 @@ export function useChatSession(sessionId: string, options: Options) {
     setAwaitingApproval(false);
     workingRef.current = true;
     setWorking(true);
-    chatTransport.start({ id: sessionId, command, args, cwd }).catch((err) => {
+    chatTransport.start({ id: sessionId, command, args, cwd, debugConsole: optionsRef.current.debugConsole }).catch((err) => {
       workingRef.current = false;
       setWorking(false);
       recordNotice(sessionId, "start_failed", "Failed to start — the reply never began.");

@@ -90,6 +90,10 @@ pub fn run() {
 
             app.manage(commands::pty::PtyMap::default());
             app.manage(commands::chat::ChatMap::default());
+            // Once, here, before any chat_start this run could have created
+            // a live one — see sweep_stale_debug_logs' own doc comment for
+            // why a per-turn sweep is the wrong design for this.
+            commands::chat_debug_log::sweep_stale_debug_logs_on_startup();
             app.manage(commands::process_tree::SharedSystem::default());
             app.manage(commands::watcher::WatcherMap::default());
             app.manage(commands::file_watch::FileWatcherMap::default());

@@ -47,6 +47,18 @@ describe("useChatSession", () => {
     expect(onFirstSubmit).toHaveBeenCalledTimes(1);
   });
 
+  it("passes debugConsole through to chatTransport.start (undefined when the caller never set it)", () => {
+    const { result } = renderHook(() => useChatSession("s1", { ...baseOptions, enabled: true }));
+    act(() => result.current.send("hello"));
+    expect(mockTransport.start.mock.calls[0][0]).toMatchObject({ debugConsole: undefined });
+  });
+
+  it("passes debugConsole: true through to chatTransport.start when the caller opts in", () => {
+    const { result } = renderHook(() => useChatSession("s1", { ...baseOptions, enabled: true, debugConsole: true }));
+    act(() => result.current.send("hello"));
+    expect(mockTransport.start.mock.calls[0][0]).toMatchObject({ debugConsole: true });
+  });
+
   it("second send uses --resume instead of --session-id, and does not fire onFirstSubmit again", () => {
     let exitHandler: ((id: string, code: number | null) => void) | undefined;
     mockTransport.onExit.mockImplementation((h) => {

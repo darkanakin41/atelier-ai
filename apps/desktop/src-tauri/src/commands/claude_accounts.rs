@@ -9,6 +9,7 @@ use serde_json::Value;
 use tauri::{AppHandle, Manager, State};
 
 use super::claude_account::oauth_fields;
+use super::id_validation::is_safe_id;
 use super::ssh::{check_ssh_output, shell_quote, ssh_exec};
 use super::usage::{cat_forcing_newline, fetch_marked, ssh_capture, FILE_MARKER};
 
@@ -82,14 +83,9 @@ fn account_meta_from(dir_id: &str, meta: &AccountMetaFile, oauth_content: Option
 
 /// Account ids come from IPC command arguments and are used to build both
 /// local filesystem paths and remote shell paths, so reject anything that
-/// could escape the intended directory. Managed ids are UUIDs; a safe charset
-/// of alphanumerics + hyphen rules out `/`, `\`, `..`, and absolute paths.
-fn is_safe_account_id(id: &str) -> bool {
-    !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
-}
-
+/// could escape the intended directory (see id_validation::is_safe_id).
 fn validated_id(id: &str) -> Result<&str, String> {
-    if is_safe_account_id(id) {
+    if is_safe_id(id) {
         Ok(id)
     } else {
         Err("invalid account id".to_string())
@@ -618,22 +614,18 @@ mod tests {
         assert!(live_pos < oauth_pos && oauth_pos < creds_pos);
     }
 
-    // --- Account id validation ---
+    // --- Account id validation --- (the underlying charset check is
+    // id_validation::is_safe_id, tested there; this only covers
+    // validated_id's own Ok/Err wrapping)
 
     #[test]
-    fn is_safe_account_id_accepts_uuid() {
-        assert!(is_safe_account_id("550e8400-e29b-41d4-a716-446655440000"));
+    fn validated_id_accepts_a_uuid() {
+        assert_eq!(validated_id("550e8400-e29b-41d4-a716-446655440000"), Ok("550e8400-e29b-41d4-a716-446655440000"));
     }
 
     #[test]
-    fn is_safe_account_id_rejects_traversal_separators_and_empty() {
-        assert!(!is_safe_account_id(""));
-        assert!(!is_safe_account_id(".."));
-        assert!(!is_safe_account_id("a/../b"));
-        assert!(!is_safe_account_id("a/b"));
-        assert!(!is_safe_account_id("a\\b"));
-        assert!(!is_safe_account_id("/etc/passwd"));
-        assert!(!is_safe_account_id("C:\\Windows"));
+    fn validated_id_rejects_a_traversal_attempt() {
+        assert!(validated_id("../../etc/passwd").is_err());
     }
 
     // --- Per-host lock ---

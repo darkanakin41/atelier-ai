@@ -1,4 +1,6 @@
+import { Bug } from "lucide-react";
 import { Chip } from "@/components/atoms/Chip";
+import { IconButton } from "@/components/atoms/IconButton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { MODEL_ALIASES, MODEL_ALIAS_LABELS } from "@/lib/agents";
@@ -40,6 +42,19 @@ type Props = {
    * resumed conversation could execute an injected instruction with zero
    * review) before choosing it. */
   onModeChange?: (mode: string) => void;
+  /** Whether the pane's debug console (a visible OS window tailing claude's
+   * own `--debug-file` log for the turn, see chat_debug_log.rs's
+   * maybe_create_debug_log/spawn_debug_console) is on for the next turn.
+   * Never shown unless this prop is passed, and off by
+   * default even then — a deliberate opt-in, not a default. Windows-only end
+   * to end (chat_debug_log.rs's maybe_create_debug_log/spawn_debug_console
+   * are both no-ops elsewhere) — not platform-gated here in the frontend
+   * since this app's chat-mode agent hosting is already Windows-only in
+   * practice (see CLAUDE.md); toggling it on another OS just produces no
+   * visible window, which is the same "off" a user would get by not
+   * touching it. */
+  debugConsole?: boolean;
+  onDebugConsoleChange?: (value: boolean) => void;
 };
 
 // "Pane default" (not "Default"): selecting it sets no override, which
@@ -85,7 +100,17 @@ function effectivePermissionMode(extraArgs?: string): string {
 // (--permission-mode acceptEdits) and this control does not reflect it while
 // that one turn is in flight — escalation is one-shot per turn and
 // useChatSession doesn't expose it as state.
-export function ChatStatusStrip({ projectName, model, extraArgs, onModelChange, onModeChange, gitInfo, usage }: Props) {
+export function ChatStatusStrip({
+  projectName,
+  model,
+  extraArgs,
+  onModelChange,
+  onModeChange,
+  gitInfo,
+  usage,
+  debugConsole = false,
+  onDebugConsoleChange,
+}: Props) {
   const isAlias = !!model && (MODEL_ALIASES as readonly string[]).includes(model);
   const isCustom = !!model && !isAlias;
   const mode = effectivePermissionMode(extraArgs);
@@ -156,6 +181,15 @@ export function ChatStatusStrip({ projectName, model, extraArgs, onModelChange, 
         <Chip tone="neutral" variant="outline" size="2xs">
           {mode} mode
         </Chip>
+      )}
+      {onDebugConsoleChange && (
+        <IconButton
+          icon={Bug}
+          label="Debug console"
+          size="sm"
+          pressed={debugConsole}
+          onClick={() => onDebugConsoleChange(!debugConsole)}
+        />
       )}
       {usage && (
         <span className="ml-auto">
