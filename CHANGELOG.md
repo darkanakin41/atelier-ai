@@ -1,3 +1,13 @@
+## [2.43.2](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.43.1...v2.43.2) (2026-09-10)
+
+### Bug Fixes
+
+* **desktop:** hide session/worktree/PR-link bookkeeping events in chat mode ([ecb34be](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/ecb34beed28ffbc5ed3e449c3be5ce973f224799))
+
+### Documentation
+
+* **changelog:** sync v2.43.1 [skip ci] ([f12bc5e](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/f12bc5eed7cf18eda8dfa55c051727644e8dcc07))
+
 ## [2.43.1](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.43.0...v2.43.1) (2026-09-09)
 
 ### Bug Fixes
