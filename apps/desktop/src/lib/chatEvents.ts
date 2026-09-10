@@ -76,6 +76,17 @@ const HIDDEN_BOOKKEEPING_TYPES = new Set([
   // arming state), not conversation content.
   "artifact-autoreact-ledger",
   "artifact-comment-monitor",
+  // Session/worktree/PR lifecycle metadata (verified live 2026-09-10) — the
+  // CLI's own bookkeeping for the session's auto-generated title, a cwd
+  // relocation (e.g. entering a git worktree), the worktree session's own
+  // state, a PR/MR opened from within the session, and a linked
+  // artifact/frame (carries an artifact count) — none of it conversation
+  // content.
+  "ai-title",
+  "relocated",
+  "worktree-state",
+  "pr-link",
+  "frame-link",
 ]);
 
 function fallbackId(sessionId: string, createdAt: number, suffix: string | number): string {
