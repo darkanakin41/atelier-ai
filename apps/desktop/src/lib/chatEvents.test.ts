@@ -129,8 +129,13 @@ describe("parseChatEvent", () => {
     "file-history-snapshot",
     "artifact-autoreact-ledger",
     "artifact-comment-monitor",
+    "ai-title",
+    "relocated",
+    "worktree-state",
+    "pr-link",
+    "frame-link",
   ])(
-    "hides a %s event as a system record instead of showing it as unrecognized (regression: a newer CLI build's session-bookkeeping events flooded the thread as visible 'unrecognized event' rows, verified live 2026-09-09)",
+    "hides a %s event as a system record instead of showing it as unrecognized (regression: a newer CLI build's session-bookkeeping events flooded the thread as visible 'unrecognized event' rows, verified live 2026-09-09/10)",
     (type) => {
       const [record] = parseChatEvent("s1", { type, sessionId: "s1" });
       expect(record).toMatchObject({ role: "system", kind: "system" });
