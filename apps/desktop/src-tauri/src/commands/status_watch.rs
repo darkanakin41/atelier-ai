@@ -41,6 +41,15 @@ pub(crate) struct RemoteSessionWatch {
 #[derive(Default)]
 pub struct RemoteWatchMap {
     pub sessions: Mutex<HashMap<String, Arc<RemoteSessionWatch>>>,
+    // Ids for which a status_watch_remote_stop/remote_shell_watch_stop call
+    // found no entry yet — its matching start (register_remote_work) is still
+    // in flight over a separate async IPC call. Same kill-before-start race
+    // pending_registry.rs guards for PtyMap/TitleWatcherMap/the local
+    // StatusWatcherMap; without it here, a stop that outraces its start is
+    // silently dropped and the eventual start spawns a poll thread nothing
+    // will ever signal to stop — orphaning it, and the SSH ControlMaster
+    // connection it keeps alive, for good (#514).
+    pub pending_stops: Mutex<HashSet<String>>,
 }
 
 pub(crate) fn status_slot(w: &RemoteSessionWatch) -> &Mutex<Option<Box<dyn FnMut() + Send>>> {
@@ -250,8 +259,16 @@ pub(crate) fn poll_interval(multiplexing_broken: bool) -> std::time::Duration {
 /// registering the same slot on an existing entry (a restart without an
 /// intervening stop) just replaces the closure in place; the shared thread
 /// and its SSH connection are left running.
+///
+/// `pending_stops` is checked (and consumed) under the SAME lock acquisition
+/// as the insert, exactly like PtyMap's pending_kills: a stop that raced
+/// ahead of this id's first registration (see unregister_remote_work) means
+/// the entry this call would otherwise create — and the poll thread
+/// `spawn_thread` would start — must instead be torn down immediately rather
+/// than left running with nothing left to ever signal it.
 pub(crate) fn register_remote_work(
     map: &Mutex<HashMap<String, Arc<RemoteSessionWatch>>>,
+    pending_stops: &Mutex<HashSet<String>>,
     id: &str,
     field: fn(&RemoteSessionWatch) -> &Mutex<Option<Box<dyn FnMut() + Send>>>,
     tick: Box<dyn FnMut() + Send>,
@@ -271,6 +288,11 @@ pub(crate) fn register_remote_work(
         .clone();
     *field(&watch).lock().unwrap_or_else(|e| e.into_inner()) = Some(tick);
     if is_new {
+        if pending_stops.lock().unwrap_or_else(|e| e.into_inner()).remove(id) {
+            watch.stop.store(true, Ordering::Relaxed);
+            guard.remove(id);
+            return;
+        }
         spawn_thread(watch);
     }
 }
@@ -279,15 +301,22 @@ pub(crate) fn register_remote_work(
 /// other watcher isn't running, or has already stopped too) the session's
 /// shared poll thread is signalled to stop and the entry is dropped —
 /// mirroring the old per-watcher stop, but shared across both slots so
-/// stopping one doesn't kill a thread the other slot still needs. A no-op
-/// for an id with no entry (already stopped, or never started).
+/// stopping one doesn't kill a thread the other slot still needs.
+///
+/// An id with no entry yet means its start is still in flight over a
+/// separate async IPC call — remembered in `pending_stops` (checked and
+/// consumed by register_remote_work under the same lock as its insert) so
+/// the eventual registration tears itself down instead of leaking a poll
+/// thread — and the SSH ControlMaster connection it keeps alive — forever.
 pub(crate) fn unregister_remote_work(
     map: &Mutex<HashMap<String, Arc<RemoteSessionWatch>>>,
+    pending_stops: &Mutex<HashSet<String>>,
     id: &str,
     field: fn(&RemoteSessionWatch) -> &Mutex<Option<Box<dyn FnMut() + Send>>>,
 ) {
     let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
     let Some(watch) = guard.get(id) else {
+        pending_stops.lock().unwrap_or_else(|e| e.into_inner()).insert(id.to_string());
         return;
     };
     *field(watch).lock().unwrap_or_else(|e| e.into_inner()) = None;
@@ -386,7 +415,7 @@ pub fn status_watch_remote_start(app: AppHandle, id: String, host: String, path:
     });
 
     let map = app.state::<RemoteWatchMap>();
-    register_remote_work(&map.sessions, &id, status_slot, tick, move |watch| {
+    register_remote_work(&map.sessions, &map.pending_stops, &id, status_slot, tick, move |watch| {
         spawn_combined_poll_thread(host, control_path, watch);
     });
 }
@@ -394,7 +423,7 @@ pub fn status_watch_remote_start(app: AppHandle, id: String, host: String, path:
 #[tauri::command]
 pub fn status_watch_remote_stop(app: AppHandle, id: String) {
     let map = app.state::<RemoteWatchMap>();
-    unregister_remote_work(&map.sessions, &id, status_slot);
+    unregister_remote_work(&map.sessions, &map.pending_stops, &id, status_slot);
 }
 
 #[cfg(test)]
@@ -486,16 +515,17 @@ mod tests {
     #[test]
     fn register_remote_work_spawns_the_thread_only_for_a_new_entry() {
         let map: Mutex<HashMap<String, Arc<RemoteSessionWatch>>> = Mutex::new(HashMap::new());
+        let pending: Mutex<HashSet<String>> = Mutex::new(HashSet::new());
         let spawn_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
 
         let calls = spawn_calls.clone();
-        register_remote_work(&map, "a", status_slot, Box::new(|| {}), move |_watch| {
+        register_remote_work(&map, &pending, "a", status_slot, Box::new(|| {}), move |_watch| {
             calls.fetch_add(1, Ordering::Relaxed);
         });
         assert_eq!(spawn_calls.load(Ordering::Relaxed), 1);
 
         let calls = spawn_calls.clone();
-        register_remote_work(&map, "a", shell_slot, Box::new(|| {}), move |_watch| {
+        register_remote_work(&map, &pending, "a", shell_slot, Box::new(|| {}), move |_watch| {
             calls.fetch_add(1, Ordering::Relaxed);
         });
         assert_eq!(
@@ -513,11 +543,12 @@ mod tests {
     #[test]
     fn register_remote_work_on_an_existing_slot_replaces_the_closure_in_place() {
         let map: Mutex<HashMap<String, Arc<RemoteSessionWatch>>> = Mutex::new(HashMap::new());
-        register_remote_work(&map, "a", status_slot, Box::new(|| {}), |_watch| {});
+        let pending: Mutex<HashSet<String>> = Mutex::new(HashSet::new());
+        register_remote_work(&map, &pending, "a", status_slot, Box::new(|| {}), |_watch| {});
 
         // A restart without an intervening stop must not tear down and
         // recreate the shared entry/thread.
-        register_remote_work(&map, "a", status_slot, Box::new(|| {}), |_watch| {
+        register_remote_work(&map, &pending, "a", status_slot, Box::new(|| {}), |_watch| {
             panic!("must not spawn a second thread for an id that already has an entry");
         });
 
@@ -527,10 +558,11 @@ mod tests {
     #[test]
     fn unregister_remote_work_keeps_the_entry_alive_while_the_other_slot_is_still_registered() {
         let map: Mutex<HashMap<String, Arc<RemoteSessionWatch>>> = Mutex::new(HashMap::new());
-        register_remote_work(&map, "a", status_slot, Box::new(|| {}), |_watch| {});
-        register_remote_work(&map, "a", shell_slot, Box::new(|| {}), |_watch| {});
+        let pending: Mutex<HashSet<String>> = Mutex::new(HashSet::new());
+        register_remote_work(&map, &pending, "a", status_slot, Box::new(|| {}), |_watch| {});
+        register_remote_work(&map, &pending, "a", shell_slot, Box::new(|| {}), |_watch| {});
 
-        unregister_remote_work(&map, "a", status_slot);
+        unregister_remote_work(&map, &pending, "a", status_slot);
 
         let guard = map.lock().unwrap();
         let watch = guard.get("a").expect("entry must survive while the shell slot is still registered");
@@ -542,32 +574,87 @@ mod tests {
     #[test]
     fn unregister_remote_work_stops_and_removes_the_entry_once_both_slots_are_empty() {
         let map: Mutex<HashMap<String, Arc<RemoteSessionWatch>>> = Mutex::new(HashMap::new());
-        register_remote_work(&map, "a", status_slot, Box::new(|| {}), |_watch| {});
+        let pending: Mutex<HashSet<String>> = Mutex::new(HashSet::new());
+        register_remote_work(&map, &pending, "a", status_slot, Box::new(|| {}), |_watch| {});
         let stop_flag = map.lock().unwrap().get("a").unwrap().stop.clone();
 
-        unregister_remote_work(&map, "a", status_slot);
+        unregister_remote_work(&map, &pending, "a", status_slot);
 
         assert!(stop_flag.load(Ordering::Relaxed), "the shared thread must be signalled to stop");
         assert!(!map.lock().unwrap().contains_key("a"));
     }
 
+    // A stop for an id with no entry yet means its start is still in flight
+    // over a separate async IPC call — it must be remembered, not dropped.
     #[test]
-    fn unregister_remote_work_on_an_unknown_id_is_a_no_op() {
+    fn unregister_remote_work_on_an_unknown_id_remembers_it_as_a_pending_stop() {
         let map: Mutex<HashMap<String, Arc<RemoteSessionWatch>>> = Mutex::new(HashMap::new());
-        unregister_remote_work(&map, "nope", status_slot);
+        let pending: Mutex<HashSet<String>> = Mutex::new(HashSet::new());
+        unregister_remote_work(&map, &pending, "nope", status_slot);
         assert!(map.lock().unwrap().is_empty());
+        assert!(pending.lock().unwrap().contains("nope"));
     }
 
     #[test]
     fn unregister_remote_work_does_not_affect_a_different_id() {
         let map: Mutex<HashMap<String, Arc<RemoteSessionWatch>>> = Mutex::new(HashMap::new());
-        register_remote_work(&map, "a", status_slot, Box::new(|| {}), |_watch| {});
-        register_remote_work(&map, "b", status_slot, Box::new(|| {}), |_watch| {});
+        let pending: Mutex<HashSet<String>> = Mutex::new(HashSet::new());
+        register_remote_work(&map, &pending, "a", status_slot, Box::new(|| {}), |_watch| {});
+        register_remote_work(&map, &pending, "b", status_slot, Box::new(|| {}), |_watch| {});
 
-        unregister_remote_work(&map, "a", status_slot);
+        unregister_remote_work(&map, &pending, "a", status_slot);
 
         assert!(!map.lock().unwrap().contains_key("a"));
         assert!(map.lock().unwrap().contains_key("b"));
+    }
+
+    // The bug this pending_stops guard fixes: a stop that arrives before its
+    // matching start (two separate async IPC calls, no ordering guarantee —
+    // a pane closed almost immediately after opening) must not leave the
+    // eventual start's poll thread running with nothing left to ever signal
+    // it. Before this guard, unregister on an unknown id was a silent no-op
+    // and the following register would spawn a thread + hold its SSH
+    // ControlMaster connection open forever.
+    #[test]
+    fn a_stop_that_races_ahead_of_its_start_is_honored_not_dropped() {
+        let map: Mutex<HashMap<String, Arc<RemoteSessionWatch>>> = Mutex::new(HashMap::new());
+        let pending: Mutex<HashSet<String>> = Mutex::new(HashSet::new());
+        let spawn_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+
+        // Stop arrives first — nothing registered yet for this id.
+        unregister_remote_work(&map, &pending, "a", status_slot);
+        assert!(pending.lock().unwrap().contains("a"));
+
+        // The matching start arrives after — must tear itself down instead
+        // of spawning a poll thread nothing will ever stop.
+        let calls = spawn_calls.clone();
+        register_remote_work(&map, &pending, "a", status_slot, Box::new(|| {}), move |_watch| {
+            calls.fetch_add(1, Ordering::Relaxed);
+        });
+
+        assert_eq!(spawn_calls.load(Ordering::Relaxed), 0, "must not spawn a poll thread for a pending-stopped id");
+        assert!(!map.lock().unwrap().contains_key("a"), "must not leave a live, unreachable entry");
+        assert!(pending.lock().unwrap().is_empty(), "the pending stop must be consumed, not left to leak");
+    }
+
+    // The other registration order for the same race: shell_watch's start
+    // can be the one that arrives after a stop raced ahead of it, not just
+    // status_watch's — both call-sites share this guard.
+    #[test]
+    fn a_stop_that_races_ahead_of_the_shell_slots_start_is_also_honored() {
+        let map: Mutex<HashMap<String, Arc<RemoteSessionWatch>>> = Mutex::new(HashMap::new());
+        let pending: Mutex<HashSet<String>> = Mutex::new(HashSet::new());
+        let spawn_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+
+        unregister_remote_work(&map, &pending, "a", shell_slot);
+
+        let calls = spawn_calls.clone();
+        register_remote_work(&map, &pending, "a", shell_slot, Box::new(|| {}), move |_watch| {
+            calls.fetch_add(1, Ordering::Relaxed);
+        });
+
+        assert_eq!(spawn_calls.load(Ordering::Relaxed), 0);
+        assert!(!map.lock().unwrap().contains_key("a"));
     }
 
     // Regression for the local kill-before-start race, exercised through the

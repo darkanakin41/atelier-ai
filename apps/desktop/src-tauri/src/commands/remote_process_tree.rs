@@ -109,7 +109,7 @@ pub fn remote_shell_watch_start(app: AppHandle, id: String, host: String, root_p
     });
 
     let map = app.state::<RemoteWatchMap>();
-    register_remote_work(&map.sessions, &id, shell_slot, tick, move |watch| {
+    register_remote_work(&map.sessions, &map.pending_stops, &id, shell_slot, tick, move |watch| {
         spawn_combined_poll_thread(host, control_path, watch);
     });
 }
@@ -117,7 +117,7 @@ pub fn remote_shell_watch_start(app: AppHandle, id: String, host: String, root_p
 #[tauri::command]
 pub fn remote_shell_watch_stop(app: AppHandle, id: String) {
     let map = app.state::<RemoteWatchMap>();
-    unregister_remote_work(&map.sessions, &id, shell_slot);
+    unregister_remote_work(&map.sessions, &map.pending_stops, &id, shell_slot);
 }
 
 #[cfg(test)]
