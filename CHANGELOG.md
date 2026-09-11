@@ -1,3 +1,13 @@
+## [2.43.3](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.43.2...v2.43.3) (2026-09-11)
+
+### Bug Fixes
+
+* **desktop:** fix remote SSH ControlMaster leak ([#514](https://gitlab.local.darkanakin41.com/project/atelier-ai/issues/514)) ([d3e9fbf](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/d3e9fbf633ed199425e57efcacdf660b8e1c9721))
+
+### Documentation
+
+* **changelog:** sync v2.43.2 [skip ci] ([9c5659d](https://gitlab.local.darkanakin41.com/project/atelier-ai/commit/9c5659db9431d32c5f16d3b26356b4f75fa9f8ff))
+
 ## [2.43.2](https://gitlab.local.darkanakin41.com/project/atelier-ai/compare/v2.43.1...v2.43.2) (2026-09-10)
 
 ### Bug Fixes
