@@ -184,19 +184,26 @@ SSH host identity file and connection test (`src/commands/ssh.rs`, `src/commands
   before `--`. A ControlMaster connection that is already up keeps the key it
   authenticated with: changing a host's identity file applies to new
   connections, not to a live master or an open pane. `validate_identity_file`
-  (absolute, exists, regular file) only reads metadata and never the key.
+  (absolute, exists, regular file) only reads metadata and never the key; it
+  is re-run on every lookup, so a key that has moved since it was saved is
+  dropped (ssh falls back to its own key discovery). Registry rows are
+  deserialized one by one, so a malformed row only loses its own key.
 - **`test_ssh_connection(host, identityFile?, agentBinary)`.** One fresh ssh
   round trip with `BatchMode=yes` (fails instead of prompting),
   `ControlMaster=no`/`ControlPath=none` (neither Atelier's sockets nor a user-config
   master can hide an auth problem), the shared `ConnectTimeout=5`, and a 15 s
-  overall kill timeout (a blocking rc file would otherwise hang it). The
+  overall kill timeout (a blocking rc file would otherwise hang it). On
+  timeout the output so far is kept: with the auth marker present the
+  connection passes and the agent check fails with "Login shell didn't
+  finish within 15s"; without it the connection fails as timed out. The
   remote command echoes a marker once authenticated, then runs `command -v
   <agentBinary>` through `"$SHELL" -l -i -c`, the same interactive login
   shell remote panes launch the agent in, and prints the result on a
   marker-prefixed line because rc files may write their own output. Output
   is parsed line by line into `identity` (only when a file is given; if it
   fails, the network checks are `skipped`), `connection` (fail = ssh's last
-  stderr line), and `agent` (pass = resolved path). Each is `{ status:
+  stderr line), and `agent` (pass = resolved path, or `Shell alias: …` when
+  `command -v` reports an alias). Each is `{ status:
   "pass" | "fail" | "skipped", detail? }`. `agentBinary` is
   the default agent's `agentBinaryName` and is checked against a CLI-name
   character set before it reaches the remote shell. The test connects with

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 const { mockAddHost, mockUpdateHost } = vi.hoisted(() => ({
@@ -46,6 +46,18 @@ beforeEach(() => {
   mockTestSshConnection.mockReset();
   mockValidateIdentity.mockReset().mockResolvedValue(undefined);
 });
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+const PROD_WITH_KEY = { alias: "prod", hostname: "10.0.0.1", user: "root", port: 22, identityFile: "/keys/prod" };
 
 const FAILED_TEST = {
   identity: null,
@@ -262,5 +274,95 @@ describe("SshHostDialog", () => {
     await user.click(screen.getByRole("button", { name: "Test connection" }));
     expect(await screen.findByText("Invalid agent binary name: x")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Test connection" })).toBeEnabled();
+  });
+
+  it("pre-fills the identity file in edit mode", () => {
+    render(<SshHostDialog open onOpenChange={vi.fn()} host={PROD_WITH_KEY} />);
+    expect(screen.getByLabelText("Identity file")).toHaveValue("/keys/prod");
+  });
+
+  it("persists a changed identity file in edit mode", async () => {
+    const user = userEvent.setup();
+    render(<SshHostDialog open onOpenChange={vi.fn()} host={PROD_WITH_KEY} />);
+    await user.clear(screen.getByLabelText("Identity file"));
+    await user.type(screen.getByLabelText("Identity file"), "/keys/new");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    expect(mockUpdateHost).toHaveBeenCalledWith("prod", expect.objectContaining({ identityFile: "/keys/new" }));
+  });
+
+  it("drops a cleared identity file in edit mode", async () => {
+    const user = userEvent.setup();
+    render(<SshHostDialog open onOpenChange={vi.fn()} host={PROD_WITH_KEY} />);
+    await user.clear(screen.getByLabelText("Identity file"));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    expect(mockValidateIdentity).not.toHaveBeenCalled();
+    expect(mockUpdateHost).toHaveBeenCalledWith("prod", expect.objectContaining({ identityFile: undefined }));
+  });
+
+  it("treats a whitespace-only identity file as none", async () => {
+    const user = userEvent.setup();
+    render(<SshHostDialog open onOpenChange={vi.fn()} />);
+    await user.type(screen.getByLabelText("Alias"), "lab");
+    await user.type(screen.getByLabelText("Hostname"), "10.0.0.2");
+    await user.type(screen.getByLabelText("Identity file"), "   ");
+    await user.click(screen.getByRole("button", { name: "Add host" }));
+
+    expect(mockValidateIdentity).not.toHaveBeenCalled();
+    expect(mockAddHost).toHaveBeenCalledWith(expect.objectContaining({ alias: "lab", identityFile: undefined }));
+  });
+
+  it("explains that the test connects by alias via ~/.ssh/config", async () => {
+    mockTestSshConnection.mockResolvedValue(FAILED_TEST);
+    const user = userEvent.setup();
+    render(<SshHostDialog open onOpenChange={vi.fn()} />);
+    await user.type(screen.getByLabelText("Alias"), "lab");
+    await user.click(screen.getByRole("button", { name: "Test connection" }));
+    expect(await screen.findByText("Connects to the alias as configured in ~/.ssh/config.")).toBeInTheDocument();
+  });
+
+  it("ignores a test result that resolves after the alias changed", async () => {
+    const pending = deferred<typeof FAILED_TEST>();
+    mockTestSshConnection.mockReturnValue(pending.promise);
+    const user = userEvent.setup();
+    render(<SshHostDialog open onOpenChange={vi.fn()} />);
+    await user.type(screen.getByLabelText("Alias"), "lab");
+    await user.click(screen.getByRole("button", { name: "Test connection" }));
+    await user.type(screen.getByLabelText("Alias"), "2");
+
+    await act(async () => pending.resolve(FAILED_TEST));
+    expect(screen.queryByRole("list", { name: "Connection test results" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Test connection" })).toHaveTextContent("Test connection");
+  });
+
+  it("clears the test result and identity error once the identity file changes", async () => {
+    mockTestSshConnection.mockResolvedValue(FAILED_TEST);
+    mockValidateIdentity.mockRejectedValue("No such file: /keys/a");
+    const user = userEvent.setup();
+    render(<SshHostDialog open onOpenChange={vi.fn()} />);
+    await user.type(screen.getByLabelText("Alias"), "lab");
+    await user.type(screen.getByLabelText("Identity file"), "/keys/a");
+    await user.tab();
+    expect(await screen.findByText("No such file: /keys/a")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Test connection" }));
+    await screen.findByRole("list", { name: "Connection test results" });
+
+    await user.type(screen.getByLabelText("Identity file"), "b");
+    expect(screen.queryByText("No such file: /keys/a")).not.toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Connection test results" })).not.toBeInTheDocument();
+  });
+
+  it("ignores an identity check that fails after the path changed", async () => {
+    const pending = deferred<void>();
+    mockValidateIdentity.mockReturnValueOnce(pending.promise);
+    const user = userEvent.setup();
+    render(<SshHostDialog open onOpenChange={vi.fn()} />);
+    await user.type(screen.getByLabelText("Identity file"), "/keys/a");
+    await user.tab();
+    await user.type(screen.getByLabelText("Identity file"), "b");
+
+    await act(async () => pending.reject("No such file: /keys/a"));
+    expect(screen.queryByText("No such file: /keys/a")).not.toBeInTheDocument();
   });
 });

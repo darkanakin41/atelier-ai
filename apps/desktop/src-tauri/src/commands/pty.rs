@@ -129,6 +129,17 @@ struct PtyReadyPayload {
     id: String,
 }
 
+/// The registered identity file goes ahead of the frontend's argv so it lands
+/// among the ssh options, before `--` and the host.
+fn pty_command_args(
+    is_remote: bool,
+    args: &[String],
+    identity_for: impl FnOnce(&str) -> Option<String>,
+) -> Vec<String> {
+    let identity = if is_remote { ssh_argv_host(args).and_then(identity_for) } else { None };
+    identity_args(identity.as_deref()).into_iter().chain(args.iter().cloned()).collect()
+}
+
 #[tauri::command]
 pub fn pty_start(
     app: AppHandle,
@@ -163,13 +174,7 @@ pub fn pty_start(
     let is_remote = args.command.eq_ignore_ascii_case("ssh");
 
     let mut cmd = CommandBuilder::new(&args.command);
-    if is_remote {
-        let identity = ssh_argv_host(&args.args).and_then(configured_identity_file);
-        for arg in identity_args(identity.as_deref()) {
-            cmd.arg(arg);
-        }
-    }
-    for arg in &args.args {
+    for arg in pty_command_args(is_remote, &args.args, configured_identity_file) {
         cmd.arg(arg);
     }
     if let Some(cwd) = args.cwd.as_ref() {
@@ -451,5 +456,34 @@ mod tests {
         drop(cloned);
         // Ensure the write is visible through the original handle too.
         writer.lock().unwrap().flush().unwrap();
+    }
+
+    fn strings(args: &[&str]) -> Vec<String> {
+        args.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn pty_command_args_put_the_hosts_identity_ahead_of_the_ssh_argv() {
+        let args = strings(&["-t", "--", "prod", "bash -s"]);
+        let mut looked_up = None;
+        let argv = pty_command_args(true, &args, |host| {
+            looked_up = Some(host.to_string());
+            Some("/keys/prod".into())
+        });
+        assert_eq!(looked_up.as_deref(), Some("prod"));
+        assert_eq!(argv, strings(&["-i", "/keys/prod", "-o", "IdentitiesOnly=yes", "-t", "--", "prod", "bash -s"]));
+    }
+
+    #[test]
+    fn pty_command_args_pass_the_argv_through_when_no_identity_is_registered() {
+        let args = strings(&["--", "prod"]);
+        assert_eq!(pty_command_args(true, &args, |_| None), args);
+    }
+
+    #[test]
+    fn pty_command_args_never_add_an_identity_for_a_local_command() {
+        let args = strings(&["-NoLogo", "--", "prod"]);
+        let argv = pty_command_args(false, &args, |_| panic!("must not look up an identity"));
+        assert_eq!(argv, args);
     }
 }

@@ -54,6 +54,7 @@ export function SshHostDialog({ open, onOpenChange, host }: Props) {
   const [testResult, setTestResult] = useState<SshConnectionTest>();
   const [testError, setTestError] = useState<string>();
   const testRequest = useRef(0);
+  const identityCheck = useRef(0);
   const aliasInputRef = useRef<HTMLInputElement>(null);
   const agentBinary = agentBinaryName(useSettings((s) => s.defaultAgentId));
 
@@ -70,6 +71,7 @@ export function SshHostDialog({ open, onOpenChange, host }: Props) {
     setTouched({});
     setSubmitAttempted(false);
     setIdentityError(undefined);
+    identityCheck.current += 1;
     resetTest();
   }, [open, host]);
 
@@ -86,12 +88,13 @@ export function SshHostDialog({ open, onOpenChange, host }: Props) {
   const alias = values.alias.trim();
 
   async function checkIdentityFile(path: string | undefined): Promise<boolean> {
+    const request = ++identityCheck.current;
     if (!path) return true;
     try {
       await validateSshIdentityFile(path);
       return true;
     } catch (e) {
-      setIdentityError(parseError(e));
+      if (request === identityCheck.current) setIdentityError(parseError(e));
       return false;
     }
   }
@@ -205,6 +208,7 @@ export function SshHostDialog({ open, onOpenChange, host }: Props) {
             value={values.identityFile}
             onChange={(path) => {
               setValues((v) => ({ ...v, identityFile: path }));
+              identityCheck.current += 1;
               setIdentityError(undefined);
               resetTest();
             }}
@@ -212,7 +216,14 @@ export function SshHostDialog({ open, onOpenChange, host }: Props) {
             error={identityError}
           />
 
-          {testResult && <SshConnectionTestResults rows={sshCheckRows(testResult, agentBinary)} />}
+          {testResult && (
+            <div className="flex flex-col gap-1.5">
+              <SshConnectionTestResults rows={sshCheckRows(testResult, agentBinary)} />
+              <p className="font-mono text-micro text-subtle-foreground">
+                Connects to the alias as configured in ~/.ssh/config.
+              </p>
+            </div>
+          )}
           {testError && <p className="font-mono text-micro text-destructive">{testError}</p>}
 
           <div className="flex items-start justify-end gap-2">

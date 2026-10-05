@@ -1,9 +1,9 @@
 import { Check, Minus, X } from "lucide-react";
-import { cn } from "@/lib/utils";
-import type { SshCheckRow } from "@/lib/sshConnectionTest";
+import { Chip, type ChipTone } from "@/components/atoms/Chip";
+import type { SshCheckOutcome, SshCheckRow } from "@/lib/sshConnectionTest";
 
 const ICON = { pass: Check, fail: X, skipped: Minus };
-const TONE = { pass: "text-pulse", fail: "text-destructive", skipped: "text-subtle-foreground" };
+const TONE: Record<SshCheckOutcome["status"], ChipTone> = { pass: "success", fail: "danger", skipped: "muted" };
 const STATUS_LABEL = { pass: "passed", fail: "failed", skipped: "skipped" };
 
 type Props = { rows: SshCheckRow[] };
@@ -15,10 +15,15 @@ export function SshConnectionTestResults({ rows }: Props) {
         const Icon = ICON[outcome.status];
         return (
           <li key={id} className="flex items-start gap-2 font-mono text-micro">
-            <Icon aria-hidden className={cn("mt-px size-3 shrink-0", TONE[outcome.status])} />
+            <Chip tone={TONE[outcome.status]} variant="text" className="mt-px">
+              <Icon aria-hidden className="size-3" />
+            </Chip>
             <div className="flex min-w-0 flex-col">
               <span>
-                {label} <span className={TONE[outcome.status]}>{STATUS_LABEL[outcome.status]}</span>
+                {label}{" "}
+                <Chip tone={TONE[outcome.status]} variant="text">
+                  {STATUS_LABEL[outcome.status]}
+                </Chip>
               </span>
               {outcome.status !== "skipped" && (
                 <span className="break-all text-subtle-foreground">{outcome.detail}</span>

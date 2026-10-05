@@ -32,6 +32,7 @@ struct ProbeOutput {
     status: ExitStatus,
     stdout: String,
     stderr: String,
+    timed_out: bool,
 }
 
 /// The agent binary is interpolated into a remote shell command, so it's
@@ -77,6 +78,8 @@ fn read_pipe(pipe: Option<impl Read>) -> String {
     String::from_utf8_lossy(&buf).into_owned()
 }
 
+/// On timeout the child is killed but whatever it printed is kept: a hang
+/// after the SSH_OK marker means auth worked and the remote rc files stalled.
 fn run_with_timeout(mut cmd: Command, timeout: Duration) -> Result<ProbeOutput, String> {
     cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = cmd.spawn().map_err(|e| format!("Couldn't start ssh: {e}"))?;
@@ -85,14 +88,13 @@ fn run_with_timeout(mut cmd: Command, timeout: Duration) -> Result<ProbeOutput, 
     let stdout_reader = thread::spawn(move || read_pipe(stdout));
     let stderr_reader = thread::spawn(move || read_pipe(stderr));
     let deadline = Instant::now() + timeout;
-    let status = loop {
+    let (status, timed_out) = loop {
         if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
-            break status;
+            break (status, false);
         }
         if Instant::now() >= deadline {
             let _ = child.kill();
-            let _ = child.wait();
-            return Err(format!("Timed out after {}s", timeout.as_secs()));
+            break (child.wait().map_err(|e| e.to_string())?, true);
         }
         thread::sleep(PROBE_POLL_INTERVAL);
     };
@@ -100,6 +102,7 @@ fn run_with_timeout(mut cmd: Command, timeout: Duration) -> Result<ProbeOutput, 
         status,
         stdout: stdout_reader.join().unwrap_or_default(),
         stderr: stderr_reader.join().unwrap_or_default(),
+        timed_out,
     })
 }
 
@@ -109,22 +112,38 @@ fn decisive_line(stderr: &str) -> Option<&str> {
 
 fn parse_probe_output(output: &ProbeOutput, agent_binary: &str) -> (CheckOutcome, CheckOutcome) {
     let mut lines = output.stdout.lines().map(str::trim);
+    let timeout_secs = PROBE_TIMEOUT.as_secs();
     if !lines.clone().any(|line| line == SSH_OK_MARKER) {
-        let reason = decisive_line(&output.stderr)
-            .map(String::from)
-            .unwrap_or_else(|| format!("ssh exited with status {}", output.status));
+        let reason = if output.timed_out {
+            format!("Timed out after {timeout_secs}s")
+        } else {
+            decisive_line(&output.stderr)
+                .map(String::from)
+                .unwrap_or_else(|| format!("ssh exited with status {}", output.status))
+        };
         return (CheckOutcome::Fail(reason), CheckOutcome::Skipped);
     }
     let connection = CheckOutcome::Pass("Authenticated without a prompt".into());
-    let agent = match lines.find_map(|line| line.strip_prefix(AGENT_MARKER)) {
-        Some(path) if !path.trim().is_empty() => CheckOutcome::Pass(path.trim().to_string()),
-        Some(_) => CheckOutcome::Fail(format!("`{agent_binary}` isn't on PATH in the login shell")),
+    let agent = match lines.find_map(|line| line.strip_prefix(AGENT_MARKER)).map(str::trim) {
+        Some("") => CheckOutcome::Fail(format!("`{agent_binary}` isn't on PATH in the login shell")),
+        Some(found) => match found.strip_prefix("alias ") {
+            Some(definition) => CheckOutcome::Pass(format!("Shell alias: {definition}")),
+            None => CheckOutcome::Pass(found.to_string()),
+        },
+        None if output.timed_out => {
+            CheckOutcome::Fail(format!("Login shell didn't finish within {timeout_secs}s — check its rc files"))
+        }
         None => CheckOutcome::Fail("The login shell exited before reporting — check its rc files".into()),
     };
     (connection, agent)
 }
 
-fn test_ssh_connection_blocking(host: &str, identity_file: Option<&str>, agent_binary: &str) -> SshConnectionTest {
+fn test_ssh_connection_blocking(
+    host: &str,
+    identity_file: Option<&str>,
+    agent_binary: &str,
+    run_probe: impl FnOnce(Command) -> Result<ProbeOutput, String>,
+) -> SshConnectionTest {
     let identity = identity_file.map(|path| match validate_identity_file(path) {
         Ok(()) => CheckOutcome::Pass("Key file found".into()),
         Err(e) => CheckOutcome::Fail(e),
@@ -132,11 +151,15 @@ fn test_ssh_connection_blocking(host: &str, identity_file: Option<&str>, agent_b
     if matches!(identity, Some(CheckOutcome::Fail(_))) {
         return SshConnectionTest { identity, connection: CheckOutcome::Skipped, agent: CheckOutcome::Skipped };
     }
-    let (connection, agent) = match run_with_timeout(probe_ssh_command(host, identity_file, agent_binary), PROBE_TIMEOUT) {
+    let (connection, agent) = match run_probe(probe_ssh_command(host, identity_file, agent_binary)) {
         Ok(output) => parse_probe_output(&output, agent_binary),
         Err(e) => (CheckOutcome::Fail(e), CheckOutcome::Skipped),
     };
     SshConnectionTest { identity, connection, agent }
+}
+
+fn non_blank(identity_file: Option<String>) -> Option<String> {
+    identity_file.filter(|path| !path.trim().is_empty())
 }
 
 #[tauri::command]
@@ -148,9 +171,11 @@ pub async fn test_ssh_connection(
     if !is_valid_binary_name(&agent_binary) {
         return Err(format!("Invalid agent binary name: {agent_binary}"));
     }
-    let identity_file = identity_file.filter(|path| !path.is_empty());
+    let identity_file = non_blank(identity_file);
     tauri::async_runtime::spawn_blocking(move || {
-        test_ssh_connection_blocking(&host, identity_file.as_deref(), &agent_binary)
+        test_ssh_connection_blocking(&host, identity_file.as_deref(), &agent_binary, |cmd| {
+            run_with_timeout(cmd, PROBE_TIMEOUT)
+        })
     })
     .await
     .map_err(|e| e.to_string())
@@ -159,6 +184,7 @@ pub async fn test_ssh_connection(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::commands::ssh::TempIdentityFile;
 
     #[cfg(unix)]
     fn exit_status(code: i32) -> ExitStatus {
@@ -173,7 +199,29 @@ mod tests {
     }
 
     fn output(code: i32, stdout: &str, stderr: &str) -> ProbeOutput {
-        ProbeOutput { status: exit_status(code), stdout: stdout.into(), stderr: stderr.into() }
+        ProbeOutput { status: exit_status(code), stdout: stdout.into(), stderr: stderr.into(), timed_out: false }
+    }
+
+    fn timed_out_output(stdout: &str) -> ProbeOutput {
+        ProbeOutput { timed_out: true, ..output(1, stdout, "") }
+    }
+
+    #[cfg(unix)]
+    fn shell(script: &str) -> Command {
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", script]);
+        cmd
+    }
+
+    #[cfg(windows)]
+    fn shell(script: &str) -> Command {
+        let mut cmd = Command::new("cmd");
+        cmd.args(["/C", script]);
+        cmd
+    }
+
+    fn unreachable_probe(_: Command) -> Result<ProbeOutput, String> {
+        panic!("the probe must not run")
     }
 
     fn args_of(cmd: &Command) -> Vec<String> {
@@ -286,7 +334,7 @@ mod tests {
 
     #[test]
     fn invalid_identity_file_skips_the_network_checks() {
-        let result = test_ssh_connection_blocking("prod", Some("relative/key"), "claude");
+        let result = test_ssh_connection_blocking("prod", Some("relative/key"), "claude", unreachable_probe);
         assert_eq!(
             result,
             SshConnectionTest {
@@ -295,6 +343,132 @@ mod tests {
                 agent: CheckOutcome::Skipped,
             }
         );
+    }
+
+    #[test]
+    fn parse_reports_an_alias_as_an_alias_not_a_path() {
+        let out = output(0, "__ATELIER_SSH_OK__
+__ATELIER_AGENT__alias claude='npx claude'
+", "");
+        assert_eq!(parse_probe_output(&out, "claude").1, CheckOutcome::Pass("Shell alias: claude='npx claude'".into()));
+    }
+
+    #[test]
+    fn parse_blames_the_rc_files_when_the_login_shell_times_out_after_auth() {
+        let out = timed_out_output("__ATELIER_SSH_OK__
+rc noise
+");
+        assert_eq!(
+            parse_probe_output(&out, "claude"),
+            (
+                CheckOutcome::Pass("Authenticated without a prompt".into()),
+                CheckOutcome::Fail("Login shell didn't finish within 15s — check its rc files".into())
+            )
+        );
+    }
+
+    #[test]
+    fn parse_keeps_a_resolved_agent_even_when_the_shell_hangs_afterwards() {
+        let out = timed_out_output("__ATELIER_SSH_OK__
+__ATELIER_AGENT__/bin/claude
+");
+        assert_eq!(parse_probe_output(&out, "claude").1, CheckOutcome::Pass("/bin/claude".into()));
+    }
+
+    #[test]
+    fn parse_fails_the_connection_when_it_times_out_before_auth() {
+        assert_eq!(
+            parse_probe_output(&timed_out_output(""), "claude"),
+            (CheckOutcome::Fail("Timed out after 15s".into()), CheckOutcome::Skipped)
+        );
+    }
+
+    #[test]
+    fn run_with_timeout_captures_stdout_stderr_and_status_of_a_normal_exit() {
+        let out = run_with_timeout(shell("echo out&& echo err 1>&2&& exit 3"), Duration::from_secs(10)).unwrap();
+        assert!(!out.timed_out);
+        assert_eq!(out.status.code(), Some(3));
+        assert_eq!(out.stdout.trim(), "out");
+        assert_eq!(out.stderr.trim(), "err");
+    }
+
+    #[test]
+    fn run_with_timeout_kills_a_hung_child_and_keeps_its_partial_output() {
+        #[cfg(unix)]
+        let cmd = shell("echo started; exec sleep 30");
+        // A direct child, not via cmd: killing cmd would orphan a grandchild that
+        // still holds the pipes open.
+        #[cfg(windows)]
+        let cmd = {
+            let mut cmd = Command::new("ping");
+            cmd.args(["-n", "30", "127.0.0.1"]);
+            cmd
+        };
+        let started = Instant::now();
+        let out = run_with_timeout(cmd, Duration::from_millis(1500)).unwrap();
+        assert!(out.timed_out);
+        assert!(started.elapsed() < Duration::from_secs(10));
+        assert!(!out.stdout.trim().is_empty(), "partial output was discarded");
+    }
+
+    #[test]
+    fn run_with_timeout_reports_a_spawn_failure() {
+        let err = run_with_timeout(Command::new("atelier-no-such-binary"), Duration::from_secs(1)).err().unwrap();
+        assert!(err.starts_with("Couldn't start ssh:"), "{err}");
+    }
+
+    #[test]
+    fn without_an_identity_file_the_network_checks_run() {
+        let mut probed = None;
+        let result = test_ssh_connection_blocking("prod", None, "claude", |cmd| {
+            probed = Some(args_of(&cmd));
+            Ok(output(0, "__ATELIER_SSH_OK__
+__ATELIER_AGENT__/bin/claude
+", ""))
+        });
+        assert_eq!(
+            result,
+            SshConnectionTest {
+                identity: None,
+                connection: CheckOutcome::Pass("Authenticated without a prompt".into()),
+                agent: CheckOutcome::Pass("/bin/claude".into()),
+            }
+        );
+        assert!(probed.unwrap().iter().any(|a| a == "prod"));
+    }
+
+    #[test]
+    fn a_valid_identity_file_passes_and_is_handed_to_the_probe() {
+        let key = TempIdentityFile::new("connection-test");
+        let key = key.path();
+        let result = test_ssh_connection_blocking("prod", Some(&key), "claude", |cmd| {
+            assert!(args_of(&cmd).iter().any(|a| *a == key));
+            Ok(output(0, "__ATELIER_SSH_OK__
+__ATELIER_AGENT__/bin/claude
+", ""))
+        });
+        assert_eq!(result.identity, Some(CheckOutcome::Pass("Key file found".into())));
+    }
+
+    #[test]
+    fn a_probe_that_cannot_run_fails_the_connection_and_skips_the_agent() {
+        let result = test_ssh_connection_blocking("prod", None, "claude", |_| Err("Couldn't start ssh: nope".into()));
+        assert_eq!(result.connection, CheckOutcome::Fail("Couldn't start ssh: nope".into()));
+        assert_eq!(result.agent, CheckOutcome::Skipped);
+    }
+
+    #[test]
+    fn the_command_rejects_an_invalid_agent_binary_before_probing() {
+        let result = tauri::async_runtime::block_on(test_ssh_connection("prod".into(), None, "a;b".into()));
+        assert_eq!(result.unwrap_err(), "Invalid agent binary name: a;b");
+    }
+
+    #[test]
+    fn blank_identity_files_from_the_frontend_mean_none() {
+        assert_eq!(non_blank(Some(String::new())), None);
+        assert_eq!(non_blank(Some("  ".into())), None);
+        assert_eq!(non_blank(None), None);
+        assert_eq!(non_blank(Some("/keys/id".into())), Some("/keys/id".into()));
     }
 
     #[test]
