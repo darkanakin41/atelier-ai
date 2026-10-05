@@ -36,9 +36,12 @@ pub async fn stage_git_file(folder: String, path: String) -> Result<(), AppError
 // itself rather than via `reset_default`, which treats `path` as a glob
 // pathspec (`app/[id]/page.tsx` would also match `app/i/page.tsx`).
 fn unstage_git_file_blocking(folder: &str, path: &str) -> Result<(), AppError> {
+    if is_unsafe_repo_path(path) {
+        return Err(AppError::git("Path must be relative to the repository"));
+    }
     let repo = git2::Repository::discover(folder)?;
     let path = git_index_path(Path::new(path));
-    let head_entry = head_tree_entry(&repo, Path::new(&path));
+    let head_entry = head_tree_entry(&repo, Path::new(&path)).filter(|entry| entry.kind() != Some(git2::ObjectType::Tree));
     reset_index_path_to_head(&repo, &path, head_entry.as_ref())
 }
 
@@ -185,14 +188,22 @@ fn is_git_dir_name(segment: &str) -> bool {
     name.eq_ignore_ascii_case(".git") || name.eq_ignore_ascii_case("git~1")
 }
 
-// Discard can delete files, so its frontend-supplied path must stay inside the
-// working tree and out of git's own metadata. Split on both `/` and `\` so the
-// one rule covers local (Windows) and remote (POSIX) paths alike.
-fn validate_discard_path(path: &str) -> Result<(), AppError> {
-    let invalid = path.is_empty()
+// A frontend-supplied path that must name exactly one entry inside the
+// working tree. Split on both `/` and `\` so the one rule covers local
+// (Windows) and remote (POSIX) paths alike. Control characters are refused
+// outright: the remote shell strips a trailing newline from command
+// substitutions, which would let `evil\n/file` check a different parent.
+fn is_unsafe_repo_path(path: &str) -> bool {
+    path.is_empty()
         || path.starts_with('/')
+        || path.chars().any(char::is_control)
         || rel_escapes(Path::new(path))
-        || path.split(['/', '\\']).any(|segment| segment == "." || segment == ".." || is_git_dir_name(segment));
+        || path.split(['/', '\\']).any(|segment| segment == "." || segment == "..")
+}
+
+// Discard can delete files, so its path must also stay out of git's own metadata.
+fn validate_discard_path(path: &str) -> Result<(), AppError> {
+    let invalid = is_unsafe_repo_path(path) || path.split(['/', '\\']).any(is_git_dir_name);
     if invalid {
         return Err(AppError::git("Path must be relative to the repository and outside .git"));
     }
@@ -298,10 +309,10 @@ fn build_discard_remote_git_file_command(folder: &str, path: &str) -> String {
     build_remote_root_git_command(
         folder,
         &format!(
-            "d=$(dirname -- {p}); while [ \"$d\" != . ]; do \
-             if [ -L \"$d\" ] || [ -h \"$d\" ]; then printf '%s\\n' {linked} >&2; exit 1; fi; d=$(dirname -- \"$d\"); done; \
-             parent=$(dirname -- {p}); if [ -e \"$parent\" ]; then \
-             real=$(realpath -- \"$parent\") && rtop=$(pwd -P) || exit 1; \
+            "d={p}; while :; do case $d in */*) d=${{d%/*}};; *) break;; esac; \
+             if [ -L \"$d\" ]; then printf '%s\\n' {linked} >&2; exit 1; fi; done; \
+             case {p} in */*) parent={p}; parent=${{parent%/*}};; *) parent=.;; esac; if [ -e \"$parent\" ]; then \
+             real=$(realpath -- \"$parent\") && rtop=$(pwd -P) || exit 1; rtop=${{rtop%/}}; \
              case \"$real/\" in \"$rtop\"/*) ;; *) printf '%s\\n' {linked} >&2; exit 1;; esac; fi; \
              if [ \"$(git cat-file -t HEAD:{p} 2>/dev/null)\" = blob ]; then git reset -q -- {p} && git checkout HEAD -- {p}; \
              elif [ \"$(git ls-files -z --others --exclude-standard -- {p} | tr -d '\\000')\" = {p} ] \
@@ -981,10 +992,10 @@ mod tests {
         assert_eq!(
             remote_script(&cmd),
             format!(
-                "{ROOT_PREFIX}d=$(dirname -- {p}); while [ \"$d\" != . ]; do \
-                 if [ -L \"$d\" ] || [ -h \"$d\" ]; then printf '%s\\n' {linked} >&2; exit 1; fi; d=$(dirname -- \"$d\"); done; \
-                 parent=$(dirname -- {p}); if [ -e \"$parent\" ]; then \
-                 real=$(realpath -- \"$parent\") && rtop=$(pwd -P) || exit 1; \
+                "{ROOT_PREFIX}d={p}; while :; do case $d in */*) d=${{d%/*}};; *) break;; esac; \
+                 if [ -L \"$d\" ]; then printf '%s\\n' {linked} >&2; exit 1; fi; done; \
+                 case {p} in */*) parent={p}; parent=${{parent%/*}};; *) parent=.;; esac; if [ -e \"$parent\" ]; then \
+                 real=$(realpath -- \"$parent\") && rtop=$(pwd -P) || exit 1; rtop=${{rtop%/}}; \
                  case \"$real/\" in \"$rtop\"/*) ;; *) printf '%s\\n' {linked} >&2; exit 1;; esac; fi; \
                  if [ \"$(git cat-file -t HEAD:{p} 2>/dev/null)\" = blob ]; then git reset -q -- {p} && git checkout HEAD -- {p}; \
                  elif [ \"$(git ls-files -z --others --exclude-standard -- {p} | tr -d '\\000')\" = {p} ] \
@@ -998,13 +1009,14 @@ mod tests {
     #[test]
     fn build_discard_remote_git_file_command_checks_links_before_any_destructive_step() {
         let script = remote_script(&build_discard_remote_git_file_command("/repo", "a/b.txt"));
-        let guard = script.find("[ -L \"$d\" ] || [ -h \"$d\" ]").expect("ancestor symlink guard");
-        let realpath = script.find("case \"$real/\" in \"$rtop\"/*)").expect("realpath containment guard");
+        let guard = script.find("if [ -L \"$d\" ]").expect("ancestor symlink guard");
+        let realpath = script.find("case \"$real/\" in").expect("realpath containment guard");
         for destructive in ["git checkout HEAD", "git rm -q --cached", "rm -f --"] {
             assert!(guard < script.find(destructive).unwrap(), "{destructive} runs before the symlink guard");
             assert!(realpath < script.find(destructive).unwrap(), "{destructive} runs before the realpath guard");
         }
         assert!(!script.contains("echo "));
+        assert!(!script.contains("dirname"), "command substitution would strip a trailing newline from the parent");
     }
 
     #[test]
@@ -1015,7 +1027,7 @@ mod tests {
 
     #[test]
     fn validate_discard_path_rejects_escapes_and_git_metadata() {
-        for path in ["", "/etc/passwd", "..", "./a.txt", "a/./b", "a/../../b", "a\\..\\b", ".git", ".git/config", ".GIT/HEAD", "sub/.git/config", "git~1/config", ".git./config", ".git /config"] {
+        for path in ["", "/etc/passwd", "..", "./a.txt", "a/./b", "a/../../b", "a\\..\\b", ".git", ".git/config", ".GIT/HEAD", "sub/.git/config", "git~1/config", ".git./config", ".git /config", "evil\n/file", "a\r/b", "a\tb", "a\u{7f}b"] {
             assert!(validate_discard_path(path).is_err(), "{path:?} should be rejected");
         }
     }
@@ -1025,6 +1037,28 @@ mod tests {
         for path in ["a.txt", "app/[id]/page.tsx", "src/.gitignore", ".github/workflows/ci.yml", "dir/.gitkeep", "a..b/c"] {
             assert!(validate_discard_path(path).is_ok(), "{path:?} should be allowed");
         }
+    }
+
+    #[test]
+    fn unstage_git_file_rejects_unsafe_paths_but_not_git_metadata_rules() {
+        let dir = diff_test_repo("unstage-unsafe");
+        let folder = dir.to_str().unwrap();
+        for path in ["", "../x", "./tracked.txt", "a/./b", "/etc/passwd", "a\nb"] {
+            assert!(unstage_git_file_blocking(folder, path).is_err(), "{path:?} should be rejected");
+        }
+        assert!(unstage_git_file_blocking(folder, "tracked.txt").is_ok());
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn git_index_path_joins_normal_components_with_forward_slashes() {
+        assert_eq!(git_index_path(Path::new("a/b/c.txt")), "a/b/c.txt");
+        assert_eq!(git_index_path(Path::new("./a/b")), "a/b");
+        #[cfg(windows)]
+        assert_eq!(git_index_path(Path::new("a\\b")), "a/b");
+        #[cfg(not(windows))]
+        assert_eq!(git_index_path(Path::new("a\\b")), "a\\b");
     }
 
     #[test]

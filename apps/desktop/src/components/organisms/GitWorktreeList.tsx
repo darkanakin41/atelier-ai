@@ -30,6 +30,9 @@ export function GitWorktreeList({ folder, remoteHost, workspaceId, worktrees, on
   const [creating, setCreating] = useState(false);
   const [removing, setRemoving] = useState<string | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
+  // `opening` drives the disabled button; the ref is the actual guard, set
+  // synchronously so a second click (on any row) before the re-render lands
+  // can't start another open.
   const openingRef = useRef(false);
   const { confirm, confirmDialogJsx } = useConfirm();
   const pathInputId = useId();
