@@ -1,7 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { GitBranch } from "lucide-react";
 import { readGitRepoInfo, type GitRepoInfo } from "@/lib/gitRepoInfo";
 import { Chip } from "@/components/atoms/Chip";
 import { ConsoleCardHeader } from "@/components/atoms/ConsoleCardHeader";
+import { EmptyState } from "@/components/atoms/EmptyState";
+import { AheadBehindChips } from "@/components/molecules/AheadBehindChips";
 import { AsyncStatusIndicator } from "@/components/molecules/AsyncStatusIndicator";
 import { CollapsibleSection } from "@/components/molecules/CollapsibleSection";
 import { GitBranchList } from "@/components/organisms/GitBranchList";
@@ -11,21 +14,25 @@ import { GitRebaseSection } from "@/components/organisms/GitRebaseSection";
 import { GitStashList } from "@/components/organisms/GitStashList";
 import { GitSyncSection } from "@/components/organisms/GitSyncSection";
 import { GitWorktreeList } from "@/components/organisms/GitWorktreeList";
+import { useGitSyncStatus } from "@/lib/useGitSyncStatus";
 import { useWorkspaceScopedLayoutField } from "@/lib/useWorkspaceScopedLayoutField";
 
 type Props = {
   folder: string;
   remoteHost?: string;
   workspaceId: string;
+  /** Bumped by the parent after a change made outside this panel (e.g. a commit from the Diff tab). */
+  refreshToken?: number;
 };
 
 type GitSectionId = "sync" | "branches" | "commits" | "graph" | "rebase" | "stash" | "worktrees";
 
 // Single source of truth for each section's default collapse state — read as
-// the fallback below whenever a section has no persisted entry yet.
+// the fallback below whenever a section has no persisted entry yet. Sync and
+// Branches are what most visits to this tab are for, so they start open.
 const GIT_PANEL_SECTIONS_DEFAULT_COLLAPSED: Record<GitSectionId, boolean> = {
-  sync: true,
-  branches: true,
+  sync: false,
+  branches: false,
   commits: true,
   graph: true,
   rebase: true,
@@ -35,9 +42,10 @@ const GIT_PANEL_SECTIONS_DEFAULT_COLLAPSED: Record<GitSectionId, boolean> = {
 
 const EMPTY_COLLAPSED_SECTIONS: Partial<Record<GitSectionId, boolean>> = {};
 
-export function GitPanel({ folder, remoteHost, workspaceId }: Props) {
+export function GitPanel({ folder, remoteHost, workspaceId, refreshToken }: Props) {
   const [info, setInfo] = useState<GitRepoInfo | null>(null);
   const [error, setError] = useState<unknown>(null);
+  const { status: syncStatus, reload: reloadSyncStatus } = useGitSyncStatus(folder, remoteHost);
   const [collapsedSections, setCollapsedSections] = useWorkspaceScopedLayoutField(
     "gitPanelSectionsCollapsedByWorkspace",
     workspaceId,
@@ -58,7 +66,7 @@ export function GitPanel({ folder, remoteHost, workspaceId }: Props) {
   // change) so a child that depends on this identity for correctness — e.g.
   // GitRebaseSection's Continue handler — doesn't get an extra unwanted
   // identity churn every time this component re-renders.
-  const refresh = useCallback(() => {
+  const refreshInfo = useCallback(() => {
     readGitRepoInfo(folder, remoteHost)
       .then((result) => {
         setInfo(result);
@@ -66,6 +74,18 @@ export function GitPanel({ folder, remoteHost, workspaceId }: Props) {
       })
       .catch(setError);
   }, [folder, remoteHost]);
+
+  const refresh = useCallback(() => {
+    refreshInfo();
+    void reloadSyncStatus();
+  }, [refreshInfo, reloadSyncStatus]);
+
+  const lastRefreshTokenRef = useRef(refreshToken);
+  useEffect(() => {
+    if (lastRefreshTokenRef.current === refreshToken) return;
+    lastRefreshTokenRef.current = refreshToken;
+    refresh();
+  }, [refreshToken, refresh]);
 
   useEffect(() => {
     setInfo(null);
@@ -103,9 +123,12 @@ export function GitPanel({ folder, remoteHost, workspaceId }: Props) {
 
   if (!info.isRepo) {
     return (
-      <div className="flex flex-1 items-center justify-center px-4">
-        <p className="text-center font-mono text-micro text-subtle-foreground">Not a git repository.</p>
-      </div>
+      <EmptyState
+        icon={GitBranch}
+        title="Not a git repository."
+        description="Run git init in a terminal to start tracking this folder."
+        className="flex-1 px-4 text-center"
+      />
     );
   }
 
@@ -129,11 +152,12 @@ export function GitPanel({ folder, remoteHost, workspaceId }: Props) {
               {info.dirtyCount}
             </Chip>
           )}
+          {syncStatus?.hasUpstream && <AheadBehindChips ahead={syncStatus.ahead} behind={syncStatus.behind} />}
         </div>
       </ConsoleCardHeader>
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 py-2">
         <CollapsibleSection title="Sync" {...sectionProps("sync")}>
-          <GitSyncSection folder={folder} remoteHost={remoteHost} onChanged={refresh} />
+          <GitSyncSection folder={folder} remoteHost={remoteHost} onChanged={refreshInfo} status={syncStatus} onReloadStatus={reloadSyncStatus} />
         </CollapsibleSection>
         <CollapsibleSection title="Branches" {...sectionProps("branches")}>
           <GitBranchList folder={folder} remoteHost={remoteHost} onCheckedOut={refresh} />
@@ -155,7 +179,13 @@ export function GitPanel({ folder, remoteHost, workspaceId }: Props) {
           {...sectionProps("worktrees")}
           summary={info.worktrees.length > 0 ? `${info.worktrees.length}` : undefined}
         >
-          <GitWorktreeList folder={folder} remoteHost={remoteHost} onChanged={refresh} />
+          <GitWorktreeList
+            folder={folder}
+            remoteHost={remoteHost}
+            workspaceId={workspaceId}
+            worktrees={info.worktrees}
+            onChanged={refresh}
+          />
         </CollapsibleSection>
       </div>
     </div>

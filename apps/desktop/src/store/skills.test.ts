@@ -28,6 +28,13 @@ describe("useSkills", () => {
     expect(useSkills.getState().status).toBe("error");
   });
 
+  it("treats a null skills payload as an empty list rather than erroring", async () => {
+    invoke.mockResolvedValue(null);
+    await useSkills.getState().refresh("ws-1", "/proj", null);
+    expect(useSkills.getState().status).toBe("done");
+    expect(useSkills.getState().rows).toEqual([]);
+  });
+
   it("refresh uses the remote command when remoteHost is set", async () => {
     invoke.mockResolvedValue([]);
     await useSkills.getState().refresh("ws-1", "/proj", "ssh.example.com");
@@ -154,6 +161,13 @@ describe("useSkills", () => {
 
     it("resolves to empty markdown when SKILL.md is missing from the tree", async () => {
       invoke.mockResolvedValue([{ relPath: "reference.md", content: btoa("x") }]);
+      await useSkills.getState().loadContent("pdf-tools", "project", "/proj", null);
+      const key = skillContentKey("pdf-tools", "project", "/proj", null);
+      expect(useSkills.getState().content[key]).toMatchObject({ status: "done", markdown: "", error: null });
+    });
+
+    it("treats a null skill-tree payload as an empty tree", async () => {
+      invoke.mockResolvedValue(null);
       await useSkills.getState().loadContent("pdf-tools", "project", "/proj", null);
       const key = skillContentKey("pdf-tools", "project", "/proj", null);
       expect(useSkills.getState().content[key]).toMatchObject({ status: "done", markdown: "", error: null });

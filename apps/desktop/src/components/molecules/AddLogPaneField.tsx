@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ConsoleCard } from "@/components/atoms/ConsoleCard";
 import { CommandField } from "@/components/molecules/CommandField";
 
 type Props = {
@@ -18,7 +19,7 @@ export function AddLogPaneField({ onAdd }: Props) {
   };
 
   return (
-    <div className="flex flex-col gap-2">
+    <ConsoleCard data-testid="add-log-pane-card" className="flex flex-col gap-2 px-3 py-2">
       <CommandField
         id="add-log-pane-command"
         label="Log pane command"
@@ -30,6 +31,6 @@ export function AddLogPaneField({ onAdd }: Props) {
         <Play className="size-3" />
         Add log pane
       </Button>
-    </div>
+    </ConsoleCard>
   );
 }

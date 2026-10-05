@@ -19,6 +19,10 @@ import { GitPanel } from "./GitPanel";
 const NOT_A_REPO = { isRepo: false, branch: null, dirtyCount: 0, worktrees: [] };
 const A_REPO = { isRepo: true, branch: "main", dirtyCount: 0, worktrees: [] };
 
+function section(title: string) {
+  return screen.getByRole("button", { name: new RegExp(`^${title}`) });
+}
+
 function mockInvokeByCommand(handlers: Record<string, unknown>) {
   mockInvoke.mockImplementation((cmd: string) => Promise.resolve(handlers[cmd]));
 }
@@ -38,7 +42,74 @@ describe("GitPanel", () => {
       expect(mockInvoke).toHaveBeenCalledWith("read_git_repo_info", { folder: "/home/user/project" }),
     );
     expect(screen.getByText("Not a git repository.")).toBeInTheDocument();
+    expect(screen.getByText(/git init/)).toBeInTheDocument();
     expect(screen.queryByText("Branches")).not.toBeInTheDocument();
+  });
+
+  it("shows ahead/behind counts in the header once the sync status has loaded", async () => {
+    mockInvokeByCommand({
+      read_git_repo_info: A_REPO,
+      list_git_branches: [],
+      read_git_sync_status: { hasUpstream: true, ahead: 2, behind: 1 },
+    });
+    render(<GitPanel folder="/home/user/project" workspaceId="ws-1" />);
+    await waitFor(() => expect(screen.getAllByTitle("2 commits ahead of upstream")).toHaveLength(2));
+    expect(screen.getAllByTitle("1 commit behind upstream")).toHaveLength(2);
+  });
+
+  it("shows ahead/behind in the header even while the Sync section is collapsed", async () => {
+    useSettings.setState({
+      layout: { ...useSettings.getState().layout, gitPanelSectionsCollapsedByWorkspace: { "ws-1": { sync: true } } },
+    });
+    mockInvokeByCommand({
+      read_git_repo_info: A_REPO,
+      list_git_branches: [],
+      read_git_sync_status: { hasUpstream: true, ahead: 2, behind: 0 },
+    });
+    render(<GitPanel folder="/home/user/project" workspaceId="ws-1" />);
+    await waitFor(() => expect(screen.getByTitle("2 commits ahead of upstream")).toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: "Push" })).not.toBeInTheDocument();
+  });
+
+  it("re-reads repo info and ahead/behind when the parent bumps refreshToken", async () => {
+    let ahead = 0;
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "read_git_repo_info") return Promise.resolve(A_REPO);
+      if (cmd === "read_git_sync_status") return Promise.resolve({ hasUpstream: true, ahead, behind: 0 });
+      return Promise.resolve([]);
+    });
+    const { rerender } = render(<GitPanel folder="/home/user/project" workspaceId="ws-1" refreshToken={0} />);
+    await waitFor(() => expect(screen.getByText("Up to date with upstream")).toBeInTheDocument());
+
+    ahead = 1;
+    rerender(<GitPanel folder="/home/user/project" workspaceId="ws-1" refreshToken={1} />);
+
+    await waitFor(() => expect(screen.getAllByTitle("1 commit ahead of upstream")).toHaveLength(2));
+    expect(mockInvoke.mock.calls.filter(([cmd]) => cmd === "read_git_repo_info")).toHaveLength(2);
+  });
+
+  it("shows no ahead/behind chips in the header without an upstream", async () => {
+    mockInvokeByCommand({
+      read_git_repo_info: A_REPO,
+      list_git_branches: [],
+      read_git_sync_status: { hasUpstream: false, ahead: 0, behind: 0 },
+    });
+    render(<GitPanel folder="/home/user/project" workspaceId="ws-1" />);
+    await waitFor(() => expect(screen.getByText("No upstream configured.")).toBeInTheDocument());
+    expect(screen.queryByTitle(/ahead of upstream/)).not.toBeInTheDocument();
+  });
+
+  it("passes the repo info's worktrees down instead of the worktree list re-fetching them", async () => {
+    useSettings.setState({
+      layout: { ...useSettings.getState().layout, gitPanelSectionsCollapsedByWorkspace: { "ws-1": { worktrees: false } } },
+    });
+    mockInvokeByCommand({
+      read_git_repo_info: { ...A_REPO, worktrees: [{ path: "/repo-2", branch: "feature/x", isMain: false }] },
+      list_git_branches: [],
+    });
+    render(<GitPanel folder="/home/user/project" workspaceId="ws-1" />);
+    await waitFor(() => expect(screen.getByText("/repo-2")).toBeInTheDocument());
+    expect(mockInvoke.mock.calls.filter(([cmd]) => cmd === "read_git_repo_info")).toHaveLength(1);
   });
 
   it("shows a loading state while the repo check is still pending", () => {
@@ -55,7 +126,11 @@ describe("GitPanel", () => {
   });
 
   it("retries the repo check from the error state via the Retry action", async () => {
-    mockInvoke.mockRejectedValueOnce(new Error("boom")).mockResolvedValueOnce(A_REPO).mockResolvedValue([]);
+    let repoInfoCalls = 0;
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd !== "read_git_repo_info") return Promise.resolve([]);
+      return ++repoInfoCalls === 1 ? Promise.reject(new Error("boom")) : Promise.resolve(A_REPO);
+    });
     renderWithTooltip(<GitPanel folder="/home/user/project" workspaceId="ws-1" />);
     await waitFor(() => expect(screen.getByText(/Couldn't load/)).toBeInTheDocument());
 
@@ -64,7 +139,7 @@ describe("GitPanel", () => {
     await waitFor(() => expect(screen.getByText("Branches")).toBeInTheDocument());
   });
 
-  it("renders the Sync/Branches/Commits/Graph/Rebase/Stash/Worktrees sections, collapsed by default, for a repo workspace", async () => {
+  it("renders the Sync/Branches/Commits/Graph/Rebase/Stash/Worktrees sections, with only Sync and Branches expanded by default", async () => {
     mockInvokeByCommand({ read_git_repo_info: A_REPO, list_git_branches: [] });
     render(<GitPanel folder="/home/user/project" workspaceId="ws-1" />);
     await waitFor(() => expect(screen.getByText("Branches")).toBeInTheDocument());
@@ -74,13 +149,13 @@ describe("GitPanel", () => {
     expect(screen.getByText("Rebase")).toBeInTheDocument();
     expect(screen.getByText("Stash")).toBeInTheDocument();
     expect(screen.getByText("Worktrees")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Sync/ })).toHaveAttribute("aria-expanded", "false");
-    expect(screen.getByRole("button", { name: /Branches/ })).toHaveAttribute("aria-expanded", "false");
-    expect(screen.getByRole("button", { name: /Commits/ })).toHaveAttribute("aria-expanded", "false");
-    expect(screen.getByRole("button", { name: /Graph/ })).toHaveAttribute("aria-expanded", "false");
-    expect(screen.getByRole("button", { name: /Rebase/ })).toHaveAttribute("aria-expanded", "false");
-    expect(screen.getByRole("button", { name: /Stash/ })).toHaveAttribute("aria-expanded", "false");
-    expect(screen.getByRole("button", { name: /Worktrees/ })).toHaveAttribute("aria-expanded", "false");
+    expect(section("Sync")).toHaveAttribute("aria-expanded", "true");
+    expect(section("Branches")).toHaveAttribute("aria-expanded", "true");
+    expect(section("Commits")).toHaveAttribute("aria-expanded", "false");
+    expect(section("Graph")).toHaveAttribute("aria-expanded", "false");
+    expect(section("Rebase")).toHaveAttribute("aria-expanded", "false");
+    expect(section("Stash")).toHaveAttribute("aria-expanded", "false");
+    expect(section("Worktrees")).toHaveAttribute("aria-expanded", "false");
   });
 
   it("always shows the current branch, independent of the collapsed Branches section", async () => {
@@ -119,7 +194,7 @@ describe("GitPanel", () => {
         isRepo: true,
         branch: "main",
         dirtyCount: 0,
-        worktrees: [{ path: "/repo-2", branch: "feature/x" }],
+        worktrees: [{ path: "/repo-2", branch: "feature/x", isMain: false }],
       },
       list_git_branches: [],
     });
@@ -168,11 +243,14 @@ describe("GitPanel", () => {
     render(<GitPanel folder="/home/user/project" workspaceId="ws-1" />);
     await waitFor(() => expect(screen.getByText("Branches")).toBeInTheDocument());
 
-    await user.click(screen.getByRole("button", { name: /Branches/ }));
+    await user.click(section("Commits"));
+    await user.click(section("Branches"));
 
-    expect(screen.getByRole("button", { name: /Branches/ })).toHaveAttribute("aria-expanded", "true");
+    expect(section("Commits")).toHaveAttribute("aria-expanded", "true");
+    expect(section("Branches")).toHaveAttribute("aria-expanded", "false");
     expect(useSettings.getState().layout.gitPanelSectionsCollapsedByWorkspace["ws-1"]).toEqual({
-      branches: false,
+      commits: false,
+      branches: true,
     });
   });
 
@@ -180,28 +258,29 @@ describe("GitPanel", () => {
     useSettings.setState({
       layout: {
         ...useSettings.getState().layout,
-        gitPanelSectionsCollapsedByWorkspace: { "ws-1": { branches: false } },
+        gitPanelSectionsCollapsedByWorkspace: { "ws-1": { branches: true, commits: false } },
       },
     });
     mockInvokeByCommand({ read_git_repo_info: A_REPO, list_git_branches: [] });
     render(<GitPanel folder="/home/user/project" workspaceId="ws-1" />);
     await waitFor(() => expect(screen.getByText("Branches")).toBeInTheDocument());
 
-    expect(screen.getByRole("button", { name: /Branches/ })).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByRole("button", { name: /Sync/ })).toHaveAttribute("aria-expanded", "false");
+    expect(section("Branches")).toHaveAttribute("aria-expanded", "false");
+    expect(section("Commits")).toHaveAttribute("aria-expanded", "true");
+    expect(section("Sync")).toHaveAttribute("aria-expanded", "true");
   });
 
   it("does not leak one workspace's section state into another", async () => {
     useSettings.setState({
       layout: {
         ...useSettings.getState().layout,
-        gitPanelSectionsCollapsedByWorkspace: { "ws-1": { branches: false } },
+        gitPanelSectionsCollapsedByWorkspace: { "ws-1": { branches: true } },
       },
     });
     mockInvokeByCommand({ read_git_repo_info: A_REPO, list_git_branches: [] });
     render(<GitPanel folder="/home/user/project" workspaceId="ws-2" />);
     await waitFor(() => expect(screen.getByText("Branches")).toBeInTheDocument());
 
-    expect(screen.getByRole("button", { name: /Branches/ })).toHaveAttribute("aria-expanded", "false");
+    expect(section("Branches")).toHaveAttribute("aria-expanded", "true");
   });
 });

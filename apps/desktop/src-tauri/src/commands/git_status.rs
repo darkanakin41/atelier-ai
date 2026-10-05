@@ -141,6 +141,10 @@ pub async fn read_git_status(folder: String) -> Result<std::collections::HashMap
 pub struct GitWorktreeInfo {
     pub path: String,
     pub branch: Option<String>,
+    // The repository's main worktree, which `git worktree remove` refuses.
+    // Only the remote listing can include it: locally `Repository::worktrees`
+    // enumerates linked worktrees alone.
+    pub is_main: bool,
 }
 
 #[derive(Serialize, Default)]
@@ -183,7 +187,7 @@ fn git_worktrees(repo: &git2::Repository, folder: &Path) -> Vec<GitWorktreeInfo>
                 return None;
             }
             let branch = git2::Repository::open_from_worktree(&wt).ok().and_then(|r| repo_branch(&r));
-            Some(GitWorktreeInfo { path: raw_path.to_string_lossy().replace('\\', "/"), branch })
+            Some(GitWorktreeInfo { path: raw_path.to_string_lossy().replace('\\', "/"), branch, is_main: false })
         })
         .collect()
 }
@@ -259,14 +263,17 @@ fn parse_remote_worktree_list(text: &str, self_path: &str) -> Vec<GitWorktreeInf
     let mut worktrees = Vec::new();
     let mut path: Option<String> = None;
     let mut branch: Option<String> = None;
+    // The porcelain listing always puts the main worktree first.
+    let mut is_first = true;
 
     let mut flush = |path: &mut Option<String>, branch: &mut Option<String>| {
         if let Some(p) = path.take() {
             if p.trim_end_matches('/') != folder {
-                worktrees.push(GitWorktreeInfo { path: p, branch: branch.take() });
+                worktrees.push(GitWorktreeInfo { path: p, branch: branch.take(), is_main: is_first });
             } else {
                 *branch = None;
             }
+            is_first = false;
         }
     };
 
@@ -726,7 +733,7 @@ worktree /repo\nHEAD abc\nbranch refs/heads/main\n\n\
 worktree /repo-wt\nHEAD def\nbranch refs/heads/feature\n\
 WORKTREES_END\n M src/a.rs\n";
         let info = parse_remote_repo_info(text, "/repo");
-        assert_eq!(info.worktrees, vec![GitWorktreeInfo { path: "/repo-wt".to_string(), branch: Some("feature".to_string()) }]);
+        assert_eq!(info.worktrees, vec![GitWorktreeInfo { path: "/repo-wt".to_string(), branch: Some("feature".to_string()), is_main: false }]);
         assert_eq!(info.dirty_count, 1);
     }
 
@@ -742,7 +749,7 @@ WORKTREES_END\n";
         let info = parse_remote_repo_info(text, "~/repo");
         assert_eq!(
             info.worktrees,
-            vec![GitWorktreeInfo { path: "/home/u/repo-wt".to_string(), branch: Some("feature".to_string()) }]
+            vec![GitWorktreeInfo { path: "/home/u/repo-wt".to_string(), branch: Some("feature".to_string()), is_main: false }]
         );
     }
 
@@ -750,7 +757,14 @@ WORKTREES_END\n";
     fn parse_remote_worktree_list_marks_detached_worktrees_branchless() {
         let text = "worktree /repo\nHEAD abc\nbranch refs/heads/main\n\nworktree /repo-detached\nHEAD def\ndetached\n";
         let worktrees = parse_remote_worktree_list(text, "/repo");
-        assert_eq!(worktrees, vec![GitWorktreeInfo { path: "/repo-detached".to_string(), branch: None }]);
+        assert_eq!(worktrees, vec![GitWorktreeInfo { path: "/repo-detached".to_string(), branch: None, is_main: false }]);
+    }
+
+    #[test]
+    fn parse_remote_worktree_list_flags_the_main_worktree_when_probed_from_a_linked_one() {
+        let text = "worktree /repo\nHEAD abc\nbranch refs/heads/main\n\nworktree /repo-wt\nHEAD def\nbranch refs/heads/feature\n";
+        let worktrees = parse_remote_worktree_list(text, "/repo-wt");
+        assert_eq!(worktrees, vec![GitWorktreeInfo { path: "/repo".to_string(), branch: Some("main".to_string()), is_main: true }]);
     }
 
     #[test]

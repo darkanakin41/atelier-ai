@@ -326,14 +326,17 @@ const UNTRACKED_FILE_CAP_BYTES: u32 = 256 * 1024;
 // ls-files` fail the whole pipeline instead of being masked by the trailing
 // `while` loop's own (always-zero) exit status. `base64 | tr -d '\n'` avoids
 // GNU coreutils' `-w0`, which BSD/macOS `base64` doesn't support.
+// `--full-name` keeps the paths repo-root-relative like `git diff`'s even
+// when `folder` is a subdirectory, so per-file actions get one path base.
 fn build_remote_untracked_command(folder: &str) -> String {
     let safe = remote_path_arg(folder);
     let script = format!(
         "set -o pipefail; \
-         git -C {safe} ls-files -z --others --exclude-standard | \
+         top=$(git -C {safe} rev-parse --show-toplevel) || exit 1; \
+         git -C {safe} ls-files -z --others --exclude-standard --full-name | \
          while IFS= read -r -d '' f; do \
              printf '===ATELIER_FILE===\\n%s\\n' \"$f\"; \
-             head -c {cap} -- {safe}/\"$f\" | base64 | tr -d '\\n'; \
+             head -c {cap} -- \"$top\"/\"$f\" | base64 | tr -d '\\n'; \
              printf '\\n===ATELIER_END===\\n'; \
          done",
         cap = UNTRACKED_FILE_CAP_BYTES,
@@ -964,8 +967,9 @@ rename to new_name.txt
         let cmd = build_remote_untracked_command("~/projects");
         let quoted = cmd.strip_prefix("bash -c '").and_then(|s| s.strip_suffix('\'')).expect("bash -c '...' wrapper");
         let script = quoted.replace("'\\''", "'");
-        assert!(script.contains("git -C \"$HOME\"/'projects' ls-files -z --others --exclude-standard"));
-        assert!(script.contains(&format!("head -c {UNTRACKED_FILE_CAP_BYTES} -- \"$HOME\"/'projects'/\"$f\"")));
+        assert!(script.contains("top=$(git -C \"$HOME\"/'projects' rev-parse --show-toplevel) || exit 1;"));
+        assert!(script.contains("git -C \"$HOME\"/'projects' ls-files -z --others --exclude-standard --full-name"));
+        assert!(script.contains(&format!("head -c {UNTRACKED_FILE_CAP_BYTES} -- \"$top\"/\"$f\"")));
     }
 
     #[test]

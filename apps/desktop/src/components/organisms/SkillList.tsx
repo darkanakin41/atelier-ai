@@ -3,6 +3,8 @@ import { RefreshCw, Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { SkillRow } from "@/components/molecules/SkillRow";
 import { ConsoleCard } from "@/components/atoms/ConsoleCard";
+import { EmptyState } from "@/components/atoms/EmptyState";
+import { LoadingState } from "@/components/atoms/LoadingState";
 import type { MergedSkill } from "@/lib/mergeSkills";
 
 type Props = {
@@ -43,10 +45,10 @@ export function SkillList({ rows, status, onSelect, onRefresh }: Props) {
         </button>
       </div>
       <div className="flex-1 overflow-y-auto px-2 pb-2 pt-1.5">
-        <ConsoleCard>
-          {status === "loading" ? (
-            <p className="px-3 py-2 font-mono text-micro text-subtle-foreground">Loading…</p>
-          ) : status === "error" ? (
+        {status === "loading" ? (
+          <LoadingState label="Loading skills…" />
+        ) : status === "error" ? (
+          <ConsoleCard>
             <div className="flex flex-col items-start gap-1.5 px-3 py-2">
               <p className="font-mono text-micro text-destructive">Couldn't load skills.</p>
               <button
@@ -57,16 +59,16 @@ export function SkillList({ rows, status, onSelect, onRefresh }: Props) {
                 Retry
               </button>
             </div>
-          ) : filtered.length === 0 ? (
-            <p className="px-3 py-2 font-mono text-micro text-subtle-foreground">
-              {filter ? "No matches." : "No skills found."}
-            </p>
-          ) : (
+          </ConsoleCard>
+        ) : filtered.length === 0 ? (
+          <EmptyState title={filter ? "No matches." : "No skills found."} />
+        ) : (
+          <ConsoleCard>
             <div className="flex flex-col">
               {filtered.map((r) => <SkillRow key={r.name} skill={r} onSelect={onSelect} />)}
             </div>
-          )}
-        </ConsoleCard>
+          </ConsoleCard>
+        )}
       </div>
     </div>
   );

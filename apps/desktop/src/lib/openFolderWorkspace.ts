@@ -3,7 +3,9 @@ import { toast } from "sonner";
 import { findOrCreateProjectByFolder } from "@/store/workspaces";
 import { useProjects } from "@/store/projects";
 import { projectLabel } from "@/lib/workspaceGroups";
+import { basename } from "@/lib/basename";
 import type { AgentId } from "@/lib/agents";
+import type { GitWorktreeInfo } from "@/lib/gitRepoInfo";
 
 // Shared by the first-run Dashboard and the sidebar's empty state so the two
 // entry points read as the same action.
@@ -16,6 +18,7 @@ type CreateWorkspace = (input: {
   projectId: string;
   remoteHost?: string;
 }) => Promise<string>;
+type AddFolder = (projectId: string, folder: string) => Promise<void>;
 
 // Opens the native folder picker and, on a selection, finds-or-creates the
 // matching project and a workspace for that folder — the first-run "just
@@ -104,4 +107,23 @@ export async function openFoldersAsWorkspaces(
     }
   }
   return ids;
+}
+
+// A git worktree joins the project it was found from (as one more folder)
+// rather than getting a project of its own, and its workspace is named after
+// its branch — what tells sibling worktrees apart at a glance.
+export async function createWorktreeWorkspace(
+  project: { id: string; host?: string; defaultAgentId: AgentId },
+  worktree: Pick<GitWorktreeInfo, "path" | "branch">,
+  addFolder: AddFolder,
+  createWorkspace: CreateWorkspace,
+): Promise<string> {
+  await addFolder(project.id, worktree.path);
+  return createWorkspace({
+    name: worktree.branch ?? basename(worktree.path),
+    folder: worktree.path,
+    agentId: project.defaultAgentId,
+    remoteHost: project.host,
+    projectId: project.id,
+  });
 }

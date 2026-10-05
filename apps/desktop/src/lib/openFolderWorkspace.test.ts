@@ -22,6 +22,7 @@ import {
   openRemoteFolderAsWorkspace,
   launchRemoteFolderAsWorkspace,
   OpenFoldersError,
+  createWorktreeWorkspace,
 } from "./openFolderWorkspace";
 
 describe("openFolderAsWorkspace", () => {
@@ -200,5 +201,43 @@ describe("launchRemoteFolderAsWorkspace", () => {
     await launchRemoteFolderAsWorkspace("/srv/api", "prod", "claude", createWorkspace, launch);
     expect(launch).not.toHaveBeenCalled();
     expect(toastError).toHaveBeenCalledWith("Couldn't open the folder on prod");
+  });
+});
+
+describe("createWorktreeWorkspace", () => {
+  const project = { id: "p1", host: "box", defaultAgentId: "claude" as const };
+
+  it("adds the worktree to the project and creates a workspace named after its branch", async () => {
+    const addFolder = vi.fn(() => Promise.resolve());
+    const createWorkspace = vi.fn(() => Promise.resolve("ws-wt"));
+    const id = await createWorktreeWorkspace(project, { path: "/repo-wt", branch: "feature/x" }, addFolder, createWorkspace);
+    expect(id).toBe("ws-wt");
+    expect(addFolder).toHaveBeenCalledWith("p1", "/repo-wt");
+    expect(createWorkspace).toHaveBeenCalledWith({
+      name: "feature/x",
+      folder: "/repo-wt",
+      agentId: "claude",
+      remoteHost: "box",
+      projectId: "p1",
+    });
+  });
+
+  it("falls back to the folder name for a detached worktree", async () => {
+    const createWorkspace = vi.fn(() => Promise.resolve("ws-wt"));
+    await createWorktreeWorkspace(project, { path: "/work/repo-detached", branch: null }, vi.fn(() => Promise.resolve()), createWorkspace);
+    expect(createWorkspace).toHaveBeenCalledWith(expect.objectContaining({ name: "repo-detached" }));
+  });
+
+  it("creates a local workspace (no remoteHost) for a project without a host", async () => {
+    const createWorkspace = vi.fn(() => Promise.resolve("ws-wt"));
+    await createWorktreeWorkspace({ id: "p2", defaultAgentId: "claude" }, { path: "/repo-wt", branch: "b" }, vi.fn(() => Promise.resolve()), createWorkspace);
+    expect(createWorkspace).toHaveBeenCalledWith(expect.objectContaining({ remoteHost: undefined, projectId: "p2" }));
+  });
+
+  it("rejects without creating a workspace when adding the folder to the project fails", async () => {
+    const createWorkspace = vi.fn(() => Promise.resolve("ws-wt"));
+    const addFolder = vi.fn(() => Promise.reject(new Error("store write failed")));
+    await expect(createWorktreeWorkspace(project, { path: "/repo-wt", branch: "b" }, addFolder, createWorkspace)).rejects.toThrow("store write failed");
+    expect(createWorkspace).not.toHaveBeenCalled();
   });
 });

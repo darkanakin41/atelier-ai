@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { screen, act, fireEvent, waitFor } from "@testing-library/react";
+import { screen, act, fireEvent, waitFor, within } from "@testing-library/react";
 import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import { useSettings } from "@/store/settings";
 import { decodeRemoteScript } from "@/test/decodeRemoteScript";
@@ -232,6 +232,9 @@ const {
   mockUnstageRemoteGitFile,
   mockCommitGitChanges,
   mockCommitRemoteGitChanges,
+  mockStageAllGitChanges,
+  mockUnstageAllGitChanges,
+  mockDiscardGitFile,
 } = vi.hoisted(() => ({
   mockReadGitDiff: vi.fn().mockResolvedValue([]),
   mockReadRemoteGitDiff: vi.fn().mockResolvedValue([]),
@@ -241,6 +244,9 @@ const {
   mockUnstageRemoteGitFile: vi.fn().mockResolvedValue(undefined),
   mockCommitGitChanges: vi.fn().mockResolvedValue(undefined),
   mockCommitRemoteGitChanges: vi.fn().mockResolvedValue(undefined),
+  mockStageAllGitChanges: vi.fn().mockResolvedValue(undefined),
+  mockUnstageAllGitChanges: vi.fn().mockResolvedValue(undefined),
+  mockDiscardGitFile: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock("@/lib/gitDiff", async (importOriginal) => {
@@ -255,6 +261,9 @@ vi.mock("@/lib/gitDiff", async (importOriginal) => {
     unstageRemoteGitFile: mockUnstageRemoteGitFile,
     commitGitChanges: mockCommitGitChanges,
     commitRemoteGitChanges: mockCommitRemoteGitChanges,
+    stageAllGitChanges: mockStageAllGitChanges,
+    unstageAllGitChanges: mockUnstageAllGitChanges,
+    discardGitFile: mockDiscardGitFile,
   };
 });
 
@@ -269,7 +278,7 @@ import { WorkspacePanel } from "./WorkspacePanel";
 const DEFAULT_PROPS = {
   workspaceId: "ws-1",
   folder: "/home/user/project",
-  width: 260,
+  width: 600,
   onRunScript: vi.fn(),
   onRunLog: vi.fn(),
 };
@@ -306,6 +315,10 @@ beforeEach(() => {
   mockCommitGitChanges.mockResolvedValue(undefined);
   mockCommitRemoteGitChanges.mockReset();
   mockCommitRemoteGitChanges.mockResolvedValue(undefined);
+  for (const m of [mockStageAllGitChanges, mockUnstageAllGitChanges, mockDiscardGitFile]) {
+    m.mockReset();
+    m.mockResolvedValue(undefined);
+  }
   mockToastError.mockClear();
   mockOpenPreviewPane.mockClear();
   mockPreviewUrls.current = {};
@@ -513,7 +526,7 @@ describe("WorkspacePanel Files tab file open", () => {
 
   it("calls openFile on the workspaces store when a file is selected", () => {
     renderPanel();
-    fireEvent.click(screen.getByText("files"));
+    fireEvent.click(screen.getByRole("tab", { name: "Files" }));
     const onFileSelect = capturedFileExplorerProps.current?.onFileSelect as
       | ((file: { name: string; path: string }) => void)
       | undefined;
@@ -523,7 +536,7 @@ describe("WorkspacePanel Files tab file open", () => {
 
   it("does not render an inline CodeViewer beside the file tree", () => {
     renderPanel();
-    fireEvent.click(screen.getByText("files"));
+    fireEvent.click(screen.getByRole("tab", { name: "Files" }));
     expect(screen.queryByTestId("code-viewer")).not.toBeInTheDocument();
   });
 
@@ -538,7 +551,7 @@ describe("WorkspacePanel Files tab file open", () => {
       },
     };
     renderPanel();
-    fireEvent.click(screen.getByText("files"));
+    fireEvent.click(screen.getByRole("tab", { name: "Files" }));
     expect(capturedFileExplorerProps.current?.selectedPath).toBe("/repo/src/App.tsx");
   });
 
@@ -553,20 +566,20 @@ describe("WorkspacePanel Files tab file open", () => {
       },
     };
     renderPanel();
-    fireEvent.click(screen.getByText("files"));
+    fireEvent.click(screen.getByRole("tab", { name: "Files" }));
     expect(capturedFileExplorerProps.current?.selectedPath).toBeUndefined();
   });
 
   it("passes selectedPath undefined when the workspace has no layout root", () => {
     mockLayouts.current = { "ws-1": { root: null } };
     renderPanel();
-    fireEvent.click(screen.getByText("files"));
+    fireEvent.click(screen.getByRole("tab", { name: "Files" }));
     expect(capturedFileExplorerProps.current?.selectedPath).toBeUndefined();
   });
 
   it("passes onOpenInJetBrains, which invokes open_in_jetbrains with the given file path", async () => {
     renderPanel();
-    fireEvent.click(screen.getByText("files"));
+    fireEvent.click(screen.getByRole("tab", { name: "Files" }));
     const onOpenInJetBrains = capturedFileExplorerProps.current?.onOpenInJetBrains as (path: string) => Promise<void>;
 
     await onOpenInJetBrains("/home/user/project/src/App.tsx");
@@ -790,7 +803,7 @@ describe("WorkspacePanel Files tab file open", () => {
     };
     mockLastFocusedTerminalPane.current = { "ws-1": "s1:0" };
     renderPanel();
-    fireEvent.click(screen.getByText("files"));
+    fireEvent.click(screen.getByRole("tab", { name: "Files" }));
     const onInsertIntoTerminal = capturedFileExplorerProps.current?.onInsertIntoTerminal as (path: string) => void;
 
     const spy = vi.fn();
@@ -825,7 +838,7 @@ describe("WorkspacePanel Files tab file open", () => {
     };
     mockLastFocusedTerminalPane.current = {};
     renderPanel();
-    fireEvent.click(screen.getByText("files"));
+    fireEvent.click(screen.getByRole("tab", { name: "Files" }));
     const onInsertIntoTerminal = capturedFileExplorerProps.current?.onInsertIntoTerminal as (path: string) => void;
 
     const spy = vi.fn();
@@ -841,7 +854,7 @@ describe("WorkspacePanel Files tab file open", () => {
     mockLayouts.current = { "ws-1": { root: null, activeSessionId: undefined } };
     mockLastFocusedTerminalPane.current = {};
     renderPanel();
-    fireEvent.click(screen.getByText("files"));
+    fireEvent.click(screen.getByRole("tab", { name: "Files" }));
     const onInsertIntoTerminal = capturedFileExplorerProps.current?.onInsertIntoTerminal as (path: string) => void;
 
     onInsertIntoTerminal("/home/user/project/src/App.tsx");
@@ -862,7 +875,7 @@ describe("WorkspacePanel Files tab file open", () => {
     };
     mockLastFocusedTerminalPane.current = {};
     renderPanel();
-    fireEvent.click(screen.getByText("files"));
+    fireEvent.click(screen.getByRole("tab", { name: "Files" }));
     const onInsertIntoTerminal = capturedFileExplorerProps.current?.onInsertIntoTerminal as (path: string) => void;
 
     onInsertIntoTerminal("/home/user/project/src/App.tsx");
@@ -874,7 +887,7 @@ describe("WorkspacePanel Files tab file open", () => {
 describe("WorkspacePanel skills panel actions", () => {
   function selectSkill(rowIndex = 0) {
     renderPanel();
-    fireEvent.click(screen.getByText("skills"));
+    fireEvent.click(screen.getByText("Skills"));
     fireEvent.click(screen.getByTestId(`select-skill-${rowIndex}`));
     return capturedSkillDetailProps.current as {
       onOpenInEditor: () => void;
@@ -893,7 +906,7 @@ describe("WorkspacePanel skills panel actions", () => {
 
   it("canOpenLocally is false for a remote workspace", () => {
     renderPanel({ remoteHost: "myserver" });
-    fireEvent.click(screen.getByText("skills"));
+    fireEvent.click(screen.getByText("Skills"));
     fireEvent.click(screen.getByTestId("select-skill-0"));
     expect(capturedSkillDetailProps.current?.canOpenLocally).toBe(false);
   });
@@ -1061,7 +1074,7 @@ describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
       { path: "src/b.rs", status: "M", hunks: [{ header: "@@", lines: [{ origin: "+", content: "BBB", oldLineno: null, newLineno: 1 }] }] },
     ]);
     renderPanel();
-    fireEvent.click(screen.getByText("files"));
+    fireEvent.click(screen.getByRole("tab", { name: "Files" }));
 
     const onShowDiff = capturedFileExplorerProps.current?.onShowDiff as (path: string) => void;
     act(() => {
@@ -1121,7 +1134,7 @@ describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
     });
     expect(mockReadGitDiff).toHaveBeenLastCalledWith("/home/user/project", "staged");
 
-    fireEvent.click(screen.getByText("files"));
+    fireEvent.click(screen.getByRole("tab", { name: "Files" }));
     const onShowDiff = capturedFileExplorerProps.current?.onShowDiff as (path: string) => void;
     mockReadGitDiff.mockClear();
     act(() => {
@@ -1322,13 +1335,159 @@ describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
     expect(screen.getByPlaceholderText(/^summary$/i)).not.toBeDisabled();
   });
 
+  describe("working-tree actions", () => {
+    const flush = () =>
+      act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+    async function openDiff(propsOverride: Partial<React.ComponentProps<typeof WorkspacePanel>> = {}) {
+      renderPanel(propsOverride);
+      fireEvent.click(screen.getByRole("tab", { name: /^diff$/i }));
+      await flush();
+    }
+
+    async function confirmDiscard(path: string) {
+      fireEvent.click(screen.getByRole("button", { name: `Discard changes to ${path}` }));
+      fireEvent.click(await screen.findByRole("button", { name: "Discard" }));
+      await flush();
+    }
+
+    it("stages everything via Stage all, enables the commit box, and refreshes status and diff", async () => {
+      mockReadGitDiff.mockResolvedValue([{ path: "src/a.rs", status: "M", hunks: [], staged: false }]);
+      await openDiff();
+      fireEvent.click(screen.getByRole("button", { name: "Unstaged" }));
+      await flush();
+      expect(screen.getByPlaceholderText(/stage changes to commit/i)).toBeDisabled();
+      mockReadGitDiff.mockClear();
+      mockInvoke.mockClear();
+
+      fireEvent.click(screen.getByRole("button", { name: "Stage all" }));
+      await flush();
+
+      expect(mockStageAllGitChanges).toHaveBeenCalledWith("/home/user/project", undefined);
+      expect(screen.getByPlaceholderText(/^summary$/i)).not.toBeDisabled();
+      expect(mockReadGitDiff).toHaveBeenCalledWith("/home/user/project", "unstaged");
+      expect(mockInvoke).toHaveBeenCalledWith("read_git_status", { folder: "/home/user/project" });
+    });
+
+    it("forwards remoteHost to Stage all on a remote workspace", async () => {
+      mockReadRemoteGitDiff.mockResolvedValue([{ path: "src/a.rs", status: "M", hunks: [], staged: false }]);
+      await openDiff({ remoteHost: "myserver" });
+
+      fireEvent.click(screen.getByRole("button", { name: "Stage all" }));
+      await flush();
+
+      expect(mockStageAllGitChanges).toHaveBeenCalledWith("/home/user/project", "myserver");
+    });
+
+    it("unstages everything via Unstage all and disables the commit box", async () => {
+      mockReadGitDiff.mockResolvedValueOnce([{ path: "src/a.rs", status: "M", hunks: [], staged: true }]);
+      await openDiff();
+      expect(screen.getByPlaceholderText(/^summary$/i)).not.toBeDisabled();
+      mockReadGitDiff.mockClear();
+      mockReadGitDiff.mockReturnValue(new Promise(() => {}));
+
+      fireEvent.click(screen.getByRole("button", { name: "Unstage all" }));
+      await flush();
+
+      expect(mockUnstageAllGitChanges).toHaveBeenCalledWith("/home/user/project", undefined);
+      expect(screen.getByPlaceholderText(/stage changes to commit/i)).toBeDisabled();
+      expect(mockReadGitDiff).toHaveBeenCalledWith("/home/user/project", "all");
+    });
+
+    it("forwards remoteHost to Unstage all on a remote workspace", async () => {
+      mockReadRemoteGitDiff.mockResolvedValue([{ path: "src/a.rs", status: "M", hunks: [], staged: true }]);
+      await openDiff({ remoteHost: "myserver" });
+
+      fireEvent.click(screen.getByRole("button", { name: "Unstage all" }));
+      await flush();
+
+      expect(mockUnstageAllGitChanges).toHaveBeenCalledWith("/home/user/project", "myserver");
+    });
+
+    it("discards a confirmed file and refreshes status and diff", async () => {
+      mockReadGitDiff.mockResolvedValue([{ path: "src/a.rs", status: "M", hunks: [], staged: false }]);
+      await openDiff();
+      mockReadGitDiff.mockClear();
+      mockInvoke.mockClear();
+
+      await confirmDiscard("src/a.rs");
+
+      expect(mockDiscardGitFile).toHaveBeenCalledWith("/home/user/project", "src/a.rs", undefined);
+      expect(mockReadGitDiff).toHaveBeenCalledWith("/home/user/project", "all");
+      expect(mockInvoke).toHaveBeenCalledWith("read_git_status", { folder: "/home/user/project" });
+    });
+
+    it("forwards remoteHost to Discard on a remote workspace", async () => {
+      mockReadRemoteGitDiff.mockResolvedValue([{ path: "src/a.rs", status: "M", hunks: [], staged: false }]);
+      await openDiff({ remoteHost: "myserver" });
+
+      await confirmDiscard("src/a.rs");
+
+      expect(mockDiscardGitFile).toHaveBeenCalledWith("/home/user/project", "src/a.rs", "myserver");
+    });
+
+    it("re-checks the index after a discard from the 'unstaged' view, disabling the commit box once nothing is staged", async () => {
+      mockReadGitDiff.mockResolvedValueOnce([{ path: "src/a.rs", status: "M", hunks: [], staged: true }]);
+      await openDiff();
+      mockReadGitDiff.mockResolvedValue([{ path: "src/a.rs", status: "M", hunks: [], staged: false }]);
+      fireEvent.click(screen.getByRole("button", { name: "Unstaged" }));
+      await flush();
+      expect(screen.getByPlaceholderText(/^summary$/i)).not.toBeDisabled();
+      mockReadGitDiff.mockImplementation((_folder: string, scope: string) =>
+        Promise.resolve(scope === "staged" ? [] : [{ path: "src/a.rs", status: "M", hunks: [], staged: false }]),
+      );
+
+      await confirmDiscard("src/a.rs");
+
+      expect(mockReadGitDiff).toHaveBeenCalledWith("/home/user/project", "staged");
+      expect(screen.getByPlaceholderText(/stage changes to commit/i)).toBeDisabled();
+    });
+
+    it("ignores a stale staged re-check that settles after a later stage", async () => {
+      mockReadGitDiff.mockResolvedValue([{ path: "src/a.rs", status: "M", hunks: [], staged: false }]);
+      await openDiff();
+      fireEvent.click(screen.getByRole("button", { name: "Unstaged" }));
+      await flush();
+      let settleStagedCheck: (files: unknown[]) => void = () => {};
+      mockReadGitDiff.mockImplementation((_folder: string, scope: string) =>
+        scope === "staged"
+          ? new Promise((resolve) => (settleStagedCheck = resolve))
+          : Promise.resolve([{ path: "src/a.rs", status: "M", hunks: [], staged: false }]),
+      );
+
+      await confirmDiscard("src/a.rs");
+      fireEvent.click(screen.getByRole("button", { name: "Stage src/a.rs" }));
+      await flush();
+      expect(screen.getByPlaceholderText(/^summary$/i)).not.toBeDisabled();
+      settleStagedCheck([]);
+      await flush();
+
+      expect(screen.getByPlaceholderText(/^summary$/i)).not.toBeDisabled();
+    });
+
+    it("shows a toast and does not refresh when a working-tree action fails", async () => {
+      mockReadGitDiff.mockResolvedValue([{ path: "src/a.rs", status: "M", hunks: [], staged: false }]);
+      mockDiscardGitFile.mockRejectedValue({ code: "git_error", message: "src/a.rs has no changes to discard" });
+      await openDiff();
+      mockReadGitDiff.mockClear();
+
+      await confirmDiscard("src/a.rs");
+
+      expect(mockToastError).toHaveBeenCalledWith("src/a.rs has no changes to discard");
+      expect(mockReadGitDiff).not.toHaveBeenCalled();
+    });
+  });
+
   it("selects the newly requested file even when Show-diff is invoked twice in quick succession", async () => {
     mockReadGitDiff.mockResolvedValue([
       { path: "src/a.rs", status: "M", hunks: [{ header: "@@", lines: [{ origin: "+", content: "AAA", oldLineno: null, newLineno: 1 }] }] },
       { path: "src/b.rs", status: "M", hunks: [{ header: "@@", lines: [{ origin: "+", content: "BBB", oldLineno: null, newLineno: 1 }] }] },
     ]);
     renderPanel();
-    fireEvent.click(screen.getByText("files"));
+    fireEvent.click(screen.getByRole("tab", { name: "Files" }));
     const onShowDiff = capturedFileExplorerProps.current?.onShowDiff as (path: string) => void;
 
     act(() => {
@@ -1356,7 +1515,7 @@ describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
     });
 
     const { rerender } = renderPanel({ workspaceId: "ws-1" });
-    fireEvent.click(screen.getByText("files"));
+    fireEvent.click(screen.getByRole("tab", { name: "Files" }));
     const onShowDiff = capturedFileExplorerProps.current?.onShowDiff as (path: string) => void;
     act(() => {
       onShowDiff("src/a.rs");
@@ -1399,7 +1558,7 @@ describe("WorkspacePanel Files tab navigation", () => {
 
     expect(capturedFileExplorerProps.current?.gitStatus).toEqual({ "src/nested/deep/App.tsx": "M" });
 
-    fireEvent.click(screen.getByText("files"));
+    fireEvent.click(screen.getByRole("tab", { name: "Files" }));
     expect(capturedFileExplorerProps.current?.gitStatus).toEqual({ "src/nested/deep/App.tsx": "M" });
   });
 
@@ -1455,7 +1614,7 @@ describe("WorkspacePanel Git panel", () => {
 
   it("renders a dedicated git tab in the tab bar", () => {
     renderPanel();
-    expect(screen.getByRole("tab", { name: "git" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Git" })).toBeInTheDocument();
   });
 
   it("shows the Git panel in its own tab for a repo workspace", async () => {
@@ -1520,10 +1679,10 @@ describe("WorkspacePanel Git panel", () => {
     const wrapper = screen.getByText("Branches").closest('[role="tabpanel"]');
     expect(wrapper).toHaveClass("hidden");
 
-    fireEvent.click(screen.getByRole("tab", { name: "git" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Git" }));
     expect(wrapper).not.toHaveClass("hidden");
 
-    fireEvent.click(screen.getByRole("tab", { name: "tools" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Run" }));
     expect(wrapper).toHaveClass("hidden");
     expect(screen.getByText("Branches")).toBeInTheDocument();
   });
@@ -1532,7 +1691,7 @@ describe("WorkspacePanel Git panel", () => {
 describe("WorkspacePanel diff tab", () => {
   it("renders a diff tab in the tab bar", () => {
     renderPanel();
-    expect(screen.getByText("diff")).toBeInTheDocument();
+    expect(screen.getByText("Diff")).toBeInTheDocument();
   });
 
   it("fetches and renders the diff panel when the diff tab is selected", async () => {
@@ -1544,7 +1703,7 @@ describe("WorkspacePanel diff tab", () => {
     mockReadGitDiff.mockResolvedValue([{ path: "a.txt", status: "M", hunks: [] }]);
 
     renderPanel();
-    fireEvent.click(screen.getByText("diff"));
+    fireEvent.click(screen.getByText("Diff"));
 
     await act(async () => {
       await Promise.resolve();
@@ -1563,7 +1722,7 @@ describe("WorkspacePanel diff tab", () => {
     mockReadRemoteGitDiff.mockResolvedValue([{ path: "b.txt", status: "A", hunks: [] }]);
 
     renderPanel({ remoteHost: "myserver" });
-    fireEvent.click(screen.getByText("diff"));
+    fireEvent.click(screen.getByText("Diff"));
 
     await act(async () => {
       await Promise.resolve();
@@ -1587,7 +1746,7 @@ describe("WorkspacePanel diff tab", () => {
     mockReadGitDiff.mockRejectedValue(new Error("not a git repository"));
 
     renderPanel();
-    fireEvent.click(screen.getByText("diff"));
+    fireEvent.click(screen.getByText("Diff"));
 
     await act(async () => {
       await Promise.resolve();
@@ -1606,7 +1765,7 @@ describe("WorkspacePanel diff tab", () => {
     mockReadGitDiff.mockRejectedValue(new Error("not a git repository"));
 
     renderPanel();
-    fireEvent.click(screen.getByText("diff"));
+    fireEvent.click(screen.getByText("Diff"));
     await act(async () => {
       await Promise.resolve();
     });
@@ -1637,7 +1796,7 @@ describe("WorkspacePanel diff tab", () => {
     mockReadGitDiff.mockResolvedValueOnce([{ path: "a.txt", status: "M", hunks: [] }]);
 
     renderPanel();
-    fireEvent.click(screen.getByText("diff"));
+    fireEvent.click(screen.getByText("Diff"));
     await act(async () => {
       await Promise.resolve();
     });
@@ -1662,7 +1821,7 @@ describe("WorkspacePanel diff tab", () => {
     mockReadGitDiff.mockResolvedValue([{ path: "a.txt", status: "M", hunks: [] }]);
 
     renderPanel();
-    fireEvent.click(screen.getByText("diff"));
+    fireEvent.click(screen.getByText("Diff"));
     await act(async () => {
       await Promise.resolve();
     });
@@ -1685,7 +1844,7 @@ describe("WorkspacePanel diff tab", () => {
     mockReadGitDiff.mockResolvedValue([{ path: "a.txt", status: "M", hunks: [] }]);
 
     const { rerender } = renderPanel();
-    fireEvent.click(screen.getByText("diff"));
+    fireEvent.click(screen.getByText("Diff"));
     await act(async () => {
       await Promise.resolve();
     });
@@ -1697,7 +1856,7 @@ describe("WorkspacePanel diff tab", () => {
 
     mockReadGitDiff.mockClear();
     rerender(<WorkspacePanel {...DEFAULT_PROPS} folder="/home/user/other-project" />);
-    fireEvent.click(screen.getByText("diff"));
+    fireEvent.click(screen.getByText("Diff"));
     await act(async () => {
       await Promise.resolve();
     });
@@ -1721,7 +1880,7 @@ describe("WorkspacePanel diff tab", () => {
     );
 
     const { rerender } = renderPanel();
-    fireEvent.click(screen.getByText("diff"));
+    fireEvent.click(screen.getByText("Diff"));
     await act(async () => {
       await Promise.resolve();
     });
@@ -1730,7 +1889,7 @@ describe("WorkspacePanel diff tab", () => {
     // is never re-issued via the tab effect, which would otherwise bump the
     // request id on its own) before switching workspaces — isolating the
     // reset effect's own invalidation of the stale in-flight request.
-    fireEvent.click(screen.getByText("tools"));
+    fireEvent.click(screen.getByText("Run"));
     rerender(<WorkspacePanel {...DEFAULT_PROPS} folder="/home/user/other-project" />);
     await act(async () => {
       await Promise.resolve();
@@ -1745,7 +1904,7 @@ describe("WorkspacePanel diff tab", () => {
     });
     expect(screen.queryByText("stale.txt")).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByText("diff"));
+    fireEvent.click(screen.getByText("Diff"));
     await act(async () => {
       await Promise.resolve();
     });
@@ -1774,7 +1933,7 @@ describe("WorkspacePanel diff tab", () => {
     );
 
     renderPanel();
-    fireEvent.click(screen.getByText("diff"));
+    fireEvent.click(screen.getByText("Diff"));
     await act(async () => {
       await Promise.resolve();
     });
@@ -1837,7 +1996,7 @@ describe("WorkspacePanel git-changed watch", () => {
 
   it("refetches the diff on a matching git-changed event when the diff tab is active", async () => {
     renderPanel();
-    fireEvent.click(screen.getByText("diff"));
+    fireEvent.click(screen.getByText("Diff"));
     await act(async () => {
       await Promise.resolve();
     });
@@ -1876,7 +2035,7 @@ describe("WorkspacePanel git-changed watch", () => {
     mockReadGitDiff.mockResolvedValue([{ path: "a.txt", status: "M", hunks: [] }]);
 
     renderPanel();
-    fireEvent.click(screen.getByText("diff"));
+    fireEvent.click(screen.getByText("Diff"));
     await act(async () => {
       await Promise.resolve();
     });
@@ -1902,7 +2061,7 @@ describe("WorkspacePanel git-changed watch", () => {
     mockReadRemoteGitDiff.mockResolvedValue([{ path: "a.txt", status: "M", hunks: [] }]);
 
     renderPanel({ remoteHost: "myserver" });
-    fireEvent.click(screen.getByText("diff"));
+    fireEvent.click(screen.getByText("Diff"));
     await act(async () => {
       await Promise.resolve();
     });
@@ -1931,7 +2090,7 @@ describe("WorkspacePanel git-changed watch", () => {
     mockReadRemoteGitDiff.mockReturnValueOnce(Promise.resolve([{ path: "a.txt", status: "M", hunks: [] }]));
 
     renderPanel({ remoteHost: "myserver" });
-    fireEvent.click(screen.getByText("diff"));
+    fireEvent.click(screen.getByText("Diff"));
     await act(async () => {
       await Promise.resolve();
     });
@@ -1958,7 +2117,7 @@ describe("WorkspacePanel git-changed watch", () => {
     mockReadRemoteGitDiff.mockResolvedValueOnce([{ path: "a.txt", status: "M", hunks: [] }]);
 
     renderPanel({ remoteHost: "myserver" });
-    fireEvent.click(screen.getByText("diff"));
+    fireEvent.click(screen.getByText("Diff"));
     await act(async () => {
       await Promise.resolve();
     });
@@ -1982,11 +2141,11 @@ describe("WorkspacePanel git-changed watch", () => {
     mockReadRemoteGitDiff.mockResolvedValue([{ path: "a.txt", status: "M", hunks: [] }]);
 
     renderPanel({ remoteHost: "myserver" });
-    fireEvent.click(screen.getByText("diff"));
+    fireEvent.click(screen.getByText("Diff"));
     await act(async () => {
       await Promise.resolve();
     });
-    fireEvent.click(screen.getByText("tools"));
+    fireEvent.click(screen.getByText("Run"));
     mockReadRemoteGitDiff.mockClear();
 
     await act(async () => {
@@ -2001,7 +2160,7 @@ describe("WorkspacePanel git-changed watch", () => {
     mockReadGitDiff.mockResolvedValue([{ path: "a.txt", status: "M", hunks: [] }]);
 
     renderPanel();
-    fireEvent.click(screen.getByText("diff"));
+    fireEvent.click(screen.getByText("Diff"));
     await act(async () => {
       await Promise.resolve();
     });
@@ -2019,7 +2178,7 @@ describe("WorkspacePanel git-changed watch", () => {
     mockReadGitDiff.mockResolvedValue([{ path: "a.txt", status: "M", hunks: [] }]);
 
     renderPanel();
-    fireEvent.click(screen.getByText("diff"));
+    fireEvent.click(screen.getByText("Diff"));
     await act(async () => {
       await Promise.resolve();
     });
@@ -2048,7 +2207,7 @@ describe("WorkspacePanel git-changed watch", () => {
     mockReadRemoteGitDiff.mockResolvedValueOnce([{ path: "a.txt", status: "M", hunks: [] }]);
 
     renderPanel({ remoteHost: "myserver" });
-    fireEvent.click(screen.getByText("diff"));
+    fireEvent.click(screen.getByText("Diff"));
     await act(async () => {
       await Promise.resolve();
     });
@@ -2073,7 +2232,7 @@ describe("WorkspacePanel git-changed watch", () => {
     mockReadGitDiff.mockResolvedValueOnce([{ path: "a.txt", status: "M", hunks: [] }]);
 
     renderPanel();
-    fireEvent.click(screen.getByText("diff"));
+    fireEvent.click(screen.getByText("Diff"));
     await act(async () => {
       await Promise.resolve();
     });
@@ -2125,17 +2284,17 @@ describe("WorkspacePanel preview tab", () => {
     expect(wrapper).not.toHaveClass("hidden");
   });
 
-  it("switches to the tools tab when envEditRequest increments for this workspace (#334)", () => {
+  it("switches to the config tab when envEditRequest increments for this workspace (#334)", () => {
     const { rerender } = renderPanel();
     fireEvent.click(screen.getByRole("tab", { name: /browser/i }));
-    expect(screen.getByRole("tab", { name: "tools" })).toHaveAttribute("aria-selected", "false");
+    expect(screen.getByRole("tab", { name: "Config" })).toHaveAttribute("aria-selected", "false");
 
     mockEnvEditRequest.current = { "ws-1": 1 };
     rerender(<WorkspacePanel {...DEFAULT_PROPS} />);
-    expect(screen.getByRole("tab", { name: "tools" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Config" })).toHaveAttribute("aria-selected", "true");
   });
 
-  it("does not false-trigger a switch to tools when switching to a workspace whose own envEditRequest counter happens to differ (#334)", () => {
+  it("does not false-trigger a switch to config when switching to a workspace whose own envEditRequest counter happens to differ (#334)", () => {
     mockWorkspaces.current = [{ id: "ws-1" }, { id: "ws-2" }];
     mockEnvEditRequest.current = { "ws-1": 0, "ws-2": 3 };
     // ws-2's own stored tab is "diff" — distinct from the "tools" fallback —
@@ -2145,10 +2304,10 @@ describe("WorkspacePanel preview tab", () => {
       layout: { ...useSettings.getState().layout, panelActiveTabByWorkspace: { "ws-2": "diff" } },
     });
     const { rerender } = renderPanel({ workspaceId: "ws-1" });
-    expect(screen.getByRole("tab", { name: "tools" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Run" })).toHaveAttribute("aria-selected", "true");
 
     rerender(<WorkspacePanel {...DEFAULT_PROPS} workspaceId="ws-2" folder="/home/user/other" />);
-    expect(screen.getByRole("tab", { name: "diff" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Diff" })).toHaveAttribute("aria-selected", "true");
   });
 
   it("passes the workspace's preview url, detected url and remoteHost to PreviewPaneBody", () => {
@@ -2180,39 +2339,39 @@ describe("WorkspacePanel preview tab", () => {
     fireEvent.click(screen.getByRole("tab", { name: /browser/i }));
     expect(capturedPreviewPaneBodyProps.current?.isActive).toBe(true);
 
-    fireEvent.click(screen.getByRole("tab", { name: "tools" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Run" }));
     expect(capturedPreviewPaneBodyProps.current?.isActive).toBe(false);
   });
 });
 
 describe("active tab scoped per workspace (#274)", () => {
-  it("defaults to the tools tab", () => {
+  it("defaults to the Run tab", () => {
     renderPanel();
-    expect(screen.getByRole("tab", { name: "tools" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Run" })).toHaveAttribute("aria-selected", "true");
   });
 
   it("remembers the tab selected for this workspace across re-renders", () => {
     const { rerender } = renderPanel();
-    fireEvent.click(screen.getByRole("tab", { name: "files" }));
-    expect(screen.getByRole("tab", { name: "files" })).toHaveAttribute("aria-selected", "true");
+    fireEvent.click(screen.getByRole("tab", { name: "Files" }));
+    expect(screen.getByRole("tab", { name: "Files" })).toHaveAttribute("aria-selected", "true");
 
     rerender(<WorkspacePanel {...DEFAULT_PROPS} width={300} />);
-    expect(screen.getByRole("tab", { name: "files" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Files" })).toHaveAttribute("aria-selected", "true");
   });
 
   it("does not leak the active tab from one workspace into another", () => {
     const { rerender } = renderPanel({ workspaceId: "ws-1" });
-    fireEvent.click(screen.getByRole("tab", { name: "files" }));
-    expect(screen.getByRole("tab", { name: "files" })).toHaveAttribute("aria-selected", "true");
+    fireEvent.click(screen.getByRole("tab", { name: "Files" }));
+    expect(screen.getByRole("tab", { name: "Files" })).toHaveAttribute("aria-selected", "true");
 
     rerender(<WorkspacePanel {...DEFAULT_PROPS} workspaceId="ws-2" folder="/home/user/other" />);
-    expect(screen.getByRole("tab", { name: "tools" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Run" })).toHaveAttribute("aria-selected", "true");
 
     rerender(<WorkspacePanel {...DEFAULT_PROPS} workspaceId="ws-1" />);
-    expect(screen.getByRole("tab", { name: "files" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Files" })).toHaveAttribute("aria-selected", "true");
   });
 
-  it("falls back to the tools tab when the stored value isn't a known tab id (stale/hand-edited settings.json)", () => {
+  it("falls back to the Run tab when the stored value isn't a known tab id (stale/hand-edited settings.json)", () => {
     useSettings.setState({
       layout: {
         ...useSettings.getState().layout,
@@ -2220,7 +2379,40 @@ describe("active tab scoped per workspace (#274)", () => {
       },
     });
     renderPanel();
-    expect(screen.getByRole("tab", { name: "tools" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Run" })).toHaveAttribute("aria-selected", "true");
+  });
+});
+
+describe("Run/Config split (#525)", () => {
+  it("maps a persisted legacy 'tools' tab to Run", () => {
+    useSettings.setState({
+      layout: { ...useSettings.getState().layout, panelActiveTabByWorkspace: { "ws-1": "tools" } },
+    });
+    renderPanel();
+    expect(screen.getByRole("tab", { name: "Run" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("keeps the account picker and workspace config in Config, not Run", () => {
+    renderPanel();
+    const run = screen.getByRole("tabpanel", { name: "Run" });
+    expect(within(run).queryByTestId("account-picker")).not.toBeInTheDocument();
+    expect(within(run).getByLabelText("Log pane command")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Config" }));
+    const config = screen.getByRole("tabpanel", { name: "Config" });
+    expect(within(config).getByTestId("account-picker")).toBeInTheDocument();
+    expect(within(config).getByTestId("atelier-run-panel")).toBeInTheDocument();
+  });
+
+  it("shows the script filter even before any scripts have loaded", () => {
+    mockInvoke.mockReturnValue(new Promise(() => {}));
+    renderPanel();
+    expect(screen.getByLabelText("Filter scripts")).toBeInTheDocument();
+  });
+
+  it("collapses tabs to icons with labelled tooltips below the collapse width", () => {
+    renderPanel({ width: 300 });
+    expect(screen.queryByText("Browser")).not.toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Browser" })).toBeInTheDocument();
   });
 });
 
@@ -2261,7 +2453,7 @@ describe("multi-root workspace panel (#288)", () => {
 
   it("scopes FileExplorer to the primary folder while a secondary root exists but isn't selected", () => {
     renderPanel({ folders: ["/home/user/other-root"] });
-    fireEvent.click(screen.getByText("files"));
+    fireEvent.click(screen.getByRole("tab", { name: "Files" }));
     expect(capturedFileExplorerProps.current?.folder).toBe("/home/user/project");
   });
 
@@ -2274,7 +2466,7 @@ describe("multi-root workspace panel (#288)", () => {
     });
     renderPanel({ folders: ["/home/user/other-root"] });
     expect(screen.getByRole("button", { name: "project" })).toHaveAttribute("aria-current", "true");
-    fireEvent.click(screen.getByText("files"));
+    fireEvent.click(screen.getByRole("tab", { name: "Files" }));
     expect(capturedFileExplorerProps.current?.folder).toBe("/home/user/project");
   });
 

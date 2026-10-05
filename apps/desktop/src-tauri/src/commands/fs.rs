@@ -251,7 +251,7 @@ fn ensure_gitignore_entry(folder: &std::path::Path, entry: &str) -> std::io::Res
 }
 
 // rel_path must stay inside the workspace folder: reject absolute paths and `..`.
-fn rel_escapes(rel: &std::path::Path) -> bool {
+pub(crate) fn rel_escapes(rel: &std::path::Path) -> bool {
     rel.is_absolute()
         || rel.components().any(|c| {
             matches!(

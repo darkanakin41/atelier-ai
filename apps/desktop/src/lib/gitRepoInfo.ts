@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { localOrRemote } from "@/lib/workspaceIpc";
 
-export type GitWorktreeInfo = { path: string; branch: string | null };
+export type GitWorktreeInfo = { path: string; branch: string | null; isMain: boolean };
 
 export type GitRepoInfo = {
   isRepo: boolean;

@@ -4,6 +4,7 @@ import { ConsoleCard } from "@/components/atoms/ConsoleCard";
 import { CONSOLE_ROW_DIVIDER } from "@/lib/consoleStyles";
 import { Chip } from "@/components/atoms/Chip";
 import { StatusDot } from "@/components/atoms/StatusDot";
+import { LoadingState } from "@/components/atoms/LoadingState";
 import { Markdown } from "@/components/molecules/Markdown";
 import type { MergedSkill } from "@/lib/mergeSkills";
 
@@ -104,7 +105,7 @@ export function SkillDetail({
 
       <div className="px-4 pb-4">
         {contentStatus === "loading" ? (
-          <p className="font-mono text-micro text-subtle-foreground">Loading…</p>
+          <LoadingState className="px-0" />
         ) : contentStatus === "error" ? (
           <p className="font-mono text-micro text-destructive">Couldn't load SKILL.md.</p>
         ) : content ? (
