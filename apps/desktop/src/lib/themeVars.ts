@@ -40,12 +40,9 @@ const ON_DARK = "#ffffff";
 
 // Above this luminance, black outreads white on the colour. The value sits where
 // the two are equal (~4.58:1 either way), so neither side of the split can land
-// under 4.5:1.
+// under 4.5:1. The same split makes a ground count as light, so contrast fixes
+// darken rather than lighten.
 const BLACK_TEXT_PIVOT = 0.179;
-
-// Luminance above which a ground counts as light, so contrast fixes darken
-// rather than lighten.
-const LIGHT_GROUND = 0.18;
 
 // --destructive's dominant role is text (`text-destructive` at ~20 call sites,
 // the destructive button variant, .hljs-deletion), not the badge fill. A palette
@@ -147,7 +144,7 @@ function adjustForContrast(expanded: string, surface: string, target: number): s
     }
     return null;
   };
-  const first = luminance(surface) > LIGHT_GROUND ? -1 : 1;
+  const first = luminance(surface) > BLACK_TEXT_PIVOT ? -1 : 1;
   return sweep(first) ?? sweep(first === 1 ? -1 : 1);
 }
 
@@ -161,7 +158,7 @@ function rampStep(bg: string, fg: string, surface: string, authored: number, tar
     const c = blend(fg, bg, w);
     if (contrast(c, surface) >= target) return `#${c}`;
   }
-  const extreme = luminance(bg) > LIGHT_GROUND ? "000000" : "ffffff";
+  const extreme = luminance(bg) > BLACK_TEXT_PIVOT ? "000000" : "ffffff";
   for (let w = 0.02; w <= 1; w += 0.02) {
     const c = blend(extreme, fg, w);
     if (contrast(c, surface) >= target) return `#${c}`;

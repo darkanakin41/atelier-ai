@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { useResolvedTheme } from "@/lib/useResolvedTheme";
+import { isLightTheme } from "@/lib/terminalThemes";
 
 // `html` must already be DOMPurify-sanitized (see lib/markdown.ts) — this
 // component assigns it to innerHTML unconditionally, with no sanitization
@@ -30,7 +31,7 @@ function loadMermaid() {
 
 export function MarkdownHtml({ html, className, onWikilinkClick }: Props) {
   const ref = useRef<HTMLDivElement>(null);
-  const theme = useResolvedTheme().appearance === "light" ? "default" : "dark";
+  const theme = isLightTheme(useResolvedTheme()) ? "default" : "dark";
 
   useEffect(() => {
     const container = ref.current;

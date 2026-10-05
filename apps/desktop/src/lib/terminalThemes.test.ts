@@ -6,8 +6,10 @@ import {
   LIGHT_THEME,
   SYSTEM_THEME,
   getThemeEntry,
+  isLightTheme,
   resolveThemeId,
 } from "./terminalThemes";
+import { contrast, mix } from "@/test/wcag";
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
 const REQUIRED_KEYS = [
@@ -66,6 +68,41 @@ describe("light theme", () => {
 
   it("does not collide with the System pseudo-id", () => {
     expect(TERMINAL_THEMES.some((t) => t.id === SYSTEM_THEME)).toBe(false);
+  });
+
+  it("isLightTheme flags only the light theme", () => {
+    expect(isLightTheme(getThemeEntry(LIGHT_THEME))).toBe(true);
+    expect(isLightTheme(getThemeEntry(DEFAULT_TERMINAL_THEME))).toBe(false);
+  });
+});
+
+describe("Atelier Light contrast", () => {
+  const { theme } = getThemeEntry(LIGHT_THEME);
+  const bg = theme.background!;
+  const card = mix(bg, theme.foreground!, 0.94);
+  const hues = ["red", "green", "yellow", "blue", "magenta", "cyan"] as const;
+  const brights = [
+    "brightRed", "brightGreen", "brightYellow", "brightBlue", "brightMagenta", "brightCyan",
+  ] as const;
+
+  it("derives the --card the palette comment measures against", () => {
+    expect(card).toBe("#eeedeb");
+  });
+
+  // black/white slots are excluded: by convention they are the near-ground and
+  // near-ink extremes, not text colours meant to read on the background.
+  it("keeps the foreground and normal ANSI colours >= 5.2:1 on --card and the background", () => {
+    for (const key of ["foreground", ...hues] as const) {
+      const c = theme[key]!;
+      expect(contrast(c, card), `${key} on card`).toBeGreaterThanOrEqual(5.2);
+      expect(contrast(c, bg), `${key} on background`).toBeGreaterThanOrEqual(5.2);
+    }
+  });
+
+  it("keeps bright ANSI colours >= 4.6:1 on the terminal background", () => {
+    for (const key of brights) {
+      expect(contrast(theme[key]!, bg), `${key} on background`).toBeGreaterThanOrEqual(4.6);
+    }
   });
 });
 

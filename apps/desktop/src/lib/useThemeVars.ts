@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { DEFAULT_TERMINAL_THEME } from "@/lib/terminalThemes";
+import { DEFAULT_TERMINAL_THEME, isLightTheme } from "@/lib/terminalThemes";
 import { themeBaseVars } from "@/lib/themeVars";
 import { useResolvedTheme } from "@/lib/useResolvedTheme";
 
@@ -15,7 +15,7 @@ export function useThemeVars() {
   useEffect(() => {
     const root = document.documentElement;
     const vars = themeBaseVars(entry);
-    const light = entry.appearance === "light";
+    const light = isLightTheme(entry);
     root.classList.toggle("light", light);
     root.classList.toggle("dark", !light);
 

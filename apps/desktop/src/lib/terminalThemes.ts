@@ -346,7 +346,11 @@ export function getThemeEntry(id: string): TerminalTheme {
 export const SYSTEM_THEME = "system";
 export const LIGHT_THEME = "atelier-light";
 
-export const DARK_THEMES = TERMINAL_THEMES.filter((t) => t.appearance !== "light");
+export function isLightTheme(entry: TerminalTheme): boolean {
+  return entry.appearance === "light";
+}
+
+export const DARK_THEMES = TERMINAL_THEMES.filter((t) => !isLightTheme(t));
 
 // "System" swaps between the user's chosen dark theme and the light one as the
 // OS colour scheme changes; any other selection is used as-is.
