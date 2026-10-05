@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, beforeAll } from "vitest";
-import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+import { render, screen, waitFor, fireEvent, act } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { collectLeaves } from "@/lib/paneTree";
 import type { PaneNode } from "@/lib/workspaceTypes";
@@ -288,6 +288,39 @@ describe("Dashboard with existing projects", () => {
     );
     expect(DEFAULT_PROPS.onOpenProject).not.toHaveBeenCalled();
     expect(screen.getByLabelText("NAME")).toHaveValue("My Project");
+  });
+
+  it("retries the project creation with the current name from the toast's Retry action and opens it", async () => {
+    mockProjectsState.create.mockRejectedValueOnce(new Error("store unavailable"));
+    const user = userEvent.setup();
+    render(<Dashboard {...DEFAULT_PROPS} />);
+    await user.click(screen.getByText("New project"));
+    await user.type(screen.getByLabelText("NAME"), "My Project");
+    await user.click(screen.getByText("Create"));
+    await waitFor(() => expect(toastError).toHaveBeenCalled());
+    await user.type(screen.getByLabelText("NAME"), " 2");
+
+    await act(async () => toastError.mock.calls[0][1].action.onClick());
+
+    await waitFor(() => expect(DEFAULT_PROPS.onOpenProject).toHaveBeenCalledWith("p-new"));
+    expect(mockProjectsState.create).toHaveBeenCalledTimes(2);
+    expect(mockProjectsState.create).toHaveBeenLastCalledWith({ name: "My Project 2", defaultAgentId: "claude" });
+  });
+
+  it("does nothing on Retry once the new-project form was closed", async () => {
+    mockProjectsState.create.mockRejectedValueOnce(new Error("store unavailable"));
+    const user = userEvent.setup();
+    render(<Dashboard {...DEFAULT_PROPS} />);
+    await user.click(screen.getByText("New project"));
+    await user.type(screen.getByLabelText("NAME"), "My Project");
+    await user.click(screen.getByText("Create"));
+    await waitFor(() => expect(toastError).toHaveBeenCalled());
+    await user.click(screen.getByText("Cancel"));
+
+    await act(async () => toastError.mock.calls[0][1].action.onClick());
+
+    expect(mockProjectsState.create).toHaveBeenCalledTimes(1);
+    expect(DEFAULT_PROPS.onOpenProject).not.toHaveBeenCalled();
   });
 
   it("cancels the new-project form without creating", async () => {
