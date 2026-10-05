@@ -32,6 +32,7 @@ import { useWorkspaces } from "@/store/workspaces";
 import { useSshHosts } from "@/store/sshHosts";
 import { useSettings } from "@/store/settings";
 import { basename } from "@/lib/basename";
+import { createWorktreeWorkspace } from "@/lib/openFolderWorkspace";
 import { useConfirm } from "@/lib/useConfirm";
 import { useEscapeToClose } from "@/lib/useEscapeToClose";
 import { onFormEscape } from "@/lib/onFormEscape";
@@ -155,14 +156,7 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
     await runWithToast(
       async () => {
         for (const wt of addableWorktrees) {
-          await addFolder(proj.id, wt.path);
-          await createWorkspace({
-            name: wt.branch ?? basename(wt.path),
-            folder: wt.path,
-            agentId: proj.defaultAgentId,
-            remoteHost: proj.host,
-            projectId: proj.id,
-          });
+          await createWorktreeWorkspace(proj, wt, addFolder, createWorkspace);
         }
       },
       `Added ${addableWorktrees.length} worktree workspace${addableWorktrees.length === 1 ? "" : "s"}`,

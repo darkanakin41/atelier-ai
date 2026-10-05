@@ -26,6 +26,7 @@ import { computeDropZone } from "@/lib/dropZone";
 import { useConfirmedPaneClose } from "@/lib/useConfirmedPaneClose";
 import { revealWorkspacePanelTab } from "@/lib/workspacePanelTab";
 import { ErrorBoundary } from "@/components/atoms/ErrorBoundary";
+import { LoadingState } from "@/components/atoms/LoadingState";
 import { Dashboard } from "@/components/organisms/Dashboard";
 import { SettingsScreen } from "@/components/organisms/SettingsScreen";
 import { ProjectScreen } from "@/components/organisms/ProjectScreen";
@@ -820,9 +821,7 @@ function App() {
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
           <div className="relative flex min-h-0 flex-1 overflow-hidden bg-background">
             {!loaded ? (
-              <div className="flex h-full w-full items-center justify-center font-mono text-xs text-subtle-foreground tracking-widest">
-                LOADING…
-              </div>
+              <LoadingState className="h-full w-full justify-center" />
             ) : (
               <>
                 {mainView.kind === "settings" && (

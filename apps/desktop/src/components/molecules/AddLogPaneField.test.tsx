@@ -3,6 +3,11 @@ import { render, screen, fireEvent } from "@testing-library/react";
 import { AddLogPaneField } from "./AddLogPaneField";
 
 describe("AddLogPaneField", () => {
+  it("renders inside a card like its sibling tool sections", () => {
+    render(<AddLogPaneField onAdd={vi.fn()} />);
+    expect(screen.getByTestId("add-log-pane-card")).toContainElement(screen.getByLabelText("Log pane command"));
+  });
+
   it("renders a labeled command input", () => {
     render(<AddLogPaneField onAdd={vi.fn()} />);
     expect(screen.getByLabelText("Log pane command")).toBeInTheDocument();

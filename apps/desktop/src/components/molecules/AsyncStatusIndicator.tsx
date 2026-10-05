@@ -1,4 +1,4 @@
-import { LoadingSpinner } from "@/components/atoms/LoadingSpinner";
+import { LoadingState } from "@/components/atoms/LoadingState";
 import { FocusableTooltipTarget } from "@/components/atoms/FocusableTooltipTarget";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -18,12 +18,7 @@ type Props = {
 
 export function AsyncStatusIndicator({ status, error, className, onRetry, subject }: Props) {
   if (status === "loading") {
-    return (
-      <div className={cn("flex items-center gap-2 px-3 py-2", className)}>
-        <LoadingSpinner className="size-3" />
-        <span className="font-mono text-micro text-subtle-foreground">Loading…</span>
-      </div>
-    );
+    return <LoadingState className={className} />;
   }
 
   const message = error != null ? parseError(error) : null;

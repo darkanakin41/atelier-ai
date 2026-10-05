@@ -1,4 +1,4 @@
-import { FileText, Minus, Plus } from "lucide-react";
+import { FileText, Minus, Plus, Undo2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { GitStatusChip } from "@/components/atoms/GitStatusChip";
 import { DiffStatCounts } from "@/components/atoms/DiffStatCounts";
@@ -17,9 +17,10 @@ type Props = {
   removed?: number;
   staged?: boolean;
   onToggleStage?: () => void;
+  onDiscard?: () => void;
 };
 
-export function DiffFileListItem({ path, status, selected, onSelect, onOpenFile, added, removed, staged, onToggleStage }: Props) {
+export function DiffFileListItem({ path, status, selected, onSelect, onOpenFile, added, removed, staged, onToggleStage, onDiscard }: Props) {
   // The stage/unstage toggle is its own `<button>`, so it can't live inside
   // the row's select `<button>` (nesting interactive elements is invalid
   // HTML) — the divider lives on the wrapping div, while the select
@@ -54,11 +55,25 @@ export function DiffFileListItem({ path, status, selected, onSelect, onOpenFile,
           onClick={onToggleStage}
         />
       )}
+      {onDiscard && (
+        <IconButton
+          icon={Undo2}
+          label={`Discard changes to ${path}`}
+          size="sm"
+          className="mr-1.5 shrink-0"
+          onClick={onDiscard}
+        />
+      )}
     </div>
   );
 
+  const actions = [
+    ...(onOpenFile ? [{ label: "Open file", icon: FileText, onClick: onOpenFile }] : []),
+    ...(onDiscard ? [{ label: "Discard changes", icon: Undo2, onClick: onDiscard }] : []),
+  ];
+
   return (
-    <RowContextMenu actions={onOpenFile ? [{ label: "Open file", icon: FileText, onClick: onOpenFile }] : undefined}>
+    <RowContextMenu actions={actions}>
       {row}
     </RowContextMenu>
   );

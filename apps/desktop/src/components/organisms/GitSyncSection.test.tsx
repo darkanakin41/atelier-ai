@@ -47,6 +47,13 @@ describe("GitSyncSection", () => {
     expect(screen.getByTitle("1 commit behind upstream")).toBeInTheDocument();
   });
 
+  it("reports the loaded status through onStatusChange", async () => {
+    mockInvoke.mockResolvedValue(AHEAD_AND_BEHIND);
+    const onStatusChange = vi.fn();
+    render(<GitSyncSection folder="/repo" onStatusChange={onStatusChange} />);
+    await waitFor(() => expect(onStatusChange).toHaveBeenLastCalledWith(AHEAD_AND_BEHIND));
+  });
+
   it("pushes via push_git_branch, then refreshes the sync status", async () => {
     mockInvoke
       .mockResolvedValueOnce(AHEAD_AND_BEHIND)

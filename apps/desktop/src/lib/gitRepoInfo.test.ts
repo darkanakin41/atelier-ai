@@ -22,7 +22,7 @@ describe("readGitRepoInfo", () => {
       isRepo: true,
       branch: "main",
       dirtyCount: 2,
-      worktrees: [{ path: "/repo-wt", branch: "feature-x" }],
+      worktrees: [{ path: "/repo-wt", branch: "feature-x", isMain: false }],
     };
     mocks.invoke.mockResolvedValue(info);
     const result = await readGitRepoInfo("/repo");

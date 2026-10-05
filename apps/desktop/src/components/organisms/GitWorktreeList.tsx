@@ -1,11 +1,15 @@
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
 import { toast } from "sonner";
 import { parseError } from "@/lib/error";
-import { readGitRepoInfo, type GitWorktreeInfo } from "@/lib/gitRepoInfo";
+import type { GitWorktreeInfo } from "@/lib/gitRepoInfo";
 import { createGitWorktree, removeGitWorktree } from "@/lib/gitWorktrees";
+import { createWorktreeWorkspace } from "@/lib/openFolderWorkspace";
+import { deriveWorktreePath } from "@/lib/worktreePath";
 import { useConfirm } from "@/lib/useConfirm";
 import { SCROLLABLE_LIST } from "@/lib/consoleStyles";
 import { cn } from "@/lib/utils";
+import { useWorkspaces } from "@/store/workspaces";
+import { useProjects } from "@/store/projects";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -13,40 +17,23 @@ import { Label } from "@/components/ui/label";
 type Props = {
   folder: string;
   remoteHost?: string;
-  /** Called after a successful create or remove, so a parent showing the worktree count elsewhere can refresh it. */
+  workspaceId: string;
+  worktrees: GitWorktreeInfo[];
+  /** Called after a successful create or remove, so the parent owning `worktrees` can re-read them. */
   onChanged?: () => void;
 };
 
-export function GitWorktreeList({ folder, remoteHost, onChanged }: Props) {
-  const [worktrees, setWorktrees] = useState<GitWorktreeInfo[]>([]);
-  const [path, setPath] = useState("");
+export function GitWorktreeList({ folder, remoteHost, workspaceId, worktrees, onChanged }: Props) {
   const [branch, setBranch] = useState("");
+  // null = follow the branch name; a string = the user's own edit, kept as-is.
+  const [pathOverride, setPathOverride] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [removing, setRemoving] = useState<string | null>(null);
+  const [opening, setOpening] = useState<string | null>(null);
   const { confirm, confirmDialogJsx } = useConfirm();
   const pathInputId = useId();
   const branchInputId = useId();
-
-  useEffect(() => {
-    let cancelled = false;
-    setWorktrees([]);
-    readGitRepoInfo(folder, remoteHost)
-      .then((info) => {
-        if (!cancelled) setWorktrees(info.worktrees);
-      })
-      .catch(() => {
-        if (!cancelled) setWorktrees([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [folder, remoteHost]);
-
-  const loadWorktrees = () => {
-    readGitRepoInfo(folder, remoteHost)
-      .then((info) => setWorktrees(info.worktrees))
-      .catch(() => setWorktrees([]));
-  };
+  const path = pathOverride ?? deriveWorktreePath(folder, branch);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -54,9 +41,8 @@ export function GitWorktreeList({ folder, remoteHost, onChanged }: Props) {
     setCreating(true);
     try {
       await createGitWorktree(folder, path.trim(), branch.trim(), remoteHost);
-      setPath("");
       setBranch("");
-      loadWorktrees();
+      setPathOverride(null);
       onChanged?.();
     } catch (err) {
       toast.error(parseError(err));
@@ -76,12 +62,39 @@ export function GitWorktreeList({ folder, remoteHost, onChanged }: Props) {
     setRemoving(worktree.path);
     try {
       await removeGitWorktree(folder, worktree.path, remoteHost);
-      loadWorktrees();
       onChanged?.();
     } catch (err) {
       toast.error(parseError(err));
     } finally {
       setRemoving(null);
+    }
+  };
+
+  // Reuses a workspace already open on this folder (same host) rather than
+  // stacking up duplicates; otherwise the worktree joins this workspace's
+  // project and gets a fresh workspace with a session started in it.
+  const handleOpenAsWorkspace = async (worktree: GitWorktreeInfo) => {
+    const workspaces = useWorkspaces.getState();
+    const existing = workspaces.workspaces.find((w) => w.folder === worktree.path && w.remoteHost === remoteHost);
+    if (existing) {
+      workspaces.open(existing.id);
+      return;
+    }
+    const projectId = workspaces.workspaces.find((w) => w.id === workspaceId)?.projectId;
+    const project = useProjects.getState().projects.find((p) => p.id === projectId);
+    if (!project) {
+      toast.error("Couldn't find this workspace's project");
+      return;
+    }
+    setOpening(worktree.path);
+    try {
+      const id = await createWorktreeWorkspace(project, worktree, useProjects.getState().addFolder, workspaces.create);
+      workspaces.open(id);
+      workspaces.addSession(id);
+    } catch (err) {
+      toast.error(parseError(err));
+    } finally {
+      setOpening(null);
     }
   };
 
@@ -97,33 +110,37 @@ export function GitWorktreeList({ folder, remoteHost, onChanged }: Props) {
                 <span className="truncate font-mono text-micro text-foreground">{worktree.path}</span>
                 <span className="truncate font-mono text-micro text-subtle-foreground">
                   {worktree.branch ?? "(detached)"}
+                  {worktree.isMain && " · main worktree"}
                 </span>
               </div>
-              <Button
-                type="button"
-                variant="destructive"
-                size="xs"
-                disabled={removing === worktree.path}
-                onClick={() => handleRemove(worktree)}
-              >
-                Remove
-              </Button>
+              <div className="flex shrink-0 items-center gap-1">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="xs"
+                  aria-label={`Open ${worktree.path} as workspace`}
+                  disabled={opening === worktree.path}
+                  onClick={() => handleOpenAsWorkspace(worktree)}
+                >
+                  Open
+                </Button>
+                {!worktree.isMain && (
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    size="xs"
+                    disabled={removing === worktree.path}
+                    onClick={() => handleRemove(worktree)}
+                  >
+                    Remove
+                  </Button>
+                )}
+              </div>
             </li>
           ))}
         </ul>
       )}
       <form onSubmit={handleCreate} className="flex flex-col gap-1.5">
-        <div className="flex flex-col gap-1">
-          <Label htmlFor={pathInputId} className="font-mono text-micro text-subtle-foreground">
-            Path
-          </Label>
-          <Input
-            id={pathInputId}
-            value={path}
-            onChange={(e) => setPath(e.target.value)}
-            placeholder="../my-worktree"
-          />
-        </div>
         <div className="flex flex-col gap-1">
           <Label htmlFor={branchInputId} className="font-mono text-micro text-subtle-foreground">
             Branch
@@ -133,6 +150,17 @@ export function GitWorktreeList({ folder, remoteHost, onChanged }: Props) {
             value={branch}
             onChange={(e) => setBranch(e.target.value)}
             placeholder="feature/my-branch"
+          />
+        </div>
+        <div className="flex flex-col gap-1">
+          <Label htmlFor={pathInputId} className="font-mono text-micro text-subtle-foreground">
+            Path
+          </Label>
+          <Input
+            id={pathInputId}
+            value={path}
+            onChange={(e) => setPathOverride(e.target.value)}
+            placeholder="../my-worktree"
           />
         </div>
         <Button type="submit" size="sm" disabled={creating || !path.trim() || !branch.trim()}>

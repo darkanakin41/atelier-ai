@@ -123,4 +123,26 @@ describe("DiffFileListItem", () => {
     fireEvent.click(toggle);
     expect(onToggleStage).toHaveBeenCalledTimes(1);
   });
+
+  it("renders no discard button when onDiscard is not provided", () => {
+    render(<DiffFileListItem path="src/a.rs" status="M" selected={false} onSelect={() => {}} />);
+    expect(screen.queryByRole("button", { name: "Discard changes to src/a.rs" })).not.toBeInTheDocument();
+  });
+
+  it("calls onDiscard from its button without selecting the row", () => {
+    const onSelect = vi.fn();
+    const onDiscard = vi.fn();
+    render(<DiffFileListItem path="src/a.rs" status="M" selected={false} onSelect={onSelect} onDiscard={onDiscard} />);
+    fireEvent.click(screen.getByRole("button", { name: "Discard changes to src/a.rs" }));
+    expect(onDiscard).toHaveBeenCalledTimes(1);
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it("offers 'Discard changes' in the context menu", async () => {
+    const onDiscard = vi.fn();
+    render(<DiffFileListItem path="src/a.rs" status="M" selected={false} onSelect={() => {}} onDiscard={onDiscard} />);
+    fireEvent.contextMenu(screen.getAllByRole("button")[0]);
+    fireEvent.click(await screen.findByText("Discard changes"));
+    expect(onDiscard).toHaveBeenCalledTimes(1);
+  });
 });

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { RefreshCw } from "lucide-react";
+import { ListMinus, ListPlus, RefreshCw } from "lucide-react";
 import { computeDiffStat, type DiffScope, type FileDiff } from "@/lib/gitDiff";
 import type { SectionState } from "@/components/WorkspacePanel";
 import { CommitBox } from "@/components/molecules/CommitBox";
@@ -7,14 +7,16 @@ import { DiffFileListItem } from "@/components/molecules/DiffFileListItem";
 import { DiffHunkList } from "@/components/molecules/DiffHunkList";
 import { SegmentedControl } from "@/components/molecules/SegmentedControl";
 import { ConsoleCard } from "@/components/atoms/ConsoleCard";
+import { EmptyState } from "@/components/atoms/EmptyState";
+import { LoadingState } from "@/components/atoms/LoadingState";
 import { ConsoleCardHeader } from "@/components/atoms/ConsoleCardHeader";
 import { DiffStatCounts } from "@/components/atoms/DiffStatCounts";
 import { IconButton } from "@/components/atoms/IconButton";
 import { ResizeHandle } from "@/components/atoms/ResizeHandle";
 import { AsyncStatusIndicator } from "@/components/molecules/AsyncStatusIndicator";
-import { Skeleton } from "@/components/ui/skeleton";
 import { formatRelativeTime } from "@/lib/time";
 import { useElementWidth } from "@/lib/useElementWidth";
+import { useConfirm } from "@/lib/useConfirm";
 
 // Below this, a split view's two code columns (plus the file list) truncate
 // every line — force unified rendering and disable the toggle rather than
@@ -40,6 +42,9 @@ type Props = {
   onOpenFile?: (path: string) => void;
   selectRequest?: { path: string; token: number } | null;
   onToggleStage?: (file: FileDiff) => void;
+  onStageAll?: () => void;
+  onUnstageAll?: () => void;
+  onDiscard?: (file: FileDiff) => void;
   hasStagedChanges?: boolean;
   onCommit?: (summary: string, body?: string) => Promise<void>;
   // Remounts the commit box (clearing its draft summary/body) when the
@@ -51,7 +56,8 @@ type Props = {
 const SCOPE_OPTIONS = ["all", "staged", "unstaged"] as const;
 const SCOPE_LABELS: Record<DiffScope, string> = { all: "All", staged: "Staged", unstaged: "Unstaged" };
 
-export function DiffPanel({ files, status, error, scope, onScopeChange, updatedAt, onRefresh, refreshing = false, onOpenFile, selectRequest, onToggleStage, hasStagedChanges = false, onCommit, commitBoxKey }: Props) {
+export function DiffPanel({ files, status, error, scope, onScopeChange, updatedAt, onRefresh, refreshing = false, onOpenFile, selectRequest, onToggleStage, onStageAll, onUnstageAll, onDiscard, hasStagedChanges = false, onCommit, commitBoxKey }: Props) {
+  const { confirm, confirmDialogJsx } = useConfirm();
   const list = useMemo(() => files ?? [], [files]);
   const [selectedPath, setSelectedPath] = useState<string | null>(list[0]?.path ?? null);
   const [layout, setLayout] = useState<"unified" | "split">("unified");
@@ -136,6 +142,21 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
   // skeleton — while `status` itself is free to go back to "loading" and disable
   // the refresh button for the duration of the retry.
   const hasError = files === null && error !== null;
+  const canStageAll = onStageAll && scope !== "staged" && list.length > 0;
+  const canUnstageAll = onUnstageAll && scope !== "unstaged" && list.some((f) => f.staged);
+
+  const handleDiscard = async (file: FileDiff) => {
+    const untracked = file.status === "?" || file.status === "A";
+    const ok = await confirm({
+      title: `Discard changes to ${file.path}?`,
+      description: untracked
+        ? "This file isn't in the last commit, so discarding deletes it. This can't be undone."
+        : "Staged and unstaged changes are both reverted to the last commit. This can't be undone.",
+      confirmLabel: "Discard",
+      destructive: true,
+    });
+    if (ok) onDiscard?.(file);
+  };
   const isLoading = files === null && !hasError;
 
   // formatRelativeTime is only recomputed on render, and local workspaces don't
@@ -160,22 +181,20 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
         <SegmentedControl value={scope} options={SCOPE_OPTIONS} onChange={onScopeChange} labels={SCOPE_LABELS} />
       </div>
       {isLoading ? (
-        <div className="flex flex-col gap-1.5" role="status" aria-label="Loading diff">
-          {Array.from({ length: 5 }, (_, i) => (
-            <Skeleton key={i} className="h-6 w-full" />
-          ))}
-        </div>
+        <LoadingState label="Loading diff…" />
       ) : hasError ? (
         <AsyncStatusIndicator status="error" error={error} onRetry={onRefresh} subject="diff" />
       ) : list.length === 0 ? (
-        <div className="flex flex-1 items-center justify-center px-4">
-          <p className="text-center font-mono text-micro text-subtle-foreground">No changes.</p>
-        </div>
+        <EmptyState title="No changes." className="flex-1" />
       ) : (
         <div ref={contentRef} className="flex min-h-0 flex-1 gap-1">
           <ConsoleCard data-testid="diff-file-list" className="flex shrink-0 flex-col" style={{ width: fileListWidth }}>
             <ConsoleCardHeader className="flex shrink-0 items-center justify-between" label="Files">
-              <DiffStatCounts added={totals.added} removed={totals.removed} data-testid="diff-total-stat" />
+              <div className="flex items-center gap-1">
+                <DiffStatCounts added={totals.added} removed={totals.removed} data-testid="diff-total-stat" />
+                {canStageAll && <IconButton icon={ListPlus} label="Stage all" size="sm" onClick={onStageAll} />}
+                {canUnstageAll && <IconButton icon={ListMinus} label="Unstage all" size="sm" onClick={onUnstageAll} />}
+              </div>
             </ConsoleCardHeader>
             <div className="flex flex-col overflow-y-auto">
               {stats.map(({ file, stat }) => (
@@ -190,6 +209,9 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
                   removed={stat.removed}
                   staged={file.staged}
                   onToggleStage={onToggleStage ? () => onToggleStage(file) : undefined}
+                  // A rename's old path isn't in the list, so discarding only the new
+                  // path would delete it while leaving the old one deleted too.
+                  onDiscard={onDiscard && file.status !== "R" ? () => void handleDiscard(file) : undefined}
                 />
               ))}
             </div>
@@ -222,7 +244,10 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
           </ConsoleCard>
         </div>
       )}
-      {onCommit && <CommitBox key={commitBoxKey} disabled={!hasStagedChanges} onCommit={onCommit} />}
+      {onCommit && (list.length > 0 || hasStagedChanges) && (
+        <CommitBox key={commitBoxKey} disabled={!hasStagedChanges} onCommit={onCommit} />
+      )}
+      {confirmDialogJsx}
     </div>
   );
 }

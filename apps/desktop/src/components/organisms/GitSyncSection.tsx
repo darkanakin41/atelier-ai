@@ -10,7 +10,7 @@ import {
   readGitSyncStatus,
   type GitSyncStatus,
 } from "@/lib/gitSync";
-import { Chip } from "@/components/atoms/Chip";
+import { AheadBehindChips } from "@/components/molecules/AheadBehindChips";
 import { Button } from "@/components/ui/button";
 import { ConflictResolutionPanel } from "@/components/organisms/ConflictResolutionPanel";
 
@@ -19,11 +19,13 @@ type Props = {
   remoteHost?: string;
   /** Called after a successful push, pull, or fetch, so a parent showing dirty/branch info elsewhere can refresh it. */
   onChanged?: () => void;
+  /** Reports every ahead/behind (re)load, so a parent can echo it in its own header. */
+  onStatusChange?: (status: GitSyncStatus | null) => void;
 };
 
 type Action = "push" | "pull" | "fetch" | "merge" | "abort" | null;
 
-export function GitSyncSection({ folder, remoteHost, onChanged }: Props) {
+export function GitSyncSection({ folder, remoteHost, onChanged, onStatusChange }: Props) {
   const [status, setStatus] = useState<GitSyncStatus | null>(null);
   const [busy, setBusy] = useState<Action>(null);
   // Set when a pull fails because the branches have diverged (offers "Merge
@@ -55,6 +57,10 @@ export function GitSyncSection({ folder, remoteHost, onChanged }: Props) {
     // depends on folder/remoteHost, which are already deps here.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [folder, remoteHost]);
+
+  useEffect(() => {
+    onStatusChange?.(status);
+  }, [status, onStatusChange]);
 
   const run = async (action: Action, fn: () => Promise<void>) => {
     if (busy) return;
@@ -116,16 +122,7 @@ export function GitSyncSection({ folder, remoteHost, onChanged }: Props) {
     <div className="flex flex-col gap-2">
       {status?.hasUpstream && (
         <div className="flex items-center gap-1">
-          {status.ahead > 0 && (
-            <Chip tone="info" variant="outline" size="2xs" className="font-mono" title={`${status.ahead} commit${status.ahead === 1 ? "" : "s"} ahead of upstream`}>
-              ↑{status.ahead}
-            </Chip>
-          )}
-          {status.behind > 0 && (
-            <Chip tone="warning" variant="outline" size="2xs" className="font-mono" title={`${status.behind} commit${status.behind === 1 ? "" : "s"} behind upstream`}>
-              ↓{status.behind}
-            </Chip>
-          )}
+          <AheadBehindChips ahead={status.ahead} behind={status.behind} />
           {status.ahead === 0 && status.behind === 0 && (
             <span className="font-mono text-micro text-subtle-foreground">Up to date with upstream</span>
           )}

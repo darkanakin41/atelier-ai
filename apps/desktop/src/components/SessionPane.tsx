@@ -1,6 +1,6 @@
 import { useDraggable, useDroppable, useDndContext } from "@dnd-kit/core";
 import { CSS } from "@dnd-kit/utilities";
-import { GripVertical, Download, X, RotateCcw, Maximize2, Minimize2, SplitSquareHorizontal, SplitSquareVertical, Bookmark, BookmarkCheck, Bell, BellOff, Pencil, StickyNote, MoreHorizontal } from "lucide-react";
+import { GripVertical, Download, X, RotateCcw, Maximize2, Minimize2, SplitSquareHorizontal, SplitSquareVertical, Bookmark, BookmarkCheck, Bell, BellOff, Pencil, StickyNote, MoreHorizontal, SquareTerminal, MessageSquare } from "lucide-react";
 import { useEffect, useMemo, useRef, memo } from "react";
 import { save } from "@tauri-apps/plugin-dialog";
 import { cn } from "@/lib/utils";
@@ -657,8 +657,8 @@ export const SessionPane = memo(function SessionPane({
         {chatCapable && (
           <PaneTabRail
             tabs={[
-              { id: "terminal", glyph: "▢", label: "Terminal" },
-              { id: "chat", glyph: "◆", label: "Chat" },
+              { id: "terminal", label: "Terminal", icon: SquareTerminal },
+              { id: "chat", label: "Chat", icon: MessageSquare },
             ]}
             activeTab={paneMode}
             onSelect={(tab) => {

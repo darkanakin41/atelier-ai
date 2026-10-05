@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { invokeList } from "@/lib/invokeList";
+import { localOrRemote } from "@/lib/workspaceIpc";
 
 export type DiffLine = {
   origin: "+" | "-" | " ";
@@ -58,4 +59,20 @@ export function commitGitChanges(folder: string, summary: string, body?: string)
 
 export function commitRemoteGitChanges(host: string, folder: string, summary: string, body?: string): Promise<void> {
   return invoke<void>("commit_remote_git_changes", { host, folder, summary, body: body ?? null });
+}
+
+export function stageAllGitChanges(folder: string, remoteHost?: string): Promise<void> {
+  const [cmd, args] = localOrRemote(remoteHost, "stage_all_git_changes", "stage_all_remote_git_changes", { folder });
+  return invoke<void>(cmd, args);
+}
+
+export function unstageAllGitChanges(folder: string, remoteHost?: string): Promise<void> {
+  const [cmd, args] = localOrRemote(remoteHost, "unstage_all_git_changes", "unstage_all_remote_git_changes", { folder });
+  return invoke<void>(cmd, args);
+}
+
+/** Restores `path` to HEAD (staged and unstaged changes alike); deletes it when HEAD doesn't track it. */
+export function discardGitFile(folder: string, path: string, remoteHost?: string): Promise<void> {
+  const [cmd, args] = localOrRemote(remoteHost, "discard_git_file", "discard_remote_git_file", { folder, path });
+  return invoke<void>(cmd, args);
 }

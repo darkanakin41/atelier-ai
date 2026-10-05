@@ -1,15 +1,14 @@
 import { useRef } from "react";
+import type { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Chip } from "@/components/atoms/Chip";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 export type PaneTab = {
   id: string;
-  glyph: string;
+  label: string;
+  icon: LucideIcon;
   badge?: number;
-  // Overrides the displayed text when it must differ from `id` (e.g. an internal id
-  // kept stable for existing state/wiring while the user-facing label changes, #336).
-  label?: string;
 };
 
 type Props = {
@@ -17,36 +16,38 @@ type Props = {
   activeTab: string;
   onSelect: (tab: string) => void;
   utility?: React.ReactNode;
-  /** Below ~260px the panel can't fit full labels — collapse to glyph-only
-   * tabs (label moves into a tooltip) instead of scrolling them off-screen. */
+  /** When the panel can't fit full labels — collapse to icon-only tabs
+   * (label moves into a tooltip) instead of scrolling them off-screen. */
   collapsed?: boolean;
 };
 
 /** Horizontal segmented tab bar across the top of a panel — active tab gets
  * a filled pill background, matching the flat active-row style used
  * elsewhere (Sidebar, WorkspaceRow). Implements the ARIA tabs pattern
- * (role="tablist"/"tab", roving tabindex, Left/Right arrow movement); each
+ * (role="tablist"/"tab", roving tabindex, Left/Right arrow movement,
+ * Home/End to the first/last tab); each
  * tab's `id` is expected to pair with a `role="tabpanel"` sharing the same
  * `pane-tab-${id}` / `pane-tabpanel-${id}` id convention. */
 export function PaneTabRail({ tabs, activeTab, onSelect, utility, collapsed }: Props) {
   const buttonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
-  function moveSelection(delta: 1 | -1) {
-    const currentIndex = tabs.findIndex((t) => t.id === activeTab);
-    const nextIndex = (currentIndex + delta + tabs.length) % tabs.length;
-    const nextId = tabs[nextIndex].id;
+  function selectIndex(index: number) {
+    const nextId = tabs[index].id;
     onSelect(nextId);
     buttonRefs.current[nextId]?.focus();
   }
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
-    if (e.key === "ArrowRight") {
-      e.preventDefault();
-      moveSelection(1);
-    } else if (e.key === "ArrowLeft") {
-      e.preventDefault();
-      moveSelection(-1);
-    }
+    const currentIndex = tabs.findIndex((t) => t.id === activeTab);
+    const targets: Record<string, number> = {
+      ArrowRight: (currentIndex + 1) % tabs.length,
+      ArrowLeft: (currentIndex - 1 + tabs.length) % tabs.length,
+      Home: 0,
+      End: tabs.length - 1,
+    };
+    if (!(e.key in targets)) return;
+    e.preventDefault();
+    selectIndex(targets[e.key]);
   }
 
   return (
@@ -57,15 +58,12 @@ export function PaneTabRail({ tabs, activeTab, onSelect, utility, collapsed }: P
       role="tablist"
       aria-label="Sections"
       onKeyDown={handleKeyDown}
-      className={cn(
-        "flex shrink-0 items-center gap-1 border-b border-border bg-muted/10 px-2 py-1.5",
-        !collapsed && "overflow-x-auto",
-      )}
+      className="flex shrink-0 flex-wrap items-center gap-1 border-b border-border bg-muted/10 px-2 py-1.5"
     >
       {tabs.map((tab) => {
         const active = tab.id === activeTab;
-        const displayLabel = tab.label ?? tab.id;
-        const collapsedLabel = tab.badge ? `${displayLabel}, ${tab.badge} changed` : displayLabel;
+        const Icon = tab.icon;
+        const collapsedLabel = tab.badge ? `${tab.label}, ${tab.badge} changed` : tab.label;
         const button = (
           <button
             key={tab.id}
@@ -81,20 +79,18 @@ export function PaneTabRail({ tabs, activeTab, onSelect, utility, collapsed }: P
             tabIndex={active ? 0 : -1}
             onClick={() => onSelect(tab.id)}
             className={cn(
-              "flex shrink-0 items-center gap-1 rounded-md px-2 py-1 font-mono text-micro tracking-[0.03em] uppercase transition-colors",
+              "flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs transition-colors",
               active
                 ? "bg-muted text-foreground"
                 : "text-muted-foreground hover:bg-surface-1 hover:text-foreground",
             )}
           >
-            <span
+            <Icon
               aria-hidden="true"
-              className="text-xs leading-none"
+              className="size-3.5 shrink-0"
               style={active ? { color: "var(--primary)" } : undefined}
-            >
-              {tab.glyph}
-            </span>
-            {!collapsed && <span className="truncate">{displayLabel}</span>}
+            />
+            {!collapsed && <span className="truncate">{tab.label}</span>}
             {!!tab.badge && (
               <Chip
                 data-testid="pane-tab-badge"

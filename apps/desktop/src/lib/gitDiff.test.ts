@@ -13,6 +13,9 @@ import {
   unstageRemoteGitFile,
   commitGitChanges,
   commitRemoteGitChanges,
+  stageAllGitChanges,
+  unstageAllGitChanges,
+  discardGitFile,
   type FileDiff,
 } from "./gitDiff";
 
@@ -116,6 +119,21 @@ describe("gitDiff", () => {
       summary: "Fix bug",
       body: "More detail",
     });
+  });
+});
+
+describe("whole-tree git actions", () => {
+  it.each([
+    ["stageAllGitChanges", () => stageAllGitChanges("/repo"), "stage_all_git_changes", { folder: "/repo" }],
+    ["stageAllGitChanges (remote)", () => stageAllGitChanges("/repo", "box1"), "stage_all_remote_git_changes", { folder: "/repo", host: "box1" }],
+    ["unstageAllGitChanges", () => unstageAllGitChanges("/repo"), "unstage_all_git_changes", { folder: "/repo" }],
+    ["unstageAllGitChanges (remote)", () => unstageAllGitChanges("/repo", "box1"), "unstage_all_remote_git_changes", { folder: "/repo", host: "box1" }],
+    ["discardGitFile", () => discardGitFile("/repo", "a.ts"), "discard_git_file", { folder: "/repo", path: "a.ts" }],
+    ["discardGitFile (remote)", () => discardGitFile("/repo", "a.ts", "box1"), "discard_remote_git_file", { folder: "/repo", path: "a.ts", host: "box1" }],
+  ] as const)("%s invokes the matching command", async (_name, call, cmd, args) => {
+    mocks.invoke.mockResolvedValue(undefined);
+    await call();
+    expect(mocks.invoke).toHaveBeenCalledWith(cmd, args);
   });
 });
 

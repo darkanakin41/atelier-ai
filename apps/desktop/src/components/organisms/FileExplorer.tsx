@@ -18,6 +18,8 @@ import { GitStatusChip } from "@/components/atoms/GitStatusChip";
 import { IconButton } from "@/components/atoms/IconButton";
 import { JetBrainsIcon } from "@/components/atoms/JetBrainsIcon";
 import { LoadingSpinner } from "@/components/atoms/LoadingSpinner";
+import { LoadingState } from "@/components/atoms/LoadingState";
+import { EmptyState } from "@/components/atoms/EmptyState";
 import { TruncatedText } from "@/components/atoms/TruncatedText";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { RowContextMenu } from "@/components/molecules/RowContextMenu";
@@ -44,6 +46,8 @@ const ITEM_HEIGHT: Record<ListItem["kind"], number> = {
   "dir-error": 24,
   "dir-empty": 24,
 };
+// The root's own empty state is a full EmptyState block, not a tree row.
+const ROOT_EMPTY_HEIGHT = 96;
 
 function absolutePath(folder: string, path: string[]): string {
   return path.length === 0 ? folder : `${folder}/${path.join("/")}`;
@@ -337,7 +341,10 @@ export function FileExplorer({
   const virtualizer = useVirtualizer({
     count: items.length,
     getScrollElement: () => parentRef.current,
-    estimateSize: (i) => ITEM_HEIGHT[items[i].kind],
+    estimateSize: (i) => {
+      const item = items[i];
+      return item.kind === "dir-empty" && item.path.length === 0 ? ROOT_EMPTY_HEIGHT : ITEM_HEIGHT[item.kind];
+    },
     getItemKey: (i) => rowKey(items[i]),
     overscan: 8,
   });
@@ -599,9 +606,7 @@ export function FileExplorer({
       </div>
 
       {rootLoading ? (
-        <div className="flex justify-center px-4 py-3">
-          <LoadingSpinner className="size-3" />
-        </div>
+        <LoadingState label="Loading files…" className="px-4" />
       ) : rootError ? (
         <AsyncStatusIndicator status="error" error={rootError} onRetry={() => fetchDir([])} subject="files" className="px-4" />
       ) : (
@@ -740,7 +745,11 @@ export function FileExplorer({
                     </Tooltip>
                   )}
 
-                  {item.kind === "dir-empty" && (
+                  {item.kind === "dir-empty" && item.path.length === 0 && (
+                    <EmptyState title={item.filtered ? "No matches." : "This folder is empty."} className="py-6" />
+                  )}
+
+                  {item.kind === "dir-empty" && item.path.length > 0 && (
                     <p
                       style={rowIndent(item.depth)}
                       className="flex h-full w-full items-center pr-4 font-mono text-micro text-subtle-foreground"

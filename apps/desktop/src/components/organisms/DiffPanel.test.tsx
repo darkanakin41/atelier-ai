@@ -69,15 +69,15 @@ describe("DiffPanel", () => {
     expect(onScopeChange).toHaveBeenCalledWith("unstaged");
   });
 
-  it("shows a loading skeleton instead of 'no changes' while the initial fetch is in flight", () => {
+  it("shows a loading state instead of 'no changes' while the initial fetch is in flight", () => {
     renderWithTooltip(<DiffPanel files={null} status="loading" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} />);
-    expect(screen.getByLabelText(/loading diff/i)).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(/loading diff/i);
     expect(screen.queryByText(/no changes/i)).not.toBeInTheDocument();
   });
 
-  it("shows a loading skeleton for the idle pre-fetch state too", () => {
+  it("shows a loading state for the idle pre-fetch state too", () => {
     renderWithTooltip(<DiffPanel files={null} status="idle" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} />);
-    expect(screen.getByLabelText(/loading diff/i)).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(/loading diff/i);
     expect(screen.queryByText(/no changes/i)).not.toBeInTheDocument();
   });
 
@@ -85,7 +85,7 @@ describe("DiffPanel", () => {
     renderWithTooltip(<DiffPanel files={null} status="error" error="not a git repository" scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} />);
     expect(screen.getByText(/couldn't load diff/i)).toBeInTheDocument();
     expect(screen.queryByText(/no changes/i)).not.toBeInTheDocument();
-    expect(screen.queryByLabelText(/loading diff/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/loading diff/i)).not.toBeInTheDocument();
   });
 
   it("shows the error reason and a Retry that refreshes", () => {
@@ -96,10 +96,10 @@ describe("DiffPanel", () => {
     expect(onRefresh).toHaveBeenCalled();
   });
 
-  it("keeps showing the error (not the loading skeleton) while a repeat fetch after a failure is in flight", () => {
+  it("keeps showing the error (not the loading state) while a repeat fetch after a failure is in flight", () => {
     renderWithTooltip(<DiffPanel files={null} status="loading" error="not a git repository" scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} refreshing />);
     expect(screen.getByText(/couldn't load diff/i)).toBeInTheDocument();
-    expect(screen.queryByLabelText(/loading diff/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/loading diff/i)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /refresh diff/i })).toBeDisabled();
   });
 
@@ -114,7 +114,7 @@ describe("DiffPanel", () => {
   it("keeps showing the existing file list while a background refetch (e.g. scope toggle) is loading", () => {
     renderWithTooltip(<DiffPanel files={files} status="loading" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} />);
     expect(screen.getByText("src/a.rs")).toBeInTheDocument();
-    expect(screen.queryByLabelText(/loading diff/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/loading diff/i)).not.toBeInTheDocument();
   });
 
   it("selecting a different file shows its hunks", () => {
@@ -515,5 +515,91 @@ describe("DiffPanel", () => {
       <DiffPanel files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} onCommit={vi.fn()} hasStagedChanges commitBoxKey="root-b" />,
     );
     expect(screen.getByPlaceholderText(/^summary$/i)).toHaveValue("");
+  });
+
+  it("hides the commit box when there are no changes and nothing staged", () => {
+    renderWithTooltip(
+      <DiffPanel files={[]} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} onCommit={vi.fn()} hasStagedChanges={false} />,
+    );
+    expect(screen.queryByPlaceholderText(/stage changes to commit/i)).not.toBeInTheDocument();
+  });
+
+  it("keeps the commit box when the current scope is empty but staged changes exist", () => {
+    renderWithTooltip(
+      <DiffPanel files={[]} status="done" error={null} scope="unstaged" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} onCommit={vi.fn()} hasStagedChanges />,
+    );
+    expect(screen.getByPlaceholderText(/^summary$/i)).toBeInTheDocument();
+  });
+
+  describe("stage all / unstage all", () => {
+    const mixed: FileDiff[] = [files[0], { ...files[1], staged: true }];
+
+    it("calls onStageAll and onUnstageAll from the file list header", () => {
+      const onStageAll = vi.fn();
+      const onUnstageAll = vi.fn();
+      renderWithTooltip(
+        <DiffPanel files={mixed} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} onStageAll={onStageAll} onUnstageAll={onUnstageAll} />,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Stage all" }));
+      fireEvent.click(screen.getByRole("button", { name: "Unstage all" }));
+      expect(onStageAll).toHaveBeenCalledTimes(1);
+      expect(onUnstageAll).toHaveBeenCalledTimes(1);
+    });
+
+    it("hides Stage all in the staged scope", () => {
+      renderWithTooltip(
+        <DiffPanel files={mixed.map((f) => ({ ...f, staged: true }))} status="done" error={null} scope="staged" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} onStageAll={vi.fn()} onUnstageAll={vi.fn()} />,
+      );
+      expect(screen.queryByRole("button", { name: "Stage all" })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Unstage all" })).toBeInTheDocument();
+    });
+
+    it("hides Unstage all when nothing listed is staged", () => {
+      renderWithTooltip(
+        <DiffPanel files={files} status="done" error={null} scope="unstaged" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} onStageAll={vi.fn()} onUnstageAll={vi.fn()} />,
+      );
+      expect(screen.getByRole("button", { name: "Stage all" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Unstage all" })).not.toBeInTheDocument();
+    });
+  });
+
+  describe("discard", () => {
+    it("asks for confirmation before calling onDiscard", async () => {
+      const onDiscard = vi.fn();
+      renderWithTooltip(
+        <DiffPanel files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} onDiscard={onDiscard} />,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Discard changes to src/a.rs" }));
+      expect(await screen.findByText("Discard changes to src/a.rs?")).toBeInTheDocument();
+      expect(onDiscard).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+      await vi.waitFor(() => expect(onDiscard).toHaveBeenCalledWith(files[0]));
+    });
+
+    it("does not discard when the confirmation is cancelled", async () => {
+      const onDiscard = vi.fn();
+      renderWithTooltip(
+        <DiffPanel files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} onDiscard={onDiscard} />,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Discard changes to src/a.rs" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+      await act(async () => {});
+      expect(onDiscard).not.toHaveBeenCalled();
+    });
+
+    it("warns that discarding a file not in the last commit deletes it", async () => {
+      renderWithTooltip(
+        <DiffPanel files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} onDiscard={vi.fn()} />,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Discard changes to src/b.rs" }));
+      expect(await screen.findByText(/discarding deletes it/i)).toBeInTheDocument();
+    });
+
+    it("offers no discard for a rename", () => {
+      renderWithTooltip(
+        <DiffPanel files={[{ path: "src/new.rs", status: "R", staged: true, hunks: [] }]} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} onDiscard={vi.fn()} />,
+      );
+      expect(screen.queryByRole("button", { name: /discard changes/i })).not.toBeInTheDocument();
+    });
   });
 });

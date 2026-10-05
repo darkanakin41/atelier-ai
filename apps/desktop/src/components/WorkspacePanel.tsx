@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { listen } from "@tauri-apps/api/event";
 import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { toast } from "sonner";
-import { Search } from "lucide-react";
+import { FolderTree, GitBranch, GitCompare, Globe, Play, Search, SlidersHorizontal, Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { parseError } from "@/lib/error";
 import { quotePathForShell, stripControlChars } from "@/lib/terminalInput";
@@ -20,6 +20,9 @@ import {
   unstageRemoteGitFile,
   commitGitChanges,
   commitRemoteGitChanges,
+  stageAllGitChanges,
+  unstageAllGitChanges,
+  discardGitFile,
   type DiffScope,
   type FileDiff,
 } from "@/lib/gitDiff";
@@ -31,6 +34,7 @@ import { ToolSection } from "@/components/molecules/ToolSection";
 import { FileExplorer } from "@/components/organisms/FileExplorer";
 import { GitPanel } from "@/components/organisms/GitPanel";
 import { ErrorBoundary } from "@/components/atoms/ErrorBoundary";
+import { EmptyState } from "@/components/atoms/EmptyState";
 import { useRecentFiles } from "@/store/recentFiles";
 import { useWorkspaceFileIndex } from "@/store/workspaceFileIndex";
 import { buildScriptInvocation } from "@/lib/buildScriptInvocation";
@@ -60,11 +64,14 @@ export type SectionState<T> = {
 
 const idle = <T,>(): SectionState<T> => ({ status: "idle", data: null, error: null });
 
-type Tab = "tools" | "files" | "git" | "skills" | "diff" | "preview";
-// Below this width there isn't room for full tab labels — PaneTabRail
-// collapses to glyph-only tabs (label moves into a tooltip) instead of
+type Tab = "run" | "config" | "files" | "git" | "skills" | "diff" | "preview";
+// Below this width there isn't room for all seven tab labels — PaneTabRail
+// collapses to icon-only tabs (label moves into a tooltip) instead of
 // scrolling them off-screen.
-const TAB_RAIL_COLLAPSE_WIDTH = 260;
+const TAB_RAIL_COLLAPSE_WIDTH = 480;
+// "tools" was split into "run" + "config" (#525); a persisted "tools" lands
+// on "run", where its scripts used to live.
+const LEGACY_TAB_IDS: Record<string, Tab> = { tools: "run" };
 /** Attrs wiring a tab section's wrapper to its PaneTabRail tab as a
  * role="tabpanel", per the `pane-tab-${id}` / `pane-tabpanel-${id}`
  * convention PaneTabRail expects. */
@@ -77,15 +84,16 @@ function tabPanelProps(id: Tab) {
 }
 
 const TABS: PaneTab[] = [
-  { id: "tools", glyph: ">" },
-  { id: "files", glyph: "/" },
-  { id: "git", glyph: "⎇" },
-  { id: "skills", glyph: "*" },
-  { id: "diff", glyph: "±" },
-  // Label overridden to "browser" (#336): the tab is an honest remote control for an
+  { id: "run", label: "Run", icon: Play },
+  { id: "config", label: "Config", icon: SlidersHorizontal },
+  { id: "files", label: "Files", icon: FolderTree },
+  { id: "git", label: "Git", icon: GitBranch },
+  { id: "skills", label: "Skills", icon: Sparkles },
+  { id: "diff", label: "Diff", icon: GitCompare },
+  // Labelled "Browser" (#336): the tab is an honest remote control for an
   // external CDP-driven browser window, not an in-app preview — the internal "preview"
   // id stays put so it doesn't cascade through every Tab/store/event usage below.
-  { id: "preview", glyph: "◎", label: "browser" },
+  { id: "preview", label: "Browser", icon: Globe },
 ];
 
 type Props = {
@@ -122,8 +130,9 @@ export function WorkspacePanel({
   // trusted blindly — a stored value that isn't a known tab id (a renamed
   // tab, or a hand-edited settings.json) would otherwise render every tab
   // section `hidden` with no way back except clicking a tab.
-  const [storedTab, setActiveTab] = useWorkspaceScopedLayoutField("panelActiveTabByWorkspace", workspaceId, "tools");
-  const activeTab = TABS.some((t) => t.id === storedTab) ? (storedTab as Tab) : "tools";
+  const [storedTab, setActiveTab] = useWorkspaceScopedLayoutField("panelActiveTabByWorkspace", workspaceId, "run");
+  const normalizedTab = LEGACY_TAB_IDS[storedTab] ?? storedTab;
+  const activeTab = TABS.some((t) => t.id === normalizedTab) ? (normalizedTab as Tab) : "run";
   const activeTabRef = useRef(activeTab);
   useEffect(() => {
     activeTabRef.current = activeTab;
@@ -184,14 +193,14 @@ export function WorkspacePanel({
   // focus-request effect is needed here (#403).
 
   // The workspace context menu's "Environment…" item bumps this to jump to
-  // the tools tab, where WorkspaceConfigPanel itself expands and enters edit
+  // the config tab, where WorkspaceConfigPanel itself expands and enters edit
   // mode (#334).
   const envEditRequest = useWorkspaces((s) => s.envEditRequest[workspaceId] ?? 0);
   const envEditRequestRef = useRef({ workspaceId, value: envEditRequest });
   useEffect(() => {
     const prev = envEditRequestRef.current;
     if (prev.workspaceId === workspaceId && envEditRequest !== prev.value) {
-      setActiveTab("tools");
+      setActiveTab("config");
     }
     envEditRequestRef.current = { workspaceId, value: envEditRequest };
   }, [workspaceId, envEditRequest, setActiveTab]);
@@ -303,6 +312,25 @@ export function WorkspacePanel({
     void fetchGitDiff().finally(() => setManualDiffRefreshing(false));
   }, [fetchGitDiff]);
 
+  const runWorkingTreeAction = useCallback(
+    (action: Promise<void>, onSuccess?: () => void) => {
+      action
+        .then(() => {
+          onSuccess?.();
+          fetchGitStatus();
+          void fetchGitDiff();
+        })
+        .catch((e) => toast.error(parseError(e)));
+    },
+    [fetchGitStatus, fetchGitDiff],
+  );
+
+  // Staging always means something is now staged, even in the "unstaged"
+  // view (whose own fetch can't report it — see the scope guard in
+  // applyIfCurrent above) — without this, staging from that view left the
+  // commit box stuck disabled until the user switched scope by hand.
+  const markStaged = useCallback(() => setHasStagedChanges(true), []);
+
   const handleToggleStage = useCallback(
     (file: FileDiff) => {
       const action = file.staged
@@ -312,20 +340,24 @@ export function WorkspacePanel({
         : remoteHost
           ? stageRemoteGitFile(remoteHost, activeRoot, file.path)
           : stageGitFile(activeRoot, file.path);
-      action
-        .then(() => {
-          // Correct regardless of the current scope: staging a file always
-          // means something is now staged, even in the "unstaged" view (whose
-          // own fetch below can't report it — see the scope guard in
-          // applyIfCurrent above) — without this, staging from that view left
-          // the commit box stuck disabled until the user switched scope by hand.
-          if (!file.staged) setHasStagedChanges(true);
-          fetchGitStatus();
-          void fetchGitDiff();
-        })
-        .catch((e) => toast.error(parseError(e)));
+      runWorkingTreeAction(action, file.staged ? undefined : markStaged);
     },
-    [activeRoot, remoteHost, fetchGitStatus, fetchGitDiff],
+    [activeRoot, remoteHost, runWorkingTreeAction, markStaged],
+  );
+
+  const handleStageAll = useCallback(
+    () => runWorkingTreeAction(stageAllGitChanges(activeRoot, remoteHost), markStaged),
+    [activeRoot, remoteHost, runWorkingTreeAction, markStaged],
+  );
+
+  const handleUnstageAll = useCallback(
+    () => runWorkingTreeAction(unstageAllGitChanges(activeRoot, remoteHost), () => setHasStagedChanges(false)),
+    [activeRoot, remoteHost, runWorkingTreeAction],
+  );
+
+  const handleDiscard = useCallback(
+    (file: FileDiff) => runWorkingTreeAction(discardGitFile(activeRoot, file.path, remoteHost)),
+    [activeRoot, remoteHost, runWorkingTreeAction],
   );
 
   const handleCommit = useCallback(
@@ -544,10 +576,6 @@ export function WorkspacePanel({
     [changedFileCount],
   );
 
-  const hasAnyItems =
-    (npmSection.data?.scripts.length ?? 0) > 0 ||
-    (makeSection.data?.length ?? 0) > 0;
-
   const bothDoneEmpty =
     npmSection.status === "done" &&
     makeSection.status === "done" &&
@@ -595,84 +623,89 @@ export function WorkspacePanel({
         </div>
       )}
 
-      {/* Tools tab */}
+      {/* Run tab — scripts, make targets and ad-hoc log panes */}
       <div
-        {...tabPanelProps("tools")}
-        className={cn("flex flex-col overflow-hidden", activeTab === "tools" ? "flex-1" : "hidden")}
+        {...tabPanelProps("run")}
+        className={cn("flex min-h-0 flex-col overflow-hidden", activeTab === "run" ? "flex-1" : "hidden")}
       >
-        {hasAnyItems && (
-          <div className="shrink-0 px-3 pb-1 pt-2">
-            <div className="flex items-center gap-1.5 rounded-md border border-border bg-muted/20 px-2 py-1">
-              <Search className="size-2.5 shrink-0 text-subtle-foreground" />
-              <input
-                id="tools-filter"
-                aria-label="Filter tools"
-                type="text"
-                value={filter}
-                onChange={(e) => setFilter(e.target.value)}
-                placeholder="Filter…"
-                className="min-w-0 flex-1 bg-transparent font-mono text-micro text-foreground outline-none placeholder:text-subtle-foreground"
-              />
-            </div>
-          </div>
-        )}
-        <div className="flex-1 overflow-y-auto">
-          <div className="flex flex-col gap-2 px-2 pt-2">
-            <AccountPicker workspaceId={workspaceId} remoteHost={remoteHost} accountId={accountId} />
-            <WorkspaceConfigPanel
-              workspaceId={workspaceId}
-              folder={folder}
-              remoteHost={remoteHost}
-              onRun={(name, invocation) => runInvocation(name, invocation, onRunScript, folder)}
+        <div className="shrink-0 px-3 pb-1 pt-2">
+          <div className="flex items-center gap-1.5 rounded-md border border-border bg-muted/20 px-2 py-1">
+            <Search className="size-2.5 shrink-0 text-subtle-foreground" />
+            <input
+              id="tools-filter"
+              aria-label="Filter scripts"
+              type="text"
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+              placeholder="Filter…"
+              className="min-w-0 flex-1 bg-transparent font-mono text-micro text-foreground outline-none placeholder:text-subtle-foreground"
             />
+          </div>
+        </div>
+        <div className="flex-1 overflow-y-auto">
+          <div className="flex flex-col gap-2 px-2 py-2">
+            {bothDoneEmpty ? (
+              <EmptyState title={filter ? "No matches." : "No scripts or make targets found."} />
+            ) : (
+              <>
+                <ToolSection
+                  label={`${npmSection.data?.package_manager ?? "npm"} scripts`}
+                  status={npmSection.status}
+                  error={npmSection.error}
+                  collapsed={collapsedGroups.has("npm") && !filter}
+                  isEmpty={filteredScripts.length === 0}
+                  emptyLabel={filter ? "No matches." : "No scripts."}
+                  onToggle={() => handleToggleSection("npm")}
+                  onRetry={fetchNpm}
+                >
+                  {filteredScripts.map((script) => (
+                    <ToolItem
+                      key={script.name}
+                      label={script.name}
+                      title={script.command}
+                      onClick={() => handleRun("npm", script.name)}
+                    />
+                  ))}
+                </ToolSection>
+
+                <ToolSection
+                  label="make targets"
+                  status={makeSection.status}
+                  error={makeSection.error}
+                  collapsed={collapsedGroups.has("make") && !filter}
+                  isEmpty={filteredTargets.length === 0}
+                  emptyLabel={filter ? "No matches." : "No targets."}
+                  onToggle={() => handleToggleSection("make")}
+                  onRetry={fetchMake}
+                >
+                  {filteredTargets.map((target) => (
+                    <ToolItem
+                      key={target}
+                      label={target}
+                      onClick={() => handleRun("make", target)}
+                    />
+                  ))}
+                </ToolSection>
+              </>
+            )}
             <AddLogPaneField onAdd={handleAddLog} />
           </div>
-          {bothDoneEmpty ? (
-            <p className="px-4 py-3 font-mono text-micro text-subtle-foreground">
-              {filter ? "No matches." : "No tools found."}
-            </p>
-          ) : (
-            <div className="flex flex-col gap-2 px-2 pt-2">
-              <ToolSection
-                label={`${npmSection.data?.package_manager ?? "npm"} scripts`}
-                status={npmSection.status}
-                error={npmSection.error}
-                collapsed={collapsedGroups.has("npm") && !filter}
-                isEmpty={filteredScripts.length === 0}
-                emptyLabel={filter ? "No matches." : "No scripts."}
-                onToggle={() => handleToggleSection("npm")}
-                onRetry={fetchNpm}
-              >
-                {filteredScripts.map((script) => (
-                  <ToolItem
-                    key={script.name}
-                    label={script.name}
-                    title={script.command}
-                    onClick={() => handleRun("npm", script.name)}
-                  />
-                ))}
-              </ToolSection>
+        </div>
+      </div>
 
-              <ToolSection
-                label="make targets"
-                status={makeSection.status}
-                error={makeSection.error}
-                collapsed={collapsedGroups.has("make") && !filter}
-                isEmpty={filteredTargets.length === 0}
-                emptyLabel={filter ? "No matches." : "No targets."}
-                onToggle={() => handleToggleSection("make")}
-                onRetry={fetchMake}
-              >
-                {filteredTargets.map((target) => (
-                  <ToolItem
-                    key={target}
-                    label={target}
-                    onClick={() => handleRun("make", target)}
-                  />
-                ))}
-              </ToolSection>
-            </div>
-          )}
+      {/* Config tab — account, workspace env, setup/run commands */}
+      <div
+        {...tabPanelProps("config")}
+        className={cn("flex min-h-0 flex-1 flex-col overflow-y-auto", activeTab !== "config" && "hidden")}
+      >
+        <div className="flex flex-col gap-2 px-2 py-2">
+          <AccountPicker workspaceId={workspaceId} remoteHost={remoteHost} accountId={accountId} />
+          <WorkspaceConfigPanel
+            workspaceId={workspaceId}
+            folder={folder}
+            remoteHost={remoteHost}
+            onRun={(name, invocation) => runInvocation(name, invocation, onRunScript, folder)}
+          />
         </div>
       </div>
 
@@ -765,6 +798,9 @@ export function WorkspacePanel({
           onOpenFile={openFileFromDiff}
           selectRequest={diffSelectRequest}
           onToggleStage={handleToggleStage}
+          onStageAll={handleStageAll}
+          onUnstageAll={handleUnstageAll}
+          onDiscard={handleDiscard}
           hasStagedChanges={hasStagedChanges}
           onCommit={handleCommit}
           commitBoxKey={`${activeRoot}:${remoteHost ?? ""}`}

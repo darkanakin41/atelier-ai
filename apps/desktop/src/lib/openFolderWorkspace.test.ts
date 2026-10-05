@@ -13,7 +13,7 @@ vi.mock("@/store/projects", () => ({
   useProjects: { getState: () => ({ addFolder: mockAddFolder }) },
 }));
 
-import { openFolderAsWorkspace, openFoldersAsWorkspaces, extractDroppedFolderPaths, OpenFoldersError } from "./openFolderWorkspace";
+import { openFolderAsWorkspace, openFoldersAsWorkspaces, extractDroppedFolderPaths, OpenFoldersError, createWorktreeWorkspace } from "./openFolderWorkspace";
 
 describe("openFolderAsWorkspace", () => {
   const createWorkspace = vi.fn(() => Promise.resolve("new-id"));
@@ -182,5 +182,30 @@ describe("extractDroppedFolderPaths", () => {
 
   it("skips items with no items list at all (dataTransfer.items undefined)", () => {
     expect(extractDroppedFolderPaths({} as unknown as DataTransfer)).toEqual([]);
+  });
+});
+
+describe("createWorktreeWorkspace", () => {
+  const project = { id: "p1", host: "box", defaultAgentId: "claude" as const };
+
+  it("adds the worktree to the project and creates a workspace named after its branch", async () => {
+    const addFolder = vi.fn(() => Promise.resolve());
+    const createWorkspace = vi.fn(() => Promise.resolve("ws-wt"));
+    const id = await createWorktreeWorkspace(project, { path: "/repo-wt", branch: "feature/x" }, addFolder, createWorkspace);
+    expect(id).toBe("ws-wt");
+    expect(addFolder).toHaveBeenCalledWith("p1", "/repo-wt");
+    expect(createWorkspace).toHaveBeenCalledWith({
+      name: "feature/x",
+      folder: "/repo-wt",
+      agentId: "claude",
+      remoteHost: "box",
+      projectId: "p1",
+    });
+  });
+
+  it("falls back to the folder name for a detached worktree", async () => {
+    const createWorkspace = vi.fn(() => Promise.resolve("ws-wt"));
+    await createWorktreeWorkspace(project, { path: "/work/repo-detached", branch: null }, vi.fn(() => Promise.resolve()), createWorkspace);
+    expect(createWorkspace).toHaveBeenCalledWith(expect.objectContaining({ name: "repo-detached" }));
   });
 });

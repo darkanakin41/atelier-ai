@@ -94,13 +94,13 @@ describe("FileExplorer", () => {
   it("treats a null directory listing as empty instead of crashing", async () => {
     mockInvoke.mockResolvedValue(null);
     render(<FileExplorer {...DEFAULT_PROPS} />);
-    await waitFor(() => expect(screen.getByText("Empty.")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("This folder is empty.")).toBeInTheDocument());
   });
 
   it("shows the empty state when there are no entries and no recents", async () => {
     mockInvoke.mockResolvedValue([]);
     render(<FileExplorer {...DEFAULT_PROPS} />);
-    await waitFor(() => expect(screen.getByText("Empty.")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("This folder is empty.")).toBeInTheDocument());
   });
 
   it("assembles items with recents header/separator ahead of dirs and files", async () => {
@@ -314,7 +314,7 @@ describe("FileExplorer", () => {
       // fetchDir closure and pollute the new folder's cache under the same
       // relative-path key.
       rerender(<FileExplorer {...DEFAULT_PROPS} folder="/home/other/project" />);
-      await waitFor(() => expect(screen.getByText("Empty.")).toBeInTheDocument());
+      await waitFor(() => expect(screen.getByText("This folder is empty.")).toBeInTheDocument());
       mockInvoke.mockClear();
 
       await new Promise((resolve) => setTimeout(resolve, 400));
