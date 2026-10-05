@@ -57,6 +57,37 @@ describe("GitPanel", () => {
     expect(screen.getAllByTitle("1 commit behind upstream")).toHaveLength(2);
   });
 
+  it("shows ahead/behind in the header even while the Sync section is collapsed", async () => {
+    useSettings.setState({
+      layout: { ...useSettings.getState().layout, gitPanelSectionsCollapsedByWorkspace: { "ws-1": { sync: true } } },
+    });
+    mockInvokeByCommand({
+      read_git_repo_info: A_REPO,
+      list_git_branches: [],
+      read_git_sync_status: { hasUpstream: true, ahead: 2, behind: 0 },
+    });
+    render(<GitPanel folder="/home/user/project" workspaceId="ws-1" />);
+    await waitFor(() => expect(screen.getByTitle("2 commits ahead of upstream")).toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: "Push" })).not.toBeInTheDocument();
+  });
+
+  it("re-reads repo info and ahead/behind when the parent bumps refreshToken", async () => {
+    let ahead = 0;
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "read_git_repo_info") return Promise.resolve(A_REPO);
+      if (cmd === "read_git_sync_status") return Promise.resolve({ hasUpstream: true, ahead, behind: 0 });
+      return Promise.resolve([]);
+    });
+    const { rerender } = render(<GitPanel folder="/home/user/project" workspaceId="ws-1" refreshToken={0} />);
+    await waitFor(() => expect(screen.getByText("Up to date with upstream")).toBeInTheDocument());
+
+    ahead = 1;
+    rerender(<GitPanel folder="/home/user/project" workspaceId="ws-1" refreshToken={1} />);
+
+    await waitFor(() => expect(screen.getAllByTitle("1 commit ahead of upstream")).toHaveLength(2));
+    expect(mockInvoke.mock.calls.filter(([cmd]) => cmd === "read_git_repo_info")).toHaveLength(2);
+  });
+
   it("shows no ahead/behind chips in the header without an upstream", async () => {
     mockInvokeByCommand({
       read_git_repo_info: A_REPO,
@@ -95,7 +126,11 @@ describe("GitPanel", () => {
   });
 
   it("retries the repo check from the error state via the Retry action", async () => {
-    mockInvoke.mockRejectedValueOnce(new Error("boom")).mockResolvedValueOnce(A_REPO).mockResolvedValue([]);
+    let repoInfoCalls = 0;
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd !== "read_git_repo_info") return Promise.resolve([]);
+      return ++repoInfoCalls === 1 ? Promise.reject(new Error("boom")) : Promise.resolve(A_REPO);
+    });
     renderWithTooltip(<GitPanel folder="/home/user/project" workspaceId="ws-1" />);
     await waitFor(() => expect(screen.getByText(/Couldn't load/)).toBeInTheDocument());
 

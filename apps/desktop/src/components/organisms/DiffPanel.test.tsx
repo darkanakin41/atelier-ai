@@ -561,6 +561,14 @@ describe("DiffPanel", () => {
       expect(screen.getByRole("button", { name: "Stage all" })).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Unstage all" })).not.toBeInTheDocument();
     });
+
+    it("hides Stage all in the 'all' scope when every listed file is already staged", () => {
+      renderWithTooltip(
+        <DiffPanel files={mixed.map((f) => ({ ...f, staged: true }))} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} onStageAll={vi.fn()} onUnstageAll={vi.fn()} />,
+      );
+      expect(screen.queryByRole("button", { name: "Stage all" })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Unstage all" })).toBeInTheDocument();
+    });
   });
 
   describe("discard", () => {

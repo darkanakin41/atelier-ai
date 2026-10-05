@@ -4,7 +4,7 @@ import { parseError } from "@/lib/error";
 import type { GitWorktreeInfo } from "@/lib/gitRepoInfo";
 import { createGitWorktree, removeGitWorktree } from "@/lib/gitWorktrees";
 import { createWorktreeWorkspace } from "@/lib/openFolderWorkspace";
-import { deriveWorktreePath } from "@/lib/worktreePath";
+import { deriveWorktreePath, isSameFolderPath } from "@/lib/worktreePath";
 import { useConfirm } from "@/lib/useConfirm";
 import { SCROLLABLE_LIST } from "@/lib/consoleStyles";
 import { cn } from "@/lib/utils";
@@ -74,20 +74,23 @@ export function GitWorktreeList({ folder, remoteHost, workspaceId, worktrees, on
   // stacking up duplicates; otherwise the worktree joins this workspace's
   // project and gets a fresh workspace with a session started in it.
   const handleOpenAsWorkspace = async (worktree: GitWorktreeInfo) => {
-    const workspaces = useWorkspaces.getState();
-    const existing = workspaces.workspaces.find((w) => w.folder === worktree.path && w.remoteHost === remoteHost);
-    if (existing) {
-      workspaces.open(existing.id);
-      return;
-    }
-    const projectId = workspaces.workspaces.find((w) => w.id === workspaceId)?.projectId;
-    const project = useProjects.getState().projects.find((p) => p.id === projectId);
-    if (!project) {
-      toast.error("Couldn't find this workspace's project");
-      return;
-    }
+    if (opening !== null) return;
     setOpening(worktree.path);
     try {
+      const workspaces = useWorkspaces.getState();
+      const existing = workspaces.workspaces.find(
+        (w) => isSameFolderPath(w.folder, worktree.path) && w.remoteHost === remoteHost,
+      );
+      if (existing) {
+        workspaces.open(existing.id);
+        return;
+      }
+      const projectId = workspaces.workspaces.find((w) => w.id === workspaceId)?.projectId;
+      const project = useProjects.getState().projects.find((p) => p.id === projectId);
+      if (!project) {
+        toast.error("Couldn't find this workspace's project");
+        return;
+      }
       const id = await createWorktreeWorkspace(project, worktree, useProjects.getState().addFolder, workspaces.create);
       workspaces.open(id);
       workspaces.addSession(id);

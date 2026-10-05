@@ -208,4 +208,17 @@ describe("createWorktreeWorkspace", () => {
     await createWorktreeWorkspace(project, { path: "/work/repo-detached", branch: null }, vi.fn(() => Promise.resolve()), createWorkspace);
     expect(createWorkspace).toHaveBeenCalledWith(expect.objectContaining({ name: "repo-detached" }));
   });
+
+  it("creates a local workspace (no remoteHost) for a project without a host", async () => {
+    const createWorkspace = vi.fn(() => Promise.resolve("ws-wt"));
+    await createWorktreeWorkspace({ id: "p2", defaultAgentId: "claude" }, { path: "/repo-wt", branch: "b" }, vi.fn(() => Promise.resolve()), createWorkspace);
+    expect(createWorkspace).toHaveBeenCalledWith(expect.objectContaining({ remoteHost: undefined, projectId: "p2" }));
+  });
+
+  it("rejects without creating a workspace when adding the folder to the project fails", async () => {
+    const createWorkspace = vi.fn(() => Promise.resolve("ws-wt"));
+    const addFolder = vi.fn(() => Promise.reject(new Error("store write failed")));
+    await expect(createWorktreeWorkspace(project, { path: "/repo-wt", branch: "b" }, addFolder, createWorkspace)).rejects.toThrow("store write failed");
+    expect(createWorkspace).not.toHaveBeenCalled();
+  });
 });

@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { GitBranch } from "lucide-react";
 import { readGitRepoInfo, type GitRepoInfo } from "@/lib/gitRepoInfo";
-import type { GitSyncStatus } from "@/lib/gitSync";
 import { Chip } from "@/components/atoms/Chip";
 import { ConsoleCardHeader } from "@/components/atoms/ConsoleCardHeader";
 import { EmptyState } from "@/components/atoms/EmptyState";
@@ -15,12 +14,15 @@ import { GitRebaseSection } from "@/components/organisms/GitRebaseSection";
 import { GitStashList } from "@/components/organisms/GitStashList";
 import { GitSyncSection } from "@/components/organisms/GitSyncSection";
 import { GitWorktreeList } from "@/components/organisms/GitWorktreeList";
+import { useGitSyncStatus } from "@/lib/useGitSyncStatus";
 import { useWorkspaceScopedLayoutField } from "@/lib/useWorkspaceScopedLayoutField";
 
 type Props = {
   folder: string;
   remoteHost?: string;
   workspaceId: string;
+  /** Bumped by the parent after a change made outside this panel (e.g. a commit from the Diff tab). */
+  refreshToken?: number;
 };
 
 type GitSectionId = "sync" | "branches" | "commits" | "graph" | "rebase" | "stash" | "worktrees";
@@ -40,12 +42,10 @@ const GIT_PANEL_SECTIONS_DEFAULT_COLLAPSED: Record<GitSectionId, boolean> = {
 
 const EMPTY_COLLAPSED_SECTIONS: Partial<Record<GitSectionId, boolean>> = {};
 
-export function GitPanel({ folder, remoteHost, workspaceId }: Props) {
+export function GitPanel({ folder, remoteHost, workspaceId, refreshToken }: Props) {
   const [info, setInfo] = useState<GitRepoInfo | null>(null);
   const [error, setError] = useState<unknown>(null);
-  // Reported up by GitSyncSection (the only fetcher of it) once that section
-  // has mounted, so the header can show ahead/behind without a second fetch.
-  const [syncStatus, setSyncStatus] = useState<GitSyncStatus | null>(null);
+  const { status: syncStatus, reload: reloadSyncStatus } = useGitSyncStatus(folder, remoteHost);
   const [collapsedSections, setCollapsedSections] = useWorkspaceScopedLayoutField(
     "gitPanelSectionsCollapsedByWorkspace",
     workspaceId,
@@ -66,7 +66,7 @@ export function GitPanel({ folder, remoteHost, workspaceId }: Props) {
   // change) so a child that depends on this identity for correctness — e.g.
   // GitRebaseSection's Continue handler — doesn't get an extra unwanted
   // identity churn every time this component re-renders.
-  const refresh = useCallback(() => {
+  const refreshInfo = useCallback(() => {
     readGitRepoInfo(folder, remoteHost)
       .then((result) => {
         setInfo(result);
@@ -75,10 +75,21 @@ export function GitPanel({ folder, remoteHost, workspaceId }: Props) {
       .catch(setError);
   }, [folder, remoteHost]);
 
+  const refresh = useCallback(() => {
+    refreshInfo();
+    void reloadSyncStatus();
+  }, [refreshInfo, reloadSyncStatus]);
+
+  const lastRefreshTokenRef = useRef(refreshToken);
+  useEffect(() => {
+    if (lastRefreshTokenRef.current === refreshToken) return;
+    lastRefreshTokenRef.current = refreshToken;
+    refresh();
+  }, [refreshToken, refresh]);
+
   useEffect(() => {
     setInfo(null);
     setError(null);
-    setSyncStatus(null);
     let cancelled = false;
     readGitRepoInfo(folder, remoteHost)
       .then((result) => {
@@ -146,7 +157,7 @@ export function GitPanel({ folder, remoteHost, workspaceId }: Props) {
       </ConsoleCardHeader>
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 py-2">
         <CollapsibleSection title="Sync" {...sectionProps("sync")}>
-          <GitSyncSection folder={folder} remoteHost={remoteHost} onChanged={refresh} onStatusChange={setSyncStatus} />
+          <GitSyncSection folder={folder} remoteHost={remoteHost} onChanged={refreshInfo} status={syncStatus} onReloadStatus={reloadSyncStatus} />
         </CollapsibleSection>
         <CollapsibleSection title="Branches" {...sectionProps("branches")}>
           <GitBranchList folder={folder} remoteHost={remoteHost} onCheckedOut={refresh} />

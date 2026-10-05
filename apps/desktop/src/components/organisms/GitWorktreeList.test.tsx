@@ -181,6 +181,27 @@ describe("GitWorktreeList", () => {
       expect(mockWorkspacesState.create).not.toHaveBeenCalled();
     });
 
+    it("matches an existing workspace whose folder uses backslashes and a trailing separator", async () => {
+      mockWorkspacesState.workspaces.push({ id: "ws-win", folder: "C:\\code\\repo-wt\\", projectId: "p1" });
+      renderList({ worktrees: [{ path: "C:/code/repo-wt", branch: "feature", isMain: false }] });
+      await userEvent.click(screen.getByRole("button", { name: "Open C:/code/repo-wt as workspace" }));
+      expect(mockWorkspacesState.open).toHaveBeenCalledWith("ws-win");
+      expect(mockWorkspacesState.create).not.toHaveBeenCalled();
+    });
+
+    it("creates only one workspace when Open is clicked again while the first open is in flight", async () => {
+      let finishAddFolder: () => void = () => {};
+      mockProjectsState.addFolder.mockImplementationOnce(() => new Promise<void>((resolve) => (finishAddFolder = resolve)));
+      renderList();
+      const open = screen.getByRole("button", { name: "Open /repo-wt-a as workspace" });
+      await userEvent.click(open);
+      await userEvent.click(open);
+      expect(mockProjectsState.addFolder).toHaveBeenCalledTimes(1);
+
+      finishAddFolder();
+      await waitFor(() => expect(mockWorkspacesState.create).toHaveBeenCalledTimes(1));
+    });
+
     it("does not reuse a workspace on the same path but another host", async () => {
       mockWorkspacesState.workspaces.push({ id: "ws-remote", folder: "/repo-wt-a", remoteHost: "box", projectId: "p1" });
       renderList();

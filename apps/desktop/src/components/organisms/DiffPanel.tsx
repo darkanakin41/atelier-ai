@@ -142,7 +142,7 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
   // skeleton — while `status` itself is free to go back to "loading" and disable
   // the refresh button for the duration of the retry.
   const hasError = files === null && error !== null;
-  const canStageAll = onStageAll && scope !== "staged" && list.length > 0;
+  const canStageAll = onStageAll && scope !== "staged" && list.some((f) => !f.staged);
   const canUnstageAll = onUnstageAll && scope !== "unstaged" && list.some((f) => f.staged);
 
   const handleDiscard = async (file: FileDiff) => {

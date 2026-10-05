@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 import { isDivergedPullError, parseError } from "@/lib/error";
 import {
@@ -7,7 +7,6 @@ import {
   mergeGitBranch,
   pullGitBranch,
   pushGitBranch,
-  readGitSyncStatus,
   type GitSyncStatus,
 } from "@/lib/gitSync";
 import { AheadBehindChips } from "@/components/molecules/AheadBehindChips";
@@ -19,62 +18,33 @@ type Props = {
   remoteHost?: string;
   /** Called after a successful push, pull, or fetch, so a parent showing dirty/branch info elsewhere can refresh it. */
   onChanged?: () => void;
-  /** Reports every ahead/behind (re)load, so a parent can echo it in its own header. */
-  onStatusChange?: (status: GitSyncStatus | null) => void;
+  /** Ahead/behind counts, owned by the parent (see useGitSyncStatus) so its header can show them too. */
+  status: GitSyncStatus | null;
+  onReloadStatus: () => Promise<void>;
 };
 
 type Action = "push" | "pull" | "fetch" | "merge" | "abort" | null;
 
-export function GitSyncSection({ folder, remoteHost, onChanged, onStatusChange }: Props) {
-  const [status, setStatus] = useState<GitSyncStatus | null>(null);
+export function GitSyncSection({ folder, remoteHost, onChanged, status, onReloadStatus }: Props) {
   const [busy, setBusy] = useState<Action>(null);
   // Set when a pull fails because the branches have diverged (offers "Merge
   // & resolve conflicts"), and while that merge's conflicts are being worked
   // through in the shared ConflictResolutionPanel.
   const [diverged, setDiverged] = useState(false);
   const [resolvingConflicts, setResolvingConflicts] = useState(false);
-  // Bumped on every folder/remoteHost change — an in-flight push/pull/fetch's
-  // post-action refresh checks against this before writing state, so it
-  // can't land another workspace's ahead/behind counts if the panel switches
-  // folders while the action is still running.
-  const requestIdRef = useRef(0);
-
-  const loadStatus = (requestId: number) => {
-    return readGitSyncStatus(folder, remoteHost)
-      .then((result) => {
-        if (requestIdRef.current === requestId) setStatus(result);
-      })
-      .catch(() => {
-        if (requestIdRef.current === requestId) setStatus(null);
-      });
-  };
-
-  useEffect(() => {
-    const requestId = ++requestIdRef.current;
-    setStatus(null);
-    loadStatus(requestId);
-    // loadStatus intentionally omitted: it's redefined every render but only
-    // depends on folder/remoteHost, which are already deps here.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [folder, remoteHost]);
-
-  useEffect(() => {
-    onStatusChange?.(status);
-  }, [status, onStatusChange]);
 
   const run = async (action: Action, fn: () => Promise<void>) => {
     if (busy) return;
     setBusy(action);
-    const requestId = requestIdRef.current;
     try {
       await fn();
       setDiverged(false);
-      await loadStatus(requestId);
+      await onReloadStatus();
       onChanged?.();
     } catch (err) {
       if (action === "pull" && isDivergedPullError(err)) setDiverged(true);
       toast.error(parseError(err));
-      await loadStatus(requestId);
+      await onReloadStatus();
     } finally {
       setBusy(null);
     }
@@ -96,7 +66,7 @@ export function GitSyncSection({ folder, remoteHost, onChanged, onStatusChange }
 
   const handleConflictsResolved = () => {
     setResolvingConflicts(false);
-    loadStatus(requestIdRef.current);
+    void onReloadStatus();
     onChanged?.();
   };
 
@@ -110,7 +80,7 @@ export function GitSyncSection({ folder, remoteHost, onChanged, onStatusChange }
       // "Merge & resolve conflicts" action was offered for — restore that
       // banner rather than requiring another failed Pull to bring it back.
       setDiverged(true);
-      await loadStatus(requestIdRef.current);
+      await onReloadStatus();
     } catch (err) {
       toast.error(parseError(err));
     } finally {

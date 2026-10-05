@@ -214,6 +214,7 @@ export function WorkspacePanel({
   const [diffUpdatedAt, setDiffUpdatedAt] = useState<number | null>(null);
   const [diffSelectRequest, setDiffSelectRequest] = useState<{ path: string; token: number } | null>(null);
   const [hasStagedChanges, setHasStagedChanges] = useState(false);
+  const [gitPanelRefreshToken, setGitPanelRefreshToken] = useState(0);
 
   const jumpToDiff = useCallback((path: string) => {
     // Reset to "all" so the requested file — which may only be staged,
@@ -331,6 +332,15 @@ export function WorkspacePanel({
   // commit box stuck disabled until the user switched scope by hand.
   const markStaged = useCallback(() => setHasStagedChanges(true), []);
 
+  // Unstaging or discarding may leave nothing staged; the follow-up fetch
+  // settles that for "all"/"staged", but the "unstaged" view needs its own
+  // look at the index.
+  const refreshStagedState = useCallback(() => {
+    if (diffScope !== "unstaged") return;
+    const fetcher = remoteHost ? readRemoteGitDiff(remoteHost, activeRoot, "staged") : readGitDiff(activeRoot, "staged");
+    fetcher.then((files) => setHasStagedChanges(files.length > 0)).catch(() => {});
+  }, [activeRoot, remoteHost, diffScope]);
+
   const handleToggleStage = useCallback(
     (file: FileDiff) => {
       const action = file.staged
@@ -340,9 +350,9 @@ export function WorkspacePanel({
         : remoteHost
           ? stageRemoteGitFile(remoteHost, activeRoot, file.path)
           : stageGitFile(activeRoot, file.path);
-      runWorkingTreeAction(action, file.staged ? undefined : markStaged);
+      runWorkingTreeAction(action, file.staged ? refreshStagedState : markStaged);
     },
-    [activeRoot, remoteHost, runWorkingTreeAction, markStaged],
+    [activeRoot, remoteHost, runWorkingTreeAction, markStaged, refreshStagedState],
   );
 
   const handleStageAll = useCallback(
@@ -356,8 +366,8 @@ export function WorkspacePanel({
   );
 
   const handleDiscard = useCallback(
-    (file: FileDiff) => runWorkingTreeAction(discardGitFile(activeRoot, file.path, remoteHost)),
-    [activeRoot, remoteHost, runWorkingTreeAction],
+    (file: FileDiff) => runWorkingTreeAction(discardGitFile(activeRoot, file.path, remoteHost), refreshStagedState),
+    [activeRoot, remoteHost, runWorkingTreeAction, refreshStagedState],
   );
 
   const handleCommit = useCallback(
@@ -368,6 +378,7 @@ export function WorkspacePanel({
       return action
         .then(() => {
           setHasStagedChanges(false);
+          setGitPanelRefreshToken((t) => t + 1);
           fetchGitStatus();
           void fetchGitDiff();
         })
@@ -743,6 +754,7 @@ export function WorkspacePanel({
             folder={activeRoot}
             remoteHost={remoteHost}
             workspaceId={workspaceId}
+            refreshToken={gitPanelRefreshToken}
           />
         </ErrorBoundary>
       </div>

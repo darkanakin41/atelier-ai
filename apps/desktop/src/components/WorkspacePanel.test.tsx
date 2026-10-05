@@ -232,6 +232,9 @@ const {
   mockUnstageRemoteGitFile,
   mockCommitGitChanges,
   mockCommitRemoteGitChanges,
+  mockStageAllGitChanges,
+  mockUnstageAllGitChanges,
+  mockDiscardGitFile,
 } = vi.hoisted(() => ({
   mockReadGitDiff: vi.fn().mockResolvedValue([]),
   mockReadRemoteGitDiff: vi.fn().mockResolvedValue([]),
@@ -241,6 +244,9 @@ const {
   mockUnstageRemoteGitFile: vi.fn().mockResolvedValue(undefined),
   mockCommitGitChanges: vi.fn().mockResolvedValue(undefined),
   mockCommitRemoteGitChanges: vi.fn().mockResolvedValue(undefined),
+  mockStageAllGitChanges: vi.fn().mockResolvedValue(undefined),
+  mockUnstageAllGitChanges: vi.fn().mockResolvedValue(undefined),
+  mockDiscardGitFile: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock("@/lib/gitDiff", async (importOriginal) => {
@@ -255,6 +261,9 @@ vi.mock("@/lib/gitDiff", async (importOriginal) => {
     unstageRemoteGitFile: mockUnstageRemoteGitFile,
     commitGitChanges: mockCommitGitChanges,
     commitRemoteGitChanges: mockCommitRemoteGitChanges,
+    stageAllGitChanges: mockStageAllGitChanges,
+    unstageAllGitChanges: mockUnstageAllGitChanges,
+    discardGitFile: mockDiscardGitFile,
   };
 });
 
@@ -306,6 +315,10 @@ beforeEach(() => {
   mockCommitGitChanges.mockResolvedValue(undefined);
   mockCommitRemoteGitChanges.mockReset();
   mockCommitRemoteGitChanges.mockResolvedValue(undefined);
+  for (const m of [mockStageAllGitChanges, mockUnstageAllGitChanges, mockDiscardGitFile]) {
+    m.mockReset();
+    m.mockResolvedValue(undefined);
+  }
   mockToastError.mockClear();
   mockOpenPreviewPane.mockClear();
   mockPreviewUrls.current = {};
@@ -1320,6 +1333,130 @@ describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
     });
 
     expect(screen.getByPlaceholderText(/^summary$/i)).not.toBeDisabled();
+  });
+
+  describe("working-tree actions", () => {
+    const flush = () =>
+      act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+    async function openDiff(propsOverride: Partial<React.ComponentProps<typeof WorkspacePanel>> = {}) {
+      renderPanel(propsOverride);
+      fireEvent.click(screen.getByRole("tab", { name: /^diff$/i }));
+      await flush();
+    }
+
+    async function confirmDiscard(path: string) {
+      fireEvent.click(screen.getByRole("button", { name: `Discard changes to ${path}` }));
+      fireEvent.click(await screen.findByRole("button", { name: "Discard" }));
+      await flush();
+    }
+
+    it("stages everything via Stage all, enables the commit box, and refreshes status and diff", async () => {
+      mockReadGitDiff.mockResolvedValue([{ path: "src/a.rs", status: "M", hunks: [], staged: false }]);
+      await openDiff();
+      fireEvent.click(screen.getByRole("button", { name: "Unstaged" }));
+      await flush();
+      expect(screen.getByPlaceholderText(/stage changes to commit/i)).toBeDisabled();
+      mockReadGitDiff.mockClear();
+      mockInvoke.mockClear();
+
+      fireEvent.click(screen.getByRole("button", { name: "Stage all" }));
+      await flush();
+
+      expect(mockStageAllGitChanges).toHaveBeenCalledWith("/home/user/project", undefined);
+      expect(screen.getByPlaceholderText(/^summary$/i)).not.toBeDisabled();
+      expect(mockReadGitDiff).toHaveBeenCalledWith("/home/user/project", "unstaged");
+      expect(mockInvoke).toHaveBeenCalledWith("read_git_status", { folder: "/home/user/project" });
+    });
+
+    it("forwards remoteHost to Stage all on a remote workspace", async () => {
+      mockReadRemoteGitDiff.mockResolvedValue([{ path: "src/a.rs", status: "M", hunks: [], staged: false }]);
+      await openDiff({ remoteHost: "myserver" });
+
+      fireEvent.click(screen.getByRole("button", { name: "Stage all" }));
+      await flush();
+
+      expect(mockStageAllGitChanges).toHaveBeenCalledWith("/home/user/project", "myserver");
+    });
+
+    it("unstages everything via Unstage all and disables the commit box", async () => {
+      mockReadGitDiff.mockResolvedValueOnce([{ path: "src/a.rs", status: "M", hunks: [], staged: true }]);
+      await openDiff();
+      expect(screen.getByPlaceholderText(/^summary$/i)).not.toBeDisabled();
+      mockReadGitDiff.mockClear();
+      mockReadGitDiff.mockReturnValue(new Promise(() => {}));
+
+      fireEvent.click(screen.getByRole("button", { name: "Unstage all" }));
+      await flush();
+
+      expect(mockUnstageAllGitChanges).toHaveBeenCalledWith("/home/user/project", undefined);
+      expect(screen.getByPlaceholderText(/stage changes to commit/i)).toBeDisabled();
+      expect(mockReadGitDiff).toHaveBeenCalledWith("/home/user/project", "all");
+    });
+
+    it("forwards remoteHost to Unstage all on a remote workspace", async () => {
+      mockReadRemoteGitDiff.mockResolvedValue([{ path: "src/a.rs", status: "M", hunks: [], staged: true }]);
+      await openDiff({ remoteHost: "myserver" });
+
+      fireEvent.click(screen.getByRole("button", { name: "Unstage all" }));
+      await flush();
+
+      expect(mockUnstageAllGitChanges).toHaveBeenCalledWith("/home/user/project", "myserver");
+    });
+
+    it("discards a confirmed file and refreshes status and diff", async () => {
+      mockReadGitDiff.mockResolvedValue([{ path: "src/a.rs", status: "M", hunks: [], staged: false }]);
+      await openDiff();
+      mockReadGitDiff.mockClear();
+      mockInvoke.mockClear();
+
+      await confirmDiscard("src/a.rs");
+
+      expect(mockDiscardGitFile).toHaveBeenCalledWith("/home/user/project", "src/a.rs", undefined);
+      expect(mockReadGitDiff).toHaveBeenCalledWith("/home/user/project", "all");
+      expect(mockInvoke).toHaveBeenCalledWith("read_git_status", { folder: "/home/user/project" });
+    });
+
+    it("forwards remoteHost to Discard on a remote workspace", async () => {
+      mockReadRemoteGitDiff.mockResolvedValue([{ path: "src/a.rs", status: "M", hunks: [], staged: false }]);
+      await openDiff({ remoteHost: "myserver" });
+
+      await confirmDiscard("src/a.rs");
+
+      expect(mockDiscardGitFile).toHaveBeenCalledWith("/home/user/project", "src/a.rs", "myserver");
+    });
+
+    it("re-checks the index after a discard from the 'unstaged' view, disabling the commit box once nothing is staged", async () => {
+      mockReadGitDiff.mockResolvedValueOnce([{ path: "src/a.rs", status: "M", hunks: [], staged: true }]);
+      await openDiff();
+      mockReadGitDiff.mockResolvedValue([{ path: "src/a.rs", status: "M", hunks: [], staged: false }]);
+      fireEvent.click(screen.getByRole("button", { name: "Unstaged" }));
+      await flush();
+      expect(screen.getByPlaceholderText(/^summary$/i)).not.toBeDisabled();
+      mockReadGitDiff.mockImplementation((_folder: string, scope: string) =>
+        Promise.resolve(scope === "staged" ? [] : [{ path: "src/a.rs", status: "M", hunks: [], staged: false }]),
+      );
+
+      await confirmDiscard("src/a.rs");
+
+      expect(mockReadGitDiff).toHaveBeenCalledWith("/home/user/project", "staged");
+      expect(screen.getByPlaceholderText(/stage changes to commit/i)).toBeDisabled();
+    });
+
+    it("shows a toast and does not refresh when a working-tree action fails", async () => {
+      mockReadGitDiff.mockResolvedValue([{ path: "src/a.rs", status: "M", hunks: [], staged: false }]);
+      mockDiscardGitFile.mockRejectedValue({ code: "git_error", message: "src/a.rs has no changes to discard" });
+      await openDiff();
+      mockReadGitDiff.mockClear();
+
+      await confirmDiscard("src/a.rs");
+
+      expect(mockToastError).toHaveBeenCalledWith("src/a.rs has no changes to discard");
+      expect(mockReadGitDiff).not.toHaveBeenCalled();
+    });
   });
 
   it("selects the newly requested file even when Show-diff is invoked twice in quick succession", async () => {

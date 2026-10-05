@@ -47,8 +47,17 @@ pub async fn unstage_git_file(folder: String, path: String) -> Result<(), AppErr
         .map_err(AppError::io)?
 }
 
+// Diff paths are repo-root-relative, so remote per-file commands run from the
+// repository's top level rather than `folder` (which may be a subdirectory),
+// with every path taken literally rather than as a glob pathspec.
+fn build_remote_root_git_command(folder: &str, script: &str) -> String {
+    let safe = remote_path_arg(folder);
+    let script = format!("top=$(git -C {safe} rev-parse --show-toplevel) && cd -- \"$top\" && export GIT_LITERAL_PATHSPECS=1 && {script}");
+    format!("bash -c {}", shell_quote(&script))
+}
+
 fn build_stage_remote_git_file_command(folder: &str, path: &str) -> String {
-    format!("git -C {} add --end-of-options {}", remote_path_arg(folder), shell_quote(path))
+    build_remote_root_git_command(folder, &format!("git add --end-of-options {}", shell_quote(path)))
 }
 
 fn stage_remote_git_file_inner(host: &str, folder: &str, path: &str) -> Result<(), AppError> {
@@ -63,7 +72,7 @@ pub async fn stage_remote_git_file(host: String, folder: String, path: String) -
 }
 
 fn build_unstage_remote_git_file_command(folder: &str, path: &str) -> String {
-    format!("git -C {} restore --staged --end-of-options {}", remote_path_arg(folder), shell_quote(path))
+    build_remote_root_git_command(folder, &format!("git restore --staged --end-of-options {}", shell_quote(path)))
 }
 
 fn unstage_remote_git_file_inner(host: &str, folder: &str, path: &str) -> Result<(), AppError> {
@@ -143,34 +152,102 @@ pub async fn unstage_all_remote_git_changes(host: String, folder: String) -> Res
         .map_err(AppError::io)?
 }
 
-// Throws away every change to `path` relative to HEAD, staged and unstaged,
-// matching the Diff panel's "all" scope (HEAD vs worktree). A file HEAD doesn't
-// track (untracked, or newly added to the index) has nothing to restore, so it
-// is deleted instead. `path` comes from the frontend and can end in a file
-// deletion, so it must not be able to name anything outside the repository.
-fn discard_git_file_blocking(folder: &str, path: &str) -> Result<(), AppError> {
-    if path.is_empty() || rel_escapes(Path::new(path)) {
-        return Err(AppError::git("Path must be relative to the repository"));
+fn is_git_dir_name(segment: &str) -> bool {
+    let name = segment.trim_end_matches(['.', ' ']);
+    name.eq_ignore_ascii_case(".git") || name.eq_ignore_ascii_case("git~1")
+}
+
+// Discard can delete files, so its frontend-supplied path must stay inside the
+// working tree and out of git's own metadata. Split on both `/` and `\` so the
+// one rule covers local (Windows) and remote (POSIX) paths alike.
+fn validate_discard_path(path: &str) -> Result<(), AppError> {
+    let invalid = path.is_empty()
+        || path.starts_with('/')
+        || rel_escapes(Path::new(path))
+        || path.split(['/', '\\']).any(|segment| segment == ".." || is_git_dir_name(segment));
+    if invalid {
+        return Err(AppError::git("Path must be relative to the repository and outside .git"));
     }
+    Ok(())
+}
+
+fn has_linked_ancestor(workdir: &Path, rel: &Path) -> bool {
+    let mut current = workdir.to_path_buf();
+    let mut components = rel.components().peekable();
+    while let Some(component) = components.next() {
+        if components.peek().is_none() {
+            return false;
+        }
+        current.push(component);
+        if std::fs::symlink_metadata(&current).is_ok_and(|m| m.file_type().is_symlink()) {
+            return true;
+        }
+    }
+    false
+}
+
+fn head_index_entry(path: &str, entry: &git2::TreeEntry) -> git2::IndexEntry {
+    git2::IndexEntry {
+        ctime: git2::IndexTime::new(0, 0),
+        mtime: git2::IndexTime::new(0, 0),
+        dev: 0,
+        ino: 0,
+        mode: entry.filemode() as u32,
+        uid: 0,
+        gid: 0,
+        file_size: 0,
+        id: entry.id(),
+        flags: path.len().min(0xfff) as u16,
+        flags_extended: 0,
+        path: path.as_bytes().to_vec(),
+    }
+}
+
+// Throws away every change to `path` relative to HEAD, staged and unstaged,
+// matching the Diff panel's "all" scope (HEAD vs worktree). A HEAD blob is
+// restored to index and worktree; a path HEAD doesn't track is deleted, but
+// only when git itself reports it as untracked or newly added — git never
+// reports a path beyond a symlink or inside `.git`, so that gate keeps the
+// deletion inside the working tree. Index and checkout calls take the path
+// literally, never as a glob pathspec (`app/[id]/page.tsx` names one file).
+fn discard_git_file_blocking(folder: &str, path: &str) -> Result<(), AppError> {
+    validate_discard_path(path)?;
     let repo = git2::Repository::discover(folder)?;
     let workdir = repo.workdir().ok_or_else(|| AppError::git("Repository has no working tree"))?.to_path_buf();
-    unstage_git_file_blocking(folder, path)?;
-    let tracked_in_head = repo
+    let rel = Path::new(path);
+    if has_linked_ancestor(&workdir, rel) {
+        return Err(AppError::git("Path must not pass through a symbolic link"));
+    }
+    let nothing_to_discard = || AppError::git(format!("'{path}' has no changes to discard"));
+    let status = repo.status_file(rel).map_err(|_| nothing_to_discard())?;
+    let head_blob = repo
         .head()
         .ok()
         .and_then(|h| h.peel_to_tree().ok())
-        .is_some_and(|tree| tree.get_path(Path::new(path)).is_ok());
-    if tracked_in_head {
+        .and_then(|tree| tree.get_path(rel).ok())
+        .filter(|entry| entry.kind() == Some(git2::ObjectType::Blob));
+    let mut index = repo.index()?;
+    if let Some(entry) = head_blob {
+        index.remove_path(rel)?;
+        index.add(&head_index_entry(path, &entry))?;
+        index.write()?;
         let mut checkout = git2::build::CheckoutBuilder::new();
-        checkout.force().path(path);
+        checkout.force().disable_pathspec_match(true).path(path);
         repo.checkout_head(Some(&mut checkout))?;
-    } else {
-        let target = workdir.join(path);
-        if target.is_file() {
-            std::fs::remove_file(target).map_err(AppError::io)?;
-        }
+        return Ok(());
     }
-    Ok(())
+    if !status.intersects(git2::Status::WT_NEW | git2::Status::INDEX_NEW) {
+        return Err(nothing_to_discard());
+    }
+    index.remove_path(rel)?;
+    index.write()?;
+    let target = workdir.join(rel);
+    match std::fs::symlink_metadata(&target) {
+        Ok(meta) if meta.is_file() || meta.file_type().is_symlink() => std::fs::remove_file(&target).map_err(AppError::io),
+        Ok(_) => Err(AppError::git(format!("'{path}' is not a regular file"))),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(AppError::io(e)),
+    }
 }
 
 #[tauri::command]
@@ -180,20 +257,32 @@ pub async fn discard_git_file(folder: String, path: String) -> Result<(), AppErr
         .map_err(AppError::io)?
 }
 
-// Same semantics as discard_git_file_blocking, as one remote shell script:
-// restore from HEAD when HEAD tracks the path, otherwise drop it from the
-// index (if staged) and delete it.
+// Same contract as discard_git_file_blocking, as one remote script: restore
+// when HEAD holds a blob at the path, delete only when git lists the exact
+// path as untracked or newly added, refuse otherwise.
 fn build_discard_remote_git_file_command(folder: &str, path: &str) -> String {
     let p = shell_quote(path);
-    format!(
-        "cd {} && if git cat-file -e HEAD:{p} 2>/dev/null; then git reset -q -- {p} && git checkout HEAD -- {p}; else git rm -q --cached --ignore-unmatch -- {p} && rm -f -- {p}; fi",
-        remote_path_arg(folder)
+    let refusal = shell_quote(&format!("{path} has no changes to discard"));
+    build_remote_root_git_command(
+        folder,
+        &format!(
+            "if [ \"$(git cat-file -t HEAD:{p} 2>/dev/null)\" = blob ]; then git reset -q -- {p} && git checkout HEAD -- {p}; \
+             elif [ \"$(git ls-files -z --others --exclude-standard -- {p} | tr -d '\\000')\" = {p} ] \
+             || [ \"$(git diff --cached -z --no-renames --name-only --diff-filter=A -- {p} | tr -d '\\000')\" = {p} ]; \
+             then git rm -q --cached --ignore-unmatch -- {p} && rm -f -- {p}; \
+             else echo {refusal} >&2; exit 1; fi"
+        ),
     )
+}
+
+fn discard_remote_git_file_inner(host: &str, folder: &str, path: &str) -> Result<(), AppError> {
+    validate_discard_path(path)?;
+    run_remote_git(host, &build_discard_remote_git_file_command(folder, path))
 }
 
 #[tauri::command]
 pub async fn discard_remote_git_file(host: String, folder: String, path: String) -> Result<(), AppError> {
-    tauri::async_runtime::spawn_blocking(move || run_remote_git(&host, &build_discard_remote_git_file_command(&folder, &path)))
+    tauri::async_runtime::spawn_blocking(move || discard_remote_git_file_inner(&host, &folder, &path))
         .await
         .map_err(AppError::io)?
 }
@@ -392,22 +481,35 @@ mod tests {
         assert!(result.is_err());
     }
 
+    fn remote_script(cmd: &str) -> String {
+        let quoted = cmd.strip_prefix("bash -c '").and_then(|s| s.strip_suffix('\'')).expect("bash -c '...' wrapper");
+        quoted.replace("'\\''", "'")
+    }
+
+    const ROOT_PREFIX: &str = "top=$(git -C '/home/user/project/sub' rev-parse --show-toplevel) && cd -- \"$top\" && export GIT_LITERAL_PATHSPECS=1 && ";
+
     #[test]
-    fn build_stage_remote_git_file_command_quotes_the_path_and_guards_a_leading_dash() {
-        let cmd = build_stage_remote_git_file_command("/home/user/project", "-weird.txt");
-        assert_eq!(cmd, "git -C '/home/user/project' add --end-of-options '-weird.txt'");
+    fn build_stage_remote_git_file_command_runs_from_the_repo_root_and_guards_a_leading_dash() {
+        let cmd = build_stage_remote_git_file_command("/home/user/project/sub", "-weird.txt");
+        assert_eq!(remote_script(&cmd), format!("{ROOT_PREFIX}git add --end-of-options '-weird.txt'"));
     }
 
     #[test]
-    fn build_unstage_remote_git_file_command_quotes_the_path() {
-        let cmd = build_unstage_remote_git_file_command("/home/user/project", "src/a.rs");
-        assert_eq!(cmd, "git -C '/home/user/project' restore --staged --end-of-options 'src/a.rs'");
+    fn build_unstage_remote_git_file_command_runs_from_the_repo_root() {
+        let cmd = build_unstage_remote_git_file_command("/home/user/project/sub", "src/a.rs");
+        assert_eq!(remote_script(&cmd), format!("{ROOT_PREFIX}git restore --staged --end-of-options 'src/a.rs'"));
     }
 
     #[test]
     fn build_stage_remote_git_file_command_escapes_a_single_quote_in_the_path() {
         let cmd = build_stage_remote_git_file_command("/repo", "it's.txt");
-        assert_eq!(cmd, "git -C '/repo' add --end-of-options 'it'\\''s.txt'");
+        assert!(remote_script(&cmd).ends_with("git add --end-of-options 'it'\\''s.txt'"));
+    }
+
+    #[test]
+    fn build_remote_root_git_command_expands_a_tilde_folder() {
+        let cmd = build_stage_remote_git_file_command("~/repo", "a.txt");
+        assert!(remote_script(&cmd).starts_with("top=$(git -C \"$HOME\"/'repo' rev-parse --show-toplevel) && cd -- \"$top\""));
     }
 
     #[test]
@@ -610,6 +712,7 @@ mod tests {
 
         assert_eq!(std::fs::read_to_string(dir.join("tracked.txt")).unwrap(), "line one\nline two\n");
         assert!(read_git_diff_blocking(folder, "all").is_empty());
+        assert!(!is_staged(folder, "tracked.txt"));
 
         std::fs::remove_dir_all(&dir).ok();
     }
@@ -667,6 +770,118 @@ mod tests {
     }
 
     #[test]
+    fn discard_git_file_refuses_git_metadata() {
+        let dir = diff_test_repo("discard-git-dir");
+        let folder = dir.to_str().unwrap();
+
+        assert!(discard_git_file_blocking(folder, ".git/config").is_err());
+        assert!(discard_git_file_blocking(folder, ".git/HEAD").is_err());
+        assert!(dir.join(".git/config").is_file());
+        assert!(dir.join(".git/HEAD").is_file());
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    fn link_dir(link: &Path, target: &Path) {
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(target, link).unwrap();
+        #[cfg(windows)]
+        {
+            let status = std::process::Command::new("cmd")
+                .args(["/C", "mklink", "/J"])
+                .arg(link)
+                .arg(target)
+                .output()
+                .unwrap()
+                .status;
+            assert!(status.success(), "mklink /J failed");
+        }
+    }
+
+    #[test]
+    fn discard_git_file_refuses_a_path_through_a_linked_directory() {
+        let dir = diff_test_repo("discard-symlink-dir");
+        let outside = diff_test_repo("discard-symlink-outside");
+        std::fs::write(outside.join(".bashrc"), "keep me\n").unwrap();
+        let folder = dir.to_str().unwrap();
+        {
+            let repo = git2::Repository::open(&dir).unwrap();
+            let blob = repo.blob(outside.to_string_lossy().as_bytes()).unwrap();
+            let mut index = repo.index().unwrap();
+            let entry = git2::IndexEntry { mode: 0o120000, id: blob, ..head_index_entry("link", &repo.head().unwrap().peel_to_tree().unwrap().get_path(Path::new("tracked.txt")).unwrap()) };
+            index.add(&entry).unwrap();
+            index.write().unwrap();
+            let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+            let parent = repo.head().unwrap().peel_to_commit().unwrap();
+            let sig = git2::Signature::now("Test", "test@example.com").unwrap();
+            repo.commit(Some("HEAD"), &sig, &sig, "add link", &tree, &[&parent]).unwrap();
+        }
+        link_dir(&dir.join("link"), &outside);
+
+        assert!(discard_git_file_blocking(folder, "link/.bashrc").is_err());
+        assert_eq!(std::fs::read_to_string(outside.join(".bashrc")).unwrap(), "keep me\n");
+
+        std::fs::remove_dir(dir.join("link")).or_else(|_| std::fs::remove_file(dir.join("link"))).ok();
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::remove_dir_all(&outside).ok();
+    }
+
+    #[test]
+    fn discard_git_file_refuses_a_directory() {
+        let dir = diff_test_repo("discard-directory");
+        let folder = dir.to_str().unwrap();
+        std::fs::create_dir_all(dir.join("newdir")).unwrap();
+        std::fs::write(dir.join("newdir/a.txt"), "new\n").unwrap();
+
+        assert!(discard_git_file_blocking(folder, "newdir").is_err());
+        assert!(dir.join("newdir/a.txt").is_file());
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn discard_git_file_errors_when_the_path_has_no_changes() {
+        let dir = diff_test_repo("discard-unchanged");
+        let folder = dir.to_str().unwrap();
+
+        assert!(discard_git_file_blocking(folder, "missing.txt").is_err());
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn discard_git_file_treats_glob_characters_literally() {
+        let dir = diff_test_repo("discard-glob");
+        let folder = dir.to_str().unwrap();
+        set_test_identity(&dir);
+        disable_autocrlf(&git2::Repository::open(&dir).unwrap());
+        for p in ["app/[id]", "app/i", "lib"] {
+            std::fs::create_dir_all(dir.join(p)).unwrap();
+        }
+        std::fs::write(dir.join("app/[id]/page.tsx"), "bracket\n").unwrap();
+        std::fs::write(dir.join("app/i/page.tsx"), "plain\n").unwrap();
+        stage_git_file_blocking(folder, "app/[id]/page.tsx").unwrap();
+        stage_git_file_blocking(folder, "app/i/page.tsx").unwrap();
+        commit_git_changes_blocking(folder, "add pages", None).unwrap();
+        std::fs::write(dir.join("app/[id]/page.tsx"), "bracket edited\n").unwrap();
+        std::fs::write(dir.join("app/i/page.tsx"), "plain edited\n").unwrap();
+        stage_git_file_blocking(folder, "app/i/page.tsx").unwrap();
+        std::fs::write(dir.join("lib/[x].ts"), "new\n").unwrap();
+        std::fs::write(dir.join("lib/x.ts"), "new\n").unwrap();
+
+        discard_git_file_blocking(folder, "app/[id]/page.tsx").unwrap();
+        discard_git_file_blocking(folder, "lib/[x].ts").unwrap();
+
+        assert_eq!(std::fs::read_to_string(dir.join("app/[id]/page.tsx")).unwrap(), "bracket\n");
+        assert_eq!(std::fs::read_to_string(dir.join("app/i/page.tsx")).unwrap(), "plain edited\n");
+        assert!(is_staged(folder, "app/i/page.tsx"));
+        assert!(!dir.join("lib/[x].ts").exists());
+        assert!(dir.join("lib/x.ts").is_file());
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
     fn build_stage_all_remote_command_runs_add_all() {
         assert_eq!(build_stage_all_remote_command("/repo"), "git -C '/repo' add -A");
     }
@@ -677,13 +892,45 @@ mod tests {
     }
 
     #[test]
-    fn build_discard_remote_git_file_command_restores_or_deletes_the_quoted_path() {
-        let cmd = build_discard_remote_git_file_command("/repo", "it's.txt");
-        let p = "'it'\\''s.txt'";
+    fn build_discard_remote_git_file_command_restores_a_head_blob_or_deletes_only_a_git_reported_new_file() {
+        let cmd = build_discard_remote_git_file_command("/home/user/project/sub", "app/[id]/page.tsx");
+        let p = "'app/[id]/page.tsx'";
         assert_eq!(
-            cmd,
-            format!("cd '/repo' && if git cat-file -e HEAD:{p} 2>/dev/null; then git reset -q -- {p} && git checkout HEAD -- {p}; else git rm -q --cached --ignore-unmatch -- {p} && rm -f -- {p}; fi")
+            remote_script(&cmd),
+            format!(
+                "{ROOT_PREFIX}if [ \"$(git cat-file -t HEAD:{p} 2>/dev/null)\" = blob ]; then git reset -q -- {p} && git checkout HEAD -- {p}; \
+                 elif [ \"$(git ls-files -z --others --exclude-standard -- {p} | tr -d '\\000')\" = {p} ] \
+                 || [ \"$(git diff --cached -z --no-renames --name-only --diff-filter=A -- {p} | tr -d '\\000')\" = {p} ]; \
+                 then git rm -q --cached --ignore-unmatch -- {p} && rm -f -- {p}; \
+                 else echo 'app/[id]/page.tsx has no changes to discard' >&2; exit 1; fi"
+            )
         );
+    }
+
+    #[test]
+    fn build_discard_remote_git_file_command_escapes_a_single_quote_in_the_path() {
+        let script = remote_script(&build_discard_remote_git_file_command("/repo", "it's.txt"));
+        assert!(script.contains("rm -f -- 'it'\\''s.txt';"));
+    }
+
+    #[test]
+    fn validate_discard_path_rejects_escapes_and_git_metadata() {
+        for path in ["", "/etc/passwd", "..", "a/../../b", "a\\..\\b", ".git", ".git/config", ".GIT/HEAD", "sub/.git/config", "git~1/config", ".git./config", ".git /config"] {
+            assert!(validate_discard_path(path).is_err(), "{path:?} should be rejected");
+        }
+    }
+
+    #[test]
+    fn validate_discard_path_allows_ordinary_repo_paths() {
+        for path in ["a.txt", "app/[id]/page.tsx", "src/.gitignore", ".github/workflows/ci.yml", "./a.txt", "dir/.gitkeep"] {
+            assert!(validate_discard_path(path).is_ok(), "{path:?} should be allowed");
+        }
+    }
+
+    #[test]
+    fn discard_remote_git_file_inner_rejects_an_invalid_path_before_connecting() {
+        let err = discard_remote_git_file_inner("nonexistent-host-for-test", "/repo", ".git/config").unwrap_err();
+        assert_eq!(err.code, "git_error");
     }
 
     #[test]
