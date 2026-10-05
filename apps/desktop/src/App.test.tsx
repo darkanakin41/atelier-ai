@@ -534,8 +534,23 @@ describe("isWorkbenchSpace — header controls visibility", () => {
 });
 
 describe("responsive narrow-window layout", () => {
-  it("auto-collapses the sidebar below the breakpoint and expands it only temporarily", () => {
+  const WORKBENCH_2 = { ...WORKBENCH, id: "ws2", name: "Other WB" };
+  const setPanelPref = (collapsed: boolean) =>
+    useSettings.setState({ layout: { ...useSettings.getState().layout, panelCollapsedByWorkspace: { [WORKBENCH.id]: collapsed } } });
+  const renderWorkbench = () => {
+    mockStore.workspaces = [WORKBENCH, WORKBENCH_2];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT, [WORKBENCH_2.id]: LAYOUT };
+    return renderApp();
+  };
+  const resizeTo = (width: number, rerender: (ui: ReactNode) => void) => {
+    elementWidthApi.width = width;
+    rerender(<App />);
+  };
+
+  it("auto-collapses the sidebar below the breakpoint and peeks it without touching the saved preference", () => {
     elementWidthApi.width = 800;
+    useSettings.setState({ layout: { ...useSettings.getState().layout, sidebarCollapsed: true } });
     renderApp();
     const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
     expect(sidebarApi.props).toMatchObject({ collapsed: true, width: 48 });
@@ -544,27 +559,43 @@ describe("responsive narrow-window layout", () => {
 
     expect(within(header).getByRole("button", { name: "Collapse sidebar" })).toBeInTheDocument();
     expect(sidebarApi.props).toMatchObject({ collapsed: false });
-    expect(useSettings.getState().layout.sidebarCollapsed).toBe(false);
+    expect(useSettings.getState().layout.sidebarCollapsed).toBe(true);
+  });
+
+  it("collapses at 899px but not at 900px", () => {
+    elementWidthApi.width = 899;
+    const { rerender } = renderApp();
+    expect(sidebarApi.props).toMatchObject({ collapsed: true });
+    resizeTo(900, rerender);
+    expect(sidebarApi.props).toMatchObject({ collapsed: false });
+  });
+
+  it("ends a sidebar peek once the window is wide again", () => {
+    elementWidthApi.width = 800;
+    useSettings.setState({ layout: { ...useSettings.getState().layout, sidebarCollapsed: true } });
+    const { rerender } = renderApp();
+    fireEvent.click(screen.getByRole("button", { name: "Expand sidebar" }));
+    expect(sidebarApi.props).toMatchObject({ collapsed: false });
+
+    resizeTo(1280, rerender);
+    expect(sidebarApi.props).toMatchObject({ collapsed: true });
+
+    resizeTo(800, rerender);
+    expect(sidebarApi.props).toMatchObject({ collapsed: true });
   });
 
   it("docks the panel when it fits beside the minimum pane area", () => {
     elementWidthApi.width = 880;
-    mockStore.workspaces = [WORKBENCH];
-    mockStore.activeId = WORKBENCH.id;
-    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
-    useSettings.setState({ layout: { ...useSettings.getState().layout, panelCollapsedByWorkspace: { [WORKBENCH.id]: false } } });
-    renderApp();
+    setPanelPref(false);
+    renderWorkbench();
     expect(screen.getByTestId("workspace-panel")).toBeInTheDocument();
     expect(screen.queryByTestId("panel-overlay")).not.toBeInTheDocument();
   });
 
   it("hides a panel that doesn't fit and reveals it as an overlay without changing the saved preference", () => {
     elementWidthApi.width = 600;
-    mockStore.workspaces = [WORKBENCH];
-    mockStore.activeId = WORKBENCH.id;
-    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
-    useSettings.setState({ layout: { ...useSettings.getState().layout, panelCollapsedByWorkspace: { [WORKBENCH.id]: false } } });
-    renderApp();
+    setPanelPref(false);
+    renderWorkbench();
     expect(screen.queryByTestId("workspace-panel")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Show panel" }));
@@ -575,18 +606,104 @@ describe("responsive narrow-window layout", () => {
     expect(useSettings.getState().layout.panelCollapsedByWorkspace[WORKBENCH.id]).toBe(false);
   });
 
-  it("opens the overlay when a panel tab is revealed in a narrow window", () => {
+  it("moves focus into the overlay when it opens", () => {
     elementWidthApi.width = 600;
-    mockStore.workspaces = [WORKBENCH];
-    mockStore.activeId = WORKBENCH.id;
-    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
-    const { rerender } = renderApp();
+    renderWorkbench();
+    fireEvent.click(screen.getByRole("button", { name: "Show panel" }));
+    expect(screen.getByTestId("panel-overlay")).toHaveFocus();
+  });
+
+  it("closes the overlay on Escape from inside it", () => {
+    elementWidthApi.width = 600;
+    renderWorkbench();
+    fireEvent.click(screen.getByRole("button", { name: "Show panel" }));
+    fireEvent.keyDown(screen.getByTestId("workspace-panel"), { key: "Escape" });
+    expect(screen.queryByTestId("panel-overlay")).not.toBeInTheDocument();
+  });
+
+  it("keeps the overlay open on Escape from outside it", () => {
+    elementWidthApi.width = 600;
+    renderWorkbench();
+    fireEvent.click(screen.getByRole("button", { name: "Show panel" }));
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(screen.getByTestId("panel-overlay")).toBeInTheDocument();
+  });
+
+  it("closes the overlay on a pointer-down on the panes beside it, but not inside it", () => {
+    elementWidthApi.width = 600;
+    renderWorkbench();
+    fireEvent.click(screen.getByRole("button", { name: "Show panel" }));
+
+    fireEvent.pointerDown(screen.getByTestId("workspace-panel"));
+    expect(screen.getByTestId("panel-overlay")).toBeInTheDocument();
+
+    fireEvent.pointerDown(screen.getByTestId("pane-tree-container"));
+    expect(screen.queryByTestId("panel-overlay")).not.toBeInTheDocument();
+  });
+
+  it("closes the overlay when the active workspace changes", () => {
+    elementWidthApi.width = 600;
+    const { rerender } = renderWorkbench();
+    fireEvent.click(screen.getByRole("button", { name: "Show panel" }));
+    expect(screen.getByTestId("panel-overlay")).toBeInTheDocument();
+
+    mockStore.activeId = WORKBENCH_2.id;
+    rerender(<App />);
+    expect(screen.queryByTestId("panel-overlay")).not.toBeInTheDocument();
+  });
+
+  it("swaps the overlay for the docked panel once it fits, if the saved preference is expanded", () => {
+    elementWidthApi.width = 600;
+    setPanelPref(false);
+    const { rerender } = renderWorkbench();
+    fireEvent.click(screen.getByRole("button", { name: "Show panel" }));
+    expect(screen.getByTestId("panel-overlay")).toBeInTheDocument();
+
+    resizeTo(1280, rerender);
+    expect(screen.queryByTestId("panel-overlay")).not.toBeInTheDocument();
+    expect(screen.getByTestId("workspace-panel")).toBeInTheDocument();
+  });
+
+  it("drops the overlay once it fits without docking, if the saved preference is collapsed", () => {
+    elementWidthApi.width = 600;
+    setPanelPref(true);
+    const { rerender } = renderWorkbench();
+    fireEvent.click(screen.getByRole("button", { name: "Show panel" }));
+    expect(screen.getByTestId("panel-overlay")).toBeInTheDocument();
+
+    resizeTo(1280, rerender);
+    expect(screen.queryByTestId("workspace-panel")).not.toBeInTheDocument();
+
+    resizeTo(600, rerender);
+    expect(screen.queryByTestId("panel-overlay")).not.toBeInTheDocument();
+  });
+
+  it("opens the overlay when a panel tab is revealed in a narrow window, without persisting the panel open", () => {
+    elementWidthApi.width = 600;
+    const { rerender } = renderWorkbench();
     expect(screen.queryByTestId("panel-overlay")).not.toBeInTheDocument();
 
     mockStore.panelRevealRequest = { [WORKBENCH.id]: 1 };
     rerender(<App />);
 
     expect(screen.getByTestId("panel-overlay")).toBeInTheDocument();
+    expect(useSettings.getState().layout.panelCollapsedByWorkspace[WORKBENCH.id]).toBeUndefined();
+  });
+
+  it("docks on a wide reveal and doesn't leave a stale peek behind for a later narrow window", () => {
+    elementWidthApi.width = 1280;
+    const { rerender } = renderWorkbench();
+
+    mockStore.panelRevealRequest = { [WORKBENCH.id]: 1 };
+    rerender(<App />);
+    expect(useSettings.getState().layout.panelCollapsedByWorkspace[WORKBENCH.id]).toBe(false);
+    expect(screen.getByTestId("workspace-panel")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Hide panel" }));
+    expect(screen.queryByTestId("workspace-panel")).not.toBeInTheDocument();
+
+    resizeTo(600, rerender);
+    expect(screen.queryByTestId("panel-overlay")).not.toBeInTheDocument();
   });
 });
 

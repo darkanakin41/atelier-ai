@@ -32,7 +32,7 @@ export function RemoteConnectingOverlay({ host, onCancel }: Props) {
         </span>
         {elapsedS >= SLOW_CONNECT_HINT_AFTER_S && (
           <p className="font-mono text-micro text-muted-foreground">
-            Still waiting for SSH — check the host is reachable or answer any auth prompt in the pane.
+            Still waiting for SSH — check the host is reachable and your network/VPN.
           </p>
         )}
         <Button variant="outline" size="sm" onClick={onCancel}>

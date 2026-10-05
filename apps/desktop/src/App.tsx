@@ -1,4 +1,4 @@
-import { useEffect, useCallback, useMemo, useRef, useState } from "react";
+import { useEffect, useCallback, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   KeyboardSensor,
@@ -222,6 +222,7 @@ function App() {
   });
   const sidebarCollapsed = responsive.sidebarCollapsed;
   const panelHidden = responsive.panelMode === "hidden";
+  const panelFits = responsive.panelFits;
   // Peeks are a temporary responsive override, so they end as soon as the
   // layout no longer needs them (or the workspace changes) rather than lingering.
   useEffect(() => {
@@ -238,11 +239,11 @@ function App() {
   useEffect(() => {
     const prev = panelRevealRequestRef.current;
     if (prev.workspaceId === activeId && panelRevealRequest !== prev.value) {
-      setPanelCollapsed(() => false);
-      setPanelPeek(true);
+      if (panelFits) setPanelCollapsed(() => false);
+      else setPanelPeek(true);
     }
     panelRevealRequestRef.current = { workspaceId: activeId, value: panelRevealRequest };
-  }, [activeId, panelRevealRequest, setPanelCollapsed]);
+  }, [activeId, panelRevealRequest, panelFits, setPanelCollapsed]);
   const [fullscreenSessionId, setFullscreenSessionId] = useState<string | undefined>(undefined);
   const mainView = layout.mainView;
   const setMainView = useCallback(
@@ -372,7 +373,6 @@ function App() {
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     }
   }, [mainView.kind, isWorkspaceView, setResizeMode]);
-  const sidebarWidth = layout.sidebarWidth;
   const panelWidth = layout.panelWidth;
   const effectiveSidebarWidth = responsive.sidebarWidth;
 
@@ -465,11 +465,24 @@ function App() {
     }
   }, [defaultAgentId, createWorkspace, launchNewWorkspace]);
 
-  const panelFits = responsive.panelFits;
   const togglePanel = useCallback(() => {
     if (panelFits) setPanelCollapsed((c) => !c);
     else setPanelPeek((p) => !p);
   }, [panelFits, setPanelCollapsed]);
+  const panelOverlayOpen = isWorkbenchSpace && isWorkspaceView && responsive.panelMode === "overlay";
+  const panelOverlayRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (panelOverlayOpen) panelOverlayRef.current?.focus();
+  }, [panelOverlayOpen]);
+  const closePanelOverlay = useCallback(() => setPanelPeek(false), []);
+  const handlePanelOverlayKeyDown = useCallback(
+    (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      setPanelPeek(false);
+      focusActiveTerminalIfWorkspace(true);
+    },
+    [focusActiveTerminalIfWorkspace],
+  );
   const openPanelTab = useCallback(
     (tab: "diff" | "files") => {
       if (!activeId) return;
@@ -724,7 +737,7 @@ function App() {
         {!sidebarCollapsed && (
           <ResizeHandle
             onResize={handleSidebarResize}
-            value={sidebarWidth}
+            value={effectiveSidebarWidth}
             min={SIDEBAR_WIDTH_MIN}
             max={SIDEBAR_WIDTH_MAX}
           />
@@ -841,7 +854,10 @@ function App() {
         )}
 
         <div className="relative flex flex-1 overflow-hidden">
-        <section className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
+        <section
+          className="relative flex min-w-0 flex-1 flex-col overflow-hidden"
+          onPointerDown={panelOverlayOpen ? closePanelOverlay : undefined}
+        >
           {/* terminal area */}
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
           <div className="relative flex min-h-0 flex-1 overflow-hidden bg-background">
@@ -985,7 +1001,14 @@ function App() {
             </ErrorBoundary>
           );
           return responsive.panelMode === "overlay" ? (
+            // The rule's dialog exemption only matches the <dialog> element, not role="dialog".
+            // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
             <div
+              ref={panelOverlayRef}
+              role="dialog"
+              aria-label="Workspace panel"
+              tabIndex={-1}
+              onKeyDown={handlePanelOverlayKeyDown}
               data-testid="panel-overlay"
               className="absolute inset-y-0 right-0 z-30 flex max-w-full overflow-hidden border-l border-border bg-card shadow-[var(--elevation-2)]"
             >

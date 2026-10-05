@@ -5,7 +5,7 @@ export const SIDEBAR_AUTO_COLLAPSE_BELOW = 900;
 // MIN_PANE_COLS (60) at the default font size, so it isn't watermarked.
 export const MIN_PANE_AREA_WIDTH = 500;
 
-export type PanelMode = "hidden" | "docked" | "overlay";
+type PanelMode = "hidden" | "docked" | "overlay";
 
 export interface ResponsiveLayoutInput {
   // null until the layout container has been measured — treated as "wide".
@@ -21,7 +21,7 @@ export interface ResponsiveLayoutInput {
   panelPeek: boolean;
 }
 
-export interface ResponsiveLayout {
+interface ResponsiveLayout {
   narrow: boolean;
   sidebarCollapsed: boolean;
   sidebarWidth: number;

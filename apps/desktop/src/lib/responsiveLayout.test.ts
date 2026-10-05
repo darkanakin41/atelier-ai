@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   COLLAPSED_SIDEBAR_WIDTH,
   MIN_PANE_AREA_WIDTH,
+  SIDEBAR_AUTO_COLLAPSE_BELOW,
   SIDEBAR_WIDTH_MIN,
   resolveResponsiveLayout,
   type ResponsiveLayoutInput,
@@ -83,5 +84,15 @@ describe("resolveResponsiveLayout", () => {
   it("accounts for an expanded sidebar when deciding whether the panel fits", () => {
     expect(resolveResponsiveLayout({ ...base, containerWidth: 1140 }).panelFits).toBe(true);
     expect(resolveResponsiveLayout({ ...base, containerWidth: 1130 }).panelFits).toBe(false);
+  });
+  it("collapses the sidebar strictly below the breakpoint", () => {
+    expect(resolveResponsiveLayout({ ...base, containerWidth: SIDEBAR_AUTO_COLLAPSE_BELOW - 1 }).narrow).toBe(true);
+    expect(resolveResponsiveLayout({ ...base, containerWidth: SIDEBAR_AUTO_COLLAPSE_BELOW }).narrow).toBe(false);
+  });
+
+  it("docks the panel when exactly the minimum pane area is left", () => {
+    const fitsAt = COLLAPSED_SIDEBAR_WIDTH + base.panelWidth + MIN_PANE_AREA_WIDTH;
+    expect(resolveResponsiveLayout({ ...base, containerWidth: fitsAt }).panelFits).toBe(true);
+    expect(resolveResponsiveLayout({ ...base, containerWidth: fitsAt - 1 }).panelFits).toBe(false);
   });
 });
