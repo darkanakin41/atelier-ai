@@ -64,7 +64,7 @@ apps/desktop/src/components/atoms/       # Smallest indivisible UI primitives �
 apps/desktop/src/components/molecules/   # Small compositions of atoms — StatCard, Breadcrumb,
                                          #   SegmentedControl, ToggleRow
 apps/desktop/src/components/organisms/   # Larger self-contained sections — CommandPalette, Dashboard,
-                                         #   PermissionGate, FileExplorer, SettingsScreen
+                                         #   CodeViewer, FileExplorer, SettingsScreen
 ```
 
 `apps/desktop/src/components/ui/` holds ShadCN compound primitives (button, context-menu, dialog, input, label, select, sonner, tabs); these follow ShadCN's own conventions and are exempt from the one-component-per-file rule. There is no `templates/` folder — no page-level layout with named slots (e.g. an `AppShell`) currently exists — and there are no `src/components/layout/`, `src/components/charts/`, or `src/components/icons/` folders. If a template-shaped component is ever introduced, create `templates/` for it then.

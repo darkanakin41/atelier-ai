@@ -66,21 +66,14 @@ struct StatusEvent {
     id: String,
     event: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    tool_name: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     tool_target: Option<String>,
 }
 
-/// One parsed line from the status file. "tool" is a metadata-only event
-/// written by the PreToolUse hook relay (see status_hook_relay.rs) — it fires
-/// for every tool call, not just ones needing permission, so the frontend
-/// caches it and correlates it with a later "blocked" event rather than
-/// treating it as a status transition on its own. "subagent_start"/
-/// "subagent_done", "workflow_start"/"workflow_done", "monitor_start",
-/// "watch_start"/"watch_done", and "scheduled_on"/"scheduled_off" are
-/// likewise metadata-only, not status transitions — the frontend's
-/// `correlateStatusEvent` must drop them (not blindly forward the raw
-/// string as a SessionEvent) the same way it treats "tool", instead
+/// One parsed line from the status file. "subagent_start"/"subagent_done",
+/// "workflow_start"/"workflow_done", "monitor_start", "watch_start"/
+/// "watch_done", and "scheduled_on"/"scheduled_off" are metadata-only, not
+/// status transitions — the frontend's `correlateStatusEvent` must drop them
+/// (not blindly forward the raw string as a SessionEvent), instead
 /// toggling a `backgroundActivity` source (for all of these except
 /// "scheduled_on"/"scheduled_off", which toggle the separate, independent
 /// `scheduled` session field instead — see statusEventCorrelation.ts).
@@ -91,10 +84,9 @@ struct StatusEvent {
 /// completion signal, unlike Monitor's fire-and-forget process), but each
 /// pair's "start"/"on" half is sourced from PreToolUse while its "done"/
 /// "off" half is sourced from PostToolUse specifically — see that same doc
-/// comment for why neither pair is symmetric the way "tool" is.
+/// comment for why neither pair is symmetric.
 struct ParsedStatusEvent {
     event: String,
-    tool_name: Option<String>,
     tool_target: Option<String>,
 }
 
@@ -107,7 +99,6 @@ fn parse_event(line: &str) -> Option<ParsedStatusEvent> {
         "started"
             | "done"
             | "blocked"
-            | "tool"
             | "subagent_start"
             | "subagent_done"
             | "workflow_start"
@@ -122,7 +113,6 @@ fn parse_event(line: &str) -> Option<ParsedStatusEvent> {
     }
     Some(ParsedStatusEvent {
         event: e.to_string(),
-        tool_name: v.get("tool_name").and_then(|x| x.as_str()).map(String::from),
         tool_target: v.get("tool_target").and_then(|x| x.as_str()).map(String::from),
     })
 }
@@ -157,7 +147,6 @@ fn drain(app: &AppHandle, id: &str, path: &PathBuf, offset: &mut u64) {
                 StatusEvent {
                     id: id.to_string(),
                     event: parsed.event,
-                    tool_name: parsed.tool_name,
                     tool_target: parsed.tool_target,
                 },
             );
@@ -404,7 +393,6 @@ pub fn status_watch_remote_start(app: AppHandle, id: String, host: String, path:
                             StatusEvent {
                                 id: id_c.clone(),
                                 event: parsed.event,
-                                tool_name: parsed.tool_name,
                                 tool_target: parsed.tool_target,
                             },
                         );
@@ -469,18 +457,21 @@ mod tests {
     }
 
     #[test]
-    fn parse_event_accepts_tool_event_with_name_and_target() {
-        let parsed = parse_event("{\"ts\":1,\"event\":\"tool\",\"tool_name\":\"Edit\",\"tool_target\":\"foo.rs\"}").unwrap();
-        assert_eq!(parsed.event, "tool");
-        assert_eq!(parsed.tool_name.unwrap(), "Edit");
-        assert_eq!(parsed.tool_target.unwrap(), "foo.rs");
+    fn parse_event_carries_tool_target() {
+        let parsed =
+            parse_event("{\"ts\":1,\"event\":\"watch_start\",\"tool_name\":\"Artifact\",\"tool_target\":\"https://claude.ai/a\"}")
+                .unwrap();
+        assert_eq!(parsed.tool_target.unwrap(), "https://claude.ai/a");
     }
 
     #[test]
-    fn parse_event_tool_data_absent_when_not_present() {
-        let parsed = parse_event("{\"ts\":1,\"event\":\"blocked\"}").unwrap();
-        assert!(parsed.tool_name.is_none());
-        assert!(parsed.tool_target.is_none());
+    fn parse_event_tool_target_absent_when_not_present() {
+        assert!(parse_event("{\"ts\":1,\"event\":\"blocked\"}").unwrap().tool_target.is_none());
+    }
+
+    #[test]
+    fn parse_event_rejects_retired_tool_event() {
+        assert!(parse_event("{\"ts\":1,\"event\":\"tool\",\"tool_name\":\"Edit\"}").is_none());
     }
 
     #[test]

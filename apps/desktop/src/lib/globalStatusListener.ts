@@ -4,7 +4,7 @@ import { useWorkspaces } from "@/store/workspaces";
 import { findLeafByPtyId } from "@/lib/paneTree";
 import { applyStatusEvent } from "@/lib/statusEventCorrelation";
 
-type StatusPayload = { id: string; event: string; toolName?: string; toolTarget?: string };
+type StatusPayload = { id: string; event: string; toolTarget?: string };
 
 // A pane's Terminal/usePtySession unmounts the moment its workspace is
 // backgrounded (see App.tsx), which tears down that pane's own status-event
@@ -15,19 +15,19 @@ type StatusPayload = { id: string; event: string; toolName?: string; toolTarget?
 // queued for a later subscriber. Mounted once from App.tsx, independent of
 // which workspace is active, so the store's session status always reflects
 // reality — this is additive to (not a replacement for) usePtySession's own
-// subscription, which still drives pane-local UI (PermissionGate detail,
-// onFirstSubmit) while mounted.
+// subscription, which still drives pane-local UI (onFirstSubmit,
+// scroll-on-blocked) while mounted.
 function startGlobalStatusListener(): () => void {
   let unlisten: (() => void) | undefined;
   let disposed = false;
 
   listen<StatusPayload>("status-event", (e) => {
-    const { id, event, toolName, toolTarget } = e.payload;
+    const { id, event, toolTarget } = e.payload;
     // Resolved at delivery time, not dispatch time, for both callbacks — a
     // debounced "done" or a deferred backgroundActivity toggle can land after
     // the pane has moved (see the resolves-the-pane-leaf-at-emit-time test).
     const resolveTarget = () => findLeafByPtyId(useWorkspaces.getState().layouts, id);
-    applyStatusEvent(id, event, { toolName, toolTarget }, {
+    applyStatusEvent(id, event, { toolTarget }, {
       emit: (sessionEvent) => {
         const target = resolveTarget();
         if (!target) return;

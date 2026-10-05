@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { useImperativeHandle } from "react";
-import { screen, fireEvent, act } from "@testing-library/react";
+import { screen, fireEvent } from "@testing-library/react";
 import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import { SessionPane } from "./SessionPane";
 import { Terminal } from "@/components/Terminal";
@@ -36,48 +36,19 @@ vi.mock("@dnd-kit/utilities", () => ({
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(() => Promise.resolve()) }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ save: vi.fn() }));
 const mockInsertText = vi.hoisted(() => vi.fn());
-const mockFocus = vi.hoisted(() => vi.fn());
 // The mock forwards its ref (React 19 ref-as-prop) to a spyable TerminalHandle so
-// drop tests can assert insertText, PermissionGate can call getVisibleScreen, and
-// focus-restore-on-resolve can be asserted via mockFocus.
+// drop tests can assert insertText.
 vi.mock("@/components/Terminal", () => ({
   Terminal: vi.fn((props: { ref?: React.Ref<unknown> }) => {
     useImperativeHandle(props.ref, () => ({
       exportBuffer: () => "",
-      focus: mockFocus,
-      getVisibleScreen: mockGetVisibleScreen,
+      focus: vi.fn(),
       insertText: mockInsertText,
     }));
     return null;
   }),
 }));
 vi.mock("@/components/organisms/CodeViewer", () => ({ CodeViewer: vi.fn(() => null) }));
-const mockWrite = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/SessionManager", () => ({
-  default: { write: mockWrite },
-}));
-// PermissionGate now renders one button per real on-screen option, read via
-// getScreen() — mocked Terminal.getVisibleScreen() returns a plain Yes/No
-// screen so buttons named "Yes"/"No" render, and the keystroke computation
-// itself is stubbed so click behavior can be exercised without depending on
-// permissionKeystrokes' real parsing.
-const mockGetVisibleScreen = vi.hoisted(() => vi.fn(() => "Do you want to proceed?\n❯ 1. Yes\n  2. No\n"));
-const mockComputeOptionKeystrokes = vi.hoisted(() => vi.fn((): string | null => "1\r"));
-const mockActionableOptions = vi.hoisted(() =>
-  vi.fn(() => [
-    { lineIndex: 1, label: "Yes", number: "1", isCursor: true },
-    { lineIndex: 2, label: "No", number: "2", isCursor: false },
-  ]),
-);
-vi.mock("@/lib/permissionKeystrokes", () => ({
-  actionableOptions: mockActionableOptions,
-  computeOptionKeystrokes: mockComputeOptionKeystrokes,
-  parsePermissionPrompt: vi.fn(() => ({
-    options: mockActionableOptions(),
-    questionLine: "Do you want to proceed?",
-  })),
-}));
-
 const mockOpenFile = vi.hoisted(() => vi.fn());
 const mockWorkspaces = vi.hoisted(() => ({ current: [] as { id: string; folder: string }[] }));
 const mockAttachHoverPtyId = vi.hoisted(() => ({ current: null as string | null }));
@@ -106,14 +77,6 @@ function openOverflow() {
   fireEvent.click(screen.getByRole("button", { name: "More actions" }));
 }
 
-// Fire the latest Terminal's onEvent (the pane's handleEvent) — used to drive
-// the pane's blocked/tool-detail state machine from tests.
-function emitEvent(event: unknown) {
-  const calls = vi.mocked(Terminal).mock.calls;
-  const onEvent = calls[calls.length - 1]?.[0].onEvent as ((e: unknown) => void) | undefined;
-  onEvent?.(event);
-}
-
 const baseProps = {
   index: 0,
   isActive: false,
@@ -133,131 +96,6 @@ const baseProps = {
   hidden: false,
   visible: true,
 };
-
-describe("SessionPane permission gate", () => {
-  it("is hidden when status is working", () => {
-    render(<SessionPane {...baseProps} session={makeSession({ status: "working" })} />);
-    expect(screen.queryByText(/needs you/i)).not.toBeInTheDocument();
-  });
-
-  it("is hidden when status is exited", () => {
-    render(<SessionPane {...baseProps} session={makeSession({ status: "exited" })} />);
-    expect(screen.queryByText(/needs you/i)).not.toBeInTheDocument();
-  });
-
-  it("is shown when status is blocked, with the generic label absent tool detail", () => {
-    render(<SessionPane {...baseProps} session={makeSession({ status: "blocked" })} />);
-    expect(screen.getByText("Needs you")).toBeInTheDocument();
-  });
-
-  it("shows the tool name and target once a blocked event carries them", () => {
-    render(<SessionPane {...baseProps} session={makeSession({ status: "blocked" })} />);
-    const calls = vi.mocked(Terminal).mock.calls;
-    const onEvent = calls[calls.length - 1]?.[0].onEvent as
-      | ((e: { type: "blocked"; toolName?: string; toolTarget?: string }) => void)
-      | undefined;
-    act(() => onEvent?.({ type: "blocked", toolName: "Write", toolTarget: "/a/b/SessionPane.tsx" }));
-    expect(screen.getByText("Needs you — Write")).toBeInTheDocument();
-    expect(screen.getByText("SessionPane.tsx")).toBeInTheDocument();
-  });
-
-  it("clears the cached tool detail when a subsequent non-blocked event arrives", () => {
-    render(<SessionPane {...baseProps} session={makeSession({ status: "blocked" })} />);
-    act(() => emitEvent({ type: "blocked", toolName: "Write", toolTarget: "/a/b/SessionPane.tsx" }));
-    expect(screen.getByText("Needs you — Write")).toBeInTheDocument();
-
-    act(() => emitEvent("done"));
-
-    // session.status is still "blocked" (a prop the parent owns), so the gate
-    // stays mounted — but the stale tool/target must no longer show.
-    expect(screen.getByText("Needs you")).toBeInTheDocument();
-    expect(screen.queryByText("Needs you — Write")).not.toBeInTheDocument();
-    expect(screen.queryByText("SessionPane.tsx")).not.toBeInTheDocument();
-  });
-
-  it("does not leak stale tool detail when a plain-string 'blocked' event follows a detailed one", () => {
-    render(<SessionPane {...baseProps} session={makeSession({ status: "blocked" })} />);
-    act(() => emitEvent({ type: "blocked", toolName: "Write", toolTarget: "/a/b/SessionPane.tsx" }));
-    expect(screen.getByText("Needs you — Write")).toBeInTheDocument();
-
-    act(() => emitEvent("blocked"));
-
-    expect(screen.getByText("Needs you")).toBeInTheDocument();
-    expect(screen.queryByText("Needs you — Write")).not.toBeInTheDocument();
-    expect(screen.queryByText("SessionPane.tsx")).not.toBeInTheDocument();
-  });
-
-  it("dismisses immediately once a real option button actually sends keystrokes, without waiting for a status change", () => {
-    mockWrite.mockClear();
-    mockComputeOptionKeystrokes.mockClear().mockReturnValue("1\r");
-    render(<SessionPane {...baseProps} session={makeSession({ status: "blocked" })} />);
-    expect(screen.getByText("Needs you")).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: "Yes" }));
-
-    // session.status is still "blocked" (the parent hasn't changed it) — the
-    // bar must disappear anyway, from the click alone.
-    expect(screen.queryByText("Needs you")).not.toBeInTheDocument();
-    expect(mockWrite).toHaveBeenCalledWith("s1:0", "1\r");
-  });
-
-  it("restores focus to the terminal once a real option button resolves the prompt, for the active pane", () => {
-    mockWrite.mockClear();
-    mockFocus.mockClear();
-    mockComputeOptionKeystrokes.mockClear().mockReturnValue("1\r");
-    render(<SessionPane {...baseProps} isActive session={makeSession({ status: "blocked" })} />);
-
-    fireEvent.click(screen.getByRole("button", { name: "Yes" }));
-
-    expect(mockFocus).toHaveBeenCalledTimes(1);
-  });
-
-  it("does not steal focus back to the terminal for a background (inactive) pane", () => {
-    mockWrite.mockClear();
-    mockFocus.mockClear();
-    mockComputeOptionKeystrokes.mockClear().mockReturnValue("1\r");
-    render(<SessionPane {...baseProps} isActive={false} session={makeSession({ status: "blocked" })} />);
-
-    fireEvent.click(screen.getByRole("button", { name: "Yes" }));
-
-    expect(mockFocus).not.toHaveBeenCalled();
-  });
-
-  it("restores focus to the terminal when the gate disappears via a status change, not just a button click", () => {
-    mockFocus.mockClear();
-    const { rerender } = render(<SessionPane {...baseProps} isActive session={makeSession({ status: "blocked" })} />);
-    expect(screen.getByText("Needs you")).toBeInTheDocument();
-
-    rerender(<SessionPane {...baseProps} isActive session={makeSession({ status: "working" })} />);
-
-    expect(mockFocus).toHaveBeenCalledTimes(1);
-  });
-
-  it("does not dismiss when the click couldn't compute keystrokes for the current screen", () => {
-    mockWrite.mockClear();
-    mockFocus.mockClear();
-    mockComputeOptionKeystrokes.mockClear().mockReturnValue(null);
-    render(<SessionPane {...baseProps} isActive session={makeSession({ status: "blocked" })} />);
-
-    fireEvent.click(screen.getByRole("button", { name: "Yes" }));
-
-    expect(screen.getByText("Needs you")).toBeInTheDocument();
-    expect(mockWrite).not.toHaveBeenCalled();
-    expect(mockFocus).not.toHaveBeenCalled();
-  });
-
-  it("re-arms after a dismiss once a fresh 'blocked' event arrives", () => {
-    mockWrite.mockClear();
-    mockComputeOptionKeystrokes.mockClear().mockReturnValue("1\r");
-    render(<SessionPane {...baseProps} session={makeSession({ status: "blocked" })} />);
-    fireEvent.click(screen.getByRole("button", { name: "Yes" }));
-    expect(screen.queryByText("Needs you")).not.toBeInTheDocument();
-
-    act(() => emitEvent("blocked"));
-
-    expect(screen.getByText("Needs you")).toBeInTheDocument();
-  });
-});
 
 describe("SessionPane status ring", () => {
   it("rings the pane in the primary accent when blocked", () => {

@@ -10,7 +10,6 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Terminal, type TerminalHandle } from "@/components/Terminal";
 import { CodeViewer } from "@/components/organisms/CodeViewer";
-import { PermissionGate } from "@/components/organisms/PermissionGate";
 import { StatusBadge } from "@/components/molecules/StatusBadge";
 import { PaneIdentityBadge } from "@/components/atoms/PaneIdentityBadge";
 import { PaneDropZone } from "@/components/atoms/PaneDropZone";
@@ -166,49 +165,9 @@ export const SessionPane = memo(function SessionPane({
   const [noteDraft, setNoteDraft] = useState("");
   const [noteDismissed, setNoteDismissed] = useState(false);
   const [overflowOpen, setOverflowOpen] = useState(false);
-  // Detail for the currently blocked prompt (if the status hooks captured
-  // it) — kept in local pane state rather than the workspace store, since
-  // it's ephemeral UI detail, not persisted session data. Only an
-  // object-form "blocked" event carries detail; every other event (including
-  // a plain-string "blocked" from the classifyScreen fallback) clears it, so
-  // a stale tool/target can't linger into the next prompt.
-  const [pendingTool, setPendingTool] = useState<{ toolName?: string; toolTarget?: string } | undefined>();
-  // Set the moment the human answers via PermissionGate's own buttons, so the
-  // bar disappears immediately rather than waiting on the terminal to
-  // re-render and get reclassified (which may lag, or — if Claude's hooks
-  // never fire a transition for this specific resolution — never happen at
-  // all). Reset on every fresh "blocked" so a later prompt isn't pre-dismissed.
-  const [permissionDismissed, setPermissionDismissed] = useState(false);
-  const handleEvent = (event: SessionEvent) => {
-    if (typeof event === "object" && event.type === "blocked") {
-      setPendingTool({ toolName: event.toolName, toolTarget: event.toolTarget });
-    } else {
-      setPendingTool(undefined);
-    }
-    if (event === "blocked" || (typeof event === "object" && event.type === "blocked")) {
-      setPermissionDismissed(false);
-    }
-    onEvent?.(event);
-  };
   useEffect(() => setNoteDismissed(false), [session.handoffNote]);
   const termRef = useRef<TerminalHandle | null>(null);
 
-  // Whether the PermissionGate is currently rendered for this pane. Tracked
-  // separately (rather than restoring focus only from the gate's own
-  // onResolved) so focus returns to the terminal on ANY path the gate can
-  // disappear by — the human answering directly in the terminal, the agent
-  // getting cancelled, a hook never firing — not just a click on the gate's
-  // own buttons. Restoring is skipped for a pane that isn't active, since
-  // this pane's terminal was never where the human's focus was in the first
-  // place.
-  const permissionGateVisible = session.status === "blocked" && !permissionDismissed;
-  const wasPermissionGateVisibleRef = useRef(permissionGateVisible);
-  useEffect(() => {
-    if (wasPermissionGateVisibleRef.current && !permissionGateVisible && isActive) {
-      termRef.current?.focus();
-    }
-    wasPermissionGateVisibleRef.current = permissionGateVisible;
-  }, [permissionGateVisible, isActive]);
   const workspaceFolder = useWorkspaces((s) => s.workspaces.find((w) => w.id === workspaceId)?.folder);
   const openFile = useWorkspaces((s) => s.openFile);
   const { confirm: confirmReset, confirmDialogJsx: resetConfirmDialogJsx } = useConfirm();
@@ -583,20 +542,6 @@ export const SessionPane = memo(function SessionPane({
 
       <div className="flex min-h-0 flex-1 flex-col bg-background">
         <div className="relative min-h-0 flex-1 p-0.5">
-          {/* Permission gate — absolute overlay so toggling it never resizes
-              the terminal (a height change would trigger fit() and jump the
-              viewport). Scoped to THIS content region (below the header)
-              rather than the whole pane. */}
-          {permissionGateVisible && (
-            <PermissionGate
-              ptyId={ptyId}
-              toolName={pendingTool?.toolName}
-              toolTarget={pendingTool?.toolTarget}
-              isActive={isActive}
-              getScreen={() => termRef.current?.getVisibleScreen() ?? ""}
-              onResolved={() => setPermissionDismissed(true)}
-            />
-          )}
           {session.kind === "file" ? (
             <CodeViewer
               sessionId={session.sessionId}
@@ -638,7 +583,7 @@ export const SessionPane = memo(function SessionPane({
               fontSize={fontSize}
               visible={visible}
               onExit={onExit}
-              onEvent={handleEvent}
+              onEvent={onEvent}
               onShortcut={onShortcut}
               onTitle={onTitleDetected}
               onCwdChange={onCwdChange}

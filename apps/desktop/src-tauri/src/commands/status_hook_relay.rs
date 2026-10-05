@@ -19,53 +19,26 @@ fn truncate(s: &str, max: usize) -> String {
     }
 }
 
-/// A short, human-readable rendering of a tool call's input for the status
-/// file — the target file path for file-touching tools (Edit/Write/Read/...),
-/// a truncated command/query for shell/web tools, and a truncated JSON glimpse
-/// as a last resort so an unrecognized tool still shows *something*.
-///
-/// `Task` gets its own arm rather than falling into the JSON-glimpse
-/// catch-all: a subagent's `tool_input` carries a free-form `prompt` field
-/// that routinely contains pasted context, and the catch-all would serialize
-/// the whole object (description *and* prompt) into the on-disk status log —
-/// twice, since a Task dispatch writes both a "tool" and a "subagent_start"
-/// line. `description` alone is both the safer and the more useful target.
-pub fn render_tool_target(tool_name: &str, tool_input: &serde_json::Value) -> Option<String> {
-    let path = tool_input
-        .get("file_path")
-        .or_else(|| tool_input.get("path"))
-        .or_else(|| tool_input.get("notebook_path"))
-        .and_then(|v| v.as_str());
-    if let Some(p) = path {
-        return Some(truncate(p, MAX_TARGET_LEN));
-    }
-    match tool_name {
-        "Bash" => tool_input.get("command").and_then(|v| v.as_str()).map(|c| truncate(c, MAX_TARGET_LEN)),
-        "WebFetch" | "WebSearch" | "Artifact" => tool_input
-            .get("url")
-            .or_else(|| tool_input.get("query"))
-            .and_then(|v| v.as_str())
-            .map(|s| truncate(s, MAX_TARGET_LEN)),
-        "Task" | "Monitor" => {
-            tool_input.get("description").and_then(|v| v.as_str()).map(|d| truncate(d, MAX_TARGET_LEN))
-        }
-        // ScheduleWakeup's `reason` is a required "one short sentence" field
-        // per the tool's own description — short and curated like Task's
-        // `description`, not a free-form field to avoid leaking. Absent on a
-        // `stop: true` call (the tool's own docs say to omit every other
-        // field then), which is fine: that call's target isn't used anyway
-        // (see build_post_tool_status_lines).
-        "ScheduleWakeup" => tool_input.get("reason").and_then(|v| v.as_str()).map(|r| truncate(r, MAX_TARGET_LEN)),
-        // Workflow's tool_input schema isn't documented/verified against a
-        // live payload — unlike Task, there's no known free-form field (like
-        // Task's `prompt`) it needs to specifically avoid leaking, so the
-        // generic JSON-glimpse fallback below is used rather than guessing a
-        // field name that might not exist.
-        _ => {
-            let s = tool_input.to_string();
-            (!s.is_empty() && s != "{}" && s != "null").then(|| truncate(&s, MAX_TARGET_LEN))
-        }
-    }
+/// The curated, short field of a tool call's input carried as the status
+/// line's `tool_target`: Artifact's `url` (statusEventCorrelation.ts keys
+/// `pendingWatchUrls` on it), and Task's/Monitor's `description` and
+/// ScheduleWakeup's `reason` (nothing in the frontend reads those back, but
+/// they're short and safe to keep on-disk for a human reading the raw status
+/// file). Every other tool — Workflow included, whose `tool_input` schema
+/// isn't verified against a live payload — gets no target, so no unvetted
+/// input is written to disk. Task's free-form `prompt` in particular
+/// routinely contains pasted context and must never be written.
+fn render_tool_target(tool_name: &str, tool_input: &serde_json::Value) -> Option<String> {
+    let field = match tool_name {
+        "Artifact" => "url",
+        "Task" | "Monitor" => "description",
+        // Absent on a `stop: true` call (the tool's own docs say to omit
+        // every other field then), which is fine: that call's line carries
+        // no target anyway (see build_post_tool_status_lines).
+        "ScheduleWakeup" => "reason",
+        _ => return None,
+    };
+    tool_input.get(field).and_then(|v| v.as_str()).map(|s| truncate(s, MAX_TARGET_LEN))
 }
 
 fn now_ms() -> u128 {
@@ -84,28 +57,21 @@ fn status_line(ts: u128, event: &str, tool_name: &str, target: &Option<String>) 
     line.to_string()
 }
 
-/// Parse a PreToolUse hook's stdin JSON and build the status-file line(s) to
-/// append. Returns an empty Vec when there's nothing worth recording (bad
-/// JSON, or no tool_name).
+/// Parse a PreToolUse hook's stdin JSON and build the status-file line to
+/// append, if any. Only the handful of tools whose dispatch is a background-
+/// activity or schedule signal produce one; every other tool call (and bad
+/// JSON, or no tool_name) produces nothing.
 ///
-/// A `Task` dispatch (a subagent) gets a second "subagent_start" line
-/// alongside the usual "tool" line — a count of outstanding subagents for
-/// the "subagent_done" line SubagentStop writes (see status_integration.rs),
-/// not a correlated start/stop pair (neither line carries an id) — without
-/// disturbing the existing "tool" event's shape, which the frontend
-/// correlates with permission prompts. A `Workflow` dispatch similarly gets a
-/// second "workflow_start" line — its completion is picked up by
-/// `build_post_tool_status_lines` below (PostToolUse), since unlike Task
-/// there's no dedicated Stop-shaped hook event for it. Unlike Task, the
-/// "workflow_start" line carries no target: Workflow's `tool_input` schema
-/// isn't verified against a live payload (see `render_tool_target`), so
-/// there's no known-safe field to extract the way Task's `description` is —
-/// writing the unverified JSON-glimpse fallback twice (once here, once
-/// already on the "tool" line above) would double the exposure of whatever
-/// that schema turns out to contain for no benefit, since the "tool" line
-/// already carries it once.
+/// A `Task` dispatch (a subagent) writes "subagent_start" — a count of
+/// outstanding subagents for the "subagent_done" line SubagentStop writes
+/// (see status_integration.rs), not a correlated start/stop pair (neither
+/// line carries an id). A `Workflow` dispatch writes "workflow_start" — its
+/// completion is picked up by `build_post_tool_status_lines` below
+/// (PostToolUse), since unlike Task there's no dedicated Stop-shaped hook
+/// event for it. "workflow_start" carries no target (see
+/// `render_tool_target`).
 ///
-/// A `Monitor` dispatch gets a second "monitor_start" line the same way —
+/// A `Monitor` dispatch writes "monitor_start" the same way —
 /// but with NO completion counterpart anywhere in this file, deliberately.
 /// Monitor arms a background watch and its own tool call returns
 /// immediately ("you keep working," per its own description) rather than
@@ -120,8 +86,8 @@ fn status_line(ts: u128, event: &str, tool_name: &str, target: &Option<String>) 
 /// `pendingWorkflows`/`pendingSubagents` count is: by the pane's next turn
 /// boundary or by the session exiting (see statusEventCorrelation.ts).
 ///
-/// An `Artifact` call with `tool_input.action == "watch"` gets a second
-/// "watch_start" line the same way — but its completion is picked up by
+/// An `Artifact` call with `tool_input.action == "watch"` writes
+/// "watch_start" the same way — but its completion is picked up by
 /// `build_post_tool_status_lines` below (PostToolUse), same as Workflow, NOT
 /// resolved here at PreToolUse. That's deliberate, not the obvious choice:
 /// `unwatch` is a distinct, explicit tool call on the very same tool (not a
@@ -135,7 +101,7 @@ fn status_line(ts: u128, event: &str, tool_name: &str, target: &Option<String>) 
 /// never runs long enough to reach it at all — mirroring exactly why
 /// Workflow's own completion is PostToolUse-sourced. `target` is carried on
 /// "watch_start" (unlike Workflow's `&None`) since Artifact's `url` field is
-/// verified-safe (see `render_tool_target`'s reused WebFetch arm), and
+/// curated (see `render_tool_target`), and
 /// statusEventCorrelation.ts keys `pendingWatchUrls` on that URL (a Set, not
 /// a plain count) so a repeat "watch" on an already-watched artifact, or an
 /// "unwatch" of one that was never watched, can't desync a *different*
@@ -143,8 +109,8 @@ fn status_line(ts: u128, event: &str, tool_name: &str, target: &Option<String>) 
 /// accepted gap that `publish`'s own auto-watch (see the Artifact tool's own
 /// description) emits no "watch_start" at all.
 ///
-/// A `ScheduleWakeup` call with `tool_input.stop != true` gets a second
-/// "scheduled_on" line the same way — an armed loop, independent of
+/// A `ScheduleWakeup` call with `tool_input.stop != true` writes
+/// "scheduled_on" the same way — an armed loop, independent of
 /// `backgroundActivity` (see statusEventCorrelation.ts's `scheduled` field).
 /// It carries `target` (the `reason`), same as `monitor_start` and unlike
 /// `workflow_start`'s `&None`: correlateStatusEvent doesn't consume it
@@ -160,22 +126,16 @@ fn status_line(ts: u128, event: &str, tool_name: &str, target: &Option<String>) 
 fn build_status_lines(stdin: &str) -> Vec<String> {
     let Ok(payload) = serde_json::from_str::<ToolHookPayload>(stdin) else { return vec![] };
     let Some(tool_name) = payload.tool_name else { return vec![] };
+    let event = match tool_name.as_str() {
+        "Task" => "subagent_start",
+        "Workflow" => "workflow_start",
+        "Monitor" => "monitor_start",
+        "Artifact" if artifact_action(&payload.tool_input) == Some("watch") => "watch_start",
+        "ScheduleWakeup" if !schedule_wakeup_is_stop(&payload.tool_input) => "scheduled_on",
+        _ => return vec![],
+    };
     let target = payload.tool_input.as_ref().and_then(|v| render_tool_target(&tool_name, v));
-    let ts = now_ms();
-
-    let mut lines = vec![status_line(ts, "tool", &tool_name, &target)];
-    if tool_name == "Task" {
-        lines.push(status_line(ts, "subagent_start", &tool_name, &target));
-    } else if tool_name == "Workflow" {
-        lines.push(status_line(ts, "workflow_start", &tool_name, &None));
-    } else if tool_name == "Monitor" {
-        lines.push(status_line(ts, "monitor_start", &tool_name, &target));
-    } else if tool_name == "Artifact" && artifact_action(&payload.tool_input) == Some("watch") {
-        lines.push(status_line(ts, "watch_start", &tool_name, &target));
-    } else if tool_name == "ScheduleWakeup" && !schedule_wakeup_is_stop(&payload.tool_input) {
-        lines.push(status_line(ts, "scheduled_on", &tool_name, &target));
-    }
-    lines
+    vec![status_line(now_ms(), event, &tool_name, &target)]
 }
 
 fn artifact_action(tool_input: &Option<serde_json::Value>) -> Option<&str> {
@@ -193,9 +153,7 @@ fn schedule_wakeup_is_stop(tool_input: &Option<serde_json::Value>) -> bool {
 /// `ScheduleWakeup` "stop: true" call. Every other tool's completion is
 /// silently ignored — PostToolUse fires for every tool call, and only these
 /// three completions are something backgroundActivity/`scheduled` needs to
-/// know about (a permission-blocking tool's own completion is already
-/// implied by the next "tool"/"blocked" pair; PostToolUse isn't otherwise
-/// wired to anything). `action == "watch"` is deliberately NOT
+/// know about. `action == "watch"` is deliberately NOT
 /// handled here — arming is recorded at PreToolUse (see build_status_lines),
 /// since a denied/interrupted "watch" merely lighting the badge late is the
 /// safe direction (matches workflow_start/monitor_start), unlike a denied
@@ -219,10 +177,7 @@ fn build_post_tool_status_lines(stdin: &str) -> Vec<String> {
 }
 
 /// Appends `lines` to $ATELIER_STATUS_FILE in one `write_all` call — shared
-/// by both relay modes below. One call matters even for a single line: two
-/// separate appends on an O_APPEND handle can interleave with another hook
-/// process's append landing between them, splitting a "tool"/"subagent_start"
-/// (or "tool"/"workflow_start") pair across a third process's line.
+/// by both relay modes below.
 fn write_status_lines(lines: Vec<String>) {
     if lines.is_empty() {
         return;
@@ -261,9 +216,10 @@ fn run_post_tool_status_hook() -> i32 {
 /// Entry point for a re-invocation of this same binary as a hook subprocess.
 /// Claude Code's PreToolUse hook is installed (see status_hooks.rs) as
 /// `<this exe> --status-hook-tool`, which reads the tool-call JSON piped on
-/// stdin and appends a "tool" line to $ATELIER_STATUS_FILE; PostToolUse is
-/// installed as `<this exe> --status-hook-post-tool`, which only ever writes
-/// a "workflow_done" line (see build_post_tool_status_lines). Returns
+/// stdin and appends a background-activity line to $ATELIER_STATUS_FILE (see
+/// build_status_lines); PostToolUse is installed as
+/// `<this exe> --status-hook-post-tool`, which writes the matching completion
+/// lines (see build_post_tool_status_lines). Returns
 /// Some(exit code) when argv matched one of these modes — the caller must
 /// exit immediately rather than start the GUI — or None for a normal launch.
 pub fn handle_cli_args() -> Option<i32> {
@@ -279,52 +235,23 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    #[test]
-    fn render_tool_target_prefers_file_path() {
-        let input = json!({ "file_path": "/a/b/SessionPane.tsx", "content": "..." });
-        assert_eq!(render_tool_target("Write", &input).unwrap(), "/a/b/SessionPane.tsx");
-    }
-
-    #[test]
-    fn render_tool_target_falls_back_to_path_or_notebook_path() {
-        assert_eq!(render_tool_target("Read", &json!({ "path": "/x/y.rs" })).unwrap(), "/x/y.rs");
-        assert_eq!(
-            render_tool_target("NotebookEdit", &json!({ "notebook_path": "/n.ipynb" })).unwrap(),
-            "/n.ipynb"
-        );
-    }
-
-    #[test]
-    fn render_tool_target_bash_uses_command() {
-        assert_eq!(render_tool_target("Bash", &json!({ "command": "ls -la" })).unwrap(), "ls -la");
-    }
-
-    #[test]
-    fn render_tool_target_web_tools_use_url_or_query() {
-        assert_eq!(
-            render_tool_target("WebFetch", &json!({ "url": "https://example.com" })).unwrap(),
-            "https://example.com"
-        );
-        assert_eq!(render_tool_target("WebSearch", &json!({ "query": "rust serde" })).unwrap(), "rust serde");
+    fn parse_line(line: &str) -> serde_json::Value {
+        serde_json::from_str(line).unwrap()
     }
 
     #[test]
     fn render_tool_target_truncates_long_values() {
         let long = "x".repeat(200);
-        let out = render_tool_target("Bash", &json!({ "command": long })).unwrap();
+        let out = render_tool_target("Task", &json!({ "description": long })).unwrap();
         assert!(out.chars().count() <= MAX_TARGET_LEN + 1); // +1 for the trailing ellipsis char
         assert!(out.ends_with('…'));
     }
 
     #[test]
-    fn render_tool_target_unknown_tool_falls_back_to_json_glimpse() {
-        let out = render_tool_target("SomeFutureTool", &json!({ "foo": "bar" })).unwrap();
-        assert!(out.contains("foo"));
-    }
-
-    #[test]
-    fn render_tool_target_none_for_empty_input() {
-        assert!(render_tool_target("SomeFutureTool", &json!({})).is_none());
+    fn render_tool_target_none_for_uncurated_tools() {
+        assert!(render_tool_target("Edit", &json!({ "file_path": "/a/b.rs" })).is_none());
+        assert!(render_tool_target("Bash", &json!({ "command": "ls" })).is_none());
+        assert!(render_tool_target("Workflow", &json!({ "goal": "ship" })).is_none());
     }
 
     #[test]
@@ -362,23 +289,13 @@ mod tests {
     }
 
     #[test]
-    fn build_status_lines_includes_tool_name_and_target() {
-        let stdin = json!({ "tool_name": "Edit", "tool_input": { "file_path": "foo.rs" } }).to_string();
-        let lines = build_status_lines(&stdin);
-        assert_eq!(lines.len(), 1);
-        let parsed: serde_json::Value = serde_json::from_str(&lines[0]).unwrap();
-        assert_eq!(parsed["event"], "tool");
-        assert_eq!(parsed["tool_name"], "Edit");
-        assert_eq!(parsed["tool_target"], "foo.rs");
-    }
-
-    #[test]
-    fn build_status_lines_omits_target_when_unavailable() {
-        let stdin = json!({ "tool_name": "Glob", "tool_input": {} }).to_string();
-        let lines = build_status_lines(&stdin);
-        let parsed: serde_json::Value = serde_json::from_str(&lines[0]).unwrap();
-        assert_eq!(parsed["tool_name"], "Glob");
-        assert!(parsed.get("tool_target").is_none());
+    fn build_status_lines_empty_for_ordinary_tool_calls() {
+        for stdin in [
+            json!({ "tool_name": "Edit", "tool_input": { "file_path": "foo.rs" } }),
+            json!({ "tool_name": "Bash", "tool_input": { "command": "ls" } }),
+        ] {
+            assert!(build_status_lines(&stdin.to_string()).is_empty());
+        }
     }
 
     #[test]
@@ -393,17 +310,11 @@ mod tests {
     }
 
     #[test]
-    fn build_status_lines_task_dispatch_adds_subagent_start() {
+    fn build_status_lines_task_dispatch_writes_subagent_start() {
         let stdin = json!({ "tool_name": "Task", "tool_input": { "description": "refactor X" } }).to_string();
         let lines = build_status_lines(&stdin);
-        assert_eq!(lines.len(), 2);
-
-        let tool: serde_json::Value = serde_json::from_str(&lines[0]).unwrap();
-        assert_eq!(tool["event"], "tool");
-        assert_eq!(tool["tool_name"], "Task");
-        assert_eq!(tool["tool_target"], "refactor X");
-
-        let subagent: serde_json::Value = serde_json::from_str(&lines[1]).unwrap();
+        assert_eq!(lines.len(), 1);
+        let subagent = parse_line(&lines[0]);
         assert_eq!(subagent["event"], "subagent_start");
         assert_eq!(subagent["tool_name"], "Task");
         assert_eq!(subagent["tool_target"], "refactor X");
@@ -413,132 +324,85 @@ mod tests {
     fn build_status_lines_task_dispatch_without_target_omits_tool_target() {
         let stdin = json!({ "tool_name": "Task", "tool_input": {} }).to_string();
         let lines = build_status_lines(&stdin);
-        assert_eq!(lines.len(), 2);
-
-        let tool: serde_json::Value = serde_json::from_str(&lines[0]).unwrap();
-        assert!(tool.get("tool_target").is_none());
-
-        let subagent: serde_json::Value = serde_json::from_str(&lines[1]).unwrap();
-        assert!(subagent.get("tool_target").is_none());
-    }
-
-    #[test]
-    fn build_status_lines_non_task_dispatch_has_no_subagent_start() {
-        let stdin = json!({ "tool_name": "Bash", "tool_input": { "command": "ls" } }).to_string();
-        let lines = build_status_lines(&stdin);
         assert_eq!(lines.len(), 1);
+        assert!(parse_line(&lines[0]).get("tool_target").is_none());
     }
 
     #[test]
-    fn build_status_lines_workflow_dispatch_adds_workflow_start() {
+    fn build_status_lines_workflow_dispatch_writes_workflow_start_without_target() {
         let stdin = json!({ "tool_name": "Workflow", "tool_input": { "goal": "ship the feature" } }).to_string();
         let lines = build_status_lines(&stdin);
-        assert_eq!(lines.len(), 2);
-
-        let tool: serde_json::Value = serde_json::from_str(&lines[0]).unwrap();
-        assert_eq!(tool["event"], "tool");
-        assert_eq!(tool["tool_name"], "Workflow");
-
-        let workflow: serde_json::Value = serde_json::from_str(&lines[1]).unwrap();
+        assert_eq!(lines.len(), 1);
+        let workflow = parse_line(&lines[0]);
         assert_eq!(workflow["event"], "workflow_start");
         assert_eq!(workflow["tool_name"], "Workflow");
-        // Unlike the "tool" line above, "workflow_start" carries no target —
-        // Workflow's tool_input schema isn't verified, so nothing from it
-        // should be written to disk a second time.
         assert!(workflow.get("tool_target").is_none());
     }
 
     #[test]
-    fn build_status_lines_monitor_dispatch_adds_monitor_start() {
+    fn build_status_lines_monitor_dispatch_writes_monitor_start() {
         let stdin = json!({ "tool_name": "Monitor", "tool_input": { "description": "watching CI run" } }).to_string();
         let lines = build_status_lines(&stdin);
-        assert_eq!(lines.len(), 2);
-
-        let tool: serde_json::Value = serde_json::from_str(&lines[0]).unwrap();
-        assert_eq!(tool["event"], "tool");
-        assert_eq!(tool["tool_name"], "Monitor");
-        assert_eq!(tool["tool_target"], "watching CI run");
-
-        let monitor: serde_json::Value = serde_json::from_str(&lines[1]).unwrap();
+        assert_eq!(lines.len(), 1);
+        let monitor = parse_line(&lines[0]);
         assert_eq!(monitor["event"], "monitor_start");
         assert_eq!(monitor["tool_name"], "Monitor");
         assert_eq!(monitor["tool_target"], "watching CI run");
     }
 
     #[test]
-    fn build_status_lines_artifact_watch_adds_watch_start() {
+    fn build_status_lines_artifact_watch_writes_watch_start() {
         let stdin = json!({
             "tool_name": "Artifact",
             "tool_input": { "action": "watch", "url": "https://claude.ai/artifact/abc" }
         })
         .to_string();
         let lines = build_status_lines(&stdin);
-        assert_eq!(lines.len(), 2);
-
-        let tool: serde_json::Value = serde_json::from_str(&lines[0]).unwrap();
-        assert_eq!(tool["event"], "tool");
-        assert_eq!(tool["tool_name"], "Artifact");
-        assert_eq!(tool["tool_target"], "https://claude.ai/artifact/abc");
-
-        let watch: serde_json::Value = serde_json::from_str(&lines[1]).unwrap();
+        assert_eq!(lines.len(), 1);
+        let watch = parse_line(&lines[0]);
         assert_eq!(watch["event"], "watch_start");
         assert_eq!(watch["tool_target"], "https://claude.ai/artifact/abc");
     }
 
     #[test]
-    fn build_status_lines_artifact_unwatch_has_no_second_line_at_pre_tool_use() {
-        // watch_done is sourced from PostToolUse instead — see
+    fn build_status_lines_artifact_other_actions_write_nothing() {
+        // "unwatch"'s watch_done is sourced from PostToolUse instead — see
         // build_post_tool_status_lines and build_status_lines's doc comment
         // on why (a denied "unwatch" must not clear the badge early).
-        let stdin = json!({
-            "tool_name": "Artifact",
-            "tool_input": { "action": "unwatch", "url": "https://claude.ai/artifact/abc" }
-        })
-        .to_string();
-        assert_eq!(build_status_lines(&stdin).len(), 1);
-    }
-
-    #[test]
-    fn build_status_lines_artifact_other_actions_have_no_second_line() {
         for action in ["publish", "list", "read", "status", "unwatch"] {
             let stdin = json!({ "tool_name": "Artifact", "tool_input": { "action": action } }).to_string();
-            assert_eq!(build_status_lines(&stdin).len(), 1, "action {action} should not emit a watch_start line");
+            assert!(build_status_lines(&stdin).is_empty(), "action {action} should not emit a watch_start line");
         }
     }
 
     #[test]
-    fn build_status_lines_artifact_without_action_has_no_second_line() {
+    fn build_status_lines_artifact_without_action_writes_nothing() {
         // The tool's own `action` param is optional (defaults to publish) —
         // an absent field must not be misread as "watch"/"unwatch".
         let stdin = json!({ "tool_name": "Artifact", "tool_input": {} }).to_string();
-        assert_eq!(build_status_lines(&stdin).len(), 1);
+        assert!(build_status_lines(&stdin).is_empty());
     }
 
     #[test]
-    fn build_status_lines_schedule_wakeup_arms_adds_scheduled_on() {
+    fn build_status_lines_schedule_wakeup_arm_writes_scheduled_on() {
         let stdin = json!({
             "tool_name": "ScheduleWakeup",
             "tool_input": { "delaySeconds": 300, "reason": "watching CI run" }
         })
         .to_string();
         let lines = build_status_lines(&stdin);
-        assert_eq!(lines.len(), 2);
-
-        let tool: serde_json::Value = serde_json::from_str(&lines[0]).unwrap();
-        assert_eq!(tool["event"], "tool");
-        assert_eq!(tool["tool_target"], "watching CI run");
-
-        let scheduled: serde_json::Value = serde_json::from_str(&lines[1]).unwrap();
+        assert_eq!(lines.len(), 1);
+        let scheduled = parse_line(&lines[0]);
         assert_eq!(scheduled["event"], "scheduled_on");
         assert_eq!(scheduled["tool_target"], "watching CI run");
     }
 
     #[test]
-    fn build_status_lines_schedule_wakeup_stop_has_no_second_line_at_pre_tool_use() {
+    fn build_status_lines_schedule_wakeup_stop_writes_nothing_at_pre_tool_use() {
         // scheduled_off is sourced from PostToolUse instead — same
         // denied-call-must-not-disarm reasoning as Artifact's "unwatch".
         let stdin = json!({ "tool_name": "ScheduleWakeup", "tool_input": { "stop": true } }).to_string();
-        assert_eq!(build_status_lines(&stdin).len(), 1);
+        assert!(build_status_lines(&stdin).is_empty());
     }
 
     #[test]

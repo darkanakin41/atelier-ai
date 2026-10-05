@@ -8,7 +8,6 @@ import {
   addBackgroundSource,
   removeBackgroundSource,
   type SessionStatus,
-  type SessionEvent,
   type SessionKind,
   type BackgroundSource,
 } from "./sessionStatus";
@@ -44,41 +43,6 @@ describe("reduceStatus (agent)", () => {
     expect(reduceStatus("working", "exited", "agent")).toBe("exited");
     expect(reduceStatus("exited", "submitted", "agent")).toBe("exited");
     expect(reduceStatus("exited", "started", "agent")).toBe("working"); // restart/reset
-  });
-});
-
-describe("reduceStatus (object-form blocked event)", () => {
-  const blockedObj: SessionEvent = { type: "blocked", toolName: "Edit", toolTarget: "foo.rs" };
-
-  it("extracts 'blocked' from the object form (same result as the plain string)", () => {
-    expect(reduceStatus("working", blockedObj, "agent")).toBe(reduceStatus("working", "blocked", "agent"));
-    expect(reduceStatus("working", blockedObj, "agent")).toBe("blocked");
-  });
-
-  it("object form with no tool detail also reduces like the plain string", () => {
-    expect(reduceStatus("working", { type: "blocked" }, "agent")).toBe("blocked");
-  });
-
-  it("respects kind-specific handling for the object form (terminal ignores blocked)", () => {
-    expect(reduceStatus("working", blockedObj, "terminal")).toBe("working");
-  });
-
-  it("blocked object + done is ignored (stays blocked), matching string semantics", () => {
-    expect(reduceStatus("blocked", blockedObj, "agent")).toBe("blocked");
-    expect(reduceStatus(reduceStatus("working", blockedObj, "agent"), "done", "agent")).toBe("blocked");
-  });
-
-  it("reduces a sequence mixing string and object event forms to the expected final status", () => {
-    const kind: SessionKind = "agent";
-    const events: SessionEvent[] = [
-      "started",
-      { type: "blocked", toolName: "Bash", toolTarget: "npm test" },
-      "submitted",
-      "done",
-      "focused",
-    ];
-    const final = events.reduce<SessionStatus>((status, event) => reduceStatus(status, event, kind), "idle");
-    expect(final).toBe("idle");
   });
 });
 
