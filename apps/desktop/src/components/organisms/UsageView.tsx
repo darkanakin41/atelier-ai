@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { RefreshCw, Info, ChevronUp, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Eyebrow } from "@/components/atoms/Eyebrow";
+import { BackLink } from "@/components/atoms/BackLink";
 import { SessionLedgerRow } from "@/components/molecules/SessionLedgerRow";
 import { SortableHeader } from "@/components/molecules/SortableHeader";
 import { LoadingSpinner } from "@/components/atoms/LoadingSpinner";
@@ -43,6 +44,7 @@ import {
 import { sessionAccountMap } from "@/lib/sessionAccountMap";
 import { sessionWorkspaceMap } from "@/lib/sessionWorkspaceMap";
 import { withTimeout } from "@/lib/withTimeout";
+import { useEscapeToClose } from "@/lib/useEscapeToClose";
 import { useWorkspaces } from "@/store/workspaces";
 import { useSshHosts } from "@/store/sshHosts";
 import { useSettings } from "@/store/settings";
@@ -74,7 +76,11 @@ const WINDOWS: { id: Window; label: string }[] = [
 
 const MACHINE_TIMEOUT_MS = 90_000;
 
-export function UsageView() {
+type Props = {
+  onClose: () => void;
+};
+
+export function UsageView({ onClose }: Props) {
   const [machines, setMachines] = useState<MachineState[]>([]);
   // Set once per `resolveMachines` run (mount + manual refresh) rather than
   // read fresh on every render — otherwise it's a new value on every render,
@@ -219,6 +225,8 @@ export function UsageView() {
 
   const plan = useSettings((s) => s.billingPlan);
 
+  useEscapeToClose(onClose);
+
   const quotaSummary = useMemo(
     () => tightestQuotaAcross(machines.map((m) => m.rateLimit).filter((r): r is RateLimitStatus => r !== null)),
     [machines],
@@ -242,6 +250,7 @@ export function UsageView() {
   return (
     <div className="relative flex h-full w-full flex-col overflow-y-auto px-12 py-10">
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-6">
+        <BackLink onClick={onClose} />
         <div className="flex items-center justify-between">
           <h1 className="font-mono text-xs font-semibold tracking-[0.2em] uppercase">Usage</h1>
           <Button variant="outline" size="icon-xs" onClick={() => resolveMachines(hosts)} aria-label="Refresh usage">

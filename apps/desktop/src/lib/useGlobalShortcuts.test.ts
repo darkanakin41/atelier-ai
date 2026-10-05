@@ -28,8 +28,6 @@ function makeOptions(overrides: Partial<Parameters<typeof useGlobalShortcuts>[0]
     activeId: "ws1" as string | undefined,
     isWorkbenchSpace: true,
     canLaunchHere: true,
-    isDashboardView: false,
-    closeMainView: vi.fn(),
     addSession: vi.fn(),
     addTerminalSession: vi.fn(),
     goToDashboard: vi.fn(),
@@ -272,28 +270,6 @@ describe("useGlobalShortcuts", () => {
       expect(handledD).toBe(false);
       expect(handledF).toBe(false);
       expect(options.openPanelTab).not.toHaveBeenCalled();
-    });
-  });
-
-  describe("Escape on the Dashboard overlay", () => {
-    it("returns to the workspace view instead of focusing the hidden terminal", () => {
-      options.isDashboardView = true;
-      options.canLaunchHere = false;
-      const { result } = render();
-      const handled = result.current(new KeyboardEvent("keydown", { key: "Escape" }));
-      expect(handled).toBe(true);
-      expect(options.closeMainView).toHaveBeenCalledOnce();
-      expect(paneFocusApi.focusActivePane).not.toHaveBeenCalled();
-    });
-
-    it("is a no-op when there is no active workspace to return to", () => {
-      options.isDashboardView = true;
-      options.canLaunchHere = false;
-      options.activeId = undefined;
-      const { result } = render();
-      const handled = result.current(new KeyboardEvent("keydown", { key: "Escape" }));
-      expect(handled).toBe(false);
-      expect(options.closeMainView).not.toHaveBeenCalled();
     });
   });
 

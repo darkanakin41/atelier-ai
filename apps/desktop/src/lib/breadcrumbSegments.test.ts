@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { computeBreadcrumbSegments, type MainView } from "@/lib/breadcrumbSegments";
+import { computeBreadcrumbSegments, isSameMainView, type MainView } from "@/lib/breadcrumbSegments";
 import { makeLeaf } from "@/lib/paneTree";
 import type { WorkspaceLayout } from "@/lib/workspaceTypes";
 
@@ -48,6 +48,19 @@ describe("computeBreadcrumbSegments", () => {
       actions: actions(),
     });
     expect(segments).toEqual([{ label: "Usage" }]);
+  });
+
+  it("dashboard view: renders 'Dashboard' rather than the workspace still mounted behind it", () => {
+    const mainView: MainView = { kind: "dashboard" };
+    const segments = computeBreadcrumbSegments({
+      mainView,
+      activeWorkspace: WORKSPACE,
+      activeWorkspaceProject: PROJECT,
+      viewingProject: undefined,
+      activeLayout: undefined,
+      actions: actions(),
+    });
+    expect(segments).toEqual([{ label: "Dashboard" }]);
   });
 
   it("settings view: prefixes with the active workspace's project when one exists", () => {
@@ -205,5 +218,26 @@ describe("computeBreadcrumbSegments", () => {
       actions: actions(),
     });
     expect(segments.map((s) => s.label)).toEqual(["Atelier"]);
+  });
+});
+
+describe("isSameMainView", () => {
+  it("treats two views of the same parameterless kind as the same", () => {
+    expect(isSameMainView({ kind: "dashboard" }, { kind: "dashboard" })).toBe(true);
+  });
+
+  it("treats different kinds as different", () => {
+    expect(isSameMainView({ kind: "dashboard" }, { kind: "usage" })).toBe(false);
+    expect(isSameMainView({ kind: "project", projectId: "p1" }, { kind: "workspace" })).toBe(false);
+  });
+
+  it("compares project views by project id", () => {
+    expect(isSameMainView({ kind: "project", projectId: "p1" }, { kind: "project", projectId: "p1" })).toBe(true);
+    expect(isSameMainView({ kind: "project", projectId: "p1" }, { kind: "project", projectId: "p2" })).toBe(false);
+  });
+
+  it("compares settings views by tab", () => {
+    expect(isSameMainView({ kind: "settings", tab: "general" }, { kind: "settings", tab: "general" })).toBe(true);
+    expect(isSameMainView({ kind: "settings", tab: "general" }, { kind: "settings", tab: "machines" })).toBe(false);
   });
 });

@@ -86,7 +86,7 @@ beforeEach(() => {
   mockWorkspacesState.create.mockResolvedValue("ws-new");
 });
 
-const DEFAULT_PROPS = { projectId: "p1", onClose: vi.fn(), onOpenWorkspace: vi.fn(), onLaunchWorkspace: vi.fn() };
+const DEFAULT_PROPS = { projectId: "p1", onClose: vi.fn(), onBackToDashboard: vi.fn(), onOpenWorkspace: vi.fn(), onLaunchWorkspace: vi.fn() };
 
 describe("ProjectScreen", () => {
   it("shows a not-found state for an unknown project id", () => {
@@ -98,7 +98,8 @@ describe("ProjectScreen", () => {
   it("returns to the dashboard from the not-found state", () => {
     render(<ProjectScreen {...DEFAULT_PROPS} projectId="missing" />);
     fireEvent.click(screen.getByRole("button", { name: "Back to dashboard" }));
-    expect(DEFAULT_PROPS.onClose).toHaveBeenCalled();
+    expect(DEFAULT_PROPS.onBackToDashboard).toHaveBeenCalled();
+    expect(DEFAULT_PROPS.onClose).not.toHaveBeenCalled();
   });
 
   it("renders the project's name, host, and folders", () => {
@@ -125,8 +126,9 @@ describe("ProjectScreen", () => {
 
   it("calls onClose when Back is clicked", () => {
     render(<ProjectScreen {...DEFAULT_PROPS} />);
-    fireEvent.click(screen.getByText("Back"));
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(DEFAULT_PROPS.onClose).toHaveBeenCalled();
+    expect(DEFAULT_PROPS.onBackToDashboard).not.toHaveBeenCalled();
   });
 
   it("calls onClose on Escape", () => {
@@ -333,12 +335,12 @@ describe("ProjectScreen", () => {
     expect(screen.getByText("no model")).toBeInTheDocument();
   });
 
-  it("shows a context menu with per-workspace settings when its '…' button is clicked (#339)", async () => {
+  it("shows a context menu with per-workspace actions when its '…' button is clicked (#339)", async () => {
     mockWorkspacesState.workspaces = [{ id: "ws-1", name: "Main", folder: "/repo/atelier", projectId: "p1" }];
     const user = userEvent.setup();
     render(<ProjectScreen {...DEFAULT_PROPS} />);
 
-    await user.click(screen.getByRole("button", { name: "Main settings" }));
+    await user.click(screen.getByRole("button", { name: "Main actions" }));
     expect(await screen.findByText("Environment…")).toBeInTheDocument();
     expect(screen.getByText("Launch defaults…")).toBeInTheDocument();
     expect(screen.getByText("Move to project…")).toBeInTheDocument();

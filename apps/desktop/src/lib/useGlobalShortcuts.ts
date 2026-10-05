@@ -9,8 +9,6 @@ type UseGlobalShortcutsOptions = {
   activeId: string | undefined;
   isWorkbenchSpace: boolean;
   canLaunchHere: boolean;
-  isDashboardView: boolean;
-  closeMainView: () => void;
   addSession: (workspaceId: string) => void;
   addTerminalSession: (workspaceId: string) => void;
   goToDashboard: () => void;
@@ -37,8 +35,6 @@ export function useGlobalShortcuts({
   activeId,
   isWorkbenchSpace,
   canLaunchHere,
-  isDashboardView,
-  closeMainView,
   addSession,
   addTerminalSession,
   goToDashboard,
@@ -70,12 +66,6 @@ export function useGlobalShortcuts({
       const activeLayout = activeId ? useWorkspaces.getState().layouts[activeId] : undefined;
       if (e.key === "Escape" && !e.ctrlKey && !e.altKey && !e.metaKey) {
         if (overlayOwnsKeyboard()) return false;
-        // Dashboard has no other dismiss affordance (unlike Settings/Project,
-        // which own an onClose) — Escape returns to the workspace behind it.
-        if (isDashboardView && activeId) {
-          closeMainView();
-          return true;
-        }
         if (canLaunchHere && activeLayout?.activeSessionId) {
           focusActivePane(activeLayout.activeSessionId);
           return true;
@@ -169,7 +159,7 @@ export function useGlobalShortcuts({
       }
       return false;
     },
-    [activeId, addSession, addTerminalSession, goToDashboard, splitPane, focusAdjacentPane, isWorkbenchSpace, canLaunchHere, isDashboardView, closeMainView, closeSession, requestClosePane, focusNextBlockedSession, focusPreviousBlockedSession, setShortcutsOpen, setPaletteOpen, setPaletteInitialQuery, setResizeMode, setFullscreenSessionId, togglePanel, openPanelTab],
+    [activeId, addSession, addTerminalSession, goToDashboard, splitPane, focusAdjacentPane, isWorkbenchSpace, canLaunchHere, closeSession, requestClosePane, focusNextBlockedSession, focusPreviousBlockedSession, setShortcutsOpen, setPaletteOpen, setPaletteInitialQuery, setResizeMode, setFullscreenSessionId, togglePanel, openPanelTab],
   );
 
   // Catch shortcuts when focus is outside any terminal or other text-entry field —

@@ -67,6 +67,8 @@ function mockInvoke(overrides: {
   });
 }
 
+const onClose = vi.fn();
+
 beforeEach(() => {
   vi.clearAllMocks();
   useWorkspaces.setState({ workspaces: [], layouts: {} });
@@ -75,28 +77,42 @@ beforeEach(() => {
 });
 
 describe("UsageView", () => {
+  it("calls onClose when Back is clicked", () => {
+    mockInvoke();
+    render(<UsageView onClose={onClose} />);
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("calls onClose on Escape", () => {
+    mockInvoke();
+    render(<UsageView onClose={onClose} />);
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it("renders one session row per transcript file, Unattributed when unmapped", async () => {
     mockInvoke({ localUsage: { days: [], files: [fileFor("s1", TODAY, "claude-sonnet-4-6", 10)] } });
-    render(<UsageView />);
+    render(<UsageView onClose={onClose} />);
     await waitFor(() => expect(screen.getAllByText("Unattributed").length).toBeGreaterThan(0));
   });
 
   it("falls through to the machine email, marked (host default), when there is no managed account", async () => {
     mockInvoke({ localUsage: { days: [], files: [fileFor("s1", TODAY, "claude-sonnet-4-6", 10)] }, localEmail: "dev@machine.local" });
-    render(<UsageView />);
+    render(<UsageView onClose={onClose} />);
     expect(await screen.findByText("dev@machine.local")).toBeInTheDocument();
     expect(screen.getByText("(host default)")).toBeInTheDocument();
   });
 
   it("resolves to Unknown, not Unattributed, when there is neither a managed account nor a machine email", async () => {
     mockInvoke({ localUsage: { days: [], files: [fileFor("s1", TODAY, "claude-sonnet-4-6", 10)] }, localEmail: null });
-    render(<UsageView />);
+    render(<UsageView onClose={onClose} />);
     expect(await screen.findByText("Unknown")).toBeInTheDocument();
   });
 
   it("shows the machine each session ran on", async () => {
     mockInvoke({ localUsage: { days: [], files: [fileFor("s1", TODAY, "claude-sonnet-4-6", 10)] } });
-    render(<UsageView />);
+    render(<UsageView onClose={onClose} />);
     expect(await screen.findAllByText("This machine")).not.toHaveLength(0);
   });
 
@@ -114,7 +130,7 @@ describe("UsageView", () => {
     });
     mockInvoke({ localUsage: { days: [], files: [fileFor("s1", TODAY, "claude-sonnet-4-6", 10)] } });
 
-    render(<UsageView />);
+    render(<UsageView onClose={onClose} />);
     expect(await screen.findAllByText("Frontend")).not.toHaveLength(0);
   });
 
@@ -137,7 +153,7 @@ describe("UsageView", () => {
       },
     });
 
-    render(<UsageView />);
+    render(<UsageView onClose={onClose} />);
     await screen.findAllByText("Frontend");
     expect(screen.getAllByText("Unattributed").length).toBeGreaterThan(0);
 
@@ -172,7 +188,7 @@ describe("UsageView", () => {
       },
     });
 
-    render(<UsageView />);
+    render(<UsageView onClose={onClose} />);
     await screen.findAllByText("Zeta");
 
     const rowOrder = () => screen.getAllByRole("row").slice(1, -1).map((r) => r.textContent ?? "");
@@ -191,7 +207,7 @@ describe("UsageView", () => {
         files: [fileFor("s1", TODAY, "claude-sonnet-4-6", 1_000_000), fileFor("s2", TODAY, "claude-sonnet-4-6", 1_000_000)],
       },
     });
-    render(<UsageView />);
+    render(<UsageView onClose={onClose} />);
     await screen.findAllByText("2.0M");
     const table = screen.getByRole("table");
     expect(within(table).getByText("$6.00")).toBeInTheDocument();
@@ -199,13 +215,13 @@ describe("UsageView", () => {
 
   it("shows the empty state naming the selected range", async () => {
     mockInvoke({ localUsage: { days: [], files: [] } });
-    render(<UsageView />);
+    render(<UsageView onClose={onClose} />);
     expect(await screen.findByText("No sessions ran today.")).toBeInTheDocument();
   });
 
   it("names the selected range in the empty state after switching windows", async () => {
     mockInvoke({ localUsage: { days: [], files: [] } });
-    render(<UsageView />);
+    render(<UsageView onClose={onClose} />);
     await screen.findByText("No sessions ran today.");
     fireEvent.click(screen.getByRole("button", { name: "7d" }));
     expect(await screen.findByText(/No sessions ran in the last 7 days\./)).toBeInTheDocument();
@@ -220,13 +236,13 @@ describe("UsageView", () => {
         sevenDay: null,
       },
     });
-    render(<UsageView />);
+    render(<UsageView onClose={onClose} />);
     expect(await screen.findByText("42%")).toBeInTheDocument();
   });
 
   it("shows a dash on the quota tile when no machine has a renderable quota", async () => {
     mockInvoke({ localUsage: { days: [], files: [] } });
-    render(<UsageView />);
+    render(<UsageView onClose={onClose} />);
     await screen.findByText("No sessions ran today.");
     expect(screen.getByText("No quota data")).toBeInTheDocument();
   });
@@ -246,7 +262,7 @@ describe("UsageView", () => {
         sevenDay: null,
       },
     });
-    render(<UsageView />);
+    render(<UsageView onClose={onClose} />);
     expect(await screen.findByText("90%")).toBeInTheDocument();
   });
 
@@ -259,14 +275,14 @@ describe("UsageView", () => {
       if (cmd === "read_local_rate_limits") return Promise.resolve(UNAVAILABLE);
       return Promise.resolve(null);
     });
-    render(<UsageView />);
+    render(<UsageView onClose={onClose} />);
     expect(await screen.findByText(/Couldn't reach This machine/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
   });
 
   it("re-fetches usage when the refresh button is clicked", async () => {
     mockInvoke({ localUsage: { days: [], files: [] } });
-    render(<UsageView />);
+    render(<UsageView onClose={onClose} />);
     await screen.findByText("No sessions ran today.");
     const callsBefore = invoke.mock.calls.length;
     fireEvent.click(screen.getByRole("button", { name: "Refresh usage" }));
@@ -278,7 +294,7 @@ describe("UsageView", () => {
       if (cmd === "read_local_usage") return Promise.reject(new Error("boom"));
       return Promise.resolve(UNAVAILABLE);
     });
-    render(<UsageView />);
+    render(<UsageView onClose={onClose} />);
     await screen.findByRole("button", { name: "Retry" });
     const callsBefore = invoke.mock.calls.length;
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
@@ -288,7 +304,7 @@ describe("UsageView", () => {
   it("switches window without re-fetching", async () => {
     mockInvoke({ localUsage: { days: [], files: [fileFor("old", "2020-01-01", "claude-sonnet-4-6", 99)] } });
 
-    render(<UsageView />);
+    render(<UsageView onClose={onClose} />);
     await screen.findByText("No sessions ran today.");
     const callsBefore = invoke.mock.calls.length;
     fireEvent.click(screen.getByRole("button", { name: "This month" }));
@@ -298,7 +314,7 @@ describe("UsageView", () => {
   it("leads with quota and relabels spend on the subscription plan", async () => {
     useSettings.setState({ billingPlan: "subscription" });
     mockInvoke({ localUsage: { days: [], files: [] } });
-    render(<UsageView />);
+    render(<UsageView onClose={onClose} />);
     await screen.findByText("No sessions ran today.");
     expect(screen.getByText("Equivalent API value")).toBeInTheDocument();
   });

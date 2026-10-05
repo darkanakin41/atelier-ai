@@ -8,7 +8,7 @@ import {
   type DragEndEvent,
 } from "@dnd-kit/core";
 import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
-import { Plus, SquareTerminal, PanelRightClose, PanelRightOpen, PanelLeftClose, PanelLeftOpen, LayoutDashboard, CircleHelp, Globe, Settings, Settings2, LayoutGrid } from "lucide-react";
+import { Plus, SquareTerminal, PanelRightClose, PanelRightOpen, PanelLeftClose, PanelLeftOpen, LayoutDashboard, CircleHelp, Globe, Settings, MoreHorizontal, LayoutGrid } from "lucide-react";
 import { toast } from "sonner";
 import { IconButton } from "@/components/atoms/IconButton";
 import { Toaster } from "@/components/ui/sonner";
@@ -52,7 +52,7 @@ import { useTraySync } from "@/lib/useTraySync";
 import { CHANGELOG_ENTRIES } from "@/lib/changelog";
 import { sessionLabel } from "@/lib/sessionLabel";
 import { blockedSessionLabel } from "@/lib/blockedSessionLabel";
-import { computeBreadcrumbSegments, type MainView } from "@/lib/breadcrumbSegments";
+import { computeBreadcrumbSegments, isSameMainView, type MainView } from "@/lib/breadcrumbSegments";
 import { SETTINGS_TABS } from "@/lib/settingsTabs";
 import { StatusBar } from "@/components/atoms/StatusBar";
 import { useWorkspaces, useActiveWorkspace, useActiveLayout, useBlockedSessionCount, collectBlockedQueue } from "@/store/workspaces";
@@ -221,13 +221,25 @@ function App() {
   }, [activeId, panelRevealRequest, setPanelCollapsed]);
   const [fullscreenSessionId, setFullscreenSessionId] = useState<string | undefined>(undefined);
   const mainView = layout.mainView;
+  // In-memory only, one level deep: lets Project/Usage's Back return to the
+  // screen they were opened from. goBack clears it so two screens opened from
+  // each other can't bounce Back between themselves forever.
+  const previousMainViewRef = useRef<MainView | undefined>(undefined);
   const setMainView = useCallback(
     (updater: MainView | ((prev: MainView) => MainView)) => {
-      const next = typeof updater === "function" ? updater(useSettings.getState().layout.mainView) : updater;
+      const current = useSettings.getState().layout.mainView;
+      const next = typeof updater === "function" ? updater(current) : updater;
+      if (!isSameMainView(current, next)) previousMainViewRef.current = current;
       void updateLayout({ mainView: next });
     },
     [updateLayout],
   );
+  const goBack = useCallback((): MainView => {
+    const target = previousMainViewRef.current ?? { kind: "workspace" };
+    previousMainViewRef.current = undefined;
+    void updateLayout({ mainView: target });
+    return target;
+  }, [updateLayout]);
   const isWorkspaceView = mainView.kind === "workspace";
   // Matches the Dashboard overlay's own render condition below (it also
   // covers the no-active-workspace fallback within the workspace view), so
@@ -283,6 +295,16 @@ function App() {
   const openUsage = useCallback(() => {
     setMainView({ kind: "usage" });
   }, [setMainView]);
+  const leaveToPreviousView = useCallback(() => {
+    focusActiveTerminalIfWorkspace(goBack().kind === "workspace");
+  }, [goBack, focusActiveTerminalIfWorkspace]);
+  // Only when there's a workspace behind it — with none, the Dashboard is
+  // also the workspace view's own fallback, so there's nothing to leave to.
+  const closeDashboard = useCallback(() => {
+    if (!activeId) return;
+    closeMainView();
+    focusActiveTerminalIfWorkspace(true);
+  }, [activeId, closeMainView, focusActiveTerminalIfWorkspace]);
   // Jumping to a blocked session focuses it in its workspace, but that
   // workspace stays hidden behind the Dashboard/Settings/Project overlay
   // unless the jump also returns to the workspace view.
@@ -319,14 +341,16 @@ function App() {
   const breadcrumbSegments = useMemo(
     () =>
       computeBreadcrumbSegments({
-        mainView,
+        // The no-active-workspace fallback shows the Dashboard too, so it gets
+        // the same trail as the explicit view.
+        mainView: isDashboardView ? { kind: "dashboard" } : mainView,
         activeWorkspace,
         activeWorkspaceProject,
         viewingProject,
         activeLayout,
         actions: { openProject, closeMainView, resetSettingsTab },
       }),
-    [mainView, viewingProject, activeWorkspaceProject, activeWorkspace, activeLayout, openProject, closeMainView, resetSettingsTab],
+    [mainView, isDashboardView, viewingProject, activeWorkspaceProject, activeWorkspace, activeLayout, openProject, closeMainView, resetSettingsTab],
   );
 
   const [resizeMode, setResizeMode] = useResizeMode(
@@ -456,8 +480,6 @@ function App() {
     activeId,
     isWorkbenchSpace,
     canLaunchHere: isWorkspaceView,
-    isDashboardView,
-    closeMainView,
     addSession: launchAgentSession,
     addTerminalSession,
     goToDashboard,
@@ -620,12 +642,15 @@ function App() {
             <TooltipContent>Dashboard (Ctrl+Shift+N)</TooltipContent>
           </Tooltip>
           <div className="flex items-center gap-1.5 border-l border-border/60 pl-1.5">
-            <span
-              className="font-mono text-micro font-semibold tracking-[0.25em] uppercase"
+            <button
+              type="button"
+              aria-label="Atelier, go to Dashboard"
+              onClick={goToDashboard}
+              className="rounded-sm font-mono text-micro font-semibold tracking-[0.25em] uppercase hover:opacity-80 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
               style={{ color: "var(--primary-dim)" }}
             >
               ATELIER
-            </span>
+            </button>
             {import.meta.env.DEV && (
               <span
                 className="rounded-md px-1 font-mono text-micro font-semibold tracking-[0.15em] uppercase"
@@ -791,9 +816,9 @@ function App() {
               )}
               <WorkspaceSettingsButton
                 workspace={toolbarWorkspace}
-                icon={Settings2}
-                label="Workspace settings"
-                tooltip="Workspace settings"
+                icon={MoreHorizontal}
+                label="Workspace actions"
+                tooltip="Workspace actions"
               />
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -835,7 +860,8 @@ function App() {
                     <ProjectScreen
                       key={mainView.projectId}
                       projectId={mainView.projectId}
-                      onClose={() => { closeMainView(); focusActiveTerminalIfWorkspace(true); }}
+                      onClose={leaveToPreviousView}
+                      onBackToDashboard={goToDashboard}
                       onOpenWorkspace={handleOpenWorkspace}
                       onLaunchWorkspace={launchNewWorkspace}
                     />
@@ -853,6 +879,7 @@ function App() {
                 {isDashboardView && (
                   <div className={MAIN_VIEW_OVERLAY_CLASSNAME}>
                     <Dashboard
+                      onClose={closeDashboard}
                       onOpenProject={openProject}
                       onOpenFolder={() => void handleOpenFolder()}
                       onAddSshHost={() => openSettings("machines")}
@@ -862,7 +889,7 @@ function App() {
 
                 {mainView.kind === "usage" && (
                   <div className={MAIN_VIEW_OVERLAY_CLASSNAME}>
-                    <UsageView />
+                    <UsageView onClose={leaveToPreviousView} />
                   </div>
                 )}
 

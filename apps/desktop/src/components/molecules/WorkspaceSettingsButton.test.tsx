@@ -1,11 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Workspace } from "@/store/workspaces";
 import { Settings2 } from "lucide-react";
 import { renderWithTooltip } from "@/test/renderWithProviders";
 
-const { mockUpdateAgent, mockTogglePin, mockToggleMute, mockRevealPanel, mockRequestEnvEdit } = vi.hoisted(() => ({
+const { mockUpdateAgent, mockTogglePin, mockToggleMute, mockRevealPanel, mockRequestEnvEdit, mockRename, mockDeleteWorkspace } = vi.hoisted(() => ({
+  mockRename: vi.fn(() => Promise.resolve()),
+  mockDeleteWorkspace: vi.fn(() => Promise.resolve()),
   mockUpdateAgent: vi.fn(),
   mockTogglePin: vi.fn(),
   mockToggleMute: vi.fn(),
@@ -21,9 +23,11 @@ vi.mock("@/store/workspaces", () => ({
       toggleMute: typeof mockToggleMute;
       revealPanel: typeof mockRevealPanel;
       requestEnvEdit: typeof mockRequestEnvEdit;
+      rename: typeof mockRename;
     }) => unknown,
   ) =>
     sel({
+      rename: mockRename,
       updateAgent: mockUpdateAgent,
       togglePin: mockTogglePin,
       toggleMute: mockToggleMute,
@@ -31,6 +35,8 @@ vi.mock("@/store/workspaces", () => ({
       requestEnvEdit: mockRequestEnvEdit,
     }),
 }));
+
+vi.mock("@/lib/useDeleteWorkspace", () => ({ useDeleteWorkspace: () => mockDeleteWorkspace }));
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ save: vi.fn() }));
@@ -133,5 +139,31 @@ describe("WorkspaceSettingsButton", () => {
   it("does not render a tooltip when tooltip is omitted", () => {
     render(<WorkspaceSettingsButton workspace={makeWorkspace()} icon={Settings2} label="Workspace settings" />);
     expect(screen.getByRole("button", { name: "Workspace settings" })).not.toHaveAttribute("data-slot", "tooltip-trigger");
+  });
+
+  it("offers Rename, opening a rename dialog that saves the new name", async () => {
+    const user = userEvent.setup();
+    render(<WorkspaceSettingsButton workspace={makeWorkspace()} icon={Settings2} label="Workspace settings" />);
+
+    await user.click(screen.getByRole("button", { name: "Workspace settings" }));
+    await user.click(screen.getByRole("menuitem", { name: "Rename" }));
+
+    const input = await screen.findByRole("textbox", { name: "Workspace name" });
+    await user.clear(input);
+    await user.type(input, "Renamed");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(mockRename).toHaveBeenCalledWith("ws-1", "Renamed"));
+  });
+
+  it("offers Delete, deleting the workspace once confirmed", async () => {
+    const user = userEvent.setup();
+    render(<WorkspaceSettingsButton workspace={makeWorkspace()} icon={Settings2} label="Workspace settings" />);
+
+    await user.click(screen.getByRole("button", { name: "Workspace settings" }));
+    await user.click(screen.getByRole("menuitem", { name: "Delete" }));
+    await user.click(await screen.findByRole("button", { name: "Delete" }));
+
+    await waitFor(() => expect(mockDeleteWorkspace).toHaveBeenCalledWith(expect.objectContaining({ id: "ws-1" })));
   });
 });

@@ -12,6 +12,12 @@ export type MainView =
   | { kind: "settings"; tab: string }
   | { kind: "usage" };
 
+export function isSameMainView(a: MainView, b: MainView): boolean {
+  if (a.kind === "project" && b.kind === "project") return a.projectId === b.projectId;
+  if (a.kind === "settings" && b.kind === "settings") return a.tab === b.tab;
+  return a.kind === b.kind;
+}
+
 type WorkspaceLike = Pick<Workspace, "name" | "projectId">;
 type ProjectLike = Pick<Project, "id" | "name">;
 
@@ -26,9 +32,9 @@ function projectSegment(project: ProjectLike, openProject: BreadcrumbActions["op
 }
 
 // The toolbar breadcrumb's content depends on which screen is current:
-// workspace view walks Project > Workspace > Session, Settings/Project
-// screens keep the same slot but anchor on whatever workspace (if any) was
-// active before navigating there.
+// workspace view walks Project > Workspace > Session, Dashboard/Usage/Project
+// show their own name, and Settings anchors on whatever workspace (if any)
+// was active before navigating there.
 export function computeBreadcrumbSegments(params: {
   mainView: MainView;
   activeWorkspace: WorkspaceLike | undefined;
@@ -45,6 +51,10 @@ export function computeBreadcrumbSegments(params: {
 
   if (mainView.kind === "usage") {
     return [{ label: "Usage" }];
+  }
+
+  if (mainView.kind === "dashboard") {
+    return [{ label: "Dashboard" }];
   }
 
   if (mainView.kind === "settings") {

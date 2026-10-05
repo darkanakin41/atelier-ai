@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Plus, FolderOpen, Upload } from "lucide-react";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import { toast } from "sonner";
-import { FolderDropOverlay } from "@/components/atoms/FolderDropOverlay";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { FormRow, formRowLabelId } from "@/components/molecules/FormRow";
@@ -19,12 +18,11 @@ import { useSettings } from "@/store/settings";
 import { useAgentAvailability, isAgentAvailable } from "@/store/agentAvailability";
 import { AGENTS, type AgentId } from "@/lib/agents";
 import { InlineBanner } from "@/components/molecules/InlineBanner";
-import { useDragOverlay } from "@/lib/useDragOverlay";
 import { useRecentHistory } from "@/lib/useRecentHistory";
-import { extractDroppedFolderPaths, openFoldersAsWorkspaces, OpenFoldersError } from "@/lib/openFolderWorkspace";
 import { WORKSPACE_FILE_FILTER, parseWorkspaceImportFile, describeWorkspaceImport } from "@/lib/workspaceImportFile";
 import { readFileContent } from "@/lib/localFile";
 import { onFormEscape } from "@/lib/onFormEscape";
+import { useEscapeToClose } from "@/lib/useEscapeToClose";
 import { useConfirm } from "@/lib/useConfirm";
 import { formatRelativeTime } from "@/lib/time";
 import {
@@ -43,12 +41,13 @@ const RECENT_WORKSPACES_LIMIT = 5;
 const RECENTLY_CLOSED_LIMIT = 5;
 
 type Props = {
+  onClose: () => void;
   onOpenProject: (projectId: string) => void;
   onOpenFolder: () => void;
   onAddSshHost: () => void;
 };
 
-export function Dashboard({ onOpenProject, onOpenFolder, onAddSshHost }: Props) {
+export function Dashboard({ onClose, onOpenProject, onOpenFolder, onAddSshHost }: Props) {
   const projects = useProjects((s) => s.projects);
   const createProject = useProjects((s) => s.create);
   const allWorkspaces = useWorkspaces((s) => s.workspaces);
@@ -84,69 +83,7 @@ export function Dashboard({ onOpenProject, onOpenFolder, onAddSshHost }: Props) 
   const [name, setName] = useState("");
   const [agentId, setAgentId] = useState<AgentId>(defaultAgentId);
 
-  const folderDrag = useDragOverlay();
-  // Tauri's own native drag-drop API (getCurrentWebview().onDragDropEvent)
-  // is unavailable here: dragDropEnabled is off in tauri.conf.json so that
-  // the file-explorer-to-terminal drag (#223) keeps working on Windows/
-  // WebView2, where enabling it disables in-page HTML5 drag-and-drop
-  // entirely. Browser drag events (below) still fire, but a dropped File's
-  // real filesystem path is never readable from them in plain Chromium/
-  // WebView2 (see extractDroppedFolderPaths) — so a folder drop here can
-  // only ever tell the user it isn't supported yet, not actually open one.
-  // The overlay/hover feedback and drop-target scaffolding are kept for
-  // when #411's tradeoff is resolved.
-  const isFolderDrag = (e: React.DragEvent) => e.dataTransfer.types.includes("Files");
-  const handleDragEnter = (e: React.DragEvent) => {
-    if (!isFolderDrag(e)) return;
-    e.preventDefault();
-    folderDrag.enter();
-  };
-  const handleDragOver = (e: React.DragEvent) => {
-    if (!isFolderDrag(e)) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = "copy";
-  };
-  const handleDragLeave = (e: React.DragEvent) => {
-    if (!isFolderDrag(e)) return;
-    folderDrag.leave();
-  };
-  const handleDrop = async (e: React.DragEvent) => {
-    if (!isFolderDrag(e)) return;
-    e.preventDefault();
-    folderDrag.reset();
-    const folders = extractDroppedFolderPaths(e.dataTransfer);
-    if (folders.length === 0) {
-      // Always the case today (#411) — extractDroppedFolderPaths can never
-      // resolve a real path in plain Chromium/WebView2. Say so rather than
-      // silently doing nothing, which just looks broken.
-      toast.error("Drag-and-drop isn't supported yet — use “Open a folder” instead");
-      return;
-    }
-
-    let ids: string[];
-    try {
-      ids = await openFoldersAsWorkspaces(folders, defaultAgentId, createWorkspace);
-    } catch (err) {
-      const reason = err instanceof OpenFoldersError ? err.reason : err;
-      console.error("Could not open the dropped folder(s)", reason);
-      ids = err instanceof OpenFoldersError ? err.createdIds : [];
-      toast.error(
-        ids.length > 0 ? "Some dropped folders could not be opened" : "Could not open the dropped folder(s)",
-      );
-    }
-    if (!ids[0]) return;
-    try {
-      openWorkspace(ids[0]);
-    } catch (err) {
-      console.error("Could not open the created workspace", err);
-    }
-  };
-  const dropHandlers = {
-    onDragEnter: handleDragEnter,
-    onDragOver: handleDragOver,
-    onDragLeave: handleDragLeave,
-    onDrop: (e: React.DragEvent) => void handleDrop(e),
-  };
+  useEscapeToClose(onClose);
 
   const statsByProject = useMemo(() => {
     const map = new Map<string, { count: number; agents: AgentId[] }>();
@@ -249,10 +186,8 @@ export function Dashboard({ onOpenProject, onOpenFolder, onAddSshHost }: Props) 
     return (
       <div
         className="relative flex h-full w-full flex-col items-start justify-center overflow-y-auto px-12 py-10"
-        {...dropHandlers}
       >
         {confirmDialogJsx}
-        {folderDrag.active && <FolderDropOverlay />}
         <div className="flex max-w-md flex-col gap-3">
           <h1 className="text-2xl font-semibold tracking-tight">Atelier</h1>
           <p className="font-mono text-xs text-muted-foreground">
@@ -307,9 +242,8 @@ export function Dashboard({ onOpenProject, onOpenFolder, onAddSshHost }: Props) 
   }
 
   return (
-    <div className="relative flex h-full w-full flex-col overflow-y-auto px-12 py-10" {...dropHandlers}>
+    <div className="relative flex h-full w-full flex-col overflow-y-auto px-12 py-10">
       {confirmDialogJsx}
-      {folderDrag.active && <FolderDropOverlay />}
       <h1
         className="mb-1 font-mono text-micro font-medium tracking-[0.25em] uppercase"
         style={{ color: "var(--primary-dim)" }}

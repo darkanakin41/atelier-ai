@@ -15,7 +15,6 @@ export function isDismissableLayerOpen(): boolean {
   return Array.from(poppers).some((el) => !el.querySelector('[data-slot="tooltip-content"]'));
 }
 
-// Shared by SettingsScreen and ProjectScreen.
 export function useEscapeToClose(onClose: () => void) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

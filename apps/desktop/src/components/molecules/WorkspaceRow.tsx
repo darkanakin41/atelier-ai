@@ -12,12 +12,13 @@ import { WorkspaceContextMenu } from "@/components/molecules/WorkspaceContextMen
 import { RemoteHostIcon } from "@/components/atoms/RemoteHostIcon";
 import { AGENTS } from "@/lib/agents";
 import { workspaceSubtitle } from "@/lib/workspaceType";
-import { useWorkspaces, type Workspace } from "@/store/workspaces";
+import type { Workspace } from "@/store/workspaces";
 import { cn } from "@/lib/utils";
 import { FLAGGED_COLOR } from "@/lib/flagColors";
 import { BLOCKED_BADGE_CLASSES } from "@/lib/blockedBadgeClasses";
 import type { SessionStatus } from "@/lib/sessionStatus";
-import { useAnnouncer } from "@/store/announcer";
+import { useDeleteWorkspace } from "@/lib/useDeleteWorkspace";
+import { useRenameWorkspace } from "@/lib/useRenameWorkspace";
 
 export type RowProps = {
   workspace: Workspace;
@@ -36,8 +37,8 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, blockedC
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(workspace.name);
   const renameInputRef = useRef<HTMLInputElement>(null);
-  const rename = useWorkspaces((s) => s.rename);
-  const remove = useWorkspaces((s) => s.remove);
+  const renameWorkspace = useRenameWorkspace();
+  const deleteWorkspace = useDeleteWorkspace();
 
   useEffect(() => {
     if (editing) renameInputRef.current?.focus();
@@ -50,8 +51,7 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, blockedC
   }
 
   async function commit() {
-    const next = draft.trim();
-    if (next && next !== workspace.name) await rename(workspace.id, next);
+    await renameWorkspace(workspace, draft);
     setEditing(false);
   }
 
@@ -60,10 +60,9 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, blockedC
     setEditing(false);
   }
 
-  async function handleDelete(e: React.MouseEvent) {
+  function handleDelete(e: React.MouseEvent) {
     e.stopPropagation();
-    await remove(workspace.id);
-    useAnnouncer.getState().announce(`Workspace ${workspace.name} deleted`);
+    void deleteWorkspace(workspace);
   }
 
   if (editing) {
