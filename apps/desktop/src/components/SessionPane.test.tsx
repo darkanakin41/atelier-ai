@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { useImperativeHandle } from "react";
-import { screen, fireEvent } from "@testing-library/react";
+import { screen, fireEvent, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { save } from "@tauri-apps/plugin-dialog";
 import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import { SessionPane } from "./SessionPane";
 import { Terminal } from "@/components/Terminal";
@@ -36,12 +38,13 @@ vi.mock("@dnd-kit/utilities", () => ({
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(() => Promise.resolve()) }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ save: vi.fn() }));
 const mockInsertText = vi.hoisted(() => vi.fn());
+const mockExportBuffer = vi.hoisted(() => vi.fn(() => ""));
 // The mock forwards its ref (React 19 ref-as-prop) to a spyable TerminalHandle so
 // drop tests can assert insertText.
 vi.mock("@/components/Terminal", () => ({
   Terminal: vi.fn((props: { ref?: React.Ref<unknown> }) => {
     useImperativeHandle(props.ref, () => ({
-      exportBuffer: () => "",
+      exportBuffer: mockExportBuffer,
       focus: vi.fn(),
       insertText: mockInsertText,
     }));
@@ -74,7 +77,7 @@ function makeSession(overrides?: Partial<Session>): Session {
 // Reset/Export/Flag/Mute/Handoff-note live inside the header's
 // overflow menu — open it before interacting with any of them.
 function openOverflow() {
-  fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+  fireEvent.keyDown(screen.getByRole("button", { name: "More actions" }), { key: "Enter" });
 }
 
 const baseProps = {
@@ -228,7 +231,7 @@ describe("SessionPane header controls", () => {
     const onReset = vi.fn();
     render(<SessionPane {...baseProps} onReset={onReset} session={makeSession()} />);
     openOverflow();
-    fireEvent.click(screen.getByRole("button", { name: /reset session/i }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /reset session/i }));
     expect(onReset).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Reset" }));
     await Promise.resolve();
@@ -246,7 +249,7 @@ describe("SessionPane header controls", () => {
   it("does not duplicate split down inside the overflow menu, since it's already a header button", () => {
     render(<SessionPane {...baseProps} session={makeSession()} />);
     openOverflow();
-    expect(screen.getAllByRole("button", { name: /split down/i })).toHaveLength(1);
+    expect(screen.queryByRole("menuitem", { name: /split down/i })).not.toBeInTheDocument();
   });
 
   it("close button closes immediately without a dialog when idle", () => {
@@ -302,7 +305,7 @@ describe("SessionPane header controls", () => {
     const onReset = vi.fn();
     render(<SessionPane {...baseProps} onReset={onReset} session={makeSession()} />);
     openOverflow();
-    fireEvent.click(screen.getByRole("button", { name: /reset session/i }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /reset session/i }));
     // Dialog is open — click Cancel
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await Promise.resolve();
@@ -535,15 +538,15 @@ describe("SessionPane file kind", () => {
   it("hides the Reset and Export buttons for a file-kind session", () => {
     render(<SessionPane {...baseProps} session={makeSession({ kind: "file", name: "App.tsx" })} />);
     openOverflow();
-    expect(screen.queryByRole("button", { name: /reset session/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /export transcript/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /reset session/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /export transcript/i })).not.toBeInTheDocument();
   });
 
   it("still shows Reset and Export buttons for non-file kinds", () => {
     render(<SessionPane {...baseProps} session={makeSession({ kind: "agent" })} />);
     openOverflow();
-    expect(screen.getByRole("button", { name: /reset session/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /export transcript/i })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: /reset session/i })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: /export transcript/i })).toBeInTheDocument();
   });
 
   it("passes an onWikilinkClick that resolves the path against the workspace folder and calls openFile", () => {
@@ -590,18 +593,126 @@ describe("SessionPane file kind", () => {
   });
 });
 
+describe("SessionPane overflow menu", () => {
+  it("exposes the overflow actions as a menu of menuitems", () => {
+    render(<SessionPane {...baseProps} session={makeSession()} />);
+    openOverflow();
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    expect(screen.getAllByRole("menuitem").map((el) => el.textContent)).toEqual([
+      "Reset session",
+      "Export transcript",
+      "Flag for follow-up",
+      "Mute notifications",
+      "Add handoff note",
+    ]);
+  });
+
+  it("moves focus between items with the arrow keys", async () => {
+    const user = userEvent.setup();
+    render(<SessionPane {...baseProps} session={makeSession()} />);
+    screen.getByRole("button", { name: "More actions" }).focus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("menuitem", { name: "Reset session" })).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
+    expect(screen.getByRole("menuitem", { name: "Export transcript" })).toHaveFocus();
+    await user.keyboard("{End}");
+    expect(screen.getByRole("menuitem", { name: "Add handoff note" })).toHaveFocus();
+  });
+
+  it("closes on Escape and returns focus to the trigger", async () => {
+    const user = userEvent.setup();
+    render(<SessionPane {...baseProps} session={makeSession()} />);
+    const trigger = screen.getByRole("button", { name: "More actions" });
+    trigger.focus();
+    await user.keyboard("{Enter}");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+});
+
+describe("SessionPane overflow menu focus handling", () => {
+  it("does not pop the More actions tooltip when focus returns after Escape", async () => {
+    const user = userEvent.setup();
+    render(<SessionPane {...baseProps} session={makeSession()} />);
+    screen.getByRole("button", { name: "More actions" }).focus();
+    await user.keyboard("{Enter}");
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("button", { name: "More actions" })).toHaveFocus();
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+  });
+
+  it("leaves focus alone when the menu is dismissed by a right-click outside", async () => {
+    const user = userEvent.setup();
+    render(<SessionPane {...baseProps} session={makeSession()} />);
+    const trigger = screen.getByRole("button", { name: "More actions" });
+    trigger.focus();
+    await user.keyboard("{Enter}");
+    // The modal menu sets pointer-events: none on the body, which user-event
+    // refuses to click through; a real right-click still reaches Radix.
+    fireEvent.pointerDown(document.body, { button: 2 });
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+    expect(trigger).not.toHaveFocus();
+  });
+
+  it("exports the transcript through a save dialog", async () => {
+    const user = userEvent.setup();
+    mockExportBuffer.mockReturnValueOnce("log line");
+    render(<SessionPane {...baseProps} session={makeSession()} />);
+    openOverflow();
+    await user.click(screen.getByRole("menuitem", { name: "Export transcript" }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ defaultPath: "_01_transcript.txt" })));
+  });
+
+  async function openNoteFromMenu() {
+    const user = userEvent.setup();
+    render(<SessionPane {...baseProps} session={makeSession()} />);
+    openOverflow();
+    await user.click(screen.getByRole("menuitem", { name: "Add handoff note" }));
+    return user;
+  }
+
+  it("keeps the note editor open after choosing it from the menu, with the menu closed", async () => {
+    await openNoteFromMenu();
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+    expect(screen.getByRole("textbox", { name: /handoff note/i })).toBeInTheDocument();
+  });
+
+  it("returns focus to More actions after saving the note", async () => {
+    const user = await openNoteFromMenu();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(screen.queryByRole("textbox", { name: /handoff note/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "More actions" })).toHaveFocus();
+  });
+
+  it("returns focus to More actions after dismissing the note with Escape", async () => {
+    const user = await openNoteFromMenu();
+    screen.getByRole("textbox", { name: /handoff note/i }).focus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("textbox", { name: /handoff note/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "More actions" })).toHaveFocus();
+  });
+
+  it("leaves focus alone when the note is dismissed by clicking outside", async () => {
+    const user = await openNoteFromMenu();
+    await user.click(document.body);
+    await waitFor(() => expect(screen.queryByRole("textbox", { name: /handoff note/i })).not.toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "More actions" })).not.toHaveFocus();
+  });
+});
+
 describe("SessionPane flag button", () => {
   it("renders a flag row in the overflow menu", () => {
     render(<SessionPane {...baseProps} session={makeSession()} />);
     openOverflow();
-    expect(screen.getByRole("button", { name: /flag for follow-up/i })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: /flag for follow-up/i })).toBeInTheDocument();
   });
 
   it("calls onFlag(true) when session is not flagged and the row is clicked", () => {
     const onFlag = vi.fn();
     render(<SessionPane {...baseProps} session={makeSession({ flagged: false })} onFlag={onFlag} />);
     openOverflow();
-    fireEvent.click(screen.getByRole("button", { name: /flag for follow-up/i }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /flag for follow-up/i }));
     expect(onFlag).toHaveBeenCalledWith(true);
   });
 
@@ -609,14 +720,14 @@ describe("SessionPane flag button", () => {
     const onFlag = vi.fn();
     render(<SessionPane {...baseProps} session={makeSession({ flagged: true })} onFlag={onFlag} />);
     openOverflow();
-    fireEvent.click(screen.getByRole("button", { name: /clear follow-up flag/i }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /clear follow-up flag/i }));
     expect(onFlag).toHaveBeenCalledWith(false);
   });
 
   it("shows the filled-bookmark label when session is flagged", () => {
     render(<SessionPane {...baseProps} session={makeSession({ flagged: true })} />);
     openOverflow();
-    expect(screen.getByRole("button", { name: /clear follow-up flag/i })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: /clear follow-up flag/i })).toBeInTheDocument();
   });
 });
 
@@ -624,20 +735,19 @@ describe("SessionPane handoff note editor", () => {
   it("shows 'Add handoff note' in the overflow menu when no note is set", () => {
     render(<SessionPane {...baseProps} session={makeSession()} />);
     openOverflow();
-    expect(screen.getByRole("button", { name: "Add handoff note" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Add handoff note" })).toBeInTheDocument();
   });
 
   it("shows 'Edit handoff note' with the active color when a note is set", () => {
     render(<SessionPane {...baseProps} session={makeSession({ handoffNote: "check the flaky test" })} />);
     openOverflow();
-    const btn = screen.getByRole("button", { name: "Edit handoff note" }) as HTMLElement;
-    expect(btn.dataset.active).toBe("true");
+    expect(screen.getByRole("menuitem", { name: "Edit handoff note" })).toHaveClass("text-sky");
   });
 
   it("pre-fills the popover textarea with the existing note when opened", () => {
     render(<SessionPane {...baseProps} session={makeSession({ handoffNote: "check the flaky test" })} />);
     openOverflow();
-    fireEvent.click(screen.getByRole("button", { name: "Edit handoff note" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Edit handoff note" }));
     expect(screen.getByRole("textbox", { name: /handoff note/i })).toHaveValue("check the flaky test");
   });
 
@@ -645,7 +755,7 @@ describe("SessionPane handoff note editor", () => {
     const onSetHandoffNote = vi.fn();
     render(<SessionPane {...baseProps} session={makeSession()} onSetHandoffNote={onSetHandoffNote} />);
     openOverflow();
-    fireEvent.click(screen.getByRole("button", { name: "Add handoff note" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Add handoff note" }));
     fireEvent.change(screen.getByLabelText(/handoff note/i), { target: { value: "watch the deploy" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(onSetHandoffNote).toHaveBeenCalledWith("watch the deploy");
@@ -655,7 +765,7 @@ describe("SessionPane handoff note editor", () => {
     const onSetHandoffNote = vi.fn();
     render(<SessionPane {...baseProps} session={makeSession({ handoffNote: "old note" })} onSetHandoffNote={onSetHandoffNote} />);
     openOverflow();
-    fireEvent.click(screen.getByRole("button", { name: "Edit handoff note" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Edit handoff note" }));
     fireEvent.change(screen.getByRole("textbox", { name: /handoff note/i }), { target: { value: "" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(onSetHandoffNote).toHaveBeenCalledWith("");
@@ -739,14 +849,14 @@ describe("SessionPane mute button", () => {
   it("shows the Mute notifications row for an unmuted session", () => {
     render(<SessionPane {...baseProps} session={makeSession({ muted: false })} />);
     openOverflow();
-    expect(screen.getByRole("button", { name: /^Mute notifications$/ })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: /^Mute notifications$/ })).toBeInTheDocument();
   });
 
   it("calls onMute(true) when session is not muted and the row is clicked", () => {
     const onMute = vi.fn();
     render(<SessionPane {...baseProps} session={makeSession({ muted: false })} onMute={onMute} />);
     openOverflow();
-    fireEvent.click(screen.getByRole("button", { name: /^Mute notifications$/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Mute notifications$/ }));
     expect(onMute).toHaveBeenCalledWith(true);
   });
 
@@ -754,14 +864,14 @@ describe("SessionPane mute button", () => {
     const onMute = vi.fn();
     render(<SessionPane {...baseProps} session={makeSession({ muted: true })} onMute={onMute} />);
     openOverflow();
-    fireEvent.click(screen.getByRole("button", { name: /^Unmute notifications$/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Unmute notifications$/ }));
     expect(onMute).toHaveBeenCalledWith(false);
   });
 
   it("shows the Unmute notifications row for a muted session", () => {
     render(<SessionPane {...baseProps} session={makeSession({ muted: true })} />);
     openOverflow();
-    expect(screen.getByRole("button", { name: /^Unmute notifications$/ })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: /^Unmute notifications$/ })).toBeInTheDocument();
   });
 });
 

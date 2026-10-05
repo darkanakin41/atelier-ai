@@ -67,7 +67,7 @@ apps/desktop/src/components/organisms/   # Larger self-contained sections — Co
                                          #   CodeViewer, FileExplorer, SettingsScreen
 ```
 
-`apps/desktop/src/components/ui/` holds ShadCN compound primitives (button, context-menu, dialog, input, label, select, sonner, tabs); these follow ShadCN's own conventions and are exempt from the one-component-per-file rule. There is no `templates/` folder — no page-level layout with named slots (e.g. an `AppShell`) currently exists — and there are no `src/components/layout/`, `src/components/charts/`, or `src/components/icons/` folders. If a template-shaped component is ever introduced, create `templates/` for it then.
+`apps/desktop/src/components/ui/` holds ShadCN compound primitives (button, context-menu, dialog, dropdown-menu, input, label, select, sonner, tabs); these follow ShadCN's own conventions and are exempt from the one-component-per-file rule. There is no `templates/` folder — no page-level layout with named slots (e.g. an `AppShell`) currently exists — and there are no `src/components/layout/`, `src/components/charts/`, or `src/components/icons/` folders. If a template-shaped component is ever introduced, create `templates/` for it then.
 
 **Known exception:** a handful of components — `RemoteFolderPicker.tsx`, `SessionPane.tsx`, `Sidebar.tsx`, `Terminal.tsx`, `WorkspacePanel.tsx` — live directly under `apps/desktop/src/components/`, not in any Atomic Design folder. These predate the Atomic Design migration; new components should still go into `atoms/`, `molecules/`, or `organisms/` per the decision guide below rather than the repo root.
 

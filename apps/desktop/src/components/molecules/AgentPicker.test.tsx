@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeAll, beforeEach } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ContextMenu, ContextMenuTrigger, ContextMenuContent } from "@/components/ui/context-menu";
+import { ContextMenu, ContextMenuTrigger, ContextMenuContent, ContextMenuItem } from "@/components/ui/context-menu";
 import { Select, SelectContent, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 beforeAll(() => {
@@ -46,7 +46,7 @@ function renderMenuVariant(onSelect: (id: AgentId) => void, selectedId: AgentId 
     <ContextMenu>
       <ContextMenuTrigger data-testid="trigger">right-click me</ContextMenuTrigger>
       <ContextMenuContent>
-        <AgentPicker variant="menu" selectedId={selectedId} onSelect={onSelect} />
+        <AgentPicker variant="menu" item={ContextMenuItem} selectedId={selectedId} onSelect={onSelect} />
       </ContextMenuContent>
     </ContextMenu>,
   );

@@ -2,6 +2,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import type { Workspace } from "@/store/workspaces";
 import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
+import { DropdownMenu, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import userEvent from "@testing-library/user-event";
 
 const { mockUpdateAgent, mockTogglePin, mockToggleMute, mockUpdateConfig, mockUpdateLaunchDefaults, mockSetGroupOverride, mockRevealPanel, mockRequestEnvEdit } = vi.hoisted(() => ({
   mockUpdateAgent: vi.fn(),
@@ -264,5 +266,75 @@ describe("WorkspaceContextMenu", () => {
       const content = (vi.mocked(invoke).mock.calls[0][1] as { content: string }).content;
       expect(JSON.parse(content).env).toEqual({ FOO: "bar" });
     });
+  });
+});
+
+describe("WorkspaceContextMenu as a dropdown", () => {
+  async function openDropdown(onDelete?: () => void, onRename?: () => void) {
+    const user = userEvent.setup();
+    render(
+      <DropdownMenu>
+        <DropdownMenuTrigger>open</DropdownMenuTrigger>
+        <WorkspaceContextMenu
+          kind="dropdown"
+          workspace={makeWorkspace()}
+          onDelete={onDelete ? () => onDelete() : undefined}
+          onRename={onRename ? () => onRename() : undefined}
+        />
+      </DropdownMenu>,
+    );
+    await user.click(screen.getByRole("button", { name: "open" }));
+    return user;
+  }
+
+  it("renders the same items as the context menu, as menuitems", async () => {
+    await openDropdown(vi.fn());
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    expect(screen.getAllByRole("menuitem").map((el) => el.textContent)).toEqual([
+      "Pin",
+      "Mute notifications",
+      "Agent",
+      "Environment…",
+      "Launch defaults…",
+      "Move to project…",
+      "Export…",
+      "Delete",
+    ]);
+  });
+
+  it("styles Delete with the destructive variant", async () => {
+    await openDropdown(vi.fn());
+    expect(screen.getByRole("menuitem", { name: "Delete" })).toHaveAttribute("data-variant", "destructive");
+  });
+
+  it("calls onRename when Rename is chosen", async () => {
+    const onRename = vi.fn();
+    const user = await openDropdown(undefined, onRename);
+    await user.click(screen.getByRole("menuitem", { name: "Rename" }));
+    expect(onRename).toHaveBeenCalledOnce();
+  });
+
+  it("calls togglePin when Pin is chosen", async () => {
+    const user = await openDropdown();
+    await user.click(screen.getByRole("menuitem", { name: "Pin" }));
+    expect(mockTogglePin).toHaveBeenCalledWith("ws-1");
+  });
+
+  it("closes the menu before confirming Delete, then calls onDelete on confirm", async () => {
+    const onDelete = vi.fn();
+    const user = await openDropdown(onDelete);
+    await user.click(screen.getByRole("menuitem", { name: "Delete" }));
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(onDelete).not.toHaveBeenCalled();
+    await user.click(await screen.findByRole("button", { name: "Delete" }));
+    expect(onDelete).toHaveBeenCalledOnce();
+  });
+
+  it("selects an agent from the Agent submenu", async () => {
+    const user = await openDropdown();
+    screen.getByRole("menuitem", { name: "Agent" }).focus();
+    await user.keyboard("{ArrowRight}");
+    await user.click(await screen.findByRole("menuitem", { name: "OpenCode" }));
+    expect(mockUpdateAgent).toHaveBeenCalledWith("ws-1", "opencode");
   });
 });

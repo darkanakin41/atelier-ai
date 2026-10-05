@@ -4,9 +4,11 @@ import { GripVertical, Download, X, RotateCcw, Maximize2, Minimize2, SplitSquare
 import { useEffect, useMemo, useRef, memo } from "react";
 import { save } from "@tauri-apps/plugin-dialog";
 import { cn } from "@/lib/utils";
+import { FLAGGED_COLOR } from "@/lib/flagColors";
 import { writeTextFile } from "@/lib/localFile";
 import { IconButton } from "@/components/atoms/IconButton";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Terminal, type TerminalHandle } from "@/components/Terminal";
 import { CodeViewer } from "@/components/organisms/CodeViewer";
@@ -17,7 +19,6 @@ import { derivePaneIdentity } from "@/lib/paneIdentity";
 import { HandoffNoteBanner } from "@/components/molecules/HandoffNoteBanner";
 import { PaneExitedBar } from "@/components/molecules/PaneExitedBar";
 import { SessionStartingBadge } from "@/components/molecules/SessionStartingBadge";
-import { OverflowMenuItem } from "@/components/molecules/OverflowMenuItem";
 import { useConfirm } from "@/lib/useConfirm";
 import { useConfirmedPaneClose } from "@/lib/useConfirmedPaneClose";
 import { computeDropZone } from "@/lib/dropZone";
@@ -111,6 +112,7 @@ export const SessionPane = memo(function SessionPane({
   // a single stop while Left/Right arrow keys move within it — the header
   // never becomes 6 separate tab stops competing with the embedded terminal.
   const HEADER_CONTROL_COUNT = 6;
+  const MORE_ACTIONS_INDEX = 5;
   const headerControlRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const [rovingHeaderIndex, setRovingHeaderIndex] = useState(0);
   // Stable per-index setters (rather than a fresh closure per render) so React
@@ -165,7 +167,11 @@ export const SessionPane = memo(function SessionPane({
   const [noteOpen, setNoteOpen] = useState(false);
   const [noteDraft, setNoteDraft] = useState("");
   const [noteDismissed, setNoteDismissed] = useState(false);
-  const [overflowOpen, setOverflowOpen] = useState(false);
+  const noteRequestedRef = useRef(false);
+  const noteInteractedOutsideRef = useRef(false);
+  const menuInteractedOutsideRef = useRef(false);
+  const [moreTooltipOpen, setMoreTooltipOpen] = useState(false);
+  const suppressMoreTooltipRef = useRef(false);
   useEffect(() => setNoteDismissed(false), [session.handoffNote]);
   const termRef = useRef<TerminalHandle | null>(null);
 
@@ -210,6 +216,14 @@ export const SessionPane = memo(function SessionPane({
     if (!path) return;
     e.preventDefault();
     termRef.current?.insertText(quotePathForShell(path));
+  };
+
+  // Focus returning to "More actions" after its menu or the note popover
+  // closes would otherwise pop the button's focus-triggered tooltip.
+  const focusMoreActionsQuietly = () => {
+    suppressMoreTooltipRef.current = true;
+    headerControlRefs.current[MORE_ACTIONS_INDEX]?.focus();
+    suppressMoreTooltipRef.current = false;
   };
 
   const handleSaveNote = () => {
@@ -441,91 +455,124 @@ export const SessionPane = memo(function SessionPane({
         </Tooltip>
         <div className="w-px h-3 bg-border/40 mx-0.5 shrink-0" />
 
-        <Popover open={overflowOpen} onOpenChange={setOverflowOpen}>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <PopoverTrigger asChild>
-                <IconButton
-                  icon={MoreHorizontal}
-                  label="More actions"
-                  size="sm"
-                  onClick={(e) => e.stopPropagation()}
-                  {...rovingTabProps(5)}
-                />
-              </PopoverTrigger>
-            </TooltipTrigger>
-            <TooltipContent>More actions</TooltipContent>
-          </Tooltip>
-          <PopoverContent onClick={(e) => e.stopPropagation()} className="w-44 p-1" align="end">
-            {session.kind !== "file" && (
-              <>
-                <OverflowMenuItem
-                  icon={RotateCcw}
-                  label="Reset session"
-                  onClick={() => { setOverflowOpen(false); void confirmReset({ title: "Reset session?", description: "The running process will be killed and the pane cleared.", confirmLabel: "Reset", destructive: true }).then((ok) => { if (ok) onReset(); }); }}
-                />
-                <OverflowMenuItem
-                  icon={Download}
-                  label="Export transcript"
-                  onClick={() => { setOverflowOpen(false); void handleExport(); }}
-                />
-              </>
-            )}
-            <OverflowMenuItem
-              icon={session.flagged ? BookmarkCheck : Bookmark}
-              label={session.flagged ? "Clear follow-up flag" : "Flag for follow-up"}
-              active={session.flagged}
-              onClick={() => { setOverflowOpen(false); onFlag?.(!session.flagged); }}
-            />
-            <OverflowMenuItem
-              icon={session.muted ? BellOff : Bell}
-              label={session.muted ? "Unmute notifications" : "Mute notifications"}
-              active={session.muted}
-              onClick={() => { setOverflowOpen(false); onMute?.(!session.muted); }}
-            />
-            <Popover
-              open={noteOpen}
-              onOpenChange={(open) => {
-                // Note: intentionally does NOT close the overflow menu — its
-                // PopoverContent is this popover's parent in the tree, so
-                // closing it here would unmount the note editor before it
-                // could open.
-                setNoteOpen(open);
-                if (open) setNoteDraft(session.handoffNote ?? "");
-              }}
+        <Popover open={noteOpen} onOpenChange={setNoteOpen}>
+          <DropdownMenu>
+            <Tooltip
+              open={moreTooltipOpen}
+              onOpenChange={(open) => setMoreTooltipOpen(open && !suppressMoreTooltipRef.current)}
             >
-              <PopoverTrigger asChild>
-                <OverflowMenuItem
-                  icon={StickyNote}
-                  label={session.handoffNote ? "Edit handoff note" : "Add handoff note"}
-                  active={!!session.handoffNote}
-                />
-              </PopoverTrigger>
-              <PopoverContent onClick={(e) => e.stopPropagation()} className="w-64" align="end">
-                <label
-                  htmlFor={`handoff-note-${session.sessionId}`}
-                  className="font-mono text-micro tracking-wider text-muted-foreground uppercase"
-                >
-                  Handoff note
-                </label>
-                {/* eslint-disable-next-line jsx-a11y/control-has-associated-label -- labelled via the sibling <label htmlFor>/id pair above; the rule only recognizes nested/aria-label associations */}
-                <textarea
-                  id={`handoff-note-${session.sessionId}`}
-                  value={noteDraft}
-                  onChange={(e) => setNoteDraft(e.target.value)}
-                  rows={3}
-                  placeholder="What's left, what to watch for…"
-                  className="w-full resize-none rounded-md border border-border/40 bg-background p-1.5 text-xs outline-none focus:border-border"
-                />
-                <button
-                  type="button"
-                  onClick={handleSaveNote}
-                  className="self-end rounded-md border border-border/40 px-2 py-0.5 text-micro font-medium transition-colors hover:bg-surface-1"
-                >
-                  Save
-                </button>
-              </PopoverContent>
-            </Popover>
+              <PopoverAnchor asChild>
+                <TooltipTrigger asChild>
+                  <DropdownMenuTrigger asChild>
+                    <IconButton
+                      icon={MoreHorizontal}
+                      label="More actions"
+                      size="sm"
+                      onClick={(e) => e.stopPropagation()}
+                      {...rovingTabProps(MORE_ACTIONS_INDEX)}
+                    />
+                  </DropdownMenuTrigger>
+                </TooltipTrigger>
+              </PopoverAnchor>
+              <TooltipContent>More actions</TooltipContent>
+            </Tooltip>
+            <DropdownMenuContent
+              onClick={(e) => e.stopPropagation()}
+              // The handoff-note popover anchors to the trigger; returning
+              // focus there after the menu closes would count as a focus-outside
+              // and dismiss the popover the instant it opens.
+              // Mirrors Radix's own guard (which preventDefault disables): the
+              // modal menu blocks outside left-clicks, but a right/ctrl-click
+              // opens another context menu that should keep focus.
+              onInteractOutside={(e) => {
+                const original = e.detail.originalEvent;
+                if ("button" in original && (original.button === 2 || (original.button === 0 && original.ctrlKey))) {
+                  menuInteractedOutsideRef.current = true;
+                }
+              }}
+              onCloseAutoFocus={(e) => {
+                e.preventDefault();
+                if (!noteRequestedRef.current && !menuInteractedOutsideRef.current) focusMoreActionsQuietly();
+                noteRequestedRef.current = false;
+                menuInteractedOutsideRef.current = false;
+              }}
+              className="w-44"
+              align="end"
+            >
+              {session.kind !== "file" && (
+                <>
+                  <DropdownMenuItem
+                    onSelect={() => void confirmReset({ title: "Reset session?", description: "The running process will be killed and the pane cleared.", confirmLabel: "Reset", destructive: true }).then((ok) => { if (ok) onReset(); })}
+                  >
+                    <RotateCcw className="size-3" />
+                    Reset session
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => void handleExport()}>
+                    <Download className="size-3" />
+                    Export transcript
+                  </DropdownMenuItem>
+                </>
+              )}
+              <DropdownMenuItem
+                className={cn(session.flagged && FLAGGED_COLOR)}
+                onSelect={() => onFlag?.(!session.flagged)}
+              >
+                {session.flagged ? <BookmarkCheck className="size-3" /> : <Bookmark className="size-3" />}
+                {session.flagged ? "Clear follow-up flag" : "Flag for follow-up"}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                className={cn(session.muted && FLAGGED_COLOR)}
+                onSelect={() => onMute?.(!session.muted)}
+              >
+                {session.muted ? <Bell className="size-3" /> : <BellOff className="size-3" />}
+                {session.muted ? "Unmute notifications" : "Mute notifications"}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                className={cn(session.handoffNote && FLAGGED_COLOR)}
+                onSelect={() => {
+                  noteRequestedRef.current = true;
+                  setNoteDraft(session.handoffNote ?? "");
+                  setNoteOpen(true);
+                }}
+              >
+                <StickyNote className="size-3" />
+                {session.handoffNote ? "Edit handoff note" : "Add handoff note"}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <PopoverContent
+            onClick={(e) => e.stopPropagation()}
+            onInteractOutside={() => { noteInteractedOutsideRef.current = true; }}
+            onCloseAutoFocus={(e) => {
+              e.preventDefault();
+              if (!noteInteractedOutsideRef.current) focusMoreActionsQuietly();
+              noteInteractedOutsideRef.current = false;
+            }}
+            className="w-64"
+            align="end"
+          >
+            <label
+              htmlFor={`handoff-note-${session.sessionId}`}
+              className="font-mono text-micro tracking-wider text-muted-foreground uppercase"
+            >
+              Handoff note
+            </label>
+            {/* eslint-disable-next-line jsx-a11y/control-has-associated-label -- labelled via the sibling <label htmlFor>/id pair above; the rule only recognizes nested/aria-label associations */}
+            <textarea
+              id={`handoff-note-${session.sessionId}`}
+              value={noteDraft}
+              onChange={(e) => setNoteDraft(e.target.value)}
+              rows={3}
+              placeholder="What's left, what to watch for…"
+              className="w-full resize-none rounded-md border border-border/40 bg-background p-1.5 text-xs outline-none focus:border-border"
+            />
+            <button
+              type="button"
+              onClick={handleSaveNote}
+              className="self-end rounded-md border border-border/40 px-2 py-0.5 text-micro font-medium transition-colors hover:bg-surface-1"
+            >
+              Save
+            </button>
           </PopoverContent>
         </Popover>
       </div>

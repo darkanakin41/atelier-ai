@@ -1,14 +1,7 @@
 import { useState } from "react";
 import { Pencil, Trash2, Bot, Download, Pin, PinOff, Variable, SlidersHorizontal, Bell, BellOff, FolderInput } from "lucide-react";
 import { confirmAndExportWorkspace } from "@/lib/exportWorkspace";
-import {
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuSeparator,
-  ContextMenuSub,
-  ContextMenuSubContent,
-  ContextMenuSubTrigger,
-} from "@/components/ui/context-menu";
+import { MENU_PRIMITIVES, type MenuKind } from "@/lib/menuPrimitives";
 import { useWorkspaces, type Workspace } from "@/store/workspaces";
 import { AgentPicker } from "@/components/molecules/AgentPicker";
 import { useConfirm } from "@/lib/useConfirm";
@@ -23,9 +16,11 @@ export type ContextMenuProps = {
   // target — is actually on screen (#334). Omitted when the menu is already
   // rendered for the active workspace.
   onOpen?: () => void;
+  kind?: MenuKind;
 };
 
-export function WorkspaceContextMenu({ workspace, onRename, onDelete, onOpen }: ContextMenuProps) {
+export function WorkspaceContextMenu({ workspace, onRename, onDelete, onOpen, kind = "context" }: ContextMenuProps) {
+  const Menu = MENU_PRIMITIVES[kind];
   const updateAgent = useWorkspaces((s) => s.updateAgent);
   const togglePin = useWorkspaces((s) => s.togglePin);
   const toggleMute = useWorkspaces((s) => s.toggleMute);
@@ -42,7 +37,6 @@ export function WorkspaceContextMenu({ workspace, onRename, onDelete, onOpen }: 
   }
 
   async function handleDelete(e: React.MouseEvent) {
-    e.preventDefault();
     const ok = await confirm({
       title: "Delete workspace?",
       description: "This will close all sessions and cannot be undone.",
@@ -54,71 +48,72 @@ export function WorkspaceContextMenu({ workspace, onRename, onDelete, onOpen }: 
 
   return (
     <>
-    <ContextMenuContent>
+    <Menu.Content>
       {onRename && (
-        <ContextMenuItem onClick={onRename}>
+        <Menu.Item onClick={onRename}>
           <Pencil className="size-3" />
           Rename
-        </ContextMenuItem>
+        </Menu.Item>
       )}
 
-      <ContextMenuItem onClick={() => void togglePin(workspace.id)}>
+      <Menu.Item onClick={() => void togglePin(workspace.id)}>
         {workspace.pinned ? <PinOff className="size-3" /> : <Pin className="size-3" />}
         {workspace.pinned ? "Unpin" : "Pin"}
-      </ContextMenuItem>
+      </Menu.Item>
 
-      <ContextMenuItem onClick={() => void toggleMute(workspace.id)}>
+      <Menu.Item onClick={() => void toggleMute(workspace.id)}>
         {workspace.muted ? <Bell className="size-3" /> : <BellOff className="size-3" />}
         {workspace.muted ? "Unmute notifications" : "Mute notifications"}
-      </ContextMenuItem>
+      </Menu.Item>
 
-      <ContextMenuSub>
-        <ContextMenuSubTrigger>
+      <Menu.Sub>
+        <Menu.SubTrigger>
           <Bot className="size-3" />
           Agent
-        </ContextMenuSubTrigger>
-        <ContextMenuSubContent>
+        </Menu.SubTrigger>
+        <Menu.SubContent>
           <AgentPicker
             variant="menu"
+            item={Menu.Item}
             selectedId={workspace.agentId}
             onSelect={(id) => void updateAgent(workspace.id, id)}
           />
-        </ContextMenuSubContent>
-      </ContextMenuSub>
+        </Menu.SubContent>
+      </Menu.Sub>
 
-      <ContextMenuItem onClick={handleEditEnvironment}>
+      <Menu.Item onClick={handleEditEnvironment}>
         <Variable className="size-3" />
         Environment…
-      </ContextMenuItem>
+      </Menu.Item>
 
-      <ContextMenuItem onClick={() => setLaunchDefaultsOpen(true)}>
+      <Menu.Item onClick={() => setLaunchDefaultsOpen(true)}>
         <SlidersHorizontal className="size-3" />
         Launch defaults…
-      </ContextMenuItem>
+      </Menu.Item>
 
-      <ContextMenuItem onClick={() => setGroupOpen(true)}>
+      <Menu.Item onClick={() => setGroupOpen(true)}>
         <FolderInput className="size-3" />
         Move to project…
-      </ContextMenuItem>
+      </Menu.Item>
 
-      <ContextMenuItem onClick={() => void confirmAndExportWorkspace(workspace, confirm)}>
+      <Menu.Item onClick={() => void confirmAndExportWorkspace(workspace, confirm)}>
         <Download className="size-3" />
         Export…
-      </ContextMenuItem>
+      </Menu.Item>
 
       {onDelete && (
         <>
-          <ContextMenuSeparator />
-          <ContextMenuItem
+          <Menu.Separator />
+          <Menu.Item
             onClick={(e) => void handleDelete(e)}
-            className="text-destructive focus:text-destructive"
+            variant="destructive"
           >
             <Trash2 className="size-3" />
             Delete
-          </ContextMenuItem>
+          </Menu.Item>
         </>
       )}
-    </ContextMenuContent>
+    </Menu.Content>
     {confirmDialogJsx}
     <WorkspaceLaunchDefaultsDialog workspace={workspace} open={launchDefaultsOpen} onOpenChange={setLaunchDefaultsOpen} />
     <WorkspaceGroupDialog workspace={workspace} open={groupOpen} onOpenChange={setGroupOpen} />

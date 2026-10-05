@@ -1,10 +1,10 @@
 import { useRef } from "react";
 import { Bot, Check } from "lucide-react";
-import { ContextMenuItem } from "@/components/ui/context-menu";
 import { SelectItem } from "@/components/ui/select";
 import { AGENTS, type AgentId } from "@/lib/agents";
 import { useAgentAvailability, agentAvailabilityDisplay, isAgentAvailable } from "@/store/agentAvailability";
 import { cn } from "@/lib/utils";
+import type { MenuItemComponent } from "@/lib/menuPrimitives";
 
 type SelectVariantProps = {
   /** Renders <SelectItem> entries for use inside <SelectContent>. Selection
@@ -14,9 +14,10 @@ type SelectVariantProps = {
 };
 
 type MenuVariantProps = {
-  /** Renders <ContextMenuItem> entries with a Check icon for the selected
-   *  agent, for use inside <ContextMenuSubContent>. */
+  /** Renders `item` entries with a Check icon for the selected agent, for
+   *  use inside a context or dropdown menu's sub-content. */
   variant: "menu";
+  item: MenuItemComponent;
   selectedId: AgentId;
   onSelect: (id: AgentId) => void;
 };
@@ -133,8 +134,9 @@ export function AgentPicker(props: Props) {
         );
 
         if (props.variant === "menu") {
+          const MenuItem = props.item;
           return (
-            <ContextMenuItem
+            <MenuItem
               key={id}
               disabled={disabled}
               title={title}
@@ -142,7 +144,7 @@ export function AgentPicker(props: Props) {
             >
               {id === selectedId && <Check className="size-3" />}
               <span className={id !== selectedId ? "pl-[15px]" : ""}>{label}</span>
-            </ContextMenuItem>
+            </MenuItem>
           );
         }
 
