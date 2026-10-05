@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { useImperativeHandle } from "react";
-import { screen, fireEvent } from "@testing-library/react";
+import { screen, fireEvent, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { save } from "@tauri-apps/plugin-dialog";
 import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import { SessionPane } from "./SessionPane";
 import { Terminal } from "@/components/Terminal";
@@ -36,12 +38,13 @@ vi.mock("@dnd-kit/utilities", () => ({
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(() => Promise.resolve()) }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ save: vi.fn() }));
 const mockInsertText = vi.hoisted(() => vi.fn());
+const mockExportBuffer = vi.hoisted(() => vi.fn(() => ""));
 // The mock forwards its ref (React 19 ref-as-prop) to a spyable TerminalHandle so
 // drop tests can assert insertText.
 vi.mock("@/components/Terminal", () => ({
   Terminal: vi.fn((props: { ref?: React.Ref<unknown> }) => {
     useImperativeHandle(props.ref, () => ({
-      exportBuffer: () => "",
+      exportBuffer: mockExportBuffer,
       focus: vi.fn(),
       insertText: mockInsertText,
     }));
@@ -605,7 +608,7 @@ describe("SessionPane overflow menu", () => {
   });
 
   it("moves focus between items with the arrow keys", async () => {
-    const user = (await import("@testing-library/user-event")).default.setup();
+    const user = userEvent.setup();
     render(<SessionPane {...baseProps} session={makeSession()} />);
     screen.getByRole("button", { name: "More actions" }).focus();
     await user.keyboard("{Enter}");
@@ -617,7 +620,7 @@ describe("SessionPane overflow menu", () => {
   });
 
   it("closes on Escape and returns focus to the trigger", async () => {
-    const user = (await import("@testing-library/user-event")).default.setup();
+    const user = userEvent.setup();
     render(<SessionPane {...baseProps} session={makeSession()} />);
     const trigger = screen.getByRole("button", { name: "More actions" });
     trigger.focus();
@@ -625,6 +628,64 @@ describe("SessionPane overflow menu", () => {
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
+  });
+});
+
+describe("SessionPane overflow menu focus handling", () => {
+  it("does not pop the More actions tooltip when focus returns after Escape", async () => {
+    const user = userEvent.setup();
+    render(<SessionPane {...baseProps} session={makeSession()} />);
+    screen.getByRole("button", { name: "More actions" }).focus();
+    await user.keyboard("{Escape}");
+    await user.keyboard("{Enter}");
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("button", { name: "More actions" })).toHaveFocus();
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+  });
+
+  it("exports the transcript through a save dialog", async () => {
+    const user = userEvent.setup();
+    mockExportBuffer.mockReturnValueOnce("log line");
+    render(<SessionPane {...baseProps} session={makeSession()} />);
+    openOverflow();
+    await user.click(screen.getByRole("menuitem", { name: "Export transcript" }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ defaultPath: "_01_transcript.txt" })));
+  });
+
+  async function openNoteFromMenu() {
+    const user = userEvent.setup();
+    render(<SessionPane {...baseProps} session={makeSession()} />);
+    openOverflow();
+    await user.click(screen.getByRole("menuitem", { name: "Add handoff note" }));
+    return user;
+  }
+
+  it("keeps the note editor open after choosing it from the menu, with the menu closed", async () => {
+    await openNoteFromMenu();
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+    expect(screen.getByRole("textbox", { name: /handoff note/i })).toBeInTheDocument();
+  });
+
+  it("returns focus to More actions after saving the note", async () => {
+    const user = await openNoteFromMenu();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(screen.queryByRole("textbox", { name: /handoff note/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "More actions" })).toHaveFocus();
+  });
+
+  it("returns focus to More actions after dismissing the note with Escape", async () => {
+    const user = await openNoteFromMenu();
+    screen.getByRole("textbox", { name: /handoff note/i }).focus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("textbox", { name: /handoff note/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "More actions" })).toHaveFocus();
+  });
+
+  it("leaves focus alone when the note is dismissed by clicking outside", async () => {
+    const user = await openNoteFromMenu();
+    await user.click(document.body);
+    await waitFor(() => expect(screen.queryByRole("textbox", { name: /handoff note/i })).not.toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "More actions" })).not.toHaveFocus();
   });
 });
 

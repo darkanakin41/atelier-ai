@@ -20,6 +20,7 @@ type ContainerProps = { children?: ReactNode; className?: string };
 
 type ItemProps = ContainerProps & {
   onClick?: (e: MouseEvent<HTMLDivElement>) => void;
+  onSelect?: (e: Event) => void;
   disabled?: boolean;
   title?: string;
   variant?: "default" | "destructive";

@@ -270,12 +270,17 @@ describe("WorkspaceContextMenu", () => {
 });
 
 describe("WorkspaceContextMenu as a dropdown", () => {
-  async function openDropdown(onDelete?: () => void) {
+  async function openDropdown(onDelete?: () => void, onRename?: () => void) {
     const user = userEvent.setup();
     render(
       <DropdownMenu>
         <DropdownMenuTrigger>open</DropdownMenuTrigger>
-        <WorkspaceContextMenu kind="dropdown" workspace={makeWorkspace()} onDelete={onDelete} />
+        <WorkspaceContextMenu
+          kind="dropdown"
+          workspace={makeWorkspace()}
+          onDelete={onDelete ? () => onDelete() : undefined}
+          onRename={onRename ? () => onRename() : undefined}
+        />
       </DropdownMenu>,
     );
     await user.click(screen.getByRole("button", { name: "open" }));
@@ -300,6 +305,29 @@ describe("WorkspaceContextMenu as a dropdown", () => {
   it("styles Delete with the destructive variant", async () => {
     await openDropdown(vi.fn());
     expect(screen.getByRole("menuitem", { name: "Delete" })).toHaveAttribute("data-variant", "destructive");
+  });
+
+  it("calls onRename when Rename is chosen", async () => {
+    const onRename = vi.fn();
+    const user = await openDropdown(undefined, onRename);
+    await user.click(screen.getByRole("menuitem", { name: "Rename" }));
+    expect(onRename).toHaveBeenCalledOnce();
+  });
+
+  it("calls togglePin when Pin is chosen", async () => {
+    const user = await openDropdown();
+    await user.click(screen.getByRole("menuitem", { name: "Pin" }));
+    expect(mockTogglePin).toHaveBeenCalledWith("ws-1");
+  });
+
+  it("closes the menu before confirming Delete, then calls onDelete on confirm", async () => {
+    const onDelete = vi.fn();
+    const user = await openDropdown(onDelete);
+    await user.click(screen.getByRole("menuitem", { name: "Delete" }));
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(onDelete).not.toHaveBeenCalled();
+    await user.click(await screen.findByRole("button", { name: "Delete" }));
+    expect(onDelete).toHaveBeenCalledOnce();
   });
 
   it("selects an agent from the Agent submenu", async () => {

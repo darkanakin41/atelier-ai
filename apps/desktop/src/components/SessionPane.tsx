@@ -167,6 +167,9 @@ export const SessionPane = memo(function SessionPane({
   const [noteDraft, setNoteDraft] = useState("");
   const [noteDismissed, setNoteDismissed] = useState(false);
   const noteRequestedRef = useRef(false);
+  const noteInteractedOutsideRef = useRef(false);
+  const [moreTooltipOpen, setMoreTooltipOpen] = useState(false);
+  const suppressMoreTooltipRef = useRef(false);
   useEffect(() => setNoteDismissed(false), [session.handoffNote]);
   const termRef = useRef<TerminalHandle | null>(null);
 
@@ -211,6 +214,14 @@ export const SessionPane = memo(function SessionPane({
     if (!path) return;
     e.preventDefault();
     termRef.current?.insertText(quotePathForShell(path));
+  };
+
+  // Focus returning to "More actions" after its menu or the note popover
+  // closes would otherwise pop the button's focus-triggered tooltip.
+  const focusMoreActionsQuietly = () => {
+    suppressMoreTooltipRef.current = true;
+    headerControlRefs.current[5]?.focus();
+    suppressMoreTooltipRef.current = false;
   };
 
   const handleSaveNote = () => {
@@ -444,7 +455,10 @@ export const SessionPane = memo(function SessionPane({
 
         <Popover open={noteOpen} onOpenChange={setNoteOpen}>
           <DropdownMenu>
-            <Tooltip>
+            <Tooltip
+              open={moreTooltipOpen}
+              onOpenChange={(open) => setMoreTooltipOpen(open && !suppressMoreTooltipRef.current)}
+            >
               <PopoverAnchor asChild>
                 <TooltipTrigger asChild>
                   <DropdownMenuTrigger asChild>
@@ -465,7 +479,11 @@ export const SessionPane = memo(function SessionPane({
               // The handoff-note popover anchors to the trigger; returning
               // focus there after the menu closes would count as a focus-outside
               // and dismiss the popover the instant it opens.
-              onCloseAutoFocus={(e) => { if (noteRequestedRef.current) e.preventDefault(); noteRequestedRef.current = false; }}
+              onCloseAutoFocus={(e) => {
+                e.preventDefault();
+                if (!noteRequestedRef.current) focusMoreActionsQuietly();
+                noteRequestedRef.current = false;
+              }}
               className="w-44"
               align="end"
             >
@@ -512,7 +530,12 @@ export const SessionPane = memo(function SessionPane({
           </DropdownMenu>
           <PopoverContent
             onClick={(e) => e.stopPropagation()}
-            onCloseAutoFocus={(e) => { e.preventDefault(); headerControlRefs.current[5]?.focus(); }}
+            onInteractOutside={() => { noteInteractedOutsideRef.current = true; }}
+            onCloseAutoFocus={(e) => {
+              e.preventDefault();
+              if (!noteInteractedOutsideRef.current) focusMoreActionsQuietly();
+              noteInteractedOutsideRef.current = false;
+            }}
             className="w-64"
             align="end"
           >

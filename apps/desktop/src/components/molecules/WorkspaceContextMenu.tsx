@@ -37,7 +37,6 @@ export function WorkspaceContextMenu({ workspace, onRename, onDelete, onOpen, ki
   }
 
   async function handleDelete(e: React.MouseEvent) {
-    e.preventDefault();
     const ok = await confirm({
       title: "Delete workspace?",
       description: "This will close all sessions and cannot be undone.",
