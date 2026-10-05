@@ -386,7 +386,7 @@ export function createSessionSlice(
       schedulePersist(get);
     },
 
-    applySessionEvent: (workspaceId, sessionId, event) => {
+    applySessionEvent: (workspaceId, sessionId, event, exitCode) => {
       set((s) => {
         const layout = s.layouts[workspaceId];
         if (!layout || !layout.root) return s;
@@ -421,11 +421,15 @@ export function createSessionSlice(
         // resetSession already gives backgroundActivity below.
         const backgroundActivity = event === "exited" ? undefined : existing.backgroundActivity;
         const scheduled = event === "exited" ? undefined : existing.scheduled;
+        // A status-file "exited" line carries no code — keep one a real PTY
+        // exit already recorded rather than erasing it.
+        const nextExitCode = nextStatus !== "exited" ? undefined : (exitCode ?? existing.exitCode);
         if (
           nextStatus === existing.status &&
           unread === existing.unread &&
           backgroundActivity === existing.backgroundActivity &&
-          scheduled === existing.scheduled
+          scheduled === existing.scheduled &&
+          nextExitCode === existing.exitCode
         ) {
           return s;
         }
@@ -435,6 +439,7 @@ export function createSessionSlice(
           unread,
           backgroundActivity,
           scheduled,
+          exitCode: nextExitCode,
         }));
         if (root === layout.root) return s;
         return { layouts: { ...s.layouts, [workspaceId]: { ...layout, root } } };
@@ -584,6 +589,7 @@ export function createSessionSlice(
           // loop armed yet.
           backgroundActivity: undefined,
           scheduled: undefined,
+          exitCode: undefined,
           // The fresh epoch's pty hasn't sent its own OSC 777 ready marker yet —
           // without this, a reset pane would keep the pre-reset shellReady:true
           // and never show the starting indicator for the new process.

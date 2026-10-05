@@ -36,7 +36,6 @@ const mockWorkspaces = vi.hoisted(() => ({
     ],
     layouts: {},
     open: vi.fn(),
-    focusSession: vi.fn(),
   },
 }));
 
@@ -51,11 +50,8 @@ vi.mock("@/store/workspaces", () => ({
   useSessionUnreadMap: () => ({}),
 }));
 
-const paneFocusApi = vi.hoisted(() => ({ focusActivePane: vi.fn() }));
-vi.mock("@/lib/paneFocusRegistry", () => ({
-  focusActivePane: paneFocusApi.focusActivePane,
-  registerPaneFocus: vi.fn(() => vi.fn()),
-}));
+const mockJumpAndFocusSession = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/jumpAndFocusSession", () => ({ jumpAndFocusSession: mockJumpAndFocusSession }));
 
 import { NotificationCenter } from "./NotificationCenter";
 
@@ -80,9 +76,9 @@ beforeEach(() => {
   mockNotifications.state.clear.mockClear();
   mockNotifications.state.restore.mockClear();
   mockWorkspaces.state.open.mockClear();
-  mockWorkspaces.state.focusSession.mockClear();
   mockToast.mockClear();
-  paneFocusApi.focusActivePane.mockClear();
+  mockJumpAndFocusSession.mockReset();
+  mockJumpAndFocusSession.mockReturnValue(true);
 });
 
 function openPanel() {
@@ -145,8 +141,8 @@ describe("NotificationCenter", () => {
     fireEvent.click(screen.getByText("Finished"));
 
     expect(mockNotifications.state.markRead).toHaveBeenCalledWith("e1");
-    expect(mockWorkspaces.state.open).toHaveBeenCalledWith("w2");
-    expect(mockWorkspaces.state.focusSession).toHaveBeenCalledWith("w2", "s5");
+    expect(mockJumpAndFocusSession).toHaveBeenCalledWith("w2", "s5");
+    expect(mockWorkspaces.state.open).not.toHaveBeenCalled();
   });
 
   it("does not focus a pane when the event has no paneId", () => {
@@ -156,23 +152,17 @@ describe("NotificationCenter", () => {
     fireEvent.click(screen.getByText("Workspace-level event"));
 
     expect(mockWorkspaces.state.open).toHaveBeenCalledWith("w2");
-    expect(mockWorkspaces.state.focusSession).not.toHaveBeenCalled();
+    expect(mockJumpAndFocusSession).not.toHaveBeenCalled();
   });
 
-  it("focuses the jumped-to pane, so the popover's close doesn't steal focus back to the trigger", () => {
-    mockNotifications.state.events = [makeEvent({ id: "e1", workspaceId: "w2", paneId: "s5", message: "Finished" })];
+  it("falls back to opening the workspace when the event's pane no longer exists", () => {
+    mockJumpAndFocusSession.mockReturnValue(false);
+    mockNotifications.state.events = [makeEvent({ id: "e1", workspaceId: "w2", paneId: "gone", message: "Finished" })];
     render(<NotificationCenter />);
     openPanel();
     fireEvent.click(screen.getByText("Finished"));
-    expect(paneFocusApi.focusActivePane).toHaveBeenCalledWith("s5");
-  });
-
-  it("does not call focusActivePane when the event has no paneId", () => {
-    mockNotifications.state.events = [makeEvent({ id: "e1", workspaceId: "w2", paneId: undefined, message: "Workspace-level event" })];
-    render(<NotificationCenter />);
-    openPanel();
-    fireEvent.click(screen.getByText("Workspace-level event"));
-    expect(paneFocusApi.focusActivePane).not.toHaveBeenCalled();
+    expect(mockJumpAndFocusSession).toHaveBeenCalledWith("w2", "gone");
+    expect(mockWorkspaces.state.open).toHaveBeenCalledWith("w2");
   });
 
   it("prevents the popover's default focus-restoration when the close follows a jump", async () => {
@@ -183,7 +173,7 @@ describe("NotificationCenter", () => {
     await user.click(trigger);
     await user.click(screen.getByText("Finished"));
 
-    expect(mockWorkspaces.state.focusSession).toHaveBeenCalledWith("w2", "s5");
+    expect(mockJumpAndFocusSession).toHaveBeenCalledWith("w2", "s5");
     expect(document.activeElement).not.toBe(trigger);
   });
 

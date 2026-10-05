@@ -5,10 +5,9 @@
 
 export type PaneIdentity = { label: string; color: string };
 
-// Kept out of the primary/pulse/sky/destructive hue ranges used by StatusDot's
-// status ring and the "done"/"blocked" conventions (see index.css: primary/
-// destructive ~17°, pulse ~148°, sky is blue-cyan) so the accent never reads
-// as a status signal.
+// Kept off the hues StatusDot uses for status (see index.css: destructive ~35°
+// for exited, signal-amber ~70° for blocked, pulse ~148° for working, sky
+// blue-cyan for done) so the accent never reads as a status signal.
 const ACCENT_PALETTE: readonly string[] = [
   "oklch(0.70 0.15 45)",
   "oklch(0.75 0.15 95)",

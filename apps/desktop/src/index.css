@@ -248,7 +248,7 @@
 }
 
 /* ── Reduced motion ───────────────────────────────────────────────────────
-   The status pulse is infinite and attached to every working/blocked dot, so
+   The status pulse is infinite and attached to every working dot, so
    "no motion" has to keep the affordance while removing the animation. */
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after {

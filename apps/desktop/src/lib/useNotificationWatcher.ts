@@ -7,6 +7,7 @@ import { useNotifications, buildNotificationEvent } from "@/store/notifications"
 import { useAnnouncer } from "@/store/announcer";
 import { diffTransitions, forEachChangedSession, shouldNotify, type Transition } from "./notifications";
 import { collectLeaves } from "@/lib/paneTree";
+import { jumpAndFocusSession } from "@/lib/jumpAndFocusSession";
 import type { Session } from "@/lib/workspaceTypes";
 import { useWindowFocusChanged } from "@/lib/useWindowFocusChanged";
 
@@ -110,7 +111,16 @@ export function useNotificationWatcher() {
           notifications,
         );
         if (!decision.toast && !decision.system && !decision.sound) continue;
-        if (decision.toast) toast(title, { description: body });
+        if (decision.toast) {
+          const { workspaceId, sessionId } = t;
+          toast(title, {
+            description: body,
+            action: {
+              label: "Jump to",
+              onClick: () => { jumpAndFocusSession(workspaceId, sessionId); },
+            },
+          });
+        }
         if (decision.system) void systemNotify(title, body);
         if (decision.sound) beep();
       }

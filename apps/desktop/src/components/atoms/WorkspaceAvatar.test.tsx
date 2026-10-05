@@ -59,11 +59,12 @@ describe("WorkspaceAvatar", () => {
     expect(container.querySelector('[data-status="done"]')).not.toBeInTheDocument();
   });
 
-  it("shows a primary-accent pulsing dot when status=blocked", () => {
+  it("shows a steady signal-amber dot when status=blocked", () => {
     const { container } = render(<WorkspaceAvatar name="test" status="blocked" />);
-    const dot = container.querySelector(".pulse-running") as HTMLElement | null;
+    const dot = container.querySelector('[data-status="blocked"]') as HTMLElement | null;
     expect(dot).toBeInTheDocument();
-    expect(dot!.style.backgroundColor).toContain("--primary");
+    expect(dot).not.toHaveClass("pulse-running");
+    expect(dot!.style.backgroundColor).toContain("--signal-amber");
     expect(dot!.style.backgroundColor).not.toContain("--pulse");
   });
 

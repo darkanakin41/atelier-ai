@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import { StatusBadge } from "./StatusBadge";
 import type { SessionStatus } from "@/lib/sessionStatus";
@@ -73,5 +73,28 @@ describe("StatusBadge — size passthrough", () => {
     const dot = screen.getByRole("img", { name: "idle" });
     expect(dot.className).toContain("size-2");
     expect(container.querySelector(".size-2")).toBeInTheDocument();
+  });
+});
+
+describe("StatusBadge — status tooltip", () => {
+  const openTooltip = async (container: HTMLElement) => {
+    fireEvent.focus(container.querySelector('[data-badge="status"]') as HTMLElement);
+    return screen.findByRole("tooltip");
+  };
+
+  it("explains a blocked session", async () => {
+    const { container } = render(<StatusBadge status="blocked" />);
+    expect(await openTooltip(container)).toHaveTextContent("Needs your input");
+  });
+
+  it("explains that focusing acknowledges a done session", async () => {
+    const { container } = render(<StatusBadge status="done" />);
+    expect(await openTooltip(container)).toHaveTextContent("focus the pane to acknowledge");
+  });
+
+  it("includes the exit code and renders a clean exit neutrally", async () => {
+    const { container } = render(<StatusBadge status="exited" exitCode={0} />);
+    expect(screen.getByRole("img", { name: "exited" }).dataset.cleanExit).toBe("true");
+    expect(await openTooltip(container)).toHaveTextContent("code 0");
   });
 });

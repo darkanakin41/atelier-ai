@@ -159,7 +159,7 @@ function App() {
 
   // Position of the active session within the global blocked-session queue —
   // undefined unless the focused session is itself one of the blocked ones,
-  // so the toolbar indicator only shows while parked in the queue.
+  // so the header pill only shows "i/n" while parked in the queue.
   const blockedPosition = useMemo(() => {
     if (!activeId || !activeSessionId) return undefined;
     const blocked = collectBlockedQueue(workspaces, layouts);
@@ -646,10 +646,12 @@ function App() {
                   onClick={focusNextBlockedSession}
                   className={cn(ATTENTION_BUTTON_CLASSES, "rounded-full px-2 py-0.5")}
                 >
-                  {blockedSessionLabel(blockedSessionCount)}
+                  {blockedPosition
+                    ? `Needs you · ${blockedPosition.index}/${blockedPosition.total}`
+                    : blockedSessionLabel(blockedSessionCount)}
                 </button>
               </TooltipTrigger>
-              <TooltipContent>Cycle to the next session that needs you</TooltipContent>
+              <TooltipContent>Jump to the next session that needs you (Ctrl+Enter)</TooltipContent>
             </Tooltip>
           )}
           <UsageWarningBadge indicator={usageWarning} onClick={openUsage} />
@@ -721,11 +723,6 @@ function App() {
 
             {toolbarWorkspace && (
             <div className="flex shrink-0 items-center gap-1.5" data-testid="workspace-toolbar">
-              {blockedPosition && (
-                <span className="rounded-full bg-signal-amber-glow px-2 py-0.5 font-mono text-micro font-semibold uppercase tracking-wider text-signal-amber">
-                  NEEDS YOU - {blockedPosition.index} of {blockedPosition.total} - {toolbarWorkspace.name}
-                </span>
-              )}
               {activeLayout && (
                 <>
                   <Tooltip>
@@ -938,7 +935,6 @@ function App() {
               sessionCount={activeLayout ? collectLeaves(activeLayout.root).length : 0}
               activeModel={activeSessionModel}
               activeIdentity={activeIdentity}
-              blockedCount={blockedSessionCount}
             />
 
           </div>

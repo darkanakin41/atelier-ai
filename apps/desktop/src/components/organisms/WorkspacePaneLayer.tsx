@@ -165,7 +165,7 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
                     closeSession(wsId, session.sessionId);
                   }}
                   onExit={(code, elapsedMs) => {
-                    applySessionEvent(wsId, session.sessionId, "exited");
+                    applySessionEvent(wsId, session.sessionId, "exited", code);
                     const label = session.name ?? (session.kind === "terminal" ? "Shell" : `Session #${String(index + 1).padStart(2, "0")}`);
                     // A clean (code 0) exit is expected — the inline
                     // "[process exited]" line is enough; skip the toast.
@@ -182,7 +182,7 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
                         duration: 8000,
                       });
                     } else {
-                      toast(`${label} exited (code ${code})`, { description: ws.name, duration: 4000 });
+                      toast(`${label} exited (code ${code ?? "unknown"})`, { description: ws.name, duration: 4000 });
                     }
                   }}
                   onEvent={(ev) => applySessionEvent(wsId, session.sessionId, ev)}

@@ -681,6 +681,19 @@ describe("Terminal fallback renderer indicator (#495)", () => {
     expect(queryByLabelText(/fallback/i)).toBeInTheDocument();
   });
 
+  it("renders the indicator as a neutral, hoverable dot rather than the amber needs-you colour", () => {
+    h.attachWebglRenderer.mockReturnValueOnce(null);
+
+    const { getByLabelText } = render(
+      <Terminal {...baseProps} visible rendererPool={new RendererPool(16)} />,
+    );
+
+    const dot = getByLabelText(/fallback/i);
+    expect(dot.dataset.tone).toBe("muted");
+    expect(dot).toHaveClass("pointer-events-auto");
+    expect(dot).toHaveAttribute("title", expect.stringMatching(/WebGL/));
+  });
+
   it("hides the indicator on a hidden pane even when it has no WebGL context", () => {
     h.attachWebglRenderer.mockReturnValueOnce(null);
 

@@ -60,16 +60,48 @@ describe("StatusDot", () => {
     expect(screen.getByRole("img", { name: "blocked" })).toBeInTheDocument();
   });
 
-  it("applies pulse-running class for blocked status", () => {
+  it("does not pulse for blocked status — a steady halo distinguishes it from working", () => {
     render(<StatusDot status="blocked" />);
     const el = screen.getByRole("img", { name: "blocked" });
-    expect(el.className).toContain("pulse-running");
+    expect(el.className).not.toContain("pulse-running");
   });
 
-  it("sets the primary-accent inline style for blocked status", () => {
+  it("uses signal amber for blocked status", () => {
     render(<StatusDot status="blocked" />);
     const el = screen.getByRole("img", { name: "blocked" }) as HTMLElement;
-    expect(el.style.backgroundColor).toBeTruthy();
+    expect(el.style.backgroundColor).toContain("signal-amber");
+    expect(el.style.boxShadow).not.toContain("primary");
+  });
+
+  it("renders a non-zero exit as destructive red", () => {
+    render(<StatusDot status="exited" exitCode={1} />);
+    const el = screen.getByRole("img", { name: "exited" }) as HTMLElement;
+    expect(el.className).toContain("bg-destructive");
+    expect(el.dataset.cleanExit).toBeUndefined();
+    expect(el.dataset.unknownExit).toBeUndefined();
+  });
+
+  it("renders a code-0 exit as a neutral grey ring, not red", () => {
+    render(<StatusDot status="exited" exitCode={0} />);
+    const el = screen.getByRole("img", { name: "exited" }) as HTMLElement;
+    expect(el.className).not.toContain("bg-destructive");
+    expect(el.className).toContain("border-subtle-foreground");
+    expect(el.dataset.cleanExit).toBe("true");
+  });
+
+  it("renders an unknown exit code as a dashed neutral ring, distinct from clean and failed", () => {
+    render(<StatusDot status="exited" />);
+    const el = screen.getByRole("img", { name: "exited" }) as HTMLElement;
+    expect(el.className).not.toContain("bg-destructive");
+    expect(el.className).toContain("border-dashed");
+    expect(el.dataset.unknownExit).toBe("true");
+    expect(el.dataset.cleanExit).toBeUndefined();
+  });
+
+  it("renders a muted tone dot for neutral indicators", () => {
+    render(<StatusDot tone="muted" label="Fallback renderer" />);
+    const el = screen.getByRole("img", { name: "Fallback renderer" }) as HTMLElement;
+    expect(el.style.backgroundColor).toContain("subtle-foreground");
   });
 
   it("exposes data-status for done status", () => {

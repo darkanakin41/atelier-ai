@@ -98,9 +98,11 @@ const baseProps = {
 };
 
 describe("SessionPane status ring", () => {
-  it("rings the pane in the primary accent when blocked", () => {
+  it("rings the pane in signal amber when blocked", () => {
     const { container } = render(<SessionPane {...baseProps} session={makeSession({ status: "blocked" })} />);
-    expect(container.querySelector('[data-status-ring="blocked"]')).not.toBeNull();
+    const pane = container.querySelector('[data-status-ring="blocked"]') as HTMLElement;
+    expect(pane).not.toBeNull();
+    expect(pane.style.boxShadow).toContain("signal-amber");
   });
   it("rings the pane blue when done", () => {
     const { container } = render(<SessionPane {...baseProps} session={makeSession({ status: "done" })} />);
@@ -143,10 +145,13 @@ describe("SessionPane attach hover highlight (#328)", () => {
     mockAttachHoverPtyId.current = null;
   });
 
-  it("rings the pane when it is the hovered attach target", () => {
+  it("outlines the pane with a dashed accent (not a status colour) when it is the hovered attach target", () => {
     mockAttachHoverPtyId.current = baseProps.ptyId;
     const { container } = render(<SessionPane {...baseProps} session={makeSession()} />);
-    expect(container.querySelector('[data-attach-hover-target="true"]')).not.toBeNull();
+    const pane = container.querySelector('[data-attach-hover-target="true"]') as HTMLElement;
+    expect(pane).not.toBeNull();
+    expect(pane.style.outline).toContain("dashed");
+    expect(pane.style.boxShadow).not.toContain("signal-amber");
   });
 
   it("does not ring a pane that isn't the hovered attach target", () => {
@@ -161,7 +166,10 @@ describe("SessionPane attach hover highlight (#328)", () => {
     expect(container.querySelector('[data-attach-hover-target="true"]')).not.toBeNull();
     // data-status-ring keeps reflecting the actual status regardless of the hover
     // highlight — it's a separate, test-only indicator of the status-driven ring.
-    expect(container.querySelector('[data-status-ring="blocked"]')).not.toBeNull();
+    const pane = container.querySelector('[data-status-ring="blocked"]') as HTMLElement;
+    expect(pane).not.toBeNull();
+    expect(pane.style.boxShadow).toContain("signal-amber");
+    expect(pane.style.outline).toContain("dashed");
   });
 });
 
@@ -341,6 +349,14 @@ describe("SessionPane inline rename", () => {
     expect(input.value).toBe("CUSTOM");
   });
 
+  it("gives the rename input a flexible, bounded width instead of a fixed narrow one", () => {
+    render(<SessionPane {...baseProps} session={makeSession({ name: "CUSTOM" })} />);
+    fireEvent.doubleClick(screen.getByText("CUSTOM"));
+    const input = screen.getByLabelText("Session name");
+    expect(input).toHaveClass("flex-1", "min-w-16", "max-w-64");
+    expect(input).not.toHaveClass("w-16");
+  });
+
   it("pressing Enter on the label enters edit mode pre-filled with the current label", () => {
     render(<SessionPane {...baseProps} session={makeSession({ name: "OLD" })} />);
     expect(screen.queryByLabelText("Session name")).not.toBeInTheDocument();
@@ -401,29 +417,43 @@ describe("SessionPane inline rename", () => {
 });
 
 describe("SessionPane status badge", () => {
-  it("renders status badge with text 'working' when status is working", () => {
+  it.each(["working", "blocked", "done", "exited", "idle"] as const)(
+    "shows the %s dot without a duplicate status word in the header",
+    (status) => {
+      render(<SessionPane {...baseProps} session={makeSession({ status })} />);
+      expect(screen.getByRole("img", { name: status })).toBeInTheDocument();
+      expect(screen.queryByText(status)).not.toBeInTheDocument();
+    },
+  );
+
+  it("passes the exit code to the dot so a clean exit renders neutrally", () => {
+    render(<SessionPane {...baseProps} session={makeSession({ status: "exited", exitCode: 0 })} />);
+    expect(screen.getByRole("img", { name: "exited" }).dataset.cleanExit).toBe("true");
+  });
+});
+
+describe("SessionPane exited bar", () => {
+  it("shows the exit code with Restart and Close once the process exited", () => {
+    const onReset = vi.fn();
+    const onClose = vi.fn();
+    render(
+      <SessionPane {...baseProps} onReset={onReset} onClose={onClose} session={makeSession({ status: "exited", exitCode: 1 })} />,
+    );
+    expect(screen.getByText("Process exited (code 1)")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Restart" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(onReset).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("is hidden while the process is running", () => {
     render(<SessionPane {...baseProps} session={makeSession({ status: "working" })} />);
-    expect(screen.getByText("working")).toBeInTheDocument();
+    expect(screen.queryByText(/Process exited/)).not.toBeInTheDocument();
   });
 
-  it("renders status badge when status is blocked", () => {
-    render(<SessionPane {...baseProps} session={makeSession({ status: "blocked" })} />);
-    expect(screen.getByText("blocked")).toBeInTheDocument();
-  });
-
-  it("renders status badge when status is done", () => {
-    render(<SessionPane {...baseProps} session={makeSession({ status: "done" })} />);
-    expect(screen.getByText("done")).toBeInTheDocument();
-  });
-
-  it("renders status badge when status is exited", () => {
-    render(<SessionPane {...baseProps} session={makeSession({ status: "exited" })} />);
-    expect(screen.getByText("exited")).toBeInTheDocument();
-  });
-
-  it("does not render status badge when status is idle", () => {
-    render(<SessionPane {...baseProps} session={makeSession({ status: "idle" })} />);
-    expect(screen.queryByText("idle")).not.toBeInTheDocument();
+  it("is hidden for a file pane", () => {
+    render(<SessionPane {...baseProps} session={makeSession({ kind: "file", status: "exited" })} />);
+    expect(screen.queryByText(/Process exited/)).not.toBeInTheDocument();
   });
 });
 

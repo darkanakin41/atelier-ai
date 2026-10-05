@@ -95,7 +95,7 @@ type Props = {
   visible: boolean;
   /** Override the shared WebGL renderer pool (tests only). */
   rendererPool?: RendererPool;
-  onExit?: (exitCode: number, elapsedMs: number) => void;
+  onExit?: (exitCode: number | undefined, elapsedMs: number) => void;
   onEvent?: (event: SessionEvent) => void;
   /** Return true to intercept the key (prevents PTY forwarding). */
   onShortcut?: (e: KeyboardEvent) => boolean;
@@ -631,7 +631,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
 
       {visible && usingFallbackRenderer && (
         <div className="pointer-events-none absolute bottom-2 right-2 z-20">
-          <StatusDot tone="amber" label="Fallback renderer — this pane isn't using WebGL" />
+          <StatusDot tone="muted" className="pointer-events-auto" label="Fallback renderer — this pane isn't using WebGL" />
         </div>
       )}
 

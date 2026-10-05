@@ -69,7 +69,7 @@ type Options = {
   /** Local scrollback persistence key — replayed on mount, appended to as output arrives. */
   scrollbackId?: string;
   agentId: AgentId;
-  onExit?: (code: number) => void;
+  onExit?: (code: number | undefined) => void;
   onEvent?: (event: SessionEvent) => void;
   onFirstOutput?: () => void;
   remoteHost?: string;
@@ -361,9 +361,8 @@ export function usePtySession(
         if (classifyTimer) clearTimeout(classifyTimer);
         cancelPendingDoneEverywhere(); // the process is gone — nothing pending can still be right
         pendingBlockedExitDone = false;
-        const code = exitCode ?? 0;
-        term.writeln(`\r\n[process exited with code ${code}]`);
-        options.onExit?.(code);
+        term.writeln(exitCode === null ? "\r\n[process exited]" : `\r\n[process exited with code ${exitCode}]`);
+        options.onExit?.(exitCode ?? undefined);
         // The Rust side now self-reaps its PtyMap entry the moment it detects
         // the child exited (before emitting this event) — calling kill here
         // would be a no-op that only leaks a pending-kill marker for an id

@@ -15,6 +15,7 @@ import { PaneIdentityBadge } from "@/components/atoms/PaneIdentityBadge";
 import { PaneDropZone } from "@/components/atoms/PaneDropZone";
 import { derivePaneIdentity } from "@/lib/paneIdentity";
 import { HandoffNoteBanner } from "@/components/molecules/HandoffNoteBanner";
+import { PaneExitedBar } from "@/components/molecules/PaneExitedBar";
 import { SessionStartingBadge } from "@/components/molecules/SessionStartingBadge";
 import { OverflowMenuItem } from "@/components/molecules/OverflowMenuItem";
 import { useConfirm } from "@/lib/useConfirm";
@@ -49,7 +50,7 @@ type Props = {
   fontSize?: number;
   onFocus: () => void;
   onClose: () => void;
-  onExit: (exitCode: number, elapsedMs: number) => void;
+  onExit: (exitCode: number | undefined, elapsedMs: number) => void;
   onReset: () => void;
   onToggleFullscreen: () => void;
   onSplit: (direction: SplitDirection) => void;
@@ -225,13 +226,10 @@ export const SessionPane = memo(function SessionPane({
 
   const statusRing =
     session.status === "blocked"
-      ? { color: "var(--primary)", glow: "var(--primary-glow)" }
+      ? { color: "var(--signal-amber)", glow: "var(--signal-amber-glow)" }
       : session.status === "done"
       ? { color: "var(--sky)", glow: "var(--sky-glow)" }
       : null;
-  const ring = isAttachHoverTarget
-    ? { color: "var(--signal-amber)", glow: "var(--signal-amber-glow)" }
-    : statusRing;
 
   return (
     // Click-anywhere-to-focus-this-pane convenience wrapper, not itself the
@@ -244,7 +242,10 @@ export const SessionPane = memo(function SessionPane({
       data-pane-focus-wrapper={session.sessionId}
       style={{
         transform: CSS.Translate.toString(transform),
-        ...(ring ? { boxShadow: `inset 0 0 0 1px ${ring.color}, 0 0 8px ${ring.glow}` } : {}),
+        ...(statusRing ? { boxShadow: `inset 0 0 0 1px ${statusRing.color}, 0 0 8px ${statusRing.glow}` } : {}),
+        // A dashed outline (not a status-ring colour) so an attach target
+        // can't be mistaken for a blocked/done pane.
+        ...(isAttachHoverTarget ? { outline: "2px dashed var(--primary)", outlineOffset: "-2px" } : {}),
       }}
       data-status-ring={statusRing ? session.status : undefined}
       data-attach-hover-target={isAttachHoverTarget ? "true" : undefined}
@@ -325,15 +326,9 @@ export const SessionPane = memo(function SessionPane({
           }}
         />
 
-        <StatusBadge status={session.status} backgroundActivity={session.backgroundActivity} scheduled={session.scheduled} />
+        <StatusBadge status={session.status} exitCode={session.exitCode} backgroundActivity={session.backgroundActivity} scheduled={session.scheduled} />
 
         <PaneIdentityBadge identity={identity} />
-
-        {session.status !== "idle" && (
-          <span className="text-micro font-mono uppercase tracking-[0.12em] text-muted-foreground select-none">
-            {session.status}
-          </span>
-        )}
 
         {/* Drops on "exited" too, so a launch failure before the ready marker doesn't get stuck showing "starting". */}
         {(session.kind === "agent" || session.kind === "terminal") &&
@@ -357,7 +352,7 @@ export const SessionPane = memo(function SessionPane({
               if (e.key === "Escape") { setEditing(false); }
               e.stopPropagation();
             }}
-            className="w-16 bg-transparent font-mono text-micro font-medium tracking-wider outline-none"
+            className="min-w-16 max-w-64 flex-1 bg-transparent font-mono text-micro font-medium tracking-wider outline-none"
             style={{ color: isActive ? "var(--primary)" : undefined }}
           />
         ) : (
@@ -539,6 +534,10 @@ export const SessionPane = memo(function SessionPane({
         note={noteDismissed ? undefined : session.handoffNote}
         onDismiss={() => setNoteDismissed(true)}
       />
+
+      {session.status === "exited" && session.kind !== "file" && (
+        <PaneExitedBar exitCode={session.exitCode} onRestart={onReset} onClose={onClose} />
+      )}
 
       <div className="flex min-h-0 flex-1 flex-col bg-background">
         <div className="relative min-h-0 flex-1 p-0.5">
