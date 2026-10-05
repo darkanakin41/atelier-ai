@@ -1,5 +1,8 @@
 import "../src/index.css";
 import type { Preview } from "@storybook/react-vite";
+import { TooltipProvider } from "../src/components/ui/tooltip";
+
+document.documentElement.classList.add("dark");
 
 const preview: Preview = {
   parameters: {
@@ -11,6 +14,13 @@ const preview: Preview = {
       },
     },
   },
+  decorators: [
+    (Story) => (
+      <TooltipProvider>
+        <Story />
+      </TooltipProvider>
+    ),
+  ],
 };
 
 export default preview;

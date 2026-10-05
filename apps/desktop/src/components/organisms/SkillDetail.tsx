@@ -29,7 +29,7 @@ function locationRow(testId: string, label: string, present: boolean) {
     <div data-testid={testId} className={cn(CONSOLE_ROW_DIVIDER, "flex items-center justify-between py-2")}>
       <span className="text-subtle-foreground">{label}</span>
       <span className="flex items-center gap-1.5">
-        <StatusDot tone={present ? "primary" : "amber"} label={present ? "installed" : "not installed"} />
+        <StatusDot tone={present ? "pulse" : "amber"} label={present ? "installed" : "not installed"} />
         {present ? "Installed" : "Not installed"}
       </span>
     </div>

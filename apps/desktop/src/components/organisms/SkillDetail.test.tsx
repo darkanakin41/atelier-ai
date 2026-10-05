@@ -43,6 +43,12 @@ describe("SkillDetail", () => {
     expect(screen.getByTestId("skill-loc-plugin")).toHaveTextContent("Not installed");
   });
 
+  it("marks an installed location with the pulse dot and a missing one with the amber dot", () => {
+    render(<SkillDetail skill={skill} {...handlers} />);
+    expect(screen.getByRole("img", { name: "installed" })).toHaveAttribute("data-tone", "pulse");
+    expect(screen.getAllByRole("img", { name: "not installed" })[0]).toHaveAttribute("data-tone", "amber");
+  });
+
   it("shows the plugin source as the scope pill for a plugin-only skill", () => {
     const pluginSkill = {
       name: "capture-note",
