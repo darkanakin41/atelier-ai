@@ -6,8 +6,20 @@ import { Label } from "@/components/ui/label";
 import { useSshHosts, type RegisteredSshHost } from "@/store/sshHosts";
 import { validateSshHost, type SshHostFormErrors, type SshHostFormValues } from "@/lib/sshHostValidation";
 import { Eyebrow } from "@/components/atoms/Eyebrow";
+import { ButtonWithReason } from "@/components/molecules/ButtonWithReason";
+import { IdentityFileField } from "@/components/molecules/IdentityFileField";
+import { SshConnectionTestResults } from "@/components/molecules/SshConnectionTestResults";
+import { useSettings } from "@/store/settings";
+import { agentBinaryName } from "@/lib/agents";
+import { parseError } from "@/lib/error";
+import {
+  sshCheckRows,
+  testSshConnection,
+  validateSshIdentityFile,
+  type SshConnectionTest,
+} from "@/lib/sshConnectionTest";
 
-const EMPTY: SshHostFormValues = { alias: "", hostname: "", user: "", port: "" };
+const EMPTY: SshHostFormValues = { alias: "", hostname: "", user: "", port: "", identityFile: "" };
 
 function toFormValues(host?: RegisteredSshHost): SshHostFormValues {
   if (!host) return EMPTY;
@@ -16,6 +28,7 @@ function toFormValues(host?: RegisteredSshHost): SshHostFormValues {
     hostname: host.hostname ?? "",
     user: host.user ?? "",
     port: host.port !== undefined ? String(host.port) : "",
+    identityFile: host.identityFile ?? "",
   };
 }
 
@@ -36,13 +49,28 @@ export function SshHostDialog({ open, onOpenChange, host }: Props) {
   const [values, setValues] = useState<SshHostFormValues>(() => toFormValues(host));
   const [touched, setTouched] = useState<Partial<Record<keyof SshHostFormValues, boolean>>>({});
   const [submitAttempted, setSubmitAttempted] = useState(false);
+  const [identityError, setIdentityError] = useState<string>();
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<SshConnectionTest>();
+  const [testError, setTestError] = useState<string>();
+  const testRequest = useRef(0);
   const aliasInputRef = useRef<HTMLInputElement>(null);
+  const agentBinary = agentBinaryName(useSettings((s) => s.defaultAgentId));
+
+  function resetTest() {
+    testRequest.current += 1;
+    setTesting(false);
+    setTestResult(undefined);
+    setTestError(undefined);
+  }
 
   useEffect(() => {
     if (!open) return;
     setValues(toFormValues(host));
     setTouched({});
     setSubmitAttempted(false);
+    setIdentityError(undefined);
+    resetTest();
   }, [open, host]);
 
   useEffect(() => {
@@ -54,15 +82,45 @@ export function SshHostDialog({ open, onOpenChange, host }: Props) {
   const visibleError = (field: keyof SshHostFormErrors) =>
     touched[field] || submitAttempted ? errors[field] : undefined;
   const touch = (field: keyof SshHostFormValues) => () => setTouched((t) => ({ ...t, [field]: true }));
+  const identityFile = values.identityFile.trim() || undefined;
+  const alias = values.alias.trim();
+
+  async function checkIdentityFile(path: string | undefined): Promise<boolean> {
+    if (!path) return true;
+    try {
+      await validateSshIdentityFile(path);
+      return true;
+    } catch (e) {
+      setIdentityError(parseError(e));
+      return false;
+    }
+  }
+
+  async function runTest() {
+    const request = ++testRequest.current;
+    setTesting(true);
+    setTestResult(undefined);
+    setTestError(undefined);
+    try {
+      const result = await testSshConnection(alias, identityFile, agentBinary);
+      if (request === testRequest.current) setTestResult(result);
+    } catch (e) {
+      if (request === testRequest.current) setTestError(parseError(e));
+    } finally {
+      if (request === testRequest.current) setTesting(false);
+    }
+  }
 
   async function submit() {
     setSubmitAttempted(true);
     if (!isValid) return;
+    if (!(await checkIdentityFile(identityFile))) return;
     const next: RegisteredSshHost = {
-      alias: values.alias.trim(),
+      alias,
       hostname: values.hostname.trim(),
       user: values.user.trim() || undefined,
       port: values.port.trim() ? Number(values.port) : undefined,
+      identityFile,
     };
     if (host) await updateHost(host.alias, next);
     else await addHost(next);
@@ -86,7 +144,10 @@ export function SshHostDialog({ open, onOpenChange, host }: Props) {
             <Input
               id={aliasId}
               value={values.alias}
-              onChange={(e) => setValues((v) => ({ ...v, alias: e.target.value }))}
+              onChange={(e) => {
+                setValues((v) => ({ ...v, alias: e.target.value }));
+                resetTest();
+              }}
               onBlur={touch("alias")}
               placeholder="e.g. prod"
               className="font-mono text-xs"
@@ -140,9 +201,34 @@ export function SshHostDialog({ open, onOpenChange, host }: Props) {
             {visibleError("port") && <p className="font-mono text-micro text-destructive">{visibleError("port")}</p>}
           </div>
 
-          <Button onClick={() => void submit()} disabled={submitAttempted && !isValid}>
-            {host ? "Save changes" : "Add host"}
-          </Button>
+          <IdentityFileField
+            value={values.identityFile}
+            onChange={(path) => {
+              setValues((v) => ({ ...v, identityFile: path }));
+              setIdentityError(undefined);
+              resetTest();
+            }}
+            onValidate={(path) => void checkIdentityFile(path.trim() || undefined)}
+            error={identityError}
+          />
+
+          {testResult && <SshConnectionTestResults rows={sshCheckRows(testResult, agentBinary)} />}
+          {testError && <p className="font-mono text-micro text-destructive">{testError}</p>}
+
+          <div className="flex items-start justify-end gap-2">
+            <ButtonWithReason
+              variant="outline"
+              onClick={() => void runTest()}
+              disabled={testing || !alias}
+              disabledReason={!alias ? "Enter an alias to test it" : null}
+              containerClassName="items-end"
+            >
+              {testing ? "Testing…" : "Test connection"}
+            </ButtonWithReason>
+            <Button onClick={() => void submit()} disabled={submitAttempted && !isValid}>
+              {host ? "Save changes" : "Add host"}
+            </Button>
+          </div>
         </div>
       </DialogContent>
     </Dialog>

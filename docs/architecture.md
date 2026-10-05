@@ -34,7 +34,7 @@ How Atelier is wired together. Update this file whenever the structure changes.
 | Agent definitions | `apps/desktop/src/lib/agents.ts` (the `AGENTS` map) |
 | Workspace persistence | `apps/desktop/src/store/workspaces.ts` |
 | Shared types + schemas | `packages/shared/src/types/` |
-| SSH connection + remote fs | `apps/desktop/src-tauri/src/commands/ssh.rs`, `commands::remote_file` |
+| SSH connection + remote fs | `apps/desktop/src-tauri/src/commands/ssh.rs` (incl. per-host identity file), `commands::ssh_connection_test`, `commands::remote_file` |
 | Agent status hooks (install/uninstall) | `apps/desktop/src-tauri/src/commands/status_hooks.rs` |
 | Agent status watch (local file + remote SSH poll) | `apps/desktop/src-tauri/src/commands/status_watch.rs`, `apps/desktop/src/lib/statusTransport.ts` |
 | Chat session mode (spawn, transcript backfill) | `apps/desktop/src-tauri/src/commands/chat.rs`, `apps/desktop/src/lib/ChatSessionManager.ts`, `apps/desktop/src/lib/useChatSession.ts` |
@@ -166,6 +166,41 @@ Conflict resolution commands (`src/commands/conflict_resolution.rs`), backing `C
   `git add`) and the call resolves `true`. A hunk `id` is the 0-based line index of its
   `<<<<<<<` marker at read time — not stable across an edit — so `ConflictResolutionPanel`
   re-fetches the full conflict list after every applied hunk rather than reusing stale ids.
+
+SSH host identity file and connection test (`src/commands/ssh.rs`, `src/commands/ssh_connection_test.rs`):
+
+- **Identity file.** A registered host may carry `identityFile` (an absolute
+  path to a private key, `SshHost` in `lib/agents.ts`). Rust reads it straight
+  from the registry: `init_ssh_host_registry` (called from `setup`) keeps the
+  `ssh-hosts.json` store instance, which is the same in-memory instance the
+  frontend's `LazyStore` writes to (tauri-plugin-store returns the already-loaded
+  store for a path), so there is no sync step and no stale copy.
+  `configured_identity_file(alias)` + `identity_args` (`-i <path> -o
+  IdentitiesOnly=yes`) are applied in `ssh_exec_with_identity` (so every
+  `ssh_exec`/`ssh_exec_opts`/`ssh_exec_multiplexed` caller gets them), in the
+  preview port forward, and in `pty_start` for `ssh` PTYs (agent/terminal/script/log
+  panes), where the host is the argv element after `--` that `buildSshWrapArgs`
+  always emits. The identity args sit before ssh's shared `-o` block and
+  before `--`. A ControlMaster connection that is already up keeps the key it
+  authenticated with: changing a host's identity file applies to new
+  connections, not to a live master or an open pane. `validate_identity_file`
+  (absolute, exists, regular file) only reads metadata and never the key.
+- **`test_ssh_connection(host, identityFile?, agentBinary)`.** One fresh ssh
+  round trip with `BatchMode=yes` (fails instead of prompting),
+  `ControlMaster=no`/`ControlPath=none` (neither Atelier's sockets nor a user-config
+  master can hide an auth problem), the shared `ConnectTimeout=5`, and a 15 s
+  overall kill timeout (a blocking rc file would otherwise hang it). The
+  remote command echoes a marker once authenticated, then runs `command -v
+  <agentBinary>` through `"$SHELL" -l -i -c`, the same interactive login
+  shell remote panes launch the agent in, and prints the result on a
+  marker-prefixed line because rc files may write their own output. Output
+  is parsed line by line into `identity` (only when a file is given; if it
+  fails, the network checks are `skipped`), `connection` (fail = ssh's last
+  stderr line), and `agent` (pass = resolved path). Each is `{ status:
+  "pass" | "fail" | "skipped", detail? }`. `agentBinary` is
+  the default agent's `agentBinaryName` and is checked against a CLI-name
+  character set before it reaches the remote shell. The test connects with
+  the **alias**, exactly as every other ssh call in the app does.
 
 Account-detection commands (`src/commands/claude_account.rs`):
 

@@ -106,6 +106,7 @@ pub fn run() {
             app.manage(commands::scrollback::ScrollbackLocks::default());
             app.manage(commands::session_title::TitleWatcherMap::default());
             app.manage(commands::ssh::SshForwardMap::default());
+            commands::ssh::init_ssh_host_registry(app.handle());
 
             // WebView2 intercepts Ctrl+F/Ctrl+P/F3/etc. as native "browser accelerator
             // keys" (its own find-in-page, print, etc.) before they ever reach the DOM,
@@ -192,6 +193,8 @@ pub fn run() {
             commands::ssh::remote_ls,
             commands::ssh::preview_ssh_forward_open,
             commands::ssh::preview_ssh_forward_close,
+            commands::ssh::validate_ssh_identity_file,
+            commands::ssh_connection_test::test_ssh_connection,
             commands::claude_account::read_local_claude_account,
             commands::claude_account::read_remote_claude_account,
             commands::claude_accounts::list_local_accounts,

@@ -1,6 +1,7 @@
 use crate::commands::osc::{OscEvent, OscScanner};
 use crate::commands::pending_registry::{reap_if, start_or_reject, stop_or_mark_pending, StartOutcome};
 use crate::commands::scrollback::{append_bytes_blocking, close_blocking, ScrollbackLocks};
+use crate::commands::ssh::{configured_identity_file, identity_args, ssh_argv_host};
 use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -162,6 +163,12 @@ pub fn pty_start(
     let is_remote = args.command.eq_ignore_ascii_case("ssh");
 
     let mut cmd = CommandBuilder::new(&args.command);
+    if is_remote {
+        let identity = ssh_argv_host(&args.args).and_then(configured_identity_file);
+        for arg in identity_args(identity.as_deref()) {
+            cmd.arg(arg);
+        }
+    }
     for arg in &args.args {
         cmd.arg(arg);
     }

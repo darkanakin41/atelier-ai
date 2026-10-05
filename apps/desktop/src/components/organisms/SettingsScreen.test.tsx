@@ -30,13 +30,17 @@ vi.mock("sonner", () => ({ toast: { error: toastError } }));
 
 const { mockUpdate } = vi.hoisted(() => ({ mockUpdate: vi.fn() }));
 
+const { mockSettingsState } = vi.hoisted(() => ({ mockSettingsState: vi.fn() }));
+
 vi.mock("@/store/settings", () => {
-  const useSettingsMock = vi.fn();
   // ChangelogPanel (rendered for real by the About tab) reads
   // useSettings.getState().lastSeenVersion directly rather than via the
-  // hook — proxy it to whatever setupSettings() last configured the hook to
-  // return, same as the real store's getState() would.
-  return { useSettings: Object.assign(useSettingsMock, { getState: () => useSettingsMock() }) };
+  // hook — proxy it to whatever setupSettings() last configured, same as the
+  // real store's getState() would. Selector callers (SshHostDialog) get the
+  // selected slice, like the real hook.
+  const useSettings = (selector?: (s: unknown) => unknown) =>
+    selector ? selector(mockSettingsState()) : mockSettingsState();
+  return { useSettings: Object.assign(useSettings, { getState: () => mockSettingsState() }) };
 });
 
 const { mockChangelogEntries } = vi.hoisted(() => ({ mockChangelogEntries: [] as unknown[] }));
@@ -73,7 +77,7 @@ function setupSettings(
   screenReaderMode = false,
   billingPlan: "subscription" | "apiCredits" = "apiCredits",
 ) {
-  vi.mocked(useSettings).mockReturnValue({
+  mockSettingsState.mockReturnValue({
     defaultAgentId: "claude",
     terminalFontSize,
     terminalTheme,
@@ -525,7 +529,7 @@ describe("SettingsScreen notifications tab", () => {
   });
 
   it("child toggles are disabled when enabled is false, master toggle is not", async () => {
-    vi.mocked(useSettings).mockReturnValue({
+    mockSettingsState.mockReturnValue({
       defaultAgentId: "claude",
       terminalFontSize: 14,
       notifications: {
@@ -547,7 +551,7 @@ describe("SettingsScreen notifications tab", () => {
   });
 
   it("only-when-unfocused is disabled when system is off, toast is not", async () => {
-    vi.mocked(useSettings).mockReturnValue({
+    mockSettingsState.mockReturnValue({
       defaultAgentId: "claude",
       terminalFontSize: 14,
       notifications: {
@@ -636,7 +640,7 @@ describe("SettingsScreen — tabs", () => {
       date: "2026-07-01",
       body: "### Features\n\n* something new",
     });
-    vi.mocked(useSettings).mockReturnValue({
+    mockSettingsState.mockReturnValue({
       defaultAgentId: "claude",
       terminalFontSize: 14,
       terminalTheme: "atelier-dark",

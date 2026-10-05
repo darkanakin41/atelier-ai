@@ -3,6 +3,7 @@ export type SshHostFormValues = {
   hostname: string;
   user: string;
   port: string;
+  identityFile: string;
 };
 
 export type SshHostFormErrors = {
