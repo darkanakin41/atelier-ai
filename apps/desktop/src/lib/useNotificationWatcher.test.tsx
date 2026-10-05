@@ -8,6 +8,8 @@ import { makeLeaf } from "@/lib/paneTree";
 import type { Session } from "@/lib/workspaceTypes";
 
 vi.mock("sonner", () => ({ toast: vi.fn() }));
+const mockFocusActivePane = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/paneFocusRegistry", () => ({ focusActivePane: mockFocusActivePane }));
 vi.mock("@tauri-apps/plugin-notification", () => ({
   isPermissionGranted: vi.fn(async () => true),
   requestPermission: vi.fn(async () => "granted"),
@@ -141,8 +143,21 @@ describe("useNotificationWatcher", () => {
     fireTransition(state, prev);
 
     expect(toast).toHaveBeenCalledTimes(1);
-    expect(toast).toHaveBeenCalledWith("Workspace 2", { description: "agent — Needs your input" });
+    expect(toast).toHaveBeenCalledWith("Workspace 2", expect.objectContaining({ description: "agent — Needs your input" }));
     expect(sendNotification).not.toHaveBeenCalled();
+  });
+
+  it("gives the toast a Jump to action that focuses the transitioned session", () => {
+    renderHook(() => useNotificationWatcher());
+    const { state, prev } = makeTransition();
+    const jumpToSession = vi.fn();
+    fireTransition({ ...state, jumpToSession }, prev);
+
+    const options = vi.mocked(toast).mock.calls[0][1] as { action: { label: string; onClick: () => void } };
+    expect(options.action.label).toBe("Jump to");
+    options.action.onClick();
+    expect(jumpToSession).toHaveBeenCalledWith("w2", "s1");
+    expect(mockFocusActivePane).toHaveBeenCalledWith("s1");
   });
 
   it("unfocused transition fires a system notification and no toast", async () => {
@@ -371,7 +386,7 @@ describe("useNotificationWatcher", () => {
     expect(mockPush).toHaveBeenCalledWith(expect.objectContaining({ paneId: "s1" }));
     expect(mockPush).not.toHaveBeenCalledWith(expect.objectContaining({ paneId: "s2" }));
     expect(toast).toHaveBeenCalledTimes(1);
-    expect(toast).toHaveBeenCalledWith("Workspace 1", { description: "loud — Needs your input" });
+    expect(toast).toHaveBeenCalledWith("Workspace 1", expect.objectContaining({ description: "loud — Needs your input" }));
   });
 
   it("logs a notification-center entry and toasts for a session exiting in a background (non-active) workspace", () => {

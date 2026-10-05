@@ -8,6 +8,7 @@ describe("InlineBanner", () => {
     ["info", "border-sky/30"],
     ["success", "border-pulse/40"],
     ["attention", "border-signal-amber/40"],
+    ["neutral", "border-border/40"],
   ])("applies the %s tone's border/background classes", (tone, expectedBorderClass) => {
     const { container } = render(
       <InlineBanner tone={tone}>

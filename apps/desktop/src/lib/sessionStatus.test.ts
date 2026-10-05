@@ -4,6 +4,7 @@ import {
   aggregateStatus,
   needsCloseConfirm,
   statusAccentColor,
+  statusDescription,
   countByStatus,
   addBackgroundSource,
   removeBackgroundSource,
@@ -68,8 +69,11 @@ describe("aggregateStatus", () => {
   it("blocked beats everything", () => {
     expect(aggregateStatus([agent("working"), agent("blocked"), agent("done")])).toBe("blocked");
   });
-  it("done beats working and idle", () => {
-    expect(aggregateStatus([agent("working"), agent("done"), agent("idle")])).toBe("done");
+  it("working beats done and idle", () => {
+    expect(aggregateStatus([agent("done"), agent("working"), agent("idle")])).toBe("working");
+  });
+  it("done beats idle", () => {
+    expect(aggregateStatus([agent("idle"), agent("done")])).toBe("done");
   });
   it("working beats idle", () => {
     expect(aggregateStatus([agent("idle"), agent("working")])).toBe("working");
@@ -105,8 +109,8 @@ describe("needsCloseConfirm", () => {
 });
 
 describe("statusAccentColor", () => {
-  it("returns the primary accent var for blocked", () => {
-    expect(statusAccentColor("blocked")).toBe("var(--primary)");
+  it("returns the signal-amber var for blocked", () => {
+    expect(statusAccentColor("blocked")).toBe("var(--signal-amber)");
   });
   it("returns the pulse var for working", () => {
     expect(statusAccentColor("working")).toBe("var(--pulse)");
@@ -197,5 +201,25 @@ describe("aggregateStatus / countByStatus are unaffected by a session also carry
       { status: "working" as SessionStatus, backgroundActivity: [] as BackgroundSource[] },
     ];
     expect(countByStatus(sessions, "blocked")).toBe(1);
+  });
+});
+
+describe("statusDescription", () => {
+  it.each([
+    ["working", "Working"],
+    ["blocked", "Needs your input"],
+    ["done", "Done — focus the pane to acknowledge (it then turns idle)"],
+    ["idle", "Idle — done and seen"],
+    ["exited", "Process exited"],
+  ] as [SessionStatus, string][])("describes %s", (status, text) => {
+    expect(statusDescription(status)).toBe(text);
+  });
+
+  it("describes a clean exit", () => {
+    expect(statusDescription("exited", 0)).toBe("Process exited cleanly (code 0)");
+  });
+
+  it("describes a failed exit with its code", () => {
+    expect(statusDescription("exited", 2)).toBe("Process exited with an error (code 2)");
   });
 });

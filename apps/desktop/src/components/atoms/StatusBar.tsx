@@ -5,7 +5,6 @@ type StatusBarProps = {
   sessionCount: number;
   activeModel?: string;
   activeIdentity?: string;
-  blockedCount?: number;
   // Visually hides the bar (and removes it from the a11y tree) while an
   // overlay covers the workspace, without unmounting it — unmounting would
   // change the flex column's child count and reflow/resize the terminal
@@ -13,7 +12,7 @@ type StatusBarProps = {
   hidden?: boolean;
 };
 
-export function StatusBar({ sessionCount, activeModel, activeIdentity, blockedCount = 0, hidden = false }: StatusBarProps) {
+export function StatusBar({ sessionCount, activeModel, activeIdentity, hidden = false }: StatusBarProps) {
   const modelLabel = activeModel ? `model: ${activeModel}` : null;
   return (
     <div
@@ -27,11 +26,6 @@ export function StatusBar({ sessionCount, activeModel, activeIdentity, blockedCo
       {activeIdentity && (
         <Chip tone="info" variant="outline" size="md">
           {activeIdentity}
-        </Chip>
-      )}
-      {blockedCount > 0 && (
-        <Chip tone="warning" variant="filled" size="md">
-          {blockedCount} need{blockedCount === 1 ? "s" : ""} you
         </Chip>
       )}
       <span className="flex-1 text-center truncate" title={modelLabel ?? undefined}>

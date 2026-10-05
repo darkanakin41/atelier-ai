@@ -56,6 +56,22 @@ export function reduceStatus(
   }
 }
 
+export function statusDescription(status: SessionStatus, exitCode?: number): string {
+  switch (status) {
+    case "working":
+      return "Working";
+    case "blocked":
+      return "Needs your input";
+    case "done":
+      return "Done — focus the pane to acknowledge (it then turns idle)";
+    case "idle":
+      return "Idle — done and seen";
+    case "exited":
+      if (exitCode === undefined) return "Process exited";
+      return exitCode === 0 ? "Process exited cleanly (code 0)" : `Process exited with an error (code ${exitCode})`;
+  }
+}
+
 export function needsCloseConfirm(status: SessionStatus): boolean {
   return status === "working" || status === "blocked";
 }
@@ -66,7 +82,7 @@ export function needsCloseConfirm(status: SessionStatus): boolean {
 export function statusAccentColor(status: SessionStatus): string {
   switch (status) {
     case "blocked":
-      return "var(--primary)";
+      return "var(--signal-amber)";
     case "working":
       return "var(--pulse)";
     case "done":
@@ -85,7 +101,7 @@ export function countByStatus(sessions: { status: SessionStatus }[], status: Ses
   return sessions.filter((s) => s.status === status).length;
 }
 
-const PRIORITY: SessionStatus[] = ["blocked", "done", "working", "idle"];
+const PRIORITY: SessionStatus[] = ["blocked", "working", "done", "idle"];
 
 export function aggregateStatus(
   sessions: { status: SessionStatus; kind: SessionKind }[],

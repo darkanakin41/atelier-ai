@@ -649,20 +649,25 @@ describe("header — needs-you chip", () => {
   });
 });
 
-describe("workspace toolbar — blocked queue position indicator", () => {
-  it("does not render when the active session isn't in the blocked queue", () => {
+describe("header — needs-you pill queue position", () => {
+  it("shows the count, not a position, when the active session isn't in the blocked queue", () => {
     mockStore.workspaces = [WORKBENCH];
     mockStore.activeId = WORKBENCH.id;
     mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: undefined } };
-    mockStore.blockedQueue = [];
+    mockStore.blockedSessionCount = 2;
+    mockStore.blockedQueue = [
+      { workspaceId: "other-ws", sessionId: "s0" },
+      { workspaceId: "other-ws", sessionId: "s2" },
+    ];
     renderApp();
-    expect(screen.queryByText(/NEEDS YOU/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "2 need you" })).toBeInTheDocument();
   });
 
-  it("shows the position and workspace name when the active session is in the queue", () => {
+  it("shows i/n on the header pill when the active session is in the queue, and no separate toolbar pill", () => {
     mockStore.workspaces = [WORKBENCH];
     mockStore.activeId = WORKBENCH.id;
     mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: undefined } };
+    mockStore.blockedSessionCount = 4;
     mockStore.blockedQueue = [
       { workspaceId: "other-ws", sessionId: "s0" },
       { workspaceId: WORKBENCH.id, sessionId: "s1" },
@@ -670,16 +675,9 @@ describe("workspace toolbar — blocked queue position indicator", () => {
       { workspaceId: "other-ws", sessionId: "s3" },
     ];
     renderApp();
-    const toolbar = screen.getByTestId("workspace-toolbar");
-    expect(within(toolbar).getByText(`NEEDS YOU - 2 of 4 - ${WORKBENCH.name}`)).toBeInTheDocument();
-  });
-
-  it("does not render when no workspace is active", () => {
-    mockStore.workspaces = [WORKBENCH];
-    mockStore.activeId = null;
-    mockStore.blockedQueue = [{ workspaceId: WORKBENCH.id, sessionId: "s1" }];
-    renderApp();
-    expect(screen.queryByText(/NEEDS YOU/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Needs you · 2/4" }));
+    expect(mockStore.focusNextBlockedSession).toHaveBeenCalled();
+    expect(within(screen.getByTestId("workspace-toolbar")).queryByText(/needs you/i)).not.toBeInTheDocument();
   });
 });
 

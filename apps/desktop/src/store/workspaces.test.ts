@@ -2106,6 +2106,43 @@ describe("tree layout actions", () => {
     expect(session?.status).toBe("working");
   });
 
+  it("applySessionEvent records the exit code on an exited event", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    useWorkspaces.getState().applySessionEvent(id, sid, "exited", 3);
+    expect(findLeaf(layoutOf(id).root, sid)?.session.exitCode).toBe(3);
+  });
+
+  it("applySessionEvent keeps a recorded exit code when a code-less exited event follows", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    useWorkspaces.getState().applySessionEvent(id, sid, "exited", 0);
+    const stateBefore = useWorkspaces.getState();
+    useWorkspaces.getState().applySessionEvent(id, sid, "exited");
+    expect(useWorkspaces.getState()).toBe(stateBefore);
+    expect(findLeaf(layoutOf(id).root, sid)?.session.exitCode).toBe(0);
+  });
+
+  it("applySessionEvent fills in the exit code when the PTY exit arrives after a code-less exited event", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    useWorkspaces.getState().applySessionEvent(id, sid, "exited");
+    useWorkspaces.getState().applySessionEvent(id, sid, "exited", 1);
+    expect(findLeaf(layoutOf(id).root, sid)?.session.exitCode).toBe(1);
+  });
+
+  it("resetSession clears the recorded exit code", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    useWorkspaces.getState().applySessionEvent(id, sid, "exited", 1);
+    useWorkspaces.getState().resetSession(id, sid);
+    expect(findLeaf(layoutOf(id).root, sid)?.session.exitCode).toBeUndefined();
+  });
+
   it("resetSession tears down the pre-reset Rust PTY and status watcher for a session whose workspace isn't the active one, without any pane ever mounting (#455)", () => {
     const inactive = makeWs({ id: "ws-inactive" });
     const active = makeWs({ id: "ws-active" });

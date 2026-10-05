@@ -298,7 +298,7 @@ export type State = {
   resizePane: (workspaceId: string, splitId: string, index: number, deltaPx: number, containerPx: number) => void;
   stepResize: StepResizeFn;
   reorganizeLayout: (workspaceId: string) => void;
-  applySessionEvent: (workspaceId: string, sessionId: string, event: SessionEvent) => void;
+  applySessionEvent: (workspaceId: string, sessionId: string, event: SessionEvent, exitCode?: number) => void;
   clearSessionUnread: (workspaceId: string, sessionId: string) => void;
   clearSessionsUnread: (pairs: { workspaceId: string; sessionId: string }[]) => void;
   restoreSessionsUnread: (pairs: { workspaceId: string; sessionId: string }[]) => void;

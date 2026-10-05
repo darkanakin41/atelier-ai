@@ -186,9 +186,9 @@ describe("WorkspacePaneLayer", () => {
     });
 
     describe("onExit", () => {
-      it("applies the exited event", () => {
+      it("applies the exited event with its exit code", () => {
         renderLeafClosure()(leaf).props.onExit(0, 5000);
-        expect(mockWorkspacesStore.applySessionEvent).toHaveBeenCalledWith("ws1", "s1", "exited");
+        expect(mockWorkspacesStore.applySessionEvent).toHaveBeenCalledWith("ws1", "s1", "exited", 0);
       });
 
       it("does not toast on a clean (code 0) exit", () => {

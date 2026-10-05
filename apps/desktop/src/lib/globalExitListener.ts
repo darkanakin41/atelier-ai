@@ -14,10 +14,10 @@ import tauriTransport from "@/lib/SessionManager";
 // (the inline "[process exited]" xterm line, the PATH-hint toast) while
 // mounted.
 function startGlobalExitListener(): () => void {
-  return tauriTransport.onExit((id) => {
+  return tauriTransport.onExit((id, code) => {
     const target = findLeafByPtyId(useWorkspaces.getState().layouts, id);
     if (!target) return;
-    useWorkspaces.getState().applySessionEvent(target.workspaceId, target.sessionId, "exited");
+    useWorkspaces.getState().applySessionEvent(target.workspaceId, target.sessionId, "exited", code ?? 0);
   });
 }
 

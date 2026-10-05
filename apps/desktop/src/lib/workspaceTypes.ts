@@ -19,6 +19,9 @@ export type Session = {
   // persisted to the restore blueprint, for the same reason
   // backgroundActivity isn't: a restart has no live schedule to report yet.
   scheduled?: boolean;
+  // The PTY's exit code once status is "exited". Runtime-only, cleared when
+  // the session leaves "exited" (e.g. a reset).
+  exitCode?: number;
   flagged?: boolean; // persisted to the restore blueprint; cleared as undefined (not false) to keep blueprints clean
   muted?: boolean; // persisted to the restore blueprint; cleared as undefined (not false) to keep blueprints clean
   handoffNote?: string; // persisted to the restore blueprint; cleared as undefined (not "") to keep blueprints clean

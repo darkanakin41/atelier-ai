@@ -2,13 +2,14 @@ import type { AriaRole, ReactNode } from "react";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-export type InlineBannerTone = "danger" | "info" | "success" | "attention";
+export type InlineBannerTone = "danger" | "info" | "success" | "attention" | "neutral";
 
 const TONE_CLASSES: Record<InlineBannerTone, string> = {
   danger: "border-destructive/40 bg-destructive/10",
   info: "border-sky/30 bg-sky/10",
   success: "border-pulse/40 bg-pulse/10",
   attention: "border-signal-amber/40 bg-signal-amber/10",
+  neutral: "border-border/40 bg-muted/30",
 };
 
 type Props = {

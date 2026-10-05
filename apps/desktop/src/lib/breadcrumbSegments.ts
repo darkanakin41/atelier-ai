@@ -69,9 +69,7 @@ export function computeBreadcrumbSegments(params: {
   const activeLeafIndex = leaves.findIndex((l) => l.session.sessionId === activeLayout?.activeSessionId);
   if (activeLeafIndex !== -1) {
     const activeLeaf = leaves[activeLeafIndex];
-    const label = sessionLabel(activeLeaf.session, activeLeafIndex);
-    const suffix = activeLeaf.session.status === "blocked" ? " (blocked)" : "";
-    segments.push({ label: `${label}${suffix}` });
+    segments.push({ label: sessionLabel(activeLeaf.session, activeLeafIndex) });
   }
   return segments;
 }

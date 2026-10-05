@@ -177,7 +177,7 @@ describe("computeBreadcrumbSegments", () => {
     expect(segments.map((s) => s.label)).toEqual(["Acme", "Atelier", "#01"]);
   });
 
-  it("workspace view: appends a (blocked) suffix for a blocked active session", () => {
+  it("workspace view: does not append a status suffix for a blocked active session", () => {
     const leaf = makeLeaf({ sessionId: "s1", kind: "agent", status: "blocked", name: "Refactor" });
     const layout: WorkspaceLayout = { root: leaf, activeSessionId: "s1" };
     const mainView: MainView = { kind: "workspace" };
@@ -189,7 +189,7 @@ describe("computeBreadcrumbSegments", () => {
       activeLayout: layout,
       actions: actions(),
     });
-    expect(segments.map((s) => s.label)).toEqual(["Atelier", "Refactor (blocked)"]);
+    expect(segments.map((s) => s.label)).toEqual(["Atelier", "Refactor"]);
   });
 
   it("workspace view: ignores a layout whose active session id doesn't match any leaf", () => {
