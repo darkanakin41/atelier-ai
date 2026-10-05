@@ -10,6 +10,7 @@ import type { WebglAddon } from "@xterm/addon-webgl";
 import { StatusDot } from "@/components/atoms/StatusDot";
 import { RowContextMenu } from "@/components/molecules/RowContextMenu";
 import { TerminalSearchBar } from "@/components/molecules/TerminalSearchBar";
+import { RemoteConnectingOverlay } from "@/components/molecules/RemoteConnectingOverlay";
 import { usePtySession } from "@/lib/usePtySession";
 import tauriTransport from "@/lib/SessionManager";
 import type { AgentId } from "@/lib/agents";
@@ -758,12 +759,8 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
         </div>
       )}
 
-      {connecting && (
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-          <span className="font-mono text-xs tracking-wide text-subtle-foreground">
-            Connecting to {remoteHost}…
-          </span>
-        </div>
+      {connecting && remoteHost && (
+        <RemoteConnectingOverlay host={remoteHost} onCancel={() => tauriTransport.kill(ptyId)} />
       )}
 
       {paneTooSmall && !connecting && (

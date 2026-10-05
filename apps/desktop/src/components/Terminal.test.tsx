@@ -40,6 +40,7 @@ const h = vi.hoisted(() => {
       state.ptyOpts = opts;
     }),
     tauriResize: vi.fn(),
+    tauriKill: vi.fn(),
     readText: vi.fn(),
     readImage: vi.fn(),
     paste: vi.fn(),
@@ -115,7 +116,7 @@ vi.mock("@/lib/usePtySession", () => ({
   usePtySession: h.usePtySession,
 }));
 vi.mock("@/lib/SessionManager", () => ({
-  default: { resize: h.tauriResize },
+  default: { resize: h.tauriResize, kill: h.tauriKill },
 }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
 vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({
@@ -361,6 +362,12 @@ describe("Terminal connecting placeholder + onExit contract", () => {
     expect(queryByText(/Connecting to myhost/i)).toBeInTheDocument();
     act(() => { h.ptyOpts!.onExit?.(0); });
     expect(queryByText(/Connecting to myhost/i)).not.toBeInTheDocument();
+  });
+
+  it("kills the pty when the connecting placeholder is cancelled", () => {
+    const { getByRole } = render(<Terminal {...remoteProps} />);
+    fireEvent.click(getByRole("button", { name: "Cancel" }));
+    expect(h.tauriKill).toHaveBeenCalledWith(remoteProps.ptyId);
   });
 
   it("never shows the placeholder for a local session", () => {
