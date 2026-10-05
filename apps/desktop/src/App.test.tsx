@@ -374,6 +374,8 @@ const commandPaletteApi = vi.hoisted(() => ({
     onNewAgentSession: () => void;
     onSplitHorizontal: () => void;
     onSplitVertical: () => void;
+    onSplitHorizontalTerminal: () => void;
+    onSplitVerticalTerminal: () => void;
     onCloseFocusedPane: () => void;
     blockedSessionCount: number;
     onGoToNextBlocked: () => void;
@@ -1517,6 +1519,10 @@ describe("workspace pane actions", () => {
     expect(mockStore.splitPane).toHaveBeenCalledWith(WORKBENCH.id, "s1", "horizontal", "agent");
     commandPaletteApi.props?.onSplitVertical();
     expect(mockStore.splitPane).toHaveBeenCalledWith(WORKBENCH.id, "s1", "vertical", "agent");
+    commandPaletteApi.props?.onSplitHorizontalTerminal();
+    expect(mockStore.splitPane).toHaveBeenCalledWith(WORKBENCH.id, "s1", "horizontal", "terminal");
+    commandPaletteApi.props?.onSplitVerticalTerminal();
+    expect(mockStore.splitPane).toHaveBeenCalledWith(WORKBENCH.id, "s1", "vertical", "terminal");
     commandPaletteApi.props?.onCloseFocusedPane();
     expect(mockStore.closeSession).toHaveBeenCalledWith(WORKBENCH.id, "s1");
   });

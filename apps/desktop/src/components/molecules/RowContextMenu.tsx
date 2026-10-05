@@ -1,10 +1,12 @@
 import type { ComponentType } from "react";
-import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "@/components/ui/context-menu";
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuShortcut, ContextMenuTrigger } from "@/components/ui/context-menu";
 
 type Action = {
   label: string;
   icon: ComponentType<{ className?: string }>;
   onClick: () => void;
+  disabled?: boolean;
+  shortcut?: string;
 };
 
 type Props = {
@@ -23,10 +25,11 @@ export function RowContextMenu({ actions, children }: Props) {
     <ContextMenu>
       <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
       <ContextMenuContent>
-        {actions.map(({ label, icon: Icon, onClick }) => (
-          <ContextMenuItem key={label} onClick={onClick}>
+        {actions.map(({ label, icon: Icon, onClick, disabled, shortcut }) => (
+          <ContextMenuItem key={label} onSelect={onClick} disabled={disabled}>
             <Icon className="size-3" />
             {label}
+            {shortcut && <ContextMenuShortcut>{shortcut}</ContextMenuShortcut>}
           </ContextMenuItem>
         ))}
       </ContextMenuContent>

@@ -1,15 +1,15 @@
-import { useEffect, useRef, useState, useCallback, forwardRef, useImperativeHandle } from "react";
+import { useEffect, useMemo, useRef, useState, useCallback, forwardRef, useImperativeHandle } from "react";
 import { Terminal as XTerm } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
 import { UnicodeGraphemesAddon } from "@xterm/addon-unicode-graphemes";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { toast } from "sonner";
-import { ChevronUp, ChevronDown, X } from "lucide-react";
+import { ClipboardPaste, Copy, Eraser, Search, TextSelect } from "lucide-react";
 import type { WebglAddon } from "@xterm/addon-webgl";
 import { StatusDot } from "@/components/atoms/StatusDot";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { IconButton } from "@/components/atoms/IconButton";
+import { RowContextMenu } from "@/components/molecules/RowContextMenu";
+import { TerminalSearchBar } from "@/components/molecules/TerminalSearchBar";
 import { usePtySession } from "@/lib/usePtySession";
 import tauriTransport from "@/lib/SessionManager";
 import type { AgentId } from "@/lib/agents";
@@ -33,8 +33,29 @@ import {
   type CopyModeState,
 } from "@/lib/copyMode";
 import { useSettings } from "@/store/settings";
-import { readImage, writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { SOFT_NEWLINE, IMAGE_PASTE_TRIGGER, isSoftNewline, isPasteShortcut, consumeAppShortcut } from "@/lib/terminalInput";
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
+import {
+  SOFT_NEWLINE,
+  IS_MAC,
+  isSoftNewline,
+  isPasteShortcut,
+  isCopySelectionShortcut,
+  isTextPasteShortcut,
+  fontZoomAction,
+  isLinkActivation,
+  linkOpenHint,
+  consumeAppShortcut,
+} from "@/lib/terminalInput";
+import { copyText, pasteClipboard } from "@/lib/terminalClipboard";
+import { zoomTerminalFontSize } from "@/lib/terminalPreferences";
+import {
+  buildSearchOptions,
+  formatSearchStatus,
+  isValidSearchQuery,
+  DEFAULT_SEARCH_TOGGLES,
+  type SearchResults,
+  type SearchToggles,
+} from "@/lib/terminalSearch";
 import { registerPaneFocus } from "@/lib/paneFocusRegistry";
 import "@xterm/xterm/css/xterm.css";
 
@@ -125,6 +146,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
   const xtermRef = useRef<XTerm | null>(null);
   const terminalTheme = useSettings((s) => s.terminalTheme);
   const screenReaderMode = useSettings((s) => s.screenReaderMode);
+  const terminalScrollback = useSettings((s) => s.terminalScrollback);
   const copyRef = useRef<CopyModeState>(INACTIVE);
   const [copyMode, setCopyMode] = useState(false);
   // Remote (SSH) sessions can sit blank for up to ~30s (ConnectTimeout) before the
@@ -178,30 +200,37 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [searchToggles, setSearchToggles] = useState<SearchToggles>(DEFAULT_SEARCH_TOGGLES);
+  const [searchResults, setSearchResults] = useState<SearchResults | null>(null);
+  const [hasSelection, setHasSelection] = useState(false);
+  const [hoveredLink, setHoveredLink] = useState<{ url: string; x: number; y: number } | null>(null);
   const searchOpenRef = useRef(false);
-  const searchInputRef = useRef<HTMLInputElement>(null);
   const onShortcutRef = useRef(onShortcut);
 
   useEffect(() => { searchOpenRef.current = searchOpen; }, [searchOpen]);
-  useEffect(() => {
-    if (searchOpen) searchInputRef.current?.focus();
-  }, [searchOpen]);
   useEffect(() => { onShortcutRef.current = onShortcut; }, [onShortcut]);
+
+  const searchOptions = useMemo(
+    () => buildSearchOptions(searchToggles, getTerminalTheme(terminalTheme)),
+    [searchToggles, terminalTheme],
+  );
+  const searchable = !!searchQuery && isValidSearchQuery(searchQuery, searchToggles.regex);
 
   const closeSearch = useCallback(() => {
     setSearchOpen(false);
     setSearchQuery("");
+    setSearchResults(null);
     searchRef.current?.clearDecorations();
     xtermRef.current?.focus();
   }, []);
 
   const findNext = useCallback(() => {
-    if (searchQuery) searchRef.current?.findNext(searchQuery, { incremental: false });
-  }, [searchQuery]);
+    if (searchable) searchRef.current?.findNext(searchQuery, { ...searchOptions, incremental: false });
+  }, [searchable, searchQuery, searchOptions]);
 
   const findPrev = useCallback(() => {
-    if (searchQuery) searchRef.current?.findPrevious(searchQuery, { incremental: false });
-  }, [searchQuery]);
+    if (searchable) searchRef.current?.findPrevious(searchQuery, searchOptions);
+  }, [searchable, searchQuery, searchOptions]);
 
   const checkPaneSize = useCallback(() => {
     const term = xtermRef.current;
@@ -221,7 +250,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       fontSize: fontSize ?? DEFAULT_TERMINAL_FONT_SIZE,
       theme: getTerminalTheme(terminalTheme),
       disableStdin: kind === "log",
-      scrollback: 10000,
+      scrollback: terminalScrollback,
       // xterm.js defaults ED 2 (`\033[2J`, a plain "clear screen") to resetting
       // the visible rows in place rather than scrolling them into history —
       // content that hasn't scrolled off yet is destroyed, not just hidden.
@@ -240,6 +269,8 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
 
     term.loadAddon(fitAddon);
     term.loadAddon(searchAddon);
+    const searchResultsSub = searchAddon.onDidChangeResults(setSearchResults);
+    const selectionSub = term.onSelectionChange(() => setHasSelection(term.hasSelection()));
 
     // Stock WebLinksAddon only joins rows via xterm's own autowrap flag, which
     // app-inserted hard wraps (e.g. Claude Code wrapping a long URL to the pane
@@ -256,7 +287,14 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
         const links = computeTerminalLinks(y - 1, term.cols, getLine).map(({ range, text }) => ({
           range,
           text,
-          activate: () => { void openUrl(text); },
+          activate: (event: MouseEvent) => {
+            if (isLinkActivation(event, IS_MAC)) void openUrl(text);
+          },
+          hover: (event: MouseEvent) => {
+            const rect = containerRef.current?.getBoundingClientRect();
+            setHoveredLink({ url: text, x: event.clientX - (rect?.left ?? 0), y: event.clientY - (rect?.top ?? 0) });
+          },
+          leave: () => setHoveredLink(null),
         }));
         callback(links);
       },
@@ -372,10 +410,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
         const action = mapCopyKey(e.key);
         if (action) {
           e.preventDefault();
-          if (action === "yank") {
-            const text = term.getSelection();
-            if (text) void writeText(text).catch(() => {});
-          }
+          if (action === "yank") copyText(term.getSelection());
           const { state, exit } = reduceCopyMode(copyRef.current, action, {
             rows: term.rows,
             cols: term.cols,
@@ -407,14 +442,24 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
         term.input(SOFT_NEWLINE);
         return false;
       }
-      // Image paste: WebView2 doesn't expose clipboard images to the DOM paste
-      // event, so detect via the OS clipboard and forward Ctrl+V (\x16) — Claude
-      // reads the image itself. Not preventing default lets the browser's paste
-      // still handle text when the clipboard holds text instead.
-      if (isPasteShortcut(e)) {
-        void readImage()
-          .then(() => term.input(IMAGE_PASTE_TRIGGER))
-          .catch(() => {});
+      // Swallowed even with no selection: xterm would otherwise send Ctrl+C (\x03).
+      if (isCopySelectionShortcut(e)) {
+        e.preventDefault();
+        copyText(term.getSelection());
+        return false;
+      }
+      // preventDefault stops the browser's own paste event from pasting the
+      // text a second time.
+      if (isPasteShortcut(e) || isTextPasteShortcut(e)) {
+        e.preventDefault();
+        void pasteClipboard(term, { allowImage: isPasteShortcut(e) });
+        return false;
+      }
+      const zoom = fontZoomAction(e);
+      if (zoom) {
+        e.preventDefault();
+        const settings = useSettings.getState();
+        void settings.update({ terminalFontSize: zoomTerminalFontSize(settings.terminalFontSize, zoom) });
         return false;
       }
       if (e.ctrlKey && e.key === "f") {
@@ -424,10 +469,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       }
       if (e.key === "Escape") {
         if (searchOpenRef.current) {
-          searchAddon.clearDecorations();
-          setSearchQuery("");
-          setSearchOpen(false);
-          term.focus();
+          closeSearch();
           return false;
         }
         return true;
@@ -486,6 +528,8 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       rendererPool.unregister(ptyId);
       osc52Handler.dispose();
       linkProvider.dispose();
+      searchResultsSub.dispose();
+      selectionSub.dispose();
       webglAddon?.dispose();
       term.dispose();
       xtermRef.current = null;
@@ -595,12 +639,41 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
   }, [fontSize, checkPaneSize]);
 
   useEffect(() => {
-    if (searchQuery) {
-      searchRef.current?.findNext(searchQuery, { incremental: true });
+    const term = xtermRef.current;
+    if (term && term.options.scrollback !== terminalScrollback) term.options.scrollback = terminalScrollback;
+  }, [terminalScrollback]);
+
+  useEffect(() => {
+    if (searchable) {
+      searchRef.current?.findNext(searchQuery, { ...searchOptions, incremental: true });
     } else {
       searchRef.current?.clearDecorations();
+      setSearchResults(null);
     }
-  }, [searchQuery]);
+  }, [searchable, searchQuery, searchOptions]);
+
+  const contextMenuActions = [
+    {
+      label: "Copy",
+      icon: Copy,
+      shortcut: "Ctrl+Shift+C",
+      disabled: !hasSelection,
+      onClick: () => copyText(xtermRef.current?.getSelection() ?? ""),
+    },
+    {
+      label: "Paste",
+      icon: ClipboardPaste,
+      shortcut: "Ctrl+V",
+      disabled: kind === "log",
+      onClick: () => {
+        const term = xtermRef.current;
+        if (term) void pasteClipboard(term, { allowImage: true });
+      },
+    },
+    { label: "Select all", icon: TextSelect, onClick: () => xtermRef.current?.selectAll() },
+    { label: "Search", icon: Search, shortcut: "Ctrl+F", onClick: () => setSearchOpen(true) },
+    { label: "Clear", icon: Eraser, onClick: () => xtermRef.current?.clear() },
+  ];
 
   return (
     <div className="relative h-full w-full">
@@ -616,17 +689,36 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
           own hidden textarea handles all real keyboard interaction once focused,
           so no separate onKeyDown is needed here. jsx-a11y doesn't recognize
           "application" as an interactive role. */}
-      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/click-events-have-key-events */}
-      <div
-        ref={containerRef}
-        className="h-full w-full focus-within:outline-2 focus-within:outline-ring focus-within:-outline-offset-2"
-        role="application"
-        aria-label={label ? `Terminal: ${label}` : "Terminal"}
-        // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
-        tabIndex={0}
-        onFocus={() => xtermRef.current?.focus()}
-        onClick={() => xtermRef.current?.focus()}
-      />
+      <RowContextMenu actions={contextMenuActions}>
+        {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/click-events-have-key-events */}
+        <div
+          ref={containerRef}
+          className="h-full w-full focus-within:outline-2 focus-within:outline-ring focus-within:-outline-offset-2"
+          role="application"
+          aria-label={label ? `Terminal: ${label}` : "Terminal"}
+          // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+          tabIndex={0}
+          onFocus={() => xtermRef.current?.focus()}
+          onClick={() => xtermRef.current?.focus()}
+          // Copied on mouseup rather than on every selection change, so a drag
+          // writes the clipboard once instead of on every intermediate extent.
+          onMouseUp={() => {
+            const term = xtermRef.current;
+            if (term && useSettings.getState().copyOnSelect && term.hasSelection()) copyText(term.getSelection());
+          }}
+        />
+      </RowContextMenu>
+
+      {hoveredLink && (
+        <div
+          role="tooltip"
+          className="pointer-events-none absolute z-30 flex max-w-[80%] flex-col rounded-md bg-popover px-2 py-1 font-mono text-micro text-popover-foreground shadow-[var(--elevation-2)]"
+          style={{ left: hoveredLink.x, top: hoveredLink.y + 16 }}
+        >
+          <span className="truncate">{hoveredLink.url}</span>
+          <span className="text-subtle-foreground">{linkOpenHint(IS_MAC)}</span>
+        </div>
+      )}
 
       {connecting && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
@@ -663,43 +755,17 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       )}
 
       {searchOpen && (
-        <div
-          className="absolute right-3 top-2 z-20 flex items-center gap-1 rounded-md bg-card/95 px-2 py-1 shadow-[var(--elevation-2)] backdrop-blur-sm"
-          style={{ minWidth: "220px" }}
-        >
-          <input
-            id="terminal-search"
-            aria-label="Search terminal"
-            ref={searchInputRef}
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") e.shiftKey ? findPrev() : findNext();
-              if (e.key === "Escape") closeSearch();
-            }}
-            placeholder="Search…"
-            className="min-w-0 flex-1 bg-transparent font-mono text-xs text-foreground outline-none placeholder:text-subtle-foreground"
-          />
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <IconButton icon={ChevronUp} label="Previous (Shift+Enter)" size="sm" onClick={findPrev} />
-            </TooltipTrigger>
-            <TooltipContent>Previous (Shift+Enter)</TooltipContent>
-          </Tooltip>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <IconButton icon={ChevronDown} label="Next (Enter)" size="sm" onClick={findNext} />
-            </TooltipTrigger>
-            <TooltipContent>Next (Enter)</TooltipContent>
-          </Tooltip>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <IconButton icon={X} label="Close (Escape)" size="sm" onClick={closeSearch} />
-            </TooltipTrigger>
-            <TooltipContent>Close (Escape)</TooltipContent>
-          </Tooltip>
-        </div>
+        <TerminalSearchBar
+          query={searchQuery}
+          onQueryChange={setSearchQuery}
+          status={formatSearchStatus(searchQuery, searchToggles.regex, searchResults)}
+          hasResults={!!searchResults?.resultCount}
+          toggles={searchToggles}
+          onTogglesChange={setSearchToggles}
+          onNext={findNext}
+          onPrev={findPrev}
+          onClose={closeSearch}
+        />
       )}
     </div>
   );

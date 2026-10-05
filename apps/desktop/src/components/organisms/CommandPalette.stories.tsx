@@ -34,6 +34,8 @@ const meta = {
     onNewAgentSession: fn(),
     onSplitHorizontal: fn(),
     onSplitVertical: fn(),
+    onSplitHorizontalTerminal: fn(),
+    onSplitVerticalTerminal: fn(),
     onCloseFocusedPane: fn(),
     onReorganizeLayout: fn(),
     canReorganizeLayout: true,

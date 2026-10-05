@@ -15,10 +15,24 @@ describe("ShortcutsModal", () => {
     expect(screen.getByText("Enter copy mode")).toBeInTheDocument();
     expect(screen.getByText("Insert line break (don't submit)")).toBeInTheDocument();
     expect(
-      screen.getByText("Paste image into the agent (experimental — may not attach)")
+      screen.getByText("Paste (an image-only clipboard is sent to the agent — experimental)")
     ).toBeInTheDocument();
     expect(screen.getByText("Yank selection to clipboard")).toBeInTheDocument();
     expect(screen.getByText("Space")).toBeInTheDocument(); // Ctrl+Shift+Space key chip
+  });
+
+  it("lists the terminal clipboard, font zoom and link shortcuts", () => {
+    render(<ShortcutsModal open onClose={() => {}} />);
+    for (const description of [
+      "Copy selection",
+      "Paste text",
+      "Increase terminal font size",
+      "Decrease terminal font size",
+      "Reset terminal font size",
+      "Open link",
+    ]) {
+      expect(screen.getByText(description)).toBeInTheDocument();
+    }
   });
 
   it("lists the pane-split shortcuts", () => {
@@ -59,8 +73,7 @@ describe("ShortcutsModal", () => {
 
   it("marks the Ctrl+V image paste shortcut as experimental (#476)", () => {
     render(<ShortcutsModal open onClose={() => {}} />);
-    expect(screen.queryByText("Paste image into the agent")).not.toBeInTheDocument();
-    expect(screen.getByText(/Paste image into the agent \(experimental/)).toBeInTheDocument();
+    expect(screen.getByText(/image-only clipboard is sent to the agent — experimental/)).toBeInTheDocument();
   });
 
   it("renders nothing when closed", () => {

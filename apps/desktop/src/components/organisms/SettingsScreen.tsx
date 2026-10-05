@@ -31,16 +31,18 @@ import { ChangelogPanel } from "@/components/organisms/ChangelogPanel";
 import { AboutDiagnostics } from "@/components/organisms/AboutDiagnostics";
 import { CHANGELOG_ENTRIES } from "@/lib/changelog";
 import { type AgentId } from "@/lib/agents";
-import { TERMINAL_THEMES } from "@/lib/terminalThemes";
+import { TERMINAL_THEMES, DEFAULT_TERMINAL_FONT_SIZE } from "@/lib/terminalThemes";
+import {
+  MIN_TERMINAL_FONT_SIZE,
+  MAX_TERMINAL_FONT_SIZE,
+  TERMINAL_SCROLLBACK_OPTIONS,
+  clampTerminalFontSize,
+  zoomTerminalFontSize,
+} from "@/lib/terminalPreferences";
 import { Eyebrow } from "@/components/atoms/Eyebrow";
 import { useSettings } from "@/store/settings";
 import { SETTINGS_TABS } from "@/lib/settingsTabs";
 import { AgentPicker } from "@/components/molecules/AgentPicker";
-
-const MIN_TERMINAL_FONT_SIZE = 10;
-const MAX_TERMINAL_FONT_SIZE = 20;
-// Mirrors the store default (store/settings.ts DEFAULTS.terminalFontSize).
-const DEFAULT_TERMINAL_FONT_SIZE = 14;
 
 export function SettingsScreen({
   onClose,
@@ -134,9 +136,7 @@ export function SettingsScreen({
                         variant="outline"
                         size="icon-xs"
                         onClick={() =>
-                          settings.update({
-                            terminalFontSize: Math.max(MIN_TERMINAL_FONT_SIZE, settings.terminalFontSize - 1),
-                          })
+                          settings.update({ terminalFontSize: zoomTerminalFontSize(settings.terminalFontSize, "out") })
                         }
                         disabled={settings.terminalFontSize <= MIN_TERMINAL_FONT_SIZE}
                         aria-label="Decrease font size"
@@ -152,12 +152,7 @@ export function SettingsScreen({
                         onChange={(e) => {
                           const next = Number(e.target.value);
                           if (Number.isNaN(next)) return;
-                          settings.update({
-                            terminalFontSize: Math.min(
-                              MAX_TERMINAL_FONT_SIZE,
-                              Math.max(MIN_TERMINAL_FONT_SIZE, next),
-                            ),
-                          });
+                          settings.update({ terminalFontSize: clampTerminalFontSize(next) });
                         }}
                         className="w-14 text-center tabular-nums"
                       />
@@ -165,9 +160,7 @@ export function SettingsScreen({
                         variant="outline"
                         size="icon-xs"
                         onClick={() =>
-                          settings.update({
-                            terminalFontSize: Math.min(MAX_TERMINAL_FONT_SIZE, settings.terminalFontSize + 1),
-                          })
+                          settings.update({ terminalFontSize: zoomTerminalFontSize(settings.terminalFontSize, "in") })
                         }
                         disabled={settings.terminalFontSize >= MAX_TERMINAL_FONT_SIZE}
                         aria-label="Increase font size"
@@ -218,6 +211,40 @@ export function SettingsScreen({
                     helper="Optimizes terminal rendering for assistive tech. Doesn't affect the rest of the app."
                     checked={settings.screenReaderMode}
                     onChange={(v) => settings.update({ screenReaderMode: v })}
+                  />
+                </section>
+
+                <section className="flex flex-col gap-5 border-t border-border/40 pt-6">
+                  <SettingsSectionHeader title="Terminal" scope="machine" />
+
+                  <FormRow
+                    label="Scrollback"
+                    htmlFor="settings-terminal-scrollback"
+                    helper="Lines of history each terminal keeps. Larger values use more memory."
+                  >
+                    <Select
+                      value={String(settings.terminalScrollback)}
+                      onValueChange={(v) => settings.update({ terminalScrollback: Number(v) })}
+                    >
+                      <SelectTrigger id="settings-terminal-scrollback" className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {TERMINAL_SCROLLBACK_OPTIONS.map((lines) => (
+                          <SelectItem key={lines} value={String(lines)}>
+                            {`${lines.toLocaleString("en-US")} lines`}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </FormRow>
+
+                  <ToggleRow
+                    id="settings-copy-on-select"
+                    label="Copy on select"
+                    helper="Copies terminal text to the clipboard as soon as you select it with the mouse."
+                    checked={settings.copyOnSelect}
+                    onChange={(v) => settings.update({ copyOnSelect: v })}
                   />
                 </section>
 

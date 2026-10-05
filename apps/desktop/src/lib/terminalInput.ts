@@ -42,6 +42,40 @@ export function isPasteShortcut(e: KeyboardEvent): boolean {
   return e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey && (e.key === "v" || e.key === "V");
 }
 
+function isCtrlShiftLetter(e: KeyboardEvent, letter: string): boolean {
+  return e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === letter;
+}
+
+export function isCopySelectionShortcut(e: KeyboardEvent): boolean {
+  return isCtrlShiftLetter(e, "c");
+}
+
+export function isTextPasteShortcut(e: KeyboardEvent): boolean {
+  return isCtrlShiftLetter(e, "v");
+}
+
+export type FontZoomAction = "in" | "out" | "reset";
+
+// Shift is allowed so Ctrl+Shift+= ("+") zooms in too, and so layouts that
+// need Shift to reach a digit (e.g. AZERTY's "0") still match.
+export function fontZoomAction(e: KeyboardEvent): FontZoomAction | null {
+  if (!e.ctrlKey || e.altKey || e.metaKey) return null;
+  if (e.key === "=" || e.key === "+" || e.code === "NumpadAdd") return "in";
+  if (e.key === "-" || e.code === "NumpadSubtract") return "out";
+  if (e.key === "0" || e.code === "Numpad0") return "reset";
+  return null;
+}
+
+export const IS_MAC = typeof navigator !== "undefined" && /Mac/i.test(navigator.userAgent);
+
+export function isLinkActivation(e: Pick<MouseEvent, "ctrlKey" | "metaKey">, isMac: boolean): boolean {
+  return isMac ? e.metaKey : e.ctrlKey;
+}
+
+export function linkOpenHint(isMac: boolean): string {
+  return `${isMac ? "Cmd" : "Ctrl"}+click to open`;
+}
+
 // A modifier keystroke (Ctrl/Alt/Meta) inside the terminal may be an app-level
 // shortcut. If `onShortcut` handles it, consume the event — preventDefault +
 // stopPropagation — so it cannot ALSO bubble to the window keydown listener,

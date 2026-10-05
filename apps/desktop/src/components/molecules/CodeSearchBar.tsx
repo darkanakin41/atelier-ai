@@ -1,7 +1,6 @@
 import { useEffect, useRef, type KeyboardEvent } from "react";
 import { CaseSensitive, ChevronDown, ChevronUp, Regex, Search, X } from "lucide-react";
-import { IconButton } from "@/components/atoms/IconButton";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { TooltipIconButton } from "@/components/molecules/TooltipIconButton";
 import type { CodeSearchStatus } from "@/lib/useCodeSearchMatches";
 
 const STATUS_LABEL: Record<Exclude<CodeSearchStatus, "ok">, string> = {
@@ -77,46 +76,21 @@ export function CodeSearchBar({
       <span className="shrink-0 font-mono text-micro text-subtle-foreground">
         {searchStatusText(status, query, matchCount, currentIndex)}
       </span>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <IconButton
-            icon={CaseSensitive}
-            onClick={() => onCaseSensitiveChange(!caseSensitive)}
-            pressed={caseSensitive}
-            label="Match case"
-          />
-        </TooltipTrigger>
-        <TooltipContent>Match case</TooltipContent>
-      </Tooltip>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <IconButton
-            icon={Regex}
-            onClick={() => onRegexChange(!regex)}
-            pressed={regex}
-            label="Use regular expression"
-          />
-        </TooltipTrigger>
-        <TooltipContent>Use regular expression</TooltipContent>
-      </Tooltip>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <IconButton icon={ChevronUp} onClick={onPrev} disabled={matchCount === 0} label="Previous match" />
-        </TooltipTrigger>
-        <TooltipContent>Previous match</TooltipContent>
-      </Tooltip>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <IconButton icon={ChevronDown} onClick={onNext} disabled={matchCount === 0} label="Next match" />
-        </TooltipTrigger>
-        <TooltipContent>Next match</TooltipContent>
-      </Tooltip>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <IconButton icon={X} onClick={onClose} label="Close search" />
-        </TooltipTrigger>
-        <TooltipContent>Close search</TooltipContent>
-      </Tooltip>
+      <TooltipIconButton
+        icon={CaseSensitive}
+        onClick={() => onCaseSensitiveChange(!caseSensitive)}
+        pressed={caseSensitive}
+        label="Match case"
+      />
+      <TooltipIconButton
+        icon={Regex}
+        onClick={() => onRegexChange(!regex)}
+        pressed={regex}
+        label="Use regular expression"
+      />
+      <TooltipIconButton icon={ChevronUp} onClick={onPrev} disabled={matchCount === 0} label="Previous match" />
+      <TooltipIconButton icon={ChevronDown} onClick={onNext} disabled={matchCount === 0} label="Next match" />
+      <TooltipIconButton icon={X} onClick={onClose} label="Close search" />
     </div>
   );
 }

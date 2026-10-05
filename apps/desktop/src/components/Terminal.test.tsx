@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { createRef } from "react";
-import { act, fireEvent } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
 import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import { Terminal, type TerminalHandle } from "./Terminal";
 import { RendererPool } from "@/lib/rendererPool";
@@ -40,6 +40,17 @@ const h = vi.hoisted(() => {
       state.ptyOpts = opts;
     }),
     tauriResize: vi.fn(),
+    readText: vi.fn(),
+    readImage: vi.fn(),
+    paste: vi.fn(),
+    selectAll: vi.fn(),
+    clear: vi.fn(),
+    selection: "",
+    selectionCallback: null as null | (() => void),
+    findNext: vi.fn(),
+    findPrevious: vi.fn(),
+    clearDecorations: vi.fn(),
+    searchResultsCallback: null as null | ((r: { resultIndex: number; resultCount: number }) => void),
   };
   return state;
 });
@@ -70,7 +81,15 @@ vi.mock("@xterm/xterm", () => ({
     focus() { h.focus(); }
     select() {}
     clearSelection() {}
-    getSelection() { return ""; }
+    getSelection() { return h.selection; }
+    hasSelection() { return h.selection !== ""; }
+    onSelectionChange(cb: () => void) {
+      h.selectionCallback = cb;
+      return { dispose: () => {} };
+    }
+    selectAll() { h.selectAll(); }
+    clear() { h.clear(); }
+    paste(text: string) { h.paste(text); }
     attachCustomKeyEventHandler(fn: (e: KeyboardEvent) => boolean) { h.customKeyEventHandler = fn; }
     input(text: string) { h.input(text); }
     refresh(start: number, end: number) { h.refresh(start, end); }
@@ -80,7 +99,15 @@ vi.mock("@xterm/xterm", () => ({
 }));
 vi.mock("@xterm/addon-fit", () => ({ FitAddon: class { fit() { h.fit(); } } }));
 vi.mock("@xterm/addon-search", () => ({
-  SearchAddon: class { clearDecorations() {} findNext() {} findPrevious() {} },
+  SearchAddon: class {
+    clearDecorations() { h.clearDecorations(); }
+    findNext(...args: unknown[]) { h.findNext(...args); }
+    findPrevious(...args: unknown[]) { h.findPrevious(...args); }
+    onDidChangeResults(cb: (r: { resultIndex: number; resultCount: number }) => void) {
+      h.searchResultsCallback = cb;
+      return { dispose: () => {} };
+    }
+  },
 }));
 vi.mock("@xterm/addon-unicode-graphemes", () => ({ UnicodeGraphemesAddon: class {} }));
 vi.mock("@/lib/webglRenderer", () => ({ attachWebglRenderer: h.attachWebglRenderer }));
@@ -93,7 +120,8 @@ vi.mock("@/lib/SessionManager", () => ({
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
 vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({
   writeText: h.writeText,
-  readImage: vi.fn(),
+  readText: h.readText,
+  readImage: h.readImage,
 }));
 vi.mock("sonner", () => ({ toast: h.toast }));
 
@@ -143,6 +171,17 @@ beforeEach(() => {
   h.termRows = 24;
   h.termCols = 80;
   h.tauriResize.mockReset();
+  h.readText.mockReset();
+  h.readImage.mockReset();
+  h.paste.mockReset();
+  h.selectAll.mockReset();
+  h.clear.mockReset();
+  h.selection = "";
+  h.selectionCallback = null;
+  h.findNext.mockReset();
+  h.findPrevious.mockReset();
+  h.clearDecorations.mockReset();
+  h.searchResultsCallback = null;
   vi.mocked(openUrl).mockReset();
 });
 
@@ -933,12 +972,46 @@ describe("Terminal link provider wiring", () => {
     h.provideLinks!(2, callback);
 
     expect(callback).toHaveBeenCalledTimes(1);
-    const links = callback.mock.calls[0][0] as Array<{ text: string; activate: () => void }>;
+    const links = callback.mock.calls[0][0] as Array<{ text: string; activate: (e: MouseEvent) => void }>;
     expect(links).toHaveLength(1);
     expect(links[0].text).toBe(fullUrl);
 
-    links[0].activate();
+    links[0].activate({ ctrlKey: true, metaKey: false } as MouseEvent);
     expect(openUrl).toHaveBeenCalledWith(fullUrl);
+  });
+
+  type Link = {
+    activate: (e: MouseEvent) => void;
+    hover: (e: MouseEvent) => void;
+    leave: () => void;
+  };
+
+  function provideSingleLink(): Link {
+    h.getLine.mockImplementation((i: number) =>
+      i === 0 ? { translateToString: () => "see https://example.com now", isWrapped: false } : null,
+    );
+    const callback = vi.fn();
+    h.provideLinks!(1, callback);
+    return (callback.mock.calls[0][0] as Link[])[0];
+  }
+
+  it("does not open a link on a plain click", () => {
+    render(<Terminal {...baseProps} />);
+    provideSingleLink().activate({ ctrlKey: false, metaKey: false } as MouseEvent);
+    expect(openUrl).not.toHaveBeenCalled();
+  });
+
+  it("shows the URL and the Ctrl+click hint while hovering a link, and hides it on leave", () => {
+    render(<Terminal {...baseProps} />);
+    const link = provideSingleLink();
+
+    act(() => link.hover({ clientX: 10, clientY: 20 } as MouseEvent));
+    const tooltip = screen.getByRole("tooltip");
+    expect(tooltip).toHaveTextContent("https://example.com");
+    expect(tooltip).toHaveTextContent("Ctrl+click to open");
+
+    act(() => link.leave());
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
   });
 });
 
@@ -1093,13 +1166,347 @@ describe("Terminal find bar", () => {
     expect(queryByRole("button", { name: "Close (Escape)" })).not.toBeInTheDocument();
   });
 
-  it("Previous/Next controls are clickable without throwing", () => {
-    const { getByRole } = render(<Terminal {...baseProps} />);
-    openSearch();
+  function typeQuery(value: string) {
+    fireEvent.change(screen.getByRole("textbox", { name: "Search terminal" }), { target: { value } });
+  }
 
-    expect(() => {
-      fireEvent.click(getByRole("button", { name: "Previous (Shift+Enter)" }));
-      fireEvent.click(getByRole("button", { name: "Next (Enter)" }));
-    }).not.toThrow();
+  function reportResults(resultIndex: number, resultCount: number) {
+    act(() => h.searchResultsCallback?.({ resultIndex, resultCount }));
+  }
+
+  it("searches incrementally with decorations enabled as the query changes", () => {
+    render(<Terminal {...baseProps} />);
+    openSearch();
+    typeQuery("foo");
+
+    expect(h.findNext).toHaveBeenLastCalledWith(
+      "foo",
+      expect.objectContaining({ incremental: true, caseSensitive: false, regex: false, wholeWord: false, decorations: expect.any(Object) }),
+    );
+  });
+
+  it("shows the active match over the total from the addon's result events", () => {
+    render(<Terminal {...baseProps} />);
+    openSearch();
+    typeQuery("foo");
+    reportResults(1, 5);
+
+    expect(screen.getByRole("status")).toHaveTextContent("2 / 5");
+  });
+
+  it("shows No results and disables Previous/Next when nothing matches", () => {
+    render(<Terminal {...baseProps} />);
+    openSearch();
+    typeQuery("zzz");
+    reportResults(-1, 0);
+
+    expect(screen.getByRole("status")).toHaveTextContent("No results");
+    expect(screen.getByRole("button", { name: "Previous (Shift+Enter)" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Next (Enter)" })).toBeDisabled();
+  });
+
+  it("Previous/Next search with the current options once there are results", () => {
+    render(<Terminal {...baseProps} />);
+    openSearch();
+    typeQuery("foo");
+    reportResults(0, 3);
+
+    fireEvent.click(screen.getByRole("button", { name: "Next (Enter)" }));
+    expect(h.findNext).toHaveBeenLastCalledWith("foo", expect.objectContaining({ incremental: false }));
+    fireEvent.click(screen.getByRole("button", { name: "Previous (Shift+Enter)" }));
+    expect(h.findPrevious).toHaveBeenLastCalledWith("foo", expect.objectContaining({ decorations: expect.any(Object) }));
+  });
+
+  it.each([
+    ["Match case", "caseSensitive"],
+    ["Match whole word", "wholeWord"],
+    ["Use regular expression", "regex"],
+  ])("the %s toggle is pressed state and re-runs the search with %s", (name, option) => {
+    render(<Terminal {...baseProps} />);
+    openSearch();
+    typeQuery("foo");
+    const toggle = screen.getByRole("button", { name });
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+
+    fireEvent.click(toggle);
+
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    expect(h.findNext).toHaveBeenLastCalledWith("foo", expect.objectContaining({ [option]: true }));
+  });
+
+  it("reports an invalid regex instead of searching with it", () => {
+    render(<Terminal {...baseProps} />);
+    openSearch();
+    fireEvent.click(screen.getByRole("button", { name: "Use regular expression" }));
+    h.findNext.mockClear();
+    typeQuery("(");
+
+    expect(screen.getByRole("status")).toHaveTextContent("Invalid regex");
+    expect(h.findNext).not.toHaveBeenCalled();
+  });
+
+  it("Escape inside the terminal closes the open find bar and clears decorations", () => {
+    render(<Terminal {...baseProps} />);
+    openSearch();
+    let handled: boolean | undefined;
+    act(() => {
+      handled = h.customKeyEventHandler?.({ type: "keydown", key: "Escape", preventDefault: () => {} } as unknown as KeyboardEvent);
+    });
+
+    expect(handled).toBe(false);
+    expect(screen.queryByRole("textbox", { name: "Search terminal" })).not.toBeInTheDocument();
+    expect(h.clearDecorations).toHaveBeenCalled();
+  });
+});
+
+function pressKey(over: Partial<KeyboardEvent>) {
+  const preventDefault = vi.fn();
+  let handled: boolean | undefined;
+  act(() => {
+    handled = h.customKeyEventHandler?.({
+      type: "keydown",
+      key: "",
+      code: "",
+      ctrlKey: false,
+      shiftKey: false,
+      altKey: false,
+      metaKey: false,
+      preventDefault,
+      stopPropagation: () => {},
+      ...over,
+    } as unknown as KeyboardEvent);
+  });
+  return { handled, preventDefault };
+}
+
+describe("Terminal clipboard shortcuts", () => {
+  it("Ctrl+Shift+C copies the selection without reaching the PTY", () => {
+    h.writeText.mockResolvedValue(undefined);
+    h.selection = "picked";
+    render(<Terminal {...baseProps} />);
+
+    const { handled, preventDefault } = pressKey({ ctrlKey: true, shiftKey: true, key: "C" });
+
+    expect(handled).toBe(false);
+    expect(preventDefault).toHaveBeenCalled();
+    expect(h.writeText).toHaveBeenCalledWith("picked");
+  });
+
+  it("Ctrl+Shift+C with no selection is still swallowed and copies nothing", () => {
+    render(<Terminal {...baseProps} />);
+
+    const { handled } = pressKey({ ctrlKey: true, shiftKey: true, key: "C" });
+
+    expect(handled).toBe(false);
+    expect(h.writeText).not.toHaveBeenCalled();
+  });
+
+  it("Ctrl+V pastes clipboard text and does not send the image trigger", async () => {
+    h.readText.mockResolvedValue("hello");
+    render(<Terminal {...baseProps} />);
+
+    const { handled, preventDefault } = pressKey({ ctrlKey: true, key: "v" });
+    await flush();
+
+    expect(handled).toBe(false);
+    expect(preventDefault).toHaveBeenCalled();
+    expect(h.paste).toHaveBeenCalledWith("hello");
+    expect(h.input).not.toHaveBeenCalled();
+  });
+
+  it("Ctrl+V on an image-only clipboard forwards the image trigger", async () => {
+    h.readText.mockRejectedValue(new Error("no text"));
+    h.readImage.mockResolvedValue({});
+    render(<Terminal {...baseProps} />);
+
+    pressKey({ ctrlKey: true, key: "v" });
+    await flush();
+
+    expect(h.input).toHaveBeenCalledWith("\x16");
+    expect(h.paste).not.toHaveBeenCalled();
+  });
+
+  it("Ctrl+Shift+V pastes text but never the image trigger", async () => {
+    h.readText.mockRejectedValue(new Error("no text"));
+    h.readImage.mockResolvedValue({});
+    render(<Terminal {...baseProps} />);
+
+    const { handled } = pressKey({ ctrlKey: true, shiftKey: true, key: "V" });
+    await flush();
+
+    expect(handled).toBe(false);
+    expect(h.readImage).not.toHaveBeenCalled();
+    expect(h.input).not.toHaveBeenCalled();
+  });
+});
+
+describe("Terminal font zoom shortcuts", () => {
+  const update = vi.fn();
+  const originalUpdate = useSettings.getState().update;
+
+  beforeEach(() => {
+    update.mockReset();
+    useSettings.setState({ update, terminalFontSize: 14 });
+  });
+
+  afterEach(() => {
+    useSettings.setState({ update: originalUpdate, terminalFontSize: 14 });
+  });
+
+  it.each([
+    ["=", 15],
+    ["-", 13],
+    ["0", 14],
+  ])("Ctrl+%s sets the global terminal font size to %i", (key, expected) => {
+    useSettings.setState({ terminalFontSize: 14 });
+    render(<Terminal {...baseProps} />);
+
+    const { handled, preventDefault } = pressKey({ ctrlKey: true, key });
+
+    expect(handled).toBe(false);
+    expect(preventDefault).toHaveBeenCalled();
+    expect(update).toHaveBeenCalledWith({ terminalFontSize: expected });
+  });
+
+  it("Ctrl+0 resets a zoomed size back to the default", () => {
+    useSettings.setState({ terminalFontSize: 19 });
+    render(<Terminal {...baseProps} />);
+
+    pressKey({ ctrlKey: true, key: "0" });
+
+    expect(update).toHaveBeenCalledWith({ terminalFontSize: 14 });
+  });
+
+  it("clamps at the maximum size", () => {
+    useSettings.setState({ terminalFontSize: 20 });
+    render(<Terminal {...baseProps} />);
+
+    pressKey({ ctrlKey: true, key: "=" });
+
+    expect(update).toHaveBeenCalledWith({ terminalFontSize: 20 });
+  });
+});
+
+describe("Terminal scrollback setting", () => {
+  afterEach(() => {
+    useSettings.setState({ terminalScrollback: 10_000 });
+  });
+
+  it("constructs xterm with the configured scrollback", () => {
+    useSettings.setState({ terminalScrollback: 50_000 });
+    render(<Terminal {...baseProps} />);
+    expect(h.xtermInstance!.options.scrollback).toBe(50_000);
+  });
+
+  it("live-applies a scrollback change to the open terminal", () => {
+    render(<Terminal {...baseProps} />);
+    expect(h.xtermInstance!.options.scrollback).toBe(10_000);
+
+    act(() => useSettings.setState({ terminalScrollback: 1_000 }));
+
+    expect(h.xtermInstance!.options.scrollback).toBe(1_000);
+  });
+});
+
+describe("Terminal context menu", () => {
+  function openMenu() {
+    fireEvent.contextMenu(screen.getByRole("application"));
+  }
+
+  it("offers Copy / Paste / Select all / Search / Clear", () => {
+    render(<Terminal {...baseProps} />);
+    openMenu();
+
+    for (const name of ["Copy", "Paste", "Select all", "Search", "Clear"]) {
+      expect(screen.getByRole("menuitem", { name: new RegExp(`^${name}`) })).toBeInTheDocument();
+    }
+  });
+
+  it("disables Copy until there is a selection", () => {
+    render(<Terminal {...baseProps} />);
+    openMenu();
+    expect(screen.getByRole("menuitem", { name: /^Copy/ })).toHaveAttribute("data-disabled");
+  });
+
+  it("Copy writes the current selection to the clipboard", () => {
+    h.writeText.mockResolvedValue(undefined);
+    render(<Terminal {...baseProps} />);
+    h.selection = "chosen";
+    act(() => h.selectionCallback?.());
+    openMenu();
+
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Copy/ }));
+
+    expect(h.writeText).toHaveBeenCalledWith("chosen");
+  });
+
+  it("Paste pastes clipboard text into the terminal", async () => {
+    h.readText.mockResolvedValue("pasted");
+    render(<Terminal {...baseProps} />);
+    openMenu();
+
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Paste/ }));
+    await flush();
+
+    expect(h.paste).toHaveBeenCalledWith("pasted");
+  });
+
+  it("disables Paste for a read-only log pane", () => {
+    render(<Terminal {...baseProps} kind="log" />);
+    openMenu();
+    expect(screen.getByRole("menuitem", { name: /^Paste/ })).toHaveAttribute("data-disabled");
+  });
+
+  it("Select all and Clear act on the terminal", () => {
+    render(<Terminal {...baseProps} />);
+    openMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Select all/ }));
+    expect(h.selectAll).toHaveBeenCalled();
+
+    openMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Clear/ }));
+    expect(h.clear).toHaveBeenCalled();
+  });
+
+  it("Search opens the find bar", () => {
+    render(<Terminal {...baseProps} />);
+    openMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Search/ }));
+    expect(screen.getByRole("textbox", { name: "Search terminal" })).toBeInTheDocument();
+  });
+});
+
+describe("Terminal copy on select", () => {
+  afterEach(() => {
+    useSettings.setState({ copyOnSelect: false });
+  });
+
+  it("copies the selection on mouseup when enabled", () => {
+    h.writeText.mockResolvedValue(undefined);
+    useSettings.setState({ copyOnSelect: true });
+    render(<Terminal {...baseProps} />);
+    h.selection = "dragged";
+
+    fireEvent.mouseUp(screen.getByRole("application"));
+
+    expect(h.writeText).toHaveBeenCalledWith("dragged");
+  });
+
+  it("does not copy when disabled", () => {
+    render(<Terminal {...baseProps} />);
+    h.selection = "dragged";
+
+    fireEvent.mouseUp(screen.getByRole("application"));
+
+    expect(h.writeText).not.toHaveBeenCalled();
+  });
+
+  it("does not copy an empty selection", () => {
+    useSettings.setState({ copyOnSelect: true });
+    render(<Terminal {...baseProps} />);
+
+    fireEvent.mouseUp(screen.getByRole("application"));
+
+    expect(h.writeText).not.toHaveBeenCalled();
   });
 });

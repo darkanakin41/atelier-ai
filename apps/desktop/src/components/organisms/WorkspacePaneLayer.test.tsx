@@ -386,6 +386,13 @@ describe("WorkspacePaneLayer", () => {
       expect(getByText("Ready. Start Claude Code in tmp.")).toBeInTheDocument();
     });
 
+    it("names the workspace's own agent rather than always Claude Code", () => {
+      const { getByText } = render(
+        <WorkspacePaneLayer {...baseProps} ws={{ ...baseProps.ws, agentId: "opencode" }} layout={empty} />,
+      );
+      expect(getByText("Ready. Start OpenCode in tmp.")).toBeInTheDocument();
+    });
+
     it("launches an agent or terminal session from the empty-state buttons when launchable", () => {
       const { getByText } = render(<WorkspacePaneLayer {...baseProps} layout={empty} />);
       fireEvent.click(getByText("Start agent"));

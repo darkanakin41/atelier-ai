@@ -106,6 +106,8 @@ const DEFAULT_PROPS = {
   onNewAgentSession: vi.fn(),
   onSplitHorizontal: vi.fn(),
   onSplitVertical: vi.fn(),
+  onSplitHorizontalTerminal: vi.fn(),
+  onSplitVerticalTerminal: vi.fn(),
   onCloseFocusedPane: vi.fn(),
   onReorganizeLayout: vi.fn(),
   canReorganizeLayout: true,
@@ -170,6 +172,8 @@ beforeEach(() => {
   DEFAULT_PROPS.onNewAgentSession.mockClear();
   DEFAULT_PROPS.onSplitHorizontal.mockClear();
   DEFAULT_PROPS.onSplitVertical.mockClear();
+  DEFAULT_PROPS.onSplitHorizontalTerminal.mockClear();
+  DEFAULT_PROPS.onSplitVerticalTerminal.mockClear();
   DEFAULT_PROPS.onCloseFocusedPane.mockClear();
   DEFAULT_PROPS.onReorganizeLayout.mockClear();
   DEFAULT_PROPS.onGoToNextBlocked.mockClear();
@@ -809,6 +813,21 @@ describe("CommandPalette", () => {
     expect(DEFAULT_PROPS.onClose).toHaveBeenCalledTimes(1);
   });
 
+  it("clicking Split pane right as terminal calls onSplitHorizontalTerminal and closes", () => {
+    render(<CommandPalette {...DEFAULT_PROPS} sessionActionsEnabled hasFocusedSession />);
+    fireEvent.click(screen.getByText("Split pane right as terminal"));
+    expect(DEFAULT_PROPS.onSplitHorizontalTerminal).toHaveBeenCalledTimes(1);
+    expect(DEFAULT_PROPS.onSplitHorizontal).not.toHaveBeenCalled();
+    expect(DEFAULT_PROPS.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("clicking Split pane down as terminal calls onSplitVerticalTerminal and closes", () => {
+    render(<CommandPalette {...DEFAULT_PROPS} sessionActionsEnabled hasFocusedSession />);
+    fireEvent.click(screen.getByText("Split pane down as terminal"));
+    expect(DEFAULT_PROPS.onSplitVerticalTerminal).toHaveBeenCalledTimes(1);
+    expect(DEFAULT_PROPS.onClose).toHaveBeenCalledTimes(1);
+  });
+
   it("clicking Close focused pane calls onCloseFocusedPane and closes", () => {
     render(<CommandPalette {...DEFAULT_PROPS} sessionActionsEnabled hasFocusedSession />);
     fireEvent.click(screen.getByText("Close focused pane"));
@@ -842,8 +861,8 @@ describe("CommandPalette", () => {
     fireEvent.change(screen.getByRole("combobox", { name: "Search workspaces" }), {
       target: { value: "split" },
     });
-    expect(screen.getByRole("option", { name: /split pane right/i })).toBeInTheDocument();
-    expect(screen.getByRole("option", { name: /split pane down/i })).toBeInTheDocument();
+    expect(screen.getAllByRole("option", { name: /split pane right/i })).toHaveLength(2);
+    expect(screen.getAllByRole("option", { name: /split pane down/i })).toHaveLength(2);
     expect(screen.queryByRole("option", { name: /new terminal/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("option", { name: /close focused pane/i })).not.toBeInTheDocument();
   });

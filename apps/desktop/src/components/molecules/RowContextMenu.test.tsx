@@ -79,4 +79,25 @@ describe("RowContextMenu", () => {
     fireEvent.click(screen.getByRole("button", { name: "row" }));
     expect(onSelect).toHaveBeenCalledTimes(1);
   });
+
+  it("shows an action's shortcut hint and never runs a disabled action", async () => {
+    const onOpen = vi.fn();
+    render(
+      <RowContextMenu
+        actions={[
+          { label: "Copy path", icon: Copy, onClick: vi.fn(), shortcut: "Ctrl+Shift+C" },
+          { label: "Open file", icon: FileText, onClick: onOpen, disabled: true },
+        ]}
+      >
+        <button type="button">row</button>
+      </RowContextMenu>,
+    );
+    fireEvent.contextMenu(screen.getByRole("button", { name: "row" }));
+
+    expect(await screen.findByText("Ctrl+Shift+C")).toBeInTheDocument();
+    const open = screen.getByRole("menuitem", { name: "Open file" });
+    expect(open).toHaveAttribute("data-disabled");
+    fireEvent.click(open);
+    expect(onOpen).not.toHaveBeenCalled();
+  });
 });

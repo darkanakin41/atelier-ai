@@ -7,6 +7,7 @@ import type { AgentId, LaunchOptions } from "@/lib/agents";
 import type { NotificationSettings } from "@/lib/notifications";
 import type { MainView } from "@/lib/breadcrumbSegments";
 import { DEFAULT_TERMINAL_THEME } from "@/lib/terminalThemes";
+import { DEFAULT_TERMINAL_SCROLLBACK } from "@/lib/terminalPreferences";
 import { SETTINGS_TABS } from "@/lib/settingsTabs";
 
 // App-shell layout state — window chrome the user arranges by hand
@@ -56,6 +57,8 @@ export type Settings = {
   defaultAgentId: AgentId;
   terminalFontSize: number;
   terminalTheme: string;
+  terminalScrollback: number;
+  copyOnSelect: boolean;
   // Forces xterm to maintain a live DOM mirror of the buffer for assistive
   // tech (#292) — off by default since it costs measurable render
   // performance on a busy multi-pane workspace.
@@ -83,6 +86,8 @@ const DEFAULTS: Settings = {
   defaultAgentId: "claude",
   terminalFontSize: 14,
   terminalTheme: DEFAULT_TERMINAL_THEME,
+  terminalScrollback: DEFAULT_TERMINAL_SCROLLBACK,
+  copyOnSelect: false,
   screenReaderMode: false,
   notifications: {
     enabled: true,
@@ -115,6 +120,8 @@ function serialize(s: Settings): Settings {
     defaultAgentId: s.defaultAgentId,
     terminalFontSize: s.terminalFontSize,
     terminalTheme: s.terminalTheme,
+    terminalScrollback: s.terminalScrollback,
+    copyOnSelect: s.copyOnSelect,
     screenReaderMode: s.screenReaderMode,
     notifications: s.notifications,
     defaultLaunchOptions: s.defaultLaunchOptions,

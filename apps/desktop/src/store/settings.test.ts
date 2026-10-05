@@ -49,6 +49,8 @@ beforeEach(() => {
   useSettings.setState({
     defaultAgentId: "claude" as const,
     terminalFontSize: 14,
+    terminalScrollback: 10_000,
+    copyOnSelect: false,
     screenReaderMode: false,
     notifications: DEFAULT_NOTIFICATIONS,
     defaultLaunchOptions: { model: "sonnet", planMode: false },
@@ -72,7 +74,16 @@ describe("useSettings.load", () => {
     expect(state.terminalFontSize).toBe(14);
     expect(state.terminalTheme).toBe("atelier-dark");
     expect(state.screenReaderMode).toBe(false);
+    expect(state.terminalScrollback).toBe(10_000);
+    expect(state.copyOnSelect).toBe(false);
     expect(state.loaded).toBe(true);
+  });
+
+  it("restores persisted terminalScrollback and copyOnSelect", async () => {
+    mockGet.mockResolvedValue({ terminalScrollback: 50_000, copyOnSelect: true });
+    await useSettings.getState().load();
+    expect(useSettings.getState().terminalScrollback).toBe(50_000);
+    expect(useSettings.getState().copyOnSelect).toBe(true);
   });
 
   it("restores a persisted screenReaderMode, and defaults when absent", async () => {
@@ -136,6 +147,8 @@ describe("useSettings.update", () => {
       defaultAgentId: "claude",
       terminalFontSize: 16,
       terminalTheme: "atelier-dark",
+      terminalScrollback: 10_000,
+      copyOnSelect: false,
       screenReaderMode: false,
       notifications: DEFAULT_NOTIFICATIONS,
       defaultLaunchOptions: { model: "sonnet", planMode: false },
