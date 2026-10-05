@@ -335,12 +335,12 @@ describe("ProjectScreen", () => {
     expect(screen.getByText("no model")).toBeInTheDocument();
   });
 
-  it("shows a context menu with per-workspace settings when its '…' button is clicked (#339)", async () => {
+  it("shows a context menu with per-workspace actions when its '…' button is clicked (#339)", async () => {
     mockWorkspacesState.workspaces = [{ id: "ws-1", name: "Main", folder: "/repo/atelier", projectId: "p1" }];
     const user = userEvent.setup();
     render(<ProjectScreen {...DEFAULT_PROPS} />);
 
-    await user.click(screen.getByRole("button", { name: "Main settings" }));
+    await user.click(screen.getByRole("button", { name: "Main actions" }));
     expect(await screen.findByText("Environment…")).toBeInTheDocument();
     expect(screen.getByText("Launch defaults…")).toBeInTheDocument();
     expect(screen.getByText("Move to project…")).toBeInTheDocument();

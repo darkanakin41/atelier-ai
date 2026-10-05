@@ -478,7 +478,7 @@ export function ProjectScreen({ projectId, onClose, onBackToDashboard, onOpenWor
                 <WorkspaceSettingsButton
                   workspace={ws}
                   icon={MoreHorizontal}
-                  label={`${ws.name} settings`}
+                  label={`${ws.name} actions`}
                   size="sm"
                   className="opacity-0 group-hover/ws-row:opacity-100 focus-visible:opacity-100"
                   onOpen={() => onOpenWorkspace(ws.id)}

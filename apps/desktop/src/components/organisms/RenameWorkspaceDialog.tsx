@@ -2,7 +2,9 @@ import { useEffect, useState } from "react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { useWorkspaces, type Workspace } from "@/store/workspaces";
+import { toast } from "sonner";
+import type { Workspace } from "@/store/workspaces";
+import { useRenameWorkspace } from "@/lib/useRenameWorkspace";
 
 type Props = {
   workspace: Workspace;
@@ -11,7 +13,7 @@ type Props = {
 };
 
 export function RenameWorkspaceDialog({ workspace, open, onOpenChange }: Props) {
-  const rename = useWorkspaces((s) => s.rename);
+  const renameWorkspace = useRenameWorkspace();
   const [draft, setDraft] = useState(workspace.name);
 
   useEffect(() => {
@@ -19,10 +21,11 @@ export function RenameWorkspaceDialog({ workspace, open, onOpenChange }: Props) 
   }, [open, workspace.name]);
 
   async function save() {
-    const next = draft.trim();
-    if (!next) return;
-    if (next !== workspace.name) await rename(workspace.id, next);
-    onOpenChange(false);
+    try {
+      if (await renameWorkspace(workspace, draft)) onOpenChange(false);
+    } catch (err) {
+      toast.error("Couldn't rename workspace", { description: String(err) });
+    }
   }
 
   return (
