@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback, type KeyboardEvent } from "react";
-import { FolderOpen, Loader2, AlertCircle, TerminalSquare } from "lucide-react";
+import { Loader2, AlertCircle, TerminalSquare } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/atoms/Chip";
@@ -8,13 +8,14 @@ import { Breadcrumb } from "@/components/molecules/Breadcrumb";
 import { DirEntry } from "@/components/molecules/DirEntry";
 import { buildPathSegments, canAscend, ascendPath, descendPath } from "@/lib/remoteBrowsePath";
 import { remoteLs } from "@/lib/remoteLs";
+import { classifyRemoteLsError, describeRemoteLsError } from "@/lib/remoteLsError";
 import { useRemoteBrowsePaths } from "@/store/remoteBrowsePaths";
 import { cn } from "@/lib/utils";
 
 type Props = {
   host: string;
-  value: string;
-  onChange: (path: string) => void;
+  initialPath?: string;
+  onSelect: (path: string) => void;
   onEditHost?: () => void;
 };
 
@@ -22,19 +23,19 @@ type State =
   | { status: "idle" }
   | { status: "loading"; dirs: string[] }
   | { status: "ok"; dirs: string[] }
-  | { status: "error"; message: string; dirs: string[] };
+  | { status: "error"; message: string; path: string; dirs: string[] };
 
 const EMPTY_RECENT_PATHS: string[] = [];
 
-export function RemoteFolderPicker({ host, value, onChange, onEditHost }: Props) {
-  const [browsePath, setBrowsePath] = useState(value || "~");
-  const [inputDraft, setInputDraft] = useState(value || "~");
+export function RemoteFolderPicker({ host, initialPath = "~", onSelect, onEditHost }: Props) {
+  const [browsePath, setBrowsePath] = useState(initialPath);
+  const [inputDraft, setInputDraft] = useState(initialPath);
   const [state, setState] = useState<State>({ status: "idle" });
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [showRawInput, setShowRawInput] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const lastOkRef = useRef<{ path: string; dirs: string[]; loaded: boolean }>({
-    path: value || "~",
+    path: initialPath,
     dirs: [],
     loaded: false,
   });
@@ -52,11 +53,10 @@ export function RemoteFolderPicker({ host, value, onChange, onEditHost }: Props)
   const [prevHost, setPrevHost] = useState(host);
   if (host !== prevHost) {
     setPrevHost(host);
-    const resetPath = value || "~";
-    setBrowsePath(resetPath);
-    setInputDraft(resetPath);
+    setBrowsePath(initialPath);
+    setInputDraft(initialPath);
     setSelectedIndex(0);
-    lastOkRef.current = { path: resetPath, dirs: [], loaded: false };
+    lastOkRef.current = { path: initialPath, dirs: [], loaded: false };
   }
 
   const load = useCallback((path: string) => {
@@ -85,7 +85,7 @@ export function RemoteFolderPicker({ host, value, onChange, onEditHost }: Props)
       })
       .catch((err) => {
         if (controller.signal.aborted) return;
-        setState({ status: "error", message: String(err), dirs: lastOkRef.current.dirs });
+        setState({ status: "error", message: String(err), path, dirs: lastOkRef.current.dirs });
       });
   }, [host, recordPath]);
 
@@ -131,7 +131,7 @@ export function RemoteFolderPicker({ host, value, onChange, onEditHost }: Props)
   function handleListKeyDown(e: KeyboardEvent<HTMLDivElement>) {
     if (e.key === "Enter" && e.ctrlKey) {
       e.preventDefault();
-      if (state.status === "ok") onChange(browsePath);
+      if (state.status === "ok") onSelect(browsePath);
       return;
     }
     if (e.key === "ArrowDown") {
@@ -151,6 +151,10 @@ export function RemoteFolderPicker({ host, value, onChange, onEditHost }: Props)
   }
 
   const dirs = state.status === "idle" ? [] : state.dirs;
+  const listError =
+    state.status === "error"
+      ? { kind: classifyRemoteLsError(state.message), message: state.message, path: state.path }
+      : null;
   const isTransient = state.status === "loading" || state.status === "error";
   const pathSegments = buildPathSegments(browsePath);
   const breadcrumbSegments = pathSegments.map((segment, index) => ({
@@ -227,15 +231,18 @@ export function RemoteFolderPicker({ host, value, onChange, onEditHost }: Props)
           </div>
         )}
 
-        {state.status === "error" && (
+        {listError && (
           <div className="sticky top-0 z-10 flex flex-col gap-1 border-b border-border bg-surface-1/95 px-2 py-1.5 font-mono text-micro backdrop-blur-sm">
             <div className="flex items-center gap-2">
               <AlertCircle className="size-3 shrink-0 text-destructive" />
-              <TruncatedText value={`Can't reach ${host}.`} className="flex-1 text-destructive" />
+              <TruncatedText
+                value={describeRemoteLsError(listError.kind, host, listError.path)}
+                className="flex-1 text-destructive"
+              />
               <Button variant="ghost" size="sm" className="h-5 px-1.5 text-micro" onClick={retry}>
                 Retry
               </Button>
-              {onEditHost && (
+              {onEditHost && listError.kind === "unreachable" && (
                 <Button variant="ghost" size="sm" className="h-5 px-1.5 text-micro" onClick={onEditHost}>
                   Edit host…
                 </Button>
@@ -243,7 +250,7 @@ export function RemoteFolderPicker({ host, value, onChange, onEditHost }: Props)
             </div>
             <details className="text-subtle-foreground">
               <summary className="cursor-pointer">Details</summary>
-              <TruncatedText value={state.message} className="mt-1" />
+              <TruncatedText value={listError.message} className="mt-1" />
             </details>
           </div>
         )}
@@ -251,12 +258,8 @@ export function RemoteFolderPicker({ host, value, onChange, onEditHost }: Props)
         {state.status !== "idle" && (
           <ul className={cn("p-1", isTransient && "pointer-events-none opacity-40")}>
             {canAscend(browsePath) && <DirEntry name=".." onNavigate={() => navigate("..")} />}
-            {dirs.length === 0 && (
-              <li className="px-2 py-1.5 font-mono text-micro text-subtle-foreground">
-                {state.status === "error" && state.message.includes("Permission denied")
-                  ? "Permission denied — you can't list this folder as this user."
-                  : "This folder is empty."}
-              </li>
+            {dirs.length === 0 && state.status === "ok" && (
+              <li className="px-2 py-1.5 font-mono text-micro text-subtle-foreground">No subfolders</li>
             )}
             {dirs.map((dir, index) => (
               <DirEntry
@@ -270,22 +273,14 @@ export function RemoteFolderPicker({ host, value, onChange, onEditHost }: Props)
         )}
       </div>
 
-      <div className="flex items-center gap-1.5">
-        <Button
-          variant="secondary"
-          size="sm"
-          disabled={state.status !== "ok"}
-          onClick={() => onChange(browsePath)}
-        >
-          Use this folder
-        </Button>
-        {value && (
-          <div className="flex min-w-0 items-center gap-1.5">
-            <FolderOpen className="size-3 shrink-0" style={{ color: "var(--pulse)" }} />
-            <TruncatedText value={value} className="font-mono text-micro text-muted-foreground" />
-          </div>
-        )}
-      </div>
+      <Button
+        size="sm"
+        className="self-start"
+        disabled={state.status !== "ok"}
+        onClick={() => onSelect(browsePath)}
+      >
+        Use this folder
+      </Button>
     </div>
   );
 }

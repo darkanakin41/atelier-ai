@@ -148,7 +148,7 @@ describe("useRecentHistory", () => {
     const onOpen = vi.fn();
     const { result } = renderHook(() => useRecentHistory(onOpen));
     act(() => result.current[0].onOpen());
-    await waitFor(() => expect(toastError).toHaveBeenCalledWith("Could not reopen that workspace"));
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith("Couldn't reopen that workspace"));
     expect(consoleError).toHaveBeenCalledWith("Could not reopen workspace from history", err);
     expect(onOpen).not.toHaveBeenCalled();
     consoleError.mockRestore();

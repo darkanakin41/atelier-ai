@@ -7,6 +7,7 @@ import { ChevronDown, ChevronRight, Clock, Copy, Eye, EyeOff, Folder, FolderOpen
 import { parseError } from "@/lib/error";
 import { getFileIcon } from "@/lib/fileIcons";
 import { FILE_DRAG_MIME } from "@/lib/terminalInput";
+import { AsyncStatusIndicator } from "@/components/molecules/AsyncStatusIndicator";
 import { fetchDirEntries, type FsEntry } from "@/lib/workspaceFiles";
 import { useSettings } from "@/store/settings";
 import { ConsoleCard } from "@/components/atoms/ConsoleCard";
@@ -602,17 +603,7 @@ export function FileExplorer({
           <LoadingSpinner className="size-3" />
         </div>
       ) : rootError ? (
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <button
-              type="button"
-              className="px-4 py-2 text-left font-mono text-micro text-destructive"
-            >
-              Error reading directory.
-            </button>
-          </TooltipTrigger>
-          <TooltipContent>{rootError}</TooltipContent>
-        </Tooltip>
+        <AsyncStatusIndicator status="error" error={rootError} onRetry={() => fetchDir([])} subject="files" className="px-4" />
       ) : (
         // Roving-tabindex composite widget: focus lives on the active
         // treeitem child (see treeItemProps above), not the tree container

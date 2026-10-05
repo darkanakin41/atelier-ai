@@ -39,18 +39,52 @@ describe("SshHostDialog", () => {
     expect(screen.getByLabelText("Port")).toBeInTheDocument();
   });
 
-  it("disables submit until alias and hostname are filled", async () => {
+  it("shows no validation errors when first opened", () => {
+    render(<SshHostDialog open onOpenChange={vi.fn()} />);
+    expect(screen.queryByText("Alias is required")).not.toBeInTheDocument();
+    expect(screen.queryByText("Hostname is required")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add host" })).toBeEnabled();
+  });
+
+  it("shows a field's error once it has been blurred", async () => {
     const user = userEvent.setup();
     render(<SshHostDialog open onOpenChange={vi.fn()} />);
+    await user.click(screen.getByLabelText("Alias"));
+    await user.tab();
+    expect(screen.getByText("Alias is required")).toBeInTheDocument();
+    expect(screen.queryByText("Hostname is required")).not.toBeInTheDocument();
+  });
+
+  it("reveals every error and disables submit after an invalid submit attempt", async () => {
+    const user = userEvent.setup();
+    render(<SshHostDialog open onOpenChange={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "Add host" }));
+
+    expect(mockAddHost).not.toHaveBeenCalled();
+    expect(screen.getByText("Alias is required")).toBeInTheDocument();
+    expect(screen.getByText("Hostname is required")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add host" })).toBeDisabled();
 
     await user.type(screen.getByLabelText("Alias"), "lab");
     await user.type(screen.getByLabelText("Hostname"), "10.0.0.2");
-
     expect(screen.getByRole("button", { name: "Add host" })).toBeEnabled();
   });
 
-  it("shows an error and keeps submit disabled for a duplicate alias", async () => {
+  it("clears revealed errors when the dialog is closed and reopened", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<SshHostDialog open onOpenChange={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "Add host" }));
+    expect(screen.getByText("Alias is required")).toBeInTheDocument();
+
+    rerender(<SshHostDialog open={false} onOpenChange={vi.fn()} />);
+    rerender(<SshHostDialog open onOpenChange={vi.fn()} />);
+
+    expect(screen.queryByText("Alias is required")).not.toBeInTheDocument();
+    expect(screen.queryByText("Hostname is required")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add host" })).toBeEnabled();
+  });
+
+  it("shows an error for a duplicate alias and refuses to submit it", async () => {
     const user = userEvent.setup();
     render(<SshHostDialog open onOpenChange={vi.fn()} />);
 
@@ -58,6 +92,8 @@ describe("SshHostDialog", () => {
     await user.type(screen.getByLabelText("Hostname"), "10.0.0.2");
 
     expect(screen.getByText("Alias is already registered")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Add host" }));
+    expect(mockAddHost).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Add host" })).toBeDisabled();
   });
 

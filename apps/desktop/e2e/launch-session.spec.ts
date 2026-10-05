@@ -20,7 +20,7 @@ test("launches a session in a new workspace", async ({ page }) => {
   await expect(page.getByText("No active sessions")).toBeVisible();
 
   // Launching a session starts an agent pane, "working" immediately.
-  await page.getByRole("button", { name: "New session", exact: true }).click();
+  await page.getByRole("button", { name: "New agent session", exact: true }).click();
   await expect(page.getByText("1 session", { exact: true })).toBeVisible();
   await expect(page.getByText("working", { exact: true })).toBeVisible();
 });

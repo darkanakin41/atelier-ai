@@ -630,7 +630,7 @@ describe("CommandPalette", () => {
     await act(async () => {
       fireEvent.click(screen.getByText("Ghost Project"));
     });
-    expect(toastError).toHaveBeenCalledWith("Could not reopen that workspace");
+    expect(toastError).toHaveBeenCalledWith("Couldn't reopen that workspace");
     expect(consoleError).toHaveBeenCalledWith("Could not reopen workspace from history", err);
     expect(mockState.open).not.toHaveBeenCalled();
     expect(DEFAULT_PROPS.onClose).not.toHaveBeenCalled();
@@ -762,7 +762,7 @@ describe("CommandPalette", () => {
     expect(screen.queryByText("New agent session")).not.toBeInTheDocument();
     expect(screen.queryByText("Split pane right")).not.toBeInTheDocument();
     expect(screen.queryByText("Split pane down")).not.toBeInTheDocument();
-    expect(screen.queryByText("Close focused pane")).not.toBeInTheDocument();
+    expect(screen.queryByText("Close pane")).not.toBeInTheDocument();
   });
 
   it("shows New terminal and New agent session when sessionActionsEnabled is true", () => {
@@ -775,14 +775,14 @@ describe("CommandPalette", () => {
     render(<CommandPalette {...DEFAULT_PROPS} sessionActionsEnabled hasFocusedSession={false} />);
     expect(screen.queryByText("Split pane right")).not.toBeInTheDocument();
     expect(screen.queryByText("Split pane down")).not.toBeInTheDocument();
-    expect(screen.queryByText("Close focused pane")).not.toBeInTheDocument();
+    expect(screen.queryByText("Close pane")).not.toBeInTheDocument();
   });
 
   it("shows split/close pane actions when sessionActionsEnabled and a session is focused", () => {
     render(<CommandPalette {...DEFAULT_PROPS} sessionActionsEnabled hasFocusedSession />);
     expect(screen.getByText("Split pane right")).toBeInTheDocument();
     expect(screen.getByText("Split pane down")).toBeInTheDocument();
-    expect(screen.getByText("Close focused pane")).toBeInTheDocument();
+    expect(screen.getByText("Close pane")).toBeInTheDocument();
   });
 
   it("clicking New terminal calls onNewTerminalSession and closes", () => {
@@ -828,9 +828,9 @@ describe("CommandPalette", () => {
     expect(DEFAULT_PROPS.onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("clicking Close focused pane calls onCloseFocusedPane and closes", () => {
+  it("clicking Close pane calls onCloseFocusedPane and closes", () => {
     render(<CommandPalette {...DEFAULT_PROPS} sessionActionsEnabled hasFocusedSession />);
-    fireEvent.click(screen.getByText("Close focused pane"));
+    fireEvent.click(screen.getByText("Close pane"));
     expect(DEFAULT_PROPS.onCloseFocusedPane).toHaveBeenCalledTimes(1);
     expect(DEFAULT_PROPS.onClose).toHaveBeenCalledTimes(1);
   });
@@ -845,7 +845,7 @@ describe("CommandPalette", () => {
   it("hides Reorganize panes when canReorganizeLayout is false", () => {
     render(<CommandPalette {...DEFAULT_PROPS} sessionActionsEnabled hasFocusedSession canReorganizeLayout={false} />);
     expect(screen.queryByText("Reorganize panes")).not.toBeInTheDocument();
-    expect(screen.getByText("Close focused pane")).toBeInTheDocument();
+    expect(screen.getByText("Close pane")).toBeInTheDocument();
   });
 
   it("closes the palette before invoking the selected action, so an action that opens its own dialog doesn't race the palette's close", () => {

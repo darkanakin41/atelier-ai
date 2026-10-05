@@ -42,9 +42,15 @@ describe("ShortcutsModal", () => {
     expect(screen.getAllByText("→").length).toBeGreaterThan(0); // Ctrl+Alt+→ key chip (also used by ←/→ group nav)
   });
 
+  it("describes both new-session shortcuts as splitting right, matching the store", () => {
+    render(<ShortcutsModal open onClose={() => {}} />);
+    expect(screen.getByText("New agent session (split right)")).toBeInTheDocument();
+    expect(screen.getByText("New terminal (split right)")).toBeInTheDocument();
+  });
+
   it("lists the close-focused-pane shortcut", () => {
     render(<ShortcutsModal open onClose={() => {}} />);
-    expect(screen.getByText("Close focused pane")).toBeInTheDocument();
+    expect(screen.getByText("Close pane")).toBeInTheDocument();
   });
 
   it("labels Ctrl+Shift+N as Dashboard, matching the header button and command palette", () => {

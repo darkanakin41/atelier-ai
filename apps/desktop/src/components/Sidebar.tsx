@@ -282,7 +282,7 @@ export function Sidebar({
     return (
       <aside
         ref={asideRef}
-        aria-label="Workspaces"
+        aria-label="Projects"
         className="flex h-full shrink-0 flex-col items-center gap-1 overflow-y-auto bg-card py-2"
         style={{ width }}
       >
@@ -318,7 +318,7 @@ export function Sidebar({
   }
 
   return (
-    <aside ref={asideRef} aria-label="Workspaces" className="flex h-full shrink-0 flex-col bg-card" style={{ width }}>
+    <aside ref={asideRef} aria-label="Projects" className="flex h-full shrink-0 flex-col bg-card" style={{ width }}>
       <div className="px-4 pt-4 pb-1">
         <span className="text-micro font-medium tracking-[0.2em] text-subtle-foreground uppercase">
           Projects

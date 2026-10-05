@@ -463,6 +463,16 @@ describe("useWorkspaces.create", () => {
     await useWorkspaces.getState().create({ name: "W", folder: "/f", agentId: "claude", projectId: "p1" });
     expect(useWorkspaces.getState().workspaces[0].folders).toBeUndefined();
   });
+
+  it("rolls the workspace back out of state and rethrows when persisting fails", async () => {
+    mockSet.mockResolvedValue(undefined);
+    mockSave.mockRejectedValueOnce(new Error("disk full"));
+    await expect(
+      useWorkspaces.getState().create({ name: "W", folder: "/f", agentId: "claude", projectId: "p1" }),
+    ).rejects.toThrow("disk full");
+    expect(useWorkspaces.getState().workspaces).toEqual([]);
+    expect(mockSet).toHaveBeenLastCalledWith("workspaces", []);
+  });
 });
 
 // --- rename() ---

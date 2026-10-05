@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { invokeList } from "@/lib/invokeList";
 
 export type DiffLine = {
   origin: "+" | "-" | " ";
@@ -28,11 +29,11 @@ export function computeDiffStat(file: FileDiff): DiffStat {
 }
 
 export function readGitDiff(folder: string, scope: DiffScope = "all"): Promise<FileDiff[]> {
-  return invoke<FileDiff[]>("read_git_diff", { folder, scope });
+  return invokeList<FileDiff>("read_git_diff", { folder, scope });
 }
 
 export function readRemoteGitDiff(host: string, folder: string, scope: DiffScope = "all"): Promise<FileDiff[]> {
-  return invoke<FileDiff[]>("read_remote_git_diff", { host, folder, scope });
+  return invokeList<FileDiff>("read_remote_git_diff", { host, folder, scope });
 }
 
 export function stageGitFile(folder: string, path: string): Promise<void> {

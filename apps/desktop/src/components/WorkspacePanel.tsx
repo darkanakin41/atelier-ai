@@ -269,7 +269,7 @@ export function WorkspacePanel({
       if (diffRequestIdRef.current === requestId) setDiffSection({ status: "error", data: null, error: parseError(e) });
     };
     // Carry the previous error forward into "loading" (rather than clearing it) so
-    // DiffPanel can keep showing "Couldn't load diff." through a repeat fetch — a
+    // DiffPanel can keep showing the error through a repeat fetch — a
     // persistently unreachable remote host would otherwise flicker skeleton <-> error
     // every 5s — while still marking the fetch in flight (button disabled).
     // `data: prev.data` also reuses the same array reference while a fetch is merely

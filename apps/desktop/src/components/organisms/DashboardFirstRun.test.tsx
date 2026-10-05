@@ -13,8 +13,10 @@ vi.mock("@/store/settings", () => ({
 }));
 
 vi.mock("@/components/RemoteFolderPicker", () => ({
-  RemoteFolderPicker: ({ host, value, onChange }: { host: string; value: string; onChange: (v: string) => void }) => (
-    <input id="remote-folder" aria-label={`Folder on ${host}`} value={value} onChange={(e) => onChange(e.target.value)} />
+  RemoteFolderPicker: ({ host, onSelect }: { host: string; onSelect: (v: string) => void }) => (
+    <button type="button" onClick={() => onSelect("/srv/api")}>
+      Use /srv/api on {host}
+    </button>
   ),
 }));
 
@@ -204,10 +206,7 @@ describe("DashboardFirstRun remote", () => {
     const user = userEvent.setup();
     render(<DashboardFirstRun {...PROPS} />);
     await user.click(screen.getByRole("button", { name: "Open a folder on prod…" }));
-    const open = screen.getByRole("button", { name: "Open" });
-    expect(open).toBeDisabled();
-    await user.type(screen.getByRole("textbox", { name: "Folder on prod" }), "/srv/api");
-    await user.click(open);
+    await user.click(screen.getByRole("button", { name: "Use /srv/api on prod" }));
     expect(PROPS.onOpenRemoteFolder).toHaveBeenCalledWith("prod", "/srv/api", "claude");
     expect(screen.getByRole("button", { name: "Open a folder on prod…" })).toBeInTheDocument();
   });
@@ -218,8 +217,7 @@ describe("DashboardFirstRun remote", () => {
     const user = userEvent.setup();
     render(<DashboardFirstRun {...PROPS} />);
     await user.click(screen.getByRole("button", { name: "Open a folder on prod…" }));
-    await user.type(screen.getByRole("textbox", { name: "Folder on prod" }), "/srv/api");
-    await user.click(screen.getByRole("button", { name: "Open" }));
+    await user.click(screen.getByRole("button", { name: "Use /srv/api on prod" }));
     expect(PROPS.onOpenRemoteFolder).toHaveBeenCalledWith("prod", "/srv/api", "claude");
   });
 
@@ -232,8 +230,7 @@ describe("DashboardFirstRun remote", () => {
     await user.click(screen.getByRole("radio", { name: "Claude Code" }));
     await user.click(screen.getByRole("button", { name: "Open a folder on prod…" }));
     expect(screen.getByText("Starts OpenCode on prod.")).toBeInTheDocument();
-    await user.type(screen.getByRole("textbox", { name: "Folder on prod" }), "/srv/api");
-    await user.click(screen.getByRole("button", { name: "Open" }));
+    await user.click(screen.getByRole("button", { name: "Use /srv/api on prod" }));
     expect(PROPS.onOpenRemoteFolder).toHaveBeenCalledWith("prod", "/srv/api", "opencode");
   });
 
@@ -244,7 +241,7 @@ describe("DashboardFirstRun remote", () => {
     await user.click(screen.getByRole("button", { name: "Open a folder on prod…" }));
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(PROPS.onOpenRemoteFolder).not.toHaveBeenCalled();
-    expect(screen.queryByRole("textbox", { name: "Folder on prod" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Use /srv/api on prod" })).not.toBeInTheDocument();
   });
 
   it("forwards Import workspace", async () => {

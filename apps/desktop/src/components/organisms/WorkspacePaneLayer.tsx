@@ -7,6 +7,7 @@ import { Eyebrow } from "@/components/atoms/Eyebrow";
 import { PaneTreeView } from "@/components/organisms/PaneTreeView";
 import { SessionPane } from "@/components/SessionPane";
 import { basename } from "@/lib/basename";
+import { sessionLabel } from "@/lib/sessionLabel";
 import { collectLeaves } from "@/lib/paneTree";
 import { deriveSessionTitle } from "@/lib/sessionTitle";
 import { remoteStatusFilePath, remoteRootPidFilePath } from "@/lib/statusFile";
@@ -101,7 +102,7 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
                 <Plus className="size-3.5" /> Start agent
               </Button>
               <Button variant="outline" size="sm" onClick={() => addTerminalSession(wsId)}>
-                <SquareTerminal className="size-3.5" /> New terminal session
+                <SquareTerminal className="size-3.5" /> New terminal
               </Button>
             </div>
           </div>
@@ -167,7 +168,7 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
                   }}
                   onExit={(code, elapsedMs) => {
                     applySessionEvent(wsId, session.sessionId, "exited", code);
-                    const label = session.name ?? (session.kind === "terminal" ? "Shell" : `Session #${String(index + 1).padStart(2, "0")}`);
+                    const label = sessionLabel(session, index);
                     // A clean (code 0) exit is expected — the inline
                     // "[process exited]" line is enough; skip the toast.
                     if (code === 0) return;

@@ -20,6 +20,9 @@
     /* Must match the family @fontsource-variable/geist-mono registers, or every
        `font-mono` in the chrome silently falls back to the proportional face. */
     --font-mono: 'Geist Mono Variable', 'Symbols Nerd Font Mono', ui-monospace, monospace;
+    /* Geist Mono's "--" ligature draws CLI flags (--agent, --append-system-prompt)
+       as one dash in the chrome — flags must read literally. */
+    --font-mono--font-feature-settings: "liga" 0, "calt" 0;
 
     --color-sidebar-ring: var(--sidebar-ring);
     --color-sidebar-border: var(--sidebar-border);

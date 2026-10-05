@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { FormRow, formRowLabelId } from "@/components/molecules/FormRow";
 import { AgentPicker } from "@/components/molecules/AgentPicker";
+import { ButtonWithReason } from "@/components/molecules/ButtonWithReason";
 import { RecentCard } from "@/components/molecules/RecentCard";
 import { DashboardBand } from "@/components/molecules/DashboardBand";
 import { DashboardAttentionRow } from "@/components/molecules/DashboardAttentionRow";
@@ -21,6 +22,7 @@ import { WORKSPACE_FILE_FILTER, parseWorkspaceImportFile, describeWorkspaceImpor
 import { readFileContent } from "@/lib/localFile";
 import { onFormEscape } from "@/lib/onFormEscape";
 import { useEscapeToClose } from "@/lib/useEscapeToClose";
+import { useRetryToast } from "@/lib/useRetryToast";
 import { useConfirm } from "@/lib/useConfirm";
 import { formatRelativeTime } from "@/lib/time";
 import {
@@ -71,6 +73,7 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
   }, [creating]);
   const [name, setName] = useState("");
   const [agentId, setAgentId] = useState<AgentId>(defaultAgentId);
+  const runWithRetryToast = useRetryToast(submit, creating);
 
   useEscapeToClose(onClose);
 
@@ -119,7 +122,11 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
 
   async function submit() {
     if (!name.trim()) return;
-    const id = await createProject({ name: name.trim(), defaultAgentId: agentId });
+    const id = await runWithRetryToast(
+      () => createProject({ name: name.trim(), defaultAgentId: agentId }),
+      "Couldn't create project",
+    );
+    if (id === undefined) return;
     setCreating(false);
     setName("");
     setAgentId(defaultAgentId);
@@ -137,7 +144,7 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
       const raw = await readFileContent(path);
       const result = parseWorkspaceImportFile(raw);
       if (!result.ok) {
-        toast.error("Could not import workspace", { description: result.error });
+        toast.error("Couldn't import workspace", { description: result.error });
         return;
       }
       const { name, folder, agentId, remoteHost, env, setup, run } = result.data;
@@ -159,8 +166,8 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
       const id = await createWorkspace({ name, folder, agentId, remoteHost, projectId, env, setup, run });
       openWorkspace(id);
     } catch (err) {
-      console.error("Could not import workspace", err);
-      toast.error("Could not import workspace");
+      console.error("Couldn't import workspace", err);
+      toast.error("Couldn't import workspace");
     }
   }
 
@@ -218,10 +225,14 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
                 aria-labelledby={formRowLabelId("dashboard-new-project-agent")}
               />
             </FormRow>
-            <div className="flex flex-wrap gap-1.5">
-              <Button disabled={!name.trim()} onClick={() => void submit()}>
+            <div className="flex flex-wrap items-start gap-1.5">
+              <ButtonWithReason
+                disabled={!name.trim()}
+                disabledReason="Name the project"
+                onClick={() => void submit()}
+              >
                 Create
-              </Button>
+              </ButtonWithReason>
               <Button variant="outline" onClick={() => setCreating(false)}>
                 Cancel
               </Button>
@@ -231,7 +242,7 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
           <div className="flex flex-wrap gap-1.5">
             <Button onClick={() => onOpenFolder()} className="gap-1.5">
               <FolderOpen className="size-3.5" />
-              Open a folder
+              Open a folder…
             </Button>
             <Button variant="outline" onClick={() => void handleImportWorkspace()} className="gap-1.5">
               <Upload className="size-3.5" />

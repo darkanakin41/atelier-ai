@@ -66,7 +66,7 @@ export function MachineAccounts() {
       destructive: true,
     });
     if (!ok) return;
-    await runWithToast(() => removeHost(host.alias), "SSH host removed", "Could not remove SSH host");
+    await runWithToast(() => removeHost(host.alias), "SSH host removed", "Couldn't remove SSH host");
   }
 
   return (

@@ -14,6 +14,16 @@ describe("AsyncStatusIndicator", () => {
     expect(screen.getByText("Couldn't load — boom")).toBeInTheDocument();
   });
 
+  it("names the subject that failed to load when given", () => {
+    render(<AsyncStatusIndicator status="error" error="boom" subject="diff" />);
+    expect(screen.getByText("Couldn't load diff — boom")).toBeInTheDocument();
+  });
+
+  it("names the subject without a reason", () => {
+    render(<AsyncStatusIndicator status="error" subject="diff" />);
+    expect(screen.getByText("Couldn't load diff.")).toBeInTheDocument();
+  });
+
   it("truncates the inline message to its first line, keeping the rest in a focusable tooltip", async () => {
     render(<AsyncStatusIndicator status="error" error={new Error("boom\nstack line 2\nstack line 3")} />);
     const errorEl = screen.getByText("Couldn't load — boom");
@@ -51,5 +61,10 @@ describe("AsyncStatusIndicator", () => {
     render(<AsyncStatusIndicator status="error" error={new Error("boom")} onRetry={onRetry} />);
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(onRetry).toHaveBeenCalledOnce();
+  });
+
+  it("disables the Retry action when retryDisabled is set", () => {
+    render(<AsyncStatusIndicator status="error" error={new Error("boom")} onRetry={vi.fn()} retryDisabled />);
+    expect(screen.getByRole("button", { name: "Retry" })).toBeDisabled();
   });
 });

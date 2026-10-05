@@ -11,6 +11,7 @@ import { ConsoleCardHeader } from "@/components/atoms/ConsoleCardHeader";
 import { DiffStatCounts } from "@/components/atoms/DiffStatCounts";
 import { IconButton } from "@/components/atoms/IconButton";
 import { ResizeHandle } from "@/components/atoms/ResizeHandle";
+import { AsyncStatusIndicator } from "@/components/molecules/AsyncStatusIndicator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatRelativeTime } from "@/lib/time";
 import { useElementWidth } from "@/lib/useElementWidth";
@@ -131,7 +132,7 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
     [stats],
   );
   // Keyed off `error` rather than `status` so a repeat fetch (poll/manual refresh)
-  // after a known error still shows "Couldn't load diff." — not the loading
+  // after a known error still shows the error — not the loading
   // skeleton — while `status` itself is free to go back to "loading" and disable
   // the refresh button for the duration of the retry.
   const hasError = files === null && error !== null;
@@ -165,9 +166,7 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
           ))}
         </div>
       ) : hasError ? (
-        <div className="flex flex-1 items-center justify-center px-4">
-          <p className="text-center font-mono text-micro text-destructive">Couldn't load diff.</p>
-        </div>
+        <AsyncStatusIndicator status="error" error={error} onRetry={onRefresh} retryDisabled={refreshing} subject="diff" />
       ) : list.length === 0 ? (
         <div className="flex flex-1 items-center justify-center px-4">
           <p className="text-center font-mono text-micro text-subtle-foreground">No changes.</p>

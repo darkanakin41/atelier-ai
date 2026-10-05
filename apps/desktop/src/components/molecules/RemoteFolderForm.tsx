@@ -3,26 +3,18 @@ import { RemoteFolderPicker } from "@/components/RemoteFolderPicker";
 
 type Props = {
   host: string;
-  value: string;
-  onChange: (folder: string) => void;
+  onSelect: (folder: string) => void;
   onEditHost?: () => void;
-  submitLabel: string;
-  onSubmit: () => void;
   onCancel: () => void;
 };
 
-export function RemoteFolderForm({ host, value, onChange, onEditHost, submitLabel, onSubmit, onCancel }: Props) {
+export function RemoteFolderForm({ host, onSelect, onEditHost, onCancel }: Props) {
   return (
     <div className="flex flex-col gap-2">
-      <RemoteFolderPicker host={host} value={value} onChange={onChange} onEditHost={onEditHost} />
-      <div className="flex gap-1.5">
-        <Button size="sm" disabled={!value} onClick={onSubmit}>
-          {submitLabel}
-        </Button>
-        <Button size="sm" variant="outline" onClick={onCancel}>
-          Cancel
-        </Button>
-      </div>
+      <RemoteFolderPicker host={host} onSelect={onSelect} onEditHost={onEditHost} />
+      <Button variant="outline" size="sm" className="self-start" onClick={onCancel}>
+        Cancel
+      </Button>
     </div>
   );
 }

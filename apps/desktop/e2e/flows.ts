@@ -9,7 +9,7 @@ import { expect, type Page } from "@playwright/test";
 export async function launchWorkspaceWithSession(page: Page): Promise<void> {
   await page.getByRole("button", { name: "Pick folder…" }).click();
   await page.getByRole("button", { name: "LAUNCH", exact: true }).click();
-  await page.getByRole("button", { name: "New session", exact: true }).click();
+  await page.getByRole("button", { name: "New agent session", exact: true }).click();
   await expect(page.getByText("1 session", { exact: true })).toBeVisible();
   await expect(page.getByText("working", { exact: true })).toBeVisible();
 }

@@ -245,7 +245,7 @@ export function UsageView({ onClose }: Props) {
   const pending = machines.filter((m) => m.status === "pending").length;
   const erroredMachines = machines.filter((m) => m.status === "error");
   const errored = erroredMachines.length;
-  const erroredLabels = erroredMachines.map((m) => m.label);
+  const erroredLabels = erroredMachines.map((m) => (m.id === "local" ? "this machine" : m.label));
 
   return (
     <div className="relative flex h-full w-full flex-col overflow-y-auto px-12 py-10">

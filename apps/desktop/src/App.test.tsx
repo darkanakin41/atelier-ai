@@ -523,7 +523,7 @@ describe("isWorkbenchSpace — header controls visibility", () => {
     renderApp();
     const toolbar = screen.getByTestId("workspace-toolbar");
     expect(within(toolbar).getByRole("button", { name: /New terminal/i })).toBeInTheDocument();
-    expect(within(toolbar).getByRole("button", { name: /New session/i })).toBeInTheDocument();
+    expect(within(toolbar).getByRole("button", { name: /New agent session/i })).toBeInTheDocument();
     expect(within(toolbar).getByRole("button", { name: /Show panel|Hide panel/i })).toBeInTheDocument();
   });
 
@@ -1486,7 +1486,7 @@ describe("workspace pane actions", () => {
     renderApp();
     const toolbar = screen.getByTestId("workspace-toolbar");
     expect(within(toolbar).getByRole("button", { name: /New terminal/i })).toBeInTheDocument();
-    expect(within(toolbar).getByRole("button", { name: /New session/i })).toBeInTheDocument();
+    expect(within(toolbar).getByRole("button", { name: /New agent session/i })).toBeInTheDocument();
     expect(screen.getByTestId("launch-popover")).toBeInTheDocument();
   });
 
@@ -1657,7 +1657,7 @@ describe("workspace pane actions", () => {
     mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: undefined, root: null } };
     renderApp();
     expect(screen.getByText("Start agent")).toBeInTheDocument();
-    expect(screen.getByText("New terminal session")).toBeInTheDocument();
+    expect(screen.getByText("New terminal")).toBeInTheDocument();
   });
 
   it("calls splitPane via a pane's onSplit", () => {
@@ -2338,7 +2338,7 @@ describe("navbar — Settings and version buttons", () => {
 
     await act(async () => { dashboardApi.props?.onOpenFolder(); });
 
-    expect(toastApi.toast.error).toHaveBeenCalledWith("Could not open folder");
+    expect(toastApi.toast.error).toHaveBeenCalledWith("Couldn't open folder");
     expect(mockStore.open).not.toHaveBeenCalled();
     expect(mockStore.addSession).not.toHaveBeenCalled();
   });

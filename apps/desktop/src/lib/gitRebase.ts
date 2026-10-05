@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { invokeList } from "@/lib/invokeList";
 import { localOrRemote } from "@/lib/workspaceIpc";
 import type { GitCommit } from "@/lib/gitCommits";
 
@@ -13,7 +14,7 @@ export function listGitRebaseCommits(folder: string, base: string, remoteHost?: 
     folder,
     base,
   });
-  return invoke<GitCommit[]>(cmd, args);
+  return invokeList<GitCommit>(cmd, args);
 }
 
 export function readGitRebaseState(folder: string, remoteHost?: string): Promise<RebaseState> {

@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { Button } from "@/components/ui/button";
+import { ButtonWithReason } from "@/components/molecules/ButtonWithReason";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 
@@ -14,6 +14,9 @@ export function CommitBox({ disabled, onCommit }: Props) {
   const [committing, setCommitting] = useState(false);
 
   const canSubmit = !disabled && !committing && summary.trim().length > 0;
+  let commitDisabledReason: string | null = null;
+  if (disabled) commitDisabledReason = "Stage changes to commit";
+  else if (!committing) commitDisabledReason = "Write a commit summary";
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -51,9 +54,15 @@ export function CommitBox({ disabled, onCommit }: Props) {
         disabled={disabled || committing}
         className="min-h-12 text-xs"
       />
-      <Button type="submit" size="sm" disabled={!canSubmit} className="self-end">
+      <ButtonWithReason
+        type="submit"
+        size="sm"
+        disabled={!canSubmit}
+        disabledReason={commitDisabledReason}
+        containerClassName="items-end"
+      >
         {committing ? "Committing…" : "Commit"}
-      </Button>
+      </ButtonWithReason>
     </form>
   );
 }

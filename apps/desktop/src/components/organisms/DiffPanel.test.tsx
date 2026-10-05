@@ -88,11 +88,20 @@ describe("DiffPanel", () => {
     expect(screen.queryByLabelText(/loading diff/i)).not.toBeInTheDocument();
   });
 
+  it("shows the error reason and a Retry that refreshes", () => {
+    const onRefresh = vi.fn();
+    renderWithTooltip(<DiffPanel files={null} status="error" error="not a git repository" scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={onRefresh} />);
+    expect(screen.getByText("Couldn't load diff — not a git repository")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(onRefresh).toHaveBeenCalled();
+  });
+
   it("keeps showing the error (not the loading skeleton) while a repeat fetch after a failure is in flight", () => {
     renderWithTooltip(<DiffPanel files={null} status="loading" error="not a git repository" scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} refreshing />);
     expect(screen.getByText(/couldn't load diff/i)).toBeInTheDocument();
     expect(screen.queryByLabelText(/loading diff/i)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /refresh diff/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeDisabled();
   });
 
   it("renders the file list and auto-selects the first file's hunks", () => {

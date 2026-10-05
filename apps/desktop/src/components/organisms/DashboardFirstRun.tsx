@@ -33,7 +33,6 @@ export function DashboardFirstRun({ onOpenFolder, onOpenRemoteFolder, onImportWo
   const [pickedAgentId, setPickedAgentId] = useState<AgentId>();
   const agentId = pickedAgentId ?? defaultAgentId;
   const [pickingHost, setPickingHost] = useState<string | undefined>(undefined);
-  const [remoteFolder, setRemoteFolder] = useState("");
 
   // isAgentAvailable treats "not probed yet" as available, so none of this
   // flashes before the bootstrap install check resolves, and it stays put
@@ -44,7 +43,6 @@ export function DashboardFirstRun({ onOpenFolder, onOpenRemoteFolder, onImportWo
 
   function closeRemotePicker() {
     setPickingHost(undefined);
-    setRemoteFolder("");
   }
 
   return (
@@ -107,11 +105,8 @@ export function DashboardFirstRun({ onOpenFolder, onOpenRemoteFolder, onImportWo
             <>
               <RemoteFolderForm
                 host={pickingHost}
-                value={remoteFolder}
-                onChange={setRemoteFolder}
-                submitLabel="Open"
-                onSubmit={() => {
-                  onOpenRemoteFolder(pickingHost, remoteFolder, defaultAgentId);
+                onSelect={(folder) => {
+                  onOpenRemoteFolder(pickingHost, folder, defaultAgentId);
                   closeRemotePicker();
                 }}
                 onCancel={closeRemotePicker}

@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { invokeList } from "@/lib/invokeList";
 import { localOrRemote } from "@/lib/workspaceIpc";
 
 export type ConflictSide = "ours" | "theirs";
@@ -18,7 +19,7 @@ export type ConflictFile = {
 
 export function listGitConflicts(folder: string, remoteHost?: string): Promise<ConflictFile[]> {
   const [cmd, args] = localOrRemote(remoteHost, "list_git_conflicts", "list_remote_git_conflicts", { folder });
-  return invoke<ConflictFile[]>(cmd, args);
+  return invokeList<ConflictFile>(cmd, args);
 }
 
 /** Applies `side` to the hunk `hunkId` in `path`. Resolves to whether the file has no conflict markers left (and was staged). */
