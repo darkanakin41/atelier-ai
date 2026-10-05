@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { parseError } from "@/lib/error";
 import type { GitWorktreeInfo } from "@/lib/gitRepoInfo";
@@ -30,6 +30,7 @@ export function GitWorktreeList({ folder, remoteHost, workspaceId, worktrees, on
   const [creating, setCreating] = useState(false);
   const [removing, setRemoving] = useState<string | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
+  const openingRef = useRef(false);
   const { confirm, confirmDialogJsx } = useConfirm();
   const pathInputId = useId();
   const branchInputId = useId();
@@ -74,7 +75,8 @@ export function GitWorktreeList({ folder, remoteHost, workspaceId, worktrees, on
   // stacking up duplicates; otherwise the worktree joins this workspace's
   // project and gets a fresh workspace with a session started in it.
   const handleOpenAsWorkspace = async (worktree: GitWorktreeInfo) => {
-    if (opening !== null) return;
+    if (openingRef.current) return;
+    openingRef.current = true;
     setOpening(worktree.path);
     try {
       const workspaces = useWorkspaces.getState();
@@ -97,6 +99,7 @@ export function GitWorktreeList({ folder, remoteHost, workspaceId, worktrees, on
     } catch (err) {
       toast.error(parseError(err));
     } finally {
+      openingRef.current = false;
       setOpening(null);
     }
   };

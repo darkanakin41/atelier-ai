@@ -330,15 +330,24 @@ export function WorkspacePanel({
   // view (whose own fetch can't report it — see the scope guard in
   // applyIfCurrent above) — without this, staging from that view left the
   // commit box stuck disabled until the user switched scope by hand.
-  const markStaged = useCallback(() => setHasStagedChanges(true), []);
+  const stagedRequestIdRef = useRef(0);
+  const markStaged = useCallback(() => {
+    stagedRequestIdRef.current++;
+    setHasStagedChanges(true);
+  }, []);
 
   // Unstaging or discarding may leave nothing staged; the follow-up fetch
   // settles that for "all"/"staged", but the "unstaged" view needs its own
   // look at the index.
   const refreshStagedState = useCallback(() => {
     if (diffScope !== "unstaged") return;
+    const requestId = ++stagedRequestIdRef.current;
     const fetcher = remoteHost ? readRemoteGitDiff(remoteHost, activeRoot, "staged") : readGitDiff(activeRoot, "staged");
-    fetcher.then((files) => setHasStagedChanges(files.length > 0)).catch(() => {});
+    fetcher
+      .then((files) => {
+        if (stagedRequestIdRef.current === requestId) setHasStagedChanges(files.length > 0);
+      })
+      .catch(() => {});
   }, [activeRoot, remoteHost, diffScope]);
 
   const handleToggleStage = useCallback(
@@ -406,6 +415,7 @@ export function WorkspacePanel({
     // Invalidate any in-flight diff fetch from the previous workspace so it
     // can't repopulate diffSection after this reset.
     diffRequestIdRef.current++;
+    stagedRequestIdRef.current++;
     fetchNpm();
     // Defer git status so it doesn't compete with the initial render
     const t = setTimeout(fetchGitStatus, 300);

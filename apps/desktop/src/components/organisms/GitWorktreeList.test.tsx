@@ -189,13 +189,14 @@ describe("GitWorktreeList", () => {
       expect(mockWorkspacesState.create).not.toHaveBeenCalled();
     });
 
-    it("creates only one workspace when Open is clicked again while the first open is in flight", async () => {
+    it("ignores further Open clicks (same or another worktree) while one open is in flight", async () => {
       let finishAddFolder: () => void = () => {};
       mockProjectsState.addFolder.mockImplementationOnce(() => new Promise<void>((resolve) => (finishAddFolder = resolve)));
       renderList();
       const open = screen.getByRole("button", { name: "Open /repo-wt-a as workspace" });
       await userEvent.click(open);
       await userEvent.click(open);
+      await userEvent.click(screen.getByRole("button", { name: "Open /repo-wt-b as workspace" }));
       expect(mockProjectsState.addFolder).toHaveBeenCalledTimes(1);
 
       finishAddFolder();

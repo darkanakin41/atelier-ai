@@ -1446,6 +1446,28 @@ describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
       expect(screen.getByPlaceholderText(/stage changes to commit/i)).toBeDisabled();
     });
 
+    it("ignores a stale staged re-check that settles after a later stage", async () => {
+      mockReadGitDiff.mockResolvedValue([{ path: "src/a.rs", status: "M", hunks: [], staged: false }]);
+      await openDiff();
+      fireEvent.click(screen.getByRole("button", { name: "Unstaged" }));
+      await flush();
+      let settleStagedCheck: (files: unknown[]) => void = () => {};
+      mockReadGitDiff.mockImplementation((_folder: string, scope: string) =>
+        scope === "staged"
+          ? new Promise((resolve) => (settleStagedCheck = resolve))
+          : Promise.resolve([{ path: "src/a.rs", status: "M", hunks: [], staged: false }]),
+      );
+
+      await confirmDiscard("src/a.rs");
+      fireEvent.click(screen.getByRole("button", { name: "Stage src/a.rs" }));
+      await flush();
+      expect(screen.getByPlaceholderText(/^summary$/i)).not.toBeDisabled();
+      settleStagedCheck([]);
+      await flush();
+
+      expect(screen.getByPlaceholderText(/^summary$/i)).not.toBeDisabled();
+    });
+
     it("shows a toast and does not refresh when a working-tree action fails", async () => {
       mockReadGitDiff.mockResolvedValue([{ path: "src/a.rs", status: "M", hunks: [], staged: false }]);
       mockDiscardGitFile.mockRejectedValue({ code: "git_error", message: "src/a.rs has no changes to discard" });
