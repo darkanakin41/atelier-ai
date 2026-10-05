@@ -197,7 +197,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
   useEffect(() => { onShortcutRef.current = onShortcut; }, [onShortcut]);
 
   const searchOptions = useMemo(
-    () => buildSearchOptions(searchToggles, getTerminalTheme(terminalTheme)),
+    () => buildSearchOptions(searchToggles, terminalTheme),
     [searchToggles, terminalTheme],
   );
   const searchable = !!searchQuery && isValidSearchQuery(searchQuery, searchToggles.regex);
