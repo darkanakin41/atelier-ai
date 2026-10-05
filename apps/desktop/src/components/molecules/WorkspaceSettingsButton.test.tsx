@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { Workspace } from "@/store/workspaces";
 import { Settings2 } from "lucide-react";
 import { renderWithTooltip } from "@/test/renderWithProviders";
@@ -64,14 +65,16 @@ beforeEach(() => {
 });
 
 describe("WorkspaceSettingsButton", () => {
-  it("opens the workspace context menu on click", async () => {
+  it("opens the workspace menu as a dropdown on click", async () => {
+    const user = userEvent.setup();
     render(<WorkspaceSettingsButton workspace={makeWorkspace()} icon={Settings2} label="Workspace settings" />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Workspace settings" }));
+    await user.click(screen.getByRole("button", { name: "Workspace settings" }));
 
-    expect(await screen.findByText("Environment…")).toBeInTheDocument();
-    expect(screen.getByText("Launch defaults…")).toBeInTheDocument();
-    expect(screen.getByText("Move to project…")).toBeInTheDocument();
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Environment…" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Launch defaults…" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Move to project…" })).toBeInTheDocument();
   });
 
   it("marks the trigger as a menu popup", () => {
@@ -79,20 +82,46 @@ describe("WorkspaceSettingsButton", () => {
     expect(screen.getByRole("button", { name: "Workspace settings" })).toHaveAttribute("aria-haspopup", "menu");
   });
 
-  it("forwards onOpen to the underlying context menu", async () => {
+  it("opens from the keyboard and returns focus to the trigger on Escape", async () => {
+    const user = userEvent.setup();
+    render(<WorkspaceSettingsButton workspace={makeWorkspace()} icon={Settings2} label="Workspace settings" />);
+    const trigger = screen.getByRole("button", { name: "Workspace settings" });
+
+    trigger.focus();
+    await user.keyboard("{ArrowDown}");
+    expect(screen.getAllByRole("menuitem")[0]).toHaveFocus();
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
+  it("fires the item's action when selected", async () => {
+    const user = userEvent.setup();
+    render(<WorkspaceSettingsButton workspace={makeWorkspace()} icon={Settings2} label="Workspace settings" />);
+
+    await user.click(screen.getByRole("button", { name: "Workspace settings" }));
+    await user.click(screen.getByRole("menuitem", { name: "Mute notifications" }));
+
+    expect(mockToggleMute).toHaveBeenCalledWith("ws-1");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+
+  it("forwards onOpen to the underlying menu", async () => {
+    const user = userEvent.setup();
     const onOpen = vi.fn();
     render(
       <WorkspaceSettingsButton workspace={makeWorkspace()} icon={Settings2} label="Workspace settings" onOpen={onOpen} />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Workspace settings" }));
-    fireEvent.click(await screen.findByText("Environment…"));
+    await user.click(screen.getByRole("button", { name: "Workspace settings" }));
+    await user.click(screen.getByRole("menuitem", { name: "Environment…" }));
 
     expect(onOpen).toHaveBeenCalledTimes(1);
   });
 
   it("shows a tooltip with the given text when tooltip is provided", async () => {
-    const user = (await import("@testing-library/user-event")).default.setup();
+    const user = userEvent.setup();
     renderWithTooltip(
       <WorkspaceSettingsButton workspace={makeWorkspace()} icon={Settings2} label="Workspace settings" tooltip="Workspace settings" />,
     );

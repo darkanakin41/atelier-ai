@@ -1,9 +1,8 @@
 import type { LucideIcon } from "lucide-react";
-import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
+import { DropdownMenu, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { IconButton } from "@/components/atoms/IconButton";
 import { WorkspaceContextMenu } from "@/components/molecules/WorkspaceContextMenu";
-import { openContextMenuFromClick } from "@/lib/openContextMenuFromClick";
 import type { Workspace } from "@/store/workspaces";
 
 type Props = {
@@ -23,20 +22,13 @@ type Props = {
 
 export function WorkspaceSettingsButton({ workspace, icon, label, size = "lg", className, tooltip, onOpen }: Props) {
   const trigger = (
-    <ContextMenuTrigger asChild>
-      <IconButton
-        icon={icon}
-        label={label}
-        size={size}
-        className={className}
-        aria-haspopup="menu"
-        onClick={openContextMenuFromClick}
-      />
-    </ContextMenuTrigger>
+    <DropdownMenuTrigger asChild>
+      <IconButton icon={icon} label={label} size={size} className={className} />
+    </DropdownMenuTrigger>
   );
 
   return (
-    <ContextMenu>
+    <DropdownMenu>
       {tooltip ? (
         <Tooltip>
           <TooltipTrigger asChild>{trigger}</TooltipTrigger>
@@ -45,7 +37,7 @@ export function WorkspaceSettingsButton({ workspace, icon, label, size = "lg", c
       ) : (
         trigger
       )}
-      <WorkspaceContextMenu workspace={workspace} onOpen={onOpen} />
-    </ContextMenu>
+      <WorkspaceContextMenu kind="dropdown" workspace={workspace} onOpen={onOpen} />
+    </DropdownMenu>
   );
 }

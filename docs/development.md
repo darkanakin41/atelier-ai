@@ -159,6 +159,10 @@ pnpm dlx shadcn@latest add <name> --no-reinstall
 
 Components land in `src/components/ui/`. Import via `@/components/ui/<name>`.
 
+### Menus
+
+A menu opened from a button (e.g. a "…" overflow) is a `DropdownMenu` (`ui/dropdown-menu`); a right-click menu is a `ContextMenu` (`ui/context-menu`). Don't build menus as a `Popover` full of buttons — Radix menus give `role="menu"`, arrow keys, Home/End, typeahead, Esc and focus return for free. Both primitives share their item/separator/shortcut classes from `src/lib/menuStyles.ts`, so restyle there. When the same items appear in both kinds (the workspace menu: sidebar right-click and toolbar button), render them once against `MENU_PRIMITIVES[kind]` from `src/lib/menuPrimitives.ts` — see `WorkspaceContextMenu`'s `kind` prop.
+
 ### A new Tauri plugin
 
 1. Add the Rust crate (e.g. `tauri-plugin-something = "2"`) to `src-tauri/Cargo.toml`.
