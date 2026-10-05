@@ -1,14 +1,5 @@
 import { describe, it, expect } from "vitest";
-import {
-  classifyScreen,
-  classifyYesNoOptionLine,
-  currentPromptRegion,
-  currentQuestionLine,
-  extractPromptOptions,
-  isMetaOption,
-  isOptionCursorLine,
-  questionAnchorIndex,
-} from "./classifyScreen";
+import { classifyScreen } from "./classifyScreen";
 
 // Mirrors herdr's `claude_code.rs` test helper: wraps content in the
 // two-border prompt box that Claude renders at the bottom of the screen.
@@ -286,311 +277,36 @@ describe("classifyScreen", () => {
       expect(classifyScreen(screen)).toBe("working");
     });
   });
-});
 
-describe("isOptionCursorLine", () => {
-  it("recognizes the '❯' cursor", () => {
-    expect(isOptionCursorLine("❯ 1. Yes")).toBe(true);
-  });
-
-  it("recognizes a plain '>' cursor — some builds render this instead of '❯'", () => {
-    expect(isOptionCursorLine("> 1. Yes")).toBe(true);
-  });
-
-  it("returns false for a non-cursor line", () => {
-    expect(isOptionCursorLine("  2. No")).toBe(false);
-  });
-});
-
-describe("classifyYesNoOptionLine", () => {
-  it("classifies an exact 'yes' option under a plain '>' cursor", () => {
-    expect(classifyYesNoOptionLine("> 1. Yes")).toEqual({ kind: "yes", isExact: true });
-  });
-
-  it("classifies a non-exact 'yes, allow all edits…' variant under a plain '>' cursor", () => {
-    expect(classifyYesNoOptionLine("> 1. Yes, allow all edits during this session (shift+tab)")).toEqual({
-      kind: "yes",
-      isExact: false,
-    });
-  });
-
-  it("classifies an exact 'no' option with no cursor at all", () => {
-    expect(classifyYesNoOptionLine("  3. No")).toEqual({ kind: "no", isExact: true });
-  });
-
-  it("classifies an exact 'allow' option as 'yes'", () => {
-    expect(classifyYesNoOptionLine("❯ 1. Allow")).toEqual({ kind: "yes", isExact: true });
-  });
-
-  it("classifies an exact 'deny' option as 'no'", () => {
-    expect(classifyYesNoOptionLine("  2. Deny")).toEqual({ kind: "no", isExact: true });
-  });
-
-  it("classifies a non-exact 'allow all edits…' variant as a non-exact 'yes'", () => {
-    expect(classifyYesNoOptionLine("  1. Allow all edits during this session")).toEqual({
-      kind: "yes",
-      isExact: false,
-    });
-  });
-
-  it("returns null for purely informational options like 'Type something.'", () => {
-    expect(classifyYesNoOptionLine("  3. Type something.")).toBeNull();
-  });
-
-  it("returns null for purely informational options like 'Chat about this'", () => {
-    expect(classifyYesNoOptionLine("  4. Chat about this")).toBeNull();
-  });
-
-  it("classifies a non-exact 'deny, and tell claude…' variant as a non-exact 'no'", () => {
-    expect(classifyYesNoOptionLine("  2. Deny, and tell Claude what to do differently")).toEqual({
-      kind: "no",
-      isExact: false,
-    });
-  });
-});
-
-describe("currentPromptRegion", () => {
-  it("returns the whole screen when no question anchor phrase is present", () => {
-    const screen = "Test permission request again — which one this time?\n❯ 1. Read a file";
-    expect(currentPromptRegion(screen)).toBe(screen);
-  });
-
-  it("anchors on the last question phrase, dropping earlier resolved prompts", () => {
-    const screen = "Do you want to proceed?\n❯ 1. Yes\n\nCan I get permission to run `rm -rf .`?\n❯ 1. Allow";
-    expect(currentPromptRegion(screen).startsWith("Can I get permission")).toBe(true);
-  });
-});
-
-describe("isMetaOption", () => {
-  it("flags 'Type something.' as meta", () => {
-    expect(isMetaOption("Type something.")).toBe(true);
-  });
-
-  it("flags other 'type …' phrasings as meta", () => {
-    expect(isMetaOption("Type your own response")).toBe(true);
-  });
-
-  it("flags 'Chat about this' as meta", () => {
-    expect(isMetaOption("Chat about this")).toBe(true);
-  });
-
-  it("flags other 'chat about …' phrasings as meta", () => {
-    expect(isMetaOption("Chat about this instead")).toBe(true);
-  });
-
-  it("does not flag an unrelated label starting with 'type'-like text as meta", () => {
-    expect(isMetaOption("Typescript migration")).toBe(false);
-  });
-
-  it("does not flag a genuine option label as meta", () => {
-    expect(isMetaOption("Read a file")).toBe(false);
-    expect(isMetaOption("Yes")).toBe(false);
-  });
-});
-
-describe("extractPromptOptions", () => {
-  it("extracts every numbered option's real label text from a genuine N-option menu", () => {
-    const screen = [
-      "Test permission request again — which one this time?",
-      "❯ 1. Read a file",
-      "    Ask permission to read an arbitrary file, e.g. README.md",
-      "  2. Run a shell command",
-      "    Ask permission to run a harmless shell command, e.g. ls",
-      "  3. Write a file",
-      "    Ask permission to write/create a test file again",
-      "  4. Type something.",
-      "",
-      "  5. Chat about this",
-    ].join("\n");
-    expect(extractPromptOptions(screen)).toEqual([
-      { lineIndex: 1, label: "Read a file", number: "1", isCursor: true },
-      { lineIndex: 3, label: "Run a shell command", number: "2", isCursor: false },
-      { lineIndex: 5, label: "Write a file", number: "3", isCursor: false },
-      { lineIndex: 7, label: "Type something.", number: "4", isCursor: false },
-      { lineIndex: 9, label: "Chat about this", number: "5", isCursor: false },
-    ]);
-  });
-
-  it("extracts the plain unnumbered Yes/No shape by reusing classifyYesNoOptionLine", () => {
-    const screen = "Proceed?\n❯ Yes\n  No\n";
-    expect(extractPromptOptions(screen)).toEqual([
-      { lineIndex: 1, label: "Yes", number: undefined, isCursor: true },
-      { lineIndex: 2, label: "No", number: undefined, isCursor: false },
-    ]);
-  });
-
-  it("ignores plain narration lines with no cursor and no leading number", () => {
-    const screen = "Do you want to proceed?\n❯ 1. Yes\n  2. No\nWrote 1 line to file.txt";
-    expect(extractPromptOptions(screen).map((o) => o.label)).toEqual(["Yes", "No"]);
-  });
-
-  it("anchors to the current prompt, ignoring an earlier resolved prompt's own options", () => {
-    const screen = [
-      "Do you want to create dummy_permission_test.txt?",
-      "> 1. Yes",
-      "  2. No",
-      "",
-      "Do you want to create dummy_permission_test2.txt?",
-      "> 1. Yes",
-      "  2. Yes, allow all edits during this session (shift+tab)",
-      "  3. No",
-    ].join("\n");
-    expect(extractPromptOptions(screen).map((o) => o.label)).toEqual([
-      "Yes",
-      "Yes, allow all edits during this session (shift+tab)",
-      "No",
-    ]);
-  });
-
-  it("skips a numbered option line whose label strips to empty", () => {
-    const screen = "Do you want to proceed?\n❯ 1. Yes\n  2.\n  3. No";
-    expect(extractPromptOptions(screen).map((o) => o.label)).toEqual(["Yes", "No"]);
-  });
-
-  it("does not mistake a decimal number for an option digit", () => {
-    const screen = "Do you want to proceed?\n❯ 1. Yes\n  2. No\n\n1.5 seconds elapsed";
-    expect(extractPromptOptions(screen).map((o) => o.label)).toEqual(["Yes", "No"]);
-  });
-
-  it("stops the option block at narration that merely looks yes/no-shaped, not just when no cursor exists", () => {
-    // "Nothing to commit" and "No files changed" sit right below a real,
-    // resolved-looking Yes/No prompt in the same viewport — neither must be
-    // swept in as an option of that prompt.
-    const screen = [
-      "Do you want to proceed?",
+  describe("cursor-marked yes/no option lines", () => {
+    it.each([
       "❯ 1. Yes",
-      "  2. No",
-      "",
-      "Nothing to commit, working tree clean",
-      "No files changed",
-    ].join("\n");
-    expect(extractPromptOptions(screen).map((o) => o.label)).toEqual(["Yes", "No"]);
-  });
-
-  it("does not pull in an unrelated numbered list printed above the real menu", () => {
-    const screen = [
-      "Here is my plan:",
-      "  1. Refactor the parser",
-      "  2. Add tests",
-      "Which one this time?",
-      "❯ 1. Read a file",
-      "  2. Write a file",
-    ].join("\n");
-    expect(extractPromptOptions(screen).map((o) => o.label)).toEqual(["Read a file", "Write a file"]);
-  });
-
-  it("still excludes an unrelated numbered list even with no separating narration line", () => {
-    // Same shape as above, but with nothing but the two lists back to back —
-    // it's the numbering sequence itself (2 -> 1 breaks the run), not a
-    // convenient boundary line, that must stop the walk.
-    const screen = ["  1. Refactor the parser", "  2. Add tests", "❯ 1. Read a file", "  2. Write a file"].join(
-      "\n",
-    );
-    expect(extractPromptOptions(screen).map((o) => o.label)).toEqual(["Read a file", "Write a file"]);
-  });
-
-  it("excludes narration that looks yes/no-shaped even when directly adjacent to the cursor, no separator needed", () => {
-    const screen = ["No files changed", "❯ Yes", "  No"].join("\n");
-    expect(extractPromptOptions(screen).map((o) => o.label)).toEqual(["Yes", "No"]);
-  });
-
-  it("anchors on the last cursor line that is itself option-shaped, ignoring a stray unrelated cursor below it", () => {
-    // A shell prompt echoed into the pane ("> git log") also matches the
-    // cursor glyph but isn't part of the menu — it must not hijack the
-    // anchor and wipe out the real options.
-    const screen = ["Do you want to proceed?", "❯ 1. Yes", "  2. No", "narration", "> git log"].join("\n");
-    expect(extractPromptOptions(screen).map((o) => o.label)).toEqual(["Yes", "No"]);
-  });
-});
-
-describe("classifyYesNoOptionLine word-boundary guard", () => {
-  it("does not classify narration merely starting with 'no'/'yes' letters as an option", () => {
-    expect(classifyYesNoOptionLine("Nothing to commit, working tree clean")).toBeNull();
-    expect(classifyYesNoOptionLine("Yesterday's log")).toBeNull();
-  });
-
-  it("does not classify plain narration that starts with 'No'/'Yes' as a word but isn't a broaden-scope variant", () => {
-    expect(classifyYesNoOptionLine("No files changed")).toBeNull();
-    expect(classifyYesNoOptionLine("Yes men rarely succeed")).toBeNull();
-  });
-
-  it("still classifies the real broaden-scope and allow-all variants", () => {
-    expect(classifyYesNoOptionLine("Yes, and don't ask again")).toEqual({ kind: "yes", isExact: false });
-    expect(classifyYesNoOptionLine("No, and tell Claude what to do differently")).toEqual({
-      kind: "no",
-      isExact: false,
+      "> 1. Yes",
+      "> 1. Yes, allow all edits during this session (shift+tab)",
+      "❯ 3. No",
+      "❯ 1. Allow",
+      "❯ 2. Deny",
+      "❯ 1. Allow all edits during this session",
+      "❯ 2. Deny, and tell Claude what to do differently",
+      "❯ 1. Yes, and don't ask again",
+      "❯ 2. No, and tell Claude what to do differently",
+    ])("classifies %j as blocked", (line) => {
+      expect(classifyScreen(line)).toBe("blocked");
     });
-    expect(classifyYesNoOptionLine("Allow all edits during this session")).toEqual({
-      kind: "yes",
-      isExact: false,
+
+    it.each([
+      "❯ 3. Type something.",
+      "❯ 4. Chat about this",
+      "❯ 1. Nothing to commit, working tree clean",
+      "❯ 1. Yesterday's log",
+      "❯ 1. No files changed",
+      "❯ 1. Yes men rarely succeed",
+    ])("does not classify %j as blocked", (line) => {
+      expect(classifyScreen(line)).toBe("done");
     });
-  });
-});
 
-describe("currentQuestionLine", () => {
-  it("returns the last non-blank line as the likely question when no anchor phrase is present", () => {
-    const screen = "Some findings dump.\nMore narration.\n\nTwo decisions are yours: pick one.\n\n";
-    expect(currentQuestionLine(screen)).toBe("Two decisions are yours: pick one.");
-  });
-
-  it("scopes to the region after the LAST question anchor, ignoring an earlier resolved prompt's trailing text", () => {
-    const screen = [
-      "Do you want to proceed?",
-      "❯ 1. Yes",
-      "  2. No",
-      "stale answer text left over from that resolved prompt",
-      "",
-      "Do you want to proceed?",
-      "The live follow-up question is this one.",
-    ].join("\n");
-    expect(currentQuestionLine(screen)).toBe("The live follow-up question is this one.");
-  });
-
-  it("returns null when the screen is entirely blank", () => {
-    expect(currentQuestionLine("\n\n   \n")).toBeNull();
-  });
-
-  it("skips a trailing uncursored option list and keybinding footer to find the actual question", () => {
-    const screen = [
-      "Two decisions are yours:",
-      "1. Yes",
-      "2. No",
-      "Tab/arrow keys to navigate · Enter to select · Esc to cancel",
-    ].join("\n");
-    expect(currentQuestionLine(screen)).toBe("Two decisions are yours:");
-  });
-
-  it("skips a cursor-marked option list below the question too, not just an uncursored one", () => {
-    const screen = ["Do you want to proceed?", "❯ 1. Yes", "  2. No"].join("\n");
-    expect(currentQuestionLine(screen)).toBe("Do you want to proceed?");
-  });
-
-  it("returns the anchor line's full text, not clipped to the character offset the anchor phrase starts at", () => {
-    const screen = "● Claude asks: do you want to proceed with the rebase?\n❯ 1. Yes\n  2. No";
-    expect(currentQuestionLine(screen)).toBe("● Claude asks: do you want to proceed with the rebase?");
-  });
-
-  it("accepts a precomputed anchor index and produces the same result as computing it internally", () => {
-    const screen = ["Do you want to proceed?", "❯ 1. Yes", "  2. No"].join("\n");
-    const idx = questionAnchorIndex(screen);
-    expect(currentQuestionLine(screen, idx)).toBe(currentQuestionLine(screen));
-  });
-});
-
-describe("questionAnchorIndex", () => {
-  it("returns the index of the last question anchor phrase, matching lastQuestionAnchorIndex on the lowercased screen", () => {
-    const screen = "Some narration.\nDo You Want To Proceed?\n❯ 1. Yes\n  2. No";
-    expect(questionAnchorIndex(screen)).toBe(screen.toLowerCase().indexOf("do you want to"));
-  });
-
-  it("returns -1 when no anchor phrase is present", () => {
-    expect(questionAnchorIndex("Some findings dump.\nNo anchor here.")).toBe(-1);
-  });
-
-  it("feeding its result into extractPromptOptions/currentQuestionLine matches calling them with no idx at all", () => {
-    const screen = ["Do you want to proceed?", "❯ 1. Yes", "  2. No"].join("\n");
-    const idx = questionAnchorIndex(screen);
-    expect(extractPromptOptions(screen, idx)).toEqual(extractPromptOptions(screen));
-    expect(currentQuestionLine(screen, idx)).toBe(currentQuestionLine(screen));
+    it("does not classify a yes/no option without a cursor as blocked", () => {
+      expect(classifyScreen("  1. Yes\n  2. No")).toBe("done");
+    });
   });
 });

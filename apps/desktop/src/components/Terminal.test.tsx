@@ -454,14 +454,6 @@ describe("Terminal onFirstSubmit prop", () => {
     expect(onFirstSubmit).toHaveBeenCalledTimes(1);
   });
 
-  it("invokes onFirstSubmit when the first turn ends in an object-form blocked event", () => {
-    const onFirstSubmit = vi.fn();
-    render(<Terminal {...baseProps} onFirstSubmit={onFirstSubmit} />);
-    act(() => { h.ptyOpts!.onEvent?.("submitted"); });
-    act(() => { h.ptyOpts!.onEvent?.({ type: "blocked", toolName: "Bash", toolTarget: "ls -la" }); });
-    expect(onFirstSubmit).toHaveBeenCalledTimes(1);
-  });
-
   it("does not invoke onFirstSubmit for 'submitted' alone (no completed turn yet)", () => {
     const onFirstSubmit = vi.fn();
     render(<Terminal {...baseProps} onFirstSubmit={onFirstSubmit} />);
@@ -510,12 +502,6 @@ describe("Terminal re-pins scroll to bottom on 'blocked'", () => {
   it("re-pins the terminal viewport to bottom when a pane enters 'blocked'", () => {
     render(<Terminal {...baseProps} />);
     act(() => { h.ptyOpts!.onEvent?.("blocked"); });
-    expect(h.scrollToBottom).toHaveBeenCalledTimes(1);
-  });
-
-  it("re-pins to bottom for an object-form blocked event too", () => {
-    render(<Terminal {...baseProps} />);
-    act(() => { h.ptyOpts!.onEvent?.({ type: "blocked", toolName: "Bash", toolTarget: "ls -la" }); });
     expect(h.scrollToBottom).toHaveBeenCalledTimes(1);
   });
 
@@ -769,57 +755,6 @@ describe("Terminal fallback renderer indicator (#495)", () => {
     rerender(<Terminal {...baseProps} visible rendererPool={pool} />);
 
     expect(queryByLabelText(/fallback/i)).not.toBeInTheDocument();
-  });
-});
-
-describe("Terminal getVisibleScreen imperative handle", () => {
-  it("joins the visible rows (baseY .. baseY+rows) into newline-separated text", () => {
-    h.getLine.mockImplementation((i: number) => {
-      if (i === 0) return { translateToString: () => "first row", isWrapped: false };
-      if (i === 1) return { translateToString: () => "second row", isWrapped: false };
-      return null;
-    });
-
-    const ref = createRef<TerminalHandle>();
-    render(<Terminal {...baseProps} ref={ref} />);
-
-    const screen = ref.current!.getVisibleScreen();
-    const rows = screen.split("\n");
-    // Mock Terminal.rows = 24, baseY = 0.
-    expect(rows).toHaveLength(24);
-    expect(rows[0]).toBe("first row");
-    expect(rows[1]).toBe("second row");
-    expect(rows.slice(2).every((r) => r === "")).toBe(true);
-  });
-
-  it("reads exactly `rows` lines starting at baseY", () => {
-    const ref = createRef<TerminalHandle>();
-    render(<Terminal {...baseProps} ref={ref} />);
-    h.getLine.mockClear();
-
-    ref.current!.getVisibleScreen();
-
-    const calledIndices = h.getLine.mock.calls.map((c) => c[0]);
-    expect(calledIndices[0]).toBe(0);
-    expect(calledIndices).toContain(23);
-    expect(calledIndices).not.toContain(24);
-  });
-
-  it("returns newline-joined empty rows for a blank buffer", () => {
-    // Default mocked getLine returns null for every row.
-    const ref = createRef<TerminalHandle>();
-    render(<Terminal {...baseProps} ref={ref} />);
-
-    const screen = ref.current!.getVisibleScreen();
-    expect(screen).toBe("\n".repeat(23));
-  });
-
-  it("returns an empty string once the terminal is disposed", () => {
-    const ref = createRef<TerminalHandle>();
-    const { unmount } = render(<Terminal {...baseProps} ref={ref} />);
-    const handle = ref.current!;
-    unmount();
-    expect(handle.getVisibleScreen()).toBe("");
   });
 });
 

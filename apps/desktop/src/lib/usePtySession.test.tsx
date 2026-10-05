@@ -84,8 +84,8 @@ vi.mock("./statusTransport", () => ({
 // Drives the deterministic hook path the same way the app's real single
 // caller (globalStatusListener) does — usePtySession only ever sees the
 // already-correlated result via subscribePaneStatusEvents.
-function dispatchStatusEvent(ptyId: string, event: string, detail: { toolName?: string; toolTarget?: string } = {}) {
-  applyStatusEvent(ptyId, event, detail, { emit: () => {} });
+function dispatchStatusEvent(ptyId: string, event: string) {
+  applyStatusEvent(ptyId, event, {}, { emit: () => {} });
 }
 
 const mockTitle = vi.hoisted(() => ({
@@ -1325,105 +1325,16 @@ describe("usePtySession", () => {
     expect(onEvent).toHaveBeenCalledWith("blocked");
   });
 
-  describe("tool/blocked event correlation", () => {
-    it("merges a preceding 'tool' detail into the next 'blocked' event", async () => {
-      const term = makeFakeTerm();
-      const ref = { current: term };
-      const onEvent = vi.fn();
-      renderHook(() =>
-        usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], onEvent }),
-      );
-      await act(async () => {});
-      act(() => {
-        dispatchStatusEvent("s1", "tool", { toolName: "Bash", toolTarget: "rm -rf /tmp" });
-        dispatchStatusEvent("s1", "blocked");
-      });
-      expect(onEvent).toHaveBeenCalledWith({ type: "blocked", toolName: "Bash", toolTarget: "rm -rf /tmp" });
-      expect(onEvent).not.toHaveBeenCalledWith("blocked");
-    });
-
-    it("does not emit the 'tool' event itself — it only caches detail", async () => {
-      const term = makeFakeTerm();
-      const ref = { current: term };
-      const onEvent = vi.fn();
-      renderHook(() =>
-        usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], onEvent }),
-      );
-      await act(async () => {});
-      act(() => { dispatchStatusEvent("s1", "tool", { toolName: "Bash" }); });
-      expect(onEvent).not.toHaveBeenCalled();
-    });
-
-    it("leaves 'blocked' a plain string when no 'tool' event preceded it", async () => {
-      const term = makeFakeTerm();
-      const ref = { current: term };
-      const onEvent = vi.fn();
-      renderHook(() =>
-        usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], onEvent }),
-      );
-      await act(async () => {});
-      act(() => { dispatchStatusEvent("s1", "blocked"); });
-      expect(onEvent).toHaveBeenCalledWith("blocked");
-    });
-
-    it("clears cached tool detail on 'started', so a later 'blocked' stays plain", async () => {
-      const term = makeFakeTerm();
-      const ref = { current: term };
-      const onEvent = vi.fn();
-      renderHook(() =>
-        usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], onEvent }),
-      );
-      await act(async () => {});
-      act(() => {
-        dispatchStatusEvent("s1", "tool", { toolName: "Bash", toolTarget: "ls" });
-        dispatchStatusEvent("s1", "started");
-        dispatchStatusEvent("s1", "blocked");
-      });
-      expect(onEvent).toHaveBeenCalledWith("started");
-      expect(onEvent).toHaveBeenCalledWith("blocked");
-      expect(onEvent).not.toHaveBeenCalledWith(expect.objectContaining({ type: "blocked" }));
-    });
-
-    it("clears cached tool detail on 'done', so a later 'blocked' stays plain", async () => {
-      vi.useFakeTimers();
-      const term = makeFakeTerm();
-      const ref = { current: term };
-      const onEvent = vi.fn();
-      renderHook(() =>
-        usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], onEvent }),
-      );
-      await act(async () => {});
-      act(() => {
-        dispatchStatusEvent("s1", "tool", { toolName: "Bash", toolTarget: "ls" });
-        dispatchStatusEvent("s1", "done");
-      });
-      // "done" is debounced (statusDoneDebounce.ts) — let it commit before the
-      // next event, otherwise the immediately-following "blocked" would cancel
-      // it (any event invalidates a still-pending "done" for the same pane).
-      act(() => { vi.advanceTimersByTime(DONE_DEBOUNCE_MS); });
-      act(() => { dispatchStatusEvent("s1", "blocked"); });
-      expect(onEvent).toHaveBeenCalledWith("done");
-      expect(onEvent).toHaveBeenCalledWith("blocked");
-      expect(onEvent).not.toHaveBeenCalledWith(expect.objectContaining({ type: "blocked" }));
-      vi.useRealTimers();
-    });
-
-    it("clears the cached detail once consumed, so a second bare 'blocked' does not inherit stale tool data", async () => {
-      const term = makeFakeTerm();
-      const ref = { current: term };
-      const onEvent = vi.fn();
-      renderHook(() =>
-        usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], onEvent }),
-      );
-      await act(async () => {});
-      act(() => {
-        dispatchStatusEvent("s1", "tool", { toolName: "Bash", toolTarget: "ls" });
-        dispatchStatusEvent("s1", "blocked");
-        dispatchStatusEvent("s1", "blocked");
-      });
-      expect(onEvent).toHaveBeenNthCalledWith(1, { type: "blocked", toolName: "Bash", toolTarget: "ls" });
-      expect(onEvent).toHaveBeenNthCalledWith(2, "blocked");
-    });
+  it("does not forward a non-transition status event to onEvent", async () => {
+    const term = makeFakeTerm();
+    const ref = { current: term };
+    const onEvent = vi.fn();
+    renderHook(() =>
+      usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], onEvent }),
+    );
+    await act(async () => {});
+    act(() => { dispatchStatusEvent("s1", "monitor_start"); });
+    expect(onEvent).not.toHaveBeenCalled();
   });
 
   it("does not classify (scrape screen) when deterministic", async () => {

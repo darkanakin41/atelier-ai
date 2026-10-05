@@ -1,17 +1,15 @@
 import type { BackgroundSource, SessionEvent } from "@/lib/sessionStatus";
 import { scheduleDone, cancelPendingDone, __resetDoneDebounce } from "@/lib/statusDoneDebounce";
 
-export type ToolDetail = { toolName?: string; toolTarget?: string };
+export type ToolDetail = { toolTarget?: string };
 
-// Per-ptyId correlation state: the tool call awaiting a "blocked" event, how
-// many dispatched subagents ("subagent_start" from a Task-tool dispatch) or
+// Per-ptyId correlation state: how many dispatched subagents ("subagent_start" from a Task-tool dispatch) or
 // Workflow runs ("workflow_start") are still outstanding, which artifact
 // URLs are currently watched, whether a Monitor watch has been armed since
 // the last turn boundary, whether a ScheduleWakeup is currently armed, and
 // whether a "done" arrived while a subagent was still running and its
 // transition is waiting to be replayed.
 export type PendingState = {
-  pendingTool: ToolDetail | undefined;
   pendingSubagents: number;
   pendingWorkflows: number;
   // A flag, not a count like pendingWorkflows/pendingSubagents: there is no
@@ -44,7 +42,6 @@ export type PendingState = {
 };
 
 const INITIAL_PENDING_STATE: PendingState = Object.freeze({
-  pendingTool: undefined,
   pendingSubagents: 0,
   pendingWorkflows: 0,
   pendingMonitor: false,
@@ -82,27 +79,21 @@ const INITIAL_PENDING_STATE: PendingState = Object.freeze({
 // clears backgroundActivity in the store — whichever the session hits first.
 const TURN_BOUNDARY_EVENTS = new Set(["started", "submitted", "exited"]);
 
-// Status-transition event kinds a SessionEvent consumer (SessionPane's
-// handleEvent, the store's reduceStatus) actually understands. Anything else
+// Status-transition event kinds a SessionEvent consumer (the store's
+// reduceStatus, Terminal's onEvent) actually understands. Anything else
 // arriving over the status-event channel — e.g. "subagent_start"/
 // "subagent_done" (see status_hook_relay.rs/status_integration.rs), metadata
 // markers rather than status transitions — must not be forwarded as a
-// SessionEvent, or a consumer's fallback branch (SessionPane's `else` clears
-// the pending permission-prompt tool) fires on an event it was never meant to
-// see.
+// SessionEvent.
 const KNOWN_SESSION_EVENTS = new Set(["started", "blocked", "done", "submitted", "focused", "exited"]);
 
-// Correlates three things the raw status-event stream can't express on its
+// Correlates two things the raw status-event stream can't express on its
 // own, all keyed off the same per-ptyId state so they can't diverge:
 //
-// 1. the hook relay's "tool" event (fired for every tool call, not just ones
-//    needing permission — see status_hook_relay.rs) with the next "blocked"
-//    event, so a permission prompt's detail is attached without treating
-//    "tool" as a status transition on its own;
-// 2. "subagent_start"/"subagent_done" (a Task-tool dispatch and its
+// 1. "subagent_start"/"subagent_done" (a Task-tool dispatch and its
 //    SubagentStop — see status_integration.rs) into a pending-subagent
 //    count, since neither is a status transition either;
-// 3. a "done" that arrives while pendingSubagents > 0 — the root turn ended
+// 2. a "done" that arrives while pendingSubagents > 0 — the root turn ended
 //    but a dispatched subagent is still running, so the transition is
 //    deferred (mirrors reduceStatus's existing done-while-blocked guard,
 //    one layer up) and replayed once the last "subagent_done" brings the
@@ -118,9 +109,6 @@ export function correlateStatusEvent(
 ): { sessionEvent: SessionEvent | undefined; nextState: PendingState } {
   if (TURN_BOUNDARY_EVENTS.has(event)) {
     return { sessionEvent: event as SessionEvent, nextState: { ...INITIAL_PENDING_STATE } };
-  }
-  if (event === "tool") {
-    return { sessionEvent: undefined, nextState: { ...state, pendingTool: detail } };
   }
   if (event === "subagent_start") {
     return { sessionEvent: undefined, nextState: { ...state, pendingSubagents: state.pendingSubagents + 1 } };
@@ -177,23 +165,13 @@ export function correlateStatusEvent(
   if (event === "scheduled_off") {
     return { sessionEvent: undefined, nextState: { ...state, pendingScheduled: false } };
   }
-  if (event === "blocked" && (state.pendingTool?.toolName || state.pendingTool?.toolTarget)) {
-    return {
-      sessionEvent: { type: "blocked", ...state.pendingTool },
-      nextState: { ...state, pendingTool: undefined },
-    };
-  }
   if (event === "done" && state.pendingSubagents > 0) {
-    return { sessionEvent: undefined, nextState: { ...state, pendingTool: undefined, doneDeferred: true } };
+    return { sessionEvent: undefined, nextState: { ...state, doneDeferred: true } };
   }
-  // "started"/"submitted" are handled above (TURN_BOUNDARY_EVENTS), so the
-  // only pendingTool-clearing case left here is a "done" that committed
-  // immediately (no subagent was pending).
-  const pendingTool = event === "done" ? undefined : state.pendingTool;
   if (!KNOWN_SESSION_EVENTS.has(event)) {
-    return { sessionEvent: undefined, nextState: { ...state, pendingTool } };
+    return { sessionEvent: undefined, nextState: state };
   }
-  return { sessionEvent: event as SessionEvent, nextState: { ...state, pendingTool } };
+  return { sessionEvent: event as SessionEvent, nextState: state };
 }
 
 // A given ptyId's correlation state is one fact, not several — mutated in
@@ -204,14 +182,14 @@ export function correlateStatusEvent(
 // calling correlateStatusEvent against this same mutable state for the same
 // raw event would corrupt it: the second call would see state the first
 // already consumed and silently produce a different (usually empty) result —
-// benign for a plain "tool"/"blocked" re-read, but for the subagent-deferred
+// benign for a plain "blocked" re-read, but for the subagent-deferred
 // "done" replay it means the second call sees pendingSubagents already back
 // at zero and doneDeferred already cleared, so it never reschedules what the
 // first call's processing effectively requires. Single-owner mutation is
 // what makes the debounce safe.
 const pendingStateByPtyId = new Map<string, PendingState>();
 
-// Pane-local UI (PermissionGate detail, onFirstSubmit) needs the same
+// Pane-local UI (onFirstSubmit, scroll-on-blocked) needs the same
 // correlated SessionEvent the store gets, without re-running correlation
 // itself (see the note on pendingStateByPtyId above). usePtySession
 // subscribes here instead of calling applyStatusEvent directly.
@@ -294,7 +272,6 @@ export function applyStatusEvent(
   const currentState = pendingStateByPtyId.get(ptyId) ?? INITIAL_PENDING_STATE;
   const { sessionEvent, nextState } = correlateStatusEvent(event, detail, currentState);
   if (
-    nextState.pendingTool ||
     nextState.pendingSubagents > 0 ||
     nextState.pendingWorkflows > 0 ||
     nextState.pendingMonitor ||
@@ -316,8 +293,8 @@ export function applyStatusEvent(
   );
   fireIfToggled(currentState.pendingScheduled, nextState.pendingScheduled, (present) => onScheduledChange?.(present));
 
-  // A metadata-only event that correlates to no transition (e.g. "tool", or
-  // an unmatched "subagent_done" — status_integration.rs documents this as
+  // A metadata-only event that correlates to no transition (e.g. an
+  // unmatched "subagent_done" — status_integration.rs documents this as
   // expected on remote hosts, where "subagent_start" never installs) is NOT
   // evidence a still-pending "done" should be distrusted; if anything an
   // unmatched subagent_done is evidence the opposite. Only cancel once

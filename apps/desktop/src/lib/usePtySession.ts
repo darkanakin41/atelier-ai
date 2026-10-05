@@ -435,7 +435,7 @@ export function usePtySession(
       }
 
       if (deterministic) {
-        // Pane-local UI (PermissionGate detail, onFirstSubmit via Terminal's
+        // Pane-local UI (onFirstSubmit and scroll-on-blocked via Terminal's
         // onEvent) needs the same correlated SessionEvent the store gets —
         // subscribed here rather than independently re-processing the raw
         // status-event stream, since correlation is single-owner (see
@@ -443,17 +443,15 @@ export function usePtySession(
         // app-lifetime globalStatusListener is the sole caller of
         // applyStatusEvent, and fans the result out to any registered pane
         // listener, so this pane and the store can't observe diverging
-        // answers to "is a tool call currently pending for this session".
+        // correlation state for this session.
         unStatus = subscribePaneStatusEvents(ptySessionId, (sessionEvent) => {
-          const kind = typeof sessionEvent === "string" ? sessionEvent : sessionEvent.type;
-          if (kind === "done") {
+          if (sessionEvent === "done") {
             // A hook "done" can commit after the classify path has already
             // locally observed a permission prompt still on screen (the
             // hook and classify debounce windows aren't synchronized) —
             // deliver it to the store (reduceStatus's own done-while-
-            // blocked guard protects that side) but not to this pane, or
-            // SessionPane's fallback branch clears the prompt's tool detail
-            // out from under a form the user is still looking at.
+            // blocked guard protects that side) but not to this pane, whose
+            // own view still shows the prompt on screen.
             if (lastEmitted === "blocked") return;
             // Still resync lastEmitted so reclassifyBackstop's next tick
             // correctly sees "not working" (see its "working" corroboration
@@ -468,8 +466,8 @@ export function usePtySession(
             // just classify-cancels-hook.
             cancelPendingDone(classifyDoneKey);
             pendingBlockedExitDone = false;
-            if (kind === "started") lastEmitted = "working";
-            else if (kind === "blocked") lastEmitted = "blocked";
+            if (sessionEvent === "started") lastEmitted = "working";
+            else if (sessionEvent === "blocked") lastEmitted = "blocked";
           }
           options.onEvent?.(sessionEvent);
         });

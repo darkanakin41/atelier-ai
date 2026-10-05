@@ -56,9 +56,6 @@ const SIZE_SENSITIVE_KINDS = new Set<Session["kind"]>(["agent", "terminal"]);
 export type TerminalHandle = {
   exportBuffer: () => string;
   focus: () => void;
-  /** The currently visible rows only (not the full scrollback) — used to read
-   * a blocked pane's rendered prompt shape, e.g. for PermissionGate. */
-  getVisibleScreen: () => string;
   /** Inserts text at the cursor as if typed, without submitting — used for
    * e.g. dropping a file path from FileExplorer into the PTY input. */
   insertText: (text: string) => void;
@@ -162,17 +159,6 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       return lines.join("\n");
     },
     focus: () => { xtermRef.current?.focus(); },
-    getVisibleScreen: () => {
-      const term = xtermRef.current;
-      if (!term) return "";
-      const buf = term.buffer.active;
-      const start = buf.baseY;
-      const lines: string[] = [];
-      for (let i = start; i < start + term.rows; i++) {
-        lines.push(buf.getLine(i)?.translateToString(true) ?? "");
-      }
-      return lines.join("\n");
-    },
     insertText,
   }), [insertText]);
 
@@ -538,11 +524,10 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       onExit?.(code, Date.now() - startedAtRef.current);
     },
     onEvent: (event) => {
-      const type = typeof event === "object" ? event.type : event;
-      if (type === "submitted") {
+      if (event === "submitted") {
         turnPendingRef.current = true;
       } else if (
-        (type === "done" || type === "blocked") &&
+        (event === "done" || event === "blocked") &&
         turnPendingRef.current &&
         !firstSubmitFiredRef.current
       ) {
@@ -555,10 +540,10 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       // transition INTO blocked only — the hook path below isn't deduped
       // against repeats, and re-pinning on every repeat would yank a reading
       // human back down mid-read while the pane just sits there blocked.
-      if (type === "blocked" && lastEventTypeRef.current !== "blocked" && !copyRef.current.active) {
+      if (event === "blocked" && lastEventTypeRef.current !== "blocked" && !copyRef.current.active) {
         xtermRef.current?.scrollToBottom();
       }
-      lastEventTypeRef.current = type;
+      lastEventTypeRef.current = event;
       onEvent?.(event);
     },
     onTitle,

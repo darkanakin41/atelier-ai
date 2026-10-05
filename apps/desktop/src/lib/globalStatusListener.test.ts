@@ -27,7 +27,7 @@ vi.mock("@/store/workspaces", () => ({
 const { useGlobalStatusListener } = await import("./globalStatusListener");
 
 describe("useGlobalStatusListener", () => {
-  let statusHandler: (e: { payload: { id: string; event: string; toolName?: string; toolTarget?: string } }) => void;
+  let statusHandler: (e: { payload: { id: string; event: string; toolTarget?: string } }) => void;
 
   beforeEach(() => {
     eventApi.listen.mockReset();
@@ -78,19 +78,19 @@ describe("useGlobalStatusListener", () => {
     expect(mockApplySessionEvent).toHaveBeenCalledWith("ws-1", "sess-1", "blocked");
   });
 
-  it("passes toolName/toolTarget through to applyStatusEvent", async () => {
+  it("passes toolTarget through to applyStatusEvent", async () => {
     mockApplyStatusEvent.mockImplementation(() => {});
     mockFindLeafByPtyId.mockReturnValue(undefined);
 
     renderHook(() => useGlobalStatusListener());
     await Promise.resolve();
 
-    statusHandler({ payload: { id: "pty-1", event: "tool", toolName: "Edit", toolTarget: "foo.rs" } });
+    statusHandler({ payload: { id: "pty-1", event: "watch_start", toolTarget: "https://claude.ai/a" } });
 
     expect(mockApplyStatusEvent).toHaveBeenCalledWith(
       "pty-1",
-      "tool",
-      { toolName: "Edit", toolTarget: "foo.rs" },
+      "watch_start",
+      { toolTarget: "https://claude.ai/a" },
       { emit: expect.any(Function), onBackgroundActivity: expect.any(Function), onScheduledChange: expect.any(Function) },
     );
   });

@@ -8,14 +8,16 @@ const CLAUDE_HOOKS: JsonHookConfig = JsonHookConfig {
         ManagedEvent { source_event: "UserPromptSubmit", mapped: "started", matcher: None, captures_tool_data: false },
         ManagedEvent { source_event: "Stop", mapped: "done", matcher: None, captures_tool_data: false },
         ManagedEvent { source_event: "Notification", mapped: "blocked", matcher: Some("permission_prompt"), captures_tool_data: false },
-        // Fires for every tool call (not just ones needing permission), so it's
-        // mapped to its own "tool" event rather than "blocked" — the frontend
-        // correlates it with a later "blocked" Notification to know which tool
-        // triggered the prompt (see usePtySession.ts).
-        ManagedEvent { source_event: "PreToolUse", mapped: "tool", matcher: None, captures_tool_data: true },
+        // Fires for every tool call; the relay it runs writes a line only for
+        // the background-activity/schedule dispatches (subagent_start,
+        // workflow_start, monitor_start, watch_start, scheduled_on — see
+        // status_hook_relay.rs's build_status_lines). `mapped` is
+        // informational for a captures_tool_data event: the relay, not a
+        // static blob, decides what gets written.
+        ManagedEvent { source_event: "PreToolUse", mapped: "subagent_start", matcher: None, captures_tool_data: true },
         // Fires when a dispatched Task-tool subagent finishes, giving the
         // status log a count of outstanding subagent activity that
-        // "tool"/"done" alone can't express — the root session's own Stop
+        // "done" alone can't express — the root session's own Stop
         // can fire while a subagent it dispatched is still running. Paired
         // with the "subagent_start" line the PreToolUse relay writes for a
         // Task dispatch (see status_hook_relay.rs), but it's a count, not a

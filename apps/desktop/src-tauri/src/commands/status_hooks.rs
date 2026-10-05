@@ -9,7 +9,7 @@ pub const SENTINEL: &str = "atelier-status-hook";
 
 /// One event this integration manages: `source_event` is the harness's own
 /// hook-event name (e.g. Claude's "Stop"), `mapped` is the SessionEvent
-/// string written to the status file ("started"/"done"/"blocked"/"tool"/
+/// string written to the status file ("started"/"done"/"blocked"/
 /// "subagent_start"/"subagent_done"), `matcher` narrows the hook to a
 /// specific notification subtype when the
 /// harness supports it (e.g. Claude's "permission_prompt"). `captures_tool_data`
@@ -254,7 +254,7 @@ mod tests {
             ManagedEvent { source_event: "UserPromptSubmit", mapped: "started", matcher: None, captures_tool_data: false },
             ManagedEvent { source_event: "Stop", mapped: "done", matcher: None, captures_tool_data: false },
             ManagedEvent { source_event: "Notification", mapped: "blocked", matcher: Some("permission_prompt"), captures_tool_data: false },
-            ManagedEvent { source_event: "PreToolUse", mapped: "tool", matcher: None, captures_tool_data: true },
+            ManagedEvent { source_event: "PreToolUse", mapped: "subagent_start", matcher: None, captures_tool_data: true },
         ],
     };
 
