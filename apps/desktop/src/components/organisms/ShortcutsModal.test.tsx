@@ -27,7 +27,7 @@ describe("ShortcutsModal", () => {
       "Copy selection",
       "Paste text",
       "Increase terminal font size",
-      "Decrease terminal font size",
+      "Decrease terminal font size (replaces readline undo)",
       "Reset terminal font size",
       "Open link",
     ]) {

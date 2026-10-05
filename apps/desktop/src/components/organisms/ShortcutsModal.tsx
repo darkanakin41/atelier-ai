@@ -54,7 +54,7 @@ const GROUPS: Group[] = [
       { keys: ["Ctrl", "V"], description: "Paste (an image-only clipboard is sent to the agent — experimental)" },
       { keys: ["Ctrl", "Shift", "V"], description: "Paste text" },
       { keys: ["Ctrl", "="], description: "Increase terminal font size" },
-      { keys: ["Ctrl", "-"], description: "Decrease terminal font size" },
+      { keys: ["Ctrl", "-"], description: "Decrease terminal font size (replaces readline undo)" },
       { keys: ["Ctrl", "0"], description: "Reset terminal font size" },
       { keys: ["Ctrl", "Click"], description: "Open link" },
       { keys: ["Ctrl", "Shift", "Space"], description: "Enter copy mode" },

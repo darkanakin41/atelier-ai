@@ -4,8 +4,8 @@ import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import { DEFAULT_SEARCH_TOGGLES } from "@/lib/terminalSearch";
 import { TerminalSearchBar } from "./TerminalSearchBar";
 
-function setup(over: Partial<Parameters<typeof TerminalSearchBar>[0]> = {}) {
-  const props = {
+function baseProps(over: Partial<Parameters<typeof TerminalSearchBar>[0]> = {}) {
+  return {
     query: "foo",
     onQueryChange: vi.fn(),
     status: "1 / 3",
@@ -17,6 +17,10 @@ function setup(over: Partial<Parameters<typeof TerminalSearchBar>[0]> = {}) {
     onClose: vi.fn(),
     ...over,
   };
+}
+
+function setup(over: Partial<Parameters<typeof TerminalSearchBar>[0]> = {}) {
+  const props = baseProps(over);
   render(<TerminalSearchBar {...props} />);
   return props;
 }
@@ -30,6 +34,18 @@ describe("TerminalSearchBar", () => {
     fireEvent.change(input, { target: { value: "bar" } });
 
     expect(props.onQueryChange).toHaveBeenCalledWith("bar");
+  });
+
+  it("re-focuses the input when focusRequest changes", () => {
+    const props = baseProps({ focusRequest: 1 });
+    const { rerender } = render(<TerminalSearchBar {...props} />);
+    const input = screen.getByRole("textbox", { name: "Search terminal" });
+    input.blur();
+    expect(input).not.toHaveFocus();
+
+    rerender(<TerminalSearchBar {...props} focusRequest={2} />);
+
+    expect(input).toHaveFocus();
   });
 
   it("renders the status text", () => {

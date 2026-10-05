@@ -203,7 +203,9 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
   const [searchToggles, setSearchToggles] = useState<SearchToggles>(DEFAULT_SEARCH_TOGGLES);
   const [searchResults, setSearchResults] = useState<SearchResults | null>(null);
   const [hasSelection, setHasSelection] = useState(false);
-  const [hoveredLink, setHoveredLink] = useState<{ url: string; x: number; y: number } | null>(null);
+  const [hoveredLink, setHoveredLink] = useState<{ url: string; x: number; y: number; width: number } | null>(null);
+  const [searchFocusRequest, setSearchFocusRequest] = useState(0);
+  const keepSearchFocusRef = useRef(false);
   const searchOpenRef = useRef(false);
   const onShortcutRef = useRef(onShortcut);
 
@@ -222,6 +224,11 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     setSearchResults(null);
     searchRef.current?.clearDecorations();
     xtermRef.current?.focus();
+  }, []);
+
+  const openSearch = useCallback(() => {
+    setSearchOpen(true);
+    setSearchFocusRequest((n) => n + 1);
   }, []);
 
   const findNext = useCallback(() => {
@@ -292,7 +299,12 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
           },
           hover: (event: MouseEvent) => {
             const rect = containerRef.current?.getBoundingClientRect();
-            setHoveredLink({ url: text, x: event.clientX - (rect?.left ?? 0), y: event.clientY - (rect?.top ?? 0) });
+            setHoveredLink({
+              url: text,
+              x: event.clientX - (rect?.left ?? 0),
+              y: event.clientY - (rect?.top ?? 0),
+              width: rect?.width ?? 0,
+            });
           },
           leave: () => setHoveredLink(null),
         }));
@@ -450,9 +462,10 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       }
       // preventDefault stops the browser's own paste event from pasting the
       // text a second time.
-      if (isPasteShortcut(e) || isTextPasteShortcut(e)) {
+      const imagePaste = isPasteShortcut(e);
+      if (imagePaste || isTextPasteShortcut(e)) {
         e.preventDefault();
-        void pasteClipboard(term, { allowImage: isPasteShortcut(e) });
+        void pasteClipboard(term, { allowImage: imagePaste });
         return false;
       }
       const zoom = fontZoomAction(e);
@@ -464,7 +477,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       }
       if (e.ctrlKey && e.key === "f") {
         e.preventDefault();
-        setSearchOpen(true);
+        openSearch();
         return false;
       }
       if (e.key === "Escape") {
@@ -671,7 +684,15 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       },
     },
     { label: "Select all", icon: TextSelect, onClick: () => xtermRef.current?.selectAll() },
-    { label: "Search", icon: Search, shortcut: "Ctrl+F", onClick: () => setSearchOpen(true) },
+    {
+      label: "Search",
+      icon: Search,
+      shortcut: "Ctrl+F",
+      onClick: () => {
+        keepSearchFocusRef.current = true;
+        openSearch();
+      },
+    },
     { label: "Clear", icon: Eraser, onClick: () => xtermRef.current?.clear() },
   ];
 
@@ -689,7 +710,19 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
           own hidden textarea handles all real keyboard interaction once focused,
           so no separate onKeyDown is needed here. jsx-a11y doesn't recognize
           "application" as an interactive role. */}
-      <RowContextMenu actions={contextMenuActions}>
+      {/* The open menu traps focus, so the find bar's mount-time focus bounces
+          back to the menu item; then, once the exit animation ends, Radix
+          restores focus to the trigger (xterm's textarea). Re-focus the input
+          only after that, in place of the restore. */}
+      <RowContextMenu
+        actions={contextMenuActions}
+        onCloseAutoFocus={(e) => {
+          if (!keepSearchFocusRef.current) return;
+          keepSearchFocusRef.current = false;
+          e.preventDefault();
+          setSearchFocusRequest((n) => n + 1);
+        }}
+      >
         {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/click-events-have-key-events */}
         <div
           ref={containerRef}
@@ -713,7 +746,12 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
         <div
           role="tooltip"
           className="pointer-events-none absolute z-30 flex max-w-[80%] flex-col rounded-md bg-popover px-2 py-1 font-mono text-micro text-popover-foreground shadow-[var(--elevation-2)]"
-          style={{ left: hoveredLink.x, top: hoveredLink.y + 16 }}
+          style={{
+            top: hoveredLink.y + 16,
+            ...(hoveredLink.x > hoveredLink.width / 2
+              ? { right: hoveredLink.width - hoveredLink.x }
+              : { left: hoveredLink.x }),
+          }}
         >
           <span className="truncate">{hoveredLink.url}</span>
           <span className="text-subtle-foreground">{linkOpenHint(IS_MAC)}</span>
@@ -765,6 +803,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
           onNext={findNext}
           onPrev={findPrev}
           onClose={closeSearch}
+          focusRequest={searchFocusRequest}
         />
       )}
     </div>

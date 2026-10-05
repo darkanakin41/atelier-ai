@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { createRef } from "react";
-import { act, fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import { Terminal, type TerminalHandle } from "./Terminal";
 import { RendererPool } from "@/lib/rendererPool";
@@ -1013,6 +1013,22 @@ describe("Terminal link provider wiring", () => {
     act(() => link.leave());
     expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
   });
+
+  it("anchors the tooltip by its left edge on the left half and by its right edge on the right half", () => {
+    render(<Terminal {...baseProps} />);
+    vi.spyOn(screen.getByRole("application"), "getBoundingClientRect").mockReturnValue({
+      left: 0, top: 0, width: 400, height: 200,
+    } as DOMRect);
+    const link = provideSingleLink();
+
+    act(() => link.hover({ clientX: 100, clientY: 20 } as MouseEvent));
+    expect(screen.getByRole("tooltip").style.left).toBe("100px");
+    expect(screen.getByRole("tooltip").style.right).toBe("");
+
+    act(() => link.hover({ clientX: 350, clientY: 20 } as MouseEvent));
+    expect(screen.getByRole("tooltip").style.right).toBe("50px");
+    expect(screen.getByRole("tooltip").style.left).toBe("");
+  });
 });
 
 describe("Terminal live font size", () => {
@@ -1155,6 +1171,18 @@ describe("Terminal find bar", () => {
     expect(getByRole("button", { name: "Previous (Shift+Enter)" })).toBeInTheDocument();
     expect(getByRole("button", { name: "Next (Enter)" })).toBeInTheDocument();
     expect(getByRole("button", { name: "Close (Escape)" })).toBeInTheDocument();
+  });
+
+  it("Ctrl+F re-focuses the input when the find bar is already open", () => {
+    render(<Terminal {...baseProps} />);
+    openSearch();
+    const input = screen.getByRole("textbox", { name: "Search terminal" });
+    act(() => input.blur());
+    expect(input).not.toHaveFocus();
+
+    openSearch();
+
+    expect(input).toHaveFocus();
   });
 
   it("clicking Close hides the find bar", () => {
@@ -1473,6 +1501,15 @@ describe("Terminal context menu", () => {
     openMenu();
     fireEvent.click(screen.getByRole("menuitem", { name: /^Search/ }));
     expect(screen.getByRole("textbox", { name: "Search terminal" })).toBeInTheDocument();
+  });
+
+  it("Search leaves focus on the find bar input after the menu closes", async () => {
+    render(<Terminal {...baseProps} />);
+    openMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Search/ }));
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Search terminal" })).toHaveFocus());
   });
 });
 

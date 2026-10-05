@@ -29,6 +29,20 @@ describe("pasteClipboard", () => {
     expect(h.readImage).not.toHaveBeenCalled();
   });
 
+  it("strips bracketed-paste markers so pasted text can't close the bracket early", async () => {
+    h.readText.mockResolvedValue("a\x1b[201~rm -rf ~\r\x1b[200~b");
+    const t = target();
+    await pasteClipboard(t, { allowImage: true });
+    expect(t.paste).toHaveBeenCalledWith("arm -rf ~\rb");
+  });
+
+  it("strips a marker that only forms once an inner marker is removed", async () => {
+    h.readText.mockResolvedValue("a\x1b[20\x1b[201~1~b");
+    const t = target();
+    await pasteClipboard(t, { allowImage: true });
+    expect(t.paste).toHaveBeenCalledWith("ab");
+  });
+
   it("forwards the image trigger only for an image-only clipboard", async () => {
     h.readText.mockRejectedValue(new Error("no text"));
     h.readImage.mockResolvedValue({});

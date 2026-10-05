@@ -13,6 +13,8 @@ type Props = {
   onNext: () => void;
   onPrev: () => void;
   onClose: () => void;
+  /** Bump to re-focus the input while the bar is already open. */
+  focusRequest?: number;
 };
 
 const TOGGLES = [
@@ -31,12 +33,13 @@ export function TerminalSearchBar({
   onNext,
   onPrev,
   onClose,
+  focusRequest,
 }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     inputRef.current?.focus();
-  }, []);
+  }, [focusRequest]);
 
   return (
     <div

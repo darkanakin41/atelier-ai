@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
 import { FileText, Copy } from "lucide-react";
 import { RowContextMenu } from "./RowContextMenu";
@@ -67,6 +67,19 @@ describe("RowContextMenu", () => {
     fireEvent.click(screen.getByText("Copy path"));
     expect(onCopy).toHaveBeenCalledTimes(1);
     expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it("passes onCloseAutoFocus through to the menu when it closes", async () => {
+    const onCloseAutoFocus = vi.fn();
+    render(
+      <RowContextMenu actions={[{ label: "Open file", icon: FileText, onClick: vi.fn() }]} onCloseAutoFocus={onCloseAutoFocus}>
+        <button type="button">row</button>
+      </RowContextMenu>,
+    );
+    fireEvent.contextMenu(screen.getByRole("button", { name: "row" }));
+    fireEvent.click(await screen.findByText("Open file"));
+
+    await waitFor(() => expect(onCloseAutoFocus).toHaveBeenCalledTimes(1));
   });
 
   it("still renders the row's own click behavior when no actions are provided", () => {
