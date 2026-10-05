@@ -228,7 +228,7 @@ export function SshHostDialog({ open, onOpenChange, host }: Props) {
               </p>
             </div>
           )}
-          {testError && <p className="font-mono text-micro text-destructive">{testError}</p>}
+          {fieldError(testError)}
 
           <div className="flex items-start justify-end gap-2">
             <ButtonWithReason
