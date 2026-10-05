@@ -36,6 +36,12 @@ fn strip_free_text(mut event: sentry::protocol::Event<'static>) -> Option<sentry
     Some(event)
 }
 
+// The removed chat pane mode persisted its history to this tauri-plugin-store
+// file (resolved against the app data dir); nothing reads it any more.
+fn remove_orphaned_chat_store(app_data_dir: &std::path::Path) {
+    let _ = std::fs::remove_file(app_data_dir.join("chat-messages.json"));
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // A re-invocation of this same binary as a hook subprocess (see
@@ -89,11 +95,9 @@ pub fn run() {
             }
 
             app.manage(commands::pty::PtyMap::default());
-            app.manage(commands::chat::ChatMap::default());
-            // Once, here, before any chat_start this run could have created
-            // a live one — see sweep_stale_debug_logs' own doc comment for
-            // why a per-turn sweep is the wrong design for this.
-            commands::chat_debug_log::sweep_stale_debug_logs_on_startup();
+            if let Ok(dir) = app.path().app_data_dir() {
+                remove_orphaned_chat_store(&dir);
+            }
             app.manage(commands::process_tree::SharedSystem::default());
             app.manage(commands::watcher::WatcherMap::default());
             app.manage(commands::file_watch::FileWatcherMap::default());
@@ -180,9 +184,6 @@ pub fn run() {
             commands::pty::pty_write,
             commands::pty::pty_resize,
             commands::pty::pty_kill,
-            commands::chat::chat_start,
-            commands::chat::chat_kill,
-            commands::chat::read_session_transcript,
             commands::process_tree::pty_background_children_batch,
             commands::agents::check_agent_binary,
             commands::system::get_hostname,
@@ -396,5 +397,35 @@ mod tests {
         let stripped = strip_free_text(event).expect("before_send should not drop the event");
 
         assert_eq!(stripped.message, Some("io_error".into()));
+    }
+
+    fn temp_app_data_dir(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("atelier-lib-test-{}-{}", tag, std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn remove_orphaned_chat_store_deletes_only_the_chat_file() {
+        let dir = temp_app_data_dir("chat-store-present");
+        std::fs::write(dir.join("chat-messages.json"), "{}").unwrap();
+        std::fs::write(dir.join("settings.json"), "{}").unwrap();
+
+        remove_orphaned_chat_store(&dir);
+
+        assert!(!dir.join("chat-messages.json").exists());
+        assert!(dir.join("settings.json").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn remove_orphaned_chat_store_is_a_noop_when_missing() {
+        let dir = temp_app_data_dir("chat-store-missing");
+
+        remove_orphaned_chat_store(&dir);
+
+        assert!(std::fs::read_dir(&dir).unwrap().next().is_none());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -60,8 +60,8 @@ pub fn stop_or_mark_pending<V>(
 /// Remove `id`'s value iff `matches` holds for it — used by a reader thread's
 /// self-reap so a stale (superseded-by-restart) instance's exit doesn't
 /// remove or misattribute exit to a newer, still-live instance. Returns
-/// whether it matched (and was removed). Shared by pty.rs and chat.rs, both
-/// of which key their session map by a monotonic per-instance generation.
+/// whether it matched (and was removed). Used by pty.rs, which keys its
+/// session map by a monotonic per-instance generation.
 pub fn reap_if<V>(sessions: &mut HashMap<String, V>, id: &str, matches: impl FnOnce(&V) -> bool) -> bool {
     let is_match = sessions.get(id).is_some_and(matches);
     if is_match {

@@ -316,7 +316,6 @@ export type State = {
   resetSession: (workspaceId: string, sessionId: string) => void;
   flagSession: (workspaceId: string, sessionId: string, flagged: boolean) => void;
   muteSession: (workspaceId: string, sessionId: string, muted: boolean) => void;
-  setChatTabActive: (workspaceId: string, sessionId: string, active: boolean) => void;
   setHandoffNote: (workspaceId: string, sessionId: string, note: string) => void;
   markClaudeSessionStarted: (workspaceId: string, sessionId: string) => void;
   markAgentSessionStarted: (workspaceId: string, sessionId: string) => void;

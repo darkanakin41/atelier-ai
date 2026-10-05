@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { AGENTS, agentBinaryName, buildChatCommand, buildCommand, buildSshWrapArgs, buildTerminalCommand, remoteBashScript, remoteEnvExports, remotePathArg, resolveLaunchOptions, PWSH_OSC_PROLOGUE, REMOTE_CLEAR_SCREEN } from "./agents";
+import { AGENTS, agentBinaryName, buildCommand, buildSshWrapArgs, buildTerminalCommand, remoteBashScript, remoteEnvExports, remotePathArg, resolveLaunchOptions, PWSH_OSC_PROLOGUE, REMOTE_CLEAR_SCREEN } from "./agents";
 import { decodeRemoteScript } from "@/test/decodeRemoteScript";
 
 // Every local -Command string is prefixed with the OSC marker prologue (see
@@ -39,98 +39,6 @@ describe("agent capabilities", () => {
     expect(AGENTS.codex.capabilities.supportsPlanMode).toBe(false);
   });
 
-  it("only claude supports chat mode", () => {
-    expect(AGENTS.claude.capabilities.supportsChatMode).toBe(true);
-    expect(AGENTS.opencode.capabilities.supportsChatMode).toBe(false);
-    expect(AGENTS.codex.capabilities.supportsChatMode).toBe(false);
-    expect(AGENTS.pi.capabilities.supportsChatMode).toBe(false);
-  });
-});
-
-describe("buildChatCommand", () => {
-  it("wraps claude -p stream-json (with --verbose, required for non-interactive stream-json output) the same way buildCommand wraps the interactive TUI, with the turn's message as a positional prompt", () => {
-    const result = buildChatCommand("claude", "/home/user/project", "what's broken?");
-    expect(result.command).toBe("pwsh.exe");
-    expect(result.args[3]).toBe(
-      'claude -p --output-format stream-json --verbose --permission-mode plan "what\'s broken?"',
-    );
-    expect(result.cwd).toBe("/home/user/project");
-  });
-
-  it("does not include the OSC marker prologue (no screen for a piped subprocess)", () => {
-    const result = buildChatCommand("claude", "/p", "hi");
-    expect(result.args[3]).not.toContain(PWSH_OSC_PROLOGUE);
-    expect(result.args[3]).not.toContain("777;ready");
-  });
-
-  it("passes --session-id on first launch, --resume on a subsequent one — one invocation per turn, same session-id across both", () => {
-    const first = buildChatCommand("claude", "/p", "hi", { id: "abc-123", resume: false });
-    expect(first.args[3]).toBe(
-      'claude -p --output-format stream-json --verbose --permission-mode plan --session-id abc-123 "hi"',
-    );
-    const resumed = buildChatCommand("claude", "/p", "again", { id: "abc-123", resume: true });
-    expect(resumed.args[3]).toBe(
-      'claude -p --output-format stream-json --verbose --permission-mode plan --resume abc-123 "again"',
-    );
-  });
-
-  it("omits session args when none are given", () => {
-    const result = buildChatCommand("claude", "/p", "hi");
-    expect(result.args[3]).toBe('claude -p --output-format stream-json --verbose --permission-mode plan "hi"');
-  });
-
-  it("throws for an agent that doesn't support chat mode, rather than silently building a bad command", () => {
-    expect(() => buildChatCommand("opencode", "/p", "hi")).toThrow(/does not support chat mode/);
-  });
-
-  it("always defaults to --permission-mode plan for safety, independent of the terminal tab's own plan-mode toggle — headless -p has no TTY to prompt for permission against, so an ungated tool call just executes silently otherwise (verified live 2026-09-08: an unconfirmed Bash call actually ran)", () => {
-    const result = buildChatCommand("claude", "/p", "hi", undefined, { planMode: false, model: "opus" });
-    expect(result.args[3]).toBe(
-      'claude -p --output-format stream-json --verbose --permission-mode plan --model opus "hi"',
-    );
-  });
-
-  it("omits launch flags when none are given, but still defaults to plan mode", () => {
-    const result = buildChatCommand("claude", "/p", "hi", undefined, undefined);
-    expect(result.args[3]).toBe('claude -p --output-format stream-json --verbose --permission-mode plan "hi"');
-  });
-
-  it("tolerates the terminal tab's own plan-mode toggle also being on (redundant duplicate flag, harmless — CLI parsers take the last occurrence)", () => {
-    const result = buildChatCommand("claude", "/p", "hi", undefined, { planMode: true });
-    expect(result.args[3]).toBe(
-      'claude -p --output-format stream-json --verbose --permission-mode plan --permission-mode plan "hi"',
-    );
-  });
-
-  it("escalates to --permission-mode acceptEdits (a real mode, not the undocumented no-flag behavior) for an explicitly approved turn", () => {
-    const result = buildChatCommand("claude", "/p", "go ahead", { id: "abc-123", resume: true }, undefined, true);
-    expect(result.args[3]).toBe(
-      'claude -p --output-format stream-json --verbose --permission-mode acceptEdits --resume abc-123 "go ahead"',
-    );
-  });
-
-  it("never escalates all the way to bypassPermissions — the approved turn is an unconstrained fresh invocation, so non-edit tools stay gated", () => {
-    const result = buildChatCommand("claude", "/p", "go ahead", undefined, undefined, true);
-    expect(result.args[3]).not.toContain("bypassPermissions");
-  });
-
-  it("is not sticky — escalate defaults to false/plan mode when omitted", () => {
-    const result = buildChatCommand("claude", "/p", "hi");
-    expect(result.args[3]).toContain("--permission-mode plan");
-    expect(result.args[3]).not.toContain("acceptEdits");
-  });
-
-  it("wraps the line as the agent's final pwsh arg, keeping the leading -NoLogo/-NoProfile/-Command flags", () => {
-    const result = buildChatCommand("claude", "/p", "hi");
-    expect(result.args.slice(0, 3)).toEqual(["-NoLogo", "-NoProfile", "-Command"]);
-  });
-
-  it("escapes the prompt for pwsh double-quoting, the same way buildCommand's local branch does", () => {
-    const chat = buildChatCommand("claude", "/p", 'say "$x" `now`\nplease');
-    expect(chat.args[3]).toContain('"say `"`$x`" ``now`` please"');
-    const local = buildCommand("claude", "/p", undefined, undefined, undefined, 'say "$x" `now`\nplease');
-    expect(local.args[3]).toContain('"say `"`$x`" ``now`` please"');
-  });
 });
 
 describe("agentBinaryName", () => {
