@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, beforeAll } from "vitest";
-import { screen, within, fireEvent, waitFor } from "@testing-library/react";
+import { screen, within, fireEvent, waitFor, act } from "@testing-library/react";
 import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import userEvent from "@testing-library/user-event";
 
@@ -434,6 +434,70 @@ describe("ProjectScreen", () => {
     expect(screen.getByLabelText("NAME")).toBeInTheDocument();
   });
 
+  it("retries the workspace creation from the toast's Retry action and launches it", async () => {
+    mockWorkspacesState.create.mockRejectedValueOnce(new Error("disk full"));
+    const user = userEvent.setup();
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+
+    await user.click(screen.getByText("New workspace"));
+    await user.click(screen.getByText("Launch"));
+    await waitFor(() => expect(toastError).toHaveBeenCalled());
+
+    await act(async () => toastError.mock.calls[0][1].action.onClick());
+
+    await waitFor(() => expect(DEFAULT_PROPS.onLaunchWorkspace).toHaveBeenCalledWith("ws-new"));
+    expect(mockWorkspacesState.create).toHaveBeenCalledTimes(2);
+  });
+
+  it("does nothing on Retry once the new-workspace form was closed", async () => {
+    mockWorkspacesState.create.mockRejectedValueOnce(new Error("disk full"));
+    const user = userEvent.setup();
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+
+    await user.click(screen.getByText("New workspace"));
+    await user.click(screen.getByText("Launch"));
+    await waitFor(() => expect(toastError).toHaveBeenCalled());
+    fireEvent.keyDown(screen.getByLabelText("NAME"), { key: "Escape" });
+
+    await act(async () => toastError.mock.calls[0][1].action.onClick());
+
+    expect(mockWorkspacesState.create).toHaveBeenCalledTimes(1);
+    expect(DEFAULT_PROPS.onLaunchWorkspace).not.toHaveBeenCalled();
+  });
+
+  it("does not overwrite an already-chosen folder and name when the form is closed and reopened", async () => {
+    const user = userEvent.setup();
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+
+    await user.click(screen.getByText("New workspace"));
+    const nameInput = screen.getByLabelText("NAME");
+    await user.clear(nameInput);
+    await user.type(nameInput, "Custom");
+    await user.click(screen.getByText("New workspace"));
+    expect(screen.queryByLabelText("NAME")).not.toBeInTheDocument();
+    await user.click(screen.getByText("New workspace"));
+
+    expect(screen.getByLabelText("NAME")).toHaveValue("Custom");
+    await user.click(screen.getByText("Launch"));
+    await waitFor(() =>
+      expect(mockWorkspacesState.create).toHaveBeenCalledWith(
+        expect.objectContaining({ folder: "/repo/atelier", name: "Custom" }),
+      ),
+    );
+  });
+
+  it("does not prefill the folder or name when the project has several folders", async () => {
+    mockProjectsState.projects = [
+      { id: "p1", name: "Atelier", folders: ["/repo/a", "/repo/b"], defaultAgentId: "claude" },
+    ];
+    const user = userEvent.setup();
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+
+    await user.click(screen.getByText("New workspace"));
+    expect(screen.getByLabelText("NAME")).toHaveValue("");
+    expect(screen.getByRole("combobox", { name: "FOLDER" })).toHaveTextContent("Pick a folder…");
+  });
+
   it("closes the new-workspace form on Escape without leaving the project screen (#352)", async () => {
     const user = userEvent.setup();
     render(<ProjectScreen {...DEFAULT_PROPS} />);
@@ -571,6 +635,24 @@ describe("ProjectScreen", () => {
 
     await user.click(screen.getByRole("button", { name: "Edit host…" }));
     expect(await screen.findByRole("dialog")).toHaveTextContent("Edit host");
+  });
+
+  it("toasts and keeps the folder picker open when adding the remote folder fails", async () => {
+    mockProjectsState.projects = [
+      { id: "p1", name: "Remote", host: "prod", folders: ["/remote/one"], defaultAgentId: "claude" },
+    ];
+    mockProjectsState.addFolder.mockRejectedValueOnce(new Error("disk full"));
+    mockInvoke.mockResolvedValue([]);
+    const user = userEvent.setup();
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+
+    await user.click(screen.getByText("Add folder…"));
+    await user.click(await screen.findByRole("button", { name: "Use this folder" }));
+
+    await waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith("Couldn't add folder", { description: "disk full" }),
+    );
+    expect(screen.getByRole("button", { name: "Use this folder" })).toBeInTheDocument();
   });
 
   it("adds a second folder to an already-remote project without re-persisting its host", async () => {

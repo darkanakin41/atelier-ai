@@ -26,7 +26,7 @@ import { extractDroppedFolderPaths, openFoldersAsWorkspaces, OpenFoldersError } 
 import { WORKSPACE_FILE_FILTER, parseWorkspaceImportFile, describeWorkspaceImport } from "@/lib/workspaceImportFile";
 import { readFileContent } from "@/lib/localFile";
 import { onFormEscape } from "@/lib/onFormEscape";
-import { parseError } from "@/lib/error";
+import { useRetryToast } from "@/lib/useRetryToast";
 import { useConfirm } from "@/lib/useConfirm";
 import { formatRelativeTime } from "@/lib/time";
 import {
@@ -85,6 +85,7 @@ export function Dashboard({ onOpenProject, onOpenFolder, onAddSshHost }: Props) 
   }, [creating]);
   const [name, setName] = useState("");
   const [agentId, setAgentId] = useState<AgentId>(defaultAgentId);
+  const runWithRetryToast = useRetryToast(submit, creating);
 
   const folderDrag = useDragOverlay();
   // Tauri's own native drag-drop API (getCurrentWebview().onDragDropEvent)
@@ -195,17 +196,11 @@ export function Dashboard({ onOpenProject, onOpenFolder, onAddSshHost }: Props) 
 
   async function submit() {
     if (!name.trim()) return;
-    let id: string;
-    try {
-      id = await createProject({ name: name.trim(), defaultAgentId: agentId });
-    } catch (err) {
-      console.error("Couldn't create project", err);
-      toast.error("Couldn't create project", {
-        description: parseError(err),
-        action: { label: "Retry", onClick: () => void submit() },
-      });
-      return;
-    }
+    const id = await runWithRetryToast(
+      () => createProject({ name: name.trim(), defaultAgentId: agentId }),
+      "Couldn't create project",
+    );
+    if (id === undefined) return;
     setCreating(false);
     setName("");
     setAgentId(defaultAgentId);

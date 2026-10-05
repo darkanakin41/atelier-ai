@@ -183,7 +183,7 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
       {isLoading ? (
         <LoadingState label="Loading diff…" />
       ) : hasError ? (
-        <AsyncStatusIndicator status="error" error={error} onRetry={onRefresh} subject="diff" />
+        <AsyncStatusIndicator status="error" error={error} onRetry={onRefresh} retryDisabled={refreshing} subject="diff" />
       ) : list.length === 0 ? (
         <EmptyState title="No changes." className="flex-1" />
       ) : (

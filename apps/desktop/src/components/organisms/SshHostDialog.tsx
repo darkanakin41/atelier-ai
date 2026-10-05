@@ -19,6 +19,10 @@ function toFormValues(host?: RegisteredSshHost): SshHostFormValues {
   };
 }
 
+function fieldError(message: string | undefined) {
+  return message && <p className="font-mono text-micro text-destructive">{message}</p>;
+}
+
 type Props = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -93,7 +97,7 @@ export function SshHostDialog({ open, onOpenChange, host }: Props) {
               ref={aliasInputRef}
               disabled={!!host}
             />
-            {visibleError("alias") && <p className="font-mono text-micro text-destructive">{visibleError("alias")}</p>}
+            {fieldError(visibleError("alias"))}
           </div>
 
           <div className="flex flex-col gap-2">
@@ -108,7 +112,7 @@ export function SshHostDialog({ open, onOpenChange, host }: Props) {
               placeholder="e.g. 10.0.0.1"
               className="font-mono text-xs"
             />
-            {visibleError("hostname") && <p className="font-mono text-micro text-destructive">{visibleError("hostname")}</p>}
+            {fieldError(visibleError("hostname"))}
           </div>
 
           <div className="flex flex-col gap-2">
@@ -137,7 +141,7 @@ export function SshHostDialog({ open, onOpenChange, host }: Props) {
               placeholder="22"
               className="font-mono text-xs"
             />
-            {visibleError("port") && <p className="font-mono text-micro text-destructive">{visibleError("port")}</p>}
+            {fieldError(visibleError("port"))}
           </div>
 
           <Button onClick={() => void submit()} disabled={submitAttempted && !isValid}>

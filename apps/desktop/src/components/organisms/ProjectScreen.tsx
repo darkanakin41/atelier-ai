@@ -38,6 +38,7 @@ import { useEscapeToClose } from "@/lib/useEscapeToClose";
 import { onFormEscape } from "@/lib/onFormEscape";
 import { useRecentHistory } from "@/lib/useRecentHistory";
 import { runWithToast } from "@/lib/runWithToast";
+import { useRetryToast } from "@/lib/useRetryToast";
 import { parseError } from "@/lib/error";
 import { useAsyncList } from "@/lib/useAsyncList";
 import { readGitRepoInfo, type GitRepoInfo, type GitWorktreeInfo } from "@/lib/gitRepoInfo";
@@ -86,6 +87,7 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
   const [envRows, setEnvRows] = useState<EnvRow[]>(() => rowsFromEnv(project?.env));
   const [launchDefaults, setLaunchDefaults] = useState<LaunchOptions>(() => project?.launchDefaults ?? {});
   const [editingRemoteHost, setEditingRemoteHost] = useState(false);
+  const runWithRetryToast = useRetryToast(launchNewWorkspace, creatingWorkspace);
 
   useEffect(() => {
     setEnvRows(rowsFromEnv(project?.env));
@@ -179,8 +181,14 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
   async function commitRemoteFolder(folder: string) {
     // Add the folder before persisting the host choice: if this fails, the
     // project is left untouched instead of stranded as "remote, no folders".
-    await addFolder(proj.id, folder);
-    if (!proj.host && pendingHost) await updateProject(proj.id, { host: pendingHost });
+    try {
+      await addFolder(proj.id, folder);
+      if (!proj.host && pendingHost) await updateProject(proj.id, { host: pendingHost });
+    } catch (e) {
+      console.error("Couldn't add folder", e);
+      toast.error("Couldn't add folder", { description: parseError(e) });
+      return;
+    }
     if (creatingWorkspace) selectNewWorkspaceFolder(folder);
     setAddingFolder(false);
     setPendingHost(undefined);
@@ -245,23 +253,18 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
 
   async function launchNewWorkspace() {
     if (launchDisabledReason) return;
-    let id: string;
-    try {
-      id = await createWorkspace({
-        name: newName.trim(),
-        folder: newFolder,
-        agentId: newAgentId,
-        remoteHost: proj.host,
-        projectId: proj.id,
-      });
-    } catch (e) {
-      console.error("Couldn't create workspace", e);
-      toast.error("Couldn't create workspace", {
-        description: parseError(e),
-        action: { label: "Retry", onClick: () => void launchNewWorkspace() },
-      });
-      return;
-    }
+    const id = await runWithRetryToast(
+      () =>
+        createWorkspace({
+          name: newName.trim(),
+          folder: newFolder,
+          agentId: newAgentId,
+          remoteHost: proj.host,
+          projectId: proj.id,
+        }),
+      "Couldn't create workspace",
+    );
+    if (id === undefined) return;
     setCreatingWorkspace(false);
     setNewFolder("");
     setNewName("");

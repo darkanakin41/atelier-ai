@@ -12,11 +12,12 @@ type Props = {
   // Renders a "Retry" action next to the error message when the caller has
   // one available — omitted (not just no-op) when there's nothing to retry.
   onRetry?: () => void;
+  retryDisabled?: boolean;
   /** What failed to load, e.g. "diff" → "Couldn't load diff — …". */
   subject?: string;
 };
 
-export function AsyncStatusIndicator({ status, error, className, onRetry, subject }: Props) {
+export function AsyncStatusIndicator({ status, error, className, onRetry, retryDisabled, subject }: Props) {
   if (status === "loading") {
     return <LoadingState className={className} />;
   }
@@ -40,7 +41,7 @@ export function AsyncStatusIndicator({ status, error, className, onRetry, subjec
         <TooltipContent>{message ?? ""}</TooltipContent>
       </Tooltip>
       {onRetry && (
-        <Button variant="ghost" size="xs" onClick={onRetry}>
+        <Button variant="ghost" size="xs" onClick={onRetry} disabled={retryDisabled}>
           Retry
         </Button>
       )}

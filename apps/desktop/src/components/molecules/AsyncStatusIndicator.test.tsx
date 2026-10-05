@@ -62,4 +62,9 @@ describe("AsyncStatusIndicator", () => {
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(onRetry).toHaveBeenCalledOnce();
   });
+
+  it("disables the Retry action when retryDisabled is set", () => {
+    render(<AsyncStatusIndicator status="error" error={new Error("boom")} onRetry={vi.fn()} retryDisabled />);
+    expect(screen.getByRole("button", { name: "Retry" })).toBeDisabled();
+  });
 });

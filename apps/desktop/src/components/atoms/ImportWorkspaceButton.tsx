@@ -37,7 +37,7 @@ export function ImportWorkspaceButton({ projectId }: Props) {
       const id = await create({ name, folder, agentId, remoteHost, projectId, env, setup, run });
       openWorkspace(id);
     } catch (err) {
-      console.error("Could not import workspace", err);
+      console.error("Couldn't import workspace", err);
       toast.error("Couldn't import workspace");
     }
   }

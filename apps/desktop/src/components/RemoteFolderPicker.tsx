@@ -151,7 +151,10 @@ export function RemoteFolderPicker({ host, initialPath = "~", onSelect, onEditHo
   }
 
   const dirs = state.status === "idle" ? [] : state.dirs;
-  const errorKind = state.status === "error" ? classifyRemoteLsError(state.message) : null;
+  const listError =
+    state.status === "error"
+      ? { kind: classifyRemoteLsError(state.message), message: state.message, path: state.path }
+      : null;
   const isTransient = state.status === "loading" || state.status === "error";
   const pathSegments = buildPathSegments(browsePath);
   const breadcrumbSegments = pathSegments.map((segment, index) => ({
@@ -228,18 +231,18 @@ export function RemoteFolderPicker({ host, initialPath = "~", onSelect, onEditHo
           </div>
         )}
 
-        {state.status === "error" && (
+        {listError && (
           <div className="sticky top-0 z-10 flex flex-col gap-1 border-b border-border bg-surface-1/95 px-2 py-1.5 font-mono text-micro backdrop-blur-sm">
             <div className="flex items-center gap-2">
               <AlertCircle className="size-3 shrink-0 text-destructive" />
               <TruncatedText
-                value={describeRemoteLsError(errorKind ?? "unreachable", host, state.path)}
+                value={describeRemoteLsError(listError.kind, host, listError.path)}
                 className="flex-1 text-destructive"
               />
               <Button variant="ghost" size="sm" className="h-5 px-1.5 text-micro" onClick={retry}>
                 Retry
               </Button>
-              {onEditHost && errorKind === "unreachable" && (
+              {onEditHost && listError.kind === "unreachable" && (
                 <Button variant="ghost" size="sm" className="h-5 px-1.5 text-micro" onClick={onEditHost}>
                   Edit host…
                 </Button>
@@ -247,7 +250,7 @@ export function RemoteFolderPicker({ host, initialPath = "~", onSelect, onEditHo
             </div>
             <details className="text-subtle-foreground">
               <summary className="cursor-pointer">Details</summary>
-              <TruncatedText value={state.message} className="mt-1" />
+              <TruncatedText value={listError.message} className="mt-1" />
             </details>
           </div>
         )}

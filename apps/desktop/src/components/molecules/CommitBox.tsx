@@ -14,6 +14,9 @@ export function CommitBox({ disabled, onCommit }: Props) {
   const [committing, setCommitting] = useState(false);
 
   const canSubmit = !disabled && !committing && summary.trim().length > 0;
+  let commitDisabledReason: string | null = null;
+  if (disabled) commitDisabledReason = "Stage changes to commit";
+  else if (!committing) commitDisabledReason = "Write a commit summary";
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -55,7 +58,7 @@ export function CommitBox({ disabled, onCommit }: Props) {
         type="submit"
         size="sm"
         disabled={!canSubmit}
-        disabledReason={disabled ? "Stage changes to commit" : committing ? null : "Write a commit summary"}
+        disabledReason={commitDisabledReason}
         containerClassName="items-end"
       >
         {committing ? "Committing…" : "Commit"}
