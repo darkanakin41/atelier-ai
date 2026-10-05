@@ -112,6 +112,7 @@ export const SessionPane = memo(function SessionPane({
   // a single stop while Left/Right arrow keys move within it — the header
   // never becomes 6 separate tab stops competing with the embedded terminal.
   const HEADER_CONTROL_COUNT = 6;
+  const MORE_ACTIONS_INDEX = 5;
   const headerControlRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const [rovingHeaderIndex, setRovingHeaderIndex] = useState(0);
   // Stable per-index setters (rather than a fresh closure per render) so React
@@ -168,6 +169,7 @@ export const SessionPane = memo(function SessionPane({
   const [noteDismissed, setNoteDismissed] = useState(false);
   const noteRequestedRef = useRef(false);
   const noteInteractedOutsideRef = useRef(false);
+  const menuInteractedOutsideRef = useRef(false);
   const [moreTooltipOpen, setMoreTooltipOpen] = useState(false);
   const suppressMoreTooltipRef = useRef(false);
   useEffect(() => setNoteDismissed(false), [session.handoffNote]);
@@ -220,7 +222,7 @@ export const SessionPane = memo(function SessionPane({
   // closes would otherwise pop the button's focus-triggered tooltip.
   const focusMoreActionsQuietly = () => {
     suppressMoreTooltipRef.current = true;
-    headerControlRefs.current[5]?.focus();
+    headerControlRefs.current[MORE_ACTIONS_INDEX]?.focus();
     suppressMoreTooltipRef.current = false;
   };
 
@@ -467,7 +469,7 @@ export const SessionPane = memo(function SessionPane({
                       label="More actions"
                       size="sm"
                       onClick={(e) => e.stopPropagation()}
-                      {...rovingTabProps(5)}
+                      {...rovingTabProps(MORE_ACTIONS_INDEX)}
                     />
                   </DropdownMenuTrigger>
                 </TooltipTrigger>
@@ -479,10 +481,20 @@ export const SessionPane = memo(function SessionPane({
               // The handoff-note popover anchors to the trigger; returning
               // focus there after the menu closes would count as a focus-outside
               // and dismiss the popover the instant it opens.
+              // Mirrors Radix's own guard (which preventDefault disables): the
+              // modal menu blocks outside left-clicks, but a right/ctrl-click
+              // opens another context menu that should keep focus.
+              onInteractOutside={(e) => {
+                const original = e.detail.originalEvent;
+                if ("button" in original && (original.button === 2 || (original.button === 0 && original.ctrlKey))) {
+                  menuInteractedOutsideRef.current = true;
+                }
+              }}
               onCloseAutoFocus={(e) => {
                 e.preventDefault();
-                if (!noteRequestedRef.current) focusMoreActionsQuietly();
+                if (!noteRequestedRef.current && !menuInteractedOutsideRef.current) focusMoreActionsQuietly();
                 noteRequestedRef.current = false;
+                menuInteractedOutsideRef.current = false;
               }}
               className="w-44"
               align="end"

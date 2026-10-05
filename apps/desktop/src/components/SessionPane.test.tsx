@@ -636,11 +636,23 @@ describe("SessionPane overflow menu focus handling", () => {
     const user = userEvent.setup();
     render(<SessionPane {...baseProps} session={makeSession()} />);
     screen.getByRole("button", { name: "More actions" }).focus();
-    await user.keyboard("{Escape}");
     await user.keyboard("{Enter}");
     await user.keyboard("{Escape}");
     expect(screen.getByRole("button", { name: "More actions" })).toHaveFocus();
     expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+  });
+
+  it("leaves focus alone when the menu is dismissed by a right-click outside", async () => {
+    const user = userEvent.setup();
+    render(<SessionPane {...baseProps} session={makeSession()} />);
+    const trigger = screen.getByRole("button", { name: "More actions" });
+    trigger.focus();
+    await user.keyboard("{Enter}");
+    // The modal menu sets pointer-events: none on the body, which user-event
+    // refuses to click through; a real right-click still reaches Radix.
+    fireEvent.pointerDown(document.body, { button: 2 });
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+    expect(trigger).not.toHaveFocus();
   });
 
   it("exports the transcript through a save dialog", async () => {
