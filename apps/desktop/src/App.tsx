@@ -1016,6 +1016,8 @@ function App() {
         onNewAgentSession={withActiveWorkspace((id) => void launchAgentSession(id))}
         onSplitHorizontal={withFocusedSession((wsId, sessionId) => splitPane(wsId, sessionId, "horizontal", "agent"))}
         onSplitVertical={withFocusedSession((wsId, sessionId) => splitPane(wsId, sessionId, "vertical", "agent"))}
+        onSplitHorizontalTerminal={withFocusedSession((wsId, sessionId) => splitPane(wsId, sessionId, "horizontal", "terminal"))}
+        onSplitVerticalTerminal={withFocusedSession((wsId, sessionId) => splitPane(wsId, sessionId, "vertical", "terminal"))}
         onCloseFocusedPane={closeFocusedPaneFromPalette}
         onReorganizeLayout={withActiveWorkspace(reorganizeLayout)}
         canReorganizeLayout={canReorganizeLayout}

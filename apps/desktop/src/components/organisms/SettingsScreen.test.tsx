@@ -77,6 +77,8 @@ function setupSettings(
     defaultAgentId: "claude",
     terminalFontSize,
     terminalTheme,
+    terminalScrollback: 10_000,
+    copyOnSelect: false,
     screenReaderMode,
     notifications: {
       enabled: true,
@@ -156,6 +158,29 @@ describe("SettingsScreen — existing settings", () => {
     renderSettings();
     await user.click(screen.getByLabelText("Terminal screen-reader output"));
     expect(mockUpdate).toHaveBeenCalledWith({ screenReaderMode: false });
+  });
+
+  it("shows the current scrollback and updates it from the select", async () => {
+    const user = userEvent.setup();
+    renderSettings();
+    const trigger = screen.getByLabelText("Scrollback");
+    expect(trigger).toHaveTextContent("10,000 lines");
+
+    await user.click(trigger);
+    await user.click(await screen.findByRole("option", { name: "50,000 lines" }));
+
+    expect(mockUpdate).toHaveBeenCalledWith({ terminalScrollback: 50_000 });
+  });
+
+  it("toggles copy on select", async () => {
+    const user = userEvent.setup();
+    renderSettings();
+    const toggle = screen.getByLabelText("Copy on select");
+    expect(toggle).not.toBeChecked();
+
+    await user.click(toggle);
+
+    expect(mockUpdate).toHaveBeenCalledWith({ copyOnSelect: true });
   });
 
   it("decrease button is disabled at the minimum (10)", () => {
@@ -330,9 +355,9 @@ describe("SettingsScreen — default launch options", () => {
 });
 
 describe("SettingsScreen — general tab scope grouping", () => {
-  it("labels the Appearance, Preview, Launch Options, and Privacy sections as machine-local", () => {
+  it("labels the Appearance, Terminal, Preview, Launch Options, and Privacy sections as machine-local", () => {
     renderSettings();
-    expect(screen.getAllByText("This machine")).toHaveLength(4);
+    expect(screen.getAllByText("This machine")).toHaveLength(5);
   });
 
   it("labels the Workspace Defaults and Usage sections as applying to all workspaces", () => {

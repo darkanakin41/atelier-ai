@@ -72,6 +72,7 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
   const project = useProjects((s) => s.projects.find((p) => p.id === ws.projectId));
   const effectiveEnv = useMemo(() => resolveInheritedEnv(project?.env, ws.env), [project?.env, ws.env]);
   const combinedContext = useMultiRootContext(ws.folder, ws.folders);
+  const agentLabel = AGENTS[ws.agentId]?.label ?? "Agent";
 
   const leaves = useMemo(() => collectLeaves(layout.root), [layout.root]);
 
@@ -93,7 +94,7 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
         {!layout.root ? (
           <div className="flex h-full w-full flex-col items-center justify-center gap-4">
             <p className="font-mono text-xs tracking-widest text-subtle-foreground uppercase">
-              {`Ready. Start Claude Code in ${basename(ws.folder)}.`}
+              {`Ready. Start ${agentLabel} in ${basename(ws.folder)}.`}
             </p>
             <div className="flex items-center gap-2">
               <Button size="sm" onClick={() => void launchAgentSession(wsId)}>
@@ -174,7 +175,6 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
                     // launch-script failures (bad path, ssh auth) — point at
                     // the terminal instead of misnaming the cause (#461).
                     if (session.kind === "agent" && elapsedMs < 10_000) {
-                      const agentLabel = AGENTS[ws.agentId]?.label ?? "Agent";
                       toast.error(`${agentLabel} exited immediately`, {
                         description: isRemoteAgentSession
                           ? "Check the terminal for why — a failed connection, workspace path, or missing remote install can all exit this fast."

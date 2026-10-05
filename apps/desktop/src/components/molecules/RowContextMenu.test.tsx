@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
 import { FileText, Copy } from "lucide-react";
 import { RowContextMenu } from "./RowContextMenu";
@@ -69,6 +69,19 @@ describe("RowContextMenu", () => {
     expect(onOpen).not.toHaveBeenCalled();
   });
 
+  it("passes onCloseAutoFocus through to the menu when it closes", async () => {
+    const onCloseAutoFocus = vi.fn();
+    render(
+      <RowContextMenu actions={[{ label: "Open file", icon: FileText, onClick: vi.fn() }]} onCloseAutoFocus={onCloseAutoFocus}>
+        <button type="button">row</button>
+      </RowContextMenu>,
+    );
+    fireEvent.contextMenu(screen.getByRole("button", { name: "row" }));
+    fireEvent.click(await screen.findByText("Open file"));
+
+    await waitFor(() => expect(onCloseAutoFocus).toHaveBeenCalledTimes(1));
+  });
+
   it("still renders the row's own click behavior when no actions are provided", () => {
     const onSelect = vi.fn();
     render(
@@ -78,5 +91,26 @@ describe("RowContextMenu", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "row" }));
     expect(onSelect).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows an action's shortcut hint and never runs a disabled action", async () => {
+    const onOpen = vi.fn();
+    render(
+      <RowContextMenu
+        actions={[
+          { label: "Copy path", icon: Copy, onClick: vi.fn(), shortcut: "Ctrl+Shift+C" },
+          { label: "Open file", icon: FileText, onClick: onOpen, disabled: true },
+        ]}
+      >
+        <button type="button">row</button>
+      </RowContextMenu>,
+    );
+    fireEvent.contextMenu(screen.getByRole("button", { name: "row" }));
+
+    expect(await screen.findByText("Ctrl+Shift+C")).toBeInTheDocument();
+    const open = screen.getByRole("menuitem", { name: "Open file" });
+    expect(open).toHaveAttribute("data-disabled");
+    fireEvent.click(open);
+    expect(onOpen).not.toHaveBeenCalled();
   });
 });

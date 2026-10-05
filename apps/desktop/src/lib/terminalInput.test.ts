@@ -5,6 +5,11 @@ import {
   FILE_DRAG_MIME,
   isSoftNewline,
   isPasteShortcut,
+  isCopySelectionShortcut,
+  isTextPasteShortcut,
+  fontZoomAction,
+  isLinkActivation,
+  linkOpenHint,
   consumeAppShortcut,
   quotePathForShell,
   extractDroppedFilePath,
@@ -199,5 +204,71 @@ describe("extractDroppedFilePath", () => {
   it("returns null when the marker type is present but carries no data", () => {
     const dt = dataTransfer([FILE_DRAG_MIME], {});
     expect(extractDroppedFilePath(dt)).toBeNull();
+  });
+});
+
+describe("Ctrl+Shift letter shortcuts", () => {
+  const key = (over: Partial<KeyboardEvent>): KeyboardEvent =>
+    ({ key: "C", code: "", shiftKey: true, ctrlKey: true, altKey: false, metaKey: false, ...over }) as KeyboardEvent;
+
+  it("isCopySelectionShortcut matches Ctrl+Shift+C in either case", () => {
+    expect(isCopySelectionShortcut(key({}))).toBe(true);
+    expect(isCopySelectionShortcut(key({ key: "c" }))).toBe(true);
+  });
+
+  it("isCopySelectionShortcut rejects plain Ctrl+C and extra modifiers", () => {
+    expect(isCopySelectionShortcut(key({ shiftKey: false, key: "c" }))).toBe(false);
+    expect(isCopySelectionShortcut(key({ altKey: true }))).toBe(false);
+    expect(isCopySelectionShortcut(key({ metaKey: true }))).toBe(false);
+  });
+
+  it("isTextPasteShortcut matches Ctrl+Shift+V but not Ctrl+V", () => {
+    expect(isTextPasteShortcut(key({ key: "V" }))).toBe(true);
+    expect(isTextPasteShortcut(key({ key: "v", shiftKey: false }))).toBe(false);
+    expect(isTextPasteShortcut(key({ key: "C" }))).toBe(false);
+  });
+});
+
+describe("fontZoomAction", () => {
+  const key = (over: Partial<KeyboardEvent>): KeyboardEvent =>
+    ({ key: "", code: "", shiftKey: false, ctrlKey: true, altKey: false, metaKey: false, ...over }) as KeyboardEvent;
+
+  it("maps Ctrl+= / Ctrl++ / NumpadAdd to in", () => {
+    expect(fontZoomAction(key({ key: "=" }))).toBe("in");
+    expect(fontZoomAction(key({ key: "+", shiftKey: true }))).toBe("in");
+    expect(fontZoomAction(key({ code: "NumpadAdd" }))).toBe("in");
+  });
+
+  it("maps Ctrl+- / NumpadSubtract to out", () => {
+    expect(fontZoomAction(key({ key: "-" }))).toBe("out");
+    expect(fontZoomAction(key({ code: "NumpadSubtract" }))).toBe("out");
+  });
+
+  it("maps Ctrl+0 / Numpad0 to reset, including a Shift-reached 0", () => {
+    expect(fontZoomAction(key({ key: "0" }))).toBe("reset");
+    expect(fontZoomAction(key({ key: "0", shiftKey: true }))).toBe("reset");
+    expect(fontZoomAction(key({ code: "Numpad0" }))).toBe("reset");
+  });
+
+  it("returns null without Ctrl, with Alt/Meta, or for other keys", () => {
+    expect(fontZoomAction(key({ key: "=", ctrlKey: false }))).toBeNull();
+    expect(fontZoomAction(key({ key: "=", altKey: true }))).toBeNull();
+    expect(fontZoomAction(key({ key: "=", metaKey: true }))).toBeNull();
+    expect(fontZoomAction(key({ key: "a" }))).toBeNull();
+  });
+});
+
+describe("link activation", () => {
+  it("requires Ctrl off macOS and Cmd on macOS", () => {
+    expect(isLinkActivation({ ctrlKey: true, metaKey: false }, false)).toBe(true);
+    expect(isLinkActivation({ ctrlKey: false, metaKey: false }, false)).toBe(false);
+    expect(isLinkActivation({ ctrlKey: false, metaKey: true }, false)).toBe(false);
+    expect(isLinkActivation({ ctrlKey: false, metaKey: true }, true)).toBe(true);
+    expect(isLinkActivation({ ctrlKey: true, metaKey: false }, true)).toBe(false);
+  });
+
+  it("names the platform modifier in the hint", () => {
+    expect(linkOpenHint(false)).toBe("Ctrl+click to open");
+    expect(linkOpenHint(true)).toBe("Cmd+click to open");
   });
 });

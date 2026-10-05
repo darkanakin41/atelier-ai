@@ -73,6 +73,8 @@ type Props = {
   onNewAgentSession: () => void;
   onSplitHorizontal: () => void;
   onSplitVertical: () => void;
+  onSplitHorizontalTerminal: () => void;
+  onSplitVerticalTerminal: () => void;
   onCloseFocusedPane: () => void;
   onReorganizeLayout: () => void;
   canReorganizeLayout: boolean;
@@ -137,6 +139,8 @@ export function CommandPalette({
   onNewAgentSession,
   onSplitHorizontal,
   onSplitVertical,
+  onSplitHorizontalTerminal,
+  onSplitVerticalTerminal,
   onCloseFocusedPane,
   onReorganizeLayout,
   canReorganizeLayout,
@@ -560,6 +564,8 @@ export function CommandPalette({
       ? [
           mkAction("split-horizontal", "Split pane right", "Ctrl+Alt+→", SplitSquareHorizontal, onSplitHorizontal),
           mkAction("split-vertical", "Split pane down", "Ctrl+Alt+↓", SplitSquareVertical, onSplitVertical),
+          mkAction("split-horizontal-terminal", "Split pane right as terminal", "", SplitSquareHorizontal, onSplitHorizontalTerminal),
+          mkAction("split-vertical-terminal", "Split pane down as terminal", "", SplitSquareVertical, onSplitVerticalTerminal),
           mkAction("close-pane", "Close focused pane", "", X, onCloseFocusedPane),
         ]
       : []),
