@@ -1,31 +1,8 @@
 import type { Page } from "@playwright/test";
 
-// Minimal fixtures the app's zod schemas (packages/shared) expect from the
-// backend — only the fields the UI actually reads need real values.
-export type MockConnection = {
-  id: string;
-  name: string;
-  provider: "gitlab" | "jira";
-  baseUrl: string;
-};
-
-export type MockTicket = {
-  id: string;
-  key: string;
-  title: string;
-  description?: string;
-  status?: string;
-  url?: string;
-  labels?: string[];
-};
-
 export type TauriMockSeed = {
   /** Path returned by every `plugin:dialog|open` (folder picker) call. */
   folderPath?: string;
-  /** Rows returned by the fake backend's GET /connections. */
-  connections?: MockConnection[];
-  /** Rows returned by the fake backend's POST /tickets/list and /tickets/get. */
-  tickets?: MockTicket[];
 };
 
 /**
@@ -36,7 +13,7 @@ export type TauriMockSeed = {
  * The real `@tauri-apps/api` core.js calls `window.__TAURI_INTERNALS__.invoke`
  * directly; Tauri's native webview normally injects that function before app
  * code runs. This mock reimplements just enough of it — plus the plugin
- * commands the app actually calls (store, dialog, http) — to unblock real
+ * commands the app actually calls (store, dialog) — to unblock real
  * user flows. Everything else (pty_*, write_atelier_file, ensure_status_integration,
  * ...) resolves to a generic `null` unless special-cased below.
  */
@@ -78,57 +55,6 @@ export async function installTauriMock(page: Page, seed: TauriMockSeed = {}): Pr
       const path = storeRidToPath.get(rid);
       return (path && storeDataByPath.get(path)) || new Map();
     }
-
-    // ---- plugin:http — a tiny fake backend, keyed on method + pathname ----
-    const seedConnections = seedArg.connections ?? [];
-    const seedTickets = seedArg.tickets ?? [];
-    const encoder = new TextEncoder();
-    const decoder = new TextDecoder();
-
-    // Ticket.labels/.children are read unconditionally by TicketRow/TicketDetail
-    // (no `?.`), so every fixture needs both present even if the caller only
-    // specified the fields it cares about.
-    function normalizeTicket(t: MockTicket): Record<string, unknown> {
-      return {
-        description: "",
-        status: "open",
-        url: "https://example.test/ticket",
-        labels: [],
-        children: [],
-        ...t,
-      };
-    }
-
-    function backendRoute(
-      method: string,
-      url: string,
-      requestBody: unknown,
-    ): { status: number; body: unknown } {
-      const path = new URL(url).pathname;
-      if (method === "GET" && path === "/health") return { status: 200, body: { status: "ok" } };
-      if (method === "GET" && path === "/workspaces") return { status: 200, body: [] };
-      if (method === "POST" && path === "/workspaces") {
-        const now = new Date().toISOString();
-        return { status: 200, body: { ...(requestBody as object), createdAt: now, updatedAt: now } };
-      }
-      if (method === "PATCH" && path.startsWith("/workspaces/")) {
-        return { status: 200, body: { id: path.split("/")[2], ...(requestBody as object) } };
-      }
-      if (method === "DELETE" && path.startsWith("/workspaces/")) return { status: 204, body: undefined };
-      if (method === "GET" && path === "/connections") return { status: 200, body: seedConnections };
-      if (method === "POST" && path === "/tickets/list") {
-        return { status: 200, body: { tickets: seedTickets.map(normalizeTicket), isLast: true } };
-      }
-      if (method === "POST" && path === "/tickets/get") {
-        const id = (requestBody as { id?: string } | undefined)?.id;
-        const ticket = seedTickets.find((t) => t.id === id);
-        return ticket ? { status: 200, body: normalizeTicket(ticket) } : { status: 404, body: {} };
-      }
-      return { status: 404, body: {} };
-    }
-
-    const httpResponses = new Map<number, { status: number; bytes: Uint8Array; consumed: boolean }>();
-    let httpRidSeq = 1;
 
     function handle(cmd: string, payload: Record<string, unknown>): unknown {
       switch (cmd) {
@@ -186,38 +112,6 @@ export async function installTauriMock(page: Page, seed: TauriMockSeed = {}): Pr
           // instead of chasing the status_watch_* invoke chain this mock
           // doesn't implement.
           throw new Error("status integration unavailable in e2e mock");
-
-        case "plugin:http|fetch": {
-          const cfg = payload.clientConfig as { method: string; url: string; data: number[] | null };
-          const requestBody = cfg.data ? JSON.parse(decoder.decode(new Uint8Array(cfg.data))) : undefined;
-          const { status, body } = backendRoute(cfg.method, cfg.url, requestBody);
-          const rid = httpRidSeq++;
-          httpResponses.set(rid, {
-            status,
-            bytes: body === undefined ? new Uint8Array() : encoder.encode(JSON.stringify(body)),
-            consumed: false,
-          });
-          return rid;
-        }
-        case "plugin:http|fetch_send": {
-          const { rid } = payload as { rid: number };
-          const entry = httpResponses.get(rid);
-          return { status: entry?.status ?? 500, statusText: "", url: "", headers: [], rid };
-        }
-        case "plugin:http|fetch_read_body": {
-          const { rid } = payload as { rid: number };
-          const entry = httpResponses.get(rid);
-          if (!entry) return [1];
-          if (entry.consumed) return [1];
-          entry.consumed = true;
-          // A close-flagged chunk (last byte 1) is dropped unread by the real
-          // reader, so the body bytes go out first with the "more data
-          // follows" flag (0); the next pull() gets an empty closing chunk.
-          return Array.from(entry.bytes).concat([0]);
-        }
-        case "plugin:http|fetch_cancel":
-        case "plugin:http|fetch_cancel_body":
-          return null;
 
         default:
           return null;
