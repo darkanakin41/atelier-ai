@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { costFor, modelColor, modelLabel, tierChartColor, tierFor } from "./modelPricing";
+import { costFor, modelLabel, tierChartColor, tierFor } from "./modelPricing";
 
 const tokens = { inputTokens: 1_000_000, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, messages: 1 };
 
@@ -21,17 +21,6 @@ describe("modelLabel", () => {
   });
   it("passes unknown ids through verbatim", () => {
     expect(modelLabel("mystery-model")).toBe("mystery-model");
-  });
-});
-
-describe("modelColor", () => {
-  it("returns the palette color for a known tier", () => {
-    expect(modelColor("claude-sonnet-4-6")).toBe("#06b6d4");
-    expect(modelColor("claude-opus-4-8")).toBe("#6366f1");
-    expect(modelColor("claude-haiku-4-5-20251001")).toBe("#10b981");
-  });
-  it("returns amber for an unknown model", () => {
-    expect(modelColor("mystery-model")).toBe("#f59e0b");
   });
 });
 

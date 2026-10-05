@@ -18,22 +18,8 @@ export function tierFor(model: string): Tier | null {
   return null;
 }
 
-// Mirrors claude-cube's MODEL_COLORS palette so the bars feel familiar.
-const TIER_COLOR: Record<Tier, string> = {
-  opus: "#6366f1",
-  sonnet: "#06b6d4",
-  haiku: "#10b981",
-};
-
-/** Deterministic bar color per model tier (unknown → amber). */
-export function modelColor(model: string): string {
-  const tier = tierFor(model);
-  return tier ? TIER_COLOR[tier] : "#f59e0b";
-}
-
-// Theme-aware counterpart to modelColor's fixed hex palette, for charts that
-// need to track --violet/--sky/--pulse/--signal-amber rather than a literal
-// color (e.g. across light/dark or a custom terminal theme).
+// Tracks --violet/--sky/--pulse/--signal-amber rather than a literal colour so
+// it follows light/dark and custom terminal themes.
 const TIER_CHART_COLOR: Record<Tier, string> = {
   opus: "var(--violet)",
   sonnet: "var(--sky)",

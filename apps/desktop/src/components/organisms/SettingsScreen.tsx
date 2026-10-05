@@ -11,7 +11,6 @@ import {
 import {
   Select,
   SelectContent,
-  SelectItem,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
@@ -31,7 +30,8 @@ import { ChangelogPanel } from "@/components/organisms/ChangelogPanel";
 import { AboutDiagnostics } from "@/components/organisms/AboutDiagnostics";
 import { CHANGELOG_ENTRIES } from "@/lib/changelog";
 import { type AgentId } from "@/lib/agents";
-import { TERMINAL_THEMES } from "@/lib/terminalThemes";
+import { DARK_THEMES, SYSTEM_THEME, TERMINAL_THEMES } from "@/lib/terminalThemes";
+import { ThemeSelect } from "@/components/molecules/ThemeSelect";
 import { Eyebrow } from "@/components/atoms/Eyebrow";
 import { useSettings } from "@/store/settings";
 import { SETTINGS_TABS } from "@/lib/settingsTabs";
@@ -41,6 +41,8 @@ const MIN_TERMINAL_FONT_SIZE = 10;
 const MAX_TERMINAL_FONT_SIZE = 20;
 // Mirrors the store default (store/settings.ts DEFAULTS.terminalFontSize).
 const DEFAULT_TERMINAL_FONT_SIZE = 14;
+
+const THEME_OPTIONS = [{ id: SYSTEM_THEME, name: "System" }, ...TERMINAL_THEMES];
 
 export function SettingsScreen({
   onClose,
@@ -195,22 +197,28 @@ export function SettingsScreen({
 
                   {/* Theme — drives both the terminal palette and the app chrome */}
                   <FormRow label="Theme" htmlFor="settings-terminal-theme">
-                    <Select
+                    <ThemeSelect
+                      id="settings-terminal-theme"
                       value={settings.terminalTheme}
+                      options={THEME_OPTIONS}
                       onValueChange={(v) => settings.update({ terminalTheme: v })}
-                    >
-                      <SelectTrigger id="settings-terminal-theme" className="w-full">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {TERMINAL_THEMES.map((t) => (
-                          <SelectItem key={t.id} value={t.id}>
-                            {t.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    />
                   </FormRow>
+
+                  {settings.terminalTheme === SYSTEM_THEME && (
+                    <FormRow
+                      label="Dark theme"
+                      htmlFor="settings-system-dark-theme"
+                      helper="Used while the OS is in dark mode; Atelier Light is used otherwise."
+                    >
+                      <ThemeSelect
+                        id="settings-system-dark-theme"
+                        value={settings.systemDarkTheme}
+                        options={DARK_THEMES}
+                        onValueChange={(v) => settings.update({ systemDarkTheme: v })}
+                      />
+                    </FormRow>
+                  )}
 
                   <ToggleRow
                     id="settings-screen-reader-mode"

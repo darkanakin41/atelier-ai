@@ -95,6 +95,16 @@ describe("useSettings.load", () => {
     expect(useSettings.getState().terminalTheme).toBe("atelier-dark");
   });
 
+  it("restores a persisted systemDarkTheme, and defaults when absent", async () => {
+    mockGet.mockResolvedValue({ terminalTheme: "system", systemDarkTheme: "tokyo-night" });
+    await useSettings.getState().load();
+    expect(useSettings.getState().systemDarkTheme).toBe("tokyo-night");
+
+    mockGet.mockResolvedValue({ terminalTheme: "system" });
+    await useSettings.getState().load();
+    expect(useSettings.getState().systemDarkTheme).toBe("atelier-dark");
+  });
+
   it("merges partial saved settings with defaults", async () => {
     mockGet.mockResolvedValue({ terminalFontSize: 18 });
     await useSettings.getState().load();
@@ -136,6 +146,7 @@ describe("useSettings.update", () => {
       defaultAgentId: "claude",
       terminalFontSize: 16,
       terminalTheme: "atelier-dark",
+      systemDarkTheme: "atelier-dark",
       screenReaderMode: false,
       notifications: DEFAULT_NOTIFICATIONS,
       defaultLaunchOptions: { model: "sonnet", planMode: false },

@@ -234,6 +234,15 @@ describe("themeBaseVars", () => {
     }
   });
 
+  it("extends the ramp toward black, not white, when a light theme's own fg is too faint", () => {
+    // #888 on white is ~3.5:1, so no blend of the two reaches muted's 7:1; the
+    // second leg has to keep darkening past the theme's foreground.
+    const v = themeBaseVars(make({ background: "#ffffff", foreground: "#888888" }));
+    const surface = mix("#ffffff", "#888888", 0.86);
+    expect(contrast(v["--theme-fg-muted"], surface)).toBeGreaterThanOrEqual(7);
+    expect(contrast(v["--theme-fg-muted"], "#000000")).toBeLessThan(contrast("#888888", "#000000"));
+  });
+
   it("uses Atelier-Dark fallbacks for any missing palette field", () => {
     const v = themeBaseVars(make({}));
     expect(v).toMatchObject({

@@ -1,5 +1,13 @@
 import { describe, it, expect } from "vitest";
-import { TERMINAL_THEMES, DEFAULT_TERMINAL_THEME, getTerminalTheme, getThemeEntry } from "./terminalThemes";
+import {
+  TERMINAL_THEMES,
+  DEFAULT_TERMINAL_THEME,
+  DARK_THEMES,
+  LIGHT_THEME,
+  SYSTEM_THEME,
+  getThemeEntry,
+  resolveThemeId,
+} from "./terminalThemes";
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
 const REQUIRED_KEYS = [
@@ -34,18 +42,6 @@ describe("TERMINAL_THEMES", () => {
   });
 });
 
-describe("getTerminalTheme", () => {
-  it("returns the palette for a known id", () => {
-    const entry = TERMINAL_THEMES[1];
-    expect(getTerminalTheme(entry.id)).toBe(entry.theme);
-  });
-
-  it("falls back to the default theme for an unknown id", () => {
-    const fallback = TERMINAL_THEMES.find((t) => t.id === DEFAULT_TERMINAL_THEME)!.theme;
-    expect(getTerminalTheme("does-not-exist")).toBe(fallback);
-  });
-});
-
 describe("getThemeEntry", () => {
   it("returns the full entry for a known id", () => {
     const entry = TERMINAL_THEMES[1];
@@ -54,5 +50,36 @@ describe("getThemeEntry", () => {
 
   it("falls back to the default entry for an unknown id", () => {
     expect(getThemeEntry("does-not-exist").id).toBe(DEFAULT_TERMINAL_THEME);
+  });
+});
+
+describe("light theme", () => {
+  it("ships exactly one light theme, and it is LIGHT_THEME", () => {
+    const light = TERMINAL_THEMES.filter((t) => t.appearance === "light");
+    expect(light.map((t) => t.id)).toEqual([LIGHT_THEME]);
+  });
+
+  it("keeps the light theme out of DARK_THEMES", () => {
+    expect(DARK_THEMES.some((t) => t.id === LIGHT_THEME)).toBe(false);
+    expect(DARK_THEMES).toHaveLength(TERMINAL_THEMES.length - 1);
+  });
+
+  it("does not collide with the System pseudo-id", () => {
+    expect(TERMINAL_THEMES.some((t) => t.id === SYSTEM_THEME)).toBe(false);
+  });
+});
+
+describe("resolveThemeId", () => {
+  it("passes a concrete selection through regardless of the OS scheme", () => {
+    expect(resolveThemeId("tokyo-night", "matrix", true)).toBe("tokyo-night");
+    expect(resolveThemeId("tokyo-night", "matrix", false)).toBe("tokyo-night");
+  });
+
+  it("follows the OS to the light theme under System", () => {
+    expect(resolveThemeId(SYSTEM_THEME, "matrix", true)).toBe(LIGHT_THEME);
+  });
+
+  it("follows the OS to the chosen dark theme under System", () => {
+    expect(resolveThemeId(SYSTEM_THEME, "matrix", false)).toBe("matrix");
   });
 });
