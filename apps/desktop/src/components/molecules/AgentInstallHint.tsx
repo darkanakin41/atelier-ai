@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Copy } from "lucide-react";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/atoms/IconButton";
@@ -52,14 +53,13 @@ export function AgentInstallHint({ agentId, otherAgentAvailable, onRecheck }: Pr
         <Button size="sm" variant="outline" disabled={checking} onClick={() => void handleRecheck()}>
           {checking ? "Checking…" : "Check again"}
         </Button>
-        <a
-          href={docsUrl}
-          target="_blank"
-          rel="noreferrer"
+        <button
+          type="button"
+          onClick={() => void openUrl(docsUrl)}
           className="font-mono text-micro underline underline-offset-2 text-subtle-foreground hover:text-foreground"
         >
           {label} install guide
-        </a>
+        </button>
         {checkedOnce && !checking && (
           <span className="font-mono text-micro text-subtle-foreground">Still not found.</span>
         )}

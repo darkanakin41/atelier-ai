@@ -1,4 +1,5 @@
 import { open as openFolderDialog } from "@tauri-apps/plugin-dialog";
+import { toast } from "sonner";
 import { findOrCreateProjectByFolder } from "@/store/workspaces";
 import { useProjects } from "@/store/projects";
 import { projectLabel } from "@/lib/workspaceGroups";
@@ -40,6 +41,20 @@ export async function openRemoteFolderAsWorkspace(
 ): Promise<string> {
   const projectId = await findOrCreateProjectByFolder(folder, agentId, remoteHost);
   return createWorkspace({ name: projectLabel(folder), folder, agentId, projectId, remoteHost });
+}
+
+export async function launchRemoteFolderAsWorkspace(
+  folder: string,
+  remoteHost: string,
+  agentId: AgentId,
+  createWorkspace: CreateWorkspace,
+  launch: (workspaceId: string) => void,
+): Promise<void> {
+  try {
+    launch(await openRemoteFolderAsWorkspace(folder, remoteHost, agentId, createWorkspace));
+  } catch {
+    toast.error(`Couldn't open the folder on ${remoteHost}`);
+  }
 }
 
 // Thrown by openFoldersAsWorkspaces when creation fails partway through —

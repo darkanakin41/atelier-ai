@@ -6,7 +6,7 @@ import { AgentPicker } from "@/components/molecules/AgentPicker";
 import { AddFolderButton } from "@/components/molecules/AddFolderButton";
 import { AgentInstallHint } from "@/components/molecules/AgentInstallHint";
 import { OnboardingTips } from "@/components/molecules/OnboardingTips";
-import { RemoteFolderPicker } from "@/components/RemoteFolderPicker";
+import { RemoteFolderForm } from "@/components/molecules/RemoteFolderForm";
 import { useSshHosts } from "@/store/sshHosts";
 import { useSettings } from "@/store/settings";
 import { useAgentAvailability, isAgentAvailable, availableAgentIds } from "@/store/agentAvailability";
@@ -23,11 +23,15 @@ type Props = {
 export function DashboardFirstRun({ onOpenFolder, onOpenRemoteFolder, onImportWorkspace, onAddSshHost }: Props) {
   const sshHosts = useSshHosts((s) => s.hosts);
   const defaultAgentId = useSettings((s) => s.defaultAgentId);
+  const settingsLoaded = useSettings((s) => s.loaded);
   const tipsDismissed = useSettings((s) => s.onboardingTipsDismissed);
   const updateSettings = useSettings((s) => s.update);
   const availability = useAgentAvailability((s) => s.availability);
   const recheck = useAgentAvailability((s) => s.recheck);
-  const [agentId, setAgentId] = useState<AgentId>(defaultAgentId);
+  // Derived rather than seeded: settings load async and first run can mount
+  // before they do, which would otherwise pin the built-in default.
+  const [pickedAgentId, setPickedAgentId] = useState<AgentId>();
+  const agentId = pickedAgentId ?? defaultAgentId;
   const [pickingHost, setPickingHost] = useState<string | undefined>(undefined);
   const [remoteFolder, setRemoteFolder] = useState("");
 
@@ -65,7 +69,7 @@ export function DashboardFirstRun({ onOpenFolder, onOpenRemoteFolder, onImportWo
             <AgentPicker
               variant="grid"
               selectedId={agentId}
-              onSelect={setAgentId}
+              onSelect={setPickedAgentId}
               aria-labelledby={formRowLabelId("first-run-agent")}
             />
           </FormRow>
@@ -101,22 +105,20 @@ export function DashboardFirstRun({ onOpenFolder, onOpenRemoteFolder, onImportWo
         <div className="flex w-full flex-col gap-1.5 text-left">
           {pickingHost ? (
             <>
-              <RemoteFolderPicker host={pickingHost} value={remoteFolder} onChange={setRemoteFolder} />
-              <div className="flex gap-1.5">
-                <Button
-                  size="sm"
-                  disabled={!remoteFolder}
-                  onClick={() => {
-                    onOpenRemoteFolder(pickingHost, remoteFolder, agentId);
-                    closeRemotePicker();
-                  }}
-                >
-                  Open
-                </Button>
-                <Button size="sm" variant="outline" onClick={closeRemotePicker}>
-                  Cancel
-                </Button>
-              </div>
+              <RemoteFolderForm
+                host={pickingHost}
+                value={remoteFolder}
+                onChange={setRemoteFolder}
+                submitLabel="Open"
+                onSubmit={() => {
+                  onOpenRemoteFolder(pickingHost, remoteFolder, defaultAgentId);
+                  closeRemotePicker();
+                }}
+                onCancel={closeRemotePicker}
+              />
+              <p className="font-mono text-micro text-subtle-foreground">
+                Starts {AGENTS[defaultAgentId].label} on {pickingHost}.
+              </p>
             </>
           ) : (
             sshHosts.map((h) => (
@@ -141,7 +143,7 @@ export function DashboardFirstRun({ onOpenFolder, onOpenRemoteFolder, onImportWo
         </p>
       )}
 
-      {!tipsDismissed && (
+      {settingsLoaded && !tipsDismissed && (
         <div className="w-full">
           <OnboardingTips onDismiss={() => void updateSettings({ onboardingTipsDismissed: true })} />
         </div>

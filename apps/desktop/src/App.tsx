@@ -63,7 +63,7 @@ import { useSettings } from "@/store/settings";
 import { useClaudeAccounts } from "@/store/claudeAccounts";
 import { useActiveAccountLabel } from "@/lib/useActiveAccountLabel";
 import { hostKeyFor, hasLiveAgentSessionsOnHost, confirmAccountSwitchIfNeeded } from "@/lib/accountSwitchWarning";
-import { openFolderAsWorkspace, openRemoteFolderAsWorkspace } from "@/lib/openFolderWorkspace";
+import { openFolderAsWorkspace, launchRemoteFolderAsWorkspace } from "@/lib/openFolderWorkspace";
 import { focusActivePane } from "@/lib/paneFocusRegistry";
 import type { AgentId, LaunchOptions } from "@/lib/agents";
 import { WindowControls } from "@/components/molecules/WindowControls";
@@ -467,13 +467,11 @@ function App() {
     }
   }, [defaultAgentId, createWorkspace, launchNewWorkspace]);
 
-  const handleOpenRemoteFolder = useCallback(async (host: string, folder: string, agentId: AgentId) => {
-    try {
-      launchNewWorkspace(await openRemoteFolderAsWorkspace(folder, host, agentId, createWorkspace));
-    } catch {
-      toast.error(`Could not open folder on ${host}`);
-    }
-  }, [createWorkspace, launchNewWorkspace]);
+  const handleOpenRemoteFolder = useCallback(
+    (host: string, folder: string, agentId: AgentId) =>
+      launchRemoteFolderAsWorkspace(folder, host, agentId, createWorkspace, launchNewWorkspace),
+    [createWorkspace, launchNewWorkspace],
+  );
 
   const togglePanel = useCallback(() => setPanelCollapsed((c) => !c), [setPanelCollapsed]);
   const openPanelTab = useCallback(

@@ -14,7 +14,7 @@ export const AGENT_INSTALL: Record<AgentId, { command: string; docsUrl: string }
     docsUrl: "https://github.com/openai/codex",
   },
   pi: {
-    command: "npm install -g @mariozechner/pi-coding-agent",
+    command: "npm install -g @earendil-works/pi-coding-agent",
     docsUrl: "https://github.com/badlogic/pi-mono",
   },
 };
