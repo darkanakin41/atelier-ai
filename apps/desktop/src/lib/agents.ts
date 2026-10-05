@@ -92,6 +92,9 @@ export type SshHost = {
   hostname?: string;
   user?: string;
   port?: number;
+  // Absolute path to a private key, passed as `-i` (with IdentitiesOnly=yes)
+  // to every ssh invocation for this alias — see commands::ssh::identity_args.
+  identityFile?: string;
 };
 
 export type CommandSpec = {

@@ -177,10 +177,17 @@ registered by default. `store/sshHosts.ts` (`useSshHosts`, persisted via
 `LazyStore("ssh-hosts.json")`) is the single source of truth for every host
 list in the app (Machines tab, Usage tab, New Workspace host picker). The
 `SshHostsTab` organism manages the registry: "Add host" opens `SshHostDialog`
-for manual entry (alias/hostname/user/port, edit and remove supported);
-"Import from SSH config" opens `ImportSshHostsDialog`, which calls
+for manual entry (alias/hostname/user/port/identity file, edit and remove
+supported); "Import from SSH config" opens `ImportSshHostsDialog`, which calls
 `read_ssh_hosts` to parse `~/.ssh/config` and lets the user check off which
 of the not-yet-registered hosts to import.
+
+`SshHostDialog`'s **Test connection** runs `test_ssh_connection` (see
+architecture.md → "SSH host identity file and connection test") against the
+alias and the not-yet-saved identity file, and lists a pass/fail/skipped row
+per check with ssh's decisive error line. Saving never depends on the test
+(the host may be offline); an identity file is validated on blur and on save
+(`validate_ssh_identity_file`) and an invalid one blocks the save.
 
 ## Settings → Machines tab
 

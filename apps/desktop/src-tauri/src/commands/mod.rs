@@ -34,6 +34,7 @@ pub mod scrollback;
 pub mod session_title;
 pub mod skills;
 pub mod ssh;
+pub mod ssh_connection_test;
 pub mod status_hook_relay;
 pub mod status_hooks;
 pub mod status_integration;

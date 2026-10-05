@@ -1,14 +1,15 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::io::Read;
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 use tauri::State;
+use tauri_plugin_store::{Store, StoreExt};
 
 pub fn ssh_command() -> Command {
     let mut cmd = Command::new("ssh");
@@ -20,12 +21,121 @@ pub fn ssh_command() -> Command {
     cmd
 }
 
+const SSH_HOSTS_STORE_FILE: &str = "ssh-hosts.json";
+
+/// The same in-memory store instance the frontend's `LazyStore("ssh-hosts.json")`
+/// (`store/sshHosts.ts`) writes to — tauri-plugin-store hands back the
+/// already-loaded instance for a path — so every ssh spawn reads the current
+/// host registry with no separate sync step.
+static SSH_HOSTS_STORE: OnceLock<Arc<Store<tauri::Wry>>> = OnceLock::new();
+
+pub fn init_ssh_host_registry(app: &tauri::AppHandle) {
+    if let Ok(store) = app.store(SSH_HOSTS_STORE_FILE) {
+        let _ = SSH_HOSTS_STORE.set(store);
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RegisteredHostIdentity {
+    alias: String,
+    identity_file: Option<String>,
+}
+
+/// Entries are read one by one so a single malformed row can't drop every
+/// host's key, and the stored path is re-checked because the file may have
+/// moved since it was saved — ssh then falls back to its own key discovery.
+fn identity_file_in(hosts: serde_json::Value, host: &str) -> Option<String> {
+    hosts
+        .as_array()?
+        .iter()
+        .filter_map(|entry| RegisteredHostIdentity::deserialize(entry).ok())
+        .find(|h| h.alias == host)?
+        .identity_file
+        .filter(|path| validate_identity_file(path).is_ok())
+}
+
+/// The identity file registered for `host` in Settings → SSH Hosts, if any.
+pub fn configured_identity_file(host: &str) -> Option<String> {
+    identity_file_in(SSH_HOSTS_STORE.get()?.get("hosts")?, host)
+}
+
+/// `-i <path> -o IdentitiesOnly=yes`, so ssh offers only that key rather than
+/// every key the agent holds (servers cap auth attempts, and an unrelated key
+/// can burn them before the right one is tried).
+pub fn identity_args(identity_file: Option<&str>) -> Vec<String> {
+    match identity_file {
+        Some(path) => vec!["-i".into(), path.into(), "-o".into(), "IdentitiesOnly=yes".into()],
+        None => Vec::new(),
+    }
+}
+
+/// The host of an ssh argv built by the frontend's `buildSshWrapArgs`, which
+/// always places it immediately after `--`.
+pub fn ssh_argv_host(args: &[String]) -> Option<&str> {
+    let separator = args.iter().position(|arg| arg == "--")?;
+    args.get(separator + 1).map(String::as_str)
+}
+
+/// Boundary check for a user-supplied identity file: absolute, present, and a
+/// regular file. Only reads metadata — never the key itself.
+pub fn validate_identity_file(path: &str) -> Result<(), String> {
+    if !Path::new(path).is_absolute() {
+        return Err("Identity file must be an absolute path".into());
+    }
+    match std::fs::metadata(path) {
+        Ok(meta) if meta.is_file() => Ok(()),
+        Ok(_) => Err(format!("Not a file: {path}")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(format!("No such file: {path}")),
+        Err(e) => Err(format!("Can't read {path}: {e}")),
+    }
+}
+
+#[cfg(test)]
+pub struct TempIdentityFile(PathBuf);
+
+#[cfg(test)]
+impl TempIdentityFile {
+    pub fn new(name: &str) -> Self {
+        let path = std::env::temp_dir().join(format!("atelier-identity-{name}-{}", std::process::id()));
+        std::fs::write(&path, "").unwrap();
+        Self(path)
+    }
+
+    pub fn path(&self) -> String {
+        self.0.to_string_lossy().into_owned()
+    }
+}
+
+#[cfg(test)]
+impl Drop for TempIdentityFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+#[tauri::command]
+pub fn validate_ssh_identity_file(path: String) -> Result<(), String> {
+    validate_identity_file(&path)
+}
+
 /// Build an ssh Command with the standard option block and `--` before the host,
 /// so a host beginning with `-` can never be parsed as an ssh option. `extra_opts`
-/// are prepended (e.g. `-C`, keepalive tuning) before the shared options.
+/// are prepended (e.g. `-C`, keepalive tuning) before the shared options. The
+/// host's registered identity file, if any, is passed too.
 pub fn ssh_exec_opts(host: &str, remote_cmd: &str, extra_opts: &[&str]) -> Command {
+    ssh_exec_with_identity(host, remote_cmd, extra_opts, configured_identity_file(host).as_deref())
+}
+
+pub fn ssh_exec_with_identity(
+    host: &str,
+    remote_cmd: &str,
+    extra_opts: &[&str],
+    identity_file: Option<&str>,
+) -> Command {
     let mut cmd = ssh_command();
     cmd.args(extra_opts);
+    cmd.args(identity_args(identity_file));
     cmd.args([
         "-o", "ConnectTimeout=5",
         "-o", "BatchMode=no",
@@ -216,8 +326,18 @@ fn pick_free_local_port() -> Result<u16, String> {
 /// No `-f`/ControlMaster: the caller keeps the returned `Child` alive and
 /// kills it directly to tear the forward down.
 fn ssh_forward_command(host: &str, local_port: u16, remote_port: u16) -> Command {
+    ssh_forward_command_with_identity(host, local_port, remote_port, configured_identity_file(host).as_deref())
+}
+
+fn ssh_forward_command_with_identity(
+    host: &str,
+    local_port: u16,
+    remote_port: u16,
+    identity_file: Option<&str>,
+) -> Command {
     let forward_opt = format!("127.0.0.1:{local_port}:127.0.0.1:{remote_port}");
     let mut cmd = ssh_command();
+    cmd.args(identity_args(identity_file));
     cmd.args([
         "-N",
         "-o", "ConnectTimeout=5",
@@ -1038,5 +1158,139 @@ mod tests {
     #[test]
     fn empty_config_yields_no_hosts() {
         assert_eq!(parse_ssh_config(""), vec![]);
+    }
+
+    fn args_of(cmd: &Command) -> Vec<String> {
+        cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect()
+    }
+
+    #[test]
+    fn identity_args_pass_the_key_and_restrict_to_it() {
+        assert_eq!(
+            identity_args(Some("C:/Users/me/.ssh/id work")),
+            vec!["-i", "C:/Users/me/.ssh/id work", "-o", "IdentitiesOnly=yes"]
+        );
+    }
+
+    #[test]
+    fn identity_args_are_empty_without_an_identity_file() {
+        assert!(identity_args(None).is_empty());
+    }
+
+    #[test]
+    fn ssh_exec_with_identity_places_identity_after_extra_opts_and_before_the_host() {
+        let cmd = ssh_exec_with_identity("prod", "echo hi", &["-o", "BatchMode=yes"], Some("/keys/id"));
+        let args = args_of(&cmd);
+        let batch = args.iter().position(|a| a == "BatchMode=yes").unwrap();
+        let identity = args.iter().position(|a| a == "-i").unwrap();
+        let dd = args.iter().position(|a| a == "--").unwrap();
+        assert!(batch < identity && identity < dd);
+        assert_eq!(args[identity + 1], "/keys/id");
+        assert!(args.iter().any(|a| a == "IdentitiesOnly=yes"));
+        assert_eq!(&args[dd + 1..], ["prod", "echo hi"]);
+    }
+
+    #[test]
+    fn ssh_exec_with_identity_omits_identity_args_without_one() {
+        let args = args_of(&ssh_exec_with_identity("prod", "echo hi", &[], None));
+        assert!(!args.iter().any(|a| a == "-i" || a == "IdentitiesOnly=yes"));
+    }
+
+    #[test]
+    fn identity_file_in_finds_the_matching_alias() {
+        let key = TempIdentityFile::new("registry-match");
+        let hosts = serde_json::json!([
+            { "alias": "lab", "hostname": "10.0.0.2" },
+            { "alias": "prod", "hostname": "10.0.0.1", "identityFile": key.path() }
+        ]);
+        assert_eq!(identity_file_in(hosts, "prod"), Some(key.path()));
+    }
+
+    #[test]
+    fn identity_file_in_is_none_for_an_unknown_alias_or_unset_empty_or_missing_file() {
+        let hosts = serde_json::json!([
+            { "alias": "lab" },
+            { "alias": "blank", "identityFile": "" },
+            { "alias": "moved", "identityFile": std::env::temp_dir().join("atelier-moved-key").to_string_lossy() },
+            { "alias": "relative", "identityFile": "id_ed25519" }
+        ]);
+        for alias in ["lab", "blank", "moved", "relative", "prod"] {
+            assert_eq!(identity_file_in(hosts.clone(), alias), None, "{alias}");
+        }
+    }
+
+    #[test]
+    fn identity_file_in_skips_malformed_rows_without_dropping_the_rest() {
+        let key = TempIdentityFile::new("registry-malformed");
+        let hosts = serde_json::json!([
+            { "alias": 42 },
+            "garbage",
+            { "alias": "prod", "identityFile": key.path() }
+        ]);
+        assert_eq!(identity_file_in(hosts, "prod"), Some(key.path()));
+    }
+
+    #[test]
+    fn identity_file_in_is_none_for_a_malformed_registry() {
+        assert_eq!(identity_file_in(serde_json::json!({ "alias": "prod" }), "prod"), None);
+    }
+
+    #[test]
+    fn ssh_argv_host_reads_the_argument_after_the_double_dash() {
+        let args: Vec<String> = ["-t", "-o", "ConnectTimeout=30", "--", "prod", "bash -s"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        assert_eq!(ssh_argv_host(&args), Some("prod"));
+    }
+
+    #[test]
+    fn ssh_argv_host_is_none_without_a_double_dash_or_trailing_host() {
+        assert_eq!(ssh_argv_host(&["prod".to_string()]), None);
+        assert_eq!(ssh_argv_host(&["--".to_string()]), None);
+    }
+
+    #[test]
+    fn validate_identity_file_rejects_a_relative_path() {
+        assert_eq!(
+            validate_identity_file("id_ed25519").unwrap_err(),
+            "Identity file must be an absolute path"
+        );
+    }
+
+    #[test]
+    fn validate_identity_file_rejects_a_missing_file() {
+        let path = std::env::temp_dir().join("atelier-missing-identity-file-test");
+        let path = path.to_string_lossy();
+        assert_eq!(validate_identity_file(&path).unwrap_err(), format!("No such file: {path}"));
+    }
+
+    #[test]
+    fn validate_identity_file_rejects_a_directory() {
+        let dir = std::env::temp_dir();
+        let dir = dir.to_string_lossy();
+        assert_eq!(validate_identity_file(&dir).unwrap_err(), format!("Not a file: {dir}"));
+    }
+
+    #[test]
+    fn validate_identity_file_accepts_an_existing_file() {
+        let key = TempIdentityFile::new("validate");
+        assert_eq!(validate_identity_file(&key.path()), Ok(()));
+    }
+
+    #[test]
+    fn ssh_forward_command_with_identity_passes_the_key_before_the_host() {
+        let args = args_of(&ssh_forward_command_with_identity("host", 15000, 5173, Some("/keys/id")));
+        let i = args.iter().position(|a| a == "-i").expect("`-i` present");
+        let dd = args.iter().position(|a| a == "--").unwrap();
+        assert!(i < dd);
+        assert_eq!(args[i + 1], "/keys/id");
+        assert!(args[..dd].iter().any(|a| a == "IdentitiesOnly=yes"));
+    }
+
+    #[test]
+    fn ssh_forward_command_with_identity_omits_identity_args_without_one() {
+        let args = args_of(&ssh_forward_command_with_identity("host", 15000, 5173, None));
+        assert!(!args.iter().any(|a| a == "-i" || a == "IdentitiesOnly=yes"));
     }
 }
