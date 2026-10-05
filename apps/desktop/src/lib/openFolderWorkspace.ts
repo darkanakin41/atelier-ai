@@ -4,7 +4,17 @@ import { useProjects } from "@/store/projects";
 import { projectLabel } from "@/lib/workspaceGroups";
 import type { AgentId } from "@/lib/agents";
 
-type CreateWorkspace = (input: { name: string; folder: string; agentId: AgentId; projectId: string }) => Promise<string>;
+// Shared by the first-run Dashboard and the sidebar's empty state so the two
+// entry points read as the same action.
+export const OPEN_FOLDER_LABEL = "Open a folder…";
+
+type CreateWorkspace = (input: {
+  name: string;
+  folder: string;
+  agentId: AgentId;
+  projectId: string;
+  remoteHost?: string;
+}) => Promise<string>;
 
 // Opens the native folder picker and, on a selection, finds-or-creates the
 // matching project and a workspace for that folder — the first-run "just
@@ -18,6 +28,18 @@ export async function openFolderAsWorkspace(
   if (typeof folder !== "string") return undefined;
   const [id] = await openFoldersAsWorkspaces([folder], defaultAgentId, createWorkspace);
   return id;
+}
+
+// Remote counterpart of openFolderAsWorkspace: the folder was already picked
+// on `remoteHost` (via RemoteFolderPicker), so there's no dialog to open.
+export async function openRemoteFolderAsWorkspace(
+  folder: string,
+  remoteHost: string,
+  agentId: AgentId,
+  createWorkspace: CreateWorkspace,
+): Promise<string> {
+  const projectId = await findOrCreateProjectByFolder(folder, agentId, remoteHost);
+  return createWorkspace({ name: projectLabel(folder), folder, agentId, projectId, remoteHost });
 }
 
 // Thrown by openFoldersAsWorkspaces when creation fails partway through —

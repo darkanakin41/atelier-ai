@@ -4,7 +4,7 @@ const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 
 import { AGENTS } from "@/lib/agents";
-import { useAgentAvailability, agentAvailabilityDisplay, isAgentAvailable } from "./agentAvailability";
+import { useAgentAvailability, agentAvailabilityDisplay, isAgentAvailable, availableAgentIds } from "./agentAvailability";
 
 describe("useAgentAvailability", () => {
   beforeEach(() => {
@@ -90,5 +90,19 @@ describe("agentAvailabilityDisplay", () => {
       disabled: true,
       title: "Claude Code not installed",
     });
+  });
+});
+
+describe("availableAgentIds", () => {
+  it("lists every agent before the install check has run", () => {
+    expect(availableAgentIds({})).toEqual(Object.keys(AGENTS));
+  });
+
+  it("drops agents whose binary was not found", () => {
+    expect(availableAgentIds({ claude: false, opencode: true, codex: false, pi: false })).toEqual(["opencode"]);
+  });
+
+  it("returns an empty list when nothing is installed", () => {
+    expect(availableAgentIds({ claude: false, opencode: false, codex: false, pi: false })).toEqual([]);
   });
 });

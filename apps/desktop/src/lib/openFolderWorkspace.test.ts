@@ -13,7 +13,7 @@ vi.mock("@/store/projects", () => ({
   useProjects: { getState: () => ({ addFolder: mockAddFolder }) },
 }));
 
-import { openFolderAsWorkspace, openFoldersAsWorkspaces, OpenFoldersError } from "./openFolderWorkspace";
+import { openFolderAsWorkspace, openFoldersAsWorkspaces, openRemoteFolderAsWorkspace, OpenFoldersError } from "./openFolderWorkspace";
 
 describe("openFolderAsWorkspace", () => {
   const createWorkspace = vi.fn(() => Promise.resolve("new-id"));
@@ -129,5 +129,29 @@ describe("openFoldersAsWorkspaces", () => {
     expect((err as InstanceType<typeof OpenFoldersError>).createdIds).toEqual([]);
     expect((err as InstanceType<typeof OpenFoldersError>).reason).toBe(reason);
     expect(createWorkspace).not.toHaveBeenCalled();
+  });
+});
+
+describe("openRemoteFolderAsWorkspace", () => {
+  const createWorkspace = vi.fn(() => Promise.resolve("remote-id"));
+
+  beforeEach(() => {
+    openDialog.mockReset();
+    mockFindOrCreateProjectByFolder.mockReset().mockResolvedValue("p-remote");
+    createWorkspace.mockReset().mockResolvedValue("remote-id");
+  });
+
+  it("finds-or-creates the project on that host and creates a remote workspace without opening a dialog", async () => {
+    const id = await openRemoteFolderAsWorkspace("/srv/api", "prod", "claude", createWorkspace);
+    expect(openDialog).not.toHaveBeenCalled();
+    expect(mockFindOrCreateProjectByFolder).toHaveBeenCalledWith("/srv/api", "claude", "prod");
+    expect(createWorkspace).toHaveBeenCalledWith({
+      name: "api",
+      folder: "/srv/api",
+      agentId: "claude",
+      projectId: "p-remote",
+      remoteHost: "prod",
+    });
+    expect(id).toBe("remote-id");
   });
 });

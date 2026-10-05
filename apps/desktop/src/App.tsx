@@ -63,9 +63,9 @@ import { useSettings } from "@/store/settings";
 import { useClaudeAccounts } from "@/store/claudeAccounts";
 import { useActiveAccountLabel } from "@/lib/useActiveAccountLabel";
 import { hostKeyFor, hasLiveAgentSessionsOnHost, confirmAccountSwitchIfNeeded } from "@/lib/accountSwitchWarning";
-import { openFolderAsWorkspace } from "@/lib/openFolderWorkspace";
+import { openFolderAsWorkspace, openRemoteFolderAsWorkspace } from "@/lib/openFolderWorkspace";
 import { focusActivePane } from "@/lib/paneFocusRegistry";
-import type { LaunchOptions } from "@/lib/agents";
+import type { AgentId, LaunchOptions } from "@/lib/agents";
 import { WindowControls } from "@/components/molecules/WindowControls";
 
 // Hoisted so useSensor's internal useMemo (keyed on [sensor, options]) sees a
@@ -457,15 +457,23 @@ function App() {
 
   // First-run/cold-start: skip naming a project and adding a folder as
   // separate steps — pick a folder, find-or-create its project, and launch it.
-  const handleOpenFolder = useCallback(async () => {
+  const handleOpenFolder = useCallback(async (agentId: AgentId = defaultAgentId) => {
     try {
-      const id = await openFolderAsWorkspace(defaultAgentId, createWorkspace);
+      const id = await openFolderAsWorkspace(agentId, createWorkspace);
       if (!id) return;
       launchNewWorkspace(id);
     } catch {
       toast.error("Could not open folder");
     }
   }, [defaultAgentId, createWorkspace, launchNewWorkspace]);
+
+  const handleOpenRemoteFolder = useCallback(async (host: string, folder: string, agentId: AgentId) => {
+    try {
+      launchNewWorkspace(await openRemoteFolderAsWorkspace(folder, host, agentId, createWorkspace));
+    } catch {
+      toast.error(`Could not open folder on ${host}`);
+    }
+  }, [createWorkspace, launchNewWorkspace]);
 
   const togglePanel = useCallback(() => setPanelCollapsed((c) => !c), [setPanelCollapsed]);
   const openPanelTab = useCallback(
@@ -884,7 +892,8 @@ function App() {
                     <Dashboard
                       onClose={closeDashboard}
                       onOpenProject={openProject}
-                      onOpenFolder={() => void handleOpenFolder()}
+                      onOpenFolder={(agentId) => void handleOpenFolder(agentId)}
+                      onOpenRemoteFolder={(host, folder, agentId) => void handleOpenRemoteFolder(host, folder, agentId)}
                       onAddSshHost={() => openSettings("machines")}
                     />
                   </div>

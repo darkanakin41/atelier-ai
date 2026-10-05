@@ -13,11 +13,9 @@ import { DashboardWorkspaceRow } from "@/components/molecules/DashboardWorkspace
 import { DashboardProjectRow } from "@/components/molecules/DashboardProjectRow";
 import { useProjects } from "@/store/projects";
 import { useWorkspaces, useWorkspaceStatusSignatures, findOrCreateProjectByFolder } from "@/store/workspaces";
-import { useSshHosts } from "@/store/sshHosts";
 import { useSettings } from "@/store/settings";
-import { useAgentAvailability, isAgentAvailable } from "@/store/agentAvailability";
-import { AGENTS, type AgentId } from "@/lib/agents";
-import { InlineBanner } from "@/components/molecules/InlineBanner";
+import type { AgentId } from "@/lib/agents";
+import { DashboardFirstRun } from "@/components/organisms/DashboardFirstRun";
 import { useRecentHistory } from "@/lib/useRecentHistory";
 import { WORKSPACE_FILE_FILTER, parseWorkspaceImportFile, describeWorkspaceImport } from "@/lib/workspaceImportFile";
 import { readFileContent } from "@/lib/localFile";
@@ -43,11 +41,12 @@ const RECENTLY_CLOSED_LIMIT = 5;
 type Props = {
   onClose: () => void;
   onOpenProject: (projectId: string) => void;
-  onOpenFolder: () => void;
+  onOpenFolder: (agentId?: AgentId) => void;
+  onOpenRemoteFolder: (host: string, folder: string, agentId: AgentId) => void;
   onAddSshHost: () => void;
 };
 
-export function Dashboard({ onClose, onOpenProject, onOpenFolder, onAddSshHost }: Props) {
+export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFolder, onAddSshHost }: Props) {
   const projects = useProjects((s) => s.projects);
   const createProject = useProjects((s) => s.create);
   const allWorkspaces = useWorkspaces((s) => s.workspaces);
@@ -62,18 +61,8 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onAddSshHost }
   const openWorkspace = useWorkspaces((s) => s.open);
   const jumpToSession = useWorkspaces((s) => s.jumpToSession);
   const recentHistory = useRecentHistory(openWorkspace);
-  const sshHosts = useSshHosts((s) => s.hosts);
   const defaultAgentId = useSettings((s) => s.defaultAgentId);
   const { confirm, confirmDialogJsx } = useConfirm();
-  const agentAvailability = useAgentAvailability((s) => s.availability);
-  const agentAvailabilityChecked = useAgentAvailability((s) => s.checked);
-  const recheckAgentAvailability = useAgentAvailability((s) => s.recheck);
-  // Gates the first-run "no agent installed" hint (#477): only fires once the
-  // install check has actually completed, so it can't flash true during the
-  // brief window before checkAvailability() (useAppBootstrap) resolves.
-  const noAgentInstalled =
-    agentAvailabilityChecked &&
-    (Object.keys(AGENTS) as AgentId[]).every((id) => !isAgentAvailable(agentAvailability, id));
 
   const [creating, setCreating] = useState(false);
   const newProjectInputRef = useRef<HTMLInputElement>(null);
@@ -175,67 +164,17 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onAddSshHost }
     }
   }
 
-  // An SSH host configured but no project yet means the user is mid-way
-  // through the "remote machine" secondary flow — drop them into the full
-  // dashboard (where ProjectScreen's folder-add step can offer that host)
-  // rather than back into the local-only first-run screen, which has no way
-  // to open a workspace on that host.
-  const isFirstRun = projects.length === 0 && sshHosts.length === 0;
-
-  if (isFirstRun) {
+  if (projects.length === 0) {
     return (
-      <div
-        className="relative flex h-full w-full flex-col items-start justify-center overflow-y-auto px-12 py-10"
-      >
+      <div className="relative flex h-full w-full flex-col items-center justify-center overflow-y-auto px-12 py-10">
         {confirmDialogJsx}
-        <div className="flex max-w-md flex-col gap-3">
-          <h1 className="text-2xl font-semibold tracking-tight">Atelier</h1>
-          <p className="font-mono text-xs text-muted-foreground">
-            Pick a folder. Atelier starts Claude Code in it.
-          </p>
-          {noAgentInstalled && (
-            <InlineBanner tone="attention" role="status" className="flex-col items-start rounded-md border">
-              <p className="font-mono text-micro text-foreground">
-                No agent CLI found on this machine — install{" "}
-                <a
-                  href="https://docs.claude.com/en/docs/claude-code"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="underline underline-offset-2"
-                >
-                  Claude Code
-                </a>{" "}
-                (or another supported agent) before opening a local folder, or the session won't be able to start.
-              </p>
-              <button
-                type="button"
-                onClick={() => void recheckAgentAvailability()}
-                className="font-mono text-micro underline underline-offset-2 text-subtle-foreground hover:text-foreground"
-              >
-                I installed it — recheck
-              </button>
-            </InlineBanner>
-          )}
-          <div className="flex gap-1.5">
-            <Button onClick={onOpenFolder} className="w-fit gap-1.5">
-              <FolderOpen className="size-3.5" />
-              Open a folder...
-            </Button>
-            <Button variant="outline" onClick={() => void handleImportWorkspace()} className="w-fit gap-1.5">
-              <Upload className="size-3.5" />
-              Import workspace
-            </Button>
-          </div>
-          <p className="font-mono text-micro text-subtle-foreground">
-            Working on a remote machine?{" "}
-            <button
-              type="button"
-              onClick={onAddSshHost}
-              className="underline underline-offset-2 hover:text-foreground"
-            >
-              Add an SSH host
-            </button>
-          </p>
+        <div className="flex w-full max-w-md flex-col">
+          <DashboardFirstRun
+            onOpenFolder={onOpenFolder}
+            onOpenRemoteFolder={onOpenRemoteFolder}
+            onImportWorkspace={() => void handleImportWorkspace()}
+            onAddSshHost={onAddSshHost}
+          />
         </div>
       </div>
     );
@@ -290,7 +229,7 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onAddSshHost }
           </div>
         ) : (
           <div className="flex gap-1.5">
-            <Button onClick={onOpenFolder} className="gap-1.5">
+            <Button onClick={() => onOpenFolder()} className="gap-1.5">
               <FolderOpen className="size-3.5" />
               Open a folder
             </Button>

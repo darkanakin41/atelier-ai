@@ -363,7 +363,7 @@ describe("Sidebar (expanded) empty state", () => {
     mockProjects = [];
     mockWorkspaces = [];
     render(<Sidebar {...EXPANDED_PROPS} />);
-    screen.getByText("New workspace").click();
+    screen.getByText("Open a folder…").click();
     expect(DEFAULT_PROPS.onNewWorkspace).toHaveBeenCalled();
   });
 

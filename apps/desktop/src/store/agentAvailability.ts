@@ -27,6 +27,10 @@ export function isAgentAvailable(
   return availability[id] !== false;
 }
 
+export function availableAgentIds(availability: Partial<Record<AgentId, boolean>>): AgentId[] {
+  return (Object.keys(AGENTS) as AgentId[]).filter((id) => isAgentAvailable(availability, id));
+}
+
 export const useAgentAvailability = create<State>((set, get) => ({
   availability: {},
   checked: false,
