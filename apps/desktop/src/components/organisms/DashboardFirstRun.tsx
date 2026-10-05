@@ -77,7 +77,7 @@ export function DashboardFirstRun({ onOpenFolder, onOpenRemoteFolder, onImportWo
       )}
 
       <div className="flex flex-col items-center gap-1.5">
-        <div className="flex gap-1.5">
+        <div className="flex flex-wrap justify-center gap-1.5">
           <Button
             onClick={() => onOpenFolder(agentId)}
             disabled={selectedAgentMissing}

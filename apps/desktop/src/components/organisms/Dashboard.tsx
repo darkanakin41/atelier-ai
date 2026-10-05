@@ -166,7 +166,7 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
 
   if (projects.length === 0) {
     return (
-      <div className="relative flex h-full w-full flex-col items-center justify-center overflow-y-auto px-12 py-10">
+      <div className="relative flex h-full w-full flex-col items-center justify-center overflow-y-auto px-6 py-10 md:px-12">
         {confirmDialogJsx}
         <div className="flex w-full max-w-md flex-col">
           <DashboardFirstRun
@@ -181,7 +181,7 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
   }
 
   return (
-    <div className="relative flex h-full w-full flex-col overflow-y-auto px-12 py-10">
+    <div className="relative flex h-full w-full flex-col overflow-y-auto px-6 py-10 md:px-12">
       {confirmDialogJsx}
       <h1
         className="mb-1 font-mono text-micro font-medium tracking-[0.25em] uppercase"
@@ -218,7 +218,7 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
                 aria-labelledby={formRowLabelId("dashboard-new-project-agent")}
               />
             </FormRow>
-            <div className="flex gap-1.5">
+            <div className="flex flex-wrap gap-1.5">
               <Button disabled={!name.trim()} onClick={() => void submit()}>
                 Create
               </Button>
@@ -228,7 +228,7 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
             </div>
           </div>
         ) : (
-          <div className="flex gap-1.5">
+          <div className="flex flex-wrap gap-1.5">
             <Button onClick={() => onOpenFolder()} className="gap-1.5">
               <FolderOpen className="size-3.5" />
               Open a folder

@@ -23,14 +23,14 @@ export function DashboardProjectRow({ name, host, workspaceCount, agentIds, onOp
     >
       <MachineIndicator host={host} className="size-3.5 shrink-0 text-subtle-foreground" />
       <TruncatedText value={name} className="text-sm font-semibold" />
-      {host && <TruncatedText value={host} className="shrink-0 font-mono text-micro text-subtle-foreground" />}
+      {host && <TruncatedText value={host} className="font-mono text-micro text-subtle-foreground" />}
       <span className="ml-auto shrink-0 font-mono text-micro text-subtle-foreground">
         {workspaceCount} workspace{workspaceCount === 1 ? "" : "s"}
       </span>
       {agentIds.length > 0 && (
         <TruncatedText
           value={agentLabels}
-          className="max-w-[35%] shrink-0 font-mono text-micro text-subtle-foreground"
+          className="max-w-[35%] font-mono text-micro text-subtle-foreground"
         />
       )}
     </button>
