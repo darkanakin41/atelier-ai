@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invokeList } from "@/lib/invokeList";
 import { localOrRemote } from "@/lib/workspaceIpc";
 
 export type GraphCommit = {
@@ -17,5 +17,5 @@ export function readGitCommitGraph(folder: string, remoteHost?: string): Promise
     folder,
     limit: GRAPH_COMMIT_LIMIT,
   });
-  return invoke<GraphCommit[]>(cmd, args);
+  return invokeList<GraphCommit>(cmd, args);
 }

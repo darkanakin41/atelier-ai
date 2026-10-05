@@ -260,7 +260,7 @@ describe("UsageView", () => {
       return Promise.resolve(null);
     });
     render(<UsageView />);
-    expect(await screen.findByText(/Couldn't reach This machine/)).toBeInTheDocument();
+    expect(await screen.findByText(/Couldn't reach this machine/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
   });
 

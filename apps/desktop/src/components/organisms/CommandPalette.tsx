@@ -560,7 +560,7 @@ export function CommandPalette({
       ? [
           mkAction("split-horizontal", "Split pane right", "Ctrl+Alt+→", SplitSquareHorizontal, onSplitHorizontal),
           mkAction("split-vertical", "Split pane down", "Ctrl+Alt+↓", SplitSquareVertical, onSplitVertical),
-          mkAction("close-pane", "Close focused pane", "", X, onCloseFocusedPane),
+          mkAction("close-pane", "Close pane", "", X, onCloseFocusedPane),
         ]
       : []),
     ...(sessionActionsEnabled && canReorganizeLayout
@@ -596,7 +596,7 @@ export function CommandPalette({
       onClose();
     } catch (err) {
       console.error("Could not reopen workspace from history", err);
-      toast.error("Could not reopen that workspace");
+      toast.error("Couldn't reopen that workspace");
     }
   }
 

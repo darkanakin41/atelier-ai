@@ -8,7 +8,7 @@ const buttonVariants = cva(
     "inline-flex shrink-0 items-center justify-center rounded-md border border-transparent",
     "text-sm whitespace-nowrap transition-all outline-none select-none",
     "focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
-    "active:translate-y-px disabled:pointer-events-none disabled:opacity-40",
+    "active:translate-y-px disabled:pointer-events-none disabled:opacity-40 disabled:grayscale",
     "[&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   ].join(" "),
   {

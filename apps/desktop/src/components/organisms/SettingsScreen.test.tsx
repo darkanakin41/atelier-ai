@@ -184,25 +184,54 @@ describe("SettingsScreen — existing settings", () => {
     expect(mockUpdate).toHaveBeenCalledWith({ terminalFontSize: 15 });
   });
 
-  it("typing a font size calls update with the clamped value", () => {
+  it("does not commit a typed font size until blur", () => {
     setupSettings(14);
     renderSettings();
-    fireEvent.change(screen.getByLabelText("Terminal font size"), { target: { value: "18" } });
+    const input = screen.getByLabelText("Terminal font size");
+    fireEvent.change(input, { target: { value: "1" } });
+    expect(mockUpdate).not.toHaveBeenCalled();
+    expect(input).toHaveValue(1);
+    fireEvent.change(input, { target: { value: "18" } });
+    fireEvent.blur(input);
+    expect(mockUpdate).toHaveBeenCalledTimes(1);
     expect(mockUpdate).toHaveBeenCalledWith({ terminalFontSize: 18 });
   });
 
-  it("clamps a typed font size above the maximum", () => {
+  it("commits a typed font size on Enter", () => {
     setupSettings(14);
     renderSettings();
-    fireEvent.change(screen.getByLabelText("Terminal font size"), { target: { value: "99" } });
+    const input = screen.getByLabelText("Terminal font size");
+    fireEvent.change(input, { target: { value: "16" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(mockUpdate).toHaveBeenCalledWith({ terminalFontSize: 16 });
+  });
+
+  it("clamps a committed font size above the maximum", () => {
+    setupSettings(14);
+    renderSettings();
+    const input = screen.getByLabelText("Terminal font size");
+    fireEvent.change(input, { target: { value: "99" } });
+    fireEvent.blur(input);
     expect(mockUpdate).toHaveBeenCalledWith({ terminalFontSize: 20 });
   });
 
-  it("clamps a typed font size below the minimum", () => {
+  it("clamps a committed font size below the minimum", () => {
     setupSettings(14);
     renderSettings();
-    fireEvent.change(screen.getByLabelText("Terminal font size"), { target: { value: "1" } });
+    const input = screen.getByLabelText("Terminal font size");
+    fireEvent.change(input, { target: { value: "1" } });
+    fireEvent.blur(input);
     expect(mockUpdate).toHaveBeenCalledWith({ terminalFontSize: 10 });
+  });
+
+  it("reverts an emptied font size on blur without updating", () => {
+    setupSettings(14);
+    renderSettings();
+    const input = screen.getByLabelText("Terminal font size");
+    fireEvent.change(input, { target: { value: "" } });
+    fireEvent.blur(input);
+    expect(mockUpdate).not.toHaveBeenCalled();
+    expect(input).toHaveValue(14);
   });
 
   it("reset-to-default font size button is disabled at the default (14)", () => {

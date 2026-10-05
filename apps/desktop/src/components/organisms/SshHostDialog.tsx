@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useSshHosts, type RegisteredSshHost } from "@/store/sshHosts";
-import { validateSshHost, type SshHostFormValues } from "@/lib/sshHostValidation";
+import { validateSshHost, type SshHostFormErrors, type SshHostFormValues } from "@/lib/sshHostValidation";
 import { Eyebrow } from "@/components/atoms/Eyebrow";
 
 const EMPTY: SshHostFormValues = { alias: "", hostname: "", user: "", port: "" };
@@ -34,10 +34,15 @@ export function SshHostDialog({ open, onOpenChange, host }: Props) {
   const addHost = useSshHosts((s) => s.addHost);
   const updateHost = useSshHosts((s) => s.updateHost);
   const [values, setValues] = useState<SshHostFormValues>(() => toFormValues(host));
+  const [touched, setTouched] = useState<Partial<Record<keyof SshHostFormValues, boolean>>>({});
+  const [submitAttempted, setSubmitAttempted] = useState(false);
   const aliasInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (open) setValues(toFormValues(host));
+    if (!open) return;
+    setValues(toFormValues(host));
+    setTouched({});
+    setSubmitAttempted(false);
   }, [open, host]);
 
   useEffect(() => {
@@ -46,8 +51,12 @@ export function SshHostDialog({ open, onOpenChange, host }: Props) {
 
   const errors = validateSshHost(values, hosts.map((h) => h.alias), host?.alias);
   const isValid = Object.keys(errors).length === 0;
+  const visibleError = (field: keyof SshHostFormErrors) =>
+    touched[field] || submitAttempted ? errors[field] : undefined;
+  const touch = (field: keyof SshHostFormValues) => () => setTouched((t) => ({ ...t, [field]: true }));
 
   async function submit() {
+    setSubmitAttempted(true);
     if (!isValid) return;
     const next: RegisteredSshHost = {
       alias: values.alias.trim(),
@@ -78,12 +87,13 @@ export function SshHostDialog({ open, onOpenChange, host }: Props) {
               id={aliasId}
               value={values.alias}
               onChange={(e) => setValues((v) => ({ ...v, alias: e.target.value }))}
+              onBlur={touch("alias")}
               placeholder="e.g. prod"
               className="font-mono text-xs"
               ref={aliasInputRef}
               disabled={!!host}
             />
-            {errors.alias && <p className="font-mono text-micro text-destructive">{errors.alias}</p>}
+            {visibleError("alias") && <p className="font-mono text-micro text-destructive">{visibleError("alias")}</p>}
           </div>
 
           <div className="flex flex-col gap-2">
@@ -94,10 +104,11 @@ export function SshHostDialog({ open, onOpenChange, host }: Props) {
               id={hostnameId}
               value={values.hostname}
               onChange={(e) => setValues((v) => ({ ...v, hostname: e.target.value }))}
+              onBlur={touch("hostname")}
               placeholder="e.g. 10.0.0.1"
               className="font-mono text-xs"
             />
-            {errors.hostname && <p className="font-mono text-micro text-destructive">{errors.hostname}</p>}
+            {visibleError("hostname") && <p className="font-mono text-micro text-destructive">{visibleError("hostname")}</p>}
           </div>
 
           <div className="flex flex-col gap-2">
@@ -108,6 +119,7 @@ export function SshHostDialog({ open, onOpenChange, host }: Props) {
               id={userId}
               value={values.user}
               onChange={(e) => setValues((v) => ({ ...v, user: e.target.value }))}
+              onBlur={touch("user")}
               placeholder="optional"
               className="font-mono text-xs"
             />
@@ -121,13 +133,14 @@ export function SshHostDialog({ open, onOpenChange, host }: Props) {
               id={portId}
               value={values.port}
               onChange={(e) => setValues((v) => ({ ...v, port: e.target.value }))}
+              onBlur={touch("port")}
               placeholder="22"
               className="font-mono text-xs"
             />
-            {errors.port && <p className="font-mono text-micro text-destructive">{errors.port}</p>}
+            {visibleError("port") && <p className="font-mono text-micro text-destructive">{visibleError("port")}</p>}
           </div>
 
-          <Button onClick={() => void submit()} disabled={!isValid}>
+          <Button onClick={() => void submit()} disabled={submitAttempted && !isValid}>
             {host ? "Save changes" : "Add host"}
           </Button>
         </div>

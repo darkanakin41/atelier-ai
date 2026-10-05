@@ -10,6 +10,15 @@ describe("CommitBox", () => {
     expect(screen.getByRole("button", { name: /commit/i })).toBeDisabled();
   });
 
+  it("explains why Commit is disabled", () => {
+    const { rerender } = render(<CommitBox disabled onCommit={vi.fn()} />);
+    expect(screen.getByRole("button", { name: /commit/i })).toHaveAccessibleDescription("Stage changes to commit");
+    rerender(<CommitBox disabled={false} onCommit={vi.fn()} />);
+    expect(screen.getByRole("button", { name: /commit/i })).toHaveAccessibleDescription("Write a commit summary");
+    fireEvent.change(screen.getByPlaceholderText(/^summary$/i), { target: { value: "Fix bug" } });
+    expect(screen.getByRole("button", { name: /commit/i })).not.toHaveAttribute("aria-describedby");
+  });
+
   it("keeps the submit button disabled until a summary is entered", () => {
     render(<CommitBox disabled={false} onCommit={vi.fn()} />);
     const submit = screen.getByRole("button", { name: /commit/i });

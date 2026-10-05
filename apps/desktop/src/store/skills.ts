@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { invoke } from "@tauri-apps/api/core";
+import { invokeList } from "@/lib/invokeList";
 import { mergeSkills, type MergedSkill, type LocalSkill } from "@/lib/mergeSkills";
 import { bumpRecency, evictBeyondCap } from "@/lib/lruOrder";
 import { stripFrontmatter } from "@/lib/skillMarkdown";
@@ -40,14 +40,14 @@ type State = {
 
 function readLocal(folder: string, remoteHost: string | null): Promise<LocalSkill[]> {
   return remoteHost
-    ? invoke<LocalSkill[]>("read_remote_skills", { host: remoteHost, folder })
-    : invoke<LocalSkill[]>("read_local_skills", { folder });
+    ? invokeList<LocalSkill>("read_remote_skills", { host: remoteHost, folder })
+    : invokeList<LocalSkill>("read_local_skills", { folder });
 }
 
 function readSkillTree(name: string, scope: Scope, folder: string, remoteHost: string | null): Promise<SkillFilePayload[]> {
   return remoteHost
-    ? invoke<SkillFilePayload[]>("read_remote_skill_tree", { host: remoteHost, folder, scope, name })
-    : invoke<SkillFilePayload[]>("read_local_skill_tree", { folder, scope, name });
+    ? invokeList<SkillFilePayload>("read_remote_skill_tree", { host: remoteHost, folder, scope, name })
+    : invokeList<SkillFilePayload>("read_local_skill_tree", { folder, scope, name });
 }
 
 function decodeBase64Utf8(base64: string): string {

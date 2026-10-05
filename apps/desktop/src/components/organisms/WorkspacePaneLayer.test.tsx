@@ -221,7 +221,7 @@ describe("WorkspacePaneLayer", () => {
       it("shows a generic toast when a non-zero exit is not an immediate agent crash", () => {
         renderLeafClosure()(leaf).props.onExit(1, 20000);
         expect(toastMock).toHaveBeenCalledWith(
-          expect.stringContaining("exited (code 1)"),
+          "#01 exited (code 1)",
           expect.objectContaining({ description: "WB" }),
         );
         expect(toastMock.error).not.toHaveBeenCalled();
@@ -390,7 +390,7 @@ describe("WorkspacePaneLayer", () => {
       const { getByText } = render(<WorkspacePaneLayer {...baseProps} layout={empty} />);
       fireEvent.click(getByText("Start agent"));
       expect(baseProps.launchAgentSession).toHaveBeenCalledWith("ws1");
-      fireEvent.click(getByText("New terminal session"));
+      fireEvent.click(getByText("New terminal"));
       expect(mockWorkspacesStore.addTerminalSession).toHaveBeenCalledWith("ws1");
     });
 

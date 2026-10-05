@@ -17,6 +17,7 @@ import { AddFolderButton } from "@/components/molecules/AddFolderButton";
 import { GitRepoBadge } from "@/components/molecules/GitRepoBadge";
 import { EnvVarEditor } from "@/components/molecules/EnvVarEditor";
 import { LaunchControls } from "@/components/molecules/LaunchControls";
+import { ButtonWithReason } from "@/components/molecules/ButtonWithReason";
 import { CollapsibleSection } from "@/components/molecules/CollapsibleSection";
 import { ConsoleCard } from "@/components/atoms/ConsoleCard";
 import { ConsoleCardHeader } from "@/components/atoms/ConsoleCardHeader";
@@ -36,6 +37,7 @@ import { useEscapeToClose } from "@/lib/useEscapeToClose";
 import { onFormEscape } from "@/lib/onFormEscape";
 import { useRecentHistory } from "@/lib/useRecentHistory";
 import { runWithToast } from "@/lib/runWithToast";
+import { parseError } from "@/lib/error";
 import { useAsyncList } from "@/lib/useAsyncList";
 import { readGitRepoInfo, type GitRepoInfo, type GitWorktreeInfo } from "@/lib/gitRepoInfo";
 import { rowsFromEnv, envFromRows, type EnvRow } from "@/lib/envRows";
@@ -70,7 +72,6 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
 
   const [nameDraft, setNameDraft] = useState(project?.name ?? "");
   const [addingFolder, setAddingFolder] = useState(false);
-  const [remoteFolderDraft, setRemoteFolderDraft] = useState("");
   const [pendingHost, setPendingHost] = useState<string | undefined>(undefined);
   const [creatingWorkspace, setCreatingWorkspace] = useState(false);
   const newWorkspaceNameRef = useRef<HTMLInputElement>(null);
@@ -165,7 +166,7 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
         }
       },
       `Added ${addableWorktrees.length} worktree workspace${addableWorktrees.length === 1 ? "" : "s"}`,
-      "Could not add worktree workspaces",
+      "Couldn't add worktree workspaces",
     );
   }
 
@@ -181,15 +182,13 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
     if (creatingWorkspace) selectNewWorkspaceFolder(result);
   }
 
-  async function commitRemoteFolder() {
-    if (!remoteFolderDraft) return;
+  async function commitRemoteFolder(folder: string) {
     // Add the folder before persisting the host choice: if this fails, the
     // project is left untouched instead of stranded as "remote, no folders".
-    await addFolder(proj.id, remoteFolderDraft);
+    await addFolder(proj.id, folder);
     if (!proj.host && pendingHost) await updateProject(proj.id, { host: pendingHost });
-    if (creatingWorkspace) selectNewWorkspaceFolder(remoteFolderDraft);
+    if (creatingWorkspace) selectNewWorkspaceFolder(folder);
     setAddingFolder(false);
-    setRemoteFolderDraft("");
     setPendingHost(undefined);
   }
 
@@ -225,10 +224,10 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
     // Re-check against live state: workspaces is a render-time closure, and a
     // workspace can be created for this project while the dialog was open.
     if (useWorkspaces.getState().workspaces.some((w) => w.projectId === proj.id)) {
-      toast.error("Could not delete project", { description: "It now has workspaces — move or delete them first." });
+      toast.error("Couldn't delete project", { description: "It now has workspaces — move or delete them first." });
       return;
     }
-    const deleted = await runWithToast(() => removeProject(proj.id), "Project deleted", "Could not delete project");
+    const deleted = await runWithToast(() => removeProject(proj.id), "Project deleted", "Couldn't delete project");
     if (deleted) onClose();
   }
 
@@ -243,15 +242,32 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
     await updateProject(proj.id, { launchDefaults: next });
   }
 
+  function toggleCreatingWorkspace() {
+    if (!creatingWorkspace && proj.folders.length === 1 && !newFolder) selectNewWorkspaceFolder(proj.folders[0]);
+    setCreatingWorkspace((v) => !v);
+  }
+
+  const launchDisabledReason = !newFolder ? "Pick a folder" : !newName.trim() ? "Name the workspace" : null;
+
   async function launchNewWorkspace() {
-    if (!newFolder || !newName.trim()) return;
-    const id = await createWorkspace({
-      name: newName.trim(),
-      folder: newFolder,
-      agentId: newAgentId,
-      remoteHost: proj.host,
-      projectId: proj.id,
-    });
+    if (launchDisabledReason) return;
+    let id: string;
+    try {
+      id = await createWorkspace({
+        name: newName.trim(),
+        folder: newFolder,
+        agentId: newAgentId,
+        remoteHost: proj.host,
+        projectId: proj.id,
+      });
+    } catch (e) {
+      console.error("Couldn't create workspace", e);
+      toast.error("Couldn't create workspace", {
+        description: parseError(e),
+        action: { label: "Retry", onClick: () => void launchNewWorkspace() },
+      });
+      return;
+    }
     setCreatingWorkspace(false);
     setNewFolder("");
     setNewName("");
@@ -357,22 +373,17 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
               <div className="flex flex-col gap-2">
                 <RemoteFolderPicker
                   host={remoteHost}
-                  value={remoteFolderDraft}
-                  onChange={setRemoteFolderDraft}
+                  onSelect={(folder) => void commitRemoteFolder(folder)}
                   onEditHost={() => setEditingRemoteHost(true)}
                 />
-                <div className="flex gap-1.5">
-                  <Button size="sm" disabled={!remoteFolderDraft} onClick={() => void commitRemoteFolder()}>
-                    Add
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => { setAddingFolder(false); setRemoteFolderDraft(""); setPendingHost(undefined); }}
-                  >
-                    Cancel
-                  </Button>
-                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="self-start"
+                  onClick={() => { setAddingFolder(false); setPendingHost(undefined); }}
+                >
+                  Cancel
+                </Button>
               </div>
             ) : proj.host ? (
               <AddFolderButton label="Add folder…" onClick={() => setAddingFolder(true)} />
@@ -395,7 +406,7 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
             </Eyebrow>
             <div className="flex items-center gap-1.5">
               <ImportWorkspaceButton projectId={proj.id} />
-              <Button variant="outline" size="sm" onClick={() => setCreatingWorkspace((v) => !v)} className="gap-1.5">
+              <Button variant="outline" size="sm" onClick={toggleCreatingWorkspace} className="gap-1.5">
                 <Plus className="size-3.5" />
                 New workspace
               </Button>
@@ -419,7 +430,7 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
                 ) : (
                   <Select
                     value={newFolder}
-                    onValueChange={(v) => { setNewFolder(v); if (!newNameTouched) setNewName(basename(v)); }}
+                    onValueChange={selectNewWorkspaceFolder}
                   >
                     <SelectTrigger id="project-new-workspace-folder" className="w-full">
                       <SelectValue placeholder="Pick a folder…" />
@@ -452,13 +463,14 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
                   aria-labelledby={formRowLabelId("project-new-workspace-agent")}
                 />
               </FormRow>
-              <Button
-                disabled={!newFolder || !newName.trim()}
+              <ButtonWithReason
+                disabled={!!launchDisabledReason}
+                disabledReason={launchDisabledReason}
                 onClick={() => void launchNewWorkspace()}
-                className="mt-1"
+                containerClassName="mt-1"
               >
                 Launch
-              </Button>
+              </ButtonWithReason>
             </div>
           )}
 
@@ -558,22 +570,17 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
 
           <div className={cn("flex flex-col gap-2 px-3 py-3", CONSOLE_ROW_DIVIDER)}>
             <Eyebrow as="h2" tone="section" className="text-destructive/80">Danger zone</Eyebrow>
-            <Button
+            <ButtonWithReason
               variant="outline"
               size="sm"
               disabled={workspaces.length > 0}
+              disabledReason="Move or delete this project's workspaces first"
               onClick={() => void handleDelete()}
-              aria-describedby={workspaces.length > 0 ? "delete-project-hint" : undefined}
               className="w-fit gap-1.5 text-destructive hover:text-destructive"
             >
               <Trash2 className="size-3.5" />
               Delete project
-            </Button>
-            {workspaces.length > 0 && (
-              <p id="delete-project-hint" className="font-mono text-micro text-muted-foreground">
-                Move or delete this project's workspaces first
-              </p>
-            )}
+            </ButtonWithReason>
           </div>
         </div>
       </ConsoleCard>

@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invokeList } from "@/lib/invokeList";
 import { localOrRemote } from "@/lib/workspaceIpc";
 import type { FileDiff } from "@/lib/gitDiff";
 
@@ -12,7 +12,7 @@ export function readGitCommitLog(folder: string, page: number, remoteHost?: stri
     page,
     pageSize: COMMIT_LOG_PAGE_SIZE,
   });
-  return invoke<GitCommit[]>(cmd, args);
+  return invokeList<GitCommit>(cmd, args);
 }
 
 export function readGitCommitDiff(folder: string, hash: string, remoteHost?: string): Promise<FileDiff[]> {
@@ -20,5 +20,5 @@ export function readGitCommitDiff(folder: string, hash: string, remoteHost?: str
     folder,
     hash,
   });
-  return invoke<FileDiff[]>(cmd, args);
+  return invokeList<FileDiff>(cmd, args);
 }

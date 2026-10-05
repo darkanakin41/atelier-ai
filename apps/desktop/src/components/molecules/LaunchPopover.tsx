@@ -33,12 +33,12 @@ export function LaunchPopover({
       <Tooltip>
         <TooltipTrigger asChild>
           <PopoverTrigger asChild>
-            <Button variant="ghost" size="icon-sm" aria-label="New session with options">
+            <Button variant="ghost" size="icon-sm" aria-label="New agent session with options">
               <ChevronDown className="size-4" />
             </Button>
           </PopoverTrigger>
         </TooltipTrigger>
-        <TooltipContent>New session with options</TooltipContent>
+        <TooltipContent>New agent session with options</TooltipContent>
       </Tooltip>
       <PopoverContent className="w-72 flex flex-col gap-4" align="end">
         <LaunchControls agentId={agentId} value={opts} onChange={setOpts} />

@@ -4,7 +4,7 @@ import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import { LaunchPopover } from "./LaunchPopover";
 
 function open() {
-  fireEvent.click(screen.getByLabelText(/new session with options/i));
+  fireEvent.click(screen.getByLabelText(/new agent session with options/i));
 }
 
 describe("LaunchPopover", () => {

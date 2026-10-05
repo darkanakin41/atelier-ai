@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { invokeList } from "@/lib/invokeList";
 import { localOrRemote } from "@/lib/workspaceIpc";
 
 export type NpmScript = { name: string; command: string };
@@ -21,5 +22,5 @@ export function fetchRunConfig(): Promise<RunConfig> {
 
 export function fetchMakeTargets(folder: string, remoteHost: string | undefined): Promise<string[]> {
   const [cmd, args] = localOrRemote(remoteHost, "read_make_targets", "read_remote_make_targets", { folder });
-  return invoke<string[]>(cmd, args);
+  return invokeList<string>(cmd, args);
 }

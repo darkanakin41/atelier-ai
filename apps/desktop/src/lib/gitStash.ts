@@ -1,11 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
+import { invokeList } from "@/lib/invokeList";
 import { localOrRemote } from "@/lib/workspaceIpc";
 
 export type GitStashInfo = { index: number; message: string };
 
 export function listGitStashes(folder: string, remoteHost?: string): Promise<GitStashInfo[]> {
   const [cmd, args] = localOrRemote(remoteHost, "list_git_stashes", "list_remote_git_stashes", { folder });
-  return invoke<GitStashInfo[]>(cmd, args);
+  return invokeList<GitStashInfo>(cmd, args);
 }
 
 export function createGitStash(folder: string, message: string | undefined, remoteHost?: string): Promise<void> {

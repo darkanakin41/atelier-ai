@@ -381,6 +381,59 @@ describe("ProjectScreen", () => {
     await waitFor(() => expect(DEFAULT_PROPS.onLaunchWorkspace).toHaveBeenCalledWith("ws-new"));
   });
 
+  it("prefills the folder and name when the project has exactly one folder", async () => {
+    const user = userEvent.setup();
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+
+    await user.click(screen.getByText("New workspace"));
+    expect(screen.getByLabelText("NAME")).toHaveValue("atelier");
+    await user.click(screen.getByText("Launch"));
+
+    await waitFor(() =>
+      expect(mockWorkspacesState.create).toHaveBeenCalledWith(expect.objectContaining({ folder: "/repo/atelier", name: "atelier" })),
+    );
+  });
+
+  it("explains why Launch is disabled when no folder is picked yet", async () => {
+    mockProjectsState.projects = [
+      { id: "p1", name: "Atelier", folders: ["/repo/a", "/repo/b"], defaultAgentId: "claude" },
+    ];
+    const user = userEvent.setup();
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+
+    await user.click(screen.getByText("New workspace"));
+    const launch = screen.getByRole("button", { name: "Launch" });
+    expect(launch).toBeDisabled();
+    expect(launch).toHaveAccessibleDescription("Pick a folder");
+  });
+
+  it("explains why Launch is disabled when the name is blank", async () => {
+    const user = userEvent.setup();
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+
+    await user.click(screen.getByText("New workspace"));
+    await user.clear(screen.getByLabelText("NAME"));
+    expect(screen.getByRole("button", { name: "Launch" })).toHaveAccessibleDescription("Name the workspace");
+  });
+
+  it("toasts the failure with a Retry action and keeps the form open when creating the workspace fails", async () => {
+    mockWorkspacesState.create.mockRejectedValueOnce(new Error("disk full"));
+    const user = userEvent.setup();
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+
+    await user.click(screen.getByText("New workspace"));
+    await user.click(screen.getByText("Launch"));
+
+    await waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith(
+        "Couldn't create workspace",
+        expect.objectContaining({ description: "disk full", action: expect.objectContaining({ label: "Retry" }) }),
+      ),
+    );
+    expect(DEFAULT_PROPS.onLaunchWorkspace).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("NAME")).toBeInTheDocument();
+  });
+
   it("closes the new-workspace form on Escape without leaving the project screen (#352)", async () => {
     const user = userEvent.setup();
     render(<ProjectScreen {...DEFAULT_PROPS} />);
@@ -500,7 +553,6 @@ describe("ProjectScreen", () => {
     await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith("remote_ls", { host: "prod", path: "~" }));
 
     await user.click(screen.getByRole("button", { name: "Use this folder" }));
-    await user.click(screen.getByText("Add"));
     await waitFor(() => expect(mockProjectsState.update).toHaveBeenCalledWith("p1", { host: "prod" }));
     expect(mockProjectsState.addFolder).toHaveBeenCalledWith("p1", "~");
   });
@@ -533,7 +585,6 @@ describe("ProjectScreen", () => {
     await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith("remote_ls", { host: "prod", path: "~" }));
 
     await user.click(screen.getByRole("button", { name: "Use this folder" }));
-    await user.click(screen.getByText("Add"));
     await waitFor(() => expect(mockProjectsState.addFolder).toHaveBeenCalledWith("p1", "~"));
     expect(mockProjectsState.update).not.toHaveBeenCalled();
   });

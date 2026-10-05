@@ -81,12 +81,20 @@ describe("FileExplorer", () => {
     );
   });
 
-  it("shows the error branch when the root fetch rejects", async () => {
-    mockInvoke.mockRejectedValue(new Error("permission denied"));
+  it("shows the root error reason inline with a Retry that re-fetches", async () => {
+    mockInvoke.mockRejectedValueOnce(new Error("permission denied"));
     render(<FileExplorer {...DEFAULT_PROPS} />);
-    await waitFor(() => expect(screen.getByText("Error reading directory.")).toBeInTheDocument());
-    fireEvent.focus(screen.getByText("Error reading directory."));
-    expect(await screen.findByRole("tooltip")).toHaveTextContent("permission denied");
+    expect(await screen.findByText("Couldn't load files — permission denied")).toBeInTheDocument();
+
+    mockInvoke.mockResolvedValue(DIRS_AND_FILES);
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("package.json")).toBeInTheDocument();
+  });
+
+  it("treats a null directory listing as empty instead of crashing", async () => {
+    mockInvoke.mockResolvedValue(null);
+    render(<FileExplorer {...DEFAULT_PROPS} />);
+    await waitFor(() => expect(screen.getByText("Empty.")).toBeInTheDocument());
   });
 
   it("shows the empty state when there are no entries and no recents", async () => {

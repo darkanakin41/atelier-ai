@@ -12,9 +12,11 @@ type Props = {
   // Renders a "Retry" action next to the error message when the caller has
   // one available — omitted (not just no-op) when there's nothing to retry.
   onRetry?: () => void;
+  /** What failed to load, e.g. "diff" → "Couldn't load diff — …". */
+  subject?: string;
 };
 
-export function AsyncStatusIndicator({ status, error, className, onRetry }: Props) {
+export function AsyncStatusIndicator({ status, error, className, onRetry, subject }: Props) {
   if (status === "loading") {
     return (
       <div className={cn("flex items-center gap-2 px-3 py-2", className)}>
@@ -29,7 +31,8 @@ export function AsyncStatusIndicator({ status, error, className, onRetry }: Prop
   // otherwise blow out the layout. The full message is still reachable via
   // the tooltip below for anyone who needs it.
   const firstLine = message?.split("\n")[0]?.trim() || null;
-  const headline = firstLine ? `Couldn't load — ${firstLine}` : "Couldn't load.";
+  const failed = subject ? `Couldn't load ${subject}` : "Couldn't load";
+  const headline = firstLine ? `${failed} — ${firstLine}` : `${failed}.`;
 
   return (
     <div className={cn("flex items-center gap-2 px-3 py-2", className)}>

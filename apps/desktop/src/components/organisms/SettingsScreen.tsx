@@ -55,6 +55,17 @@ export function SettingsScreen({
   const n = settings.notifications;
   const set = (patch: Partial<typeof n>) => settings.update({ notifications: { ...n, ...patch } });
   const [closed, setClosed] = useState(false);
+  const [fontSizeDraft, setFontSizeDraft] = useState<string | null>(null);
+
+  function commitFontSizeDraft() {
+    if (fontSizeDraft === null) return;
+    const next = Number(fontSizeDraft);
+    setFontSizeDraft(null);
+    if (fontSizeDraft.trim() === "" || Number.isNaN(next)) return;
+    settings.update({
+      terminalFontSize: Math.min(MAX_TERMINAL_FONT_SIZE, Math.max(MIN_TERMINAL_FONT_SIZE, next)),
+    });
+  }
 
   // Unmounts the Dialog synchronously before calling onClose so the focus
   // trap's document-level listeners are torn down before the caller's own
@@ -148,17 +159,10 @@ export function SettingsScreen({
                         type="number"
                         min={MIN_TERMINAL_FONT_SIZE}
                         max={MAX_TERMINAL_FONT_SIZE}
-                        value={settings.terminalFontSize}
-                        onChange={(e) => {
-                          const next = Number(e.target.value);
-                          if (Number.isNaN(next)) return;
-                          settings.update({
-                            terminalFontSize: Math.min(
-                              MAX_TERMINAL_FONT_SIZE,
-                              Math.max(MIN_TERMINAL_FONT_SIZE, next),
-                            ),
-                          });
-                        }}
+                        value={fontSizeDraft ?? settings.terminalFontSize}
+                        onChange={(e) => setFontSizeDraft(e.target.value)}
+                        onBlur={commitFontSizeDraft}
+                        onKeyDown={(e) => { if (e.key === "Enter") commitFontSizeDraft(); }}
                         className="w-14 text-center tabular-nums"
                       />
                       <Button

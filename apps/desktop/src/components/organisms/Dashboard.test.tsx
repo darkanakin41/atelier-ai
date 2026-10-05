@@ -131,7 +131,7 @@ describe("Dashboard first run", () => {
   it("calls onOpenFolder when the primary button is clicked", async () => {
     const user = userEvent.setup();
     render(<Dashboard {...DEFAULT_PROPS} />);
-    await user.click(screen.getByRole("button", { name: "Open a folder..." }));
+    await user.click(screen.getByRole("button", { name: "Open a folder…" }));
     expect(DEFAULT_PROPS.onOpenFolder).toHaveBeenCalledTimes(1);
   });
 
@@ -209,7 +209,7 @@ describe("Dashboard with existing projects", () => {
   it("calls onOpenFolder when the Open a folder button is clicked", async () => {
     const user = userEvent.setup();
     render(<Dashboard {...DEFAULT_PROPS} />);
-    await user.click(screen.getByRole("button", { name: "Open a folder" }));
+    await user.click(screen.getByRole("button", { name: "Open a folder…" }));
     expect(DEFAULT_PROPS.onOpenFolder).toHaveBeenCalledTimes(1);
   });
 
@@ -264,11 +264,30 @@ describe("Dashboard with existing projects", () => {
     await waitFor(() => expect(DEFAULT_PROPS.onOpenProject).toHaveBeenCalledWith("p-new"));
   });
 
-  it("disables Create until a name is entered", async () => {
+  it("disables Create until a name is entered, and says why", async () => {
     const user = userEvent.setup();
     render(<Dashboard {...DEFAULT_PROPS} />);
     await user.click(screen.getByText("New project"));
-    expect(screen.getByText("Create")).toBeDisabled();
+    const create = screen.getByRole("button", { name: "Create" });
+    expect(create).toBeDisabled();
+    expect(create).toHaveAccessibleDescription("Name the project");
+  });
+
+  it("toasts the failure with a Retry action and keeps the form open when creating the project fails", async () => {
+    mockProjectsState.create.mockRejectedValueOnce(new Error("store unavailable"));
+    const user = userEvent.setup();
+    render(<Dashboard {...DEFAULT_PROPS} />);
+    await user.click(screen.getByText("New project"));
+    await user.type(screen.getByLabelText("NAME"), "My Project");
+    await user.click(screen.getByText("Create"));
+    await waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith(
+        "Couldn't create project",
+        expect.objectContaining({ description: "store unavailable", action: expect.objectContaining({ label: "Retry" }) }),
+      ),
+    );
+    expect(DEFAULT_PROPS.onOpenProject).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("NAME")).toHaveValue("My Project");
   });
 
   it("cancels the new-project form without creating", async () => {
@@ -413,7 +432,7 @@ describe("Dashboard import workspace (#351)", () => {
     render(<Dashboard {...DEFAULT_PROPS} />);
     await user.click(screen.getByRole("button", { name: "Import workspace" }));
     await user.click(await screen.findByRole("button", { name: "Import" }));
-    await waitFor(() => expect(toastError).toHaveBeenCalledWith("Could not import workspace"));
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith("Couldn't import workspace"));
     expect(mockWorkspacesState.create).not.toHaveBeenCalled();
     expect(mockWorkspacesState.open).not.toHaveBeenCalled();
   });
@@ -423,7 +442,7 @@ describe("Dashboard import workspace (#351)", () => {
     const user = userEvent.setup();
     render(<Dashboard {...DEFAULT_PROPS} />);
     await user.click(screen.getByRole("button", { name: "Import workspace" }));
-    await waitFor(() => expect(toastError).toHaveBeenCalledWith("Could not import workspace"));
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith("Couldn't import workspace"));
   });
 });
 

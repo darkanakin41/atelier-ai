@@ -439,7 +439,7 @@ function App() {
       if (!id) return;
       launchNewWorkspace(id);
     } catch {
-      toast.error("Could not open folder");
+      toast.error("Couldn't open folder");
     }
   }, [defaultAgentId, createWorkspace, launchNewWorkspace]);
 
@@ -733,22 +733,22 @@ function App() {
                       <IconButton
                         size="lg"
                         icon={SquareTerminal}
-                        label="New terminal session"
+                        label="New terminal"
                         onClick={() => activeId && addTerminalSession(activeId)}
                       />
                     </TooltipTrigger>
-                    <TooltipContent>New terminal session (Ctrl+Shift+S)</TooltipContent>
+                    <TooltipContent>New terminal (Ctrl+Shift+S)</TooltipContent>
                   </Tooltip>
                   <Tooltip>
                     <TooltipTrigger asChild>
                       <IconButton
                         size="lg"
                         icon={Plus}
-                        label="New session"
+                        label="New agent session"
                         onClick={() => activeId && void launchAgentSession(activeId)}
                       />
                     </TooltipTrigger>
-                    <TooltipContent>New session (Ctrl+Shift+T)</TooltipContent>
+                    <TooltipContent>New agent session (Ctrl+Shift+T)</TooltipContent>
                   </Tooltip>
                   {activeId && (
                     <LaunchPopover

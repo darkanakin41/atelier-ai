@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { Button } from "@/components/ui/button";
+import { ButtonWithReason } from "@/components/molecules/ButtonWithReason";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 
@@ -51,9 +51,15 @@ export function CommitBox({ disabled, onCommit }: Props) {
         disabled={disabled || committing}
         className="min-h-12 text-xs"
       />
-      <Button type="submit" size="sm" disabled={!canSubmit} className="self-end">
+      <ButtonWithReason
+        type="submit"
+        size="sm"
+        disabled={!canSubmit}
+        disabledReason={disabled ? "Stage changes to commit" : committing ? null : "Write a commit summary"}
+        containerClassName="items-end"
+      >
         {committing ? "Committing…" : "Commit"}
-      </Button>
+      </ButtonWithReason>
     </form>
   );
 }

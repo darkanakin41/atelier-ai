@@ -56,7 +56,7 @@ export function useRecentHistory(onOpenWorkspace: (id: string) => void, projectI
       onOpenWorkspace(id);
     } catch (err) {
       console.error("Could not reopen workspace from history", err);
-      toast.error("Could not reopen that workspace");
+      toast.error("Couldn't reopen that workspace");
     }
   }
 

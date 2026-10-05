@@ -25,7 +25,7 @@ export function ImportWorkspaceButton({ projectId }: Props) {
       const raw = await readFileContent(path);
       const result = parseWorkspaceImportFile(raw);
       if (!result.ok) {
-        toast.error("Could not import workspace", { description: result.error });
+        toast.error("Couldn't import workspace", { description: result.error });
         return;
       }
       if (result.droppedInvalidEnvKeys.length > 0) {
@@ -38,7 +38,7 @@ export function ImportWorkspaceButton({ projectId }: Props) {
       openWorkspace(id);
     } catch (err) {
       console.error("Could not import workspace", err);
-      toast.error("Could not import workspace");
+      toast.error("Couldn't import workspace");
     }
   }
 

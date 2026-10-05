@@ -157,7 +157,7 @@ describe("Sidebar (collapsed)", () => {
 
   it("labels the aside landmark", () => {
     render(<Sidebar {...DEFAULT_PROPS} />);
-    expect(screen.getByRole("complementary", { name: "Workspaces" })).toBeInTheDocument();
+    expect(screen.getByRole("complementary", { name: "Projects" })).toBeInTheDocument();
   });
 
   it("passes an onOpen that calls onOpenWorkspace to the rail's context menu (#334)", () => {
@@ -371,7 +371,7 @@ describe("Sidebar (expanded) empty state", () => {
     mockProjects = [];
     mockWorkspaces = [];
     render(<Sidebar {...EXPANDED_PROPS} />);
-    expect(screen.getByRole("complementary", { name: "Workspaces" })).toBeInTheDocument();
+    expect(screen.getByRole("complementary", { name: "Projects" })).toBeInTheDocument();
   });
 });
 
