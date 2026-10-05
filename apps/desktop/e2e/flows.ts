@@ -1,4 +1,9 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
+
+/** The first-run launcher's "Open a folder…" button — the sidebar empty state has one with the same name. */
+export function firstRunOpenFolder(page: Page): Locator {
+  return page.locator("button:not(aside *)", { hasText: /open a folder/i });
+}
 
 /**
  * Opens the seeded folder from the first-run launcher, which creates a
@@ -7,7 +12,7 @@ import { expect, type Page } from "@playwright/test";
  * before returning control to the caller.
  */
 export async function launchWorkspaceWithSession(page: Page): Promise<void> {
-  await page.getByRole("button", { name: /open a folder/i }).click();
+  await firstRunOpenFolder(page).click();
   await expect(page.getByText("1 session", { exact: true })).toBeVisible();
   await expect(page.getByRole("group", { name: /^Pane #01/ })).toBeVisible();
 }

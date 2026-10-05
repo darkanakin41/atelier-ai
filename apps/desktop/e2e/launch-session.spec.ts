@@ -1,12 +1,12 @@
 import { test, expect } from "@playwright/test";
 import { installTauriMock } from "./tauri-mock";
-import { launchWorkspaceWithSession } from "./flows";
+import { firstRunOpenFolder, launchWorkspaceWithSession } from "./flows";
 
 test("launches a session in a new workspace", async ({ page }) => {
   await installTauriMock(page, { folderPath: "C:/atelier-e2e/launch-workspace" });
   await page.goto("/");
 
-  const openFolder = page.getByRole("button", { name: /open a folder/i });
+  const openFolder = firstRunOpenFolder(page);
   await expect(openFolder).toBeVisible();
 
   await launchWorkspaceWithSession(page);
