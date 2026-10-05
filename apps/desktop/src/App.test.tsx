@@ -240,7 +240,7 @@ vi.mock("@/lib/highlight", () => ({ getHljs: vi.fn(() => Promise.resolve()) }));
 
 // --- Heavy child component stubs ---
 const sidebarApi = vi.hoisted(() => ({
-  props: undefined as undefined | { onOpenProject: (projectId: string) => void; isWorkspaceView: boolean },
+  props: undefined as undefined | { onOpenProject: (projectId: string) => void; isWorkspaceView: boolean; collapsed: boolean; width: number },
 }));
 vi.mock("@/components/Sidebar", () => ({
   Sidebar: (props: typeof sidebarApi.props) => {
@@ -274,6 +274,12 @@ vi.mock("@/components/WorkspacePanel", () => ({
   },
 }));
 vi.mock("@/components/atoms/ResizeHandle", () => ({ ResizeHandle: () => <div /> }));
+// null = unmeasured, which App treats as a wide window; tests set a number to
+// exercise the narrow-window responsive overrides.
+const elementWidthApi = vi.hoisted(() => ({ width: null as number | null }));
+vi.mock("@/lib/useElementWidth", () => ({
+  useElementWidth: () => [() => {}, elementWidthApi.width],
+}));
 // Walk the pane tree the way the real PaneTreeView does and render each leaf so
 // SessionPane's onExit prop actually gets wired for the exit-toast tests.
 vi.mock("@/components/organisms/PaneTreeView", () => ({
@@ -417,6 +423,7 @@ const OPENCODE_WB = { id: "ws3", type: "workbench" as const, name: "OC WB", fold
 const LAYOUT = { activeSessionId: "s1", root: undefined };
 
 beforeEach(() => {
+  elementWidthApi.width = null;
   paneFocusApi.focusActivePane.mockReset();
   mockStore.addSession.mockReset();
   mockStore.create.mockReset();
@@ -523,6 +530,63 @@ describe("isWorkbenchSpace — header controls visibility", () => {
     mockStore.activeId = null;
     renderApp();
     expect(screen.queryByRole("button", { name: /Show panel|Hide panel/i })).not.toBeInTheDocument();
+  });
+});
+
+describe("responsive narrow-window layout", () => {
+  it("auto-collapses the sidebar below the breakpoint and expands it only temporarily", () => {
+    elementWidthApi.width = 800;
+    renderApp();
+    const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
+    expect(sidebarApi.props).toMatchObject({ collapsed: true, width: 48 });
+
+    fireEvent.click(within(header).getByRole("button", { name: "Expand sidebar" }));
+
+    expect(within(header).getByRole("button", { name: "Collapse sidebar" })).toBeInTheDocument();
+    expect(sidebarApi.props).toMatchObject({ collapsed: false });
+    expect(useSettings.getState().layout.sidebarCollapsed).toBe(false);
+  });
+
+  it("docks the panel when it fits beside the minimum pane area", () => {
+    elementWidthApi.width = 880;
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    useSettings.setState({ layout: { ...useSettings.getState().layout, panelCollapsedByWorkspace: { [WORKBENCH.id]: false } } });
+    renderApp();
+    expect(screen.getByTestId("workspace-panel")).toBeInTheDocument();
+    expect(screen.queryByTestId("panel-overlay")).not.toBeInTheDocument();
+  });
+
+  it("hides a panel that doesn't fit and reveals it as an overlay without changing the saved preference", () => {
+    elementWidthApi.width = 600;
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    useSettings.setState({ layout: { ...useSettings.getState().layout, panelCollapsedByWorkspace: { [WORKBENCH.id]: false } } });
+    renderApp();
+    expect(screen.queryByTestId("workspace-panel")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Show panel" }));
+    expect(within(screen.getByTestId("panel-overlay")).getByTestId("workspace-panel")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Hide panel" }));
+    expect(screen.queryByTestId("panel-overlay")).not.toBeInTheDocument();
+    expect(useSettings.getState().layout.panelCollapsedByWorkspace[WORKBENCH.id]).toBe(false);
+  });
+
+  it("opens the overlay when a panel tab is revealed in a narrow window", () => {
+    elementWidthApi.width = 600;
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    const { rerender } = renderApp();
+    expect(screen.queryByTestId("panel-overlay")).not.toBeInTheDocument();
+
+    mockStore.panelRevealRequest = { [WORKBENCH.id]: 1 };
+    rerender(<App />);
+
+    expect(screen.getByTestId("panel-overlay")).toBeInTheDocument();
   });
 });
 

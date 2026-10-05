@@ -45,6 +45,8 @@ import { useGlobalExitListener } from "@/lib/globalExitListener";
 import { useResizeMode } from "@/lib/useResizeMode";
 import { useWorkspaceScopedLayoutField } from "@/lib/useWorkspaceScopedLayoutField";
 import { getPanelWidthMax } from "@/lib/panelWidth";
+import { useElementWidth } from "@/lib/useElementWidth";
+import { SIDEBAR_WIDTH_MIN, resolveResponsiveLayout } from "@/lib/responsiveLayout";
 import { useAppBootstrap } from "@/lib/useAppBootstrap";
 import { useGlobalShortcuts } from "@/lib/useGlobalShortcuts";
 import { useTrayLifecycle } from "@/lib/useTrayLifecycle";
@@ -85,7 +87,6 @@ const KEYBOARD_SENSOR_OPTIONS = { coordinateGetter: sortableKeyboardCoordinates 
 // rather than sharing this classname (see #302).
 const MAIN_VIEW_OVERLAY_CLASSNAME = "absolute inset-0 z-40 bg-background";
 
-const SIDEBAR_WIDTH_MIN = 140;
 const SIDEBAR_WIDTH_MAX = 400;
 const PANEL_WIDTH_MIN = 220;
 
@@ -199,7 +200,6 @@ function App() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const layout = useSettings((s) => s.layout);
   const updateLayout = useSettings((s) => s.updateLayout);
-  const sidebarCollapsed = layout.sidebarCollapsed;
   // Collapsed by default with no active workspace; otherwise scoped to the
   // active workspace so toggling the panel in one workspace doesn't open it
   // in another (#274).
@@ -208,6 +208,29 @@ function App() {
     activeId,
     true,
   );
+  const [layoutRowRef, layoutRowWidth] = useElementWidth<HTMLDivElement>();
+  const [sidebarPeek, setSidebarPeek] = useState(false);
+  const [panelPeek, setPanelPeek] = useState(false);
+  const responsive = resolveResponsiveLayout({
+    containerWidth: layoutRowWidth,
+    sidebarWidth: layout.sidebarWidth,
+    panelWidth: layout.panelWidth,
+    sidebarCollapsed: layout.sidebarCollapsed,
+    panelCollapsed,
+    sidebarPeek,
+    panelPeek,
+  });
+  const sidebarCollapsed = responsive.sidebarCollapsed;
+  const panelHidden = responsive.panelMode === "hidden";
+  // Peeks are a temporary responsive override, so they end as soon as the
+  // layout no longer needs them (or the workspace changes) rather than lingering.
+  useEffect(() => {
+    if (!responsive.narrow) setSidebarPeek(false);
+  }, [responsive.narrow]);
+  useEffect(() => {
+    if (responsive.panelFits) setPanelPeek(false);
+  }, [responsive.panelFits]);
+  useEffect(() => setPanelPeek(false), [activeId]);
   // Keyed by workspace id, not just the counter value — switching activeId to
   // a workspace whose panelRevealRequest happens to differ from the previous
   // workspace's must not itself read as a reveal request.
@@ -216,6 +239,7 @@ function App() {
     const prev = panelRevealRequestRef.current;
     if (prev.workspaceId === activeId && panelRevealRequest !== prev.value) {
       setPanelCollapsed(() => false);
+      setPanelPeek(true);
     }
     panelRevealRequestRef.current = { workspaceId: activeId, value: panelRevealRequest };
   }, [activeId, panelRevealRequest, setPanelCollapsed]);
@@ -350,15 +374,13 @@ function App() {
   }, [mainView.kind, isWorkspaceView, setResizeMode]);
   const sidebarWidth = layout.sidebarWidth;
   const panelWidth = layout.panelWidth;
-  const COLLAPSED_SIDEBAR_WIDTH = 48;
-  const effectiveSidebarWidth = sidebarCollapsed ? COLLAPSED_SIDEBAR_WIDTH : sidebarWidth;
+  const effectiveSidebarWidth = responsive.sidebarWidth;
 
-  const setSidebarCollapsed = useCallback(
-    (updater: (prev: boolean) => boolean) => {
-      void updateLayout({ sidebarCollapsed: updater(useSettings.getState().layout.sidebarCollapsed) });
-    },
-    [updateLayout],
-  );
+  const narrow = responsive.narrow;
+  const toggleSidebar = useCallback(() => {
+    if (narrow) setSidebarPeek((p) => !p);
+    else void updateLayout({ sidebarCollapsed: !useSettings.getState().layout.sidebarCollapsed });
+  }, [narrow, updateLayout]);
 
   const handleSidebarResize = useCallback(
     (delta: number) => {
@@ -443,7 +465,11 @@ function App() {
     }
   }, [defaultAgentId, createWorkspace, launchNewWorkspace]);
 
-  const togglePanel = useCallback(() => setPanelCollapsed((c) => !c), [setPanelCollapsed]);
+  const panelFits = responsive.panelFits;
+  const togglePanel = useCallback(() => {
+    if (panelFits) setPanelCollapsed((c) => !c);
+    else setPanelPeek((p) => !p);
+  }, [panelFits, setPanelCollapsed]);
   const openPanelTab = useCallback(
     (tab: "diff" | "files") => {
       if (!activeId) return;
@@ -602,7 +628,7 @@ function App() {
                 size="lg"
                 icon={sidebarCollapsed ? PanelLeftOpen : PanelLeftClose}
                 label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-                onClick={() => setSidebarCollapsed((c) => !c)}
+                onClick={toggleSidebar}
               />
             </TooltipTrigger>
             <TooltipContent>{sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}</TooltipContent>
@@ -684,7 +710,7 @@ function App() {
         </div>
       </header>
 
-      <div className="flex flex-1 overflow-hidden">
+      <div ref={layoutRowRef} className="flex flex-1 overflow-hidden">
         <Sidebar
           onNewWorkspace={() => void handleOpenFolder()}
           onOpenWorkspace={handleOpenWorkspace}
@@ -802,20 +828,20 @@ function App() {
                 <TooltipTrigger asChild>
                   <IconButton
                     size="lg"
-                    icon={panelCollapsed ? PanelRightOpen : PanelRightClose}
-                    label={panelCollapsed ? "Show panel" : "Hide panel"}
+                    icon={panelHidden ? PanelRightOpen : PanelRightClose}
+                    label={panelHidden ? "Show panel" : "Hide panel"}
                     onClick={togglePanel}
                   />
                 </TooltipTrigger>
-                <TooltipContent>{panelCollapsed ? "Show panel" : "Hide panel"} (Ctrl+Shift+B)</TooltipContent>
+                <TooltipContent>{panelHidden ? "Show panel" : "Hide panel"} (Ctrl+Shift+B)</TooltipContent>
               </Tooltip>
             </div>
             )}
           </div>
         )}
 
-        <div className="flex flex-1 overflow-hidden">
-        <section className="relative flex flex-1 flex-col overflow-hidden">
+        <div className="relative flex flex-1 overflow-hidden">
+        <section className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
           {/* terminal area */}
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
           <div className="relative flex min-h-0 flex-1 overflow-hidden bg-background">
@@ -944,14 +970,8 @@ function App() {
           </div>
         </section>
 
-        {isWorkbenchSpace && !panelCollapsed && isWorkspaceView && (
-          <>
-            <ResizeHandle
-              onResize={handlePanelResize}
-              value={panelWidth}
-              min={PANEL_WIDTH_MIN}
-              max={getPanelWidthMax()}
-            />
+        {isWorkbenchSpace && !panelHidden && isWorkspaceView && (() => {
+          const panel = (
             <ErrorBoundary label="Panel error">
               <WorkspacePanel
                 workspaceId={activeWorkspace.id}
@@ -963,8 +983,26 @@ function App() {
                 onRunLog={(spec) => { if (activeId) addLogSession(activeId, spec); }}
               />
             </ErrorBoundary>
-          </>
-        )}
+          );
+          return responsive.panelMode === "overlay" ? (
+            <div
+              data-testid="panel-overlay"
+              className="absolute inset-y-0 right-0 z-30 flex max-w-full overflow-hidden border-l border-border bg-card shadow-[var(--elevation-2)]"
+            >
+              {panel}
+            </div>
+          ) : (
+            <>
+              <ResizeHandle
+                onResize={handlePanelResize}
+                value={panelWidth}
+                min={PANEL_WIDTH_MIN}
+                max={getPanelWidthMax()}
+              />
+              {panel}
+            </>
+          );
+        })()}
         </div>
         </div>
       </div>

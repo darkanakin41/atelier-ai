@@ -260,7 +260,7 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
   }
 
   return (
-    <div className="flex h-full w-full flex-col overflow-y-auto px-12 py-10">
+    <div className="flex h-full w-full flex-col overflow-y-auto px-6 py-10 md:px-12">
       {confirmDialogJsx}
       <SshHostDialog
         open={editingRemoteHost}
@@ -280,7 +280,7 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
         Back
       </Eyebrow>
 
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Input
           value={nameDraft}
           onChange={(e) => setNameDraft(e.target.value)}
@@ -389,11 +389,11 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
         </section>
 
         <section className="flex flex-col gap-2">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <Eyebrow as="h2" tone="section">
               Workspaces ({workspaces.length})
             </Eyebrow>
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               <ImportWorkspaceButton projectId={proj.id} />
               <Button variant="outline" size="sm" onClick={() => setCreatingWorkspace((v) => !v)} className="gap-1.5">
                 <Plus className="size-3.5" />
@@ -480,7 +480,7 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
                   onClick={() => onOpenWorkspace(ws.id)}
                   className="flex min-w-0 flex-1 items-center gap-2 px-2.5 py-1.5 text-left font-mono text-xs text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground"
                 >
-                  {ws.name}
+                  <TruncatedText value={ws.name} className="max-w-[60%]" />
                   <TruncatedText value={ws.folder} className="ml-auto text-subtle-foreground" />
                 </button>
                 <WorkspaceSettingsButton

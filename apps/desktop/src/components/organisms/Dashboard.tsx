@@ -248,7 +248,7 @@ export function Dashboard({ onOpenProject, onOpenFolder, onAddSshHost }: Props) 
   if (isFirstRun) {
     return (
       <div
-        className="relative flex h-full w-full flex-col items-start justify-center overflow-y-auto px-12 py-10"
+        className="relative flex h-full w-full flex-col items-start justify-center overflow-y-auto px-6 py-10 md:px-12"
         {...dropHandlers}
       >
         {confirmDialogJsx}
@@ -281,7 +281,7 @@ export function Dashboard({ onOpenProject, onOpenFolder, onAddSshHost }: Props) 
               </button>
             </InlineBanner>
           )}
-          <div className="flex gap-1.5">
+          <div className="flex flex-wrap gap-1.5">
             <Button onClick={onOpenFolder} className="w-fit gap-1.5">
               <FolderOpen className="size-3.5" />
               Open a folder...
@@ -307,7 +307,7 @@ export function Dashboard({ onOpenProject, onOpenFolder, onAddSshHost }: Props) 
   }
 
   return (
-    <div className="relative flex h-full w-full flex-col overflow-y-auto px-12 py-10" {...dropHandlers}>
+    <div className="relative flex h-full w-full flex-col overflow-y-auto px-6 py-10 md:px-12" {...dropHandlers}>
       {confirmDialogJsx}
       {folderDrag.active && <FolderDropOverlay />}
       <h1
@@ -345,7 +345,7 @@ export function Dashboard({ onOpenProject, onOpenFolder, onAddSshHost }: Props) 
                 aria-labelledby={formRowLabelId("dashboard-new-project-agent")}
               />
             </FormRow>
-            <div className="flex gap-1.5">
+            <div className="flex flex-wrap gap-1.5">
               <Button disabled={!name.trim()} onClick={() => void submit()}>
                 Create
               </Button>
@@ -355,7 +355,7 @@ export function Dashboard({ onOpenProject, onOpenFolder, onAddSshHost }: Props) 
             </div>
           </div>
         ) : (
-          <div className="flex gap-1.5">
+          <div className="flex flex-wrap gap-1.5">
             <Button onClick={onOpenFolder} className="gap-1.5">
               <FolderOpen className="size-3.5" />
               Open a folder
