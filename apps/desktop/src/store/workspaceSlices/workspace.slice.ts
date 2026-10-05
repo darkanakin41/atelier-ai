@@ -1,6 +1,7 @@
 import type { StoreApi } from "zustand";
 import { omitKey } from "@/lib/omitKey";
 import { getPersisted } from "@/lib/lazyStorePersist";
+import { addAndPersist } from "@/lib/addAndPersist";
 import { useRecentFiles } from "../recentFiles";
 import { useSettings } from "../settings";
 import { collectLeaves, findLeaf, replaceSession } from "@/lib/paneTree";
@@ -137,9 +138,7 @@ export function createWorkspaceSlice(
         createdAt: Date.now(),
         sessionCount: 0,
       };
-      const next = [...get().workspaces, ws];
-      set({ workspaces: next });
-      await persistCache(next);
+      await addAndPersist(store, CACHE_KEY, ws, () => get().workspaces, (workspaces) => set({ workspaces }));
       return id;
     },
 

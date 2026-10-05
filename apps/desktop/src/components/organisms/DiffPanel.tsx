@@ -166,7 +166,7 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
           ))}
         </div>
       ) : hasError ? (
-        <AsyncStatusIndicator status="error" error={error} onRetry={onRefresh} subject="diff" />
+        <AsyncStatusIndicator status="error" error={error} onRetry={onRefresh} retryDisabled={refreshing} subject="diff" />
       ) : list.length === 0 ? (
         <div className="flex flex-1 items-center justify-center px-4">
           <p className="text-center font-mono text-micro text-subtle-foreground">No changes.</p>

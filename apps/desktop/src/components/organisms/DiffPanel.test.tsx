@@ -101,6 +101,7 @@ describe("DiffPanel", () => {
     expect(screen.getByText(/couldn't load diff/i)).toBeInTheDocument();
     expect(screen.queryByLabelText(/loading diff/i)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /refresh diff/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeDisabled();
   });
 
   it("renders the file list and auto-selects the first file's hunks", () => {

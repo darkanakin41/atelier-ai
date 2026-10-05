@@ -70,6 +70,15 @@ describe("useProjects.create", () => {
     expect(project?.host).toBe("myhost");
     expect(project?.folders).toEqual(["/srv/app"]);
   });
+
+  it("rolls the project back out of state and rethrows when persisting fails", async () => {
+    mockSave.mockRejectedValueOnce(new Error("disk full"));
+    await expect(useProjects.getState().create({ name: "Atelier", defaultAgentId: "claude" })).rejects.toThrow(
+      "disk full",
+    );
+    expect(useProjects.getState().projects).toEqual([]);
+    expect(mockSet).toHaveBeenLastCalledWith("projects", []);
+  });
 });
 
 describe("useProjects.rename", () => {

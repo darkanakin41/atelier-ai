@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { LazyStore } from "@tauri-apps/plugin-store";
 import { getPersisted, setPersisted } from "@/lib/lazyStorePersist";
 import { removeAndPersist } from "@/lib/removeAndPersist";
+import { addAndPersist } from "@/lib/addAndPersist";
 import type { AgentId, LaunchOptions } from "@/lib/agents";
 
 export type Project = {
@@ -60,9 +61,7 @@ export const useProjects = create<State>((set, get) => ({
       defaultAgentId,
       createdAt: Date.now(),
     };
-    const next = [...get().projects, project];
-    set({ projects: next });
-    await setPersisted(store, KEY, next);
+    await addAndPersist(store, KEY, project, () => get().projects, (projects) => set({ projects }));
     return id;
   },
 
