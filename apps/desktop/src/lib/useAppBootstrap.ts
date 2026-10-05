@@ -7,7 +7,6 @@ import { useAgentAvailability } from "@/store/agentAvailability";
 import { useRecentFiles } from "@/store/recentFiles";
 import { useSessionMru } from "@/store/sessionMru";
 import { useRemoteBrowsePaths } from "@/store/remoteBrowsePaths";
-import { useChatMessages } from "@/store/chatMessages";
 import { getHljs } from "@/lib/highlight";
 
 // Loads all app-level state on mount. No return value — it's pure
@@ -21,10 +20,6 @@ export function useAppBootstrap() {
   const loadRecentFiles = useRecentFiles((s) => s.load);
   const loadSessionMru = useSessionMru((s) => s.load);
   const loadRemoteBrowsePaths = useRemoteBrowsePaths((s) => s.load);
-  // Not just "chat history is restored": until this resolves the store holds
-  // an empty map, and the first record() of the run persists that empty map
-  // over every other session's saved history.
-  const loadChatMessages = useChatMessages((s) => s.load);
 
   useEffect(() => {
     load();
@@ -34,7 +29,6 @@ export function useAppBootstrap() {
     loadRecentFiles();
     loadSessionMru();
     loadRemoteBrowsePaths();
-    loadChatMessages();
     checkAgentAvailability();
     // Warm up highlight.js in the background so first file open is instant
     const t = setTimeout(() => { getHljs().catch(() => {}); }, 1500);
@@ -49,7 +43,6 @@ export function useAppBootstrap() {
     loadRecentFiles,
     loadSessionMru,
     loadRemoteBrowsePaths,
-    loadChatMessages,
     checkAgentAvailability,
   ]);
 }

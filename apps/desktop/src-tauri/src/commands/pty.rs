@@ -430,7 +430,7 @@ mod tests {
     }
 
     // reap_if itself (self-reap-by-generation semantics) is unit-tested in
-    // pending_registry.rs, which now owns it — shared with chat.rs.
+    // pending_registry.rs.
 
     // Sanity check that Cursor (a plain in-memory Write+Read impl) is usable
     // through the same Arc<Mutex<Box<dyn Write+Send>>> shape as the real writer,

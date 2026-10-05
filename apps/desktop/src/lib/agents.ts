@@ -14,11 +14,6 @@ export type AgentCapabilities = {
   // Resolved by usePtySession.ts, not buildCommand — see agents.ts's own
   // buildSessionArgs, which is untouched by this field.
   discoverSessionFlag?: string;
-  // The CLI supports `-p --output-format stream-json --input-format
-  // stream-json` (non-interactive, structured event output) — gates
-  // buildChatCommand. Only `claude` today; every other agent explicitly
-  // opts out rather than being silently assumed capable.
-  supportsChatMode?: boolean;
 };
 
 export const AGENTS: Record<
@@ -40,7 +35,6 @@ export const AGENTS: Record<
       supportsPlanMode: true,
       supportsScreenClassifyFallback: true,
       supportsSessionResume: true,
-      supportsChatMode: true,
     },
   },
   opencode: {
@@ -52,7 +46,6 @@ export const AGENTS: Record<
       supportsPlanMode: false,
       supportsScreenClassifyFallback: false,
       supportsSessionResume: false,
-      supportsChatMode: false,
     },
   },
   // Second example non-Claude provider, proving the abstraction extends
@@ -70,7 +63,6 @@ export const AGENTS: Record<
       supportsPlanMode: false,
       supportsScreenClassifyFallback: false,
       supportsSessionResume: false,
-      supportsChatMode: false,
     },
   },
   pi: {
@@ -83,7 +75,6 @@ export const AGENTS: Record<
       supportsScreenClassifyFallback: false,
       supportsSessionResume: false,
       discoverSessionFlag: "--session",
-      supportsChatMode: false,
     },
   },
 };
@@ -174,9 +165,7 @@ export const REMOTE_CLEAR_SCREEN = `printf '\\033[H\\033[2J'`;
 export type ClaudeSessionArg = { id: string; resume: boolean };
 
 // The short model aliases Claude Code's CLI accepts directly as `--model
-// <alias>`, shared by every "pick a model" control (LaunchControls' launch
-// dialog, ChatStatusStrip's live chat-mode switcher) so the list and its
-// labels can't drift apart between them.
+// <alias>`, used by LaunchControls' launch dialog.
 export const MODEL_ALIASES = ["opus", "sonnet", "haiku"] as const;
 export const MODEL_ALIAS_LABELS: Record<(typeof MODEL_ALIASES)[number], string> = {
   opus: "Opus",
@@ -260,13 +249,11 @@ export function buildSshWrapArgs(
   ];
 }
 
-// The single local-launch shape both the interactive agent pane and chat mode
-// use: pwsh hosts the agent so PATH / .cmd resolution work, and the whole
+// The local-launch shape for an agent pane: pwsh hosts the agent so PATH / .cmd resolution work, and the whole
 // `-Command` string is re-parsed by pwsh — so flags stay unquoted and the
 // positional prompt is double-quoted/backtick-escaped rather than passed as a
 // separate argv token. The composed line replaces the agent's own final arg.
-// `prologue`, when given, is prepended (the OSC marker installer, for panes
-// with a visible screen); chat mode passes none.
+// `prologue`, when given, is prepended (the OSC marker installer).
 function localPwshCommand(
   agentId: AgentId,
   folder: string,
@@ -351,71 +338,6 @@ export function buildCommand(
     prompt,
     PWSH_OSC_PROLOGUE,
   );
-}
-
-// Local-only (chat mode's SSH-remote support is a later phase, not this
-// one — see the epic). Shares localPwshCommand with buildCommand's local
-// branch, so the pwsh wrapping and prompt quoting are identical. No OSC
-// prologue — that's cwd-tracking for a human typing in a terminal,
-// meaningless for a piped stream-json subprocess with no visible screen.
-//
-// One invocation per TURN, not a long-lived process fed over stdin —
-// verified against a real run (2026-09-08): `claude -p` is a one-shot query
-// mode. It processes the prompt, emits its stream-json events ending in a
-// `result` event, and exits on its own; it does not stay resident waiting
-// for more input on stdin. `message` is the turn's prompt, passed
-// positionally (same pwsh-backtick-escaping as buildCommand's own
-// initialPrompt) rather than over `--input-format stream-json`, which this
-// no longer needs.
-export function buildChatCommand(
-  agentId: AgentId,
-  folder: string,
-  message: string,
-  claudeSession?: ClaudeSessionArg,
-  launch?: LaunchOptions,
-  // One escalated turn — the user explicitly clicked "Approve & run" on a
-  // plan-mode reply. Uses --permission-mode acceptEdits (a real, documented
-  // Claude Code mode: file edits are auto-accepted, everything else still
-  // goes through permission checks), never the "just omit the flag" behavior
-  // verified live (2026-09-08) to auto-run tool calls with zero confirmation
-  // — that's undocumented and not something to rely on deliberately.
-  // acceptEdits rather than bypassPermissions because the escalated turn is
-  // an unconstrained fresh invocation: nothing ties it to the plan the user
-  // actually read, so an injected instruction surviving in the resumed
-  // conversation (from a file read or fetched page earlier in it) would
-  // otherwise get blanket, uncheckable execution from a single click.
-  // acceptEdits covers the case this feature is for (apply the described
-  // edits) while leaving the non-edit tools gated.
-  // TODO: scope the escalated turn to the approved plan itself (e.g.
-  // --allowedTools derived from the plan's tool calls) — acceptEdits narrows
-  // the blast radius but still doesn't bind the turn to what was approved.
-  // Not sticky: the next non-escalated send reverts to plan mode.
-  escalate?: boolean,
-): CommandSpec {
-  const agent = AGENTS[agentId];
-  if (!agent.capabilities.supportsChatMode) {
-    throw new Error(`buildChatCommand: ${agentId} does not support chat mode`);
-  }
-  const agentCmd = agentBinaryName(agentId);
-  const sessionArgs = buildSessionArgs(agentId, claudeSession);
-  const launchArgs = buildLaunchArgs(agentId, launch);
-  // --verbose is required alongside -p --output-format stream-json — without
-  // it, non-interactive stream-json output doesn't behave as documented.
-  //
-  // Safety default, independent of the terminal tab's own plan-mode toggle:
-  // verified live (2026-09-08) that a headless `-p` invocation with no
-  // --permission-mode flag executes tool calls (including Bash) with ZERO
-  // gating — there's no TTY for Claude to prompt against, so nothing pauses
-  // for approval, it just runs. Defaulting to plan mode here means nothing
-  // executes without the reply itself describing the plan first, unless the
-  // caller explicitly escalates (see `escalate` above).
-  // Placed before sessionArgs/launchArgs so an explicit override in
-  // launch.extraArgs (which buildLaunchArgs appends last) still wins — most
-  // CLI arg parsers, Claude Code's included, take the last occurrence of a
-  // repeated flag.
-  const permissionMode = escalate ? "acceptEdits" : "plan";
-  const chatFlags = ["-p", "--output-format", "stream-json", "--verbose", "--permission-mode", permissionMode];
-  return localPwshCommand(agentId, folder, agentCmd, [...chatFlags, ...sessionArgs, ...launchArgs], message);
 }
 
 function composePrompt(initialPrompt?: string, combinedContext?: string): string | undefined {

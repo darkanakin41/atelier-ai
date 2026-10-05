@@ -43,8 +43,6 @@ type PtyReadyPayload = { id: string };
 // This factory keeps a single `listen()` per event type and fans out in-process
 // to whichever handlers are currently registered, so mounting/unmounting panes
 // only adds/removes an entry in a Set rather than a fresh native registration.
-// Exported for reuse by ChatSessionManager.ts, which fans out its own
-// (chat-event/chat-stderr/chat-exit) events the identical way.
 export function createFanoutSubscriber<T>(event: string): (handler: (payload: T) => void) => () => void {
   const handlers = new Set<(payload: T) => void>();
   let unlistenPromise: Promise<() => void> | undefined;

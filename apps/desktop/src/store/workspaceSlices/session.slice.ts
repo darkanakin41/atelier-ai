@@ -64,7 +64,7 @@ function setSessionsUnread(
   return next;
 }
 
-function toggleSessionField<F extends "flagged" | "muted" | "handoffNote" | "chatTabActive">(
+function toggleSessionField<F extends "flagged" | "muted" | "handoffNote">(
   get: StoreApi<State>["getState"],
   set: StoreApi<State>["setState"],
   workspaceId: string,
@@ -197,7 +197,6 @@ export function createSessionSlice(
   | "resetSession"
   | "flagSession"
   | "muteSession"
-  | "setChatTabActive"
   | "setHandoffNote"
   | "markClaudeSessionStarted"
   | "markAgentSessionStarted"
@@ -616,9 +615,6 @@ export function createSessionSlice(
 
     muteSession: (workspaceId, sessionId, muted) =>
       toggleSessionField(get, set, workspaceId, sessionId, "muted", muted, (v) => v || undefined),
-
-    setChatTabActive: (workspaceId, sessionId, active) =>
-      toggleSessionField(get, set, workspaceId, sessionId, "chatTabActive", active, (v) => v || undefined),
 
     setHandoffNote: (workspaceId, sessionId, note) =>
       toggleSessionField(get, set, workspaceId, sessionId, "handoffNote", note, (v) => v?.trim() || undefined),

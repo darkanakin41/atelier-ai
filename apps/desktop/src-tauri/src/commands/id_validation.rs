@@ -1,10 +1,8 @@
 /// A safe charset for an id crossing the webview→Rust boundary that gets
 /// used to build a filesystem (or remote shell) path — alphanumerics plus
 /// hyphen rules out `/`, `\`, `..`, and absolute-path prefixes. Shared by
-/// every command that validates an id this way (`chat.rs`,
-/// `claude_accounts.rs`, `scrollback.rs`) rather than each reimplementing
-/// the same charset check — they'd previously drifted to three near-
-/// identical private functions.
+/// every command that validates an id this way (`claude_accounts.rs`,
+/// `scrollback.rs`) rather than each reimplementing the same charset check.
 pub(crate) fn is_safe_id(id: &str) -> bool {
     !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
 }

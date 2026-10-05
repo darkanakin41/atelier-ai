@@ -1,6 +1,4 @@
 pub mod agents;
-pub mod chat;
-pub mod chat_debug_log;
 pub mod cherry_pick;
 pub mod claude_account;
 pub mod claude_accounts;

@@ -228,26 +228,6 @@ describe("sessionRestore tree blueprints", () => {
     expect((root as LeafNode).session.muted).toBeUndefined();
   });
 
-  it("round-trips a session whose Chat tab was last active, so it reopens on Chat instead of always starting on Terminal", () => {
-    const chatLeaf: LeafNode = {
-      id: "n-a", type: "leaf",
-      session: { sessionId: "a", kind: "agent", status: "working", chatTabActive: true },
-    };
-    const layout: WorkspaceLayout = { root: chatLeaf, activeSessionId: "a" };
-    const { root } = rehydrate(toBlueprint(layout));
-    expect((root as LeafNode).session.chatTabActive).toBe(true);
-  });
-
-  it("does not set chatTabActive on a session that was showing Terminal", () => {
-    const terminalLeaf: LeafNode = {
-      id: "n-a", type: "leaf",
-      session: { sessionId: "a", kind: "agent", status: "working" },
-    };
-    const layout: WorkspaceLayout = { root: terminalLeaf, activeSessionId: "a" };
-    const { root } = rehydrate(toBlueprint(layout));
-    expect((root as LeafNode).session.chatTabActive).toBeUndefined();
-  });
-
   it("round-trips a handoff note", () => {
     const notedLeaf: LeafNode = {
       id: "n-a", type: "leaf",

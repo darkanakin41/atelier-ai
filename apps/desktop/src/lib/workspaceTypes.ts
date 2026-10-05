@@ -21,12 +21,6 @@ export type Session = {
   scheduled?: boolean;
   flagged?: boolean; // persisted to the restore blueprint; cleared as undefined (not false) to keep blueprints clean
   muted?: boolean; // persisted to the restore blueprint; cleared as undefined (not false) to keep blueprints clean
-  // Whether this pane's Chat tab (not Terminal) was last shown — only
-  // meaningful for a chat-capable agent pane. Persisted to the restore
-  // blueprint; cleared as undefined (not false) to keep blueprints clean.
-  // Named distinctly from useChatSession's own per-turn "permission mode"
-  // override (a different, unrelated "chat mode" concept) to avoid confusion.
-  chatTabActive?: boolean;
   handoffNote?: string; // persisted to the restore blueprint; cleared as undefined (not "") to keep blueprints clean
   unread?: boolean;
   name?: string;

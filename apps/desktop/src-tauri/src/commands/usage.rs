@@ -269,10 +269,7 @@ fn local_projects_dir() -> std::path::PathBuf {
     std::path::Path::new(&home).join(".claude").join("projects")
 }
 
-// pub(crate): reused by chat.rs's read_session_transcript to find a
-// session's own transcript file by session-id stem, without duplicating
-// this recursive ~/.claude/projects walk.
-pub(crate) fn local_listing() -> Vec<FileListing> {
+fn local_listing() -> Vec<FileListing> {
     let mut out = Vec::new();
     let root = local_projects_dir();
     let mut stack = vec![root];
