@@ -179,6 +179,8 @@ export async function installTauriMock(page: Page, seed: TauriMockSeed = {}): Pr
           return [];
         case "check_agent_binary":
           return true;
+        case "pty_background_children_batch":
+          return {};
         case "ensure_status_integration":
           // Rejecting keeps usePtySession on the classifyScreen fallback path
           // instead of chasing the status_watch_* invoke chain this mock

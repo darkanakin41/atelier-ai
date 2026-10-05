@@ -24,7 +24,7 @@ const meta = {
   parameters: { layout: "padded" },
   decorators: [
     (Story) => (
-      <div className="h-96 w-full">
+      <div className="flex h-96 w-full">
         <Story />
       </div>
     ),
