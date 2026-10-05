@@ -67,7 +67,7 @@ export function statusDescription(status: SessionStatus, exitCode?: number): str
     case "idle":
       return "Idle — done and seen";
     case "exited":
-      if (exitCode === undefined) return "Process exited";
+      if (exitCode === undefined) return "Process exited (code unknown)";
       return exitCode === 0 ? "Process exited cleanly (code 0)" : `Process exited with an error (code ${exitCode})`;
   }
 }

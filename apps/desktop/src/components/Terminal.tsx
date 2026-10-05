@@ -95,7 +95,7 @@ type Props = {
   visible: boolean;
   /** Override the shared WebGL renderer pool (tests only). */
   rendererPool?: RendererPool;
-  onExit?: (exitCode: number, elapsedMs: number) => void;
+  onExit?: (exitCode: number | undefined, elapsedMs: number) => void;
   onEvent?: (event: SessionEvent) => void;
   /** Return true to intercept the key (prevents PTY forwarding). */
   onShortcut?: (e: KeyboardEvent) => boolean;

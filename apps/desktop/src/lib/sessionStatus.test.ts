@@ -210,7 +210,7 @@ describe("statusDescription", () => {
     ["blocked", "Needs your input"],
     ["done", "Done — focus the pane to acknowledge (it then turns idle)"],
     ["idle", "Idle — done and seen"],
-    ["exited", "Process exited"],
+    ["exited", "Process exited (code unknown)"],
   ] as [SessionStatus, string][])("describes %s", (status, text) => {
     expect(statusDescription(status)).toBe(text);
   });

@@ -17,7 +17,7 @@ function startGlobalExitListener(): () => void {
   return tauriTransport.onExit((id, code) => {
     const target = findLeafByPtyId(useWorkspaces.getState().layouts, id);
     if (!target) return;
-    useWorkspaces.getState().applySessionEvent(target.workspaceId, target.sessionId, "exited", code ?? 0);
+    useWorkspaces.getState().applySessionEvent(target.workspaceId, target.sessionId, "exited", code ?? undefined);
   });
 }
 

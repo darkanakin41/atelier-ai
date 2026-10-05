@@ -20,7 +20,7 @@ import {
 } from "@/store/notifications";
 import { useWorkspaces, useSessionStatusMap, useSessionUnreadMap } from "@/store/workspaces";
 import { statusAccentColor, type SessionStatus } from "@/lib/sessionStatus";
-import { focusActivePane } from "@/lib/paneFocusRegistry";
+import { jumpAndFocusSession } from "@/lib/jumpAndFocusSession";
 
 type FilterType = "all" | "blocked" | "done" | "exited";
 
@@ -80,13 +80,8 @@ export function NotificationCenter() {
 
   function onJump(event: NotificationEvent) {
     markRead(event.id);
-    const { open: openWorkspace, focusSession } = useWorkspaces.getState();
-    openWorkspace(event.workspaceId);
-    if (event.paneId) {
-      focusSession(event.workspaceId, event.paneId);
-      focusActivePane(event.paneId);
-      jumpedRef.current = true;
-    }
+    if (event.paneId && jumpAndFocusSession(event.workspaceId, event.paneId)) jumpedRef.current = true;
+    else useWorkspaces.getState().open(event.workspaceId);
     setOpen(false);
   }
 

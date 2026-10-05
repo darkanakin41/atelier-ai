@@ -47,13 +47,13 @@ describe("useGlobalExitListener", () => {
     expect(mockApplySessionEvent).toHaveBeenCalledWith("ws-2", "sess-2", "exited", 1);
   });
 
-  it("records a null exit code as 0, matching the pane's own exit line", () => {
+  it("records a null exit code as unknown rather than a clean exit", () => {
     mockFindLeafByPtyId.mockReturnValue({ workspaceId: "ws-2", sessionId: "sess-2" });
 
     renderHook(() => useGlobalExitListener());
     exitHandler("pty-2", null);
 
-    expect(mockApplySessionEvent).toHaveBeenCalledWith("ws-2", "sess-2", "exited", 0);
+    expect(mockApplySessionEvent).toHaveBeenCalledWith("ws-2", "sess-2", "exited", undefined);
   });
 
   it("unsubscribes on unmount", () => {

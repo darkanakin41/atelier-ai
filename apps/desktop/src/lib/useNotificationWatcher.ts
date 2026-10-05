@@ -7,7 +7,7 @@ import { useNotifications, buildNotificationEvent } from "@/store/notifications"
 import { useAnnouncer } from "@/store/announcer";
 import { diffTransitions, forEachChangedSession, shouldNotify, type Transition } from "./notifications";
 import { collectLeaves } from "@/lib/paneTree";
-import { focusActivePane } from "@/lib/paneFocusRegistry";
+import { jumpAndFocusSession } from "@/lib/jumpAndFocusSession";
 import type { Session } from "@/lib/workspaceTypes";
 import { useWindowFocusChanged } from "@/lib/useWindowFocusChanged";
 
@@ -117,10 +117,7 @@ export function useNotificationWatcher() {
             description: body,
             action: {
               label: "Jump to",
-              onClick: () => {
-                useWorkspaces.getState().jumpToSession(workspaceId, sessionId);
-                focusActivePane(sessionId);
-              },
+              onClick: () => { jumpAndFocusSession(workspaceId, sessionId); },
             },
           });
         }

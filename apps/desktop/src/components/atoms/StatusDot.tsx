@@ -59,6 +59,7 @@ export function StatusDot(props: Props) {
 
   const { status, exitCode, className, label } = props;
   const cleanExit = status === "exited" && exitCode === 0;
+  const unknownExit = status === "exited" && exitCode === undefined;
   return (
     <span
       role="img"
@@ -66,6 +67,7 @@ export function StatusDot(props: Props) {
       title={label}
       data-status={status}
       data-clean-exit={cleanExit ? "true" : undefined}
+      data-unknown-exit={unknownExit ? "true" : undefined}
       className={cn(
         "inline-block shrink-0 rounded-full",
         SIZE_CLASS[size],
@@ -75,7 +77,7 @@ export function StatusDot(props: Props) {
         status === "working" && "pulse-running",
         status === "done"    && "bg-sky",
         status === "idle"    && "bg-subtle-foreground",
-        status === "exited"  && (cleanExit ? "border border-subtle-foreground" : "bg-destructive"),
+        status === "exited"  && (cleanExit ? "border border-subtle-foreground" : unknownExit ? "border border-dashed border-subtle-foreground" : "bg-destructive"),
         className,
       )}
       style={
