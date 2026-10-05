@@ -8,9 +8,10 @@ describe("PaneExitedBar", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Process exited (code 2)");
   });
 
-  it("omits the code when it isn't known", () => {
-    render(<PaneExitedBar onRestart={vi.fn()} onClose={vi.fn()} />);
-    expect(screen.getByRole("status")).toHaveTextContent(/^Process exited$/);
+  it("says the code is unknown, in a neutral tone, when it isn't known", () => {
+    const { container } = render(<PaneExitedBar onRestart={vi.fn()} onClose={vi.fn()} />);
+    expect(screen.getByRole("status")).toHaveTextContent(/^Process exited \(code unknown\)$/);
+    expect(container.firstChild).toHaveClass("border-border/40");
   });
 
   it("uses a neutral tone for a clean exit and danger for a failed one", () => {

@@ -8,8 +8,8 @@ import { makeLeaf } from "@/lib/paneTree";
 import type { Session } from "@/lib/workspaceTypes";
 
 vi.mock("sonner", () => ({ toast: vi.fn() }));
-const mockFocusActivePane = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/paneFocusRegistry", () => ({ focusActivePane: mockFocusActivePane }));
+const mockJumpAndFocusSession = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/jumpAndFocusSession", () => ({ jumpAndFocusSession: mockJumpAndFocusSession }));
 vi.mock("@tauri-apps/plugin-notification", () => ({
   isPermissionGranted: vi.fn(async () => true),
   requestPermission: vi.fn(async () => "granted"),
@@ -150,14 +150,12 @@ describe("useNotificationWatcher", () => {
   it("gives the toast a Jump to action that focuses the transitioned session", () => {
     renderHook(() => useNotificationWatcher());
     const { state, prev } = makeTransition();
-    const jumpToSession = vi.fn();
-    fireTransition({ ...state, jumpToSession }, prev);
+    fireTransition(state, prev);
 
     const options = vi.mocked(toast).mock.calls[0][1] as { action: { label: string; onClick: () => void } };
     expect(options.action.label).toBe("Jump to");
     options.action.onClick();
-    expect(jumpToSession).toHaveBeenCalledWith("w2", "s1");
-    expect(mockFocusActivePane).toHaveBeenCalledWith("s1");
+    expect(mockJumpAndFocusSession).toHaveBeenCalledWith("w2", "s1");
   });
 
   it("unfocused transition fires a system notification and no toast", async () => {

@@ -399,7 +399,7 @@ describe("usePtySession", () => {
     expect(onExit).toHaveBeenCalledWith(42);
   });
 
-  it("onExit with null exit code defaults to 0", async () => {
+  it("onExit with a null exit code reports it as unknown, not as a clean exit", async () => {
     const term = makeFakeTerm();
     const ref = { current: term };
     const onExit = vi.fn();
@@ -408,8 +408,8 @@ describe("usePtySession", () => {
     );
     await act(async () => {});
     act(() => { capturedExitHandler?.(capturedStartId!, null); });
-    expect(onExit).toHaveBeenCalledWith(0);
-    expect(term.writeln).toHaveBeenCalledWith("\r\n[process exited with code 0]");
+    expect(onExit).toHaveBeenCalledWith(undefined);
+    expect(term.writeln).toHaveBeenCalledWith("\r\n[process exited]");
   });
 
   it("onExit does not call tauriTransport.kill — Rust self-reaps its map entry before emitting pty-exit", async () => {

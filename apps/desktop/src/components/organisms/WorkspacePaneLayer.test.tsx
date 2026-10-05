@@ -191,6 +191,17 @@ describe("WorkspacePaneLayer", () => {
         expect(mockWorkspacesStore.applySessionEvent).toHaveBeenCalledWith("ws1", "s1", "exited", 0);
       });
 
+      it("passes a non-zero exit code through to the store", () => {
+        renderLeafClosure()(leaf).props.onExit(2, 20000);
+        expect(mockWorkspacesStore.applySessionEvent).toHaveBeenCalledWith("ws1", "s1", "exited", 2);
+      });
+
+      it("passes an unknown exit code through as undefined and says so in the toast", () => {
+        renderLeafClosure()(leaf).props.onExit(undefined, 20000);
+        expect(mockWorkspacesStore.applySessionEvent).toHaveBeenCalledWith("ws1", "s1", "exited", undefined);
+        expect(toastMock).toHaveBeenCalledWith(expect.stringContaining("exited (code unknown)"), expect.anything());
+      });
+
       it("does not toast on a clean (code 0) exit", () => {
         renderLeafClosure()(leaf).props.onExit(0, 5000);
         expect(toastMock).not.toHaveBeenCalled();

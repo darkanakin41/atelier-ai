@@ -78,6 +78,7 @@ describe("StatusDot", () => {
     const el = screen.getByRole("img", { name: "exited" }) as HTMLElement;
     expect(el.className).toContain("bg-destructive");
     expect(el.dataset.cleanExit).toBeUndefined();
+    expect(el.dataset.unknownExit).toBeUndefined();
   });
 
   it("renders a code-0 exit as a neutral grey ring, not red", () => {
@@ -86,6 +87,15 @@ describe("StatusDot", () => {
     expect(el.className).not.toContain("bg-destructive");
     expect(el.className).toContain("border-subtle-foreground");
     expect(el.dataset.cleanExit).toBe("true");
+  });
+
+  it("renders an unknown exit code as a dashed neutral ring, distinct from clean and failed", () => {
+    render(<StatusDot status="exited" />);
+    const el = screen.getByRole("img", { name: "exited" }) as HTMLElement;
+    expect(el.className).not.toContain("bg-destructive");
+    expect(el.className).toContain("border-dashed");
+    expect(el.dataset.unknownExit).toBe("true");
+    expect(el.dataset.cleanExit).toBeUndefined();
   });
 
   it("renders a muted tone dot for neutral indicators", () => {

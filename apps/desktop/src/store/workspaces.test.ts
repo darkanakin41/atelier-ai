@@ -2134,6 +2134,17 @@ describe("tree layout actions", () => {
     expect(findLeaf(layoutOf(id).root, sid)?.session.exitCode).toBe(1);
   });
 
+  it("applySessionEvent clears the exit code on a non-reset transition out of exited", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    const sid = leavesOf(id)[0].session.sessionId;
+    useWorkspaces.getState().applySessionEvent(id, sid, "exited", 1);
+    useWorkspaces.getState().applySessionEvent(id, sid, "started");
+    const session = findLeaf(layoutOf(id).root, sid)?.session;
+    expect(session?.status).toBe("working");
+    expect(session?.exitCode).toBeUndefined();
+  });
+
   it("resetSession clears the recorded exit code", () => {
     const id = seedActiveWorkspace();
     useWorkspaces.getState().addSession(id);

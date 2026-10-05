@@ -182,7 +182,7 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
                         duration: 8000,
                       });
                     } else {
-                      toast(`${label} exited (code ${code})`, { description: ws.name, duration: 4000 });
+                      toast(`${label} exited (code ${code ?? "unknown"})`, { description: ws.name, duration: 4000 });
                     }
                   }}
                   onEvent={(ev) => applySessionEvent(wsId, session.sessionId, ev)}
