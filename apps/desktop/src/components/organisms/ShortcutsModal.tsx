@@ -5,6 +5,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Eyebrow } from "@/components/atoms/Eyebrow";
+import { Kbd } from "@/components/atoms/Kbd";
 
 type Props = {
   open: boolean;
@@ -99,12 +100,7 @@ export function ShortcutsModal({ open, onClose }: Props) {
                         <span className="flex flex-wrap items-center gap-1">
                           {keys.map((key, i) => (
                             <span key={i} className="flex items-center gap-1">
-                              <kbd
-                                className="border border-border bg-surface-1 rounded-md px-1 font-mono text-micro"
-                                style={{ color: "var(--primary)" }}
-                              >
-                                {key}
-                              </kbd>
+                              <Kbd>{key}</Kbd>
                               {i < keys.length - 1 && (
                                 <span className="font-mono text-micro text-subtle-foreground">{sep}</span>
                               )}

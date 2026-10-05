@@ -13,7 +13,16 @@ vi.mock("@/store/projects", () => ({
   useProjects: { getState: () => ({ addFolder: mockAddFolder }) },
 }));
 
-import { openFolderAsWorkspace, openFoldersAsWorkspaces, OpenFoldersError } from "./openFolderWorkspace";
+const toastError = vi.hoisted(() => vi.fn());
+vi.mock("sonner", () => ({ toast: { error: toastError } }));
+
+import {
+  openFolderAsWorkspace,
+  openFoldersAsWorkspaces,
+  openRemoteFolderAsWorkspace,
+  launchRemoteFolderAsWorkspace,
+  OpenFoldersError,
+} from "./openFolderWorkspace";
 
 describe("openFolderAsWorkspace", () => {
   const createWorkspace = vi.fn(() => Promise.resolve("new-id"));
@@ -129,5 +138,67 @@ describe("openFoldersAsWorkspaces", () => {
     expect((err as InstanceType<typeof OpenFoldersError>).createdIds).toEqual([]);
     expect((err as InstanceType<typeof OpenFoldersError>).reason).toBe(reason);
     expect(createWorkspace).not.toHaveBeenCalled();
+  });
+});
+
+describe("openRemoteFolderAsWorkspace", () => {
+  const createWorkspace = vi.fn(() => Promise.resolve("remote-id"));
+
+  beforeEach(() => {
+    openDialog.mockReset();
+    mockFindOrCreateProjectByFolder.mockReset().mockResolvedValue("p-remote");
+    createWorkspace.mockReset().mockResolvedValue("remote-id");
+  });
+
+  it("finds-or-creates the project on that host and creates a remote workspace without opening a dialog", async () => {
+    const id = await openRemoteFolderAsWorkspace("/srv/api", "prod", "claude", createWorkspace);
+    expect(openDialog).not.toHaveBeenCalled();
+    expect(mockFindOrCreateProjectByFolder).toHaveBeenCalledWith("/srv/api", "claude", "prod");
+    expect(createWorkspace).toHaveBeenCalledWith({
+      name: "api",
+      folder: "/srv/api",
+      agentId: "claude",
+      projectId: "p-remote",
+      remoteHost: "prod",
+    });
+    expect(id).toBe("remote-id");
+  });
+
+  it("propagates a failure to find-or-create the project without creating a workspace", async () => {
+    const reason = new Error("store unavailable");
+    mockFindOrCreateProjectByFolder.mockReset().mockRejectedValue(reason);
+    await expect(openRemoteFolderAsWorkspace("/srv/api", "prod", "claude", createWorkspace)).rejects.toBe(reason);
+    expect(createWorkspace).not.toHaveBeenCalled();
+  });
+
+  it("propagates a workspace creation failure", async () => {
+    const reason = new Error("disk full");
+    createWorkspace.mockReset().mockRejectedValue(reason);
+    await expect(openRemoteFolderAsWorkspace("/srv/api", "prod", "claude", createWorkspace)).rejects.toBe(reason);
+  });
+});
+
+describe("launchRemoteFolderAsWorkspace", () => {
+  const createWorkspace = vi.fn(() => Promise.resolve("remote-id"));
+  const launch = vi.fn();
+
+  beforeEach(() => {
+    mockFindOrCreateProjectByFolder.mockReset().mockResolvedValue("p-remote");
+    createWorkspace.mockReset().mockResolvedValue("remote-id");
+    launch.mockReset();
+    toastError.mockReset();
+  });
+
+  it("launches the created remote workspace", async () => {
+    await launchRemoteFolderAsWorkspace("/srv/api", "prod", "claude", createWorkspace, launch);
+    expect(launch).toHaveBeenCalledWith("remote-id");
+    expect(toastError).not.toHaveBeenCalled();
+  });
+
+  it("toasts the host and launches nothing when opening fails", async () => {
+    createWorkspace.mockReset().mockRejectedValue(new Error("ssh down"));
+    await launchRemoteFolderAsWorkspace("/srv/api", "prod", "claude", createWorkspace, launch);
+    expect(launch).not.toHaveBeenCalled();
+    expect(toastError).toHaveBeenCalledWith("Couldn't open the folder on prod");
   });
 });

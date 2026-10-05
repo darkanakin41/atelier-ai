@@ -54,6 +54,7 @@ beforeEach(() => {
     defaultLaunchOptions: { model: "sonnet", planMode: false },
     telemetryEnabled: false,
     billingPlan: "apiCredits" as const,
+    onboardingTipsDismissed: false,
     layout: DEFAULT_LAYOUT,
     loaded: false,
   });
@@ -143,6 +144,7 @@ describe("useSettings.update", () => {
       telemetryEnabled: false,
       lastSeenVersion: undefined,
       billingPlan: "apiCredits",
+      onboardingTipsDismissed: false,
       layout: DEFAULT_LAYOUT,
     });
   });
@@ -293,6 +295,25 @@ describe("lastSeenVersion", () => {
     mockGet.mockResolvedValueOnce({ lastSeenVersion: "2.0.15" });
     await useSettings.getState().load();
     expect(useSettings.getState().lastSeenVersion).toBe("2.0.15");
+  });
+});
+
+describe("onboardingTipsDismissed", () => {
+  it("defaults to false", () => {
+    expect(useSettings.getState().onboardingTipsDismissed).toBe(false);
+  });
+
+  it("persists a dismissal through update()", async () => {
+    mockSet.mockResolvedValue(undefined);
+    mockSave.mockResolvedValue(undefined);
+    await useSettings.getState().update({ onboardingTipsDismissed: true });
+    expect(mockSet).toHaveBeenCalledWith("settings", expect.objectContaining({ onboardingTipsDismissed: true }));
+  });
+
+  it("restores a saved dismissal on load()", async () => {
+    mockGet.mockResolvedValueOnce({ onboardingTipsDismissed: true });
+    await useSettings.getState().load();
+    expect(useSettings.getState().onboardingTipsDismissed).toBe(true);
   });
 });
 

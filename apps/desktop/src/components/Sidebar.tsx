@@ -26,6 +26,7 @@ import { useReducedMotion } from "@/lib/useReducedMotion";
 import { staggerDelayStyle } from "@/lib/staggerDelayStyle";
 import { findTypeAheadIndex } from "@/lib/sidebarTypeAhead";
 import { onFormEscape } from "@/lib/onFormEscape";
+import { OPEN_FOLDER_LABEL } from "@/lib/openFolderWorkspace";
 
 // Shared by the group toggle's rendered id and handleListKeyDown's lookup of
 // it, so the two stay in lockstep the way panelId already does above.
@@ -383,8 +384,8 @@ export function Sidebar({
         {pinned.length === 0 && groups.length === 0 ? (
           <EmptyState
             title="No workspaces yet."
-            description="Create one to get started."
-            action={{ label: "New workspace", onClick: onNewWorkspace }}
+            description="Pick a folder to get started."
+            action={{ label: OPEN_FOLDER_LABEL, onClick: onNewWorkspace }}
           />
         ) : q && !hasAnyMatch ? (
           <EmptyState title="No matches." />

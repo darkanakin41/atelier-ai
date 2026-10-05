@@ -97,6 +97,7 @@ const DEFAULT_PROPS = {
   onClose: vi.fn(),
   onOpenProject: vi.fn(),
   onOpenFolder: vi.fn(),
+  onOpenRemoteFolder: vi.fn(),
   onAddSshHost: vi.fn(),
 };
 
@@ -117,71 +118,20 @@ describe("Dashboard first run", () => {
     expect(screen.queryByText("New project")).not.toBeInTheDocument();
   });
 
-  it("calls onOpenFolder when the primary button is clicked", async () => {
+  it("passes the chosen agent to onOpenFolder", async () => {
     const user = userEvent.setup();
     render(<Dashboard {...DEFAULT_PROPS} />);
-    await user.click(screen.getByRole("button", { name: "Open a folder..." }));
-    expect(DEFAULT_PROPS.onOpenFolder).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole("button", { name: "Open a folder…" }));
+    expect(DEFAULT_PROPS.onOpenFolder).toHaveBeenCalledWith("claude");
   });
 
-  it("offers a labelled Import workspace action beside Open a folder on first run too", () => {
-    render(<Dashboard {...DEFAULT_PROPS} />);
-    expect(screen.getByRole("button", { name: "Import workspace" })).toBeInTheDocument();
-  });
-
-  it("calls onAddSshHost when the SSH host link is clicked", async () => {
-    const user = userEvent.setup();
-    render(<Dashboard {...DEFAULT_PROPS} />);
-    await user.click(screen.getByRole("button", { name: "Add an SSH host" }));
-    expect(DEFAULT_PROPS.onAddSshHost).toHaveBeenCalledTimes(1);
-  });
-
-  it("exits first run once an SSH host exists, so a remote project can be created", () => {
+  it("stays on the guided first run when SSH hosts exist but there are no projects yet (#530)", () => {
     useSshHosts.setState({ hosts: [{ alias: "prod", hostname: "10.0.0.1" }] });
     render(<Dashboard {...DEFAULT_PROPS} />);
-    expect(screen.queryByRole("heading", { level: 1, name: "Atelier" })).not.toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 1, name: "Dashboard" })).toBeInTheDocument();
-    expect(screen.getByText("New project")).toBeInTheDocument();
-  });
-
-  it("does not show the no-agent hint before the install check has completed (#477)", () => {
-    render(<Dashboard {...DEFAULT_PROPS} />);
-    expect(screen.queryByText(/No agent CLI found/)).not.toBeInTheDocument();
-  });
-
-  it("does not show the no-agent hint once at least one agent is installed (#477)", () => {
-    useAgentAvailability.setState({
-      availability: { claude: true, opencode: false, codex: false, pi: false },
-      checked: true,
-    });
-    render(<Dashboard {...DEFAULT_PROPS} />);
-    expect(screen.queryByText(/No agent CLI found/)).not.toBeInTheDocument();
-  });
-
-  it("shows a clear message with an install link before creating a workspace when no agent CLI is installed (#477)", () => {
-    useAgentAvailability.setState({
-      availability: { claude: false, opencode: false, codex: false, pi: false },
-      checked: true,
-    });
-    render(<Dashboard {...DEFAULT_PROPS} />);
-    expect(screen.getByRole("status")).toHaveTextContent(/No agent CLI found on this machine/);
-    expect(screen.getByRole("link", { name: "Claude Code" })).toHaveAttribute(
-      "href",
-      "https://docs.claude.com/en/docs/claude-code",
-    );
-  });
-
-  it("re-runs the install check when the no-agent hint's recheck action is clicked (#477)", async () => {
-    const recheck = vi.fn().mockResolvedValue(undefined);
-    useAgentAvailability.setState({
-      availability: { claude: false, opencode: false, codex: false, pi: false },
-      checked: true,
-      recheck,
-    });
-    const user = userEvent.setup();
-    render(<Dashboard {...DEFAULT_PROPS} />);
-    await user.click(screen.getByRole("button", { name: "I installed it — recheck" }));
-    expect(recheck).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("heading", { level: 1, name: "Atelier" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open a folder…" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open a folder on prod…" })).toBeInTheDocument();
+    expect(screen.queryByText("Your projects")).not.toBeInTheDocument();
   });
 });
 

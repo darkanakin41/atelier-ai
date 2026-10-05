@@ -24,7 +24,7 @@ import { ConsoleCardHeader } from "@/components/atoms/ConsoleCardHeader";
 import { CONSOLE_ROW_DIVIDER } from "@/lib/consoleStyles";
 import { cn } from "@/lib/utils";
 import { WorkspaceSettingsButton } from "@/components/molecules/WorkspaceSettingsButton";
-import { RemoteFolderPicker } from "@/components/RemoteFolderPicker";
+import { RemoteFolderForm } from "@/components/molecules/RemoteFolderForm";
 import { ImportWorkspaceButton } from "@/components/atoms/ImportWorkspaceButton";
 import { SshHostDialog } from "@/components/organisms/SshHostDialog";
 import { useProjects } from "@/store/projects";
@@ -346,26 +346,15 @@ export function ProjectScreen({ projectId, onClose, onBackToDashboard, onOpenWor
                 ))}
               </div>
             ) : addingFolder && remoteHost ? (
-              <div className="flex flex-col gap-2">
-                <RemoteFolderPicker
-                  host={remoteHost}
-                  value={remoteFolderDraft}
-                  onChange={setRemoteFolderDraft}
-                  onEditHost={() => setEditingRemoteHost(true)}
-                />
-                <div className="flex gap-1.5">
-                  <Button size="sm" disabled={!remoteFolderDraft} onClick={() => void commitRemoteFolder()}>
-                    Add
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => { setAddingFolder(false); setRemoteFolderDraft(""); setPendingHost(undefined); }}
-                  >
-                    Cancel
-                  </Button>
-                </div>
-              </div>
+              <RemoteFolderForm
+                host={remoteHost}
+                value={remoteFolderDraft}
+                onChange={setRemoteFolderDraft}
+                onEditHost={() => setEditingRemoteHost(true)}
+                submitLabel="Add"
+                onSubmit={() => void commitRemoteFolder()}
+                onCancel={() => { setAddingFolder(false); setRemoteFolderDraft(""); setPendingHost(undefined); }}
+              />
             ) : proj.host ? (
               <AddFolderButton label="Add folder…" onClick={() => setAddingFolder(true)} />
             ) : (

@@ -74,6 +74,7 @@ export type Settings = {
   // Whether the Usage view should lead with quota (Subscription — dollar
   // figures are fictional) or with USD (API credits, pay-as-you-go). See #357.
   billingPlan: BillingPlan;
+  onboardingTipsDismissed: boolean;
   layout: LayoutSettings;
 };
 
@@ -98,6 +99,7 @@ const DEFAULTS: Settings = {
   telemetryEnabled: false,
   lastSeenVersion: undefined,
   billingPlan: "apiCredits",
+  onboardingTipsDismissed: false,
   layout: DEFAULT_LAYOUT,
 };
 
@@ -122,6 +124,7 @@ function serialize(s: Settings): Settings {
     telemetryEnabled: s.telemetryEnabled,
     lastSeenVersion: s.lastSeenVersion,
     billingPlan: s.billingPlan,
+    onboardingTipsDismissed: s.onboardingTipsDismissed,
     layout: s.layout,
   };
 }
