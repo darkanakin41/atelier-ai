@@ -83,6 +83,7 @@ function setupSettings(
     terminalTheme,
     terminalScrollback: 10_000,
     copyOnSelect: false,
+    systemDarkTheme: "gruvbox-dark",
     screenReaderMode,
     notifications: {
       enabled: true,
@@ -134,6 +135,19 @@ describe("SettingsScreen — existing settings", () => {
     renderSettings();
     expect(screen.getByText("Theme")).toBeInTheDocument();
     expect(screen.getByText("Tokyo Night")).toBeInTheDocument();
+  });
+
+  it("hides the dark-theme picker unless System is selected", () => {
+    setupSettings(14, "tokyo-night");
+    renderSettings();
+    expect(screen.queryByLabelText("Dark theme")).not.toBeInTheDocument();
+  });
+
+  it("shows the System choice and its dark-theme picker bound to systemDarkTheme", () => {
+    setupSettings(14, "system");
+    renderSettings();
+    expect(screen.getByText("System")).toBeInTheDocument();
+    expect(screen.getByLabelText("Dark theme")).toHaveTextContent("Gruvbox Dark");
   });
 
   it("reflects settings.screenReaderMode", () => {

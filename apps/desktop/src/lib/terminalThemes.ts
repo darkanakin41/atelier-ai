@@ -7,6 +7,7 @@ export type TerminalTheme = {
   // App-chrome accent for the derived app theme. Falls back to the terminal
   // `cursor` color; set explicitly when the cursor is too pale to read as an accent.
   accent?: string;
+  appearance?: "light";
 };
 
 // A small curated set (not the full upstream catalogue) of well-known palettes.
@@ -291,6 +292,40 @@ export const TERMINAL_THEMES: TerminalTheme[] = [
       brightWhite: "#fffefb",
     },
   },
+  {
+    // Normal ANSI colours clear 5.2:1 on --card (#eeedeb) and the brights 4.6:1
+    // on the terminal background, so tool output stays legible in either.
+    // `white`/`brightWhite` are dark greys on purpose: CLIs that assume a dark
+    // terminal print body text in them, and a true white would vanish here.
+    id: "atelier-light",
+    name: "Atelier Light",
+    appearance: "light",
+    theme: {
+      background: "#fbfaf8",
+      foreground: "#1c1b19",
+      cursor: "#b21d36",
+      cursorAccent: "#fbfaf8",
+      selectionBackground: "#0b5cad38",
+      black: "#1c1b19",
+      red: "#b91c2c",
+      green: "#17703a",
+      yellow: "#805a00",
+      blue: "#0b5cad",
+      magenta: "#8a3ab9",
+      cyan: "#0b6680",
+      white: "#57534e",
+      brightBlack: "#6b6863",
+      brightRed: "#cc3030",
+      brightGreen: "#1f8240",
+      brightYellow: "#8f6500",
+      brightBlue: "#2366be",
+      brightMagenta: "#9645c4",
+      brightCyan: "#0f7590",
+      brightWhite: "#44403c",
+    },
+    // 6.45:1 against the background it also carries as --primary-foreground.
+    accent: "#b21d36",
+  },
 ];
 
 // Must stay byte-identical to --font-mono in index.css: when the two drifted,
@@ -308,6 +343,18 @@ export function getThemeEntry(id: string): TerminalTheme {
   return TERMINAL_THEMES.find((t) => t.id === id) ?? fallback;
 }
 
-export function getTerminalTheme(id: string): ITheme {
-  return getThemeEntry(id).theme;
+export const SYSTEM_THEME = "system";
+export const LIGHT_THEME = "atelier-light";
+
+export function isLightTheme(entry: TerminalTheme): boolean {
+  return entry.appearance === "light";
+}
+
+export const DARK_THEMES = TERMINAL_THEMES.filter((t) => !isLightTheme(t));
+
+// "System" swaps between the user's chosen dark theme and the light one as the
+// OS colour scheme changes; any other selection is used as-is.
+export function resolveThemeId(selected: string, systemDark: string, prefersLight: boolean): string {
+  if (selected !== SYSTEM_THEME) return selected;
+  return prefersLight ? LIGHT_THEME : systemDark;
 }

@@ -7,7 +7,7 @@ const BASE_VARS = ["--theme-bg", "--theme-fg", "--theme-accent", "--theme-green"
 
 afterEach(() => {
   const root = document.documentElement;
-  root.classList.remove("themed");
+  root.classList.remove("themed", "light", "dark");
   BASE_VARS.forEach((k) => root.style.removeProperty(k));
   useSettings.setState({ terminalTheme: "atelier-dark" });
 });
@@ -55,5 +55,18 @@ describe("useThemeVars", () => {
     renderHook(() => useThemeVars());
     expect(document.documentElement.classList.contains("themed")).toBe(false);
     expect(document.documentElement.style.getPropertyValue("--theme-bg")).toBe("");
+  });
+
+  it("swaps .dark for .light under a light theme, and back for a dark one", () => {
+    useSettings.setState({ terminalTheme: "atelier-light" });
+    renderHook(() => useThemeVars());
+    const root = document.documentElement;
+    expect(root.classList.contains("themed")).toBe(true);
+    expect(root.classList.contains("light")).toBe(true);
+    expect(root.classList.contains("dark")).toBe(false);
+
+    act(() => useSettings.setState({ terminalTheme: "atelier-dark" }));
+    expect(root.classList.contains("light")).toBe(false);
+    expect(root.classList.contains("dark")).toBe(true);
   });
 });

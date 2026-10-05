@@ -59,6 +59,8 @@ export type Settings = {
   terminalTheme: string;
   terminalScrollback: number;
   copyOnSelect: boolean;
+  // The dark half of the "System" theme; the light half is always LIGHT_THEME.
+  systemDarkTheme: string;
   // Forces xterm to maintain a live DOM mirror of the buffer for assistive
   // tech (#292) — off by default since it costs measurable render
   // performance on a busy multi-pane workspace.
@@ -89,6 +91,7 @@ const DEFAULTS: Settings = {
   terminalTheme: DEFAULT_TERMINAL_THEME,
   terminalScrollback: DEFAULT_TERMINAL_SCROLLBACK,
   copyOnSelect: false,
+  systemDarkTheme: DEFAULT_TERMINAL_THEME,
   screenReaderMode: false,
   notifications: {
     enabled: true,
@@ -124,6 +127,7 @@ function serialize(s: Settings): Settings {
     terminalTheme: s.terminalTheme,
     terminalScrollback: s.terminalScrollback,
     copyOnSelect: s.copyOnSelect,
+    systemDarkTheme: s.systemDarkTheme,
     screenReaderMode: s.screenReaderMode,
     notifications: s.notifications,
     defaultLaunchOptions: s.defaultLaunchOptions,

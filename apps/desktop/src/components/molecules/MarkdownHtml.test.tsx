@@ -8,6 +8,7 @@ const { mockRun, mockInitialize } = vi.hoisted(() => ({
 vi.mock("mermaid", () => ({ default: { run: mockRun, initialize: mockInitialize } }));
 
 import { MarkdownHtml } from "./MarkdownHtml";
+import { useSettings } from "@/store/settings";
 
 beforeEach(() => {
   mockRun.mockClear();
@@ -38,6 +39,17 @@ describe("MarkdownHtml", () => {
     const nodes = mockRun.mock.calls[0][0].nodes;
     expect(nodes).toHaveLength(1);
     expect(nodes[0].className).toBe("mermaid");
+  });
+
+  it("re-initializes mermaid with its light theme under a light app theme", async () => {
+    useSettings.setState({ terminalTheme: "atelier-light" });
+    try {
+      render(<MarkdownHtml html='<pre class="mermaid">graph TD; A--&gt;B;</pre>' />);
+      await waitFor(() => expect(mockRun).toHaveBeenCalledTimes(1));
+      expect(mockInitialize).toHaveBeenCalledWith(expect.objectContaining({ theme: "default" }));
+    } finally {
+      useSettings.setState({ terminalTheme: "atelier-dark" });
+    }
   });
 
   // mermaid.run() scopes its diagram-id generator to a single call, so two

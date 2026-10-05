@@ -1,4 +1,6 @@
 import { useEffect, useRef } from "react";
+import { useResolvedTheme } from "@/lib/useResolvedTheme";
+import { isLightTheme } from "@/lib/terminalThemes";
 
 // `html` must already be DOMPurify-sanitized (see lib/markdown.ts) — this
 // component assigns it to innerHTML unconditionally, with no sanitization
@@ -11,7 +13,8 @@ type Props = {
   onWikilinkClick?: (path: string) => void;
 };
 
-let mermaidInitialized = false;
+// mermaid.initialize is global, so re-run it only when the theme actually changes.
+let mermaidTheme: "dark" | "default" | null = null;
 // mermaid.run() scopes its diagram-id generator to a single call, so two
 // concurrent calls (e.g. two ChangelogEntry instances mounting together)
 // can generate the same id and clobber each other's in-flight DOM nodes.
@@ -28,6 +31,7 @@ function loadMermaid() {
 
 export function MarkdownHtml({ html, className, onWikilinkClick }: Props) {
   const ref = useRef<HTMLDivElement>(null);
+  const theme = isLightTheme(useResolvedTheme()) ? "default" : "dark";
 
   useEffect(() => {
     const container = ref.current;
@@ -65,9 +69,9 @@ export function MarkdownHtml({ html, className, onWikilinkClick }: Props) {
         .catch(() => {})
         .then(() => {
           if (cancelled) return;
-          if (!mermaidInitialized) {
-            mermaid.initialize({ startOnLoad: false, theme: "dark", securityLevel: "strict" });
-            mermaidInitialized = true;
+          if (mermaidTheme !== theme) {
+            mermaid.initialize({ startOnLoad: false, theme, securityLevel: "strict" });
+            mermaidTheme = theme;
           }
           return mermaid.run({ nodes: Array.from(nodes) }).catch((err) => {
             console.error("mermaid render failed", err);
@@ -75,7 +79,7 @@ export function MarkdownHtml({ html, className, onWikilinkClick }: Props) {
         });
     });
     return () => { cancelled = true; };
-  }, [html]);
+  }, [html, theme]);
 
   return <div ref={ref} className={className} />;
 }

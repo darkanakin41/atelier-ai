@@ -18,11 +18,8 @@ import type { Session } from "@/lib/workspaceTypes";
 import type { SessionEvent } from "@/lib/sessionStatus";
 import { attachWebglRenderer } from "@/lib/webglRenderer";
 import { RendererPool } from "@/lib/rendererPool";
-import {
-  getTerminalTheme,
-  TERMINAL_FONT_STACK,
-  DEFAULT_TERMINAL_FONT_SIZE,
-} from "@/lib/terminalThemes";
+import { TERMINAL_FONT_STACK, DEFAULT_TERMINAL_FONT_SIZE } from "@/lib/terminalThemes";
+import { useResolvedTheme } from "@/lib/useResolvedTheme";
 import { decodeOsc52, formatOsc52ToastMessage } from "@/lib/osc52";
 import { computeTerminalLinks, type LineReader } from "@/lib/terminalLinks";
 import {
@@ -142,7 +139,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
   const fitRef = useRef<FitAddon | null>(null);
   const searchRef = useRef<SearchAddon | null>(null);
   const xtermRef = useRef<XTerm | null>(null);
-  const terminalTheme = useSettings((s) => s.terminalTheme);
+  const terminalTheme = useResolvedTheme().theme;
   const screenReaderMode = useSettings((s) => s.screenReaderMode);
   const terminalScrollback = useSettings((s) => s.terminalScrollback);
   const copyRef = useRef<CopyModeState>(INACTIVE);
@@ -242,7 +239,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       cursorBlink: true,
       fontFamily: TERMINAL_FONT_STACK,
       fontSize: fontSize ?? DEFAULT_TERMINAL_FONT_SIZE,
-      theme: getTerminalTheme(terminalTheme),
+      theme: terminalTheme,
       disableStdin: kind === "log",
       scrollback: terminalScrollback,
       // xterm.js defaults ED 2 (`\033[2J`, a plain "clear screen") to resetting
@@ -612,7 +609,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
   // Live-apply theme changes to the existing terminal (no remount needed).
   useEffect(() => {
     const term = xtermRef.current;
-    if (term) term.options.theme = getTerminalTheme(terminalTheme);
+    if (term) term.options.theme = terminalTheme;
   }, [terminalTheme]);
 
   // Live-apply the screen-reader-mode toggle (#292): flips xterm's live DOM

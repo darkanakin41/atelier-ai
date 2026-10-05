@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { fmtCost, fmtTokens, totalTokens, byModel, type SessionRow } from "@/lib/usage";
-import { modelColor, modelLabel, costFor } from "@/lib/modelPricing";
+import { tierChartColor, modelLabel, costFor } from "@/lib/modelPricing";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { BillingPlan } from "@/store/settings";
 
@@ -41,7 +41,7 @@ export function SessionLedgerRow({ row, shareOfCost, plan }: { row: SessionRow; 
               <span
                 key={m}
                 className="rounded-md px-1.5 py-0.5 font-mono text-micro"
-                style={{ backgroundColor: `${modelColor(m)}20`, color: modelColor(m) }}
+                style={{ backgroundColor: `color-mix(in srgb, ${tierChartColor(m)} 12%, transparent)`, color: tierChartColor(m) }}
               >
                 {modelLabel(m)}
               </span>

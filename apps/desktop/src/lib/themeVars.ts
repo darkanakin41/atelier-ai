@@ -40,7 +40,8 @@ const ON_DARK = "#ffffff";
 
 // Above this luminance, black outreads white on the colour. The value sits where
 // the two are equal (~4.58:1 either way), so neither side of the split can land
-// under 4.5:1.
+// under 4.5:1. The same split makes a ground count as light, so contrast fixes
+// darken rather than lighten.
 const BLACK_TEXT_PIVOT = 0.179;
 
 // --destructive's dominant role is text (`text-destructive` at ~20 call sites,
@@ -127,10 +128,6 @@ function lightestSurface(background: string, foreground: string): string | null 
   return blend(bg, fg, LIGHTEST_SURFACE_MIX);
 }
 
-// Walk the ramp from its authored position toward --theme-fg, then past it toward
-// white, stopping at the first step that clears `target`. Solarized Dark needs the
-// second leg: its own foreground is 4.75:1 on its own background, so no blend of
-// the two can reach 4.5:1 against a lightened surface.
 // Nudge a colour's HSL lightness until it clears `target` against `surface`,
 // keeping hue and saturation. Tries the direction the surface calls for first,
 // then the other — a light ground needs a darker colour, a dark ground a lighter
@@ -147,20 +144,26 @@ function adjustForContrast(expanded: string, surface: string, target: number): s
     }
     return null;
   };
-  const first = luminance(surface) > 0.18 ? -1 : 1;
+  const first = luminance(surface) > BLACK_TEXT_PIVOT ? -1 : 1;
   return sweep(first) ?? sweep(first === 1 ? -1 : 1);
 }
 
+// Walk the ramp from its authored position toward --theme-fg, then past it toward
+// the extreme away from the ground (white on dark, black on light), stopping at
+// the first step that clears `target`. Solarized Dark needs the second leg: its
+// own foreground is 4.75:1 on its own background, so no blend of the two can
+// reach 4.5:1 against a lightened surface.
 function rampStep(bg: string, fg: string, surface: string, authored: number, target: number): string {
   for (let w = authored; w <= 1; w += 0.02) {
     const c = blend(fg, bg, w);
     if (contrast(c, surface) >= target) return `#${c}`;
   }
+  const extreme = luminance(bg) > BLACK_TEXT_PIVOT ? "000000" : "ffffff";
   for (let w = 0.02; w <= 1; w += 0.02) {
-    const c = blend("ffffff", fg, w);
+    const c = blend(extreme, fg, w);
     if (contrast(c, surface) >= target) return `#${c}`;
   }
-  return "#ffffff";
+  return `#${extreme}`;
 }
 
 // A destructive colour has to look destructive, differ from the accent it sits

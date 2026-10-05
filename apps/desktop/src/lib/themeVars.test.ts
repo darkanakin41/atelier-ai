@@ -1,37 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { themeBaseVars } from "./themeVars";
 import { TERMINAL_THEMES, type TerminalTheme } from "./terminalThemes";
-
-// Independent WCAG contrast, deliberately not sharing the implementation under test.
-function contrast(a: string, b: string): number {
-  const lum = (hex: string) => {
-    const n = parseInt(hex.replace("#", ""), 16);
-    const [r, g, b2] = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((c) => {
-      const s = c / 255;
-      return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-    });
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b2;
-  };
-  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
-  return (hi + 0.05) / (lo + 0.05);
-}
-
-// Mirrors index.css's `--card: color-mix(in srgb, var(--theme-bg) 94%, var(--theme-fg))`.
-function mix(a: string, b: string, weightA: number): string {
-  const ch = (hex: string) => {
-    const n = parseInt(hex.replace("#", ""), 16);
-    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-  };
-  const [ra, ga, ba] = ch(a);
-  const [rb, gb, bb] = ch(b);
-  const blend = (x: number, y: number) => Math.round(x * weightA + y * (1 - weightA));
-  return (
-    "#" +
-    [blend(ra, rb), blend(ga, gb), blend(ba, bb)]
-      .map((v) => v.toString(16).padStart(2, "0"))
-      .join("")
-  );
-}
+import { contrast, mix } from "@/test/wcag";
 
 function hueOfHex(hex: string): number {
   const bare = hex.replace("#", "");
@@ -232,6 +202,15 @@ describe("themeBaseVars", () => {
       expect(contrast(v["--theme-fg-faint"], surface), `${entry.id} faint`).toBeGreaterThanOrEqual(2.5);
       expect(contrast(v["--theme-red"], surface), `${entry.id} destructive`).toBeGreaterThanOrEqual(4.5);
     }
+  });
+
+  it("extends the ramp toward black, not white, when a light theme's own fg is too faint", () => {
+    // #888 on white is ~3.5:1, so no blend of the two reaches muted's 7:1; the
+    // second leg has to keep darkening past the theme's foreground.
+    const v = themeBaseVars(make({ background: "#ffffff", foreground: "#888888" }));
+    const surface = mix("#ffffff", "#888888", 0.86);
+    expect(contrast(v["--theme-fg-muted"], surface)).toBeGreaterThanOrEqual(7);
+    expect(contrast(v["--theme-fg-muted"], "#000000")).toBeLessThan(contrast("#888888", "#000000"));
   });
 
   it("uses Atelier-Dark fallbacks for any missing palette field", () => {
