@@ -13,7 +13,7 @@ vi.mock("@/store/projects", () => ({
   useProjects: { getState: () => ({ addFolder: mockAddFolder }) },
 }));
 
-import { openFolderAsWorkspace, openFoldersAsWorkspaces, extractDroppedFolderPaths, OpenFoldersError } from "./openFolderWorkspace";
+import { openFolderAsWorkspace, openFoldersAsWorkspaces, OpenFoldersError } from "./openFolderWorkspace";
 
 describe("openFolderAsWorkspace", () => {
   const createWorkspace = vi.fn(() => Promise.resolve("new-id"));
@@ -129,58 +129,5 @@ describe("openFoldersAsWorkspaces", () => {
     expect((err as InstanceType<typeof OpenFoldersError>).createdIds).toEqual([]);
     expect((err as InstanceType<typeof OpenFoldersError>).reason).toBe(reason);
     expect(createWorkspace).not.toHaveBeenCalled();
-  });
-});
-
-describe("extractDroppedFolderPaths", () => {
-  type FakeItem = { path?: string; isDirectory?: boolean; kind?: "file" | "string" };
-
-  function fakeDataTransfer(fileItems: FakeItem[]): DataTransfer {
-    const items = fileItems.map((it) => ({
-      kind: it.kind ?? "file",
-      webkitGetAsEntry: it.isDirectory === undefined ? undefined : () => ({ isDirectory: it.isDirectory }),
-      getAsFile: () => (it.kind === "string" ? null : { path: it.path }),
-    }));
-    return { items } as unknown as DataTransfer;
-  }
-
-  it("returns the path of every dropped entry that has one", () => {
-    const dt = fakeDataTransfer([{ path: "/a" }, { path: "/b" }]);
-    expect(extractDroppedFolderPaths(dt)).toEqual(["/a", "/b"]);
-  });
-
-  it("skips entries with no path (non-filesystem drags)", () => {
-    const dt = fakeDataTransfer([{ path: "/a" }, {}, { path: "" }]);
-    expect(extractDroppedFolderPaths(dt)).toEqual(["/a"]);
-  });
-
-  it("returns an empty array when nothing was dropped", () => {
-    expect(extractDroppedFolderPaths(fakeDataTransfer([]))).toEqual([]);
-  });
-
-  it("drops an entry the Entries API positively identifies as a regular file", () => {
-    const dt = fakeDataTransfer([
-      { path: "/a-folder", isDirectory: true },
-      { path: "/a-file.txt", isDirectory: false },
-    ]);
-    expect(extractDroppedFolderPaths(dt)).toEqual(["/a-folder"]);
-  });
-
-  it("trusts the path when the Entries API is unavailable (no webkitGetAsEntry)", () => {
-    const dt = fakeDataTransfer([{ path: "/a" }]);
-    expect(extractDroppedFolderPaths(dt)).toEqual(["/a"]);
-  });
-
-  it("ignores non-file items (e.g. a text/uri-list flavor dragged alongside the files) without misaligning the rest", () => {
-    const dt = fakeDataTransfer([
-      { kind: "string" },
-      { path: "/a-folder", isDirectory: true },
-      { path: "/a-file.txt", isDirectory: false },
-    ]);
-    expect(extractDroppedFolderPaths(dt)).toEqual(["/a-folder"]);
-  });
-
-  it("skips items with no items list at all (dataTransfer.items undefined)", () => {
-    expect(extractDroppedFolderPaths({} as unknown as DataTransfer)).toEqual([]);
   });
 });

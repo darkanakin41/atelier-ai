@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { fn } from "storybook/test";
 import { UsageView } from "./UsageView";
 import { mockTauriInvoke } from "@/lib/storybookTauriMock";
 import { useSshHosts } from "@/store/sshHosts";
@@ -16,6 +17,7 @@ const meta = {
   title: "Organisms/UsageView",
   component: UsageView,
   tags: ["autodocs"],
+  args: { onClose: fn() },
   parameters: { layout: "fullscreen" },
   decorators: [
     (Story) => (

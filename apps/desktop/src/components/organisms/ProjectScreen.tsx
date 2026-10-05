@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { toast } from "sonner";
-import { ArrowLeft, X, Plus, Trash2, MoreHorizontal } from "lucide-react";
+import { X, Plus, Trash2, MoreHorizontal } from "lucide-react";
 import { MachineIndicator } from "@/components/atoms/MachineIndicator";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { IconButton } from "@/components/atoms/IconButton";
 import { Eyebrow } from "@/components/atoms/Eyebrow";
+import { BackLink } from "@/components/atoms/BackLink";
 import { TruncatedText } from "@/components/atoms/TruncatedText";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -44,11 +45,12 @@ import type { AgentId, LaunchOptions } from "@/lib/agents";
 type Props = {
   projectId: string;
   onClose: () => void;
+  onBackToDashboard: () => void;
   onOpenWorkspace: (id: string) => void;
   onLaunchWorkspace: (id: string) => void;
 };
 
-export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWorkspace }: Props) {
+export function ProjectScreen({ projectId, onClose, onBackToDashboard, onOpenWorkspace, onLaunchWorkspace }: Props) {
   const project = useProjects((s) => s.projects.find((p) => p.id === projectId));
   const renameProject = useProjects((s) => s.rename);
   const updateProject = useProjects((s) => s.update);
@@ -131,7 +133,7 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
         <p className="font-mono text-xs text-muted-foreground">
           This project no longer exists — it may have been deleted.
         </p>
-        <Button variant="outline" size="sm" onClick={onClose}>Back to dashboard</Button>
+        <Button variant="outline" size="sm" onClick={onBackToDashboard}>Back to dashboard</Button>
       </div>
     );
   }
@@ -268,17 +270,7 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
         host={sshHosts.find((h) => h.alias === remoteHost)}
       />
       <Eyebrow as="h1" className="sr-only">{proj.name}</Eyebrow>
-      <Eyebrow
-        as="button"
-        type="button"
-        onClick={onClose}
-        size="md"
-        tone="field"
-        className="mb-4 flex w-fit items-center gap-1.5 hover:text-foreground"
-      >
-        <ArrowLeft className="size-3.5" />
-        Back
-      </Eyebrow>
+      <BackLink onClick={onClose} />
 
       <div className="flex items-center gap-2">
         <Input

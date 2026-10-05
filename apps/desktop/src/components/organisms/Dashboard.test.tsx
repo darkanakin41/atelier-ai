@@ -71,24 +71,6 @@ function sessionLeaf(session: MockSession): MockLeaf {
   return { id: session.sessionId, type: "leaf", session };
 }
 
-const mockExtractDroppedFolderPaths = vi.hoisted(() => vi.fn(() => [] as string[]));
-const mockOpenFoldersAsWorkspaces = vi.hoisted(() => vi.fn(() => Promise.resolve([] as string[])));
-const MockOpenFoldersError = vi.hoisted(() =>
-  class MockOpenFoldersError extends Error {
-    constructor(
-      public readonly createdIds: string[],
-      public readonly reason: unknown,
-    ) {
-      super("Failed to open one or more dropped folders");
-    }
-  },
-);
-vi.mock("@/lib/openFolderWorkspace", () => ({
-  extractDroppedFolderPaths: mockExtractDroppedFolderPaths,
-  openFoldersAsWorkspaces: mockOpenFoldersAsWorkspaces,
-  OpenFoldersError: MockOpenFoldersError,
-}));
-
 import { Dashboard } from "./Dashboard";
 import { useSshHosts } from "@/store/sshHosts";
 import { useSettings } from "@/store/settings";
@@ -102,8 +84,6 @@ beforeEach(() => {
   mockWorkspacesState.history = [];
   mockWorkspacesState.layouts = {};
   mockFindOrCreateProjectByFolder.mockReset();
-  mockExtractDroppedFolderPaths.mockReset().mockReturnValue([]);
-  mockOpenFoldersAsWorkspaces.mockReset().mockResolvedValue([]);
   toastError.mockReset();
   toastWarning.mockReset();
   mockInvoke.mockReset();
@@ -114,10 +94,19 @@ beforeEach(() => {
 });
 
 const DEFAULT_PROPS = {
+  onClose: vi.fn(),
   onOpenProject: vi.fn(),
   onOpenFolder: vi.fn(),
   onAddSshHost: vi.fn(),
 };
+
+describe("Dashboard Escape", () => {
+  it("calls onClose on Escape", () => {
+    render(<Dashboard {...DEFAULT_PROPS} />);
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(DEFAULT_PROPS.onClose).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe("Dashboard first run", () => {
   it("leads with the folder, not a project", () => {
@@ -627,154 +616,5 @@ describe("Dashboard bands: Recently closed", () => {
     }));
     render(<Dashboard {...DEFAULT_PROPS} />);
     expect(screen.getAllByText(/^Session \d$/)).toHaveLength(5);
-  });
-});
-
-describe("Dashboard folder drag-and-drop", () => {
-  let consoleError: ReturnType<typeof vi.spyOn>;
-
-  beforeEach(() => {
-    mockProjectsState.projects = [{ id: "p1", name: "Atelier" }];
-    consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
-  });
-
-  function fakeDataTransfer(types: string[]) {
-    return { types, dropEffect: "none", files: [] };
-  }
-
-  it("allows the drop and sets a copy cursor while dragging files over", () => {
-    const { container } = render(<Dashboard {...DEFAULT_PROPS} />);
-    const root = container.firstChild as Element;
-    const dataTransfer = fakeDataTransfer(["Files"]);
-    fireEvent.dragOver(root, { dataTransfer });
-    expect(dataTransfer.dropEffect).toBe("copy");
-  });
-
-  it("does not intercept dragover for a non-file drag", () => {
-    const { container } = render(<Dashboard {...DEFAULT_PROPS} />);
-    const root = container.firstChild as Element;
-    const dataTransfer = fakeDataTransfer(["text/uri-list"]);
-    fireEvent.dragOver(root, { dataTransfer });
-    expect(dataTransfer.dropEffect).toBe("none");
-  });
-
-  it("shows the drop overlay while a file-bearing drag is over the window", () => {
-    const { container } = render(<Dashboard {...DEFAULT_PROPS} />);
-    const root = container.firstChild as Element;
-    fireEvent.dragEnter(root, { dataTransfer: fakeDataTransfer(["Files"]) });
-    expect(screen.getByTestId("folder-drop-overlay")).toBeInTheDocument();
-  });
-
-  it("ignores a drag with no filesystem files (e.g. dragging in-app text/a URL)", () => {
-    const { container } = render(<Dashboard {...DEFAULT_PROPS} />);
-    const root = container.firstChild as Element;
-    fireEvent.dragEnter(root, { dataTransfer: fakeDataTransfer(["text/uri-list"]) });
-    expect(screen.queryByTestId("folder-drop-overlay")).not.toBeInTheDocument();
-  });
-
-  it("clears the overlay on dragleave", () => {
-    const { container } = render(<Dashboard {...DEFAULT_PROPS} />);
-    const root = container.firstChild as Element;
-    fireEvent.dragEnter(root, { dataTransfer: fakeDataTransfer(["Files"]) });
-    fireEvent.dragLeave(root, { dataTransfer: fakeDataTransfer(["Files"]) });
-    expect(screen.queryByTestId("folder-drop-overlay")).not.toBeInTheDocument();
-  });
-
-  it("creates workspaces for the dropped folders and opens the first one", async () => {
-    mockExtractDroppedFolderPaths.mockReturnValue(["/root/a", "/root/b"]);
-    mockOpenFoldersAsWorkspaces.mockResolvedValue(["ws-1", "ws-2"]);
-    const { container } = render(<Dashboard {...DEFAULT_PROPS} />);
-    const root = container.firstChild as Element;
-
-    fireEvent.dragEnter(root, { dataTransfer: fakeDataTransfer(["Files"]) });
-    fireEvent.drop(root, { dataTransfer: fakeDataTransfer(["Files"]) });
-
-    await waitFor(() =>
-      expect(mockOpenFoldersAsWorkspaces).toHaveBeenCalledWith(
-        ["/root/a", "/root/b"],
-        "claude",
-        mockWorkspacesState.create,
-      ),
-    );
-    await waitFor(() => expect(mockWorkspacesState.open).toHaveBeenCalledWith("ws-1"));
-    expect(screen.queryByTestId("folder-drop-overlay")).not.toBeInTheDocument();
-  });
-
-  it("shows an honest 'not supported yet' toast on drop when the extracted folder list is empty, rather than doing nothing (#411)", async () => {
-    mockExtractDroppedFolderPaths.mockReturnValue([]);
-    const { container } = render(<Dashboard {...DEFAULT_PROPS} />);
-    const root = container.firstChild as Element;
-
-    fireEvent.drop(root, { dataTransfer: fakeDataTransfer(["Files"]) });
-
-    expect(toastError).toHaveBeenCalledWith("Drag-and-drop isn't supported yet — use “Open a folder” instead");
-    expect(mockOpenFoldersAsWorkspaces).not.toHaveBeenCalled();
-    expect(mockWorkspacesState.open).not.toHaveBeenCalled();
-  });
-
-  it("shows an error toast, logs the underlying reason, and opens nothing when no folder could be created", async () => {
-    mockExtractDroppedFolderPaths.mockReturnValue(["/root/a"]);
-    const reason = new Error("boom");
-    mockOpenFoldersAsWorkspaces.mockRejectedValue(new MockOpenFoldersError([], reason));
-    const { container } = render(<Dashboard {...DEFAULT_PROPS} />);
-    const root = container.firstChild as Element;
-
-    fireEvent.drop(root, { dataTransfer: fakeDataTransfer(["Files"]) });
-
-    await waitFor(() => expect(toastError).toHaveBeenCalledWith("Could not open the dropped folder(s)"));
-    expect(mockWorkspacesState.open).not.toHaveBeenCalled();
-    expect(consoleError).toHaveBeenCalledWith("Could not open the dropped folder(s)", reason);
-  });
-
-  it("catches and logs a failure from opening the newly created workspace", async () => {
-    mockExtractDroppedFolderPaths.mockReturnValue(["/root/a"]);
-    mockOpenFoldersAsWorkspaces.mockResolvedValue(["ws-1"]);
-    const openError = new Error("could not open");
-    mockWorkspacesState.open.mockImplementation(() => {
-      throw openError;
-    });
-    const { container } = render(<Dashboard {...DEFAULT_PROPS} />);
-    const root = container.firstChild as Element;
-
-    fireEvent.drop(root, { dataTransfer: fakeDataTransfer(["Files"]) });
-
-    await waitFor(() => expect(mockWorkspacesState.open).toHaveBeenCalledWith("ws-1"));
-    await waitFor(() => expect(consoleError).toHaveBeenCalledWith("Could not open the created workspace", openError));
-  });
-
-  it("opens whatever succeeded and warns when only some dropped folders failed", async () => {
-    mockExtractDroppedFolderPaths.mockReturnValue(["/root/a", "/root/b"]);
-    mockOpenFoldersAsWorkspaces.mockRejectedValue(new MockOpenFoldersError(["ws-1"], new Error("boom")));
-    const { container } = render(<Dashboard {...DEFAULT_PROPS} />);
-    const root = container.firstChild as Element;
-
-    fireEvent.drop(root, { dataTransfer: fakeDataTransfer(["Files"]) });
-
-    await waitFor(() => expect(toastError).toHaveBeenCalledWith("Some dropped folders could not be opened"));
-    expect(mockWorkspacesState.open).toHaveBeenCalledWith("ws-1");
-  });
-});
-
-describe("Dashboard first run folder drag-and-drop", () => {
-  function fakeDataTransfer(types: string[]) {
-    return { types, dropEffect: "none", files: [] };
-  }
-
-  it("shows the drop overlay on the first-run screen too", () => {
-    const { container } = render(<Dashboard {...DEFAULT_PROPS} />);
-    const root = container.firstChild as Element;
-    fireEvent.dragEnter(root, { dataTransfer: fakeDataTransfer(["Files"]) });
-    expect(screen.getByTestId("folder-drop-overlay")).toBeInTheDocument();
-  });
-
-  it("creates a workspace from a folder dropped on the first-run screen", async () => {
-    mockExtractDroppedFolderPaths.mockReturnValue(["/root/a"]);
-    mockOpenFoldersAsWorkspaces.mockResolvedValue(["ws-1"]);
-    const { container } = render(<Dashboard {...DEFAULT_PROPS} />);
-    const root = container.firstChild as Element;
-
-    fireEvent.drop(root, { dataTransfer: fakeDataTransfer(["Files"]) });
-
-    await waitFor(() => expect(mockWorkspacesState.open).toHaveBeenCalledWith("ws-1"));
   });
 });

@@ -1,8 +1,11 @@
+import { useState } from "react";
 import type { LucideIcon } from "lucide-react";
 import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { IconButton } from "@/components/atoms/IconButton";
 import { WorkspaceContextMenu } from "@/components/molecules/WorkspaceContextMenu";
+import { RenameWorkspaceDialog } from "@/components/organisms/RenameWorkspaceDialog";
+import { useDeleteWorkspace } from "@/lib/useDeleteWorkspace";
 import { openContextMenuFromClick } from "@/lib/openContextMenuFromClick";
 import type { Workspace } from "@/store/workspaces";
 
@@ -22,6 +25,8 @@ type Props = {
 };
 
 export function WorkspaceSettingsButton({ workspace, icon, label, size = "lg", className, tooltip, onOpen }: Props) {
+  const [renameOpen, setRenameOpen] = useState(false);
+  const deleteWorkspace = useDeleteWorkspace();
   const trigger = (
     <ContextMenuTrigger asChild>
       <IconButton
@@ -45,7 +50,13 @@ export function WorkspaceSettingsButton({ workspace, icon, label, size = "lg", c
       ) : (
         trigger
       )}
-      <WorkspaceContextMenu workspace={workspace} onOpen={onOpen} />
+      <WorkspaceContextMenu
+        workspace={workspace}
+        onOpen={onOpen}
+        onRename={() => setRenameOpen(true)}
+        onDelete={() => void deleteWorkspace(workspace)}
+      />
+      <RenameWorkspaceDialog workspace={workspace} open={renameOpen} onOpenChange={setRenameOpen} />
     </ContextMenu>
   );
 }

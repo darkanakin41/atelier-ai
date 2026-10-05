@@ -253,7 +253,7 @@ vi.mock("@/components/Sidebar", () => ({
   },
 }));
 const projectScreenApi = vi.hoisted(() => ({
-  props: undefined as undefined | { projectId: string; onClose: () => void },
+  props: undefined as undefined | { projectId: string; onClose: () => void; onBackToDashboard: () => void },
 }));
 vi.mock("@/components/organisms/ProjectScreen", () => ({
   ProjectScreen: (props: typeof projectScreenApi.props) => {
@@ -290,6 +290,7 @@ vi.mock("@/components/organisms/PaneTreeView", () => ({
 }));
 const dashboardApi = vi.hoisted(() => ({
   props: undefined as undefined | {
+    onClose: () => void;
     onOpenProject: (projectId: string) => void;
     onOpenFolder: () => void;
     onAddSshHost: () => void;
@@ -306,8 +307,14 @@ vi.mock("@/components/organisms/Dashboard", () => ({
     );
   },
 }));
+const usageViewApi = vi.hoisted(() => ({
+  props: undefined as undefined | { onClose: () => void },
+}));
 vi.mock("@/components/organisms/UsageView", () => ({
-  UsageView: () => <div data-testid="usage-view" />,
+  UsageView: (props: typeof usageViewApi.props) => {
+    usageViewApi.props = props;
+    return <div data-testid="usage-view" />;
+  },
 }));
 const openFolderWorkspaceApi = vi.hoisted(() => ({ openFolderAsWorkspace: vi.fn() }));
 vi.mock("@/lib/openFolderWorkspace", () => ({
@@ -772,7 +779,7 @@ describe("resize mode", () => {
     fireEvent.click(within(header).getByRole("button", { name: "Dashboard" }));
     expect(screen.getByTestId("pane-tree-container")).toHaveAttribute("inert");
 
-    fireEvent.keyDown(window, { key: "Escape" });
+    act(() => { dashboardApi.props?.onClose(); });
 
     expect(screen.getByTestId("pane-tree-container")).not.toHaveAttribute("inert");
   });
@@ -1383,9 +1390,11 @@ describe("workspace pane actions", () => {
     const user = userEvent.setup();
     renderApp();
 
-    await user.click(screen.getByRole("button", { name: "Workspace settings" }));
+    await user.click(screen.getByRole("button", { name: "Workspace actions" }));
 
-    expect(await screen.findByText("Environment…")).toBeInTheDocument();
+    expect(await screen.findByText("Rename")).toBeInTheDocument();
+    expect(screen.getByText("Delete")).toBeInTheDocument();
+    expect(screen.getByText("Environment…")).toBeInTheDocument();
     expect(screen.getByText("Launch defaults…")).toBeInTheDocument();
     expect(screen.getByText("Move to project…")).toBeInTheDocument();
   });
@@ -1881,6 +1890,104 @@ describe("navbar — Settings and version buttons", () => {
     expect(screen.getByTestId("session-pane")).toHaveAttribute("data-session-id", "s1");
   });
 
+  it("clicking the ATELIER wordmark opens the Dashboard", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
+    render(<App />);
+    const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
+    fireEvent.click(within(header).getByRole("button", { name: "Atelier, go to Dashboard" }));
+
+    expect(screen.getByTestId("dashboard")).toBeInTheDocument();
+  });
+
+  it("closing the Dashboard returns to the active workspace and focuses its terminal", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
+    render(<App />);
+    const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
+    fireEvent.click(within(header).getByRole("button", { name: "Dashboard" }));
+    paneFocusApi.focusActivePane.mockClear();
+
+    act(() => { dashboardApi.props?.onClose(); });
+
+    expect(screen.queryByTestId("dashboard")).not.toBeInTheDocument();
+    expect(paneFocusApi.focusActivePane).toHaveBeenCalledWith("s1");
+  });
+
+  it("closing the no-active-workspace Dashboard fallback is a no-op", () => {
+    mockStore.workspaces = [];
+    mockStore.activeId = null;
+    render(<App />);
+
+    act(() => { dashboardApi.props?.onClose(); });
+
+    expect(screen.getByTestId("dashboard")).toBeInTheDocument();
+    expect(useSettings.getState().layout.mainView).toEqual({ kind: "workspace" });
+  });
+
+  it("Back on a Project opened from the Dashboard returns to the Dashboard", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
+    render(<App />);
+    const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
+    fireEvent.click(within(header).getByRole("button", { name: "Dashboard" }));
+    act(() => { dashboardApi.props?.onOpenProject("p1"); });
+    paneFocusApi.focusActivePane.mockClear();
+
+    act(() => { projectScreenApi.props?.onClose(); });
+
+    expect(screen.getByTestId("dashboard")).toBeInTheDocument();
+    expect(screen.queryByTestId("project-screen")).not.toBeInTheDocument();
+    expect(paneFocusApi.focusActivePane).not.toHaveBeenCalled();
+  });
+
+  it("Back only goes one level: a second Back after returning falls through to the workspace", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
+    render(<App />);
+    const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
+    fireEvent.click(within(header).getByRole("button", { name: "Dashboard" }));
+    act(() => { dashboardApi.props?.onOpenProject("p1"); });
+    act(() => { commandPaletteApi.props?.onOpenUsage(); });
+    act(() => { usageViewApi.props?.onClose(); });
+    expect(screen.getByTestId("project-screen")).toBeInTheDocument();
+
+    act(() => { projectScreenApi.props?.onClose(); });
+
+    expect(useSettings.getState().layout.mainView).toEqual({ kind: "workspace" });
+  });
+
+  it("the Project screen's Back to dashboard opens the Dashboard even when it was opened from the workspace", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
+    render(<App />);
+    fireEvent.click(screen.getByText("open-project-p1"));
+
+    act(() => { projectScreenApi.props?.onBackToDashboard(); });
+
+    expect(screen.getByTestId("dashboard")).toBeInTheDocument();
+  });
+
+  it("Back on Usage opened from the workspace returns to the workspace and focuses its terminal", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
+    render(<App />);
+    act(() => { commandPaletteApi.props?.onOpenUsage(); });
+    expect(screen.getByTestId("usage-view")).toBeInTheDocument();
+    paneFocusApi.focusActivePane.mockClear();
+
+    act(() => { usageViewApi.props?.onClose(); });
+
+    expect(screen.queryByTestId("usage-view")).not.toBeInTheDocument();
+    expect(paneFocusApi.focusActivePane).toHaveBeenCalledWith("s1");
+  });
+
   it("Ctrl+Shift+N shows the Dashboard overlay without tearing down the active workspace", () => {
     mockStore.workspaces = [WORKBENCH];
     mockStore.activeId = WORKBENCH.id;
@@ -2198,6 +2305,26 @@ describe("navbar — Settings and version buttons", () => {
 });
 
 describe("toolbar breadcrumb", () => {
+  it("shows Dashboard while the Dashboard overlay is up, not the workspace behind it", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    renderApp();
+    const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
+    fireEvent.click(within(header).getByRole("button", { name: "Dashboard" }));
+    const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
+    expect(within(breadcrumb).getByText("Dashboard")).toBeInTheDocument();
+    expect(within(breadcrumb).queryByText("My WB")).not.toBeInTheDocument();
+  });
+
+  it("shows Dashboard for the no-active-workspace fallback too, so the header Dashboard button changes nothing there", () => {
+    mockStore.workspaces = [];
+    mockStore.activeId = null;
+    renderApp();
+    const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
+    expect(within(breadcrumb).getByText("Dashboard")).toBeInTheDocument();
+  });
+
   it("shows Workspace > Session and the host chip in workspace view", () => {
     mockStore.workspaces = [WORKBENCH];
     mockStore.activeId = WORKBENCH.id;
