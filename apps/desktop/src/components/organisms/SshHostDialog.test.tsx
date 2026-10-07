@@ -247,7 +247,10 @@ describe("SshHostDialog", () => {
     await user.type(screen.getByLabelText("Identity file"), "/keys/lab");
     await user.click(screen.getByRole("button", { name: "Test connection" }));
 
-    expect(mockTestSshConnection).toHaveBeenCalledWith("lab", "/keys/lab", "claude");
+    expect(mockTestSshConnection).toHaveBeenCalledWith(
+      { alias: "lab", hostname: undefined, user: undefined, port: undefined, identityFile: "/keys/lab" },
+      "claude",
+    );
     const results = await screen.findByRole("list", { name: "Connection test results" });
     expect(results).toHaveTextContent("Identity file passed");
     expect(results).toHaveTextContent("SSH connection passed");
@@ -327,13 +330,79 @@ describe("SshHostDialog", () => {
     expect(mockAddHost).toHaveBeenCalledWith(expect.objectContaining({ alias: "lab", identityFile: undefined }));
   });
 
-  it("explains that the test connects by alias via ~/.ssh/config", async () => {
+  it("explains that the test uses the entered fields and falls back to ~/.ssh/config", async () => {
     mockTestSshConnection.mockResolvedValue(FAILED_TEST);
     const user = userEvent.setup();
     render(<SshHostDialog open onOpenChange={vi.fn()} />);
     await user.type(screen.getByLabelText("Alias"), "lab");
     await user.click(screen.getByRole("button", { name: "Test connection" }));
-    expect(await screen.findByText("Connects to the alias as configured in ~/.ssh/config.")).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        "Connects with the hostname, user and port above; empty fields fall back to ~/.ssh/config for the alias.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("tests the hostname, user and port entered in the dialog", async () => {
+    mockTestSshConnection.mockResolvedValue(FAILED_TEST);
+    const user = userEvent.setup();
+    render(<SshHostDialog open onOpenChange={vi.fn()} />);
+    await user.type(screen.getByLabelText("Alias"), "lab");
+    await user.type(screen.getByLabelText("Hostname"), " 10.0.0.2 ");
+    await user.type(screen.getByLabelText("User"), "deploy");
+    await user.type(screen.getByLabelText("Port"), "2222");
+    await user.click(screen.getByRole("button", { name: "Test connection" }));
+
+    expect(mockTestSshConnection).toHaveBeenCalledWith(
+      { alias: "lab", hostname: "10.0.0.2", user: "deploy", port: 2222, identityFile: undefined },
+      "claude",
+    );
+  });
+
+  it("won't test while the hostname, user or port is invalid", async () => {
+    const user = userEvent.setup();
+    render(<SshHostDialog open onOpenChange={vi.fn()} />);
+    await user.type(screen.getByLabelText("Alias"), "lab");
+    const testButton = screen.getByRole("button", { name: "Test connection" });
+
+    await user.type(screen.getByLabelText("Port"), "0");
+    expect(testButton).toBeDisabled();
+    expect(screen.getByText("Fix the hostname, user or port to test it")).toBeInTheDocument();
+    await user.clear(screen.getByLabelText("Port"));
+    expect(testButton).toBeEnabled();
+
+    await user.type(screen.getByLabelText("User"), "a b");
+    expect(testButton).toBeDisabled();
+    await user.clear(screen.getByLabelText("User"));
+
+    await user.type(screen.getByLabelText("Hostname"), "-oProxyCommand=x");
+    expect(testButton).toBeDisabled();
+    expect(mockTestSshConnection).not.toHaveBeenCalled();
+  });
+
+  it("clears a test result once the hostname, user or port changes", async () => {
+    mockTestSshConnection.mockResolvedValue(FAILED_TEST);
+    const user = userEvent.setup();
+    render(<SshHostDialog open onOpenChange={vi.fn()} />);
+    await user.type(screen.getByLabelText("Alias"), "lab");
+    for (const field of ["Hostname", "User", "Port"]) {
+      await user.click(screen.getByRole("button", { name: "Test connection" }));
+      await screen.findByRole("list", { name: "Connection test results" });
+      await user.type(screen.getByLabelText(field), "1");
+      expect(screen.queryByRole("list", { name: "Connection test results" })).not.toBeInTheDocument();
+    }
+  });
+
+  it("shows an invalid user and refuses to save it", async () => {
+    const user = userEvent.setup();
+    render(<SshHostDialog open onOpenChange={vi.fn()} />);
+    await user.type(screen.getByLabelText("Alias"), "lab");
+    await user.type(screen.getByLabelText("Hostname"), "10.0.0.2");
+    await user.type(screen.getByLabelText("User"), "me;id");
+    await user.click(screen.getByRole("button", { name: "Add host" }));
+
+    expect(screen.getByText("User can only contain letters, digits, '.', '-', '_' and '@'")).toBeInTheDocument();
+    expect(mockAddHost).not.toHaveBeenCalled();
   });
 
   it("ignores a test result that resolves after the alias changed", async () => {

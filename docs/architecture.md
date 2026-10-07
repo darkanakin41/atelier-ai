@@ -34,7 +34,7 @@ How Atelier is wired together. Update this file whenever the structure changes.
 | Agent definitions | `apps/desktop/src/lib/agents.ts` (the `AGENTS` map) |
 | Workspace persistence | `apps/desktop/src/store/workspaces.ts` |
 | Shared types + schemas | `packages/shared/src/types/` |
-| SSH connection + remote fs | `apps/desktop/src-tauri/src/commands/ssh.rs` (incl. per-host identity file), `commands::ssh_connection_test`, `commands::remote_file` |
+| SSH connection + remote fs | `apps/desktop/src-tauri/src/commands/ssh.rs` (incl. per-host hostname/user/port/identity file), `commands::ssh_connection_test`, `commands::remote_file` |
 | Agent status hooks (install/uninstall) | `apps/desktop/src-tauri/src/commands/status_hooks.rs` |
 | Agent status watch (local file + remote SSH poll) | `apps/desktop/src-tauri/src/commands/status_watch.rs`, `apps/desktop/src/lib/statusTransport.ts` |
 
@@ -168,32 +168,58 @@ Conflict resolution commands (`src/commands/conflict_resolution.rs`), backing `C
   `<<<<<<<` marker at read time — not stable across an edit — so `ConflictResolutionPanel`
   re-fetches the full conflict list after every applied hunk rather than reusing stale ids.
 
-SSH host identity file and connection test (`src/commands/ssh.rs`, `src/commands/ssh_connection_test.rs`):
+SSH host options and connection test (`src/commands/ssh.rs`, `src/commands/ssh_connection_test.rs`):
 
-- **Identity file.** A registered host may carry `identityFile` (an absolute
-  path to a private key, `SshHost` in `lib/agents.ts`). Rust reads it straight
-  from the registry: `init_ssh_host_registry` (called from `setup`) keeps the
-  `ssh-hosts.json` store instance, which is the same in-memory instance the
-  frontend's `LazyStore` writes to (tauri-plugin-store returns the already-loaded
-  store for a path), so there is no sync step and no stale copy.
-  `configured_identity_file(alias)` + `identity_args` (`-i <path> -o
-  IdentitiesOnly=yes`) are applied in `ssh_exec_with_identity` (so every
-  `ssh_exec`/`ssh_exec_opts`/`ssh_exec_multiplexed` caller gets them), in the
-  preview port forward, and in `pty_start` for `ssh` PTYs (agent/terminal/script/log
-  panes), where the host is the argv element after `--` that `buildSshWrapArgs`
-  always emits. The identity args sit before ssh's shared `-o` block and
-  before `--`. A ControlMaster connection that is already up keeps the key it
-  authenticated with: changing a host's identity file applies to new
-  connections, not to a live master or an open pane. `validate_identity_file`
-  (absolute, exists, regular file) only reads metadata and never the key; it
-  is re-run on every lookup, so a key that has moved since it was saved is
-  dropped (ssh falls back to its own key discovery). Registry rows are
-  deserialized one by one, so a malformed row only loses its own key.
-- **`test_ssh_connection(host, identityFile?, agentBinary)`.** One fresh ssh
+- **Per-host options.** A registered host (`SshHost` in `lib/agents.ts`) may
+  carry `hostname`, `user`, `port` and `identityFile` (an absolute path to a
+  private key). Rust reads them straight from the registry:
+  `init_ssh_host_registry` (called from `setup`) keeps the `ssh-hosts.json`
+  store instance, which is the same in-memory instance the frontend's
+  `LazyStore` writes to (tauri-plugin-store returns the already-loaded store
+  for a path), so there is no sync step and no stale copy.
+  `configured_host_options(alias)` returns a `HostOptions`, and
+  `host_option_args` turns it into `-o HostName=… -o User=… -o Port=…` (one
+  `-o` per set field, so a hand-added alias that isn't in `~/.ssh/config`
+  still reaches the machine the user entered) followed by `-i <path> -o
+  IdentitiesOnly=yes`. They are applied in `ssh_exec_with_host_options` (so
+  every `ssh_exec`/`ssh_exec_opts`/`ssh_exec_multiplexed` caller gets them),
+  in the preview port forward, and in `pty_start` for `ssh` PTYs
+  (agent/terminal/script/log panes), where the host is the argv element after
+  `--` that `buildSshWrapArgs` always emits. They sit before ssh's shared `-o`
+  block and before `--`; ssh is still invoked with the **alias**, so the
+  alias's other `~/.ssh/config` settings (ProxyJump, …) keep applying and
+  command-line values win over the config file's for the same key. An empty
+  field passes nothing, so ssh falls back to its config for it — hosts
+  imported from `~/.ssh/config` pass the values they were imported with, which
+  is harmless while the config is unchanged (editing the config later does not
+  update an imported row). Every field is validated at both boundaries:
+  `lib/sshHostValidation.ts` in the dialog, and again whenever Rust reads the
+  registry (`is_valid_ssh_hostname`: letters, digits, `.-_:`, no leading `-`,
+  no `%` tokens; `is_valid_ssh_user`: letters, digits, `.-_@`, no leading `-`;
+  port 1–65535). An invalid field is dropped on its own, as is an identity
+  file that fails `validate_identity_file` (absolute, exists, regular file —
+  metadata only, never the key; re-run on every lookup, so a moved key falls
+  back to ssh's own key discovery). Registry rows are deserialized one by one,
+  so a malformed row only loses its own options. ControlMaster sockets are
+  keyed by alias (`remote_ls`) or session id (status watch), hashed into
+  `ssh_control_path` — not `%r@%h:%p` — so distinct hosts never share one; a
+  master or open pane that is already up keeps the target and key it
+  connected with, and changed options apply to new connections.
+- **`test_ssh_connection(host, hostname?, user?, port?, identityFile?, agentBinary)`.**
+  Tests the dialog's current (possibly unsaved) values. Rust checks them with
+  the same validators but rejects instead of dropping (`probe_options`), so a
+  pass always refers to the target on screen; the dialog disables the button
+  while any of them is invalid. One fresh ssh
   round trip with `BatchMode=yes` (fails instead of prompting),
   `ControlMaster=no`/`ControlPath=none` (neither Atelier's sockets nor a user-config
   master can hide an auth problem), the shared `ConnectTimeout=5`, and a 15 s
-  overall kill timeout (a blocking rc file would otherwise hang it). On
+  overall kill timeout (a blocking rc file would otherwise hang it). Unlike
+  every other ssh call (`StrictHostKeyChecking=accept-new`), the test passes
+  `StrictHostKeyChecking=yes` ahead of the shared block (first value wins):
+  a never-seen host key fails the connection check with "Unknown host key —
+  connect once from a terminal to trust it" (and a changed key with its own
+  message) instead of being pinned silently, so a hostname that reaches the
+  wrong machine surfaces where the user is looking. On
   timeout the output so far is kept: with the auth marker present the
   connection passes and the agent check fails with "Login shell didn't
   finish within 15s"; without it the connection fails as timed out. The
@@ -202,13 +228,12 @@ SSH host identity file and connection test (`src/commands/ssh.rs`, `src/commands
   shell remote panes launch the agent in, and prints the result on a
   marker-prefixed line because rc files may write their own output. Output
   is parsed line by line into `identity` (only when a file is given; if it
-  fails, the network checks are `skipped`), `connection` (fail = ssh's last
-  stderr line), and `agent` (pass = resolved path, or `Shell alias: …` when
-  `command -v` reports an alias). Each is `{ status:
-  "pass" | "fail" | "skipped", detail? }`. `agentBinary` is
+  fails, the network checks are `skipped`), `connection` (fail = the host-key
+  message above, else ssh's last stderr line), and `agent` (pass = resolved
+  path, or `Shell alias: …` when `command -v` reports an alias). Each is
+  `{ status: "pass" | "fail" | "skipped", detail? }`. `agentBinary` is
   the default agent's `agentBinaryName` and is checked against a CLI-name
-  character set before it reaches the remote shell. The test connects with
-  the **alias**, exactly as every other ssh call in the app does.
+  character set before it reaches the remote shell.
 
 Account-detection commands (`src/commands/claude_account.rs`):
 

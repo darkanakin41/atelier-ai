@@ -37,37 +37,91 @@ pub fn init_ssh_host_registry(app: &tauri::AppHandle) {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct RegisteredHostIdentity {
+struct RegisteredHost {
     alias: String,
+    hostname: Option<String>,
+    user: Option<String>,
+    port: Option<serde_json::Value>,
     identity_file: Option<String>,
 }
 
+/// The per-host ssh options registered in Settings → SSH Hosts. Every field
+/// has passed its boundary check, so it can go straight into ssh's argv.
+#[derive(Default, Debug, PartialEq)]
+pub struct HostOptions {
+    pub hostname: Option<String>,
+    pub user: Option<String>,
+    pub port: Option<u16>,
+    pub identity_file: Option<String>,
+}
+
+/// No whitespace (ssh would split the `-o` line), no leading `-`, and no `%`
+/// (ssh expands `%` tokens in HostName).
+pub fn is_valid_ssh_hostname(value: &str) -> bool {
+    !value.is_empty()
+        && !value.starts_with('-')
+        && value.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ':'))
+}
+
+pub fn is_valid_ssh_user(value: &str) -> bool {
+    !value.is_empty()
+        && !value.starts_with('-')
+        && value.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '@'))
+}
+
+fn valid_port(value: &serde_json::Value) -> Option<u16> {
+    value.as_u64().and_then(|port| u16::try_from(port).ok()).filter(|port| *port != 0)
+}
+
 /// Entries are read one by one so a single malformed row can't drop every
-/// host's key, and the stored path is re-checked because the file may have
-/// moved since it was saved — ssh then falls back to its own key discovery.
-fn identity_file_in(hosts: serde_json::Value, host: &str) -> Option<String> {
-    hosts
-        .as_array()?
-        .iter()
-        .filter_map(|entry| RegisteredHostIdentity::deserialize(entry).ok())
-        .find(|h| h.alias == host)?
-        .identity_file
-        .filter(|path| validate_identity_file(path).is_ok())
-}
-
-/// The identity file registered for `host` in Settings → SSH Hosts, if any.
-pub fn configured_identity_file(host: &str) -> Option<String> {
-    identity_file_in(SSH_HOSTS_STORE.get()?.get("hosts")?, host)
-}
-
-/// `-i <path> -o IdentitiesOnly=yes`, so ssh offers only that key rather than
-/// every key the agent holds (servers cap auth attempts, and an unrelated key
-/// can burn them before the right one is tried).
-pub fn identity_args(identity_file: Option<&str>) -> Vec<String> {
-    match identity_file {
-        Some(path) => vec!["-i".into(), path.into(), "-o".into(), "IdentitiesOnly=yes".into()],
-        None => Vec::new(),
+/// host's options, and each field is re-checked so an invalid value is dropped
+/// on its own (ssh then uses its config for that field). The stored key path is
+/// re-checked because the file may have moved since it was saved — ssh then
+/// falls back to its own key discovery.
+fn host_options_in(hosts: serde_json::Value, host: &str) -> HostOptions {
+    let Some(row) = hosts
+        .as_array()
+        .and_then(|rows| rows.iter().filter_map(|entry| RegisteredHost::deserialize(entry).ok()).find(|h| h.alias == host))
+    else {
+        return HostOptions::default();
+    };
+    HostOptions {
+        hostname: row.hostname.filter(|v| is_valid_ssh_hostname(v)),
+        user: row.user.filter(|v| is_valid_ssh_user(v)),
+        port: row.port.as_ref().and_then(valid_port),
+        identity_file: row.identity_file.filter(|path| validate_identity_file(path).is_ok()),
     }
+}
+
+/// The options registered for `host` in Settings → SSH Hosts (empty if none).
+pub fn configured_host_options(host: &str) -> HostOptions {
+    SSH_HOSTS_STORE
+        .get()
+        .and_then(|store| store.get("hosts"))
+        .map(|hosts| host_options_in(hosts, host))
+        .unwrap_or_default()
+}
+
+/// `-o HostName=… -o User=… -o Port=…` for whichever fields are set, so a host
+/// whose alias isn't in `~/.ssh/config` still reaches the machine the user
+/// entered, then `-i <path> -o IdentitiesOnly=yes`, so ssh offers only that
+/// key rather than every key the agent holds (servers cap auth attempts, and an
+/// unrelated key can burn them before the right one is tried).
+pub fn host_option_args(options: &HostOptions) -> Vec<String> {
+    let overrides = [
+        ("HostName", options.hostname.clone()),
+        ("User", options.user.clone()),
+        ("Port", options.port.map(|port| port.to_string())),
+    ];
+    let mut args: Vec<String> = overrides
+        .into_iter()
+        .filter_map(|(key, value)| value.map(|value| ["-o".to_string(), format!("{key}={value}")]))
+        .flatten()
+        .collect();
+    if let Some(path) = &options.identity_file {
+        args.extend(["-i".into(), path.clone(), "-o".into(), "IdentitiesOnly=yes".into()]);
+    }
+    args
 }
 
 /// The host of an ssh argv built by the frontend's `buildSshWrapArgs`, which
@@ -122,20 +176,21 @@ pub fn validate_ssh_identity_file(path: String) -> Result<(), String> {
 /// Build an ssh Command with the standard option block and `--` before the host,
 /// so a host beginning with `-` can never be parsed as an ssh option. `extra_opts`
 /// are prepended (e.g. `-C`, keepalive tuning) before the shared options. The
-/// host's registered identity file, if any, is passed too.
+/// host's registered options (hostname/user/port/identity file), if any, are
+/// passed too.
 pub fn ssh_exec_opts(host: &str, remote_cmd: &str, extra_opts: &[&str]) -> Command {
-    ssh_exec_with_identity(host, remote_cmd, extra_opts, configured_identity_file(host).as_deref())
+    ssh_exec_with_host_options(host, remote_cmd, extra_opts, &configured_host_options(host))
 }
 
-pub fn ssh_exec_with_identity(
+pub fn ssh_exec_with_host_options(
     host: &str,
     remote_cmd: &str,
     extra_opts: &[&str],
-    identity_file: Option<&str>,
+    options: &HostOptions,
 ) -> Command {
     let mut cmd = ssh_command();
     cmd.args(extra_opts);
-    cmd.args(identity_args(identity_file));
+    cmd.args(host_option_args(options));
     cmd.args([
         "-o", "ConnectTimeout=5",
         "-o", "BatchMode=no",
@@ -326,18 +381,18 @@ fn pick_free_local_port() -> Result<u16, String> {
 /// No `-f`/ControlMaster: the caller keeps the returned `Child` alive and
 /// kills it directly to tear the forward down.
 fn ssh_forward_command(host: &str, local_port: u16, remote_port: u16) -> Command {
-    ssh_forward_command_with_identity(host, local_port, remote_port, configured_identity_file(host).as_deref())
+    ssh_forward_command_with_host_options(host, local_port, remote_port, &configured_host_options(host))
 }
 
-fn ssh_forward_command_with_identity(
+fn ssh_forward_command_with_host_options(
     host: &str,
     local_port: u16,
     remote_port: u16,
-    identity_file: Option<&str>,
+    options: &HostOptions,
 ) -> Command {
     let forward_opt = format!("127.0.0.1:{local_port}:127.0.0.1:{remote_port}");
     let mut cmd = ssh_command();
-    cmd.args(identity_args(identity_file));
+    cmd.args(host_option_args(options));
     cmd.args([
         "-N",
         "-o", "ConnectTimeout=5",
@@ -1164,50 +1219,125 @@ mod tests {
         cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect()
     }
 
+    fn key_only(path: &str) -> HostOptions {
+        HostOptions { identity_file: Some(path.into()), ..HostOptions::default() }
+    }
+
+    fn full_options() -> HostOptions {
+        HostOptions {
+            hostname: Some("10.0.0.1".into()),
+            user: Some("deploy".into()),
+            port: Some(2222),
+            identity_file: Some("/keys/id".into()),
+        }
+    }
+
     #[test]
-    fn identity_args_pass_the_key_and_restrict_to_it() {
+    fn host_option_args_pass_the_key_and_restrict_to_it() {
         assert_eq!(
-            identity_args(Some("C:/Users/me/.ssh/id work")),
+            host_option_args(&key_only("C:/Users/me/.ssh/id work")),
             vec!["-i", "C:/Users/me/.ssh/id work", "-o", "IdentitiesOnly=yes"]
         );
     }
 
     #[test]
-    fn identity_args_are_empty_without_an_identity_file() {
-        assert!(identity_args(None).is_empty());
+    fn host_option_args_are_empty_without_options() {
+        assert!(host_option_args(&HostOptions::default()).is_empty());
     }
 
     #[test]
-    fn ssh_exec_with_identity_places_identity_after_extra_opts_and_before_the_host() {
-        let cmd = ssh_exec_with_identity("prod", "echo hi", &["-o", "BatchMode=yes"], Some("/keys/id"));
+    fn host_option_args_put_each_override_in_its_own_option_ahead_of_the_key() {
+        assert_eq!(
+            host_option_args(&full_options()),
+            vec![
+                "-o", "HostName=10.0.0.1", "-o", "User=deploy", "-o", "Port=2222",
+                "-i", "/keys/id", "-o", "IdentitiesOnly=yes",
+            ]
+        );
+    }
+
+    #[test]
+    fn host_option_args_pass_only_the_fields_that_are_set() {
+        let options = HostOptions { user: Some("deploy".into()), ..HostOptions::default() };
+        assert_eq!(host_option_args(&options), vec!["-o", "User=deploy"]);
+    }
+
+    #[test]
+    fn ssh_exec_with_host_options_places_them_after_extra_opts_and_before_the_host() {
+        let cmd = ssh_exec_with_host_options("prod", "echo hi", &["-o", "BatchMode=yes"], &full_options());
         let args = args_of(&cmd);
         let batch = args.iter().position(|a| a == "BatchMode=yes").unwrap();
+        let hostname = args.iter().position(|a| a == "HostName=10.0.0.1").unwrap();
         let identity = args.iter().position(|a| a == "-i").unwrap();
         let dd = args.iter().position(|a| a == "--").unwrap();
-        assert!(batch < identity && identity < dd);
+        assert!(batch < hostname && hostname < identity && identity < dd);
         assert_eq!(args[identity + 1], "/keys/id");
-        assert!(args.iter().any(|a| a == "IdentitiesOnly=yes"));
+        for opt in ["User=deploy", "Port=2222", "IdentitiesOnly=yes"] {
+            assert!(args[..dd].iter().any(|a| a == opt), "missing {opt}");
+        }
         assert_eq!(&args[dd + 1..], ["prod", "echo hi"]);
     }
 
     #[test]
-    fn ssh_exec_with_identity_omits_identity_args_without_one() {
-        let args = args_of(&ssh_exec_with_identity("prod", "echo hi", &[], None));
-        assert!(!args.iter().any(|a| a == "-i" || a == "IdentitiesOnly=yes"));
+    fn ssh_exec_with_host_options_omits_them_without_any() {
+        let args = args_of(&ssh_exec_with_host_options("prod", "echo hi", &[], &HostOptions::default()));
+        assert!(!args.iter().any(|a| a == "-i" || a == "IdentitiesOnly=yes" || a.starts_with("HostName=")));
     }
 
     #[test]
-    fn identity_file_in_finds_the_matching_alias() {
+    fn host_options_in_reads_the_matching_alias() {
         let key = TempIdentityFile::new("registry-match");
         let hosts = serde_json::json!([
             { "alias": "lab", "hostname": "10.0.0.2" },
-            { "alias": "prod", "hostname": "10.0.0.1", "identityFile": key.path() }
+            { "alias": "prod", "hostname": "10.0.0.1", "user": "deploy", "port": 2222, "identityFile": key.path() }
         ]);
-        assert_eq!(identity_file_in(hosts, "prod"), Some(key.path()));
+        assert_eq!(
+            host_options_in(hosts, "prod"),
+            HostOptions {
+                hostname: Some("10.0.0.1".into()),
+                user: Some("deploy".into()),
+                port: Some(2222),
+                identity_file: Some(key.path()),
+            }
+        );
     }
 
     #[test]
-    fn identity_file_in_is_none_for_an_unknown_alias_or_unset_empty_or_missing_file() {
+    fn host_options_in_reads_a_row_imported_from_ssh_config_without_optional_fields() {
+        let hosts = serde_json::json!([{ "alias": "lab", "hostname": "lab.internal", "user": null }]);
+        assert_eq!(
+            host_options_in(hosts, "lab"),
+            HostOptions { hostname: Some("lab.internal".into()), ..HostOptions::default() }
+        );
+    }
+
+    #[test]
+    fn host_options_in_drops_each_invalid_field_on_its_own() {
+        let key = TempIdentityFile::new("registry-invalid-fields");
+        let invalid_rows = [
+            serde_json::json!({ "hostname": "-oProxyCommand=evil", "user": "a b", "port": 0 }),
+            serde_json::json!({ "hostname": "prod host", "user": "-l", "port": 70000 }),
+            serde_json::json!({ "hostname": "%h.example.com", "user": "", "port": "22" }),
+            serde_json::json!({ "hostname": "", "user": "me;id", "port": 22.5 }),
+        ];
+        for mut row in invalid_rows {
+            row["alias"] = "prod".into();
+            row["identityFile"] = key.path().into();
+            assert_eq!(host_options_in(serde_json::json!([row.clone()]), "prod"), key_only(&key.path()), "{row}");
+        }
+    }
+
+    #[test]
+    fn host_options_in_keeps_the_valid_fields_next_to_an_invalid_one() {
+        let hosts = serde_json::json!([{ "alias": "prod", "hostname": "fe80::1", "user": "me@corp", "port": -1 }]);
+        assert_eq!(
+            host_options_in(hosts, "prod"),
+            HostOptions { hostname: Some("fe80::1".into()), user: Some("me@corp".into()), ..HostOptions::default() }
+        );
+    }
+
+    #[test]
+    fn host_options_in_has_no_key_for_an_unknown_alias_or_unset_empty_or_missing_file() {
         let hosts = serde_json::json!([
             { "alias": "lab" },
             { "alias": "blank", "identityFile": "" },
@@ -1215,24 +1345,45 @@ mod tests {
             { "alias": "relative", "identityFile": "id_ed25519" }
         ]);
         for alias in ["lab", "blank", "moved", "relative", "prod"] {
-            assert_eq!(identity_file_in(hosts.clone(), alias), None, "{alias}");
+            assert_eq!(host_options_in(hosts.clone(), alias), HostOptions::default(), "{alias}");
         }
     }
 
     #[test]
-    fn identity_file_in_skips_malformed_rows_without_dropping_the_rest() {
+    fn host_options_in_skips_malformed_rows_without_dropping_the_rest() {
         let key = TempIdentityFile::new("registry-malformed");
         let hosts = serde_json::json!([
             { "alias": 42 },
             "garbage",
+            { "alias": "prod", "hostname": 7 },
             { "alias": "prod", "identityFile": key.path() }
         ]);
-        assert_eq!(identity_file_in(hosts, "prod"), Some(key.path()));
+        assert_eq!(host_options_in(hosts, "prod"), key_only(&key.path()));
     }
 
     #[test]
-    fn identity_file_in_is_none_for_a_malformed_registry() {
-        assert_eq!(identity_file_in(serde_json::json!({ "alias": "prod" }), "prod"), None);
+    fn host_options_in_is_empty_for_a_malformed_registry() {
+        assert_eq!(host_options_in(serde_json::json!({ "alias": "prod" }), "prod"), HostOptions::default());
+    }
+
+    #[test]
+    fn hostname_validation_accepts_names_and_addresses_and_rejects_option_like_or_split_values() {
+        for ok in ["prod", "10.0.0.1", "db-1.example.com", "fe80::1", "my_host"] {
+            assert!(is_valid_ssh_hostname(ok), "{ok}");
+        }
+        for bad in ["", "-oProxyCommand=x", "a b", "a\tb", "%h", "host;id", "host\n"] {
+            assert!(!is_valid_ssh_hostname(bad), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn user_validation_accepts_login_names_and_rejects_option_like_or_split_values() {
+        for ok in ["root", "deploy-bot", "first.last", "me@corp.example"] {
+            assert!(is_valid_ssh_user(ok), "{ok}");
+        }
+        for bad in ["", "-l", "a b", "me;id", "$(id)", "a'b"] {
+            assert!(!is_valid_ssh_user(bad), "{bad}");
+        }
     }
 
     #[test]
@@ -1279,18 +1430,21 @@ mod tests {
     }
 
     #[test]
-    fn ssh_forward_command_with_identity_passes_the_key_before_the_host() {
-        let args = args_of(&ssh_forward_command_with_identity("host", 15000, 5173, Some("/keys/id")));
+    fn ssh_forward_command_with_host_options_passes_them_before_the_host() {
+        let args = args_of(&ssh_forward_command_with_host_options("host", 15000, 5173, &full_options()));
         let i = args.iter().position(|a| a == "-i").expect("`-i` present");
         let dd = args.iter().position(|a| a == "--").unwrap();
         assert!(i < dd);
         assert_eq!(args[i + 1], "/keys/id");
-        assert!(args[..dd].iter().any(|a| a == "IdentitiesOnly=yes"));
+        for opt in ["HostName=10.0.0.1", "User=deploy", "Port=2222", "IdentitiesOnly=yes"] {
+            assert!(args[..dd].iter().any(|a| a == opt), "missing {opt}");
+        }
+        assert_eq!(&args[dd + 1..], ["host"]);
     }
 
     #[test]
-    fn ssh_forward_command_with_identity_omits_identity_args_without_one() {
-        let args = args_of(&ssh_forward_command_with_identity("host", 15000, 5173, None));
-        assert!(!args.iter().any(|a| a == "-i" || a == "IdentitiesOnly=yes"));
+    fn ssh_forward_command_with_host_options_omits_them_without_any() {
+        let args = args_of(&ssh_forward_command_with_host_options("host", 15000, 5173, &HostOptions::default()));
+        assert!(!args.iter().any(|a| a == "-i" || a == "IdentitiesOnly=yes" || a.starts_with("HostName=")));
     }
 }
