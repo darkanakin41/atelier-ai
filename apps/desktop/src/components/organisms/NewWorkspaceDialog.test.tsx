@@ -29,7 +29,10 @@ vi.mock("@/components/RemoteFolderPicker", () => ({
   ),
 }));
 vi.mock("@/lib/openFolderWorkspace", () => ({ createWorkspaceFromDraft: mockCreateFromDraft }));
-vi.mock("@/lib/gitRepoInfo", () => ({ readGitRepoInfo: mockReadRepoInfo }));
+vi.mock("@/lib/gitRepoInfo", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/gitRepoInfo")>()),
+  readGitRepoInfo: mockReadRepoInfo,
+}));
 vi.mock("@/store/settings", () => ({
   useSettings: (sel: (s: typeof settingsState) => unknown) => sel(settingsState),
 }));
@@ -244,6 +247,55 @@ describe("NewWorkspaceDialog", () => {
     await userEvent.click(screen.getByRole("button", { name: "Launch" }));
     await waitFor(() => expect(onLaunch).toHaveBeenCalledWith("ws-new", {}));
     expect(mockCreateFromDraft).toHaveBeenCalledTimes(2);
+  });
+
+  it("disables Launch with a note while the repo check is pending, and ignores a stale result after the folder changes", async () => {
+    let resolveFirst: (info: { isRepo: boolean; repoPrefix: string }) => void = () => {};
+    mockReadRepoInfo.mockImplementationOnce(() => new Promise((resolve) => (resolveFirst = resolve)));
+    mockReadRepoInfo.mockResolvedValueOnce({ isRepo: false, repoPrefix: "" });
+    renderDialog();
+    await userEvent.click(screen.getByRole("button", { name: "Choose folder…" }));
+    await screen.findByText("C:/code/app");
+    expect(screen.getByRole("button", { name: "Launch" })).toBeDisabled();
+    expect(screen.getAllByText("Checking repository…").length).toBeGreaterThan(0);
+
+    openDialog.mockResolvedValue("C:/code/other");
+    await userEvent.click(screen.getByRole("button", { name: "Change" }));
+    await screen.findByText("C:/code/other");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Launch" })).toBeEnabled());
+
+    resolveFirst({ isRepo: true, repoPrefix: "" });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.queryByLabelText("Branch")).not.toBeInTheDocument();
+  });
+
+  it("launches as a plain folder when the repo check fails", async () => {
+    mockReadRepoInfo.mockRejectedValue(new Error("not readable"));
+    const { onLaunch } = renderDialog();
+    await pickLocalFolder();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Launch" })).toBeEnabled());
+    expect(screen.queryByLabelText("Branch")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Launch" }));
+    await waitFor(() => expect(onLaunch).toHaveBeenCalled());
+    expect(mockCreateFromDraft).toHaveBeenCalledWith(expect.objectContaining({ worktree: undefined }), mockCreate);
+  });
+
+  it("checks the repo on the picked host", async () => {
+    renderDialog();
+    await userEvent.click(screen.getByRole("combobox", { name: "MACHINE" }));
+    await userEvent.click(screen.getByRole("option", { name: "prod" }));
+    await userEvent.click(screen.getByRole("button", { name: "remote picker" }));
+    await waitFor(() => expect(mockReadRepoInfo).toHaveBeenCalledWith("~/src/api-on-prod", "prod"));
+  });
+
+  it("clears a typed branch when the folder changes", async () => {
+    renderDialog();
+    await pickLocalFolder();
+    await userEvent.type(await screen.findByLabelText("Branch"), "feat");
+    openDialog.mockResolvedValue("C:/code/other");
+    await userEvent.click(screen.getByRole("button", { name: "Change" }));
+    await screen.findByText("C:/code/other");
+    expect(await screen.findByLabelText("Branch")).toHaveValue("");
   });
 
   it("keeps the dialog open and toasts when creation fails", async () => {

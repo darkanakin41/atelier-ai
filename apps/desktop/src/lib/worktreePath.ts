@@ -1,9 +1,9 @@
 import { basename } from "@/lib/basename";
+import { repoPrefixDepth } from "@/lib/gitRepoInfo";
 
 // A sibling of the repo root, named "<repo>-<branch>" with the branch's
 // slashes and other path-hostile characters folded into dashes — so
-// "feature/login" in "atelier" suggests "../atelier-feature-login" (relative
-// to the repo root; see repoRootOf).
+// "feature/login" in "atelier" suggests "../atelier-feature-login".
 export function deriveWorktreePath(repoRoot: string, branch: string): string {
   const slug = branch
     .trim()
@@ -53,11 +53,8 @@ export function resolveWorktreePath(folder: string, path: string): string {
   return parts.join(sep);
 }
 
-// The repo root of a folder `repoPrefix` ("" or "sub/dir/", from GitRepoInfo)
-// deep inside it. Worktree paths derive and resolve against this, so a
-// workspace on a subfolder still gets a sibling of the repo root rather than
-// a folder inside the main checkout.
+// Worktrees go beside the repo root, never inside the main checkout.
 export function repoRootOf(folder: string, repoPrefix: string): string {
-  const depth = repoPrefix.split("/").filter(Boolean).length;
+  const depth = repoPrefixDepth(repoPrefix);
   return depth ? resolveWorktreePath(folder, "../".repeat(depth)) : folder;
 }

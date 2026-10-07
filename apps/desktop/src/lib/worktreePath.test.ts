@@ -110,6 +110,7 @@ describe("repoRootOf", () => {
   it("strips the prefix of a subfolder workspace", () => {
     expect(repoRootOf("/repo/apps/web", "apps/web/")).toBe("/repo");
     expect(repoRootOf("~/src/repo/apps/web/", "apps/web/")).toBe("~/src/repo");
+    expect(repoRootOf("C:\\repo\\apps\\desktop", "apps/desktop/")).toBe("C:\\repo");
   });
 
   it("derives and resolves a subfolder's worktree as a sibling of the repo root", () => {

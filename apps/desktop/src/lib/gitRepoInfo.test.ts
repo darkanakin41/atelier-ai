@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const mocks = vi.hoisted(() => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke }));
 
-import { readGitRepoInfo, readGitStatus, diffPathToFilePath, type GitRepoInfo } from "./gitRepoInfo";
+import { readGitRepoInfo, readGitStatus, diffPathToFilePath, repoPrefixDepth, type GitRepoInfo } from "./gitRepoInfo";
 
 beforeEach(() => {
   mocks.invoke.mockReset();
@@ -85,5 +85,13 @@ describe("diffPathToFilePath", () => {
 
   it("does not treat a sibling sharing the prefix's leading characters as inside the folder", () => {
     expect(diffPathToFilePath("/repo/packages/app", "packages/application/a.ts", "packages/app/")).toBe("/repo/packages/application/a.ts");
+  });
+});
+
+describe("repoPrefixDepth", () => {
+  it("counts the prefix's folders, ignoring empty segments", () => {
+    expect(repoPrefixDepth("")).toBe(0);
+    expect(repoPrefixDepth("apps/web/")).toBe(2);
+    expect(repoPrefixDepth("/a//b")).toBe(2);
   });
 });

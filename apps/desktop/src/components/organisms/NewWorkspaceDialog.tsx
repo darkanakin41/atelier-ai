@@ -39,25 +39,32 @@ export function NewWorkspaceDialog({ open, onOpenChange, onLaunch }: Props) {
   const [launching, setLaunching] = useState(false);
   // The state alone can't stop a second click landing before the re-render.
   const launchingRef = useRef(false);
-  // Set once the picked folder is known to be in a git repo; worktree paths
-  // derive and resolve against it so they land beside the repo root.
-  const [repoRoot, setRepoRoot] = useState<string | null>(null);
-  const worktree = useWorktreeDraft(repoRoot ?? folder);
+  // Keyed by host + folder so a result for an earlier pick is never mistaken for the current one.
+  const [repoCheck, setRepoCheck] = useState<{ key: string; root: string | null } | null>(null);
+  const repoKey = `${host ?? ""}\n${folder}`;
+  const checkingRepo = !!folder && repoCheck?.key !== repoKey;
+  const repoRoot = !checkingRepo && repoCheck ? repoCheck.root : null;
+  const worktree = useWorktreeDraft(repoRoot ?? "");
   const resetWorktree = worktree.reset;
 
   useEffect(() => {
-    setRepoRoot(null);
     if (!folder) return;
     let cancelled = false;
     readGitRepoInfo(folder, host)
-      .then((info) => {
-        if (!cancelled && info.isRepo) setRepoRoot(repoRootOf(folder, info.repoPrefix));
-      })
-      .catch(() => {});
+      .then((info) => info.isRepo ? repoRootOf(folder, info.repoPrefix) : null)
+      // An unreadable repo just means no worktree option: the folder still opens.
+      .catch(() => null)
+      .then((root) => {
+        if (!cancelled) setRepoCheck({ key: repoKey, root });
+      });
     return () => {
       cancelled = true;
     };
-  }, [folder, host]);
+  }, [folder, host, repoKey]);
+
+  useEffect(() => {
+    resetWorktree();
+  }, [folder, resetWorktree]);
 
   useEffect(() => {
     if (!open) return;
@@ -73,11 +80,13 @@ export function NewWorkspaceDialog({ open, onOpenChange, onLaunch }: Props) {
   const worktreePath = worktree.path.trim();
   const disabledReason = !folder
     ? "Pick a folder"
-    : branch && !worktreePath
-      ? "Enter a worktree path"
-      : branch
-        ? worktreePathError(worktreePath, host)
-        : null;
+    : checkingRepo
+      ? "Checking repository…"
+      : branch && !worktreePath
+        ? "Enter a worktree path"
+        : branch
+          ? worktreePathError(worktreePath, host)
+          : null;
 
   function changeHost(next: string | undefined) {
     setHost(next);
@@ -140,6 +149,9 @@ export function NewWorkspaceDialog({ open, onOpenChange, onLaunch }: Props) {
           />
         </FormRow>
 
+        {checkingRepo && (
+          <p className="font-mono text-micro text-subtle-foreground">Checking repository…</p>
+        )}
         {repoRoot && (
           <section className="flex flex-col gap-1.5">
             <Eyebrow as="h3" tone="field">
