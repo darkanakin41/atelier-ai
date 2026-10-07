@@ -83,7 +83,7 @@ describe("GitWorktreeList", () => {
       expect(screen.getByLabelText("Path")).toHaveValue("../custom");
     });
 
-    it("creates a worktree via create_git_worktree at the derived path, then calls onChanged and resets", async () => {
+    it("creates a worktree via create_git_worktree at the derived path (resolved against the folder), then calls onChanged and resets", async () => {
       const onChanged = vi.fn();
       renderList({ worktrees: [], onChanged });
       await userEvent.type(screen.getByLabelText("Branch"), "feature-new");
@@ -92,7 +92,7 @@ describe("GitWorktreeList", () => {
       await waitFor(() =>
         expect(mockInvoke).toHaveBeenCalledWith("create_git_worktree", {
           folder: "/repo",
-          path: "../repo-feature-new",
+          path: "/repo-feature-new",
           branch: "feature-new",
         }),
       );
@@ -109,11 +109,20 @@ describe("GitWorktreeList", () => {
       await waitFor(() =>
         expect(mockInvoke).toHaveBeenCalledWith("create_remote_git_worktree", {
           folder: "/repo",
-          path: "../repo-feature-new",
+          path: "/repo-feature-new",
           branch: "feature-new",
           host: "dev.example.com",
         }),
       );
+    });
+
+    it("refuses a ~ path on this machine, with the reason shown", async () => {
+      renderList({ worktrees: [] });
+      await userEvent.type(screen.getByLabelText("Branch"), "feat");
+      await userEvent.clear(screen.getByLabelText("Path"));
+      await userEvent.type(screen.getByLabelText("Path"), "~/wt");
+      expect(screen.getByRole("button", { name: "Create worktree" })).toBeDisabled();
+      expect(screen.getByText("A ~ path only works on a remote host")).toBeInTheDocument();
     });
 
     it("surfaces a failed create as a toast error", async () => {
@@ -242,6 +251,17 @@ describe("GitWorktreeList", () => {
       expect(mockWorkspacesState.open).toHaveBeenCalledWith("ws-a");
       expect(mockWorkspacesState.addSession).toHaveBeenCalledWith("ws-a");
       expect(mockWorkspacesState.create).not.toHaveBeenCalled();
+    });
+
+    it("disables Open and Launch on a row while its open is in flight", async () => {
+      let finishAddFolder: () => void = () => {};
+      mockProjectsState.addFolder.mockImplementationOnce(() => new Promise<void>((resolve) => (finishAddFolder = resolve)));
+      renderList();
+      await userEvent.click(screen.getByRole("button", { name: "Launch agent in /repo-wt-a" }));
+      expect(screen.getByRole("button", { name: "Launch agent in /repo-wt-a" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Open /repo-wt-a as workspace" })).toBeDisabled();
+      finishAddFolder();
+      await waitFor(() => expect(screen.getByRole("button", { name: "Launch agent in /repo-wt-a" })).toBeEnabled());
     });
 
     it("surfaces a failed workspace creation as a toast error", async () => {

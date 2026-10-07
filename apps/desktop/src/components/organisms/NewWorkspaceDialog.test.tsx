@@ -144,6 +144,54 @@ describe("NewWorkspaceDialog", () => {
     await waitFor(() => expect(onLaunch).toHaveBeenCalledWith("ws-new", { planMode: true }));
   });
 
+  it("treats a whitespace-only branch as no worktree", async () => {
+    renderDialog();
+    await pickLocalFolder();
+    await userEvent.type(screen.getByLabelText("Branch"), "   ");
+    await userEvent.click(screen.getByRole("button", { name: "Launch" }));
+    await waitFor(() =>
+      expect(mockCreateFromDraft).toHaveBeenCalledWith(expect.objectContaining({ worktree: undefined }), mockCreate),
+    );
+  });
+
+  it("refuses a ~ worktree path on this machine", async () => {
+    renderDialog();
+    await pickLocalFolder();
+    await userEvent.type(screen.getByLabelText("Branch"), "feat");
+    await userEvent.clear(screen.getByLabelText("Path"));
+    await userEvent.type(screen.getByLabelText("Path"), "~/wt");
+    expect(screen.getByRole("button", { name: "Launch" })).toBeDisabled();
+    expect(screen.getByText("A ~ path only works on a remote host")).toBeInTheDocument();
+  });
+
+  it("launches once on a double click, and can't be dismissed mid-launch", async () => {
+    let finish: (id: string) => void = () => {};
+    mockCreateFromDraft.mockImplementationOnce(() => new Promise<string>((resolve) => (finish = resolve)));
+    const { onOpenChange, onLaunch } = renderDialog();
+    await pickLocalFolder();
+    const launch = screen.getByRole("button", { name: "Launch" });
+    await userEvent.dblClick(launch);
+    expect(mockCreateFromDraft).toHaveBeenCalledTimes(1);
+    expect(launch).toBeDisabled();
+
+    await userEvent.keyboard("{Escape}");
+    expect(onOpenChange).not.toHaveBeenCalled();
+
+    finish("ws-new");
+    await waitFor(() => expect(onLaunch).toHaveBeenCalledTimes(1));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it("resets the form when reopened", async () => {
+    const props = { onOpenChange: vi.fn(), onLaunch: vi.fn() };
+    const { rerender } = render(<NewWorkspaceDialog open {...props} />);
+    await pickLocalFolder();
+    rerender(<NewWorkspaceDialog open={false} {...props} />);
+    rerender(<NewWorkspaceDialog open {...props} />);
+    expect(screen.queryByText("C:/code/app")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Choose folder…" })).toBeInTheDocument();
+  });
+
   it("keeps the dialog open and toasts when creation fails", async () => {
     mockCreateFromDraft.mockRejectedValueOnce(new Error("branch exists"));
     const { onOpenChange, onLaunch } = renderDialog();

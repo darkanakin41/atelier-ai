@@ -4,7 +4,7 @@ import { parseError } from "@/lib/error";
 import type { GitWorktreeInfo } from "@/lib/gitRepoInfo";
 import { createGitWorktree, removeGitWorktree } from "@/lib/gitWorktrees";
 import { createWorktreeWorkspace } from "@/lib/openFolderWorkspace";
-import { isSameFolderPath } from "@/lib/worktreePath";
+import { isSameFolderPath, resolveWorktreePath, worktreePathError } from "@/lib/worktreePath";
 import { useWorktreeDraft } from "@/lib/useWorktreeDraft";
 import { useConfirm } from "@/lib/useConfirm";
 import { SCROLLABLE_LIST } from "@/lib/consoleStyles";
@@ -13,6 +13,7 @@ import { useWorkspaces } from "@/store/workspaces";
 import { useProjects } from "@/store/projects";
 import { Button } from "@/components/ui/button";
 import { WorktreeFields } from "@/components/molecules/WorktreeFields";
+import { ButtonWithReason } from "@/components/molecules/ButtonWithReason";
 
 type Props = {
   folder: string;
@@ -35,12 +36,15 @@ export function GitWorktreeList({ folder, remoteHost, workspaceId, worktrees, on
   const openingRef = useRef(false);
   const { confirm, confirmDialogJsx } = useConfirm();
 
+  const pathError = worktreePathError(path.trim(), remoteHost);
+  const cannotCreate = creating || !path.trim() || !branch.trim() || !!pathError;
+
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (creating || !path.trim() || !branch.trim()) return;
+    if (cannotCreate) return;
     setCreating(true);
     try {
-      await createGitWorktree(folder, path.trim(), branch.trim(), remoteHost);
+      await createGitWorktree(folder, resolveWorktreePath(folder, path.trim()), branch.trim(), remoteHost);
       draft.reset();
       onChanged?.();
     } catch (err) {
@@ -162,9 +166,9 @@ export function GitWorktreeList({ folder, remoteHost, workspaceId, worktrees, on
           onBranchChange={draft.setBranch}
           onPathChange={draft.setPath}
         />
-        <Button type="submit" size="sm" disabled={creating || !path.trim() || !branch.trim()}>
+        <ButtonWithReason type="submit" size="sm" disabled={cannotCreate} disabledReason={pathError}>
           Create worktree
-        </Button>
+        </ButtonWithReason>
       </form>
       {confirmDialogJsx}
     </div>

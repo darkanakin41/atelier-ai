@@ -281,6 +281,13 @@ describe("createWorkspaceFromDraft", () => {
     });
   });
 
+  it("names the leftover worktree when a step after creating it fails", async () => {
+    createWorkspace.mockRejectedValueOnce(new Error("disk full"));
+    await expect(
+      createWorkspaceFromDraft({ folder: "/src/repo", agentId: "claude", worktree: { branch: "b", path: "../repo-b" } }, createWorkspace),
+    ).rejects.toThrow("Worktree created at /src/repo-b, but its workspace wasn't: disk full");
+  });
+
   it("creates no workspace when the worktree can't be created", async () => {
     mockCreateGitWorktree.mockRejectedValueOnce(new Error("branch exists"));
     await expect(

@@ -2,8 +2,9 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-const { openDialog } = vi.hoisted(() => ({ openDialog: vi.fn() }));
+const { openDialog, mockToastError } = vi.hoisted(() => ({ openDialog: vi.fn(), mockToastError: vi.fn() }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: openDialog }));
+vi.mock("sonner", () => ({ toast: { error: mockToastError } }));
 vi.mock("@/components/RemoteFolderPicker", () => ({
   RemoteFolderPicker: ({ host, onSelect }: { host: string; onSelect: (path: string) => void }) => (
     <button type="button" onClick={() => onSelect(`~/on-${host}`)}>
@@ -27,6 +28,7 @@ function renderField(props: Partial<React.ComponentProps<typeof WorkspaceFolderF
 
 beforeEach(() => {
   openDialog.mockReset();
+  mockToastError.mockReset();
 });
 
 describe("WorkspaceFolderField", () => {
@@ -48,6 +50,14 @@ describe("WorkspaceFolderField", () => {
     const onChange = renderField();
     await userEvent.click(screen.getByRole("button", { name: "Choose folder…" }));
     await waitFor(() => expect(openDialog).toHaveBeenCalled());
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("toasts when the native dialog fails to open", async () => {
+    openDialog.mockRejectedValue(new Error("no portal"));
+    const onChange = renderField();
+    await userEvent.click(screen.getByRole("button", { name: "Choose folder…" }));
+    await waitFor(() => expect(mockToastError).toHaveBeenCalledWith("Couldn't open folder"));
     expect(onChange).not.toHaveBeenCalled();
   });
 

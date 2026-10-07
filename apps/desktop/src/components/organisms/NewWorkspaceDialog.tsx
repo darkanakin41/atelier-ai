@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Eyebrow } from "@/components/atoms/Eyebrow";
@@ -15,6 +15,7 @@ import { useSettings } from "@/store/settings";
 import { useWorkspaces } from "@/store/workspaces";
 import { createWorkspaceFromDraft } from "@/lib/openFolderWorkspace";
 import { useWorktreeDraft } from "@/lib/useWorktreeDraft";
+import { worktreePathError } from "@/lib/worktreePath";
 import { parseError } from "@/lib/error";
 import type { AgentId, LaunchOptions } from "@/lib/agents";
 
@@ -35,6 +36,8 @@ export function NewWorkspaceDialog({ open, onOpenChange, onLaunch }: Props) {
   const agentId = pickedAgentId ?? defaultAgentId;
   const [launchOptions, setLaunchOptions] = useState<LaunchOptions>({});
   const [launching, setLaunching] = useState(false);
+  // The state alone can't stop a second click landing before the re-render.
+  const launchingRef = useRef(false);
   const worktree = useWorktreeDraft(folder);
   const resetWorktree = worktree.reset;
 
@@ -44,6 +47,7 @@ export function NewWorkspaceDialog({ open, onOpenChange, onLaunch }: Props) {
     setFolder("");
     setPickedAgentId(undefined);
     setLaunchOptions({});
+    setLaunching(false);
     resetWorktree();
   }, [open, resetWorktree]);
 
@@ -53,7 +57,9 @@ export function NewWorkspaceDialog({ open, onOpenChange, onLaunch }: Props) {
     ? "Pick a folder"
     : branch && !worktreePath
       ? "Enter a worktree path"
-      : null;
+      : branch
+        ? worktreePathError(worktreePath, host)
+        : null;
 
   function changeHost(next: string | undefined) {
     setHost(next);
@@ -61,7 +67,8 @@ export function NewWorkspaceDialog({ open, onOpenChange, onLaunch }: Props) {
   }
 
   async function launch() {
-    if (disabledReason || launching) return;
+    if (disabledReason || launchingRef.current) return;
+    launchingRef.current = true;
     setLaunching(true);
     try {
       const id = await createWorkspaceFromDraft(
@@ -73,12 +80,15 @@ export function NewWorkspaceDialog({ open, onOpenChange, onLaunch }: Props) {
     } catch (err) {
       toast.error("Couldn't create workspace", { description: parseError(err) });
     } finally {
+      launchingRef.current = false;
       setLaunching(false);
     }
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    // Not dismissable mid-launch, so an in-flight launch can't land on (and
+    // close) a dialog the user has since reopened for something else.
+    <Dialog open={open} onOpenChange={(next) => { if (!launchingRef.current) onOpenChange(next); }}>
       <DialogContent className="max-h-[90vh] gap-4 overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle className="font-mono text-xs font-semibold tracking-[0.2em] uppercase">

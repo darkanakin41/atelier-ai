@@ -1,5 +1,6 @@
 import { open as openFolderDialog } from "@tauri-apps/plugin-dialog";
 import { FolderOpen } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { TruncatedText } from "@/components/atoms/TruncatedText";
 import { RemoteFolderPicker } from "@/components/RemoteFolderPicker";
@@ -14,8 +15,12 @@ type Props = {
 
 export function WorkspaceFolderField({ host, folder, onChange, "aria-labelledby": labelledBy }: Props) {
   async function pickLocal() {
-    const picked = await openFolderDialog({ directory: true, multiple: false });
-    if (typeof picked === "string") onChange(picked);
+    try {
+      const picked = await openFolderDialog({ directory: true, multiple: false });
+      if (typeof picked === "string") onChange(picked);
+    } catch {
+      toast.error("Couldn't open folder");
+    }
   }
 
   return (

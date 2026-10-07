@@ -425,22 +425,9 @@ describe("CommandPalette", () => {
     expect(DEFAULT_PROPS.onOpenUsage).toHaveBeenCalledTimes(1);
   });
 
-  it("scopes a New workspace action to the active project's active workspace", () => {
-    const onOpenProject = vi.fn();
-    render(<CommandPalette {...DEFAULT_PROPS} activeWorkspace={makeWorkspace({ projectId: "proj-1" })} onOpenProject={onOpenProject} />);
-    fireEvent.click(screen.getByText("New workspace"));
-    expect(onOpenProject).toHaveBeenCalledWith("proj-1");
-    expect(DEFAULT_PROPS.onClose).toHaveBeenCalled();
-  });
-
-  it("hides the New workspace action when there is no active workspace", () => {
-    render(<CommandPalette {...DEFAULT_PROPS} />);
-    expect(screen.queryByText("New workspace")).not.toBeInTheDocument();
-  });
-
-  it("hides the New workspace action when there is an active workspace but no onOpenProject callback", () => {
-    render(<CommandPalette {...DEFAULT_PROPS} activeWorkspace={makeWorkspace({ projectId: "proj-1" })} />);
-    expect(screen.queryByText("New workspace")).not.toBeInTheDocument();
+  it("offers a single New workspace action (the dialog), even with an active workspace", () => {
+    render(<CommandPalette {...DEFAULT_PROPS} activeWorkspace={makeWorkspace({ projectId: "proj-1" })} onOpenProject={vi.fn()} />);
+    expect(screen.getAllByText(/^New workspace/)).toHaveLength(1);
   });
 
   it("pressing Escape calls onClose", () => {

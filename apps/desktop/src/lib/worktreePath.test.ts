@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { deriveWorktreePath, isSameFolderPath, resolveWorktreePath } from "./worktreePath";
+import { deriveWorktreePath, isSameFolderPath, resolveWorktreePath, worktreePathError } from "./worktreePath";
 
 describe("deriveWorktreePath", () => {
   it("places the worktree next to the repo, named after the repo and branch", () => {
@@ -63,10 +63,37 @@ describe("resolveWorktreePath", () => {
     expect(resolveWorktreePath("/repo", "../../../x")).toBe("/x");
   });
 
+  it("never climbs above a drive or UNC share", () => {
+    expect(resolveWorktreePath("C:\\repo", "..\\..\\x")).toBe("C:\\x");
+    expect(resolveWorktreePath("\\\\server\\share\\repo", "..\\..\\..\\x")).toBe("\\\\server\\share\\x");
+  });
+
+  it("treats ~user as relative, only ~ and ~/… as absolute", () => {
+    expect(resolveWorktreePath("/repo", "~")).toBe("~");
+    expect(resolveWorktreePath("/repo", "~bob/x")).toBe("/repo/~bob/x");
+  });
+
   it("keeps absolute paths as typed", () => {
     expect(resolveWorktreePath("/repo", "/tmp/wt")).toBe("/tmp/wt");
     expect(resolveWorktreePath("/repo", "~/wt")).toBe("~/wt");
     expect(resolveWorktreePath("C:\\repo", "D:\\wt")).toBe("D:\\wt");
     expect(resolveWorktreePath("C:\\repo", "\\\\server\\wt")).toBe("\\\\server\\wt");
+  });
+});
+
+describe("worktreePathError", () => {
+  it("accepts paths without a leading ~ anywhere", () => {
+    expect(worktreePathError("../repo-x")).toBeNull();
+    expect(worktreePathError("/abs/x", "box")).toBeNull();
+  });
+
+  it("refuses a ~ path on this machine", () => {
+    expect(worktreePathError("~/x")).toBe("A ~ path only works on a remote host");
+  });
+
+  it("accepts ~ and ~/… on a remote host but refuses ~user", () => {
+    expect(worktreePathError("~", "box")).toBeNull();
+    expect(worktreePathError("~/x", "box")).toBeNull();
+    expect(worktreePathError("~bob/x", "box")).toBe("Only ~ or ~/… is supported");
   });
 });

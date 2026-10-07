@@ -23,17 +23,30 @@ export function isSameFolderPath(a: string, b: string): boolean {
   return normalize(a) === normalize(b);
 }
 
+const HOME_PATH = /^~(?:[/\\]|$)/;
+
+// "~" only means home on a remote host (the ssh shell expands it); locally
+// git2 would create a literal "~" folder, and "~user" is quoted verbatim
+// remotely, so both are refused rather than silently misplaced.
+export function worktreePathError(path: string, remoteHost?: string): string | null {
+  if (!path.startsWith("~")) return null;
+  if (!remoteHost) return "A ~ path only works on a remote host";
+  return HOME_PATH.test(path) ? null : "Only ~ or ~/… is supported";
+}
+
 // Turns the form's folder-relative worktree path ("../repo-feature") into the
 // concrete one the new workspace opens on, keeping the folder's separator
-// style. Absolute paths (POSIX, "~", drive letter, UNC) are kept as typed.
+// style. Absolute paths (POSIX, "~/…", drive letter, UNC) are kept as typed;
+// ".." never climbs past the folder's root (drive, UNC share, "/" or "~").
 export function resolveWorktreePath(folder: string, path: string): string {
-  if (/^([A-Za-z]:|[/\\~])/.test(path)) return path;
+  if (/^([A-Za-z]:|[/\\])/.test(path) || HOME_PATH.test(path)) return path;
   const sep = folder.includes("\\") ? "\\" : "/";
   const parts = folder.replace(/[/\\]+$/, "").split(/[/\\]/);
+  const rootLength = /^[/\\]{2}/.test(folder) ? 4 : 1;
   for (const segment of path.split(/[/\\]/)) {
     if (segment === "" || segment === ".") continue;
     if (segment !== "..") parts.push(segment);
-    else if (parts.length > 1) parts.pop();
+    else if (parts.length > rootLength) parts.pop();
   }
   return parts.join(sep);
 }

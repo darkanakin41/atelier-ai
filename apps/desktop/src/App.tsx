@@ -70,7 +70,7 @@ import { useSettings } from "@/store/settings";
 import { useClaudeAccounts } from "@/store/claudeAccounts";
 import { useActiveAccountLabel } from "@/lib/useActiveAccountLabel";
 import { hostKeyFor, hasLiveAgentSessionsOnHost, confirmAccountSwitchIfNeeded } from "@/lib/accountSwitchWarning";
-import { openFolderAsWorkspace, launchRemoteFolderAsWorkspace, NEW_WORKSPACE_LABEL } from "@/lib/openFolderWorkspace";
+import { openFolderAsWorkspace, launchRemoteFolderAsWorkspace, NEW_WORKSPACE_ACTION, NEW_WORKSPACE_LABEL } from "@/lib/openFolderWorkspace";
 import { focusActivePane } from "@/lib/paneFocusRegistry";
 import type { AgentId, LaunchOptions } from "@/lib/agents";
 import { WindowControls } from "@/components/molecules/WindowControls";
@@ -471,8 +471,9 @@ function App() {
   );
 
   // Opens a freshly created workspace and starts a session in it — shared by
-  // ProjectScreen's "Launch" button and the Dashboard's cold-start "Open a
-  // folder" flow below. Calls the addSession store action directly rather
+  // ProjectScreen's "Launch" button, NewWorkspaceDialog's Launch (which also
+  // passes its one-shot launch options) and the Dashboard's cold-start "Open
+  // a folder" flow below. Calls the addSession store action directly rather
   // than launchAgentSession — that callback resolves the workspace from the
   // reactive `workspaces` array closed over at render time, which is stale
   // for a workspace createWorkspace() just added in this same handler.
@@ -482,8 +483,7 @@ function App() {
   const launchNewWorkspace = useCallback(
     (id: string, opts?: LaunchOptions) => {
       handleOpenWorkspace(id);
-      if (opts) addSession(id, opts);
-      else addSession(id);
+      addSession(id, opts);
     },
     [handleOpenWorkspace, addSession],
   );
@@ -808,7 +808,7 @@ function App() {
             <div className="flex shrink-0 items-center gap-1.5" data-testid="workspace-toolbar">
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <IconButton size="lg" icon={FolderPlus} label="New workspace" onClick={() => setNewWorkspaceOpen(true)} />
+                  <IconButton size="lg" icon={FolderPlus} label={NEW_WORKSPACE_ACTION} onClick={() => setNewWorkspaceOpen(true)} />
                 </TooltipTrigger>
                 <TooltipContent>{NEW_WORKSPACE_LABEL}</TooltipContent>
               </Tooltip>

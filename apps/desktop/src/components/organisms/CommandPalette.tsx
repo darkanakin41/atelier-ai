@@ -4,7 +4,6 @@ import { toast } from "sonner";
 import {
   Search,
   Settings,
-  Plus,
   SquareTerminal,
   Bot,
   SplitSquareHorizontal,
@@ -526,9 +525,6 @@ export function CommandPalette({
   // stays the one way to rename a workspace.
   const workspaceActions: ActionItem[] = activeWorkspace
     ? [
-        ...(onOpenProject
-          ? [mkAction("new-workspace", "New workspace", "", Plus, () => onOpenProject(activeWorkspace.projectId))]
-          : []),
         mkAction(
           "toggle-pin",
           activeWorkspace.pinned ? "Unpin workspace" : "Pin workspace",
@@ -559,7 +555,7 @@ export function CommandPalette({
     mkAction("settings", "Open Settings", shortcutHint("settings"), Settings, onOpenSettings),
     mkAction("dashboard", "Dashboard", shortcutHint("dashboard"), LayoutDashboard, onOpenDashboard),
     mkAction("usage", "Usage", "", Activity, onOpenUsage),
-    mkAction("new-workspace", NEW_WORKSPACE_LABEL, "", FolderPlus, onNewWorkspace),
+    mkAction("new-workspace-dialog", NEW_WORKSPACE_LABEL, "", FolderPlus, onNewWorkspace),
     ...(sessionActionsEnabled
       ? [
           mkAction("new-terminal", "New terminal", shortcutHint("new-terminal-session"), SquareTerminal, onNewTerminalSession),

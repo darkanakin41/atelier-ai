@@ -26,7 +26,7 @@ import { useReducedMotion } from "@/lib/useReducedMotion";
 import { staggerDelayStyle } from "@/lib/staggerDelayStyle";
 import { findTypeAheadIndex } from "@/lib/sidebarTypeAhead";
 import { onFormEscape } from "@/lib/onFormEscape";
-import { NEW_WORKSPACE_LABEL } from "@/lib/openFolderWorkspace";
+import { NEW_WORKSPACE_ACTION, NEW_WORKSPACE_LABEL } from "@/lib/openFolderWorkspace";
 
 // Shared by the group toggle's rendered id and handleListKeyDown's lookup of
 // it, so the two stay in lockstep the way panelId already does above.
@@ -241,7 +241,7 @@ export function Sidebar({
   const newWorkspaceButton = (side: "bottom" | "right") => (
     <Tooltip>
       <TooltipTrigger asChild>
-        <IconButton icon={Plus} label="New workspace" size="md" onClick={onNewWorkspace} />
+        <IconButton icon={Plus} label={NEW_WORKSPACE_ACTION} size="md" onClick={onNewWorkspace} />
       </TooltipTrigger>
       <TooltipContent side={side}>{NEW_WORKSPACE_LABEL}</TooltipContent>
     </Tooltip>

@@ -6,14 +6,17 @@ import { projectLabel } from "@/lib/workspaceGroups";
 import { basename } from "@/lib/basename";
 import { createGitWorktree } from "@/lib/gitWorktrees";
 import { resolveWorktreePath } from "@/lib/worktreePath";
+import { parseError } from "@/lib/error";
 import type { AgentId } from "@/lib/agents";
 import type { GitWorktreeInfo } from "@/lib/gitRepoInfo";
 
 export const OPEN_FOLDER_LABEL = "Open a folder…";
 
 // Shared by every entry point to the New workspace dialog (sidebar, toolbar,
-// command palette) so they read as the same action.
-export const NEW_WORKSPACE_LABEL = "New workspace…";
+// command palette) so they read as the same action: the plain name for icon
+// buttons' accessible names, the ellipsis form for menu-like entries.
+export const NEW_WORKSPACE_ACTION = "New workspace";
+export const NEW_WORKSPACE_LABEL = `${NEW_WORKSPACE_ACTION}…`;
 
 type CreateWorkspace = (input: {
   name: string;
@@ -149,11 +152,17 @@ export async function createWorkspaceFromDraft(
   if (!worktree) return openPickedFolderAsWorkspace(folder, remoteHost, agentId, createWorkspace);
   const path = resolveWorktreePath(folder, worktree.path);
   await createGitWorktree(folder, path, worktree.branch, remoteHost);
-  const projectId = await findOrCreateProjectByFolder(folder, agentId, remoteHost);
-  return createWorktreeWorkspace(
-    { id: projectId, host: remoteHost, defaultAgentId: agentId },
-    { path, branch: worktree.branch },
-    useProjects.getState().addFolder,
-    createWorkspace,
-  );
+  // The worktree now exists on disk, so a retry would fail with "already
+  // exists" — name it so the user can open it from the Git panel instead.
+  try {
+    const projectId = await findOrCreateProjectByFolder(folder, agentId, remoteHost);
+    return await createWorktreeWorkspace(
+      { id: projectId, host: remoteHost, defaultAgentId: agentId },
+      { path, branch: worktree.branch },
+      useProjects.getState().addFolder,
+      createWorkspace,
+    );
+  } catch (err) {
+    throw new Error(`Worktree created at ${path}, but its workspace wasn't: ${parseError(err)}`);
+  }
 }

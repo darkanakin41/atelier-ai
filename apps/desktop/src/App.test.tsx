@@ -320,6 +320,7 @@ vi.mock("@/components/organisms/UsageView", () => ({
 const openFolderWorkspaceApi = vi.hoisted(() => ({ openFolderAsWorkspace: vi.fn() }));
 vi.mock("@/lib/openFolderWorkspace", () => ({
   openFolderAsWorkspace: (...args: unknown[]) => openFolderWorkspaceApi.openFolderAsWorkspace(...args),
+  NEW_WORKSPACE_ACTION: "New workspace",
   NEW_WORKSPACE_LABEL: "New workspace…",
 }));
 const newWorkspaceDialogApi = vi.hoisted(() => ({
@@ -2331,7 +2332,7 @@ describe("navbar — Settings and version buttons", () => {
     // workspaces array from the render before the workspace was created —
     // that stale closure would silently no-op instead of starting a session.
     expect(mockStore.open).toHaveBeenCalledWith("new-ws-id");
-    expect(mockStore.addSession).toHaveBeenCalledWith("new-ws-id");
+    expect(mockStore.addSession).toHaveBeenCalledWith("new-ws-id", undefined);
     expect(mockStore.open.mock.invocationCallOrder[0]).toBeLessThan(
       mockStore.addSession.mock.invocationCallOrder[0],
     );
