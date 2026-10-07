@@ -881,9 +881,11 @@ function App() {
           blockedSessionCount={blockedSessionCount}
           onGoToNextBlocked={focusNextBlockedSession}
           isWorkspaceView={isWorkspaceView}
+          activeProjectId={mainView.kind === "project" ? mainView.projectId : undefined}
         />
         {!sidebarCollapsed && (
           <ResizeHandle
+            label="Resize sidebar"
             onResize={handleSidebarResize}
             value={effectiveSidebarWidth}
             min={SIDEBAR_WIDTH_MIN}
@@ -1060,6 +1062,7 @@ function App() {
           ) : (
             <>
               <ResizeHandle
+                label="Resize workspace panel"
                 onResize={handlePanelResize}
                 value={panelWidth}
                 min={PANEL_WIDTH_MIN}

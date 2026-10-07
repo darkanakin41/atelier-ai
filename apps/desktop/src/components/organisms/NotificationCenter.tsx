@@ -5,7 +5,6 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { EmptyState } from "@/components/atoms/EmptyState";
-import { FocusableTooltipTarget } from "@/components/atoms/FocusableTooltipTarget";
 import { StatusDot } from "@/components/atoms/StatusDot";
 import { TruncatedText } from "@/components/atoms/TruncatedText";
 import { cn } from "@/lib/utils";
@@ -153,6 +152,7 @@ export function NotificationCenter() {
               key={f.value}
               type="button"
               onClick={() => setFilter(f.value)}
+              aria-pressed={filter === f.value}
               className={cn(
                 "rounded-full px-2 py-0.5 text-micro font-medium transition-colors",
                 filter === f.value ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground",
@@ -225,9 +225,9 @@ export function NotificationCenter() {
                             />
                             <Tooltip>
                               <TooltipTrigger asChild>
-                                <FocusableTooltipTarget className="text-micro text-muted-foreground">
+                                <span className="text-micro text-muted-foreground">
                                   {formatRelativeTime(event.timestamp)}
-                                </FocusableTooltipTarget>
+                                </span>
                               </TooltipTrigger>
                               <TooltipContent>{new Date(event.timestamp).toLocaleString()}</TooltipContent>
                             </Tooltip>

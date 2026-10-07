@@ -36,6 +36,7 @@ export function DiffFileListItem({ path, status, selected, onSelect, onOpenFile,
           }
           onSelect();
         }}
+        aria-current={selected || undefined}
         className={cn(
           "flex h-full min-w-0 flex-1 items-center gap-2.5 px-3 py-2 text-left transition-colors hover:bg-surface-2 hover:text-foreground",
           CONSOLE_ROW_TEXT,

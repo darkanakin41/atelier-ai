@@ -53,6 +53,7 @@ export function PaneTreeView({ node, workspaceId, fullscreenId, renderLeaf }: Pr
             style={rectStyle(h.rect)}
           >
             <ResizeHandle
+              label="Resize panes"
               orientation={h.orientation}
               onResize={(delta) => {
                 const el = containerRef.current;

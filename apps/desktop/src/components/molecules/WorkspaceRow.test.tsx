@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { screen, fireEvent } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import type { Workspace } from "@/store/workspaces";
 
@@ -168,16 +169,41 @@ describe("WorkspaceRow", () => {
     expect(screen.getByText("2")).toBeInTheDocument();
   });
 
-  it("shows the pluralized blocked-count sentence as tooltip content on keyboard focus", async () => {
+  it("shows the pluralized blocked-count sentence as tooltip content on hover", async () => {
     render(<WorkspaceRow {...DEFAULT_PROPS} status="blocked" blockedCount={2} />);
-    screen.getByText("2").focus();
+    await userEvent.hover(screen.getByText("2"));
     expect(await screen.findByRole("tooltip")).toHaveTextContent("2 sessions need you");
   });
 
-  it("singularizes the blocked-count tooltip sentence when blockedCount is 1", async () => {
+  it("singularizes the blocked-count sentence when blockedCount is 1", () => {
     render(<WorkspaceRow {...DEFAULT_PROPS} status="blocked" blockedCount={1} />);
-    screen.getByText("1").focus();
-    expect(await screen.findByRole("tooltip")).toHaveTextContent("1 session need you");
+    expect(screen.getByRole("img", { name: "1 session need you" })).toBeInTheDocument();
+  });
+
+  it("names the row's indicators inside the button instead of making them separate tab stops", () => {
+    const { container } = render(
+      <WorkspaceRow
+        {...DEFAULT_PROPS}
+        workspace={makeWorkspace({ remoteHost: "myserver", muted: true })}
+        status="blocked"
+        blockedCount={2}
+        hasFlagged
+      />,
+    );
+    const button = screen.getByRole("button");
+    expect(button.querySelector("[tabindex]")).toBeNull();
+    expect(container.querySelectorAll("button")).toHaveLength(1);
+    expect(screen.getByRole("img", { name: "2 sessions need you" })).toBeInTheDocument();
+    expect(button.querySelector('[aria-label="Notifications muted"]')).toBeInTheDocument();
+    expect(button.querySelector('[aria-label="Flagged for follow-up"]')).toBeInTheDocument();
+    expect(button.querySelector('[aria-label="myserver"]')).toBeInTheDocument();
+  });
+
+  it("marks the active row with aria-current", () => {
+    const { rerender } = render(<WorkspaceRow {...DEFAULT_PROPS} active />);
+    expect(screen.getByRole("button")).toHaveAttribute("aria-current", "page");
+    rerender(<WorkspaceRow {...DEFAULT_PROPS} active={false} />);
+    expect(screen.getByRole("button")).not.toHaveAttribute("aria-current");
   });
 
   it("does not show the blocked badge when blockedCount is 0", () => {
@@ -190,9 +216,10 @@ describe("WorkspaceRow", () => {
     expect(container.querySelector('[data-badge="blocked"]')).toBeNull();
   });
 
-  it("shows × badge when hasExited is true", () => {
+  it("shows × badge when hasExited is true, with a text alternative", () => {
     const { container } = render(<WorkspaceRow {...DEFAULT_PROPS} hasExited={true} />);
     expect(container.textContent).toContain("×");
+    expect(screen.getByRole("img", { name: "All sessions exited" })).toBeInTheDocument();
   });
 
   it("shows the blocked badge instead of × when both hasExited and blockedCount > 0", () => {

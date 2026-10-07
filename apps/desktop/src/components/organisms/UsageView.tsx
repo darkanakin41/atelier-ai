@@ -279,6 +279,7 @@ export function UsageView({ onClose }: Props) {
               <Button
                 key={w.id}
                 variant={range === w.id ? "default" : "outline"}
+                aria-pressed={range === w.id}
                 size="xs"
                 onClick={() => setRange(w.id)}
               >

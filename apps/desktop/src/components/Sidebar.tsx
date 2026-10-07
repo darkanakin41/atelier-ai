@@ -48,6 +48,8 @@ type SidebarProps = {
   // while its pane tree is actually in view, not while Settings/Dashboard/a
   // Project screen covers it.
   isWorkspaceView: boolean;
+  // The project whose screen is the current main view, if any.
+  activeProjectId?: string;
 };
 
 export function Sidebar({
@@ -59,6 +61,7 @@ export function Sidebar({
   blockedSessionCount,
   onGoToNextBlocked,
   isWorkspaceView,
+  activeProjectId,
 }: SidebarProps) {
   const workspaces = useWorkspaces((s) => s.workspaces);
   const activeId = useWorkspaces((s) => s.activeId);
@@ -261,6 +264,7 @@ export function Sidebar({
                   type="button"
                   onClick={() => onOpenWorkspace(ws.id)}
                   aria-label={blocked > 0 ? `${ws.name}, ${blocked} blocked` : ws.name}
+                  aria-current={active ? "page" : undefined}
                   className={cn(
                     "relative rounded-md p-1 transition-colors",
                     active ? "bg-primary/10" : "hover:bg-surface-2",
@@ -421,6 +425,7 @@ export function Sidebar({
                     onToggle={() => toggleGroup(group.key)}
                     host={group.host}
                     onOpen={() => onOpenProject(group.key)}
+                    current={group.key === activeProjectId}
                     panelId={panelId}
                     toggleId={groupToggleId(group.key)}
                   />

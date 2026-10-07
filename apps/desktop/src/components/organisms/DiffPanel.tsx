@@ -217,6 +217,7 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
             </div>
           </ConsoleCard>
           <ResizeHandle
+            label="Resize file list"
             onResize={(delta) =>
               setFileListWidth((w) => Math.max(FILE_LIST_MIN_WIDTH, Math.min(FILE_LIST_MAX_WIDTH, w + delta)))
             }

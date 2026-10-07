@@ -252,6 +252,23 @@ describe("NotificationCenter", () => {
     expect(screen.getByText("Done one")).toBeInTheDocument();
   });
 
+  it("exposes the selected filter chip via aria-pressed", () => {
+    render(<NotificationCenter />);
+    openPanel();
+    expect(screen.getByRole("button", { name: "All", pressed: true })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.getByRole("button", { name: "Done", pressed: true })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "All", pressed: false })).toBeInTheDocument();
+  });
+
+  it("keeps the timestamp inside the jump button out of the tab order", () => {
+    mockNotifications.state.events = [makeEvent({ id: "e1", type: "done", message: "Finished" })];
+    render(<NotificationCenter />);
+    openPanel();
+    const jump = screen.getByText("Finished").closest("button")!;
+    expect(jump.querySelector("[tabindex]")).toBeNull();
+  });
+
   it("shows a filtered-empty state when events exist but none match the filter", () => {
     mockNotifications.state.events = [makeEvent({ id: "e1", type: "blocked", message: "Blocked one" })];
     render(<NotificationCenter />);

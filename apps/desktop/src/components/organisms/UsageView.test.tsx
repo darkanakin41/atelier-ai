@@ -223,8 +223,11 @@ describe("UsageView", () => {
     mockInvoke({ localUsage: { days: [], files: [] } });
     render(<UsageView onClose={onClose} />);
     await screen.findByText("No sessions ran today.");
+    expect(screen.getByRole("button", { name: "Today" })).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(screen.getByRole("button", { name: "7d" }));
     expect(await screen.findByText(/No sessions ran in the last 7 days\./)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "7d" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Today" })).toHaveAttribute("aria-pressed", "false");
   });
 
   it("shows the quota tile once the rate-limit endpoint resolves", async () => {

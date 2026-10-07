@@ -16,6 +16,8 @@ type Props = {
   // at a glance which machine a project belongs to.
   host?: string;
   onOpen?: () => void;
+  // This project's screen is the current main view.
+  current?: boolean;
   nested?: boolean;
   panelId?: string;
   // Lets the sidebar refocus this group's toggle after collapsing it via
@@ -23,12 +25,13 @@ type Props = {
   toggleId?: string;
 };
 
-export function WorkspaceGroupHeader({ label, count, collapsed, onToggle, host, onOpen, nested, panelId, toggleId }: Props) {
+export function WorkspaceGroupHeader({ label, count, collapsed, onToggle, host, onOpen, current, nested, panelId, toggleId }: Props) {
   const openRow = (
     <button
       type="button"
       onClick={onOpen}
       disabled={!onOpen}
+      aria-current={current ? "page" : undefined}
       className={cn(
         "flex min-w-0 flex-1 items-center gap-1.5 rounded-md py-1 pr-2 text-left transition-colors",
         onOpen && "hover:bg-surface-1 hover:text-foreground",
@@ -54,7 +57,7 @@ export function WorkspaceGroupHeader({ label, count, collapsed, onToggle, host, 
           <IconButton
             id={toggleId}
             icon={collapsed ? ChevronRight : ChevronDown}
-            label={collapsed ? "Expand" : "Collapse"}
+            label={`${collapsed ? "Expand" : "Collapse"} ${label}`}
             size="sm"
             onClick={onToggle}
             aria-expanded={!collapsed}
