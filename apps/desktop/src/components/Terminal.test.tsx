@@ -1115,11 +1115,21 @@ describe("Terminal focus ring", () => {
 describe("Terminal find bar", () => {
   function openSearch() {
     act(() => {
-      h.customKeyEventHandler?.({ type: "keydown", ctrlKey: true, key: "f", preventDefault: () => {} } as unknown as KeyboardEvent);
+      h.customKeyEventHandler?.({ type: "keydown", ctrlKey: true, shiftKey: true, altKey: false, metaKey: false, key: "F", preventDefault: () => {} } as unknown as KeyboardEvent);
     });
   }
 
-  it("Ctrl+F opens the find bar with Previous/Next/Close controls", () => {
+  it("leaves plain Ctrl+F to the shell", () => {
+    render(<Terminal {...baseProps} />);
+    let passedThrough: boolean | undefined;
+    act(() => {
+      passedThrough = h.customKeyEventHandler?.({ type: "keydown", ctrlKey: true, shiftKey: false, altKey: false, metaKey: false, key: "f", preventDefault: () => {} } as unknown as KeyboardEvent);
+    });
+    expect(passedThrough).toBe(true);
+    expect(screen.queryByRole("textbox", { name: "Search terminal" })).not.toBeInTheDocument();
+  });
+
+  it("Ctrl+Shift+F opens the find bar with Previous/Next/Close controls", () => {
     const { getByRole } = render(<Terminal {...baseProps} />);
     openSearch();
 
@@ -1128,7 +1138,7 @@ describe("Terminal find bar", () => {
     expect(getByRole("button", { name: "Close (Escape)" })).toBeInTheDocument();
   });
 
-  it("Ctrl+F re-focuses the input when the find bar is already open", () => {
+  it("Ctrl+Shift+F re-focuses the input when the find bar is already open", () => {
     render(<Terminal {...baseProps} />);
     openSearch();
     const input = screen.getByRole("textbox", { name: "Search terminal" });
@@ -1261,6 +1271,31 @@ function pressKey(over: Partial<KeyboardEvent>) {
   });
   return { handled, preventDefault };
 }
+
+describe("Terminal copy mode and digit-row shortcuts", () => {
+  it("Ctrl+Shift+Space enters copy mode", () => {
+    render(<Terminal {...baseProps} />);
+    const { handled } = pressKey({ ctrlKey: true, shiftKey: true, key: " ", code: "Space" });
+    expect(handled).toBe(false);
+    expect(screen.getByText(/COPY MODE/)).toBeInTheDocument();
+  });
+
+  it("enters copy mode from the physical space bar even when key isn't a space", () => {
+    render(<Terminal {...baseProps} />);
+    pressKey({ ctrlKey: true, shiftKey: true, key: "Unidentified", code: "Space" });
+    expect(screen.getByText(/COPY MODE/)).toBeInTheDocument();
+  });
+
+  it("hands AZERTY Ctrl+Digit6 ('-') to the workspace switch instead of zooming out", () => {
+    const onShortcut = vi.fn(() => true);
+    const before = useSettings.getState().terminalFontSize;
+    render(<Terminal {...baseProps} onShortcut={onShortcut} />);
+    const { handled } = pressKey({ ctrlKey: true, key: "-", code: "Digit6" });
+    expect(handled).toBe(false);
+    expect(onShortcut).toHaveBeenCalledWith(expect.objectContaining({ code: "Digit6" }));
+    expect(useSettings.getState().terminalFontSize).toBe(before);
+  });
+});
 
 describe("Terminal clipboard shortcuts", () => {
   it("Ctrl+Shift+C copies the selection without reaching the PTY", () => {

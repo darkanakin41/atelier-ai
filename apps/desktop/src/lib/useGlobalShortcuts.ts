@@ -1,17 +1,26 @@
-import { useCallback, useEffect, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useEffect, useRef, type Dispatch, type SetStateAction } from "react";
+import { toast } from "sonner";
 import { collectLeaves } from "@/lib/paneTree";
 import { useWorkspaces, type SplitDirection } from "@/store/workspaces";
 import { useCommandPaletteStore } from "@/store/commandPalette";
+import { useProjects } from "@/store/projects";
+import { useSettings } from "@/store/settings";
 import { focusActivePane } from "@/lib/paneFocusRegistry";
+import { matchesShortcut, workspaceIndexFromEvent, type ShortcutId } from "@/lib/shortcuts";
+import { mruWorkspaceOrder, sidebarWorkspaceOrder } from "@/lib/workspaceOrder";
 import type { SessionStatus } from "@/lib/sessionStatus";
 
 type UseGlobalShortcutsOptions = {
   activeId: string | undefined;
   isWorkbenchSpace: boolean;
   canLaunchHere: boolean;
+  // The collapsed sidebar rail shows every workspace, ignoring collapsed groups.
+  sidebarRail: boolean;
   addSession: (workspaceId: string) => void;
   addTerminalSession: (workspaceId: string) => void;
   goToDashboard: () => void;
+  openSettings: () => void;
+  openWorkspace: (workspaceId: string) => void;
   splitPane: (workspaceId: string, sessionId: string, direction: SplitDirection, kind: "agent") => void;
   focusAdjacentPane: (direction: "left" | "right" | "up" | "down") => void;
   closeSession: (workspaceId: string, sessionId: string) => void;
@@ -30,14 +39,18 @@ type UseGlobalShortcutsOptions = {
 // Registers the app-wide keyboard-shortcut handling and a global keydown
 // listener that skips terminals (they get raw keystrokes via xterm itself).
 // Returns handleShortcut so it can also be wired directly into a focused
-// SessionPane's onShortcut prop.
+// SessionPane's onShortcut prop. Which chord triggers what lives in
+// lib/shortcuts.ts.
 export function useGlobalShortcuts({
   activeId,
   isWorkbenchSpace,
   canLaunchHere,
+  sidebarRail,
   addSession,
   addTerminalSession,
   goToDashboard,
+  openSettings,
+  openWorkspace,
   splitPane,
   focusAdjacentPane,
   closeSession,
@@ -52,115 +65,154 @@ export function useGlobalShortcuts({
   togglePanel,
   openPanelTab,
 }: UseGlobalShortcutsOptions) {
+  const mruCycleRef = useRef<MruCycle | null>(null);
+
   const handleShortcut = useCallback(
     (e: KeyboardEvent) => {
       // The palette owns keyboard input while it's open (its own onKeyDown
-      // handles Arrow/Enter/Ctrl+K, Radix handles Escape) — don't let global
-      // shortcuts fire behind it.
+      // handles Arrow/Enter/its toggle chords, Radix handles Escape) — don't
+      // let global shortcuts fire behind it.
       if (useCommandPaletteStore.getState().isOpen) return false;
 
+      const is = (id: ShortcutId) => matchesShortcut(id, e);
       // Read the active layout fresh rather than closing over it — its
       // reference changes on every PTY/status event, and depending on it here
       // would make handleShortcut (a prop of every WorkspacePaneLayer) change
       // identity just as often, defeating that component's React.memo.
       const activeLayout = activeId ? useWorkspaces.getState().layouts[activeId] : undefined;
-      if (e.key === "Escape" && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      const sid = activeLayout?.activeSessionId;
+      const workspaceBlocker = !activeId || !isWorkbenchSpace
+        ? "Open a workspace first"
+        : !canLaunchHere ? "Switch back to the workspace view first" : undefined;
+      const paneBlocker = workspaceBlocker ?? (sid ? undefined : "No focused pane");
+
+      if (is("focus-terminal")) {
         if (overlayOwnsKeyboard()) return false;
-        if (canLaunchHere && activeLayout?.activeSessionId) {
-          focusActivePane(activeLayout.activeSessionId);
+        if (canLaunchHere && sid) {
+          focusActivePane(sid);
           return true;
         }
+        return false;
       }
-      if (e.key === "?" && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      if (is("show-shortcuts")) {
         if (overlayOwnsKeyboard()) return false;
         setShortcutsOpen(true);
         return true;
       }
-      if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key === "k") {
+      if (is("command-palette")) {
         setPaletteInitialQuery(undefined);
         setPaletteOpen(true);
         return true;
       }
-      if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key === "p") {
+      if (is("file-open")) {
         setPaletteInitialQuery("/");
         setPaletteOpen(true);
         return true;
       }
-      if (e.ctrlKey && e.shiftKey && e.key === "T") {
-        if (activeId && isWorkbenchSpace && canLaunchHere) addSession(activeId);
+      if (is("settings")) {
+        openSettings();
         return true;
       }
-      if (e.ctrlKey && e.shiftKey && e.key === "S") {
-        if (activeId && isWorkbenchSpace && canLaunchHere) addTerminalSession(activeId);
-        return true;
-      }
-      if (e.ctrlKey && e.shiftKey && e.key === "N") {
+      if (is("dashboard")) {
         goToDashboard();
         return true;
       }
-      if (e.ctrlKey && e.shiftKey && e.key === "E") {
+      if (is("focus-sidebar")) {
         window.dispatchEvent(new Event("focus-sidebar"));
         return true;
       }
-      // Plain Ctrl+B (no Shift) is deliberately avoided — handleShortcut also
-      // runs as a focused SessionPane's onShortcut, and Terminal.tsx's
-      // consumeAppShortcut would preventDefault() it before the \x02 byte
-      // reaches the PTY, breaking the tmux prefix key / readline
-      // backward-char / vim page-up for anyone with a terminal focused.
-      if (e.ctrlKey && e.shiftKey && e.key === "B" && activeId && isWorkbenchSpace && canLaunchHere) {
-        togglePanel();
+      const index = workspaceIndexFromEvent(e);
+      if (index !== null) {
+        const { workspaces, layouts } = useWorkspaces.getState();
+        const order = sidebarWorkspaceOrder(
+          workspaces,
+          useProjects.getState().projects,
+          layouts,
+          sidebarRail ? [] : useSettings.getState().layout.collapsedSidebarGroups,
+        );
+        const target = order[index - 1];
+        if (!target) return unavailable(`No workspace #${index} in the sidebar`);
+        openWorkspace(target.id);
         return true;
       }
-      if (e.ctrlKey && e.shiftKey && e.key === "D" && activeId && isWorkbenchSpace && canLaunchHere) {
-        openPanelTab("diff");
+      if (is("workspace-mru-next") || is("workspace-mru-previous")) {
+        const workspaces = useWorkspaces.getState().workspaces;
+        const cycle = mruCycleRef.current ?? startMruCycle(mruWorkspaceOrder(workspaces, activeId), activeId);
+        dropDeletedFromCycle(cycle, new Set(workspaces.map((w) => w.id)));
+        const count = cycle.order.length;
+        if (count - (cycle.index < 0 ? 0 : 1) < 1) return unavailable("No other workspace to switch to");
+        const forward = !e.shiftKey;
+        // -1 means "before the first entry": forward lands on the most recent,
+        // backward on the least recent.
+        const from = cycle.index < 0 ? (forward ? -1 : count) : cycle.index;
+        cycle.index = (from + (forward ? 1 : -1) + count) % count;
+        mruCycleRef.current = cycle;
+        openWorkspace(cycle.order[cycle.index]);
         return true;
       }
-      // #287 asked for Ctrl+Shift+E here, but that combo was already claimed
-      // by the sidebar-focus shortcut above (#283) — Ctrl+Shift+F instead.
-      if (e.ctrlKey && e.shiftKey && e.key === "F" && activeId && isWorkbenchSpace && canLaunchHere) {
-        openPanelTab("files");
+      if (is("next-blocked")) return focusNextBlockedSession();
+      if (is("previous-blocked")) return focusPreviousBlockedSession();
+
+      const workspaceActions: [ShortcutId, () => void][] = [
+        ["new-agent-session", () => addSession(activeId!)],
+        ["new-terminal-session", () => addTerminalSession(activeId!)],
+        ["toggle-panel", togglePanel],
+        ["panel-diff", () => openPanelTab("diff")],
+        ["panel-files", () => openPanelTab("files")],
+        ["resize-mode", () => setResizeMode((m) => !m)],
+        ["focus-pane-left", () => focusAdjacentPane("left")],
+        ["focus-pane-right", () => focusAdjacentPane("right")],
+        ["focus-pane-up", () => focusAdjacentPane("up")],
+        ["focus-pane-down", () => focusAdjacentPane("down")],
+      ];
+      for (const [id, run] of workspaceActions) {
+        if (!is(id)) continue;
+        if (workspaceBlocker) return unavailable(workspaceBlocker);
+        run();
         return true;
       }
-      if (e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey && e.key === "Enter") {
-        return focusNextBlockedSession();
-      }
-      if (e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && e.key === "Enter") {
-        return focusPreviousBlockedSession();
-      }
-      if (e.ctrlKey && e.shiftKey && e.key === "R" && isWorkbenchSpace && canLaunchHere) {
-        setResizeMode((m) => !m);
+      if (is("split-right") || is("split-down")) {
+        if (paneBlocker) return unavailable(paneBlocker);
+        splitPane(activeId!, sid!, is("split-right") ? "horizontal" : "vertical", "agent");
         return true;
       }
-      if (e.ctrlKey && e.altKey && (e.key === "ArrowRight" || e.key === "ArrowDown")) {
-        const sid = activeLayout?.activeSessionId;
-        if (activeId && sid && canLaunchHere) {
-          splitPane(activeId, sid, e.key === "ArrowRight" ? "horizontal" : "vertical", "agent");
-        }
+      if (is("fullscreen-pane")) {
+        if (paneBlocker) return unavailable(paneBlocker);
+        setFullscreenSessionId((cur) => (cur === sid ? undefined : sid));
         return true;
       }
-      if (e.ctrlKey && e.altKey && e.key === "h") { if (canLaunchHere) focusAdjacentPane("left"); return true; }
-      if (e.ctrlKey && e.altKey && e.key === "l") { if (canLaunchHere) focusAdjacentPane("right"); return true; }
-      if (e.ctrlKey && e.altKey && e.key === "k") { if (canLaunchHere) focusAdjacentPane("up"); return true; }
-      if (e.ctrlKey && e.altKey && e.key === "j") { if (canLaunchHere) focusAdjacentPane("down"); return true; }
-      if (e.ctrlKey && e.altKey && e.key === "w") {
-        const sid = activeLayout?.activeSessionId;
-        const activeSession =
-          activeLayout?.root && sid
-            ? collectLeaves(activeLayout.root).find((l) => l.session.sessionId === sid)?.session
-            : undefined;
-        if (canLaunchHere && activeId && sid && activeSession) {
-          const closeFocusedPane = () => {
-            setFullscreenSessionId((cur) => (cur === sid ? undefined : cur));
-            closeSession(activeId, sid);
-          };
-          requestClosePane(activeSession.status, closeFocusedPane);
-        }
+      if (is("close-pane")) {
+        const activeSession = activeLayout?.root && sid
+          ? collectLeaves(activeLayout.root).find((l) => l.session.sessionId === sid)?.session
+          : undefined;
+        if (paneBlocker || !activeSession) return unavailable(paneBlocker ?? "No focused pane");
+        const closeFocusedPane = () => {
+          setFullscreenSessionId((cur) => (cur === sid ? undefined : cur));
+          closeSession(activeId!, sid!);
+        };
+        requestClosePane(activeSession.status, closeFocusedPane);
         return true;
       }
       return false;
     },
-    [activeId, addSession, addTerminalSession, goToDashboard, splitPane, focusAdjacentPane, isWorkbenchSpace, canLaunchHere, closeSession, requestClosePane, focusNextBlockedSession, focusPreviousBlockedSession, setShortcutsOpen, setPaletteOpen, setPaletteInitialQuery, setResizeMode, setFullscreenSessionId, togglePanel, openPanelTab],
+    [activeId, sidebarRail, addSession, addTerminalSession, goToDashboard, openSettings, openWorkspace, splitPane, focusAdjacentPane, isWorkbenchSpace, canLaunchHere, closeSession, requestClosePane, focusNextBlockedSession, focusPreviousBlockedSession, setShortcutsOpen, setPaletteOpen, setPaletteInitialQuery, setResizeMode, setFullscreenSessionId, togglePanel, openPanelTab],
   );
+
+  // Ctrl+Tab cycles like Alt+Tab: the MRU order is snapshotted on the first
+  // press and walked while Ctrl stays held, so switching (which itself bumps
+  // lastOpenedAt) doesn't reshuffle the list mid-cycle.
+  useEffect(() => {
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key === "Control") mruCycleRef.current = null;
+    };
+    const onBlur = () => { mruCycleRef.current = null; };
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, []);
 
   // Catch shortcuts when focus is outside any terminal or other text-entry field —
   // otherwise a bare key like "?" typed into a form field (e.g. the grab-mode
@@ -170,13 +222,40 @@ export function useGlobalShortcuts({
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if (isTypingTarget(document.activeElement)) return;
-      handleShortcut(e);
+      // Otherwise e.g. Alt+Left would also run WebView2's history-back.
+      if (handleShortcut(e)) e.preventDefault();
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
   }, [handleShortcut]);
 
   return handleShortcut;
+}
+
+type MruCycle = { order: string[]; index: number };
+
+// Index 0 is the active workspace when there is one; otherwise -1, so the first
+// Ctrl+Tab opens the most recent workspace rather than skipping it.
+function startMruCycle(order: string[], activeId: string | undefined): MruCycle {
+  return { order, index: activeId && order[0] === activeId ? 0 : -1 };
+}
+
+// A workspace deleted mid-cycle leaves the snapshot; the position follows the
+// entry it was on, or — if that entry itself went — stays just before its old
+// slot so the next Ctrl+Tab continues from there.
+function dropDeletedFromCycle(cycle: MruCycle, liveIds: Set<string>) {
+  const current = cycle.order[cycle.index];
+  cycle.order = cycle.order.filter((id) => liveIds.has(id));
+  if (current === undefined) return;
+  const index = cycle.order.indexOf(current);
+  cycle.index = index >= 0 ? index : Math.min(cycle.index, cycle.order.length) - 1;
+}
+
+// A shortcut that can't act right now still claims the key, but says why
+// instead of silently doing nothing. One toast id so repeats replace it.
+function unavailable(message: string): true {
+  toast(message, { id: "shortcut-unavailable" });
+  return true;
 }
 
 export function isTypingTarget(el: Element | null): boolean {

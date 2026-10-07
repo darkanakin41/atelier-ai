@@ -168,6 +168,7 @@ describe("DashboardFirstRun tips", () => {
     expect(tips).toHaveTextContent("Command palette");
     expect(tips).toHaveTextContent("All keyboard shortcuts");
     expect(tips).toHaveTextContent("Jump to the next session that needs you");
+    expect(tips).toHaveTextContent("Ctrl+Shift+P/Ctrl+K");
   });
 
   it("persists the dismissal through settings", async () => {

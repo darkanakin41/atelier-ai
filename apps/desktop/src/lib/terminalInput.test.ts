@@ -104,11 +104,19 @@ describe("consumeAppShortcut", () => {
     expect(e.preventDefault).toHaveBeenCalledOnce();
   });
 
-  it("consumes an Alt-modified shortcut (e.g. Ctrl+Alt+ArrowRight split)", () => {
+  it("consumes an Alt-modified shortcut (e.g. Ctrl+Alt+ArrowRight pane focus)", () => {
     const onShortcut = vi.fn(() => true);
     const e = makeEvent({ ctrlKey: true, altKey: true, key: "ArrowRight" });
     expect(consumeAppShortcut(e, onShortcut)).toBe(true);
     expect(e.stopPropagation).toHaveBeenCalledOnce();
+  });
+
+  it.each(["k", "p", "f"])("leaves Ctrl+%s to the shell without asking onShortcut", (k) => {
+    const onShortcut = vi.fn(() => true);
+    const e = makeEvent({ ctrlKey: true, key: k });
+    expect(consumeAppShortcut(e, onShortcut)).toBe(false);
+    expect(onShortcut).not.toHaveBeenCalled();
+    expect(e.preventDefault).not.toHaveBeenCalled();
   });
 
   it("does not stop the event when the shortcut is not handled (passes through to PTY)", () => {
@@ -248,6 +256,23 @@ describe("fontZoomAction", () => {
     expect(fontZoomAction(key({ key: "0" }))).toBe("reset");
     expect(fontZoomAction(key({ key: "0", shiftKey: true }))).toBe("reset");
     expect(fontZoomAction(key({ code: "Numpad0" }))).toBe("reset");
+  });
+
+  it("zooms in on Ctrl+Shift+= (reported as '+')", () => {
+    expect(fontZoomAction(key({ key: "+", code: "Equal", shiftKey: true }))).toBe("in");
+  });
+
+  it("zooms out on NumpadSubtract and on a Minus key outside the digit row", () => {
+    expect(fontZoomAction(key({ key: "-", code: "NumpadSubtract" }))).toBe("out");
+    expect(fontZoomAction(key({ key: "-", code: "Minus" }))).toBe("out");
+  });
+
+  it("yields the digit row 1…9 to workspace switching (AZERTY Digit6 types '-')", () => {
+    expect(fontZoomAction(key({ key: "-", code: "Digit6" }))).toBeNull();
+  });
+
+  it("resets on the physical Digit0 even where it types 'à' (AZERTY)", () => {
+    expect(fontZoomAction(key({ key: "à", code: "Digit0" }))).toBe("reset");
   });
 
   it("returns null without Ctrl, with Alt/Meta, or for other keys", () => {

@@ -6,7 +6,9 @@ describe("ShortcutsModal", () => {
   it("renders the context groups", () => {
     render(<ShortcutsModal open onClose={() => {}} />);
     expect(screen.getByText("Global")).toBeInTheDocument();
-    expect(screen.getByText("Terminal")).toBeInTheDocument();
+    expect(screen.getByText("Terminal (when focused)")).toBeInTheDocument();
+    expect(screen.getByText("Workspace list (when focused)")).toBeInTheDocument();
+    expect(screen.getByText("Pane header")).toBeInTheDocument();
     expect(screen.getByText("Copy mode")).toBeInTheDocument();
   });
 
@@ -26,9 +28,9 @@ describe("ShortcutsModal", () => {
     for (const description of [
       "Copy selection",
       "Paste text",
-      "Increase terminal font size",
-      "Decrease terminal font size (replaces readline undo)",
-      "Reset terminal font size",
+      "Increase terminal font size (numpad + too)",
+      "Decrease terminal font size (numpad - too; replaces readline undo)",
+      "Reset terminal font size (numpad 0 too)",
       "Open link",
     ]) {
       expect(screen.getByText(description)).toBeInTheDocument();
@@ -39,7 +41,7 @@ describe("ShortcutsModal", () => {
     render(<ShortcutsModal open onClose={() => {}} />);
     expect(screen.getByText("Split focused pane right")).toBeInTheDocument();
     expect(screen.getByText("Split focused pane down")).toBeInTheDocument();
-    expect(screen.getAllByText("→").length).toBeGreaterThan(0); // Ctrl+Alt+→ key chip (also used by ←/→ group nav)
+    expect(screen.getAllByText("→").length).toBeGreaterThan(0); // Ctrl+Alt+Shift+→ key chip (also used by ←/→ group nav)
   });
 
   it("describes both new-session shortcuts as splitting right, matching the store", () => {
@@ -62,7 +64,7 @@ describe("ShortcutsModal", () => {
     render(<ShortcutsModal open onClose={() => {}} />);
     expect(screen.getByText("Focus workspace list")).toBeInTheDocument();
     expect(screen.getByText("Collapse / expand the focused group")).toBeInTheDocument();
-    expect(screen.getByText("Jump to a workspace by name (when focused)")).toBeInTheDocument();
+    expect(screen.getByText("Jump to a workspace by name")).toBeInTheDocument();
   });
 
   it("lists the workspace panel shortcuts (#287)", () => {
@@ -80,6 +82,27 @@ describe("ShortcutsModal", () => {
   it("marks the Ctrl+V image paste shortcut as experimental (#476)", () => {
     render(<ShortcutsModal open onClose={() => {}} />);
     expect(screen.getByText(/image-only clipboard is sent to the agent — experimental/)).toBeInTheDocument();
+  });
+
+  it("documents the terminal-safe palette chords and the keys left to the shell", () => {
+    render(<ShortcutsModal open onClose={() => {}} />);
+    expect(screen.getByText("Command palette").closest("li")).toHaveTextContent("Ctrl+Shift+P/Ctrl+K");
+    expect(screen.getByText("Fuzzy file open").closest("li")).toHaveTextContent("Ctrl+Shift+O/Ctrl+P");
+    expect(screen.getByText("Sent to the shell, not Atelier").closest("li")).toHaveTextContent("Ctrl+K/Ctrl+P/Ctrl+F");
+    expect(screen.getByText("Search terminal output").closest("li")).toHaveTextContent("Ctrl+Shift+F");
+  });
+
+  it("lists the workspace-switching shortcuts", () => {
+    render(<ShortcutsModal open onClose={() => {}} />);
+    expect(screen.getByText("Settings").closest("li")).toHaveTextContent("Ctrl+,");
+    expect(screen.getByText(/Switch to the Nth workspace in the sidebar/).closest("li")).toHaveTextContent("Ctrl+1…9");
+    expect(screen.getByText(/Switch to recent workspaces/).closest("li")).toHaveTextContent("Ctrl+Tab");
+  });
+
+  it("lists pane focus on Ctrl+Alt+Arrow", () => {
+    render(<ShortcutsModal open onClose={() => {}} />);
+    expect(screen.getByText("Focus left pane").closest("li")).toHaveTextContent("Ctrl+Alt+←");
+    expect(screen.getByText("Split focused pane right").closest("li")).toHaveTextContent("Ctrl+Shift+Alt+→");
   });
 
   it("renders nothing when closed", () => {

@@ -556,6 +556,12 @@ describe("CommandPalette", () => {
     expect(DEFAULT_PROPS.onClose).toHaveBeenCalledTimes(1);
   });
 
+  it("pressing Ctrl+Shift+P while the palette is open closes it", () => {
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Search workspaces" }), { key: "P", ctrlKey: true, shiftKey: true });
+    expect(DEFAULT_PROPS.onClose).toHaveBeenCalledTimes(1);
+  });
+
   it("pressing Enter on a workspace calls onSelectWorkspace and onClose", () => {
     mockState.workspaces = [makeWorkspace({ id: "ws-1" })];
     render(<CommandPalette {...DEFAULT_PROPS} />);

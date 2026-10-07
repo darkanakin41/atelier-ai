@@ -34,7 +34,6 @@ import { useSettings } from "@/store/settings";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import {
   SOFT_NEWLINE,
-  IS_MAC,
   isSoftNewline,
   isPasteShortcut,
   isCopySelectionShortcut,
@@ -44,6 +43,7 @@ import {
   linkOpenHint,
   consumeAppShortcut,
 } from "@/lib/terminalInput";
+import { IS_MAC, matchesShortcut, shortcutHint } from "@/lib/shortcuts";
 import { copyText, pasteClipboard } from "@/lib/terminalClipboard";
 import { zoomTerminalFontSize } from "@/lib/terminalPreferences";
 import {
@@ -422,7 +422,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
         return false; // swallow all other keys so nothing reaches the PTY
       }
 
-      if (e.ctrlKey && e.shiftKey && (e.key === " " || e.code === "Space")) {
+      if (matchesShortcut("copy-mode", e)) {
         e.preventDefault();
         const state = enterCopyMode({ rows: term.rows, cols: term.cols });
         copyRef.current = state;
@@ -459,7 +459,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
         void settings.update({ terminalFontSize: zoomTerminalFontSize(settings.terminalFontSize, zoom) });
         return false;
       }
-      if (e.ctrlKey && e.key === "f") {
+      if (matchesShortcut("terminal-search", e)) {
         e.preventDefault();
         openSearch();
         return false;
@@ -652,14 +652,14 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     {
       label: "Copy",
       icon: Copy,
-      shortcut: "Ctrl+Shift+C",
+      shortcut: shortcutHint("copy-selection"),
       disabled: !hasSelection,
       onClick: () => copyText(xtermRef.current?.getSelection() ?? ""),
     },
     {
       label: "Paste",
       icon: ClipboardPaste,
-      shortcut: "Ctrl+V",
+      shortcut: shortcutHint("paste"),
       disabled: kind === "log",
       onClick: () => {
         const term = xtermRef.current;
@@ -670,7 +670,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     {
       label: "Search",
       icon: Search,
-      shortcut: "Ctrl+F",
+      shortcut: shortcutHint("terminal-search"),
       onClick: () => {
         keepSearchFocusRef.current = true;
         openSearch();

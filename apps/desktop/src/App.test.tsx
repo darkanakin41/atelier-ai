@@ -1615,14 +1615,14 @@ describe("workspace pane actions", () => {
     expect(useSettings.getState().layout.panelActiveTabByWorkspace[WORKBENCH.id]).toBe("diff");
   });
 
-  it("opens the panel on the Files tab on Ctrl+Shift+F", () => {
+  it("opens the panel on the Files tab on Ctrl+Shift+X", () => {
     mockStore.workspaces = [WORKBENCH];
     mockStore.activeId = WORKBENCH.id;
     mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
     renderApp();
     expect(screen.getByRole("button", { name: "Show panel" })).toBeInTheDocument();
 
-    fireEvent.keyDown(window, { key: "F", ctrlKey: true, shiftKey: true });
+    fireEvent.keyDown(window, { key: "X", ctrlKey: true, shiftKey: true });
 
     expect(screen.getByRole("button", { name: "Hide panel" })).toBeInTheDocument();
     expect(useSettings.getState().layout.panelActiveTabByWorkspace[WORKBENCH.id]).toBe("files");
@@ -1669,12 +1669,12 @@ describe("workspace pane actions", () => {
     expect(mockStore.splitPane).toHaveBeenCalledWith(WORKBENCH.id, "s1", "horizontal", "agent");
   });
 
-  it("splits via Ctrl+Alt+ArrowRight", () => {
+  it("splits via Ctrl+Alt+Shift+ArrowRight", () => {
     mockStore.workspaces = [WORKBENCH];
     mockStore.activeId = WORKBENCH.id;
     mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
     renderApp();
-    fireEvent.keyDown(window, { ctrlKey: true, altKey: true, key: "ArrowRight" });
+    fireEvent.keyDown(window, { ctrlKey: true, altKey: true, shiftKey: true, key: "ArrowRight" });
     expect(mockStore.splitPane).toHaveBeenCalledWith(WORKBENCH.id, "s1", "horizontal", "agent");
   });
 
@@ -1883,13 +1883,13 @@ describe("WorkspacePanel onRunLog wiring", () => {
   });
 });
 
-describe("close-focused-pane shortcut (Ctrl+Alt+W)", () => {
+describe("close-focused-pane shortcut (Ctrl+Shift+W)", () => {
   it("closes the focused pane immediately when idle, no dialog", () => {
     mockStore.workspaces = [WORKBENCH];
     mockStore.activeId = WORKBENCH.id;
     mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
     renderApp();
-    fireEvent.keyDown(window, { ctrlKey: true, altKey: true, key: "w" });
+    fireEvent.keyDown(window, { ctrlKey: true, shiftKey: true, key: "W" });
     expect(mockStore.closeSession).toHaveBeenCalledWith(WORKBENCH.id, "s1");
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
@@ -1899,7 +1899,7 @@ describe("close-focused-pane shortcut (Ctrl+Alt+W)", () => {
     mockStore.activeId = WORKBENCH.id;
     mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("working") } };
     renderApp();
-    fireEvent.keyDown(window, { ctrlKey: true, altKey: true, key: "w" });
+    fireEvent.keyDown(window, { ctrlKey: true, shiftKey: true, key: "W" });
     expect(mockStore.closeSession).not.toHaveBeenCalled();
     expect(screen.getByText("Close running session?")).toBeInTheDocument();
 
@@ -1915,7 +1915,7 @@ describe("close-focused-pane shortcut (Ctrl+Alt+W)", () => {
     mockStore.activeId = WORKBENCH.id;
     mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("blocked") } };
     renderApp();
-    fireEvent.keyDown(window, { ctrlKey: true, altKey: true, key: "w" });
+    fireEvent.keyDown(window, { ctrlKey: true, shiftKey: true, key: "W" });
 
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
@@ -1929,7 +1929,7 @@ describe("close-focused-pane shortcut (Ctrl+Alt+W)", () => {
     mockStore.activeId = WORKBENCH.id;
     mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: undefined, root: null } };
     renderApp();
-    fireEvent.keyDown(window, { ctrlKey: true, altKey: true, key: "w" });
+    fireEvent.keyDown(window, { ctrlKey: true, shiftKey: true, key: "W" });
     expect(mockStore.closeSession).not.toHaveBeenCalled();
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });

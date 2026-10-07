@@ -39,6 +39,11 @@ describe("CommandPaletteActionItem", () => {
     expect(screen.getByText("Ctrl+Shift+N")).toBeInTheDocument();
   });
 
+  it("renders no key chip when the action has no shortcut", () => {
+    const { container } = render(<CommandPaletteActionItem {...DEFAULT_PROPS} item={makeItem({ hint: "" })} />);
+    expect(container.querySelector("kbd")).not.toBeInTheDocument();
+  });
+
   it("renders the item's icon", () => {
     const { container } = render(<CommandPaletteActionItem {...DEFAULT_PROPS} item={makeItem({ icon: Settings })} />);
     expect(container.querySelector(".lucide-settings")).toBeInTheDocument();
