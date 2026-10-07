@@ -390,6 +390,31 @@ describe("useGlobalShortcuts", () => {
       expect(vi.mocked(options.openWorkspace).mock.calls.map((c) => c[0])).toEqual(["ws2", "ws1"]);
     });
 
+    it("continues from the old slot when the current entry is deleted", () => {
+      const { result } = render();
+      result.current(keydown({ key: "Tab", ctrlKey: true }));
+      mockStore.workspaces = mockStore.workspaces.filter((w) => w.id !== "ws2");
+      result.current(keydown({ key: "Tab", ctrlKey: true }));
+      expect(vi.mocked(options.openWorkspace).mock.calls.map((c) => c[0])).toEqual(["ws2", "ws3"]);
+    });
+
+    it("gives feedback with no active workspace and no workspaces", () => {
+      options.activeId = undefined;
+      mockStore.workspaces = [];
+      const { result } = render();
+      expect(result.current(keydown({ key: "Tab", ctrlKey: true }))).toBe(true);
+      expect(options.openWorkspace).not.toHaveBeenCalled();
+      expect(toastMock).toHaveBeenCalledWith("No other workspace to switch to", expect.anything());
+    });
+
+    it("opens the only workspace when none is active", () => {
+      options.activeId = undefined;
+      mockStore.workspaces = [mockStore.workspaces[0]];
+      const { result } = render();
+      result.current(keydown({ key: "Tab", ctrlKey: true }));
+      expect(options.openWorkspace).toHaveBeenCalledWith("ws1");
+    });
+
     it("cycles backwards on Ctrl+Shift+Tab", () => {
       const { result } = render();
       result.current(keydown({ key: "Tab", ctrlKey: true, shiftKey: true }));

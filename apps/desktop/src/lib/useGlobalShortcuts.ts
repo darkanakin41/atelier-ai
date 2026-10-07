@@ -241,11 +241,14 @@ function startMruCycle(order: string[], activeId: string | undefined): MruCycle 
 }
 
 // A workspace deleted mid-cycle leaves the snapshot; the position follows the
-// entry it was on, or falls back to "before the first" if that one went.
+// entry it was on, or — if that entry itself went — stays just before its old
+// slot so the next Ctrl+Tab continues from there.
 function dropDeletedFromCycle(cycle: MruCycle, liveIds: Set<string>) {
   const current = cycle.order[cycle.index];
   cycle.order = cycle.order.filter((id) => liveIds.has(id));
-  cycle.index = current === undefined ? cycle.index : cycle.order.indexOf(current);
+  if (current === undefined) return;
+  const index = cycle.order.indexOf(current);
+  cycle.index = index >= 0 ? index : Math.min(cycle.index, cycle.order.length) - 1;
 }
 
 // A shortcut that can't act right now still claims the key, but says why

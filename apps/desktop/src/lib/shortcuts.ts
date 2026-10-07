@@ -71,7 +71,7 @@ export const SHORTCUTS = [
   { id: "paste", label: "Paste (an image-only clipboard is sent to the agent — experimental)", scope: "terminal", keys: ["Ctrl+V"] },
   { id: "paste-text", label: "Paste text", scope: "terminal", keys: ["Ctrl+Shift+V"] },
   { id: "zoom-in", label: "Increase terminal font size (numpad + too)", scope: "terminal", keys: ["Ctrl+=", "Ctrl++"] },
-  { id: "zoom-out", label: "Decrease terminal font size (numpad − too; replaces readline undo)", scope: "terminal", keys: ["Ctrl+-"] },
+  { id: "zoom-out", label: "Decrease terminal font size (numpad - too; replaces readline undo)", scope: "terminal", keys: ["Ctrl+-"] },
   { id: "zoom-reset", label: "Reset terminal font size (numpad 0 too)", scope: "terminal", keys: ["Ctrl+0"] },
   { id: "open-link", label: "Open link", scope: "terminal", keys: ["Ctrl+Click"], displayOnly: true },
   { id: "copy-mode", label: "Enter copy mode", scope: "terminal", keys: ["Ctrl+Shift+Space"] },
@@ -122,8 +122,9 @@ export function parseChord(chord: string): Chord {
 // AltGr arrives as Ctrl+Alt on Windows, so Ctrl+Alt on a key that produces a
 // character is how a non-US layout types @ or € — never a shortcut. Named keys
 // (arrows, Enter…) can't produce a character, so Ctrl+Alt+Arrow is safe.
+// Takes an e.key (" " for space) or a chord key ("Space").
 export function isCharacterKey(key: string): boolean {
-  return key.length === 1;
+  return key.length === 1 || key === "Space";
 }
 
 export function isAltGr(e: Pick<KeyboardEvent, "ctrlKey" | "altKey" | "key">): boolean {
@@ -157,15 +158,17 @@ export function isReservedForShell(e: KeyEventLike): boolean {
 // The physical digit row 1…9 belongs to workspace switching, whatever
 // character the layout puts there (AZERTY's Digit6 types "-"), so a chord
 // that would otherwise read e.key (terminal zoom) must yield to it.
+const WORKSPACE_DIGIT_CODE = /^Digit([1-9])$/;
+
 export function isWorkspaceDigitKey(e: { code?: string }): boolean {
-  return /^Digit[1-9]$/.test(e.code ?? "");
+  return WORKSPACE_DIGIT_CODE.test(e.code ?? "");
 }
 
 // Ctrl+1…9 by physical key (e.code), so layouts whose digit row needs Shift
 // (AZERTY) still work. Returns the 1-based index, or null.
 export function workspaceIndexFromEvent(e: KeyEventLike): number | null {
   if (!e.ctrlKey || e.shiftKey || e.altKey || e.metaKey) return null;
-  const m = /^Digit([1-9])$/.exec(e.code ?? "") ?? /^([1-9])$/.exec(e.key);
+  const m = WORKSPACE_DIGIT_CODE.exec(e.code ?? "") ?? /^([1-9])$/.exec(e.key);
   return m ? Number(m[1]) : null;
 }
 

@@ -81,6 +81,7 @@ describe("matchesChord", () => {
     expect(matchesChord("Ctrl+Alt+ArrowLeft", key({ key: "ArrowLeft", altKey: true }))).toBe(false);
     expect(isCharacterKey("ArrowLeft")).toBe(false);
     expect(isCharacterKey(" ")).toBe(true);
+    expect(isCharacterKey("Space")).toBe(true);
   });
 });
 

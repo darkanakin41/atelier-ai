@@ -29,7 +29,7 @@ describe("ShortcutsModal", () => {
       "Copy selection",
       "Paste text",
       "Increase terminal font size (numpad + too)",
-      "Decrease terminal font size (numpad − too; replaces readline undo)",
+      "Decrease terminal font size (numpad - too; replaces readline undo)",
       "Reset terminal font size (numpad 0 too)",
       "Open link",
     ]) {
