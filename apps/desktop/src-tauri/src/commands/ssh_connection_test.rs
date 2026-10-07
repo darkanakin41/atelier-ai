@@ -114,7 +114,6 @@ fn run_with_timeout(mut cmd: Command, timeout: Duration) -> Result<ProbeOutput, 
 
 const AUTHENTICATED_PREFIX: &str = "Authenticated to";
 
-/// `-v` noise that can trail a failure (session stats, the auth notice).
 const VERBOSE_PREFIXES: [&str; 4] = ["debug", AUTHENTICATED_PREFIX, "Transferred:", "Bytes per second:"];
 
 fn decisive_line(stderr: &str) -> Option<&str> {
@@ -128,10 +127,11 @@ fn decisive_line(stderr: &str) -> Option<&str> {
 /// stderr lines before ssh's "Authenticated to" notice, and whether that
 /// notice appeared. Everything after it may be the remote side's stderr.
 fn pre_auth_lines(stderr: &str) -> (Vec<&str>, bool) {
-    let mut lines = stderr.lines().map(str::trim);
-    let pre_auth = lines.by_ref().take_while(|line| !line.starts_with(AUTHENTICATED_PREFIX)).collect();
-    let authenticated = stderr.lines().map(str::trim).any(|line| line.starts_with(AUTHENTICATED_PREFIX));
-    (pre_auth, authenticated)
+    let lines: Vec<&str> = stderr.lines().map(str::trim).collect();
+    match lines.iter().position(|line| line.starts_with(AUTHENTICATED_PREFIX)) {
+        Some(end) => (lines[..end].to_vec(), true),
+        None => (lines, false),
+    }
 }
 
 /// ssh's last line, "Host key verification failed.", doesn't say why. Requiring
@@ -405,8 +405,30 @@ mod tests {
         assert_eq!(newly_trusted_host_key(&[key, added].join("\n")), None, "no Authenticated to");
         assert_eq!(newly_trusted_host_key(&[added, auth].join("\n")), None, "no fingerprint");
         assert_eq!(newly_trusted_host_key(&[key, auth].join("\n")), None, "no new key");
-        let banner = "Banner: Warning: Permanently added nothing";
-        assert_eq!(newly_trusted_host_key(&[key, banner, auth].join("\n")), None, "not at line start");
+        let mention = "note: Warning: Permanently added nothing";
+        assert_eq!(newly_trusted_host_key(&[key, mention, auth].join("\n")), None, "mid-line mention");
+    }
+
+    #[test]
+    fn a_raw_pre_auth_banner_line_can_still_pass_as_a_new_key_notice() {
+        // The documented "hard, not impossible" limit: sshd prints its Banner
+        // raw before authentication, so a server can emit this exact line.
+        let key = "debug1: Server host key: ssh-ed25519 SHA256:abc123";
+        let banner = "Warning: Permanently added 'anything' (ED25519) to the list of known hosts.";
+        let auth = "Authenticated to 10.0.0.1 ([10.0.0.1]:22) using \"publickey\".";
+        assert_eq!(
+            newly_trusted_host_key(&[key, banner, auth].join("\n")),
+            Some("new host key trusted (ssh-ed25519 SHA256:abc123)".into())
+        );
+    }
+
+    #[test]
+    fn pre_auth_lines_split_at_the_first_authenticated_notice() {
+        assert_eq!(
+            pre_auth_lines("a\n b \nAuthenticated to x\nc\nAuthenticated to y"),
+            (vec!["a", "b"], true)
+        );
+        assert_eq!(pre_auth_lines("a\nb"), (vec!["a", "b"], false));
     }
 
     #[test]

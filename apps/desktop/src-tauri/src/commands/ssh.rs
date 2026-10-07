@@ -652,25 +652,21 @@ fn parse_ssh_config(content: &str) -> Vec<SshHost> {
 
 struct CachedSshConfig {
     path: PathBuf,
-    stamp: (std::time::SystemTime, u64),
+    stamp: (Option<std::time::SystemTime>, u64),
     hosts: Vec<SshHost>,
 }
 
-/// Keyed by the file's mtime and size, so an unmarked legacy registry row
-/// (see `follows_ssh_config`) doesn't re-read and re-parse the config on every
-/// ssh command, yet an edit to it is picked up on the next one.
+/// Unmarked legacy registry rows (see `follows_ssh_config`) consult the config
+/// on every ssh command.
 static SSH_CONFIG_CACHE: Mutex<Option<CachedSshConfig>> = Mutex::new(None);
 
 fn read_ssh_config_cached(path: &Path, cache: &Mutex<Option<CachedSshConfig>>) -> Vec<SshHost> {
     let Ok(meta) = std::fs::metadata(path) else {
         return vec![];
     };
-    let Ok(modified) = meta.modified() else {
-        return std::fs::read_to_string(path).map(|c| parse_ssh_config(&c)).unwrap_or_default();
-    };
-    let stamp = (modified, meta.len());
+    let stamp = (meta.modified().ok(), meta.len());
     let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(cached) = guard.as_ref().filter(|c| c.path == path && c.stamp == stamp) {
+    if let Some(cached) = guard.as_ref().filter(|c| c.stamp.0.is_some() && c.path == path && c.stamp == stamp) {
         return cached.hosts.clone();
     }
     let hosts = std::fs::read_to_string(path).map(|c| parse_ssh_config(&c)).unwrap_or_default();
@@ -1542,6 +1538,24 @@ mod tests {
 
         std::fs::remove_file(&path).unwrap();
         assert_eq!(read_ssh_config_cached(&path, &cache), vec![]);
+    }
+
+    #[test]
+    fn ssh_config_cache_misses_when_the_path_changes() {
+        let dir = std::env::temp_dir();
+        let first = dir.join(format!("atelier-ssh-config-path-a-{}", std::process::id()));
+        let second = dir.join(format!("atelier-ssh-config-path-b-{}", std::process::id()));
+        let content = "Host prod\n  HostName 10.0.0.1\n";
+        std::fs::write(&first, content).unwrap();
+        std::fs::write(&second, content).unwrap();
+        let cache = Mutex::new(None);
+        read_ssh_config_cached(&first, &cache);
+        cache.lock().unwrap().as_mut().unwrap().hosts[0].alias = "from-cache".into();
+
+        assert_eq!(read_ssh_config_cached(&second, &cache)[0].alias, "prod");
+        assert_eq!(cache.lock().unwrap().as_ref().unwrap().path, second);
+        std::fs::remove_file(&first).unwrap();
+        std::fs::remove_file(&second).unwrap();
     }
 
     #[test]

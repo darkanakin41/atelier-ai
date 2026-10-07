@@ -175,89 +175,86 @@ SSH host options and connection test (`src/commands/ssh.rs`, `src/commands/ssh_c
   private key). Rust reads them straight from the registry:
   `init_ssh_host_registry` (called from `setup`) keeps the `ssh-hosts.json`
   store instance, which is the same in-memory instance the frontend's
-  `LazyStore` writes to (tauri-plugin-store returns the already-loaded store
-  for a path), so there is no sync step and no stale copy.
+  `LazyStore` writes to (tauri-plugin-store returns the already-loaded store for
+  a path), so there is no sync step and no stale copy.
   `configured_host_options(alias)` returns a `HostOptions`, and
-  `host_option_args` turns it into `-o HostName=… -o User=… -o Port=…` (one
-  `-o` per set field, so a hand-added alias that isn't in `~/.ssh/config`
-  still reaches the machine the user entered) followed by `-i <path> -o
+  `host_option_args` turns it into `-o HostName=… -o User=… -o Port=…` (one `-o`
+  per set field, so a hand-added alias that isn't in `~/.ssh/config` still
+  reaches the machine the user entered) followed by `-i <path> -o
   IdentitiesOnly=yes`. They are applied in `ssh_exec_with_host_options` (so
-  every `ssh_exec`/`ssh_exec_opts`/`ssh_exec_multiplexed` caller gets them),
-  in the preview port forward, and in `pty_start` for `ssh` PTYs
+  every `ssh_exec`/`ssh_exec_opts`/`ssh_exec_multiplexed` caller gets them), in
+  the preview port forward, and in `pty_start` for `ssh` PTYs
   (agent/terminal/script/log panes), where the host is the argv element after
   `--` that `buildSshWrapArgs` always emits. They sit before ssh's shared `-o`
-  block and before `--`; ssh is still invoked with the **alias**, so the
-  alias's other `~/.ssh/config` settings (ProxyJump, …) keep applying and
-  command-line values win over the config file's for the same key. An empty
-  field passes nothing, so ssh falls back to its config for it.
-  **Imported rows follow `~/.ssh/config`.** `importHosts` marks rows with
-  `source: "ssh-config"`; for those, `host_option_args` gets no
-  HostName/User/Port (only the identity file), so a later config edit still
-  applies. Saving a row whose hostname/user/port were edited in the dialog
-  (or adding one by hand) sets `source: "manual"`, and from then on its values
-  are passed as overrides. Rows saved before `source` existed have no marker:
-  `follows_ssh_config` treats them as imported while `parse_ssh_config` still
-  resolves the alias to exactly the stored values (the config is only read for
-  unmarked rows, and its parse is cached by file mtime and size).
-  The dialog shows "Follows ~/.ssh/config for this alias; edit a field to
-  override" for an untouched imported row, since the values it displays are
-  the import-time snapshot, not what ssh uses. Every field is validated at both boundaries:
-  `lib/sshHostValidation.ts` in the dialog, and again whenever Rust reads the
-  registry (`is_safe_ssh_token`-based `is_valid_ssh_hostname`: letters,
-  digits, `.-_:`, ≤253 chars; `is_valid_ssh_user`: letters, digits, `.-_@`,
-  ≤255 chars; neither may start with `-` or contain `%` tokens;
+  block and before `--`; ssh is still invoked with the **alias**, so the alias's
+  other `~/.ssh/config` settings (ProxyJump, …) keep applying and command-line
+  values win over the config file's for the same key. An empty field passes
+  nothing, so ssh falls back to its config for it. **Imported rows follow
+  `~/.ssh/config`.** `importHosts` marks rows with `source: "ssh-config"`; for
+  those, `host_option_args` gets no HostName/User/Port (only the identity file),
+  so a later config edit still applies. Saving a row whose hostname/user/port
+  were edited in the dialog (or adding one by hand) sets `source: "manual"`, and
+  from then on its values are passed as overrides. Rows saved before `source`
+  existed have no marker: `follows_ssh_config` treats them as imported while
+  `parse_ssh_config` still resolves the alias to exactly the stored values (the
+  config is only read for unmarked rows, and its parse is cached by file mtime
+  and size). The dialog shows "Follows ~/.ssh/config for this alias; edit a
+  field to override" for an untouched imported row, since the values it displays
+  are the import-time snapshot, not what ssh uses. Every field is validated at
+  both boundaries: `lib/sshHostValidation.ts` in the dialog, and again whenever
+  Rust reads the registry (`is_safe_ssh_token`-based `is_valid_ssh_hostname`:
+  letters, digits, `.-_:`, ≤253 chars; `is_valid_ssh_user`: letters, digits,
+  `.-_@`, ≤255 chars; neither may start with `-` or contain `%` tokens;
   `is_valid_port`: 1–65535). Both sides run the same samples from
-  `packages/shared/src/fixtures/sshHostFields.json`, so the two validators
-  can't drift. An invalid field is dropped on its own, as is an identity file
-  that fails `validate_identity_file` (absolute, no `%`/`${` that ssh would
-  expand, exists, regular file — metadata only, never the key; re-run on every
-  lookup, so a moved key falls back to ssh's own key discovery). Registry rows
-  are deserialized one by one, so a malformed row only loses its own options.
+  `packages/shared/src/fixtures/sshHostFields.json`, so the two validators can't
+  drift. An invalid field is dropped on its own, as is an identity file that
+  fails `validate_identity_file` (absolute, no `%`/`${` that ssh would expand,
+  exists, regular file — metadata only, never the key; re-run on every lookup,
+  so a moved key falls back to ssh's own key discovery). Registry rows are
+  deserialized one by one, so a malformed row only loses its own options.
   `ssh_control_path(key, host)` hashes the key (alias for `remote_ls`, session
   id for the status watch) together with the host's resolved option args, so
   distinct hosts never share a ControlMaster socket and an edited host never
-  reuses a live master pointed at its old target. An already-open pane keeps
-  the target and key it connected with.
-- **`test_ssh_connection(host, hostname?, user?, port?, source?, identityFile?, agentBinary)`.**
-  Tests the dialog's current (possibly unsaved) values, resolved like the
-  registry's (an imported, untouched row leaves its target to the config) but
-  checked with the same validators and rejected instead of dropped
-  (`probe_options`), so a manual row's pass refers to the target on screen
-  (for an untouched imported row it refers to what `~/.ssh/config` resolves,
-  which the dialog notes: "Follows ~/.ssh/config for this alias; edit a field
-  to override"); the dialog disables the button while any value is invalid. One fresh ssh
-  round trip with `BatchMode=yes` (fails instead of prompting),
-  `ControlMaster=no`/`ControlPath=none` (neither Atelier's sockets nor a user-config
-  master can hide an auth problem), the shared `ConnectTimeout=5`, and a 15 s
-  overall kill timeout (a blocking rc file would otherwise hang it). Host keys
-  use the same `StrictHostKeyChecking=accept-new` as panes, so testing a new
-  host trusts its key exactly as opening a pane would. The probe runs with
-  `-v`: the connection check passes with "…; new host key trusted (<type>
-  <fingerprint>)" so the user can verify it, but only when ssh logged a line
-  starting `Warning: Permanently added` and a `debug1: Server host key:` line,
-  both before an `Authenticated to` line it also logged (fails closed;
-  anything after that line may be the remote side's stderr). A changed key is
-  still refused by ssh; with exit status 255 and the warning before any
+  reuses a live master pointed at its old target. An already-open pane keeps the
+  target and key it connected with.
+- **`test_ssh_connection(host, hostname?, user?, port?, source?, identityFile?,
+  agentBinary)`.** Tests the dialog's current (possibly unsaved) values,
+  resolved like the registry's (an imported, untouched row leaves its target to
+  the config) but checked with the same validators and rejected instead of
+  dropped (`probe_options`), so a manual row's pass refers to the target on
+  screen (for an untouched imported row it refers to what `~/.ssh/config`
+  resolves, which the dialog notes: "Follows ~/.ssh/config for this alias; edit
+  a field to override"); the dialog disables the button while any value is
+  invalid. One fresh ssh round trip with `BatchMode=yes` (fails instead of
+  prompting), `ControlMaster=no`/`ControlPath=none` (neither Atelier's sockets
+  nor a user-config master can hide an auth problem), the shared
+  `ConnectTimeout=5`, and a 15 s overall kill timeout (a blocking rc file would
+  otherwise hang it). Host keys use the same `StrictHostKeyChecking=accept-new`
+  as panes, so testing a new host trusts its key exactly as opening a pane
+  would. The probe runs with `-v`: the connection check passes with "…; new host
+  key trusted (<type> <fingerprint>)" so the user can verify it, but only when
+  ssh logged a line starting `Warning: Permanently added` and a `debug1: Server
+  host key:` line, both before an `Authenticated to` line it also logged (fails
+  closed; anything after that line may be the remote side's stderr). A changed
+  key is still refused by ssh; with exit status 255 and the warning before any
   `Authenticated to`, the check fails with "Host key changed since it was
-  trusted — verify it before reconnecting". These checks make the messages
-  hard, not impossible, for the server to fake (an sshd Banner is also
-  pre-auth). `debug`, `Authenticated to`, `Transferred:` and `Bytes per
-  second:` lines are skipped when picking ssh's last stderr line as a failure
-  reason. On
-  timeout the output so far is kept: with the auth marker present the
-  connection passes and the agent check fails with "Login shell didn't
-  finish within 15s"; without it the connection fails as timed out. The
-  remote command echoes a marker once authenticated, then runs `command -v
-  <agentBinary>` through `"$SHELL" -l -i -c`, the same interactive login
-  shell remote panes launch the agent in, and prints the result on a
-  marker-prefixed line because rc files may write their own output. Output
-  is parsed line by line into `identity` (only when a file is given; if it
-  fails, the network checks are `skipped`), `connection` (fail = the
-  changed-key message above, else ssh's last non-debug stderr line), and `agent` (pass = resolved
-  path, or `Shell alias: …` when `command -v` reports an alias). Each is
-  `{ status: "pass" | "fail" | "skipped", detail? }`. `agentBinary` is
-  the default agent's `agentBinaryName` and is checked against a CLI-name
-  character set before it reaches the remote shell.
+  trusted — verify it before reconnecting". These checks make the messages hard,
+  not impossible, for the server to fake (an sshd Banner is also pre-auth).
+  `debug`, `Authenticated to`, `Transferred:` and `Bytes per second:` lines are
+  skipped when picking ssh's last stderr line as a failure reason. On timeout
+  the output so far is kept: with the auth marker present the connection passes
+  and the agent check fails with "Login shell didn't finish within 15s"; without
+  it the connection fails as timed out. The remote command echoes a marker once
+  authenticated, then runs `command -v <agentBinary>` through `"$SHELL" -l -i
+  -c`, the same interactive login shell remote panes launch the agent in, and
+  prints the result on a marker-prefixed line because rc files may write their
+  own output. Output is parsed line by line into `identity` (only when a file is
+  given; if it fails, the network checks are `skipped`), `connection` (fail =
+  the changed-key message above, else ssh's last non-debug stderr line), and
+  `agent` (pass = resolved path, or `Shell alias: …` when `command -v` reports
+  an alias). Each is `{ status: "pass" | "fail" | "skipped", detail? }`.
+  `agentBinary` is the default agent's `agentBinaryName` and is checked against
+  a CLI-name character set before it reaches the remote shell.
 
 Account-detection commands (`src/commands/claude_account.rs`):
 

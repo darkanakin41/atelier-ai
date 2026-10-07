@@ -429,6 +429,15 @@ describe("SshHostDialog", () => {
     expect(screen.queryByText(note)).not.toBeInTheDocument();
   });
 
+  it("omits the 'Connects with the hostname…' footnote after testing an untouched imported host", async () => {
+    mockTestSshConnection.mockResolvedValue(FAILED_TEST);
+    const user = userEvent.setup();
+    render(<SshHostDialog open onOpenChange={vi.fn()} host={{ ...PROD_WITH_KEY, source: "ssh-config" }} />);
+    await user.click(screen.getByRole("button", { name: "Test connection" }));
+    await screen.findByRole("list", { name: "Connection test results" });
+    expect(screen.queryByText(/^Connects with the hostname/)).not.toBeInTheDocument();
+  });
+
   it("doesn't show the ~/.ssh/config note for a manual host", () => {
     render(<SshHostDialog open onOpenChange={vi.fn()} host={{ ...PROD_WITH_KEY, source: "manual" }} />);
     expect(screen.queryByText("Follows ~/.ssh/config for this alias; edit a field to override.")).not.toBeInTheDocument();
