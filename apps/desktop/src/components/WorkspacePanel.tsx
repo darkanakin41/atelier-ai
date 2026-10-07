@@ -10,7 +10,7 @@ import { startGitWatch, stopGitWatch } from "@/lib/gitWatch";
 import { openInJetBrains } from "@/lib/jetbrains";
 import { resolveSkillPath } from "@/lib/skillPath";
 import { skillScope, type MergedSkill } from "@/lib/mergeSkills";
-import { readGitStatus } from "@/lib/gitRepoInfo";
+import { readGitRepoInfo, readGitStatus, repoPathToFolderPath } from "@/lib/gitRepoInfo";
 import {
   readGitDiff,
   readRemoteGitDiff,
@@ -215,6 +215,20 @@ export function WorkspacePanel({
   const [diffSelectRequest, setDiffSelectRequest] = useState<{ path: string; token: number } | null>(null);
   const [hasStagedChanges, setHasStagedChanges] = useState(false);
   const [gitPanelRefreshToken, setGitPanelRefreshToken] = useState(0);
+  const [repoPrefix, setRepoPrefix] = useState("");
+
+  useEffect(() => {
+    setRepoPrefix("");
+    let cancelled = false;
+    readGitRepoInfo(activeRoot, remoteHost)
+      .then((info) => {
+        if (!cancelled) setRepoPrefix(info.repoPrefix);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [activeRoot, remoteHost]);
 
   const jumpToDiff = useCallback((path: string) => {
     // Reset to "all" so the requested file — which may only be staged,
@@ -223,16 +237,16 @@ export function WorkspacePanel({
     // otherwise exclude it and silently strand the request.
     setDiffScope("all");
     setActiveTab("diff");
-    setDiffSelectRequest((prev) => ({ path, token: (prev?.token ?? 0) + 1 }));
-  }, [setActiveTab]);
+    setDiffSelectRequest((prev) => ({ path: `${repoPrefix}${path}`, token: (prev?.token ?? 0) + 1 }));
+  }, [setActiveTab, repoPrefix]);
 
   const openFileFromDiff = useCallback((path: string) => {
     const name = path.split("/").pop()!;
-    const file = { name, path: `${activeRoot}/${path}` };
+    const file = { name, path: `${activeRoot}/${repoPathToFolderPath(path, repoPrefix)}` };
     openFile(workspaceId, file);
     addRecentFile(workspaceId, file);
     setActiveTab("files");
-  }, [workspaceId, activeRoot, openFile, addRecentFile, setActiveTab]);
+  }, [workspaceId, activeRoot, repoPrefix, openFile, addRecentFile, setActiveTab]);
 
   // Fetch OS run-config once — it's a pure constant on the Rust side
   useEffect(() => {

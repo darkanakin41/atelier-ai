@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const mocks = vi.hoisted(() => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke }));
 
-import { readGitRepoInfo, readGitStatus, type GitRepoInfo } from "./gitRepoInfo";
+import { readGitRepoInfo, readGitStatus, repoPathToFolderPath, type GitRepoInfo } from "./gitRepoInfo";
 
 beforeEach(() => {
   mocks.invoke.mockReset();
@@ -22,6 +22,7 @@ describe("readGitRepoInfo", () => {
       branch: "main",
       dirtyCount: 2,
       worktrees: [{ path: "/repo-wt", branch: "feature-x", isMain: false }],
+      repoPrefix: "packages/app/",
     };
     mocks.invoke.mockResolvedValue(info);
     const result = await readGitRepoInfo("/repo");
@@ -58,5 +59,23 @@ describe("readGitStatus", () => {
       folder: "/repo",
       host: "dev.example.com",
     });
+  });
+});
+
+describe("repoPathToFolderPath", () => {
+  it("returns the path unchanged when the folder is the repo root", () => {
+    expect(repoPathToFolderPath("src/a.ts", "")).toBe("src/a.ts");
+  });
+
+  it("strips the folder's prefix from a path inside it", () => {
+    expect(repoPathToFolderPath("packages/app/src/a.ts", "packages/app/")).toBe("src/a.ts");
+  });
+
+  it("climbs out of the folder for a path elsewhere in the repo", () => {
+    expect(repoPathToFolderPath("README.md", "packages/app/")).toBe("../../README.md");
+  });
+
+  it("does not treat a sibling sharing the prefix's leading characters as inside the folder", () => {
+    expect(repoPathToFolderPath("packages/application/a.ts", "packages/app/")).toBe("../../packages/application/a.ts");
   });
 });

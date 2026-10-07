@@ -1120,6 +1120,69 @@ describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
     expect(mockAddRecentFile).toHaveBeenCalledWith("ws-1", file);
   });
 
+  describe("in a workspace folder that is a subdirectory of the repo", () => {
+    beforeEach(() => {
+      mockInvoke.mockImplementation((cmd: string) => {
+        if (cmd === "read_run_config") return Promise.resolve({ run_command: "sh", run_args_prefix: [] });
+        if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
+        if (cmd === "read_git_repo_info") {
+          return Promise.resolve({ isRepo: true, branch: "main", dirtyCount: 0, worktrees: [], repoPrefix: "packages/app/" });
+        }
+        return Promise.resolve(null);
+      });
+    });
+
+    it("ctrl-clicking a repo-root-relative diff row opens the file under the workspace folder", async () => {
+      mockReadGitDiff.mockResolvedValue([{ path: "packages/app/src/a.rs", status: "M", hunks: [] }]);
+      renderPanel();
+      fireEvent.click(screen.getByRole("tab", { name: /^diff$/i }));
+      await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith("read_git_repo_info", { folder: "/home/user/project" }));
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      fireEvent.click(screen.getByText("packages/app/src/a.rs"), { ctrlKey: true });
+
+      expect(mockOpenFile).toHaveBeenCalledWith("ws-1", { name: "a.rs", path: "/home/user/project/src/a.rs" });
+    });
+
+    it("ctrl-clicking a diff row outside the workspace folder climbs out of it", async () => {
+      mockReadGitDiff.mockResolvedValue([{ path: "README.md", status: "M", hunks: [] }]);
+      renderPanel();
+      fireEvent.click(screen.getByRole("tab", { name: /^diff$/i }));
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      fireEvent.click(screen.getByText("README.md"), { ctrlKey: true });
+
+      expect(mockOpenFile).toHaveBeenCalledWith("ws-1", { name: "README.md", path: "/home/user/project/../../README.md" });
+    });
+
+    it("Show-diff maps a folder-relative path onto the repo-root-relative diff row", async () => {
+      mockReadGitDiff.mockResolvedValue([
+        { path: "packages/app/src/a.rs", status: "M", hunks: [{ header: "@@", lines: [{ origin: "+", content: "AAA", oldLineno: null, newLineno: 1 }] }] },
+        { path: "packages/app/src/b.rs", status: "M", hunks: [{ header: "@@", lines: [{ origin: "+", content: "BBB", oldLineno: null, newLineno: 1 }] }] },
+      ]);
+      renderPanel();
+      fireEvent.click(screen.getByRole("tab", { name: "Files" }));
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      const onShowDiff = capturedFileExplorerProps.current?.onShowDiff as (path: string) => void;
+      act(() => {
+        onShowDiff("src/b.rs");
+      });
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      expect(screen.getByText("BBB")).toBeInTheDocument();
+      expect(screen.queryByText("AAA")).not.toBeInTheDocument();
+    });
+  });
+
   it("resets the diff scope to 'all' on a Show-diff jump, so a file left out by a prior staged/unstaged filter is still found", async () => {
     mockReadGitDiff.mockResolvedValue([{ path: "src/a.rs", status: "M", hunks: [] }]);
     renderPanel();
