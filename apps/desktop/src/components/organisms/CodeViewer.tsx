@@ -47,7 +47,7 @@ const MD_VIEW_MODES = [
   { mode: "raw" as const, icon: Code2, label: "Raw view", title: "Raw" },
 ];
 
-const SCROLL_PANE_CLASS = "flex-1 overflow-auto outline-none";
+const SCROLL_PANE_CLASS = "flex-1 overflow-auto focus-ring";
 
 type Props = {
   sessionId?: string;

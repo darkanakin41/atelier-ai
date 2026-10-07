@@ -590,7 +590,7 @@ export function FileExplorer({
       </ConsoleCardHeader>
 
       <div className="shrink-0 px-3 pb-1 pt-2">
-        <div className="flex items-center gap-1.5 rounded-md border border-border bg-muted/20 px-2 py-1">
+        <div className="flex items-center gap-1.5 rounded-md border border-border bg-muted/20 px-2 py-1 focus-ring">
           <Search className="size-2.5 shrink-0 text-subtle-foreground" />
           <input
             ref={filterInputRef}

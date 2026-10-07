@@ -171,6 +171,10 @@ Components land in `src/components/ui/`. Import via `@/components/ui/<name>`.
 
 A menu opened from a button (e.g. a "…" overflow) is a `DropdownMenu` (`ui/dropdown-menu`); a right-click menu is a `ContextMenu` (`ui/context-menu`). Don't build menus as a `Popover` full of buttons — Radix menus give `role="menu"`, arrow keys, Home/End, typeahead, Esc and focus return for free. Both primitives share their item/separator/shortcut classes from `src/lib/menuStyles.ts`, so restyle there. When the same items appear in both kinds (the workspace menu: sidebar right-click and toolbar button), render them once against `MENU_PRIMITIVES[kind]` from `src/lib/menuPrimitives.ts` — see `WorkspaceContextMenu`'s `kind` prop.
 
+### Focus indicators
+
+Don't remove a control's focus outline without a replacement: use the `focus-ring` utility (`index.css`) instead of ad-hoc `ring-*` classes. On a search box wrapper it lights up while the borderless `outline-none` field inside has focus.
+
 ### A new Tauri plugin
 
 1. Add the Rust crate (e.g. `tauri-plugin-something = "2"`) to `src-tauri/Cargo.toml`.

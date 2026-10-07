@@ -219,7 +219,7 @@ export function RemoteFolderPicker({ host, initialPath = "~", onSelect, onEditHo
         // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
         tabIndex={0}
         onKeyDown={handleListKeyDown}
-        className="h-44 overflow-y-auto rounded-md border border-border bg-muted/20 outline-none focus-visible:ring-1 focus-visible:ring-ring"
+        className="h-44 overflow-y-auto rounded-md border border-border bg-muted/20 focus-ring"
       >
         {state.status === "loading" && (
           <div className="sticky top-0 z-10 flex items-center gap-2 border-b border-border bg-surface-1/95 px-2 py-1.5 font-mono text-micro backdrop-blur-sm">

@@ -76,7 +76,7 @@ export function ResizeHandle({ onResize, orientation = "horizontal", value, min,
     // as interactive, but the keyboard support above (arrow keys) is real.
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
     <div
-      className={`group shrink-0 flex items-stretch outline-none focus-visible:ring-1 focus-visible:ring-primary/60 ${
+      className={`group shrink-0 flex items-stretch focus-ring ${
         vertical
           ? "cursor-row-resize h-3 w-full flex-col"
           : "cursor-col-resize w-3 h-full"

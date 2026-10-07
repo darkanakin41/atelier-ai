@@ -58,7 +58,7 @@ export function TerminalSearchBar({
           if (e.key === "Escape") onClose();
         }}
         placeholder="Search…"
-        className="min-w-0 flex-1 bg-transparent font-mono text-xs text-foreground outline-none placeholder:text-subtle-foreground"
+        className="min-w-0 flex-1 bg-transparent font-mono text-xs text-foreground focus-ring placeholder:text-subtle-foreground"
       />
       <span role="status" className="shrink-0 font-mono text-micro text-subtle-foreground tabular-nums">
         {status}

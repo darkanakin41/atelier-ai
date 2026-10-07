@@ -221,7 +221,7 @@ export function PreviewPaneBody({ paneId, workspaceId, folder, url, detectedUrl,
           defaultValue={url ?? detectedUrl ?? ""}
           placeholder="http://localhost:3000"
           onKeyDown={(e) => { if (e.key === "Enter") handleNavigate(); }}
-          className="min-w-0 flex-1 bg-transparent font-mono text-micro text-foreground outline-none placeholder:text-subtle-foreground"
+          className="min-w-0 flex-1 bg-transparent font-mono text-micro text-foreground focus-ring placeholder:text-subtle-foreground"
         />
         {resolvedUrl && (
           <Tooltip>

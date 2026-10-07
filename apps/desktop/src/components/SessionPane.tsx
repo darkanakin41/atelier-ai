@@ -375,7 +375,7 @@ export const SessionPane = memo(function SessionPane({
               if (e.key === "Escape") { setEditing(false); }
               e.stopPropagation();
             }}
-            className="min-w-16 max-w-64 flex-1 bg-transparent font-mono text-micro font-medium tracking-wider outline-none"
+            className="min-w-16 max-w-64 flex-1 bg-transparent font-mono text-micro font-medium tracking-wider focus-ring"
             style={{ color: isActive ? "var(--primary)" : undefined }}
           />
         ) : (
@@ -575,7 +575,7 @@ export const SessionPane = memo(function SessionPane({
               onChange={(e) => setNoteDraft(e.target.value)}
               rows={3}
               placeholder="What's left, what to watch for…"
-              className="w-full resize-none rounded-md border border-border/40 bg-background p-1.5 text-xs outline-none focus:border-border"
+              className="w-full resize-none rounded-md border border-border/40 bg-background p-1.5 text-xs focus-ring"
             />
             <button
               type="button"

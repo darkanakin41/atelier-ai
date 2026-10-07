@@ -61,7 +61,7 @@ export function CodeSearchBar({
   }
 
   return (
-    <div className="flex shrink-0 items-center gap-1.5 border-b border-border bg-muted/20 px-2 py-1">
+    <div className="flex shrink-0 items-center gap-1.5 border-b border-border bg-muted/20 px-2 py-1 focus-ring">
       <Search className="size-2.5 shrink-0 text-subtle-foreground" />
       <input
         ref={inputRef}

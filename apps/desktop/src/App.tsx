@@ -752,7 +752,7 @@ function App() {
               type="button"
               aria-label="Atelier, go to Dashboard"
               onClick={goToDashboard}
-              className="rounded-sm font-mono text-micro font-semibold tracking-[0.25em] uppercase hover:opacity-80 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              className="rounded-sm font-mono text-micro font-semibold tracking-[0.25em] uppercase hover:opacity-80 focus-ring"
               style={{ color: "var(--primary-dim)" }}
             >
               ATELIER
