@@ -110,7 +110,7 @@ export function Sidebar({
     const groupEl = target.closest<HTMLElement>("[data-group-key]");
     const isGroupToggle = groupEl ? target.id === groupToggleId(groupEl.dataset.groupKey!) : false;
 
-    // Modifier combos (e.g. Alt+Shift+ArrowDown to split the focused pane) are
+    // Modifier combos (e.g. Ctrl+Alt+ArrowDown to focus the pane below) are
     // left alone here so they still reach useGlobalShortcuts' window-level
     // listener — this handler must never call stopPropagation for the same
     // reason, since that would cut the native event off before it gets there.

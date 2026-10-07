@@ -201,14 +201,20 @@ describe("useGlobalShortcuts", () => {
     ["ArrowRight", "right"],
     ["ArrowDown", "down"],
     ["ArrowUp", "up"],
-  ] as const)("focuses the pane in direction of Alt+%s", (key, direction) => {
+  ] as const)("focuses the pane in direction of Ctrl+Alt+%s", (key, direction) => {
     const { result } = render();
-    const handled = result.current(keydown({ key, altKey: true }));
+    const handled = result.current(keydown({ key, ctrlKey: true, altKey: true }));
     expect(handled).toBe(true);
     expect(options.focusAdjacentPane).toHaveBeenCalledWith(direction);
   });
 
-  it.each(["h", "j", "k", "l", "w", "q", "e", "ArrowRight", "ArrowDown"])(
+  it("leaves plain Alt+Arrow to the shell (word jumps)", () => {
+    const { result } = render();
+    expect(result.current(keydown({ key: "ArrowLeft", altKey: true }))).toBe(false);
+    expect(options.focusAdjacentPane).not.toHaveBeenCalled();
+  });
+
+  it.each(["h", "j", "k", "l", "w", "q", "e", "@", "€", "{"])(
     "never treats Ctrl+Alt+%s (AltGr on non-US layouts) as a shortcut",
     (key) => {
       mockStore.layouts = { ws1: { activeSessionId: "s1" } };
@@ -223,10 +229,10 @@ describe("useGlobalShortcuts", () => {
   it.each([
     ["ArrowRight", "horizontal"],
     ["ArrowDown", "vertical"],
-  ] as const)("splits the focused pane on Alt+Shift+%s", (key, direction) => {
+  ] as const)("splits the focused pane on Ctrl+Alt+Shift+%s", (key, direction) => {
     mockStore.layouts = { ws1: { activeSessionId: "s1" } };
     const { result } = render();
-    expect(result.current(keydown({ key, altKey: true, shiftKey: true }))).toBe(true);
+    expect(result.current(keydown({ key, ctrlKey: true, altKey: true, shiftKey: true }))).toBe(true);
     expect(options.splitPane).toHaveBeenCalledWith("ws1", "s1", direction, "agent");
   });
 
@@ -253,7 +259,7 @@ describe("useGlobalShortcuts", () => {
   it("gives feedback instead of silently swallowing a pane shortcut with no focused pane", () => {
     mockStore.layouts = { ws1: {} };
     const { result } = render();
-    expect(result.current(keydown({ key: "ArrowRight", altKey: true, shiftKey: true }))).toBe(true);
+    expect(result.current(keydown({ key: "ArrowRight", ctrlKey: true, altKey: true, shiftKey: true }))).toBe(true);
     expect(options.splitPane).not.toHaveBeenCalled();
     expect(toastMock).toHaveBeenCalledWith("No focused pane", expect.anything());
   });
@@ -357,12 +363,12 @@ describe("useGlobalShortcuts", () => {
     });
 
     it.each([
-      ["Alt+ArrowLeft", { key: "ArrowLeft", altKey: true }, "focusAdjacentPane"],
+      ["Ctrl+Alt+ArrowLeft", { key: "ArrowLeft", ctrlKey: true, altKey: true }, "focusAdjacentPane"],
       ["Ctrl+Shift+W", { key: "W", ctrlKey: true, shiftKey: true }, "requestClosePane"],
       ["Ctrl+Shift+R", { key: "R", ctrlKey: true, shiftKey: true }, "setResizeMode"],
       ["Ctrl+Shift+T", { key: "T", ctrlKey: true, shiftKey: true }, "addSession"],
       ["Ctrl+Shift+S", { key: "S", ctrlKey: true, shiftKey: true }, "addTerminalSession"],
-      ["Alt+Shift+ArrowRight", { key: "ArrowRight", altKey: true, shiftKey: true }, "splitPane"],
+      ["Ctrl+Alt+Shift+ArrowRight", { key: "ArrowRight", ctrlKey: true, altKey: true, shiftKey: true }, "splitPane"],
       ["Ctrl+Shift+B", { key: "B", ctrlKey: true, shiftKey: true }, "togglePanel"],
       ["Ctrl+Shift+D", { key: "D", ctrlKey: true, shiftKey: true }, "openPanelTab"],
       ["Ctrl+Shift+M", { key: "M", ctrlKey: true, shiftKey: true }, "setFullscreenSessionId"],
@@ -436,7 +442,7 @@ describe("useGlobalShortcuts", () => {
 
   it("prevents the browser default for a shortcut handled by the window listener", () => {
     render();
-    const e = new KeyboardEvent("keydown", { key: "ArrowLeft", altKey: true, bubbles: true, cancelable: true });
+    const e = new KeyboardEvent("keydown", { key: "ArrowLeft", ctrlKey: true, altKey: true, bubbles: true, cancelable: true });
     act(() => { window.dispatchEvent(e); });
     expect(e.defaultPrevented).toBe(true);
   });

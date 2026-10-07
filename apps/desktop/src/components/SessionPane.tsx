@@ -127,7 +127,7 @@ export const SessionPane = memo(function SessionPane({
   );
   const handleHeaderControlKeyDown = (i: number) => (e: React.KeyboardEvent) => {
     if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
-    // Alt+Shift+ArrowRight is the global split-pane shortcut (useGlobalShortcuts);
+    // Ctrl+Alt+ArrowRight is the global pane-focus shortcut (useGlobalShortcuts);
     // don't also steal it to move the roving tab stop when a header control has focus.
     if (e.ctrlKey || e.altKey || e.metaKey) return;
     e.preventDefault();

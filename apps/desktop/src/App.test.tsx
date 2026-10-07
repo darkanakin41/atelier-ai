@@ -1669,12 +1669,12 @@ describe("workspace pane actions", () => {
     expect(mockStore.splitPane).toHaveBeenCalledWith(WORKBENCH.id, "s1", "horizontal", "agent");
   });
 
-  it("splits via Alt+Shift+ArrowRight", () => {
+  it("splits via Ctrl+Alt+Shift+ArrowRight", () => {
     mockStore.workspaces = [WORKBENCH];
     mockStore.activeId = WORKBENCH.id;
     mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
     renderApp();
-    fireEvent.keyDown(window, { altKey: true, shiftKey: true, key: "ArrowRight" });
+    fireEvent.keyDown(window, { ctrlKey: true, altKey: true, shiftKey: true, key: "ArrowRight" });
     expect(mockStore.splitPane).toHaveBeenCalledWith(WORKBENCH.id, "s1", "horizontal", "agent");
   });
 

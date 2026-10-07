@@ -15,7 +15,7 @@ describe("ShortcutKeys", () => {
   });
 
   it("shows arrow and Escape keys with their symbols", () => {
-    const { container } = render(<ShortcutKeys keys={["Alt+ArrowLeft", "Escape"]} />);
-    expect([...container.querySelectorAll("kbd")].map((k) => k.textContent)).toEqual(["Alt", "←", "Esc"]);
+    const { container } = render(<ShortcutKeys keys={["Ctrl+Alt+ArrowLeft", "Escape"]} />);
+    expect([...container.querySelectorAll("kbd")].map((k) => k.textContent)).toEqual(["Ctrl", "Alt", "←", "Esc"]);
   });
 });

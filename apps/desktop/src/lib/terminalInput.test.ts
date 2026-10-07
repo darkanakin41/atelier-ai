@@ -104,9 +104,9 @@ describe("consumeAppShortcut", () => {
     expect(e.preventDefault).toHaveBeenCalledOnce();
   });
 
-  it("consumes an Alt-modified shortcut (e.g. Alt+Shift+ArrowRight split)", () => {
+  it("consumes an Alt-modified shortcut (e.g. Ctrl+Alt+ArrowRight pane focus)", () => {
     const onShortcut = vi.fn(() => true);
-    const e = makeEvent({ altKey: true, shiftKey: true, key: "ArrowRight" });
+    const e = makeEvent({ ctrlKey: true, altKey: true, key: "ArrowRight" });
     expect(consumeAppShortcut(e, onShortcut)).toBe(true);
     expect(e.stopPropagation).toHaveBeenCalledOnce();
   });

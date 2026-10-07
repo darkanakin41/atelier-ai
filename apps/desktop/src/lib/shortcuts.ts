@@ -48,12 +48,12 @@ export const SHORTCUTS = [
 
   { id: "new-agent-session", label: "New agent session (split right)", scope: "panes", keys: ["Ctrl+Shift+T"] },
   { id: "new-terminal-session", label: "New terminal (split right)", scope: "panes", keys: ["Ctrl+Shift+S"] },
-  { id: "split-right", label: "Split focused pane right", scope: "panes", keys: ["Alt+Shift+ArrowRight"] },
-  { id: "split-down", label: "Split focused pane down", scope: "panes", keys: ["Alt+Shift+ArrowDown"] },
-  { id: "focus-pane-left", label: "Focus left pane", scope: "panes", keys: ["Alt+ArrowLeft"] },
-  { id: "focus-pane-right", label: "Focus right pane", scope: "panes", keys: ["Alt+ArrowRight"] },
-  { id: "focus-pane-up", label: "Focus pane above", scope: "panes", keys: ["Alt+ArrowUp"] },
-  { id: "focus-pane-down", label: "Focus pane below", scope: "panes", keys: ["Alt+ArrowDown"] },
+  { id: "split-right", label: "Split focused pane right", scope: "panes", keys: ["Ctrl+Alt+Shift+ArrowRight"] },
+  { id: "split-down", label: "Split focused pane down", scope: "panes", keys: ["Ctrl+Alt+Shift+ArrowDown"] },
+  { id: "focus-pane-left", label: "Focus left pane", scope: "panes", keys: ["Ctrl+Alt+ArrowLeft"] },
+  { id: "focus-pane-right", label: "Focus right pane", scope: "panes", keys: ["Ctrl+Alt+ArrowRight"] },
+  { id: "focus-pane-up", label: "Focus pane above", scope: "panes", keys: ["Ctrl+Alt+ArrowUp"] },
+  { id: "focus-pane-down", label: "Focus pane below", scope: "panes", keys: ["Ctrl+Alt+ArrowDown"] },
   { id: "fullscreen-pane", label: "Toggle fullscreen pane", scope: "panes", keys: ["Ctrl+Shift+M"] },
   { id: "close-pane", label: "Close pane", scope: "panes", keys: ["Ctrl+Shift+W"] },
   { id: "resize-mode", label: "Toggle pane resize mode", scope: "panes", keys: ["Ctrl+Shift+R"] },
@@ -116,10 +116,15 @@ export function parseChord(chord: string): Chord {
   return { ctrl: mods.has("Ctrl"), shift: mods.has("Shift"), alt: mods.has("Alt"), meta: mods.has("Meta"), key };
 }
 
-// AltGr arrives as Ctrl+Alt on Windows, so a Ctrl+Alt chord is how a non-US
-// layout types characters like @ or € — never a shortcut.
-export function isAltGr(e: Pick<KeyboardEvent, "ctrlKey" | "altKey">): boolean {
-  return e.ctrlKey && e.altKey;
+// AltGr arrives as Ctrl+Alt on Windows, so Ctrl+Alt on a key that produces a
+// character is how a non-US layout types @ or € — never a shortcut. Named keys
+// (arrows, Enter…) can't produce a character, so Ctrl+Alt+Arrow is safe.
+export function isCharacterKey(key: string): boolean {
+  return key.length === 1 || key === "Space";
+}
+
+export function isAltGr(e: Pick<KeyboardEvent, "ctrlKey" | "altKey" | "key">): boolean {
+  return e.ctrlKey && e.altKey && isCharacterKey(e.key);
 }
 
 type KeyEventLike = Pick<KeyboardEvent, "key" | "ctrlKey" | "shiftKey" | "altKey" | "metaKey">;

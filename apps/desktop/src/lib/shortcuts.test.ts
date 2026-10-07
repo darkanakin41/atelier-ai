@@ -6,6 +6,7 @@ import {
   formatChord,
   getShortcut,
   isAltGr,
+  isCharacterKey,
   isReservedForShell,
   matchesChord,
   matchesShortcut,
@@ -62,10 +63,19 @@ describe("matchesChord", () => {
     expect(matchesChord("Ctrl+Shift++", key({ key: "+", ctrlKey: true, shiftKey: true }))).toBe(true);
   });
 
-  it("never matches AltGr (Ctrl+Alt) chords", () => {
+  it("never matches a character-producing AltGr (Ctrl+Alt) keystroke", () => {
     expect(matchesChord("Ctrl+Alt+K", key({ key: "k", ctrlKey: true, altKey: true }))).toBe(false);
-    expect(isAltGr(key({ ctrlKey: true, altKey: true }))).toBe(true);
-    expect(isAltGr(key({ altKey: true }))).toBe(false);
+    expect(matchesChord("Ctrl+Alt+Space", key({ key: " ", ctrlKey: true, altKey: true }))).toBe(false);
+    expect(isAltGr(key({ key: "@", ctrlKey: true, altKey: true }))).toBe(true);
+    expect(isAltGr(key({ key: "@", altKey: true }))).toBe(false);
+  });
+
+  it("matches Ctrl+Alt with named keys, which never produce a character", () => {
+    expect(isAltGr(key({ key: "ArrowLeft", ctrlKey: true, altKey: true }))).toBe(false);
+    expect(matchesChord("Ctrl+Alt+ArrowLeft", key({ key: "ArrowLeft", ctrlKey: true, altKey: true }))).toBe(true);
+    expect(matchesChord("Ctrl+Alt+ArrowLeft", key({ key: "ArrowLeft", altKey: true }))).toBe(false);
+    expect(isCharacterKey("ArrowLeft")).toBe(false);
+    expect(isCharacterKey("Space")).toBe(true);
   });
 });
 
@@ -104,7 +114,7 @@ describe("workspaceIndexFromEvent", () => {
 
 describe("display", () => {
   it("renders arrows, Escape and modifiers", () => {
-    expect(chordTokens("Alt+Shift+ArrowRight", false)).toEqual(["Shift", "Alt", "→"]);
+    expect(chordTokens("Ctrl+Alt+Shift+ArrowRight", false)).toEqual(["Ctrl", "Shift", "Alt", "→"]);
     expect(formatChord("Escape", false)).toBe("Esc");
     expect(formatChord("Ctrl+Shift+P", false)).toBe("Ctrl+Shift+P");
   });
@@ -141,11 +151,11 @@ describe("registry", () => {
     }
   });
 
-  it("binds no app shortcut to Ctrl+Alt (AltGr) chords", () => {
+  it("binds no shortcut to Ctrl+Alt + a character key (AltGr on non-US layouts)", () => {
     for (const s of SHORTCUTS) {
       for (const chord of s.keys) {
         const c = parseChord(chord);
-        expect(c.ctrl && c.alt, chord).toBe(false);
+        expect(c.ctrl && c.alt && isCharacterKey(c.key), chord).toBe(false);
       }
     }
   });

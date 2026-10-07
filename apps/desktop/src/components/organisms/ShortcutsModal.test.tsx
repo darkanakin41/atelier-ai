@@ -41,7 +41,7 @@ describe("ShortcutsModal", () => {
     render(<ShortcutsModal open onClose={() => {}} />);
     expect(screen.getByText("Split focused pane right")).toBeInTheDocument();
     expect(screen.getByText("Split focused pane down")).toBeInTheDocument();
-    expect(screen.getAllByText("→").length).toBeGreaterThan(0); // Alt+Shift+→ key chip (also used by ←/→ group nav)
+    expect(screen.getAllByText("→").length).toBeGreaterThan(0); // Ctrl+Alt+Shift+→ key chip (also used by ←/→ group nav)
   });
 
   it("describes both new-session shortcuts as splitting right, matching the store", () => {
@@ -99,9 +99,10 @@ describe("ShortcutsModal", () => {
     expect(screen.getByText(/Switch to recent workspaces/).closest("li")).toHaveTextContent("Ctrl+Tab");
   });
 
-  it("never lists an AltGr-clashing Ctrl+Alt chord", () => {
+  it("lists pane focus on Ctrl+Alt+Arrow", () => {
     render(<ShortcutsModal open onClose={() => {}} />);
-    expect(screen.getByRole("dialog")).not.toHaveTextContent("Ctrl+Alt");
+    expect(screen.getByText("Focus left pane").closest("li")).toHaveTextContent("Ctrl+Alt+←");
+    expect(screen.getByText("Split focused pane right").closest("li")).toHaveTextContent("Ctrl+Shift+Alt+→");
   });
 
   it("renders nothing when closed", () => {
