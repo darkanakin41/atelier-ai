@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { LucideIcon } from "lucide-react";
 import { Pencil, Trash2, Bot, Download, Pin, PinOff, Variable, SlidersHorizontal, Bell, BellOff, FolderInput } from "lucide-react";
 import { confirmAndExportWorkspace } from "@/lib/exportWorkspace";
 import { MENU_PRIMITIVES, type MenuKind } from "@/lib/menuPrimitives";
@@ -7,6 +8,8 @@ import { AgentPicker } from "@/components/molecules/AgentPicker";
 import { useConfirm } from "@/lib/useConfirm";
 import { WorkspaceLaunchDefaultsDialog } from "@/components/organisms/WorkspaceLaunchDefaultsDialog";
 import { WorkspaceGroupDialog } from "@/components/organisms/WorkspaceGroupDialog";
+
+export type WorkspaceMenuAction = { label: string; icon: LucideIcon; onSelect: () => void };
 
 export type ContextMenuProps = {
   workspace: Workspace;
@@ -17,9 +20,12 @@ export type ContextMenuProps = {
   // rendered for the active workspace.
   onOpen?: () => void;
   kind?: MenuKind;
+  // Listed first — the title bar folds its workspace actions in here when
+  // the window is too narrow to show them as buttons (#528).
+  extraActions?: WorkspaceMenuAction[];
 };
 
-export function WorkspaceContextMenu({ workspace, onRename, onDelete, onOpen, kind = "context" }: ContextMenuProps) {
+export function WorkspaceContextMenu({ workspace, onRename, onDelete, onOpen, kind = "context", extraActions = [] }: ContextMenuProps) {
   const Menu = MENU_PRIMITIVES[kind];
   const updateAgent = useWorkspaces((s) => s.updateAgent);
   const togglePin = useWorkspaces((s) => s.togglePin);
@@ -49,6 +55,17 @@ export function WorkspaceContextMenu({ workspace, onRename, onDelete, onOpen, ki
   return (
     <>
     <Menu.Content>
+      {extraActions.length > 0 && (
+        <>
+          {extraActions.map(({ label, icon: Icon, onSelect }) => (
+            <Menu.Item key={label} onClick={onSelect}>
+              <Icon className="size-3" />
+              {label}
+            </Menu.Item>
+          ))}
+          <Menu.Separator />
+        </>
+      )}
       {onRename && (
         <Menu.Item onClick={onRename}>
           <Pencil className="size-3" />

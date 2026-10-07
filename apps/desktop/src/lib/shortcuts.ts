@@ -202,7 +202,9 @@ export function withShortcut(text: string, id: ShortcutId): string {
   return `${text} (${shortcutHint(id)})`;
 }
 
-export function shortcutsByScope(): { scope: ShortcutScope; title: string; shortcuts: Shortcut[] }[] {
+export type ShortcutGroup = { scope: ShortcutScope; title: string; shortcuts: Shortcut[] };
+
+export function shortcutsByScope(): ShortcutGroup[] {
   return SHORTCUT_SCOPES.map(({ scope, title }) => ({
     scope,
     title,
