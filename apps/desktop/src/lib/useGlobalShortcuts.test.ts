@@ -40,6 +40,7 @@ function makeOptions(overrides: Partial<Parameters<typeof useGlobalShortcuts>[0]
     activeId: "ws1" as string | undefined,
     isWorkbenchSpace: true,
     canLaunchHere: true,
+    sidebarRail: false,
     addSession: vi.fn(),
     addTerminalSession: vi.fn(),
     goToDashboard: vi.fn(),
@@ -304,6 +305,21 @@ describe("useGlobalShortcuts", () => {
       expect(options.openWorkspace).toHaveBeenCalledWith("b1");
     });
 
+    it("includes collapsed groups in rail mode, matching what the rail shows", () => {
+      mockSettings.layout.collapsedSidebarGroups = ["pa"];
+      options.sidebarRail = true;
+      const { result } = render();
+      result.current(keydown({ key: "2", code: "Digit2", ctrlKey: true }));
+      expect(options.openWorkspace).toHaveBeenCalledWith("a1");
+    });
+
+    it("wins over the AZERTY '-' on Digit6 (workspace switch, not zoom)", () => {
+      mockStore.workspaces = ["w1", "w2", "w3", "w4", "w5", "w6"].map((id) => ({ id, name: id, projectId: "pa", folder: `/${id}` }));
+      const { result } = render();
+      expect(result.current(keydown({ key: "-", code: "Digit6", ctrlKey: true }))).toBe(true);
+      expect(options.openWorkspace).toHaveBeenCalledWith("w6");
+    });
+
     it("gives feedback when there is no Nth workspace", () => {
       const { result } = render();
       expect(result.current(keydown({ key: "9", code: "Digit9", ctrlKey: true }))).toBe(true);
@@ -336,6 +352,42 @@ describe("useGlobalShortcuts", () => {
       act(() => { window.dispatchEvent(new KeyboardEvent("keyup", { key: "Control" })); });
       result.current(keydown({ key: "Tab", ctrlKey: true }));
       expect(vi.mocked(options.openWorkspace).mock.calls.map((c) => c[0])).toEqual(["ws2", "ws2"]);
+    });
+
+    it("keeps walking forward past the second entry and wraps around", () => {
+      const { result } = render();
+      for (let i = 0; i < 3; i++) result.current(keydown({ key: "Tab", ctrlKey: true }));
+      expect(vi.mocked(options.openWorkspace).mock.calls.map((c) => c[0])).toEqual(["ws2", "ws3", "ws1"]);
+    });
+
+    it("starts a fresh cycle when the window loses focus", () => {
+      const { result } = render();
+      result.current(keydown({ key: "Tab", ctrlKey: true }));
+      act(() => { window.dispatchEvent(new Event("blur")); });
+      result.current(keydown({ key: "Tab", ctrlKey: true }));
+      expect(vi.mocked(options.openWorkspace).mock.calls.map((c) => c[0])).toEqual(["ws2", "ws2"]);
+    });
+
+    it("opens the most recent workspace first when none is active", () => {
+      options.activeId = undefined;
+      const { result } = render();
+      result.current(keydown({ key: "Tab", ctrlKey: true }));
+      expect(options.openWorkspace).toHaveBeenCalledWith("ws1");
+    });
+
+    it("cycles backwards to the least recent when none is active", () => {
+      options.activeId = undefined;
+      const { result } = render();
+      result.current(keydown({ key: "Tab", ctrlKey: true, shiftKey: true }));
+      expect(options.openWorkspace).toHaveBeenCalledWith("ws3");
+    });
+
+    it("skips a workspace deleted mid-cycle", () => {
+      const { result } = render();
+      result.current(keydown({ key: "Tab", ctrlKey: true }));
+      mockStore.workspaces = mockStore.workspaces.filter((w) => w.id !== "ws3");
+      result.current(keydown({ key: "Tab", ctrlKey: true }));
+      expect(vi.mocked(options.openWorkspace).mock.calls.map((c) => c[0])).toEqual(["ws2", "ws1"]);
     });
 
     it("cycles backwards on Ctrl+Shift+Tab", () => {

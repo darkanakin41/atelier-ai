@@ -258,6 +258,23 @@ describe("fontZoomAction", () => {
     expect(fontZoomAction(key({ code: "Numpad0" }))).toBe("reset");
   });
 
+  it("zooms in on Ctrl+Shift+= (reported as '+')", () => {
+    expect(fontZoomAction(key({ key: "+", code: "Equal", shiftKey: true }))).toBe("in");
+  });
+
+  it("zooms out on NumpadSubtract and on a Minus key outside the digit row", () => {
+    expect(fontZoomAction(key({ key: "-", code: "NumpadSubtract" }))).toBe("out");
+    expect(fontZoomAction(key({ key: "-", code: "Minus" }))).toBe("out");
+  });
+
+  it("yields the digit row 1…9 to workspace switching (AZERTY Digit6 types '-')", () => {
+    expect(fontZoomAction(key({ key: "-", code: "Digit6" }))).toBeNull();
+  });
+
+  it("resets on the physical Digit0 even where it types 'à' (AZERTY)", () => {
+    expect(fontZoomAction(key({ key: "à", code: "Digit0" }))).toBe("reset");
+  });
+
   it("returns null without Ctrl, with Alt/Meta, or for other keys", () => {
     expect(fontZoomAction(key({ key: "=", ctrlKey: false }))).toBeNull();
     expect(fontZoomAction(key({ key: "=", altKey: true }))).toBeNull();

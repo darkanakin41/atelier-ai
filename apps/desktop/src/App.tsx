@@ -526,6 +526,7 @@ function App() {
     activeId,
     isWorkbenchSpace,
     canLaunchHere: isWorkspaceView,
+    sidebarRail: sidebarCollapsed,
     addSession: launchAgentSession,
     addTerminalSession,
     goToDashboard,

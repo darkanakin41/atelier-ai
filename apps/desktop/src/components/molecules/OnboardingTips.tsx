@@ -4,7 +4,7 @@ import { ShortcutKeys } from "@/components/molecules/ShortcutKeys";
 import { getShortcut, type ShortcutId } from "@/lib/shortcuts";
 
 const TIPS: { id: ShortcutId; description: string }[] = [
-  { id: "command-palette", description: "Command palette (Ctrl+K only outside a terminal)" },
+  { id: "command-palette", description: "Command palette" },
   { id: "show-shortcuts", description: "All keyboard shortcuts" },
   { id: "next-blocked", description: "Jump to the next session that needs you" },
 ];

@@ -1,4 +1,4 @@
-import { isReservedForShell, matchesShortcut } from "@/lib/shortcuts";
+import { isReservedForShell, isWorkspaceDigitKey, matchesShortcut } from "@/lib/shortcuts";
 
 // Soft newline (insert a line break without submitting). Matches the binding
 // Claude Code's `/terminal-setup` installs for terminals that don't negotiate
@@ -54,11 +54,13 @@ export function isTextPasteShortcut(e: KeyboardEvent): boolean {
 
 export type FontZoomAction = "in" | "out" | "reset";
 
+// Physical keys win over e.key: digit row 1…9 is workspace switching even
+// where it types "-" (AZERTY), and Digit0 always resets (AZERTY types "à").
 export function fontZoomAction(e: KeyboardEvent): FontZoomAction | null {
-  if (!e.ctrlKey || e.altKey || e.metaKey) return null;
+  if (!e.ctrlKey || e.altKey || e.metaKey || isWorkspaceDigitKey(e)) return null;
   if (matchesShortcut("zoom-in", e) || e.code === "NumpadAdd") return "in";
   if (matchesShortcut("zoom-out", e) || e.code === "NumpadSubtract") return "out";
-  if (matchesShortcut("zoom-reset", e) || e.code === "Numpad0") return "reset";
+  if (matchesShortcut("zoom-reset", e) || e.code === "Numpad0" || e.code === "Digit0") return "reset";
   return null;
 }
 

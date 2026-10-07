@@ -8,6 +8,7 @@ import {
   isAltGr,
   isCharacterKey,
   isReservedForShell,
+  isWorkspaceDigitKey,
   matchesChord,
   matchesShortcut,
   parseChord,
@@ -48,6 +49,10 @@ describe("matchesChord", () => {
     expect(matchesChord("Alt+ArrowLeft", key({ key: "ArrowRight", altKey: true }))).toBe(false);
   });
 
+  it("matches Space by the physical key when key isn't a literal space", () => {
+    expect(matchesChord("Ctrl+Shift+Space", key({ key: "Unidentified", code: "Space", ctrlKey: true, shiftKey: true }))).toBe(true);
+  });
+
   it("matches Space against the literal space key", () => {
     expect(matchesChord("Ctrl+Shift+Space", key({ key: " ", ctrlKey: true, shiftKey: true }))).toBe(true);
     expect(matchesChord("Ctrl+Shift+Space", key({ key: " ", ctrlKey: true }))).toBe(false);
@@ -75,7 +80,7 @@ describe("matchesChord", () => {
     expect(matchesChord("Ctrl+Alt+ArrowLeft", key({ key: "ArrowLeft", ctrlKey: true, altKey: true }))).toBe(true);
     expect(matchesChord("Ctrl+Alt+ArrowLeft", key({ key: "ArrowLeft", altKey: true }))).toBe(false);
     expect(isCharacterKey("ArrowLeft")).toBe(false);
-    expect(isCharacterKey("Space")).toBe(true);
+    expect(isCharacterKey(" ")).toBe(true);
   });
 });
 
@@ -94,7 +99,28 @@ describe("matchesShortcut / isReservedForShell", () => {
   });
 });
 
+describe("display-only entries", () => {
+  it("are never matched, even when a key looks like a chord", () => {
+    expect(matchesShortcut("resize-exit", key({ key: "Escape" }))).toBe(false);
+    expect(matchesShortcut("copy-visual", key({ key: "v" }))).toBe(false);
+    expect(matchesShortcut("focus-terminal", key({ key: "Escape" }))).toBe(true);
+  });
+});
+
+describe("isWorkspaceDigitKey", () => {
+  it("is true for the physical digit row 1…9 only, whatever it types", () => {
+    expect(isWorkspaceDigitKey({ code: "Digit6" })).toBe(true);
+    expect(isWorkspaceDigitKey({ code: "Digit0" })).toBe(false);
+    expect(isWorkspaceDigitKey({ code: "Numpad6" })).toBe(false);
+    expect(isWorkspaceDigitKey({})).toBe(false);
+  });
+});
+
 describe("workspaceIndexFromEvent", () => {
+  it("maps AZERTY Digit6 ('-') to workspace 6", () => {
+    expect(workspaceIndexFromEvent(key({ key: "-", code: "Digit6", ctrlKey: true }))).toBe(6);
+  });
+
   it("reads the physical digit key", () => {
     expect(workspaceIndexFromEvent(key({ key: "&", code: "Digit1", ctrlKey: true }))).toBe(1);
     expect(workspaceIndexFromEvent(key({ key: "9", code: "Digit9", ctrlKey: true }))).toBe(9);
@@ -142,7 +168,7 @@ describe("registry", () => {
   it("never binds two matchable app shortcuts to the same chord", () => {
     const appScopes = new Set(["global", "workspaces", "panes", "panel", "terminal"]);
     const seen = new Map<string, string>();
-    for (const s of SHORTCUTS.filter((x) => appScopes.has(x.scope) && x.id !== "shell-keys")) {
+    for (const s of SHORTCUTS.filter((x) => appScopes.has(x.scope) && x.id !== "shell-keys" && !("displayOnly" in x))) {
       for (const chord of s.keys) {
         const normalized = JSON.stringify({ ...parseChord(chord), key: parseChord(chord).key.toLowerCase() });
         expect(seen.get(normalized), `${chord} bound by ${seen.get(normalized)} and ${s.id}`).toBeUndefined();

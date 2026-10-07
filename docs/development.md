@@ -155,7 +155,7 @@ Custom commands don't need a capability entry — only plugin commands and core 
 
 1. Add an entry to `SHORTCUTS` in `apps/desktop/src/lib/shortcuts.ts`: a unique `id`, a `label`, a `scope` (picks its group in the shortcuts modal) and `keys` (e.g. `["Ctrl+Shift+Y"]`, alternatives allowed). The registry test fails on a duplicate chord or on Ctrl+Alt + a character key (letter, digit, symbol), since Ctrl+Alt is AltGr on non-US layouts; Ctrl+Alt + a named key such as an arrow is fine.
 2. Handle it: app-wide actions go in `useGlobalShortcuts` (`if (is("your-id")) { ... }`). If the action can't run in the current state, return `unavailable("why")` rather than `false`. Keys that act only inside a focused terminal go in `Terminal.tsx`'s key handler via `matchesShortcut`.
-3. Display-only entries (mouse gestures, mode keys like `hjkl`) need nothing more: they just show up in `ShortcutsModal`.
+3. Entries handled outside the registry or that aren't real chords (mouse gestures, mode keys like `hjkl`) get `displayOnly: true`: they just show up in `ShortcutsModal` and are never matched.
 4. Show the chord in any tooltip or palette hint with `withShortcut(label, id)` / `shortcutHint(id)`. Never hard-code the chord text.
 5. Before binding a plain `Ctrl+<letter>`, remember a focused terminal routes modifier chords to the app first, and those letters are shell control bytes. Prefer `Ctrl+Shift+<letter>`, or add the chord to the `shell-keys` entry if the terminal must keep it.
 

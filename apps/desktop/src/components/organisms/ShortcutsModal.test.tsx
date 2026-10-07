@@ -28,9 +28,9 @@ describe("ShortcutsModal", () => {
     for (const description of [
       "Copy selection",
       "Paste text",
-      "Increase terminal font size",
-      "Decrease terminal font size (replaces readline undo)",
-      "Reset terminal font size",
+      "Increase terminal font size (numpad + too)",
+      "Decrease terminal font size (numpad − too; replaces readline undo)",
+      "Reset terminal font size (numpad 0 too)",
       "Open link",
     ]) {
       expect(screen.getByText(description)).toBeInTheDocument();
@@ -95,7 +95,7 @@ describe("ShortcutsModal", () => {
   it("lists the workspace-switching shortcuts", () => {
     render(<ShortcutsModal open onClose={() => {}} />);
     expect(screen.getByText("Settings").closest("li")).toHaveTextContent("Ctrl+,");
-    expect(screen.getByText("Switch to the Nth workspace in the sidebar").closest("li")).toHaveTextContent("Ctrl+1…9");
+    expect(screen.getByText(/Switch to the Nth workspace in the sidebar/).closest("li")).toHaveTextContent("Ctrl+1…9");
     expect(screen.getByText(/Switch to recent workspaces/).closest("li")).toHaveTextContent("Ctrl+Tab");
   });
 

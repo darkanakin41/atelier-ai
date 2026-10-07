@@ -1272,6 +1272,31 @@ function pressKey(over: Partial<KeyboardEvent>) {
   return { handled, preventDefault };
 }
 
+describe("Terminal copy mode and digit-row shortcuts", () => {
+  it("Ctrl+Shift+Space enters copy mode", () => {
+    render(<Terminal {...baseProps} />);
+    const { handled } = pressKey({ ctrlKey: true, shiftKey: true, key: " ", code: "Space" });
+    expect(handled).toBe(false);
+    expect(screen.getByText(/COPY MODE/)).toBeInTheDocument();
+  });
+
+  it("enters copy mode from the physical space bar even when key isn't a space", () => {
+    render(<Terminal {...baseProps} />);
+    pressKey({ ctrlKey: true, shiftKey: true, key: "Unidentified", code: "Space" });
+    expect(screen.getByText(/COPY MODE/)).toBeInTheDocument();
+  });
+
+  it("hands AZERTY Ctrl+Digit6 ('-') to the workspace switch instead of zooming out", () => {
+    const onShortcut = vi.fn(() => true);
+    const before = useSettings.getState().terminalFontSize;
+    render(<Terminal {...baseProps} onShortcut={onShortcut} />);
+    const { handled } = pressKey({ ctrlKey: true, key: "-", code: "Digit6" });
+    expect(handled).toBe(false);
+    expect(onShortcut).toHaveBeenCalledWith(expect.objectContaining({ code: "Digit6" }));
+    expect(useSettings.getState().terminalFontSize).toBe(before);
+  });
+});
+
 describe("Terminal clipboard shortcuts", () => {
   it("Ctrl+Shift+C copies the selection without reaching the PTY", () => {
     h.writeText.mockResolvedValue(undefined);

@@ -26,9 +26,12 @@ type ShortcutDef = {
   label: string;
   scope: ShortcutScope;
   // Alternative chords ("Ctrl+Shift+P"), the first being the one shown in
-  // tooltips and the command palette. Entries whose keys aren't real chords
-  // ("Double-click", "hjkl") are display-only and never matched.
+  // tooltips and the command palette.
   keys: readonly string[];
+  // Listed in the shortcuts modal only: its keys aren't real chords
+  // ("Double-click", "hjkl", "Ctrl+1…9") or are handled outside the registry,
+  // so matchesShortcut never matches it.
+  displayOnly?: true;
 };
 
 export const SHORTCUTS = [
@@ -40,7 +43,7 @@ export const SHORTCUTS = [
   { id: "focus-terminal", label: "Focus active terminal (outside a terminal)", scope: "global", keys: ["Escape"] },
   { id: "show-shortcuts", label: "Show shortcuts (outside a terminal)", scope: "global", keys: ["?"] },
 
-  { id: "workspace-by-index", label: "Switch to the Nth workspace in the sidebar", scope: "workspaces", keys: ["Ctrl+1…9"] },
+  { id: "workspace-by-index", label: "Switch to the Nth workspace in the sidebar (digit row, even in a terminal)", scope: "workspaces", keys: ["Ctrl+1…9"], displayOnly: true },
   { id: "workspace-mru-next", label: "Switch to recent workspaces (hold Ctrl, repeat Tab)", scope: "workspaces", keys: ["Ctrl+Tab"] },
   { id: "workspace-mru-previous", label: "Cycle recent workspaces backwards", scope: "workspaces", keys: ["Ctrl+Shift+Tab"] },
   { id: "next-blocked", label: "Go to next agent that needs you", scope: "workspaces", keys: ["Ctrl+Enter"] },
@@ -67,31 +70,31 @@ export const SHORTCUTS = [
   { id: "copy-selection", label: "Copy selection", scope: "terminal", keys: ["Ctrl+Shift+C"] },
   { id: "paste", label: "Paste (an image-only clipboard is sent to the agent — experimental)", scope: "terminal", keys: ["Ctrl+V"] },
   { id: "paste-text", label: "Paste text", scope: "terminal", keys: ["Ctrl+Shift+V"] },
-  { id: "zoom-in", label: "Increase terminal font size", scope: "terminal", keys: ["Ctrl+=", "Ctrl++"] },
-  { id: "zoom-out", label: "Decrease terminal font size (replaces readline undo)", scope: "terminal", keys: ["Ctrl+-"] },
-  { id: "zoom-reset", label: "Reset terminal font size", scope: "terminal", keys: ["Ctrl+0"] },
-  { id: "open-link", label: "Open link", scope: "terminal", keys: ["Ctrl+Click"] },
+  { id: "zoom-in", label: "Increase terminal font size (numpad + too)", scope: "terminal", keys: ["Ctrl+=", "Ctrl++"] },
+  { id: "zoom-out", label: "Decrease terminal font size (numpad − too; replaces readline undo)", scope: "terminal", keys: ["Ctrl+-"] },
+  { id: "zoom-reset", label: "Reset terminal font size (numpad 0 too)", scope: "terminal", keys: ["Ctrl+0"] },
+  { id: "open-link", label: "Open link", scope: "terminal", keys: ["Ctrl+Click"], displayOnly: true },
   { id: "copy-mode", label: "Enter copy mode", scope: "terminal", keys: ["Ctrl+Shift+Space"] },
   // A focused terminal passes these to the shell; outside a terminal Ctrl+K
   // and Ctrl+P still open the palette (see command-palette / file-open).
   { id: "shell-keys", label: "Sent to the shell, not Atelier", scope: "terminal", keys: ["Ctrl+K", "Ctrl+P", "Ctrl+F"] },
 
-  { id: "sidebar-navigate", label: "Move between workspaces", scope: "sidebar", keys: ["ArrowUp", "ArrowDown"] },
-  { id: "sidebar-collapse", label: "Collapse / expand the focused group", scope: "sidebar", keys: ["ArrowLeft", "ArrowRight"] },
-  { id: "sidebar-type-ahead", label: "Jump to a workspace by name", scope: "sidebar", keys: ["A-Z"] },
+  { id: "sidebar-navigate", label: "Move between workspaces", scope: "sidebar", keys: ["ArrowUp", "ArrowDown"], displayOnly: true },
+  { id: "sidebar-collapse", label: "Collapse / expand the focused group", scope: "sidebar", keys: ["ArrowLeft", "ArrowRight"], displayOnly: true },
+  { id: "sidebar-type-ahead", label: "Jump to a workspace by name", scope: "sidebar", keys: ["A-Z"], displayOnly: true },
 
-  { id: "rename-pane", label: "Rename session label", scope: "pane-header", keys: ["Double-click", "Enter"] },
+  { id: "rename-pane", label: "Rename session label", scope: "pane-header", keys: ["Double-click", "Enter"], displayOnly: true },
 
-  { id: "resize-width", label: "Narrow / widen focused pane", scope: "resize", keys: ["h", "l"] },
-  { id: "resize-height", label: "Shorter / taller focused pane", scope: "resize", keys: ["k", "j"] },
-  { id: "resize-exit", label: "Exit resize mode", scope: "resize", keys: ["Escape"] },
+  { id: "resize-width", label: "Narrow / widen focused pane", scope: "resize", keys: ["h", "l"], displayOnly: true },
+  { id: "resize-height", label: "Shorter / taller focused pane", scope: "resize", keys: ["k", "j"], displayOnly: true },
+  { id: "resize-exit", label: "Exit resize mode", scope: "resize", keys: ["Escape"], displayOnly: true },
 
-  { id: "copy-move", label: "Move cursor (arrow keys also work)", scope: "copy", keys: ["hjkl"] },
-  { id: "copy-visual", label: "Start / stop visual selection", scope: "copy", keys: ["v"] },
-  { id: "copy-yank", label: "Yank selection to clipboard", scope: "copy", keys: ["y"] },
-  { id: "copy-top-bottom", label: "Jump to top / bottom", scope: "copy", keys: ["g", "G"] },
-  { id: "copy-line-ends", label: "Jump to line start / end", scope: "copy", keys: ["0", "$"] },
-  { id: "copy-exit", label: "Exit copy mode", scope: "copy", keys: ["Escape", "q"] },
+  { id: "copy-move", label: "Move cursor (arrow keys also work)", scope: "copy", keys: ["hjkl"], displayOnly: true },
+  { id: "copy-visual", label: "Start / stop visual selection", scope: "copy", keys: ["v"], displayOnly: true },
+  { id: "copy-yank", label: "Yank selection to clipboard", scope: "copy", keys: ["y"], displayOnly: true },
+  { id: "copy-top-bottom", label: "Jump to top / bottom", scope: "copy", keys: ["g", "G"], displayOnly: true },
+  { id: "copy-line-ends", label: "Jump to line start / end", scope: "copy", keys: ["0", "$"], displayOnly: true },
+  { id: "copy-exit", label: "Exit copy mode", scope: "copy", keys: ["Escape", "q"], displayOnly: true },
 ] as const satisfies readonly ShortcutDef[];
 
 export type ShortcutId = (typeof SHORTCUTS)[number]["id"];
@@ -120,20 +123,21 @@ export function parseChord(chord: string): Chord {
 // character is how a non-US layout types @ or € — never a shortcut. Named keys
 // (arrows, Enter…) can't produce a character, so Ctrl+Alt+Arrow is safe.
 export function isCharacterKey(key: string): boolean {
-  return key.length === 1 || key === "Space";
+  return key.length === 1;
 }
 
 export function isAltGr(e: Pick<KeyboardEvent, "ctrlKey" | "altKey" | "key">): boolean {
   return e.ctrlKey && e.altKey && isCharacterKey(e.key);
 }
 
-type KeyEventLike = Pick<KeyboardEvent, "key" | "ctrlKey" | "shiftKey" | "altKey" | "metaKey">;
+type KeyEventLike = Pick<KeyboardEvent, "key" | "ctrlKey" | "shiftKey" | "altKey" | "metaKey"> & { code?: string };
 
 export function matchesChord(chord: string, e: KeyEventLike): boolean {
   if (isAltGr(e)) return false;
   const c = parseChord(chord);
   if (c.ctrl !== e.ctrlKey || c.alt !== e.altKey || c.meta !== e.metaKey) return false;
-  if (c.key === "Space") return e.key === " " && c.shift === e.shiftKey;
+  // e.code covers layouts/IMEs where the space bar doesn't report key " ".
+  if (c.key === "Space") return (e.key === " " || e.code === "Space") && c.shift === e.shiftKey;
   if (c.key.length > 1) return e.key === c.key && c.shift === e.shiftKey;
   if (/^[a-z]$/i.test(c.key)) return e.key.toLowerCase() === c.key.toLowerCase() && c.shift === e.shiftKey;
   // Symbols like "?" and digits need Shift on some layouts (AZERTY) and not
@@ -142,16 +146,24 @@ export function matchesChord(chord: string, e: KeyEventLike): boolean {
 }
 
 export function matchesShortcut(id: ShortcutId, e: KeyEventLike): boolean {
-  return getShortcut(id).keys.some((k) => matchesChord(k, e));
+  const shortcut = getShortcut(id);
+  return !shortcut.displayOnly && shortcut.keys.some((k) => matchesChord(k, e));
 }
 
 export function isReservedForShell(e: KeyEventLike): boolean {
   return matchesShortcut("shell-keys", e);
 }
 
+// The physical digit row 1…9 belongs to workspace switching, whatever
+// character the layout puts there (AZERTY's Digit6 types "-"), so a chord
+// that would otherwise read e.key (terminal zoom) must yield to it.
+export function isWorkspaceDigitKey(e: { code?: string }): boolean {
+  return /^Digit[1-9]$/.test(e.code ?? "");
+}
+
 // Ctrl+1…9 by physical key (e.code), so layouts whose digit row needs Shift
 // (AZERTY) still work. Returns the 1-based index, or null.
-export function workspaceIndexFromEvent(e: KeyEventLike & Pick<KeyboardEvent, "code">): number | null {
+export function workspaceIndexFromEvent(e: KeyEventLike): number | null {
   if (!e.ctrlKey || e.shiftKey || e.altKey || e.metaKey) return null;
   const m = /^Digit([1-9])$/.exec(e.code ?? "") ?? /^([1-9])$/.exec(e.key);
   return m ? Number(m[1]) : null;

@@ -14,6 +14,8 @@ type UseGlobalShortcutsOptions = {
   activeId: string | undefined;
   isWorkbenchSpace: boolean;
   canLaunchHere: boolean;
+  // The collapsed sidebar rail shows every workspace, ignoring collapsed groups.
+  sidebarRail: boolean;
   addSession: (workspaceId: string) => void;
   addTerminalSession: (workspaceId: string) => void;
   goToDashboard: () => void;
@@ -43,6 +45,7 @@ export function useGlobalShortcuts({
   activeId,
   isWorkbenchSpace,
   canLaunchHere,
+  sidebarRail,
   addSession,
   addTerminalSession,
   goToDashboard,
@@ -62,7 +65,7 @@ export function useGlobalShortcuts({
   togglePanel,
   openPanelTab,
 }: UseGlobalShortcutsOptions) {
-  const mruCycleRef = useRef<{ order: string[]; index: number } | null>(null);
+  const mruCycleRef = useRef<MruCycle | null>(null);
 
   const handleShortcut = useCallback(
     (e: KeyboardEvent) => {
@@ -125,7 +128,7 @@ export function useGlobalShortcuts({
           workspaces,
           useProjects.getState().projects,
           layouts,
-          useSettings.getState().layout.collapsedSidebarGroups,
+          sidebarRail ? [] : useSettings.getState().layout.collapsedSidebarGroups,
         );
         const target = order[index - 1];
         if (!target) return unavailable(`No workspace #${index} in the sidebar`);
@@ -133,10 +136,16 @@ export function useGlobalShortcuts({
         return true;
       }
       if (is("workspace-mru-next") || is("workspace-mru-previous")) {
-        const cycle = mruCycleRef.current ?? { order: mruWorkspaceOrder(useWorkspaces.getState().workspaces, activeId), index: 0 };
+        const workspaces = useWorkspaces.getState().workspaces;
+        const cycle = mruCycleRef.current ?? startMruCycle(mruWorkspaceOrder(workspaces, activeId), activeId);
+        dropDeletedFromCycle(cycle, new Set(workspaces.map((w) => w.id)));
         const count = cycle.order.length;
-        if (count < 2) return unavailable("No other workspace to switch to");
-        cycle.index = (cycle.index + (e.shiftKey ? count - 1 : 1)) % count;
+        if (count - (cycle.index < 0 ? 0 : 1) < 1) return unavailable("No other workspace to switch to");
+        const forward = !e.shiftKey;
+        // -1 means "before the first entry": forward lands on the most recent,
+        // backward on the least recent.
+        const from = cycle.index < 0 ? (forward ? -1 : count) : cycle.index;
+        cycle.index = (from + (forward ? 1 : -1) + count) % count;
         mruCycleRef.current = cycle;
         openWorkspace(cycle.order[cycle.index]);
         return true;
@@ -186,7 +195,7 @@ export function useGlobalShortcuts({
       }
       return false;
     },
-    [activeId, addSession, addTerminalSession, goToDashboard, openSettings, openWorkspace, splitPane, focusAdjacentPane, isWorkbenchSpace, canLaunchHere, closeSession, requestClosePane, focusNextBlockedSession, focusPreviousBlockedSession, setShortcutsOpen, setPaletteOpen, setPaletteInitialQuery, setResizeMode, setFullscreenSessionId, togglePanel, openPanelTab],
+    [activeId, sidebarRail, addSession, addTerminalSession, goToDashboard, openSettings, openWorkspace, splitPane, focusAdjacentPane, isWorkbenchSpace, canLaunchHere, closeSession, requestClosePane, focusNextBlockedSession, focusPreviousBlockedSession, setShortcutsOpen, setPaletteOpen, setPaletteInitialQuery, setResizeMode, setFullscreenSessionId, togglePanel, openPanelTab],
   );
 
   // Ctrl+Tab cycles like Alt+Tab: the MRU order is snapshotted on the first
@@ -221,6 +230,22 @@ export function useGlobalShortcuts({
   }, [handleShortcut]);
 
   return handleShortcut;
+}
+
+type MruCycle = { order: string[]; index: number };
+
+// Index 0 is the active workspace when there is one; otherwise -1, so the first
+// Ctrl+Tab opens the most recent workspace rather than skipping it.
+function startMruCycle(order: string[], activeId: string | undefined): MruCycle {
+  return { order, index: activeId && order[0] === activeId ? 0 : -1 };
+}
+
+// A workspace deleted mid-cycle leaves the snapshot; the position follows the
+// entry it was on, or falls back to "before the first" if that one went.
+function dropDeletedFromCycle(cycle: MruCycle, liveIds: Set<string>) {
+  const current = cycle.order[cycle.index];
+  cycle.order = cycle.order.filter((id) => liveIds.has(id));
+  cycle.index = current === undefined ? cycle.index : cycle.order.indexOf(current);
 }
 
 // A shortcut that can't act right now still claims the key, but says why
