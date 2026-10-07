@@ -25,13 +25,14 @@ pub struct SessionStats {
 
 /// `version` is an opaque size+mtime stamp: passing it back as
 /// `known_version` lets an unchanged transcript skip the read and parse
-/// (and, remotely, the transfer) entirely.
+/// (and, remotely, the transfer) entirely. `None` when the remote `stat`
+/// lacks `-c` — every read is then a full one.
 #[derive(Serialize, Debug, PartialEq)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum SessionStatsRead {
     Missing,
     Unchanged,
-    Fresh { version: String, stats: SessionStats },
+    Fresh { version: Option<String>, stats: SessionStats },
 }
 
 /// Slash commands and their local output are recorded as `type: "user"` too
@@ -88,7 +89,7 @@ fn visit_session(stats: &mut SessionStats, v: &Value) {
 
 /// One pass: each line is parsed once and feeds both the session fields and
 /// the ledger's day buckets.
-pub fn parse_session<R: BufRead>(reader: R) -> SessionStats {
+pub(crate) fn parse_session<R: BufRead>(reader: R) -> SessionStats {
     let mut stats = SessionStats::default();
     let mut buckets = DayBuckets::default();
     for_each_json_line(reader, |v| {
@@ -99,7 +100,7 @@ pub fn parse_session<R: BufRead>(reader: R) -> SessionStats {
     stats
 }
 
-fn fresh(version: String, content: &str) -> SessionStatsRead {
+fn fresh(version: Option<String>, content: &str) -> SessionStatsRead {
     if content.trim().is_empty() {
         return SessionStatsRead::Missing;
     }
@@ -140,7 +141,7 @@ fn read_local(projects_dir: &Path, session_id: &str, known_version: Option<&str>
     // Lossy rather than read_to_string: Claude Code may be mid-append, and a
     // multi-byte character torn at EOF must not fail the whole read.
     match fs::read(&path) {
-        Ok(bytes) => Ok(fresh(version, &String::from_utf8_lossy(&bytes))),
+        Ok(bytes) => Ok(fresh(Some(version), &String::from_utf8_lossy(&bytes))),
         Err(e) => missing_or_err(e),
     }
 }
@@ -153,17 +154,21 @@ fn is_safe_version(v: &str) -> bool {
     !v.is_empty() && v.chars().all(|c| c.is_ascii_digit() || c == ' ')
 }
 
+/// A `stat` without GNU `-c` (macOS, busybox) leaves `v` empty: the file is
+/// then always sent, under an empty version line.
 fn remote_command(session_id: &str, known_version: Option<&str>) -> String {
-    let known = known_version.filter(|v| is_safe_version(v)).unwrap_or("");
+    let compare = known_version
+        .filter(|v| is_safe_version(v))
+        .map(|known| format!("[ -n \"$v\" ] && [ \"$v\" = '{known}' ] && {{ echo '{UNCHANGED_MARKER}'; exit 0; }}; "))
+        .unwrap_or_default();
     format!(
         concat!(
             "set -- ~/.claude/projects/*/{id}.jsonl; [ -f \"$1\" ] || exit 0; ",
-            "v=$(stat -c '%s %Y' \"$1\"); [ \"$v\" = '{known}' ] && {{ echo '{marker}'; exit 0; }}; ",
+            "v=$(stat -c '%s %Y' \"$1\" 2>/dev/null); {compare}",
             "printf '%s\\n' \"$v\"; cat \"$1\""
         ),
         id = session_id,
-        known = known,
-        marker = UNCHANGED_MARKER,
+        compare = compare,
     )
 }
 
@@ -172,7 +177,10 @@ fn parse_remote(out: &str) -> SessionStatsRead {
         return SessionStatsRead::Unchanged;
     }
     match out.split_once('\n') {
-        Some((version, content)) => fresh(version.trim().to_string(), content),
+        Some((version, content)) => {
+            let version = version.trim();
+            fresh(is_safe_version(version).then(|| version.to_string()), content)
+        }
         None => SessionStatsRead::Missing,
     }
 }
@@ -331,7 +339,7 @@ mod tests {
 
     #[test]
     fn blank_content_is_missing() {
-        assert_eq!(fresh("1:2".into(), "  \n"), SessionStatsRead::Missing);
+        assert_eq!(fresh(Some("1:2".into()), "  \n"), SessionStatsRead::Missing);
     }
 
     #[test]
@@ -354,7 +362,7 @@ mod tests {
         let file = dir.join("p").join("abc.jsonl");
         fs::write(&file, ASSISTANT).unwrap();
 
-        let SessionStatsRead::Fresh { version, stats } = read_local(&dir, "abc", None).unwrap() else {
+        let SessionStatsRead::Fresh { version: Some(version), stats } = read_local(&dir, "abc", None).unwrap() else {
             panic!("expected fresh")
         };
         assert_eq!(stats.latest_context_tokens, Some(1210));
@@ -384,10 +392,37 @@ mod tests {
     fn remote_command_embeds_id_and_only_a_safe_version() {
         let cmd = remote_command("abc-123", Some("10 1700000000"));
         assert!(cmd.starts_with("set -- ~/.claude/projects/*/abc-123.jsonl;"));
-        assert!(cmd.contains("[ \"$v\" = '10 1700000000' ]"));
+        assert!(cmd.contains(
+            "[ -n \"$v\" ] && [ \"$v\" = '10 1700000000' ] && { echo '::ATELIER_UNCHANGED::'; exit 0; };"
+        ));
+        assert!(cmd.contains("stat -c '%s %Y' \"$1\" 2>/dev/null"));
         assert!(cmd.contains("printf '%s\\n' \"$v\""));
-        assert!(remote_command("abc", Some("1'; rm -rf ~; '")).contains("[ \"$v\" = '' ]"));
-        assert!(remote_command("abc", None).contains("[ \"$v\" = '' ]"));
+    }
+
+    #[test]
+    fn remote_command_never_compares_without_a_safe_known_version() {
+        for known in [None, Some(""), Some("1'; rm -rf ~; '")] {
+            let cmd = remote_command("abc", known);
+            assert!(!cmd.contains(UNCHANGED_MARKER), "{known:?}");
+            assert!(cmd.ends_with("printf '%s\\n' \"$v\"; cat \"$1\""));
+        }
+    }
+
+    #[test]
+    fn parse_remote_drops_an_empty_or_unsafe_version() {
+        for line in ["", "12 abc"] {
+            let SessionStatsRead::Fresh { version, stats } = parse_remote(&format!("{line}\n{ASSISTANT}\n")) else {
+                panic!("expected fresh")
+            };
+            assert_eq!(version, None);
+            assert_eq!(stats.latest_context_tokens, Some(1210));
+        }
+    }
+
+    #[test]
+    fn missing_or_err_only_swallows_not_found() {
+        assert_eq!(missing_or_err(ErrorKind::NotFound.into()), Ok(SessionStatsRead::Missing));
+        assert!(missing_or_err(ErrorKind::PermissionDenied.into()).is_err());
     }
 
     #[test]
@@ -397,7 +432,7 @@ mod tests {
         let SessionStatsRead::Fresh { version, stats } = parse_remote(&format!("12 1700000000\n{ASSISTANT}\n")) else {
             panic!("expected fresh")
         };
-        assert_eq!(version, "12 1700000000");
+        assert_eq!(version.as_deref(), Some("12 1700000000"));
         assert_eq!(stats.latest_context_tokens, Some(1210));
         assert_eq!(parse_remote("12 1700000000\n"), SessionStatsRead::Missing);
     }

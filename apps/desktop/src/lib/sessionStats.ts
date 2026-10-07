@@ -19,7 +19,7 @@ export type SessionStats = {
 export type SessionStatsRead =
   | { kind: "missing" }
   | { kind: "unchanged" }
-  | { kind: "fresh"; version: string; stats: SessionStats };
+  | { kind: "fresh"; version: string | null; stats: SessionStats };
 
 export function readSessionStats(
   claudeSessionId: string,
@@ -43,7 +43,7 @@ export const EXTENDED_CONTEXT_WINDOW = 1_000_000;
 // Transcripts record the bare model id, never whether the 1M-context variant
 // was selected, so a "[1m]" suffix or a context already past the default
 // window is the only evidence of the extended one.
-export function isExplicitExtendedContextModel(model: string): boolean {
+function isExplicitExtendedContextModel(model: string): boolean {
   return model.toLowerCase().includes("[1m]");
 }
 

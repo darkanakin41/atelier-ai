@@ -79,6 +79,28 @@ describe("useSessionStats", () => {
     expect(mockRead).toHaveBeenLastCalledWith(id, undefined, undefined);
   });
 
+  it("does not keep a null version, so the next read is a full one", async () => {
+    mockRead.mockResolvedValue({ kind: "fresh", version: null, stats });
+    await useSessionStats.getState().refresh(id);
+    await useSessionStats.getState().refresh(id);
+    expect(mockRead).toHaveBeenLastCalledWith(id, undefined, undefined);
+    expect(useSessionStats.getState().byId[id]).toBe(stats);
+  });
+
+  it("a read in flight when the session is forgotten does not write it back", async () => {
+    let resolve!: (v: SessionStatsRead) => void;
+    mockRead.mockReturnValueOnce(new Promise<SessionStatsRead>((r) => (resolve = r)));
+    const read = useSessionStats.getState().refresh(id);
+    useSessionStats.getState().forget(id);
+    resolve(fresh("v1"));
+    await read;
+    expect(id in useSessionStats.getState().byId).toBe(false);
+    mockRead.mockResolvedValueOnce(fresh("v2"));
+    await useSessionStats.getState().refresh(id);
+    expect(mockRead).toHaveBeenLastCalledWith(id, undefined, undefined);
+    expect(useSessionStats.getState().byId[id]).toBe(stats);
+  });
+
   it("forget is a no-op for an unknown session", () => {
     const before = useSessionStats.getState();
     useSessionStats.getState().forget("never-seen");
