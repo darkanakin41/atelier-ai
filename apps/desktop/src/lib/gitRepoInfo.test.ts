@@ -67,6 +67,10 @@ describe("diffPathToFilePath", () => {
     expect(diffPathToFilePath("/repo", "src/a.ts", "")).toBe("/repo/src/a.ts");
   });
 
+  it("stops climbing once the folder has no separator left instead of chopping characters", () => {
+    expect(diffPathToFilePath("C:", "README.md", "a/b/")).toBe("C:/README.md");
+  });
+
   it("strips the folder's prefix from a path inside it", () => {
     expect(diffPathToFilePath("/repo/packages/app/", "packages/app/src/a.ts", "packages/app/")).toBe("/repo/packages/app/src/a.ts");
   });

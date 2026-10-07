@@ -29,7 +29,9 @@ export function diffPathToFilePath(folder: string, repoPath: string, repoPrefix:
   if (repoPath.startsWith(repoPrefix)) return `${base}/${repoPath.slice(repoPrefix.length)}`;
   const depth = repoPrefix.split("/").filter(Boolean).length;
   for (let i = 0; i < depth; i++) {
-    base = base.slice(0, Math.max(base.lastIndexOf("/"), base.lastIndexOf("\\")));
+    const idx = Math.max(base.lastIndexOf("/"), base.lastIndexOf("\\"));
+    if (idx < 0) break;
+    base = base.slice(0, idx);
   }
   return `${base}/${repoPath}`;
 }
